@@ -1067,6 +1067,8 @@ export const createHiddenEditorManager = (
     | {
         type: "copied";
         document: Document;
+        /** The copied content, with what its HTML does not carry. */
+        slice: Slice;
         /** The story the copy was taken from. */
         story: OpStory;
         html: string;
@@ -1088,14 +1090,15 @@ export const createHiddenEditorManager = (
     written: { html: string; token: string },
     story: OpStory = OP_STORIES.MAIN,
   ) => {
+    const slice = pmView.state.selection.content();
     const copy: Extract<ClipboardCopy, { type: "copied" }> = {
       type: "copied",
       document,
+      slice,
       story,
       ...written,
     };
     clipboardCopy = copy;
-    const slice = pmView.state.selection.content();
     const markup = sliceKeptMarkup(slice);
     const annotationMarkup = sliceAnnotationMarkup(slice, document);
     if (markup.length === 0 && annotationMarkup.size === 0) return;
@@ -1253,6 +1256,7 @@ export const createHiddenEditorManager = (
           ? {}
           : {
               sourceDocument: copy.document,
+              sourceSlice: copy.slice,
               sourceStory: copy.story,
               ...(copy.parts === undefined ? {} : { sourceParts: copy.parts }),
             }),
@@ -1650,6 +1654,11 @@ export const createHiddenEditorManager = (
             ? { from: captured.from, to: captured.to }
             : pmView.state.selection;
         if (moved && target >= source.from && target <= source.to) return true;
+        // A drag that copies within the editor pastes its own document.
+        const copiesOwn =
+          captured.type === "dragging" &&
+          captured.session === editorSession.session &&
+          captured.version === editorSession.session.version;
         syncCanonicalMode();
         const prepared = prepareCanonicalPaste({
           session: editorSession.session,
@@ -1660,7 +1669,14 @@ export const createHiddenEditorManager = (
                 moveTarget: target,
                 moveSource: { from: source.from, to: source.to },
               }
-            : { pasteTarget: target }),
+            : {
+                pasteTarget: target,
+                ...(copiesOwn
+                  ? {
+                      sourceDocument: readModel(editorSession.session.document),
+                    }
+                  : {}),
+              }),
         });
         publishPaste(prepared, publishCommit);
         return true;

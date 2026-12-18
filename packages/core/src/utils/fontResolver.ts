@@ -582,6 +582,21 @@ const FONT_MAPPINGS: Record<string, FontMapping> = {
     }), // 1.2075
   },
 
+  // The face of most bullets. Its glyphs are drawn from Unicode twins, but a
+  // line it stands on keeps its height.
+  symbol: {
+    googleFont: null,
+    category: "sans-serif",
+    fallbackStack: ["Symbol", "Arial", "Helvetica", "sans-serif"],
+    singleLineRatio: singleLineRatioOf({
+      source: "hhea",
+      hheaAscent: 2059,
+      hheaDescent: -450,
+      hheaLineGap: 0,
+      unitsPerEm: 2048,
+    }), // 1.2251
+  },
+
   // Arabic faces. Their line height is far above the 1.15 default, so leaving
   // them unmapped understates every line box by a third or more.
   dubai: {
@@ -1502,5 +1517,6 @@ export function hasGoogleFontEquivalent(docxFontName: string): boolean {
 
   const normalizedName = docxFontName.trim().toLowerCase();
   const aliasTarget = CJK_FONT_ALIASES[normalizedName];
-  return (aliasTarget ?? normalizedName) in FONT_MAPPINGS;
+  const mapping = FONT_MAPPINGS[aliasTarget ?? normalizedName];
+  return mapping !== undefined && mapping.googleFont !== null;
 }

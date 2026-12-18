@@ -20,6 +20,7 @@ import {
 } from "@stll/docx-core";
 import { isNumberingReference } from "@stll/docx-core/model";
 import { SEQUENCE_CHILDREN } from "@stll/docx-core/schema";
+import { TEMPLATE_MAIN_TYPES } from "@stll/folio-core/docx/templateContentTypes";
 import { parseXml } from "@stll/folio-core/docx/xmlParser";
 import { FolioDocxReviewer } from "@stll/folio-core/server";
 import { sliceText } from "@stll/folio-core/utils/sliceText";
@@ -2872,18 +2873,6 @@ const WORDPROCESSINGML_CONTENT_TYPE =
 const FOOTNOTES_CONTENT_TYPE = `${WORDPROCESSINGML_CONTENT_TYPE}.footnotes+xml`;
 const RELATIONSHIPS_NAMESPACE =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-
-/** Main-part content types of a template, and the document type each becomes. */
-const TEMPLATE_MAIN_TYPES: ReadonlyMap<string, string> = new Map([
-  [
-    `${WORDPROCESSINGML_CONTENT_TYPE}.template.main+xml`,
-    `${WORDPROCESSINGML_CONTENT_TYPE}.document.main+xml`,
-  ],
-  [
-    "application/vnd.ms-word.template.macroEnabledTemplate.main+xml",
-    "application/vnd.ms-word.document.macroEnabled.main+xml",
-  ],
-]);
 
 /** Settings children that follow `w:footnotePr` in `CT_Settings`. */
 const SETTINGS_AFTER_FOOTNOTES = [

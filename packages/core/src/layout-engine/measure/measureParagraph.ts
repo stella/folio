@@ -67,6 +67,7 @@ import {
   complexScriptLineHeightStyle,
   growLineForShiftedRuns,
   singleLineExtent,
+  tallestWithListMarker,
 } from "./lineTypography";
 import { mathRunFontStyle, measureMathRun } from "./mathRunMetrics";
 import {
@@ -488,7 +489,7 @@ export function measureParagraph(
         lineFontMetrics = consumedText.metrics;
       }
     }
-    const metrics =
+    let metrics =
       lineFontMetrics ??
       getFontMetrics({
         fontSize: paragraphFontSize,
@@ -503,6 +504,9 @@ export function measureParagraph(
           ? { alternateFontFamily: attrs.defaultAlternateFontFamily }
           : {}),
       });
+    if (lines.length === 0) {
+      ({ fontSize, metrics } = tallestWithListMarker(fontSize, metrics, attrs));
+    }
     const typography = growLineForShiftedRuns(
       calculateTypographyMetrics(fontSize, spacing, metrics),
       singleLineExtent(fontSize, metrics),

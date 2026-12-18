@@ -590,6 +590,14 @@ export type DocumentOpType = (typeof DOCUMENT_OP_TYPES)[keyof typeof DOCUMENT_OP
 export const documentStories: (document: Document_2) => OpStory[];
 
 // @public
+export type DrawingIdentities = {
+    numbers: Set<number>;
+    names: Set<string>;
+    nextNumber: number;
+    nextNames: Map<string, number>;
+};
+
+// @public
 export type EditorIntent = HyperlinkEditorIntent | GenerateTOCIntent | {
     type: "table";
     operation: TableIntentOperation;
@@ -797,6 +805,13 @@ export const gapOutsideExhaustedComments: (input: {
     story: OpStory;
     paragraph: Paragraph;
     gap: Gap;
+    from?: Gap;
+    before?: Document_2;
+    taken?: {
+        from: Gap;
+        to: Gap;
+    };
+    isGone?: (info: TrackedChangeInfo) => boolean;
 }) => Gap;
 
 // @public
@@ -1150,6 +1165,9 @@ export const orderBatchOperations: <T>(operations: readonly T[], addressOf: (ope
 
 // @public
 export const orphanRootCommentIds: (document: Document_2) => Set<number>;
+
+// @public
+export const packageDrawingIdentities: (pkg: DocxPackage) => DrawingIdentities;
 
 // @public
 export const packageHoldsRevisionId: (pkg: DocxPackage, id: number) => boolean;
@@ -1979,6 +1997,9 @@ export type WellFormedRangePlan = {
 
 // @public
 export const withBodyContent: (body: DocumentBody, content: BlockContent[]) => DocumentBody;
+
+// @public
+export const withFreshDrawingIdentity: (drawing: DrawingContent, used: DrawingIdentities) => DrawingContent;
 
 // @public
 export const withoutCommentThreads: (comments: readonly Comment_2[], removedRootIds: ReadonlySet<number>) => Comment_2[];
