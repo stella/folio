@@ -43,14 +43,14 @@ const SYMBOL_DISPLAY_TWIN_CODES: ReadonlyMap<
   ReadonlySet<number>
 > = new Map([
   ["symbol", new Set([0xf0_b7])],
-  ["wingdings", new Set([0xf0_6e, 0xf0_6f, 0xf0_a7, 0xf0_fc])],
+  ["wingdings", new Set([0xf0_6e, 0xf0_a7, 0xf0_fc])],
 ]);
 
 const SYMBOL_EMPTY_SQUARE_CODES: ReadonlyMap<
   string,
   ReadonlySet<number>
 > = new Map([
-  ["wingdings", new Set([0x00_a8, 0xf0_a8])],
+  ["wingdings", new Set([0x00_6f, 0xf0_6f, 0x00_a8, 0xf0_a8])],
   ["wingdings 2", new Set([0x00_a3, 0xf0_a3])],
 ]);
 
@@ -86,11 +86,20 @@ export const displayOoxmlSymbolText = (
   if (!font) {
     return text;
   }
-  const spaceQuad = SYMBOL_SPACE_QUAD_BY_FONT.get(font.trim().toLowerCase());
+  const normalizedFont = font.trim().toLowerCase();
+  const spaceQuad = SYMBOL_SPACE_QUAD_BY_FONT.get(normalizedFont);
   if (spaceQuad === undefined) {
     return text;
   }
-  return text.replace(SYMBOL_SPACE_PATTERN, spaceQuad);
+  const spaced = text.replace(SYMBOL_SPACE_PATTERN, spaceQuad);
+  const squares = SYMBOL_EMPTY_SQUARE_CODES.get(normalizedFont);
+  // Only private-use codes in ordinary text are unambiguous. Keep Latin
+  // letters intact even when the run inherits a symbol face.
+  return squares
+    ? spaced.replace(/[\uF000-\uF0FF]/gu, (char) =>
+        squares.has(char.charCodeAt(0)) ? "\u25fb" : char,
+      )
+    : spaced;
 };
 
 export const displayOoxmlSymbolCharacter = (

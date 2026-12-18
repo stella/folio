@@ -64,7 +64,7 @@ describe("SymbolExtension display", () => {
   test.each([
     ["Symbol", "F0B7", "\u2022"],
     ["Wingdings", "F06E", "\u25A0"],
-    ["Wingdings", "F06F", "\u25CB"],
+    ["Wingdings", "F06F", "\u25FB"],
     ["Wingdings", "F0A7", "\u25A0"],
     ["Wingdings", "F0FC", "\u2713"],
     ["Wingdings", "F0A8", "\u25FB"],

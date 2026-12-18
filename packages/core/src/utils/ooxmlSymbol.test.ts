@@ -12,6 +12,8 @@ test.each([
   {
     font: "Wingdings",
     codes: [
+      { hex: "006F", codePoint: 0x00_6f },
+      { hex: "F06F", codePoint: 0xf0_6f },
       { hex: "00A8", codePoint: 0x00_a8 },
       { hex: "f0a8", codePoint: 0xf0_a8 },
       { hex: "F0A8", codePoint: 0xf0_a8 },
@@ -35,7 +37,13 @@ test.each([
       expect(decodeOoxmlSymbolCharacter(hex)).toBe(
         String.fromCodePoint(codePoint),
       );
+      const raw = String.fromCodePoint(codePoint);
+      const mixed = "o " + raw + "\uf088";
+      expect(displayOoxmlSymbolText(font, mixed)).toBe(
+        "o\u2001" + (codePoint >= 0xf0_00 ? "\u25fb" : raw) + "\uf088",
+      );
       for (const otherFont of otherFonts) {
+        expect(displayOoxmlSymbolText(otherFont, raw)).toBe(raw);
         expect(displayOoxmlSymbolCharacter(otherFont, hex)).toBe(
           decodeOoxmlSymbolCharacter(hex),
         );
