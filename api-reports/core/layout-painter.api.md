@@ -106,6 +106,9 @@ export const IMAGE_CLASS_NAMES: {
 };
 
 // @public
+export const layoutPageFieldContext: (input: LayoutPageFieldContextOptions) => PageFieldContext;
+
+// @public
 export class LayoutPainter {
     constructor(options?: PainterOptions);
     getPageCount(): number;
@@ -119,6 +122,16 @@ export class LayoutPainter {
 
 // @public
 export type MeasureFor<TKind extends Fragment["kind"]> = TKind extends "paragraph" ? ParagraphMeasure : TKind extends "table" ? TableMeasure : TKind extends "image" ? ImageMeasure : TKind extends "textBox" ? TextBoxMeasure : Measure;
+
+// @public
+export type PageFieldContext = {
+    readonly [LAID_OUT_PAGE]: true;
+    readonly pageNumber: number;
+    readonly pageNumberFormat?: import__stll_docx_core_model.NumberFormat;
+    readonly totalPages: number;
+    readonly sectionPages?: number;
+    readonly runningStyle?: RunningStyleContext;
+};
 
 // @public
 export type PainterOptions = {
@@ -171,6 +184,9 @@ export function renderTableFragment(fragment: TableFragment, block: TableBlock, 
 
 // @public
 export function renderTextBoxFragment(fragment: TextBoxFragment, block: TextBoxBlock, measure: TextBoxMeasure, context: RenderContext, options?: RenderTextBoxFragmentOptions): HTMLElement;
+
+// @public
+export type RunningStyleReferences = ReadonlyMap<string, readonly StyleReferencePage[]>;
 
 // @public
 export function sliceRunsForLine(block: ParagraphBlock, line: MeasuredLine): Run[];

@@ -53,6 +53,13 @@ export {
 };
 
 export { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
+// A render context is built from its page fields, which only this constructor
+// makes.
+export {
+  layoutPageFieldContext,
+  type PageFieldContext,
+} from "../fields/paintedFieldText";
+export type { RunningStyleReferences } from "../fields/runningStyleReferences";
 
 // Re-export feature-module registry surface
 export { createFeatureRegistry } from "./registry/registry";
