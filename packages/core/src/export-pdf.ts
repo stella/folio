@@ -277,6 +277,7 @@ const buildWithHeadlessProvider = async (
   const list = buildDisplayList({
     cellTextMode,
     splitRowText: "visible",
+    splitFootnoteText: "visible",
     layout: laidOut.value.layout,
     blockLookup: laidOut.value.blockLookup,
     // Without these the producer must assume every render-option construct
