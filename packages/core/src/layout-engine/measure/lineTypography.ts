@@ -109,11 +109,12 @@ export function calculateTypographyMetrics(
   spacing?: ParagraphSpacing,
   metrics?: FontMetrics | null,
 ): LineTypography {
-  // Use provided metrics or calculate from font size
-  // When calculating from fontSize (points), convert to pixels first
+  // Use font-box metrics (hhea / fontBoundingBox) rather than glyph ink bounds:
+  // CSS line boxes and the display-list/PDF painters position baselines
+  // against the font's own ascent/descent box, not the ink extent of "H"/"g".
   const fontSizePx = ptToPx(fontSize);
-  const ascent = metrics?.ascent ?? fontSizePx * 0.8;
-  const descent = metrics?.descent ?? fontSizePx * 0.2;
+  const ascent = metrics?.fontBoxAscent ?? fontSizePx * 0.8;
+  const descent = metrics?.fontBoxDescent ?? fontSizePx * 0.2;
 
   // Apply line spacing rules
   //
