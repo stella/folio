@@ -63,6 +63,7 @@ import {
   commitImageFloatMove,
   commitImageInlineMove,
   commitImageResize,
+  commitImageRotation,
   isFloatingImage,
 } from "@stll/folio-core/prosemirror/imageCommit";
 import {
@@ -618,32 +619,18 @@ function onRotateEnd() {
 
   const v = props.view;
   const info = props.imageInfo;
-  try {
-    const node = v && info ? getImageNode(v, info.pmPos) : null;
-    if (v && info && node) {
-      v.dispatch(
-        v.state.tr.setNodeMarkup(info.pmPos, undefined, {
-          ...node.attrs,
-          transform: writeRotation(
-            readTransformAttr(node),
-            currentRotation.value,
-          ),
-        }),
-      );
-      // Keep the image node-selected after the markup change (see onResizeEnd).
-      reselectImage(info.pmPos);
-    }
-  } catch {
-    /* position invalid after a concurrent edit */
-  } finally {
-    // Drop the live-preview inline transform. On the happy path the dispatch
-    // above re-paints the pages and replaces this <img> anyway; this matters
-    // for the catch path, where no re-paint follows and the stale transform
-    // would otherwise stick.
-    if (rotateImgEl) rotateImgEl.style.transform = "";
-    rotateImgEl = null;
-    rotateBaseTransform = null;
-  }
+  const sel =
+    v && info
+      ? commitImageRotation(v, info.pmPos, currentRotation.value)
+      : null;
+  // Keep the image node-selected after the markup change (see onResizeEnd).
+  if (sel !== null) reselectImage(sel);
+  // Drop the live-preview inline transform. A committed rotation re-paints the
+  // pages and replaces this <img> anyway; a refused one does not, and the
+  // stale transform would otherwise stick.
+  if (rotateImgEl) rotateImgEl.style.transform = "";
+  rotateImgEl = null;
+  rotateBaseTransform = null;
   nextTick(() => updatePosition());
 }
 

@@ -29,6 +29,7 @@ import {
   authoredTransformAttrs,
   readAuthoredTransform,
 } from "../authoredTransformAttrs";
+import { editableImageAt } from "../imageCommit";
 import type { ImageAttrs, ImagePositionAttrs } from "../schema/nodes";
 
 // ============================================================================
@@ -92,8 +93,10 @@ export const resolveImageWrap = (
     case "inFront":
       return { wrapType, displayMode: "float", cssFloat: "none" };
     case "wrapLeft":
+    case "squareRight":
       return { wrapType: "square", displayMode: "float", cssFloat: "right" };
     case "wrapRight":
+    case "squareLeft":
       return { wrapType: "square", displayMode: "float", cssFloat: "left" };
     default:
       return null;
@@ -212,21 +215,13 @@ export const constrainImageSize = (
 // VIEW OPERATIONS
 // ============================================================================
 
-const imageNodeAt = (view: EditorView, pos: number) => {
-  const node = view.state.doc.nodeAt(pos);
-  if (!node || node.type.name !== "image") {
-    return null;
-  }
-  return expectImageAttrs(node)._docxRawXmlMode ? null : node;
-};
-
 /** Change the wrap mode of the image at `pos`. Returns whether it applied. */
 export const applyImageWrapType = (
   view: EditorView,
   pos: number,
   wrapType: string,
 ): boolean => {
-  const node = imageNodeAt(view, pos);
+  const node = editableImageAt(view, pos);
   if (!node) {
     return false;
   }
@@ -266,7 +261,7 @@ export const applyImageTransform = (
   pos: number,
   action: ImageTransformAction,
 ): boolean => {
-  const node = imageNodeAt(view, pos);
+  const node = editableImageAt(view, pos);
   if (!node) {
     return false;
   }
@@ -291,7 +286,7 @@ export const applyImagePosition = (
   pos: number,
   data: ImagePositionInput,
 ): boolean => {
-  const node = imageNodeAt(view, pos);
+  const node = editableImageAt(view, pos);
   if (!node) {
     return false;
   }
@@ -326,7 +321,7 @@ export const applyImageProperties = (
   pos: number,
   data: ImagePropertiesInput,
 ): boolean => {
-  const node = imageNodeAt(view, pos);
+  const node = editableImageAt(view, pos);
   if (!node) {
     return false;
   }
@@ -385,6 +380,45 @@ export const insertImageFromFile = async (
   const tr = view.state.tr.insert(from, imageNode);
   view.dispatch(tr.scrollIntoView());
   onInserted();
+};
+
+/**
+ * Read an image file, then make it the picture of the image at `pos`, scaled
+ * to fit the box the image had. Returns whether it applied: not when the file
+ * fails validation, or the position holds no image that takes direct edits,
+ * before or after the file is read.
+ */
+export const replaceImageFromFile = async (
+  view: EditorView,
+  pos: number,
+  file: File,
+): Promise<boolean> => {
+  if (!editableImageAt(view, pos) || !(await isSafeImageFile(file))) {
+    return false;
+  }
+
+  const src = await readFileAsDataUrl(file);
+  const loaded = await loadImageDimensions(src);
+  const node = editableImageAt(view, pos);
+  if (!node) {
+    return false;
+  }
+
+  const { width = loaded.width, height = loaded.height } =
+    expectImageAttrs(node);
+  const scale = Math.min(width / loaded.width, height / loaded.height);
+  const tr = view.state.tr.setNodeMarkup(
+    pos,
+    undefined,
+    mergeImageAttrs(node, {
+      src,
+      width: Math.round(loaded.width * scale),
+      height: Math.round(loaded.height * scale),
+      rId: `rId_img_${Date.now()}`,
+    }),
+  );
+  view.dispatch(tr.scrollIntoView());
+  return true;
 };
 
 function readFileAsDataUrl(file: File): Promise<string> {

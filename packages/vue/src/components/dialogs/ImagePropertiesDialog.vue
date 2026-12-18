@@ -157,6 +157,9 @@
 import type { EditorView } from "prosemirror-view";
 import { ref, watch } from "vue";
 
+import { resolveImageWrap } from "@stll/folio-core/prosemirror/commands/image";
+import { commitImageAttrs } from "@stll/folio-core/prosemirror/imageCommit";
+
 import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
 
@@ -251,63 +254,16 @@ function apply() {
   const v = props.view;
   if (!v || props.pmPos === null) return;
 
-  try {
-    const node = v.state.doc.nodeAt(props.pmPos);
-    if (!node || node.type.name !== "image") return;
-
-    // Map wrap type to PM attributes
-    let displayMode = "inline";
-    let cssFloat: string | null = null;
-    let wrapTypeAttr = "inline";
-
-    switch (wrapType.value) {
-      case "wrapRight":
-        displayMode = "float";
-        cssFloat = "left";
-        wrapTypeAttr = "square";
-        break;
-      case "wrapLeft":
-        displayMode = "float";
-        cssFloat = "right";
-        wrapTypeAttr = "square";
-        break;
-      case "topAndBottom":
-        displayMode = "block";
-        wrapTypeAttr = "topAndBottom";
-        break;
-      case "behind":
-        displayMode = "float";
-        cssFloat = "none";
-        wrapTypeAttr = "behind";
-        break;
-      case "inFront":
-        displayMode = "float";
-        cssFloat = "none";
-        wrapTypeAttr = "inFront";
-        break;
-      default:
-        displayMode = "inline";
-        wrapTypeAttr = "inline";
-        break;
-    }
-
-    const tr = v.state.tr.setNodeMarkup(props.pmPos, undefined, {
-      ...node.attrs,
-      alt: altText.value,
-      width: width.value,
-      height: height.value,
-      borderWidth: borderWidth.value || undefined,
-      borderStyle: borderWidth.value > 0 ? borderStyle.value : undefined,
-      borderColor: borderWidth.value > 0 ? borderColor.value : undefined,
-      displayMode,
-      cssFloat,
-      wrapType: wrapTypeAttr,
-    });
-    v.dispatch(tr);
-  } catch {
-    /* ignore */
-  }
-
+  const wrap = resolveImageWrap(wrapType.value);
+  commitImageAttrs(v, props.pmPos, {
+    alt: altText.value,
+    width: width.value,
+    height: height.value,
+    borderWidth: borderWidth.value || undefined,
+    borderStyle: borderWidth.value > 0 ? borderStyle.value : undefined,
+    borderColor: borderWidth.value > 0 ? borderColor.value : undefined,
+    ...wrap,
+  });
   close();
 }
 </script>

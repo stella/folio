@@ -1138,9 +1138,7 @@ const {
   handleImageTransform,
 } = useImageActions({
   editorView: activeEditorView,
-  zoom,
   stateTick,
-  getCommands,
 });
 const imageOverlayRequested = ref(false);
 watch(
@@ -1301,7 +1299,6 @@ const {
 } = useContextMenus({
   editorView: activeEditorView,
   selectedImage,
-  zoom,
   showImageProperties,
   showNumberingValue,
   getCommands,
