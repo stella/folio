@@ -7,11 +7,9 @@
  * tick so host listeners that read comments/tracked-changes on the event see
  * the freshly-extracted arrays, not stale data.
  *
- * NB: our fork's `insertImageFromFile` takes an `onInserted` callback (not an
- * options bag with `onError`) and no-ops on validation failure, so the image
- * insert path has no error emit. The upstream's `readDocxFileFromInput` core
- * util is absent from our fork, so the trivial input → { buffer, name } read is
- * inlined here.
+ * NB: an image file `insertImageFromFile` cannot read re-emits as `error`.
+ * The upstream's `readDocxFileFromInput` core util is absent from our fork, so
+ * the trivial input → { buffer, name } read is inlined here.
  */
 
 import type { EditorView } from "prosemirror-view";
@@ -80,7 +78,9 @@ export function useFileIO(opts: UseFileIOOptions) {
     const file = input.files?.[0];
     const view = opts.getActiveView();
     if (file && view) {
-      void insertImageFromFile(view, file, () => {});
+      void insertImageFromFile(view, file, () => {}).then((inserted) =>
+        inserted.tapError((error) => opts.emit("error", error)),
+      );
     }
     input.value = ""; // allow re-selecting the same file
   }

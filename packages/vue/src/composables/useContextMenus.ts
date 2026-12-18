@@ -114,6 +114,8 @@ export type UseContextMenusOptions = {
   showNumberingValue: Ref<boolean>;
   getCommands: () => Record<string, CommandFactory>;
   clearOverlay: () => void;
+  /** Receives a failure the user's action could not complete, such as an unreadable image file. */
+  reportError: (error: Error) => void;
   setPmSelection: (anchor: number, head?: number) => void;
   resolvePos: (clientX: number, clientY: number) => number | null;
   /** Host-injected menu entries, appended after the built-ins (lead the menu). */
@@ -430,7 +432,11 @@ export function useContextMenus(
         break;
       case "replaceImage":
         if (opts.selectedImage.value) {
-          triggerReplaceImage(view, opts.selectedImage.value.pmPos);
+          triggerReplaceImage(
+            view,
+            opts.selectedImage.value.pmPos,
+            opts.reportError,
+          );
         }
         break;
       case "deleteImage": {

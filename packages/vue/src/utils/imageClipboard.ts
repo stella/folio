@@ -151,7 +151,11 @@ export async function pasteFromClipboard(view: EditorView): Promise<void> {
   }
 }
 
-export function triggerReplaceImage(view: EditorView, pmPos: number): void {
+export function triggerReplaceImage(
+  view: EditorView,
+  pmPos: number,
+  onError: (error: Error) => void,
+): void {
   // The core replacement refuses this image too; asking first offers no file
   // picker for an edit that cannot apply.
   if (!editableImageAt(view, pmPos)) return;
@@ -162,9 +166,9 @@ export function triggerReplaceImage(view: EditorView, pmPos: number): void {
   input.onchange = () => {
     const file = input.files?.[0];
     if (!file) return;
-    replaceImageFromFile(view, pmPos, file).catch(() => {
-      // An unreadable file leaves the image as it was.
-    });
+    void replaceImageFromFile(view, pmPos, file).then((replaced) =>
+      replaced.tapError(onError),
+    );
   };
   input.click();
 }

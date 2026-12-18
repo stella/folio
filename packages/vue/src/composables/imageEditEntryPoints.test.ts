@@ -122,6 +122,7 @@ const contextMenus = (view: EditorView) =>
       showNumberingValue: ref(false),
       getCommands: () => ({}),
       clearOverlay: () => {},
+      reportError: (error) => panic(error.message),
       setPmSelection: () => {},
       resolvePos: () => null,
     }),
@@ -260,6 +261,6 @@ for (const mode of CLASSIFIED_MODES)
     const view = viewOf(classifiedImage(mode));
     const opened = spyOn(HTMLInputElement.prototype, "click");
     cleanups.push(() => opened.mockRestore());
-    triggerReplaceImage(view, IMAGE_POS);
+    triggerReplaceImage(view, IMAGE_POS, (error) => panic(error.message));
     expect(opened).not.toHaveBeenCalled();
   });

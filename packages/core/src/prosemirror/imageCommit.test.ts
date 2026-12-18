@@ -166,3 +166,35 @@ describe("every core image edit", () => {
       expect(view.state.doc.eq(before)).toBe(false);
     });
 });
+
+describe("a picked image file the editor cannot take", () => {
+  const notAPicture = () =>
+    new File([new TextEncoder().encode("plain text")], "notes.png", {
+      type: "image/png",
+    });
+
+  test.each([
+    [
+      "inserting",
+      (view: EditorView) =>
+        imageCommands.insertImageFromFile(view, notAPicture(), () => {}),
+    ],
+    [
+      "replacing",
+      (view: EditorView) =>
+        imageCommands.replaceImageFromFile(view, 1, notAPicture()),
+    ],
+  ])("is the error of %s, and changes nothing", async (_, pick) => {
+    const view = mountImage({
+      src: "data:image/png;base64,AA==",
+      width: 40,
+      height: 40,
+    });
+    const before = view.state.doc;
+    const outcome = await pick(view);
+    expect(outcome.isErr() && outcome.error).toBeInstanceOf(
+      imageCommands.ImageFileError,
+    );
+    expect(view.state.doc.eq(before)).toBe(true);
+  });
+});

@@ -1303,6 +1303,7 @@ const {
   showNumberingValue,
   getCommands,
   clearOverlay: selectionSync.clearOverlay,
+  reportError: reportEditorError,
   setPmSelection,
   resolvePos,
   // Host `custom:` entries perform edits, so drop them in read-only mode —
@@ -1630,7 +1631,9 @@ function handleInsertImageAction(): void {
   input.addEventListener("change", () => {
     const file = input.files?.[0];
     if (file) {
-      void insertImageFromFile(view, file, () => view.focus());
+      void insertImageFromFile(view, file, () => view.focus()).then(
+        (inserted) => inserted.tapError(reportEditorError),
+      );
     }
     // Some browsers (iOS Safari, restricted iframes) require the input to be
     // connected to the DOM for `.click()` to open the picker; mirror React's
