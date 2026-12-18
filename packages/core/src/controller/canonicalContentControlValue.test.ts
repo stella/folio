@@ -26,6 +26,7 @@ import { createDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
 import { CANONICAL_RULE } from "../types/canonicalCapabilities";
 import type { BlockContent, Document, SdtProperties } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
@@ -194,14 +195,14 @@ describe("a typed control's value in the canonical session", () => {
   for (const kind of Object.keys(CONTROLS) as Kind[]) {
     test(`${kind}: one undo step sets and restores the value and its text, and save keeps it`, async () => {
       const current = await session(kind);
-      const before = current.document;
+      const before = readModel(current.document);
       const batches: CanonicalCommittedBatch[] = [];
       current.onCommitted((batch) => batches.push(batch));
       let state = accept(
         stateFor(current),
         pick(current, stateFor(current), kind).unwrap(),
       );
-      const set = control(current.document);
+      const set = control(readModel(current.document));
       // One batch sets the value and the text, and its inverse restores both.
       expect(batches).toHaveLength(1);
       const settings = (ops: readonly DocumentOp[]) =>
@@ -216,23 +217,25 @@ describe("a typed control's value in the canonical session", () => {
       expect(settings(batches.at(0)?.inverse ?? [])).toEqual([
         value(control(before).properties),
       ]);
-      expect(shownText(current.document)).not.toBe(SHOWN[kind]);
+      expect(shownText(readModel(current.document))).not.toBe(SHOWN[kind]);
       const reopened = await save(current);
       expect(value(control(reopened).properties)).toEqual(
         value(set.properties),
       );
-      expect(shownText(reopened)).toBe(shownText(current.document));
+      expect(shownText(reopened)).toBe(shownText(readModel(current.document)));
       state = accept(state, current.prepareUndo(state).unwrap());
       expect(settings(batches.at(-1)?.ops ?? [])).toEqual([
         value(control(before).properties),
       ]);
-      expect(value(control(current.document).properties)).toEqual(
+      expect(value(control(readModel(current.document)).properties)).toEqual(
         value(control(before).properties),
       );
       expect(current.document).toEqual(before);
       expect(current.canUndo).toBe(false);
       accept(state, current.prepareRedo(state).unwrap());
-      expect(control(current.document).properties).toEqual(set.properties);
+      expect(control(readModel(current.document)).properties).toEqual(
+        set.properties,
+      );
     });
   }
 
@@ -241,7 +244,7 @@ describe("a typed control's value in the canonical session", () => {
     current.setMode({ type: "suggesting", author: "Reviewer" });
     const state = stateFor(current);
     accept(state, pick(current, state, "dropdown").unwrap());
-    const block = control(current.document);
+    const block = control(readModel(current.document));
     expect(block.properties.dropdownLastValue).toBe("ny");
     const paragraph = block.content.at(0);
     const kinds =
@@ -269,7 +272,9 @@ describe("a typed control's value in the canonical session", () => {
     const current = await session("dropdown", "sdtLocked");
     const state = stateFor(current);
     accept(state, pick(current, state, "dropdown").unwrap());
-    expect(control(current.document).properties.dropdownLastValue).toBe("ny");
+    expect(
+      control(readModel(current.document)).properties.dropdownLastValue,
+    ).toBe("ny");
   });
 
   test(

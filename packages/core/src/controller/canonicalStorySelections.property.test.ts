@@ -29,6 +29,7 @@ import {
 } from "../canonical/canonicalSession";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 setDefaultTimeout(propertyTestTimeout(60_000));
 
@@ -359,7 +360,7 @@ const peerBatch = (
   edit: PeerEdit,
   revision: number,
 ): SequencedBatch | undefined => {
-  const before = peer.document;
+  const before = readModel(peer.document);
   const intent = (() => {
     switch (edit.type) {
       case "insert":
@@ -435,8 +436,8 @@ const followsEveryPeerEdit = (
   const expected: Ends[] = STORIES.map((story, index) => {
     const [anchor, head] = selections.at(index) ?? panic("No selection.");
     return {
-      anchor: placeIn(local.document, story, anchor),
-      head: placeIn(local.document, story, head),
+      anchor: placeIn(readModel(local.document), story, anchor),
+      head: placeIn(readModel(local.document), story, head),
     };
   });
   const expectedAt = (index: number): Ends =>
@@ -458,15 +459,15 @@ const followsEveryPeerEdit = (
     const story = STORIES.at(step.story) ?? panic("No story.");
     if (step.type === "select") {
       expected[step.story] = {
-        anchor: placeIn(local.document, story, step.anchor),
-        head: placeIn(local.document, story, step.head),
+        anchor: placeIn(readModel(local.document), story, step.anchor),
+        head: placeIn(readModel(local.document), story, step.head),
       };
       record(step.story);
       continue;
     }
-    const edit = peerEdit(peer.document, story, step, freshId);
+    const edit = peerEdit(readModel(peer.document), story, step, freshId);
     if (edit === undefined) continue;
-    const before = peer.document;
+    const before = readModel(peer.document);
     const batch = peerBatch(peer, story, edit, revision + 1);
     if (batch === undefined) continue;
     revision += 1;
@@ -487,7 +488,7 @@ const followsEveryPeerEdit = (
     const shown = actual(step.story);
     for (const end of ["anchor", "head"] as const)
       expect(
-        candidates(ends[end], edit, before, peer.document, story),
+        candidates(ends[end], edit, before, readModel(peer.document), story),
       ).toContainEqual(shown[end]);
     expected[step.story] = shown;
     // The body's selection is the editor's; the others are the session's.

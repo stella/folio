@@ -20,6 +20,7 @@ import { parseDocx } from "../docx/parser";
 import { createDocx, repackDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { createEmptyDocument } from "../utils/createDocument";
 
 setDefaultTimeout(propertyTestTimeout(10_000));
@@ -85,7 +86,7 @@ const removeCanonicalSectionEndpoints = async (
     if (published.isErr()) panic("Expected canonical section join to publish");
     state = published.value.state;
   }
-  return session.document;
+  return readModel(session.document);
 };
 
 const documentXmlOf = async (buffer: ArrayBuffer): Promise<string> => {

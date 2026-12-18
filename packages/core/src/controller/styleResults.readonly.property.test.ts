@@ -42,7 +42,7 @@ import {
 import { createStyleResolver } from "../prosemirror/styles/styleResolver";
 import { createStyleEngine, type StyleEngine } from "../style-engine";
 import type { Document } from "../types/document";
-import type { ReadonlyDocument } from "../types/documentModel";
+import { readModel, type ReadonlyDocument } from "../types/documentModel";
 import { createHiddenEditorState } from "./hiddenEditorManager";
 
 setDefaultTimeout(propertyTestTimeout(120_000));
@@ -140,7 +140,7 @@ const paragraphNodes = (doc: PMNode): PMNode[] => {
 /** The caller paths the hosts reach the engine through, with `engine`. */
 const readCallers = (document: ReadonlyDocument, engine: StyleEngine) => {
   const styles = document.package.styles;
-  const numbering = document.package.numbering;
+  const numbering = readModel(document).package.numbering;
   const numberingMap = numbering ? getCachedNumberingMap(numbering) : null;
   const state = createHiddenEditorState({
     document: cloneDocumentWithParagraphPropertySources(document),

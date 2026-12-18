@@ -24,6 +24,7 @@ import { cloneDocumentWithParagraphPropertySources } from "../docx/paragraphProp
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import type { Document, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
@@ -52,7 +53,7 @@ const setup = (document = seed()) => {
     command: Parameters<typeof compileCanonicalComments>[0]["command"],
   ) => {
     const compiled = compileCanonicalComments({
-      document: session.document,
+      document: readModel(session.document),
       command,
     }).unwrap();
     if (compiled.ops.length === 0) return;
@@ -75,7 +76,7 @@ const setup = (document = seed()) => {
     }).unwrap().state;
   };
   const create = (text: string, kind: "point" | "range") => {
-    const id = freshCommentId(session.document).unwrap();
+    const id = freshCommentId(readModel(session.document)).unwrap();
     const paragraph = session.document.package.document.content.at(0);
     if (paragraph?.type !== "paragraph" || paragraph.paraId === undefined)
       throw new Error("Missing canonical paragraph");
@@ -87,7 +88,7 @@ const setup = (document = seed()) => {
         author: "reviewer",
         done: false,
         date: "2026-01-01T00:00:00Z",
-        content: canonicalCommentBody(session.document, text),
+        content: canonicalCommentBody(readModel(session.document), text),
       },
       anchor:
         kind === "point"
@@ -109,7 +110,7 @@ const openCommentSource = async (
   path: (typeof COMMENTS_SOURCE_PATHS)[number],
 ) => {
   const source = setup();
-  const id = freshCommentId(source.session.document).unwrap();
+  const id = freshCommentId(readModel(source.session.document)).unwrap();
   const block = source.session.document.package.document.content.at(0);
   if (block?.type !== "paragraph" || !block.paraId)
     throw new Error("Missing source paragraph");
@@ -118,14 +119,19 @@ const openCommentSource = async (
     comment: {
       id,
       author: "source",
-      content: canonicalCommentBody(source.session.document, "source"),
+      content: canonicalCommentBody(
+        readModel(source.session.document),
+        "source",
+      ),
     },
     anchor: {
       kind: "point",
       at: { story: "main", blockId: block.paraId, offset: 1 },
     },
   });
-  const zip = await ZipArchive.read(await createDocx(source.session.document));
+  const zip = await ZipArchive.read(
+    await createDocx(readModel(source.session.document)),
+  );
   const comments = await zip.entry("word/comments.xml")?.text();
   if (!comments) throw new Error("Missing source comments part");
   expect(zip.entry("word/commentsExtended.xml")).toBeUndefined();
@@ -220,8 +226,11 @@ test.each(["header", "footnote"] as const)(
       preloadFonts: false,
     });
     const editor = setup(source);
-    const id = freshCommentId(editor.session.document).unwrap();
-    const target = findStoryBody(editor.session.document, story)?.content.at(0);
+    const id = freshCommentId(readModel(editor.session.document)).unwrap();
+    const target = findStoryBody(
+      readModel(editor.session.document),
+      story,
+    )?.content.at(0);
     if (target?.type !== "paragraph" || !target.paraId)
       throw new Error("Missing story paragraph");
     editor.apply({
@@ -230,7 +239,7 @@ test.each(["header", "footnote"] as const)(
         id,
         author: "Reviewer",
         content: canonicalCommentBody(
-          editor.session.document,
+          readModel(editor.session.document),
           "Secondary comment",
         ),
       },
@@ -302,7 +311,7 @@ test("generated point/range comment histories preserve exact undo, projection an
         ).toEqual([sourcePath]);
         expect(
           describePackageDifferences(
-            editor.session.document,
+            readModel(editor.session.document),
             await parseDocx(deletion.buffer, { preloadFonts: false }),
           ),
         ).toEqual({ messages: [], omitted: 0 });
@@ -311,7 +320,9 @@ test("generated point/range comment histories preserve exact undo, projection an
         for (const text of texts) {
           const id = editor.create(text, kind);
           steps += 1;
-          const replyId = freshCommentId(editor.session.document).unwrap();
+          const replyId = freshCommentId(
+            readModel(editor.session.document),
+          ).unwrap();
           editor.apply({
             type: "create",
             comment: {
@@ -319,17 +330,18 @@ test("generated point/range comment histories preserve exact undo, projection an
               author: "reply",
               done: false,
               content: canonicalCommentBody(
-                editor.session.document,
+                readModel(editor.session.document),
                 text + "reply",
               ),
             },
             anchor: { kind: "reply", parentId: id },
           });
           steps += 1;
-          const content =
-            editor.session.document.package.document.comments?.find(
-              (comment) => comment.id === id,
-            )?.content;
+          const content = readModel(
+            editor.session.document,
+          ).package.document.comments?.find(
+            (comment) => comment.id === id,
+          )?.content;
           expect(content).toBeDefined();
           editor.apply({
             type: "update",
@@ -392,9 +404,10 @@ test("generated point/range comment histories preserve exact undo, projection an
 test("controlled comment echoes are inert; content/status edits compile and unanchored roots refuse atomically", () => {
   const editor = setup();
   const id = editor.create("note", "range");
-  const comments = editor.session.document.package.document.comments ?? [];
+  const comments =
+    readModel(editor.session.document).package.document.comments ?? [];
   const echo = compileCanonicalComments({
-    document: editor.session.document,
+    document: readModel(editor.session.document),
     command: { type: "replace", comments: structuredClone(comments) },
   }).unwrap();
   expect(echo.ops).toEqual([]);
@@ -417,7 +430,7 @@ test("controlled comment echoes are inert; content/status edits compile and unan
   );
   editor.history("undo");
   expect(editor.session.document.package.document.comments).toEqual(comments);
-  const before = editor.session.document;
+  const before = readModel(editor.session.document);
   const refused = compileCanonicalComments({
     document: before,
     command: {
@@ -439,19 +452,21 @@ test("controlled comment echoes are inert; content/status edits compile and unan
 test("controlled replies compile parent-first and cannot retain an orphan", () => {
   const editor = setup();
   const rootId = editor.create("root", "range");
-  const root = editor.session.document.package.document.comments?.at(0);
+  const root = readModel(editor.session.document).package.document.comments?.at(
+    0,
+  );
   expect(root).toBeDefined();
   if (root === undefined) throw new Error("Missing root");
-  const firstId = freshCommentId(editor.session.document).unwrap();
+  const firstId = freshCommentId(readModel(editor.session.document)).unwrap();
   const parent = {
     id: firstId,
     author: "reply",
     done: false,
     parentId: rootId,
-    content: canonicalCommentBody(editor.session.document, "parent"),
+    content: canonicalCommentBody(readModel(editor.session.document), "parent"),
   };
   const withParent = compileCanonicalComments({
-    document: editor.session.document,
+    document: readModel(editor.session.document),
     command: {
       type: "create",
       comment: {
@@ -471,7 +486,7 @@ test("controlled replies compile parent-first and cannot retain an orphan", () =
     content: canonicalCommentBody(withParent, "child"),
   };
   editor.apply({ type: "replace", comments: [child, parent, root] });
-  const committed = editor.session.document;
+  const committed = readModel(editor.session.document);
   expect(committed.package.document.comments?.map(({ id }) => id)).toEqual([
     rootId,
     firstId,
@@ -519,7 +534,7 @@ test("a loaded root comment without source anchors activates, stays read-only an
     command: Parameters<typeof compileCanonicalComments>[0]["command"],
   ) => {
     const compiled = compileCanonicalComments({
-      document: editor.session.document,
+      document: readModel(editor.session.document),
       command,
     });
     if (compiled.isErr()) return true;
@@ -535,10 +550,13 @@ test("a loaded root comment without source anchors activates, stays read-only an
       type: "create",
       anchor: { kind: "reply", parentId: 7 },
       comment: {
-        id: freshCommentId(editor.session.document).unwrap(),
+        id: freshCommentId(readModel(editor.session.document)).unwrap(),
         author: "Reviewer",
         done: false,
-        content: canonicalCommentBody(editor.session.document, "reply"),
+        content: canonicalCommentBody(
+          readModel(editor.session.document),
+          "reply",
+        ),
       },
     }),
   ).toBe(true);
