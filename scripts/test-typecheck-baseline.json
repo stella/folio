@@ -1638,9 +1638,6 @@
   "packages/core/src/prosemirror/plugins/documentStyles.test.ts": {
     "TS2345": 1
   },
-  "packages/core/src/prosemirror/plugins/imeComposition.test.ts": {
-    "TS2722": 28
-  },
   "packages/core/src/prosemirror/plugins/selectionTracker.test.ts": {
     "TS2769": 1
   },
