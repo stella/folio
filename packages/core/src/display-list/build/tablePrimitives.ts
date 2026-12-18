@@ -26,6 +26,7 @@ import {
   tableCellBorderDash,
   tableCellBorderHatch,
 } from "../../layout-engine/measure/tableBorderBands";
+import { tableCellContentBox } from "../../layout-engine/measure/tableCellContentBox";
 import {
   createTableCellFlowState,
   finishTableCellFlow,
@@ -41,7 +42,9 @@ import {
   effectiveCellSideBorderAt,
   effectiveCellTopBorder,
   getSourceCellAt,
+  getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
+  type TableCellBorderInsets,
   type TableCellSideSegment,
 } from "../../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFragmentBorderGeometry";
@@ -259,6 +262,8 @@ type PaintCellOptions = {
   readonly cell: TableCell;
   readonly cellMeasure: { blocks: Measure[]; width: number; height: number };
   readonly box: CellBox;
+  /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
+  readonly borderInsets: TableCellBorderInsets;
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
@@ -288,6 +293,7 @@ const paintCell = ({
   cell,
   cellMeasure,
   box,
+  borderInsets,
   context,
   paintTextBox,
   visibleBand,
@@ -435,7 +441,13 @@ const paintCell = ({
     : box.xPx + widths.left + collapsedLeftInsetPx + padding.left;
   const contentYPx = isRotated
     ? originYPx - measureCellContentHeight(cell.blocks, blockMeasures) / 2
-    : box.yPx + widths.top + padding.top;
+    : box.yPx +
+      tableCellContentBox({
+        cell,
+        measuredHeight: cellMeasure.height,
+        boxHeight: box.heightPx,
+        insets: borderInsets,
+      }).contentTop;
   const cellPictureViewport = isRotated
     ? { left: contentXPx, right: contentXPx + contentWidthPx }
     : intersectHorizontalClipViewports(context.inlinePictureViewport, {
@@ -954,6 +966,12 @@ const paintTableBody = ({
             cell,
             cellMeasure,
             box,
+            borderInsets: getTableCellBorderInsets({
+              grid,
+              cell,
+              rowIndex,
+              bordersSeparated,
+            }),
             context,
             paintTextBox,
             visibleBand,

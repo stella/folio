@@ -22,6 +22,7 @@ import {
   tableCellBorderHatch,
   tableCellBorderWidth,
 } from "../layout-engine/measure/tableBorderBands";
+import { tableCellContentBox } from "../layout-engine/measure/tableCellContentBox";
 import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
@@ -42,16 +43,15 @@ import {
   effectiveCellSideBorderAt,
   effectiveCellTopBorder,
   getSourceCellAt,
+  getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
+  type TableCellBorderInsets,
   type TableCellGrid,
   type TableCellPlacements,
   type TableCellSideSegment,
 } from "../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragmentBorderGeometry";
-import {
-  tableCellAlignmentOffset,
-  tableFragmentRowClips,
-} from "../layout-engine/measure/tableFragmentRows";
+import { tableFragmentRowClips } from "../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../layout-engine/measure/tableGapFill";
 import {
   resolveTableInlineOffset,
@@ -717,20 +717,24 @@ function authoredEdgeBackground(border: CellBorderSpec, horizontal: boolean) {
   };
 }
 
+/**
+ * Paint one edge of `el`; returns the CSS border width it set, which is how far
+ * the padding box (an absolutely positioned child's origin) sits from that edge.
+ */
 function applyBorder(
   el: HTMLElement,
   { side, border, paddingPx = 0 }: CellBorderPaintOptions,
-): void {
+): number {
   const props = BORDER_BOX_SIDES[side];
   if (!border || !paintsCssBorder(border.style)) {
     el.style[props.border] = "none";
-    return;
+    return 0;
   }
   const horizontal = side === "top" || side === "bottom";
   const background = authoredEdgeBackground(border, horizontal);
   if (!background) {
     el.style[props.border] = borderStrokeToCss(border);
-    return;
+    return resolveCssBorderStroke(border).width;
   }
   const { widthPx, gradient } = background;
   // CSS rounds border widths, so reserve the precise stroke band in the
@@ -752,6 +756,7 @@ function applyBorder(
     el.style.backgroundSize,
     horizontal ? `100% ${widthPx}px` : `${widthPx}px 100%`,
   );
+  return 0;
 }
 
 type CellDiagonalDirection =
@@ -828,6 +833,8 @@ type RenderTableCellOptions = {
   y?: number;
   width: number;
   rowHeight: number;
+  /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
+  borderInsets: TableCellBorderInsets;
   borderFlags: {
     drawTop: boolean;
     drawBottom: boolean;
@@ -854,6 +861,7 @@ function renderTableCell({
   y = 0,
   width,
   rowHeight,
+  borderInsets,
   borderFlags,
   sideSegments,
   collapsedLeftInsetPx = 0,
@@ -890,6 +898,7 @@ function renderTableCell({
   const bottomBorder = effectiveCellBottomBorder(cell);
   const paintSideSegments =
     sideSegments !== undefined && sideSegments.length > 0;
+  let cssTopBorderPx = 0;
   if (cell.borders || cell.rowBorders) {
     // Collapse shared borders to avoid double-thick lines.
     // Strategy: "bottom wins" for rows, "right wins" for columns.
@@ -899,7 +908,7 @@ function renderTableCell({
     // own the shared edge. This also preserves partial boxes that begin inside
     // a table instead of limiting those sides to the table perimeter.
     if (borderFlags.drawTop) {
-      applyBorder(cellEl, {
+      cssTopBorderPx = applyBorder(cellEl, {
         side: "top",
         border: topBorder,
         paddingPx: padTop,
@@ -954,51 +963,28 @@ function renderTableCell({
     cellEl.style.whiteSpace = "nowrap";
   }
 
-  // Vertical alignment
-  if (cell.verticalAlign) {
-    cellEl.style.display = "flex";
-    cellEl.style.flexDirection = "column";
-    switch (cell.verticalAlign) {
-      case "top":
-        cellEl.style.justifyContent = "flex-start";
-        break;
-      case "center":
-        cellEl.style.justifyContent = "center";
-        break;
-      case "bottom":
-        cellEl.style.justifyContent = "flex-end";
-        break;
-      default:
-        break;
-    }
-  }
-
   // Render cell content
   const cellTextRotation = cellTextRotationDegrees(cell.textDirection);
   const contentWidthOverride =
     cellTextRotation === 0
       ? undefined
       : Math.max(1, rowHeight - padTop - padBottom);
-  // Rotated content does not map onto the band, and neither does content a
-  // flexbox moves; a clipped cell's content box fills it, so nothing moves there.
-  const contentMovesInCell =
-    contentClip === undefined &&
-    (cell.verticalAlign === "center" || cell.verticalAlign === "bottom");
-  // So a clipped cell's content takes its alignment offset itself.
-  const clippedAlignOffset =
-    contentClip !== undefined && cellTextRotation === 0
-      ? tableCellAlignmentOffset(cell, cellMeasure.height, rowHeight)
-      : 0;
-  const topBorderHeight =
-    borderFlags.drawTop && hasVisibleBorder(topBorder)
-      ? tableCellBorderWidth(topBorder)
-      : 0;
+  const contentBox = tableCellContentBox({
+    cell,
+    measuredHeight: cellMeasure.height,
+    boxHeight: rowHeight,
+    insets: borderInsets,
+  });
+  // Absolutely positioned children start at the padding box, below the CSS
+  // top border; content and floating layers sit at the box's content top.
+  const contentTopInPaddingBox = contentBox.contentTop - cssTopBorderPx;
+  const contentHeight = Math.max(
+    0,
+    contentBox.innerBottom - contentBox.contentTop,
+  );
   const contentBand =
-    visibleBand && cellTextRotation === 0 && !contentMovesInCell
-      ? bandFromOrigin(
-          visibleBand,
-          padTop + topBorderHeight + clippedAlignOffset,
-        )
+    visibleBand && cellTextRotation === 0
+      ? bandFromOrigin(visibleBand, contentBox.contentTop)
       : undefined;
   const renderedContent = renderCellContent({
     cell,
@@ -1012,38 +998,35 @@ function renderTableCell({
           pageContentPosition: {
             geometry: pageContentPosition.geometry,
             x: pageContentPosition.x + padLeft,
-            y: pageContentPosition.y + padTop,
+            y: pageContentPosition.y + contentBox.contentTop,
           },
         }
       : {}),
   });
-  if (cellTextRotation !== 0) {
-    renderedContent.content.style.position = "absolute";
+  renderedContent.content.style.position = "absolute";
+  if (cellTextRotation === 0) {
+    renderedContent.content.style.top = `${contentTopInPaddingBox}px`;
+  } else {
     renderedContent.content.style.left = "50%";
     renderedContent.content.style.top = "50%";
     renderedContent.content.style.transform = `translate(-50%, -50%) rotate(${cellTextRotation}deg)`;
   }
   if (renderedContent.floatingLayers.length > 0) {
-    renderedContent.content.style.height = "100%";
+    renderedContent.content.style.height = `${contentHeight}px`;
     renderedContent.content.style.overflow = "hidden";
     cellEl.style.overflow = "visible";
   }
   if (contentClip) {
-    const contentHeight = Math.max(0, rowHeight - padTop - padBottom);
     const clipTop = Math.min(
       contentHeight,
-      Math.max(0, contentClip.top - padTop),
+      Math.max(0, contentClip.top - contentBox.contentTop),
     );
     const clipBottom = Math.min(
       contentHeight,
-      Math.max(clipTop, contentClip.bottom - padTop),
+      Math.max(clipTop, contentClip.bottom - contentBox.contentTop),
     );
     renderedContent.content.style.height = `${contentHeight}px`;
     renderedContent.content.style.overflow = "hidden";
-    if (clippedAlignOffset > 0) {
-      renderedContent.content.style.boxSizing = "border-box";
-      renderedContent.content.style.paddingTop = `${clippedAlignOffset}px`;
-    }
     renderedContent.content.style.clipPath = `inset(${clipTop}px 0 ${contentHeight - clipBottom}px 0)`;
   }
   cellEl.append(renderedContent.content);
@@ -1089,7 +1072,7 @@ function renderTableCell({
   }
   for (const floatingLayer of renderedContent.floatingLayers) {
     floatingLayer.style.left = `${padLeft}px`;
-    floatingLayer.style.top = `${padTop}px`;
+    floatingLayer.style.top = `${contentTopInPaddingBox}px`;
     cellEl.append(floatingLayer);
   }
 
@@ -1383,6 +1366,12 @@ function renderTableRow({
       y: spacing.top,
       width,
       rowHeight: boxHeight,
+      borderInsets: getTableCellBorderInsets({
+        grid: cellGrid,
+        cell,
+        rowIndex,
+        bordersSeparated,
+      }),
       borderFlags: {
         drawTop,
         drawBottom: !paintBottomBorderSeparately,

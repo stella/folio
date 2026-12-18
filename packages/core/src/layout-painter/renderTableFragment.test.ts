@@ -843,8 +843,14 @@ describe("renderTableFragment split-row cell content", () => {
       ) as unknown as FakeElement;
       const contents = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent);
 
-      expect(contents.map((content) => content.style["paddingTop"])).toEqual([
+      expect(contents.map((content) => content.style["top"])).toEqual([
         "160px",
+        "0px",
+        "0px",
+      ]);
+      // The offset is a position, not padding inside a fixed-height box.
+      expect(contents.map((content) => content.style["paddingTop"])).toEqual([
+        undefined,
         undefined,
         undefined,
       ]);

@@ -394,17 +394,34 @@ export const buildTableCellSideSegments = ({
   return segments;
 };
 
-export const getTableCellVerticalBorderHeight = (
-  grid: TableCellGrid,
-  cell: TableCell | undefined,
-  rowIndex: number,
-  separated = false,
-): number => {
+/**
+ * The border bands layout reserves inside a cell box, above and below its
+ * content. Their sum is the row-height reservation; the content box
+ * (`tableCellContentBox.ts`) reads each band, so the two cannot disagree.
+ */
+export type TableCellBorderInsets = {
+  readonly top: number;
+  readonly bottom: number;
+};
+
+type TableCellBorderInsetsOptions = {
+  readonly grid: TableCellGrid;
+  readonly cell: TableCell | undefined;
+  readonly rowIndex: number;
+  readonly bordersSeparated: boolean;
+};
+
+export const getTableCellBorderInsets = ({
+  grid,
+  cell,
+  rowIndex,
+  bordersSeparated,
+}: TableCellBorderInsetsOptions): TableCellBorderInsets => {
   const topBorder = effectiveCellTopBorder(cell);
-  const bottomBorder = effectiveCellBottomBorder(cell);
-  if (separated) {
+  const bottom = tableCellBorderWidth(effectiveCellBottomBorder(cell));
+  if (bordersSeparated) {
     // Spaced cells share no edge: each paints both of its own.
-    return tableCellBorderWidth(topBorder) + tableCellBorderWidth(bottomBorder);
+    return { top: tableCellBorderWidth(topBorder), bottom };
   }
   const sourceColumn = cell ? getSourceCellColumn(grid, cell) : undefined;
   const aboveCell =
@@ -414,10 +431,10 @@ export const getTableCellVerticalBorderHeight = (
   const aboveBottom = effectiveCellBottomBorder(aboveCell);
   const aboveOwnsEdge =
     aboveBottom !== undefined && paintsCssBorder(aboveBottom.style);
-  const top =
-    rowIndex === 0 || !aboveOwnsEdge ? tableCellBorderWidth(topBorder) : 0;
-  const bottom = tableCellBorderWidth(bottomBorder);
-  return top + bottom;
+  return {
+    top: rowIndex === 0 || !aboveOwnsEdge ? tableCellBorderWidth(topBorder) : 0,
+    bottom,
+  };
 };
 
 /**

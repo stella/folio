@@ -29,6 +29,7 @@ import {
   getRowContinuationSkip,
   perCellRowCut,
   snapRowBreak,
+  tableGeometrySource,
 } from "./tableRowBreak";
 import type {
   FlowBlock,
@@ -1510,7 +1511,7 @@ describe("a row whose cells share no line boundary within a page", () => {
         (fragment): fragment is TableFragment => fragment.kind === "table",
       );
     expect(fragments.length).toBeGreaterThan(1);
-    const lines = bandCellLineBands(block, measure, 0)[0]!;
+    const lines = bandCellLineBands(tableGeometrySource(block, measure), 0)[0]!;
     const shownTimes = lines.map((cell) => cell.map(() => 0));
     for (const fragment of fragments) {
       expect(fragment.height).toBeLessThanOrEqual(pageHeight);
@@ -1566,7 +1567,11 @@ function expectBandShownOnce(
   }
   const contentHeight =
     OPTIONS.pageSize.h - OPTIONS.margins.top - OPTIONS.margins.bottom;
-  const lines = bandCellLineBands(block, measure, fromRow, toRow);
+  const lines = bandCellLineBands(
+    tableGeometrySource(block, measure),
+    fromRow,
+    toRow,
+  );
   const shownTimes = lines.map((row) => row.map((cell) => cell.map(() => 0)));
   let shownThrough = 0;
   for (const fragment of fragments) {
