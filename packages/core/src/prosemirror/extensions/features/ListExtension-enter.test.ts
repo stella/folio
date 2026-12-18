@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 import type { Transaction } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { applyFolioAIEditOperations } from "../../../__tests__/reference-editor/apply";
 import { createFolioAIEditSnapshot } from "../../../ai-edits/snapshot";
 import {
@@ -28,7 +30,9 @@ const syntheticNumberedDocument = (): Document => ({
       content: [
         {
           type: "paragraph",
-          formatting: { numPr: { kind: "reference", numId: 23, ilvl: 3 } },
+          formatting: {
+            numPr: paragraphNumberingReference({ numId: 23, ilvl: 3 }),
+          },
           content: [
             {
               type: "run",
@@ -104,7 +108,9 @@ const swappedToolbarState = (numId: number): EditorState => {
         content: [
           {
             type: "paragraph",
-            formatting: { numPr: { kind: "reference", numId, ilvl: 0 } },
+            formatting: {
+              numPr: paragraphNumberingReference({ numId, ilvl: 0 }),
+            },
             listRendering,
             content: [
               {
@@ -141,7 +147,7 @@ const multilevelDocument = (level: number): Document => {
           {
             type: "paragraph",
             formatting: {
-              numPr: { kind: "reference", numId: 23, ilvl: level },
+              numPr: paragraphNumberingReference({ numId: 23, ilvl: level }),
             },
             content: [
               {
@@ -171,7 +177,7 @@ const styleNumberedDocument = (): Document => ({
         {
           styleId: "SyntheticClause",
           type: "paragraph",
-          pPr: { numPr: { kind: "reference", numId: 23, ilvl: 1 } },
+          pPr: { numPr: paragraphNumberingReference({ numId: 23, ilvl: 1 }) },
         },
       ],
     },
@@ -209,11 +215,9 @@ describe("ListExtension Enter numbering", () => {
         numbered = numbered.apply(transaction);
       }),
     ).toBe(true);
-    expect(numbered.doc.firstChild?.attrs["numPr"]).toEqual({
-      kind: "reference",
-      numId: 2,
-      ilvl: 0,
-    });
+    expect(numbered.doc.firstChild?.attrs["numPr"]).toEqual(
+      paragraphNumberingReference({ numId: 2, ilvl: 0 }),
+    );
     expect(numbered.doc.firstChild?.attrs["listIsBullet"]).toBe(true);
 
     let bullet = swappedToolbarState(2);
@@ -222,11 +226,9 @@ describe("ListExtension Enter numbering", () => {
         bullet = bullet.apply(transaction);
       }),
     ).toBe(true);
-    expect(bullet.doc.firstChild?.attrs["numPr"]).toEqual({
-      kind: "reference",
-      numId: 1,
-      ilvl: 0,
-    });
+    expect(bullet.doc.firstChild?.attrs["numPr"]).toEqual(
+      paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    );
     expect(bullet.doc.firstChild?.attrs["listNumFmt"]).toBe("decimal");
 
     let sameBullet = swappedToolbarState(2);
@@ -397,7 +399,7 @@ describe("ListExtension Enter numbering", () => {
               {
                 ...syntheticNumberedDocument().package.document.content[0],
                 formatting: {
-                  numPr: { kind: "reference", numId: 23, ilvl: 0 },
+                  numPr: paragraphNumberingReference({ numId: 23, ilvl: 0 }),
                 },
               },
             ],
@@ -455,11 +457,9 @@ describe("ListExtension Enter numbering", () => {
       if (!attrs) {
         return panic("Synthetic document did not contain its paragraph");
       }
-      expect(attrs["numPr"]).toEqual({
-        kind: "reference",
-        numId: 23,
-        ilvl: target,
-      });
+      expect(attrs["numPr"]).toEqual(
+        paragraphNumberingReference({ numId: 23, ilvl: target }),
+      );
       if (target === 1) {
         expect(attrs).toMatchObject({
           listMarkerTemplate: "(%2)",
@@ -537,7 +537,9 @@ describe("ListExtension Enter numbering", () => {
           id: "synthetic-level-change",
           type: "setBlockParagraphProperties",
           blockId: "seq-0001",
-          properties: { numbering: { kind: "reference", numId: 23, ilvl: 1 } },
+          properties: {
+            numbering: paragraphNumberingReference({ numId: 23, ilvl: 1 }),
+          },
         },
       ],
       mode: "direct",
@@ -545,7 +547,7 @@ describe("ListExtension Enter numbering", () => {
 
     expect(result.skipped).toEqual([]);
     expect(view.state.doc.firstChild?.attrs).toMatchObject({
-      numPr: { kind: "reference", numId: 23, ilvl: 1 },
+      numPr: paragraphNumberingReference({ numId: 23, ilvl: 1 }),
       listMarkerTemplate: "(%2)",
       listNumFmt: "lowerLetter",
       listStartOverride: 3,
@@ -625,7 +627,9 @@ describe("ListExtension Enter numbering", () => {
           id: "synthetic-list-canonicalization",
           type: "setBlockParagraphProperties",
           blockId: "seq-0001",
-          properties: { numbering: { kind: "reference", numId: 23, ilvl: 0 } },
+          properties: {
+            numbering: paragraphNumberingReference({ numId: 23, ilvl: 0 }),
+          },
         },
       ],
       mode: "direct",
@@ -633,7 +637,7 @@ describe("ListExtension Enter numbering", () => {
 
     expect(result.skipped).toEqual([]);
     expect(view.state.doc.firstChild?.attrs).toMatchObject({
-      numPr: { kind: "reference", numId: 23, ilvl: 0 },
+      numPr: paragraphNumberingReference({ numId: 23, ilvl: 0 }),
       listMarker: "%1.",
       listMarkerTemplate: "%1.",
       listNumFmt: "decimal",
@@ -661,7 +665,7 @@ describe("ListExtension Enter numbering", () => {
           blockId: "seq-0001",
           text: "Synthetic nested item",
           inheritFormatting: true,
-          numbering: { kind: "reference", numId: 23, ilvl: 1 },
+          numbering: paragraphNumberingReference({ numId: 23, ilvl: 1 }),
         },
       ],
       mode: "direct",
@@ -669,7 +673,7 @@ describe("ListExtension Enter numbering", () => {
 
     expect(result.skipped).toEqual([]);
     expect(view.state.doc.child(1).attrs).toMatchObject({
-      numPr: { kind: "reference", numId: 23, ilvl: 1 },
+      numPr: paragraphNumberingReference({ numId: 23, ilvl: 1 }),
       listMarkerTemplate: "(%2)",
       listNumFmt: "lowerLetter",
       listStartOverride: 3,

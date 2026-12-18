@@ -27,6 +27,7 @@ import { findChildByNamespaceUri, parseXmlDocument } from "../docx/xmlParser";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { expectParagraphAttrs } from "../prosemirror/attrs";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
+import { paragraphNumberingAttr } from "../prosemirror/numberingAttr";
 import { directParagraphIndentation } from "../prosemirror/paragraphIndentation";
 import { singletonManager } from "../prosemirror/schema";
 import { createEmptyDocument } from "../utils/createDocument";
@@ -307,11 +308,14 @@ test.each(LEVEL_CHANGE_CASES)(
       if (live === null)
         throw new TypeError("Level-change fixture lost its paragraph.");
       const attrs = expectParagraphAttrs(live);
-      expect(attrs.numPr).toEqual({
-        kind: "reference",
-        numId: numPr.numId,
-        ilvl: targetLevel,
-      });
+      expect(attrs.numPr).toEqual(
+        paragraphNumberingAttr(
+          paragraphNumberingReference({
+            numId: numPr.numId,
+            ilvl: targetLevel,
+          }),
+        ),
+      );
       expect(directParagraphIndentation(attrs)).toEqual(expectedDirect);
       expect(attrs.indentLeft).toBe(
         expectedDirect?.indentLeft ?? 720 * (targetLevel + 1),

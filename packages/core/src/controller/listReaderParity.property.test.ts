@@ -777,7 +777,9 @@ test("preserves template punctuation across readers for unresolved child placeho
           {
             type: "paragraph",
             paraId: "12345678",
-            formatting: { numPr: { kind: "reference", numId: 2, ilvl: 0 } },
+            formatting: {
+              numPr: paragraphNumberingReference({ numId: 2, ilvl: 0 }),
+            },
             content: [
               { type: "run", content: [{ type: "text", text: "Parent" }] },
             ],

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { paragraphNumberingFromSlots } from "@stll/docx-core/model";
+import {
+  paragraphNumberingFromSlots,
+  paragraphNumberingReference,
+} from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -1109,7 +1112,7 @@ describe("createDocx style numbering references", () => {
           {
             styleId: "NumberedHeading",
             type: "paragraph",
-            pPr: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+            pPr: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
           },
           {
             styleId: "UnnumberedHeading",

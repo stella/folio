@@ -20,6 +20,8 @@ import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -87,7 +89,7 @@ const SHAPE_BUILDERS: Record<string, () => Promise<Uint8Array>> = {
         if (heading) {
           heading.pPr = {
             ...heading.pPr,
-            numPr: { kind: "reference", numId: 7, ilvl: 0 },
+            numPr: paragraphNumberingReference({ numId: 7, ilvl: 0 }),
           };
         }
       },
@@ -340,14 +342,16 @@ const resolveNumbering = (
         materials.definedNumIds[
           ref.pick % Math.max(1, materials.definedNumIds.length)
         ];
-      return { kind: "reference", numId: numId ?? 4242, ilvl: ref.ilvl };
+      return paragraphNumberingReference({
+        numId: numId ?? 4242,
+        ilvl: ref.ilvl,
+      });
     }
     case "stale":
-      return {
-        kind: "reference",
+      return paragraphNumberingReference({
         numId: Math.max(0, ...materials.definedNumIds) + 1000,
         ilvl: ref.ilvl,
-      };
+      });
     case "levelOnly":
       return { kind: "levelOnly", ilvl: ref.ilvl };
     case "newList":
