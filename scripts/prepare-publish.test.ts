@@ -40,6 +40,7 @@ test("publish preparation maps source, asset and private exports to dist", async
           name: "@stll/fixture",
           version: "1.0.0",
           type: "module",
+          imports: { "#hyphen": "hyphen" },
           exports: {
             ".": "./src/index.ts",
             "./document-clone": "./src/documentClone.ts",
@@ -65,6 +66,7 @@ test("publish preparation maps source, asset and private exports to dist", async
       path.join(packageRoot, "package.json"),
     ).json();
 
+    expect(manifest.imports["#hyphen"]).toBe("./dist/internal/hyphen.js");
     expect(manifest.exports["./private"]).toBeNull();
     expect(manifest.exports["./document-clone"]).toEqual({
       aot: "./src/documentClone.ts",

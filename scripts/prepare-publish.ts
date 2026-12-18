@@ -141,6 +141,12 @@ for (const [subpath, target] of Object.entries(pkg.exports)) {
   };
 }
 
+// Both AOT source and emitted JS load the same lazy engine. Its licence and
+// the supported dictionaries ship in assets/hyphenation.
+if (pkg.imports?.["#hyphen"] === "hyphen") {
+  pkg.imports["#hyphen"] = "./dist/internal/hyphen.js";
+}
+
 const root = distExports["."];
 if (typeof root !== "object" || root === null) {
   panic(`${pkg.name}: exports must include a JS "." entry`);

@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import { defineConfig } from "tsdown";
 
 import { stableRelativeImportOrder } from "../../scripts/lib/stable-relative-import-order.ts";
@@ -47,6 +48,7 @@ const shared = {
   unbundle: true,
   deps: {
     neverBundle: [
+      "#hyphen",
       /^prosemirror-[a-z-]+(?:$|\/)/u,
       /^yjs(?:$|\/)/u,
       /^y-protocols(?:$|\/)/u,
@@ -68,6 +70,17 @@ const shared = {
 // Declarations come from tsrs: published unions document their members, which
 // the oxc generator would drop.
 export default defineConfig([
+  {
+    entry: {
+      "internal/hyphen": createRequire(import.meta.url).resolve("hyphen"),
+    },
+    format: ["esm"],
+    platform: "neutral",
+    minify: true,
+    deps: { onlyBundle: ["hyphen"] },
+    clean: false,
+    dts: false,
+  },
   {
     ...shared,
     dts: false,
