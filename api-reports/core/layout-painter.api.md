@@ -134,14 +134,9 @@ export type PainterOptions = {
 export const releaseDisplayPageResources: (root: Element) => void;
 
 // @public
-export type RenderContext = {
-    pageNumber: number;
-    pageNumberFormat?: import__stll_docx_core_model.NumberFormat;
-    totalPages: number;
+export type RenderContext = PageFieldContext & {
     section: "body" | "header" | "footer";
-    runningStyle?: RunningStyleContext;
     lineFields?: LineFieldText;
-    sectionPages?: number;
     contentWidth?: number;
     insideTableCell?: boolean;
     inlinePictureSizing?: "authoredExtent" | "textColumnFit";
