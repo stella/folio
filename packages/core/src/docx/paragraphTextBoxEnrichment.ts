@@ -16,7 +16,10 @@ import type {
 } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import { pixelsToEmu } from "../utils/units";
-import { groupTextContentFingerprint } from "./drawingGroupChildren";
+import {
+  groupTextBoxTextFingerprint,
+  groupTextContentFingerprint,
+} from "./drawingGroupChildren";
 import type { GroupTextBoxFrame } from "./drawingGroupChildren";
 import { groupPreviewTextBoxes } from "./groupDrawingParser";
 import type { NumberingMap } from "./numberingParser";
@@ -429,11 +432,12 @@ const groupTextBoxShape = (
     height: Math.round(frame.height),
   };
   const textBox = parseTextBoxFromShape(frame.wsp, size);
+  const txbxContent = findChildByLocalName(
+    findChildByLocalName(frame.wsp, "txbx"),
+    "txbxContent",
+  );
   const content = parseTextBoxContent(
-    findChildByLocalName(
-      findChildByLocalName(frame.wsp, "txbx"),
-      "txbxContent",
-    ),
+    txbxContent,
     parseParagraph,
     parseTable,
     styles,
@@ -489,6 +493,7 @@ const groupTextBoxShape = (
     },
     groupChild: {
       path: frame.path,
+      text: txbxContent ? groupTextBoxTextFingerprint(txbxContent) : "",
       content: groupTextContentFingerprint(content),
     },
   };

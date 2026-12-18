@@ -219,6 +219,32 @@ const fingerprint = (text: string): string => {
   return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
 };
 
+const DRAWING_GROUP = /<(?:[\w.-]+:)?wgp[\s/>]/u;
+
+/**
+ * Identity of the text a group's `w:txbxContent` holds, read from its markup
+ * alone: its text, tabs and breaks, and where each paragraph ends. A text box
+ * lifted out of a group goes back only into a group holding this text at its
+ * path, so it can never land in, or be lost to, a group it was not read from.
+ */
+export const groupTextBoxTextFingerprint = (content: XmlElement): string => {
+  let text = "";
+  const visit = (node: XmlElement, inText: boolean): void => {
+    if (node.type === "text" || node.type === "cdata") {
+      if (inText) text += String(node.text ?? node.cdata ?? "");
+      return;
+    }
+    const name = getLocalName(node.name ?? "");
+    if (name === "tab") text += "\t";
+    else if (name === "br" || name === "cr") text += "\n";
+    for (const child of node.elements ?? [])
+      visit(child, inText || name === "t" || name === "delText");
+    if (name === "p") text += "\u2029";
+  };
+  visit(content, false);
+  return fingerprint(text);
+};
+
 /** Identity of a text box's content, compared on save to tell an edit. */
 export const groupTextContentFingerprint = (content: unknown): string =>
   fingerprint(canonicalJson(content));
@@ -266,13 +292,22 @@ const textBoxContentAt = (
   );
 };
 
-/** Whether the group a drawing's captured XML carries holds a text box at `path`. */
-export const holdsGroupTextBox = (
+/** Whether a drawing's captured XML carries a DrawingML group. */
+export const carriesDrawingGroup = (rawXml: string): boolean =>
+  DRAWING_GROUP.test(rawXml);
+
+/**
+ * The fingerprint of the text the group a drawing's captured XML carries
+ * holds at each text box path, or undefined where it holds no text box.
+ */
+export const groupTextAt = (
   rawXml: string,
-): ((path: readonly number[]) => boolean) => {
+): ((path: readonly number[]) => string | undefined) => {
   const group = findGroup(parseXml(rawXml));
-  return (path) =>
-    group !== undefined && textBoxContentAt(group, path) !== undefined;
+  return (path) => {
+    const content = group && textBoxContentAt(group, path);
+    return content && groupTextBoxTextFingerprint(content);
+  };
 };
 
 /**

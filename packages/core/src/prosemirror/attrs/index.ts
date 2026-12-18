@@ -5719,7 +5719,7 @@ const optionalGradientFill = (
   });
 };
 
-/** Where a text box sits inside a DrawingML group: its element path and content fingerprint. */
+/** Where a text box sits inside a DrawingML group: its element path and two fingerprints. */
 const optionalDrawingGroupChild = (
   attrs: Record<string, unknown>,
   key: string,
@@ -5745,6 +5745,7 @@ const optionalDrawingGroupChild = (
       message: "Expected a non-empty array of indices.",
     });
   }
+  requiredString(value, "text", `${path}.text`, issues);
   requiredString(value, "content", `${path}.content`, issues);
 };
 

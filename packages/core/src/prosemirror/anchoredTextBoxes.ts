@@ -27,7 +27,8 @@ import {
 import type { Transaction } from "prosemirror-state";
 import type { Transform } from "prosemirror-transform";
 
-import { expectTextBoxAttrs } from "./attrs";
+import { carriesDrawingGroup } from "../docx/drawingGroupChildren";
+import { expectImageAttrs, expectTextBoxAttrs } from "./attrs";
 import { TEXT_BOX_ANCHOR_NODE_NAME } from "./extensions/nodes/TextBoxAnchorExtension";
 import { isBlockBoundaryNode } from "./keptRangeBoundaries";
 import { readTextBoxAnchorAttrs } from "./textBoxAnchorAttrs";
@@ -95,35 +96,76 @@ const groupTextBoxAnchorIds = ($in: ResolvedPos): Set<string> => {
 };
 
 /**
- * `position`, or, where it falls between the picture of a group drawing and
- * the anchors of the text boxes lifted out of it, the place after the last of
- * them. The picture and those anchors are one drawing, which the group's
- * markup holds whole: an edit takes all of them or none, and nothing goes
- * between them.
+ * The picture of a group drawing and the anchors of the text boxes lifted out
+ * of it, when `position` falls between the two: from the picture's start to
+ * the last anchor's end. They are one drawing, which the group's markup holds
+ * whole: an edit takes all of them or none, and nothing goes between them.
  */
-export const outsideGroupDrawing = (doc: PMNode, position: number): number => {
+const groupDrawingAround = (
+  doc: PMNode,
+  position: number,
+): { from: number; to: number } | undefined => {
   const $at = doc.resolve(position);
   const anchorId = $at.nodeAfter ? textBoxAnchorIdOf($at.nodeAfter) : undefined;
-  if (anchorId === undefined) return position;
+  if (anchorId === undefined) return undefined;
   const lifted = groupTextBoxAnchorIds($at);
   const isLifted = (node: PMNode | null): node is PMNode => {
     const id = node ? textBoxAnchorIdOf(node) : undefined;
     return id !== undefined && lifted.has(id);
   };
   const { parent } = $at;
+  let from = position;
   let first = $at.index();
-  while (isLifted(parent.maybeChild(first - 1))) first -= 1;
+  for (;;) {
+    const before = parent.maybeChild(first - 1);
+    if (!isLifted(before)) break;
+    from -= before.nodeSize;
+    first -= 1;
+  }
+  const picture = parent.maybeChild(first - 1);
+  const markup =
+    picture?.type.name === "image"
+      ? expectImageAttrs(picture)._docxRawXml
+      : undefined;
   if (
+    picture === null ||
     !lifted.has(anchorId) ||
-    parent.maybeChild(first - 1)?.type.name !== "image"
+    markup === undefined ||
+    !carriesDrawingGroup(markup)
   )
-    return position;
-  let end = position;
+    return undefined;
+  let to = position;
   for (let index = $at.index(); ; index += 1) {
     const node = parent.maybeChild(index);
-    if (!isLifted(node)) return end;
-    end += node.nodeSize;
+    if (!isLifted(node)) return { from: from - picture.nodeSize, to };
+    to += node.nodeSize;
   }
+};
+
+/**
+ * `position`, or, where it falls between the picture of a group drawing and
+ * the anchors of its text boxes, the place after the last of them.
+ */
+export const outsideGroupDrawing = (doc: PMNode, position: number): number =>
+  groupDrawingAround(doc, position)?.to ?? position;
+
+/**
+ * The range an edit of `from` to `to` takes: an empty one moved past the group
+ * drawing it falls in, and an edge of any other falling in one widened to take
+ * the whole drawing.
+ */
+export const rangeAcrossGroupDrawings = (
+  doc: PMNode,
+  { from, to }: { from: number; to: number },
+): { from: number; to: number } => {
+  if (from === to) {
+    const at = outsideGroupDrawing(doc, from);
+    return { from: at, to: at };
+  }
+  return {
+    from: groupDrawingAround(doc, from)?.from ?? from,
+    to: outsideGroupDrawing(doc, to),
+  };
 };
 
 /**

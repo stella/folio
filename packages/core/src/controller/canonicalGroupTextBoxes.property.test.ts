@@ -1,11 +1,12 @@
 /**
  * The text boxes of a shape group are in the group's markup and are lifted out
- * of it to be edited. Whatever a gesture does to the group, a save writes each
- * of its text boxes once, inside it, or none with the group gone.
+ * of it to be edited. Whatever a gesture does to a group, beside another group
+ * or not, a save writes each group's text boxes once, inside it, or none with
+ * the group gone.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
-import type { Node as ProseNode } from "prosemirror-model";
+import { type Node as ProseNode, Slice } from "prosemirror-model";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -20,6 +21,7 @@ import {
   type CanonicalCommit,
   type CanonicalSession,
   createCanonicalSession,
+  deletionRange,
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
 import { serializeCanonicalSave } from "../docx/canonicalSave";
@@ -28,7 +30,12 @@ import { parseDocx } from "../docx/parser";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
 import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
-import { canonicalCopy, prepareCanonicalPaste } from "./canonicalClipboard";
+import {
+  type CanonicalCopy,
+  canonicalCopy,
+  canonicalCopyContent,
+  prepareCanonicalPaste,
+} from "./canonicalClipboard";
 import {
   readClipboardPackageParts,
   sliceKeptMarkup,
@@ -84,8 +91,14 @@ const groupXml = ({ id, texts, nested, picture }: GroupCase): string => {
   return `<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="7" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>500000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>250000</wp:posOffset></wp:positionV><wp:extent cx="2000000" cy="1000000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="Group"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="${GROUP}"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="1000000"/><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></wpg:grpSpPr>${boxes.join("")}</wpg:wgp></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
 };
 
-/** "One", the group and "two" in one paragraph, then "Tail". */
-const packageWith = async (group: GroupCase): Promise<Document> => {
+/**
+ * "One", the group, "two", the other group if any and "three" in one
+ * paragraph, then "Tail".
+ */
+const packageWith = async (
+  group: GroupCase,
+  other: GroupCase | null,
+): Promise<Document> => {
   const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
@@ -100,15 +113,20 @@ const packageWith = async (group: GroupCase): Promise<Document> => {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE}/relationships"><Relationship Id="rIdImage" Type="${OFFICE}/image" Target="media/dot.png"/></Relationships>`,
   );
   zip.set("word/media/dot.png", PNG);
+  const second =
+    other === null
+      ? ""
+      : `<w:r>${groupXml({ ...other, id: other.id + 10 })}</w:r><w:r><w:t>three</w:t></w:r>`;
   zip.set(
     "word/document.xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ROOT_NAMESPACES}><w:body><w:p w14:paraId="10000001"><w:r><w:t>One</w:t></w:r><w:r>${groupXml(group)}</w:r><w:r><w:t>two</w:t></w:r></w:p><w:p w14:paraId="10000002"><w:r><w:t>Tail</w:t></w:r></w:p></w:body></w:document>`,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ROOT_NAMESPACES}><w:body><w:p w14:paraId="10000001"><w:r><w:t>One</w:t></w:r><w:r>${groupXml(group)}</w:r><w:r><w:t>two</w:t></w:r>${second}</w:p><w:p w14:paraId="10000002"><w:r><w:t>Tail</w:t></w:r></w:p></w:body></w:document>`,
   );
   return parseDocx((await zip.generate()).buffer, { preloadFonts: false });
 };
 
-/** Write `text` into every lifted text box of `document`, as an edit does. */
-const editTextBoxes = (document: Document, text: string): void => {
+/** Mark the text of every lifted text box of `document` edited, as typing does. */
+const EDITED = "*";
+const editTextBoxes = (document: Document): void => {
   for (const block of document.package.document.content) {
     if (block.type !== "paragraph") continue;
     visitParagraphRuns(block, (run) => {
@@ -116,9 +134,10 @@ const editTextBoxes = (document: Document, text: string): void => {
         if (item.type !== "shape") continue;
         for (const inner of item.shape.textBody?.content ?? [])
           if (inner.type === "paragraph")
-            inner.content = [
-              { type: "run", content: [{ type: "text", text }] },
-            ];
+            for (const piece of inner.content)
+              if (piece.type === "run")
+                for (const text of piece.content)
+                  if (text.type === "text") text.text += EDITED;
       }
     });
   }
@@ -134,24 +153,44 @@ const savedXml = async (session: CanonicalSession): Promise<string> => {
   return (await zip.entry("word/document.xml")?.text()) ?? "";
 };
 
-/** The text boxes of each drawing `xml` holds, in order. */
-const drawingTextBoxes = (xml: string): string[][] =>
-  [...xml.matchAll(/<w:drawing>.*?<\/w:drawing>/gsu)].map(([drawing]) =>
-    [...drawing.matchAll(/<w:txbxContent>.*?<w:t[^>]*>([^<]*)<\/w:t>/gsu)].map(
-      ([, text]) => text ?? "",
-    ),
-  );
+/** The text boxes of each drawing `xml` holds, the drawings in any order. */
+const drawingTextBoxes = (xml: string): string[] =>
+  [...xml.matchAll(/<w:drawing>.*?<\/w:drawing>/gsu)]
+    .map(([drawing]) =>
+      [...drawing.matchAll(/<w:txbxContent>.*?<w:t[^>]*>([^<]*)<\/w:t>/gsu)]
+        .map(([, text]) => text ?? "")
+        .join("|"),
+    )
+    .toSorted();
+
+const positionsOf = (
+  doc: ProseNode,
+  matches: (node: ProseNode) => boolean,
+): number[] => {
+  const found: number[] = [];
+  doc.descendants((node, position) => {
+    if (matches(node)) found.push(position);
+  });
+  return found;
+};
 
 const positionOf = (
   doc: ProseNode,
   matches: (node: ProseNode) => boolean,
 ): number => {
-  let found = -1;
-  doc.descendants((node, position) => {
-    if (found < 0 && matches(node)) found = position;
-  });
-  if (found < 0) throw new TypeError("The document lacks the node.");
+  const [found] = positionsOf(doc, matches);
+  if (found === undefined) throw new TypeError("The document lacks the node.");
   return found;
+};
+
+const isImage = ({ type }: ProseNode) => type.name === "image";
+
+/** Where the caret stands right after the picture at `image` and its anchors. */
+const afterAnchors = (doc: ProseNode, image: number): number => {
+  let position = image + 1;
+  while (doc.resolve(position).nodeAfter?.type.name === "textBoxAnchor")
+    position += 1;
+  return position;
 };
 
 const group: fc.Arbitrary<GroupCase> = fc.record({
@@ -163,27 +202,33 @@ const group: fc.Arbitrary<GroupCase> = fc.record({
   nested: fc.boolean(),
   picture: fc.boolean(),
 });
+
 type Outcome = "editing" | "pending" | "accept" | "reject";
-/** The groups a save writes after a gesture, by how its suggestions stand. */
+/** The copies of a group a save writes after a gesture, by how its suggestions stand. */
 type Groups = Record<Outcome, number>;
 const PLACED = { editing: 2, pending: 2, accept: 2, reject: 1 } as const;
 const MOVED = { editing: 1, pending: 2, accept: 1, reject: 1 } as const;
-/** Gestures whose copy comes from another document; the rest stay in one. */
+const DELETED = { editing: 0, pending: 1, accept: 0, reject: 1 } as const;
+const KEPT = { editing: 1, pending: 1, accept: 1, reject: 1 } as const;
+/**
+ * What each gesture does to the first group, or, for a paragraph, to both.
+ * `copyDrawingAcross` and `pasteParagraph` copy from another document.
+ */
 const GESTURES = [
-  { name: "copyDrawing", groups: PLACED },
-  { name: "copyParagraph", groups: PLACED },
-  { name: "pasteParagraph", groups: PLACED },
-  { name: "moveDrawing", groups: MOVED },
-  { name: "cutDrawing", groups: MOVED },
-  {
-    name: "deleteDrawing",
-    groups: { editing: 0, pending: 1, accept: 0, reject: 1 },
-  },
-  {
-    name: "splitAfterDrawing",
-    groups: { editing: 1, pending: 1, accept: 1, reject: 1 },
-  },
-] as const satisfies readonly { name: string; groups: Groups }[];
+  { name: "copyDrawing", takes: "drawing", groups: PLACED },
+  { name: "copyDrawingAcross", takes: "drawing", groups: PLACED },
+  { name: "copyParagraph", takes: "paragraph", groups: PLACED },
+  { name: "pasteParagraph", takes: "paragraph", groups: PLACED },
+  { name: "moveDrawing", takes: "drawing", groups: MOVED },
+  { name: "cutDrawing", takes: "drawing", groups: MOVED },
+  { name: "deleteForward", takes: "drawing", groups: DELETED },
+  { name: "deleteBackward", takes: "drawing", groups: DELETED },
+  { name: "splitAfterDrawing", takes: "drawing", groups: KEPT },
+] as const satisfies readonly {
+  name: string;
+  takes: "drawing" | "paragraph";
+  groups: Groups;
+}[];
 type GestureName = (typeof GESTURES)[number]["name"];
 
 const publish = (
@@ -195,38 +240,83 @@ const publish = (
 
 type Performed = { state: EditorState; commits: number };
 
+/** Paste what `copy` took from `from` into `session` at `target`. */
+const pasteCopy = async ({
+  session,
+  state,
+  copy,
+  from,
+  target,
+}: {
+  session: CanonicalSession;
+  state: EditorState;
+  copy: CanonicalCopy;
+  from: Document;
+  target: number;
+}): Promise<EditorState> => {
+  const sourceParts = await readClipboardPackageParts({
+    document: from,
+    markup: sliceKeptMarkup(new Slice(canonicalCopyContent(copy), 0, 0)),
+  });
+  const commit = prepareCanonicalPaste({
+    session,
+    state,
+    slice: copy.slice,
+    pasteTarget: target,
+    sourceDocument: from,
+    sourceCopy: copy,
+    ...(sourceParts === undefined ? {} : { sourceParts }),
+  }).unwrap();
+  expect(commit.warnings).toEqual([]);
+  return publish(session, state, commit);
+};
+
 /** Publish the gesture's edits, each on what the one before left. */
 const perform = async ({
   name,
   session,
   state,
   copiedFrom,
-  place,
+  beside,
 }: {
   name: GestureName;
   session: CanonicalSession;
   state: EditorState;
   copiedFrom: Document;
-  place: "tail" | "beside the group";
+  /** Paste right after the last group's picture, ahead of its anchors. */
+  beside: boolean;
 }): Promise<Performed> => {
   const { doc } = state;
-  const image = positionOf(doc, ({ type }) => type.name === "image");
+  const [image = -1] = positionsOf(doc, isImage);
   const tailOf = (current: ProseNode) =>
     positionOf(current, ({ text }) => text === "Tail") + 2;
+  const besideOrTail = (current: ProseNode) => {
+    const last = positionsOf(current, isImage).at(-1);
+    return beside && last !== undefined ? last + 1 : tailOf(current);
+  };
   const drawing = NodeSelection.create(doc, image);
   switch (name) {
-    case "deleteDrawing": {
-      // The picture alone, as a key press on it takes it.
-      const selected = state.apply(state.tr.setSelection(drawing));
+    case "deleteForward":
+    case "deleteBackward": {
+      // A key press beside the picture, as the editor reads it.
+      const direction = name === "deleteForward" ? "forward" : "backward";
+      const caret = state.apply(
+        state.tr.setSelection(
+          TextSelection.create(
+            doc,
+            direction === "forward" ? image : afterAnchors(doc, image),
+          ),
+        ),
+      );
+      const range = deletionRange(caret, direction).unwrap();
       const commit = session
-        .prepareReplace(selected, {
-          from: image,
-          to: image + 1,
+        .prepareReplace(caret, {
+          ...range,
           text: "",
-          semantic: "deleteForward",
+          semantic: name,
         })
         .unwrap();
-      return { state: publish(session, selected, commit), commits: 1 };
+      return { state: publish(session, caret, commit), commits: 1 };
     }
     case "splitAfterDrawing": {
       const caret = state.apply(
@@ -238,7 +328,7 @@ const perform = async ({
     case "cutDrawing": {
       const selected = state.apply(state.tr.setSelection(drawing));
       const copy = canonicalCopy(selected);
-      const sourceDocument = readModel(session.document);
+      const from = readModel(session.document);
       const cut = publish(
         session,
         selected,
@@ -246,18 +336,51 @@ const perform = async ({
           .prepareReplace(selected, { from: image, to: image + 1, text: "" })
           .unwrap(),
       );
-      const commit = prepareCanonicalPaste({
-        session,
-        state: cut,
-        slice: copy.slice,
-        pasteTarget: tailOf(cut.doc),
-        sourceDocument,
-        sourceCopy: copy,
-      }).unwrap();
-      expect(commit.warnings).toEqual([]);
-      return { state: publish(session, cut, commit), commits: 2 };
+      return {
+        state: await pasteCopy({
+          session,
+          state: cut,
+          copy,
+          from,
+          target: besideOrTail(cut.doc),
+        }),
+        commits: 2,
+      };
     }
-    case "copyDrawing":
+    case "copyDrawing": {
+      const copy = canonicalCopy(state.apply(state.tr.setSelection(drawing)));
+      return {
+        state: await pasteCopy({
+          session,
+          state,
+          copy,
+          from: readModel(session.document),
+          target: beside ? image + 1 : tailOf(doc),
+        }),
+        commits: 1,
+      };
+    }
+    case "copyDrawingAcross": {
+      const other = createCanonicalSession(copiedFrom).unwrap();
+      const shown = EditorState.create({ doc: other.projection.doc });
+      const copy = canonicalCopy(
+        shown.apply(
+          shown.tr.setSelection(
+            NodeSelection.create(shown.doc, positionOf(shown.doc, isImage)),
+          ),
+        ),
+      );
+      return {
+        state: await pasteCopy({
+          session,
+          state,
+          copy,
+          from: readModel(other.document),
+          target: besideOrTail(doc),
+        }),
+        commits: 1,
+      };
+    }
     case "copyParagraph":
     case "pasteParagraph":
     case "moveDrawing": {
@@ -265,25 +388,21 @@ const perform = async ({
         name === "pasteParagraph"
           ? createCanonicalSession(copiedFrom).unwrap().projection.doc
           : doc;
-      // Right after the drawing is ahead of its text boxes' anchors.
-      const target =
-        place === "tail" || name !== "copyDrawing" ? tailOf(doc) : image + 1;
       const range =
-        name === "copyDrawing" || name === "moveDrawing"
+        name === "moveDrawing"
           ? { from: image, to: image + 1 }
           : {
               from: 0,
               to: positionOf(copied, ({ text }) => text === "Tail") - 1,
             };
-      const copy =
-        name === "copyDrawing"
-          ? canonicalCopy(state.apply(state.tr.setSelection(drawing)))
-          : undefined;
-      const slice = copy?.slice ?? copied.slice(range.from, range.to);
+      const slice = copied.slice(range.from, range.to);
       const sourceParts = await readClipboardPackageParts({
         document: copiedFrom,
         markup: sliceKeptMarkup(slice),
       });
+      // A move ahead of the anchors of the group it leaves: the drop lands
+      // after them, past the moved group itself.
+      const target = besideOrTail(doc);
       const commit = prepareCanonicalPaste({
         session,
         state,
@@ -296,7 +415,6 @@ const perform = async ({
               sourceDocument: readModel(
                 name === "pasteParagraph" ? copiedFrom : session.document,
               ),
-              ...(copy === undefined ? {} : { sourceCopy: copy }),
               ...(sourceParts === undefined ? {} : { sourceParts }),
             }),
       }).unwrap();
@@ -312,22 +430,26 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
   await assertProperty(
     fc.asyncProperty(
       group,
+      fc.option(group, { nil: null }),
       fc.constantFrom(...GESTURES),
       fc.constantFrom("editing" as const, "accept" as const, "reject" as const),
-      fc.constantFrom("tail" as const, "beside the group" as const),
       fc.boolean(),
-      async (generated, gesture, outcome, place, edited) => {
+      fc.boolean(),
+      async (generated, other, gesture, outcome, beside, edited) => {
         const { name } = gesture;
-        const source = await packageWith(generated);
+        // A move onto its own group lands where it was: give it another.
+        if (name === "moveDrawing" && beside && other === null) return;
+        const source = await packageWith(generated, other);
         const copiedFrom =
-          name === "pasteParagraph" ? await packageWith(generated) : source;
-        const texts = edited
-          ? generated.texts.map(() => "Edited")
-          : [...generated.texts];
+          name === "pasteParagraph" || name === "copyDrawingAcross"
+            ? await packageWith(generated, other)
+            : source;
         if (edited) {
-          editTextBoxes(source, "Edited");
-          if (copiedFrom !== source) editTextBoxes(copiedFrom, "Edited");
+          editTextBoxes(source);
+          if (copiedFrom !== source) editTextBoxes(copiedFrom);
         }
+        const textsOf = ({ texts }: GroupCase) =>
+          texts.map((text) => (edited ? `${text}${EDITED}` : text)).join("|");
         const session = createCanonicalSession(source).unwrap();
         session.setMode(
           outcome === "editing"
@@ -340,13 +462,28 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
           session,
           state: EditorState.create({ doc: session.projection.doc }),
           copiedFrom,
-          place,
+          beside,
         });
         let { state } = performed;
-        const groups = (count: number) =>
-          Array.from({ length: count }, () => texts);
+        const expected = (stands: Outcome) =>
+          [
+            ...Array.from({ length: gesture.groups[stands] }, () =>
+              textsOf(generated),
+            ),
+            ...(other === null
+              ? []
+              : Array.from(
+                  {
+                    length:
+                      gesture.takes === "paragraph"
+                        ? gesture.groups[stands]
+                        : 1,
+                  },
+                  () => textsOf(other),
+                )),
+          ].toSorted();
         expect(drawingTextBoxes(await savedXml(session))).toEqual(
-          groups(gesture.groups[outcome === "editing" ? "editing" : "pending"]),
+          expected(outcome === "editing" ? "editing" : "pending"),
         );
         if (outcome !== "editing") {
           const resolved = createCanonicalSession(
@@ -366,7 +503,7 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
               .unwrap(),
           }).unwrap();
           expect(drawingTextBoxes(await savedXml(resolved))).toEqual(
-            groups(gesture.groups[outcome]),
+            expected(outcome),
           );
         }
         for (let undo = 0; undo < performed.commits; undo += 1)
@@ -375,7 +512,7 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
       },
     ),
     {
-      numRuns: 80,
+      numRuns: 100,
       id: "a group is saved with each of its text boxes once, inside it, whatever is done to it",
     },
   );

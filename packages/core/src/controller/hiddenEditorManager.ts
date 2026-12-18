@@ -3,7 +3,7 @@ import {
   DOMParser as PMDOMParser,
   DOMSerializer,
   type ResolvedPos,
-  type Slice,
+  Slice,
 } from "prosemirror-model";
 import type {
   Command,
@@ -160,6 +160,7 @@ import {
 import {
   type CanonicalCopy,
   canonicalCopy,
+  canonicalCopyContent,
   type CanonicalPasteCommit,
   type CanonicalPasteError,
   type CanonicalPasteWarning,
@@ -1093,7 +1094,8 @@ export const createHiddenEditorManager = (
     { content, html, token }: WrittenCopy,
     story: OpStory = OP_STORIES.MAIN,
   ) => {
-    const { slice } = content;
+    // The text boxes the copy takes along name parts as its content does.
+    const held = new Slice(canonicalCopyContent(content), 0, 0);
     const copy: Extract<ClipboardCopy, { type: "copied" }> = {
       type: "copied",
       document,
@@ -1103,8 +1105,8 @@ export const createHiddenEditorManager = (
       token,
     };
     clipboardCopy = copy;
-    const markup = sliceKeptMarkup(slice);
-    const annotationMarkup = sliceAnnotationMarkup(slice, document);
+    const markup = sliceKeptMarkup(held);
+    const annotationMarkup = sliceAnnotationMarkup(held, document);
     if (markup.length === 0 && annotationMarkup.size === 0) return;
     copy.reading = readClipboardPackageParts({
       document,

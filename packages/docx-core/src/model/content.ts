@@ -1276,10 +1276,10 @@ export type ShapeTextBody = WritableRecord & {
  * Where a text box sits inside a DrawingML group (`wpg:wgp`; nested levels are
  * `wpg:grpSp`).
  *
- * The group itself is carried by the authored XML of the nearest group drawing
- * before the text box in its paragraph, so a text box read out of it is a
- * projection of one `wps:wsp` in that XML rather than a drawing of its own: a
- * writer puts the text back into the group and writes no second drawing for it.
+ * The group itself is carried by the authored XML of a group drawing before the
+ * text box in its paragraph, so a text box read out of it is a projection of
+ * one `wps:wsp` in that XML rather than a drawing of its own: a writer puts the
+ * text back into the group and writes no second drawing for it.
  */
 export type DrawingGroupChild = WritableRecord & {
   /**
@@ -1287,6 +1287,11 @@ export type DrawingGroupChild = WritableRecord & {
    * passing through any nested `wpg:grpSp`.
    */
   path: number[];
+  /**
+   * Fingerprint of the text the group's XML holds at `path`, as read. Only a
+   * group whose XML still holds it there takes the text box back.
+   */
+  text: string;
   /** Fingerprint of the text content as read; a match means it is unedited. */
   content: string;
 };

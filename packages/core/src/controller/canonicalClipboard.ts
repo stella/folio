@@ -63,7 +63,10 @@ import {
   selectAlternateContentBranch,
   type XmlElement,
 } from "../docx/xmlParser";
-import { outsideGroupDrawing } from "../prosemirror/anchoredTextBoxes";
+import {
+  outsideGroupDrawing,
+  rangeAcrossGroupDrawings,
+} from "../prosemirror/anchoredTextBoxes";
 import { expectTextBoxAttrs } from "../prosemirror/attrs";
 import { canonicalSelectionRange } from "../prosemirror/canonicalSelectionRange";
 import { proseDocToBlocks } from "../prosemirror/conversion/fromProseDoc";
@@ -914,22 +917,8 @@ const rangeHoldings = (
   return { relationshipIds, markup };
 };
 
-/** The text box each `textBoxAnchor` id of `doc` stands for. */
-const textBoxesByAnchor = (doc: ProseNode): ReadonlyMap<string, ProseNode> => {
-  const boxes = new Map<string, ProseNode>();
-  doc.descendants((node) => {
-    if (node.type.name !== "textBox") return;
-    const anchorId = expectTextBoxAttrs(node)._docxAnchorId;
-    if (anchorId !== undefined) boxes.set(anchorId, node);
-  });
-  return boxes;
-};
-
-/** The text boxes of `boxes` whose anchors `slice` holds, but not the boxes. */
-const textBoxesLeftOut = (
-  boxes: ReadonlyMap<string, ProseNode>,
-  slice: Slice,
-): Map<string, ProseNode> => {
+/** The anchor ids `slice` holds without the text boxes they stand for. */
+const anchorsLeftBare = (slice: Slice): Set<string> => {
   const anchors = new Set<string>();
   const held = new Set<string | undefined>();
   slice.content.descendants((node) => {
@@ -938,12 +927,30 @@ const textBoxesLeftOut = (
     else if (node.type.name === "textBox")
       held.add(expectTextBoxAttrs(node)._docxAnchorId);
   });
-  const left = new Map<string, ProseNode>();
-  for (const anchorId of anchors) {
-    const box = boxes.get(anchorId);
-    if (box !== undefined && !held.has(anchorId)) left.set(anchorId, box);
-  }
-  return left;
+  for (const anchorId of held)
+    if (anchorId !== undefined) anchors.delete(anchorId);
+  return anchors;
+};
+
+/**
+ * The text boxes of `doc` whose anchors `slice` holds without them. Only a
+ * slice holding such anchors walks the document.
+ */
+const textBoxesLeftOut = (
+  doc: ProseNode,
+  slice: Slice,
+): Map<string, ProseNode> => {
+  const boxes = new Map<string, ProseNode>();
+  const anchors = anchorsLeftBare(slice);
+  if (anchors.size === 0) return boxes;
+  doc.descendants((node) => {
+    if (node.type.name !== "textBox") return !node.isTextblock;
+    const anchorId = expectTextBoxAttrs(node)._docxAnchorId;
+    if (anchorId !== undefined && anchors.has(anchorId))
+      boxes.set(anchorId, node);
+    return false;
+  });
+  return boxes;
 };
 
 /**
@@ -961,17 +968,23 @@ export const canonicalCopy = ({
   doc,
   selection,
 }: Pick<EditorState, "doc" | "selection">): CanonicalCopy => {
-  const from = outsideGroupDrawing(doc, selection.from);
-  const to = outsideGroupDrawing(doc, selection.to);
+  const { from, to } = rangeAcrossGroupDrawings(doc, selection);
   const slice =
     from === selection.from && to === selection.to
       ? selection.content()
       : doc.slice(from, to, true);
-  const textBoxes = textBoxesLeftOut(textBoxesByAnchor(doc), slice);
+  const textBoxes = textBoxesLeftOut(doc, slice);
   for (const [anchorId, box] of textBoxes)
     if (!expectTextBoxAttrs(box)._docxGroupChild) textBoxes.delete(anchorId);
   return { slice, textBoxes };
 };
+
+/** Everything `copy` holds: its content, then the text boxes it takes along. */
+export const canonicalCopyContent = ({
+  slice,
+  textBoxes,
+}: CanonicalCopy): Fragment =>
+  slice.content.append(Fragment.from([...textBoxes.values()]));
 
 /** A picture's data URL a paste imports: its image type and base64 payload. */
 const CLIPBOARD_IMAGE_DATA_URL =
@@ -1263,10 +1276,7 @@ export const prepareCanonicalPaste = ({
   const moveSource =
     dragged === undefined
       ? undefined
-      : {
-          from: outsideGroupDrawing(state.doc, dragged.from),
-          to: outsideGroupDrawing(state.doc, dragged.to),
-        };
+      : rangeAcrossGroupDrawings(state.doc, dragged);
   // The session's own document, read to build the paste's operations.
   const destination = readModel(session.document);
   const samePackage = isSamePackage(sourceDocument, destination);
@@ -1278,12 +1288,6 @@ export const prepareCanonicalPaste = ({
     copied = state.doc.slice(moveSource.from, moveSource.to);
   else if (samePackage && sourceCopy !== undefined)
     copied = withCopiedPictures({ pasted: received, copied: sourceCopy.slice });
-  // The text boxes a moved or copied drawing takes along. A copy from
-  // another package reads them from the drawing's markup.
-  let textBoxes: ReadonlyMap<string, ProseNode> = new Map();
-  if (moveTarget !== undefined) textBoxes = textBoxesByAnchor(state.doc);
-  else if (samePackage && sourceCopy !== undefined)
-    textBoxes = sourceCopy.textBoxes;
   if (copied.content.size === 0)
     return Result.err(
       new CanonicalSessionError({
@@ -1303,6 +1307,17 @@ export const prepareCanonicalPaste = ({
   const slice = withClosedTableEdges(withOpenContainersUnwrapped(closed));
   if (slice === undefined)
     return refuse("The clipboard table holds no cells.", INVALID_CLIPBOARD);
+  // The text boxes a moved or copied group drawing takes along, with the
+  // edits made in them.
+  const textBoxes = new Map<string, ProseNode>();
+  if (moveTarget !== undefined)
+    for (const [anchorId, box] of textBoxesLeftOut(state.doc, slice))
+      textBoxes.set(anchorId, box);
+  else if (sourceCopy !== undefined)
+    for (const anchorId of anchorsLeftBare(slice)) {
+      const box = sourceCopy.textBoxes.get(anchorId);
+      if (box !== undefined) textBoxes.set(anchorId, box);
+    }
   if (slice.openStart > 1 || slice.openEnd > 1)
     return refuse(
       "Clipboard tables and nested block containers require canonical table editing.",
@@ -1335,9 +1350,7 @@ export const prepareCanonicalPaste = ({
       proseDocToBlocks(
         state.schema.topNodeType.create(
           null,
-          importedSlice.content.append(
-            Fragment.from([...textBoxesLeftOut(textBoxes, slice).values()]),
-          ),
+          importedSlice.content.append(Fragment.from([...textBoxes.values()])),
         ),
         [],
       ),
@@ -1398,10 +1411,7 @@ export const prepareCanonicalPaste = ({
       INVALID_CLIPBOARD,
     );
   const selected = overCells ? state.selection : canonicalSelectionRange(state);
-  const selectionRange = {
-    from: outsideGroupDrawing(state.doc, selected.from),
-    to: outsideGroupDrawing(state.doc, selected.to),
-  };
+  const selectionRange = rangeAcrossGroupDrawings(state.doc, selected);
   // The projection of the story the paste lands in, which `state` shows.
   const projected = session.projectStory(story);
   if (projected.isErr()) return projected;

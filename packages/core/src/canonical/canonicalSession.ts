@@ -106,7 +106,10 @@ import {
   type CanonicalTyping,
   recordCanonicalTyping,
 } from "../internal/canonicalTyping";
-import { outsideGroupDrawing } from "../prosemirror/anchoredTextBoxes";
+import {
+  outsideGroupDrawing,
+  rangeAcrossGroupDrawings,
+} from "../prosemirror/anchoredTextBoxes";
 import {
   canonicalCellSelectionRanges,
   canonicalContentPosition,
@@ -3221,9 +3224,13 @@ class CanonicalSession {
       }
       return this.prepareIntents(state, { intents, semantic });
     }
-    const range = canonicalSelectionRange(state);
-    const inputFrom = replacesStructuralSelection ? range.from : from;
-    const inputTo = replacesStructuralSelection ? range.to : to;
+    // A group drawing's picture and text box anchors go together.
+    const { from: inputFrom, to: inputTo } = rangeAcrossGroupDrawings(
+      state.doc,
+      replacesStructuralSelection
+        ? canonicalSelectionRange(state)
+        : { from, to },
+    );
     const edges =
       inputFrom === inputTo
         ? { start: "caret" as const, end: "caret" as const }
