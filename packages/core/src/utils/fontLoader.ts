@@ -37,7 +37,7 @@ export const FONT_MAPPING: Record<string, string> = {
   // Additional common document fonts → system fallbacks
   Garamond: "serif",
   Georgia: "serif",
-  Verdana: "sans-serif",
+  Verdana: "Montserrat",
   Tahoma: "sans-serif",
   "Trebuchet MS": "sans-serif",
   "Segoe UI": "Source Sans 3",

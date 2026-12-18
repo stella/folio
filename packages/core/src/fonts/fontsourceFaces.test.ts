@@ -247,21 +247,26 @@ describe("createFontsourceFaces", () => {
     ).toEqual(["carlito", "arimo"]);
   });
 
-  test("preflight uses the named sans substitute ahead of generic fallbacks", () => {
-    const faces = createFontsourceFaces({
-      read: (pkg, file) =>
-        pkg === "source-sans-3" &&
-        file === "files/source-sans-3-latin-400-normal.woff"
-          ? encode("source")
-          : null,
+  for (const [family, bundledFamily, packageName, payload] of [
+    ["Segoe UI", "Source Sans 3", "source-sans-3", "source"],
+    ["Verdana", "Montserrat", "montserrat", "montserrat"],
+  ] as const) {
+    test(`preflight maps ${family} to ${bundledFamily} before generic fallbacks`, () => {
+      const faces = createFontsourceFaces({
+        read: (pkg, file) =>
+          pkg === packageName &&
+          file === `files/${packageName}-latin-400-normal.woff`
+            ? encode(payload)
+            : null,
+      });
+      const request = { family, bold: false, italic: false };
+      expect(faces.preflight(request)).toEqual({
+        classification: "mapped",
+        bundledFamily,
+      });
+      expect(faces.source.load(request)).toEqual([encode(payload)]);
     });
-    const request = { family: "Segoe UI", bold: false, italic: false };
-    expect(faces.preflight(request)).toEqual({
-      classification: "mapped",
-      bundledFamily: "Source Sans 3",
-    });
-    expect(faces.source.load(request)).toEqual([encode("source")]);
-  });
+  }
 
   test("preflight distinguishes authored names sharing the same binaries", () => {
     const reads: string[] = [];
@@ -269,7 +274,7 @@ describe("createFontsourceFaces", () => {
     for (const [family, classification] of [
       ["  aRiMo ", "exact"],
       ["Arial", "mapped"],
-      ["Verdana", "fallback"],
+      ["Tahoma", "fallback"],
       ["sans-serif", "fallback"],
       ["Unregistered Sans Face", "fallback"],
     ] as const) {
