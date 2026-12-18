@@ -12,7 +12,7 @@ const parseRPr = (xml: string): XmlElement => {
   const parsed = parseXml(
     `<w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${xml}</w:rPr>`,
   );
-  const rPr = parsed.elements.at(0);
+  const rPr = parsed.elements?.at(0);
   if (!rPr || rPr.type !== "element") {
     throw new Error("Expected run properties element");
   }

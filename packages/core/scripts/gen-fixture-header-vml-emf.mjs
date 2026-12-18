@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { deflateSync } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 
 /**
  * Generate src/docx/__fixtures__/header-vml-emf.docx — a clean-room fixture for the
@@ -24,19 +24,6 @@ import { ZipArchive } from "@stll/docx-core/zip";
 // ---------------------------------------------------------------------------
 // 1. Build a tiny PNG (96×80 solid teal) without external assets.
 // ---------------------------------------------------------------------------
-function crc32(buf) {
-  let c;
-  const table = [];
-  for (let n = 0; n < 256; n++) {
-    c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c >>> 0;
-  }
-  let crc = 0xffffffff;
-  for (let i = 0; i < buf.length; i++)
-    crc = table[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
 function chunk(type, data) {
   const len = Buffer.alloc(4);
   len.writeUInt32BE(data.length);

@@ -1,10 +1,11 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { validateDocumentModel, validateDocxPackage } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { createStellaStyleDocumentPreset } from "../../style-sets/stellaStyle";
-import type { HeaderFooter } from "../../types/document";
+import type { Document, HeaderFooter } from "../../types/document";
 import { createEmptyDocument } from "../../utils/createDocument";
 import { parseDocx } from "../parser";
 import { RELATIONSHIP_TYPES } from "../relsParser";
@@ -24,6 +25,10 @@ import {
 } from "./build";
 
 const LINK = "https://example.test/source";
+
+const finalSectionPropertiesOf = (document: Document) =>
+  document.package.document.finalSectionProperties ??
+  panic("The fixture document states its final section properties.");
 
 const zipText = async (
   buffer: ArrayBuffer,
@@ -160,7 +165,7 @@ describe("hyperlink relationships outside the main body", () => {
         },
       ],
     ]);
-    doc.package.document.finalSectionProperties.footerReferences = [
+    finalSectionPropertiesOf(doc).footerReferences = [
       { type: "default", rId: footerRId },
     ];
 
@@ -193,7 +198,7 @@ describe("from-scratch header materialisation", () => {
         },
       ],
     ]);
-    doc.package.document.finalSectionProperties.headerReferences = [
+    finalSectionPropertiesOf(doc).headerReferences = [
       { type: "default", rId: headerRId },
     ];
 
@@ -214,7 +219,7 @@ describe("from-scratch header materialisation", () => {
     const header = [...(parsed.package.headers?.values() ?? [])].at(0);
     expect(header?.content.at(0)?.type).toBe("paragraph");
     expect(
-      parsed.package.document.finalSectionProperties.headerReferences,
+      parsed.package.document.finalSectionProperties?.headerReferences,
     ).toHaveLength(1);
   });
 });

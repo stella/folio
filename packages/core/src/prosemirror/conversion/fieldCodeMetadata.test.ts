@@ -8,6 +8,7 @@ import {
   Slice,
 } from "prosemirror-model";
 
+import { requireNodeType } from "../../../../../test/schemaTypes";
 import type { ComplexField, Document } from "../../types/document";
 import { readFieldAttrs } from "../attrs";
 import { schema } from "../schema";
@@ -82,7 +83,7 @@ const findComplexField = (document: Document) => {
 
 describe("complex field code metadata", () => {
   test("rejects retained code runs on a simple field", () => {
-    const field = schema.nodes["field"].create({
+    const field = requireNodeType(schema, "field").create({
       fieldType: "REF",
       instruction: " REF target \\h",
       displayText: "Target",
@@ -160,7 +161,7 @@ describe("complex field code metadata", () => {
     if (fieldPosition === undefined || !fieldNode)
       throw new Error("Expected ProseMirror field");
 
-    const editedField = schema.nodes["field"].create(
+    const editedField = requireNodeType(schema, "field").create(
       { ...fieldNode.attrs, instruction: " REF other \\h" },
       null,
       fieldNode.marks,

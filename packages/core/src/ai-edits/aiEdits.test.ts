@@ -6,6 +6,7 @@ import { TableMap } from "prosemirror-tables";
 import { ReplaceStep } from "prosemirror-transform";
 
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
+import { requireMarkType, requireNodeType } from "../../../../test/schemaTypes";
 import {
   applyFolioAIEditOperations,
   previewFolioAIEditOperationsWithResult,
@@ -95,7 +96,7 @@ const schema = new Schema({
         plainText: { default: "" },
       },
     },
-    bookmarkBoundary: editorSchema.nodes["bookmarkBoundary"].spec,
+    bookmarkBoundary: requireNodeType(editorSchema, "bookmarkBoundary").spec,
     table: {
       content: "tableRow+",
       group: "block",
@@ -266,8 +267,8 @@ type PreexistingRun = string | ["ins" | "del", string, number?]; // [kind, text,
 const makeTrackedDoc = (
   runs: PreexistingRun[],
 ): { state: EditorState; doc: ReturnType<typeof schema.node> } => {
-  const insertionType = schema.marks["insertion"];
-  const deletionType = schema.marks["deletion"];
+  const insertionType = requireMarkType(schema, "insertion");
+  const deletionType = requireMarkType(schema, "deletion");
   const date = "2026-01-01T00:00:00.000Z";
   const textNodes = runs.flatMap((run) => {
     if (typeof run === "string") {
@@ -781,7 +782,7 @@ describe("Folio AI edit operations", () => {
   });
 
   test("omits a pending deletion from clean topology while retaining its mutation boundary", () => {
-    const deletion = schema.marks["deletion"].create({
+    const deletion = requireMarkType(schema, "deletion").create({
       revisionId: 44,
       author: "Reviewer",
       date: "2026-09-09T00:00:00.000Z",
@@ -1040,11 +1041,11 @@ describe("Folio AI edit operations", () => {
   });
 
   test("captures formatted preview runs in the AI-facing block snapshot", () => {
-    const boldType = schema.marks["bold"];
-    const italicType = schema.marks["italic"];
-    const fontSizeType = schema.marks["fontSize"];
-    const fontFamilyType = schema.marks["fontFamily"];
-    const underlineType = schema.marks["underline"];
+    const boldType = requireMarkType(schema, "bold");
+    const italicType = requireMarkType(schema, "italic");
+    const fontSizeType = requireMarkType(schema, "fontSize");
+    const fontFamilyType = requireMarkType(schema, "fontFamily");
+    const underlineType = requireMarkType(schema, "underline");
     const state = EditorState.create({
       schema,
       doc: schema.node("doc", null, [
@@ -1089,8 +1090,8 @@ describe("Folio AI edit operations", () => {
   });
 
   test("distinguishes inherited formatting from direct run formatting", () => {
-    const fontSizeType = schema.marks["fontSize"];
-    const fontFamilyType = schema.marks["fontFamily"];
+    const fontSizeType = requireMarkType(schema, "fontSize");
+    const fontFamilyType = requireMarkType(schema, "fontFamily");
     const state = EditorState.create({
       schema,
       doc: schema.node("doc", null, [
@@ -2471,12 +2472,12 @@ describe("Folio AI edit operations", () => {
     //
     // Build a doc whose textContent is "The buyer shallmust pay."
     // (`shall` is a pending deletion, `must` is a pending insertion).
-    const insertionMark = schema.marks["insertion"].create({
+    const insertionMark = requireMarkType(schema, "insertion").create({
       revisionId: 1,
       author: "AI",
       date: "2026-01-01T00:00:00.000Z",
     });
-    const deletionMark = schema.marks["deletion"].create({
+    const deletionMark = requireMarkType(schema, "deletion").create({
       revisionId: 1,
       author: "AI",
       date: "2026-01-01T00:00:00.000Z",

@@ -1,6 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -450,7 +451,7 @@ describe("representation-neutral comparison stream", () => {
     expect(
       movedFrom.map(({ moveId, baseBlocks }) => ({
         moveId,
-        baseBlockId: baseBlocks[0].id,
+        baseBlockId: itemAt(baseBlocks, 0).id,
       })),
     ).toEqual([
       { moveId: 1, baseBlockId: "exact-base" },
@@ -460,7 +461,7 @@ describe("representation-neutral comparison stream", () => {
       movedTo.map(({ moveId, baseBlockId, revisedBlocks }) => ({
         moveId,
         baseBlockId,
-        revisedBlockId: revisedBlocks[0].id,
+        revisedBlockId: itemAt(revisedBlocks, 0).id,
       })),
     ).toEqual([
       { moveId: 1, baseBlockId: "exact-base", revisedBlockId: "exact-revised" },
@@ -526,7 +527,10 @@ describe("representation-neutral comparison stream", () => {
       "movedTo",
     ]);
     expect(
-      movedFrom.map(({ moveId, baseBlocks }) => [moveId, baseBlocks[0].id]),
+      movedFrom.map(({ moveId, baseBlocks }) => [
+        moveId,
+        itemAt(baseBlocks, 0).id,
+      ]),
     ).toEqual([
       [1, "short-exact"],
       [2, "short-edited"],
@@ -535,7 +539,7 @@ describe("representation-neutral comparison stream", () => {
       movedTo.map(({ moveId, baseBlockId, revisedBlocks }) => [
         moveId,
         baseBlockId,
-        revisedBlocks[0].id,
+        itemAt(revisedBlocks, 0).id,
       ]),
     ).toEqual([
       [1, "short-exact", "short-exact"],
@@ -674,10 +678,9 @@ describe("representation-neutral comparison stream", () => {
       "first-base",
       "second-base",
     ]);
-    expect(movedTo.map(({ revisedBlocks }) => revisedBlocks[0].id)).toEqual([
-      "first-revised",
-      "second-revised",
-    ]);
+    expect(
+      movedTo.map(({ revisedBlocks }) => itemAt(revisedBlocks, 0).id),
+    ).toEqual(["first-revised", "second-revised"]);
   });
 
   test("a stable move source is reserved for its stable revised block", () => {

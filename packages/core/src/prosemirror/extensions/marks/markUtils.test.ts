@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 import type { Command } from "prosemirror-state";
 
+import { requireMarkType } from "../../../../../../test/schemaTypes";
 import { schema } from "../../schema";
 import {
   isMarkActive,
@@ -375,7 +376,7 @@ test("reference-only formatting does not decide a text selection toggle", () => 
           schema.node("paragraph", null, [
             schema.text("Prose", proseMarked ? [mark.create()] : []),
             schema.text("1", [
-              schema.marks["footnoteRef"].create({
+              requireMarkType(schema, "footnoteRef").create({
                 id: "1",
                 occurrenceId: "note-reference-1",
                 noteType,

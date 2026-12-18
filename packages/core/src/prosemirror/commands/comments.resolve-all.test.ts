@@ -14,6 +14,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
+import { requireMarkType } from "../../../../../test/schemaTypes";
 import {
   acceptAllChanges,
   acceptChange,
@@ -71,9 +72,9 @@ const paragraphCase = fc.record({
 
 const paragraph = (item: ParagraphCase, index: number): PMNode => {
   const id = index * 10 + 1;
-  const inserted = schema.marks["insertion"].create(revision(id));
-  const deleted = schema.marks["deletion"].create(revision(id + 1));
-  const formatting = schema.marks["runPropertyChange"].create({
+  const inserted = requireMarkType(schema, "insertion").create(revision(id));
+  const deleted = requireMarkType(schema, "deletion").create(revision(id + 1));
+  const formatting = requireMarkType(schema, "runPropertyChange").create({
     changes: [
       {
         type: "runPropertyChange",
@@ -101,7 +102,10 @@ const paragraph = (item: ParagraphCase, index: number): PMNode => {
       break;
     case "property":
       content.push(
-        schema.text(" format", [schema.marks["bold"].create(), formatting]),
+        schema.text(" format", [
+          requireMarkType(schema, "bold").create(),
+          formatting,
+        ]),
       );
       break;
     default:
@@ -316,7 +320,9 @@ describe("resolve-all command equivalence", () => {
       schema.node(
         "paragraph",
         { paraId: "000000a1", pPrMark: paragraphMark("del", 101) },
-        schema.text("gone", [schema.marks["deletion"].create(revision(102))]),
+        schema.text("gone", [
+          requireMarkType(schema, "deletion").create(revision(102)),
+        ]),
       ),
       schema.node(
         "paragraph",
@@ -331,7 +337,7 @@ describe("resolve-all command equivalence", () => {
           _sectionProperties: { sectionStart: "continuous" },
         },
         schema.text("removed", [
-          schema.marks["deletion"].create(revision(104)),
+          requireMarkType(schema, "deletion").create(revision(104)),
         ]),
       ),
       table("trIns", "del"),
