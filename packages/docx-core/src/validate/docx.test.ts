@@ -9,6 +9,7 @@ import type {
   ParagraphContent,
   Run,
 } from "../model/document";
+import { paragraphNumberingReference } from "../model/paragraphNumbering";
 import { assertValidDocumentModel, validateDocumentModel } from "./docx";
 
 const textRun = (text = "Text"): Run => ({
@@ -62,7 +63,9 @@ describe("canonical DOCX document model validation", () => {
         ]),
         {
           type: "paragraph",
-          formatting: { numPr: { kind: "reference", numId: 7, ilvl: 0 } },
+          formatting: {
+            numPr: paragraphNumberingReference({ numId: 7, ilvl: 0 }),
+          },
           content: [textRun("Numbered clause")],
         },
       ],
@@ -462,7 +465,9 @@ describe("canonical DOCX document model validation", () => {
         content: [
           {
             type: "paragraph",
-            formatting: { numPr: { kind: "reference", numId: 9, ilvl: 0 } },
+            formatting: {
+              numPr: paragraphNumberingReference({ numId: 9, ilvl: 0 }),
+            },
             content: [textRun()],
           },
         ],

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   computeListRendering,
   parseNumbering,
@@ -36,7 +38,9 @@ const parsedDocument = (): Document => {
         content: [
           {
             type: "paragraph",
-            formatting: { numPr: { kind: "reference", numId: 3, ilvl: 0 } },
+            formatting: {
+              numPr: paragraphNumberingReference({ numId: 3, ilvl: 0 }),
+            },
             listRendering: { ...rendering, marker: "ا." },
             content: [
               {

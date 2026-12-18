@@ -116,7 +116,7 @@ test.each(CASES)(
       ...(withStyle && { styleId: "IndentBaseline" }),
       numbering: removesNumbering
         ? { kind: "none" as const }
-        : { kind: "reference" as const, numId: numPr.numId, ilvl: 1 },
+        : paragraphNumberingReference({ numId: numPr.numId, ilvl: 1 }),
       ...(explicitIndentation !== undefined && {
         indentation: explicitIndentation,
       }),

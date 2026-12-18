@@ -109,7 +109,9 @@ describe("ProseMirror attr readers", () => {
     if (!result.ok) {
       throw new Error("Expected paragraph attrs to parse");
     }
-    expect(result.value.numPr?.numId).toBe(4);
+    expect(
+      result.value.numPr?.kind === "reference" && result.value.numPr.numId,
+    ).toBe(4);
     expect(result.value.alignment).toBe("center");
     expect(result.value.alignmentFromStyle).toBe("right");
     expect(result.value.bookmarks?.at(0)?.name).toBe("_Ref7");

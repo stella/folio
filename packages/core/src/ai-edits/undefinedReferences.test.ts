@@ -8,6 +8,8 @@ import { describe, expect, mock, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -101,7 +103,7 @@ const CASES: {
       type: "insertBeforeBlock",
       blockId,
       text: "x",
-      numbering: { kind: "reference", numId: 9999 },
+      numbering: paragraphNumberingReference({ numId: 9999 }),
     }),
   },
 ];

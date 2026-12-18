@@ -12,6 +12,11 @@
 import { describe, expect, test } from "bun:test";
 import { EditorState, type Transaction } from "prosemirror-state";
 
+import {
+  type ParagraphNumberingReference,
+  paragraphNumberingReference,
+} from "@stll/docx-core/model";
+
 import { applyFolioDocumentOperations } from "../__tests__/reference-editor/document-operations-apply";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -24,6 +29,7 @@ import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
+import { paragraphNumberingAttr } from "../prosemirror/numberingAttr";
 import { createDocumentNumberingPlugin } from "../prosemirror/plugins/documentNumbering";
 import { createDocumentStylesPlugin } from "../prosemirror/plugins/documentStyles";
 import { schema } from "../prosemirror/schema";
@@ -81,7 +87,7 @@ const outline = (reviewer: FolioDocxReviewer): string[] =>
 
 type NumberingOperationFactory = (
   ids: { anchor: string; tail: string },
-  numbering: { kind: "reference"; numId: number; ilvl: number },
+  numbering: ParagraphNumberingReference,
 ) => FolioDocumentOperation;
 
 /** Every operation that carries a numbering reference, by where it carries it. */
@@ -134,7 +140,7 @@ const cases = Object.entries(PACKAGES).flatMap(([packageName, numbering]) =>
       isFolioDocumentOperationModeSupported(
         factory(
           { anchor: "", tail: "" },
-          { kind: "reference", numId: 1, ilvl: 0 },
+          paragraphNumberingReference({ numId: 1, ilvl: 0 }),
         ).type,
         mode,
       ),
@@ -178,7 +184,7 @@ describe("an undefined numbering instance is skipped before anything is applied"
 
       const result = applyOne(
         reviewer,
-        factory(ids, { kind: "reference", numId: 1, ilvl: 0 }),
+        factory(ids, paragraphNumberingReference({ numId: 1, ilvl: 0 })),
         mode,
       );
 
@@ -216,11 +222,10 @@ describe("an undefined numbering instance is skipped before anything is applied"
     const { reviewer, ids } = await openReviewer(UNUSED_901);
     const result = applyOne(
       reviewer,
-      NUMBERING_OPERATIONS["insertAfterBlock"]!(ids, {
-        kind: "reference",
-        numId: 1,
-        ilvl: 0,
-      }),
+      NUMBERING_OPERATIONS["insertAfterBlock"]!(
+        ids,
+        paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+      ),
       "tracked-changes",
     );
     expect(result.skipped[0]?.message).toBe(
@@ -234,11 +239,10 @@ describe("an undefined numbering instance is skipped before anything is applied"
       const { reviewer, ids } = await openReviewer(UNUSED_901);
       const result = applyOne(
         reviewer,
-        NUMBERING_OPERATIONS["insertAfterBlock"]!(ids, {
-          kind: "reference",
-          numId: 901,
-          ilvl: 0,
-        }),
+        NUMBERING_OPERATIONS["insertAfterBlock"]!(
+          ids,
+          paragraphNumberingReference({ numId: 901, ilvl: 0 }),
+        ),
         mode,
       );
       expect(result.applied).toEqual([expect.objectContaining({ id: "op" })]);
@@ -264,11 +268,10 @@ describe("an undefined numbering instance is skipped before anything is applied"
             text: "Fine.",
           },
           {
-            ...NUMBERING_OPERATIONS["insertAfterBlock"]!(ids, {
-              kind: "reference",
-              numId: 7,
-              ilvl: 0,
-            }),
+            ...NUMBERING_OPERATIONS["insertAfterBlock"]!(
+              ids,
+              paragraphNumberingReference({ numId: 7, ilvl: 0 }),
+            ),
             id: "bad",
           },
         ],
@@ -288,11 +291,10 @@ describe("an undefined numbering instance is skipped before anything is applied"
     const { reviewer, ids } = await openReviewer(UNUSED_901);
     const result = applyOne(
       reviewer,
-      NUMBERING_OPERATIONS["insertAfterBlock"]!(ids, {
-        kind: "reference",
-        numId: 901,
-        ilvl: 5,
-      }),
+      NUMBERING_OPERATIONS["insertAfterBlock"]!(
+        ids,
+        paragraphNumberingReference({ numId: 901, ilvl: 5 }),
+      ),
       "tracked-changes",
     );
     expect(result.applied).toHaveLength(1);
@@ -579,11 +581,13 @@ describe("findIntroducedModelErrors", () => {
       for (let child = 0; child < index; child += 1) {
         position += tr.doc.child(child).nodeSize;
       }
-      return tr.setNodeAttribute(position, "numPr", {
-        kind: "reference",
-        numId: id,
-        ilvl: 0,
-      });
+      return tr.setNodeAttribute(
+        position,
+        "numPr",
+        paragraphNumberingAttr(
+          paragraphNumberingReference({ numId: id, ilvl: 0 }),
+        ),
+      );
     };
     return { state, setNumbering, numId };
   };

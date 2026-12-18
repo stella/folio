@@ -18,6 +18,7 @@ import {
   decodeText,
   encodeUtf8,
 } from "../../utils/textEncoding";
+import { PICTURE_PLACEHOLDER_MARK } from "../../utils/unpaintableImages";
 import type {
   DisplayImagePrimitive,
   DisplayImageRef,
@@ -290,6 +291,9 @@ export class ImageTable {
       );
       if (decoded.isErr()) {
         return fail("SVG data: URL payload cannot be decoded");
+      }
+      if (decoded.value.includes(PICTURE_PLACEHOLDER_MARK)) {
+        return fail("the picture's format cannot be drawn");
       }
       const size = svgSize(decoded.value);
       if (size === undefined) {

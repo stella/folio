@@ -10,6 +10,7 @@ import { Step } from "prosemirror-transform";
 
 import { PARSE_WARNING_CODES } from "@stll/docx-core/model";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import {
   acceptAllChanges,
   acceptChange,
@@ -1743,7 +1744,7 @@ describe("fromProseDoc", () => {
                       type: "drawing",
                       image: {
                         type: "image",
-                        rId: "rId1",
+                        rId: fixtureRelationshipId("rId1"),
                         size: { width: 914_400, height: 914_400 },
                         wrap: { type: "square" },
                         anchor: { layoutInCell: true },
@@ -3147,7 +3148,7 @@ describe("fromProseDoc", () => {
                           type: "drawing",
                           image: {
                             type: "image",
-                            rId: "rIdImage",
+                            rId: fixtureRelationshipId("rIdImage"),
                             src: "data:image/png;base64,AA==",
                             size: { width: 914_400, height: 457_200 },
                             wrap: { type: "inFront" },
