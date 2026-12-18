@@ -63,7 +63,9 @@ export const paintTextBoxFragment = ({
     fragment,
     block,
     measure,
-    context,
+    context: context.footnoteTextBand
+      ? { ...context, footnoteTextBand: undefined }
+      : context,
   });
   composer.push([
     {

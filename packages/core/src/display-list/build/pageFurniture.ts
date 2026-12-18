@@ -241,13 +241,13 @@ export const paintFootnoteArea = ({
             context: {
               ...context,
               story,
+              footnoteTextBand: visibleBand,
               inlinePictureViewport: {
                 left: page.margins.left,
                 right: page.size.w - page.margins.right,
               },
             },
             label: `footnote ${content.displayNumber}`,
-            ...(visibleBand === undefined ? {} : { visibleBand }),
           });
         };
         if (!noteWindow) {

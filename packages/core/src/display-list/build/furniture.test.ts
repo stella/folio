@@ -710,35 +710,42 @@ describe("footnote bodies", () => {
     }, fakeMeasure);
   });
 
-  test("omits wholly clipped table rows inside a split footnote when splitFootnoteText is visible", () => {
+  test("keeps just the visible line of a split footnote table cell", () => {
     withFakeTextMeasure(() => {
       const spacing = {
         line: 24,
         lineUnit: "px" as const,
         lineRule: "exact" as const,
       };
-      const row = (id: string, text: string) => ({
-        id,
-        cells: [
-          {
-            id: `${id}-c0`,
-            padding: { top: 0, right: 0, bottom: 0, left: 0 },
-            blocks: [
-              {
-                kind: "paragraph" as const,
-                id: `${id}-p0`,
-                attrs: { spacing },
-                runs: [{ kind: "text" as const, text }],
-              },
-            ],
-          },
-        ],
-      });
       const table: TableBlock = {
         kind: "table",
         id: "fn-split-table",
         columnWidths: [CONTENT_WIDTH],
-        rows: [row("r0", "Row 1"), row("r1", "Row 2"), row("r2", "Row 3")],
+        rows: [
+          {
+            id: "row",
+            cells: [
+              {
+                id: "cell",
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                blocks: [
+                  {
+                    kind: "paragraph",
+                    id: "cell-lines",
+                    attrs: { spacing },
+                    runs: [
+                      { kind: "text", text: "First" },
+                      { kind: "lineBreak" },
+                      { kind: "text", text: "Middle" },
+                      { kind: "lineBreak" },
+                      { kind: "text", text: "Last" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
       };
       const noteBlocks: FlowBlock[] = [table];
       const noteMeasures = measureBlocks(noteBlocks, CONTENT_WIDTH);
@@ -767,7 +774,7 @@ describe("footnote bodies", () => {
         throw new TypeError("Expected a footnote clipGroup");
       }
       expect(clipGlyphRuns(clip.children).map((run) => run.text)).toEqual([
-        "Row 2",
+        "Middle",
       ]);
     }, fakeMeasure);
   });
