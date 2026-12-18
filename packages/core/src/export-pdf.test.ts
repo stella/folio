@@ -402,7 +402,10 @@ describe("exportDocxToPdf and a picture PDF cannot represent", () => {
         pageIndex,
       })),
     ).toEqual(
-      reported.map((pageIndex) => ({ construct: "imageFormat", pageIndex })),
+      reported.map((pageIndex) => ({
+        construct: "pictureOmission",
+        pageIndex,
+      })),
     );
   });
 });

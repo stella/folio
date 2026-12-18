@@ -15,6 +15,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 
 import { CANONICAL_SAVE_FALLBACK_DIAGNOSTIC } from "../../../../test/canonicalSaveDiagnostics";
 import { canonicalReviewModel } from "../../../../test/consumer-scenarios/support/review-comparison";
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -898,7 +899,7 @@ test(
             if (block.paraId !== undefined) identities.add(block.paraId);
             expect(block.formatting?.numPr).toEqual({
               kind: "levelOnly",
-              ilvl: levels.at(index) ?? panic("Missing expected level."),
+              ilvl: itemAt(levels, index),
             });
             expect(block.listRendering?.level).toBe(levels.at(index));
           }

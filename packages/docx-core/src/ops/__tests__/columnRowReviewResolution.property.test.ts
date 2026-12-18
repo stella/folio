@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -126,9 +127,7 @@ test.each(cases)(
             },
           };
           const rowIndex = at % rows;
-          const target = rowId(
-            table.rows.at(rowIndex) ?? panic("Expected selected row"),
-          );
+          const target = rowId(itemAt(table.rows, rowIndex));
           const rowOp =
             rowKind === "insert"
               ? ({
@@ -161,9 +160,7 @@ test.each(cases)(
           );
           const columnOp = (document: Document): DocumentOp => {
             const current = tableIn(document);
-            const blockId = rowId(
-              current.rows.at(0) ?? panic("Expected surviving row"),
-            );
+            const blockId = rowId(itemAt(current.rows, 0));
             if (columnKind === "delete")
               return {
                 type: DOCUMENT_OP_TYPES.DELETE_COLUMN,
@@ -239,7 +236,7 @@ test.each(["bookmarks", "control", "revision"] as const)(
       columnWidths: [900, 900],
       rows: [rowOf(0x10000, 2), rowOf(0x10010, 2)],
     };
-    const cell = table.rows.at(0)?.cells.at(0) ?? panic("Expected owned cell");
+    const cell = itemAt(itemAt(table.rows, 0).cells, 0);
     const first = cell.content.at(0);
     const last = table.rows.at(1)?.cells.at(0)?.content.at(0);
     if (first?.type !== "paragraph" || last?.type !== "paragraph")

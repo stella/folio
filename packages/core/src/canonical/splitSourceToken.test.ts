@@ -3,9 +3,9 @@
  * from, and a durable source token names one paragraph: the paragraph keeps
  * its token and the half takes none, whichever of the two the edit rebuilt.
  */
-import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assignDocumentParagraphPropertySourceContract,
   assignParagraphPropertySource,
@@ -65,13 +65,12 @@ for (const [name, preserve] of Object.entries({
         target: documentOf([
           paragraph("00000001", first),
           paragraph("00000003", second),
-          paragraphs(before).at(1) ?? panic("The fixture has two paragraphs."),
+          itemAt(paragraphs(before), 1),
         ]),
         source: before,
       });
       expect(tokens(after)).toEqual([token, undefined, other]);
-      const half =
-        paragraphs(after).at(1) ?? panic("The split leaves two halves.");
+      const half = itemAt(paragraphs(after), 1);
       // The half still reads its properties from the same source.
       expect(getParagraphPropertySource(half)).toBeDefined();
       expect(inspectParagraphSourceIdentity(half, after).type).toBe(

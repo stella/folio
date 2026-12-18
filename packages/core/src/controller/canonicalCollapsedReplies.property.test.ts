@@ -11,6 +11,7 @@ import {
   OP_STORIES,
 } from "@stll/docx-core/ops";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -371,9 +372,11 @@ test("collapsed reply clusters remain atomic through DOM copy, native deletion a
   expect(expectRangeAnchorAttrs(copied.child(0).child(0)).markers).toEqual(
     interleaved,
   );
-  const plugin =
-    CommentReferenceExtension().onSchemaReady({ schema }).plugins?.at(0) ??
-    panic("Missing reference integrity plugin.");
+  const plugin = itemAt(
+    CommentReferenceExtension().onSchemaReady({ schema }).plugins ??
+      panic("Missing reference integrity plugins."),
+    0,
+  );
   const state = EditorState.create({ doc, plugins: [plugin] });
   const at = 2;
   const typed = state.applyTransaction(state.tr.insertText("typed", at)).state;
@@ -436,8 +439,7 @@ test(
           const ids = [3];
           for (const [index, choice] of parents.entries()) {
             const id = 103 + index;
-            const parentId =
-              ids.at(choice % ids.length) ?? panic("Missing reply parent.");
+            const parentId = itemAt(ids, choice % ids.length);
             const op = {
               type: "createComment",
               anchor: { kind: "reply", parentId },

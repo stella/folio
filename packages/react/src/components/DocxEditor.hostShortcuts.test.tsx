@@ -21,6 +21,7 @@ import { isMacPlatform } from "@stll/folio-core/managers/editorShortcuts";
 import type { HostShortcut } from "@stll/folio-core/managers/editorShortcuts";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
+import { itemAt } from "../../../../test/itemAt";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
 
@@ -95,7 +96,7 @@ const renderEditor = async (
   await act(async () => {
     editor.current?.ensureEditorView({ focus: false });
   });
-  const view = views.at(-1) ?? panic("The editor did not report its body view");
+  const view = itemAt(views, -1);
   return {
     editor: editor.current ?? panic("The editor did not attach its ref"),
     view,

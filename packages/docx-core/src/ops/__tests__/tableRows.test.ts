@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../../test/itemAt";
 import type {
   Document,
   Paragraph,
@@ -86,12 +87,6 @@ const firstCell = (row: TableRow): TableCell => {
   const cell = row.cells.at(0);
   if (cell === undefined) throw new Error("Fixture row has a first cell.");
   return cell;
-};
-
-const rowAt = (table: Table, index: number): TableRow => {
-  const row = table.rows.at(index);
-  if (row === undefined) throw new Error(`Fixture table has row ${index}.`);
-  return row;
 };
 
 describe("table row review", () => {
@@ -234,11 +229,11 @@ describe("table row review", () => {
       );
       if (rows?.type !== "table")
         throw new Error("Fixture table remains present.");
-      expect(rowAt(rows, at)).toStrictEqual(inserted);
+      expect(itemAt(rows.rows, at)).toStrictEqual(inserted);
       expect(before).toBe(result.document.package.document.content[0]);
       expect(after).toBe(result.document.package.document.content[2]);
       expect(
-        firstParagraph(rowAt(rows, at === 0 ? 1 : 0)).pPrMark,
+        firstParagraph(itemAt(rows.rows, at === 0 ? 1 : 0)).pPrMark,
       ).toStrictEqual(mark);
     }
   });
@@ -264,7 +259,7 @@ describe("table row review", () => {
     );
     if (table?.type !== "table")
       throw new Error("Fixture table remains present.");
-    expect(rowAt(table, 1)).toStrictEqual({
+    expect(itemAt(table.rows, 1)).toStrictEqual({
       ...empty,
       cells: [
         {
@@ -316,7 +311,7 @@ describe("table row review", () => {
     );
     if (table?.type !== "table")
       throw new Error("Fixture table remains present.");
-    const trackedParagraph = firstParagraph(rowAt(table, 0));
+    const trackedParagraph = firstParagraph(itemAt(table.rows, 0));
     expect(trackedParagraph.content).toEqual([
       {
         ...foreign,

@@ -12,12 +12,16 @@ import type {
   FieldRun,
   MeasuredFieldText,
   MeasuredLine,
+  Page,
   ParagraphBlock,
 } from "../layout-engine/types";
 import type { NumberFormat } from "../types/document";
 import { evaluateFieldInstruction } from "./evaluateField";
 import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
-import type { RunningStyleContext } from "./runningStyleReferences";
+import type {
+  RunningStyleContext,
+  RunningStyleReferences,
+} from "./runningStyleReferences";
 
 /** The page a field is painted on, which is all a `perPage` field reads. */
 export type PageFieldContext = {
@@ -26,6 +30,40 @@ export type PageFieldContext = {
   readonly totalPages: number;
   readonly sectionPages?: number;
   readonly runningStyle?: RunningStyleContext;
+};
+
+type LayoutPageFieldContextOptions = {
+  readonly page: Page;
+  readonly totalPages: number;
+  /** Section index -> its page count, for `SECTIONPAGES`. */
+  readonly sectionPageCounts: ReadonlyMap<number, number>;
+  readonly runningStyleReferences: RunningStyleReferences | undefined;
+};
+
+/** The page context fields on a laid-out page are painted with. */
+export const layoutPageFieldContext = ({
+  page,
+  totalPages,
+  sectionPageCounts,
+  runningStyleReferences,
+}: LayoutPageFieldContextOptions): PageFieldContext => {
+  const sectionPages = sectionPageCounts.get(page.sectionIndex ?? 0);
+  return {
+    pageNumber: page.logicalNumber,
+    ...(page.logicalNumberFormat === undefined
+      ? {}
+      : { pageNumberFormat: page.logicalNumberFormat }),
+    totalPages,
+    ...(sectionPages === undefined ? {} : { sectionPages }),
+    ...(runningStyleReferences === undefined
+      ? {}
+      : {
+          runningStyle: {
+            page: page.number,
+            references: runningStyleReferences,
+          },
+        }),
+  };
 };
 
 /**

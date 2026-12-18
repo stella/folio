@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { createDocx } from "../docx/rezip";
 import type { Document } from "../types/document";
@@ -70,7 +71,7 @@ type SuggestOptions = {
 };
 
 const suggestFirstWord = ({ reviewer, id, formatting }: SuggestOptions) => {
-  const block = reviewer.snapshot().blocks.at(0) ?? panic("Expected a block");
+  const block = itemAt(reviewer.snapshot().blocks, 0);
   const range =
     createFolioAITextRangeHandle({
       blockId: block.id,

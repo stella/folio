@@ -2913,7 +2913,13 @@ export function renderLine(
   }
   if (onlyRun && isImageRun(onlyRun)) {
     lineEl.style.display = "flex";
-    lineEl.style.alignItems = "center";
+    // When the image defines the ascent, the descent belongs below it.
+    const footprint =
+      inlineImageBoundingBox(onlyRun).height +
+      (onlyRun.distTop ?? 0) +
+      (onlyRun.distBottom ?? 0);
+    lineEl.style.alignItems =
+      line.descent > 0 && line.ascent === footprint ? "flex-start" : "center";
     // Flex defaults to flex-start regardless of the parent's text-align, so
     // an image-only line in a centred / right-aligned paragraph would
     // left-align after the flex switch. An ANCHORED image is positioned by its

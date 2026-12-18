@@ -13,6 +13,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../test/itemAt";
 import { createHarnessState, findTextblock } from "../__tests__/editorHarness";
 import {
   findChangeAtPosition,
@@ -41,8 +42,7 @@ const seed = async (container: Container): Promise<ArrayBuffer> => {
   if (container === "body") document.package.document.content = [anchor];
   else {
     const cellTable = table({ rows: [["placeholder"]] });
-    const cell =
-      cellTable.rows.at(0)?.cells.at(0) ?? panic("Missing fixture cell");
+    const cell = itemAt(itemAt(cellTable.rows, 0).cells, 0);
     cell.content = [anchor];
     document.package.document.content = [cellTable, paragraph("Body end.")];
   }

@@ -18,6 +18,7 @@ import {
 import type { DisplayPrimitive } from "../types";
 import type { BuildContext } from "./buildContext";
 import { paintImage } from "./imagePrimitives";
+import { unsupportedRunItem } from "./unsupported";
 
 export const pageGeometryOf = (page: Page): PageGeometry => ({
   pageWidth: page.size.w,
@@ -84,6 +85,7 @@ export const collectFloatingImages = ({
         },
         context,
         label: "floating image",
+        item: unsupportedRunItem(context, block, run),
       }),
     });
   }

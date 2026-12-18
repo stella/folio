@@ -6,7 +6,7 @@
 `DATE` and `TIME` fields read an explicit clock (instant, time zone and locale) instead of the process's. PDF export takes it from its options, so the same document and options give the same bytes on any machine:
 
 - `exportDocxToPdf` gains `timeZone` (an IANA zone, default `"UTC"`) and `locale` (a BCP 47 tag, default `"en-US"`), read with `timestamp`.
-- `buildDocxDisplayList` takes a required `clock`; `layoutDocxHeadless` takes an optional `clock` (default: the Unix epoch in UTC, `en-US`). The editor reads its environment's clock once per layout run.
+- `buildDocxDisplayList` takes a required `clock`; `layoutHeadlessDisplayList` takes a required `clock`; `layoutDocxHeadless` takes an optional `clock` (default: the Unix epoch in UTC, `en-US`). The editor reads its environment's clock once per layout run.
 - `formatDate(date, format)` is now `formatDate(clock, format)`. `FieldContext.now` and `SharedFieldInputs.now` are replaced by `clock: FieldClock`.
 - Every field is evaluated once, when its story is measured, and each measured line carries the text of its fields (`MeasuredLine.fieldText`). The PDF display list and the editor's page painter both paint from it, so every field draws exactly the text it was measured at; the painters no longer evaluate fields themselves. A body or note field is `fixed`, evaluated for the page its line lands on; a header or footer page number, page formula or `STYLEREF` is `perPage`, measured at the widest value any page shows and painted with its own page's.
 - `FieldTextValues` maps a field run's `pmStart` to a `MeasuredFieldText` (`{ type: "fixed", text }` or `{ type: "perPage", measureText }`) instead of a string; `measureBlocks` and `measureParagraph` take it as `fieldValues`.

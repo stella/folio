@@ -528,6 +528,21 @@ const hostsTextBoxes = (image: Image): boolean => {
   );
 };
 
+/** The text boxes of `group` the layout places itself, when drawn as `image`. */
+const hostedTextBoxes = (
+  group: XmlElement,
+  image: Image,
+): GroupTextBoxFrame[] => {
+  const { width, height } = image.size;
+  const root = effectiveRootTransform(group, width, height);
+  return hostsTextBoxes(image) &&
+    root.rotation === 0 &&
+    !root.flipH &&
+    !root.flipV
+    ? collectGroupTextBoxes(group, width, height)
+    : [];
+};
+
 /** The text boxes each group preview leaves to the layout, keyed by the preview. */
 const hostedTextBoxFrames = new WeakMap<Image, readonly GroupTextBoxFrame[]>();
 
@@ -562,17 +577,7 @@ export const parseGroupDrawing = (
   if (!image || image.size.width <= 0 || image.size.height <= 0) {
     return null;
   }
-  const rootTransform = effectiveRootTransform(
-    group,
-    image.size.width,
-    image.size.height,
-  );
-  const rootTurnsChildren =
-    rootTransform.rotation !== 0 || rootTransform.flipH || rootTransform.flipV;
-  const hosted =
-    hostsTextBoxes(image) && !rootTurnsChildren
-      ? collectGroupTextBoxes(group, image.size.width, image.size.height)
-      : [];
+  const hosted = hostedTextBoxes(group, image);
   const svg = createSvg(
     group,
     image.size.width,

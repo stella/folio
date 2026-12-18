@@ -14,6 +14,7 @@
 
 import { headingLevelOf } from "@stll/docx-core/model";
 
+import { layoutPageFieldContext } from "../../fields/paintedFieldText";
 import { buildSectionPageCounts } from "../../fields/sectionPageCounts";
 import type { EmbeddedFont } from "../../fonts/embeddedFonts";
 import type {
@@ -71,8 +72,11 @@ import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
-import { UnsupportedCollector } from "./unsupported";
+import { UnsupportedCollector, unsupportedItem } from "./unsupported";
 import type { VectorPictureReader } from "./vectorPicture";
+
+/** A document-wide gap is attributed to the first page, the only one certain to exist. */
+const FIRST_PAGE_INDEX = 0;
 
 /**
  * Every feature a source document can have that a `Layout` does not record and
@@ -282,11 +286,12 @@ const paintFragment = ({
 }: PaintFragmentOptions): void => {
   const { block, measure } = entry;
   const mismatch = (): void => {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.measureMismatch,
-      context.pageIndex,
-      `${fragment.kind} fragment ${String(fragment.blockId)} has a ${block.kind} block and a ${measure.kind} measure`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.measureMismatch,
+      pageIndex: context.pageIndex,
+      detail: `${fragment.kind} fragment ${String(fragment.blockId)} has a ${block.kind} block and a ${measure.kind} measure`,
+      item: unsupportedItem(context, fragment.blockId),
+    });
   };
 
   switch (fragment.kind) {
@@ -351,11 +356,11 @@ const paintFragment = ({
       return;
     default: {
       const unreachable: never = fragment;
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.fragmentKind,
-        context.pageIndex,
-        `fragment kind ${JSON.stringify(unreachable)} has no builder`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.fragmentKind,
+        pageIndex: context.pageIndex,
+        detail: `fragment kind ${JSON.stringify(unreachable)} has no builder`,
+      });
     }
   }
 };
@@ -382,6 +387,17 @@ type BuildPageOptions = {
   readonly commentsById: Map<number, DisplayCommentInput>;
 };
 
+/**
+ * The story of an endnote flowed with the body. It is its own story, as a
+ * footnote in the band is: a click on it edits that note.
+ */
+const flowedNoteStoryOf = (
+  entry: BlockLookupEntry | undefined,
+): DisplayStoryRef | undefined =>
+  entry?.noteStory === undefined
+    ? undefined
+    : { kind: entry.noteStory.kind, id: entry.noteStory.noteId };
+
 const buildPage = ({
   cellTextMode,
   splitRowText,
@@ -402,7 +418,6 @@ const buildPage = ({
 }: BuildPageOptions): DisplayPage => {
   const links: DisplayLink[] = [];
   const commentRects = new Map<number, DisplayRect[]>();
-  const sectionPages = sectionPageCounts.get(page.sectionIndex ?? 0);
   const context: BuildContext = {
     cellTextMode,
     splitRowText,
@@ -416,20 +431,12 @@ const buildPage = ({
     bookmarkTargets,
     story: { kind: "body" },
     pageIndex,
-    pageNumber: page.logicalNumber,
-    ...(page.logicalNumberFormat === undefined
-      ? {}
-      : { pageNumberFormat: page.logicalNumberFormat }),
-    totalPages,
-    ...(sectionPages === undefined ? {} : { sectionPages }),
-    ...(furniture.runningStyleReferences === undefined
-      ? {}
-      : {
-          runningStyle: {
-            page: page.number,
-            references: furniture.runningStyleReferences,
-          },
-        }),
+    ...layoutPageFieldContext({
+      page,
+      totalPages,
+      sectionPageCounts,
+      runningStyleReferences: furniture.runningStyleReferences,
+    }),
   };
 
   const entries = page.fragments.map((fragment) =>
@@ -450,15 +457,18 @@ const buildPage = ({
   const behindFloats: DisplayPrimitive[] = [];
   const frontFloats: DisplayPrimitive[] = [];
   for (const [index, fragment] of page.fragments.entries()) {
-    const block = entries[index]?.block;
+    const entry = entries[index];
+    const block = entry?.block;
     if (fragment.kind !== "paragraph" || block?.kind !== "paragraph") {
       continue;
     }
+    // A float in a flowed endnote belongs to that note's story, as its text does.
+    const story = flowedNoteStoryOf(entry);
     for (const placement of collectFloatingImages({
       block,
       fragmentYPx: fragment.y,
       geometry,
-      context,
+      context: story === undefined ? context : { ...context, story },
       placed: placedFloats,
     })) {
       (placement.behindDoc ? behindFloats : frontFloats).push(
@@ -511,11 +521,12 @@ const buildPage = ({
       for (const [index, fragment] of page.fragments.entries()) {
         const entry = entries[index];
         if (!entry) {
-          unsupported.report(
-            UNSUPPORTED_CONSTRUCT.missingBlock,
+          unsupported.report({
+            construct: UNSUPPORTED_CONSTRUCT.missingBlock,
             pageIndex,
-            `no block lookup entry for ${fragment.kind} fragment ${String(fragment.blockId)}`,
-          );
+            detail: `no block lookup entry for ${fragment.kind} fragment ${String(fragment.blockId)}`,
+            item: unsupportedItem(context, fragment.blockId),
+          });
           continue;
         }
         const paint = (fragmentContext: BuildContext): void => {
@@ -551,17 +562,11 @@ const buildPage = ({
             },
           );
         };
-        const noteStory = entry.noteStory;
-        if (noteStory === undefined) {
+        const story = flowedNoteStoryOf(entry);
+        if (story === undefined) {
           paint(context);
           continue;
         }
-        // An endnote flowed with the body is its own story, as a footnote in
-        // the band is: a click on it edits that note.
-        const story: DisplayStoryRef = {
-          kind: noteStory.kind,
-          id: noteStory.noteId,
-        };
         composer.region(
           {
             kind: HIT_REGION_KINDS.note,
@@ -701,7 +706,12 @@ export const createDisplayListBuilder = ({
       if (documentFeatures !== undefined && !documentFeatures[feature]) {
         continue;
       }
-      unsupported.report(UNSUPPORTED_CONSTRUCT[feature], "document", detail);
+      unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT[feature],
+        pageIndex: FIRST_PAGE_INDEX,
+        scope: "document",
+        detail,
+      });
     }
   }
 

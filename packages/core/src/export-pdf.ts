@@ -26,12 +26,7 @@
 
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
-import { survivingComments } from "@stll/docx-core/ops";
-
 import type { CellTextMode } from "./display-list/build/buildContext";
-import { buildDisplayList } from "./display-list/build/buildDisplayList";
-import { displayCommentsFrom } from "./display-list/build/commentAnnotations";
-import { readVectorPicture } from "./display-list/build/vectorPicture";
 import { selectDisplayPages } from "./display-list/selectDisplayPages";
 import type {
   DisplayFontFace,
@@ -55,14 +50,12 @@ import type {
   HeadlessFontSource,
   HeadlessFontSubstitution,
 } from "./fonts/headlessMeasure";
-import { layoutDocxHeadless } from "./headless-layout";
+import { layoutHeadlessDisplayList } from "./headless-display-list";
 import type { HeadlessLayoutGap } from "./headless-layout";
 import {
   getMeasureProvider,
   setMeasureProvider,
 } from "./layout-engine/measure/measureProvider";
-import { MAX_PDF_DOCUMENT_PNG_PIXELS, MAX_PDF_PNG_PIXELS } from "./pdf/images";
-import { convertTiffToPng } from "./pdf/tiff";
 import { writePdf } from "./pdf/writePdf";
 import type { DocxInput } from "./utils/docxInput";
 
@@ -297,62 +290,24 @@ const buildWithHeadlessProvider = async (
 ): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> => {
   const headless = installHeadlessMeasureProvider(options.fonts);
 
-  const laidOut = await layoutDocxHeadless(input, {
-    pageGap: 0,
+  const built = await layoutHeadlessDisplayList(input, {
+    cellTextMode,
     clock: options.clock,
+    ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
   });
-  if (laidOut.isErr()) {
+  if (built.isErr()) {
     return Result.err(
       new ExportPdfError({
-        message: laidOut.error.message,
-        cause: laidOut.error,
+        message: built.error.message,
+        cause: built.error,
       }),
     );
   }
-
-  const tiffPixelBudget = { remainingPixels: MAX_PDF_DOCUMENT_PNG_PIXELS };
-  const list = buildDisplayList({
-    cellTextMode,
-    splitRowText: "visible",
-    splitFootnoteText: "visible",
-    layout: laidOut.value.layout,
-    blockLookup: laidOut.value.blockLookup,
-    // Without these the producer must assume every render-option construct
-    // might be present, and reports a gap for a document that has none.
-    documentFeatures: laidOut.value.documentFeatures,
-    // The page furniture the layout does not carry: page borders, the
-    // watermark, the header and footer stories, the footnote bodies. An export
-    // that omits them prints the body of a page rather than the page.
-    ...laidOut.value.furniture,
-    embeddedFonts: laidOut.value.embeddedFonts,
-    readVectorPicture,
-    readTiffImage: (bytes) => {
-      const converted = convertTiffToPng(bytes, {
-        budget: tiffPixelBudget,
-        maxPixels: MAX_PDF_PNG_PIXELS,
-      });
-      return converted.isOk()
-        ? {
-            format: "png",
-            bytes: converted.value.bytes,
-            pixelWidth: converted.value.pixelWidth,
-            pixelHeight: converted.value.pixelHeight,
-          }
-        : { reason: converted.error.message };
-    },
-    ...(laidOut.value.document.package.document.comments === undefined
-      ? {}
-      : {
-          comments: displayCommentsFrom(
-            survivingComments(laidOut.value.document),
-          ),
-        }),
-    ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
-  });
+  const { laidOut, list } = built.value;
 
   return Result.ok({
     list,
-    layoutGaps: laidOut.value.unsupported,
+    layoutGaps: laidOut.unsupported,
     measurementSubstitutions: headless.substitutions(),
   });
 };

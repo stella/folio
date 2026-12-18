@@ -24,6 +24,7 @@ import type {
   FloatingExclusionRect,
   FloatingImageZone,
 } from "../layout-engine/measure";
+import { resolveFloatingTableWrapMargins } from "../layout-engine/measure/floatingTablePosition";
 import {
   type HeaderFooterLayoutInfo,
   headerFooterSpaceBefore,
@@ -1655,6 +1656,7 @@ export function renderPage(
     });
   }
 
+  let firstTableExclusion = Number.POSITIVE_INFINITY;
   // Collect floating table exclusion rectangles
   if (options.blockLookup) {
     for (
@@ -1684,10 +1686,16 @@ export function renderPage(
       const distLeft = floating.leftFromText ?? 12;
       const distRight = floating.rightFromText ?? 12;
 
-      const side = contentX < contentWidth / 2 ? "left" : "right";
+      const { rightMargin: tableRightMargin } = resolveFloatingTableWrapMargins(
+        {
+          exclusionLeft: contentX - distLeft,
+          exclusionRight: contentX + fragment.width + distRight,
+          frameWidth: contentWidth,
+        },
+      );
 
       const rect: FloatingExclusionRect = {
-        side,
+        side: tableRightMargin > 0 ? "right" : "left",
         x: contentX,
         y: contentY,
         width: fragment.width,
@@ -1708,6 +1716,10 @@ export function renderPage(
       ) {
         rect.wrapType = "topAndBottom";
       }
+      firstTableExclusion = Math.min(
+        firstTableExclusion,
+        floating.vertAnchor === "text" ? fragmentIndex : 0,
+      );
       if (floating.vertAnchor === "text") {
         scopedFloatingRects.push({
           startsAtFragmentIndex: fragmentIndex,
@@ -1909,6 +1921,11 @@ export function renderPage(
         );
         if (
           fragmentFloatingZones.length > 0 &&
+          // The table zones above use the whole body frame. In a column,
+          // keep the offsets and line breaks measured in that column.
+          (i < firstTableExclusion ||
+            (fragment.width === contentWidth &&
+              fragment.x === page.margins.left)) &&
           !hasSettledRaisedTableWrap(paragraphMeasure)
         ) {
           paragraphMeasure = measureParagraph(paragraphBlock, contentWidth, {

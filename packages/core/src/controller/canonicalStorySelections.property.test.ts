@@ -16,6 +16,7 @@ import {
   type TextPosition,
 } from "@stll/docx-core/ops";
 
+import { itemAt } from "../../../../test/itemAt";
 import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
   assertProperty,
@@ -128,7 +129,7 @@ const editable = (document: Document, story: OpStory) =>
   );
 
 const pick = <T>(items: readonly T[], seed: number): T =>
-  items.at(seed % items.length) ?? panic("Nothing to pick from.");
+  itemAt(items, seed % items.length);
 
 const placeIn = (document: Document, story: OpStory, seed: number): Place => {
   const target = pick(editable(document, story), seed);
@@ -220,8 +221,7 @@ const moved = (
         paragraphs.find(({ blockId }) => blockId === edit.blockId) ??
         panic("A join lost its first paragraph.");
       const index = paragraphs.indexOf(first);
-      const survivor =
-        editable(after, story).at(index) ?? panic("A join left nothing.");
+      const survivor = itemAt(editable(after, story), index);
       if (place.blockId === edit.blockId)
         return { blockId: survivor.blockId, offset: place.offset };
       if (place.blockId === edit.nextBlockId)
@@ -434,29 +434,30 @@ const followsEveryPeerEdit = (
   };
   // What the model expects of each story's selection, by story index.
   const expected: Ends[] = STORIES.map((story, index) => {
-    const [anchor, head] = selections.at(index) ?? panic("No selection.");
+    const [anchor, head] = itemAt(selections, index);
     return {
       anchor: placeIn(readModel(local.document), story, anchor),
       head: placeIn(readModel(local.document), story, head),
     };
   });
-  const expectedAt = (index: number): Ends =>
-    expected.at(index) ?? panic("No expected selection.");
-  let body = stateAt(local, OP_STORIES.MAIN, expectedAt(0));
+  let body = stateAt(local, OP_STORIES.MAIN, itemAt(expected, 0));
   const record = (index: number) => {
-    const story = STORIES.at(index) ?? panic("No story.");
+    const story = itemAt(STORIES, index);
     if (story === OP_STORIES.MAIN) {
-      body = stateAt(local, story, expectedAt(index));
+      body = stateAt(local, story, itemAt(expected, index));
       return;
     }
     local
-      .recordStorySelection(stateAt(local, story, expectedAt(index)), story)
+      .recordStorySelection(
+        stateAt(local, story, itemAt(expected, index)),
+        story,
+      )
       .unwrap();
   };
   for (const index of STORIES.keys()) record(index);
   let revision = 0;
   for (const step of steps) {
-    const story = STORIES.at(step.story) ?? panic("No story.");
+    const story = itemAt(STORIES, step.story);
     if (step.type === "select") {
       expected[step.story] = {
         anchor: placeIn(readModel(local.document), story, step.anchor),
@@ -478,12 +479,12 @@ const followsEveryPeerEdit = (
       .unwrap();
     body = body.apply(commit.transaction);
     expect(commit.publish().isOk()).toBe(true);
-    const ends = expectedAt(step.story);
+    const ends = itemAt(expected, step.story);
     const actual = (index: number) =>
       endsOf(
         index === 0
           ? local.selection
-          : local.storySelection(SECONDARY.at(index - 1) ?? panic("No story.")),
+          : local.storySelection(itemAt(SECONDARY, index - 1)),
       ) ?? panic("The session holds no selection.");
     const shown = actual(step.story);
     for (const end of ["anchor", "head"] as const)
@@ -492,11 +493,11 @@ const followsEveryPeerEdit = (
       ).toContainEqual(shown[end]);
     expected[step.story] = shown;
     // The body's selection is the editor's; the others are the session's.
-    expect(endsOf(local.selection)).toEqual(expectedAt(0));
+    expect(endsOf(local.selection)).toEqual(itemAt(expected, 0));
     for (const secondary of SECONDARY) {
       const index = STORIES.indexOf(secondary);
       const held = local.storySelection(secondary);
-      expect(endsOf(held)).toEqual(expectedAt(index));
+      expect(endsOf(held)).toEqual(itemAt(expected, index));
       // Each one still shows in its story's projection.
       const projection = local.projectStory(secondary).unwrap();
       expect(

@@ -20,6 +20,7 @@ import {
 } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import * as canonicalSession from "../canonical/canonicalSession";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
@@ -511,13 +512,11 @@ for (const engine of ["canonical"] as const)
         let reviewer = await FolioDocxReviewer.fromBuffer(await fixture(), {
           session: engine,
         });
-        const free =
-          STORIES.at(
-            placement === "same" ? index : (index + 1) % STORIES.length,
-          ) ?? panic("A free story must exist.");
-        const ordinary =
-          STORIES.at((index + 2) % STORIES.length) ??
-          panic("An ordinary story must exist.");
+        const free = itemAt(
+          STORIES,
+          placement === "same" ? index : (index + 1) % STORIES.length,
+        );
+        const ordinary = itemAt(STORIES, (index + 2) % STORIES.length);
         const apply = (
           story: (typeof STORIES)[number],
           mode: "suggested" | "tracked-changes" | "direct",
@@ -752,8 +751,7 @@ for (const ordinary of ["present", "absent"] as const)
           .map(({ id }) => id)
           .toSorted((left, right) => left - right),
       ).toEqual(proposedIds);
-      const resolution =
-        committed.at(0) ?? panic("Bulk rejection commits once.");
+      const resolution = itemAt(committed, 0);
       const resolved = cloneDocumentWithParagraphPropertySources(
         owner.document,
       );

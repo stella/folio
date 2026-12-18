@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Fragment, Slice } from "prosemirror-model";
 import { NodeSelection, TextSelection } from "prosemirror-state";
 
+import { itemAt } from "../../../../../test/itemAt";
 import { documentShape } from "../../__tests__/documentShapes";
 import {
   createHarnessState,
@@ -98,8 +99,8 @@ test.each(cases)(
       }
       outputs.push(await saveHarnessState(view.state, base));
     }
-    const direct = outputs.at(0) ?? panic("Missing edited output");
-    const suggested = outputs.at(1) ?? panic("Missing suggested output");
+    const direct = itemAt(outputs, 0);
+    const suggested = itemAt(outputs, 1);
     const edited = project(
       await FolioDocxReviewer.fromBuffer(direct.bytes.slice().buffer),
     );

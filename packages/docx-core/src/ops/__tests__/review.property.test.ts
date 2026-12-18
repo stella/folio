@@ -45,6 +45,7 @@ import { describe, expect, mock, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
+import { itemAt } from "../../../../../test/itemAt";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import { namedProperty } from "../../../../../test/property-symptoms";
 import {
@@ -2798,8 +2799,7 @@ describe("tracked operations and their resolution", () => {
     ] as const satisfies readonly DocumentOp[];
     let tracked = initial;
     for (const [index, op] of ops.entries()) {
-      const revision =
-        revisions.at(index) ?? panic("Each fixture operation has a revision.");
+      const revision = itemAt(revisions, index);
       const result = applyDocumentOp(tracked, {
         ...op,
         revision,
@@ -2895,8 +2895,7 @@ describe("tracked operations and their resolution", () => {
     ] as const satisfies readonly DocumentOp[];
     let tracked = initial;
     for (const [index, op] of ops.entries()) {
-      const revision =
-        revisions.at(index) ?? panic("Each fixture operation has a revision.");
+      const revision = itemAt(revisions, index);
       const result = applyDocumentOp(tracked, {
         ...op,
         revision,
