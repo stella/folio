@@ -82,7 +82,6 @@ const shared = {
       /^prosemirror-[a-z-]+(?:$|\/(?!.*\.css$))/u,
       /^y-protocols(?:$|\/)/u,
       /^yjs(?:$|\/)/u,
-      "lucide-react",
       "better-result",
     ],
   },

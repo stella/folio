@@ -323,6 +323,25 @@ const installedDir = path.join(
 );
 const installedDist = path.join(installedDir, "dist");
 
+if (target === "core") {
+  const lock: { packages: Record<string, unknown> } = Bun.JSONC.parse(
+    await readFile(path.join(consumerDir, "bun.lock"), "utf8"),
+  );
+  const installsPatterns = Object.keys(lock.packages).some(
+    (name) => name === "hyphen" || name.endsWith("/hyphen"),
+  );
+  record(
+    "hyphenation: standalone install uses packaged engine",
+    !installsPatterns,
+    installsPatterns ? "consumer includes the full pattern package" : "",
+  );
+  record(
+    "hyphenation: licence ships alongside the dictionaries",
+    existsSync(path.join(installedDir, "assets/hyphenation/LICENSE")),
+    "assets/hyphenation/LICENSE",
+  );
+}
+
 // --- runtime expectations ---------------------------------------------------
 const runtimeExpect: Record<string, Record<string, string[]>> = {
   fonts: {

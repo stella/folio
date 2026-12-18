@@ -17,18 +17,14 @@ import type {
   DisplayStoryRef,
   DisplayUnsupported,
   DisplayUnsupportedItem,
+  DisplayUnsupportedItemPart,
 } from "../types";
-import type { UnsupportedConstruct } from "../unsupportedConstructs";
-
-export type UnsupportedReport = DisplayUnsupported & {
-  readonly construct: UnsupportedConstruct;
-};
 
 export class UnsupportedCollector {
   private readonly entries: DisplayUnsupported[] = [];
   private readonly seen = new Set<string>();
 
-  report(entry: UnsupportedReport): void {
+  report(entry: DisplayUnsupported): void {
     const { construct, pageIndex, scope, detail, item } = entry;
     const key = JSON.stringify([
       construct,
@@ -49,13 +45,18 @@ export class UnsupportedCollector {
   }
 }
 
-/** A block of the story being painted. */
+/**
+ * A block of the story being painted, or one of its own paints where it has
+ * more than one.
+ */
 export const unsupportedItem = (
   context: { readonly story: DisplayStoryRef },
   blockId: BlockId,
+  part?: DisplayUnsupportedItemPart,
 ): DisplayUnsupportedItem => ({
   story: context.story,
   blockId: String(blockId),
+  ...(part === undefined ? {} : { part }),
 });
 
 type UnsupportedRun = {

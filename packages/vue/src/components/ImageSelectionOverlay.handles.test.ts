@@ -10,11 +10,11 @@ import { EditorState, NodeSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import type { Component, Ref, ShallowRef } from "vue";
 
-import { LAYOUT_IMAGE_CLASSES } from "@stll/folio-core/layout-painter/imageLayout";
 import type { DisplayMode } from "@stll/folio-core/managers/EditorModeManager";
 import { LayoutSelectionGate } from "@stll/folio-core/paged-layout/LayoutSelectionGate";
 import { schema } from "@stll/folio-core/prosemirror/schema";
 import type { ImageAttrs } from "@stll/folio-core/prosemirror/schema/nodes";
+import { LAYOUT_IMAGE_CLASSES } from "@stll/folio-core/render-dom/imageClassNames";
 import type { DrawingRawXmlMode } from "@stll/folio-core/types/document";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";

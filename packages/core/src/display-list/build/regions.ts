@@ -136,3 +136,17 @@ export const blockRegion = ({
         }),
   },
 });
+
+/**
+ * A block region that names its story itself, for a story's positioned text
+ * box or anchored picture: either can paint outside the story's slot region.
+ */
+export const storyBlockRegion = (
+  options: BlockRegionOptions,
+): RegionDescriptor => {
+  const region = blockRegion(options);
+  return {
+    ...region,
+    model: { ...region.model, story: options.context.story },
+  };
+};

@@ -101,7 +101,7 @@ const dictionaryUrl = (dictionary: HyphenationDictionaryId): URL => {
 const hyphenatorFor = async (
   patterns: HyphenationPatterns,
 ): Promise<HyphenateWord> => {
-  const { default: createHyphenator } = await import("hyphen");
+  const { default: createHyphenator } = await import("#hyphen");
   // The data is the `hyphen` pattern module's value as JSON; its declared
   // type does not describe that shape.
   const hyphenate = createHyphenator(
