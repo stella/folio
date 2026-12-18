@@ -85,7 +85,9 @@ const documentOf = ({ words, markers }: Case): Document => {
             type: "hyperlink",
             rId: "rId9",
             href: "https://example.org",
-            children: [run(word.text)],
+            children: [
+              { type: "run", content: [{ type: "text", text: word.text }] },
+            ],
           };
     content.push(
       word.inserted === undefined
