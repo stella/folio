@@ -4,7 +4,7 @@
 Parses each fixture passed as an argument N times and prints, as JSON on
 stdout, the median wall time per parse in milliseconds (excluding interpreter
 startup + import). The TypeScript runner spawns this and tabulates the numbers
-next to folio and the other implementations.
+next to folio.
 """
 
 import json
