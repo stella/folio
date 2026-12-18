@@ -96,7 +96,7 @@ test.skipIf(!TEST_FONTS_INSTALLED)(
 );
 
 test("hidden text remains visible in diagnostic counts without masking missing content", () => {
-  const hidden = { construct: "hiddenRun" };
+  const hidden = { construct: UNSUPPORTED_CONSTRUCT.hiddenRun };
   const input = {
     unsupported: [hidden],
     layoutGaps: [],
@@ -110,7 +110,7 @@ test("hidden text remains visible in diagnostic counts without masking missing c
   expect(
     buildPdfExportFidelityReport({
       ...input,
-      unsupported: [hidden, { construct: "unknown" }],
+      unsupported: [hidden, { construct: UNSUPPORTED_CONSTRUCT.mathRun }],
     }).status,
   ).toBe("degraded");
 });
