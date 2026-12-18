@@ -38,6 +38,7 @@ import type {
 } from "./display-list/types";
 import { installHeadlessMeasureProvider } from "./fonts/headlessMeasure";
 import type {
+  HeadlessFontRequest,
   HeadlessFontSource,
   HeadlessFontSubstitution,
 } from "./fonts/headlessMeasure";
@@ -95,10 +96,17 @@ export type ExportDocxToPdfResult = {
   readonly unencodable: readonly PdfUnencodable[];
 };
 
-const toFontRequest = ({ family, weight, italic }: DisplayFontFace) => ({
+const toFontRequest = ({
+  family,
+  weight,
+  italic,
+  fallbacks,
+  generic,
+}: DisplayFontFace): HeadlessFontRequest => ({
   family,
   bold: weight >= 700,
   italic,
+  fallbacks: [...fallbacks, generic],
 });
 
 /**
