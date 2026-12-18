@@ -486,9 +486,6 @@
   "packages/core/src/canonical/canonicalBatchReviewPropertySources.test.ts": {
     "TS4104": 2
   },
-  "packages/core/src/canonical/canonicalCellSection.test.ts": {
-    "TS2379": 1
-  },
   "packages/core/src/canonical/canonicalDeletionAfterTable.test.ts": {
     "TS2345": 1
   },
@@ -636,15 +633,10 @@
   "packages/core/src/controller/__tests__/canonicalEditRuns.ts": {
     "TS2314": 2,
     "TS2322": 3,
-    "TS2379": 1,
     "TS7006": 1
   },
   "packages/core/src/controller/__tests__/canonicalPeerEdits.ts": {
-    "TS2379": 6,
     "TS2769": 1
-  },
-  "packages/core/src/controller/__tests__/canonicalRoomPeers.ts": {
-    "TS2379": 3
   },
   "packages/core/src/controller/__tests__/scriptedFontSet.ts": {
     "TS1294": 5
@@ -661,51 +653,35 @@
   },
   "packages/core/src/controller/canonicalBlockContentControls.test.ts": {
     "TS2322": 1,
-    "TS2345": 1,
-    "TS2375": 1,
-    "TS2379": 7,
     "TS2769": 1
-  },
-  "packages/core/src/controller/canonicalBlockMarkers.test.ts": {
-    "TS2379": 2
   },
   "packages/core/src/controller/canonicalBlockOperations.test.ts": {
     "TS2769": 2
   },
-  "packages/core/src/controller/canonicalCellSelectionInput.test.ts": {
-    "TS2379": 3
-  },
   "packages/core/src/controller/canonicalClipboard.test.ts": {
     "TS2322": 2,
     "TS2345": 1,
-    "TS2379": 9,
+    "TS2379": 1,
     "TS2532": 9
   },
   "packages/core/src/controller/canonicalClipboardResources.test.ts": {
     "TS2532": 1
   },
   "packages/core/src/controller/canonicalCollaboration.property.test.ts": {
-    "TS2375": 1,
-    "TS2379": 4,
     "TS2769": 1
   },
   "packages/core/src/controller/canonicalCollapsedReplies.property.test.ts": {
-    "TS2379": 5,
-    "TS2769": 4
+    "TS2769": 3
   },
   "packages/core/src/controller/canonicalCommentGeometry.property.test.ts": {
-    "TS2379": 3,
     "TS4111": 1
   },
   "packages/core/src/controller/canonicalCommentLifecycle.property.test.ts": {
     "TS2769": 1
   },
   "packages/core/src/controller/canonicalComments.test.ts": {
-    "TS2322": 4,
     "TS2339": 1,
     "TS2345": 5,
-    "TS2375": 8,
-    "TS2379": 16,
     "TS2769": 2
   },
   "packages/core/src/controller/canonicalComposition.property.test.ts": {
@@ -713,40 +689,22 @@
   },
   "packages/core/src/controller/canonicalContentControlValue.test.ts": {
     "TS2304": 3,
-    "TS2379": 10,
     "TS7006": 2
   },
   "packages/core/src/controller/canonicalCopiedImageSave.test.ts": {
     "TS2339": 1,
-    "TS2379": 1,
     "TS2412": 1
-  },
-  "packages/core/src/controller/canonicalCutPieceIdentity.test.ts": {
-    "TS2379": 1
-  },
-  "packages/core/src/controller/canonicalDocumentMarkerOwnership.property.test.ts": {
-    "TS2379": 2
   },
   "packages/core/src/controller/canonicalDocumentVersions.property.test.ts": {
     "TS2339": 1
   },
-  "packages/core/src/controller/canonicalFieldFormatting.test.ts": {
-    "TS2379": 12,
-    "TS2540": 1
-  },
   "packages/core/src/controller/canonicalHyperlink.property.test.ts": {
-    "TS2375": 2,
-    "TS2379": 4,
+    "TS2379": 1,
     "TS2741": 1
   },
-  "packages/core/src/controller/canonicalInlineContentControls.test.ts": {
-    "TS2345": 2
-  },
   "packages/core/src/controller/canonicalInlineProjection.test.ts": {
-    "TS2345": 1,
     "TS2367": 2,
-    "TS2375": 1,
-    "TS2379": 2
+    "TS2375": 1
   },
   "packages/core/src/controller/canonicalInlineShapes.test.ts": {
     "TS2322": 2,
@@ -762,23 +720,18 @@
     "TS2740": 2,
     "TS2741": 1
   },
-  "packages/core/src/controller/canonicalInsertionLease.property.test.ts": {
-    "TS2379": 1
-  },
   "packages/core/src/controller/canonicalListConformance.test.ts": {
     "TS2769": 1,
     "TS4111": 5
   },
   "packages/core/src/controller/canonicalListRemoval.property.test.ts": {
-    "TS2322": 1,
-    "TS2379": 6
+    "TS2322": 1
   },
   "packages/core/src/controller/canonicalListSave.test.ts": {
     "TS1360": 1,
     "TS2322": 16,
     "TS2345": 3,
-    "TS2379": 5,
-    "TS2769": 7
+    "TS2769": 5
   },
   "packages/core/src/controller/canonicalOperations.test.ts": {
     "TS2322": 1
@@ -790,32 +743,19 @@
     "TS2314": 1,
     "TS2322": 1
   },
-  "packages/core/src/controller/canonicalPresence.test.ts": {
-    "TS2379": 1
-  },
-  "packages/core/src/controller/canonicalProjectionKept.property.test.ts": {
-    "TS2375": 1
-  },
   "packages/core/src/controller/canonicalPublicOperations.test.ts": {
     "TS2322": 2,
-    "TS2379": 7,
     "TS2740": 1,
-    "TS2741": 4,
-    "TS2769": 1
-  },
-  "packages/core/src/controller/canonicalRangeAnchorDeletion.test.ts": {
-    "TS2379": 5
+    "TS2741": 4
   },
   "packages/core/src/controller/canonicalRemoteApply.property.test.ts": {
-    "TS2379": 4,
     "TS2769": 1
   },
   "packages/core/src/controller/canonicalReplaceBlockStyle.test.ts": {
     "TS2741": 1
   },
   "packages/core/src/controller/canonicalResourceReplacement.property.test.ts": {
-    "TS2375": 1,
-    "TS2379": 2
+    "TS2379": 1
   },
   "packages/core/src/controller/canonicalRoomEditor.test.ts": {
     "TS2349": 1,
@@ -823,45 +763,29 @@
   },
   "packages/core/src/controller/canonicalSave.test.ts": {
     "TS2322": 2,
-    "TS2375": 2,
     "TS2769": 2
   },
   "packages/core/src/controller/canonicalSaveBaseline.property.test.ts": {
     "TS2345": 1
   },
-  "packages/core/src/controller/canonicalSeamGaps.test.ts": {
-    "TS2379": 2
-  },
   "packages/core/src/controller/canonicalSectionRemovalSave.property.test.ts": {
-    "TS2353": 2,
-    "TS2375": 1
+    "TS2353": 2
   },
   "packages/core/src/controller/canonicalSections.test.ts": {
-    "TS2322": 2,
-    "TS2379": 2,
-    "TS2769": 2
+    "TS2769": 1
   },
   "packages/core/src/controller/canonicalSeedContent.property.test.ts": {
     "TS2322": 1,
     "TS2375": 2,
     "TS2379": 1
   },
-  "packages/core/src/controller/canonicalSession.stories.property.test.ts": {
-    "TS2379": 10
-  },
   "packages/core/src/controller/canonicalSession.test.ts": {
     "TS2322": 2,
-    "TS2345": 3,
-    "TS2375": 2,
-    "TS2379": 19,
     "TS2769": 4,
     "TS4111": 7
   },
   "packages/core/src/controller/canonicalSourceLeaves.property.test.ts": {
     "TS2345": 1
-  },
-  "packages/core/src/controller/canonicalSourceOwners.property.test.ts": {
-    "TS2379": 4
   },
   "packages/core/src/controller/canonicalStoryListIndentation.property.test.ts": {
     "TS2322": 2
@@ -869,29 +793,11 @@
   "packages/core/src/controller/canonicalStorySave.property.test.ts": {
     "TS2741": 1
   },
-  "packages/core/src/controller/canonicalStorySelections.property.test.ts": {
-    "TS2379": 7
-  },
   "packages/core/src/controller/canonicalStructure.test.ts": {
     "TS2322": 4,
     "TS2339": 1,
-    "TS2345": 5,
-    "TS2375": 7,
-    "TS2379": 10,
     "TS2540": 1,
     "TS2769": 3
-  },
-  "packages/core/src/controller/canonicalSuggestedComments.test.ts": {
-    "TS2379": 2
-  },
-  "packages/core/src/controller/canonicalSuggestions.test.ts": {
-    "TS2379": 5
-  },
-  "packages/core/src/controller/canonicalTableCommands.test.ts": {
-    "TS2379": 7
-  },
-  "packages/core/src/controller/canonicalTableInsertion.test.ts": {
-    "TS2379": 6
   },
   "packages/core/src/controller/canonicalTableRowWithoutCells.test.ts": {
     "TS2741": 1
@@ -899,36 +805,17 @@
   "packages/core/src/controller/canonicalTableSession.test.ts": {
     "TS2345": 1
   },
-  "packages/core/src/controller/canonicalTableStructure.test.ts": {
-    "TS2379": 2
-  },
   "packages/core/src/controller/canonicalTabRoom.property.test.ts": {
     "TS2769": 1
-  },
-  "packages/core/src/controller/canonicalTerminalFormatting.property.test.ts": {
-    "TS2379": 1
-  },
-  "packages/core/src/controller/canonicalToc.property.test.ts": {
-    "TS2379": 10
   },
   "packages/core/src/controller/canonicalTocSelection.property.test.ts": {
     "TS2322": 3,
     "TS2345": 2
   },
-  "packages/core/src/controller/canonicalTrackedPairs.test.ts": {
-    "TS2379": 7
-  },
   "packages/core/src/controller/canonicalTrackedReplacementOrder.test.ts": {
     "TS2769": 2
   },
-  "packages/core/src/controller/canonicalTypingCommentRanges.property.test.ts": {
-    "TS2379": 1
-  },
-  "packages/core/src/controller/canonicalUndoGrouping.test.ts": {
-    "TS2375": 3
-  },
   "packages/core/src/controller/canonicalYjsRoom.property.test.ts": {
-    "TS2379": 1,
     "TS2769": 1
   },
   "packages/core/src/controller/commentOverMarkersRetirement.test.ts": {
@@ -962,8 +849,7 @@
     "TS1360": 1,
     "TS2314": 3,
     "TS2322": 6,
-    "TS2375": 1,
-    "TS2379": 2
+    "TS2375": 1
   },
   "packages/core/src/controller/listReaderParity.property.test.ts": {
     "TS2322": 3,
@@ -984,14 +870,7 @@
     "TS2379": 3
   },
   "packages/core/src/controller/projectionBlockCache.property.test.ts": {
-    "TS2375": 2,
-    "TS2379": 3,
     "TS2741": 1
-  },
-  "packages/core/src/controller/propertySourcePreservation.property.test.ts": {
-    "TS2345": 3,
-    "TS2375": 2,
-    "TS2379": 2
   },
   "packages/core/src/controller/readModel.property.test.ts": {
     "TS2339": 1
@@ -1007,9 +886,6 @@
     "TS2322": 1,
     "TS2554": 3,
     "TS2739": 1
-  },
-  "packages/core/src/controller/styleResults.readonly.property.test.ts": {
-    "TS2379": 1
   },
   "packages/core/src/controller/styleResultWriters.test.ts": {
     "TS2769": 1
@@ -2808,9 +2684,6 @@
     "TS7006": 2,
     "TS7019": 1
   },
-  "packages/react/src/components/DocxEditor.canonicalModel.test.tsx": {
-    "TS2769": 1
-  },
   "packages/react/src/components/DocxEditor.canonicalSave.test.tsx": {
     "TS18047": 1,
     "TS2339": 15,
@@ -2819,9 +2692,6 @@
   },
   "packages/react/src/components/DocxEditor.reviewDisplayMode.test.tsx": {
     "TS2769": 1
-  },
-  "packages/react/src/components/hooks/committedEditorRefs.test.tsx": {
-    "TS2322": 1
   },
   "packages/react/src/components/hooks/scrollContainerReplacement.test.tsx": {
     "TS1294": 1
