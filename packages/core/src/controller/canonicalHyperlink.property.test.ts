@@ -9,6 +9,7 @@ import {
   TextSelection,
 } from "prosemirror-state";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -309,9 +310,7 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
           const commands = Object.entries(factories);
           const exercised = new Set<string>();
           for (const [index, input] of inputs.entries()) {
-            const [name, factory] =
-              commands.at(index % commands.length) ??
-              panic("Missing hyperlink command factory.");
+            const [name, factory] = itemAt(commands, index % commands.length);
             exercised.add(name);
             const address =
               session.projection.paragraph("12345678") ??
@@ -323,12 +322,8 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
               offset += char.length;
               boundaries.push(offset);
             }
-            const left =
-              boundaries.at(input.left % boundaries.length) ??
-              panic("Missing range start.");
-            const right =
-              boundaries.at(input.right % boundaries.length) ??
-              panic("Missing range end.");
+            const left = itemAt(boundaries, input.left % boundaries.length);
+            const right = itemAt(boundaries, input.right % boundaries.length);
             const position = (logicalOffset: number) =>
               session.projection
                 .positionAt({
@@ -440,9 +435,7 @@ test("tracked input addresses skip rendered deletions after bookmark atoms", () 
       fc.constantFrom("a", "😀ab"),
       (bookmarks, prefix) => {
         const document = seed(bookmarks);
-        const paragraph =
-          document.package.document.content.at(0) ??
-          panic("Missing address fixture.");
+        const paragraph = itemAt(document.package.document.content, 0);
         if (paragraph.type !== "paragraph") panic("Missing paragraph.");
         const start = bookmarks
           ? [{ type: "bookmarkStart", id: 7, name: "anchor" } as const]

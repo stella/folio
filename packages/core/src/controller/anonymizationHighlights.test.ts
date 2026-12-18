@@ -20,6 +20,7 @@ import {
   type TextPosition,
 } from "@stll/docx-core/ops";
 
+import { itemAt } from "../../../../test/itemAt";
 import { createCanonicalSession } from "../canonical/canonicalSession";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { readModel } from "../types/documentModel";
@@ -440,7 +441,7 @@ describe("anonymization highlights: canonical session", () => {
     );
     const at = (paragraph: number, offset: number): TextPosition => ({
       story: OP_STORIES.MAIN,
-      blockId: ids.at(paragraph) ?? panic("No paragraph"),
+      blockId: itemAt(ids, paragraph),
       offset,
     });
     const insert = (position: TextPosition, text: string): DocumentOp => ({

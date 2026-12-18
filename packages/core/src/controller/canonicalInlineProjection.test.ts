@@ -9,6 +9,7 @@ import {
   paragraphLogicalText,
 } from "@stll/docx-core/ops";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -551,9 +552,7 @@ test("adjacent note-reference carriers preserve every distinct source occurrence
       (_, index) =>
         ({
           type: kind,
-          id:
-            ids.at(index % ids.length) ??
-            panic("Adjacent reference fixture has no note id."),
+          id: itemAt(ids, index % ids.length),
         }) satisfies NoteReferenceContent,
     );
     const paragraph = {

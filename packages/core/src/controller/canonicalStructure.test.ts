@@ -14,6 +14,7 @@ import {
 } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
   assertProperty,
@@ -669,18 +670,14 @@ describe("canonical structural commands", () => {
                     (paragraph) => paragraphLogicalText(paragraph).length > 0,
                   )
                 : input.offset % sources.length;
-            const source =
-              sources.at(index) ??
-              panic("Sequence has no addressed paragraph.");
+            const source = itemAt(sources, index);
             const address =
               session.projection.paragraph(source.paraId ?? "") ??
               panic("Sequence lost its address.");
             const gaps = [0];
             for (const character of address.text)
               gaps.push((gaps.at(-1) ?? 0) + character.length);
-            const offset =
-              gaps.at(input.offset % gaps.length) ??
-              panic("Sequence lost a code-point gap.");
+            const offset = itemAt(gaps, input.offset % gaps.length);
             state = select(state, address.start + offset);
             let prepare: ReturnType<typeof session.prepareIntent>;
             let expectedCaret: TextPosition | undefined;
@@ -697,8 +694,7 @@ describe("canonical structural commands", () => {
                   blockId: source.paraId ?? "",
                   offset: 0,
                 };
-                const original =
-                  oracle.at(index) ?? panic("Text oracle lost a paragraph.");
+                const original = itemAt(oracle, index);
                 oracle.splice(
                   index,
                   1,
@@ -716,8 +712,7 @@ describe("canonical structural commands", () => {
                   break;
                 }
                 const firstIndex = input.offset % (sources.length - 1);
-                const first =
-                  sources.at(firstIndex) ?? panic("Missing join paragraph.");
+                const first = itemAt(sources, firstIndex);
                 const firstAddress =
                   session.projection.paragraph(first.paraId ?? "") ??
                   panic("Missing join address.");
@@ -784,9 +779,7 @@ describe("canonical structural commands", () => {
                   to: at,
                   atom,
                 });
-                const original =
-                  oracle.at(index) ??
-                  panic("Text oracle lost an atom paragraph.");
+                const original = itemAt(oracle, index);
                 oracle[index] =
                   original.slice(0, offset) + "\uFFFC" + original.slice(offset);
                 break;
@@ -811,9 +804,7 @@ describe("canonical structural commands", () => {
                   text: "é",
                   semantic: "replacement",
                 });
-                const original =
-                  oracle.at(index) ??
-                  panic("Text oracle lost an input paragraph.");
+                const original = itemAt(oracle, index);
                 oracle[index] =
                   original.slice(0, offset) + "é" + original.slice(offset);
                 break;
@@ -852,9 +843,7 @@ describe("canonical structural commands", () => {
             )
               expect(state.selection.toJSON()).toEqual(preSelection);
             if (input.kind === "run") {
-              const updated =
-                paragraphs(session).at(index) ??
-                panic("Formatted paragraph disappeared.");
+              const updated = itemAt(paragraphs(session), index);
               expect(
                 updated.content.every(
                   (run) =>
@@ -954,8 +943,7 @@ describe("canonical structural commands", () => {
           state = accept(session, state, commit.unwrap());
           expect(texts(session)).toEqual([""]);
           expect(state.selection.head).toBe(1);
-          const paragraph =
-            paragraphs(session).at(0) ?? panic("Rule paragraph disappeared.");
+          const paragraph = itemAt(paragraphs(session), 0);
           if (generated.type === "heading")
             expect(paragraph.formatting?.styleId).toBe(
               `Heading${generated.level}`,
@@ -1154,8 +1142,7 @@ describe("canonical structural commands", () => {
                 ]).unwrap(),
               );
             }
-            const paragraph =
-              paragraphs(session).at(0) ?? panic("List paragraph disappeared.");
+            const paragraph = itemAt(paragraphs(session), 0);
             const numbering = paragraph.formatting?.numPr;
             expect(
               numbering?.kind === "reference" ? numbering.ilvl : undefined,
@@ -1339,9 +1326,7 @@ describe("canonical structural commands", () => {
             { start: 0, depth: 2 },
             ...generated,
           ]) {
-            const second =
-              paragraphs(session).at(1) ??
-              panic("Numbering sequence lost its second paragraph.");
+            const second = itemAt(paragraphs(session), 1);
             const address =
               session.projection.paragraph(second.paraId ?? "") ??
               panic("Numbering sequence lost its address.");
@@ -1575,9 +1560,7 @@ describe("canonical structural commands", () => {
             state = accept(session, state, session.prepareUndo(state).unwrap());
           }
           state = accept(session, state, session.prepareUndo(state).unwrap());
-          const restored =
-            paragraphs(session).at(0) ??
-            panic("Undo did not restore retired paragraph.");
+          const restored = itemAt(paragraphs(session), 0);
           expect(restored.paraId).toBe("00000001");
           expect(getParagraphPropertySource(restored)?.xml).toBe(xml);
           expect(getParagraphPropertySourceToken(restored)).toBe(token);
@@ -1714,9 +1697,7 @@ test("generated direction and tab command histories preserve authored values and
           const exercised = new Set<string>();
           const commands = Object.entries(paragraphCommandFactories);
           for (const [index, input] of inputs.entries()) {
-            const [name, factory] =
-              commands.at(index % commands.length) ??
-              panic("Missing paragraph command factory.");
+            const [name, factory] = itemAt(commands, index % commands.length);
             exercised.add(name);
             const first =
               session.projection.paragraph("12345678") ??

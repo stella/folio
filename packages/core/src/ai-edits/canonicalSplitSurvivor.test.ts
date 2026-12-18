@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -49,24 +50,21 @@ test.each([
       await createDocx(fromMarkdown("Before.\n\nAfter.")),
     );
     const original = rows(reviewer);
-    const before =
-      original.at(0) ?? panic("The fixture has a first paragraph.");
+    const before = itemAt(original, 0);
     edit(reviewer, "tracked-changes", {
       id: "insert",
       type: "insertAfterBlock",
       blockId: before.id,
       text: "Added clause.",
     });
-    const inserted =
-      rows(reviewer).at(1) ?? panic("The inserted paragraph is visible.");
+    const inserted = itemAt(rows(reviewer), 1);
     edit(reviewer, "tracked-changes", {
       id: "split",
       type: "splitBlock",
       blockId: inserted.id,
       offset: 6,
     });
-    const second =
-      rows(reviewer).at(2) ?? panic("The split's second half is visible.");
+    const second = itemAt(rows(reviewer), 2);
     const reopened = await open(await reviewer.toBuffer());
     if (
       resolution === "reject insertion mark first" ||

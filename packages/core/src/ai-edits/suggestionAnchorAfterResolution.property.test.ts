@@ -1,7 +1,7 @@
-import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -256,7 +256,7 @@ test("export rebases the insertion a cancelled tracked paragraph anchored", asyn
   });
   const tracked = reviewer.getContent().filter(({ id }) => !existing.has(id));
   expect(tracked).toHaveLength(1);
-  const inserted = tracked.at(0) ?? panic("The tracked paragraph is missing.");
+  const inserted = itemAt(tracked, 0);
   apply("suggested", {
     id: "second",
     type: "insertAfterBlock",
