@@ -324,9 +324,19 @@ const singleLocation = (
   if (!slot && splice) {
     slot = firstSlots.get(splice.previous);
     // An earlier splice could introduce a matching paragraph before this one.
-    if (!slot || splice.start < slot.index) return undefined;
+    if (slot && splice.start < slot.index) return undefined;
   }
   if (!slot) {
+    // Shared endpoints hint that an existing index may be cheaper to derive.
+    // Only the ordinary index path validates which blocks actually changed.
+    const base = recent.values().at(0);
+    if (
+      base &&
+      blocks.length > 0 &&
+      (base.at(0) === blocks.at(0) || base.at(-1) === blocks.at(-1))
+    ) {
+      return undefined;
+    }
     const index = blocks.findIndex((block) => {
       if (block.type !== "paragraph") return locationsIn(block).has(key);
       const id = block.paraId;

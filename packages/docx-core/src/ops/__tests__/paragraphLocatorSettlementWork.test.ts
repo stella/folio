@@ -48,6 +48,30 @@ test("typing reads only up to the first match and reuses the unchanged prefix", 
   }
 });
 
+test("unqueried splices still stop at the first match", () => {
+  const first = paragraph("abc");
+  let reads = 0;
+  const tail: Paragraph = {
+    type: "paragraph",
+    get paraId() {
+      reads++;
+      return "other";
+    },
+    content: [],
+  };
+  let content = [first, tail];
+  for (let i = 0; i < 2; i++) {
+    content = spliceItems({
+      items: content,
+      start: 1,
+      count: 0,
+      replacement: [paragraph("new")],
+    });
+  }
+  expect(findStoryParagraph({ content }, "abc")?.paragraph).toBe(first);
+  expect(reads).toBe(0);
+});
+
 test("a splice cannot hide an earlier match or keep a removed one", () => {
   const first = paragraph("abc");
   const last = paragraph("ABC");
@@ -112,15 +136,12 @@ test.each([
       content[0] = target;
       content[width - 1] = last;
       const source = { content };
-      // Materialize the full index for each version before measuring settlement.
+      // Seed only the original index. Copies must derive it on first lookup.
       expect(findLastStoryParagraph(source, id(0))?.paragraph).toBe(target);
       expect(findStoryParagraph(source, id(0))?.paragraph).toBe(target);
       for (let index = 1; index < 32; index += 1) {
         const replacement = index % 2 === 0 ? target : nextTarget;
         content = content.toSpliced(0, 1, replacement);
-        expect(findLastStoryParagraph({ content }, id(0))?.paragraph).toBe(
-          replacement,
-        );
         expect(findStoryParagraph({ content }, id(0))?.paragraph).toBe(
           replacement,
         );
@@ -156,16 +177,10 @@ test("non-hex names keep case folding, first occurrence and removals across sett
   expect(findLastStoryParagraph(source, "Not-Hex")?.paragraph).toBe(second);
   expect(findStoryParagraph(source, "Not-Hex")?.paragraph).toBe(first);
   let content = source.content.toSpliced(0, 1);
-  expect(findLastStoryParagraph({ content }, "Not-Hex")?.paragraph).toBe(
-    second,
-  );
   expect(findStoryParagraph({ content }, "Not-Hex")?.paragraph).toBe(second);
   for (let index = 1; index < 31; index += 1) {
     const changed = paragraph("other");
     content = content.toSpliced(1, 1, changed);
-    expect(findLastStoryParagraph({ content }, "Other")?.paragraph).toBe(
-      changed,
-    );
     expect(findStoryParagraph({ content }, "Other")?.paragraph).toBe(changed);
   }
   content = content.toSpliced(0, 1);
