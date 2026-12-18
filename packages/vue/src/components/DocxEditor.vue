@@ -657,7 +657,6 @@ import InlineHeaderFooterEditor from "./InlineHeaderFooterEditor.vue";
 import PageIndicator from "./PageIndicator.vue";
 import PassageHighlightOverlay from "./PassageHighlightOverlay.vue";
 import type { TrackedChangeEntry } from "./sidebar/sidebarUtils";
-import TemplateDirectivesOverlay from "./TemplateDirectivesOverlay.vue";
 import HyperlinkPopup from "./ui/HyperlinkPopup.vue";
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
 
@@ -687,6 +686,9 @@ const DocumentOutline = defineAsyncComponent(
 );
 const ContentControlWidgetsOverlay = defineAsyncComponent(
   () => import("./ContentControlWidgetsOverlay.vue"),
+);
+const TemplateDirectivesOverlay = defineAsyncComponent(
+  () => import("./TemplateDirectivesOverlay.vue"),
 );
 const UnifiedSidebar = defineAsyncComponent(
   () => import("./UnifiedSidebar.vue"),
