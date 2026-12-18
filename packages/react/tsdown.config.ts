@@ -1,7 +1,6 @@
 import babel from "@rolldown/plugin-babel";
 import { reactCompilerPreset } from "@vitejs/plugin-react";
-import type { Plugin } from "rolldown";
-import { defineConfig } from "tsdown";
+import { defineConfig, type Rolldown, type UserConfig } from "tsdown";
 
 import { FOLIO_LOCALES } from "@stll/folio-core/i18n/messages/locales";
 
@@ -10,7 +9,7 @@ import { FOLIO_LOCALES } from "@stll/folio-core/i18n/messages/locales";
 // side-effect imports only; strip them from the JS so the dist bundle ships no
 // inlined CSS and the consumer loads styling once via `@stll/folio-react/editor.css`.
 const CSS_STUB_ID = "\0folio-stripped-style";
-const stripCssImports = (): Plugin => ({
+const stripCssImports = (): Rolldown.Plugin => ({
   name: "folio-strip-css-imports",
   resolveId(id) {
     if (id.endsWith(".css")) {
@@ -26,7 +25,7 @@ const stripCssImports = (): Plugin => ({
   },
 });
 
-const compileReact = (): Plugin =>
+const compileReact = () =>
   babel({
     // Folio publishes TSX and supports React 18 consumers. Parse the original
     // source before tsdown transforms it, then emit against the standalone
@@ -55,8 +54,8 @@ const shared = {
   // packages with no `require` condition, so a CJS build would emit `require()`
   // calls that throw ERR_REQUIRE_ESM on consumers without require(ESM). ESM-only
   // also sidesteps the dual-package hazard entirely.
-  format: ["esm"] as const,
-  platform: "neutral" as const,
+  format: ["esm"],
+  platform: "neutral",
   outDir: "dist",
   plugins: [stripCssImports()],
   // Externalize every runtime dependency and peer so none is bundled into the
@@ -87,7 +86,7 @@ const shared = {
       "better-result",
     ],
   },
-};
+} satisfies UserConfig;
 
 // JS and declarations are emitted in two separate rolldown passes. Generating
 // both in one build makes a type-only re-export module collapse to an empty JS
