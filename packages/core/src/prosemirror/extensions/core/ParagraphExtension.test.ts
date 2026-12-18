@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 import type { Transaction } from "prosemirror-state";
 
+import { expectParagraphFlowBlock } from "../../../../../../test/paragraphBlock";
+import { requireNodeType } from "../../../../../../test/schemaTypes";
 import { toFlowBlocks } from "../../../layout-bridge/convert/toFlowBlocks";
 import type { Document } from "../../../types/document";
 import { PARAGRAPH_ALIGNMENT_VALUES } from "../../../types/documentEnumValues";
@@ -35,7 +37,9 @@ class FakeParagraphElement {
 }
 
 const parseParagraphDomAttrs = (dataset: Record<string, string>) => {
-  const getAttrs = schema.nodes.paragraph.spec.parseDOM?.at(0)?.getAttrs;
+  const getAttrs = requireNodeType(schema, "paragraph").spec.parseDOM?.at(
+    0,
+  )?.getAttrs;
   if (!getAttrs) {
     panic("ParagraphExtension must define parseDOM[0].getAttrs");
   }
@@ -72,7 +76,7 @@ describe("ParagraphExtension", () => {
     "omits absent optional paragraph attribute %s from serialized state",
     (attribute) => {
       expect(
-        schema.nodes.paragraph.spec.attrs?.[attribute]?.default,
+        requireNodeType(schema, "paragraph").spec.attrs?.[attribute]?.default,
       ).toBeUndefined();
       expect(JSON.stringify(schema.node("paragraph").toJSON())).not.toContain(
         `"${attribute}"`,
@@ -174,7 +178,9 @@ describe("ParagraphExtension", () => {
       },
     );
     expect(state.doc.firstChild?.attrs["_tableOfContentsLevel"]).toBeNull();
-    const bodyRun = toFlowBlocks(state.doc).at(0)?.runs.at(0);
+    const bodyRun = expectParagraphFlowBlock(
+      toFlowBlocks(state.doc).at(0),
+    ).runs.at(0);
     expect(bodyRun?.hyperlink?.noDefaultStyle).toBeUndefined();
 
     applyStyle("LocalizedTocEntry", { styleName: "toc 1" })(
@@ -413,8 +419,8 @@ describe("ParagraphExtension", () => {
       `margin-top: ${formatPx(AUTO_PARAGRAPH_SPACING_PX)}`,
     );
 
-    const block = toFlowBlocks(state.doc).at(0);
-    expect(block?.attrs?.spacing?.before).toBe(24);
+    const block = expectParagraphFlowBlock(toFlowBlocks(state.doc).at(0));
+    expect(block.attrs?.spacing?.before).toBe(24);
 
     const saved = fromProseDoc(
       state.doc,
@@ -549,8 +555,8 @@ describe("ParagraphExtension", () => {
       `margin-top: ${formatPx(AUTO_PARAGRAPH_SPACING_PX)}`,
     );
 
-    const block = toFlowBlocks(state.doc).at(0);
-    expect(block?.attrs?.spacing?.before).not.toBe(AUTO_PARAGRAPH_SPACING_PX);
+    const block = expectParagraphFlowBlock(toFlowBlocks(state.doc).at(0));
+    expect(block.attrs?.spacing?.before).not.toBe(AUTO_PARAGRAPH_SPACING_PX);
   });
 
   test("the DOM gate applies style-sourced auto spacing with no numeric baseline (#823)", () => {

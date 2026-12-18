@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import {
+  requireMarkType,
+  requireNodeType,
+} from "../../../../../test/schemaTypes";
 import { FolioDocxReviewer } from "../../ai-edits/headless";
 import { createDocx } from "../../docx/rezip";
 import type {
@@ -256,11 +260,15 @@ describe("tracked run inline atom ownership", () => {
     // inline leaf itself. The enclosing paragraph owns that validity decision.
     for (const name of ["hardBreak", "tab"] as const) {
       expect(
-        schema.nodes[name].allowsMarkType(schema.marks["insertion"]!),
+        requireNodeType(schema, name).allowsMarkType(
+          requireMarkType(schema, "insertion"),
+        ),
       ).toBe(false);
-      expect(schema.nodes[name].allowsMarkType(schema.marks["deletion"]!)).toBe(
-        false,
-      );
+      expect(
+        requireNodeType(schema, name).allowsMarkType(
+          requireMarkType(schema, "deletion"),
+        ),
+      ).toBe(false);
     }
     expect(TRACKED_RUN_INLINE_ATOM_DISPOSITIONS.field).toBe("field-carrier");
     expect(TRACKED_RUN_INLINE_ATOM_DISPOSITIONS.pageBreakRun).toBe(

@@ -33,6 +33,7 @@ import {
   paragraphNumberingFromSlots,
   paragraphNumberingLevel,
   type ParagraphNumberingOverride,
+  paragraphNumberingReference,
   paragraphNumberingReferenceId,
   paragraphNumberingSlots,
   resolveParagraphNumbering,
@@ -115,27 +116,27 @@ const MERGE_TABLE: readonly {
 }[] = [
   {
     name: "a direct cancellation is authoritative",
-    inherited: { kind: "reference", numId: 4, ilvl: 1 },
+    inherited: paragraphNumberingReference({ numId: 4, ilvl: 1 }),
     stated: { kind: "none" },
     expected: { kind: "none" },
   },
   {
     name: "a direct id keeps the level inherited from a reference",
-    inherited: { kind: "reference", numId: 4, ilvl: 1 },
-    stated: { kind: "reference", numId: 7 },
-    expected: { kind: "reference", numId: 7, ilvl: 1 },
+    inherited: paragraphNumberingReference({ numId: 4, ilvl: 1 }),
+    stated: paragraphNumberingReference({ numId: 7 }),
+    expected: paragraphNumberingReference({ numId: 7, ilvl: 1 }),
   },
   {
     name: "a direct id keeps a level-only tier beneath it",
     inherited: { kind: "levelOnly", ilvl: 4 },
-    stated: { kind: "reference", numId: 7 },
-    expected: { kind: "reference", numId: 7, ilvl: 4 },
+    stated: paragraphNumberingReference({ numId: 7 }),
+    expected: paragraphNumberingReference({ numId: 7, ilvl: 4 }),
   },
   {
     name: "a level-only tier keeps the id it inherits",
-    inherited: { kind: "reference", numId: 4 },
+    inherited: paragraphNumberingReference({ numId: 4 }),
     stated: { kind: "levelOnly", ilvl: 2 },
-    expected: { kind: "reference", numId: 4, ilvl: 2 },
+    expected: paragraphNumberingReference({ numId: 4, ilvl: 2 }),
   },
   {
     name: "a level-only tier over a cancellation stays cancelled",
@@ -151,9 +152,9 @@ const MERGE_TABLE: readonly {
   },
   {
     name: "a tier that states nothing keeps what it inherits",
-    inherited: { kind: "reference", numId: 4, ilvl: 1 },
+    inherited: paragraphNumberingReference({ numId: 4, ilvl: 1 }),
     stated: undefined,
-    expected: { kind: "reference", numId: 4, ilvl: 1 },
+    expected: paragraphNumberingReference({ numId: 4, ilvl: 1 }),
   },
 ];
 

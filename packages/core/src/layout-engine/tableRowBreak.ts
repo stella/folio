@@ -587,7 +587,11 @@ export function tableKeepNextOpeningHeight(
   // A multi-row band already keeps a `w:cantSplit` row whole in its offsets.
   const multiRow = (info.bandEnds[rowIndex] ?? rowIndex + 1) > rowIndex + 1;
   const mayBreak =
-    breakOffsets.length > 1 && (multiRow || sourceRow.cantSplit !== true);
+    breakOffsets.length > 1 &&
+    (multiRow ||
+      (sourceRow.cantSplit !== true &&
+        sourceRow.heightRule !== "exact" &&
+        row.heightSource !== "minimum"));
   return height + (mayBreak ? firstBreak : tableBandHeight(info, rowIndex));
 }
 

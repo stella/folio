@@ -1148,6 +1148,12 @@ const readTableRowAttrsUncached = (
     TABLE_ROW_HEIGHT_RULE_VALUES,
   );
   optionalBoolean(attrs, "isHeader", "tableRow.attrs.isHeader", issues);
+  optionalBoolean(
+    attrs,
+    "_resolvedHeader",
+    "tableRow.attrs._resolvedHeader",
+    issues,
+  );
   optionalBoolean(attrs, "hidden", "tableRow.attrs.hidden", issues);
   optionalOneOf(
     attrs,

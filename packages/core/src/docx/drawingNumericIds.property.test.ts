@@ -1,12 +1,11 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import { relationshipIdOf } from "@stll/docx-core/model";
-
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import type { Image, Shape } from "../types/document";
 import { resetAutoIdCounter, serializeRun } from "./serializer/runSerializer";
 
@@ -28,7 +27,7 @@ test("every rebuilt drawing uses bounded numeric ids without changing its lexica
         const image = {
           type: "image",
           id,
-          rId: relationshipIdOf("rId1"),
+          rId: fixtureRelationshipId("rId1"),
           size: { width: 914_400, height: 914_400 },
           wrap: { type: "inline" },
         } as const satisfies Image;

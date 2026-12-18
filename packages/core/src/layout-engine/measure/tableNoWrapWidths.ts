@@ -30,6 +30,7 @@ type CellWidthConstraint = {
   start: number;
   end: number;
   minimum: number;
+  preferred: number;
 };
 
 export type MeasureCellContentWidthOptions = {
@@ -42,20 +43,75 @@ type ExpandAutoFitColumnsOptions = {
   table: TableBlock;
   grid: TableCellGrid;
   columnWidths: number[];
+  availableWidth: number;
   measureContentWidth: (options: MeasureCellContentWidthOptions) => number;
 };
 
 const widthOfRange = (columnWidths: number[], start: number, end: number) =>
   columnWidths.slice(start, end).reduce((total, width) => total + width, 0);
 
+const isParagraphOnlyCell = (cell: TableCell): boolean =>
+  cell.blocks.every((block) => block.kind === "paragraph");
+
+type DistributeIntrinsicAutoFitOptions = {
+  partition: readonly CellWidthConstraint[];
+  columnWidths: readonly number[];
+  availableWidth: number;
+};
+
+const distributeIntrinsicAutoFit = ({
+  partition,
+  columnWidths,
+  availableWidth,
+}: DistributeIntrinsicAutoFitOptions): number[] | undefined => {
+  if (partition.length === 0) {
+    return undefined;
+  }
+
+  let totalMin = 0;
+  let totalPreferred = 0;
+  for (const interval of partition) {
+    totalMin += interval.minimum;
+    totalPreferred += interval.preferred;
+  }
+
+  if (totalPreferred <= availableWidth || totalMin >= availableWidth) {
+    return undefined;
+  }
+
+  const fraction = (availableWidth - totalMin) / (totalPreferred - totalMin);
+  const distributed = Array.from({ length: columnWidths.length }, () => 0);
+
+  for (const { start, end, minimum, preferred } of partition) {
+    const targetWidth = minimum + (preferred - minimum) * fraction;
+    const group = columnWidths.slice(start, end);
+    const groupWidth = group.reduce((sum, width) => sum + width, 0);
+    for (const [offset, width] of group.entries()) {
+      distributed[start + offset] = targetWidth * (width / groupWidth);
+    }
+  }
+
+  return distributed;
+};
+
 export const expandAutoFitColumns = ({
   table,
   grid,
   columnWidths,
+  availableWidth,
   measureContentWidth,
-}: ExpandAutoFitColumnsOptions): number[] => {
-  if (table.layout === "fixed") {
-    return columnWidths;
+}: ExpandAutoFitColumnsOptions): {
+  widths: number[];
+  mode: "grid" | "intrinsic";
+} => {
+  if (table.layout === "fixed" || columnWidths.length === 0) {
+    return { widths: columnWidths, mode: "grid" };
+  }
+
+  const columnCount = columnWidths.length;
+  const prefixWidths = [0];
+  for (const width of columnWidths) {
+    prefixWidths.push((prefixWidths.at(-1) ?? 0) + width);
   }
 
   // Constraints are over logical column intervals, including spans and row
@@ -63,26 +119,54 @@ export const expandAutoFitColumns = ({
   const constraints = new Map<number, CellWidthConstraint>();
   const pinnedColumns = new Set<number>();
   let requiresGrowth = false;
+  let canUseIntrinsicAutoFit =
+    // As with explicit widths, tolerate one pixel of grid rounding.
+    // Reflow only when the imported grid leaves room for growth.
+    availableWidth - (prefixWidths.at(-1) ?? 0) > 1 &&
+    columnWidths.every((width) => width > 0) &&
+    readTableWidthKind(table.widthType) === "automatic";
+  let partition: CellWidthConstraint[] | undefined;
+
   for (const row of table.rows) {
     if (row.hidden) continue;
+    const rowPartition: CellWidthConstraint[] | undefined =
+      canUseIntrinsicAutoFit && partition === undefined ? [] : undefined;
+    let expectedStart = 0;
+    let partitionIndex = 0;
+
     for (const cell of row.cells) {
       const start = getSourceCellColumn(grid, cell);
-      if (start === undefined || start >= columnWidths.length) continue;
-      const span = Math.max(1, cell.colSpan ?? 1);
-      const end = Math.min(start + span, columnWidths.length);
-      const currentWidth = widthOfRange(columnWidths, start, end);
+      if (start === undefined || start >= columnCount) {
+        canUseIntrinsicAutoFit = false;
+        continue;
+      }
+      const span = Math.max(1, Math.trunc(cell.colSpan ?? 1));
+      const end = Math.min(start + span, columnCount);
+      const currentWidth =
+        (prefixWidths[end] ?? 0) - (prefixWidths[start] ?? 0);
       const { start: spacingStart, end: spacingEnd } =
-        getTableCellSpacingInsetsX(
-          table.cellSpacing,
-          start,
-          span,
-          columnWidths.length,
-        );
+        getTableCellSpacingInsetsX(table.cellSpacing, start, span, columnCount);
       const cellSpacing = spacingStart + spacingEnd;
       const { left, right } = resolveTableCellPadding(cell);
       const insets = cellSpacing + left + right;
       const autoNoWrap = isAutoWidthNoWrapCell(cell);
       const statedWidth = cell.preferredWidth;
+      const isAutoCell = readTableWidthKind(statedWidth?.type) === "automatic";
+
+      if (canUseIntrinsicAutoFit) {
+        const expected = partition?.[partitionIndex];
+        const coversNextSlot =
+          start + span <= columnCount &&
+          (rowPartition !== undefined
+            ? start === expectedStart
+            : expected !== undefined &&
+              expected.start === start &&
+              expected.end === end);
+        if (!coversNextSlot || !isAutoCell || !isParagraphOnlyCell(cell)) {
+          canUseIntrinsicAutoFit = false;
+        }
+      }
+
       const pinnedWidth =
         cell.noWrap &&
         statedWidth &&
@@ -93,11 +177,13 @@ export const expandAutoFitColumns = ({
         pinnedColumns.add(start);
       }
       let minimum;
+      let preferred = 0;
       if (pinnedWidth === undefined) {
+        const currentContentWidth = Math.max(1, currentWidth - insets);
         const contentWidth =
           measureContentWidth({
             cell,
-            currentContentWidth: Math.max(1, currentWidth - insets),
+            currentContentWidth,
             mode: cell.noWrap ? "unwrapped" : "minimum-content",
           }) + insets;
         // An explicit auto cell width lets noWrap grow its grid interval.
@@ -106,22 +192,65 @@ export const expandAutoFitColumns = ({
             ? Math.min(currentWidth, contentWidth)
             : contentWidth;
         requiresGrowth ||= minimum > currentWidth;
+        if (canUseIntrinsicAutoFit) {
+          const unwrappedWidth = cell.noWrap
+            ? contentWidth
+            : measureContentWidth({
+                cell,
+                currentContentWidth,
+                mode: "unwrapped",
+              }) + insets;
+          preferred = Math.max(unwrappedWidth, minimum);
+        }
       } else {
         minimum = pinnedWidth + cellSpacing;
       }
-      const key = start * columnWidths.length + end - 1;
+      const key = start * columnCount + end - 1;
       const constraint = constraints.get(key) ?? {
         start,
         end,
         minimum: 0,
+        preferred: 0,
       };
       constraint.minimum = Math.max(constraint.minimum, minimum);
+      if (canUseIntrinsicAutoFit) {
+        constraint.preferred = Math.max(constraint.preferred, preferred);
+        if (rowPartition !== undefined) {
+          rowPartition.push(constraint);
+          expectedStart = end;
+        } else {
+          partitionIndex++;
+        }
+      }
       constraints.set(key, constraint);
+    }
+
+    if (canUseIntrinsicAutoFit) {
+      if (rowPartition !== undefined) {
+        if (expectedStart !== columnCount) {
+          canUseIntrinsicAutoFit = false;
+        } else {
+          partition = rowPartition;
+        }
+      } else if (partitionIndex !== partition?.length) {
+        canUseIntrinsicAutoFit = false;
+      }
+    }
+  }
+
+  if (canUseIntrinsicAutoFit && partition !== undefined) {
+    const distributed = distributeIntrinsicAutoFit({
+      partition,
+      columnWidths,
+      availableWidth,
+    });
+    if (distributed !== undefined) {
+      return { widths: distributed, mode: "intrinsic" };
     }
   }
 
   if (!requiresGrowth) {
-    return columnWidths;
+    return { widths: columnWidths, mode: "grid" };
   }
   const bounds = Array.from(constraints.values());
   const expanded = [...columnWidths];
@@ -166,5 +295,5 @@ export const expandAutoFitColumns = ({
       interval.slack -= reclaimed;
     }
   }
-  return expanded;
+  return { widths: expanded, mode: "grid" };
 };

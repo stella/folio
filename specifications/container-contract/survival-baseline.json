@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "pairs": 3103,
+  "pairs": 3109,
   "unrepresentable": {
-    "a repack replays word/endnotes.xml verbatim, and its serializer writes one note at a time and never the whole part": 33,
-    "a repack replays word/footnotes.xml verbatim, and its serializer writes one note at a time and never the whole part": 33,
-    "a repack replays word/settings.xml verbatim, and folio copies it and rebuilds it from the model on no save path": 514,
+    "a repack replays word/endnotes.xml verbatim, and its serializer writes one note at a time and never the whole part": 29,
+    "a repack replays word/footnotes.xml verbatim, and its serializer writes one note at a time and never the whole part": 29,
+    "a repack replays word/settings.xml verbatim, and folio copies it and rebuilds it from the model on no save path": 516,
     "a repack replays word/styles.xml verbatim, and folio splices style definitions into it rather than rebuilding it": 101,
     "a repack replays word/webSettings.xml verbatim, and folio has no serializer for it": 79
   },
@@ -15,7 +15,6 @@
     "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}inline|{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}CT_Inline/{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}cNvGraphicFramePr": "serialized-only-via-verbatim-replay",
     "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}positionH|{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}CT_PosH/{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}align": "serialized-only-via-verbatim-replay",
     "{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}positionV|{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}CT_PosV/{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}align": "serialized-only-via-verbatim-replay",
-    "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}attachedTemplate|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_Rel@{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id": "the-container-itself-is-lost",
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}bookmarkEnd|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_MarkupRange@{http://schemas.openxmlformats.org/wordprocessingml/2006/main}displacedByCustomXml": "lost-in-the-editor-projection",
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}bookmarkEnd|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_MarkupRange@{http://schemas.openxmlformats.org/wordprocessingml/2006/main}id": "lost-in-the-editor-projection",
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}bookmarkStart|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_Bookmark@{http://schemas.openxmlformats.org/wordprocessingml/2006/main}colFirst": "lost-in-the-editor-projection",
@@ -49,8 +48,7 @@
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}pict|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_Picture/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}movie": "the-container-itself-is-lost",
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_R/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}drawing": "never-parsed",
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_R/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}pict": "never-parsed",
-    "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_R/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t": "lost-in-the-editor-projection",
-    "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}settings|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_Settings/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}attachedTemplate": "never-parsed"
+    "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}r|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_R/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t": "lost-in-the-editor-projection"
   },
   "valueLosses": {
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}ilvl|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_DecimalNumber@{http://schemas.openxmlformats.org/wordprocessingml/2006/main}val=-1": "serialized-only-via-verbatim-replay",

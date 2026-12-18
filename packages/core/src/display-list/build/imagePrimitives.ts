@@ -18,6 +18,7 @@ import {
   decodeText,
   encodeUtf8,
 } from "../../utils/textEncoding";
+import { PICTURE_PLACEHOLDER_MARK } from "../../utils/unpaintableImages";
 import type {
   DisplayImagePrimitive,
   DisplayImageRef,
@@ -41,7 +42,26 @@ type DecodedImage = {
   readonly pixelHeight: number;
 };
 
-type DecodeFailure = { readonly reason: string };
+type DecodeFailure = {
+  readonly reason: string;
+  readonly formatFailure?: true;
+};
+
+export type TiffReaderResult =
+  | {
+      readonly format: "png";
+      readonly bytes: Uint8Array;
+      readonly pixelWidth: number;
+      readonly pixelHeight: number;
+    }
+  | { readonly reason: string };
+
+/**
+ * Converts supported TIFF bytes into PNG bytes for a backend without a browser
+ * TIFF decoder. Returns a reason string when the TIFF is outside the supported
+ * subset or malformed.
+ */
+export type TiffReader = (bytes: Uint8Array) => TiffReaderResult;
 
 /**
  * `undefined` for a payload `atob` rejects: a malformed `data:` URL is a
@@ -146,14 +166,17 @@ const decodeBmp = (bytes: Uint8Array): DecodedImage | DecodeFailure => {
     : { reason: "BMP carries no positive size" };
 };
 
+const isTiffBytes = (bytes: Uint8Array): boolean =>
+  startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) ||
+  startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a]) ||
+  startsWith(bytes, [0x49, 0x49, 0x2b, 0x00]) ||
+  startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2b]);
+
 const sniffOtherFormat = (bytes: Uint8Array): string | undefined => {
   if (startsWith(bytes, [0x47, 0x49, 0x46, 0x38])) {
     return "GIF";
   }
-  if (
-    startsWith(bytes, [0x49, 0x49, 0x2a, 0x00]) ||
-    startsWith(bytes, [0x4d, 0x4d, 0x00, 0x2a])
-  ) {
+  if (isTiffBytes(bytes)) {
     return "TIFF";
   }
   if (
@@ -171,7 +194,10 @@ const sniffOtherFormat = (bytes: Uint8Array): string | undefined => {
   return undefined;
 };
 
-const decodeImageBytes = (bytes: Uint8Array): DecodedImage | DecodeFailure => {
+const decodeImageBytes = (
+  bytes: Uint8Array,
+  readTiff?: TiffReader,
+): DecodedImage | DecodeFailure => {
   if (startsWith(bytes, PNG_SIGNATURE)) {
     return decodePng(bytes);
   }
@@ -181,12 +207,19 @@ const decodeImageBytes = (bytes: Uint8Array): DecodedImage | DecodeFailure => {
   if (startsWith(bytes, BMP_SIGNATURE)) {
     return decodeBmp(bytes);
   }
+  if (readTiff !== undefined && isTiffBytes(bytes)) {
+    const converted = readTiff(bytes);
+    return "reason" in converted
+      ? { reason: converted.reason, formatFailure: true }
+      : converted;
+  }
   const other = sniffOtherFormat(bytes);
   return {
     reason:
       other === undefined
         ? "unrecognised image bytes"
         : `${other} is not PNG or JPEG`,
+    ...(other === undefined ? {} : { formatFailure: true as const }),
   };
 };
 
@@ -248,10 +281,13 @@ export class ImageTable {
   private readonly sources: DisplayImageSource[] = [];
   private readonly refBySrc = new Map<string, DisplayImageRef | null>();
   private readonly failureBySrc = new Map<string, string>();
+  private readonly formatFailureSrcs = new Set<string>();
   private readonly readSvg: SvgReader | undefined;
+  private readonly readTiff: TiffReader | undefined;
 
-  constructor(readSvg?: SvgReader) {
+  constructor(readSvg?: SvgReader, readTiff?: TiffReader) {
     this.readSvg = readSvg;
+    this.readTiff = readTiff;
   }
 
   /** `undefined` means "do not paint"; the reason is available via {@link failureFor}. */
@@ -261,9 +297,12 @@ export class ImageTable {
       return cached ?? undefined;
     }
 
-    const fail = (reason: string): undefined => {
+    const fail = (reason: string, formatFailure = false): undefined => {
       this.refBySrc.set(src, null);
       this.failureBySrc.set(src, reason);
+      if (formatFailure) {
+        this.formatFailureSrcs.add(src);
+      }
       return undefined;
     };
 
@@ -290,6 +329,9 @@ export class ImageTable {
       );
       if (decoded.isErr()) {
         return fail("SVG data: URL payload cannot be decoded");
+      }
+      if (decoded.value.includes(PICTURE_PLACEHOLDER_MARK)) {
+        return fail("the picture's format cannot be drawn");
       }
       const size = svgSize(decoded.value);
       if (size === undefined) {
@@ -320,9 +362,9 @@ export class ImageTable {
       return fail("image data: URL decoded to no bytes");
     }
 
-    const decoded = decodeImageBytes(bytes);
+    const decoded = decodeImageBytes(bytes, this.readTiff);
     if ("reason" in decoded) {
-      return fail(decoded.reason);
+      return fail(decoded.reason, decoded.formatFailure === true);
     }
 
     const ref = this.sources.length;
@@ -333,6 +375,10 @@ export class ImageTable {
 
   failureFor(src: string): string | undefined {
     return this.failureBySrc.get(src);
+  }
+
+  isFormatFailure(src: string): boolean {
+    return this.formatFailureSrcs.has(src);
   }
 
   snapshot(): readonly DisplayImageSource[] {
@@ -398,7 +444,7 @@ const paintBitmap = ({
   if (ref === undefined) {
     const reason =
       context.images.failureFor(source.src) ?? "image could not be decoded";
-    const construct = reason.includes("not PNG or JPEG")
+    const construct = context.images.isFormatFailure(source.src)
       ? UNSUPPORTED_CONSTRUCT.imageFormat
       : UNSUPPORTED_CONSTRUCT.imageSource;
     context.unsupported.report(

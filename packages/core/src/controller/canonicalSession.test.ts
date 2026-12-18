@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import {
   DOCUMENT_OP_TYPES,
   editorParagraphGroups,
@@ -1713,7 +1714,7 @@ describe("canonical session", () => {
     const paragraph: Paragraph = {
       type: "paragraph",
       paraId: "34567890",
-      formatting: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+      formatting: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
       content: [
         { type: "run", content: [{ type: "text", text: "Nested list" }] },
       ],
@@ -1753,7 +1754,7 @@ describe("canonical session", () => {
     let state = stateFor(session);
     const original = session.document;
     const italic =
-      schema.marks.italic?.create() ?? panic("Italic mark is unavailable.");
+      schema.marks["italic"]?.create() ?? panic("Italic mark is unavailable.");
     state = state.apply(state.tr.setStoredMarks([italic]));
     state = accept(
       state,
@@ -1803,10 +1804,11 @@ describe("canonical session", () => {
         let state = stateFor(session);
         const original = session.document;
         const italic =
-          schema.marks.italic?.create() ?? panic("Italic mark is unavailable.");
-        const bold = schema.marks.bold ?? panic("Bold mark is unavailable.");
+          schema.marks["italic"]?.create() ??
+          panic("Italic mark is unavailable.");
+        const bold = schema.marks["bold"] ?? panic("Bold mark is unavailable.");
         const characterStyle =
-          schema.marks.characterStyle ??
+          schema.marks["characterStyle"] ??
           panic("Character style mark is unavailable.");
         const transaction = state.tr
           .addStoredMark(italic)
@@ -1922,11 +1924,11 @@ describe("canonical session", () => {
                 ),
               );
               const italic =
-                schema.marks.italic ?? panic("Italic mark is unavailable.");
+                schema.marks["italic"] ?? panic("Italic mark is unavailable.");
               const bold =
-                schema.marks.bold ?? panic("Bold mark is unavailable.");
+                schema.marks["bold"] ?? panic("Bold mark is unavailable.");
               const characterStyle =
-                schema.marks.characterStyle ??
+                schema.marks["characterStyle"] ??
                 panic("Character style mark is unavailable.");
               const transaction = state.tr
                 .addStoredMark(italic.create())

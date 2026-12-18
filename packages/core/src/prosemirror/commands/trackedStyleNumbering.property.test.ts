@@ -3,7 +3,10 @@ import fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
-import { paragraphNumberingReference } from "@stll/docx-core/model";
+import {
+  type ParagraphNumberingOverride,
+  paragraphNumberingReference,
+} from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -33,6 +36,7 @@ import {
   advanceVisibleListMarker,
   createListCounterState,
 } from "../listMarker";
+import { paragraphNumberingAttr } from "../numberingAttr";
 import { carryParagraphProperties } from "../paragraphPropertyCarry";
 import {
   createDocumentNumberingPlugin,
@@ -52,12 +56,16 @@ type SourceDocumentOptions = {
   numberingSource: NumberingSource;
 };
 
+/** What the editor's `numPr` attrs hold for a model numbering. */
+const numberingAttrOf = (numbering: ParagraphNumberingOverride | undefined) =>
+  numbering === undefined ? undefined : paragraphNumberingAttr(numbering);
+
 const numberingStateForSource = ({
   numId,
   level,
   numberingSource,
 }: SourceDocumentOptions) => {
-  const reference = { kind: "reference", numId, ilvl: level } as const;
+  const reference = paragraphNumberingReference({ numId, ilvl: level });
   switch (numberingSource) {
     case "style":
       return { direct: undefined, inherited: reference };
@@ -107,7 +115,7 @@ const sourceDocument = (options: SourceDocumentOptions): Document => {
           {
             type: "paragraph",
             styleId: "Numbered",
-            pPr: { numPr: { kind: "reference", numId, ilvl: level } },
+            pPr: { numPr: paragraphNumberingReference({ numId, ilvl: level }) },
           },
         ],
       },
@@ -190,7 +198,7 @@ const exercise = async ({
   );
   expect(record).toBeDefined();
   expect(record?.previousFormatting?.numPr ?? undefined).toEqual(
-    numberingState.direct,
+    numberingAttrOf(numberingState.direct),
   );
   const resolve = decision === "accept" ? acceptAllChanges : rejectAllChanges;
   expect(
@@ -200,8 +208,12 @@ const exercise = async ({
   ).toBe(true);
   const attrs = expectParagraphAttrs(state.doc.child(1));
   if (decision === "reject") {
-    expect(attrs.numPr ?? undefined).toEqual(numberingState.direct);
-    expect(attrs.numPrFromStyle ?? undefined).toEqual(numberingState.inherited);
+    expect(attrs.numPr ?? undefined).toEqual(
+      numberingAttrOf(numberingState.direct),
+    );
+    expect(attrs.numPrFromStyle ?? undefined).toEqual(
+      numberingAttrOf(numberingState.inherited),
+    );
     expect(attrs.listNumFmt).toBe("decimal");
   } else if (operation !== "carry") {
     expect(attrs.numPr?.kind).toBe("reference");
@@ -241,11 +253,9 @@ const exercise = async ({
       switch (directNumberingKind) {
         case "reference":
           expect(directNumbering).not.toBeNull();
-          expect(paragraph.formatting?.numPr).toEqual({
-            kind: "reference",
-            numId,
-            ilvl: level,
-          });
+          expect(paragraph.formatting?.numPr).toEqual(
+            paragraphNumberingReference({ numId, ilvl: level }),
+          );
           expect(paragraph.formatting?.numPrFromStyle).toBeUndefined();
           break;
         case "levelOnly":
@@ -368,11 +378,11 @@ const assertStyleNumberingRequest = async (request: StyleNumberingRequest) => {
     const command = (() => {
       switch (request) {
         case "toggle bullet":
-          return runtime.commands?.toggleBulletList?.();
+          return runtime.commands?.["toggleBulletList"]?.();
         case "toggle number":
-          return runtime.commands?.toggleNumberedList?.();
+          return runtime.commands?.["toggleNumberedList"]?.();
         case "change level":
-          return runtime.commands?.increaseListLevel?.();
+          return runtime.commands?.["increaseListLevel"]?.();
         default: {
           const unreachable: never = request;
           throw new Error(`Unknown list command: ${unreachable}`);
@@ -617,8 +627,8 @@ test(
               const runtime = ListExtension().onSchemaReady({ schema });
               const command =
                 transition === "remove"
-                  ? runtime.commands?.removeList?.()
-                  : runtime.commands?.toggleBulletList?.();
+                  ? runtime.commands?.["removeList"]?.()
+                  : runtime.commands?.["toggleBulletList"]?.();
               if (!command) throw new Error("Expected list transition command");
               command(state, (tr) => {
                 state = state.apply(tr);

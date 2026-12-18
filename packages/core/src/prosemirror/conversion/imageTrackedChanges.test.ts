@@ -17,6 +17,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type { Document, Paragraph } from "../../types/document";
 import { schema } from "../schema";
 import { fromProseDoc } from "./fromProseDoc";
@@ -171,7 +172,7 @@ describe("tracked image insertion round-trip", () => {
                           type: "drawing",
                           image: {
                             type: "image",
-                            rId: "rIdImg1",
+                            rId: fixtureRelationshipId("rIdImg1"),
                             src: PNG_DATA_URL,
                             size: { width: 914_400, height: 457_200 },
                             wrap: { type: "inline" },

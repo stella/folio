@@ -54,12 +54,10 @@ import type { DocxInput } from "../utils/docxInput";
 import { loadFontsWithMapping } from "../utils/fontLoader";
 import { decodeText, encodeUtf8 } from "../utils/textEncoding";
 import {
-  canConvertTiff,
   convertTiffToPngDataUrl,
-  isTiffMimeType,
   MAX_PACKAGE_TIFF_PIXELS,
-  TIFF_PLACEHOLDER_SVG,
 } from "../utils/tiffConverter";
+import { isMetafileMimeType, isTiffMimeType } from "../utils/unpaintableImages";
 import {
   ALT_CHUNK_PLAIN_TEXT_LIMIT_BYTES,
   getAltChunkRelationshipId,
@@ -115,7 +113,7 @@ import {
   refreshHeaderFooterVerbatimFingerprint,
 } from "./headerFooterVerbatim";
 import { diagnoseImportedIdCollisions } from "./importedIdCollisions";
-import { extractMetafileRaster, isMetafileMimeType } from "./metafileRaster";
+import { extractMetafileRaster } from "./metafileRaster";
 import { renderEmfSvg } from "./metafileSvg";
 import {
   DocxModelValidationError,
@@ -154,7 +152,6 @@ import {
   createPackagePreviewBudget,
   type PreviewBudgetOverrides,
   type PreviewLedger,
-  svgPreviewDataUrl,
 } from "./previewBudget";
 import { detectRasterMimeType } from "./rasterMime";
 import {
@@ -1331,8 +1328,7 @@ async function buildMediaMap(
     // updated together so re-export writes a PNG file matching its
     // declared type. If conversion fails (the decoder could not load, or
     // dimensions exceed the safety cap), the package keeps the original TIFF
-    // and a browser paints a placeholder; headless (no Canvas) falls through
-    // to lazy attachment.
+    // and a painter shows its placeholder.
     if (isReferenced && isTiffMimeType(mimeType) && remainingTiffPixels > 0) {
       // oxlint-disable-next-line no-await-in-loop -- TIFF decode uses a shared Canvas; conversions must stay serialized to avoid contention
       const converted = await convertTiffToPngDataUrl(
@@ -1356,22 +1352,6 @@ async function buildMediaMap(
         continue;
       }
     }
-    if (isReferenced && isTiffMimeType(mimeType) && canConvertTiff()) {
-      const mediaFile: MediaFile = {
-        path,
-        filename,
-        mimeType,
-        data,
-        dataUrl: svgPreviewDataUrl(TIFF_PLACEHOLDER_SVG),
-      };
-      media.set(path, mediaFile);
-      const normalizedPath = path.replace(/^word\//u, "");
-      if (normalizedPath !== path) {
-        media.set(normalizedPath, mediaFile);
-      }
-      continue;
-    }
-
     const raster =
       isReferenced && isMetafileMimeType(mimeType)
         ? extractMetafileRaster(data)
