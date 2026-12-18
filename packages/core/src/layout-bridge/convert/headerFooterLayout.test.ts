@@ -1717,3 +1717,112 @@ test("header/footer review projections match resolved stories and preserve autho
     expect(JSON.stringify(headerFooter)).toBe(authoredModel);
   }
 });
+
+test("header/footer conversion forwards tableSideBorderAlignment and forceAnchorLayoutInCell", () => {
+  const storyContent: BlockContent[] = [
+    {
+      type: "table",
+      columnWidths: [3600],
+      formatting: { width: { value: 3600, type: "dxa" } },
+      rows: [
+        {
+          type: "tableRow",
+          cells: [
+            {
+              type: "tableCell",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [
+                    {
+                      type: "run",
+                      content: [
+                        {
+                          type: "drawing",
+                          image: {
+                            type: "image",
+                            src: "data:image/png;base64,AA==",
+                            size: { width: 914_400, height: 457_200 },
+                            wrap: { type: "square" },
+                            position: {
+                              horizontal: { relativeTo: "page", posOffset: 0 },
+                              vertical: { relativeTo: "page", posOffset: 0 },
+                            },
+                            anchor: { layoutInCell: false },
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  const headerFooter: HeaderFooter = {
+    type: "header",
+    hdrFtrType: "default",
+    content: storyContent,
+  };
+  const pmDoc = headerFooterToProseDoc(storyContent);
+
+  const readCompatibility = (content: HeaderFooterContent | undefined) => {
+    const tableBlock = content?.blocks.find((block) => block.kind === "table");
+    expect(tableBlock?.kind).toBe("table");
+    if (tableBlock?.kind !== "table") {
+      panic("Expected a table block");
+    }
+    const cellParagraph = tableBlock.rows
+      .at(0)
+      ?.cells.at(0)
+      ?.blocks.find((block) => block.kind === "paragraph");
+    expect(cellParagraph?.kind).toBe("paragraph");
+    if (cellParagraph?.kind !== "paragraph") {
+      panic("Expected a paragraph block inside the table cell");
+    }
+    const imageRun = cellParagraph.runs.find((run) => run.kind === "image");
+    expect(imageRun?.kind).toBe("image");
+    if (imageRun?.kind !== "image") {
+      panic("Expected an image run inside the table cell");
+    }
+    return {
+      sideBorderAlignment: tableBlock.sideBorderAlignment,
+      layoutInCell: imageRun.layoutInCell,
+    };
+  };
+
+  for (const [options, expected] of [
+    [{}, { sideBorderAlignment: undefined, layoutInCell: false }],
+    [
+      { forceAnchorLayoutInCell: false },
+      { sideBorderAlignment: undefined, layoutInCell: false },
+    ],
+    [
+      {
+        tableSideBorderAlignment: "gridCenter",
+        forceAnchorLayoutInCell: true,
+      },
+      { sideBorderAlignment: "gridCenter", layoutInCell: true },
+    ],
+  ] as const) {
+    const fromContent = convertHeaderFooterToContent(
+      headerFooter,
+      456,
+      metrics,
+      {
+        ...options,
+        measureBlocks,
+      },
+    );
+    const fromPmDoc = convertHeaderFooterPmDocToContent(pmDoc, 456, metrics, {
+      ...options,
+      measureBlocks,
+    });
+
+    expect(readCompatibility(fromContent)).toEqual(expected);
+    expect(readCompatibility(fromPmDoc)).toEqual(expected);
+  }
+});
