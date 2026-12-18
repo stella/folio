@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { expectParagraphFlowBlock } from "../../../../../test/paragraphBlock";
 import {
   EXPECTED_CANCELLED_STYLE_TOGGLES,
   findStyleToggleRun,
@@ -322,7 +323,10 @@ describe("footnote layout", () => {
             return {
               kind: "paragraph",
               lines: [],
-              totalHeight: block.attrs?.suppressEmptyParagraphHeight ? 0 : 12,
+              totalHeight: expectParagraphFlowBlock(block).attrs
+                ?.suppressEmptyParagraphHeight
+                ? 0
+                : 12,
             };
           });
         },

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { expectParagraphFlowBlock } from "../../../../test/paragraphBlock";
 import { withFakeTextMeasure } from "./measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "./measure/measureBlocks";
 import {
@@ -82,7 +83,9 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
 
     expect(first.attrs?.spacing).toEqual({ before: 5, after: 13 });
     expect(second.attrs?.spacing).toEqual({ before: 5, after: 13 });
-    expect(resolved.map((block) => block.attrs?.spacing)).toEqual([
+    expect(
+      resolved.map((block) => expectParagraphFlowBlock(block).attrs?.spacing),
+    ).toEqual([
       { before: 5, after: 0 },
       { before: 0, after: 13 },
     ]);
@@ -115,7 +118,9 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
       boundary,
     ]);
 
-    expect(resolved.map((block) => block.attrs?.spacing)).toEqual([
+    expect(
+      resolved.map((block) => expectParagraphFlowBlock(block).attrs?.spacing),
+    ).toEqual([
       { before: 18, after: 0 },
       { before: 0, after: 18 },
       { before: 18, after: 18 },
@@ -515,7 +520,7 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
       resolvedTable.rows
         .at(0)
         ?.cells.at(0)
-        ?.blocks.map((block) => block.attrs?.spacing),
+        ?.blocks.map((block) => expectParagraphFlowBlock(block).attrs?.spacing),
     ).toEqual([{ after: 0 }, { before: 0 }]);
     expect(
       resolvedTextBox.content.map((block) =>
