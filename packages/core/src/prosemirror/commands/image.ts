@@ -11,6 +11,7 @@
  * input, and refocusing the editor after each operation.
  */
 
+import { TaggedError, type TaggedErrorClass } from "better-result";
 import type { EditorView } from "prosemirror-view";
 
 import { FOLIO_INSERTED_PICTURE_FRAME_LOCKS } from "../../docx/graphicFrameLocks";
@@ -421,6 +422,15 @@ export const replaceImageFromFile = async (
   return true;
 };
 
+const ImageFileErrorBase: TaggedErrorClass<"ImageFileError"> =
+  TaggedError("ImageFileError");
+
+/** A picked image file that could not be read or decoded. */
+export class ImageFileError extends ImageFileErrorBase<{
+  message: string;
+  cause?: unknown;
+}> {}
+
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -428,7 +438,12 @@ function readFileAsDataUrl(file: File): Promise<string> {
       resolve(typeof reader.result === "string" ? reader.result : "");
     });
     reader.addEventListener("error", () => {
-      reject(reader.error ?? new Error("Failed to read image file"));
+      reject(
+        new ImageFileError({
+          message: `The image file "${file.name}" could not be read; pick it again or choose another file.`,
+          cause: reader.error,
+        }),
+      );
     });
     reader.readAsDataURL(file);
   });
@@ -440,7 +455,12 @@ function loadImageDimensions(
   return new Promise((resolve, reject) => {
     const safeSrc = sanitizeImageSrc(src);
     if (!safeSrc) {
-      reject(new Error("Rejected unsafe image source"));
+      reject(
+        new ImageFileError({
+          message:
+            "The image file is not a picture the editor can show; choose another image file.",
+        }),
+      );
       return;
     }
     const img = new Image();
@@ -451,7 +471,12 @@ function loadImageDimensions(
       });
     });
     img.addEventListener("error", () => {
-      reject(new Error("Failed to load image"));
+      reject(
+        new ImageFileError({
+          message:
+            "The image file could not be decoded; it may be damaged. Choose another file.",
+        }),
+      );
     });
     img.src = safeSrc;
   });
