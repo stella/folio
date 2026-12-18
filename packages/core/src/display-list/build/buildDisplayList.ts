@@ -117,6 +117,8 @@ export type DocumentFeatures = {
 };
 
 export type BuildDisplayListOptions = PageFurnitureInputs & {
+  /** Rotate printable cell text only where the consumer needs no caret regions. */
+  readonly cellTextMode?: BuildContext["cellTextMode"];
   /** Editors need the full text for hit testing. PDF search sees even clipped glyphs. */
   readonly splitRowText?: "complete" | "visible";
   readonly layout: Layout;
@@ -356,6 +358,7 @@ const paintFragment = ({
 };
 
 type BuildPageOptions = {
+  readonly cellTextMode: NonNullable<BuildContext["cellTextMode"]>;
   readonly splitRowText: NonNullable<BuildDisplayListOptions["splitRowText"]>;
   readonly page: Page;
   readonly pageIndex: number;
@@ -372,6 +375,7 @@ type BuildPageOptions = {
 };
 
 const buildPage = ({
+  cellTextMode,
   splitRowText,
   page,
   pageIndex,
@@ -389,6 +393,7 @@ const buildPage = ({
   const links: DisplayLink[] = [];
   const commentRects = new Map<number, DisplayRect[]>();
   const context: BuildContext = {
+    cellTextMode,
     splitRowText,
     fonts,
     images,
@@ -630,6 +635,7 @@ export type DisplayListBuilder = {
 };
 
 export const createDisplayListBuilder = ({
+  cellTextMode = "interactive",
   splitRowText = "complete",
   layout,
   blockLookup,
@@ -694,6 +700,7 @@ export const createDisplayListBuilder = ({
       return undefined;
     }
     const display = buildPage({
+      cellTextMode,
       splitRowText,
       page,
       pageIndex,
