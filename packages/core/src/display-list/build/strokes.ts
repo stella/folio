@@ -302,7 +302,7 @@ const strokeWith = (
 
 /**
  * Turn an authored CSS border into a paintable stroke. `undefined` stroke means
- * "draw nothing": an explicit `none` style, a non-positive width, or a colour
+ * "draw nothing": an explicit `none` style or a colour
  * this producer cannot resolve.
  */
 export const resolveBorderStroke = (border: BorderInput): ResolveStrokeResult =>

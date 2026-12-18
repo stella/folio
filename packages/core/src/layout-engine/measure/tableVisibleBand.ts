@@ -48,9 +48,10 @@ export const isOutsideBand = (
   (bottom <= band.top + BAND_EDGE_TOLERANCE_PX ||
     top >= band.bottom - BAND_EDGE_TOLERANCE_PX);
 
-/** Whether something starting at `top` starts inside `band`, not above it. */
+/** Whether something starting at `top` starts inside `band`. */
 export const startsInBand = (band: VisibleBand, top: number): boolean =>
-  top >= band.top - BAND_EDGE_TOLERANCE_PX;
+  top >= band.top - BAND_EDGE_TOLERANCE_PX &&
+  top < band.bottom - BAND_EDGE_TOLERANCE_PX;
 
 /**
  * Where a row's paint ends: a merged cell belongs to the row that opens it and
