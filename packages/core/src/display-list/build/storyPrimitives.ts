@@ -46,6 +46,7 @@ import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, type PageComposer } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
+import { unsupportedItem, unsupportedRunItem } from "./unsupported";
 
 const isAnchoredImage = (block: ImageBlock): boolean =>
   block.anchor?.isAnchored === true;
@@ -174,11 +175,12 @@ const paintStoryBlock = ({
     return;
   }
 
-  context.unsupported.report(
+  context.unsupported.report({
     construct,
-    context.pageIndex,
-    `${label}: a ${block.kind} block with a ${measure.kind} measure is not painted`,
-  );
+    pageIndex: context.pageIndex,
+    detail: `${label}: a ${block.kind} block with a ${measure.kind} measure is not painted`,
+    item: unsupportedItem(context, block.id),
+  });
 };
 
 const measuredHeightPx = (measure: Measure): number => {
@@ -274,6 +276,7 @@ const paintHeaderFooterFloatingImage = ({
           },
           context,
           label: `${label} floating image`,
+          item: unsupportedRunItem(context, block, run),
         }),
       );
     },
@@ -299,11 +302,12 @@ export const paintFootnoteBlocks = ({
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];
     if (measure === undefined) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.missingBlock,
-        context.pageIndex,
-        `${label}: block ${String(block.id)} has no measure`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.missingBlock,
+        pageIndex: context.pageIndex,
+        detail: `${label}: block ${String(block.id)} has no measure`,
+        item: unsupportedItem(context, block.id),
+      });
       continue;
     }
     const prevBlock = blocks[index - 1];
@@ -492,21 +496,22 @@ export const paintHeaderFooterBlocks = (
   let cursorYPx = yPx;
 
   const reportOutOfFlow = (detail: string): void => {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.headerFooterContent,
-      context.pageIndex,
-      `${label}: ${detail}`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
+      pageIndex: context.pageIndex,
+      detail: `${label}: ${detail}`,
+    });
   };
 
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];
     if (measure === undefined) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.missingBlock,
-        context.pageIndex,
-        `${label}: block ${String(block.id)} has no measure`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.missingBlock,
+        pageIndex: context.pageIndex,
+        detail: `${label}: block ${String(block.id)} has no measure`,
+        item: unsupportedItem(context, block.id),
+      });
       continue;
     }
     const blockYPx = cursorYPx;
@@ -625,10 +630,11 @@ export const paintHeaderFooterBlocks = (
         continue;
     }
 
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.measureMismatch,
-      context.pageIndex,
-      `${label}: block ${String(block.id)} is a ${block.kind} with a ${measure.kind} measure`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.measureMismatch,
+      pageIndex: context.pageIndex,
+      detail: `${label}: block ${String(block.id)} is a ${block.kind} with a ${measure.kind} measure`,
+      item: unsupportedItem(context, block.id),
+    });
   }
 };

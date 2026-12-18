@@ -265,3 +265,38 @@ test("an empty paragraph that ignores table exclusions keeps its ordinary measur
     ).toBe(false);
   });
 });
+
+test("wraps preceding lines on the left of a wide right-aligned raised table", () => {
+  withFakeTextMeasure(
+    () => {
+      const wideRightTable: TableBlock = {
+        ...table(10),
+        columnWidths: [130],
+        floating: {
+          horzAnchor: "text",
+          vertAnchor: "text",
+          tblpXSpec: "right",
+          tblpY: 0,
+          topFromText: 10,
+          leftFromText: 10,
+          rightFromText: 10,
+        },
+      };
+      const result = layOut(
+        [
+          paragraph("lead", ["First", "Second"]),
+          wideRightTable,
+          paragraph("anchor", ["Anchor"]),
+        ],
+        300,
+      );
+      const lead = result.measures.at(0);
+      if (lead?.kind !== "paragraph") {
+        throw new Error("Expected paragraph measure");
+      }
+      expect(lead.lines.map((line) => line.leftOffset ?? 0)).toEqual([0, 0]);
+      expect(lead.lines.map((line) => line.rightOffset ?? 0)).toEqual([0, 140]);
+    },
+    { charWidth: fixedCharWidth(5) },
+  );
+});

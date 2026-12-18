@@ -61,6 +61,7 @@ import {
 } from "./lineFitting";
 import {
   applyDocumentGrid,
+  automaticExtraLineSpacing,
   calculateEmptyParagraphMetrics,
   calculateTypographyMetrics,
   cjkLineHeightStyle,
@@ -91,6 +92,7 @@ import {
   DEFAULT_LINE_HEIGHT_MULTIPLIER,
   fieldMeasureText,
   getParagraphLineGeometry,
+  isBlockLayoutImageRun,
   isEmptyTextRun,
   isFieldRun,
   isImageRun,
@@ -554,10 +556,23 @@ export function measureParagraph(
       line.maxImageHeightPx,
       line.maxMathHeightPx,
     );
+    const isStandaloneInlineImage =
+      soleRun !== undefined &&
+      isImageRun(soleRun) &&
+      !isFloatingImageRun(soleRun) &&
+      !isBlockLayoutImageRun(soleRun);
+    const standaloneImageExtraSpacing =
+      isStandaloneInlineImage &&
+      line.maxExactImageHeightPx < line.maxImageHeightPx
+        ? automaticExtraLineSpacing({ fontSize, spacing, metrics })
+        : 0;
+    const requiredInlineObjectHeight =
+      inlineObjectHeight + standaloneImageExtraSpacing;
     if (shiftedImages && spacing?.lineRule !== "exact") {
       if (soleRun && isImageRun(soleRun)) {
         finalTypography.ascent = shiftedImages.ascent;
-        finalTypography.descent = shiftedImages.descent;
+        finalTypography.descent =
+          shiftedImages.descent + standaloneImageExtraSpacing;
         finalTypography.lineHeight =
           finalTypography.ascent + finalTypography.descent;
       } else {
@@ -575,20 +590,23 @@ export function measureParagraph(
           finalTypography.ascent + finalTypography.descent,
         );
       }
-    } else if (inlineObjectHeight > finalTypography.lineHeight) {
+    } else if (
+      inlineObjectHeight > 0 &&
+      requiredInlineObjectHeight > finalTypography.lineHeight
+    ) {
       const objectHeight = inlineObjectHeight;
       const buffer = finalTypography.descent;
-      // An image-only line uses the authored image footprint directly. There
-      // is no text baseline that needs font descent above or below the image;
-      // adding one silently grows large diagrams and can change pagination.
+      // An image-only line anchors a standalone inline image to the line top
+      // and adds any automatic paragraph-mark extra spacing below it. Fixed
+      // spacing rules and exact-height previews keep zero extra descent.
       // Keep this paired with the painter's image-only flex alignment.
       if (
         line.maxExactImageHeightPx >= objectHeight ||
         (soleRun && isImageRun(soleRun))
       ) {
-        finalTypography.lineHeight = objectHeight;
+        finalTypography.lineHeight = objectHeight + standaloneImageExtraSpacing;
         finalTypography.ascent = objectHeight;
-        finalTypography.descent = 0;
+        finalTypography.descent = standaloneImageExtraSpacing;
       } else {
         // Object flowing with text/tabs (e.g. a logo + label header line):
         // the full object height sits above the baseline and only the text

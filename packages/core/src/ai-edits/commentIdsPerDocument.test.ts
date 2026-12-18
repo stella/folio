@@ -9,6 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { MAX_REVISION_ID } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
@@ -91,7 +92,7 @@ const edit = async ({
   );
   if (refusals === "none") {
     expect(result.skipped).toEqual([]);
-    const root = reviewer.getComments().at(0) ?? panic("Expected a comment");
+    const root = itemAt(reviewer.getComments(), 0);
     reviewer.replyTo(root.id, { text: "Agreed.", date: DATE });
   }
   const commentIds: number[] = [];

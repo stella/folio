@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -33,8 +34,7 @@ describe("direct final-paragraph identity receipts", () => {
             session,
           });
           const before = reviewer.snapshot();
-          const target =
-            before.blocks.at(-1) ?? panic("The final paragraph exists.");
+          const target = itemAt(before.blocks, -1);
           const predecessor = before.blocks.at(-2);
           const operations: FolioDocumentOperation[] = [
             {

@@ -17,6 +17,7 @@ import type { OpStory } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
+import { itemAt } from "../../../../test/itemAt";
 import { buildRawPackage, SECTION } from "../__tests__/documentShapes";
 import { createCanonicalSession } from "../canonical/canonicalSession";
 import { serializeCanonicalSave } from "../docx/canonicalSave";
@@ -379,7 +380,7 @@ describe.each(["editing", "suggesting"] as const)("in %s", (mode) => {
           type.endsWith("/chart"),
         );
         expect(copies).toHaveLength(1);
-        const copy = copies.at(0) ?? panic("The chart was not copied.");
+        const copy = itemAt(copies, 0);
         expect(copy.id).not.toBe("rIdChart");
         expect(copy.target).toBe("charts/chart2.xml");
 
@@ -586,7 +587,7 @@ test("a body chart pasted into a header in another folder whose own relationship
   const relationships = parseRelationships(await textOf(zip, relsPath));
   const named = chartIds(await textOf(zip, "word/sub/header1.xml"));
   expect(named).toHaveLength(1);
-  const id = named.at(0) ?? panic("The header names no chart.");
+  const id = itemAt(named, 0);
   expect(id).not.toBe("rIdChart");
   const target = relationships.get(id)?.target ?? panic("No copy.");
   const copied = await textOf(zip, resolveRelativePath(relsPath, target));

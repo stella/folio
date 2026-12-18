@@ -331,9 +331,56 @@ describe("measureBlocks", () => {
         throw new Error("Expected paragraph measure");
       }
 
-      expect(bodyMeasure.lines.at(0)?.leftOffset).toBe(472);
+      expect(bodyMeasure.lines.at(0)?.leftOffset).toBeUndefined();
+      expect(bodyMeasure.lines.at(0)?.rightOffset).toBe(352);
     }, fakeMeasure);
   });
+
+  test.each([367, 311])(
+    "wraps body text on the left of a right-aligned text-anchored table whose exclusion crosses the midpoint (%ipx)",
+    (tableWidth) => {
+      withFakeTextMeasure(() => {
+        const dist = 9;
+        const table: TableBlock = {
+          kind: "table",
+          id: `wide-right-table-${tableWidth}`,
+          columnWidths: [tableWidth],
+          floating: {
+            horzAnchor: "text",
+            vertAnchor: "text",
+            tblpXSpec: "right",
+            tblpY: 1,
+            leftFromText: dist,
+            rightFromText: dist,
+          },
+          rows: [
+            {
+              id: "row",
+              cells: [{ id: "cell", blocks: [para("cell", "cell")] }],
+            },
+          ],
+        };
+        const contentWidth = 624;
+        const body = para("body", "word ".repeat(30).trim());
+        const measures = measureBlocks([table, body], contentWidth, 96, {
+          pageWidth: 816,
+          pageHeight: 1_056,
+          marginLeft: 96,
+          marginRight: 96,
+          marginBottom: 96,
+        });
+        const bodyMeasure = measures.at(1);
+        if (bodyMeasure?.kind !== "paragraph") {
+          throw new Error("Expected paragraph measure");
+        }
+
+        const firstLine = bodyMeasure.lines.at(0);
+        expect(firstLine?.floatSkipBefore).toBeUndefined();
+        expect(firstLine?.leftOffset).toBeUndefined();
+        expect(firstLine?.rightOffset).toBe(tableWidth + dist);
+      }, fakeMeasure);
+    },
+  );
 
   test("wraps from the physically clamped position of a page-anchored floating table", () => {
     withFakeTextMeasure(() => {
@@ -825,6 +872,59 @@ describe("measureBlocks", () => {
 
       expect(empty.lines.at(0)?.lineHeight).toBeGreaterThan(0);
       expect(empty.lines.at(0)?.floatSkipBefore).toBeUndefined();
+    }, fakeMeasure);
+  });
+
+  test("clears an empty paragraph below a full-width floating table with negative tblpY", () => {
+    withFakeTextMeasure(() => {
+      const marginTop = 96;
+      const tableHeight = 48;
+      const protrusion = 7.56;
+      const table: TableBlock = {
+        kind: "table",
+        id: "full-width-negative-y-float",
+        columnWidths: [624],
+        floating: { horzAnchor: "margin", tblpY: protrusion - tableHeight },
+        rows: [
+          {
+            id: "row",
+            height: tableHeight,
+            heightRule: "exact",
+            cells: [
+              {
+                id: "cell",
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                blocks: [para("cell", "header")],
+              },
+            ],
+          },
+        ],
+      };
+      const measures = measureBlocks(
+        [table, para("blank", ""), para("body", "body")],
+        624,
+        marginTop,
+        {
+          pageWidth: 816,
+          pageHeight: 1_056,
+          marginLeft: 96,
+          marginRight: 96,
+          marginBottom: 96,
+          contentLeft: 96,
+        },
+      );
+      const empty = measures.at(1);
+      const body = measures.at(2);
+      if (empty?.kind !== "paragraph" || body?.kind !== "paragraph") {
+        throw new Error("Expected paragraph measures");
+      }
+
+      const emptyLineHeight = empty.lines.at(0)?.lineHeight ?? 0;
+      expect(emptyLineHeight).toBeGreaterThan(0);
+      expect(empty.lines.at(0)?.floatSkipBefore).toBeCloseTo(protrusion, 5);
+      expect(empty.totalHeight).toBeCloseTo(emptyLineHeight + protrusion, 5);
+      expect(body.lines.at(0)?.floatSkipBefore).toBeUndefined();
+      expect(body.lines.at(0)?.leftOffset).toBeUndefined();
     }, fakeMeasure);
   });
 
@@ -2298,6 +2398,101 @@ describe("measureTableBlock AutoFit minimum content width", () => {
   });
 });
 
+describe("measureTableBlock AutoFit table indent", () => {
+  const rowText =
+    "Row 001 alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
+
+  const indentedAutoFitTable = (
+    overrides: Partial<TableBlock> = {},
+  ): TableBlock => ({
+    kind: "table",
+    id: "indented-autofit-table",
+    widthType: "auto",
+    layout: "autofit",
+    indent: 48,
+    columnWidths: [144, 48],
+    rows: [
+      {
+        id: "r0",
+        cells: [
+          {
+            id: "c0",
+            preferredWidth: { type: "auto", value: 0 },
+            padding: { top: 0, right: 12, bottom: 0, left: 12 },
+            blocks: [para("p0", "ID 001")],
+          },
+          {
+            id: "c1",
+            preferredWidth: { type: "auto", value: 0 },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            blocks: [
+              {
+                ...para("p1", rowText),
+                attrs: { indent: { left: 12, right: 12, firstLine: 12 } },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  });
+
+  const secondCellLines = (table: TableBlock): string[] => {
+    const paragraph = measureTableBlock(table, 440)
+      .rows.at(0)
+      ?.cells.at(1)
+      ?.blocks.at(0);
+    if (paragraph?.kind !== "paragraph") {
+      throw new Error("Expected paragraph measure");
+    }
+    return paragraph.lines.map((line) =>
+      rowText.slice(line.fromChar, line.toChar).trimEnd(),
+    );
+  };
+
+  test("reduces auto-fit intrinsic width by a positive leading table indent", () => {
+    withFakeTextMeasure(() => {
+      const indented = indentedAutoFitTable();
+      const unindented = indentedAutoFitTable({ indent: 0 });
+
+      expect(measureTableBlock(indented, 440).totalWidth).toBeCloseTo(392, 5);
+      expect(secondCellLines(indented)).toEqual([
+        "Row 001 alpha beta gamma delta epsilon zeta eta theta iota",
+        "kappa lambda mu",
+      ]);
+
+      expect(measureTableBlock(unindented, 440).totalWidth).toBeCloseTo(440, 5);
+      expect(secondCellLines(unindented)).toEqual([
+        "Row 001 alpha beta gamma delta epsilon zeta eta theta iota kappa",
+        "lambda mu",
+      ]);
+    }, fakeMeasure);
+  });
+
+  test("uses the same inline budget to seed a missing automatic grid", () => {
+    withFakeTextMeasure(() => {
+      const table = indentedAutoFitTable({ columnWidths: [] });
+      expect(measureTableBlock(table, 440).columnWidths).toEqual([196, 196]);
+    }, fakeMeasure);
+  });
+
+  test("does not deduct table indent when justification ignores it", () => {
+    withFakeTextMeasure(() => {
+      expect(
+        measureTableBlock(
+          indentedAutoFitTable({ justification: "center" }),
+          440,
+        ).totalWidth,
+      ).toBeCloseTo(440, 5);
+      expect(
+        measureTableBlock(indentedAutoFitTable({ justification: "right" }), 440)
+          .totalWidth,
+      ).toBeCloseTo(440, 5);
+    }, fakeMeasure);
+  });
+});
+
 describe("measureTableBlock w:tblCellSpacing", () => {
   const spacedCell = (id: string) => ({
     id,
@@ -2425,6 +2620,46 @@ describe("measureTableBlock w:noWrap column pinning", () => {
         ],
       },
     ],
+  });
+
+  test("resolves nested grids against the padded cell even when text cannot wrap", () => {
+    withFakeTextMeasure(() => {
+      for (const widthType of ["auto", "pct"] as const) {
+        const nested: TableBlock = {
+          kind: "table",
+          id: "nested",
+          widthType,
+          width: widthType === "pct" ? 5000 : 0,
+          rows: [
+            {
+              id: "inner-row",
+              cells: [{ id: "inner-cell", blocks: [para("nested-text", "A")] }],
+            },
+          ],
+        };
+        const table: TableBlock = {
+          kind: "table",
+          id: "outer",
+          columnWidths: [200],
+          rows: [
+            {
+              id: "outer-row",
+              cells: [
+                {
+                  id: "outer-cell",
+                  noWrap: true,
+                  padding: { left: 12, right: 8, top: 0, bottom: 0 },
+                  blocks: [nested],
+                },
+              ],
+            },
+          ],
+        };
+        const cell = measureTableBlock(table, 500).rows.at(0)?.cells.at(0);
+        const child = cell?.blocks.at(0);
+        expect(child?.kind === "table" && child.totalWidth).toBe(180);
+      }
+    }, fakeMeasure);
   });
 
   const cellLineCount = (table: TableBlock): number => {

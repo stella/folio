@@ -17,6 +17,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { describePackageDifferences } from "../../../../scripts/lib/corpus-invariants/model-equality";
 import { canonicalSaveParagraphXml } from "../../../../test/canonicalSaveSequence";
 import { assertExactModel } from "../../../../test/exactModel";
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -257,9 +258,10 @@ const copyImage = async ({
   }).unwrap();
   bodyState = bodyState.apply(paste.transaction);
   paste.publish().unwrap();
-  const allocated =
-    drawings(readModel(session.document), OP_STORIES.MAIN).at(0) ??
-    panic("Clipboard allocated no picture");
+  const allocated = itemAt(
+    drawings(readModel(session.document), OP_STORIES.MAIN),
+    0,
+  );
   expect(allocated.image.rId).toBeDefined();
   expect(allocated.image.rId).not.toBe(
     drawings(imageDocument, OP_STORIES.MAIN).at(0)?.image.rId,
@@ -616,8 +618,7 @@ test.each(Object.values(FOLIO_DOCX_SERIALIZATION_MODE))(
     });
     const bindings = imageBindings((await zip.entry(part)?.text()) ?? "");
     expect(bindings).toHaveLength(1);
-    const fresh =
-      bindings.at(0) ?? panic("The copied picture lost its binding");
+    const fresh = itemAt(bindings, 0);
     expect(fresh).not.toBe(conflictId);
     const allocated =
       before.package.relationships?.get(conflictId) ??
