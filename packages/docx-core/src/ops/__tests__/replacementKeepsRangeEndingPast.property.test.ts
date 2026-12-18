@@ -16,7 +16,6 @@ import assert from "node:assert/strict";
 
 import {
   assertKnownProperty,
-  assertProperty,
   type KnownPropertyFailure,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
@@ -35,7 +34,12 @@ type Segment = { text: string; struck?: (typeof AUTHORS)[number] };
 type Boundary = { paragraph: number; at: number };
 type Case = {
   paragraphs: Segment[][];
-  ranges: { start: Boundary; end: Boundary }[];
+  /**
+   * A comment's reference follows its range's end, or, `last`, stands at the
+   * end of the last paragraph, so the range's own paragraph can be replaced
+   * whole.
+   */
+  ranges: { start: Boundary; end: Boundary; reference?: "last" }[];
   /**
    * Boundaries of the paragraph, and characters into the segment after each,
    * so the replacement can start or end inside a struck segment.
@@ -80,12 +84,11 @@ const build = ({ paragraphs, ranges }: Case) => {
             prefixes.push([...content]);
             // Markers sharing a boundary stand in the order the ranges were
             // drawn, so ranges there cross as well as nest.
-            for (const [id, { start, end }] of ranges.entries()) {
+            for (const [id, { start, end, reference }] of ranges.entries()) {
               if (compare(end, here) === 0)
-                content.push(
-                  { type: "commentRangeEnd", id },
-                  { type: "commentReference", id },
-                );
+                content.push({ type: "commentRangeEnd", id });
+              if (compare(end, here) === 0 && reference === undefined)
+                content.push({ type: "commentReference", id });
               if (compare(start, here) === 0)
                 content.push({ type: "commentRangeStart", id });
             }
@@ -106,6 +109,10 @@ const build = ({ paragraphs, ranges }: Case) => {
                   },
             );
           }
+          if (paragraph === paragraphs.length - 1)
+            for (const [id, { reference }] of ranges.entries())
+              if (reference === "last")
+                content.push({ type: "commentReference", id });
           before.push(prefixes);
           segmentStarts.push(starts);
           return { type: "paragraph", paraId: paraId(paragraph), content };
@@ -259,12 +266,21 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
       paragraphs: fc.constant(paragraphs),
       ranges: fc.array(
         fc
-          .tuple(boundary, boundary)
-          .map(([left, right]) =>
-            compare(left, right) <= 0
-              ? { start: left, end: right }
-              : { start: right, end: left },
-          ),
+          .tuple(
+            boundary,
+            boundary,
+            fc.oneof(
+              { weight: 3, arbitrary: fc.constant(undefined) },
+              { weight: 1, arbitrary: fc.constant("last" as const) },
+            ),
+          )
+          .map(([left, right, reference]) => {
+            const [start, end] =
+              compare(left, right) <= 0 ? [left, right] : [right, left];
+            return reference === undefined
+              ? { start, end }
+              : { start, end, reference };
+          }),
         { minLength: 1, maxLength: 2 },
       ),
       replaced: fc
@@ -400,21 +416,33 @@ test(
             (index >= from && index < to && (index > from || fromCut === 0)) ||
             struck === drawn.author,
         );
-        const heldOnlyByStruck = ({ start, end }: Case["ranges"][number]) =>
-          start.paragraph === paragraph &&
-          end.paragraph > paragraph &&
-          drawn.paragraphs.every((others, index) =>
-            others.every(
+        // The segments a range opened in the replaced paragraph holds in later
+        // ones, the author's struck words aside; the whole-paragraph rule
+        // leaves it only when there are some, all struck.
+        const heldOnlyByStruck = ({ start, end }: Case["ranges"][number]) => {
+          const held = drawn.paragraphs.flatMap((others, index) =>
+            others.filter(
               ({ struck }, at) =>
-                index <= paragraph ||
-                index > end.paragraph ||
-                (index === end.paragraph && at >= end.at) ||
-                struck !== undefined,
+                index > paragraph &&
+                index <= end.paragraph &&
+                (index < end.paragraph || at < end.at) &&
+                struck !== drawn.author,
             ),
           );
+          return (
+            start.paragraph === paragraph &&
+            held.length > 0 &&
+            held.every(({ struck }) => struck !== undefined)
+          );
+        };
+        // A range ends past the words when it holds some after them that
+        // the author's own deletions leave standing, or a paragraph mark.
         const endsPast = drawn.ranges.flatMap((range, id) =>
           (range.end.paragraph > paragraph ||
-            (range.end.paragraph === paragraph && range.end.at > to)) &&
+            (range.end.paragraph === paragraph &&
+              segments
+                .slice(to, range.end.at)
+                .some(({ struck }) => struck !== drawn.author))) &&
           !(whole && heldOnlyByStruck(range))
             ? [id]
             : [],
@@ -470,6 +498,19 @@ test(
         numRuns: 300,
         expectedFailures: [ONLY_STRUCK_REPLACED, RANGE_ONLY_AUTHOR_HOLDS],
         examples: [
+          [
+            {
+              paragraphs: [[{ text: "f" }], [{ text: "cde", struck: "A" }]],
+              ranges: [
+                {
+                  start: { paragraph: 0, at: 0 },
+                  end: { paragraph: 1, at: 0 },
+                },
+              ],
+              replaced: { paragraph: 0, from: 0, to: 1, fromCut: 0, toCut: 0 },
+              author: "A",
+            },
+          ],
           [
             {
               paragraphs: [
@@ -642,10 +683,80 @@ const sequenceArbitrary = fc
     }),
   );
 
+type Sequence =
+  typeof sequenceArbitrary extends fc.Arbitrary<infer T> ? T : never;
+
+/**
+ * Whether a range only the author's earlier deletions hold, in a paragraph
+ * the edits reach, crosses another range: the new words must then stand in
+ * one of the two, while the direct edits, with that range already retired,
+ * need not.
+ */
+const crossesRangeOnlyAuthorHolds = ([{ drawn, steps }]: [
+  Sequence,
+]): boolean => {
+  const { document } = build(drawn);
+  const order: { id: number; side: "start" | "end" }[] = [];
+  const open = new Set<number>();
+  const held = new Map<number, "author" | "other">();
+  for (const block of document.package.document.content) {
+    if (block.type !== "paragraph") continue;
+    for (const node of block.content) {
+      if (node.type === "commentRangeStart") {
+        open.add(node.id);
+        order.push({ id: node.id, side: "start" });
+      } else if (node.type === "commentRangeEnd") {
+        open.delete(node.id);
+        order.push({ id: node.id, side: "end" });
+      } else if (node.type === "run" || node.type === "deletion")
+        for (const id of open)
+          if (
+            node.type === "run" ||
+            node.info.author !== drawn.author ||
+            held.get(id) === "other"
+          )
+            held.set(id, "other");
+          else held.set(id, "author");
+    }
+  }
+  const at = (id: number, side: "start" | "end") =>
+    order.findIndex((marker) => marker.id === id && marker.side === side);
+  const inside = (id: number, other: number, side: "start" | "end") =>
+    at(id, "start") < at(other, side) && at(other, side) < at(id, "end");
+  // An edit reaches the range: it replaces words in a paragraph it spans.
+  const reached = (id: number) => {
+    const range = drawn.ranges[id];
+    return (
+      range !== undefined &&
+      steps.some(
+        ({ paragraph }) =>
+          range.start.paragraph <= paragraph &&
+          paragraph <= range.end.paragraph,
+      )
+    );
+  };
+  return [...held].some(
+    ([id, by]) =>
+      by === "author" &&
+      reached(id) &&
+      [...held.keys()].some(
+        (other) =>
+          other !== id &&
+          inside(id, other, "start") !== inside(id, other, "end"),
+      ),
+  );
+};
+
+const CROSSING_RETIRED_RANGE = {
+  family: "crossing range only the author's deletions hold",
+  fingerprint: "ef128d91f8799318",
+  matches: crossesRangeOnlyAuthorHolds,
+} as const satisfies KnownPropertyFailure<[Sequence]>;
+
 test(
   "replacements in turn keep the comments the same ones made directly keep, accepted",
   async () => {
-    await assertProperty(
+    await assertKnownProperty(
       fc.property(sequenceArbitrary, ({ drawn, steps, mode }) => {
         const { document } = build(drawn);
         const inTurn = (initial: Document, author?: string) => {
@@ -688,7 +799,49 @@ test(
       {
         id: "replacements in turn keep the direct comments",
         numRuns: 300,
+        expectedFailures: [CROSSING_RETIRED_RANGE],
         examples: [
+          [
+            {
+              drawn: {
+                paragraphs: [
+                  [{ text: "ab" }],
+                  [
+                    { text: "f", struck: "A" },
+                    { text: "f", struck: "A" },
+                  ],
+                  [
+                    { text: "f" },
+                    { text: "f", struck: "B" },
+                    { text: "ab", struck: "B" },
+                  ],
+                ],
+                ranges: [
+                  {
+                    start: { paragraph: 0, at: 1 },
+                    end: { paragraph: 2, at: 0 },
+                  },
+                  {
+                    start: { paragraph: 0, at: 0 },
+                    end: { paragraph: 0, at: 1 },
+                  },
+                ],
+                replaced: {
+                  paragraph: 0,
+                  from: 0,
+                  to: 1,
+                  fromCut: 0,
+                  toCut: 0,
+                },
+                author: "A",
+              },
+              steps: [
+                { paragraph: 0, start: 0, share: 1 },
+                { paragraph: 0, start: 0, share: 1 },
+              ],
+              mode: "tracked",
+            },
+          ],
           [
             {
               drawn: {

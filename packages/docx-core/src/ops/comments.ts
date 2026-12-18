@@ -565,13 +565,21 @@ const boundaryNeighbours = (
 /** Every leaf of a story with its comment range markers between blocks, in order. */
 const storyCoverageNodes = (
   body: Pick<Document["package"]["document"], "content">,
+  /** A paragraph whose markers alone count, not its content. */
+  markersOnly?: Paragraph,
 ): { node: InlineNode; ancestors?: readonly InlineNode[] }[] => {
   const out: { node: InlineNode; ancestors?: readonly InlineNode[] }[] = [];
   const walk = (blocks: readonly BlockContent[]): void => {
     for (const block of blocks) {
       switch (block.type) {
         case "paragraph":
-          out.push(...leafSpans(block.content));
+          out.push(
+            ...(block === markersOnly
+              ? leafSpans(block.content).filter(
+                  ({ node }) => !coversContent(node),
+                )
+              : leafSpans(block.content)),
+          );
           break;
         case "table":
           walkTableCommentContent(block, walk);
@@ -639,6 +647,33 @@ export const openSplitCommentIds = (paragraph: Paragraph): Set<number> => {
   }
   for (const id of ends) starts.delete(id);
   return starts;
+};
+
+/**
+ * The ranged comments `paragraph` opens that cover content in another
+ * paragraph, other than in deletions `isGone` counts: only those does
+ * replacing it whole leave split.
+ */
+export const commentsHeldPast = (
+  document: Document,
+  paragraph: Paragraph,
+  isGone: (info: TrackedChangeInfo) => boolean = () => false,
+): Set<number> => {
+  const opened = openSplitCommentIds(paragraph);
+  const held = new Set<number>();
+  if (opened.size === 0) return held;
+  for (const story of documentStories(document))
+    for (const body of storyBodiesIncludingTextBoxes(
+      storyBody(document, story),
+      keptParagraphAnchorFacts,
+    ))
+      for (const id of coveredRangeIdsIn(
+        storyCoverageNodes(body, paragraph),
+        "unstruck",
+        (node) => isRemovedRevisionNode(node) && isGone(node.info),
+      ))
+        if (opened.has(id)) held.add(id);
+  return held;
 };
 
 /**
@@ -746,7 +781,7 @@ type CoverageOptions = {
   isStruck?: (node: InlineNode) => boolean;
 };
 
-const coveredCommentIds = (
+export const coveredCommentIds = (
   document: Document,
   { view, isStruck }: CoverageOptions = { view: "source" },
 ): Set<number> => {
@@ -798,8 +833,7 @@ export const commentsRetiredOnceAccepted = (
  */
 export const gapOutsideExhaustedComments = ({
   document,
-  before,
-  isRetired = () => false,
+  leaves,
   story,
   paragraph,
   gap,
@@ -807,13 +841,10 @@ export const gapOutsideExhaustedComments = ({
 }: {
   document: Document;
   /**
-   * The document before the edit that emptied the ranges: a range goes when it
-   * held unstruck words there. Without it, a range goes when it covers content
-   * and none of it unstruck.
+   * The comments whose range the text leaves once no unstruck word stands in
+   * it; by default those whose range covers any content.
    */
-  before?: Document;
-  /** Comments the edit reads as already gone: their ranges are left as well. */
-  isRetired?: (commentId: number) => boolean;
+  leaves?: (commentId: number) => boolean;
   story: OpStory;
   /** A paragraph of the story, or of a text box drawn in it. */
   paragraph: Paragraph;
@@ -855,14 +886,13 @@ export const gapOutsideExhaustedComments = ({
   );
   if (body === undefined) return gap;
   const survives = coveredRangeIdsIn(storyCoverageNodes(body), "unstruck");
-  const covers =
-    before === undefined
-      ? coveredCommentIds(document)
-      : coveredCommentIds(before, { view: "unstruck" });
+  let left = leaves;
+  if (left === undefined) {
+    const covered = coveredCommentIds(document);
+    left = (id) => covered.has(id);
+  }
   const exhaustedAround = (at: Gap) =>
-    [...emptiedAround(at)].filter(
-      ([id]) => isRetired(id) || (covers.has(id) && !survives.has(id)),
-    );
+    [...emptiedAround(at)].filter(([id]) => left(id) && !survives.has(id));
   // The opening of one such range can stand inside another that ends before
   // the gap, which the text then leaves too.
   let opening = gap;

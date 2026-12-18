@@ -47,6 +47,7 @@ import {
 } from "./blocks";
 import {
   commentExhaustionCheck,
+  commentsHeldPast,
   freshCommentId,
   linksEmptiedByRetirement,
   openSplitCommentIds,
@@ -5869,15 +5870,12 @@ const compileInStory = (
         const typedAt = pastEndedComments(paragraph.content, end);
         // Where the author's own deletions or the comments their acceptance
         // retires move the words, the tracked replacement places them.
+        const ownView = acceptedViewOf(document, (info) =>
+          isSameAuthorRecord(info, mode.revision),
+        );
         const inPlaceFits =
           compareGaps(
-            pastEndedComments(
-              paragraph.content,
-              end,
-              acceptedViewOf(document, (info) =>
-                isSameAuthorRecord(info, mode.revision),
-              ),
-            ),
+            pastEndedComments(paragraph.content, end, ownView),
             typedAt,
           ) === 0;
         const start = {
@@ -5899,7 +5897,7 @@ const compileInStory = (
         if (
           inPlace !== undefined &&
           inPlaceFits &&
-          openSplitCommentIds(paragraph).size === 0
+          commentsHeldPast(document, paragraph, ownView.isGone).size === 0
         ) {
           // Text replacing words of the author's own pending insertion edits
           // it in place: the text goes into it, and into the containers in it

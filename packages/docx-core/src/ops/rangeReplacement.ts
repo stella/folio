@@ -10,7 +10,9 @@ import type {
 import { isPreservedClosingAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import { storyBody, storyParagraphs } from "./blocks";
 import {
+  commentsHeldPast,
   commentsRetiredOnceAccepted,
+  coveredCommentIds,
   gapOutsideExhaustedComments,
   newlyExhaustedCommentIds,
   openSplitCommentIds,
@@ -196,9 +198,10 @@ export const rangeEndAfterDeletion = ({
       : acceptedViewOf(before, (info) => isSameAuthorRecord(info, owner));
   const goneToAuthor = ownView === undefined ? () => false : goneIn(ownView);
   // Once its paragraph is replaced whole, words struck in another paragraph
-  // hold no range open, whoever struck them. Whole is read as the author's
+  // hold no range open, whoever struck them. A range holding nothing there
+  // ends past the new words and keeps them. Whole is read as the author's
   // own edits leave the paragraph once accepted, so both modes agree on it.
-  const replacesSplitRange =
+  const whole =
     placesText !== undefined &&
     idKey(from.blockId) === idKey(to.blockId) &&
     leafSpans(source.content).every(
@@ -206,20 +209,26 @@ export const rangeEndAfterDeletion = ({
         span.before.offset === span.after.offset ||
         (span.before.offset >= from.offset && span.after.offset <= to.offset) ||
         goneToAuthor(span),
-    ) &&
-    openSplitCommentIds(source).size > 0;
-  if (replacesSplitRange) {
-    const view = acceptedViewOf(before, () => true);
+    );
+  const heldPast = whole
+    ? commentsHeldPast(before, source, ownView?.isGone)
+    : new Set<number>();
+  if (heldPast.size > 0) {
+    const covered = coveredCommentIds(before, { view: "unstruck" });
+    const opened = openSplitCommentIds(source);
     return {
       story: from.story,
       blockId: holder.paraId ?? to.blockId,
       ...gapOutsideExhaustedComments({
         document: after,
-        before,
-        isRetired: view.isRetired,
+        // Ranges the replaced words held, or the author's deletions retire,
+        // save one this paragraph opens that holds nothing past it.
+        leaves: (id) =>
+          (covered.has(id) || ownView?.isRetired(id) === true) &&
+          (heldPast.has(id) || !opened.has(id)),
         story: from.story,
         paragraph: target,
-        gap: pastEndedComments(target.content, gap, view),
+        gap: pastEndedComments(target.content, gap, ownView),
         from:
           idKey(from.blockId) === idKey(target.paraId ?? "")
             ? {
