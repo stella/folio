@@ -42,6 +42,7 @@ import { panic, Result, TaggedError } from "better-result";
 import { inflateSync } from "node:zlib";
 
 import { ImageTable } from "@stll/folio-core/display-list/build/imagePrimitives";
+import { resolveFieldText } from "@stll/folio-core/display-list/build/paragraphPrimitives";
 import { PREVIEW_BACKGROUND } from "@stll/folio-core/display-list/build/previewPrimitives";
 import type {
   DisplayColor,
@@ -70,6 +71,7 @@ import {
 } from "@stll/folio-core/layout-engine/measure/measureProvider";
 import { toPaintedText } from "@stll/folio-core/layout-engine/measure/textMeasurementPolicy";
 import {
+  type FieldRun,
   type FlowBlock,
   isFloatingImageRun,
 } from "@stll/folio-core/layout-engine/types";
@@ -246,9 +248,13 @@ type PlacedItem = ItemPlace &
     | { readonly kind: typeof PDF_ITEM_KINDS.shape; readonly shape: ShapeItem }
   );
 
+/** Each page's authored number, by page index, as a `PAGE` field reads it. */
+type PageNumbers = ReadonlyMap<number, number>;
+
 type BlockVisit = {
   readonly pages: ReadonlySet<number>;
   readonly story: DisplayStoryRef;
+  readonly pageNumbers: PageNumbers;
   /** Enclosing blocks, innermost first. */
   readonly enclosing: readonly string[];
   readonly into: PlacedItem[];
@@ -293,12 +299,56 @@ const sameRun = (
   }
 };
 
+/** The code points in both lists, as many times as both hold each. */
+const sharedCodePoints = (
+  left: readonly string[],
+  right: readonly string[],
+): string[] => {
+  const unmatched = [...right];
+  return left.filter((codePoint) => {
+    const at = unmatched.indexOf(codePoint);
+    if (at === -1) {
+      return false;
+    }
+    unmatched.splice(at, 1);
+    return true;
+  });
+};
+
+type FieldPlace = Pick<BlockVisit, "pages" | "story" | "pageNumbers">;
+
+/**
+ * What a field draws, through the builder's own field text. A field whose
+ * text depends on the page (`PAGE`) in a block on several pages expects only
+ * what it would draw on every one of them.
+ */
+const fieldCodePoints = (
+  run: FieldRun,
+  { pages, story, pageNumbers }: FieldPlace,
+): string[] => {
+  let shared: string[] | undefined;
+  for (const pageIndex of pages) {
+    const pageNumber =
+      pageNumbers.get(pageIndex) ??
+      panic(`page ${String(pageIndex)} is not in the layout`);
+    const drawn = comparableCodePoints(
+      resolveFieldText(run, {
+        story,
+        pageNumber,
+        totalPages: pageNumbers.size,
+      }),
+    );
+    shared = shared === undefined ? drawn : sharedCodePoints(shared, drawn);
+  }
+  return shared ?? [];
+};
+
 /** A split table's rows, each with the pages its fragments show it on. */
 type RowPages = ReadonlyMap<number, ReadonlySet<number>>;
 
 const visitBlock = (
   block: FlowBlock,
-  { pages, story, enclosing, into }: BlockVisit,
+  { pages, story, pageNumbers, enclosing, into }: BlockVisit,
   rowPages?: RowPages,
 ): void => {
   const blockId = String(block.id);
@@ -332,6 +382,23 @@ const visitBlock = (
               run: runOf(run),
               codePoints,
               item: `math run ${JSON.stringify(snippetOf(run.plainText))} in block ${blockId}${pmRangeOf(run)}`,
+            });
+          }
+          continue;
+        }
+        if (run.kind === "field") {
+          const codePoints = fieldCodePoints(run, {
+            pages,
+            story,
+            pageNumbers,
+          });
+          if (codePoints.length > 0) {
+            into.push({
+              ...place,
+              kind: PDF_ITEM_KINDS.text,
+              run: runOf(run),
+              codePoints,
+              item: `field ${JSON.stringify(snippetOf(run.instruction ?? run.fieldType))} in block ${blockId}${pmRangeOf(run)}`,
             });
           }
           continue;
@@ -394,6 +461,7 @@ const visitBlock = (
             visitBlock(child, {
               pages: shownOn,
               story,
+              pageNumbers,
               enclosing: scopes,
               into,
             });
@@ -427,7 +495,13 @@ const visitBlock = (
         });
       }
       for (const child of block.content) {
-        visitBlock(child, { pages, story, enclosing: scopes, into });
+        visitBlock(child, {
+          pages,
+          story,
+          pageNumbers,
+          enclosing: scopes,
+          into,
+        });
       }
       return;
     }
@@ -444,9 +518,9 @@ const visitBlock = (
 
 /**
  * Whether a block holds anything that paints. Mirrors {@link visitBlock}, but
- * also counts what it has no item for (a field, whose text is evaluated at
- * paint time), so a page of only those is a gap rather than a page with
- * nothing to check.
+ * also counts what it may have no item for (a field that draws nothing the
+ * audit can expect on every page it is on), so a page of only those is a gap
+ * rather than a page with nothing to check.
  */
 const holdsContent = (
   block: FlowBlock,
@@ -575,11 +649,17 @@ export const layoutInventory = (
       blocks.set(blockId, placed);
     }
   }
+  const pageNumbers = new Map(
+    laidOut.layout.pages.map((page, pageIndex) => [
+      pageIndex,
+      page.logicalNumber,
+    ]),
+  );
   const items: PlacedItem[] = [];
   for (const { block, story, pages, rowPages } of blocks.values()) {
     visitBlock(
       block,
-      { pages, story, enclosing: [], into: items },
+      { pages, story, pageNumbers, enclosing: [], into: items },
       block.kind === "table" ? rowPages : undefined,
     );
   }

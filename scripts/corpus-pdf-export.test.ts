@@ -276,6 +276,20 @@ const tableRowsByPage = (audit: AuditableExport): number[][][] =>
     ),
   );
 
+const FIELD_RESULT = "«GreetingLine»";
+
+const MERGE_FIELD =
+  `<w:p><w:fldSimple w:instr=" MERGEFIELD GreetingLine ">` +
+  `<w:r><w:t>${FIELD_RESULT}</w:t></w:r></w:fldSimple></w:p>`;
+
+/** The code points the audit expects of each field it placed. */
+const fieldCodePointsOf = (audit: AuditableExport): string[][] =>
+  itemsOf(audit).flatMap((placed) =>
+    placed.kind === PDF_ITEM_KINDS.text && placed.item.startsWith("field ")
+      ? [[...placed.codePoints]]
+      : [],
+  );
+
 const withReports = (
   list: DisplayList,
   reports: readonly DisplayUnsupported[],
@@ -288,6 +302,48 @@ describe("a clean export", () => {
         `<w:r><w:t>T</w:t></w:r></w:p>`,
     );
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a field's result is expected as drawn", async () => {
+    const audit = await exported(MERGE_FIELD);
+    expect(fieldCodePointsOf(audit)).toEqual([[...FIELD_RESULT.toUpperCase()]]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a page field is expected with the number of the page it is on", async () => {
+    const audit = await exported(
+      twoPageTable(
+        `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
+      ),
+    );
+    expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[1, 2]]]);
+    expect(fieldCodePointsOf(audit)).toEqual([["2"]]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a page field on several pages expects only what each would draw", async () => {
+    const { laidOut } = await exported(
+      `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
+    );
+    const page = laidOut.layout.pages.at(0);
+    if (page === undefined) {
+      throw new Error("the export has no page");
+    }
+    // The field's block shown on pages numbered 11 and 12: "11" and "12"
+    // share one "1".
+    const pages = [
+      { ...page, logicalNumber: 11 },
+      { ...page, logicalNumber: 12 },
+    ];
+    const items = layoutInventory({
+      ...laidOut,
+      layout: { ...laidOut.layout, pages },
+    }).items;
+    expect(
+      items.flatMap((placed) =>
+        placed.kind === PDF_ITEM_KINDS.text ? [[...placed.codePoints]] : [],
+      ),
+    ).toEqual([["1"]]);
   });
 
   test("places every kind of item and drops none of them", async () => {
@@ -322,6 +378,18 @@ describe("a seeded drop in the display list", () => {
       `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.displayList}`,
     ]);
     expect(drops.at(0)?.pageIndex).toBe(0);
+  });
+
+  test("a field result the builder skipped is reported as dropped", async () => {
+    const audit = await exported(`${MERGE_FIELD}${BODY}`);
+    const drops = displayListDrops(
+      itemsOf(audit),
+      withFirstEmptied(audit.list, isGlyphRunOf(FIELD_RESULT)),
+    );
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.text}/${PDF_AUDIT_LAYERS.displayList}`,
+    ]);
+    expect(drops.at(0)?.item).toContain("MERGEFIELD GreetingLine");
   });
 
   test("a skipped picture the builder reported by item is not a silent drop", async () => {
@@ -572,11 +640,9 @@ describe("a layout the audit cannot enumerate fails", () => {
     });
   });
 
-  test("a table row of only a field on a page of its own", async () => {
+  test("a table row of only a field that draws nothing, on a page of its own", async () => {
     const audit = await exported(
-      twoPageTable(
-        `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
-      ),
+      twoPageTable(`<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`),
     );
     expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[1, 2]]]);
     expect(layoutInventory(audit.laidOut).gaps).toEqual([
@@ -584,9 +650,9 @@ describe("a layout the audit cannot enumerate fails", () => {
     ]);
   });
 
-  test("a page whose only content has no item kind", async () => {
+  test("a page whose only content is a field that draws nothing", async () => {
     const audit = await exported(
-      `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
+      `<w:p><w:fldSimple w:instr=" MERGEFIELD Empty "/></w:p>`,
     );
     expect(layoutInventory(audit.laidOut).gaps).toEqual([
       { kind: AUDIT_GAPS.unenumeratedContent, pageIndex: 0 },
