@@ -24,6 +24,7 @@ import type {
   FloatingExclusionRect,
   FloatingImageZone,
 } from "../layout-engine/measure";
+import { resolveFloatingTableWrapMargins } from "../layout-engine/measure/floatingTablePosition";
 import {
   type HeaderFooterLayoutInfo,
   headerFooterSpaceBefore,
@@ -1687,10 +1688,16 @@ export function renderPage(
       const distLeft = floating.leftFromText ?? 12;
       const distRight = floating.rightFromText ?? 12;
 
-      const side = contentX < contentWidth / 2 ? "left" : "right";
+      const { rightMargin: tableRightMargin } = resolveFloatingTableWrapMargins(
+        {
+          exclusionLeft: contentX - distLeft,
+          exclusionRight: contentX + fragment.width + distRight,
+          frameWidth: contentWidth,
+        },
+      );
 
       const rect: FloatingExclusionRect = {
-        side,
+        side: tableRightMargin > 0 ? "right" : "left",
         x: contentX,
         y: contentY,
         width: fragment.width,
