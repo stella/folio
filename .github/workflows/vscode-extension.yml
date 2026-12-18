@@ -74,7 +74,7 @@ jobs:
         working-directory: plugins/vscode
 
       - name: Test
-        run: bun test src test/portable-fuzzy.test.ts
+        run: bun run test
         working-directory: plugins/vscode
 
       - name: Package

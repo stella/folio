@@ -41,7 +41,7 @@ export const ROOT_TEST_COMMAND = {
   roots: ["scripts", "benchmarks", "parity", "test", "tests"],
   ignored: [
     "test/consumer-scenarios/scenarios/**",
-    "test/packaged-consumer/**",
+    "test/packaged-consumer/smoke.spec.ts",
     "tests/**/*.spec.ts",
   ],
 } as const;
@@ -68,7 +68,9 @@ export const discoverTestSuites = (repoRoot = REPO_ROOT): TestSuite[] => {
         cwd: path.join(repoRoot, cwd),
         onlyFiles: true,
       })) {
-        if (!TEST_FILE.test(file)) continue;
+        // As `bun test` does, never collect a dependency's own tests.
+        if (!TEST_FILE.test(file) || file.split("/").includes("node_modules"))
+          continue;
         if (ignoredGlobs.some((glob) => glob.match(file))) continue;
         files.add(path.posix.join(cwd, file));
       }
