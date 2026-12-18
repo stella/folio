@@ -906,9 +906,6 @@ async function writeChangedParts({
       updates.set(path, xml);
     }
 
-    // Same settings filtering the full-repack path applies, so both saves emit
-    // the same package for a source carrying an attached-template reference.
-
     // Update modification date in docProps/core.xml when readable and valid XML;
     // leave malformed or DTD-bearing core properties untouched as opaque bytes.
     const corePropsXml = await readOptionalDocPropsXml(

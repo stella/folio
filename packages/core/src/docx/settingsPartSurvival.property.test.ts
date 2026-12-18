@@ -15,8 +15,9 @@ import {
 } from "../../../../test/property-testing";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { parseDocx } from "./parser";
-import { repackDocx } from "./rezip";
+import { repackDocx, repackDocxFromRaw } from "./rezip";
 import { attemptSelectiveSave } from "./selectiveSave";
+import { unzipDocx } from "./unzip";
 
 setDefaultTimeout(propertyTestTimeout(60_000));
 
@@ -57,6 +58,7 @@ const TARGETS = [
 
 const SAVES = [
   "repack",
+  "raw-repack",
   "selective",
   "reviewer-direct",
   "reviewer-tracked",
@@ -78,10 +80,7 @@ const sourceArbitrary = fc.record({
   reviewHistory: fc.constantFrom("keep" as const, "omit" as const),
 });
 
-type Source =
-  fc.Arbitrary<typeof sourceArbitrary> extends fc.Arbitrary<infer T>
-    ? T
-    : never;
+type Source = typeof sourceArbitrary extends fc.Arbitrary<infer T> ? T : never;
 
 const packageOf = async ({
   profile,
@@ -109,7 +108,7 @@ const packageOf = async ({
     references
       .map(
         ({ kind, target }, index) =>
-          `<Relationship Id="rId${index + 1}" Type="${R}/${REFERENCES[kind]?.type ?? ""}" Target="${target}" TargetMode="External"/>`,
+          `<Relationship Id="rId${index + 1}" Type="${r}/${REFERENCES[kind]?.type ?? ""}" Target="${target}" TargetMode="External"/>`,
       )
       .join("") +
     "</Relationships>";
@@ -144,6 +143,12 @@ const saved = async (
       return repackDocx(await parseDocx(buffer, { preloadFonts: false }), {
         updateModifiedDate: false,
       });
+    case "raw-repack":
+      return repackDocxFromRaw(
+        await parseDocx(buffer, { preloadFonts: false }),
+        await unzipDocx(buffer),
+        { updateModifiedDate: false },
+      );
     case "selective": {
       const out = await attemptSelectiveSave(
         await parseDocx(buffer, { preloadFonts: false }),
