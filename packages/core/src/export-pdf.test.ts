@@ -207,51 +207,6 @@ const groupedDrawingDocx = async (picture = ""): Promise<ArrayBuffer> => {
   return (await zip.generate()).buffer;
 };
 
-describe("exportDocxToPdf and a picture PDF cannot represent", () => {
-  test("a shape group is drawn, once for both pages that show it", async () => {
-    const result = await exportDocxToPdf(await groupedDrawingDocx(), {
-      fonts: NO_FONTS,
-      timestamp: "2026-01-01T00:00:00.000Z",
-    });
-
-    if (result.isErr()) {
-      throw result.error;
-    }
-    expect(result.value.unsupported).toEqual([]);
-    const pdf = new TextDecoder("latin1").decode(result.value.bytes);
-    expect(pdf.match(/\/Subtype \/Form/gu)).toHaveLength(1);
-  });
-
-  test.each([
-    { name: "every page", pages: undefined, reported: [0, 2] },
-    { name: "the last page alone", pages: [2], reported: [0] },
-    { name: "reordered pages", pages: [2, 1, 0], reported: [0, 2] },
-    { name: "a page without one", pages: [1], reported: [] },
-  ])("reports it by the written page: $name", async ({ pages, reported }) => {
-    const result = await exportDocxToPdf(
-      await groupedDrawingDocx(GIF_PICTURE),
-      {
-        fonts: NO_FONTS,
-        timestamp: "2026-01-01T00:00:00.000Z",
-        ...(pages === undefined ? {} : { pages }),
-      },
-    );
-
-    if (result.isErr()) {
-      throw result.error;
-    }
-    expect(result.value.pageCount).toBe(pages?.length ?? 3);
-    expect(
-      result.value.unsupported.map(({ construct, pageIndex }) => ({
-        construct,
-        pageIndex,
-      })),
-    ).toEqual(
-      reported.map((pageIndex) => ({ construct: "imageFormat", pageIndex })),
-    );
-  });
-});
-
 type MinimalTiffOptions = {
   readonly littleEndian: boolean;
   readonly channels: 3 | 4;
@@ -394,5 +349,50 @@ describe("exportDocxToPdf with uncompressed classic TIFF images", () => {
         pageIndex,
       })),
     ).toEqual([{ construct: "imageFormat", pageIndex: 0 }]);
+  });
+});
+
+describe("exportDocxToPdf and a picture PDF cannot represent", () => {
+  test("a shape group is drawn, once for both pages that show it", async () => {
+    const result = await exportDocxToPdf(await groupedDrawingDocx(), {
+      fonts: NO_FONTS,
+      timestamp: "2026-01-01T00:00:00.000Z",
+    });
+
+    if (result.isErr()) {
+      throw result.error;
+    }
+    expect(result.value.unsupported).toEqual([]);
+    const pdf = new TextDecoder("latin1").decode(result.value.bytes);
+    expect(pdf.match(/\/Subtype \/Form/gu)).toHaveLength(1);
+  });
+
+  test.each([
+    { name: "every page", pages: undefined, reported: [0, 2] },
+    { name: "the last page alone", pages: [2], reported: [0] },
+    { name: "reordered pages", pages: [2, 1, 0], reported: [0, 2] },
+    { name: "a page without one", pages: [1], reported: [] },
+  ])("reports it by the written page: $name", async ({ pages, reported }) => {
+    const result = await exportDocxToPdf(
+      await groupedDrawingDocx(GIF_PICTURE),
+      {
+        fonts: NO_FONTS,
+        timestamp: "2026-01-01T00:00:00.000Z",
+        ...(pages === undefined ? {} : { pages }),
+      },
+    );
+
+    if (result.isErr()) {
+      throw result.error;
+    }
+    expect(result.value.pageCount).toBe(pages?.length ?? 3);
+    expect(
+      result.value.unsupported.map(({ construct, pageIndex }) => ({
+        construct,
+        pageIndex,
+      })),
+    ).toEqual(
+      reported.map((pageIndex) => ({ construct: "imageFormat", pageIndex })),
+    );
   });
 });
