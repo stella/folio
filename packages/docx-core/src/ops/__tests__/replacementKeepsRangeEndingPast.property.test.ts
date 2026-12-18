@@ -1484,13 +1484,8 @@ const checkLaws = (lawCase: LawCase, shapes: LawShapes): void => {
   const { drawn, from, to } = lawCase;
   const { document, segmentStarts } = build(drawn);
   const pieces = spanned(lawCase);
-  // The known families: words another author struck, or only the author's.
-  fc.pre(
-    pieces.some(({ struck }) => struck === undefined) &&
-      pieces.every(
-        ({ struck }) => struck === undefined || struck === drawn.author,
-      ),
-  );
+  // The known family: only the author's struck words.
+  fc.pre(pieces.some(({ struck }) => struck === undefined));
   // Past the markers: past the zero-width leaves at the boundary, after
   // any reference there, which is a character wide.
   const gapAt = ({ paragraph, at, past }: SpanEnd): At => {
@@ -1518,6 +1513,21 @@ const checkLaws = (lawCase: LawCase, shapes: LawShapes): void => {
     to: gapAt(to),
   };
   const pending = replace({ ...options, document, author: drawn.author });
+  const mine = revisionsBy(pending, drawn.author);
+  const rejected = resolve(pending, mine, REVISION_DECISIONS.REJECT);
+  const restored = resolve(
+    document,
+    revisionsBy(document, drawn.author),
+    REVISION_DECISIONS.REJECT,
+  );
+  expect(layoutOf(rejected)).toEqual(layoutOf(restored));
+  expect(commentIds(rejected)).toEqual(commentIds(restored));
+  // The known family: words another author struck.
+  fc.pre(
+    pieces.every(
+      ({ struck }) => struck === undefined || struck === drawn.author,
+    ),
+  );
   const view = accept(document, revisionsBy(document, drawn.author));
   const retired = new Set(commentIds(document));
   for (const id of commentIds(view)) retired.delete(id);
@@ -1533,18 +1543,9 @@ const checkLaws = (lawCase: LawCase, shapes: LawShapes): void => {
     from: inViewOf(paragraphOf(from.paragraph), options.from, gone),
     to: inViewOf(paragraphOf(to.paragraph), options.to, gone),
   });
-  const mine = revisionsBy(pending, drawn.author);
   const accepted = accept(pending, mine);
   expect(commentIds(accepted)).toEqual(commentIds(direct));
   expect(layoutOf(accepted, true)).toEqual(layoutOf(direct, true));
-  const rejected = resolve(pending, mine, REVISION_DECISIONS.REJECT);
-  const restored = resolve(
-    document,
-    revisionsBy(document, drawn.author),
-    REVISION_DECISIONS.REJECT,
-  );
-  expect(layoutOf(rejected)).toEqual(layoutOf(restored));
-  expect(commentIds(rejected)).toEqual(commentIds(restored));
 };
 
 test(

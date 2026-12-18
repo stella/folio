@@ -18,7 +18,13 @@ import {
 } from "../types";
 
 const DATE = "2026-01-01T00:00:00Z";
-const IDS = ["12345678", "12345679", "1234567A"] as const;
+const IDS = [
+  "12345678",
+  "12345679",
+  "1234567A",
+  "1234567B",
+  "1234567C",
+] as const;
 
 const run = (text: string) =>
   ({
@@ -748,3 +754,209 @@ for (const { name, contents, span } of [
     const document = documentOf(...contents);
     expectRejectRestores(document, replaceSpan(document, span, true));
   });
+
+/** Every paragraph in order, with comment ids: `[2`, `]2`, `^2`, `{}` per bookmark. */
+const marked = (document: Document): string[] =>
+  document.package.document.content.map((block) =>
+    block.type === "paragraph"
+      ? block.content
+          .map((node) => {
+            if (node.type === "commentRangeStart") return `[${node.id}`;
+            if (node.type === "commentRangeEnd") return `]${node.id}`;
+            if (node.type === "commentReference") return `^${node.id}`;
+            if (node.type === "bookmarkStart") return "{";
+            if (node.type === "bookmarkEnd") return "}";
+            if (node.type === "deletion") return `-${textOf(node.content)}-`;
+            if (node.type === "insertion") return `+${textOf(node.content)}+`;
+            return node.type === "run" ? textOf(node.content) : "";
+          })
+          .join("")
+      : "",
+  );
+
+const commentIdsOf = (document: Document) =>
+  (document.package.document.comments ?? [])
+    .map(({ id }) => id)
+    .toSorted((left, right) => left - right);
+
+type Span = { from: Point; to: Point };
+
+/**
+ * A's tracked replacement over `tracked`, accepted, gives the direct one over
+ * `direct` in A's accepted view; rejected, it gives what rejecting A's
+ * revisions gave.
+ */
+const expectLaws = (
+  document: Document,
+  { tracked, direct }: { tracked: Span; direct: Span },
+) => {
+  const edited = replaceSpan(document, tracked, true);
+  const accepted = resolvedByA(edited, REVISION_DECISIONS.ACCEPT);
+  const expected = replaceSpan(
+    resolvedByA(document, REVISION_DECISIONS.ACCEPT),
+    direct,
+    false,
+  );
+  const rejected = resolvedByA(edited, REVISION_DECISIONS.REJECT);
+  const restored = resolvedByA(document, REVISION_DECISIONS.REJECT);
+  expect({
+    accepted: { comments: commentIdsOf(accepted), layout: marked(accepted) },
+    rejected: { comments: commentIdsOf(rejected), layout: marked(rejected) },
+  }).toEqual({
+    accepted: { comments: commentIdsOf(expected), layout: marked(expected) },
+    rejected: { comments: commentIdsOf(restored), layout: marked(restored) },
+  });
+};
+
+const deletedByA = (id: number, ...content: ParagraphContent[]) =>
+  ({
+    type: "deletion",
+    info: { id, author: "A", date: DATE },
+    content,
+  }) satisfies ParagraphContent;
+
+// Shapes on which the placement breaks a law: known to fail until the
+// placement reads every paragraph the words span from one view.
+const KNOWN_LAW_BREAKS: {
+  name: string;
+  contents: ParagraphContent[][];
+  tracked: Span;
+  direct: Span;
+}[] = [
+  {
+    name: "over three paragraphs whose standing words sit in the middle one",
+    contents: [
+      [run("head"), openingOf(2)],
+      [],
+      [closingOf(2), run("mid"), openingOf(3)],
+      [],
+      [closingOf(3), run("tail"), referenceOf(2), referenceOf(3)],
+    ],
+    tracked: {
+      from: { blockId: IDS[1], offset: 0 },
+      to: { blockId: IDS[3], offset: 0, zeroWidthBefore: 0 },
+    },
+    direct: {
+      from: { blockId: IDS[1], offset: 0 },
+      to: { blockId: IDS[3], offset: 0, zeroWidthBefore: 0 },
+    },
+  },
+  {
+    name: "across paragraphs, past a range holding only the paragraph mark",
+    contents: [
+      [run("foo"), openingOf(2)],
+      [openingOf(3), closingOf(2), run("bar")],
+      [closingOf(3), referenceOf(2), referenceOf(3)],
+    ],
+    tracked: {
+      from: { blockId: IDS[0], offset: 0 },
+      to: { blockId: IDS[1], offset: 0, zeroWidthBefore: 0 },
+    },
+    direct: {
+      from: { blockId: IDS[0], offset: 0 },
+      to: { blockId: IDS[1], offset: 0, zeroWidthBefore: 0 },
+    },
+  },
+  {
+    name: "ending in a range of the author's struck words around an empty kept range",
+    contents: [
+      [
+        run("x"),
+        openingOf(2),
+        deletedByA(10, run("old")),
+        openingOf(3),
+        closingOf(3),
+        closingOf(2),
+        run("y"),
+        referenceOf(2),
+        referenceOf(3),
+      ],
+    ],
+    tracked: {
+      from: { blockId: IDS[0], offset: 0 },
+      to: { blockId: IDS[0], offset: 1, zeroWidthBefore: 1 },
+    },
+    direct: {
+      from: { blockId: IDS[0], offset: 0 },
+      to: { blockId: IDS[0], offset: 1, zeroWidthBefore: 0 },
+    },
+  },
+  {
+    name: "ending in a range of the author's struck words before another comment's reference",
+    contents: [
+      [
+        run("x"),
+        openingOf(2),
+        deletedByA(10, run("old")),
+        referenceOf(3),
+        closingOf(2),
+        run("y"),
+        referenceOf(2),
+      ],
+    ],
+    tracked: {
+      from: { blockId: IDS[0], offset: 0 },
+      to: { blockId: IDS[0], offset: 1, zeroWidthBefore: 1 },
+    },
+    direct: {
+      from: { blockId: IDS[0], offset: 0 },
+      to: { blockId: IDS[0], offset: 1, zeroWidthBefore: 0 },
+    },
+  },
+  {
+    name: "ending past the opening of a range that crosses another inside a range of the author's struck words",
+    contents: [
+      [
+        run("a"),
+        openingOf(1),
+        run("old"),
+        ...bookmark,
+        openingOf(4),
+        deletedByA(10, run("a")),
+        openingOf(2),
+        openingOf(3),
+        closingOf(1),
+        closingOf(4),
+        run("y"),
+        closingOf(2),
+        closingOf(3),
+        referenceOf(1),
+        referenceOf(2),
+        referenceOf(3),
+        referenceOf(4),
+      ],
+    ],
+    tracked: {
+      from: { blockId: IDS[0], offset: 0 },
+      to: { blockId: IDS[0], offset: 5, zeroWidthBefore: 1 },
+    },
+    direct: {
+      from: { blockId: IDS[0], offset: 0 },
+      to: { blockId: IDS[0], offset: 4, zeroWidthBefore: 3 },
+    },
+  },
+  {
+    name: "of the author's struck words alone, past the opening of a range that held nothing",
+    contents: [
+      [run("x"), openingOf(1)],
+      [deletedByA(10, run("ab")), openingOf(2)],
+      [closingOf(1), closingOf(2), run("y"), referenceOf(1), referenceOf(2)],
+    ],
+    tracked: {
+      from: { blockId: IDS[1], offset: 0, zeroWidthBefore: 0 },
+      to: { blockId: IDS[1], offset: 2, zeroWidthBefore: 1 },
+    },
+    direct: {
+      from: { blockId: IDS[1], offset: 0, zeroWidthBefore: 0 },
+      to: { blockId: IDS[1], offset: 0, zeroWidthBefore: 1 },
+    },
+  },
+];
+
+for (const { name, contents, tracked, direct } of KNOWN_LAW_BREAKS)
+  test.failing(
+    `a tracked replacement ${name}, accepted, gives the direct one and, rejected, restores the document`,
+    () => {
+      expectLaws(documentOf(...contents), { tracked, direct });
+    },
+  );

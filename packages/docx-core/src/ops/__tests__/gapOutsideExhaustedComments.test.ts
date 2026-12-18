@@ -102,3 +102,44 @@ for (const [name, place] of [
 test("an opening inside struck words moves the gap past no word that stays", () => {
   expect(gapAtEnd([struck(start, run("old")), run("keep")])).toBe(7);
 });
+
+test.failing(
+  "a gap where two kept ranges cross inside a range of struck words alone moves out of that range",
+  () => {
+    const marks = (id: number) =>
+      ({
+        start: { type: "commentRangeStart", id },
+        end: { type: "commentRangeEnd", id },
+      }) as const;
+    const kept1 = marks(1);
+    const retired = marks(2);
+    const kept2 = marks(3);
+    const paragraph: Paragraph = {
+      type: "paragraph",
+      paraId: "00000001",
+      content: [
+        kept1.start,
+        run("x"),
+        retired.start,
+        struck(run("a")),
+        kept2.start,
+        kept1.end,
+        retired.end,
+        run("y"),
+        kept2.end,
+      ],
+    };
+    // Between the second range's opening and the first's end.
+    const { offset, zeroWidthBefore } = gapOutsideExhaustedComments({
+      document: { package: { document: { content: [paragraph] } } },
+      story: OP_STORIES.MAIN,
+      paragraph,
+      gap: { offset: 2, zeroWidthBefore: 1 },
+    });
+    // The struck range runs from past its opening at 1 to before its end, the
+    // third marker at 2.
+    const pastOpening = offset > 1 || (offset === 1 && zeroWidthBefore > 0);
+    const beforeEnd = offset < 2 || (offset === 2 && zeroWidthBefore < 3);
+    expect(pastOpening && beforeEnd).toBe(false);
+  },
+);
