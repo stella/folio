@@ -795,6 +795,9 @@ export const commentsRetiredOnceAccepted = (
  * one of those deletions leaves the text on the same side of its words. With
  * such words on both sides it goes before the opening. A range an earlier
  * paragraph opens is left past its end alone.
+ *
+ * Words in a deletion `isGone` excludes still hold a range: it is resolved
+ * on its own, and rejecting it keeps the new text beside its words.
  */
 export const gapOutsideExhaustedComments = ({
   document,
@@ -803,6 +806,7 @@ export const gapOutsideExhaustedComments = ({
   paragraph,
   gap,
   from = gap,
+  isGone = () => true,
 }: {
   document: Document;
   /**
@@ -816,9 +820,13 @@ export const gapOutsideExhaustedComments = ({
   gap: Gap;
   /** Where the replaced words started, when the text replaces any. */
   from?: Gap;
+  /** Whether words struck by the deletion with that info count as gone. */
+  isGone?: (info: TrackedChangeInfo) => boolean;
 }): Gap => {
   const spans = leafSpans(paragraph.content);
-  const survivesHere = coveredRangeIdsIn(spans, "unstruck");
+  const isStruck = (node: InlineNode) =>
+    isRemovedRevisionNode(node) && isGone(node.info);
+  const survivesHere = coveredRangeIdsIn(spans, "unstruck", isStruck);
   /**
    * The ranges around `at` that keep no words in this paragraph with their
    * opening: outermost first, then those an earlier paragraph opens.
@@ -850,7 +858,11 @@ export const gapOutsideExhaustedComments = ({
     ),
   );
   if (body === undefined) return gap;
-  const survives = coveredRangeIdsIn(storyCoverageNodes(body), "unstruck");
+  const survives = coveredRangeIdsIn(
+    storyCoverageNodes(body),
+    "unstruck",
+    isStruck,
+  );
   let emptied = empties;
   if (emptied === undefined) {
     const covered = coveredCommentIds(document);

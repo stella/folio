@@ -212,8 +212,9 @@ for (const tracked of [false, true])
     });
 
 for (const tracked of [false, true])
-  // Struck words are no content a range keeps (`rangeEndAfterDeletion`).
-  test(`a ${tracked ? "tracked" : "direct"} replacement of the words a range held, past its opening, leaves it to another author's deletion in the next paragraph`, () => {
+  // Another author's struck words keep the range in the author's accepted
+  // view (`rangeEndAfterDeletion`).
+  test(`a ${tracked ? "tracked" : "direct"} replacement of the words a range held, past its opening, goes into the range another author's deletion in the next paragraph keeps`, () => {
     const document = documentOf(
       [run("x "), OPENING, run("old")],
       [
@@ -254,7 +255,7 @@ for (const tracked of [false, true])
         ]).unwrap().document
       : edited;
     expect([layout(accepted, 0), layout(accepted, 1)]).toEqual([
-      "x new[",
+      "x [new",
       "-gone-] after",
     ]);
     expect(
@@ -266,7 +267,7 @@ for (const tracked of [false, true])
   // A range opening before the words that keeps only struck words would take
   // none of them, but its opening stands in a range that held nothing
   // (`rangeEndAfterDeletion`).
-  test(`a ${tracked ? "tracked" : "direct"} replacement never makes new words the only content of a range, so rejecting it keeps that range`, () => {
+  test(`a ${tracked ? "tracked" : "direct"} replacement keeps its words out of a range that held nothing, so rejecting it keeps that range`, () => {
     const struckBy = (id: number, text: string): ParagraphContent => ({
       type: "deletion",
       info: { id, author: "B", date: DATE },

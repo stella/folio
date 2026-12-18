@@ -108,10 +108,10 @@ type RangeEndAfterDeletionOptions = {
  *   author's struck words stand: their deletion is resolved on its own.
  * - A range opening before the replaced words, in their paragraph, that
  *   keeps no other content takes none of the new words: they go before its
- *   opening, and its comment retires with the words. Words struck by anyone
- *   are no content it keeps: another author's pending deletion past the
- *   words leaves the comment holding only those struck words, whichever
- *   way that deletion is resolved. A range opening among
+ *   opening, and its comment retires with the words. What it keeps is read
+ *   in the author's accepted view: only their own deletions are gone, and
+ *   another author's struck words keep the range until that deletion is
+ *   resolved. A range opening among
  *   the replaced words keeps its marker before the new words, as above; if
  *   it stays open past them, a range opening before it takes the new words
  *   too, as it does when its opening stands in a range that held nothing:
@@ -199,10 +199,10 @@ export const rangeEndAfterDeletion = ({
   if (caret)
     return { story: from.story, blockId: holder.paraId ?? to.blockId, ...gap };
   const owner = placesText?.owner;
+  const isGone = (info: TrackedChangeInfo) =>
+    owner !== undefined && isSameAuthorRecord(info, owner);
   const ownView =
-    owner === undefined
-      ? undefined
-      : acceptedViewOf(before, (info) => isSameAuthorRecord(info, owner));
+    owner === undefined ? undefined : acceptedViewOf(before, isGone);
   if (placesText !== undefined && idKey(from.blockId) === idKey(to.blockId)) {
     // Ranges opening before the replaced words (see the doc comment), from
     // where the deletion starts: an unstated gap begins past every marker.
@@ -226,13 +226,17 @@ export const rangeEndAfterDeletion = ({
       document: after,
       empties: (id) => {
         if (!opensBefore.has(id)) return false;
-        covered ??= coveredCommentIds(before, { view: "unstruck" });
+        covered ??= coveredCommentIds(before, {
+          view: "unstruck",
+          isStruck: (node) => isRemovedRevisionNode(node) && isGone(node.info),
+        });
         return covered.has(id);
       },
       story: from.story,
       paragraph: target,
       gap: passed,
       from: start,
+      isGone,
     });
     // A range opening among the replaced words and still open past them
     // keeps its marker before the new words, so they stay past its opening.
