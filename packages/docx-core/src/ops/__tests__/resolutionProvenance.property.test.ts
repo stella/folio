@@ -193,7 +193,7 @@ const expectInverse = (
 
 type ResolveOptions = {
   document: Document;
-  revisionIds: number[];
+  revisionIds: readonly number[];
   decision: "accept" | "reject";
 };
 const resolve = ({
@@ -1751,7 +1751,7 @@ test("generated paragraph cut depths preserve authored wrappers and deferred spl
           original,
         );
         let current = split.document;
-        const blockers: number[][] = [];
+        const blockers: (readonly number[])[] = [];
         for (let index = 0; index < count; index += 1) {
           const inserted = compile({
             document: current,
