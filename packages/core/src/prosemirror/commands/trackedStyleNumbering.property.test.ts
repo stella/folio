@@ -378,11 +378,11 @@ const assertStyleNumberingRequest = async (request: StyleNumberingRequest) => {
     const command = (() => {
       switch (request) {
         case "toggle bullet":
-          return runtime.commands?.toggleBulletList?.();
+          return runtime.commands?.["toggleBulletList"]?.();
         case "toggle number":
-          return runtime.commands?.toggleNumberedList?.();
+          return runtime.commands?.["toggleNumberedList"]?.();
         case "change level":
-          return runtime.commands?.increaseListLevel?.();
+          return runtime.commands?.["increaseListLevel"]?.();
         default: {
           const unreachable: never = request;
           throw new Error(`Unknown list command: ${unreachable}`);
@@ -627,8 +627,8 @@ test(
               const runtime = ListExtension().onSchemaReady({ schema });
               const command =
                 transition === "remove"
-                  ? runtime.commands?.removeList?.()
-                  : runtime.commands?.toggleBulletList?.();
+                  ? runtime.commands?.["removeList"]?.()
+                  : runtime.commands?.["toggleBulletList"]?.();
               if (!command) throw new Error("Expected list transition command");
               command(state, (tr) => {
                 state = state.apply(tr);

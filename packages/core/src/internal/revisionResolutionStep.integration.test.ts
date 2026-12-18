@@ -126,7 +126,9 @@ const paragraph = (
   // the paragraph marks either side of it join with nothing between them.
   if (inline === "ins-only" || inline === "del-only") {
     const type =
-      inline === "ins-only" ? schema.marks.insertion : schema.marks.deletion;
+      inline === "ins-only"
+        ? schema.marks["insertion"]
+        : schema.marks["deletion"];
     return paragraphNode(index, mark, [
       schema.text(`change${index}`, [type.create(revision(index * 10 + 1))]),
     ]);
@@ -134,7 +136,7 @@ const paragraph = (
   const content = [schema.text(`start${index}`)];
   if (inline === "ins" || inline === "del") {
     const type =
-      inline === "ins" ? schema.marks.insertion : schema.marks.deletion;
+      inline === "ins" ? schema.marks["insertion"] : schema.marks["deletion"];
     content.push(
       schema.text(`change${index}`, [type.create(revision(index * 10 + 1))]),
     );
@@ -142,8 +144,8 @@ const paragraph = (
   if (inline === "format") {
     content.push(
       schema.text(`format${index}`, [
-        schema.marks.bold.create(),
-        schema.marks.runPropertyChange.create({
+        schema.marks["bold"].create(),
+        schema.marks["runPropertyChange"].create({
           changes: [
             {
               type: "runPropertyChange",
@@ -375,12 +377,12 @@ test("comment point resolution has replayable maps and exact inverses", () => {
   for (const count of [1, 2, 3]) {
     for (const prefix of ["", "Keep "]) {
       const marks = Array.from({ length: count }, (_, commentId) =>
-        schema.marks.comment.create({ commentId }),
+        schema.marks["comment"].create({ commentId }),
       );
       const first = paragraphNode(1, "none", [
         ...(prefix ? [schema.text(prefix)] : []),
         schema.text("Removed", [
-          schema.marks.deletion.create(revision(1)),
+          schema.marks["deletion"].create(revision(1)),
           ...marks,
         ]),
         ...Array.from({ length: count }, (_, commentId) =>

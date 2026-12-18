@@ -203,7 +203,7 @@ describe("from-scratch header materialisation", () => {
 
     const relsXml = await zip.entry("word/_rels/document.xml.rels")!.text();
     const ids = [...relsXml.matchAll(/Id="(?<id>[^"]+)"/gu)].map(
-      (match) => match.groups!.id,
+      (match) => match.groups!["id"],
     );
     expect(new Set(ids).size).toBe(ids.length);
     expect(relsXml).toContain(

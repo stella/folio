@@ -1065,8 +1065,8 @@ const expectSettled = (verdict: MarkupViewVerdict): void => {
 
 describe("markup views lay out the text they show", () => {
   test("addressing oracle rejects a text run whose editor span is too short", () => {
-    const doc = schema.nodes.doc.create(null, [
-      schema.nodes.paragraph.create(null, schema.text("abc")),
+    const doc = schema.nodes["doc"].create(null, [
+      schema.nodes["paragraph"].create(null, schema.text("abc")),
     ]);
     const state = EditorState.create({ doc });
     const blocks = [

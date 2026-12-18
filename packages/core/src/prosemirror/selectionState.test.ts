@@ -134,7 +134,7 @@ describe("extractSelectionState — bold detection", () => {
   });
 
   test("keeps every canonical font-family slot in the selection snapshot", () => {
-    const fontFamily = schema.marks.fontFamily;
+    const fontFamily = schema.marks["fontFamily"];
     if (!fontFamily) {
       throw new Error("Expected fontFamily mark in schema");
     }

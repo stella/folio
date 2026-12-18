@@ -82,7 +82,7 @@ const findComplexField = (document: Document) => {
 
 describe("complex field code metadata", () => {
   test("rejects retained code runs on a simple field", () => {
-    const field = schema.nodes.field.create({
+    const field = schema.nodes["field"].create({
       fieldType: "REF",
       instruction: " REF target \\h",
       displayText: "Target",
@@ -160,7 +160,7 @@ describe("complex field code metadata", () => {
     if (fieldPosition === undefined || !fieldNode)
       throw new Error("Expected ProseMirror field");
 
-    const editedField = schema.nodes.field.create(
+    const editedField = schema.nodes["field"].create(
       { ...fieldNode.attrs, instruction: " REF other \\h" },
       null,
       fieldNode.marks,

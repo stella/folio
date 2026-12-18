@@ -55,10 +55,10 @@ function isSafeText(text: string): boolean {
 function arbMarks(): fc.Arbitrary<Mark[]> {
   return fc.subarray(
     [
-      schema.marks.bold.create(),
-      schema.marks.italic.create(),
-      schema.marks.underline.create({ lineType: "single" }),
-      schema.marks.strike.create(),
+      schema.marks["bold"].create(),
+      schema.marks["italic"].create(),
+      schema.marks["underline"].create({ lineType: "single" }),
+      schema.marks["strike"].create(),
     ],
     { minLength: 0, maxLength: 3 },
   );
@@ -78,9 +78,9 @@ function arbParagraph(): fc.Arbitrary<PMNode> {
     .map((inlines) => {
       // Empty paragraphs are valid in DOCX
       if (inlines.length === 0) {
-        return schema.nodes.paragraph.create();
+        return schema.nodes["paragraph"].create();
       }
-      return schema.nodes.paragraph.create(null, inlines);
+      return schema.nodes["paragraph"].create(null, inlines);
     });
 }
 
@@ -96,20 +96,20 @@ function arbFormattedParagraph(): fc.Arbitrary<PMNode> {
     .map(([para, alignment, spaceBefore, spaceAfter]) => {
       const attrs: Record<string, unknown> = {};
       if (alignment) {
-        attrs.alignment = alignment;
+        attrs["alignment"] = alignment;
       }
       if (spaceBefore !== undefined) {
-        attrs.spaceBefore = spaceBefore;
+        attrs["spaceBefore"] = spaceBefore;
       }
       if (spaceAfter !== undefined) {
-        attrs.spaceAfter = spaceAfter;
+        attrs["spaceAfter"] = spaceAfter;
       }
       // Rebuild paragraph with attrs
       const content: PMNode[] = [];
       para.forEach((child) => {
         content.push(child);
       });
-      return schema.nodes.paragraph.create(attrs, content);
+      return schema.nodes["paragraph"].create(attrs, content);
     });
 }
 
@@ -117,21 +117,21 @@ function arbFormattedParagraph(): fc.Arbitrary<PMNode> {
 function arbTableCell(): fc.Arbitrary<PMNode> {
   return fc
     .array(arbParagraph(), { minLength: 1, maxLength: 3 })
-    .map((paras) => schema.nodes.tableCell.create(null, paras));
+    .map((paras) => schema.nodes["tableCell"].create(null, paras));
 }
 
 /** Generate a table row with 1-4 cells */
 function arbTableRow(): fc.Arbitrary<PMNode> {
   return fc
     .array(arbTableCell(), { minLength: 1, maxLength: 4 })
-    .map((cells) => schema.nodes.tableRow.create(null, cells));
+    .map((cells) => schema.nodes["tableRow"].create(null, cells));
 }
 
 /** Generate a simple table with 1-4 rows */
 function arbTable(): fc.Arbitrary<PMNode> {
   return fc
     .array(arbTableRow(), { minLength: 1, maxLength: 4 })
-    .map((rows) => schema.nodes.table.create(null, rows));
+    .map((rows) => schema.nodes["table"].create(null, rows));
 }
 
 /** Generate a text node with a tracked change mark (insertion or deletion) */
@@ -144,7 +144,9 @@ function arbTrackedChangeNode(): fc.Arbitrary<PMNode> {
     )
     .map(([text, type, author]) => {
       const markType =
-        type === "insertion" ? schema.marks.insertion : schema.marks.deletion;
+        type === "insertion"
+          ? schema.marks["insertion"]
+          : schema.marks["deletion"];
       return schema.text(text, [
         markType.create({
           author,
@@ -162,7 +164,7 @@ function arbTrackedChangeParagraph(): fc.Arbitrary<PMNode> {
       minLength: 1,
       maxLength: 6,
     })
-    .map((inlines) => schema.nodes.paragraph.create(null, inlines));
+    .map((inlines) => schema.nodes["paragraph"].create(null, inlines));
 }
 
 /** Generate a block: paragraph or table */
@@ -177,7 +179,7 @@ function arbBlock(): fc.Arbitrary<PMNode> {
 function arbDocument(): fc.Arbitrary<PMNode> {
   return fc
     .array(arbBlock(), { minLength: 1, maxLength: 15 })
-    .map((blocks) => schema.nodes.doc.create(null, blocks));
+    .map((blocks) => schema.nodes["doc"].create(null, blocks));
 }
 
 /** Generate a document with tracked changes */
@@ -187,7 +189,7 @@ function arbTrackedChangeDocument(): fc.Arbitrary<PMNode> {
       minLength: 1,
       maxLength: 10,
     })
-    .map((blocks) => schema.nodes.doc.create(null, blocks));
+    .map((blocks) => schema.nodes["doc"].create(null, blocks));
 }
 
 // ============================================================================
@@ -244,14 +246,14 @@ function normalizeNode(node: PMNode): NormalizedNode {
   // Include non-default attrs
   if (node.type.name === "paragraph") {
     const attrs: Record<string, unknown> = {};
-    if (node.attrs.alignment) {
-      attrs.alignment = node.attrs.alignment;
+    if (node.attrs["alignment"]) {
+      attrs["alignment"] = node.attrs["alignment"];
     }
-    if (node.attrs.spaceBefore) {
-      attrs.spaceBefore = node.attrs.spaceBefore;
+    if (node.attrs["spaceBefore"]) {
+      attrs["spaceBefore"] = node.attrs["spaceBefore"];
     }
-    if (node.attrs.spaceAfter && node.attrs.spaceAfter !== 160) {
-      attrs.spaceAfter = node.attrs.spaceAfter;
+    if (node.attrs["spaceAfter"] && node.attrs["spaceAfter"] !== 160) {
+      attrs["spaceAfter"] = node.attrs["spaceAfter"];
     }
     if (Object.keys(attrs).length > 0) {
       result.attrs = attrs;
@@ -378,10 +380,10 @@ describe("DOCX round-trip property tests", () => {
         .array(safeText, { minLength: 1, maxLength: 5 })
         .map((texts) => {
           const nodes = texts.map((t) =>
-            schema.text(t, [schema.marks.bold.create()]),
+            schema.text(t, [schema.marks["bold"].create()]),
           );
-          return schema.nodes.doc.create(null, [
-            schema.nodes.paragraph.create(null, nodes),
+          return schema.nodes["doc"].create(null, [
+            schema.nodes["paragraph"].create(null, nodes),
           ]);
         });
 
@@ -415,10 +417,10 @@ describe("DOCX round-trip property tests", () => {
         .array(safeText, { minLength: 1, maxLength: 5 })
         .map((texts) => {
           const nodes = texts.map((t) =>
-            schema.text(t, [schema.marks.italic.create()]),
+            schema.text(t, [schema.marks["italic"].create()]),
           );
-          return schema.nodes.doc.create(null, [
-            schema.nodes.paragraph.create(null, nodes),
+          return schema.nodes["doc"].create(null, [
+            schema.nodes["paragraph"].create(null, nodes),
           ]);
         });
 
@@ -448,9 +450,11 @@ describe("DOCX round-trip property tests", () => {
     "empty paragraphs survive round-trip",
     () => {
       const emptyParaDoc = fc.integer({ min: 1, max: 10 }).map((count) =>
-        schema.nodes.doc.create(
+        schema.nodes["doc"].create(
           null,
-          Array.from({ length: count }, () => schema.nodes.paragraph.create()),
+          Array.from({ length: count }, () =>
+            schema.nodes["paragraph"].create(),
+          ),
         ),
       );
 
@@ -471,16 +475,18 @@ describe("DOCX round-trip property tests", () => {
       const alignedDoc = fc
         .tuple(safeText, fc.constantFrom("left", "center", "right", "both"))
         .map(([text, alignment]) =>
-          schema.nodes.doc.create(null, [
-            schema.nodes.paragraph.create({ alignment }, [schema.text(text)]),
+          schema.nodes["doc"].create(null, [
+            schema.nodes["paragraph"].create({ alignment }, [
+              schema.text(text),
+            ]),
           ]),
         );
 
       fc.assert(
         fc.property(alignedDoc, (doc) => {
           const result = roundTrip(doc);
-          const originalAlign = doc.firstChild?.attrs.alignment;
-          const resultAlign = result.firstChild?.attrs.alignment;
+          const originalAlign = doc.firstChild?.attrs["alignment"];
+          const resultAlign = result.firstChild?.attrs["alignment"];
           expect(resultAlign).toBe(originalAlign);
         }),
         propertyConfig({ numRuns: 100 }),
@@ -493,7 +499,7 @@ describe("DOCX round-trip property tests", () => {
     "tables survive round-trip",
     () => {
       const tableDoc = arbTable().map((table) =>
-        schema.nodes.doc.create(null, [table]),
+        schema.nodes["doc"].create(null, [table]),
       );
 
       fc.assert(
@@ -518,7 +524,7 @@ describe("DOCX round-trip property tests", () => {
     "table text content preserved through round-trip",
     () => {
       const tableDoc = arbTable().map((table) =>
-        schema.nodes.doc.create(null, [table]),
+        schema.nodes["doc"].create(null, [table]),
       );
 
       fc.assert(
@@ -607,7 +613,7 @@ describe("DOCX round-trip property tests", () => {
                   mark.type.name === "insertion" ||
                   mark.type.name === "deletion"
                 ) {
-                  originalAuthors.push(mark.attrs.author as string);
+                  originalAuthors.push(mark.attrs["author"] as string);
                 }
               }
             }
@@ -622,7 +628,7 @@ describe("DOCX round-trip property tests", () => {
                   mark.type.name === "insertion" ||
                   mark.type.name === "deletion"
                 ) {
-                  resultAuthors.push(mark.attrs.author as string);
+                  resultAuthors.push(mark.attrs["author"] as string);
                 }
               }
             }
@@ -644,8 +650,8 @@ describe("DOCX round-trip property tests", () => {
         .tuple(safeText, arbMarks())
         .filter(([, marks]) => marks.length >= 2)
         .map(([text, marks]) =>
-          schema.nodes.doc.create(null, [
-            schema.nodes.paragraph.create(null, [schema.text(text, marks)]),
+          schema.nodes["doc"].create(null, [
+            schema.nodes["paragraph"].create(null, [schema.text(text, marks)]),
           ]),
         );
 
