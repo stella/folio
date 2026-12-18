@@ -55,6 +55,7 @@ import {
   createReferenceEditorKit,
   createReferenceEditorRuntime,
 } from "./createReferenceEditorKit";
+import { deepFreeze } from "./deepFreeze";
 import {
   acceptAllChanges,
   rejectAllChanges,
@@ -640,7 +641,8 @@ export type Readback = {
  * bytes several times over (a rejected suggestion saves what was there
  * before it, an accepted one what editing mode made), and reading them back
  * is most of what a case costs. Every suite in the process shares it, so it
- * keeps only the latest few.
+ * keeps only the latest few, and each readback is frozen: a caller that
+ * writes to one would change what every later read of those bytes sees.
  */
 const READBACK_MEMO_SIZE = 32;
 const readBacks = new Map<bigint, { bytes: Uint8Array; readback: Readback }>();
@@ -662,11 +664,11 @@ export const readBack = async (bytes: Uint8Array): Promise<Readback> => {
     await parseShapeDocument(bytes),
     "editing",
   );
-  const readback = {
+  const readback = deepFreeze({
     summary: summarizeReviewer(reviewer),
     effective: summarizeEffectiveParagraphs(reopened),
     markdown: await docxToMarkdown(bytes.slice().buffer),
-  };
+  });
   readBacks.delete(key);
   readBacks.set(key, { bytes: bytes.slice(), readback });
   for (const oldest of readBacks.keys()) {
