@@ -24,26 +24,31 @@ import {
 import type { LayoutOptions } from "../layout-engine/types";
 import type { DocumentSettings } from "../types/document";
 
+type SharedStoryFlowOptionKey = keyof ConvertHeaderFooterOptions &
+  keyof ConvertFootnoteOptions &
+  keyof ToFlowBlocksOptions;
+
 type StoryFlowOptionKey =
   | "defaultTabStopTwips"
   | "lineBreakRules"
   | "doNotUseHTMLParagraphAutoSpacing"
   | "justificationCompatibility"
   | "tableIndentCompatibility"
+  | "tableSideBorderAlignment"
+  | "forceAnchorLayoutInCell"
   | "automaticHyphenation";
 
 type DocumentStoryFlowSettings = Pick<
-  ConvertHeaderFooterOptions & ConvertFootnoteOptions & ToFlowBlocksOptions,
+  Pick<
+    ConvertHeaderFooterOptions & ConvertFootnoteOptions & ToFlowBlocksOptions,
+    SharedStoryFlowOptionKey
+  >,
   StoryFlowOptionKey
 >;
 
 type DocumentBodyFlowSettings = Pick<
   ToFlowBlocksOptions,
-  | StoryFlowOptionKey
-  | "splitPageBreakAndParagraphMark"
-  | "tableSideBorderAlignment"
-  | "forceAnchorLayoutInCell"
-  | "gutterAtTop"
+  StoryFlowOptionKey | "splitPageBreakAndParagraphMark" | "gutterAtTop"
 >;
 
 type DocumentPaginationLayoutSettings = Required<
@@ -134,6 +139,12 @@ export const resolveDocumentLayoutSettings = (
   if (tableIndentCompatibility !== undefined) {
     storyFlowOptions.tableIndentCompatibility = tableIndentCompatibility;
   }
+  if (tableSideBorderAlignment !== undefined) {
+    storyFlowOptions.tableSideBorderAlignment = tableSideBorderAlignment;
+  }
+  if (forceAnchorLayoutInCell) {
+    storyFlowOptions.forceAnchorLayoutInCell = true;
+  }
   if (automaticHyphenation !== undefined) {
     storyFlowOptions.automaticHyphenation = automaticHyphenation;
   }
@@ -143,12 +154,6 @@ export const resolveDocumentLayoutSettings = (
   };
   if (normalizedSettings?.splitPageBreakAndParagraphMark === true) {
     bodyFlowOptions.splitPageBreakAndParagraphMark = true;
-  }
-  if (tableSideBorderAlignment !== undefined) {
-    bodyFlowOptions.tableSideBorderAlignment = tableSideBorderAlignment;
-  }
-  if (forceAnchorLayoutInCell) {
-    bodyFlowOptions.forceAnchorLayoutInCell = true;
   }
   if (normalizedSettings?.gutterAtTop === true) {
     bodyFlowOptions.gutterAtTop = true;

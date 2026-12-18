@@ -1795,10 +1795,10 @@ describe("runLayoutPipeline", () => {
       | Parameters<LayoutPipelineDeps<null>["renderHfFromContentOrPm"]>[5]
       | undefined;
 
+    const session = createLayoutSession();
     const outcome = runLayoutPipeline(
-      makeDeps(createLayoutSession(), {
+      makeDeps(session, {
         document,
-        defaultTabStop: 1080,
         renderHfFromContentOrPm: (
           _hf,
           _rId,
@@ -1850,6 +1850,18 @@ describe("runLayoutPipeline", () => {
       consecutiveLineLimit: 2,
       hyphenationZoneTwips: 360,
     });
+
+    const previousKey = session.lastMeasureInputs?.bodyFlowSettingsKey;
+    expect(previousKey).toBeDefined();
+    document.package.settings = {
+      ...document.package.settings,
+      autoHyphenation: false,
+    };
+    runLayoutPipeline(makeDeps(session, { document }), makeState());
+    expect(session.lastMeasureInputs?.bodyFlowSettingsKey).toBeDefined();
+    expect(session.lastMeasureInputs?.bodyFlowSettingsKey).not.toBe(
+      previousKey,
+    );
   });
 });
 

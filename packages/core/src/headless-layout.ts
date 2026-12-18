@@ -648,10 +648,12 @@ export const layoutDocxHeadless = async (
   if (bodyTrailingEndnoteIds.size > 0) {
     flowOptions.trailingEndnoteIds = bodyTrailingEndnoteIds;
   }
-  const storyOptions = buildStoryOptions(
-    flowOptions,
-    documentLayoutSettings.storyFlowOptions,
-  );
+  const storyOptions: StoryOptions = {
+    ...buildStoryOptions(flowOptions, documentLayoutSettings.storyFlowOptions),
+    ...(document.package.numbering === undefined
+      ? {}
+      : { numbering: document.package.numbering }),
+  };
 
   const convertHeadersAndFooters = (fields: StoryFields): HeadlessStories => {
     const shared = { contentWidth, storyOptions, ...fields } as const;

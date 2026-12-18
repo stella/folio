@@ -1,6 +1,19 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { DocumentSettings } from "../types/document";
+import { convertNoteStoryToFlowBlocks } from "../layout-bridge/convert/footnoteLayout";
+import {
+  convertHeaderFooterToContent,
+  type HeaderFooterMetrics,
+} from "../layout-bridge/convert/headerFooterLayout";
+import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
+import type { FlowBlock, Measure } from "../layout-engine/types";
+import { headerFooterToProseDoc } from "../prosemirror/conversion/toProseDoc";
+import type {
+  BlockContent,
+  DocumentSettings,
+  HeaderFooter,
+} from "../types/document";
 import { resolveDocumentLayoutSettings } from "./documentLayoutSettings";
 
 describe("resolveDocumentLayoutSettings", () => {
@@ -29,6 +42,12 @@ describe("resolveDocumentLayoutSettings", () => {
       ).toBe(false);
       expect("automaticHyphenation" in resolved.bodyFlowOptions).toBe(false);
       expect("splitPageBreakAndParagraphMark" in resolved.bodyFlowOptions).toBe(
+        false,
+      );
+      expect("tableSideBorderAlignment" in resolved.storyFlowOptions).toBe(
+        false,
+      );
+      expect("forceAnchorLayoutInCell" in resolved.storyFlowOptions).toBe(
         false,
       );
       expect("tableSideBorderAlignment" in resolved.bodyFlowOptions).toBe(
@@ -148,6 +167,8 @@ describe("resolveDocumentLayoutSettings", () => {
         noBreakSpaceJoinsSpaces: true,
       },
       doNotUseHTMLParagraphAutoSpacing: true,
+      tableSideBorderAlignment: "gridCenter",
+      forceAnchorLayoutInCell: true,
       automaticHyphenation: {
         enabled: true,
         doNotHyphenateCaps: false,
@@ -158,8 +179,6 @@ describe("resolveDocumentLayoutSettings", () => {
     expect(resolved.bodyFlowOptions).toEqual({
       ...resolved.storyFlowOptions,
       splitPageBreakAndParagraphMark: true,
-      tableSideBorderAlignment: "gridCenter",
-      forceAnchorLayoutInCell: true,
       gutterAtTop: true,
     });
     expect(resolved.layoutOptions).toEqual({
@@ -173,8 +192,6 @@ describe("resolveDocumentLayoutSettings", () => {
     expect("splitPageBreakAndParagraphMark" in resolved.storyFlowOptions).toBe(
       false,
     );
-    expect("tableSideBorderAlignment" in resolved.storyFlowOptions).toBe(false);
-    expect("forceAnchorLayoutInCell" in resolved.storyFlowOptions).toBe(false);
     expect("gutterAtTop" in resolved.storyFlowOptions).toBe(false);
   });
 
@@ -212,5 +229,140 @@ describe("resolveDocumentLayoutSettings", () => {
     expect(resolved.storyFlowOptions.automaticHyphenation).toEqual({
       enabled: true,
     });
+  });
+
+  test("forwards shared table and cell-anchor compatibility identically across body, header/footer, and note stories", () => {
+    const storyContent: BlockContent[] = [
+      {
+        type: "table",
+        columnWidths: [3600],
+        formatting: { width: { value: 3600, type: "dxa" } },
+        rows: [
+          {
+            type: "tableRow",
+            cells: [
+              {
+                type: "tableCell",
+                content: [
+                  {
+                    type: "paragraph",
+                    content: [
+                      {
+                        type: "run",
+                        content: [
+                          {
+                            type: "drawing",
+                            image: {
+                              type: "image",
+                              src: "data:image/png;base64,AA==",
+                              size: { width: 914_400, height: 457_200 },
+                              wrap: { type: "square" },
+                              position: {
+                                horizontal: {
+                                  relativeTo: "page",
+                                  posOffset: 0,
+                                },
+                                vertical: {
+                                  relativeTo: "page",
+                                  posOffset: 0,
+                                },
+                              },
+                              anchor: { layoutInCell: false },
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ];
+    const header: HeaderFooter = {
+      type: "header",
+      hdrFtrType: "default",
+      content: storyContent,
+    };
+    const headerMetrics: HeaderFooterMetrics = {
+      section: "header",
+      pageSize: { w: 600, h: 800 },
+      margins: {
+        top: 100,
+        right: 72,
+        bottom: 100,
+        left: 72,
+        header: 48,
+        footer: 48,
+      },
+    };
+    const measureBlocks = (blocks: FlowBlock[]): Measure[] =>
+      blocks.map((block) =>
+        block.kind === "table"
+          ? {
+              kind: "table",
+              rows: [],
+              columnWidths: [],
+              totalWidth: 240,
+              totalHeight: 24,
+            }
+          : { kind: "paragraph", lines: [], totalHeight: 12 },
+      );
+    const extractTableAndAnchor = (blocks: readonly FlowBlock[]) => {
+      const tableBlock = blocks.find((block) => block.kind === "table");
+      expect(tableBlock?.kind).toBe("table");
+      if (tableBlock?.kind !== "table") {
+        panic("Expected a table block");
+      }
+      const cellParagraph = tableBlock.rows
+        .at(0)
+        ?.cells.at(0)
+        ?.blocks.find((block) => block.kind === "paragraph");
+      expect(cellParagraph?.kind).toBe("paragraph");
+      if (cellParagraph?.kind !== "paragraph") {
+        panic("Expected a paragraph block inside the table cell");
+      }
+      const imageRun = cellParagraph.runs.find((run) => run.kind === "image");
+      expect(imageRun?.kind).toBe("image");
+      if (imageRun?.kind !== "image") {
+        panic("Expected an image run inside the table cell");
+      }
+      return {
+        sideBorderAlignment: tableBlock.sideBorderAlignment,
+        layoutInCell: imageRun.layoutInCell,
+      };
+    };
+
+    const bodyDoc = headerFooterToProseDoc(storyContent);
+
+    for (const [compatibilityMode, expected] of [
+      [14, { sideBorderAlignment: undefined, layoutInCell: false }],
+      [15, { sideBorderAlignment: "gridCenter", layoutInCell: true }],
+    ] as const) {
+      const resolved = resolveDocumentLayoutSettings({ compatibilityMode });
+      const bodyResult = extractTableAndAnchor(
+        toFlowBlocks(bodyDoc, resolved.bodyFlowOptions),
+      );
+      const headerContent = convertHeaderFooterToContent(
+        header,
+        456,
+        headerMetrics,
+        {
+          ...resolved.storyFlowOptions,
+          measureBlocks,
+        },
+      );
+      const headerResult = extractTableAndAnchor(headerContent?.blocks ?? []);
+      const noteResult = extractTableAndAnchor(
+        convertNoteStoryToFlowBlocks(storyContent, resolved.storyFlowOptions)
+          .flowBlocks,
+      );
+
+      expect(bodyResult).toEqual(expected);
+      expect(headerResult).toEqual(bodyResult);
+      expect(noteResult).toEqual(bodyResult);
+    }
   });
 });

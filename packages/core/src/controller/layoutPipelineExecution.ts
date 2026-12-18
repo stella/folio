@@ -160,7 +160,7 @@ const sameMeasureInputs = (
     right.documentFontFactsCacheIdentity &&
   left.styles === right.styles &&
   left.theme === right.theme &&
-  left.defaultTabStop === right.defaultTabStop &&
+  left.bodyFlowSettingsKey === right.bodyFlowSettingsKey &&
   left.pageContentHeight === right.pageContentHeight &&
   left.fontSet === right.fontSet &&
   left.fontAlternates.size === right.fontAlternates.size &&
@@ -438,13 +438,20 @@ function runLayoutPipelineMeasured<THfPMs>(
     const embeddedFontFamilies = session.embeddedFontFamilyMap
       ? { embeddedFontFamilyMap: session.embeddedFontFamilyMap }
       : {};
+    const documentSettings = document?.package.settings;
+    const resolvedDocumentSettings = resolveDocumentLayoutSettings(
+      documentSettings,
+      { defaultTabStopTwips: defaultTabStop },
+    );
     const measureInputs: LayoutMeasureInputs = {
       ...embeddedFontFamilies,
       documentFontFactsCacheIdentity:
         documentFontFactsCacheIdentity(documentFontFacts),
       styles,
       theme: _theme,
-      defaultTabStop,
+      bodyFlowSettingsKey: JSON.stringify(
+        resolvedDocumentSettings.bodyFlowOptions,
+      ),
       pageContentHeight,
       fontSet,
       fontAlternates,
@@ -459,11 +466,6 @@ function runLayoutPipelineMeasured<THfPMs>(
       !sameMeasureInputs(session.lastMeasureInputs, measureInputs)
     )
       forgetTableMeasures();
-    const documentSettings = document?.package.settings;
-    const resolvedDocumentSettings = resolveDocumentLayoutSettings(
-      documentSettings,
-      { defaultTabStopTwips: defaultTabStop },
-    );
     const flowOpts: ToFlowBlocksOptions = {
       ...resolvedDocumentSettings.bodyFlowOptions,
       showCommentHighlights: displayCommentHighlights,
