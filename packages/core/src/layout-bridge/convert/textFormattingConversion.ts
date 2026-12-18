@@ -17,7 +17,7 @@ import type { ColorValue, TextFormatting, Theme } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
 import { resolveColor, resolveHighlightToCss } from "../../utils/colorResolver";
 import { resolveThemeFont } from "../../utils/fontResolver";
-import { normalizeHorizontalScalePercent } from "../../utils/horizontalScale";
+import { resolveTextScalePercent } from "../../utils/horizontalScale";
 import { mergeTextFormatting } from "../../utils/textFormattingMerge";
 import { halfPointsToPixels, halfPointsToPoints } from "../../utils/units";
 import { twipsToPixels } from "./flowConversionShared";
@@ -212,9 +212,7 @@ function textFormattingToRunFormatting(
   ) {
     result.positionPx = halfPointsToPixels(defaultTextFormatting.position);
   }
-  const horizontalScale = normalizeHorizontalScalePercent(
-    defaultTextFormatting.scale,
-  );
+  const horizontalScale = resolveTextScalePercent(defaultTextFormatting.scale);
   if (horizontalScale !== undefined && horizontalScale !== 100) {
     result.horizontalScale = horizontalScale;
   }
