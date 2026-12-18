@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "title": "#4572: a replacement after struck words leaves their comment, directly and tracked",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 421225036,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 3452520992,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "5E88C024",
+            "startOffset": 3,
+            "endOffset": 8,
+            "selectedTextHash": "h4gphyk"
+          },
+          "replace": "updated"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 413648736,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "3CEFFC83",
+            "startOffset": 0,
+            "endOffset": 9,
+            "selectedTextHash": "hbd1ia1"
+          },
+          "replace": "Signed "
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "3CEFFC83",
+            "startOffset": 36,
+            "endOffset": 42,
+            "selectedTextHash": "hp8krje"
+          },
+          "replace": "endorsed"
+        },
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "5E88C024",
+            "startOffset": 2,
+            "endOffset": 10,
+            "selectedTextHash": "hhhr88m"
+          },
+          "replace": "endorsed"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 349707539,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "5E88C024",
+            "startOffset": 0,
+            "endOffset": 2,
+            "selectedTextHash": "h6jou"
+          },
+          "comment": {
+            "text": "Agreement"
+          }
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 157883948,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "5E88C024",
+            "startOffset": 0,
+            "endOffset": 2,
+            "selectedTextHash": "h6jou"
+          },
+          "replace": "(ok)"
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from collisions flow seed 421225036"
+}

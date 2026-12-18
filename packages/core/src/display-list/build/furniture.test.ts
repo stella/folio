@@ -1032,6 +1032,33 @@ describe("header and footer stories", () => {
     );
   });
 
+  test("a part read as empty is not missing, and its neighbour still is", () => {
+    withFakeTextMeasure(() => {
+      const reportsWhen = (...empty: string[]) =>
+        buildDisplayList({
+          ...buildLayout([para("a", "Body")], {
+            sectionHeaderFooterRefs: SECTION_REFS,
+          }),
+          headerContentByRId: new Map(),
+          emptyHeaderFooterRIds: new Set(empty),
+        })
+          .unsupported.filter(
+            ({ construct }) =>
+              construct === UNSUPPORTED_CONSTRUCT.headerFooterContent,
+          )
+          .map(({ detail }) => detail);
+
+      expect(reportsWhen()).toEqual([
+        expect.stringContaining("header part"),
+        expect.stringContaining("footer part"),
+      ]);
+      expect(reportsWhen("rIdH")).toEqual([
+        expect.stringContaining("footer part"),
+      ]);
+      expect(reportsWhen("rIdH", "rIdF")).toEqual([]);
+    }, fakeMeasure);
+  });
+
   test("a page that names header parts nobody supplied reports them", () => {
     withFakeTextMeasure(() => {
       const list = buildDisplayList(

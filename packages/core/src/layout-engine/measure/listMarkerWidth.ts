@@ -54,7 +54,7 @@ function spaceSuffixWidth(style: Pick<FontStyle, "fontSize">): number {
  * resolved by the bridge), then paragraph and document defaults. The text runs
  * of the paragraph do not format its number.
  */
-export function resolveListMarkerFont(block: ParagraphBlock): {
+export function resolveListMarkerFont(block: Pick<ParagraphBlock, "attrs">): {
   embeddedFontFamilyMap?: ReadonlyMap<string, string>;
   documentFontFacts?: NonNullable<FontStyle["documentFontFacts"]>;
   fontFamily: string;

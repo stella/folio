@@ -19,6 +19,17 @@ type RecordInfo = {
 export const isOwnRecord = (info: RecordInfo, owner: RevisionOwner): boolean =>
   info.author === owner.author && info.suggestionId === owner.suggestionId;
 
+/**
+ * Whether `owner`'s author made the record, in whichever suggestion. One
+ * author's edits made in turn are expected to be accepted together, so where
+ * an edit goes beside that author's earlier ones does not depend on the
+ * suggestion; what it may take back does ({@link isOwnRecord}).
+ */
+export const isSameAuthorRecord = (
+  info: RecordInfo,
+  owner: RevisionOwner,
+): boolean => info.author === owner.author;
+
 /** Every tracked record in `value`, at any depth, is `owner`'s. */
 export const recordedOnlyBy = (
   value: unknown,

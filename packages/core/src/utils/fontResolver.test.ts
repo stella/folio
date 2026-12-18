@@ -49,6 +49,7 @@ describe("fontResolver — single-line ratios are derived from real hhea metrics
     ["consolas", 1.1709],
     ["comic sans ms", 1.3936],
     ["impact", 1.2197],
+    ["symbol", 1.2251],
     ["palatino linotype", 1.3491],
     ["book antiqua", 1.2056],
     ["garamond", 1.1273],
@@ -549,6 +550,14 @@ describe("fontResolver — Google Fonts compatibility toggle", () => {
     }
   });
 });
+
+test.each(["Symbol", "Cambria Math"])(
+  "%s has its own line height but no web font to stand in",
+  (name) => {
+    expect(hasGoogleFontEquivalent(name)).toBe(false);
+    expect(resolveFontFamily(name).hasGoogleEquivalent).toBe(false);
+  },
+);
 
 describe("fontResolver — embedded-font family scoping", () => {
   test("owned maps keep interleaved editor measurement and resolution independent", () => {

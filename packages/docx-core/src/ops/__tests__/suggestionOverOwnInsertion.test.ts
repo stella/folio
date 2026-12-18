@@ -154,6 +154,8 @@ test("author comparisons detect member reads and reflected reads", () => {
 
 // Whether an edit takes back a record as its own is one decision: same author
 // and same suggestion. Each operation asks `isOwnRecord`, never the author alone.
+// Where new text goes beside the author's earlier edits takes nothing back; that
+// asks `isSameAuthorRecord`.
 test("every own-record decision of the operations goes through isOwnRecord", () => {
   const root = path.join(import.meta.dir, "..");
   const files = [

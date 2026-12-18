@@ -5,8 +5,9 @@ import type { Document, DocumentBody, Paragraph } from "../model/document";
 import { isPreservedClosingAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import { storyBody, storyParagraphs } from "./blocks";
 import {
-  gapBeforeExhaustedSplitComments,
+  gapOutsideExhaustedComments,
   newlyExhaustedCommentIds,
+  openSplitCommentIds,
 } from "./comments";
 import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
@@ -36,7 +37,11 @@ import {
 } from "./plan";
 import { DOCUMENT_OP_REFUSAL_REASONS, DocumentOpRefusal } from "./refusal";
 import { isRemovedRevisionNode } from "./review";
-import { isOwnRecord } from "./revisionOwner";
+import {
+  isOwnRecord,
+  isSameAuthorRecord,
+  type RevisionOwner,
+} from "./revisionOwner";
 import { identitySlots } from "./slots";
 import {
   type DeleteRangeOp,
@@ -67,7 +72,8 @@ type RangeEndAfterDeletionOptions = {
   after: Document;
   from: TextPosition;
   to: TextPosition;
-  placesText?: true;
+  /** Text goes there, tracked by `owner` or, without one, directly. */
+  placesText?: { owner?: RevisionOwner };
 };
 
 /**
@@ -85,7 +91,9 @@ type RangeEndAfterDeletionOptions = {
  *   its thread goes, replies included, directly and once the suggestion is
  *   accepted (`newlyExhaustedCommentIds`). A point comment, or a range that
  *   covered nothing before, keeps its thread and stands where the new words
- *   start.
+ *   start. While words the edit's author struck still hold its range open, new
+ *   text goes outside it (`gapOutsideExhaustedComments`), so it goes with
+ *   them.
  * - Tracked, the struck words keep every marker among them
  *   (`replacementDeletionSegments` ends a stretch at each), so rejecting
  *   restores each anchor exactly and accepting leaves the direct result.
@@ -167,22 +175,39 @@ export const rangeEndAfterDeletion = ({
     zeroWidthLeavesAt(source.content, end.offset).length - end.zeroWidthBefore;
   const zeroWidthBefore =
     zeroWidthLeavesAt(target.content, offset).length - following;
-  if (
-    placesText &&
+  const gap = { offset, zeroWidthBefore };
+  const past = caret ? gap : pastEndedComments(target.content, gap);
+  // Once its paragraph is replaced whole, words struck in another paragraph
+  // hold no range open, whoever struck them.
+  const replacesSplitRange =
+    placesText !== undefined &&
     idKey(from.blockId) === idKey(to.blockId) &&
     from.offset === 0 &&
     to.offset === sourceLength &&
-    sourceLength > 0
-  ) {
-    const opening = gapBeforeExhaustedSplitComments({ body, source, target });
-    if (opening !== undefined)
-      return { story: from.story, blockId: from.blockId, ...opening };
-  }
-  const gap = { offset, zeroWidthBefore };
+    openSplitCommentIds(source).size > 0;
   return {
     story: from.story,
     blockId: holder.paraId ?? to.blockId,
-    ...(caret ? gap : pastEndedComments(target.content, gap)),
+    ...(placesText !== undefined && !caret
+      ? gapOutsideExhaustedComments({
+          isGone: (info) =>
+            replacesSplitRange ||
+            (placesText.owner !== undefined &&
+              isSameAuthorRecord(info, placesText.owner)),
+          before,
+          document: after,
+          story: from.story,
+          paragraph: target,
+          gap: past,
+          from:
+            idKey(from.blockId) === idKey(target.paraId ?? "")
+              ? {
+                  offset: from.offset,
+                  zeroWidthBefore: from.zeroWidthBefore ?? 0,
+                }
+              : { offset: 0, zeroWidthBefore: 0 },
+        })
+      : past),
   };
 };
 
@@ -479,7 +504,7 @@ export const planTrackedReplacement = (
     to: options.to,
     ...(replacement.paragraphs.length === 0 &&
     replacement.tail.content.length > 0
-      ? { placesText: true }
+      ? { placesText: { owner: options.revision } }
       : {}),
   });
   const sectionBreaks: SetSectionEndpointOp[] = [];

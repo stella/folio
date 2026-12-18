@@ -374,7 +374,13 @@ export {
 } from "./types";
 
 export {
+  type DrawingIdentities,
+  withFreshDrawingIdentity,
+} from "./tablePictureMove";
+
+export {
   idKey,
+  packageDrawingIdentities,
   packageHoldsRevisionId,
   packageParagraphIds,
   paragraphIdsIn,

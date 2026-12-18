@@ -1,5 +1,11 @@
 # @stll/folio-fonts
 
+## 0.3.0
+
+### Minor Changes
+
+- [#4589](https://github.com/stella/folio/pull/4589) [`331cd5a`](https://github.com/stella/folio/commit/331cd5ae8c106723c9ee6276405448041582048b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Set Arabic text in Amiri where the document's font carries no Arabic. Its widths follow Times New Roman and Arial, so lines and pages break where they do in those faces.
+
 ## 0.2.3
 
 ### Patch Changes

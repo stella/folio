@@ -425,6 +425,24 @@ const convertStories = ({
 };
 
 /**
+ * The header and footer parts whose author left them without a paragraph. A
+ * part that could not be read as one has no content either, and keeps no
+ * source: it is not empty but missing.
+ */
+const collectEmptyParts = ({
+  headers,
+  footers,
+}: Document["package"]): ReadonlySet<string> =>
+  new Set(
+    [...(headers ?? []), ...(footers ?? [])]
+      .filter(
+        ([, { content, verbatimXml }]) =>
+          content.length === 0 && verbatimXml !== undefined,
+      )
+      .map(([rId]) => rId),
+  );
+
+/**
  * Watermarks by the header part that carries them. Word puts the shape in a
  * header, so a document with `w:titlePg` or even/odd headers can carry a
  * different watermark per page; the per-rId map is what lets the builder pick
@@ -1044,6 +1062,7 @@ export const layoutDocxHeadless = async (
       ...(watermarkImageSrc === undefined ? {} : { watermarkImageSrc }),
       headerContentByRId,
       footerContentByRId,
+      emptyHeaderFooterRIds: collectEmptyParts(document.package),
       ...(runningStyleReferences === undefined
         ? {}
         : { runningStyleReferences }),
