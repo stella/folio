@@ -142,14 +142,12 @@ describe("list labels after an operation", () => {
         "Closing remarks.",
       ].join("\n\n"),
     );
-    const numId =
-      expectParagraphBlock(
-        reviewer
-          .getContent()
-          .find(({ text }) => text === "Balance on delivery"),
-      ).listReference?.numId ??
-      panic("The list paragraph has no list reference.");
+    const numId = expectParagraphBlock(
+      reviewer.getContent().find(({ text }) => text === "Balance on delivery"),
+    ).listReference?.numId;
     expect(numId).toBeDefined();
+    if (numId === undefined)
+      return panic("The list paragraph has no list reference.");
     apply(reviewer, "direct", [
       {
         id: "1",
@@ -248,14 +246,12 @@ describe("list labels after an operation", () => {
 describe("a paragraph numbered at a level its list does not define", () => {
   test("shows no marker, reads as a paragraph that keeps its level, and does not count", async () => {
     const reviewer = await reviewerOf(LIST);
-    const numId =
-      expectParagraphBlock(
-        reviewer
-          .getContent()
-          .find(({ text }) => text === "Deposit on signature"),
-      ).listReference?.numId ??
-      panic("The list paragraph has no list reference.");
+    const numId = expectParagraphBlock(
+      reviewer.getContent().find(({ text }) => text === "Deposit on signature"),
+    ).listReference?.numId;
     expect(numId).toBeDefined();
+    if (numId === undefined)
+      return panic("The list paragraph has no list reference.");
     apply(reviewer, "direct", [
       {
         id: "1",

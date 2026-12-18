@@ -32,9 +32,7 @@ function listParagraph(options: {
   return {
     type: "paragraph",
     formatting: {
-      numPr: paragraphNumberingAttr(
-        paragraphNumberingReference({ numId: options.numId, ilvl }),
-      ),
+      numPr: paragraphNumberingReference({ numId: options.numId, ilvl }),
     },
     content: [{ type: "run", content: [{ type: "text", text: options.text }] }],
     listRendering: {
