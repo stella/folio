@@ -97,7 +97,7 @@ export const paintCommittedLine = (
     !box.style.width.endsWith("px") ||
     !run.style.fontSize.endsWith("px") ||
     !(size > 0) ||
-    !(width - Number(line.dataset.measuredWidth) > 2 * size)
+    !(width - Number(line.dataset["measuredWidth"]) > 2 * size)
   )
     return;
 

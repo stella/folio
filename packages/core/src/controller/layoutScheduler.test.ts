@@ -238,7 +238,7 @@ describe("layoutScheduler", () => {
         if (frames) rig.fake.fireFrames();
         if (action === "edit") rig.edit(2);
         else rig.scheduler.dispose();
-        expect(cleared).toBe(1);
+        expect(cleared).toBe(action === "dispose" ? 1 : 0);
         rig.fake.fireFrames();
         expect(rig.ids()).toEqual(action === "edit" ? [2] : []);
         expect(cleared).toBe(1);

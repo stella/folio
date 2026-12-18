@@ -89,7 +89,7 @@ type PendingLayoutRequest = {
   firstScheduledAt: number;
   rafId: number | null;
   timerId: number | null;
-  clearPaint?: (() => void) | undefined;
+  paint?: { clear: () => void; phase: "current" | "superseded" };
 };
 
 export const createLayoutScheduler = <TState>(
@@ -107,7 +107,7 @@ export const createLayoutScheduler = <TState>(
     const request = pending;
     const run = () => {
       pending = null;
-      request.clearPaint?.();
+      request.paint?.clear();
       lastRunAt = clock.now();
       const state = config.readState();
       if (state === null) {
@@ -121,7 +121,8 @@ export const createLayoutScheduler = <TState>(
     // A committed line can present on this frame. Keep the existing frame
     // deadline if a second edit invalidates it before the browser paints.
     request.rafId = clock.requestFrame(() => {
-      if (request.clearPaint) request.rafId = clock.requestFrame(run);
+      if (request.paint?.phase === "current")
+        request.rafId = clock.requestFrame(run);
       else run();
     });
   };
@@ -144,8 +145,8 @@ export const createLayoutScheduler = <TState>(
   return {
     schedule(paint) {
       if (pending) {
-        pending.clearPaint?.();
-        pending.clearPaint = undefined;
+        // Keep the accepted text visible until the replacement paints.
+        if (pending.paint) pending.paint.phase = "superseded";
         armTimer(pending);
         return;
       }
@@ -160,7 +161,8 @@ export const createLayoutScheduler = <TState>(
         (lastRunAt === null || clock.now() - lastRunAt >= config.maxDelayMs)
       ) {
         flushPending();
-        next.clearPaint = paint?.();
+        const clear = paint?.();
+        if (clear) next.paint = { clear, phase: "current" };
         return;
       }
       armTimer(next);
@@ -175,9 +177,9 @@ export const createLayoutScheduler = <TState>(
       if (pending.rafId !== null) {
         clock.cancelFrame(pending.rafId);
       }
-      const { clearPaint } = pending;
+      const { paint } = pending;
       pending = null;
-      clearPaint?.();
+      paint?.clear();
     },
   };
 };

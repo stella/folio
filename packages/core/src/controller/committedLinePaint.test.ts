@@ -45,7 +45,7 @@ const page = () => {
   writePaintedRange(box, 0, source.length + 2);
   const line = document.createElement("div");
   line.className = "layout-line";
-  line.dataset.measuredWidth = "120";
+  line.dataset["measuredWidth"] = "120";
   const run = document.createElement("span");
   run.className = "layout-run-text";
   run.style.fontSize = "14px";
@@ -91,6 +91,30 @@ test("a staged insertion paints only after publication and restores the measured
     expect(run.textContent).toBe("Plxain text");
     later?.();
     expect(pages.innerHTML).toBe(before);
+
+    // A warm edit keeps line and selection on the same layout frame.
+    run.textContent = published.state.doc.textContent;
+    writePaintedRange(run, 1, 1 + run.textContent.length);
+    const commit = input.session
+      .prepareReplace(published.state, {
+        from: 4,
+        to: 4,
+        text: "y",
+        semantic: "typing",
+      })
+      .unwrap();
+    const warm = publishCanonicalProjection({
+      state: published.state,
+      session: input.session,
+      commit,
+    }).unwrap();
+    expect(
+      paintCommittedLine(pages, {
+        transactions: warm.transactions,
+        newState: warm.state,
+        docChanged: true,
+      }),
+    ).toBeUndefined();
   } finally {
     release();
   }
@@ -109,9 +133,9 @@ test("stale, wrapped, crowded and multi-character edits keep the normal paint", 
       const { pages, run, line } = page();
       if (text !== "x")
         expect(paintCommittedLine(pages, update)).toBeUndefined();
-      line.dataset.measuredWidth = "398";
+      line.dataset["measuredWidth"] = "398";
       expect(paintCommittedLine(pages, update)).toBeUndefined();
-      line.dataset.measuredWidth = "120";
+      line.dataset["measuredWidth"] = "120";
       run.textContent = "Stale";
       expect(paintCommittedLine(pages, update)).toBeUndefined();
       run.textContent = source;
