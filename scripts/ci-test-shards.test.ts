@@ -608,6 +608,14 @@ test("the reported regression tests are selected from the real repository graph"
   for (const file of expected) expect(selected.has(file), file).toBe(true);
 });
 
+test("the module graph reads every discovered test, so a changed import selects it", () => {
+  const graph = buildModuleGraph();
+  const outside = discoverTestSuites()
+    .flatMap(({ files }) => files)
+    .filter((file) => !graph.codeFiles.has(file));
+  expect(outside).toEqual([]);
+});
+
 test("random real source subsets preserve changed tests and closure intersections", () => {
   const suites = discoverTestSuites();
   const graph = buildModuleGraph();
