@@ -55,6 +55,48 @@ type Seen = { text: string; page: number; whole: boolean; visible: boolean };
 /** Every line text, on the page it is painted on, and how much of it shows. */
 const paintedLines = (page: Page): Promise<Seen[]> =>
   page.evaluate(() => {
+    /**
+     * A computed `inset()` length in px: `Npx`, `P%` of `reference`, or a
+     * `calc()` sum of those. Anything else throws, so an unread clip can never
+     * pass for an absent one.
+     */
+    const insetPx = (value: string, reference: number): number => {
+      const sum = /^calc\((.*)\)$/u.exec(value)?.[1] ?? value;
+      let total = 0;
+      let rest = sum.trim();
+      let sign = 1;
+      while (rest !== "") {
+        const term = /^(-?[\d.]+(?:e[+-]?\d+)?)(px|%)\s*(?:([+-])\s*)?/u.exec(
+          rest,
+        );
+        if (!term) throw new TypeError(`Unread inset length: ${value}`);
+        const [matched, amount = "", unit, next] = term;
+        const px = Number.parseFloat(amount);
+        total += sign * (unit === "%" ? (px / 100) * reference : px);
+        sign = next === "-" ? -1 : 1;
+        rest = rest.slice(matched.length);
+      }
+      return total;
+    };
+    /** The four lengths of an `inset()`, split outside parentheses. */
+    const insetArgs = (clipPath: string): string[] | undefined => {
+      if (!clipPath.startsWith("inset(")) return undefined;
+      const args: string[] = [];
+      let depth = 0;
+      let current = "";
+      for (const char of clipPath.slice("inset(".length, -1)) {
+        if (char === "(") depth += 1;
+        if (char === ")") depth -= 1;
+        if (char === " " && depth === 0) {
+          if (current !== "") args.push(current);
+          current = "";
+        } else {
+          current += char;
+        }
+      }
+      if (current !== "") args.push(current);
+      return args;
+    };
     const seen: Seen[] = [];
     const pages = [...document.querySelectorAll<HTMLElement>(".layout-page")];
     for (const [index, pageElement] of pages.entries()) {
@@ -80,11 +122,17 @@ const paintedLines = (page: Page): Promise<Seen[]> =>
         ) {
           const style = getComputedStyle(owner);
           const clip = owner.getBoundingClientRect();
-          const inset = /^inset\(([^)]*)\)/u.exec(style.clipPath)?.[1];
+          const inset = insetArgs(style.clipPath);
           if (inset) {
-            const [above = "0", , below = above] = inset.split(" ");
-            top = Math.max(top, clip.top + Number.parseFloat(above));
-            bottom = Math.min(bottom, clip.bottom - Number.parseFloat(below));
+            // Percentages of an inset read the element's own, untransformed box.
+            const [above = "0px", , below = above] = inset;
+            top = Math.max(top, clip.top + insetPx(above, owner.offsetHeight));
+            bottom = Math.min(
+              bottom,
+              clip.bottom - insetPx(below, owner.offsetHeight),
+            );
+          } else if (style.clipPath !== "none") {
+            throw new TypeError(`Unread clip-path: ${style.clipPath}`);
           }
           if (style.overflowY !== "visible") {
             top = Math.max(top, clip.top);
@@ -183,7 +231,7 @@ for (const [painter, url] of [
         { length: merged },
         (_, index) => `A${String(index).padStart(3, "0")}`,
       ),
-      ...Array.from({ length: 4 }, (_, row) =>
+      ...Array.from({ length: 4 }, (_value, row) =>
         Array.from(
           { length: side },
           (_, index) => `B${String(row)}${String(index).padStart(3, "0")}`,
