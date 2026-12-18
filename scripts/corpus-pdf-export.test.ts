@@ -684,6 +684,50 @@ describe("a seeded drop in the PDF writer", () => {
     ]);
   });
 
+  test("a drawn picture's reported omission does not excuse the painter skipping it", async () => {
+    const audit = await exported(PICTURE);
+    const [source] = audit.list.images;
+    if (source === undefined) {
+      throw new Error("the export holds no image");
+    }
+    // The export's picture, as a vector picture that leaves one part out.
+    const list: DisplayList = {
+      ...audit.list,
+      images: [
+        {
+          bytes: source.bytes,
+          pixelWidth: source.pixelWidth,
+          pixelHeight: source.pixelHeight,
+          format: "svg",
+          vector: {
+            status: "drawn",
+            picture: {
+              widthPx: 10,
+              heightPx: 10,
+              marks: [],
+              omissions: ["seeded omission"],
+            },
+          },
+        },
+      ],
+    };
+    const written = (
+      await writeDisplayListPdf(list, {
+        fonts: NO_FONTS,
+        timestamp: FIXED_TIMESTAMP,
+      })
+    ).unwrap();
+    expect(written.unsupported).not.toEqual([]);
+    expect(pdfDrops(list, written).unwrap()).toEqual([]);
+    const drops = pdfDrops(list, {
+      bytes: (await writtenWithout(list, isImage)).bytes,
+      unsupported: written.unsupported,
+    }).unwrap();
+    expect(kindsAndLayers(drops)).toEqual([
+      `${PDF_ITEM_KINDS.picture}/${PDF_AUDIT_LAYERS.pdf}`,
+    ]);
+  });
+
   test("a fill the painter skipped is reported as dropped", async () => {
     const audit = await exported();
     const drops = pdfDrops(

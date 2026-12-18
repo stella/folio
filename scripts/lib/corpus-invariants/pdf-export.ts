@@ -1134,7 +1134,8 @@ const UNDRAWABLE_IMAGE_DETAIL = /^image (\d+): /u;
 /**
  * The second hop: every page's content stream shows at least as many images,
  * text runs and painted paths as its primitives ask for, apart from the images
- * the writer reported it could not carry.
+ * the writer reported it could not carry. What a drawn picture leaves out of
+ * itself is reported under another construct and excuses no draw.
  */
 export const pdfDrops = (
   list: DisplayList,
