@@ -2522,6 +2522,46 @@ describe("measureTableBlock w:noWrap column pinning", () => {
     ],
   });
 
+  test("resolves nested grids against the padded cell even when text cannot wrap", () => {
+    withFakeTextMeasure(() => {
+      for (const widthType of ["auto", "pct"] as const) {
+        const nested: TableBlock = {
+          kind: "table",
+          id: "nested",
+          widthType,
+          width: widthType === "pct" ? 5000 : 0,
+          rows: [
+            {
+              id: "inner-row",
+              cells: [{ id: "inner-cell", blocks: [para("nested-text", "A")] }],
+            },
+          ],
+        };
+        const table: TableBlock = {
+          kind: "table",
+          id: "outer",
+          columnWidths: [200],
+          rows: [
+            {
+              id: "outer-row",
+              cells: [
+                {
+                  id: "outer-cell",
+                  noWrap: true,
+                  padding: { left: 12, right: 8, top: 0, bottom: 0 },
+                  blocks: [nested],
+                },
+              ],
+            },
+          ],
+        };
+        const cell = measureTableBlock(table, 500).rows.at(0)?.cells.at(0);
+        const child = cell?.blocks.at(0);
+        expect(child?.kind === "table" && child.totalWidth).toBe(180);
+      }
+    }, fakeMeasure);
+  });
+
   const cellLineCount = (table: TableBlock): number => {
     const paragraph = measureTableBlock(table, 500).rows[0]?.cells[0]
       ?.blocks[0];
