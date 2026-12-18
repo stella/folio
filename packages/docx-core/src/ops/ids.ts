@@ -1075,14 +1075,19 @@ export const packageLeasedParagraphKeyIndex: (
   storiesOf,
 );
 
+// Opening a session already collected the original spellings. Paragraph
+// IDs are independent of their parent, so reuse those records when the
+// first edit needs a case-insensitive collision check.
+const paragraphCensus: CensusOf = (value) => {
+  const ids: string[] = [];
+  collectPackageParagraphIds(value, ids);
+  return { keys: ids.map(idKey), shareable: true };
+};
+
 /**
  * How many paragraphs of a package carry each id, by {@link idKey}: what
  * {@link countIds} of {@link packageParagraphIds} counts, each package found
  * from one indexed before it.
  */
 export const packageParagraphIdIndex: (pkg: DocxPackage) => IdentityKeyIndex =
-  keyIndex(
-    censusWalker(ownParagraphKeys, "shared"),
-    ownParagraphKeys,
-    storiesOf,
-  );
+  keyIndex(paragraphCensus, ownParagraphKeys, storiesOf);
