@@ -8,7 +8,6 @@ import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
 } from "@stll/folio-core/server";
 
-import { itemAt } from "../../itemAt";
 import { openReviewer, scenarioEngine } from "../support/documents.ts";
 import {
   projectContentPair,
@@ -94,6 +93,12 @@ const assertPairUnequal = ({ left, right }: PairRows) => {
   const projected = projectContentPair({ leftRows: left, rightRows: right });
   assert.notDeepEqual(projected.left, projected.right);
 };
+const rowAt = (rows: readonly Row[], index: number): Row => {
+  const row = rows.at(index);
+  assert.ok(row);
+  return row;
+};
+
 describe("save comparison block identity", () => {
   test("ordinal and provenance combinations normalize only positional rows", () => {
     for (let mask = 0; mask < 1 << 4; mask += 1) {
@@ -124,7 +129,7 @@ describe("save comparison block identity", () => {
       });
       assertPair({ left: left, right: right });
       for (const [index, row] of left.entries()) {
-        const rightRow = itemAt(right, index);
+        const rightRow = rowAt(right, index);
         const changedId = right.with(index, {
           ...rightRow,
           id: `mutated-${String(index)}`,
@@ -163,18 +168,18 @@ describe("save comparison block identity", () => {
     assertPairUnequal({
       left: live,
       right: reminted.with(0, {
-        ...itemAt(reminted, 0),
+        ...rowAt(reminted, 0),
         id: "changed-authored-a",
       }),
     });
     assertPairUnequal({ left: live, right: reminted.toSpliced(0, 1) });
     assertPairUnequal({
       left: live,
-      right: reminted.toSpliced(0, 2, itemAt(reminted, 1), itemAt(reminted, 0)),
+      right: reminted.toSpliced(0, 2, rowAt(reminted, 1), rowAt(reminted, 0)),
     });
     assertPairUnequal({
       left: live,
-      right: reminted.with(1, { ...itemAt(reminted, 1), text: "Changed" }),
+      right: reminted.with(1, { ...rowAt(reminted, 1), text: "Changed" }),
     });
   });
 
@@ -519,7 +524,7 @@ describe("markdown image paths carry paragraph identity", () => {
         const authored = projectedMarkdown({
           left,
           right: right.with(index, {
-            ...itemAt(right, index),
+            ...rowAt(right, index),
             id: `MUTATED${String(index)}`,
           }),
         });
