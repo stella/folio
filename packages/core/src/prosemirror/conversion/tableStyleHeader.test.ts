@@ -138,7 +138,9 @@ describe("repeating table headers inherited from table styles", () => {
     expect(tableNode?.child(1).attrs["_resolvedHeader"]).toBeNull();
 
     // Saving back must not materialize inherited tblHeader as direct row formatting.
-    const roundTripped = fromProseDoc(pmDoc, doc);
+    const roundTripped = fromProseDoc(pmDoc, doc, {
+      stylesheetSource: { type: "package" },
+    });
     const savedTable = roundTripped.package.document.content.at(0);
     expect(savedTable?.type).toBe("table");
     if (savedTable?.type !== "table") {
@@ -176,7 +178,9 @@ describe("repeating table headers inherited from table styles", () => {
     expect(tableNode?.child(0).attrs["isHeader"]).toBe(false);
     expect(tableNode?.child(0).attrs["_resolvedHeader"]).toBe(true);
 
-    const roundTripped = fromProseDoc(pmDoc, doc);
+    const roundTripped = fromProseDoc(pmDoc, doc, {
+      stylesheetSource: { type: "package" },
+    });
     const savedTable = roundTripped.package.document.content.at(0);
     expect(savedTable?.type).toBe("table");
     if (savedTable?.type !== "table") {
