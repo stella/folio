@@ -45,6 +45,7 @@ import { convertAltChunkPlaceholder } from "./altChunkPlaceholder";
 import {
   mergeRunInParagraphs,
   reserveLeadingEmptyOutlineHeight,
+  suppressEmptyInlineTextBoxHosts,
   suppressFinalEmptyParagraphAfterTable,
   suppressFinalParagraphInRepeatedEmptySuffix,
 } from "./flowBlockPostprocessing";
@@ -949,6 +950,7 @@ export function toFlowBlocks(
   }
   releaseTextBoxesBeforePageBreaks();
 
+  suppressEmptyInlineTextBoxHosts(blocks);
   reserveLeadingEmptyOutlineHeight(blocks);
   // The terminal-anchor collapse is for the document's last paragraph; one
   // followed by an endnote area is not it.
