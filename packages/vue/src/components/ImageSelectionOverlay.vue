@@ -11,6 +11,7 @@
 
     <!-- Draggable body — press + drag past the threshold moves the image -->
     <div
+      v-if="imageInfo.allowsDirectEdit"
       class="image-overlay__body"
       :style="{ cursor: isDragging ? 'grabbing' : 'grab' }"
       @mousedown.prevent.stop="startDragMove($event)"
@@ -19,7 +20,7 @@
 
     <!-- Resize handles: 4 corners + 4 edge midpoints -->
     <div
-      v-for="h in handles"
+      v-for="h in imageInfo.allowsDirectEdit ? handles : []"
       :key="h.pos"
       class="image-overlay__handle"
       :style="h.style"
@@ -28,13 +29,17 @@
     ></div>
 
     <!-- Rotation handle (above the top edge, with a connector line) -->
-    <div class="image-overlay__rotate-line"></div>
-    <div
-      class="image-overlay__rotate-handle"
-      :style="{ left: `${currentRectWidth / 2 - 7}px` }"
-      :title="t('imageOverlay.rotate')"
-      @mousedown.prevent.stop="startRotate($event)"
-    ></div>
+    <!-- The commits refuse a drawing whose raw XML says more than the model,
+         so such a selection offers no handle. -->
+    <template v-if="imageInfo.allowsDirectEdit">
+      <div class="image-overlay__rotate-line"></div>
+      <div
+        class="image-overlay__rotate-handle"
+        :style="{ left: `${currentRectWidth / 2 - 7}px` }"
+        :title="t('imageOverlay.rotate')"
+        @mousedown.prevent.stop="startRotate($event)"
+      ></div>
+    </template>
 
     <!-- Dimension label during resize -->
     <div v-if="isResizing" class="image-overlay__dim">
@@ -417,7 +422,11 @@ const overlayStyle = computed(() => {
     transform: z === 1 ? undefined : `scale(${z})`,
     transformOrigin: "top left" as const,
     zIndex: Z_INDEX.imageOverlay,
-    pointerEvents: "auto" as const,
+    // With nothing to drag, pointer events pass through to the image below,
+    // as in the React overlay: a right-click there opens the image menu.
+    pointerEvents: props.imageInfo?.allowsDirectEdit
+      ? ("auto" as const)
+      : ("none" as const),
   };
 });
 

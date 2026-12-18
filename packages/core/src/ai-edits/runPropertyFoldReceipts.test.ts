@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperationResult,
@@ -57,7 +58,7 @@ const formatBatch = async ({ session, patches }: BatchOptions) => {
     author: "Reviewer",
     session,
   });
-  const block = reviewer.snapshot().blocks.at(0) ?? panic("Expected a block");
+  const block = itemAt(reviewer.snapshot().blocks, 0);
   const result = reviewer.applyDocumentOperations(
     {
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -250,8 +251,7 @@ describe.each(SESSIONS)(
         await pendingParagraphSource(),
         { author: "Editor", session },
       );
-      const block =
-        reviewer.snapshot().blocks.at(0) ?? panic("Expected a block");
+      const block = itemAt(reviewer.snapshot().blocks, 0);
       const result = reviewer.applyDocumentOperations(
         {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -309,8 +309,7 @@ describe.each(SESSIONS)(
         author: "Reviewer",
         session,
       });
-      const block =
-        reviewer.snapshot().blocks.at(0) ?? panic("Expected a block");
+      const block = itemAt(reviewer.snapshot().blocks, 0);
       const range =
         createFolioAITextRangeHandle({
           blockId: block.id,

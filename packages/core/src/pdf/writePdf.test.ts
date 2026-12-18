@@ -645,6 +645,7 @@ const SAMPLE_BY_KIND = {
         fill: BLACK,
       },
     ],
+    regions: [],
   },
   opacityGroup: {
     kind: "opacityGroup",
@@ -1009,8 +1010,8 @@ describe("vector pictures", () => {
     );
     const detail = "image 0: GIF is not PNG or JPEG";
     expect(unsupported).toEqual([
-      { construct: "imageFormat", pageIndex: 0, detail },
-      { construct: "imageFormat", pageIndex: 1, detail },
+      { construct: "pictureOmission", pageIndex: 0, detail },
+      { construct: "pictureOmission", pageIndex: 1, detail },
     ]);
   });
 });

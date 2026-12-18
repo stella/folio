@@ -2,7 +2,9 @@ import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { assertExactModel } from "../../../../../test/exactModel";
+import { itemAt } from "../../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -59,7 +61,7 @@ const shapeArbitrary = fc.record({
   priorReview: fc.boolean(),
 });
 
-type Shape = fc.ArbitraryValue<typeof shapeArbitrary>;
+type Shape = ArbitraryValue<typeof shapeArbitrary>;
 
 const fixture = ({
   token,
@@ -290,10 +292,7 @@ test("generated same-author insertion bursts preserve exact authored seams", () 
         const revisions: number[] = [];
         const journal: AppliedDocumentOp[] = [];
         for (const [index, step] of steps.entries()) {
-          const target =
-            index === 1
-              ? (steps.at(0) ?? panic("A burst has a first step."))
-              : step;
+          const target = index === 1 ? itemAt(steps, 0) : step;
           const blockId = target.paragraph === 1 ? "00000001" : "00000002";
           const width = lengthOf(direct, blockId);
           // Include adjacent atoms inside a run, then arbitrary authored boundaries.
@@ -310,8 +309,7 @@ test("generated same-author insertion bursts preserve exact authored seams", () 
           const offset =
             index < 2
               ? Math.min(initialGap + index, width)
-              : (gaps.at(step.at % gaps.length) ??
-                panic("A generated gap must exist."));
+              : itemAt(gaps, step.at % gaps.length);
           const at = position({ offset, blockId });
           const intent: EditorIntent = step.atom
             ? { type: "insertAtom", from: at, to: at, atom: { type: "tab" } }
@@ -1012,12 +1010,11 @@ test("generated nested replacements preserve reviewed source seams in every reso
         const upper = lower + 1 + (end % (gaps.length - lower - 1));
         const from = position({
           blockId,
-          offset:
-            gaps.at(lower) ?? panic("The source start is a generated gap."),
+          offset: itemAt(gaps, lower),
         });
         const to = position({
           blockId,
-          offset: gaps.at(upper) ?? panic("The source end is a generated gap."),
+          offset: itemAt(gaps, upper),
         });
         const intent = {
           type: "replaceText",
@@ -1819,10 +1816,8 @@ test("generated paragraph cut depths preserve authored wrappers and deferred spl
         // Accepting any intervening insertion breaks only its deferred source
         // seam; rejecting the others must preserve that accepted authored payload.
         if (blockers.length === 2) {
-          const acceptIds =
-            blockers.at(0) ?? panic("Two blockers contain a first group.");
-          const rejectIds =
-            blockers.at(1) ?? panic("Two blockers contain a second group.");
+          const acceptIds = itemAt(blockers, 0);
+          const rejectIds = itemAt(blockers, 1);
           let left = resolve({
             document: current,
             revisionIds: split.revisions,

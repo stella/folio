@@ -32,10 +32,8 @@ const managedConfig = defineConfig({
     deviceScaleFactor: 2,
     colorScheme: "light",
   },
-  // Projects split the behaviour specs (env-independent: assert content + editor
-  // state) from the screenshot baselines (env-specific). CI runs only
-  // `--project=interactions` so cross-machine font rendering can't make it
-  // flaky; the screenshot baselines stay a local/manual concern.
+  // CI compares editor state, work counts and same-browser geometry.
+  // Cross-machine screenshot baselines and latency profiles stay manual.
   //
   // The `parity` project runs the cross-adapter specs in `tests/parity` against
   // both the React (4200) and Vue (4201) playgrounds; `vue` runs only the Vue
@@ -94,7 +92,11 @@ const managedConfig = defineConfig({
       testMatch: /engine-layout-parity\.spec\.ts/u,
     },
     { name: "rendering", testMatch: /rendering\.spec\.ts/u },
-    { name: "performance", testMatch: /editing-performance\.spec\.ts/u },
+    {
+      name: "performance",
+      use: { trace: "retain-on-failure", screenshot: "only-on-failure" },
+      testMatch: /editing-performance\.spec\.ts/u,
+    },
     // Report-only: typing latency in long documents.
     { name: "typing-latency", testMatch: /typing-latency\.spec\.ts/u },
     // Report-only: typing, open and save times on both editing engines, run

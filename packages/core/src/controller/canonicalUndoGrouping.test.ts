@@ -3,6 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -157,13 +158,10 @@ describe("canonical semantic undo partition", () => {
                 (action.selection !== "roundtrip" || gaps.length > 1);
               let caret = state.selection.head;
               if (action.selection === "move" || action.selection === "range") {
-                caret =
-                  gaps.at(action.offset % gaps.length) ??
-                  panic("Missing generated caret");
+                caret = itemAt(gaps, action.offset % gaps.length);
                 const head =
                   action.selection === "range"
-                    ? (gaps.at((action.offset + 1) % gaps.length) ??
-                      panic("Missing generated head"))
+                    ? itemAt(gaps, (action.offset + 1) % gaps.length)
                     : caret;
                 state = state.apply(
                   state.tr.setSelection(
@@ -225,7 +223,7 @@ describe("canonical semantic undo partition", () => {
                 const index = gaps.indexOf(caret);
                 if (action.semantic === "deleteBackward") {
                   if (index === 0) {
-                    caret = gaps.at(1) ?? panic("Missing backward caret");
+                    caret = itemAt(gaps, 1);
                     state = state.apply(
                       state.tr.setSelection(
                         TextSelection.create(state.doc, caret),
@@ -233,12 +231,10 @@ describe("canonical semantic undo partition", () => {
                     );
                   }
                   to = caret;
-                  from =
-                    gaps.at(Math.max(0, gaps.indexOf(caret) - 1)) ??
-                    panic("Missing backward gap");
+                  from = itemAt(gaps, Math.max(0, gaps.indexOf(caret) - 1));
                 } else {
                   if (index === gaps.length - 1) {
-                    caret = gaps.at(-2) ?? panic("Missing forward caret");
+                    caret = itemAt(gaps, -2);
                     state = state.apply(
                       state.tr.setSelection(
                         TextSelection.create(state.doc, caret),
@@ -246,9 +242,7 @@ describe("canonical semantic undo partition", () => {
                     );
                   }
                   from = caret;
-                  to =
-                    gaps.at(gaps.indexOf(caret) + 1) ??
-                    panic("Missing forward gap");
+                  to = itemAt(gaps, gaps.indexOf(caret) + 1);
                 }
               }
               const actualPreSelection = state.selection.toJSON();
@@ -283,7 +277,7 @@ describe("canonical semantic undo partition", () => {
               const after = readModel(session.document);
               const postSelection = state.selection.toJSON();
               if (joins) {
-                const group = groups.at(-1) ?? panic("Missing expected group");
+                const group = itemAt(groups, -1);
                 group.after = after;
                 group.postSelection = postSelection;
               } else {

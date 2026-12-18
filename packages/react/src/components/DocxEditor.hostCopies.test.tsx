@@ -19,6 +19,7 @@ import type { LayoutInstrumentation } from "@stll/folio-core/layout-engine/layou
 import type { Document } from "@stll/folio-core/types/document";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
+import { itemAt } from "../../../../test/itemAt";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
 
@@ -302,7 +303,10 @@ test("the notes getDocument hands the host are the host's own", async () => {
   try {
     const handed =
       mounted.ref().getDocument() ?? panic("Expected the editor's document");
-    const note = handed.package.footnotes?.at(0) ?? panic("Expected a note");
+    const note = itemAt(
+      handed.package.footnotes ?? panic("Expected the document to carry notes"),
+      0,
+    );
     expect(JSON.stringify(note.content)).toContain("Note");
     note.content.length = 0;
     handed.package.footnotes?.splice(0);

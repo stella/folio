@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   resolveFloatingTablePageX,
+  resolveFloatingTableWrapMargins,
   resolveFloatingTableX,
 } from "./floatingTablePosition";
 
@@ -209,5 +210,70 @@ describe("resolveFloatingTablePageX", () => {
     expect(
       resolveFloatingTablePageX({ anchor, table, ...geometry, marginLeft: 4 }),
     ).toBe(0);
+  });
+});
+
+describe("resolveFloatingTableWrapMargins", () => {
+  test("places text on the left of a right-aligned table wider than half the frame", () => {
+    const options = {
+      exclusionLeft: 248,
+      exclusionRight: 633,
+      frameWidth: 624,
+    };
+    expect(resolveFloatingTableWrapMargins(options)).toEqual({
+      leftMargin: 0,
+      rightMargin: 376,
+    });
+  });
+
+  test("places text on the right of a left-aligned table wider than half the frame", () => {
+    const options = {
+      exclusionLeft: -9,
+      exclusionRight: 376,
+      frameWidth: 624,
+    };
+    expect(resolveFloatingTableWrapMargins(options)).toEqual({
+      leftMargin: 376,
+      rightMargin: 0,
+    });
+  });
+
+  test("breaks symmetric ties to keep text on the right", () => {
+    const options = {
+      exclusionLeft: 188,
+      exclusionRight: 412,
+      frameWidth: 600,
+    };
+    expect(resolveFloatingTableWrapMargins(options)).toEqual({
+      leftMargin: 412,
+      rightMargin: 0,
+    });
+  });
+
+  test("returns zero margins when the exclusion lies wholly outside the frame", () => {
+    expect(
+      resolveFloatingTableWrapMargins({
+        exclusionLeft: -100,
+        exclusionRight: 0,
+        frameWidth: 600,
+      }),
+    ).toEqual({ leftMargin: 0, rightMargin: 0 });
+    expect(
+      resolveFloatingTableWrapMargins({
+        exclusionLeft: 600,
+        exclusionRight: 700,
+        frameWidth: 600,
+      }),
+    ).toEqual({ leftMargin: 0, rightMargin: 0 });
+  });
+
+  test("clamps full-frame coverage to the frame width", () => {
+    expect(
+      resolveFloatingTableWrapMargins({
+        exclusionLeft: -12,
+        exclusionRight: 636,
+        frameWidth: 624,
+      }),
+    ).toEqual({ leftMargin: 624, rightMargin: 0 });
   });
 });

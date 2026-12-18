@@ -4,6 +4,5 @@
   "compilerOptions": {
     "types": ["bun-types", "node"]
   },
-  "include": ["."],
-  "exclude": ["cross-language/rust"]
+  "include": ["."]
 }

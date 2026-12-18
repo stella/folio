@@ -10,6 +10,7 @@ import type {
   TableFragment,
   TableMeasure,
 } from "../layout-engine/types";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import type { PageGeometry } from "./anchoredImagePosition";
 import { PARAGRAPH_CLASS_NAMES } from "./renderParagraph";
 import { renderTableFragment, TABLE_CLASS_NAMES } from "./renderTable";
@@ -1412,7 +1413,9 @@ describe("renderTableFragment cell floating images", () => {
       { pageGeometry },
     );
 
-    const image = findByClass(table, "layout-cell-floating-image").at(0);
+    const image = findByClass(table, LAYOUT_IMAGE_CLASSES.cellFloatingImage).at(
+      0,
+    );
     // The cell content starts 110px into the content area. The authored
     // margin-relative offset is -48px, so the cell-local result is -158px.
     expect(image?.style["left"]).toBe("-158px");
@@ -1476,7 +1479,10 @@ describe("renderTableFragment cell floating images", () => {
         { pageGeometry, ...(borders ? { borders } : {}) },
       );
 
-      const image = findByClass(table, "layout-cell-floating-image").at(0);
+      const image = findByClass(
+        table,
+        LAYOUT_IMAGE_CLASSES.cellFloatingImage,
+      ).at(0);
       if (!image) throw new Error("Expected a painted floating image");
       // -457,200 EMU is 48px left of the margin, wherever the cell sits.
       expect(paintedPageX(table, image, 196)).toBeCloseTo(
@@ -1503,7 +1509,9 @@ describe("renderTableFragment cell floating images", () => {
       { pageGeometry },
     );
 
-    const image = findByClass(table, "layout-cell-floating-image").at(0);
+    const image = findByClass(table, LAYOUT_IMAGE_CLASSES.cellFloatingImage).at(
+      0,
+    );
     expect(image?.style["left"]).toBe("-48px");
     expect(image?.style["top"]).toBe("0px");
   });
@@ -1521,7 +1529,10 @@ describe("renderTableFragment cell floating images", () => {
       opacity: 0.6,
     });
 
-    const container = findByClass(table, "layout-cell-floating-image").at(0);
+    const container = findByClass(
+      table,
+      LAYOUT_IMAGE_CLASSES.cellFloatingImage,
+    ).at(0);
     const image = container?.children.at(0);
     expect(container?.style["width"]).toBe("120px");
     expect(container?.style["height"]).toBe("40px");
@@ -1546,7 +1557,10 @@ describe("renderTableFragment cell floating images", () => {
       transform: "rotate(10deg)",
     });
 
-    const container = findByClass(table, "layout-cell-floating-image").at(0);
+    const container = findByClass(
+      table,
+      LAYOUT_IMAGE_CLASSES.cellFloatingImage,
+    ).at(0);
     const image = container?.children.at(0);
     expect(container?.style["overflow"]).toBeUndefined();
     expect(container?.style["width"]).toBeUndefined();

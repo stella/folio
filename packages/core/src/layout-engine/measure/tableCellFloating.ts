@@ -3,6 +3,7 @@ import { emuToPixels } from "../../utils/units";
 import {
   type ImageRun,
   isFloatingImageRun,
+  type ParagraphBlock,
   resolveTableCellPadding,
   type TableCell,
   type TableCellMeasure,
@@ -37,6 +38,8 @@ export type TableCellFloatingImage = {
   wrapType?: ImageRun["wrapType"];
   pmStart?: number;
   pmEnd?: number;
+  /** The paragraph and run the picture is anchored in, which name it in a report. */
+  anchor: { readonly block: ParagraphBlock; readonly run: ImageRun };
 };
 
 type TableCellFloatingPosition = Pick<
@@ -192,6 +195,7 @@ export function getTableCellFloatingImages(
         ...(run.wrapType !== undefined ? { wrapType: run.wrapType } : {}),
         ...(run.pmStart !== undefined ? { pmStart: run.pmStart } : {}),
         ...(run.pmEnd !== undefined ? { pmEnd: run.pmEnd } : {}),
+        anchor: { block, run },
       });
     }
   }

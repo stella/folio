@@ -24,6 +24,7 @@ import type {
   FloatingExclusionRect,
   FloatingImageZone,
 } from "../layout-engine/measure";
+import { resolveFloatingTableWrapMargins } from "../layout-engine/measure/floatingTablePosition";
 import {
   type HeaderFooterLayoutInfo,
   headerFooterSpaceBefore,
@@ -82,6 +83,7 @@ import type {
   TextBoxMeasure,
 } from "../layout-engine/types";
 import { getEditorScrollRoot } from "../paged-layout/editorScrollRoot";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import type {
   BorderSpec,
   PreviewDescriptor,
@@ -123,7 +125,10 @@ import {
   hasImageVisualAttrs,
   renderImageFragment,
 } from "./renderImage";
-import { renderParagraphFragment } from "./renderParagraph";
+import {
+  PARAGRAPH_CLASS_NAMES,
+  renderParagraphFragment,
+} from "./renderParagraph";
 import { renderNestedTable, renderTableFragment } from "./renderTable";
 import { renderTextBoxFragment } from "./renderTextBox";
 import {
@@ -842,7 +847,7 @@ export function renderFloatingImagesLayer(
 
   for (const floatImg of floatingImages) {
     const container = doc.createElement("div");
-    container.className = "layout-page-floating-image";
+    container.className = LAYOUT_IMAGE_CLASSES.pageFloatingImage;
     container.style.position = "absolute";
     container.style.pointerEvents = "auto"; // Make images clickable
     container.style.top = `${floatImg.y}px`;
@@ -1163,7 +1168,7 @@ function renderHeaderFooterContent(
     // image rendered here would fall through to the generic HF text-click
     // branch and no NodeSelection could be created on the HF view
     // (Codex #487 P2 follow-up: 20:52 review).
-    img.classList.add("layout-run", "layout-run-image");
+    img.classList.add(PARAGRAPH_CLASS_NAMES.run, PARAGRAPH_CLASS_NAMES.image);
     writePaintedRange(img, floatImg.pmStart, floatImg.pmEnd);
 
     img.style.position = "absolute";
@@ -1658,6 +1663,7 @@ export function renderPage(
     });
   }
 
+  let firstTableExclusion = Number.POSITIVE_INFINITY;
   // Collect floating table exclusion rectangles
   if (options.blockLookup) {
     for (
@@ -1687,10 +1693,16 @@ export function renderPage(
       const distLeft = floating.leftFromText ?? 12;
       const distRight = floating.rightFromText ?? 12;
 
-      const side = contentX < contentWidth / 2 ? "left" : "right";
+      const { rightMargin: tableRightMargin } = resolveFloatingTableWrapMargins(
+        {
+          exclusionLeft: contentX - distLeft,
+          exclusionRight: contentX + fragment.width + distRight,
+          frameWidth: contentWidth,
+        },
+      );
 
       const rect: FloatingExclusionRect = {
-        side,
+        side: tableRightMargin > 0 ? "right" : "left",
         x: contentX,
         y: contentY,
         width: fragment.width,
@@ -1711,6 +1723,10 @@ export function renderPage(
       ) {
         rect.wrapType = "topAndBottom";
       }
+      firstTableExclusion = Math.min(
+        firstTableExclusion,
+        floating.vertAnchor === "text" ? fragmentIndex : 0,
+      );
       if (floating.vertAnchor === "text") {
         scopedFloatingRects.push({
           startsAtFragmentIndex: fragmentIndex,
@@ -1912,6 +1928,11 @@ export function renderPage(
         );
         if (
           fragmentFloatingZones.length > 0 &&
+          // The table zones above use the whole body frame. In a column,
+          // keep the offsets and line breaks measured in that column.
+          (i < firstTableExclusion ||
+            (fragment.width === contentWidth &&
+              fragment.x === page.margins.left)) &&
           !hasSettledRaisedTableWrap(paragraphMeasure)
         ) {
           paragraphMeasure = measureParagraph(paragraphBlock, contentWidth, {

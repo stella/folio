@@ -1,25 +1,56 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { TRANSACTION_LAYOUT_TIMING } from "../../packages/core/src/controller/layoutScheduler";
 import type {
   HiddenEditorPhase,
-  LayoutInstrumentation,
+  HiddenEditorStateReason,
   LayoutPhase,
+  LayoutRunReason,
 } from "../../packages/core/src/layout-engine/layoutInstrumentation";
+import { PAINTED_START_SELECTOR } from "../../packages/core/src/utils/paintedPositions";
+import { PLAYGROUND_ERROR_STATUS_SELECTOR } from "../../packages/playground/src/playgroundStatus";
 import type { DocxEditorRef } from "../../packages/react/src/components/DocxEditor.props";
-import type {
-  CounterBucket,
-  LayoutMeasurementStats,
-} from "../support/layoutMeasurement";
 
 const PARAGRAPH_COUNT = 1500;
 const TYPING_TEXT = "abc";
+const TARGET_VIRTUAL_PAGE_INDEX = 20;
+const TARGET_VIRTUAL_PAGE_NUMBER = TARGET_VIRTUAL_PAGE_INDEX + 1;
+const MIN_LARGE_DOC_PAGES = TARGET_VIRTUAL_PAGE_NUMBER;
+const MIN_DEMO_DOC_PAGES = 3;
+
 const INITIAL_LOAD_MEASURE_BLOCK_BUDGET = PARAGRAPH_COUNT + 10;
 const DEMO_INITIAL_MEASURE_BLOCK_BUDGET = 60;
 const INITIAL_RENDERED_PAGE_BUDGET = 4;
-const BURST_LAYOUT_COMPLETION_BUDGET = 2;
-const BURST_MEASURE_BLOCK_BUDGET = 50;
-const IDLE_MEASURE_BLOCK_BUDGET = 50;
+// On a paused clock a typed burst coalesces into one layout pass that
+// remeasures only the edited block.
+const BURST_LAYOUT_COMPLETIONS = 1;
+const BURST_MEASURED_BLOCKS = 1;
+
+// Playwright's fake clock runs requestAnimationFrame callbacks every 16 ms.
+const FAKE_CLOCK_FRAME_MS = 16;
+// A burst's last pass starts within the scheduler's latency cap and runs after
+// two frames: one to present the committed line, one for the pass.
+const BURST_SETTLE_MS =
+  TRANSACTION_LAYOUT_TIMING.maxDelayMs + 2 * FAKE_CLOCK_FRAME_MS;
+// Covers the round trip between reading the page's time and pausing at it.
+const CLOCK_PAUSE_LEAD_MS = 5_000;
+
+type LayoutWorkStats = {
+  hiddenEditorPhases: Record<HiddenEditorPhase, number>;
+  hiddenStateCreations: Record<HiddenEditorStateReason, number>;
+  layoutCompletions: number;
+  layoutErrors: { message: string; reason: LayoutRunReason }[];
+  layoutPhases: Record<LayoutPhase, number>;
+  layoutReasons: Record<LayoutRunReason, number>;
+  measureBlockCalls: number;
+  measureBlockErrors: {
+    blockIndex: number;
+    blockKind: string;
+    message: string;
+  }[];
+  reuseMeasureCalls: number;
+};
 
 type LayoutSnapshot = {
   pages: {
@@ -46,56 +77,61 @@ declare global {
         getEditorRef: () => DocxEditorRef | null;
       }
     | undefined;
-  var __folioLayoutInstrumentation: LayoutInstrumentation | undefined;
-  var __resetFolioLayoutMeasurementStats: (() => void) | undefined;
+  var __folioEditingGateStats: LayoutWorkStats | undefined;
+  var __resetFolioEditingGateStats: (() => void) | undefined;
+  var __folioLayoutChangeWatcher:
+    | {
+        count: number;
+        unsubscribe: () => void;
+      }
+    | undefined;
 }
 
 test("typing in a large document does not remeasure every block during the burst", async ({
   page,
 }) => {
   await installLayoutMeasurement(page);
+  await page.clock.install();
 
   await page.goto(`/?paragraphs=${PARAGRAPH_COUNT}`);
-  await page.waitForSelector('[data-testid="folio-editor"]');
-  await page.waitForFunction(
-    () => document.querySelectorAll(".layout-page").length >= 20,
-  );
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-  });
-  await page.waitForTimeout(650);
+  await waitForLargeDocumentReady(page);
 
   await expect(
     page.locator(".paged-editor__hidden-pm .ProseMirror"),
-  ).toHaveCount(0);
+  ).toHaveCount(1);
 
-  const initialStats = await page.evaluate(
-    () => globalThis.__folioLayoutMeasurementStats,
-  );
+  const initialStats = await readLayoutMeasurementStats(page);
   console.info("folio initial layout diagnostic", {
-    hiddenStateCreations: initialStats?.hiddenStateCreations,
-    initialMeasureBlockCalls: initialStats?.measureBlockCalls,
-    initialReasons: initialStats?.layoutReasons,
+    hiddenEditorPhases: initialStats.hiddenEditorPhases,
+    hiddenStateCreations: initialStats.hiddenStateCreations,
+    initialLayoutCompletions: initialStats.layoutCompletions,
+    initialMeasureBlockCalls: initialStats.measureBlockCalls,
+    initialReasons: initialStats.layoutReasons,
     paragraphCount: PARAGRAPH_COUNT,
   });
-  expect(initialStats?.measureBlockCalls).toBeLessThanOrEqual(
+  expect(initialStats.layoutErrors).toEqual([]);
+  expect(initialStats.measureBlockErrors).toEqual([]);
+  expect(initialStats.layoutReasons.initial).toBe(1);
+  expect(initialStats.layoutCompletions).toBe(1);
+  expect(initialStats.measureBlockCalls).toBeGreaterThanOrEqual(
+    PARAGRAPH_COUNT,
+  );
+  expect(initialStats.measureBlockCalls).toBeLessThanOrEqual(
     INITIAL_LOAD_MEASURE_BLOCK_BUDGET,
   );
-  expect(totalHiddenStateCreations(initialStats)).toBe(1);
+  expect(totalHiddenStateCreations(initialStats)).toBe(0);
+  expect(initialStats.hiddenEditorPhases["editor-view"]).toBe(1);
 
-  await page.evaluate(() => {
-    globalThis.__resetFolioLayoutMeasurementStats?.();
-  });
-
-  const startedAt = performance.now();
+  const docTextLengthBefore = await readLiveDocTextLength(page);
   const downstreamPmStartBefore = await readFirstPmStartOnRenderedPage(page, 1);
-  await page
-    .locator(".layout-page")
-    .first()
-    .click({ position: { x: 120, y: 120 } });
-  await page.keyboard.type(TYPING_TEXT, { delay: 20 });
-  await page.waitForTimeout(75);
-  const elapsedMs = performance.now() - startedAt;
+
+  await clickFirstParagraph(page);
+  await typeBurstOnPausedClock(page, TYPING_TEXT);
+  await waitForTypedEditSettled({
+    browserPage: page,
+    expectedDocTextLength: docTextLengthBefore + TYPING_TEXT.length,
+    expectedDownstreamPmStart: downstreamPmStartBefore + TYPING_TEXT.length,
+  });
 
   const hiddenHost = await readHiddenEditorHostInfo(page);
   expect(hiddenHost.wrapperClass).toContain("paged-editor__hidden-pm-wrapper");
@@ -114,31 +150,27 @@ test("typing in a large document does not remeasure every block during the burst
   expect(hiddenHost.pmRootSpellcheck).toBe("false");
   expect(hiddenHost.pmRootTranslate).toBe("no");
 
-  const stats = await page.evaluate(
-    () => globalThis.__folioLayoutMeasurementStats,
-  );
+  const stats = await readLayoutMeasurementStats(page);
   const downstreamPmStartAfter = await readFirstPmStartOnRenderedPage(page, 1);
 
   console.info("folio typing burst layout diagnostic", {
     downstreamPmShift: downstreamPmStartAfter - downstreamPmStartBefore,
-    elapsedMs: Number(elapsedMs.toFixed(3)),
-    hiddenStateCreations: initialStats?.hiddenStateCreations,
-    initialMeasureBlockCalls: initialStats?.measureBlockCalls,
-    initialReasons: initialStats?.layoutReasons,
-    layoutCompletions: stats?.layoutCompletions,
-    layoutReasons: stats?.layoutReasons,
-    measureBlockCalls: stats?.measureBlockCalls,
+    hiddenStateCreations: initialStats.hiddenStateCreations,
+    initialMeasureBlockCalls: initialStats.measureBlockCalls,
+    initialReasons: initialStats.layoutReasons,
+    layoutCompletions: stats.layoutCompletions,
+    layoutReasons: stats.layoutReasons,
+    measureBlockCalls: stats.measureBlockCalls,
     paragraphCount: PARAGRAPH_COUNT,
     typedCharacters: TYPING_TEXT.length,
   });
 
-  expect(stats?.layoutCompletions).toBeGreaterThan(0);
-  expect(stats?.layoutCompletions).toBeLessThanOrEqual(
-    BURST_LAYOUT_COMPLETION_BUDGET,
-  );
-  expect(stats?.measureBlockCalls).toBeLessThanOrEqual(
-    BURST_MEASURE_BLOCK_BUDGET,
-  );
+  expect(stats.layoutErrors).toEqual([]);
+  expect(stats.measureBlockErrors).toEqual([]);
+  expect(stats.layoutCompletions).toBe(BURST_LAYOUT_COMPLETIONS);
+  expect(stats.layoutReasons.initial).toBe(0);
+  expect(stats.layoutReasons.transaction).toBeGreaterThan(0);
+  expect(stats.measureBlockCalls).toBe(BURST_MEASURED_BLOCKS);
   expect(downstreamPmStartAfter).toBe(
     downstreamPmStartBefore + TYPING_TEXT.length,
   );
@@ -150,27 +182,22 @@ test("fixture initial load does not perform duplicate font-ready relayout", asyn
   await installLayoutMeasurement(page);
 
   await page.goto("/?file=docx-editor-demo.docx");
-  await page.waitForSelector('[data-testid="folio-editor"]');
-  await page.waitForFunction(
-    () => document.querySelectorAll(".layout-page").length >= 3,
-  );
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-  });
-  await page.waitForTimeout(300);
+  await waitForFixtureDocumentReady(page, MIN_DEMO_DOC_PAGES);
 
-  const stats = await page.evaluate(
-    () => globalThis.__folioLayoutMeasurementStats,
-  );
+  const stats = await readLayoutMeasurementStats(page);
   console.info("folio fixture initial layout diagnostic", {
-    layoutCompletions: stats?.layoutCompletions,
-    layoutReasons: stats?.layoutReasons,
-    measureBlockCalls: stats?.measureBlockCalls,
+    layoutCompletions: stats.layoutCompletions,
+    layoutReasons: stats.layoutReasons,
+    measureBlockCalls: stats.measureBlockCalls,
   });
 
-  expect(stats?.layoutCompletions).toBe(1);
-  expect(stats?.layoutReasons["font-ready"] ?? 0).toBe(0);
-  expect(stats?.measureBlockCalls).toBeLessThanOrEqual(
+  expect(stats.layoutErrors).toEqual([]);
+  expect(stats.measureBlockErrors).toEqual([]);
+  expect(stats.layoutReasons.initial).toBe(1);
+  expect(stats.layoutCompletions).toBe(1);
+  expect(stats.layoutReasons["font-ready"]).toBe(0);
+  expect(stats.measureBlockCalls).toBeGreaterThan(0);
+  expect(stats.measureBlockCalls).toBeLessThanOrEqual(
     DEMO_INITIAL_MEASURE_BLOCK_BUDGET,
   );
 });
@@ -179,102 +206,109 @@ test("incremental layout after editing stays stable and matches a fresh full rel
   page,
 }) => {
   await installLayoutMeasurement(page);
+  await page.clock.install();
 
   await page.goto(`/?paragraphs=${PARAGRAPH_COUNT}`);
-  await page.waitForSelector('[data-testid="folio-editor"]');
-  await page.waitForFunction(
-    () => document.querySelectorAll(".layout-page").length >= 20,
-  );
-  await page.evaluate(async () => {
-    await document.fonts.ready;
+  await waitForLargeDocumentReady(page);
+
+  const beforeEditSnapshot = await readLayoutSnapshot(page);
+  const docTextLengthBefore = await readLiveDocTextLength(page);
+  const downstreamPmStartBefore = await readFirstPmStartOnRenderedPage(page, 1);
+
+  await clickFirstParagraph(page);
+  await typeBurstOnPausedClock(page, TYPING_TEXT);
+  await waitForTypedEditSettled({
+    browserPage: page,
+    expectedDocTextLength: docTextLengthBefore + TYPING_TEXT.length,
+    expectedDownstreamPmStart: downstreamPmStartBefore + TYPING_TEXT.length,
   });
-  await page.waitForTimeout(250);
 
-  await page.evaluate(() => {
-    globalThis.__resetFolioLayoutMeasurementStats?.();
-  });
-
-  await page
-    .locator(".layout-page")
-    .first()
-    .click({ position: { x: 120, y: 120 } });
-  await page.keyboard.type(TYPING_TEXT, { delay: 20 });
-  await page.waitForTimeout(300);
-
-  const idleStats = await page.evaluate(
-    () => globalThis.__folioLayoutMeasurementStats,
-  );
-  expect(idleStats?.measureBlockCalls).toBeLessThanOrEqual(
-    IDLE_MEASURE_BLOCK_BUDGET,
-  );
+  const idleStats = await readLayoutMeasurementStats(page);
+  expect(idleStats.layoutErrors).toEqual([]);
+  expect(idleStats.measureBlockErrors).toEqual([]);
+  expect(idleStats.layoutCompletions).toBe(BURST_LAYOUT_COMPLETIONS);
+  expect(idleStats.layoutReasons.initial).toBe(0);
+  expect(idleStats.layoutReasons.transaction).toBeGreaterThan(0);
+  expect(idleStats.measureBlockCalls).toBe(BURST_MEASURED_BLOCKS);
 
   const idleSnapshot = await readLayoutSnapshot(page);
-  const layoutCompletionsBeforeRelayout = await page.evaluate(
-    () => globalThis.__folioLayoutMeasurementStats?.layoutCompletions ?? 0,
-  );
+  expect(idleSnapshot.pages.length).toBeGreaterThanOrEqual(MIN_LARGE_DOC_PAGES);
+  expect(idleSnapshot).not.toEqual(beforeEditSnapshot);
 
+  await resetLayoutMeasurementStats(page);
   await page.evaluate(() => {
-    globalThis.__folioPlayground?.getEditorRef()?.getEditorRef()?.relayout();
+    const pagedEditor = globalThis.__folioPlayground
+      ?.getEditorRef()
+      ?.getEditorRef();
+    if (!pagedEditor) {
+      throw new Error("Expected a mounted PagedEditor before relayout");
+    }
+    pagedEditor.relayout();
   });
   await page.waitForFunction(
-    (previousCount) =>
-      (globalThis.__folioLayoutMeasurementStats?.layoutCompletions ?? 0) >
-      previousCount,
-    layoutCompletionsBeforeRelayout,
+    () => (globalThis.__folioEditingGateStats?.layoutCompletions ?? 0) >= 1,
   );
+  await flushAnimationFrames(page);
+
+  const relayoutStats = await readLayoutMeasurementStats(page);
+  expect(relayoutStats.layoutErrors).toEqual([]);
+  expect(relayoutStats.measureBlockErrors).toEqual([]);
+  expect(relayoutStats.layoutCompletions).toBe(1);
+  expect(relayoutStats.layoutReasons.manual).toBe(1);
+  expect(
+    relayoutStats.measureBlockCalls + relayoutStats.reuseMeasureCalls,
+  ).toBeGreaterThanOrEqual(PARAGRAPH_COUNT);
 
   const fullRelayoutSnapshot = await readLayoutSnapshot(page);
-
   expect(idleSnapshot).toEqual(fullRelayoutSnapshot);
 });
 
 test("virtualized long documents render later pages on scroll", async ({
   page,
 }) => {
+  await installLayoutMeasurement(page);
+
   await page.goto(`/?paragraphs=${PARAGRAPH_COUNT}`);
-  await page.waitForSelector('[data-testid="folio-editor"]');
-  await page.waitForFunction(
-    () => document.querySelectorAll(".layout-page").length >= 20,
-  );
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-  });
-  await page.waitForTimeout(250);
+  await waitForLargeDocumentReady(page);
 
   const initialRenderedPages = await page
     .locator(".layout-page-content")
     .count();
+  expect(initialRenderedPages).toBeGreaterThan(0);
   expect(initialRenderedPages).toBeLessThanOrEqual(
     INITIAL_RENDERED_PAGE_BUDGET,
   );
 
-  const targetPage = page.locator('.layout-page[data-page-index="20"]');
+  const targetPage = page.locator(
+    `.layout-page[data-page-index="${TARGET_VIRTUAL_PAGE_INDEX}"]`,
+  );
+  await expect(targetPage.locator(".layout-page-content")).toHaveCount(0);
+
   await targetPage.scrollIntoViewIfNeeded();
   await expect(targetPage.locator(".layout-page-content")).toHaveCount(1);
+  await expect(targetPage.locator(".layout-page-content")).not.toHaveText("");
+
+  const scrollTop = await page.evaluate(
+    () =>
+      globalThis.__folioPlayground?.getEditorRef()?.getScrollRoot()
+        ?.scrollTop ?? 0,
+  );
+  expect(scrollTop).toBeGreaterThan(0);
+
+  const stats = await readLayoutMeasurementStats(page);
+  expect(stats.layoutErrors).toEqual([]);
+  expect(stats.measureBlockErrors).toEqual([]);
 });
 
 test("block geometry becomes available when a virtual page is painted", async ({
   page,
 }) => {
-  await page.goto(`/?paragraphs=${PARAGRAPH_COUNT}`);
-  await page.waitForSelector('[data-testid="folio-editor"]');
-  await page.waitForFunction(
-    () => document.querySelectorAll(".layout-page").length >= 20,
-  );
-  await page.evaluate(() => {
-    globalThis.__folioPlayground
-      ?.getEditorRef()
-      ?.ensureEditorView({ focus: false });
-  });
-  await page.waitForFunction(
-    () =>
-      globalThis.__folioPlayground
-        ?.getEditorRef()
-        ?.getEditorRef()
-        ?.getView() !== null,
-  );
+  await installLayoutMeasurement(page);
 
-  const target = await page.evaluate(() => {
+  await page.goto(`/?paragraphs=${PARAGRAPH_COUNT}`);
+  await waitForLargeDocumentReady(page);
+
+  const target = await page.evaluate((targetPageNumber) => {
     const ref = globalThis.__folioPlayground?.getEditorRef();
     const snapshot = ref?.createAIEditSnapshot();
     const block = snapshot?.blocks.find(({ id }) =>
@@ -282,31 +316,46 @@ test("block geometry becomes available when a virtual page is painted", async ({
         ? ref.getTargetPage(
             { type: "block", story: "main", blockId: id },
             snapshot,
-          ) === 21
+          ) === targetPageNumber
         : false,
     );
     return block
       ? { blockId: block.id, rect: ref?.getBlockRect(block.id) ?? null }
       : null;
-  });
+  }, TARGET_VIRTUAL_PAGE_NUMBER);
   expect(target).not.toBeNull();
   expect(target?.rect).toBeNull();
 
-  const layoutChanged = page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const unsubscribe = globalThis.__folioPlayground
-          ?.getEditorRef()
-          ?.onLayoutChange(() => {
-            unsubscribe?.();
-            resolve();
-          });
-      }),
+  const targetPage = page.locator(
+    `.layout-page[data-page-index="${TARGET_VIRTUAL_PAGE_INDEX}"]`,
   );
-  const targetPage = page.locator('.layout-page[data-page-index="20"]');
+  await expect(targetPage.locator(".layout-page-content")).toHaveCount(0);
+
+  await page.evaluate(() => {
+    const ref = globalThis.__folioPlayground?.getEditorRef();
+    if (!ref) {
+      throw new Error("Expected a mounted DocxEditorRef before scroll");
+    }
+    const watcher = {
+      count: 0,
+      unsubscribe: (): void => undefined,
+    };
+    watcher.unsubscribe = ref.onLayoutChange(() => {
+      watcher.count += 1;
+    });
+    globalThis.__folioLayoutChangeWatcher = watcher;
+  });
+
   await targetPage.scrollIntoViewIfNeeded();
-  await layoutChanged;
   await expect(targetPage.locator(".layout-page-content")).toHaveCount(1);
+
+  const layoutChangeCount = await page.evaluate(() => {
+    const watcher = globalThis.__folioLayoutChangeWatcher;
+    watcher?.unsubscribe();
+    globalThis.__folioLayoutChangeWatcher = undefined;
+    return watcher?.count ?? 0;
+  });
+  expect(layoutChangeCount).toBeGreaterThan(0);
 
   const paintedRect = await page.evaluate((blockId) => {
     return (
@@ -315,31 +364,37 @@ test("block geometry becomes available when a virtual page is painted", async ({
     );
   }, target?.blockId ?? "");
   expect(paintedRect?.blockId).toBe(target?.blockId);
-  expect(paintedRect?.page).toBe(21);
+  expect(paintedRect?.page).toBe(TARGET_VIRTUAL_PAGE_NUMBER);
+  expect(paintedRect?.top).toBeGreaterThan(0);
+  expect(paintedRect?.width).toBeGreaterThan(0);
   expect(paintedRect?.height).toBeGreaterThan(0);
+
+  const stats = await readLayoutMeasurementStats(page);
+  expect(stats.layoutErrors).toEqual([]);
+  expect(stats.measureBlockErrors).toEqual([]);
 });
 
 async function installLayoutMeasurement(browserPage: Page): Promise<void> {
   await browserPage.addInitScript(() => {
-    const makeLayoutPhaseCounters = (): Record<LayoutPhase, CounterBucket> => ({
-      "flow-blocks": { count: 0, totalMs: 0 },
-      "header-footer": { count: 0, totalMs: 0 },
-      "initial-fonts": { count: 0, totalMs: 0 },
-      "layout-document": { count: 0, totalMs: 0 },
-      "measure-blocks": { count: 0, totalMs: 0 },
-      "render-pages": { count: 0, totalMs: 0 },
+    const makeLayoutPhaseCounters = (): Record<LayoutPhase, number> => ({
+      "flow-blocks": 0,
+      "header-footer": 0,
+      "initial-fonts": 0,
+      "layout-document": 0,
+      "measure-blocks": 0,
+      "render-pages": 0,
     });
     const makeHiddenEditorPhaseCounters = (): Record<
       HiddenEditorPhase,
-      CounterBucket
+      number
     > => ({
-      "editor-state": { count: 0, totalMs: 0 },
-      "editor-view": { count: 0, totalMs: 0 },
-      "to-prose-doc": { count: 0, totalMs: 0 },
-      "update-state": { count: 0, totalMs: 0 },
+      "editor-state": 0,
+      "editor-view": 0,
+      "to-prose-doc": 0,
+      "update-state": 0,
     });
 
-    const makeStats = (): LayoutMeasurementStats => ({
+    const makeStats = (): LayoutWorkStats => ({
       hiddenEditorPhases: makeHiddenEditorPhaseCounters(),
       hiddenStateCreations: { "external-document": 0, mount: 0 },
       layoutCompletions: 0,
@@ -354,49 +409,243 @@ async function installLayoutMeasurement(browserPage: Page): Promise<void> {
         transaction: 0,
       },
       measureBlockCalls: 0,
+      measureBlockErrors: [],
+      reuseMeasureCalls: 0,
     });
 
-    globalThis.__folioLayoutMeasurementStats = makeStats();
-    globalThis.__resetFolioLayoutMeasurementStats = () => {
-      globalThis.__folioLayoutMeasurementStats = makeStats();
+    globalThis.__folioEditingGateStats = makeStats();
+    globalThis.__resetFolioEditingGateStats = () => {
+      globalThis.__folioEditingGateStats = makeStats();
     };
     globalThis.__folioLayoutInstrumentation = {
+      onHiddenEditorPhase(event) {
+        const stats = globalThis.__folioEditingGateStats;
+        if (stats) {
+          stats.hiddenEditorPhases[event.phase] += 1;
+        }
+      },
       onHiddenEditorStateCreate(event) {
-        const stats = globalThis.__folioLayoutMeasurementStats;
+        const stats = globalThis.__folioEditingGateStats;
         if (stats) {
           stats.hiddenStateCreations[event.reason] += 1;
         }
       },
       onLayoutComplete(event) {
-        const stats = globalThis.__folioLayoutMeasurementStats;
+        const stats = globalThis.__folioEditingGateStats;
         if (stats) {
           stats.layoutCompletions += 1;
           stats.layoutReasons[event.reason] += 1;
         }
       },
+      onLayoutError(event) {
+        const stats = globalThis.__folioEditingGateStats;
+        if (stats) {
+          stats.layoutErrors.push({
+            message: event.message,
+            reason: event.reason,
+          });
+        }
+      },
+      onLayoutPhase(event) {
+        const stats = globalThis.__folioEditingGateStats;
+        if (stats) {
+          stats.layoutPhases[event.phase] += 1;
+        }
+      },
       onMeasureBlock() {
-        const stats = globalThis.__folioLayoutMeasurementStats;
+        const stats = globalThis.__folioEditingGateStats;
         if (stats) {
           stats.measureBlockCalls += 1;
+        }
+      },
+      onMeasureBlockError(event) {
+        const stats = globalThis.__folioEditingGateStats;
+        if (stats) {
+          stats.measureBlockErrors.push({
+            blockIndex: event.blockIndex,
+            blockKind: event.blockKind,
+            message: event.message,
+          });
+        }
+      },
+      onReuseMeasure() {
+        const stats = globalThis.__folioEditingGateStats;
+        if (stats) {
+          stats.reuseMeasureCalls += 1;
         }
       },
     };
   });
 }
 
-function totalHiddenStateCreations(
-  stats: LayoutMeasurementStats | undefined,
-): number {
+async function waitForLargeDocumentReady(browserPage: Page): Promise<void> {
+  await browserPage.waitForSelector('[data-testid="folio-editor"]');
+  await expect(
+    browserPage.locator(PLAYGROUND_ERROR_STATUS_SELECTOR),
+  ).toHaveCount(0);
+  await browserPage.waitForFunction(
+    (minPages) =>
+      (globalThis.__folioEditingGateStats?.layoutCompletions ?? 0) >= 1 &&
+      document.querySelectorAll(".layout-page").length >= minPages &&
+      Boolean(
+        globalThis.__folioPlayground?.getEditorRef()?.getEditorRef()?.getView(),
+      ),
+    MIN_LARGE_DOC_PAGES,
+  );
+  await expect(
+    browserPage
+      .locator('.layout-page[data-page-index="0"] .layout-page-content')
+      .first(),
+  ).toBeVisible();
+  await expect(
+    browserPage
+      .locator(`.layout-page[data-page-index="1"] ${PAINTED_START_SELECTOR}`)
+      .first(),
+  ).toBeAttached();
+  await browserPage.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  await flushAnimationFrames(browserPage);
+}
+
+async function waitForFixtureDocumentReady(
+  browserPage: Page,
+  minPages: number,
+): Promise<void> {
+  await browserPage.waitForSelector('[data-testid="folio-editor"]');
+  await expect(
+    browserPage.locator(PLAYGROUND_ERROR_STATUS_SELECTOR),
+  ).toHaveCount(0);
+  await browserPage.waitForFunction(
+    (requiredPages) =>
+      (globalThis.__folioEditingGateStats?.layoutCompletions ?? 0) >= 1 &&
+      document.querySelectorAll(".layout-page").length >= requiredPages &&
+      Boolean(
+        globalThis.__folioPlayground?.getEditorRef()?.getEditorRef()?.getView(),
+      ),
+    minPages,
+  );
+  await expect(
+    browserPage.locator(".layout-page-content").first(),
+  ).toBeVisible();
+  await expect(
+    browserPage.locator(".layout-page-content").first(),
+  ).not.toHaveText("");
+  await browserPage.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  await flushAnimationFrames(browserPage);
+}
+
+async function clickFirstParagraph(browserPage: Page): Promise<void> {
+  await browserPage
+    .locator(
+      '.layout-page[data-page-index="0"] .layout-page-content .layout-paragraph',
+    )
+    .first()
+    .click();
+}
+
+type WaitForTypedEditSettledOptions = {
+  browserPage: Page;
+  expectedDocTextLength: number;
+  expectedDownstreamPmStart: number;
+};
+
+async function waitForTypedEditSettled({
+  browserPage,
+  expectedDocTextLength,
+  expectedDownstreamPmStart,
+}: WaitForTypedEditSettledOptions): Promise<void> {
+  await expect
+    .poll(() => readLiveDocTextLength(browserPage))
+    .toBe(expectedDocTextLength);
+  await expect
+    .poll(() => readFirstPmStartOnRenderedPage(browserPage, 1))
+    .toBe(expectedDownstreamPmStart);
+  await browserPage.waitForFunction(
+    () => (globalThis.__folioEditingGateStats?.layoutCompletions ?? 0) >= 1,
+  );
+  // Reading the document flushes the pending host write-back. Include
+  // the resulting document echo in the edit budget.
+  await browserPage.evaluate(() => {
+    const editor = globalThis.__folioPlayground?.getEditorRef()?.getEditorRef();
+    if (!editor) throw new Error("Missing editor after the edit");
+    editor.getDocument();
+  });
+  await flushAnimationFrames(browserPage);
+}
+
+/**
+ * Type `text` with the page clock paused, so every keystroke lands at the same
+ * instant, then run the clock past the burst's last layout pass. The number of
+ * passes then follows the scheduler's coalescing policy, not how long each
+ * keystroke takes to handle on the machine. Layout stats restart at the
+ * pause point. Requires `page.clock.install()` before navigation.
+ */
+async function typeBurstOnPausedClock(
+  browserPage: Page,
+  text: string,
+): Promise<void> {
+  const pageNow = await browserPage.evaluate(() => Date.now());
+  await browserPage.clock.pauseAt(pageNow + CLOCK_PAUSE_LEAD_MS);
+  // The jump to the pause point fires pending timers; their work is not the burst's.
+  await resetLayoutMeasurementStats(browserPage);
+  await browserPage.keyboard.type(text);
+  await browserPage.clock.runFor(BURST_SETTLE_MS);
+  await browserPage.clock.resume();
+}
+
+async function flushAnimationFrames(browserPage: Page): Promise<void> {
+  await browserPage.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => resolve());
+        });
+      }),
+  );
+}
+
+async function readLayoutMeasurementStats(
+  browserPage: Page,
+): Promise<LayoutWorkStats> {
+  const stats = await browserPage.evaluate(
+    () => globalThis.__folioEditingGateStats,
+  );
   if (!stats) {
-    return 0;
+    throw new Error("Expected layout measurement stats to be installed");
   }
+  return stats;
+}
+
+async function resetLayoutMeasurementStats(browserPage: Page): Promise<void> {
+  await browserPage.evaluate(() => {
+    globalThis.__resetFolioEditingGateStats?.();
+  });
+}
+
+async function readLiveDocTextLength(browserPage: Page): Promise<number> {
+  return browserPage.evaluate(() => {
+    const view = globalThis.__folioPlayground
+      ?.getEditorRef()
+      ?.getEditorRef()
+      ?.getView();
+    if (!view) {
+      throw new Error("Expected a live ProseMirror EditorView");
+    }
+    return view.state.doc.textContent.length;
+  });
+}
+
+function totalHiddenStateCreations(stats: LayoutWorkStats): number {
   return (
     stats.hiddenStateCreations.mount +
     stats.hiddenStateCreations["external-document"]
   );
 }
 
-async function readLayoutSnapshot(browserPage: Page) {
+async function readLayoutSnapshot(browserPage: Page): Promise<LayoutSnapshot> {
   return browserPage.evaluate((): LayoutSnapshot => {
     const layout = globalThis.__folioPlayground
       ?.getEditorRef()
@@ -413,14 +662,15 @@ async function readLayoutSnapshot(browserPage: Page) {
     return {
       pages: layout.pages.map((layoutPage) => ({
         fragments: layoutPage.fragments.map((fragment) => ({
-          fromLine: "fromLine" in fragment ? fragment.fromLine : undefined,
-          fromRow: "fromRow" in fragment ? fragment.fromRow : undefined,
+          fromLine:
+            fragment.kind === "paragraph" ? fragment.fromLine : undefined,
+          fromRow: fragment.kind === "table" ? fragment.fromRow : undefined,
           height: round(fragment.height),
           kind: fragment.kind,
           pmEnd: fragment.pmEnd,
           pmStart: fragment.pmStart,
-          toLine: "toLine" in fragment ? fragment.toLine : undefined,
-          toRow: "toRow" in fragment ? fragment.toRow : undefined,
+          toLine: fragment.kind === "paragraph" ? fragment.toLine : undefined,
+          toRow: fragment.kind === "table" ? fragment.toRow : undefined,
           width: round(fragment.width),
           x: round(fragment.x) ?? 0,
           y: round(fragment.y) ?? 0,
@@ -436,7 +686,9 @@ async function readFirstPmStartOnRenderedPage(
   pageIndex: number,
 ): Promise<number> {
   const value = await browserPage
-    .locator(`.layout-page[data-page-index="${pageIndex}"] [data-pm-start]`)
+    .locator(
+      `.layout-page[data-page-index="${pageIndex}"] ${PAINTED_START_SELECTOR}`,
+    )
     .first()
     .getAttribute("data-pm-start");
 

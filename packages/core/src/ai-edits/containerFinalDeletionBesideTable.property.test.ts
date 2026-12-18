@@ -10,6 +10,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -59,7 +60,7 @@ const source = async (): Promise<ArrayBuffer> => {
 };
 
 const lastOf = (container: Container): string =>
-  container === "body" ? (BODY_IDS.at(-1) ?? panic("Expected an id")) : BOX_ID;
+  container === "body" ? itemAt(BODY_IDS, -1) : BOX_ID;
 
 type RunResult = {
   skipped: string[];

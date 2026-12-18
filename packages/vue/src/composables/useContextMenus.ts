@@ -46,7 +46,10 @@ import type {
   ImageContextMenuState,
   ImageContextMenuTextAction,
 } from "../components/imageContextMenuTypes";
-import type { ImageSelectionInfo } from "../components/imageSelectionTypes";
+import {
+  type ImageSelectionInfo,
+  imageSelectionInfo,
+} from "../components/imageSelectionTypes";
 import { useTranslation } from "../i18n";
 import {
   copyImageToClipboard,
@@ -244,12 +247,10 @@ export function useContextMenus(
         } catch {
           /* ignore */
         }
-        opts.selectedImage.value = {
+        opts.selectedImage.value = imageSelectionInfo(view, {
           element: imageEl,
           pmPos: pmStart,
-          width: imageEl.offsetWidth,
-          height: imageEl.offsetHeight,
-        };
+        });
         opts.clearOverlay();
 
         // Image right-click takes priority over the text context menu —

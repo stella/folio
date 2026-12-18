@@ -12,6 +12,7 @@ import type { VNode } from "vue";
 import { schema } from "@stll/folio-core/prosemirror/schema";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
+import { itemAt } from "../../../../test/itemAt";
 import {
   keyboardPress,
   mouse,
@@ -112,8 +113,7 @@ const all = (selector: string): HTMLElement[] =>
     Array.from(root.querySelectorAll<HTMLElement>(selector)),
   );
 
-const one = (selector: string): HTMLElement =>
-  all(selector).at(0) ?? panic(`Expected ${selector}`);
+const one = (selector: string): HTMLElement => itemAt(all(selector), 0);
 
 const editorView = (
   doc: ReturnType<typeof schema.node>,
@@ -262,7 +262,7 @@ for (const [press, run] of PRESSES) {
         onInsert: (symbol: string) => inserted.push(symbol),
       }),
     );
-    const tab = all(".symbol-tab").at(1) ?? panic("Expected a second tab");
+    const tab = itemAt(all(".symbol-tab"), 1);
     await run(tab);
     expect(tab.classList.contains("active")).toBe(true);
 
@@ -283,7 +283,7 @@ for (const [press, run] of PRESSES) {
         onClose: () => (closed += 1),
       }),
     );
-    const style = all(".tsg__item").at(1) ?? panic("Expected a second style");
+    const style = itemAt(all(".tsg__item"), 1);
     await run(style);
     expect(style.classList.contains("tsg__item--selected")).toBe(true);
 
@@ -508,7 +508,7 @@ for (const dialog of ENTER_SUBMIT_DIALOGS) {
 
 test("InsertTableDialog: Enter on a style preset picks it without inserting", async () => {
   const events = await mountEnterDialog(ENTER_SUBMIT_DIALOGS[0]);
-  const style = all(".tsg__item").at(1) ?? panic("Expected a second style");
+  const style = itemAt(all(".tsg__item"), 1);
   await keyboardPress(style);
   expect({
     selected: style.classList.contains("tsg__item--selected"),

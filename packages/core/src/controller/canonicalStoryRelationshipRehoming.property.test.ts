@@ -25,6 +25,7 @@ import {
 } from "@stll/docx-core/ops";
 
 import { assertExactModel } from "../../../../test/exactModel";
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -249,9 +250,7 @@ const moveInto = (
   if (from === "comments" || to === "comments")
     panic("A comment is not an independently projected editor story.");
   const sourceId = paragraph.paraId ?? panic("The source has no paragraph id.");
-  const target =
-    paragraphsHolding(document, to, "").at(0) ??
-    panic("The destination has no paragraph.");
+  const target = itemAt(paragraphsHolding(document, to, ""), 0);
   const targetId = target.paraId ?? panic("The target has no paragraph id.");
   const { paraId: _sourceId, ...fragment } = paragraph;
   const range = {

@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -76,8 +77,7 @@ test(
         for (const historical of [false, true]) {
           const active = structuredClone(table);
           if (historical) {
-            const cell =
-              active.rows.at(0)?.cells.at(0) ?? panic("The first cell exists.");
+            const cell = itemAt(itemAt(active.rows, 0).cells, 0);
             cell.propertyChanges = [
               {
                 type: "tableCellPropertyChange",
@@ -118,8 +118,7 @@ test(
                     ];
                   break;
                 case DOCUMENT_OP_TYPES.SET_ROW_PROPS: {
-                  const row =
-                    target.rows.at(0) ?? panic("The first row exists.");
+                  const row = itemAt(target.rows, 0);
                   row.formatting = { ...row.formatting, ...operation.patch };
                   if (revision !== undefined)
                     row.propertyChanges = [
@@ -128,9 +127,7 @@ test(
                   break;
                 }
                 case DOCUMENT_OP_TYPES.SET_CELL_PROPS: {
-                  const cell =
-                    target.rows.at(0)?.cells.at(0) ??
-                    panic("The first cell exists.");
+                  const cell = itemAt(itemAt(target.rows, 0).cells, 0);
                   const pending = cell.propertyChanges?.at(0);
                   const previousFormatting =
                     pending === undefined

@@ -60,6 +60,7 @@ import {
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
 import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
+import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import { createFolioEditor } from "@stll/folio-core/controller/folioEditor";
@@ -91,7 +92,6 @@ import {
   type PageRendererName,
 } from "@stll/folio-core/display-list/editor/pageRenderer";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
-import { allowsDirectDrawingEdit } from "@stll/folio-core/docx/imageRawXml";
 import { getFootnoteText } from "@stll/folio-core/docx/storyPlainText";
 import { FontFaceLifecycle } from "@stll/folio-core/fonts/FontFaceLifecycle";
 import {
@@ -155,6 +155,7 @@ import {
   LayoutPainter,
   releaseDisplayPageResources,
 } from "@stll/folio-core/layout-painter";
+import { findImageElement } from "@stll/folio-core/layout-painter/imageLayout";
 import { PAINTER_PAINTED_EVENT } from "@stll/folio-core/layout-painter/renderPage";
 import type {
   FootnoteRenderItem,
@@ -201,7 +202,6 @@ import {
 import { FOLIO_INPUT_HIDDEN_ATTRIBUTE } from "@stll/folio-core/paged-layout/selectionViewportRect";
 import { resizeColumnPair } from "@stll/folio-core/paged-layout/tableColumnResize";
 import { tableInsertButtonOffset } from "@stll/folio-core/paged-layout/tableInsertButtonGeometry";
-import { expectImageAttrs } from "@stll/folio-core/prosemirror/attrs";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "@stll/folio-core/prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/ExtensionManager";
@@ -209,6 +209,7 @@ import {
   commitImageFloatMove,
   commitImageInlineMove,
   commitImageResize,
+  editableImageAt,
   isFloatingImage,
 } from "@stll/folio-core/prosemirror/imageCommit";
 import {
@@ -258,7 +259,6 @@ import {
 } from "@stll/folio-core/utils/domGuards";
 import { resolveEffectiveSectionProperties } from "@stll/folio-core/utils/headerFooter";
 import {
-  hasPaintedStart,
   readPaintedStart,
   readPaintedTableStart,
 } from "@stll/folio-core/utils/paintedPositions";
@@ -1807,7 +1807,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * The initial font waits in flight, one token each: the pre-view wait and
      * the body view's wait can overlap, and ending one must not end the other.
      */
-    const pendingInitialFontWaitsRef = useRef(new Set<object>());
+    const pendingInitialFontWaitsRef = useRef(
+      new Set<{ doc: EditorState["doc"] }>(),
+    );
+    const viewLayoutIdentityRef = useRef<string | null>(null);
     /** A layout-input change arrived during the initial font wait. */
     const layoutInputDeferredByFontWaitRef = useRef(false);
     const [isFocused, setIsFocused] = useState(false);
@@ -1997,16 +2000,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         // The commit helpers refuse a drawing whose raw XML says more than the
         // model does. Resolve that here too, so the overlay never offers a
         // handle that would do nothing.
-        const node = hiddenPMRef.current?.getView()?.state.doc.nodeAt(pmPos);
+        const view = hiddenPMRef.current?.getView();
         return {
           element,
           pmPos,
           width: Math.round(rect.width / zoom),
           height: Math.round(rect.height / zoom),
-          allowsDirectEdit:
-            node?.type.name === "image"
-              ? allowsDirectDrawingEdit(expectImageAttrs(node)._docxRawXmlMode)
-              : true,
+          allowsDirectEdit: !!view && editableImageAt(view, pmPos) !== null,
         };
       },
       [zoom],
@@ -3421,7 +3421,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * Handle PM transaction - re-layout on content/selection change.
      */
     const handleTransaction = useCallback(
-      ({ newState, docChanged }: HiddenEditorTransactionUpdate) => {
+      (update: HiddenEditorTransactionUpdate) => {
+        const { newState, docChanged } = update;
         const nextDirectives =
           templateDirectivesKey.getState(newState)?.ranges ?? [];
         if (nextDirectives !== directivesRef.current) {
@@ -3494,7 +3495,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         if (docChanged) {
-          // Increment state sequence to signal document changed
+          const current = syncCoordinator.isSafeToRender();
           syncCoordinator.incrementStateSeq();
 
           // A passage highlight is a pointer into the pre-edit document; once
@@ -3508,8 +3509,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
           hideSelectionOverlayDuringInput(newState);
 
-          // Content changed - schedule layout (coalesced via rAF)
-          scheduleLayout();
+          layoutScheduler.schedule(
+            current
+              ? () => paintCommittedLine(pagesContainerRef.current, update)
+              : undefined,
+          );
 
           // Convert back to the Folio document model off the keypress path.
           scheduleDocumentChangeNotification();
@@ -3527,6 +3531,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
       },
       [
+        layoutScheduler,
         scheduleLayout,
         scheduleDocumentChangeNotification,
         hideSelectionOverlayDuringInput,
@@ -3871,44 +3876,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return findCellPosInDoc(view.state.doc, pmPos);
       },
       [findCellPosInDoc],
-    );
-
-    /**
-     * Find the closest image element from a click target.
-     * Returns the element with data-pm-start if it's an image, or null.
-     */
-    const findImageElement = useCallback(
-      (target: HTMLElement): HTMLElement | null => {
-        const IMAGE_CONTAINER_CLASSES = [
-          "layout-block-image",
-          "layout-image",
-          "layout-page-floating-image",
-        ];
-        const isImageContainer = (el: HTMLElement) =>
-          hasPaintedStart(el) &&
-          IMAGE_CONTAINER_CLASSES.some((c) => el.classList.contains(c));
-
-        // Inline images: <img class="layout-run layout-run-image" data-pm-start="X">
-        if (
-          target.tagName === "IMG" &&
-          target.classList.contains("layout-run-image")
-        ) {
-          return target;
-        }
-        // Click on <img> inside a container div, or directly on the container
-        if (
-          target.tagName === "IMG" &&
-          target.parentElement &&
-          isImageContainer(target.parentElement)
-        ) {
-          return target.parentElement;
-        }
-        if (isImageContainer(target)) {
-          return target;
-        }
-        return null;
-      },
-      [],
     );
 
     /** Scroll visible pages to a ProseMirror position. */
@@ -4494,7 +4461,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         startPointerTextSelection,
         queueHiddenEditorSelection,
         buildImageSelectionInfo,
-        findImageElement,
         findCellPosInDoc,
         setSelectionRects,
         setCaretPosition,
@@ -5886,19 +5852,29 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return undefined;
       }
 
-      // A view that already holds the document lays the pages out from its own
-      // state: the hidden editor creates it before this effect runs, as a
-      // seeded canonical session does. Only without one (a view not requested
-      // yet, or a refused seed) is the document converted for the pages here.
-      const initialState =
-        hiddenPMRef.current?.getView()?.state ?? readPrecomputedInitialState();
+      // A seeded view can receive its load identity after its first layout.
+      // During typing the view can also be ahead of the last laid-out state
+      // when the host echoes an edit. Neither transition is a new document.
+      const view = hiddenPMRef.current?.getView();
+      if (
+        view &&
+        (viewLayoutIdentityRef.current === documentIdentity ||
+          layoutSessionRef.current.lastPmDoc === view.state.doc ||
+          [...pendingInitialFontWaitsRef.current].some((wait) =>
+            wait.doc.eq(view.state.doc),
+          ))
+      ) {
+        viewLayoutIdentityRef.current = documentIdentity;
+        return undefined;
+      }
+      const initialState = view?.state ?? readPrecomputedInitialState();
       if (!initialState) return undefined;
       precomputedInitialDocumentRef.current = document;
       directivesRef.current =
         templateDirectivesKey.getState(initialState)?.ranges ?? [];
 
       let cancelled = false;
-      const fontWait = {};
+      const fontWait = { doc: initialState.doc };
       pendingInitialFontWaitsRef.current.add(fontWait);
       const fontWaitStartedAt = performance.now();
       const runAfterFontWait = () => {
@@ -5907,6 +5883,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         pendingInitialFontWaitsRef.current.delete(fontWait);
+        if (view) viewLayoutIdentityRef.current = documentIdentity;
         preHiddenInitialLayoutDoneRef.current = true;
         recordLayoutPhase(
           "initial",
@@ -5936,6 +5913,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       };
     }, [
       document,
+      documentIdentity,
       readPrecomputedInitialState,
       runLayoutPipeline,
       runLayoutInputDeferredByFontWait,
@@ -6023,14 +6001,19 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         const runInitialLayout = (currentView: EditorView) => {
-          runLayoutPipeline(currentView.state, { reason: "initial" });
+          // Read the latest committed inputs after the font wait. This pass
+          // includes any change the layout-input effect deferred meanwhile.
+          layoutInputDeferredByFontWaitRef.current = false;
+          runLayoutPipelineRef.current(currentView.state, {
+            reason: "initial",
+          });
           updateSelectionOverlay(currentView.state);
           updateAnonymizationOverlay();
           updateDirectivesOverlay();
           updateAISuggestionsOverlay();
         };
 
-        const fontWait = {};
+        const fontWait = { doc: view.state.doc };
         pendingInitialFontWaitsRef.current.add(fontWait);
         const fontWaitStartedAt = performance.now();
         const runAfterFontWait = () => {
@@ -6078,6 +6061,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const handleEditorViewDestroy = useCallback(() => {
+      viewLayoutIdentityRef.current = null;
       onEditorViewReadyRef.current?.(null);
     }, []);
 

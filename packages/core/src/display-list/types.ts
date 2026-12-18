@@ -482,6 +482,11 @@ export type DisplayRotateGroup = {
   /** Optional vertical reflection about the transform origin. */
   readonly scaleY?: -1;
   readonly children: readonly DisplayPrimitive[];
+  /**
+   * Hit regions over `children`, in the coordinate space the transform
+   * applies to, so what a rotated story holds keeps its own blocks.
+   */
+  readonly regions: readonly DisplayHitRegion[];
 };
 
 /** Uniform alpha over a subtree, for watermark washout and image opacity. */
@@ -649,6 +654,33 @@ export type DisplayMetadata = {
 };
 
 /**
+ * Every construct a report can name. `UNSUPPORTED_CONSTRUCT` spells each one
+ * and is checked to hold exactly these.
+ */
+export type DisplayUnsupportedConstruct =
+  | "textEffect"
+  | "horizontalScale"
+  | "emphasisMark"
+  | "textShadowEffect"
+  | "hiddenRun"
+  | "mathRun"
+  | "imageFormat"
+  | "pictureOmission"
+  | "imageSource"
+  | "unresolvedColor"
+  | "bidiReordering"
+  | "verticalCellText"
+  | "pageBorders"
+  | "watermark"
+  | "footnoteContent"
+  | "headerFooterContent"
+  | "textBoxVerticalAlign"
+  | "textBoxGradientFill"
+  | "fragmentKind"
+  | "missingBlock"
+  | "measureMismatch";
+
+/**
  * One construct the producer could not turn into primitives.
  *
  * Reported rather than dropped, on the same principle as `compareDocx`'s
@@ -658,10 +690,37 @@ export type DisplayMetadata = {
 export type DisplayUnsupported = {
   /** A document-wide issue follows any nonempty selection to its first page. */
   readonly scope?: "document";
-  readonly construct: string;
+  readonly construct: DisplayUnsupportedConstruct;
   readonly pageIndex: number;
   readonly detail: string;
+  /** The placed item left unpainted, where the producer knows which one. */
+  readonly item?: DisplayUnsupportedItem;
 };
+
+/**
+ * A block of one story, and the run within it when the report is about one
+ * run. The story keeps a header block apart from a body block that happens to
+ * share its id.
+ */
+export type DisplayUnsupportedItem = {
+  readonly story: DisplayStoryRef;
+  readonly blockId: string;
+  readonly run?: DisplayUnsupportedRun;
+  /** Which of the block's own paints, for a block that paints more than one. */
+  readonly part?: DisplayUnsupportedItemPart;
+};
+
+/** A text box's fill and its outline, each painted and reported on its own. */
+export type DisplayUnsupportedItemPart = "textBoxFill" | "textBoxOutline";
+
+/**
+ * One run of the item's block: by its model range, or, in a story laid out
+ * without model positions (an endnote flowed with the body), by its index
+ * among the block's runs.
+ */
+export type DisplayUnsupportedRun =
+  | { readonly type: "range"; readonly pmStart: number; readonly pmEnd: number }
+  | { readonly type: "index"; readonly index: number };
 
 export type DisplayList = {
   readonly pages: readonly DisplayPage[];

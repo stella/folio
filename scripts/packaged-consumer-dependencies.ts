@@ -8,7 +8,11 @@ import path from "node:path";
 import { installCleanRoomDependencies } from "./clean-room-install";
 import { publicEntries } from "./lib/packed-exports";
 import { PUBLISHED_PACKAGES } from "./lib/published-packages";
-import { buildAndPack, repoRoot } from "./packaged-consumer-lib";
+import {
+  assertStandaloneInstall,
+  buildAndPack,
+  repoRoot,
+} from "./packaged-consumer-lib";
 
 const packIndex = process.argv.indexOf("--pack-dir");
 const packDir =
@@ -68,6 +72,10 @@ try {
         dependencies: [archive, ...peers],
         linker: "isolated",
       });
+      // Core exercises the complete surface, including its Yjs room. Every
+      // other package must install and type-check without the room peers.
+      if (pkg.name !== "@stll/folio-core")
+        await assertStandaloneInstall(consumer);
       // Keep package resolution isolated even if Bun's global config chooses hoisting.
       // No repository tool/runtime packages are added to the consumer.
       const entries = publicEntries({

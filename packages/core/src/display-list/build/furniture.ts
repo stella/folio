@@ -119,12 +119,41 @@ const suppliesWatermark = (furniture: PageFurnitureInputs): boolean =>
   furniture.watermark !== undefined ||
   furniture.watermarkByHeaderRId !== undefined;
 
+/** What a field reads of the page it is painted on. */
+export type PageFieldContext = Pick<
+  BuildContext,
+  "pageNumber" | "totalPages" | "runningStyle"
+>;
+
+/**
+ * A page's authored number, the page count and the running headings, as every
+ * field on the page reads them. Exported for the PDF audit, which expects of
+ * each field what it resolves to here.
+ */
+export const fieldContextForPage = (
+  page: Page,
+  totalPages: number,
+  furniture: Pick<PageFurnitureInputs, "runningStyleReferences">,
+): PageFieldContext => ({
+  pageNumber: page.logicalNumber,
+  totalPages,
+  ...(furniture.runningStyleReferences === undefined
+    ? {}
+    : {
+        runningStyle: {
+          page: page.number,
+          references: furniture.runningStyleReferences,
+        },
+      }),
+});
+
 /**
  * The header, footer and watermark this page paints, chosen by the painter's
  * own rule (`w:titlePg` first-page swap, `w:evenAndOddHeaders`, section-scoped
- * parts) rather than by a second implementation of it.
+ * parts) rather than by a second implementation of it. Exported for the PDF
+ * audit, which expects on each page what this selects.
  */
-const selectForPage = (
+export const selectForPage = (
   page: Page,
   furniture: PageFurnitureInputs,
 ): RenderPageOptions => {
@@ -185,11 +214,12 @@ const reportMissingStories = (
     return;
   }
   if (!suppliesHeaderFooter(furniture)) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.headerFooterContent,
-      context.pageIndex,
-      "the page names header and footer parts, but no story content was supplied to the builder",
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
+      pageIndex: context.pageIndex,
+      detail:
+        "the page names header and footer parts, but no story content was supplied to the builder",
+    });
     return;
   }
   // Only a part the page actually *selects* can be missing. A page that names
@@ -212,18 +242,20 @@ const reportMissingStories = (
     !headerCarriedAWatermark &&
     selected.headerContent === undefined
   ) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.headerFooterContent,
-      context.pageIndex,
-      "the header part this page selects was not among the supplied stories",
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
+      pageIndex: context.pageIndex,
+      detail:
+        "the header part this page selects was not among the supplied stories",
+    });
   }
   if (namesFooter && selected.footerContent === undefined) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.headerFooterContent,
-      context.pageIndex,
-      "the footer part this page selects was not among the supplied stories",
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
+      pageIndex: context.pageIndex,
+      detail:
+        "the footer part this page selects was not among the supplied stories",
+    });
   }
 };
 

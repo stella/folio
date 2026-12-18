@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -142,7 +143,7 @@ const mixedItemArbitrary = fc.record({
   level: fc.integer({ min: 0, max: 8 }),
   marker: markerArbitrary,
 });
-type MixedItem = fc.ArbitraryValue<typeof mixedItemArbitrary>;
+type MixedItem = ArbitraryValue<typeof mixedItemArbitrary>;
 
 const markdownParagraphKinds = (markdown: string) => {
   const imported = fromMarkdown(markdown);
@@ -189,11 +190,14 @@ const verifyMixedKinds = (items: MixedItem[]): void => {
 };
 
 const mixedExamples: MixedItem[][] = Array.from({ length: 9 }, (_, level) =>
-  ["a.", "i)", "1.2.", "=", "---"].flatMap((marker) => {
-    const ancestors = Array.from({ length: level + 1 }, (_ancestor, depth) => ({
-      level: depth,
-      marker: depth % 2 === 0 ? "-" : "1.",
-    }));
+  (["a.", "i)", "1.2.", "=", "---"] as const).flatMap((marker) => {
+    const ancestors = Array.from(
+      { length: level + 1 },
+      (_ancestor, depth): MixedItem => ({
+        level: depth,
+        marker: depth % 2 === 0 ? "-" : "1.",
+      }),
+    );
     const custom = { level, marker };
     return [
       [...ancestors, custom, ...ancestors],

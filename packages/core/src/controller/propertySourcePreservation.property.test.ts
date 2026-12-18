@@ -16,7 +16,9 @@ import { EditorState } from "prosemirror-state";
 import {
   documentStories,
   findStoryBody,
+  OP_STORIES,
   type OpStory,
+  withParagraphCopies,
 } from "@stll/docx-core/ops";
 
 import { checkCoverageSample } from "../../../../test/property-coverage";
@@ -28,6 +30,7 @@ import { changedWindow } from "../canonical/canonicalSeedContent";
 import { createCanonicalSession } from "../canonical/canonicalSession";
 import {
   ownedSourceCopies,
+  preserveOwnedSources,
   preservePropertySources,
   preservePropertySourcesWholeStories,
 } from "../canonical/propertySourcePreservation";
@@ -179,6 +182,23 @@ describe("carrying paragraph source captures over an edit", () => {
                 ) as unknown,
               ]),
             );
+            const owned = preserveOwnedSources({ owners, previous, target });
+            const all = withParagraphCopies({
+              document: target,
+              story: OP_STORIES.MAIN,
+              copies: fromAll,
+            });
+            expect(outcomeOf(owned.document, target)).toEqual(
+              outcomeOf(all, target),
+            );
+            const expected = changedWindow(
+              previous.package.document.content,
+              owned.document.package.document.content,
+            ).added;
+            expect(owned.remembered).toHaveLength(expected.length);
+            for (const [index, block] of expected.entries()) {
+              expect(owned.remembered[index]).toBe(block);
+            }
             counts.compared += 1;
           }
         },

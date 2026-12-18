@@ -9,6 +9,7 @@ import {
   validateDocumentBatch,
 } from "@stll/docx-core/ops";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
   assertProperty,
@@ -1009,7 +1010,7 @@ const hiddenArbitrary = fc.record({
   broken: fc.boolean(),
   text: fc.string({ maxLength: 12 }),
 });
-type Hidden = typeof hiddenArbitrary extends fc.Arbitrary<infer T> ? T : never;
+type Hidden = ArbitraryValue<typeof hiddenArbitrary>;
 
 const hiddenMarkup = ({
   author,
