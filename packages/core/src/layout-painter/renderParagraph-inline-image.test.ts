@@ -173,6 +173,26 @@ describe("renderLine inline image handling", () => {
     expect(imageEl?.style.aspectRatio).toBe("200 / 159");
   });
 
+  test("keeps the picture at the top when the line reserves trailing space", () => {
+    const block: ParagraphBlock = {
+      kind: "paragraph",
+      id: "image-spacing",
+      runs: [{ kind: "image", src: "inline.png", width: 80, height: 120 }],
+    };
+    const line: MeasuredLine = {
+      fromRun: 0,
+      fromChar: 0,
+      toRun: 0,
+      toChar: 1,
+      width: 80,
+      ascent: 120,
+      descent: 12,
+      lineHeight: 132,
+    };
+    const element = renderLine(block, line, undefined, fakeDocument);
+    expect(element.style.alignItems).toBe("flex-start");
+  });
+
   // The plain inline image fits to its container's content width while keeping
   // the run's aspect ratio: width is pinned but `max-width: 100%` + `aspect-ratio`
   // let a wide image scale down inside a narrow column/cell instead of squashing

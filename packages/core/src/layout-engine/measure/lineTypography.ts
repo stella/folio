@@ -156,6 +156,39 @@ export function calculateTypographyMetrics(
   return { ascent, descent, lineHeight };
 }
 
+type AutomaticExtraLineSpacingOptions = {
+  fontSize: number;
+  spacing: ParagraphSpacing | undefined;
+  metrics?: FontMetrics | null;
+};
+
+/**
+ * Extra vertical spacing added by automatic (`auto`/multiplier) line spacing
+ * beyond single-line height (`1.0x`), in pixels.
+ *
+ * Fixed spacing rules (`exact`, `atLeast`, pixel `lineUnit`), unspecified
+ * spacing, and multipliers at or below single spacing contribute `0`.
+ */
+export function automaticExtraLineSpacing({
+  fontSize,
+  spacing,
+  metrics,
+}: AutomaticExtraLineSpacingOptions): number {
+  if (
+    spacing?.line === undefined ||
+    !Number.isFinite(spacing.line) ||
+    spacing.lineUnit !== "multiplier" ||
+    spacing.lineRule === "exact" ||
+    spacing.lineRule === "atLeast" ||
+    spacing.line <= DEFAULT_LINE_HEIGHT_MULTIPLIER
+  ) {
+    return 0;
+  }
+  const ratio = metrics?.singleLineRatio ?? DEFAULT_SINGLE_LINE_RATIO;
+  const singleLineBase = ptToPx(fontSize) * ratio;
+  return singleLineBase * (spacing.line - DEFAULT_LINE_HEIGHT_MULTIPLIER);
+}
+
 /**
  * The room a run of this size takes above and below the baseline in a
  * single-spaced line: the font's single-line height split in the
