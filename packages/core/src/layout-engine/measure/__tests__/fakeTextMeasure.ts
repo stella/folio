@@ -4,7 +4,6 @@ import {
   resetCanvasContext,
 } from "../measureContainer";
 import { getMeasureProvider, setMeasureProvider } from "../measureProvider";
-import { requireTestMeasureProvider } from "./testMeasureProvider";
 
 /** Width contribution of a single character, given the active canvas font. */
 export type FakeCharWidth = (
@@ -60,7 +59,6 @@ export function withFakeTextMeasure(
   runTest: (getMeasureCount: () => number) => void,
   options: FakeTextMeasureOptions = {},
 ): void {
-  requireTestMeasureProvider();
   const charWidth = options.charWidth ?? uppercaseAwareCharWidth;
   const originalDocument = globalThis.document;
   const originalMeasureProvider = getMeasureProvider();

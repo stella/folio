@@ -1,27 +1,26 @@
 import { panic } from "better-result";
+/**
+ * Preload-only: imports `bun:test`, so only the test preload and bun test
+ * suites may import it (`scripts/test-measure-preload-imports.test.ts`).
+ */
 import { afterEach } from "bun:test";
 
-import { clearAllCaches } from "../cache";
-import {
-  canvasMeasureProvider,
-  installCanvasMeasureProvider,
-} from "../measureContainer";
+import { canvasMeasureProvider } from "../measureContainer";
 import type { MeasureProvider } from "../measureProvider";
+import { resetTestMeasureState } from "./testMeasureState";
 
 let installedByPreload = false;
 
 /**
- * Called once, by `test/installMeasureProvider.preload.ts`. The provider and
- * the measure caches are process-wide, so every test starts from the canvas
- * provider and empty caches whatever the test before it installed or measured.
+ * Called once, by `test/installMeasureProvider.preload.ts`. The provider, the
+ * canvas context and the measure caches are process-wide, so every test starts
+ * from the state `resetTestMeasureState` gives, whatever the test before it
+ * installed, stubbed or measured.
  */
 export const installTestMeasureProvider = (): void => {
-  installCanvasMeasureProvider();
+  resetTestMeasureState();
   installedByPreload = true;
-  afterEach(() => {
-    installCanvasMeasureProvider();
-    clearAllCaches();
-  });
+  afterEach(resetTestMeasureState);
 };
 
 /**

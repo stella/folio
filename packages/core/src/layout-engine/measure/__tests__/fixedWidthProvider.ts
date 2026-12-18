@@ -1,6 +1,6 @@
 import { ptToPx } from "../measureHelpers";
 import { setMeasureProvider } from "../measureProvider";
-import { requireTestMeasureProvider } from "./testMeasureProvider";
+import { requireTestMeasureProvider } from "./testMeasurePreload";
 
 /** Every glyph is half an em wide; enough to paginate, cheap to reason about. */
 const FIXED_ADVANCE_RATIO = 0.5;

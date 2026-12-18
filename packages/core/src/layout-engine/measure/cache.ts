@@ -660,6 +660,13 @@ export function labelMeasureCachesFontSet(fontSet: string): void {
   cachedFontSet = fontSet;
 }
 
+/** Restores every cache's capacity to its default, as a fresh process has it. */
+export function restoreDefaultCacheSizes(): void {
+  setTextCacheSize(DEFAULT_TEXT_CACHE_SIZE);
+  setFontCacheSize(DEFAULT_FONT_CACHE_SIZE);
+  setParagraphCacheSize(DEFAULT_PARAGRAPH_CACHE_SIZE);
+}
+
 /**
  * Get total size of all caches
  */

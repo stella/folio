@@ -10,6 +10,6 @@
  * spec in @stll/folio-core, @stll/folio-react and @stll/folio-editor-web.
  */
 
-import { installTestMeasureProvider } from "../packages/core/src/layout-engine/measure/__tests__/testMeasureProvider";
+import { installTestMeasureProvider } from "../packages/core/src/layout-engine/measure/__tests__/testMeasurePreload";
 
 installTestMeasureProvider();
