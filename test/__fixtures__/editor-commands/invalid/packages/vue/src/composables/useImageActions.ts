@@ -1,0 +1,7 @@
+export function handleImageTransform() {
+  const tr = view.state.tr.setNodeMarkup(position, undefined, {
+    ...node.attrs,
+    transform,
+  });
+  view.dispatch(tr);
+}

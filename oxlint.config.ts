@@ -65,7 +65,7 @@ export default library({
   rules: {
     "folio-editor-commands/command-owner-boundary": "error",
     "folio-editor-commands/run-formatting-lock-boundary": "error",
-    "folio-editor-commands/table-resize-owner": "error",
+    "folio-editor-commands/node-markup-owner": "error",
     "folio-canonical-load/evaluation-owner": "error",
     "folio-deletion-marks/preserve-pending-deletions": "error",
     "folio-held-block-ids/reread-after-resolution": "error",

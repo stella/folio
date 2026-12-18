@@ -49,8 +49,8 @@ test("editor command owner lint covers adapter dispatch and owner registration",
   ).toBe(0);
 });
 
-test("table resize commits remain owned by core across adapters", () => {
-  const marker = "folio-editor-commands(table-resize-owner)";
+test("adapters change node attrs only through core owners", () => {
+  const marker = "folio-editor-commands(node-markup-owner)";
   expect(
     lintFixture(
       "invalid/packages/react/src/paged-editor/PagedEditor.tsx",
@@ -60,6 +60,12 @@ test("table resize commits remain owned by core across adapters", () => {
   expect(
     lintFixture(
       "invalid/packages/vue/src/composables/useTableResize.ts",
+      marker,
+    ),
+  ).toBe(1);
+  expect(
+    lintFixture(
+      "invalid/packages/vue/src/composables/useImageActions.ts",
       marker,
     ),
   ).toBe(1);
