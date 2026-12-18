@@ -198,13 +198,10 @@ describe("Folio find and replace", () => {
       container.setAttribute("data-folio-scroll", "");
       Object.defineProperty(container, "clientHeight", { value: 300 });
       container.getBoundingClientRect = () => new DOMRect(0, 100, 800, 300);
-      const paragraphs = [
-        document.createElement("p"),
-        document.createElement("p"),
-      ];
+      const second = document.createElement("p");
+      const paragraphs = [document.createElement("p"), second];
       for (const paragraph of paragraphs)
         paragraph.className = "layout-paragraph";
-      const second = paragraphs[1];
       if (lookup === "generated-block-id")
         second.dataset["blockId"] = "block-2";
       second.getBoundingClientRect = () => new DOMRect(0, 700, 400, 40);
