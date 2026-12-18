@@ -628,6 +628,75 @@ test("embedded records refuse undeclared fields, unknown kinds and malformed ids
     expect(validateDocumentBatch(withOp(withCell(content))).isErr()).toBe(true);
 });
 
+test("a drawing record decodes only as one of the model's drawings", () => {
+  const table = envelopes().find(({ op }) => op.type === "insertTable")?.op;
+  if (table?.type !== "insertTable") throw new Error("Table fixture missing.");
+  const row = table.table.rows.at(0);
+  const cell = row?.cells.at(0);
+  if (row === undefined || cell === undefined)
+    throw new Error("Table fixture has no cell.");
+  const decodes = (drawing: object) =>
+    validateDocumentBatch(
+      withOp({
+        ...table,
+        table: {
+          ...table.table,
+          rows: [
+            {
+              ...row,
+              cells: [
+                {
+                  ...cell,
+                  content: [
+                    {
+                      type: "paragraph",
+                      paraId: "0000ABCD",
+                      content: [
+                        {
+                          type: "run",
+                          content: [{ type: "drawing", image: {}, ...drawing }],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    ).isOk();
+  const lifted = [{ path: [0, 1], text: "fingerprint" }];
+  const preview = {
+    rawXml: "<w:drawing/>",
+    rawImageFingerprint: "{}",
+    rawXmlMode: "previewOnly",
+  };
+  const preserved = { rawXml: "<w:drawing/>", rawXmlMode: "preserveOnly" };
+  for (const drawing of [
+    {},
+    { rawXml: "<w:drawing/>", rawImageFingerprint: "{}" },
+    preserved,
+    preview,
+    { ...preview, liftedTextBoxes: lifted },
+  ])
+    expect(decodes(drawing)).toBe(true);
+  for (const drawing of [
+    { liftedTextBoxes: lifted },
+    { ...preserved, liftedTextBoxes: lifted },
+    { ...preserved, rawImageFingerprint: "{}" },
+    { rawXmlMode: "preserveOnly" },
+    { ...preview, rawImageFingerprint: undefined },
+    { ...preview, rawXmlMode: "editable" },
+    { ...preview, liftedTextBoxes: [] },
+    { ...preview, liftedTextBoxes: [{ path: ["0"], text: "fingerprint" }] },
+    { ...preview, liftedTextBoxes: [{ path: [], text: "x" }] },
+    { ...preview, liftedTextBoxes: [{ path: [0] }] },
+    { ...preview, liftedTextBoxes: [{ path: [0], text: "x", extra: 1 }] },
+  ])
+    expect(decodes(drawing)).toBe(false);
+});
+
 test("table-side and list-start insertion effects are validated by boundary variant without rewriting schema14", () => {
   expect(tableBoundarySequencedFixtures).toHaveLength(6);
   for (const sample of tableBoundarySequencedFixtures) {

@@ -50,6 +50,7 @@ import { joinBookmarkRangesAcrossParagraphs } from "../../docx/bookmarkRangeJoin
 import { joinCommentRangesAcrossParagraphs } from "../../docx/commentRangeJoin";
 import { completeCommentReferences } from "../../docx/commentReferenceCompletion";
 import { buildSections } from "../../docx/documentParser";
+import { copyLiftedTextBoxes } from "../../docx/drawingGroupChildren";
 import { normalizeFoldedListNumbers } from "../../docx/foldedListNumberFields";
 import { getDocumentSourceStyles } from "../../docx/headerFooterVerbatim";
 import {
@@ -6161,6 +6162,11 @@ const drawingFromImageAttrs = (
             ? EDITED_PREVIEW_FINGERPRINT
             : imageRawXmlFingerprint(image),
         rawXmlMode: DRAWING_RAW_XML_MODES.PREVIEW_ONLY,
+        ...(attrs._docxLiftedTextBoxes === undefined
+          ? {}
+          : {
+              liftedTextBoxes: copyLiftedTextBoxes(attrs._docxLiftedTextBoxes),
+            }),
       };
     default:
       return mode satisfies never;
@@ -7492,7 +7498,7 @@ function convertPMTextBox(
   if (attrs._docxGroupChild) {
     shape.groupChild = {
       path: [...attrs._docxGroupChild.path],
-      group: attrs._docxGroupChild.group,
+      text: attrs._docxGroupChild.text,
       content: attrs._docxGroupChild.content,
     };
   }

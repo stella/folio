@@ -1,8 +1,11 @@
+import { DRAWING_RAW_XML_MODES } from "@stll/docx-core/model";
+
 import type {
   Hyperlink,
   Image,
   ImagePosition,
   InlineSdt,
+  LiftedGroupTextBox,
   MediaFile,
   Paragraph,
   ParagraphContent,
@@ -17,8 +20,8 @@ import type {
 import type { DeepReadonly } from "../types/documentModel";
 import { pixelsToEmu } from "../utils/units";
 import {
+  groupTextBoxText,
   groupTextContentFingerprint,
-  groupXmlFingerprint,
 } from "./drawingGroupChildren";
 import type { GroupTextBoxFrame } from "./drawingGroupChildren";
 import { groupPreviewTextBoxes } from "./groupDrawingParser";
@@ -386,7 +389,12 @@ const liftGroupTextBoxesInRun = (
   const lifted: Run["content"] = [];
   for (const item of run.content) {
     lifted.push(item);
-    if (item.type !== "drawing" || item.rawXml === undefined) {
+    // Only a group the preview draws lifts text boxes out: one kept as it
+    // was read draws them itself.
+    if (
+      item.type !== "drawing" ||
+      item.rawXmlMode !== DRAWING_RAW_XML_MODES.PREVIEW_ONLY
+    ) {
       continue;
     }
     const frames = groupPreviewTextBoxes(item.image);
@@ -394,13 +402,19 @@ const liftGroupTextBoxesInRun = (
       continue;
     }
     liftedGroupPreviews.add(item.image);
-    const group = groupXmlFingerprint(item.rawXml);
+    const liftedTextBoxes: LiftedGroupTextBox[] = [];
     for (const frame of frames) {
-      const shape = groupTextBoxShape(item.image, frame, group, parsers);
-      if (shape) {
+      const shape = groupTextBoxShape(item.image, frame, parsers);
+      if (shape?.groupChild) {
         lifted.push({ type: "shape", shape });
+        liftedTextBoxes.push({
+          path: shape.groupChild.path,
+          text: shape.groupChild.text,
+        });
       }
     }
+    const [first, ...rest] = liftedTextBoxes;
+    if (first !== undefined) item.liftedTextBoxes = [first, ...rest];
   }
   run.content = lifted;
 };
@@ -408,7 +422,6 @@ const liftGroupTextBoxesInRun = (
 const groupTextBoxShape = (
   groupImage: Image,
   frame: GroupTextBoxFrame,
-  group: string,
   {
     styles,
     theme,
@@ -434,11 +447,12 @@ const groupTextBoxShape = (
     height: Math.round(frame.height),
   };
   const textBox = parseTextBoxFromShape(frame.wsp, size);
+  const txbxContent = findChildByLocalName(
+    findChildByLocalName(frame.wsp, "txbx"),
+    "txbxContent",
+  );
   const content = parseTextBoxContent(
-    findChildByLocalName(
-      findChildByLocalName(frame.wsp, "txbx"),
-      "txbxContent",
-    ),
+    txbxContent,
     parseParagraph,
     parseTable,
     styles,
@@ -494,7 +508,7 @@ const groupTextBoxShape = (
     },
     groupChild: {
       path: frame.path,
-      group,
+      text: groupTextBoxText(frame.wsp),
       content: groupTextContentFingerprint(content),
     },
   };
