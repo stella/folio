@@ -377,13 +377,15 @@ export function measureTableBlock(
   }
 
   const cellGrid = buildTableCellGrid(tableBlock.rows, columnWidths.length);
-  columnWidths = expandAutoFitColumns({
+  const fit = expandAutoFitColumns({
+    availableWidth: contentWidth,
     table: tableBlock,
     grid: cellGrid,
     columnWidths,
     measureContentWidth: (options) =>
       measureTableCellContentWidth({ ...options, fieldValues }),
   });
+  columnWidths = fit.widths;
   // Cell content is laid out with the effective spacing of each paragraph
   // (contextual spacing, §17.3.1.9, and automatic list spacing suppress the
   // space between neighbours). The cell height must stack the same spacing,
@@ -451,6 +453,18 @@ export function measureTableBlock(
               cellBlock.kind === "table"
                 ? (spacingBlocks?.[blockIdx] ?? cellBlock)
                 : cellBlock;
+            // The normal paragraph cache assumes a tolerant line edge.
+            // A column fitted below its unwrapped width must actually wrap.
+            if (
+              fit.mode === "intrinsic" &&
+              !keepSingleLine &&
+              block.kind === "paragraph"
+            ) {
+              return measureParagraph(block, measureWidth, {
+                widthMode: "intrinsic-cell",
+                ...(fieldValues === undefined ? {} : { fieldValues }),
+              });
+            }
             return measureBlock(
               block,
               expandedAutoWidth && block.kind !== "paragraph"

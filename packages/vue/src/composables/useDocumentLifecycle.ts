@@ -1,6 +1,6 @@
 /**
  * Document-load lifecycle — bridges the `documentBuffer` / `document`
- * props to `useFileIO`'s `loadDocumentBuffer` / `loadDocument` helpers,
+ * props to the editor's `loadDocumentBuffer` / `loadDocument` helpers,
  * resetting `sidebarAutoOpenedRef` on every swap so a freshly-loaded
  * doc gets the auto-open treatment. Also handles first-mount load.
  */

@@ -3,8 +3,8 @@
 
   Right-click menu shown on a rendered image. Mirrors the standard image
   layout menu: the six wrap-mode options at the top, highlighted to indicate
-  the current wrap type. Selecting one dispatches the core
-  `setImageWrapType` PM command via the host.
+  the current wrap type. Selecting one runs the core `applyImageWrapType`
+  via the host.
 
   The Vue port keeps the click-to-pick path complete and matches the visual
   style of the React version. Keyboard navigation (arrow keys / Enter) is

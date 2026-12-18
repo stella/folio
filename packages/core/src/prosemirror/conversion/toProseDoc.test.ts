@@ -189,7 +189,7 @@ describe("toProseDoc", () => {
         "data-docx-symbol-font": "Wingdings",
         style: 'font-family: "Wingdings", sans-serif;',
       },
-      "\u25CB",
+      "\u25FB",
     ]);
 
     const paragraph = toFlowBlocks(pmDoc).at(0);
@@ -198,7 +198,7 @@ describe("toProseDoc", () => {
       return;
     }
     expect(paragraph.runs).toMatchObject([
-      { kind: "text", text: "\u25CB", fontFamily: "Wingdings" },
+      { kind: "text", text: "\u25FB", fontFamily: "Wingdings" },
     ]);
 
     const rebuilt = fromProseDoc(pmDoc, document, {

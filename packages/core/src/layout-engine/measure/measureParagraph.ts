@@ -111,6 +111,7 @@ import {
   defaultTabStopPastLineEnd,
   hasFollowingTabOnLine,
   hasPriorTabOnLine,
+  leadingSpaceWidthAfterTab,
   measureDecimalPrefixWidthAfterTab,
   measureInlineWidthAfterTab,
 } from "./paragraphTabs";
@@ -157,8 +158,8 @@ export type MeasureParagraphOptions = {
   fieldValues?: FieldTextValues;
   /** Header/footer tabs may be authored in the page margin, beyond body width. */
   allowEndTabOverflow?: boolean;
-  /** Preserve whole unbreakable segments when probing a table's minimum width. */
-  widthMode?: "minimum-content";
+  /** Preserve unbreakable segments during sizing or respect the resulting cell edge during wrapping. */
+  widthMode?: "minimum-content" | "intrinsic-cell";
 };
 
 /**
@@ -205,6 +206,8 @@ function measureParagraphLines(
   const attrs = block.attrs;
   const spacing = attrs?.spacing;
   const minimumContent = options?.widthMode === "minimum-content";
+  const ordinaryTolerance =
+    options?.widthMode === "intrinsic-cell" ? 0 : WIDTH_TOLERANCE;
   const isJustifiedParagraph = attrs?.alignment === "justify";
   const justificationProfile: JustificationProfile = {
     hasTabRuns: isJustifiedParagraph && runs.some(isTabRun),
@@ -897,7 +900,6 @@ function measureParagraphLines(
 
     if (isTabRun(run)) {
       const style = runToFontStyle(run);
-      updateMaxTabFont(style);
 
       const followingWidth = measureInlineWidthAfterTab(
         runs,
@@ -973,6 +975,28 @@ function measureParagraphLines(
           lineRightEdgeX,
         )
       ) {
+        // When preserved padding already spans the continuation stop,
+        // repeating the tab can push an otherwise fitting word off the line.
+        const continuation = calculateTabWidth(indentLeft, tabContext, {
+          followingWidth,
+        });
+        if (
+          !continuation.explicit &&
+          !floatingZones?.length &&
+          followingWidth <= bodyContentWidth + WIDTH_TOLERANCE &&
+          followingWidth + continuation.width >
+            bodyContentWidth + WIDTH_TOLERANCE &&
+          leadingSpaceWidthAfterTab(runs, runIndex) >= continuation.width
+        ) {
+          updateMaxTabFont(style);
+          currentLine.trailingWhitespaceWidth = 0;
+          currentLine.hangingPunctuationWidth = 0;
+          currentLine.regularSpaceWidth = 0;
+          currentLine.toRun = runIndex;
+          currentLine.toChar = 1;
+          startNewLine(runIndex + 1, 0);
+          continue;
+        }
         // A tab whose next default stop lies past the line end moves to the
         // next line, where it advances again from that line's start, even
         // with nothing after it.
@@ -1018,9 +1042,9 @@ function measureParagraphLines(
           runIndex--;
           continue;
         }
-        updateMaxTabFont(style);
       }
 
+      updateMaxTabFont(style);
       currentLine.width += tabWidth;
       currentLine.trailingWhitespaceWidth = 0;
       currentLine.hangingPunctuationWidth = 0;
@@ -1329,7 +1353,7 @@ function measureParagraphLines(
                 innerSpaceWidth: 0,
               },
             )
-          : WIDTH_TOLERANCE;
+          : ordinaryTolerance;
 
         const automaticHyphenation =
           effectiveLineBreakPolicy.automaticHyphenation;

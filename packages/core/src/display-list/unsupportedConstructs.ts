@@ -34,7 +34,7 @@ export const UNSUPPORTED_CONSTRUCT = {
   footnoteContent: "footnoteContent",
   /** Header and footer stories, which the layout does not carry. */
   headerFooterContent: "headerFooterContent",
-  /** `a:bodyPr` middle/bottom anchoring inside a text box. */
+  /** `a:bodyPr` vertical anchoring modes not painted inside a text box (distributed/justified). */
   textBoxVerticalAlign: "textBoxVerticalAlign",
   /** A text box's `a:gradFill`: the primitives carry no gradient. */
   textBoxGradientFill: "textBoxGradientFill",

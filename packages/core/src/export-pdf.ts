@@ -28,6 +28,7 @@ import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
 import { survivingComments } from "@stll/docx-core/ops";
 
+import type { CellTextMode } from "./display-list/build/buildContext";
 import { buildDisplayList } from "./display-list/build/buildDisplayList";
 import { displayCommentsFrom } from "./display-list/build/commentAnnotations";
 import { readVectorPicture } from "./display-list/build/vectorPicture";
@@ -175,12 +176,19 @@ export const buildDocxDisplayList = (
   input: DocxInput,
   options: BuildDocxDisplayListOptions,
 ): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> =>
+  buildForTarget(input, options, "interactive");
+
+const buildForTarget = (
+  input: DocxInput,
+  options: BuildDocxDisplayListOptions,
+  cellTextMode: CellTextMode,
+): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> =>
   runExclusively(async () => {
     // A caller that also has an editor open must get its canvas backend back
     // on every exit path, including a throw.
     const callerProvider = getMeasureProvider();
     try {
-      return await buildWithHeadlessProvider(input, options);
+      return await buildWithHeadlessProvider(input, cellTextMode, options);
     } finally {
       setMeasureProvider(callerProvider);
     }
@@ -203,11 +211,15 @@ export const exportDocxToPdf = async (
       }),
     );
   }
-  const built = await buildDocxDisplayList(input, {
-    fonts: options.fonts,
-    clock: clock.value,
-    ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
-  });
+  const built = await buildForTarget(
+    input,
+    {
+      fonts: options.fonts,
+      clock: clock.value,
+      ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
+    },
+    "print",
+  );
   if (built.isErr()) return Result.err(built.error);
   const list =
     options.pages === undefined
@@ -280,6 +292,7 @@ export const writeDisplayListPdf = async (
 
 const buildWithHeadlessProvider = async (
   input: DocxInput,
+  cellTextMode: CellTextMode,
   options: BuildDocxDisplayListOptions,
 ): Promise<Result<BuildDocxDisplayListResult, ExportPdfError>> => {
   const headless = installHeadlessMeasureProvider(options.fonts);
@@ -299,7 +312,9 @@ const buildWithHeadlessProvider = async (
 
   const tiffPixelBudget = { remainingPixels: MAX_PDF_DOCUMENT_PNG_PIXELS };
   const list = buildDisplayList({
+    cellTextMode,
     splitRowText: "visible",
+    splitFootnoteText: "visible",
     layout: laidOut.value.layout,
     blockLookup: laidOut.value.blockLookup,
     // Without these the producer must assume every render-option construct

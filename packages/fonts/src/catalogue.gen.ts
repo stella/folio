@@ -96,7 +96,7 @@ export const FAMILIES: readonly FolioFontFamily[] = [
     license: "OFL-1.1",
     fontsourceVersion: "5.3.1",
     role: "text",
-    substitutes: "Montserrat",
+    substitutes: "Montserrat and Verdana",
     source: "https://github.com/JulietaUla/Montserrat",
   },
   {
