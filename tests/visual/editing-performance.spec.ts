@@ -126,7 +126,7 @@ test("typing in a large document does not remeasure every block during the burst
   const downstreamPmStartBefore = await readFirstPmStartOnRenderedPage(page, 1);
 
   await clickFirstParagraph(page);
-  await typeBurstOnPausedClock(page, TYPING_TEXT);
+  await typeBurstOnPausedClock(page, TYPING_TEXT, docTextLengthBefore);
   await waitForTypedEditSettled({
     browserPage: page,
     expectedDocTextLength: docTextLengthBefore + TYPING_TEXT.length,
@@ -216,7 +216,7 @@ test("incremental layout after editing stays stable and matches a fresh full rel
   const downstreamPmStartBefore = await readFirstPmStartOnRenderedPage(page, 1);
 
   await clickFirstParagraph(page);
-  await typeBurstOnPausedClock(page, TYPING_TEXT);
+  await typeBurstOnPausedClock(page, TYPING_TEXT, docTextLengthBefore);
   await waitForTypedEditSettled({
     browserPage: page,
     expectedDocTextLength: docTextLengthBefore + TYPING_TEXT.length,
@@ -586,14 +586,23 @@ async function waitForTypedEditSettled({
 async function typeBurstOnPausedClock(
   browserPage: Page,
   text: string,
+  initialLength: number,
 ): Promise<void> {
   const pageNow = await browserPage.evaluate(() => Date.now());
   await browserPage.clock.pauseAt(pageNow + CLOCK_PAUSE_LEAD_MS);
   // The jump to the pause point fires pending timers; their work is not the burst's.
-  await resetLayoutMeasurementStats(browserPage);
-  await browserPage.keyboard.type(text);
-  await browserPage.clock.runFor(BURST_SETTLE_MS);
-  await browserPage.clock.resume();
+  try {
+    await resetLayoutMeasurementStats(browserPage);
+    let expectedLength = initialLength;
+    for (const key of text) {
+      await browserPage.keyboard.type(key);
+      expectedLength += key.length;
+      expect(await readLiveDocTextLength(browserPage)).toBe(expectedLength);
+    }
+    await browserPage.clock.runFor(BURST_SETTLE_MS);
+  } finally {
+    await browserPage.clock.resume();
+  }
 }
 
 async function flushAnimationFrames(browserPage: Page): Promise<void> {
