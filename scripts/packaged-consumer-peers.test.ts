@@ -17,6 +17,20 @@ test("the packed host explicitly installs every core singleton peer", () => {
   );
 });
 
+test("the standalone host omits only optional peers", () => {
+  const optional = new Set(
+    Object.entries(coreManifest.peerDependenciesMeta)
+      .filter(([, meta]) => meta.optional)
+      .map(([name]) => name),
+  );
+  expect(hostPeerInstallArgs("standalone").toSorted()).toEqual(
+    Object.entries(coreManifest.peerDependencies)
+      .filter(([name]) => !optional.has(name))
+      .map(([name, range]) => `${name}@${range}`)
+      .toSorted(),
+  );
+});
+
 test("clean-room consumers install the declared React and React DOM peer floor", () => {
   const dependencies = reactPeerInstallArgs();
   for (const peer of ["react", "react-dom"] as const) {
