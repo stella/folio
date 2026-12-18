@@ -15,7 +15,9 @@ import {
   getChildElements,
   getLocalName,
   getTextContent,
+  OOXML_NAMESPACE_SCOPE,
   parseNumericAttribute,
+  parseXml,
 } from "./xmlParser";
 import type { XmlElement } from "./xmlParser";
 
@@ -492,6 +494,46 @@ const hostsTextBoxes = (image: Image): boolean => {
   );
 };
 
+/** The text boxes of `group` the layout places itself, when drawn as `image`. */
+const hostedTextBoxes = (
+  group: XmlElement,
+  image: Image,
+): GroupTextBoxFrame[] => {
+  const { width, height } = image.size;
+  const root = effectiveRootTransform(group, width, height);
+  return hostsTextBoxes(image) &&
+    root.rotation === 0 &&
+    !root.flipH &&
+    !root.flipV
+    ? collectGroupTextBoxes(group, width, height)
+    : [];
+};
+
+/**
+ * The text boxes the paragraph parser lifts out of the group a captured
+ * `w:drawing` carries, read from the capture alone: a group drawing refuses
+ * edits to its image, so the capture still says what was read.
+ */
+export const liftedGroupTextBoxes = (
+  rawXml: string,
+): readonly GroupTextBoxFrame[] => {
+  // An alternate-content capture holds the group in the branch it was read
+  // from; a Fallback holds none.
+  for (const drawing of findAllDeep(
+    parseXml(rawXml, OOXML_NAMESPACE_SCOPE),
+    "w",
+    "drawing",
+  )) {
+    const group = groupElement(drawing);
+    if (!group) continue;
+    const image = parseImage(drawing, undefined, undefined);
+    return image && image.size.width > 0 && image.size.height > 0
+      ? hostedTextBoxes(group, image)
+      : [];
+  }
+  return [];
+};
+
 /** The text boxes each group preview leaves to the layout, keyed by the preview. */
 const hostedTextBoxFrames = new WeakMap<Image, readonly GroupTextBoxFrame[]>();
 
@@ -526,17 +568,7 @@ export const parseGroupDrawing = (
   if (!image || image.size.width <= 0 || image.size.height <= 0) {
     return null;
   }
-  const rootTransform = effectiveRootTransform(
-    group,
-    image.size.width,
-    image.size.height,
-  );
-  const rootTurnsChildren =
-    rootTransform.rotation !== 0 || rootTransform.flipH || rootTransform.flipV;
-  const hosted =
-    hostsTextBoxes(image) && !rootTurnsChildren
-      ? collectGroupTextBoxes(group, image.size.width, image.size.height)
-      : [];
+  const hosted = hostedTextBoxes(group, image);
   const svg = createSvg(
     group,
     image.size.width,

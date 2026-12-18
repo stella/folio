@@ -223,11 +223,9 @@ const DRAWING_GROUP = /<(?:[\w.-]+:)?wgp[\s/>]/u;
 
 /**
  * Identity of the text a group's `w:txbxContent` holds, read from its markup
- * alone: its text, tabs and breaks, and where each paragraph ends. A text box
- * lifted out of a group goes back only into a group holding this text at its
- * path, so it can never land in, or be lost to, a group it was not read from.
+ * alone: its text, tabs and breaks, and where each paragraph ends.
  */
-export const groupTextBoxTextFingerprint = (content: XmlElement): string => {
+const textBoxTextFingerprint = (content: XmlElement): string => {
   let text = "";
   const visit = (node: XmlElement, inText: boolean): void => {
     if (node.type === "text" || node.type === "cdata") {
@@ -243,6 +241,18 @@ export const groupTextBoxTextFingerprint = (content: XmlElement): string => {
   };
   visit(content, false);
   return fingerprint(text);
+};
+
+/**
+ * Identity of the text the group text box `wsp` holds. A text box lifted out
+ * of a group goes back only into a group holding this text at its path.
+ */
+export const groupTextBoxText = (wsp: XmlElement): string => {
+  const content = findChildByLocalName(
+    findChildByLocalName(wsp, "txbx"),
+    "txbxContent",
+  );
+  return content ? textBoxTextFingerprint(content) : "";
 };
 
 /** Identity of a text box's content, compared on save to tell an edit. */
@@ -295,20 +305,6 @@ const textBoxContentAt = (
 /** Whether a drawing's captured XML carries a DrawingML group. */
 export const carriesDrawingGroup = (rawXml: string): boolean =>
   DRAWING_GROUP.test(rawXml);
-
-/**
- * The fingerprint of the text the group a drawing's captured XML carries
- * holds at each text box path, or undefined where it holds no text box.
- */
-export const groupTextAt = (
-  rawXml: string,
-): ((path: readonly number[]) => string | undefined) => {
-  const group = findGroup(parseXml(rawXml));
-  return (path) => {
-    const content = group && textBoxContentAt(group, path);
-    return content && groupTextBoxTextFingerprint(content);
-  };
-};
 
 /**
  * The captured group XML with each edited text box's content replaced, or

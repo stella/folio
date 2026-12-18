@@ -2,7 +2,8 @@
  * A save puts each text box lifted out of a shape group back into the group
  * it was read from, or writes it as a text box of its own: whatever happened
  * to the groups and their text boxes around it, no text box's text is lost,
- * and none is written into a group that did not hold it.
+ * and none is written into a group that did not lift it, or that it does not
+ * stand behind, even where another group holds the same text.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
@@ -54,34 +55,53 @@ const parsedGroup = (xml: string): RunContent[] => {
   );
 };
 
+/** A tracked change a drawing or its text boxes can stand in, or none. */
+const REVISIONS = [
+  null,
+  { type: "insertion", id: 1 },
+  { type: "insertion", id: 2 },
+  { type: "deletion", id: 3 },
+  { type: "moveFrom", id: 4 },
+  { type: "moveTo", id: 5 },
+] as const;
+type Revision = (typeof REVISIONS)[number];
+
 type GroupCase = {
   aligned: boolean;
   /** The drawing deleted, its lifted text boxes left behind. */
   deleted: boolean;
-  /** Which tracked insertion holds the drawing and its text boxes. */
-  revisions: { drawing: number; boxes: number };
-  boxes: readonly { kept: boolean; edited: boolean }[];
+  /** Text between this group and what comes before it. */
+  separated: boolean;
+  /** The tracked change holding the drawing, and the one holding its text boxes. */
+  revisions: { drawing: Revision; boxes: Revision };
+  boxes: readonly { text: string; kept: boolean; edited: boolean }[];
 };
 
 const groupCase: fc.Arbitrary<GroupCase> = fc.record({
   aligned: fc.boolean(),
   deleted: fc.boolean(),
+  separated: fc.boolean(),
   revisions: fc.record({
-    drawing: fc.constantFrom(0, 1, 2),
-    boxes: fc.constantFrom(0, 1, 2),
+    drawing: fc.constantFrom(...REVISIONS),
+    boxes: fc.constantFrom(...REVISIONS),
   }),
-  boxes: fc.array(fc.record({ kept: fc.boolean(), edited: fc.boolean() }), {
-    minLength: 1,
-    maxLength: 3,
-  }),
+  // Texts repeat across groups and within one, and may be empty.
+  boxes: fc.array(
+    fc.record({
+      text: fc.constantFrom("", "a", "b"),
+      kept: fc.boolean(),
+      edited: fc.boolean(),
+    }),
+    { minLength: 1, maxLength: 3 },
+  ),
 });
 
-const within = (revision: number, run: Run): ParagraphContent =>
-  revision === 0
+const within = (revision: Revision, run: Run): ParagraphContent =>
+  revision === null
     ? run
     : {
-        type: "insertion",
-        info: { id: revision, author: "Reviewer" },
+        type: revision.type,
+        info: { id: revision.id, author: "Reviewer" },
         content: [run],
       };
 
@@ -98,16 +118,36 @@ const written = (xml: string): { groups: string[][]; boxes: string[] } => {
   const groups: string[][] = [];
   const boxes: string[] = [];
   for (const [drawing] of xml.matchAll(/<w:drawing>.*?<\/w:drawing>/gsu)) {
-    const texts = [
-      ...drawing.matchAll(/<wps:txbx>.*?<w:t[^>]*>([^<]*)<\/w:t>/gsu),
-    ].map(([, text]) => text ?? "");
+    const texts = [...drawing.matchAll(/<wps:txbx>(.*?)<\/wps:txbx>/gsu)].map(
+      ([, body = ""]) =>
+        [
+          ...body.matchAll(
+            /<w:(?:t|delText)(?:\s[^>]*)?>([^<]*)<\/w:(?:t|delText)>/gsu,
+          ),
+        ]
+          .map(([, text]) => text ?? "")
+          .join(""),
+    );
     if (drawing.includes("<wpg:wgp>")) groups.push(texts);
     else boxes.push(...texts);
   }
   return { groups, boxes: boxes.toSorted() };
 };
 
-test("a lifted text box goes back only into a group that held its text", () => {
+/**
+ * The group a text box was lifted out of stands right before it, past the
+ * other text boxes lifted out of it: the editor keeps them together.
+ */
+type Head = {
+  aligned: boolean;
+  revision: Revision;
+  texts: readonly string[];
+  shown: string[];
+  /** The first place a later text box can still go back into. */
+  next: number;
+};
+
+test("a lifted text box goes back only into the group it stands behind, which holds its text", () => {
   assertProperty(
     fc.property(
       fc.array(groupCase, { minLength: 1, maxLength: 3 }),
@@ -115,16 +155,39 @@ test("a lifted text box goes back only into a group that held its text", () => {
         const content: ParagraphContent[] = [];
         const groups: string[][] = [];
         const boxes: string[] = [];
+        let head: Head | undefined;
         for (const [index, group] of cases.entries()) {
-          const texts = group.boxes.map((_, box) => `g${index}b${box}`);
+          const texts = group.boxes.map(({ text }) => text);
           const [drawing, ...lifted] = parsedGroup(
             groupXml(index + 1, group.aligned ? ALIGNED : FLOATING, texts),
           );
           if (drawing === undefined) throw new TypeError("No drawing parsed.");
           // An aligned group keeps its text boxes, which nothing lifts out.
           expect(lifted).toHaveLength(group.aligned ? 0 : texts.length);
+          if (group.separated) {
+            content.push({
+              type: "run",
+              content: [{ type: "text", text: "between" }],
+            });
+            head = undefined;
+          }
+          if (!group.deleted) {
+            content.push(
+              within(group.revisions.drawing, {
+                type: "run",
+                content: [drawing],
+              }),
+            );
+            head = {
+              aligned: group.aligned,
+              revision: group.revisions.drawing,
+              texts,
+              shown: [...texts],
+              next: 0,
+            };
+            groups.push(head.shown);
+          }
           const kept: RunContent[] = [];
-          const shown = [...texts];
           for (const [box, shape] of lifted.entries()) {
             const { kept: stays, edited } = group.boxes[box] ?? {};
             if (!stays || shape.type !== "shape") continue;
@@ -143,22 +206,21 @@ test("a lifted text box goes back only into a group that held its text", () => {
                 ],
               };
             kept.push(shape);
-            // A text box goes back only beside its group, in its revision.
+            // A text box goes back into the group it stands behind, in its
+            // revision, where that group lifts one holding the text it was
+            // read from and no text box before it went back there or later.
+            // Left behind by its own group, it cannot be told from one of
+            // the group it then stands behind.
             if (
-              !group.deleted &&
-              group.revisions.drawing === group.revisions.boxes
-            )
-              shown[box] = textOf(shape);
-            else boxes.push(textOf(shape));
-          }
-          if (!group.deleted) {
-            content.push(
-              within(group.revisions.drawing, {
-                type: "run",
-                content: [drawing],
-              }),
-            );
-            groups.push(shown);
+              head !== undefined &&
+              !head.aligned &&
+              head.revision === group.revisions.boxes &&
+              box >= head.next &&
+              head.texts[box] === texts[box]
+            ) {
+              head.shown[box] = textOf(shape);
+              head.next = box + 1;
+            } else boxes.push(textOf(shape));
           }
           if (kept.length > 0)
             content.push(
@@ -173,8 +235,8 @@ test("a lifted text box goes back only into a group that held its text", () => {
       },
     ),
     {
-      numRuns: 200,
-      id: "a lifted text box goes back only into a group that held its text",
+      numRuns: 300,
+      id: "a lifted text box goes back only into the group it stands behind, which holds its text",
     },
   );
 });

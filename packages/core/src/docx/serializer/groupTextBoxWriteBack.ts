@@ -9,15 +9,19 @@
  * from, its content is written into that group's XML when it changed, and it
  * writes nothing itself.
  *
- * A text box goes back into the nearest group drawing before it in the same
- * revision whose markup still holds, at the text box's path, the text it was
- * read from, unless another text box already went back there. Any other text
- * box is written as the ordinary text box it now is: its text is never lost,
- * nor written into a group that did not hold it.
+ * A text box goes back only into the group drawing it stands behind, past
+ * the other text boxes lifted out of that group alone: the parser puts them
+ * there and the editor keeps them there. It goes back when it is in the
+ * drawing's revision, the group lifts a text box at its path that still holds
+ * the text it was read from, and no text box before it went back to that
+ * place or one after it. Any other text box is written as the ordinary text
+ * box it now is: its text is never lost, nor written into a group that did
+ * not hold it, nor into a group it does not stand behind.
  */
 
 import type {
   DrawingContent,
+  DrawingGroupChild,
   Hyperlink,
   InlineSdt,
   Paragraph,
@@ -30,11 +34,12 @@ import type {
 } from "../../types/document";
 import {
   carriesDrawingGroup,
-  groupTextAt,
+  groupTextBoxText,
   groupTextContentFingerprint,
   replaceGroupTextBoxContent,
 } from "../drawingGroupChildren";
 import type { GroupTextBoxEdit } from "../drawingGroupChildren";
+import { liftedGroupTextBoxes } from "../groupDrawingParser";
 
 type SerializeTextBody = (blocks: ShapeTextBody["content"]) => string;
 
@@ -43,10 +48,13 @@ type GroupDrawing = {
   rawXml: string;
   /** The tracked changes the drawing is in, outermost first. */
   revision: string;
-  /** Read from the markup once a text box might go back into the group. */
-  textAt?: (path: readonly number[]) => string | undefined;
-  /** The paths of the group's text boxes already matched to one lifted. */
-  claimed: Set<string>;
+  /**
+   * The paths of the text boxes the group lifts, in the order they were
+   * lifted, with the text each holds. Read once a text box might go back.
+   */
+  lifted?: readonly { path: string; text: string }[];
+  /** The first of `lifted` a later text box can still go back into. */
+  next: number;
 };
 
 /** Everything a run can sit in on the way down from a paragraph. */
@@ -56,40 +64,62 @@ type WalkedContent =
   | TrackedRunChange["content"][number]
   | Hyperlink["children"][number];
 
+type ForEachRunOptions = {
+  content: readonly WalkedContent[];
+  /** The tracked changes `content` is in, outermost first. */
+  revision: string;
+  onRun: (run: Run, revision: string) => void;
+};
+
 /**
  * Every run in document order, through the containers a text box is lifted
  * from, with the tracked changes it is in.
  */
-const forEachRun = (
-  content: readonly WalkedContent[],
-  revision: string,
-  onRun: (run: Run, revision: string) => void,
-): void => {
+const forEachRun = ({ content, revision, onRun }: ForEachRunOptions): void => {
   for (const item of content) {
     switch (item.type) {
       case "run":
         onRun(item, revision);
         break;
       case "hyperlink":
-        forEachRun(item.children, revision, onRun);
+        forEachRun({ content: item.children, revision, onRun });
         break;
       case "inlineSdt":
-        forEachRun(item.content, revision, onRun);
+        forEachRun({ content: item.content, revision, onRun });
         break;
       case "insertion":
       case "deletion":
       case "moveFrom":
       case "moveTo":
-        forEachRun(
-          item.content,
-          `${revision}/${item.type}:${item.info.id}`,
+        forEachRun({
+          content: item.content,
+          revision: `${revision}/${item.type}:${item.info.id}`,
           onRun,
-        );
+        });
         break;
       default:
         break;
     }
   }
+};
+
+/**
+ * Whether the text box `groupChild` describes goes back into `group`, which
+ * it stands behind; claims its place when it does.
+ */
+const takesBack = (
+  group: GroupDrawing,
+  { path, text }: DrawingGroupChild,
+): boolean => {
+  group.lifted ??= liftedGroupTextBoxes(group.rawXml).map((frame) => ({
+    path: frame.path.join("/"),
+    text: groupTextBoxText(frame.wsp),
+  }));
+  const pathKey = path.join("/");
+  const place = group.lifted.findIndex((lifted) => lifted.path === pathKey);
+  if (place < group.next || group.lifted[place]?.text !== text) return false;
+  group.next = place + 1;
+  return true;
 };
 
 /** The same walk, rebuilding each container whose runs changed. */
@@ -125,34 +155,34 @@ export const writeGroupTextBoxesBack = (
   serializeTextBody: SerializeTextBody,
 ): readonly ParagraphContent[] => {
   const absorbed = new Map<ShapeContent, DrawingContent>();
-  const groups: GroupDrawing[] = [];
-  forEachRun(paragraph.content, "", (run, revision) => {
-    for (const content of run.content) {
-      if (
-        content.type === "drawing" &&
-        content.rawXml !== undefined &&
-        carriesDrawingGroup(content.rawXml)
-      ) {
-        groups.push({
-          drawing: content,
-          rawXml: content.rawXml,
-          revision,
-          claimed: new Set(),
-        });
-      } else if (content.type === "shape" && content.shape.groupChild) {
-        const { path, text } = content.shape.groupChild;
-        const pathKey = path.join("/");
-        const owner = groups.findLast((group) => {
-          if (group.revision !== revision || group.claimed.has(pathKey))
-            return false;
-          group.textAt ??= groupTextAt(group.rawXml);
-          return group.textAt(path) === text;
-        });
-        if (owner === undefined) continue;
-        owner.claimed.add(pathKey);
-        absorbed.set(content, owner.drawing);
+  // The group drawing the content walked so far ends in, followed by nothing
+  // but lifted text boxes.
+  let behind: GroupDrawing | undefined;
+  forEachRun({
+    content: paragraph.content,
+    revision: "",
+    onRun: (run, revision) => {
+      for (const content of run.content) {
+        if (
+          content.type === "drawing" &&
+          content.rawXml !== undefined &&
+          carriesDrawingGroup(content.rawXml)
+        )
+          behind = {
+            drawing: content,
+            rawXml: content.rawXml,
+            revision,
+            next: 0,
+          };
+        else if (content.type !== "shape" || !content.shape.groupChild)
+          behind = undefined;
+        else if (
+          behind?.revision === revision &&
+          takesBack(behind, content.shape.groupChild)
+        )
+          absorbed.set(content, behind.drawing);
       }
-    }
+    },
   });
   if (absorbed.size === 0) {
     return paragraph.content;

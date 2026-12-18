@@ -17,7 +17,7 @@ import type {
 import type { DeepReadonly } from "../types/documentModel";
 import { pixelsToEmu } from "../utils/units";
 import {
-  groupTextBoxTextFingerprint,
+  groupTextBoxText,
   groupTextContentFingerprint,
 } from "./drawingGroupChildren";
 import type { GroupTextBoxFrame } from "./drawingGroupChildren";
@@ -493,7 +493,7 @@ const groupTextBoxShape = (
     },
     groupChild: {
       path: frame.path,
-      text: txbxContent ? groupTextBoxTextFingerprint(txbxContent) : "",
+      text: groupTextBoxText(frame.wsp),
       content: groupTextContentFingerprint(content),
     },
   };
