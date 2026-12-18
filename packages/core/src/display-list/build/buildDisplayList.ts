@@ -69,9 +69,6 @@ import { paintTextBoxFragment } from "./textBoxPrimitives";
 import { UnsupportedCollector } from "./unsupported";
 import type { VectorPictureReader } from "./vectorPicture";
 
-/** Document-wide gaps are attributed to the first page, the only one certain to exist. */
-const FIRST_PAGE_INDEX = 0;
-
 /**
  * Every feature a source document can have that a `Layout` does not record and
  * that nothing on a page betrays, with the reason it paints nothing when the
@@ -664,11 +661,7 @@ export const createDisplayListBuilder = ({
       if (documentFeatures !== undefined && !documentFeatures[feature]) {
         continue;
       }
-      unsupported.report(
-        UNSUPPORTED_CONSTRUCT[feature],
-        FIRST_PAGE_INDEX,
-        detail,
-      );
+      unsupported.report(UNSUPPORTED_CONSTRUCT[feature], "document", detail);
     }
   }
 
