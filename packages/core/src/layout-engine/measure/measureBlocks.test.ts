@@ -828,6 +828,59 @@ describe("measureBlocks", () => {
     }, fakeMeasure);
   });
 
+  test("clears an empty paragraph below a full-width floating table with negative tblpY", () => {
+    withFakeTextMeasure(() => {
+      const marginTop = 96;
+      const tableHeight = 48;
+      const protrusion = 7.56;
+      const table: TableBlock = {
+        kind: "table",
+        id: "full-width-negative-y-float",
+        columnWidths: [624],
+        floating: { horzAnchor: "margin", tblpY: protrusion - tableHeight },
+        rows: [
+          {
+            id: "row",
+            height: tableHeight,
+            heightRule: "exact",
+            cells: [
+              {
+                id: "cell",
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                blocks: [para("cell", "header")],
+              },
+            ],
+          },
+        ],
+      };
+      const measures = measureBlocks(
+        [table, para("blank", ""), para("body", "body")],
+        624,
+        marginTop,
+        {
+          pageWidth: 816,
+          pageHeight: 1_056,
+          marginLeft: 96,
+          marginRight: 96,
+          marginBottom: 96,
+          contentLeft: 96,
+        },
+      );
+      const empty = measures.at(1);
+      const body = measures.at(2);
+      if (empty?.kind !== "paragraph" || body?.kind !== "paragraph") {
+        throw new Error("Expected paragraph measures");
+      }
+
+      const emptyLineHeight = empty.lines.at(0)?.lineHeight ?? 0;
+      expect(emptyLineHeight).toBeGreaterThan(0);
+      expect(empty.lines.at(0)?.floatSkipBefore).toBeCloseTo(protrusion, 5);
+      expect(empty.totalHeight).toBeCloseTo(emptyLineHeight + protrusion, 5);
+      expect(body.lines.at(0)?.floatSkipBefore).toBeUndefined();
+      expect(body.lines.at(0)?.leftOffset).toBeUndefined();
+    }, fakeMeasure);
+  });
+
   test("keeps paragraph-anchored bands from one textbox group active together", () => {
     withFakeTextMeasure(() => {
       const firstBand: TextBoxBlock = {
