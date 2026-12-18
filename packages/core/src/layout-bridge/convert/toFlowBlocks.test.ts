@@ -6,6 +6,10 @@ import {
   expectParagraphBlock,
   expectParagraphFlowBlock,
 } from "../../../../../test/paragraphBlock";
+import {
+  requireMarkType,
+  requireNodeType,
+} from "../../../../../test/schemaTypes";
 import { createFolioAIEditSnapshot } from "../../ai-edits/snapshot";
 import { hashParagraphBlock } from "../../layout-engine/measure/cache";
 import { getHyperlinkInstanceIndex } from "../../layout-engine/measure/hyperlinkInstance";
@@ -2407,7 +2411,9 @@ describe("toFlowBlocks paragraph formatting", () => {
   test("suppresses a paragraph whose mark and text runs are hidden", () => {
     const doc = schema.node("doc", null, [
       schema.node("paragraph", { defaultTextFormatting: { hidden: true } }, [
-        schema.text("Internal drafting note", [schema.marks.hidden.create()]),
+        schema.text("Internal drafting note", [
+          requireMarkType(schema, "hidden").create(),
+        ]),
       ]),
     ]);
 
@@ -2424,7 +2430,7 @@ describe("toFlowBlocks paragraph formatting", () => {
   });
 
   test("keeps a line when either its paragraph mark or a text run remains visible", () => {
-    const hidden = schema.marks.hidden.create();
+    const hidden = requireMarkType(schema, "hidden").create();
     const doc = schema.node("doc", null, [
       schema.node("paragraph", null, [schema.text("Hidden text", [hidden])]),
       schema.node("paragraph", { defaultTextFormatting: { hidden: true } }, [
@@ -4361,7 +4367,7 @@ describe("toFlowBlocks list numbering", () => {
   });
 
   test("continues numbering inside text boxes", () => {
-    const textBoxNode = schema.nodes.textBox;
+    const textBoxNode = schema.nodes["textBox"];
     if (!textBoxNode) {
       throw new Error("Expected textBox node in schema");
     }
@@ -4401,7 +4407,7 @@ describe("toFlowBlocks list numbering", () => {
   });
 
   test("carries anchored text-box position into flow blocks", () => {
-    const textBoxNode = schema.nodes.textBox;
+    const textBoxNode = schema.nodes["textBox"];
     if (!textBoxNode) {
       throw new Error("Expected textBox node in schema");
     }
@@ -4463,7 +4469,7 @@ describe("toFlowBlocks image attribute normalization", () => {
     (src) => {
       const doc = schema.node("doc", null, [
         schema.node("paragraph", null, [
-          schema.nodes.image.create({
+          requireNodeType(schema, "image").create({
             src,
             width: 100,
             height: 100,
@@ -4483,7 +4489,7 @@ describe("toFlowBlocks image attribute normalization", () => {
   test.each(["  ", "https://example.invalid/image.png"])(
     "omits standalone image nodes with rejected source %j",
     (src) => {
-      const image = schema.nodes.image.create({ src });
+      const image = requireNodeType(schema, "image").create({ src });
       const doc = schema.topNodeType.create(null, [image]);
 
       expect(toFlowBlocks(doc)).toEqual([]);
@@ -4493,7 +4499,7 @@ describe("toFlowBlocks image attribute normalization", () => {
   test("preserves zero-sized inline image dimensions", () => {
     const doc = schema.node("doc", null, [
       schema.node("paragraph", null, [
-        schema.nodes.image.create({
+        requireNodeType(schema, "image").create({
           src: paintableImageSource,
           width: 1,
           height: 0,
@@ -4511,7 +4517,7 @@ describe("toFlowBlocks image attribute normalization", () => {
   });
 
   test("preserves zero-sized standalone image dimensions", () => {
-    const image = schema.nodes.image.create({
+    const image = requireNodeType(schema, "image").create({
       src: paintableImageSource,
       width: 1,
       height: 0,
@@ -4531,7 +4537,7 @@ describe("toFlowBlocks image attribute normalization", () => {
   test("drops PM null default for inline image opacity (ImageRun)", () => {
     const doc = schema.node("doc", null, [
       schema.node("paragraph", null, [
-        schema.nodes.image.create({
+        requireNodeType(schema, "image").create({
           src: paintableImageSource,
           width: 100,
           height: 100,
@@ -4559,7 +4565,7 @@ describe("toFlowBlocks image attribute normalization", () => {
   test("preserves explicit inline image visual effects", () => {
     const doc = schema.node("doc", null, [
       schema.node("paragraph", null, [
-        schema.nodes.image.create({
+        requireNodeType(schema, "image").create({
           src: paintableImageSource,
           width: 100,
           height: 100,
@@ -4587,7 +4593,7 @@ describe("toFlowBlocks image attribute normalization", () => {
   test("preserves authored table-cell anchor scope on image runs", () => {
     const doc = schema.node("doc", null, [
       schema.node("paragraph", null, [
-        schema.nodes.image.create({
+        requireNodeType(schema, "image").create({
           src: paintableImageSource,
           width: 100,
           height: 100,
@@ -4610,7 +4616,7 @@ describe("toFlowBlocks image attribute normalization", () => {
   test("forces table-cell anchor scope when the document's compatibility mode requires it", () => {
     const doc = schema.node("doc", null, [
       schema.node("paragraph", null, [
-        schema.nodes.image.create({
+        requireNodeType(schema, "image").create({
           src: paintableImageSource,
           width: 100,
           height: 100,
@@ -4635,7 +4641,7 @@ describe("toFlowBlocks image attribute normalization", () => {
   test("marks embedded-object previews for exact line-height measurement", () => {
     const doc = schema.node("doc", null, [
       schema.node("paragraph", null, [
-        schema.nodes.image.create({
+        requireNodeType(schema, "image").create({
           src: paintableImageSource,
           width: 20,
           height: 18,

@@ -27,8 +27,14 @@ export class UnsupportedCollector {
   private readonly seen = new Set<string>();
 
   report(entry: UnsupportedReport): void {
-    const { construct, pageIndex, detail, item } = entry;
-    const key = JSON.stringify([construct, pageIndex, detail, item ?? null]);
+    const { construct, pageIndex, scope, detail, item } = entry;
+    const key = JSON.stringify([
+      construct,
+      pageIndex,
+      scope ?? null,
+      detail,
+      item ?? null,
+    ]);
     if (this.seen.has(key)) {
       return;
     }

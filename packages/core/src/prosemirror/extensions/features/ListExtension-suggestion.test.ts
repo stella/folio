@@ -67,8 +67,8 @@ describe("ListExtension suggestion mode integration", () => {
 
     // Initially numPr is null, no _propertyChanges
     const initialPara = state.doc.child(0);
-    expect(initialPara.attrs.numPr).toBeNull();
-    expect(initialPara.attrs._propertyChanges).toBeNull();
+    expect(initialPara.attrs["numPr"]).toBeNull();
+    expect(initialPara.attrs["_propertyChanges"]).toBeNull();
 
     // Toggle bullet list
     let dispatched = false;
@@ -81,16 +81,16 @@ describe("ListExtension suggestion mode integration", () => {
 
     // Paragraph should now have numPr set, and also _propertyChanges set!
     const updatedPara = state.doc.child(0);
-    expect(updatedPara.attrs.numPr).toEqual({
+    expect(updatedPara.attrs["numPr"]).toEqual({
       kind: "reference",
       numId: 1,
       ilvl: 0,
     });
 
-    expect(updatedPara.attrs._propertyChanges).not.toBeNull();
-    expect(updatedPara.attrs._propertyChanges.length).toBe(1);
+    expect(updatedPara.attrs["_propertyChanges"]).not.toBeNull();
+    expect(updatedPara.attrs["_propertyChanges"].length).toBe(1);
 
-    const propChange = updatedPara.attrs._propertyChanges[0];
+    const propChange = updatedPara.attrs["_propertyChanges"][0];
     expect(propChange.type).toBe("paragraphPropertyChange");
     expect(propChange.info.author).toBe("Jane");
     expect(propChange.previousFormatting).toEqual({
@@ -137,7 +137,7 @@ describe("ListExtension suggestion mode integration", () => {
 
     // Make sure we have a property change
     let para = state.doc.child(0);
-    expect(para.attrs._propertyChanges).not.toBeNull();
+    expect(para.attrs["_propertyChanges"]).not.toBeNull();
 
     // Now accept the change
     let accepted = false;
@@ -150,8 +150,12 @@ describe("ListExtension suggestion mode integration", () => {
 
     // After accept, list properties should remain but _propertyChanges should be cleared
     para = state.doc.child(0);
-    expect(para.attrs.numPr).toEqual({ kind: "reference", numId: 1, ilvl: 0 });
-    expect(para.attrs._propertyChanges).toBeNull();
+    expect(para.attrs["numPr"]).toEqual({
+      kind: "reference",
+      numId: 1,
+      ilvl: 0,
+    });
+    expect(para.attrs["_propertyChanges"]).toBeNull();
   });
 
   test("reject bullet list suggestion restores previous formatting (numPr: null)", () => {
@@ -174,7 +178,7 @@ describe("ListExtension suggestion mode integration", () => {
 
     // Make sure we have a property change
     let para = state.doc.child(0);
-    expect(para.attrs._propertyChanges).not.toBeNull();
+    expect(para.attrs["_propertyChanges"]).not.toBeNull();
 
     // Now reject the change
     let rejected = false;
@@ -187,8 +191,8 @@ describe("ListExtension suggestion mode integration", () => {
 
     // After reject, list properties should be restored to null and _propertyChanges cleared
     para = state.doc.child(0);
-    expect(para.attrs.numPr).toBeNull();
-    expect(para.attrs._propertyChanges).toBeNull();
+    expect(para.attrs["numPr"]).toBeNull();
+    expect(para.attrs["_propertyChanges"]).toBeNull();
   });
 
   test("reject list removal restores list rendering attrs", () => {
@@ -220,8 +224,8 @@ describe("ListExtension suggestion mode integration", () => {
     });
 
     let para = state.doc.child(0);
-    expect(para.attrs.numPr).toBeNull();
-    expect(para.attrs._propertyChanges).not.toBeNull();
+    expect(para.attrs["numPr"]).toBeNull();
+    expect(para.attrs["_propertyChanges"]).not.toBeNull();
 
     let rejected = false;
     rejectChange(0, state.doc.content.size)(state, (tr) => {
@@ -232,10 +236,14 @@ describe("ListExtension suggestion mode integration", () => {
     expect(rejected).toBe(true);
 
     para = state.doc.child(0);
-    expect(para.attrs.numPr).toEqual({ kind: "reference", numId: 1, ilvl: 0 });
-    expect(para.attrs.listIsBullet).toBe(true);
-    expect(para.attrs.listMarker).toBe("bullet");
-    expect(para.attrs._propertyChanges).toBeNull();
+    expect(para.attrs["numPr"]).toEqual({
+      kind: "reference",
+      numId: 1,
+      ilvl: 0,
+    });
+    expect(para.attrs["listIsBullet"]).toBe(true);
+    expect(para.attrs["listMarker"]).toBe("bullet");
+    expect(para.attrs["_propertyChanges"]).toBeNull();
   });
 
   test("accepting an inline change does not clear a list property suggestion", () => {
@@ -275,7 +283,7 @@ describe("ListExtension suggestion mode integration", () => {
     });
 
     expect(accepted).toBe(true);
-    expect(state.doc.child(0).attrs._propertyChanges).toEqual([
+    expect(state.doc.child(0).attrs["_propertyChanges"]).toEqual([
       {
         type: "paragraphPropertyChange",
         info: { id: 1, author: "Jane", date: "2026-01-01" },
@@ -307,9 +315,9 @@ describe("ListExtension suggestion mode integration", () => {
       }),
     ).toBe(true);
 
-    const changes = state.doc.child(0).attrs._propertyChanges;
+    const changes = state.doc.child(0).attrs["_propertyChanges"];
     expect(changes).toHaveLength(1);
     expect(changes[0].previousFormatting.numPr).toBeNull();
-    expect(state.doc.child(0).attrs.listNumFmt).toBe("decimal");
+    expect(state.doc.child(0).attrs["listNumFmt"]).toBe("decimal");
   });
 });

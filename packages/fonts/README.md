@@ -12,6 +12,7 @@ lays out the same width whether or not the authored font is installed.
 | Tinos            | Times New Roman, and the generic serif |
 | Cousine          | Courier New, and the generic monospace |
 | Lato             | Aptos and Aptos Display                |
+| Montserrat       | Direct match                           |
 | Source Sans 3    | Segoe UI                               |
 | Amiri            | Arabic script in every other family    |
 | Noto Sans Arabic | Dubai                                  |

@@ -74,7 +74,7 @@ describe("CommentReferenceExtension editing integrity", () => {
 
   test("reads a signed comment identity from editor DOM", () => {
     const getAttrs =
-      schema.nodes.commentReference?.spec.parseDOM?.at(0)?.getAttrs;
+      schema.nodes["commentReference"]?.spec.parseDOM?.at(0)?.getAttrs;
     if (!getAttrs) {
       throw new Error(
         "CommentReferenceExtension must read its editor DOM identity",
@@ -88,7 +88,7 @@ describe("CommentReferenceExtension editing integrity", () => {
 
   test("writes a signed comment identity to editor DOM", () => {
     expect(
-      schema.nodes.commentReference?.spec.toDOM?.(reference(-7)),
+      schema.nodes["commentReference"]?.spec.toDOM?.(reference(-7)),
     ).toMatchObject(["span", { "data-docx-comment-reference": "-7" }]);
   });
 

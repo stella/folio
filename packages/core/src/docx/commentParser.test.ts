@@ -7,6 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../test/itemAt";
 import { parseComments } from "./commentParser";
 
 // Minimal comments.xml with two comments
@@ -83,15 +84,15 @@ describe("commentParser", () => {
 
       expect(comments).toHaveLength(2);
 
-      expect(comments[0].id).toBe(1);
-      expect(comments[0].author).toBe("Alice");
-      expect(comments[0].initials).toBe("A");
-      expect(comments[0].date).toBe("2024-02-10T15:30:00");
+      expect(itemAt(comments, 0).id).toBe(1);
+      expect(itemAt(comments, 0).author).toBe("Alice");
+      expect(itemAt(comments, 0).initials).toBe("A");
+      expect(itemAt(comments, 0).date).toBe("2024-02-10T15:30:00");
 
-      expect(comments[1].id).toBe(2);
-      expect(comments[1].author).toBe("Bob");
-      expect(comments[1].initials).toBe("B");
-      expect(comments[1].date).toBe("2024-03-05T09:15:00");
+      expect(itemAt(comments, 1).id).toBe(2);
+      expect(itemAt(comments, 1).author).toBe("Bob");
+      expect(itemAt(comments, 1).initials).toBe("B");
+      expect(itemAt(comments, 1).date).toBe("2024-03-05T09:15:00");
     });
 
     test("parses comment content as paragraphs", () => {
@@ -103,10 +104,12 @@ describe("commentParser", () => {
         emptyMedia,
       );
 
-      expect(comments[0].content).toHaveLength(1);
+      expect(itemAt(comments, 0).content).toHaveLength(1);
       // Paragraph should contain content with a text run
-      expect(comments[0].content[0].content).toBeDefined();
-      expect(comments[0].content[0].content.length).toBeGreaterThan(0);
+      expect(itemAt(itemAt(comments, 0).content, 0).content).toBeDefined();
+      expect(
+        itemAt(itemAt(comments, 0).content, 0).content.length,
+      ).toBeGreaterThan(0);
     });
 
     test("handles comments with no date", () => {
@@ -119,8 +122,8 @@ describe("commentParser", () => {
       );
 
       expect(comments).toHaveLength(1);
-      expect(comments[0].author).toBe("Charlie");
-      expect(comments[0].date).toBeUndefined();
+      expect(itemAt(comments, 0).author).toBe("Charlie");
+      expect(itemAt(comments, 0).date).toBeUndefined();
     });
 
     test("preserves explicit empty authors and normalizes unusable authors", () => {
@@ -161,8 +164,8 @@ describe("commentParser", () => {
       expect(comments).toHaveLength(2);
 
       // UTC timestamps should be used instead of local dates
-      expect(comments[0].date).toBe("2024-02-10T14:30:00Z");
-      expect(comments[1].date).toBe("2024-03-05T08:15:00Z");
+      expect(itemAt(comments, 0).date).toBe("2024-02-10T14:30:00Z");
+      expect(itemAt(comments, 1).date).toBe("2024-03-05T08:15:00Z");
     });
 
     test("falls back to local date when UTC not available for a comment", () => {
@@ -178,9 +181,9 @@ describe("commentParser", () => {
       expect(comments).toHaveLength(2);
 
       // First comment has UTC match
-      expect(comments[0].date).toBe("2024-02-10T14:30:00Z");
+      expect(itemAt(comments, 0).date).toBe("2024-02-10T14:30:00Z");
       // Second comment falls back to local date (no match in extensible)
-      expect(comments[1].date).toBe("2024-03-05T09:15:00");
+      expect(itemAt(comments, 1).date).toBe("2024-03-05T09:15:00");
     });
 
     test("handles null commentsExtensible gracefully", () => {
@@ -195,8 +198,8 @@ describe("commentParser", () => {
 
       expect(comments).toHaveLength(2);
       // Should use local dates
-      expect(comments[0].date).toBe("2024-02-10T15:30:00");
-      expect(comments[1].date).toBe("2024-03-05T09:15:00");
+      expect(itemAt(comments, 0).date).toBe("2024-02-10T15:30:00");
+      expect(itemAt(comments, 1).date).toBe("2024-03-05T09:15:00");
     });
 
     test("handles empty commentsExtensible.xml", () => {
@@ -214,7 +217,7 @@ describe("commentParser", () => {
       );
 
       expect(comments).toHaveLength(2);
-      expect(comments[0].date).toBe("2024-02-10T15:30:00");
+      expect(itemAt(comments, 0).date).toBe("2024-02-10T15:30:00");
     });
 
     test("commentsExtended.xml populates parentId on replies", () => {
@@ -236,9 +239,9 @@ describe("commentParser", () => {
 
       expect(comments).toHaveLength(2);
       // Top-level comment has no parent
-      expect(comments[0].parentId).toBeUndefined();
+      expect(itemAt(comments, 0).parentId).toBeUndefined();
       // Reply points at the top-level w:id
-      expect(comments[1].parentId).toBe(1);
+      expect(itemAt(comments, 1).parentId).toBe(1);
     });
 
     test("commentsExtended.xml carries the done/resolved state", () => {
@@ -258,8 +261,8 @@ describe("commentParser", () => {
         extendedXml,
       );
 
-      expect(comments[0].done).toBe(true);
-      expect(comments[1].done).toBe(false);
+      expect(itemAt(comments, 0).done).toBe(true);
+      expect(itemAt(comments, 1).done).toBe(false);
     });
 
     test("paraIdParent that doesn't match any comment is ignored", () => {
@@ -279,7 +282,7 @@ describe("commentParser", () => {
       );
 
       // Reply with unresolvable parent falls back to top-level.
-      expect(comments[1].parentId).toBeUndefined();
+      expect(itemAt(comments, 1).parentId).toBeUndefined();
     });
 
     test("falls back to the comment paragraph's paraId when w:comment has none", () => {
@@ -315,8 +318,8 @@ describe("commentParser", () => {
         extendedXml,
       );
 
-      expect(comments[0].done).toBe(true);
-      expect(comments[1].parentId).toBe(1);
+      expect(itemAt(comments, 0).done).toBe(true);
+      expect(itemAt(comments, 1).parentId).toBe(1);
     });
 
     test("uses the LAST paragraph's paraId to join a multi-paragraph comment", () => {
@@ -350,7 +353,7 @@ describe("commentParser", () => {
       );
 
       // paraIdParent points at the parent's LAST paragraph (1A2B3C4D).
-      expect(comments[1].parentId).toBe(1);
+      expect(itemAt(comments, 1).parentId).toBe(1);
     });
 
     test("parentId resolution is case-insensitive on paraId", () => {
@@ -369,7 +372,7 @@ describe("commentParser", () => {
         extendedXml,
       );
 
-      expect(comments[1].parentId).toBe(1);
+      expect(itemAt(comments, 1).parentId).toBe(1);
     });
 
     test("paraId matching is case-insensitive", () => {
@@ -389,7 +392,7 @@ describe("commentParser", () => {
       );
 
       // Should still match despite case difference
-      expect(comments[0].date).toBe("2024-02-10T14:30:00Z");
+      expect(itemAt(comments, 0).date).toBe("2024-02-10T14:30:00Z");
     });
   });
 

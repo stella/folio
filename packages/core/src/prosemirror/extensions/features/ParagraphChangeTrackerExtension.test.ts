@@ -177,7 +177,7 @@ describe("ParagraphChangeTrackerExtension", () => {
       // Find P3 start position dynamically and insert there
       let p3Start = 0;
       state.doc.descendants((node, pos) => {
-        if (node.type.name === "paragraph" && node.attrs.paraId === "P3") {
+        if (node.type.name === "paragraph" && node.attrs["paraId"] === "P3") {
           p3Start = pos + 1; // Inside the paragraph
         }
       });
@@ -332,7 +332,7 @@ describe("ParagraphChangeTrackerExtension", () => {
 
       let secondParagraphPos = 0;
       state.doc.descendants((node, pos) => {
-        if (node.type.name === "paragraph" && node.attrs.paraId === "P2") {
+        if (node.type.name === "paragraph" && node.attrs["paraId"] === "P2") {
           secondParagraphPos = pos;
           return false;
         }
@@ -474,7 +474,7 @@ describe("ParagraphChangeTrackerExtension", () => {
       // Find P3 position dynamically
       let p3Start = 0;
       state.doc.descendants((node, pos) => {
-        if (node.type.name === "paragraph" && node.attrs.paraId === "P3") {
+        if (node.type.name === "paragraph" && node.attrs["paraId"] === "P3") {
           p3Start = pos + 1;
         }
       });
@@ -504,8 +504,8 @@ describe("paragraph tracking with the ID allocator", () => {
   test.each([0, 2, 5])("tracks both split halves at offset %i", (offset) => {
     const initial = trackedState({ text: "Hello", paraId: "11111111" });
     const next = initial.apply(initial.tr.split(offset + 1));
-    const firstId = next.doc.child(0).attrs.paraId;
-    const secondId = next.doc.child(1).attrs.paraId;
+    const firstId = next.doc.child(0).attrs["paraId"];
+    const secondId = next.doc.child(1).attrs["paraId"];
 
     expect(firstId).toBe("11111111");
     expect(secondId).toMatch(/^[0-9A-F]{8}$/u);
@@ -525,12 +525,12 @@ describe("paragraph tracking with the ID allocator", () => {
         schema.text("Inserted"),
       );
       const next = initial.apply(initial.tr.insert(0, inserted));
-      const insertedId = next.doc.child(0).attrs.paraId;
+      const insertedId = next.doc.child(0).attrs["paraId"];
 
       expect(insertedId).toMatch(/^[0-9A-F]{8}$/u);
       expect(insertedId).not.toBe("00000000");
       expect(insertedId).not.toBe("11111111");
-      expect(next.doc.child(1).attrs.paraId).toBe("11111111");
+      expect(next.doc.child(1).attrs["paraId"]).toBe("11111111");
       expect(getChangedParagraphIds(next)).toEqual(new Set([insertedId]));
       expect(hasStructuralChanges(next)).toBe(true);
       expect(hasUntrackedChanges(next)).toBe(false);
@@ -546,7 +546,7 @@ describe("paragraph tracking with the ID allocator", () => {
     const next = edited.apply(edited.tr.insert(0, schema.node("paragraph")));
 
     expect(getChangedParagraphIds(next)).toEqual(
-      new Set(["11111111", next.doc.child(0).attrs.paraId]),
+      new Set(["11111111", next.doc.child(0).attrs["paraId"]]),
     );
     expect(hasUntrackedChanges(next)).toBe(false);
   });
@@ -594,7 +594,7 @@ describe("paragraph tracking with the ID allocator", () => {
 
     expect(next.doc.childCount).toBe(initial.doc.childCount);
     expect(getChangedParagraphIds(next)).toEqual(
-      new Set([next.doc.child(0).attrs.paraId]),
+      new Set([next.doc.child(0).attrs["paraId"]]),
     );
     expect(hasStructuralChanges(next)).toBe(true);
     expect(hasUntrackedChanges(next)).toBe(false);
@@ -610,7 +610,7 @@ describe("paragraph tracking with the ID allocator", () => {
     tr.insert(tr.doc.content.size, moved);
     const next = initial.apply(tr);
 
-    expect(next.doc.child(1).attrs.paraId).toBe("11111111");
+    expect(next.doc.child(1).attrs["paraId"]).toBe("11111111");
     expect(hasStructuralChanges(next)).toBe(true);
     expect(hasUntrackedChanges(next)).toBe(false);
   });
@@ -641,7 +641,7 @@ describe("paragraph tracking with the ID allocator", () => {
     const next = initial.apply(initial.tr.insert(0, schema.node("paragraph")));
 
     expect(getChangedParagraphIds(next)).toEqual(
-      new Set([next.doc.child(0).attrs.paraId]),
+      new Set([next.doc.child(0).attrs["paraId"]]),
     );
     expect(hasUntrackedChanges(next)).toBe(false);
   });
@@ -650,7 +650,7 @@ describe("paragraph tracking with the ID allocator", () => {
     const initial = trackedState({ text: "Unidentified source" });
     const next = initial.apply(initial.tr.insertText("!", 1));
 
-    expect(next.doc.child(0).attrs.paraId).toMatch(/^[0-9A-F]{8}$/u);
+    expect(next.doc.child(0).attrs["paraId"]).toMatch(/^[0-9A-F]{8}$/u);
     expect(hasUntrackedChanges(next)).toBe(true);
     const inserted = next.apply(next.tr.insert(0, schema.node("paragraph")));
     expect(hasUntrackedChanges(inserted)).toBe(true);
@@ -675,7 +675,7 @@ describe("paragraph tracking with the ID allocator", () => {
     const next = cleared.apply(cleared.tr.insert(0, schema.node("paragraph")));
 
     expect(getChangedParagraphIds(next)).toEqual(
-      new Set([next.doc.child(0).attrs.paraId]),
+      new Set([next.doc.child(0).attrs["paraId"]]),
     );
     expect(hasUntrackedChanges(next)).toBe(false);
   });

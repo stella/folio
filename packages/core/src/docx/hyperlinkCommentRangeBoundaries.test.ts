@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { validateDocumentModel } from "@stll/docx-core";
 
+import { itemAt } from "../../../../test/itemAt";
 import { expectCommentRangeBoundaryAttrs } from "../prosemirror/commentRangeBoundaryAttrs";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
@@ -99,7 +100,9 @@ test("round-trips nonempty comment endpoints authored inside a hyperlink", () =>
   ).toEqual(["run", "commentRangeStart", "run", "commentRangeEnd", "run"]);
 
   const roundTripped = roundTripParagraph(paragraph);
-  const [link, neighbor] = hyperlinksIn(roundTripped);
+  const links = hyperlinksIn(roundTripped);
+  const link = itemAt(links, 0);
+  const neighbor = itemAt(links, 1);
   const children = link.children;
   expect(children.map((child) => child.type)).toEqual([
     "run",
@@ -147,7 +150,9 @@ test("round-trips an empty comment range authored inside a hyperlink", () => {
   ]);
 
   const roundTripped = roundTripParagraph(paragraph);
-  const [link, neighbor] = hyperlinksIn(roundTripped);
+  const links = hyperlinksIn(roundTripped);
+  const link = itemAt(links, 0);
+  const neighbor = itemAt(links, 1);
   expect(link.children.map((child) => child.type)).toEqual([
     "run",
     "commentRangeStart",
@@ -173,7 +178,9 @@ test("retains run payload and every reference inside a hyperlink", () => {
   ]);
 
   const roundTripped = roundTripParagraph(paragraph);
-  const [link, neighbor] = hyperlinksIn(roundTripped);
+  const links = hyperlinksIn(roundTripped);
+  const link = itemAt(links, 0);
+  const neighbor = itemAt(links, 1);
   expect(link.children).toMatchObject([
     { type: "run", content: [{ type: "text", text: "linked text" }] },
     { type: "commentReference", id: 44 },
@@ -334,7 +341,9 @@ test("completes a missing reference inside its hyperlink source host", () => {
   if (completedParagraph?.type !== "paragraph") {
     throw new Error("The completed hyperlink paragraph is missing");
   }
-  const [completedLink, completedNeighbor] = hyperlinksIn(completedParagraph);
+  const completedLinks = hyperlinksIn(completedParagraph);
+  const completedLink = itemAt(completedLinks, 0);
+  const completedNeighbor = itemAt(completedLinks, 1);
   expect(completedLink.children.map((child) => child.type)).toEqual([
     "run",
     "commentRangeStart",

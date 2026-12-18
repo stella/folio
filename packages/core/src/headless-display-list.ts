@@ -21,6 +21,8 @@ import {
   type HeadlessLayoutResult,
   layoutDocxHeadless,
 } from "./headless-layout";
+import { MAX_PDF_DOCUMENT_PNG_PIXELS, MAX_PDF_PNG_PIXELS } from "./pdf/images";
+import { convertTiffToPng } from "./pdf/tiff";
 import type { DocxInput } from "./utils/docxInput";
 
 export type HeadlessDisplayList = {
@@ -36,7 +38,9 @@ export const layoutHeadlessDisplayList = async (
   const laidOut = await layoutDocxHeadless(input, { pageGap: 0 });
   if (laidOut.isErr()) return Result.err(laidOut.error);
   const { value } = laidOut;
+  const tiffPixelBudget = { remainingPixels: MAX_PDF_DOCUMENT_PNG_PIXELS };
   const list = buildDisplayList({
+    splitRowText: "visible",
     layout: value.layout,
     blockLookup: value.blockLookup,
     // Without these the producer must assume every render-option construct
@@ -48,6 +52,20 @@ export const layoutHeadlessDisplayList = async (
     ...value.furniture,
     embeddedFonts: value.embeddedFonts,
     readVectorPicture,
+    readTiffImage: (bytes) => {
+      const converted = convertTiffToPng(bytes, {
+        budget: tiffPixelBudget,
+        maxPixels: MAX_PDF_PNG_PIXELS,
+      });
+      return converted.isOk()
+        ? {
+            format: "png",
+            bytes: converted.value.bytes,
+            pixelWidth: converted.value.pixelWidth,
+            pixelHeight: converted.value.pixelHeight,
+          }
+        : { reason: converted.error.message };
+    },
     ...(value.document.package.document.comments === undefined
       ? {}
       : { comments: displayCommentsFrom(survivingComments(value.document)) }),

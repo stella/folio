@@ -1,4 +1,6 @@
+import { readTableWidthKind } from "../../types/tableWidthKind";
 import { minOf } from "../../utils/extremes";
+import { twipsToPixels } from "../../utils/units";
 import { hasPageBreakBefore } from "../keep-together";
 import {
   type MeasureOutcome,
@@ -38,6 +40,7 @@ import type {
   TableCell,
   TableCellMeasure,
   TableMeasure,
+  TableRowMeasure,
   TextBoxBlock,
   TextBoxMeasure,
 } from "../types";
@@ -268,6 +271,69 @@ const measureTableCellContentWidth = ({
   return contentWidth;
 };
 
+const FIXED_TABLE_WIDTH_TOLERANCE_PX = twipsToPixels(1) + 1e-9;
+
+type ResolveFixedTableColumnWidthsOptions = {
+  table: TableBlock;
+  columnWidths: readonly number[];
+  explicitWidthPx: number;
+};
+
+const resolveFixedTableColumnWidths = ({
+  table,
+  columnWidths,
+  explicitWidthPx,
+}: ResolveFixedTableColumnWidthsOptions): number[] | undefined => {
+  const row = table.rows.at(0);
+  if (
+    table.layout !== "fixed" ||
+    !row ||
+    row.hidden ||
+    row.gridBefore ||
+    row.gridAfter
+  ) {
+    return undefined;
+  }
+
+  // Only a complete row that agrees with the table width can supersede
+  // the imported grid. A merged cell specifies the sum, not its partition.
+  const widths: number[] = [];
+  let total = 0;
+  for (const cell of row.cells) {
+    const preferred = cell.preferredWidth;
+    if (!preferred || readTableWidthKind(preferred.type) !== "twips") {
+      return undefined;
+    }
+    const width = resolveTableWidthPx(preferred.value, preferred.type, 0);
+    if (width === undefined || !Number.isFinite(width)) return undefined;
+
+    const span = cell.colSpan ?? 1;
+    const end = widths.length + span;
+    if (!Number.isInteger(span) || span < 1 || end > columnWidths.length) {
+      return undefined;
+    }
+    if (span === 1) {
+      widths.push(width);
+    } else {
+      const group = columnWidths.slice(widths.length, end);
+      if (group.some((w) => !Number.isFinite(w) || w <= 0)) return undefined;
+      const groupWidth = group.reduce((sum, w) => sum + w, 0);
+      for (const w of group) widths.push((w / groupWidth) * width);
+    }
+    total += width;
+  }
+
+  if (
+    widths.length !== columnWidths.length ||
+    Math.abs(total - explicitWidthPx) > FIXED_TABLE_WIDTH_TOLERANCE_PX
+  ) {
+    return undefined;
+  }
+  return total === explicitWidthPx
+    ? widths
+    : widths.map((w) => w * (explicitWidthPx / total));
+};
+
 export function measureTableBlock(
   tableBlock: TableBlock,
   contentWidth: number,
@@ -300,7 +366,12 @@ export function measureTableBlock(
       Math.abs(totalWidth - explicitWidthPx) > 1
     ) {
       const scale = explicitWidthPx / totalWidth;
-      columnWidths = columnWidths.map((w) => w * scale);
+      columnWidths =
+        resolveFixedTableColumnWidths({
+          table: tableBlock,
+          columnWidths,
+          explicitWidthPx,
+        }) ?? columnWidths.map((w) => w * scale);
     }
   }
 
@@ -323,7 +394,7 @@ export function measureTableBlock(
 
   // Calculate cell widths based on colSpan and columnWidths,
   // skipping columns occupied by spanning cells from previous rows.
-  const rows = tableBlock.rows.map((row, rowIdx) => {
+  const rows: TableRowMeasure[] = tableBlock.rows.map((row, rowIdx) => {
     let columnIndex = getFirstAvailableColumn(
       cellGrid,
       rowIdx,
@@ -412,6 +483,9 @@ export function measureTableBlock(
     };
   });
 
+  const exactHeight = (row: TableBlock["rows"][number] | undefined) =>
+    row?.heightRule === "exact" && row.height ? row.height : undefined;
+  const cellSpan = (span: number | undefined) => Math.trunc(span ?? 1);
   const exactRowBottomMargins = getExactTableRowBottomMargins(tableBlock.rows);
   // Calculate cell heights, respecting explicit row height rules
   for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
@@ -452,7 +526,7 @@ export function measureTableBlock(
       const { top: padTop, bottom: padBottom } =
         resolveTableCellPadding(sourceCell);
       cell.height += padTop + padBottom;
-      if ((sourceCell?.rowSpan ?? 1) > 1) {
+      if (cellSpan(sourceCell?.rowSpan) > 1) {
         continue;
       }
       const borderHeight = getTableCellVerticalBorderHeight(
@@ -473,7 +547,7 @@ export function measureTableBlock(
 
     // Apply heightRule from the source row
     const explicitHeight = sourceRow?.height;
-    const heightRule = sourceRow?.heightRule;
+    const fixedHeight = exactHeight(sourceRow);
 
     // Cell spacing sits outside the cell boxes, so it adds to the row's pitch.
     // An exact height is the one exception: it already spends one spacing
@@ -485,18 +559,21 @@ export function measureTableBlock(
       rowCount,
     );
     const spacingHeight = spacing.top + spacing.bottom;
-    if (explicitHeight && heightRule === "exact") {
+    if (fixedHeight !== undefined) {
       const exactBoxHeight = bordersSeparated
-        ? Math.max(0, explicitHeight - (cellSpacing ?? 0))
-        : explicitHeight;
+        ? Math.max(0, fixedHeight - (cellSpacing ?? 0))
+        : fixedHeight;
       row.height =
         exactBoxHeight + (exactRowBottomMargins[rowIdx] ?? 0) + spacingHeight;
     } else if (explicitHeight) {
       // Compatibility layouts treat both 'atLeast' and auto-with-val as a
       // content floor; cell padding and horizontal borders remain outside it.
+      const minimumHeight = explicitHeight + maxCellInsets;
       row.height =
-        Math.max(maxCellHeightWithBorders, explicitHeight + maxCellInsets) +
-        spacingHeight;
+        Math.max(maxCellHeightWithBorders, minimumHeight) + spacingHeight;
+      if (explicitHeight > 0 && minimumHeight > maxCellHeightWithBorders) {
+        row.heightSource = "minimum";
+      }
     } else {
       // No explicit height — use content height directly.
       row.height = maxCellHeightWithBorders + spacingHeight;
@@ -505,29 +582,44 @@ export function measureTableBlock(
 
   // A vertically merged cell occupies the combined height of all rows it
   // spans. Its content must constrain that combined area, not inflate the
-  // first row independently. Apply any remaining deficit to the last
-  // non-exact row in the span after every row has its own base height.
+  // first row independently. Resolve constraints by increasing last expandable
+  // row so earlier shorter merges grow their closing row before longer
+  // overlapping merges measure the combined height.
+  type MergedCellHeightConstraint = {
+    spanStart: number;
+    spanEnd: number;
+    requiredHeight: number;
+  };
+  let constraintsByTargetRow:
+    (MergedCellHeightConstraint[] | undefined)[] | undefined;
+  let lastExpandableRow: number[] | undefined;
+
   for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
     const sourceRow = tableBlock.rows[rowIdx];
     const measuredRow = rows[rowIdx];
-    if (!sourceRow || !measuredRow) {
+    if (!sourceRow || !measuredRow || sourceRow.hidden) {
       continue;
     }
     for (let cellIdx = 0; cellIdx < sourceRow.cells.length; cellIdx++) {
       const sourceCell = sourceRow.cells[cellIdx];
       const measuredCell = measuredRow.cells[cellIdx];
-      const rowSpan = sourceCell?.rowSpan ?? 1;
-      if (!sourceCell || !measuredCell || rowSpan <= 1) {
+      const rowSpan = cellSpan(sourceCell?.rowSpan);
+      if (!sourceCell || !measuredCell || !(rowSpan > 1)) {
         continue;
       }
+      if (!lastExpandableRow) {
+        let lastExpandable = -1;
+        lastExpandableRow = tableBlock.rows.map((row, idx) => {
+          if (!row.hidden && exactHeight(row) === undefined) {
+            lastExpandable = idx;
+          }
+          return lastExpandable;
+        });
+      }
       const spanEnd = Math.min(rows.length, rowIdx + rowSpan);
-      let combinedHeight = 0;
-      for (
-        let spannedRowIdx = rowIdx;
-        spannedRowIdx < spanEnd;
-        spannedRowIdx++
-      ) {
-        combinedHeight += rows[spannedRowIdx]?.height ?? 0;
+      const targetRowIdx = lastExpandableRow[spanEnd - 1] ?? -1;
+      if (targetRowIdx < rowIdx) {
+        continue;
       }
       const spanSpacing = getTableCellSpacingInsetsY(
         cellSpacing,
@@ -545,21 +637,51 @@ export function measureTableBlock(
         ) +
         spanSpacing.top +
         spanSpacing.bottom;
-      const deficit = requiredHeight - combinedHeight;
-      if (deficit <= 0) {
-        continue;
+      constraintsByTargetRow ??= rows.map(() => undefined);
+      const bucket = constraintsByTargetRow[targetRowIdx];
+      const constraint = {
+        spanStart: rowIdx,
+        spanEnd,
+        requiredHeight,
+      };
+      if (bucket) {
+        bucket.push(constraint);
+      } else {
+        constraintsByTargetRow[targetRowIdx] = [constraint];
       }
-      for (
-        let spannedRowIdx = spanEnd - 1;
-        spannedRowIdx >= rowIdx;
-        spannedRowIdx--
-      ) {
-        if (tableBlock.rows[spannedRowIdx]?.heightRule === "exact") {
-          continue;
+    }
+  }
+
+  if (constraintsByTargetRow) {
+    const basePrefix = [0];
+    for (let rowIdx = 0; rowIdx < rows.length; rowIdx++) {
+      basePrefix.push((basePrefix[rowIdx] ?? 0) + (rows[rowIdx]?.height ?? 0));
+    }
+    const finalPrefix = [0];
+    for (let targetRowIdx = 0; targetRowIdx < rows.length; targetRowIdx++) {
+      const targetRow = rows[targetRowIdx];
+      const bucket = constraintsByTargetRow[targetRowIdx];
+      if (targetRow && bucket) {
+        let maxDeficit = 0;
+        const prefixBeforeTarget = finalPrefix[targetRowIdx] ?? 0;
+        const baseAtTarget = basePrefix[targetRowIdx] ?? 0;
+        for (const constraint of bucket) {
+          const combinedHeight =
+            prefixBeforeTarget -
+            (finalPrefix[constraint.spanStart] ?? 0) +
+            ((basePrefix[constraint.spanEnd] ?? 0) - baseAtTarget);
+          const deficit = constraint.requiredHeight - combinedHeight;
+          if (deficit > maxDeficit) {
+            maxDeficit = deficit;
+          }
         }
-        rows[spannedRowIdx]!.height += deficit;
-        break;
+        if (maxDeficit > 0) {
+          targetRow.height += maxDeficit;
+        }
       }
+      finalPrefix.push(
+        (finalPrefix[targetRowIdx] ?? 0) + (targetRow?.height ?? 0),
+      );
     }
   }
 

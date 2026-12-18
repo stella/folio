@@ -341,7 +341,7 @@ describe("ListExtension Enter numbering", () => {
       doc: toProseDoc(syntheticNumberedDocument()),
     });
     const runtime = ListExtension().onSchemaReady({ schema });
-    const removeList = runtime.commands?.removeList?.();
+    const removeList = runtime.commands?.["removeList"]?.();
     if (!removeList) {
       panic("List extension did not register removeList");
     }
@@ -409,7 +409,7 @@ describe("ListExtension Enter numbering", () => {
     });
     const decreaseListLevel = ListExtension()
       .onSchemaReady({ schema })
-      .commands?.decreaseListLevel?.();
+      .commands?.["decreaseListLevel"]?.();
     if (!decreaseListLevel) {
       panic("List extension did not register decreaseListLevel");
     }

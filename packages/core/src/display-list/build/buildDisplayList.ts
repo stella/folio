@@ -56,7 +56,11 @@ import type { DisplayCommentInput } from "./commentAnnotations";
 import { collectFloatingImages, pageGeometryOf } from "./floatingImages";
 import { FontTable } from "./fontTable";
 import { type PageFurnitureInputs, paintPageFurniture } from "./furniture";
-import { ImageTable, paintImageFragment } from "./imagePrimitives";
+import {
+  ImageTable,
+  paintImageFragment,
+  type TiffReader,
+} from "./imagePrimitives";
 import {
   paintColumnSeparators,
   paintFlowedNoteSeparators,
@@ -69,7 +73,7 @@ import { paintTextBoxFragment } from "./textBoxPrimitives";
 import { UnsupportedCollector, unsupportedItem } from "./unsupported";
 import type { VectorPictureReader } from "./vectorPicture";
 
-/** Document-wide gaps are attributed to the first page, the only one certain to exist. */
+/** A document-wide gap is attributed to the first page, the only one certain to exist. */
 const FIRST_PAGE_INDEX = 0;
 
 /**
@@ -116,6 +120,8 @@ export type DocumentFeatures = {
 };
 
 export type BuildDisplayListOptions = PageFurnitureInputs & {
+  /** Editors need the full text for hit testing. PDF search sees even clipped glyphs. */
+  readonly splitRowText?: "complete" | "visible";
   readonly layout: Layout;
   readonly blockLookup: BlockLookup;
   readonly metadata?: DisplayMetadata;
@@ -140,6 +146,11 @@ export type BuildDisplayListOptions = PageFurnitureInputs & {
    * has no SVG renderer; a browser draws them from their bytes.
    */
   readonly readVectorPicture?: VectorPictureReader;
+  /**
+   * Converts supported TIFF bytes into PNG bytes for a backend without a
+   * browser TIFF decoder. Absent: TIFFs remain reported as unsupported.
+   */
+  readonly readTiffImage?: TiffReader;
   /** Comment bodies keyed by the `commentIds` already carried on layout runs. */
   readonly comments?: readonly DisplayCommentInput[];
 };
@@ -349,6 +360,7 @@ const paintFragment = ({
 };
 
 type BuildPageOptions = {
+  readonly splitRowText: NonNullable<BuildDisplayListOptions["splitRowText"]>;
   readonly page: Page;
   readonly pageIndex: number;
   readonly totalPages: number;
@@ -364,6 +376,7 @@ type BuildPageOptions = {
 };
 
 const buildPage = ({
+  splitRowText,
   page,
   pageIndex,
   totalPages,
@@ -380,6 +393,7 @@ const buildPage = ({
   const links: DisplayLink[] = [];
   const commentRects = new Map<number, DisplayRect[]>();
   const context: BuildContext = {
+    splitRowText,
     fonts,
     images,
     unsupported,
@@ -621,6 +635,7 @@ export type DisplayListBuilder = {
 };
 
 export const createDisplayListBuilder = ({
+  splitRowText = "complete",
   layout,
   blockLookup,
   metadata,
@@ -628,6 +643,7 @@ export const createDisplayListBuilder = ({
   documentFeatures,
   embeddedFonts,
   readVectorPicture,
+  readTiffImage,
   comments,
   ...furniture
 }: BuildDisplayListOptions): DisplayListBuilder => {
@@ -641,6 +657,7 @@ export const createDisplayListBuilder = ({
             ? { status: "drawn", picture: read.value }
             : { status: "undrawable", reason: read.error.message };
         },
+    readTiffImage,
   );
   const unsupported = new UnsupportedCollector();
   const authorColors = new AuthorColorTable();
@@ -669,6 +686,7 @@ export const createDisplayListBuilder = ({
       unsupported.report({
         construct: UNSUPPORTED_CONSTRUCT[feature],
         pageIndex: FIRST_PAGE_INDEX,
+        scope: "document",
         detail,
       });
     }
@@ -686,6 +704,7 @@ export const createDisplayListBuilder = ({
       return undefined;
     }
     const display = buildPage({
+      splitRowText,
       page,
       pageIndex,
       totalPages: layout.pages.length,

@@ -399,3 +399,49 @@ describe("table style basedOn merges borders and margins per side", () => {
     expect(styles.get("Parent")?.tblPr?.cellMargins?.left?.value).toBe(108);
   });
 });
+
+describe("table style basedOn merges tblStylePr conditional formatting", () => {
+  test("inherits firstRow tblHeader from parent and honors child overrides", () => {
+    const styles = parseStyles(
+      `<w:styles ${STYLES_NS}>
+        <w:style w:type="table" w:styleId="HeaderParent">
+          <w:tblStylePr w:type="firstRow">
+            <w:trPr><w:tblHeader/></w:trPr>
+            <w:tcPr><w:shd w:val="clear" w:fill="EEEEEE"/></w:tcPr>
+          </w:tblStylePr>
+        </w:style>
+        <w:style w:type="table" w:styleId="HeaderChild">
+          <w:basedOn w:val="HeaderParent"/>
+          <w:tblStylePr w:type="firstRow">
+            <w:tcPr><w:vAlign w:val="center"/></w:tcPr>
+          </w:tblStylePr>
+        </w:style>
+        <w:style w:type="table" w:styleId="HeaderOffChild">
+          <w:basedOn w:val="HeaderParent"/>
+          <w:tblStylePr w:type="firstRow">
+            <w:trPr><w:tblHeader w:val="0"/></w:trPr>
+          </w:tblStylePr>
+        </w:style>
+      </w:styles>`,
+      null,
+    );
+
+    const inheritedFirstRow = styles
+      .get("HeaderChild")
+      ?.tblStylePr?.find((entry) => entry.type === "firstRow");
+    expect(inheritedFirstRow?.trPr?.header).toBe(true);
+    expect(inheritedFirstRow?.tcPr?.shading?.fill?.rgb).toBe("EEEEEE");
+    expect(inheritedFirstRow?.tcPr?.verticalAlign).toBe("center");
+
+    const disabledFirstRow = styles
+      .get("HeaderOffChild")
+      ?.tblStylePr?.find((entry) => entry.type === "firstRow");
+    expect(disabledFirstRow?.trPr?.header).toBe(false);
+
+    const parentFirstRow = styles
+      .get("HeaderParent")
+      ?.tblStylePr?.find((entry) => entry.type === "firstRow");
+    expect(parentFirstRow?.trPr?.header).toBe(true);
+    expect(parentFirstRow?.tcPr?.verticalAlign).toBeUndefined();
+  });
+});
