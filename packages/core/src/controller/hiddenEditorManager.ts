@@ -1660,13 +1660,6 @@ export const createHiddenEditorManager = (
           });
           return true;
         }
-        if (
-          moved &&
-          own !== undefined &&
-          target >= own.from &&
-          target <= own.to
-        )
-          return true;
         syncCanonicalMode();
         const prepared = prepareCanonicalDrop({
           session: editorSession.session,

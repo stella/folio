@@ -931,3 +931,74 @@ test("a key deletes a group drawing only from right behind it", async () => {
     },
   );
 });
+
+const DRAGGED = ["picture", "word", "acrossDrawing"] as const;
+
+test("a drag dropped onto itself changes nothing", async () => {
+  await assertProperty(
+    fc.asyncProperty(
+      group,
+      fc.constantFrom(...DELETION_MODES),
+      fc.constantFrom(...DRAGGED),
+      async (generated, mode, dragged) => {
+        const session = createCanonicalSession(
+          await packageWith({ group: generated }),
+        ).unwrap();
+        session.setMode(
+          mode === "editing"
+            ? { type: "editing" }
+            : { type: "suggesting", author: "Reviewer" },
+        );
+        const before = session.document;
+        const { doc } = session.projection;
+        const image = positionOf(doc, isImage);
+        const anchorsEnd = afterAnchors(doc, image);
+        const state = EditorState.create({ doc });
+        // The picture as the editor drags it, "One", or "ne", the group
+        // drawing and "t".
+        const drag = (): { slice: Slice; selection: Selection } => {
+          switch (dragged) {
+            case "picture": {
+              const { dragging, captured } = dragPicture(state);
+              return {
+                slice: dragging.slice,
+                selection: draggedSelection(dragging, captured),
+              };
+            }
+            case "word":
+              return {
+                slice: doc.slice(1, 4),
+                selection: TextSelection.create(doc, 1, 4),
+              };
+            case "acrossDrawing":
+              return {
+                slice: doc.slice(2, anchorsEnd + 1),
+                selection: TextSelection.create(doc, 2, anchorsEnd + 1),
+              };
+            default:
+              return dragged satisfies never;
+          }
+        };
+        const { slice, selection } = drag();
+        // Anywhere from its start to its end, the end of a picture past its
+        // text box anchors.
+        const end = dragged === "picture" ? anchorsEnd : selection.to;
+        for (let target = selection.from; target <= end; target += 1) {
+          const prepared = prepareCanonicalDrop({
+            session,
+            state,
+            slice,
+            target,
+            drag: { type: "move", selection },
+          });
+          expect(prepared.isErr() && prepared.error.reason).toBe("noChange");
+        }
+        assertExactModel(session.document, before);
+      },
+    ),
+    {
+      numRuns: 40,
+      id: "a drag dropped onto itself changes nothing",
+    },
+  );
+});
