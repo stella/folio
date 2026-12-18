@@ -1807,7 +1807,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * The initial font waits in flight, one token each: the pre-view wait and
      * the body view's wait can overlap, and ending one must not end the other.
      */
-    const pendingInitialFontWaitsRef = useRef(new Set<object>());
+    const pendingInitialFontWaitsRef = useRef(
+      new Set<{ doc: EditorState["doc"] }>(),
+    );
     /** A layout-input change arrived during the initial font wait. */
     const layoutInputDeferredByFontWaitRef = useRef(false);
     const [isFocused, setIsFocused] = useState(false);
@@ -5886,19 +5888,27 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return undefined;
       }
 
-      // A view that already holds the document lays the pages out from its own
-      // state: the hidden editor creates it before this effect runs, as a
-      // seeded canonical session does. Only without one (a view not requested
-      // yet, or a refused seed) is the document converted for the pages here.
-      const initialState =
-        hiddenPMRef.current?.getView()?.state ?? readPrecomputedInitialState();
+      // A seeded view starts its own layout before this effect runs. The
+      // host also echoes edits as new document objects. Only a genuinely
+      // different projection in the same view needs another initial pass.
+      const view = hiddenPMRef.current?.getView();
+      if (
+        view &&
+        (layoutSessionRef.current.lastPmDoc === view.state.doc ||
+          [...pendingInitialFontWaitsRef.current].some(
+            (wait) => wait.doc === view.state.doc,
+          ))
+      ) {
+        return undefined;
+      }
+      const initialState = view?.state ?? readPrecomputedInitialState();
       if (!initialState) return undefined;
       precomputedInitialDocumentRef.current = document;
       directivesRef.current =
         templateDirectivesKey.getState(initialState)?.ranges ?? [];
 
       let cancelled = false;
-      const fontWait = {};
+      const fontWait = { doc: initialState.doc };
       pendingInitialFontWaitsRef.current.add(fontWait);
       const fontWaitStartedAt = performance.now();
       const runAfterFontWait = () => {
@@ -6023,14 +6033,19 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         const runInitialLayout = (currentView: EditorView) => {
-          runLayoutPipeline(currentView.state, { reason: "initial" });
+          // Read the latest committed inputs after the font wait. This pass
+          // includes any change the layout-input effect deferred meanwhile.
+          layoutInputDeferredByFontWaitRef.current = false;
+          runLayoutPipelineRef.current(currentView.state, {
+            reason: "initial",
+          });
           updateSelectionOverlay(currentView.state);
           updateAnonymizationOverlay();
           updateDirectivesOverlay();
           updateAISuggestionsOverlay();
         };
 
-        const fontWait = {};
+        const fontWait = { doc: view.state.doc };
         pendingInitialFontWaitsRef.current.add(fontWait);
         const fontWaitStartedAt = performance.now();
         const runAfterFontWait = () => {
