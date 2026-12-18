@@ -18,6 +18,7 @@ import type {
   MeasuredLine,
   ParagraphBlock,
 } from "../layout-engine/types";
+import { LAYOUT_IMAGE_CLASSES } from "./imageClassNames";
 import { renderLine } from "./renderParagraph";
 
 class FakeElement {
@@ -113,7 +114,7 @@ describe("block image rotation bbox container", () => {
     const container = lineEl.children[0] as unknown as FakeElement;
 
     expect(container.tagName).toBe("div");
-    expect(container.className).toContain("layout-block-image");
+    expect(container.className).toContain(LAYOUT_IMAGE_CLASSES.blockImage);
     expect(container.style["position"]).toBe("relative");
     // 90deg swaps the dims exactly (no FP drift): bbox = (h, w).
     expect(container.style["width"]).toBe(`${imageRun.height}px`);
@@ -237,7 +238,7 @@ describe("block image rotation bbox container", () => {
     const container = lineEl.children[0] as unknown as FakeElement;
     const imgEl = container.children[0] as unknown as FakeElement;
 
-    expect(container.className).toContain("layout-block-image");
+    expect(container.className).toContain(LAYOUT_IMAGE_CLASSES.blockImage);
     expect(container.style["outline"]).toBeUndefined();
     expect(imgEl.style["outline"]).toBe("2px solid #2e7d32");
     expect(imgEl.dataset["changeAuthor"]).toBe("Reviewer");

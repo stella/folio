@@ -11,7 +11,7 @@ import type {
   ImageFragment,
   ImageMeasure,
 } from "../../../layout-engine/types";
-import { IMAGE_CLASS_NAMES } from "../../renderImage";
+import { IMAGE_CLASS_NAMES } from "../../imageClassNames";
 import type { RenderContext } from "../../renderUtils";
 import { imageModule } from "./image";
 
@@ -58,7 +58,7 @@ describe("imageModule", () => {
     expect(imageModule.kind).toBe("image");
   });
 
-  test("renders an inline image fragment with the layout-image class", () => {
+  test("renders an inline image fragment with the image class", () => {
     const fragment: ImageFragment = {
       kind: "image",
       blockId: "b1",

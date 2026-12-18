@@ -108,6 +108,7 @@ import {
   type PageGeometry,
   resolveAnchoredImagePosition as resolveAnchoredImagePositionShared,
 } from "./anchoredImagePosition";
+import { LAYOUT_IMAGE_CLASSES } from "./imageClassNames";
 import type { BlockLookup } from "./index";
 import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
 import { applyPageShellStyles } from "./pageShellStyles";
@@ -123,7 +124,10 @@ import {
   hasImageVisualAttrs,
   renderImageFragment,
 } from "./renderImage";
-import { renderParagraphFragment } from "./renderParagraph";
+import {
+  PARAGRAPH_CLASS_NAMES,
+  renderParagraphFragment,
+} from "./renderParagraph";
 import { renderNestedTable, renderTableFragment } from "./renderTable";
 import { renderTextBoxFragment } from "./renderTextBox";
 import {
@@ -842,7 +846,7 @@ export function renderFloatingImagesLayer(
 
   for (const floatImg of floatingImages) {
     const container = doc.createElement("div");
-    container.className = "layout-page-floating-image";
+    container.className = LAYOUT_IMAGE_CLASSES.pageFloatingImage;
     container.style.position = "absolute";
     container.style.pointerEvents = "auto"; // Make images clickable
     container.style.top = `${floatImg.y}px`;
@@ -1163,7 +1167,7 @@ function renderHeaderFooterContent(
     // image rendered here would fall through to the generic HF text-click
     // branch and no NodeSelection could be created on the HF view
     // (Codex #487 P2 follow-up: 20:52 review).
-    img.classList.add("layout-run", "layout-run-image");
+    img.classList.add(PARAGRAPH_CLASS_NAMES.run, PARAGRAPH_CLASS_NAMES.image);
     writePaintedRange(img, floatImg.pmStart, floatImg.pmEnd);
 
     img.style.position = "absolute";

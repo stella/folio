@@ -13,7 +13,10 @@ import type { ImageAttrs } from "../prosemirror/schema/nodes";
 import type { WrapType } from "../types/wrap";
 import { hasPaintedStart } from "../utils/paintedPositions";
 import { pixelsToEmu } from "../utils/units";
+import { IMAGE_CLASS_NAMES, LAYOUT_IMAGE_CLASSES } from "./imageClassNames";
 import type { BlockLookup } from "./index";
+import { PAGE_CLASS_NAMES } from "./renderPage";
+import { PARAGRAPH_CLASS_NAMES } from "./renderParagraph";
 
 /**
  * Anchored wrap-type targets — the OOXML wrap types except `inline`.
@@ -31,29 +34,12 @@ export type AnchorWrapType = Exclude<WrapType, "inline">;
 export type ImageLayoutTarget =
   AnchorWrapType | "squareLeft" | "squareRight" | "inline";
 
-// ============================================================================
-// Class names emitted by the layout painter — single source of truth so hosts
-// can hit-test rendered images without hard-coding selectors.
-// ============================================================================
-
-export const LAYOUT_IMAGE_CLASSES = {
-  /** Inline image rendered inside `.layout-line`. */
-  runImage: "layout-run-image",
-  /** Block (centered, topAndBottom) image. */
-  blockImage: "layout-block-image",
-  /** Anchored image rendered in the page-level floating layer. */
-  pageFloatingImage: "layout-page-floating-image",
-  /** Anchored image rendered inside a table cell's floating layer. */
-  cellFloatingImage: "layout-cell-floating-image",
-  pageContent: "layout-page-content",
-  paragraph: "layout-paragraph",
-} as const;
-
 const IMAGE_HIT_SELECTOR = [
   `.${LAYOUT_IMAGE_CLASSES.pageFloatingImage}`,
   `.${LAYOUT_IMAGE_CLASSES.cellFloatingImage}`,
   `.${LAYOUT_IMAGE_CLASSES.blockImage}`,
   `.${LAYOUT_IMAGE_CLASSES.runImage}`,
+  `.${IMAGE_CLASS_NAMES.image}`,
 ].join(", ");
 
 // ============================================================================
@@ -116,10 +102,10 @@ export function captureInlinePositionEmu(
     return undefined;
   }
   const pageContent = imageEl.closest<HTMLElement>(
-    `.${LAYOUT_IMAGE_CLASSES.pageContent}`,
+    `.${PAGE_CLASS_NAMES.content}`,
   );
   const paragraph = imageEl.closest<HTMLElement>(
-    `.${LAYOUT_IMAGE_CLASSES.paragraph}`,
+    `.${PARAGRAPH_CLASS_NAMES.fragment}`,
   );
   if (!pageContent || !paragraph) {
     return undefined;

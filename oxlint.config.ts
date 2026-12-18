@@ -130,6 +130,7 @@ export default library({
     "./.oxlint-plugins/folio-control-reason.ts",
     "./.oxlint-plugins/folio-identity-attributes.ts",
     "./.oxlint-plugins/folio-painted-text.ts",
+    "./.oxlint-plugins/folio-image-classes.ts",
     "./.oxlint-plugins/folio-geometry-owners.ts",
     "./.oxlint-plugins/folio-verbatim-capture.ts",
     "./.oxlint-plugins/folio-save-package.ts",
@@ -192,6 +193,19 @@ export default library({
         "test/__fixtures__/positioned-advance.*.ts",
       ],
       rules: { "folio-painted-text/positioned-advance-owner": "error" },
+    },
+    {
+      // Hosts and adapters hit-test images by these classes; the registry is
+      // the one spelling of them.
+      files: [
+        "packages/*/src/**/*.{ts,tsx,js,jsx,vue}",
+        "test/__fixtures__/image-classes.*.ts",
+      ],
+      rules: { "folio-image-classes/image-class-owner": "error" },
+    },
+    {
+      files: ["packages/core/src/layout-painter/imageClassNames.ts"],
+      rules: { "folio-image-classes/image-class-owner": "off" },
     },
     {
       files: ["packages/*/src/**/*.{ts,tsx,js,jsx,vue}"],

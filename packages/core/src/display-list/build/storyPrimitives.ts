@@ -130,6 +130,7 @@ const paintStoryBlock = ({
           measure,
           context,
           composer,
+          pageGeometry: undefined,
           paintTextBox: paintTextBoxFragment,
         });
       },
