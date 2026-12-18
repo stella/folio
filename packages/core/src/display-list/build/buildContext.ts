@@ -58,6 +58,7 @@ export type DisplayStory = DisplayStoryRef;
 
 export type BuildContext = {
   readonly splitRowText?: "complete" | "visible";
+  readonly splitFootnoteText?: "complete" | "visible";
   readonly fonts: FontTable;
   readonly images: ImageTable;
   readonly unsupported: UnsupportedCollector;

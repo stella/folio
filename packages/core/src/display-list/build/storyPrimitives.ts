@@ -24,6 +24,10 @@ import {
 } from "../../layout-engine/measure/headerFooterPlacement";
 import { noteSpaceBefore } from "../../layout-engine/measure/storyParagraphSpacing";
 import { resolveTableInlineOffset } from "../../layout-engine/measure/tableInlinePlacement";
+import {
+  tableHasFloatingCellContent,
+  type VisibleBand,
+} from "../../layout-engine/measure/tableVisibleBand";
 import type {
   FlowBlock,
   ImageBlock,
@@ -44,7 +48,7 @@ import type { BuildContext } from "./buildContext";
 import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
 import { blockRegion, type PageComposer } from "./regions";
-import { paintTableFragment } from "./tablePrimitives";
+import { paintTableBlock } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
 
 const isAnchoredImage = (block: ImageBlock): boolean =>
@@ -63,6 +67,7 @@ type PaintStoryBlockOptions = {
   /** Names the story in an `unsupported` entry, e.g. `"footnote 3"`. */
   readonly label: string;
   readonly construct: UnsupportedConstruct;
+  readonly visibleBand?: VisibleBand;
   readonly prevParagraph?: ParagraphGroupNeighbor;
   readonly nextParagraph?: ParagraphGroupNeighbor;
 };
@@ -79,6 +84,7 @@ const paintStoryBlock = ({
   context,
   label,
   construct,
+  visibleBand,
   prevParagraph,
   nextParagraph,
 }: PaintStoryBlockOptions): void => {
@@ -102,6 +108,7 @@ const paintStoryBlock = ({
           measure,
           context,
           composer,
+          ...(visibleBand === undefined ? {} : { visibleBand }),
           ...(prevParagraph === undefined ? {} : { prevParagraph }),
           ...(nextParagraph === undefined ? {} : { nextParagraph }),
         });
@@ -121,16 +128,26 @@ const paintStoryBlock = ({
       fromRow: 0,
       toRow: block.rows.length,
     } as const;
+    const tableVisibleBand =
+      visibleBand !== undefined && !tableHasFloatingCellContent(block)
+        ? visibleBand
+        : undefined;
     composer.region(
       blockRegion({ fragment, kind: HIT_REGION_KINDS.table, context }),
       () => {
-        paintTableFragment({
-          fragment,
+        paintTableBlock({
+          composer,
           block,
           measure,
-          context,
-          composer,
+          xPx: fragment.x,
+          yPx: fragment.y,
+          context: tableVisibleBand
+            ? { ...context, splitRowText: "visible" }
+            : context,
           paintTextBox: paintTextBoxFragment,
+          ...(tableVisibleBand === undefined
+            ? {}
+            : { visibleBand: tableVisibleBand }),
         });
       },
     );
@@ -279,6 +296,11 @@ const paintHeaderFooterFloatingImage = ({
   );
 };
 
+type PaintFootnoteBlocksOptions = PaintStoryOptions & {
+  /** Vertical slice shown by an enclosing split-footnote clip, in page coordinates. */
+  readonly visibleBand?: VisibleBand;
+};
+
 /**
  * A footnote body: every block stacks by its measured height, which is the
  * height the paginator reserved the band from.
@@ -292,7 +314,8 @@ export const paintFootnoteBlocks = ({
   widthPx,
   context,
   label,
-}: PaintStoryOptions): void => {
+  visibleBand,
+}: PaintFootnoteBlocksOptions): void => {
   let cursorYPx = yPx;
 
   for (const [index, block] of blocks.entries()) {
@@ -320,6 +343,7 @@ export const paintFootnoteBlocks = ({
       context,
       label,
       construct: UNSUPPORTED_CONSTRUCT.footnoteContent,
+      ...(visibleBand === undefined ? {} : { visibleBand }),
       ...(prevBlock?.kind === "paragraph"
         ? { prevParagraph: { block: prevBlock, gapPx: spaceBeforePx } }
         : {}),
