@@ -20,9 +20,11 @@ import {
   isAwaitingIssue,
   type Issue,
   type IssueStore,
+  listedFingerprints,
   NEW_ISSUE_BRAKE,
   NEW_ISSUE_WINDOW_MS,
   REOPEN_WITHIN_MS,
+  stateOfIssue,
 } from "./fuzz-issue-classes";
 import flood from "./fuzz-report-flood.fixtures.json";
 
@@ -49,6 +51,22 @@ const finding = (
   });
   const record = failureRecord(marker, error);
   return { record, seeds: [seed], records: [record] };
+};
+
+const FLOWS = ["insertText > save", "deleteBlock", "splitParagraph > undo"];
+/** A failure of the same family as `finding`, with its own fingerprint per flow. */
+const familyCase = (index: number): Finding => {
+  const error = new Error("listLevel is 3, expected 2");
+  const marker = failureMarker({
+    test: "consumer flow lists / direct",
+    seed: index,
+    path: `0:${index}`,
+    repro: `PROPERTY_TEST_SEED=${index} bun scripts/consumer-scenarios.ts`,
+    failure: error,
+    flow: FLOWS[index] ?? "",
+  });
+  const record = failureRecord(marker, error);
+  return { record, seeds: [index], records: [record] };
 };
 
 /** Long before any run here: an issue that never counts against the brake. */
@@ -233,6 +251,35 @@ describe("class issue filing", () => {
     });
     expect(fake.reopens).toEqual([20]);
     expect(rowCount(bodyOf(fake, 20))).toBe(2);
+  });
+
+  test("a reopen records what the fix closed; what fails again needs new evidence", async () => {
+    const fake = fakeStore();
+    await report(fake, [familyCase(0), familyCase(1)]);
+    const filed = fake.issues.at(0);
+    if (filed === undefined) throw new Error("Missing filed issue");
+    fake.issues[0] = {
+      ...filed,
+      state: "closed",
+      closedAt: "2026-10-01T12:00:00Z",
+      disposition: FIXED,
+    };
+    await report(fake, [familyCase(1), familyCase(2)], {
+      ...context,
+      runUrl: `${context.runUrl}0`,
+    });
+    expect(fake.reopens).toEqual([1]);
+    const state = stateOfIssue({ number: 1, body: bodyOf(fake, 1) });
+    if (state === null) throw new Error("Missing class state");
+    const fingerprints = [0, 1, 2].map(
+      (index) => familyCase(index).record.marker.fingerprint,
+    );
+    expect(new Set(fingerprints).size).toBe(3);
+    // The fix closed the first two; the second failed again.
+    expect(state.fixed).toEqual(fingerprints.slice(0, 1));
+    expect(listedFingerprints(state).toSorted()).toEqual(
+      fingerprints.toSorted(),
+    );
   });
 
   test("a run of a commit without the fix files to the fixed issue and leaves it closed", async () => {
@@ -580,16 +627,32 @@ describe("class issue filing", () => {
     expect(fake.issues.at(0)?.body).toContain("\\u003e");
   });
 
-  test("malformed structured state preserves original evidence while rebuilding state", async () => {
+  test("a malformed class state fails the run instead of being rebuilt or opening a duplicate", async () => {
     const signature = failureClass(
       "consumer flow lists / direct",
       "listLevel is 3, expected 2",
     );
-    const evidence = `<!-- fuzz-class: ${signature.key} -->\n<!-- fuzz-class-state {"key":${JSON.stringify(signature.key)},"runs":[],"seeds":[{"seed":"bad"}]} -->`;
-    const fake = fakeStore([{ ...legacy(), body: evidence }]);
-    await report(fake, [finding(1)]);
-    expect(fake.edits).toEqual([20]);
-    expect(fake.issues.at(0)?.body).toContain(evidence);
+    const marker = `<!-- fuzz-class: ${signature.key} -->`;
+    for (const state of [
+      `{"key":${JSON.stringify(signature.key)},"runs":[],"seeds":[{"seed":"bad"}]}`,
+      `{"key":${JSON.stringify(signature.key)},"runs":[`,
+      `{"key":"[\\"consumer-flow\\",\\"other\\"]","runs":[],"seeds":[]}`,
+    ]) {
+      const body = `${marker}\n<!-- fuzz-class-state ${state} -->`;
+      for (const issueState of ["open", "closed"] as const) {
+        const issue: Issue =
+          issueState === "open"
+            ? { ...legacy(), body }
+            : { ...legacy(context.date), body };
+        const fake = fakeStore([issue]);
+        // oxlint-disable-next-line no-await-in-loop -- one case at a time
+        await expect(report(fake, [finding(1)])).rejects.toThrow(
+          "Issue #20 has a malformed fuzz-class-state",
+        );
+        expect(writes(fake)).toBe(0);
+        expect(fake.issues.at(0)?.body).toBe(body);
+      }
+    }
   });
 });
 
@@ -1148,6 +1211,137 @@ describe("the brake on new issues", () => {
     expect(fake.reopens).toEqual([awaiting.number]);
     expect(awaitingIssues(fake)).toHaveLength(1);
     expectVisible(fake, fresh(12));
+  });
+
+  test("a closed standing issue that still lists families reopens without new overflow", async () => {
+    const fake = fakeStore();
+    await report(fake, fresh(12));
+    const awaiting = awaitingIssues(fake).at(0);
+    if (awaiting === undefined) throw new Error("No standing issue");
+    const index = fake.issues.indexOf(awaiting);
+    fake.issues[index] = {
+      ...awaiting,
+      state: "closed",
+      closedAt: context.date,
+      disposition: FIXED,
+    };
+    // A run that sees none of the waiting families still brings them back.
+    await report(fake, fresh(1), runAt(1));
+    expect(fake.reopens).toEqual([awaiting.number]);
+    expect(fake.comments.at(0)?.comment).toContain(
+      "2 families still wait for an issue of their own",
+    );
+    expectVisible(fake, fresh(12));
+    // Once none waits, a closed standing issue stays closed.
+    const cleared = fakeStore();
+    await report(cleared, fresh(12));
+    const standingIssue = awaitingIssues(cleared).at(0);
+    if (standingIssue === undefined) throw new Error("No standing issue");
+    await report(cleared, fresh(12), runAt(25));
+    const position = cleared.issues.findIndex(
+      ({ number }) => number === standingIssue.number,
+    );
+    cleared.issues[position] = {
+      ...standingIssue,
+      body: bodyOf(cleared, standingIssue.number),
+      state: "closed",
+      closedAt: at(26),
+      disposition: FIXED,
+    };
+    await report(cleared, [comment()], runAt(27));
+    expect(cleared.reopens).toEqual([]);
+  });
+
+  test("a long list of waiting families is compacted to a body GitHub accepts, every family kept", async () => {
+    const family = (index: number): AwaitingFamily => ({
+      key: JSON.stringify(["consumer-flow", `waiting ${index}`]),
+      title: `Consumer flow: waiting family ${index}`,
+      fingerprints: Array.from({ length: 40 }, (_, item) =>
+        (index * 100 + item).toString(16).padStart(16, "0"),
+      ),
+      repro: "x".repeat(500),
+      firstSeenRun: `${context.runUrl}/first`,
+      lastSeenRun: `${context.runUrl}/last`,
+    });
+    const listing = (count: number): Issue => ({
+      number: 5,
+      title: AWAITING_TITLE,
+      body: `<!-- fuzz-awaiting-families ${JSON.stringify(
+        Array.from({ length: count }, (_, index) => family(index)),
+      )} -->`,
+      createdAt: OLD,
+      state: "open",
+      closedAt: null,
+    });
+    // Ten issues opened today: the next family waits too.
+    const today = Array.from(
+      { length: NEW_ISSUE_BRAKE },
+      (_, index): Issue => ({
+        ...openIssue(100 + index, `Consumer flow: today ${index}`),
+        createdAt: context.date,
+      }),
+    );
+    const fake = fakeStore([listing(100), ...today]);
+    await report(fake, fresh(1));
+    const body = bodyOf(fake, 5);
+    expect(body.length).toBeLessThanOrEqual(CLASS_BODY_LIMIT);
+    for (let index = 0; index < 100; index += 1)
+      expect(body).toContain(`waiting family ${index} |`);
+    expect(body).toContain("unexpected alpha state");
+
+    // A list no body holds fails the run, after the summary named them.
+    const told: number[] = [];
+    const flooded = fakeStore([listing(2_000), ...today]);
+    await expect(
+      report(flooded, fresh(1), context, (families) =>
+        told.push(families.length),
+      ),
+    ).rejects.toThrow("families wait for an issue, more than one issue body");
+    expect(told).toEqual([1]);
+  });
+
+  test("two filers overlapping on one family open one issue between them", async () => {
+    const fake = fakeStore();
+    let created = (): void => {};
+    const firstCreated = new Promise<void>((resolve) => {
+      created = resolve;
+    });
+    // The first filer opens the issue between the second's two reads.
+    const first = {
+      ...fake.store,
+      create: async (title: string, body: string) => {
+        const issue = await fake.store.create(title, body);
+        created();
+        return issue;
+      },
+    };
+    let reads = 0;
+    const second = {
+      ...fake.store,
+      list: async () => {
+        reads += 1;
+        if (reads === 2) await firstCreated;
+        return fake.store.list();
+      },
+    };
+    const [one, two] = await Promise.all([
+      fileClasses({
+        findings: [familyCase(0)],
+        context,
+        store: first,
+        known: new Map(),
+      }),
+      fileClasses({
+        findings: [familyCase(1)],
+        context: runAt(0, "nightly-swarm-fuzz"),
+        store: second,
+        known: new Map(),
+      }),
+    ]);
+    expect(fake.created).toEqual([1]);
+    expect(one.map(({ issue }) => issue)).toEqual(["#1"]);
+    expect(two.map(({ issue }) => issue)).toEqual(["#1"]);
+    expect(rowCount(bodyOf(fake, 1))).toBe(2);
   });
 
   test("a run counts the issues other runs opened after its first read", async () => {

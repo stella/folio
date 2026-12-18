@@ -80,6 +80,11 @@ export type ClassState = {
   recurrences: number;
   /** Every lane that saw it has run clean long enough; the label says so too. */
   quiet: boolean;
+  /**
+   * Fingerprints a merged fix already closed this issue for. A reopen keeps
+   * them unless they fail again; closing it again needs evidence for the rest.
+   */
+  fixed: string[];
 };
 const STATE_MARKER = "fuzz-class-state";
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -131,15 +136,37 @@ const currentKey = (json: string): string | undefined => {
   return upgradeClassKey(parts);
 };
 
+/** A class state this filer wrote and someone or something broke. */
+export class ClassStateError extends TaggedError("ClassStateError")<{
+  message: string;
+}> {}
+
+const CLASS_STATE = /<!-- fuzz-class-state (\{[^\n]*\}|[^\n]*?) -->/u;
+
+/**
+ * The class state an issue carries, or null when it carries none. State that
+ * is there but unreadable fails the run: rebuilding it would drop the rows
+ * and fingerprints the closure check and the filer rely on.
+ */
 const readClassState = (
-  body: string | null,
+  issue: Pick<Issue, "number" | "body">,
   key: string,
 ): ClassState | null => {
-  const json = body?.match(/<!-- fuzz-class-state (\{[^\n]*\}) -->/u)?.at(1);
+  const json = issue.body?.match(CLASS_STATE)?.at(1);
   if (json === undefined) return null;
+  const malformed = (reason: string) =>
+    new ClassStateError({
+      message: `Issue #${issue.number} has a malformed ${STATE_MARKER} (${reason}); restore it from the issue's edit history or remove the marker line.`,
+    });
   const parsed = Result.try((): unknown => JSON.parse(json));
-  if (parsed.isErr()) return null;
+  if (parsed.isErr()) throw malformed("not JSON");
   const value = parsed.value;
+  if (
+    isRecord(value) &&
+    typeof value["key"] === "string" &&
+    currentKey(value["key"]) !== key
+  )
+    throw malformed(`its key is not the issue's ${key}`);
   if (
     !isRecord(value) ||
     typeof value["key"] !== "string" ||
@@ -164,7 +191,7 @@ const readClassState = (
             ),
         )))
   )
-    return null;
+    throw malformed("fields are missing or of the wrong type");
   const seeds: SeedRow[] = value["seeds"];
   const tracked = value["signatures"] as SignatureState[] | undefined;
   const causes = value["causes"];
@@ -200,6 +227,12 @@ const readClassState = (
         ? Math.max(0, recurrences)
         : 0,
     quiet: value["quiet"] === true,
+    fixed: Array.isArray(value["fixed"])
+      ? value["fixed"].filter(
+          (fingerprint: unknown): fingerprint is string =>
+            typeof fingerprint === "string" && signature.test(fingerprint),
+        )
+      : [],
     // A class filed before signatures were tracked has only its seed rows.
     // Every one of their fingerprints becomes a signature without lanes, so
     // the class closes only once each has a lane that reproduced it.
@@ -215,7 +248,7 @@ const readClassState = (
   };
 };
 
-const markedKey = (issue: Issue): string | undefined => {
+const markedKey = (issue: Pick<Issue, "body">): string | undefined => {
   const marker = issue.body?.match(/<!-- fuzz-class: (.*?) -->/u)?.at(1);
   return marker === undefined ? undefined : currentKey(marker);
 };
@@ -281,7 +314,7 @@ const BUCKET_SUFFIX = / \[[0-9a-f]{8}\]$/u;
 export const familyOfIssue = (issue: Issue): string | undefined => {
   const key = markedKey(issue);
   if (key !== undefined) {
-    const symptom = readClassState(issue.body, key)?.symptom;
+    const symptom = readClassState(issue, key)?.symptom;
     if (symptom !== undefined) return symptom;
     if (!ROOT_CAUSE_KEY.test(key)) return key;
   }
@@ -488,10 +521,9 @@ const coveredFingerprints = (issue: ClosedIssue): Set<unknown> => {
   const key = markedKey(issue);
   return new Set<unknown>([
     legacyState(issue)?.["fingerprint"],
-    ...(key === undefined
-      ? []
-      : (readClassState(issue.body, key)?.seeds ?? [])
-    ).map(({ fingerprint }) => fingerprint),
+    ...(key === undefined ? [] : (readClassState(issue, key)?.seeds ?? [])).map(
+      ({ fingerprint }) => fingerprint,
+    ),
   ]);
 };
 
@@ -508,22 +540,45 @@ export const causeOfRecord = (record: Finding["record"]): RootCauseSignature =>
     }),
   );
 
+/** Every fingerprint a class state lists, in its rows or its signatures. */
+export const listedFingerprints = (
+  state: Pick<ClassState, "seeds" | "signatures">,
+): string[] => [
+  ...new Set([
+    ...state.signatures.map(({ fingerprint }) => fingerprint),
+    ...state.seeds.map(({ fingerprint }) => fingerprint),
+  ]),
+];
+
 /** Every issue's class state, read without knowing its key. */
-export const stateOfIssue = (issue: Issue): ClassState | null => {
+export const stateOfIssue = (
+  issue: Pick<Issue, "number" | "body">,
+): ClassState | null => {
   const key = markedKey(issue);
-  return key === undefined ? null : readClassState(issue.body, key);
+  return key === undefined ? null : readClassState(issue, key);
 };
 
-/** Every root cause an issue tracks (or aliases), with the issue that tracks it. */
-export const causesTrackedBy = (
+/**
+ * The fingerprints filing would add nothing for, with the issue that has
+ * them: the rows of an open issue, and what a closure without a fix listed.
+ * A fixed issue tracks nothing: its family failing again reopens or links it.
+ */
+export const fingerprintsTrackedBy = (
   issues: readonly Issue[],
 ): Map<string, number> => {
   const tracked = new Map<string, number>();
-  for (const issue of issues) {
-    const state = stateOfIssue(issue);
-    if (state === null) continue;
-    for (const cause of [...state.causes, ...Object.values(state.aliases)])
-      if (!tracked.has(cause)) tracked.set(cause, issue.number);
+  for (const issue of issues.toSorted((a, b) => a.number - b.number)) {
+    const fingerprints =
+      issue.state === "open"
+        ? listedFingerprints(
+            stateOfIssue(issue) ?? { seeds: [], signatures: [] },
+          )
+        : [...coveredFingerprints(issue)].filter(
+            (fingerprint): fingerprint is string =>
+              typeof fingerprint === "string",
+          );
+    for (const fingerprint of fingerprints)
+      if (!tracked.has(fingerprint)) tracked.set(fingerprint, issue.number);
   }
   return tracked;
 };
@@ -573,6 +628,7 @@ const emptyState = (key: string): ClassState => ({
   aliases: {},
   recurrences: 0,
   quiet: false,
+  fixed: [],
 });
 
 type RecordEntriesOptions = {
@@ -681,13 +737,15 @@ const gitAncestry = async (
 };
 
 export const AWAITING_TITLE = "Fuzz families awaiting an issue";
-const AWAITING_STATE = /<!-- fuzz-awaiting-families (\[[^\n]*\]) -->/u;
+const AWAITING_MARKER = "fuzz-awaiting-families";
+const AWAITING_STATE = /<!-- fuzz-awaiting-families (\[[^\n]*\]|[^\n]*?) -->/u;
 const AWAITING_REPRO_LIMIT = 500;
 
 /** A failure family the brake kept from opening an issue of its own. */
 export type AwaitingFamily = {
   key: string;
   title: string;
+  /** The newest fingerprints seen, as many as the body has room for. */
   fingerprints: string[];
   repro: string;
   firstSeenRun: string;
@@ -706,9 +764,9 @@ const isAwaitingFamily = (value: unknown): value is AwaitingFamily =>
 
 /** The standing issue of families awaiting one: it reports no family itself. */
 export const isAwaitingIssue = (issue: Issue): boolean =>
-  issue.body !== null && AWAITING_STATE.test(issue.body);
+  issue.body?.includes(`<!-- ${AWAITING_MARKER} `) === true;
 
-/** The families a standing issue lists; its state is ours, so a bad one is a bug. */
+/** The families a standing issue lists; state that is there but unreadable fails the run. */
 const readAwaiting = ({ number, body }: Issue): AwaitingFamily[] => {
   const json = body?.match(AWAITING_STATE)?.at(1);
   const parsed =
@@ -719,11 +777,13 @@ const readAwaiting = ({ number, body }: Issue): AwaitingFamily[] => {
     !Array.isArray(parsed.value) ||
     !parsed.value.every(isAwaitingFamily)
   )
-    return panic(`Issue #${number} has malformed awaiting-family state`);
+    throw new ClassStateError({
+      message: `Issue #${number} has a malformed ${AWAITING_MARKER} list; restore it from the issue's edit history.`,
+    });
   return parsed.value;
 };
 
-const awaitingBody = (families: readonly AwaitingFamily[]): string =>
+const renderAwaiting = (families: readonly AwaitingFamily[]): string =>
   [
     `Failure families with no issue of their own: new issues stopped at the brake of ${NEW_ISSUE_BRAKE} a day. A later run opens each one its issue, and it leaves this list.`,
     "",
@@ -738,10 +798,43 @@ const awaitingBody = (families: readonly AwaitingFamily[]): string =>
           ),
         ]),
     "",
-    `<!-- fuzz-awaiting-families ${JSON.stringify(families)
+    `<!-- ${AWAITING_MARKER} ${JSON.stringify(families)
       .replaceAll("<", "\\u003c")
       .replaceAll(">", "\\u003e")} -->`,
   ].join("\n");
+
+const AWAITING_COMPACTION_STEPS = [
+  { repro: 200, fingerprints: 20 },
+  { repro: 60, fingerprints: 5 },
+  { repro: 0, fingerprints: 1 },
+] as const;
+
+export class AwaitingListError extends TaggedError("AwaitingListError")<{
+  message: string;
+}> {}
+
+/**
+ * A standing-issue body GitHub accepts: repros are clipped and only the
+ * newest fingerprints kept, as `classBody` compacts rows. Every family keeps
+ * its row; a list too long even so fails the run rather than hide one.
+ */
+const awaitingBody = (families: readonly AwaitingFamily[]): string => {
+  let body = renderAwaiting(families);
+  for (const step of AWAITING_COMPACTION_STEPS) {
+    if (body.length <= CLASS_BODY_LIMIT) return body;
+    body = renderAwaiting(
+      families.map((family) => ({
+        ...family,
+        repro: clip(family.repro, step.repro),
+        fingerprints: family.fingerprints.slice(-step.fingerprints),
+      })),
+    );
+  }
+  if (body.length <= CLASS_BODY_LIMIT) return body;
+  throw new AwaitingListError({
+    message: `${families.length} families wait for an issue, more than one issue body lists; find what floods the fuzz lanes before filing resumes.`,
+  });
+};
 
 type UpdateAwaitingOptions = {
   store: IssueStore;
@@ -752,8 +845,9 @@ type UpdateAwaitingOptions = {
   run: string;
 };
 /**
- * Add this run's overflow to the one standing issue (opened the first time,
- * reopened when it was closed) and drop the families that have an issue now.
+ * Add this run's overflow to the one standing issue and drop the families
+ * that have an issue now. It is opened the first time and reopened whenever
+ * it is closed while it still lists a family.
  */
 const updateAwaiting = async ({
   store,
@@ -764,7 +858,6 @@ const updateAwaiting = async ({
 }: UpdateAwaitingOptions): Promise<number | null> => {
   const standing = lowestNumbered(issues.filter(isAwaitingIssue));
   if (standing === undefined && overflow.length === 0) return null;
-  if (standing?.state === "closed" && overflow.length === 0) return null;
   const families = new Map(
     (standing === undefined ? [] : readAwaiting(standing)).map((family) => [
       family.key,
@@ -786,16 +879,17 @@ const updateAwaiting = async ({
           },
     );
   }
-  const body = awaitingBody(
-    [...families.values()].filter(({ key }) => !visible.has(key)),
-  );
+  const waiting = [...families.values()].filter(({ key }) => !visible.has(key));
+  const body = awaitingBody(waiting);
   if (standing === undefined)
     return (await store.create(AWAITING_TITLE, body)).number;
-  if (standing.state === "closed")
+  if (standing.state === "closed") {
+    if (waiting.length === 0) return null;
     await store.reopen(
       standing.number,
-      `Reopening: families wait for an issue of their own again after ${run}.`,
+      `Reopening: ${waiting.length} families still wait for an issue of their own (${run}).`,
     );
+  }
   if (body !== standing.body) await store.edit(standing.number, body);
   return standing.number;
 };
@@ -885,7 +979,7 @@ export const fileClasses = async ({
   // An issue that predates class markers also takes a family whose failure
   // it names by exact fingerprint.
   const belongs = (issue: Issue, { signature, entries }: FamilyGroup) =>
-    familyOf.get(issue.number) === signature.key ||
+    (familyOf.get(issue.number) ?? familyOfIssue(issue)) === signature.key ||
     (markedKey(issue) === undefined &&
       legacyIdentity(issue).some((identity) =>
         entries.some(({ identities }) => identities.includes(identity)),
@@ -906,10 +1000,18 @@ export const fileClasses = async ({
     reopen,
   }: AppendOptions): Promise<void> => {
     const key = markedKey(issue) ?? signature.key;
-    const previousState = readClassState(issue.body, key);
+    const previousState = readClassState(issue, key);
     const preserved = preservedBodyFields(issue.body);
     const state = previousState ?? emptyState(key);
     const wasQuiet = state.quiet;
+    if (reopen) {
+      // The fix closed every fingerprint listed so far; those failing again
+      // need new evidence, like the new ones.
+      const again = new Set(entries.map(({ row }) => row.fingerprint));
+      state.fixed = [
+        ...new Set([...state.fixed, ...listedFingerprints(state)]),
+      ].filter((fingerprint) => !again.has(fingerprint));
+    }
     let changed = recordEntries({ state, entries, run, context });
     let { note } = preserved;
     if (reopen) {
@@ -1013,10 +1115,10 @@ export const fileClasses = async ({
     // Read again: other lanes' runs may have opened issues since the list.
     listed = await store.list();
     const since = now - NEW_ISSUE_WINDOW_MS;
-    const opened = listed.filter(
+    const openedLately = listed.filter(
       (issue) => !isAwaitingIssue(issue) && Date.parse(issue.createdAt) > since,
     ).length;
-    const budget = Math.max(0, NEW_ISSUE_BRAKE - opened);
+    const budget = Math.max(0, NEW_ISSUE_BRAKE - openedLately);
     // The families seen most get the issues the brake allows.
     const ranked = pending.toSorted(
       (a, b) =>
@@ -1024,9 +1126,27 @@ export const fileClasses = async ({
         Number(a.family.signature.key > b.family.signature.key) -
           Number(a.family.signature.key < b.family.signature.key),
     );
-    for (const [index, { family, previous }] of ranked.entries()) {
+    let created = 0;
+    for (const { family, previous } of ranked) {
       const fingerprints = family.entries.map(({ fingerprint }) => fingerprint);
-      if (index >= budget) {
+      // Another run opened or reopened this family's issue since the first
+      // read: rows go there, and no second issue opens.
+      const opened = lowestNumbered(
+        listed.filter(
+          (issue) => issue.state === "open" && belongs(issue, family),
+        ),
+      );
+      if (opened !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- one family at a time
+        await append({
+          issue: opened,
+          signature: family.signature,
+          entries: family.entries,
+          reopen: false,
+        });
+        continue;
+      }
+      if (created >= budget) {
         waiting.push(...fingerprints);
         overflow.push({
           key: family.signature.key,
@@ -1062,6 +1182,7 @@ export const fileClasses = async ({
           : title,
         body,
       );
+      created += 1;
       visible.add(family.signature.key);
       file(fingerprints, issue.number);
     }
@@ -1071,6 +1192,8 @@ export const fileClasses = async ({
     const family = familyOf.get(issue.number) ?? familyOfIssue(issue);
     if (family !== undefined) visible.add(family);
   }
+  // The summary first: it lists them even if the standing issue cannot.
+  if (overflow.length > 0) awaiting?.(overflow);
   const standing = await updateAwaiting({
     store,
     issues: listed,
@@ -1082,7 +1205,6 @@ export const fileClasses = async ({
     if (standing === null)
       return panic("Families past the brake have no standing issue");
     file(waiting, standing);
-    awaiting?.(overflow);
   }
   // Clean runs never close an issue: a class that stops showing up is quiet,
   // not fixed. It closes only through a fix that pins its counterexample.
@@ -1091,7 +1213,7 @@ export const fileClasses = async ({
       if (issue.state !== "open" || touched.has(issue.number)) continue;
       const key = markedKey(issue);
       if (key === undefined) continue;
-      const state = readClassState(issue.body, key);
+      const state = readClassState(issue, key);
       if (state === null) continue;
       // Only a lane that reproduced a signature counts its clean runs.
       let changed = false;

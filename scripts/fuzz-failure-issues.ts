@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 
 import { TaggedError } from "better-result";
-import { $ } from "bun";
 import { createHash } from "node:crypto";
 import {
   appendFileSync,
@@ -35,6 +34,7 @@ import {
   NEW_ISSUE_BRAKE,
   QUIET_LABEL,
 } from "./fuzz-issue-classes";
+import { gh, GH_RETRY } from "./lib/gh";
 import { escapeRegExp, shellQuote } from "./lib/shell-quote";
 
 export const LABEL = {
@@ -374,12 +374,34 @@ type SignatureIssueStore = Pick<IssueStore, "list" | "create"> & {
 
 const PAGE_SIZE = 100;
 
+type Label = { name: string; color: string; description: string };
+export const createLabel = async ({
+  name,
+  color,
+  description,
+}: Label): Promise<void> => {
+  await gh([
+    "label",
+    "create",
+    name,
+    "--color",
+    color,
+    "--description",
+    description,
+    "--force",
+  ]);
+};
+
 const ghPages = async (endpoint: string): Promise<unknown[]> => {
   const pages: unknown[] = [];
   for (let page = 1; ; page += 1) {
     const separator = endpoint.includes("?") ? "&" : "?";
     const response: unknown = JSON.parse(
-      await $`gh api ${`${endpoint}${separator}per_page=${PAGE_SIZE}&page=${page}`}`.text(),
+      // oxlint-disable-next-line no-await-in-loop -- pages follow each other
+      await gh([
+        "api",
+        `${endpoint}${separator}per_page=${PAGE_SIZE}&page=${page}`,
+      ]),
     );
     pages.push(response);
     if (!Array.isArray(response) || response.length < PAGE_SIZE) return pages;
@@ -416,24 +438,59 @@ export const githubIssueStore = () =>
         ),
       ),
     create: async (title, body) => {
-      await $`gh label create ${LABEL.name} --color ${LABEL.color} --description ${LABEL.description} --force`.quiet();
+      await createLabel(LABEL);
       const url = (
-        await $`gh issue create --title ${title} --label ${LABEL.name} --body-file ${writeBody(body)}`.text()
+        await gh(
+          [
+            "issue",
+            "create",
+            "--title",
+            title,
+            "--label",
+            LABEL.name,
+            "--body-file",
+            writeBody(body),
+          ],
+          { retry: GH_RETRY.rateLimitOnly },
+        )
       ).trim();
       return parseIssueResponse(
         JSON.parse(
-          await $`gh issue view ${url} --json number,title,state,body,createdAt,closedAt,stateReason`.text(),
+          await gh([
+            "issue",
+            "view",
+            url,
+            "--json",
+            "number,title,state,body,createdAt,closedAt,stateReason",
+          ]),
         ),
       );
     },
     edit: async (number, { title, body }) => {
-      await $`gh issue edit ${number} --title ${title} --body-file ${writeBody(body)}`.quiet();
+      await gh([
+        "issue",
+        "edit",
+        String(number),
+        "--title",
+        title,
+        "--body-file",
+        writeBody(body),
+      ]);
     },
     reopen: async (number) => {
-      await $`gh issue reopen ${number}`.quiet();
+      await gh(["issue", "reopen", String(number)]);
     },
     close: async (number, reason) => {
-      await $`gh api -X PATCH ${`repos/{owner}/{repo}/issues/${number}`} -f state=closed -f ${`state_reason=${reason}`}`.quiet();
+      await gh([
+        "api",
+        "-X",
+        "PATCH",
+        `repos/{owner}/{repo}/issues/${number}`,
+        "-f",
+        "state=closed",
+        "-f",
+        `state_reason=${reason}`,
+      ]);
     },
     closingCommit: async (number) =>
       parseClosingCommitPages(
@@ -453,19 +510,30 @@ export const githubClassIssueStore = (): IssueStore => {
     list: issues.list,
     create: issues.create,
     edit: async (number, body) => {
-      await $`gh issue edit ${number} --body-file ${writeBody(body)}`.quiet();
+      await gh([
+        "issue",
+        "edit",
+        String(number),
+        "--body-file",
+        writeBody(body),
+      ]);
     },
     reopen: async (number, comment) => {
-      await $`gh issue reopen ${number} --comment ${comment}`.quiet();
+      // The comment would post twice on a blind retry.
+      await gh(["issue", "reopen", String(number), "--comment", comment], {
+        retry: GH_RETRY.rateLimitOnly,
+      });
     },
     closingCommit: issues.closingCommit,
     label: async (number, name, present) => {
-      if (present) {
-        await $`gh label create ${QUIET_LABEL.name} --color ${QUIET_LABEL.color} --description ${QUIET_LABEL.description} --force`.quiet();
-        await $`gh issue edit ${number} --add-label ${name}`.quiet();
-      } else {
-        await $`gh issue edit ${number} --remove-label ${name}`.quiet();
-      }
+      if (present) await createLabel(QUIET_LABEL);
+      await gh([
+        "issue",
+        "edit",
+        String(number),
+        present ? "--add-label" : "--remove-label",
+        name,
+      ]);
     },
   };
 };

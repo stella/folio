@@ -24,15 +24,15 @@
  */
 
 import { TaggedError } from "better-result";
-import { $ } from "bun";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { seedFileFor } from "../test/seed-registry";
-import { parseIssueResponse } from "./fuzz-failure-issues";
+import { createLabel, parseIssueResponse } from "./fuzz-failure-issues";
 import type { IssueStore } from "./fuzz-issue-classes";
+import { gh, GH_RETRY } from "./lib/gh";
 import { escapeRegExp, shellQuote } from "./lib/shell-quote";
 
 export type Kind = "property" | "conformance";
@@ -674,9 +674,7 @@ const main = async (): Promise<void> => {
     return;
   }
 
-  await $`gh label create ${label.name} --color ${label.color} --description ${label.description} --force`
-    .quiet()
-    .nothrow();
+  await createLabel(label);
   if (options.kind === "conformance") {
     const endpoint = "repos/{owner}/{repo}/issues/1404";
     const bodyFile = path.join(
@@ -688,14 +686,16 @@ const main = async (): Promise<void> => {
       context,
       store: {
         list: async () => [
-          parseIssueResponse(JSON.parse(await $`gh api ${endpoint}`.text())),
+          parseIssueResponse(JSON.parse(await gh(["api", endpoint]))),
         ],
         edit: async (number, body) => {
           writeFileSync(bodyFile, body);
-          await $`gh issue edit ${String(number)} --body-file ${bodyFile}`.quiet();
+          await gh(["issue", "edit", String(number), "--body-file", bodyFile]);
         },
         reopen: async (number, comment) => {
-          await $`gh issue reopen ${String(number)} --comment ${comment}`.quiet();
+          await gh(["issue", "reopen", String(number), "--comment", comment], {
+            retry: GH_RETRY.rateLimitOnly,
+          });
         },
       },
     });
@@ -703,7 +703,7 @@ const main = async (): Promise<void> => {
   }
   const issueEndpoint = `repos/{owner}/{repo}/issues?state=open&labels=${label.name}&per_page=100`;
   const openPages = JSON.parse(
-    await $`gh api --paginate --slurp ${issueEndpoint}`.text(),
+    await gh(["api", "--paginate", "--slurp", issueEndpoint]),
   ) as {
     number: number;
     title: string;
@@ -722,11 +722,26 @@ const main = async (): Promise<void> => {
     );
     if (existing === undefined) {
       const url = (
-        await $`gh issue create --title ${title} --label ${label.name} --body-file ${bodyFile}`.text()
+        await gh(
+          [
+            "issue",
+            "create",
+            "--title",
+            title,
+            "--label",
+            label.name,
+            "--body-file",
+            bodyFile,
+          ],
+          { retry: GH_RETRY.rateLimitOnly },
+        )
       ).trim();
       console.log(`opened ${url}: ${title}`);
     } else {
-      await $`gh issue comment ${String(existing.number)} --body-file ${bodyFile}`.quiet();
+      await gh(
+        ["issue", "comment", String(existing.number), "--body-file", bodyFile],
+        { retry: GH_RETRY.rateLimitOnly },
+      );
       console.log(`commented on #${String(existing.number)}: ${title}`);
     }
   }

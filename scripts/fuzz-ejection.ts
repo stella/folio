@@ -21,7 +21,6 @@
  */
 
 import { TaggedError } from "better-result";
-import { $ } from "bun";
 import { spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -39,6 +38,7 @@ import { extractFailureMarkers } from "./failure-fingerprints";
 import {
   awaitingSummary,
   type Context,
+  createLabel,
   type Finding,
   githubClassIssueStore,
   readFindings,
@@ -46,6 +46,7 @@ import {
   writeSummary,
 } from "./fuzz-failure-issues";
 import { fileClasses, type IssueStore } from "./fuzz-issue-classes";
+import { gh } from "./lib/gh";
 
 export const LABEL = {
   name: "queue-ejection-pre-existing",
@@ -522,12 +523,8 @@ const report = async (options: Options): Promise<void> => {
     ...judged,
   };
   if (!options.dryRun && ejection.requeue && options.pr !== null) {
-    await $`gh label create ${LABEL.name} --color ${LABEL.color} --description ${LABEL.description} --force`
-      .quiet()
-      .nothrow();
-    await $`gh pr edit ${String(options.pr)} --add-label ${LABEL.name}`
-      .quiet()
-      .nothrow();
+    await createLabel(LABEL);
+    await gh(["pr", "edit", String(options.pr), "--add-label", LABEL.name]);
   }
   console.log(`FOLIO_QUEUE_EJECTION ${JSON.stringify(ejection)}`);
   const summary = process.env["GITHUB_STEP_SUMMARY"];

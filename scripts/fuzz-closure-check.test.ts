@@ -10,9 +10,12 @@ import {
   closureCommands,
   closureTargets,
   digestOfStringified,
+  type Evidence,
   evidenceFor,
   freshSeeds,
+  uncoveredFingerprints,
 } from "./fuzz-closure-check";
+import type { ClassState, SeedRow } from "./fuzz-issue-classes";
 
 const SEEDS =
   "test/property-seeds/packages%2Fcore%2Fsrc%2Fai-edits%2Flaw.property.test.ts.json";
@@ -166,6 +169,74 @@ test("a reopened family issue closes again only with evidence its new pull reque
   ).toEqual([12]);
 });
 
+describe("a family issue listing several fingerprints", () => {
+  const A = "a".repeat(16);
+  const B = "b".repeat(16);
+  const C = "c".repeat(16);
+  const row = (fingerprint: string, seed: number): SeedRow => ({
+    fingerprint,
+    flow: "insertText",
+    mode: "direct",
+    seed,
+    path: null,
+    repro: `PROPERTY_TEST_SEED=${seed} bun test`,
+    replays: [],
+    evidence: "",
+    firstSeenRun: "run",
+  });
+  const state = (
+    fixed: string[] = [],
+  ): Pick<ClassState, "seeds" | "signatures" | "fixed"> => ({
+    seeds: [row(A, 101), row(B, 202), row(C, 303)],
+    signatures: [A, B, C].map((fingerprint) => ({ fingerprint, lanes: [] })),
+    fixed,
+  });
+  const pinned = (overrides: Record<string, unknown>) =>
+    evidenceFor(3783, {
+      seeds: [{ file: SEEDS, before: null, after: registry([pin(overrides)]) }],
+      flows: [],
+    }).evidence;
+  const flowNaming = (fingerprint: string): Evidence[] =>
+    evidenceFor(3783, {
+      seeds: [],
+      flows: [
+        {
+          file: `test/consumer-scenarios/flows/${fingerprint}.json`,
+          contents: JSON.stringify({
+            version: 1,
+            title: `Guards #3783 (${fingerprint})`,
+            steps: [],
+          }),
+        },
+      ],
+    }).evidence;
+
+  test("evidence for two of three fingerprints leaves the third uncovered", () => {
+    const evidence = [
+      // A pin replaying A's seed, and one naming B in its note.
+      ...pinned({ seed: 101 }),
+      ...pinned({ seed: 999, path: "2:0", note: `#3783: ${B} keeps lists` }),
+    ];
+    expect(evidence).toHaveLength(2);
+    expect(uncoveredFingerprints(state(), evidence)).toEqual([C]);
+  });
+
+  test("evidence for all three covers the issue", () => {
+    const evidence = [
+      ...pinned({ seed: 101 }),
+      ...pinned({ seed: 999, path: "2:0", note: `#3783: ${B} keeps lists` }),
+      ...flowNaming(C),
+    ];
+    expect(uncoveredFingerprints(state(), evidence)).toEqual([]);
+  });
+
+  test("a reopened issue needs evidence only for what its earlier fix did not close", () => {
+    const evidence = pinned({ seed: 303 });
+    expect(uncoveredFingerprints(state([A, B]), evidence)).toEqual([]);
+    expect(uncoveredFingerprints(state([A]), evidence)).toEqual([B]);
+  });
+});
+
 describe("closure commands", () => {
   const head = "f".repeat(40);
   const propertyEvidence = (properties: Record<string, unknown[]>) =>
@@ -189,7 +260,15 @@ describe("closure commands", () => {
     const file = "test/consumer-scenarios/flows/replay.json";
     expect(
       closureCommands(
-        [{ kind: "flow", issue: 3783, file, digest: "0123abcd" }],
+        [
+          {
+            kind: "flow",
+            issue: 3783,
+            file,
+            title: "Guards #3783",
+            digest: "0123abcd",
+          },
+        ],
         head,
         3,
         new Map(),

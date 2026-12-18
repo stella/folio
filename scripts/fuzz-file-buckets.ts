@@ -20,8 +20,8 @@ import {
   writeSummary,
 } from "./fuzz-failure-issues";
 import {
-  causesTrackedBy,
   fileClasses,
+  fingerprintsTrackedBy,
   type Issue,
   type IssueStore,
 } from "./fuzz-issue-classes";
@@ -42,7 +42,7 @@ export const planFiling = (
   issues: readonly Issue[],
   max = DEFAULT_MAX_FILED,
 ): FilePlan => {
-  const tracked = causesTrackedBy(issues);
+  const tracked = fingerprintsTrackedBy(issues);
   const plan: FilePlan = {
     file: [],
     tracked: [],
@@ -50,8 +50,14 @@ export const planFiling = (
     deferred: [],
   };
   for (const bucket of buckets) {
-    const issue = tracked.get(bucket.signature);
-    if (issue !== undefined) plan.tracked.push({ bucket, issue });
+    // Keyed by fingerprint, as the filer keys rows: a bucket whose root
+    // cause an issue shares still files every case that issue lacks.
+    const trackers = bucket.records.map(({ record }) =>
+      tracked.get(record.marker.fingerprint),
+    );
+    const issue = tracked.get(bucket.smallest.record.marker.fingerprint);
+    if (issue !== undefined && trackers.every((item) => item !== undefined))
+      plan.tracked.push({ bucket, issue });
     else if (!bucket.confirmed) plan.unconfirmed.push(bucket);
     else if (plan.file.length < max) plan.file.push(bucket);
     else plan.deferred.push(bucket);

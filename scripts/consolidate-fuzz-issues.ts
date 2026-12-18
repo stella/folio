@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 
 import { TaggedError } from "better-result";
-import { $ } from "bun";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -20,6 +19,7 @@ import {
   type SignatureState,
 } from "./fuzz-failure-issues";
 import type { Issue } from "./fuzz-issue-classes";
+import { gh } from "./lib/gh";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const REPORTER = "./.github/workflows/fuzz-failure-report.yml";
@@ -388,7 +388,12 @@ const githubConsolidationStore = (): ConsolidationStore => {
       if (cached !== undefined) return cached;
       const id = runNumber(runUrl);
       const [file = "", event = ""] = (
-        await $`gh api ${`repos/{owner}/{repo}/actions/runs/${id}`} --jq ${"[.path, .event] | @tsv"}`.text()
+        await gh([
+          "api",
+          `repos/{owner}/{repo}/actions/runs/${id}`,
+          "--jq",
+          "[.path, .event] | @tsv",
+        ])
       )
         .trim()
         .split("\t");
