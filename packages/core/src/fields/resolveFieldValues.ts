@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import {
   computePageNumber,
   getFormatSwitch,
@@ -11,10 +13,12 @@ import type {
   FieldRun,
   FieldTextValues,
   FlowBlock,
+  Measure,
   MeasuredFieldText,
   Page,
 } from "../layout-engine/types";
 import type { NumberFormat } from "../types/document";
+import type { NoteStoryKey } from "../types/editor-story";
 import { maxOf } from "../utils/extremes";
 import { evaluateField } from "./evaluateField";
 import type { FieldClock } from "./fieldClock";
@@ -41,12 +45,17 @@ export type StoryFieldInputs = Pick<
   "bookmarkPages" | "bookmarkText" | "seqValues" | "sectionPageCounts"
 > & { getRunningStyleReferences?: () => RunningStyleReferences };
 
-type BlockLocation = {
-  page: number;
-  pageFormat?: NumberFormat;
-  sectionIndex: number;
+/** The page a field is painted on, once: in the body or in a note. */
+export type FieldPlace = {
+  readonly page: number;
+  readonly pageFormat?: NumberFormat;
+  readonly sectionIndex: number;
 };
+
 type FieldAnchor =
+  /** A run of a top-level paragraph: placed by the line that holds it. */
+  | { type: "line"; blockId: BlockId; runIndex: number; run: FieldRun }
+  /** A run inside a text box: placed with the box. */
   | { type: "block"; blockId: BlockId; run: FieldRun }
   | { type: "tableRow"; blockId: BlockId; rowIndex: number; run: FieldRun };
 
@@ -54,66 +63,67 @@ export type ResolvedFieldValues = {
   /** Field run `pmStart` -> its text, evaluated for the page it lands on. */
   values: Map<number, MeasuredFieldText>;
   /**
-   * True when at least one field resolved to text, or to a kind, that differs
-   * from what it was measured at without values (its cached result, painted
-   * once). The driver uses this to skip re-layout when nothing moved.
+   * True when at least one field resolved to text that differs from what it
+   * was measured at without values (its cached result). The driver uses this
+   * to skip re-layout when nothing moved.
    */
   changed: boolean;
 };
 
+export type ResolveFieldValuesOptions = {
+  readonly blocks: readonly FlowBlock[];
+  /** The measures `pages` were laid out from, one per block. */
+  readonly measures: readonly Measure[];
+  readonly pages: readonly Page[];
+  readonly shared: SharedFieldInputs;
+};
+
 /**
- * Resolve every field run to its display value against a finished layout, keyed
- * by the run's `pmStart`. Each field is evaluated for the page its top-level
- * block lands on (fields inside a table/text box take that container's page).
- * Feed `values` back into `measureBlocks({ fieldValues })`: each measured line
- * carries its fields' text, which every painter draws; a page-number field
- * draws its value for the page the line lands on.
+ * Resolve every body field run to its text against a finished layout, keyed
+ * by the run's `pmStart`. The body is painted once, so every field is `fixed`:
+ * evaluated for the page the line holding it lands on (a field inside a table
+ * takes its row's first page, one inside a text box the box's page) and
+ * painted exactly as measured. Feed `values` back into
+ * `measureBlocks({ fieldValues })` and lay out again until they settle.
  */
-export function resolveFieldValues(
-  blocks: readonly FlowBlock[],
-  pages: readonly Page[],
-  shared: SharedFieldInputs,
-): ResolvedFieldValues {
+export function resolveFieldValues({
+  blocks,
+  measures,
+  pages,
+  shared,
+}: ResolveFieldValuesOptions): ResolvedFieldValues {
+  if (measures.length !== blocks.length) {
+    panic(
+      `resolveFieldValues needs one measure per block (${String(blocks.length)} blocks, ${String(measures.length)} measures)`,
+    );
+  }
+  const measureById = new Map<BlockId, Measure>();
+  for (const [index, block] of blocks.entries()) {
+    // SAFETY: the lengths are equal, checked above.
+    measureById.set(block.id, measures[index]!);
+  }
   const blockPage = buildBlockPageMap(pages);
+  const linePages = buildParagraphLinePageMap(pages);
   const tableRowPage = buildTableRowPageMap(pages);
   const fields: FieldAnchor[] = [];
   for (const block of blocks) {
-    collectFieldAnchors(block, block.id, fields);
+    collectFieldAnchors(block, fields);
   }
   const values = new Map<number, MeasuredFieldText>();
   let changed = false;
 
   for (const field of fields) {
-    const run = field.run;
+    const { run } = field;
     if (run.pmStart === undefined) {
       continue;
     }
-    const location = resolveAnchorLocation(field, blockPage, tableRowPage);
-    const sectionPages = location
-      ? shared.sectionPageCounts.get(location.sectionIndex)
-      : undefined;
-    const context: FieldContext = {
-      pageNumber: location?.page ?? 1,
-      ...(location?.pageFormat === undefined
-        ? {}
-        : { pageNumberFormat: location.pageFormat }),
-      totalPages: shared.totalPages,
-      bookmarkPages: shared.bookmarkPages,
-      bookmarkText: shared.bookmarkText,
-      seqValues: shared.seqValues,
-      clock: shared.clock,
-      ...(sectionPages === undefined ? {} : { sectionPages }),
-    };
-    const parsed = parseFieldInstruction(run.instruction || run.fieldType);
-    const value = evaluateField(parsed, context, {
-      fallback: run.fallback ?? "",
-      instanceId: run.pmStart,
-      ...(run.fldLock ? { locked: true } : {}),
-      ...(run.formula === undefined ? {} : { formula: run.formula }),
+    const place = resolveAnchorPlace(field, {
+      blockPage,
+      linePages,
+      tableRowPage,
+      measureById,
     });
-    const measured: MeasuredFieldText = readsPage(run, parsed)
-      ? { type: "perPage", measureText: value }
-      : { type: "fixed", text: value };
+    const measured = fixedFieldText(run, run.pmStart, place, shared);
     values.set(run.pmStart, measured);
     if (!measuredFieldTextEqual(measured, measuredFieldText(run, undefined))) {
       changed = true;
@@ -123,6 +133,137 @@ export function resolveFieldValues(
   return { values, changed };
 }
 
+/** What a note's fields read off a laid-out body. */
+export type NoteFieldInputs = {
+  /** Each note's page, from {@link buildNotePlaces}. */
+  readonly places: ReadonlyMap<string, FieldPlace>;
+  readonly shared: SharedFieldInputs;
+};
+
+/**
+ * The text of each field in one note story, painted once like the body:
+ * evaluated for the page the note lands on and painted exactly as measured. A
+ * note not placed yet, or a separator story (`note` absent), reads page 1. A
+ * `STYLEREF` keeps its cached result, as in the body.
+ */
+export function resolveNoteFieldValues(
+  blocks: readonly FlowBlock[],
+  note: NoteStoryKey | undefined,
+  { places, shared }: NoteFieldInputs,
+): Map<number, MeasuredFieldText> {
+  const place = note === undefined ? undefined : places.get(noteKey(note));
+  const values = new Map<number, MeasuredFieldText>();
+  const fields: FieldRun[] = [];
+  for (const block of blocks) {
+    collectFieldRuns(block, fields);
+  }
+  for (const run of fields) {
+    if (run.pmStart !== undefined) {
+      values.set(run.pmStart, fixedFieldText(run, run.pmStart, place, shared));
+    }
+  }
+  return values;
+}
+
+/** Note inputs before the body is laid out: no note is placed yet. */
+export const unplacedNoteFieldInputs = (
+  totalPages: number,
+  clock: FieldClock,
+): NoteFieldInputs => ({
+  places: new Map(),
+  shared: {
+    totalPages,
+    bookmarkPages: EMPTY_STRING_NUMBER,
+    bookmarkText: EMPTY_STRING_STRING,
+    seqValues: EMPTY_NUMBER_NUMBER,
+    sectionPageCounts: EMPTY_NUMBER_NUMBER,
+    clock,
+  },
+});
+
+/** One note story's fields as they were measured. */
+export type NoteStoryFields = {
+  readonly blocks: readonly FlowBlock[];
+  readonly note: NoteStoryKey | undefined;
+  readonly values: FieldTextValues;
+};
+
+/** Whether every note story was measured at the text `inputs` gives it. */
+export const noteFieldsSettled = (
+  stories: readonly NoteStoryFields[],
+  inputs: NoteFieldInputs,
+): boolean =>
+  stories.every(({ blocks, note, values }) =>
+    fieldValuesEqual(values, resolveNoteFieldValues(blocks, note, inputs)),
+  );
+
+const fixedFieldText = (
+  run: FieldRun,
+  instanceId: number,
+  place: FieldPlace | undefined,
+  shared: SharedFieldInputs,
+): MeasuredFieldText => {
+  const sectionPages =
+    place === undefined
+      ? undefined
+      : shared.sectionPageCounts.get(place.sectionIndex);
+  const context: FieldContext = {
+    pageNumber: place?.page ?? 1,
+    ...(place?.pageFormat === undefined
+      ? {}
+      : { pageNumberFormat: place.pageFormat }),
+    totalPages: shared.totalPages,
+    bookmarkPages: shared.bookmarkPages,
+    bookmarkText: shared.bookmarkText,
+    seqValues: shared.seqValues,
+    clock: shared.clock,
+    ...(sectionPages === undefined ? {} : { sectionPages }),
+  };
+  const parsed = parseFieldInstruction(run.instruction || run.fieldType);
+  const text = evaluateField(parsed, context, {
+    fallback: run.fallback ?? "",
+    instanceId,
+    ...(run.fldLock ? { locked: true } : {}),
+    ...(run.formula === undefined ? {} : { formula: run.formula }),
+  });
+  return { type: "fixed", text };
+};
+
+/** Where each note's fields are painted: the first page that shows it. */
+export function buildNotePlaces(
+  pages: readonly Page[],
+  noteOfBlock: (blockId: BlockId) => NoteStoryKey | undefined,
+): Map<string, FieldPlace> {
+  const places = new Map<string, FieldPlace>();
+  for (const page of pages) {
+    const place = pagePlace(page);
+    for (const noteId of page.footnoteIds ?? []) {
+      const key = noteKey({ kind: "footnote", noteId });
+      if (!places.has(key)) {
+        places.set(key, place);
+      }
+    }
+    for (const fragment of page.fragments) {
+      const note = noteOfBlock(fragment.blockId);
+      if (note !== undefined && !places.has(noteKey(note))) {
+        places.set(noteKey(note), place);
+      }
+    }
+  }
+  return places;
+}
+
+const noteKey = ({ kind, noteId }: NoteStoryKey): string =>
+  `${kind}:${String(noteId)}`;
+
+const pagePlace = (page: Page): FieldPlace => ({
+  page: page.logicalNumber,
+  ...(page.logicalNumberFormat === undefined
+    ? {}
+    : { pageFormat: page.logicalNumberFormat }),
+  sectionIndex: page.sectionIndex ?? 0,
+});
+
 const EMPTY_STRING_NUMBER: ReadonlyMap<string, number> = new Map();
 const EMPTY_STRING_STRING: ReadonlyMap<string, string> = new Map();
 const EMPTY_NUMBER_NUMBER: ReadonlyMap<number, number> = new Map();
@@ -131,25 +272,16 @@ const PER_PAGE_FIELD_TYPES: ReadonlySet<ParsedFieldInstruction["type"]> =
   new Set(["PAGE", "NUMPAGES", "SECTIONPAGES"]);
 
 /**
- * Whether a field paints its value for the page it is drawn on rather than
- * once: page numbers and page formulas, unless locked. The painter evaluates
- * only these, from the page facts alone.
+ * Whether a header or footer field paints its value for the page it is drawn
+ * on rather than once: page numbers and page formulas, unless locked. The
+ * painter evaluates only these, from the page facts alone.
  */
 const readsPage = (run: FieldRun, parsed: ParsedFieldInstruction): boolean =>
   !run.fldLock &&
   (run.formula !== undefined || PER_PAGE_FIELD_TYPES.has(parsed.type));
 
-/** The stories laid out once and painted wherever they fall. */
-export const PAINTED_STORY = {
-  /** Runs under the page's heading: `STYLEREF` reads the page it is drawn on. */
-  furniture: "furniture",
-  /** Like the body, a note keeps a `STYLEREF` field's cached result. */
-  note: "note",
-} as const;
-
 type StoryFieldValuesOptions = {
   readonly blocks: readonly FlowBlock[];
-  readonly story: (typeof PAINTED_STORY)[keyof typeof PAINTED_STORY];
   /** Page-number fields reserve this page count's width. */
   readonly pageCount: number;
   readonly clock: FieldClock;
@@ -157,18 +289,16 @@ type StoryFieldValuesOptions = {
 };
 
 /**
- * The text of each field in a header, footer or note story, laid out once but
- * painted wherever it falls, with that page's number. Page-number fields
- * (PAGE/NUMPAGES/SECTIONPAGES) are reserved at the width of the largest page
- * (`pageCount`) so a multi-digit number on a later page can't wrap differently
- * than the single layout. A header or footer STYLEREF reserves space for the
- * running heading. `pageCount` can use the prior render's count until the body
- * is re-laid-out. Every other field is evaluated once here, and painted as
- * measured.
+ * The text of each field in a header or footer, laid out once but painted on
+ * every page that shows it, with that page's number. Page-number fields
+ * (PAGE/NUMPAGES/SECTIONPAGES) and page formulas are reserved at the widest
+ * value any page shows (`pageCount` pages) so a multi-digit number on a later
+ * page can't wrap differently than the single layout; a STYLEREF reserves
+ * space for the running heading. Every other field is evaluated once here,
+ * and painted as measured.
  */
 export function buildStoryFieldValues({
   blocks,
-  story,
   pageCount,
   clock,
   inputs,
@@ -196,11 +326,7 @@ export function buildStoryFieldValues({
       continue;
     }
     const parsed = parseFieldInstruction(run.instruction || run.fieldType);
-    if (
-      story === PAINTED_STORY.furniture &&
-      parsed.type === "STYLEREF" &&
-      !run.fldLock
-    ) {
+    if (parsed.type === "STYLEREF" && !run.fldLock) {
       values.set(run.pmStart, {
         type: "perPage",
         measureText:
@@ -368,30 +494,48 @@ export function fieldValuesEqual(
 }
 
 /** First page (and its section) each top-level block lands on. */
-function buildBlockPageMap(
-  pages: readonly Page[],
-): Map<BlockId, BlockLocation> {
-  const map = new Map<BlockId, BlockLocation>();
+function buildBlockPageMap(pages: readonly Page[]): Map<BlockId, FieldPlace> {
+  const map = new Map<BlockId, FieldPlace>();
   for (const page of pages) {
     for (const fragment of page.fragments) {
       if (!map.has(fragment.blockId)) {
-        map.set(fragment.blockId, {
-          page: page.logicalNumber,
-          ...(page.logicalNumberFormat === undefined
-            ? {}
-            : { pageFormat: page.logicalNumberFormat }),
-          sectionIndex: page.sectionIndex ?? 0,
-        });
+        map.set(fragment.blockId, pagePlace(page));
       }
     }
   }
   return map;
 }
 
-function buildTableRowPageMap(
+type LineRange = {
+  readonly fromLine: number;
+  readonly toLine: number;
+  readonly place: FieldPlace;
+};
+
+/** Each paragraph's line ranges, with the page each range is placed on. */
+function buildParagraphLinePageMap(
   pages: readonly Page[],
-): Map<string, BlockLocation> {
-  const map = new Map<string, BlockLocation>();
+): Map<BlockId, LineRange[]> {
+  const map = new Map<BlockId, LineRange[]>();
+  for (const page of pages) {
+    for (const fragment of page.fragments) {
+      if (fragment.kind !== "paragraph") {
+        continue;
+      }
+      const ranges = map.get(fragment.blockId) ?? [];
+      ranges.push({
+        fromLine: fragment.fromLine,
+        toLine: fragment.toLine,
+        place: pagePlace(page),
+      });
+      map.set(fragment.blockId, ranges);
+    }
+  }
+  return map;
+}
+
+function buildTableRowPageMap(pages: readonly Page[]): Map<string, FieldPlace> {
+  const map = new Map<string, FieldPlace>();
   for (const page of pages) {
     for (const fragment of page.fragments) {
       if (fragment.kind !== "table") {
@@ -404,13 +548,7 @@ function buildTableRowPageMap(
       ) {
         const key = tableRowKey(fragment.blockId, rowIndex);
         if (!map.has(key)) {
-          map.set(key, {
-            page: page.logicalNumber,
-            ...(page.logicalNumberFormat === undefined
-              ? {}
-              : { pageFormat: page.logicalNumberFormat }),
-            sectionIndex: page.sectionIndex ?? 0,
-          });
+          map.set(key, pagePlace(page));
         }
       }
     }
@@ -422,29 +560,53 @@ function tableRowKey(blockId: BlockId, rowIndex: number): string {
   return `${blockId}:${rowIndex}`;
 }
 
-function resolveAnchorLocation(
+type AnchorPlaces = {
+  readonly blockPage: ReadonlyMap<BlockId, FieldPlace>;
+  readonly linePages: ReadonlyMap<BlockId, readonly LineRange[]>;
+  readonly tableRowPage: ReadonlyMap<string, FieldPlace>;
+  readonly measureById: ReadonlyMap<BlockId, Measure>;
+};
+
+/** The page a field is painted on; absent for a block no page places. */
+function resolveAnchorPlace(
   field: FieldAnchor,
-  blockPage: ReadonlyMap<BlockId, BlockLocation>,
-  tableRowPage: ReadonlyMap<string, BlockLocation>,
-): BlockLocation | undefined {
-  if (field.type === "block") {
-    return blockPage.get(field.blockId);
+  { blockPage, linePages, tableRowPage, measureById }: AnchorPlaces,
+): FieldPlace | undefined {
+  switch (field.type) {
+    case "line": {
+      const measure = measureById.get(field.blockId);
+      const line =
+        measure?.kind === "paragraph"
+          ? measure.lines.findIndex(
+              ({ fromRun, toRun }) =>
+                fromRun <= field.runIndex && field.runIndex <= toRun,
+            )
+          : -1;
+      return (
+        linePages
+          .get(field.blockId)
+          ?.find(({ fromLine, toLine }) => fromLine <= line && line < toLine)
+          ?.place ?? blockPage.get(field.blockId)
+      );
+    }
+    case "block":
+      return blockPage.get(field.blockId);
+    case "tableRow":
+      return (
+        tableRowPage.get(tableRowKey(field.blockId, field.rowIndex)) ??
+        blockPage.get(field.blockId)
+      );
+    default:
+      field satisfies never;
+      return panic("unhandled field anchor");
   }
-  return (
-    tableRowPage.get(tableRowKey(field.blockId, field.rowIndex)) ??
-    blockPage.get(field.blockId)
-  );
 }
 
-function collectFieldAnchors(
-  block: FlowBlock,
-  topLevelId: BlockId,
-  out: FieldAnchor[],
-): void {
+function collectFieldAnchors(block: FlowBlock, out: FieldAnchor[]): void {
   if (block.kind === "paragraph") {
-    for (const run of block.runs) {
+    for (const [runIndex, run] of block.runs.entries()) {
       if (run.kind === "field") {
-        out.push({ type: "block", blockId: topLevelId, run });
+        out.push({ type: "line", blockId: block.id, runIndex, run });
       }
     }
     return;
@@ -466,8 +628,12 @@ function collectFieldAnchors(
   }
 
   if (block.kind === "textBox") {
+    const runs: FieldRun[] = [];
     for (const child of block.content) {
-      collectFieldAnchors(child, topLevelId, out);
+      collectFieldRuns(child, runs);
+    }
+    for (const run of runs) {
+      out.push({ type: "block", blockId: block.id, run });
     }
   }
 }

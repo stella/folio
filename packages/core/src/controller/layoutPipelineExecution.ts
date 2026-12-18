@@ -13,12 +13,19 @@ import { buildBookmarkPageMap } from "../fields/bookmarkPages";
 import { buildBookmarkText } from "../fields/bookmarkText";
 import { environmentFieldClock } from "../fields/fieldClock";
 import {
+  buildNotePlaces,
   buildStoryFieldValues,
   fieldValuesEqual,
-  PAINTED_STORY,
+  noteFieldsSettled,
   resolveFieldValues,
+  resolveNoteFieldValues,
+  unplacedNoteFieldInputs,
 } from "../fields/resolveFieldValues";
-import type { StoryFieldInputs } from "../fields/resolveFieldValues";
+import type {
+  NoteFieldInputs,
+  NoteStoryFields,
+  StoryFieldInputs,
+} from "../fields/resolveFieldValues";
 import {
   collectRunningStyleReferences,
   type RunningStyleReferences,
@@ -403,6 +410,7 @@ function runLayoutPipelineMeasured<THfPMs>(
   let outcome: LayoutOutcome = {};
   let pendingArtifacts: LayoutArtifacts;
   let pendingTemplatePreview: LayoutTemplatePreview;
+  let pendingNoteFields: NoteFieldInputs | null = null;
   // Composition root for text measurement: install the canvas backend
   // before any layout/measure runs. Idempotent; the engine measures
   // through the pure provider seam, which throws until a backend is set.
@@ -660,7 +668,6 @@ function runLayoutPipelineMeasured<THfPMs>(
         resolveFields: (hfBlocks: readonly FlowBlock[]) =>
           buildStoryFieldValues({
             blocks: hfBlocks,
-            story: PAINTED_STORY.furniture,
             pageCount,
             clock: fieldClock,
             ...(fieldInputs === undefined ? {} : { inputs: fieldInputs }),
@@ -783,6 +790,12 @@ function runLayoutPipelineMeasured<THfPMs>(
     outcome.measures = newMeasures;
     recordPhaseDuration("measure-blocks", phaseStartedAt);
 
+    // A note's fields are evaluated for the page it landed on in the last
+    // painted layout, and checked against this one once it settles.
+    let noteFields: NoteFieldInputs =
+      session.lastNoteFields ??
+      unplacedNoteFieldInputs(hfPageCountEstimate, fieldClock);
+    let noteStories: NoteStoryFields[] = [];
     // Note stories convert and measure through the same options as the body.
     const buildNoteOptions = (): Parameters<
       typeof buildFootnoteContentMap
@@ -795,13 +808,11 @@ function runLayoutPipelineMeasured<THfPMs>(
         ...resolvedDocumentSettings.storyFlowOptions,
         measureBlocks: (blocks, width, fieldValues) =>
           measureBlocks(blocks, width, undefined, undefined, fieldValues),
-        resolveFields: (blocks) =>
-          buildStoryFieldValues({
-            blocks,
-            story: PAINTED_STORY.note,
-            pageCount: hfPageCountEstimate,
-            clock: fieldClock,
-          }),
+        resolveFields: (blocks, note) => {
+          const values = resolveNoteFieldValues(blocks, note, noteFields);
+          noteStories.push({ blocks, note, values });
+          return values;
+        },
         showCommentHighlights: displayCommentHighlights,
         ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
         markupView,
@@ -829,24 +840,27 @@ function runLayoutPipelineMeasured<THfPMs>(
     };
 
     // Endnotes paginate with the body, after its last block (or each
-    // section's, for `w:pos="sectEnd"`). Converted and measured once here;
-    // spliced into whichever body measures a layout pass uses.
-    const endnoteAreas: PreparedEndnoteAreas | undefined = documentEndnotes
-      ? prepareEndnoteAreas({
-          blocks: newBlocks,
-          endnotes: documentEndnotes,
-          ...endnoteNumbering,
-          position: endnotePosition,
-          sections: sectionPropertiesForMargins,
-          gutterSettings: documentSettings,
-          separatorStories: {
-            separator: document?.package.endnoteSeparator,
-            continuationSeparator:
-              document?.package.endnoteContinuationSeparator,
-          },
-          options: buildNoteOptions(),
-        })
-      : undefined;
+    // section's, for `w:pos="sectEnd"`). Converted and measured here, again
+    // only when a note field reads a different page; spliced into whichever
+    // body measures a layout pass uses.
+    const prepareEndnotes = (): PreparedEndnoteAreas | undefined =>
+      documentEndnotes
+        ? prepareEndnoteAreas({
+            blocks: newBlocks,
+            endnotes: documentEndnotes,
+            ...endnoteNumbering,
+            position: endnotePosition,
+            sections: sectionPropertiesForMargins,
+            gutterSettings: documentSettings,
+            separatorStories: {
+              separator: document?.package.endnoteSeparator,
+              continuationSeparator:
+                document?.package.endnoteContinuationSeparator,
+            },
+            options: buildNoteOptions(),
+          })
+        : undefined;
+    let endnoteAreas = prepareEndnotes();
     const paginateBody = (
       measures: Measure[],
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
@@ -959,14 +973,11 @@ function runLayoutPipelineMeasured<THfPMs>(
     // width stabilization pass re-lays-out below.
     let layoutOptsUsed: Parameters<typeof layoutDocument>[2] = layoutOpts;
 
-    if (hasFootnotes) {
-      // Build footnote content and measure heights up front. The
-      // per-fn height table feeds into the layout engine so each
-      // body line carrying an fn ref reserves space for that fn
-      // on its host page during placement. The engine retries only when
-      // a later column grows the shared footnote band past earlier content.
+    const prepareFootnotes = (
+      footnotes: Parameters<typeof buildFootnoteContentMap>[0],
+    ): void => {
       footnoteContentMap = buildFootnoteContentMap(
-        documentFootnotes,
+        footnotes,
         footnoteRefs,
         contentWidth,
         buildNoteOptions(),
@@ -981,6 +992,15 @@ function runLayoutPipelineMeasured<THfPMs>(
         contentWidth,
         buildNoteOptions(),
       );
+    };
+
+    if (hasFootnotes) {
+      // Build footnote content and measure heights up front. The
+      // per-fn height table feeds into the layout engine so each
+      // body line carrying an fn ref reserves space for that fn
+      // on its host page during placement. The engine retries only when
+      // a later column grows the shared footnote band past earlier content.
+      prepareFootnotes(documentFootnotes);
 
       layoutOptsUsed = withFootnoteHeights(layoutOpts);
       newLayout = layoutWithNoteAreas(layoutOptsUsed);
@@ -1034,10 +1054,11 @@ function runLayoutPipelineMeasured<THfPMs>(
           previousFieldValues === null
             ? { seqValues }
             : { fieldValues: previousFieldValues, seqValues };
-        const { values, changed } = resolveFieldValues(
-          newBlocks,
-          newLayout.pages,
-          {
+        const { values, changed } = resolveFieldValues({
+          blocks: newBlocks,
+          measures: newMeasures,
+          pages: newLayout.pages,
+          shared: {
             totalPages: newLayout.pages.length,
             bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
             bookmarkText: buildBookmarkText(newBlocks, bookmarkTextInputs),
@@ -1045,7 +1066,7 @@ function runLayoutPipelineMeasured<THfPMs>(
             sectionPageCounts: buildSectionPageCounts(newLayout.pages),
             clock: fieldClock,
           },
-        );
+        });
         const settled =
           previousFieldValues === null
             ? !changed
@@ -1077,7 +1098,10 @@ function runLayoutPipelineMeasured<THfPMs>(
     // (typing) path to keep keystrokes cheap.
     stabilizeFieldWidths();
 
-    if (hasFootnotes) {
+    const settleFootnotes = (): void => {
+      if (!hasFootnotes) {
+        return;
+      }
       const settled = settleFootnoteContinuation({
         layout: newLayout,
         contentById: footnoteContentMap,
@@ -1108,7 +1132,59 @@ function runLayoutPipelineMeasured<THfPMs>(
         newLayout = settled.layout;
         rebuildFootnotePageMap();
       }
+    };
+    settleFootnotes();
+
+    const laidOutNoteFields = (): NoteFieldInputs => {
+      const seqValues = buildSeqValues(newBlocks);
+      return {
+        places: buildNotePlaces(newLayout.pages, (blockId) =>
+          endnoteAreas?.noteStoryByBlockId.get(String(blockId)),
+        ),
+        shared: {
+          totalPages: newLayout.pages.length,
+          bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
+          bookmarkText: buildBookmarkText(
+            newBlocks,
+            stabilizedFieldValues === undefined
+              ? { seqValues }
+              : { fieldValues: stabilizedFieldValues, seqValues },
+          ),
+          seqValues,
+          sectionPageCounts: buildSectionPageCounts(newLayout.pages),
+          clock: fieldClock,
+        },
+      };
+    };
+    // Notes were measured for the pages of the last painted layout. When this
+    // layout moves a note or changes what its fields read, measure the notes
+    // again and lay the body out around them. Every note field paints the text
+    // it was measured at, so a capped run that has not settled still paints
+    // what it measured. Notes without fields skip the check.
+    const MAX_NOTE_FIELD_PASSES = 2;
+    for (
+      let pass = 0;
+      pass < MAX_NOTE_FIELD_PASSES &&
+      noteStories.some(({ values }) => values.size > 0);
+      pass++
+    ) {
+      const laidOut = laidOutNoteFields();
+      const settled = noteFieldsSettled(noteStories, laidOut);
+      noteFields = laidOut;
+      if (settled) {
+        break;
+      }
+      noteStories = [];
+      endnoteAreas = prepareEndnotes();
+      if (hasFootnotes) {
+        prepareFootnotes(documentFootnotes);
+      }
+      relayoutWithCurrentMeasures(layoutOpts);
+      stabilizeFieldWidths();
+      settleFootnotes();
     }
+
+    pendingNoteFields = noteFields;
 
     newLayout = attachAuthoredMarginsToLayoutPages(newLayout, {
       authoredMargins: margins,
@@ -1390,6 +1466,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     session.lastEditorState = state;
     session.lastPmDoc = state.doc;
     session.lastMeasureInputs = { ...measureInputs, fontSet: measuredFontSet };
+    session.lastNoteFields = pendingNoteFields;
     recordLayoutComplete(reason);
   } catch (error) {
     const invalidHighlights = describeInvalidHighlightMarks(state.doc);

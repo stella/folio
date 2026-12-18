@@ -229,7 +229,7 @@ export function prepareEndnoteAreas(
         block.attrs = { ...block.attrs, keepNext: true };
       }
     }
-    const measures = measureNoteStory(blocks, width, input.options);
+    const measures = measureNoteStory(blocks, width, input.options, undefined);
     separatorBlockIds.set(separatorId, "separator");
     for (const noteId of noteIds) {
       const note = notesById.get(noteId)!; // SAFETY: filtered above
@@ -449,7 +449,7 @@ function continuationSeparatorParagraph(
   options: ConvertFootnoteOptions & { measureBlocks: MeasureBlocksFn },
 ): { block: ParagraphBlock; measure: ParagraphMeasure } {
   const [block] = separatorStoryBlocks(id, story, options);
-  const [measure] = measureNoteStory([block], width, options);
+  const [measure] = measureNoteStory([block], width, options, undefined);
   if (measure?.kind !== "paragraph") {
     panic("An endnote separator paragraph must measure as a paragraph");
   }

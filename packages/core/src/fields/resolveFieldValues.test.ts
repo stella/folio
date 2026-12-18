@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   FieldRun,
   FlowBlock,
+  Measure,
   MeasuredFieldText,
   Page,
   PageMargins,
@@ -13,9 +14,10 @@ import type {
 } from "../layout-engine/types";
 import { DEFAULT_FIELD_CLOCK, type FieldClock } from "./fieldClock";
 import {
+  buildNotePlaces,
   buildStoryFieldValues,
-  PAINTED_STORY,
   resolveFieldValues,
+  resolveNoteFieldValues,
 } from "./resolveFieldValues";
 import type { SharedFieldInputs, StoryFieldInputs } from "./resolveFieldValues";
 
@@ -48,7 +50,7 @@ const fragment = (blockId: string): ParagraphFragment => ({
   width: 600,
   height: 20,
   fromLine: 0,
-  toLine: 1,
+  toLine: 100,
 });
 
 const tableFragment = (
@@ -90,24 +92,60 @@ const perPage = (measureText: string): MeasuredFieldText => ({
 });
 const fixed = (text: string): MeasuredFieldText => ({ type: "fixed", text });
 
-const storyFields = (
-  story: (typeof PAINTED_STORY)[keyof typeof PAINTED_STORY],
+const furnitureFields = (
   blocks: readonly FlowBlock[],
   pageCount: number,
   inputs?: Partial<StoryFieldInputs>,
 ) =>
   buildStoryFieldValues({
     blocks,
-    story,
     pageCount,
     clock: NEW_YEAR_2026,
     ...(inputs === undefined ? {} : { inputs }),
   });
-const furnitureFields = (
+
+/** One line per run, so line `n` holds run `n`. */
+const measureOf = (block: FlowBlock): Measure => {
+  switch (block.kind) {
+    case "paragraph":
+      return {
+        kind: "paragraph",
+        totalHeight: 20 * block.runs.length,
+        lines: block.runs.map((_run, index) => ({
+          fromRun: index,
+          fromChar: 0,
+          toRun: index,
+          toChar: 1,
+          width: 10,
+          ascent: 16,
+          descent: 4,
+          lineHeight: 20,
+        })),
+      };
+    case "table":
+      return {
+        kind: "table",
+        rows: [],
+        columnWidths: [],
+        totalWidth: 0,
+        totalHeight: 0,
+      };
+    default:
+      return expect.unreachable(`no fixture measure for a ${block.kind}`);
+  }
+};
+
+const resolve = (
   blocks: readonly FlowBlock[],
-  pageCount: number,
-  inputs?: Partial<StoryFieldInputs>,
-) => storyFields(PAINTED_STORY.furniture, blocks, pageCount, inputs);
+  pages: readonly Page[],
+  inputs: SharedFieldInputs,
+) =>
+  resolveFieldValues({
+    blocks,
+    measures: blocks.map(measureOf),
+    pages,
+    shared: inputs,
+  });
 
 describe("resolveFieldValues", () => {
   test("evaluates each field for the page its block lands on", () => {
@@ -117,11 +155,11 @@ describe("resolveFieldValues", () => {
     ];
     const pages = [page(1, ["a"]), page(3, ["b"])];
 
-    const { values } = resolveFieldValues(blocks, pages, shared());
+    const { values } = resolve(blocks, pages, shared());
 
-    expect(values.get(10)).toEqual(perPage("1")); // block a on page 1
-    expect(values.get(20)).toEqual(perPage("3")); // block b on page 3
-    expect(values.get(30)).toEqual(perPage("4")); // NUMPAGES = totalPages
+    expect(values.get(10)).toEqual(fixed("1")); // block a on page 1
+    expect(values.get(20)).toEqual(fixed("3")); // block b on page 3
+    expect(values.get(30)).toEqual(fixed("4")); // NUMPAGES = totalPages
   });
 
   test("evaluates an = formula over nested page fields per page", () => {
@@ -139,14 +177,14 @@ describe("resolveFieldValues", () => {
       para("b", [{ ...formula, pmStart: 20 }]),
     ];
 
-    const { values } = resolveFieldValues(
+    const { values } = resolve(
       blocks,
       [page(1, ["a"]), page(3, ["b"])],
       shared(),
     );
 
-    expect(values.get(10)).toEqual(perPage("5"));
-    expect(values.get(20)).toEqual(perPage("7"));
+    expect(values.get(10)).toEqual(fixed("5"));
+    expect(values.get(20)).toEqual(fixed("7"));
     expect(furnitureFields(blocks, 6).get(10)).toEqual({
       type: "perPage",
       measureText: "10",
@@ -171,9 +209,9 @@ describe("resolveFieldValues", () => {
     const blocks = [para("a", [field(10, "PAGE")])];
     const logicalPage = { ...page(1, ["a"]), logicalNumber: 13 };
 
-    expect(
-      resolveFieldValues(blocks, [logicalPage], shared()).values.get(10),
-    ).toEqual(perPage("13"));
+    expect(resolve(blocks, [logicalPage], shared()).values.get(10)).toEqual(
+      fixed("13"),
+    );
   });
 
   test("resolves PAGEREF and SEQ from the shared inputs", () => {
@@ -182,7 +220,7 @@ describe("resolveFieldValues", () => {
     ];
     const pages = [page(1, ["a"])];
 
-    const { values } = resolveFieldValues(
+    const { values } = resolve(
       blocks,
       pages,
       shared({
@@ -209,7 +247,7 @@ describe("resolveFieldValues", () => {
     const blocks: FlowBlock[] = [para("a", [lockedPage, lockedReference])];
     const pages = [page(3, ["a"])];
 
-    const { values } = resolveFieldValues(
+    const { values } = resolve(
       blocks,
       pages,
       shared({ bookmarkPages: new Map([["_Ref1", 9]]) }),
@@ -260,26 +298,26 @@ describe("resolveFieldValues", () => {
       },
     ];
 
-    const { values } = resolveFieldValues(
+    const { values } = resolve(
       [table],
       pages,
       shared({ sectionPageCounts: new Map([[1, 7]]) }),
     );
 
-    expect(values.get(10)).toEqual(perPage("9"));
-    expect(values.get(20)).toEqual(perPage("10"));
-    expect(values.get(30)).toEqual(perPage("7"));
+    expect(values.get(10)).toEqual(fixed("9"));
+    expect(values.get(20)).toEqual(fixed("10"));
+    expect(values.get(30)).toEqual(fixed("7"));
   });
 
   test("a field with no fragment for its block falls back to page 1", () => {
     const blocks: FlowBlock[] = [para("orphan", [field(10, "PAGE")])];
-    const { values } = resolveFieldValues(blocks, [], shared());
-    expect(values.get(10)).toEqual(perPage("1"));
+    const { values } = resolve(blocks, [], shared());
+    expect(values.get(10)).toEqual(fixed("1"));
   });
 
   test("changed flags whether a field measures unlike its cached result", () => {
     // fallback "?" (from the helper) != resolved page -> changed.
-    const onPage2 = resolveFieldValues(
+    const onPage2 = resolve(
       [para("a", [field(10, "PAGE")])],
       [page(2, ["a"])],
       shared(),
@@ -294,21 +332,47 @@ describe("resolveFieldValues", () => {
       pmStart: 10,
       fallback: "2",
     };
-    const stable = resolveFieldValues(
+    const stable = resolve(
       [para("a", [matching])],
       [page(2, ["a"])],
       shared({ bookmarkPages: new Map([["_Ref1", 2]]) }),
     );
     expect(stable.changed).toBe(false);
 
-    // A page number paints per page, which its cached result cannot carry,
-    // even when the text matches.
-    const pageNumber = resolveFieldValues(
+    // A page number painted once, already at its page's value: unchanged.
+    const pageNumber = resolve(
       [para("a", [{ ...matching, instruction: "PAGE" }])],
       [page(2, ["a"])],
       shared(),
     );
-    expect(pageNumber.changed).toBe(true);
+    expect(pageNumber.changed).toBe(false);
+  });
+
+  test("evaluates a field for the page of the line that holds it", () => {
+    const blocks = [para("split", [field(10, "PAGE"), field(20, "PAGE")])];
+    const pages: Page[] = [
+      { ...page(9, []), fragments: [{ ...fragment("split"), toLine: 1 }] },
+      {
+        ...page(10, []),
+        fragments: [{ ...fragment("split"), fromLine: 1, toLine: 2 }],
+      },
+    ];
+
+    const { values } = resolve(blocks, pages, shared());
+
+    expect(values.get(10)).toEqual(fixed("9"));
+    expect(values.get(20)).toEqual(fixed("10"));
+  });
+
+  test("needs the measures the pages were laid out from", () => {
+    expect(() =>
+      resolveFieldValues({
+        blocks: [para("a", [field(10, "PAGE")])],
+        measures: [],
+        pages: [],
+        shared: shared(),
+      }),
+    ).toThrow("one measure per block");
   });
 });
 
@@ -369,22 +433,18 @@ describe("buildStoryFieldValues", () => {
     expect(values.get(20)).toEqual({ type: "fixed", text: "7" });
   });
 
-  test("runs STYLEREF under the page's heading in furniture, not in a note", () => {
-    const blocks: FlowBlock[] = [
-      para("p", [
-        { ...field(10, 'STYLEREF "Heading 1"'), fallback: "cached" },
-        field(20, "PAGE"),
-      ]),
-    ];
+  test("runs STYLEREF under the page's heading", () => {
+    const values = furnitureFields(
+      [
+        para("p", [
+          { ...field(10, 'STYLEREF "Heading 1"'), fallback: "cached" },
+        ]),
+      ],
+      3,
+    );
 
-    const furniture = storyFields(PAINTED_STORY.furniture, blocks, 3);
-    const note = storyFields(PAINTED_STORY.note, blocks, 3);
-
-    expect(furniture.get(10)).toEqual(perPage("cached"));
-    expect(note.get(10)).toEqual(fixed("cached"));
-    expect(note.get(20)).toEqual(perPage("3"));
+    expect(values.get(10)).toEqual(perPage("cached"));
   });
-
   test("reserves formatted PAGE fields at a wider display value", () => {
     const blocks: FlowBlock[] = [
       para("p", [field(10, "PAGE \\* ROMAN"), field(20, "PAGE")]),
@@ -413,5 +473,59 @@ describe("buildStoryFieldValues", () => {
 
     expect(values.get(10)).toEqual({ type: "perPage", measureText: "8" });
     expect(values.get(20)).toEqual({ type: "perPage", measureText: "VIII" });
+  });
+});
+
+describe("resolveNoteFieldValues", () => {
+  const note = { kind: "footnote", noteId: 1 } as const;
+  const blocks: FlowBlock[] = [
+    para("n", [
+      field(10, "PAGE"),
+      field(20, "SECTIONPAGES"),
+      field(30, "PAGEREF _Ref1 \\h"),
+      { ...field(40, 'STYLEREF "Heading 1"'), fallback: "cached" },
+    ]),
+  ];
+
+  test("evaluates a note's fields for the page it lands on, once", () => {
+    const places = buildNotePlaces(
+      [
+        page(1, []),
+        { ...page(2, []), sectionIndex: 1, footnoteIds: [1] },
+        { ...page(3, []), sectionIndex: 1, footnoteIds: [1] },
+      ],
+      () => undefined,
+    );
+
+    const values = resolveNoteFieldValues(blocks, note, {
+      places,
+      shared: shared({
+        bookmarkPages: new Map([["_Ref1", 7]]),
+        sectionPageCounts: new Map([
+          [0, 1],
+          [1, 2],
+        ]),
+      }),
+    });
+
+    expect(values.get(10)).toEqual(fixed("2"));
+    expect(values.get(20)).toEqual(fixed("2"));
+    expect(values.get(30)).toEqual(fixed("7"));
+    // As in the body, a note keeps a STYLEREF's cached result.
+    expect(values.get(40)).toEqual(fixed("cached"));
+  });
+
+  test("places an endnote by the page its blocks land on", () => {
+    const endnote = { kind: "endnote", noteId: 4 } as const;
+    const places = buildNotePlaces(
+      [page(1, ["body"]), page(2, ["body", "endnote-4"])],
+      (blockId) => (blockId === "endnote-4" ? endnote : undefined),
+    );
+
+    expect(
+      resolveNoteFieldValues(blocks, endnote, { places, shared: shared() }).get(
+        10,
+      ),
+    ).toEqual(fixed("2"));
   });
 });

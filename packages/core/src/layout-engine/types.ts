@@ -1259,10 +1259,10 @@ export type MeasuredLine = {
 
 /**
  * A field's text, evaluated once when its story is measured. A `fixed` field
- * paints exactly that text. A `perPage` field (a page number or page formula,
- * or a running style reference in a header or footer) paints its own page's
- * value. It is measured at `measureText`: in the body, the value on the page
- * it lands on; in a header, footer or note, the widest any page shows.
+ * paints exactly that text: every body and note field, evaluated for the page
+ * its line lands on. A `perPage` field is a header or footer page number, page
+ * formula or running style reference, painted on many pages: it paints its own
+ * page's value and is measured at `measureText`, the widest any page shows.
  */
 export type MeasuredFieldText =
   | { readonly type: "fixed"; readonly text: string }

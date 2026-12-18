@@ -938,7 +938,7 @@ const printReport = (
     );
   }
   for (const gap of report.layoutGaps) {
-    console.log(`  layout gap: ${gap.story} (${gap.detail})`);
+    console.log(`  layout gap: ${gap.kind} (${gap.detail})`);
   }
   for (const entry of report.unsupported) {
     console.log(

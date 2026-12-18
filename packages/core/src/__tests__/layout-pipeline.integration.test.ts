@@ -193,20 +193,26 @@ describe("Layout Engine - Page Production", () => {
       }
       const field = paragraph.runs.find((run) => run.kind === "field");
       expect(field?.pmStart).toBeDefined();
+      const measures = [makeParagraphMeasure([makeLine(0, 0, 0, 1, 10, 24)])];
       const layout = layoutDocument(
         blocks,
-        [makeParagraphMeasure([makeLine(0, 0, 0, 1, 10, 24)])],
+        measures,
         makeLayoutOptions({
           finalPageNumbering: getPageNumbering(body.finalSectionProperties),
         }),
       );
-      const resolved = resolveFieldValues(blocks, layout.pages, {
-        totalPages: layout.pages.length,
-        bookmarkPages: new Map(),
-        bookmarkText: new Map(),
-        seqValues: new Map(),
-        sectionPageCounts: new Map([[0, 1]]),
-        clock: DEFAULT_FIELD_CLOCK,
+      const resolved = resolveFieldValues({
+        blocks,
+        measures,
+        pages: layout.pages,
+        shared: {
+          totalPages: layout.pages.length,
+          bookmarkPages: new Map(),
+          bookmarkText: new Map(),
+          seqValues: new Map(),
+          sectionPageCounts: new Map([[0, 1]]),
+          clock: DEFAULT_FIELD_CLOCK,
+        },
       });
 
       expect(layout.pages.at(0)).toMatchObject({
@@ -214,8 +220,8 @@ describe("Layout Engine - Page Production", () => {
         logicalNumber: 13,
       });
       expect(resolved.values.get(field?.pmStart ?? -1)).toEqual({
-        type: "perPage",
-        measureText: "13",
+        type: "fixed",
+        text: "13",
       });
     });
 

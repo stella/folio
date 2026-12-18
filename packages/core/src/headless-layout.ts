@@ -44,11 +44,17 @@ import { buildBookmarkPageMap } from "./fields/bookmarkPages";
 import { buildBookmarkText } from "./fields/bookmarkText";
 import { DEFAULT_FIELD_CLOCK, type FieldClock } from "./fields/fieldClock";
 import {
+  buildNotePlaces,
   buildStoryFieldValues,
   fieldValuesEqual,
-  PAINTED_STORY,
+  type NoteFieldInputs,
+  noteFieldsSettled,
+  type NoteStoryFields,
   resolveFieldValues,
+  resolveNoteFieldValues,
+  type SharedFieldInputs,
   type StoryFieldInputs,
+  unplacedNoteFieldInputs,
 } from "./fields/resolveFieldValues";
 import {
   collectRunningStyleReferences,
@@ -132,6 +138,7 @@ import type {
   NumberFormat,
   Watermark,
 } from "./types/document";
+import type { NoteStoryKey } from "./types/editor-story";
 import { type DocxInput, toArrayBuffer } from "./utils/docxInput";
 import { ordersRightToLeft } from "./utils/scriptSegments";
 import { getDocumentWatermark } from "./watermark/index";
@@ -151,10 +158,26 @@ export type DocumentPaintFeatures = DocumentFeatures;
  * Every story is laid out now, so `story` admits none; a story that stops
  * being laid out widens it again, and {@link UNPAGINATED_STORIES} must name it.
  */
-export type HeadlessLayoutGap = {
-  readonly story: never;
-  readonly detail: string;
-};
+export const HEADLESS_LAYOUT_GAPS = {
+  unpaginatedStory: "unpaginatedStory",
+  unsettledFields: "unsettledFields",
+} as const;
+
+export type HeadlessLayoutGap =
+  | {
+      readonly kind: typeof HEADLESS_LAYOUT_GAPS.unpaginatedStory;
+      readonly story: never;
+      readonly detail: string;
+    }
+  | {
+      /**
+       * The layouts ran out before fields and header and footer heights
+       * stopped moving. Every field still paints the text it was measured at.
+       */
+      readonly kind: typeof HEADLESS_LAYOUT_GAPS.unsettledFields;
+      readonly layouts: number;
+      readonly detail: string;
+    };
 
 const HeadlessLayoutErrorBase: TaggedErrorClass<"HeadlessLayoutError"> =
   TaggedError("HeadlessLayoutError");
@@ -168,8 +191,8 @@ export type HeadlessLayoutOptions = {
   /** Gap between pages. Only a viewer cares; export passes 0. */
   readonly pageGap?: number;
   /**
-   * The instant, time zone and locale `DATE` and `TIME` fields in a header or
-   * footer are measured with. Defaults to {@link DEFAULT_FIELD_CLOCK}, never
+   * The instant, time zone and locale every `DATE` and `TIME` field, in any
+   * story, is evaluated with. Defaults to {@link DEFAULT_FIELD_CLOCK}, never
    * to the process's clock, zone or locale, so a layout depends only on its
    * arguments.
    */
@@ -220,7 +243,10 @@ export type HeadlessLayoutResult = {
  * None is left: endnotes, the last, paginate with the body.
  */
 const UNPAGINATED_STORIES = {} as const satisfies Record<
-  HeadlessLayoutGap["story"],
+  Extract<
+    HeadlessLayoutGap,
+    { kind: typeof HEADLESS_LAYOUT_GAPS.unpaginatedStory }
+  >["story"],
   HeadlessLayoutGap
 >;
 
@@ -333,9 +359,11 @@ type StoryFields = {
   readonly inputs?: StoryFieldInputs;
   /** The body's fields as the previous pass evaluated them; absent at first. */
   readonly bodyFields?: FieldTextValues;
+  /** What the notes' fields read off the previous pass; absent at first. */
+  readonly notes?: NoteFieldInputs;
 };
 
-type ConvertStoriesOptions = Omit<StoryFields, "bodyFields"> & {
+type ConvertStoriesOptions = Omit<StoryFields, "bodyFields" | "notes"> & {
   readonly parts: ReadonlyMap<string, HeaderFooter> | undefined;
   readonly contentWidth: number;
   readonly metrics: HeaderFooterMetrics;
@@ -374,7 +402,6 @@ const convertStories = ({
       resolveFields: (blocks) =>
         buildStoryFieldValues({
           blocks,
-          story: PAINTED_STORY.furniture,
           pageCount,
           clock,
           ...(inputs === undefined ? {} : { inputs }),
@@ -687,9 +714,12 @@ export const layoutDocxHeadless = async (
   // One synchronous pass over every story: the body, its notes, then headers
   // and footers.
   const layOutOnce = (estimate: StoryFields) => {
-    // A note's page-number field is measured at `estimate.pageCount`, which
-    // only the laid-out body confirms.
-    let notesReadPage = false;
+    // A note's fields are evaluated for the page the previous pass put it on,
+    // which only the laid-out body confirms: kept to check against it.
+    const noteStories: NoteStoryFields[] = [];
+    const noteInputs =
+      estimate.notes ??
+      unplacedNoteFieldInputs(estimate.pageCount, estimate.clock);
     const noteOptions = {
       ...storyOptions,
       measureBlocks: (
@@ -697,16 +727,12 @@ export const layoutDocxHeadless = async (
         width: number,
         fieldValues: FieldTextValues,
       ) => measureBlocks(blocks, width, undefined, undefined, fieldValues),
-      resolveFields: (blocks: readonly FlowBlock[]) => {
-        const values = buildStoryFieldValues({
-          blocks,
-          story: PAINTED_STORY.note,
-          pageCount: estimate.pageCount,
-          clock: estimate.clock,
-        });
-        notesReadPage ||= [...values.values()].some(
-          ({ type }) => type === "perPage",
-        );
+      resolveFields: (
+        blocks: readonly FlowBlock[],
+        note: NoteStoryKey | undefined,
+      ) => {
+        const values = resolveNoteFieldValues(blocks, note, noteInputs);
+        noteStories.push({ blocks, note, values });
         return values;
       },
     };
@@ -890,6 +916,7 @@ export const layoutDocxHeadless = async (
         blockLookup,
         footnoteContentById,
         blocks,
+        bodyMeasures: settled.measures,
         estimatedStories,
       };
     });
@@ -907,6 +934,7 @@ export const layoutDocxHeadless = async (
       blockLookup,
       footnoteContentById,
       blocks,
+      bodyMeasures,
       estimatedStories,
     } = laidOut.value;
 
@@ -936,16 +964,30 @@ export const layoutDocxHeadless = async (
         sectionPageCounts: buildSectionPageCounts(layout.pages),
         getRunningStyleReferences,
       };
-      const body = resolveFieldValues(blocks, layout.pages, {
+      const shared: SharedFieldInputs = {
         ...inputs,
         totalPages: pageCount,
         clock,
+      };
+      const body = resolveFieldValues({
+        blocks,
+        measures: bodyMeasures,
+        pages: layout.pages,
+        shared,
       });
+      const notes: NoteFieldInputs = {
+        places: buildNotePlaces(
+          layout.pages,
+          (blockId) => blockLookup.get(String(blockId))?.noteStory,
+        ),
+        shared,
+      };
       const fields: StoryFields = {
         pageCount,
         clock,
         inputs,
         bodyFields: body.values,
+        notes,
       };
       const { headerContentByRId, footerContentByRId } =
         convertHeadersAndFooters(fields);
@@ -963,7 +1005,7 @@ export const layoutDocxHeadless = async (
           (estimate.bodyFields === undefined
             ? !body.changed
             : fieldValuesEqual(estimate.bodyFields, body.values)) &&
-          (!notesReadPage || estimate.pageCount === pageCount),
+          noteFieldsSettled(noteStories, notes),
         headerContentByRId,
         footerContentByRId,
         runningStyleReferences: styleReferences.value,
@@ -986,24 +1028,31 @@ export const layoutDocxHeadless = async (
   };
 
   // A header's height moves the body, while its page count and style references
-  // are read off the laid-out body; a body field's value is read off the page it
-  // lands on, and its width can move what follows. While a pass changes either,
-  // the body is laid out again around the stories and fields as they will be
-  // drawn. Page numbers depend on the layout they help produce, so the passes
-  // are capped; every pass paints exactly what it measured.
+  // are read off the laid-out body; a body or note field's value is read off the
+  // page it lands on, and its width can move what follows. While a pass changes
+  // either, the body is laid out again around the stories and fields as they
+  // will be drawn. Page numbers depend on the layout they help produce, so the
+  // layouts are capped. A body or note field paints the text it was measured
+  // at, and a header or footer is measured against the layout's own pages, so
+  // the last layout paints what it measured even when it has not settled. That
+  // is reported: a page number in it may name the page of the layout before.
   const layOut = () => {
-    let pass = layOutOnce({
+    let laidOut = layOutOnce({
       pageCount: 1,
       clock: options.clock ?? DEFAULT_FIELD_CLOCK,
     });
-    for (
-      let count = 1;
-      count < MAX_LAYOUT_PASSES && pass.isOk() && !pass.value.settled;
-      count++
+    let layouts = 1;
+    while (
+      layouts < MAX_LAYOUT_PASSES &&
+      laidOut.isOk() &&
+      !laidOut.value.settled
     ) {
-      pass = layOutOnce(pass.value.fields);
+      laidOut = layOutOnce(laidOut.value.fields);
+      layouts += 1;
     }
-    return pass;
+    return laidOut.isErr()
+      ? Result.err(laidOut.error)
+      : Result.ok({ ...laidOut.value, layouts });
   };
 
   // Measurement hyphenates synchronously and cannot wait for a dictionary, so
@@ -1034,7 +1083,18 @@ export const layoutDocxHeadless = async (
     runningStyleReferences,
     headerContentByRId,
     footerContentByRId,
+    settled,
+    layouts,
   } = pass.result.value;
+  const unsettled: HeadlessLayoutGap[] = settled
+    ? []
+    : [
+        {
+          kind: HEADLESS_LAYOUT_GAPS.unsettledFields,
+          layouts,
+          detail: `fields or header and footer heights still moved after ${String(layouts)} layouts, so a page number may name the page it was on in the layout before`,
+        },
+      ];
 
   const embeddedFonts = declaresEmbeddedFonts(document)
     ? await Result.tryPromise({
@@ -1107,6 +1167,9 @@ export const layoutDocxHeadless = async (
           }),
     },
     embeddedFonts: embeddedFonts.value,
-    unsupported: Object.values<HeadlessLayoutGap>(UNPAGINATED_STORIES),
+    unsupported: [
+      ...Object.values<HeadlessLayoutGap>(UNPAGINATED_STORIES),
+      ...unsettled,
+    ],
   });
 };

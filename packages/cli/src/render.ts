@@ -19,6 +19,7 @@ import {
   writeDisplayListPdf,
 } from "@stll/folio-core/export-pdf";
 import {
+  createFieldClock,
   DEFAULT_FIELD_LOCALE,
   DEFAULT_FIELD_TIME_ZONE,
 } from "@stll/folio-core/fields/fieldClock";
@@ -46,13 +47,22 @@ export const buildDisplayList = async (
   file: LoadedFile,
   timestamp: string,
 ): Promise<Result<DisplayList, FolioCliError>> => {
+  const clock = createFieldClock({
+    instant: new Date(timestamp),
+    timeZone: DEFAULT_FIELD_TIME_ZONE,
+    locale: DEFAULT_FIELD_LOCALE,
+  });
+  if (clock.isErr()) {
+    return Result.err(
+      cliError({
+        code: FOLIO_CLI_ERROR_CODES.invalidInput,
+        message: `${JSON.stringify(timestamp)} is not a date fields can read: ${clock.error.message}.`,
+      }),
+    );
+  }
   const built = await buildDocxDisplayList(file.bytes.slice().buffer, {
     fonts: cliFontFaces().source,
-    clock: {
-      instant: new Date(timestamp),
-      timeZone: DEFAULT_FIELD_TIME_ZONE,
-      locale: DEFAULT_FIELD_LOCALE,
-    },
+    clock: clock.value,
   });
   return built.isOk()
     ? Result.ok(built.value.list)

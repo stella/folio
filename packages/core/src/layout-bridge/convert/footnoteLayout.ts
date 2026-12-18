@@ -46,6 +46,7 @@ import type {
   Theme,
 } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
+import type { NoteStoryKey } from "../../types/editor-story";
 import { measureParagraph } from "../engine/measuring";
 import { remapMarkupViewBlocks } from "./markupViewFlow";
 import { collectNoteRefs, toFlowBlocks } from "./toFlowBlocks";
@@ -71,16 +72,24 @@ export type MeasureBlocksFn = (
 
 const NO_FIELDS: FieldTextValues = new Map();
 
-/** Measures a note story, its fields at the text `resolveFields` gives them. */
+type MeasureNoteStoryOptions = ConvertFootnoteOptions & {
+  measureBlocks: MeasureBlocksFn;
+};
+
+/**
+ * Measures a note story, its fields at the text `resolveFields` gives them.
+ * `note` is the note the story is, and absent for a separator story.
+ */
 export const measureNoteStory = (
   blocks: FlowBlock[],
   contentWidth: number,
-  options: ConvertFootnoteOptions & { measureBlocks: MeasureBlocksFn },
+  options: MeasureNoteStoryOptions,
+  note: NoteStoryKey | undefined,
 ): Measure[] =>
   options.measureBlocks(
     blocks,
     contentWidth,
-    options.resolveFields?.(blocks) ?? NO_FIELDS,
+    options.resolveFields?.(blocks, note) ?? NO_FIELDS,
   );
 
 export type ConvertFootnoteOptions = Pick<
@@ -98,10 +107,14 @@ export type ConvertFootnoteOptions = Pick<
   fontAlternates?: ToFlowBlocksOptions["fontAlternates"];
   measureBlocks?: MeasureBlocksFn;
   /**
-   * Evaluates a note story's fields once; each measured line carries their
-   * text for the painter. Without it, every field keeps its cached result.
+   * Evaluates a note story's fields once, for the note it is (absent for a
+   * separator story); each measured line carries their text for the painter.
+   * Without it, every field keeps its cached result.
    */
-  resolveFields?: (blocks: readonly FlowBlock[]) => FieldTextValues;
+  resolveFields?: (
+    blocks: readonly FlowBlock[],
+    note: NoteStoryKey | undefined,
+  ) => FieldTextValues;
   /** Document-wide `w:defaultTabStop` in twips — forwarded to toFlowBlocks. */
   defaultTabStopTwips?: number;
   lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
@@ -399,7 +412,12 @@ export function convertFootnoteToContent(
   const measures =
     measureBlocks === undefined
       ? measureFootnoteBlocks(blocks, contentWidth)
-      : measureNoteStory(blocks, contentWidth, { ...options, measureBlocks });
+      : measureNoteStory(
+          blocks,
+          contentWidth,
+          { ...options, measureBlocks },
+          { kind: footnote.type, noteId: footnote.id },
+        );
 
   return {
     id: footnote.id,
@@ -1018,7 +1036,7 @@ export function measureFootnoteSeparatorBand(
   }
   const measures = collapseStoryParagraphSpacing({
     blocks: flowBlocks,
-    measures: measureNoteStory(flowBlocks, contentWidth, options),
+    measures: measureNoteStory(flowBlocks, contentWidth, options, undefined),
     flowHeightOf: (_block, measure) => storyBlockHeight(measure),
   });
   const height = stackedStoryHeight(measures);

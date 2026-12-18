@@ -7,10 +7,14 @@
 
 - `exportDocxToPdf` gains `timeZone` (an IANA zone, default `"UTC"`) and `locale` (a BCP 47 tag, default `"en-US"`), read with `timestamp`.
 - `buildDocxDisplayList` takes a required `clock`; `layoutDocxHeadless` takes an optional `clock` (default: the Unix epoch in UTC, `en-US`). The editor reads its environment's clock once per layout run.
-- Every field is evaluated once, when its story is measured, and each measured line carries the text of its fields (`MeasuredLine.fieldText`): `fixed` text, or `perPage` for page numbers and page formulas, which paint their own page's value. The PDF display list and the editor's page painter both paint from it, so a field in the body, a note, a header or a footer draws exactly the text it was measured at; the painters no longer evaluate fields themselves.
+- `formatDate(date, format)` is now `formatDate(clock, format)`. `FieldContext.now` and `SharedFieldInputs.now` are replaced by `clock: FieldClock`.
+- Every field is evaluated once, when its story is measured, and each measured line carries the text of its fields (`MeasuredLine.fieldText`). The PDF display list and the editor's page painter both paint from it, so every field draws exactly the text it was measured at; the painters no longer evaluate fields themselves. A body or note field is `fixed`, evaluated for the page its line lands on; a header or footer page number, page formula or `STYLEREF` is `perPage`, measured at the widest value any page shows and painted with its own page's.
+- `FieldTextValues` maps a field run's `pmStart` to a `MeasuredFieldText` (`{ type: "fixed", text }` or `{ type: "perPage", measureText }`) instead of a string; `measureBlocks` and `measureParagraph` take it as `fieldValues`.
+- `resolveFieldValues(blocks, pages, shared)` is now `resolveFieldValues({ blocks, measures, pages, shared })`; `measures` are the ones `pages` were laid out from, and place each field by its line.
+- `buildHeaderFooterFieldValues` is now `buildStoryFieldValues`, and `HeaderFooterFieldInputs` is now `StoryFieldInputs`. Note fields are resolved by `resolveNoteFieldValues(blocks, note, inputs)`.
+- Header, footer and note conversion take a `resolveFields` option (a note's also receives which note it measures); their `measureBlocks` (`MeasureBlocksFn`) receives each field's text as a third argument. `RenderContext` and `RenderPageOptions` no longer take bookmark or `SEQ` inputs.
 - A field with no evaluated value is measured and painted at its cached result, an empty one included.
-- `layoutDocxHeadless` lays the body out again while its fields' values change (at most three passes), as the editor does.
-- Header, footer and note conversion take a `resolveFields` option; their `measureBlocks` receives each field's text. `RenderContext` and `RenderPageOptions` no longer take bookmark, `SEQ` or clock inputs.
+- `layoutDocxHeadless` lays the body out again while its fields' values, its notes' fields or its header and footer heights change (at most three layouts), as the editor does. A layout that has not settled by then is reported in `unsupported` as an `unsettledFields` gap; `HeadlessLayoutGap` is a union discriminated by `kind`.
 - `SECTIONPAGES` paints the page count of its own section in PDF export.
 - Date content controls write their body from the picked calendar date and time in every time zone.
-- `folio render` reads fields at `--date` in UTC; `folio serve` at the time of each render.
+- `folio render` reads fields at `--date` in UTC, and refuses a date it cannot read; `folio serve` at the time of each render.
