@@ -156,7 +156,7 @@ test("a tracked replacement goes into a range an earlier paragraph opens, before
 });
 
 for (const tracked of [false, true])
-  test(`a ${tracked ? "tracked" : "direct"} replacement goes into a range struck words also hold in the next paragraph`, () => {
+  test(`a ${tracked ? "tracked" : "direct"} replacement goes before a range struck words hold in the next paragraph`, () => {
     const document = documentOf(
       [OPENING, run("last")],
       [struck(10, "old"), ...ENDING, run(" after.")],
@@ -167,7 +167,7 @@ for (const tracked of [false, true])
       length: 4,
       tracked,
     });
-    expect(layout(edited, 0)).toBe(tracked ? "[-last-+new+" : "[new");
+    expect(layout(edited, 0)).toBe(tracked ? "+new+[-last-" : "new[");
   });
 
 test("a direct replacement goes into a range that ends past it, beside another comment's opening", () => {
@@ -199,7 +199,7 @@ test("a direct replacement keeps its text beside words struck in the range", () 
   expect(layout(edited, 0)).toBe("[new-old-]");
 });
 
-test("a tracked replacement leaves a range an earlier paragraph opens, before struck words past its end", () => {
+test("a tracked replacement leaves a range that opens inside one an earlier paragraph opens", () => {
   const edited = replaceWords({
     document: documentOf(
       [OPENING, struck(10, "old")],
@@ -216,7 +216,7 @@ test("a tracked replacement leaves a range an earlier paragraph opens, before st
     length: 4,
     tracked: true,
   });
-  expect(layout(edited, 1)).toBe("-last-[-gone-]+new+-more-]");
+  expect(layout(edited, 1)).toBe("-last-[-gone-]-more-]+new+");
 });
 
 test("a range whose end stands in struck content stays closed past it", () => {

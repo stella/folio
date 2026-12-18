@@ -11,7 +11,9 @@ import { isPreservedClosingAnnotationMarker } from "../xml/preservedAnnotationMa
 import { storyBody, storyParagraphs } from "./blocks";
 import {
   commentsRetiredOnceAccepted,
+  gapOutsideExhaustedComments,
   newlyExhaustedCommentIds,
+  openSplitCommentIds,
 } from "./comments";
 import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
@@ -185,18 +187,53 @@ export const rangeEndAfterDeletion = ({
   const zeroWidthBefore =
     zeroWidthLeavesAt(target.content, offset).length - following;
   const gap = { offset, zeroWidthBefore };
+  if (caret)
+    return { story: from.story, blockId: holder.paraId ?? to.blockId, ...gap };
+  const owner = placesText?.owner;
+  const ownView =
+    owner === undefined
+      ? undefined
+      : acceptedViewOf(before, (info) => isSameAuthorRecord(info, owner));
+  const goneToAuthor = ownView === undefined ? () => false : goneIn(ownView);
+  // Once its paragraph is replaced whole, words struck in another paragraph
+  // hold no range open, whoever struck them. Whole is read as the author's
+  // own edits leave the paragraph once accepted, so both modes agree on it.
+  const replacesSplitRange =
+    placesText !== undefined &&
+    idKey(from.blockId) === idKey(to.blockId) &&
+    leafSpans(source.content).every(
+      (span) =>
+        span.before.offset === span.after.offset ||
+        (span.before.offset >= from.offset && span.after.offset <= to.offset) ||
+        goneToAuthor(span),
+    ) &&
+    openSplitCommentIds(source).size > 0;
+  if (replacesSplitRange) {
+    const view = acceptedViewOf(before, () => true);
+    return {
+      story: from.story,
+      blockId: holder.paraId ?? to.blockId,
+      ...gapOutsideExhaustedComments({
+        document: after,
+        before,
+        isRetired: view.isRetired,
+        story: from.story,
+        paragraph: target,
+        gap: pastEndedComments(target.content, gap, view),
+        from:
+          idKey(from.blockId) === idKey(target.paraId ?? "")
+            ? {
+                offset: from.offset,
+                zeroWidthBefore: from.zeroWidthBefore ?? 0,
+              }
+            : { offset: 0, zeroWidthBefore: 0 },
+      }),
+    };
+  }
   return {
     story: from.story,
     blockId: holder.paraId ?? to.blockId,
-    ...(caret
-      ? gap
-      : pastEndedComments(
-          target.content,
-          gap,
-          placesText?.owner === undefined
-            ? undefined
-            : acceptedViewOf(before, placesText.owner),
-        )),
+    ...pastEndedComments(target.content, gap, ownView),
   };
 };
 
@@ -209,12 +246,11 @@ export type AcceptedView = {
   isRetired: (commentId: number) => boolean;
 };
 
-/** The view `owner` edits `before` in: their own deletions read as gone. */
+/** `before` with the deletions `isGone` names accepted. */
 export const acceptedViewOf = (
   before: Document,
-  owner: RevisionOwner,
+  isGone: (info: TrackedChangeInfo) => boolean,
 ): AcceptedView => {
-  const isGone = (info: TrackedChangeInfo) => isSameAuthorRecord(info, owner);
   // Read once, and only for a paragraph with comment markers to pass.
   let retired: ReadonlySet<number> | undefined;
   return {
@@ -244,17 +280,25 @@ const goneIn =
  * A comment starting at the gap keeps the new words, as it does when
  * a tracked replacement is accepted. The new words continue the containers
  * the range's text stood in across the ends they pass (see `continuation`).
- * Given a `view`, the leaves it counts gone are passed over as absent.
+ * Given a `view`, its struck words are passed over as absent, and the
+ * markers of comments it retires never stop the passing.
  */
 export const pastEndedComments = (
   content: readonly InlineNode[],
   gap: Gap,
   view?: AcceptedView,
 ): Gap => {
-  const gone = view === undefined ? undefined : goneIn(view);
+  // The view's struck words are absent; the markers of comments it retires
+  // stand, as ranges the new words keep out of.
   const spans = leafSpans(content).filter(
-    (span) => gone === undefined || !gone(span),
+    ({ ancestors }) =>
+      view === undefined ||
+      !ancestors.some(
+        (record) => isRemovedRevisionNode(record) && view.isGone(record.info),
+      ),
   );
+  const retired = (node: InlineNode) =>
+    view !== undefined && isCommentAnchor(node) && view.isRetired(node.id);
   const first = spans.findIndex(({ after }) => compareGaps(after, gap) > 0);
   if (first === -1) return gap;
   const right = spans.at(first);
@@ -271,6 +315,7 @@ export const pastEndedComments = (
     if (span === undefined) break;
     const { node, ancestors } = span;
     if (node.type === "commentRangeEnd") passed = span.after;
+    else if (retired(node)) continue;
     else if (folded !== undefined && ancestors.includes(folded)) continue;
     else if (!isParagraphContent(node)) break;
     else if (

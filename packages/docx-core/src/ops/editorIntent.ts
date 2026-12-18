@@ -178,7 +178,7 @@ import {
   ownInsertionReplacementSlice,
   ownInsertionSlice,
 } from "./revisionGrouping";
-import { isOwnRecord } from "./revisionOwner";
+import { isOwnRecord, isSameAuthorRecord } from "./revisionOwner";
 import { formattingEquals, runsMergeable } from "./runMerge";
 import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { identitySlots } from "./slots";
@@ -5874,7 +5874,9 @@ const compileInStory = (
             pastEndedComments(
               paragraph.content,
               end,
-              acceptedViewOf(document, mode.revision),
+              acceptedViewOf(document, (info) =>
+                isSameAuthorRecord(info, mode.revision),
+              ),
             ),
             typedAt,
           ) === 0;
@@ -5892,7 +5894,13 @@ const compileInStory = (
           stamp: mode.revision,
           content,
         });
-        if (inPlace !== undefined && inPlaceFits) {
+        // A range the paragraph opens may hold only struck words elsewhere,
+        // which the general placement leaves (`rangeEndAfterDeletion`).
+        if (
+          inPlace !== undefined &&
+          inPlaceFits &&
+          openSplitCommentIds(paragraph).size === 0
+        ) {
           // Text replacing words of the author's own pending insertion edits
           // it in place: the text goes into it, and into the containers in it
           // holding the words, after the words, which then go outright, so
@@ -6070,7 +6078,9 @@ const compileInStory = (
                   ? {}
                   : { inside: intent.inside }),
                 struck: true,
-                view: acceptedViewOf(document, mode.revision),
+                view: acceptedViewOf(document, (info) =>
+                  isSameAuthorRecord(info, mode.revision),
+                ),
               })
             : undefined;
         ops = [];

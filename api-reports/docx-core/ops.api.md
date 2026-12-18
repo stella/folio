@@ -802,17 +802,12 @@ export const freshLeasedIds: (input: FreshLeasedIdsOptions) => number[];
 // @public
 export const gapOutsideExhaustedComments: (input: {
     document: Document_2;
+    before?: Document_2;
+    isRetired?: (commentId: number) => boolean;
     story: OpStory;
     paragraph: Paragraph;
     gap: Gap;
     from?: Gap;
-    before?: Document_2;
-    taken?: {
-        from: Gap;
-        to: Gap;
-    };
-    replaced?: ReplacedWords;
-    isGone?: (info: TrackedChangeInfo) => boolean;
 }) => Gap;
 
 // @public
@@ -1447,12 +1442,6 @@ export type ReplaceBlocksOp = {
     sectionBoundaries?: typeof SECTION_BOUNDARY_POLICIES.REPLACE;
     sectionView?: SectionViewChange;
 };
-
-// @public
-export type ReplacedWords = ReadonlyMap<Paragraph, {
-    from: Gap;
-    to: Gap;
-}>;
 
 // @public
 export type ReplaceInlineOp = {
