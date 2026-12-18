@@ -458,7 +458,7 @@ test(
           throw new TypeError("Missing paragraph");
         // The same gap in the view: the characters and the markers that
         // stand before it there, so a stretch keeps the markers it held.
-        const inView = ({ offset: raw }: At): At => {
+        const inView = (raw: number): At => {
           const at = atOffset(0);
           for (const {
             node,
@@ -489,8 +489,8 @@ test(
         const direct = replace({
           ...options,
           document: view,
-          from: inView(options.from),
-          to: inView(options.to),
+          from: inView(options.from.offset),
+          to: inView(options.to.offset),
         });
         expect(commentIds(direct)).toEqual(expect.arrayContaining(kept));
         const pending = replace({ ...options, author: drawn.author });

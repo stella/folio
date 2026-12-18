@@ -209,30 +209,40 @@ const expectedView = (
     anchor.end.paragraph === 1;
   const keepers = anchors.flatMap((anchor, id) =>
     opensPast(anchor) && anchor.kind === "range" && anchor.end.offset === 0
-      ? [id]
+      ? [indexOf(`[S${id}]`)]
       : [],
   );
-  const heldPast = anchors.flatMap((anchor, id) =>
-    opensPast(anchor) &&
-    anchor.kind === "range" &&
-    anchor.end.offset > 0 &&
-    !keepers.some((keeper) => indexOf(`[S${keeper}]`) > indexOf(`[S${id}]`))
-      ? [id]
-      : [],
-  );
-  if (heldPast.length > 0) {
-    let opening = Math.min(...heldPast.map((id) => indexOf(`[S${id}]`)));
+  // Where the new words go to leave a held range: before its opening, and
+  // before the opening of any range around it whose words all went.
+  const openingFor = (id: number) => {
+    let opening = indexOf(`[S${id}]`);
     for (let moving = true; moving;) {
       moving = false;
-      for (const [id] of anchors.entries()) {
-        const start = indexOf(`[S${id}]`);
-        const end = indexOf(`[E${id}]`);
+      for (const [other] of anchors.entries()) {
+        const start = indexOf(`[S${other}]`);
+        const end = indexOf(`[E${other}]`);
         if (start !== -1 && start < opening && end >= opening) {
           opening = start;
           moving = true;
         }
       }
     }
+    return opening;
+  };
+  // A held range is left only where the new words stay past every keeper's
+  // opening.
+  const openings = anchors.flatMap((anchor, id) => {
+    if (
+      !opensPast(anchor) ||
+      anchor.kind !== "range" ||
+      anchor.end.offset === 0
+    )
+      return [];
+    const opening = openingFor(id);
+    return keepers.every((keeper) => keeper < opening) ? [opening] : [];
+  });
+  if (openings.length > 0) {
+    const opening = Math.min(...openings);
     paragraphs = [
       tokens.slice(0, opening).join("") +
         REPLACEMENT +
@@ -451,6 +461,32 @@ test(
     await assertProperty(policyHolds(wholeFirstArbitrary), {
       id: "whole paragraph anchor transitions",
       numRuns: 60,
+      // A held range inside one closed in the paragraph, with a range
+      // ending at the next paragraph's start opening between them.
+      examples: (["editing", "suggesting"] as const).map((mode) => [
+        {
+          from: { paragraph: 0, offset: 0 },
+          to: { paragraph: 0, offset: TEXTS[0].length },
+          anchors: [
+            {
+              kind: "range",
+              start: { paragraph: 0, offset: 1 },
+              end: { paragraph: 0, offset: 9 },
+            },
+            {
+              kind: "range",
+              start: { paragraph: 0, offset: 3 },
+              end: { paragraph: 1, offset: 0 },
+            },
+            {
+              kind: "range",
+              start: { paragraph: 0, offset: 5 },
+              end: { paragraph: 1, offset: 5 },
+            },
+          ],
+          mode,
+        },
+      ]),
     });
   },
   propertyTestTimeout(60_000),

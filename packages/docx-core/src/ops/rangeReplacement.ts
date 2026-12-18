@@ -220,28 +220,11 @@ export const rangeEndAfterDeletion = ({
   if (heldPast.size > 0) {
     const covered = coveredCommentIds(before, { view: "unstruck" });
     const opened = openSplitCommentIds(source);
-    const openings = leafSpans(source.content).flatMap(({ node }) =>
-      node.type === "commentRangeStart" ? [node.id] : [],
-    );
-    const keepsNewWords = (id: number) =>
-      opened.has(id) &&
-      !heldPast.has(id) &&
-      covered.has(id) &&
-      ownView?.isRetired(id) !== true;
-    const leavable = new Set(
-      [...heldPast].filter(
-        (id) => !openings.slice(openings.indexOf(id) + 1).some(keepsNewWords),
-      ),
-    );
-    return {
-      story: from.story,
-      blockId: holder.paraId ?? to.blockId,
-      ...gapOutsideExhaustedComments({
+    const retired = (id: number) => ownView?.isRetired(id) === true;
+    const place = (leaves: (id: number) => boolean) =>
+      gapOutsideExhaustedComments({
         document: after,
-        // The other half of a split range keeps it, and the author's
-        // deletions retire some; a range this paragraph opens that holds
-        // nothing past it ends past the new words and keeps them.
-        leaves: (id) => leavable.has(id) || ownView?.isRetired(id) === true,
+        leaves,
         empties: (id) => covered.has(id) && !opened.has(id),
         story: from.story,
         paragraph: target,
@@ -253,7 +236,29 @@ export const rangeEndAfterDeletion = ({
                 zeroWidthBefore: from.zeroWidthBefore ?? 0,
               }
             : { offset: 0, zeroWidthBefore: 0 },
-      }),
+      });
+    // The openings of ranges this paragraph opens that hold nothing past it
+    // but covered words: the new words stay past each, or its comment goes.
+    const keeperOpenings = leafSpans(target.content).flatMap(
+      ({ node, before: opening }) =>
+        node.type === "commentRangeStart" &&
+        opened.has(node.id) &&
+        !heldPast.has(node.id) &&
+        covered.has(node.id) &&
+        !retired(node.id)
+          ? [opening]
+          : [],
+    );
+    const keepsKeepers = (at: Gap) =>
+      keeperOpenings.every((opening) => compareGaps(at, opening) > 0);
+    const leavable = new Set([...heldPast].filter((id) =>
+      keepsKeepers(place((other) => other === id || retired(other))),
+    ));
+    const placed = place((id) => leavable.has(id) || retired(id));
+    return {
+      story: from.story,
+      blockId: holder.paraId ?? to.blockId,
+      ...(keepsKeepers(placed) ? placed : place(retired)),
     };
   }
   return {
