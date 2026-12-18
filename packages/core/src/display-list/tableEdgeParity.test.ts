@@ -22,9 +22,11 @@ import {
 } from "../layout-painter/__tests__/fakeDom";
 import { renderPage } from "../layout-painter/renderPage";
 import { TABLE_CLASS_NAMES } from "../layout-painter/renderTable";
+import type { CellTextMode } from "./build/buildContext";
 import { buildDisplayList } from "./build/buildDisplayList";
 import type {
   DisplayHitRegion,
+  DisplayLine,
   DisplayList,
   DisplayPrimitive,
   DisplayRect,
@@ -93,7 +95,10 @@ type Painted = {
   readonly pages: readonly FakeElement[];
 };
 
-const paintHeadless = async (body: string): Promise<Painted> => {
+const paintHeadless = async (
+  body: string,
+  cellTextMode: CellTextMode,
+): Promise<Painted> => {
   const laidOut = await layoutDocxHeadless(await packageOf(body), {
     pageGap: 0,
   });
@@ -108,6 +113,7 @@ const paintHeadless = async (body: string): Promise<Painted> => {
     documentFeatures,
     ...furniture,
     embeddedFonts,
+    cellTextMode,
   });
   // SAFETY: the fake implements every DOM member the painter calls.
   const document = fakeDocument as unknown as Document;
@@ -132,12 +138,15 @@ const paintHeadless = async (body: string): Promise<Painted> => {
  * provider was installed, and empties the measure caches on both sides, so
  * neither this file nor later ones read measurements another provider made.
  */
-const paint = async (body: string): Promise<Painted> => {
+const paint = async (
+  body: string,
+  cellTextMode: CellTextMode = "interactive",
+): Promise<Painted> => {
   const installed = getMeasureProvider();
   clearAllCaches();
   installHeadlessMeasureProvider({ load: () => [] });
   try {
-    return await paintHeadless(body);
+    return await paintHeadless(body, cellTextMode);
   } finally {
     setMeasureProvider(installed);
     clearAllCaches();
@@ -181,40 +190,72 @@ const displayCells = (
 };
 
 const EDGE_SIDES = {
-  top: { cssBorder: "borderTop", cssPadding: "paddingTop", shorthandIndex: 0 },
+  top: {
+    cssBorder: "borderTop",
+    cssPadding: "paddingTop",
+    shorthandIndex: 0,
+    across: true,
+    atEnd: false,
+  },
+  right: {
+    cssBorder: "borderRight",
+    cssPadding: "paddingRight",
+    shorthandIndex: 1,
+    across: false,
+    atEnd: true,
+  },
+  bottom: {
+    cssBorder: "borderBottom",
+    cssPadding: "paddingBottom",
+    shorthandIndex: 2,
+    across: true,
+    atEnd: true,
+  },
   left: {
     cssBorder: "borderLeft",
     cssPadding: "paddingLeft",
     shorthandIndex: 3,
+    across: false,
+    atEnd: false,
   },
 } as const satisfies Record<
   string,
-  { cssBorder: string; cssPadding: string; shorthandIndex: number }
+  {
+    cssBorder: string;
+    cssPadding: string;
+    shorthandIndex: number;
+    /** The edge runs across the cell: a horizontal line. */
+    across: boolean;
+    /** The edge lies at the far end of its axis: the bottom or the right. */
+    atEnd: boolean;
+  }
 >;
 type EdgeSide = keyof typeof EDGE_SIDES;
 
-/** The band the display list strokes along a cell's `side`, `0` for none. */
-const displayInset = (
+/** The line the display list strokes along a cell's `side`, if any. */
+const displayEdge = (
   { rect, primitives }: DisplayCell,
   side: EdgeSide,
-): number => {
-  for (const primitive of primitives) {
+): DisplayLine | undefined => {
+  const { across, atEnd } = EDGE_SIDES[side];
+  return primitives.find((primitive): primitive is DisplayLine => {
     if (primitive.kind !== "line") {
-      continue;
+      return false;
     }
     const half = primitive.stroke.thicknessPx / 2;
-    const alongSide =
-      side === "top"
-        ? primitive.y1Px === primitive.y2Px &&
-          Math.abs(primitive.y1Px - (rect.yPx + half)) < 1e-6
-        : primitive.x1Px === primitive.x2Px &&
-          Math.abs(primitive.x1Px - (rect.xPx + half)) < 1e-6;
-    if (alongSide) {
-      return primitive.stroke.thicknessPx;
-    }
-  }
-  return 0;
+    const start = across ? rect.yPx : rect.xPx;
+    const size = across ? rect.heightPx : rect.widthPx;
+    const expected = atEnd ? start + size - half : start + half;
+    const [from, to] = across
+      ? [primitive.y1Px, primitive.y2Px]
+      : [primitive.x1Px, primitive.x2Px];
+    return from === to && Math.abs(from - expected) < 1e-6;
+  });
 };
+
+/** The band the display list strokes along a cell's `side`, `0` for none. */
+const displayInset = (displayCell: DisplayCell, side: EdgeSide): number =>
+  displayEdge(displayCell, side)?.stroke.thicknessPx ?? 0;
 
 const pxOf = (value: string | undefined): number | undefined =>
   value?.endsWith("px") === true ? Number.parseFloat(value) : undefined;
@@ -415,4 +456,109 @@ describe("sub-pixel table borders on both painters", () => {
       expect(pagePainter).toBeCloseTo(displayList, 6);
     },
   );
+});
+
+type Point = { readonly x: number; readonly y: number };
+
+/** The point a display list cell turns its content about, from the cell's corner. */
+const displayTurnCenter = ({
+  rect,
+  primitives,
+}: DisplayCell): Point | undefined => {
+  for (const primitive of primitives) {
+    switch (primitive.kind) {
+      case "rotateGroup":
+        return {
+          x: primitive.originXPx - rect.xPx,
+          y: primitive.originYPx - rect.yPx,
+        };
+      case "clipGroup":
+      case "opacityGroup": {
+        const found = displayTurnCenter({
+          rect,
+          primitives: primitive.children,
+        });
+        if (found) return found;
+        break;
+      }
+      default:
+        break;
+    }
+  }
+  return undefined;
+};
+
+/** A CSS length of `px`, or a percentage of `size`. */
+const lengthOf = (value: string | undefined, size: number): number => {
+  if (value?.endsWith("%") === true) {
+    return (Number.parseFloat(value) / 100) * size;
+  }
+  const px = pxOf(value);
+  if (px === undefined) {
+    throw new Error(`Unread CSS length: ${String(value)}`);
+  }
+  return px;
+};
+
+/** A CSS border's width, from its `width style color` shorthand. */
+const cssBorderOf = (value: string | undefined): number =>
+  pxOf(value?.split(" ").at(0)) ?? 0;
+
+/**
+ * The point the page painter centres a turned cell's content on, from the
+ * cell's corner: `left` and `top` of the content element, which translates
+ * by half itself, measured in the padding box inside the CSS borders.
+ */
+const painterTurnCenter = (cellEl: FakeElement): Point => {
+  const content = cellEl.children.find(
+    (child) => child.className === TABLE_CLASS_NAMES.cellContent,
+  );
+  if (!content) {
+    throw new Error("The page painter painted no cell content");
+  }
+  const left = cssBorderOf(cellEl.style["borderLeft"]);
+  const right = cssBorderOf(cellEl.style["borderRight"]);
+  const top = cssBorderOf(cellEl.style["borderTop"]);
+  const bottom = cssBorderOf(cellEl.style["borderBottom"]);
+  const width = pxOf(cellEl.style["width"]) ?? 0;
+  const height = pxOf(cellEl.style["height"]) ?? 0;
+  return {
+    x: left + lengthOf(content.style["left"], width - left - right),
+    y: top + lengthOf(content.style["top"], height - top - bottom),
+  };
+};
+
+const cellBorders = (sizes: Record<EdgeSide, number>): string =>
+  `<w:tcBorders>${Object.entries(sizes)
+    .map(
+      ([side, eighths]) =>
+        `<w:${side} w:val="single" w:sz="${String(eighths)}" w:color="000000"/>`,
+    )
+    .join("")}</w:tcBorders>`;
+
+describe("turned table cells on both painters", () => {
+  test("content turns about the centre between unequal edge bands", async () => {
+    const turned = tableRow(
+      cell(
+        paragraph(text("Turned")),
+        '<w:textDirection w:val="btLr"/>' +
+          cellBorders({ top: 4, left: 4, bottom: 24, right: 24 }),
+      ),
+      '<w:trHeight w:val="1500" w:hRule="exact"/>',
+    );
+    const painted = await paint(table({ borders: "", rows: turned }), "print");
+    const page = painted.list.pages[0];
+    const pageEl = painted.pages[0];
+    const displayCell =
+      page && displayCells(page.primitives, page.regions).get(cellKey(0, 0));
+    const cellEl = pageEl && painterCells(pageEl).get(cellKey(0, 0));
+    if (!displayCell || !cellEl) {
+      throw new Error("The turned cell was not painted on both sides");
+    }
+    const displayList = displayTurnCenter(displayCell);
+    const pagePainter = painterTurnCenter(cellEl);
+
+    expect(displayList?.x).toBeCloseTo(pagePainter.x, 6);
+    expect(displayList?.y).toBeCloseTo(pagePainter.y, 6);
+  });
 });

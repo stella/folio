@@ -1029,8 +1029,9 @@ describe("renderTableFragment bottom-to-top cell text", () => {
       const content = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent).at(0);
 
       expect(content?.style["position"]).toBe("absolute");
-      expect(content?.style["left"]).toBe("50%");
-      expect(content?.style["top"]).toBe("50%");
+      // The centre of the borderless 100 x 80 cell.
+      expect(content?.style["left"]).toBe("50px");
+      expect(content?.style["top"]).toBe("40px");
       expect(content?.style["width"]).toBe("74px");
       expect(content?.style["transform"]).toBe(
         "translate(-50%, -50%) rotate(-90deg)",

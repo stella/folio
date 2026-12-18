@@ -1140,6 +1140,24 @@ function renderTableCell({
   };
   const contentLeftInPaddingBox = contentOrigin.x - appliedLeft.cssBorderPx;
   const contentTopInPaddingBox = contentOrigin.y - appliedTop.cssBorderPx;
+  // Turned content centres between the edge bands, wherever each band is
+  // painted (CSS border or background), as the display list turns it.
+  const turnCenter = {
+    x:
+      (width +
+        appliedLeft.cssBorderPx +
+        appliedLeft.bandPx -
+        appliedRight.cssBorderPx -
+        appliedRight.bandPx) /
+      2,
+    y:
+      (rowHeight +
+        appliedTop.cssBorderPx +
+        appliedTop.bandPx -
+        appliedBottom.cssBorderPx -
+        appliedBottom.bandPx) /
+      2,
+  };
   const contentBand =
     visibleBand && cellTextRotation === 0
       ? bandFromOrigin(visibleBand, contentBox.contentTop)
@@ -1168,8 +1186,8 @@ function renderTableCell({
     renderedContent.content.style.left = `${contentLeftInPaddingBox}px`;
     renderedContent.content.style.top = `${contentTopInPaddingBox}px`;
   } else {
-    renderedContent.content.style.left = "50%";
-    renderedContent.content.style.top = "50%";
+    renderedContent.content.style.left = `${turnCenter.x - appliedLeft.cssBorderPx}px`;
+    renderedContent.content.style.top = `${turnCenter.y - appliedTop.cssBorderPx}px`;
     renderedContent.content.style.transform = `translate(-50%, -50%) rotate(${cellTextRotation}deg)`;
   }
   // The cell box itself clips nothing: the content element alone is clipped,
@@ -1185,14 +1203,8 @@ function renderTableCell({
           }
         : {
             rotation: cellTextRotation,
-            // `left` and `top` of 50% centre it on the padding box.
-            centerX:
-              appliedLeft.cssBorderPx +
-              (width - appliedLeft.cssBorderPx - appliedRight.cssBorderPx) / 2,
-            centerY:
-              appliedTop.cssBorderPx +
-              (rowHeight - appliedTop.cssBorderPx - appliedBottom.cssBorderPx) /
-                2,
+            centerX: turnCenter.x,
+            centerY: turnCenter.y,
           },
     band: contentClip
       ? intersectBands(contentBox.clip, contentClip)
