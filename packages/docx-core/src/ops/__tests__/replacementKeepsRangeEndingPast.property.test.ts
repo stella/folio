@@ -7,14 +7,18 @@
  */
 import { expect, test } from "bun:test";
 import fc from "fast-check";
+import assert from "node:assert/strict";
 
 import {
+  assertKnownProperty,
   assertProperty,
+  type KnownPropertyFailure,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
+import { leafSpans } from "../leaves";
 import { contentWidth } from "../offsets";
 import { DOCUMENT_OP_TYPES, OP_STORIES, REVISION_DECISIONS } from "../types";
 
@@ -146,6 +150,31 @@ const revisions = (document: Document): Map<number, string> => {
   return found;
 };
 
+/** The ids of the revisions `author` made. */
+const revisionsBy = (document: Document, author: string): number[] => {
+  const found = new Set<number>();
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item);
+      return;
+    }
+    if (typeof value !== "object" || value === null) return;
+    if (
+      "info" in value &&
+      typeof value.info === "object" &&
+      value.info !== null &&
+      "id" in value.info &&
+      typeof value.info.id === "number" &&
+      "author" in value.info &&
+      value.info.author === author
+    )
+      found.add(value.info.id);
+    for (const item of Object.values(value)) walk(item);
+  };
+  walk(document.package.document.content);
+  return [...found];
+};
+
 const accept = (document: Document, revisionIds: readonly number[]) =>
   revisionIds.length === 0
     ? document
@@ -167,6 +196,7 @@ type ReplaceOptions = {
   from: number;
   to: number;
   author?: string;
+  suggestionId?: string | undefined;
 };
 const replace = ({
   document,
@@ -174,6 +204,7 @@ const replace = ({
   from,
   to,
   author,
+  suggestionId,
 }: ReplaceOptions): Document => {
   const at = (offset: number) => ({
     story: OP_STORIES.MAIN,
@@ -195,7 +226,12 @@ const replace = ({
         ? { type: "editing", newIds: ids.newIds }
         : {
             type: "suggesting",
-            revision: { id: ids.revisionId, author, date: DATE },
+            revision: {
+              id: ids.revisionId,
+              author,
+              date: DATE,
+              ...(suggestionId === undefined ? {} : { suggestionId }),
+            },
             newIds: ids.newIds,
           },
   }).unwrap();
@@ -323,6 +359,246 @@ test(
         expect(commentIds(accepted)).toEqual(expect.arrayContaining(endsPast));
       }),
       { id: "replacement keeps a range ending past it", numRuns: 300 },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+/** The paragraph `blockId`'s leaves, each text leaf marked struck or not. */
+const textLeavesOf = (document: Document, blockId: string) => {
+  const paragraph = document.package.document.content.find(
+    (block) => block.type === "paragraph" && block.paraId === blockId,
+  );
+  if (paragraph?.type !== "paragraph") throw new TypeError("Missing paragraph");
+  return leafSpans(paragraph.content).flatMap(({ node, ancestors, before }) =>
+    node.type === "text"
+      ? [
+          {
+            text: node.text,
+            offset: before.offset,
+            struck: ancestors.some(({ type }) => type === "deletion"),
+          },
+        ]
+      : [],
+  );
+};
+
+/** The paragraph's words that stand, struck ones left out. */
+const standingOf = (document: Document, blockId: string): string =>
+  textLeavesOf(document, blockId)
+    .flatMap(({ text, struck }) => (struck ? [] : [text]))
+    .join("");
+
+/** The offset just past the paragraph's first `count` standing characters. */
+const pastStanding = (
+  document: Document,
+  blockId: string,
+  count: number,
+): number => {
+  if (count === 0) return 0;
+  let seen = 0;
+  for (const { text, offset, struck } of textLeavesOf(document, blockId)) {
+    if (struck) continue;
+    if (seen + text.length >= count) return offset + count - seen;
+    seen += text.length;
+  }
+  throw new RangeError("Past the paragraph's standing words");
+};
+
+/** Each paragraph's text, struck words between dashes. */
+const textsOf = (document: Document, paragraphs: number): string[] =>
+  Array.from({ length: paragraphs }, (_, index) =>
+    textLeavesOf(document, paraId(index))
+      .map(({ text, struck }) => (struck ? `-${text}-` : text))
+      .join(""),
+  );
+
+const MODES = ["tracked", "suggested"] as const;
+
+/**
+ * Two or three replacements in turn, each of a stretch of one paragraph's
+ * standing words drawn as shares of their length, in any order, by one
+ * author.
+ */
+const sequenceArbitrary = fc
+  .tuple(caseArbitrary, fc.boolean())
+  .map(([drawn, plain]): Case =>
+    // Half the cases strike nothing before the replacements, so the words
+    // they strike in turn alone hold the ranges.
+    plain
+      ? {
+          paragraphs: drawn.paragraphs.map((segments) =>
+            segments.map(({ text }) => ({ text })),
+          ),
+          ranges: drawn.ranges,
+          replaced: drawn.replaced,
+          author: drawn.author,
+        }
+      : drawn,
+  )
+  .chain((drawn) =>
+    fc.record({
+      drawn: fc.constant(drawn),
+      steps: fc.array(
+        fc.record({
+          paragraph: fc.nat({ max: drawn.paragraphs.length - 1 }),
+          // Shares of the standing words: the first starts the stretch, the
+          // second is how much of the rest it takes.
+          start: fc.constantFrom(0, 0, 0.3, 0.6),
+          share: fc.constantFrom(1, 1, 0.4, 0.7),
+        }),
+        { minLength: 2, maxLength: 3 },
+      ),
+      mode: fc.constantFrom(...MODES),
+    }),
+  );
+
+type Sequence =
+  typeof sequenceArbitrary extends fc.Arbitrary<infer T> ? T : never;
+
+/**
+ * Whether a range only the author's earlier deletions hold crosses another
+ * range: the new words must then leave one of the two, which the direct
+ * edits, with that range already retired, need not.
+ */
+const crossesRangeOnlyAuthorHolds = ({ drawn }: Sequence): boolean => {
+  const { document } = build(drawn);
+  const order: { id: number; side: "start" | "end" }[] = [];
+  const open = new Set<number>();
+  const held = new Map<number, "author" | "other">();
+  for (const block of document.package.document.content) {
+    if (block.type !== "paragraph") continue;
+    for (const node of block.content) {
+      if (node.type === "commentRangeStart") {
+        open.add(node.id);
+        order.push({ id: node.id, side: "start" });
+      } else if (node.type === "commentRangeEnd") {
+        open.delete(node.id);
+        order.push({ id: node.id, side: "end" });
+      } else if (node.type === "run" || node.type === "deletion")
+        for (const id of open)
+          if (
+            node.type === "run" ||
+            node.info.author !== drawn.author ||
+            held.get(id) === "other"
+          )
+            held.set(id, "other");
+          else held.set(id, "author");
+    }
+  }
+  const at = (id: number, side: "start" | "end") =>
+    order.findIndex((marker) => marker.id === id && marker.side === side);
+  return [...held].some(
+    ([id, by]) =>
+      by === "author" &&
+      [...held.keys()].some(
+        (other) =>
+          other !== id &&
+          (at(id, "start") < at(other, "start") !==
+            at(id, "end") < at(other, "start")) !==
+            (at(id, "start") < at(other, "end") !==
+              at(id, "end") < at(other, "end")),
+      ),
+  );
+};
+
+const CROSSING_RETIRED_RANGE = {
+  family: "crossing range only the author's deletions hold",
+  fingerprint: "ef128d91f8799318",
+  matches: crossesRangeOnlyAuthorHolds,
+} as const satisfies KnownPropertyFailure<Sequence>;
+
+test(
+  "replacements in turn keep the comments the same ones made directly keep, accepted",
+  async () => {
+    await assertKnownProperty(
+      fc.property(sequenceArbitrary, ({ drawn, steps, mode }) => {
+        const { document } = build(drawn);
+        const inTurn = (initial: Document, author?: string) => {
+          let current = initial;
+          for (const [index, { paragraph, start, share }] of steps.entries()) {
+            const blockId = paraId(paragraph);
+            const length = standingOf(current, blockId).length;
+            const from = Math.floor(start * length);
+            const to = from + Math.ceil(share * (length - from));
+            if (from === to) continue;
+            current = replace({
+              document: current,
+              blockId,
+              from: pastStanding(current, blockId, from),
+              to: pastStanding(current, blockId, to),
+              author,
+              suggestionId:
+                mode === "suggested" ? `s${String(index)}` : undefined,
+            });
+          }
+          return current;
+        };
+        // The author's edits read their own earlier deletions as gone, so
+        // the direct edits start from the document with those accepted.
+        const direct = inTurn(
+          accept(document, revisionsBy(document, drawn.author)),
+        );
+        const pending = inTurn(document, drawn.author);
+        const accepted = accept(pending, revisionsBy(pending, drawn.author));
+        const paragraphs = drawn.paragraphs.length;
+        expect(textsOf(accepted, paragraphs)).toEqual(
+          textsOf(direct, paragraphs),
+        );
+        assert.ok(
+          JSON.stringify(commentIds(accepted)) ===
+            JSON.stringify(commentIds(direct)),
+          "accepted, the replacements keep other comments than directly",
+        );
+      }),
+      {
+        id: "replacements in turn keep the direct comments",
+        numRuns: 300,
+        expectedFailures: [CROSSING_RETIRED_RANGE],
+        examples: [
+          [
+            {
+              drawn: {
+                paragraphs: [
+                  [{ text: "ab" }],
+                  [
+                    { text: "f", struck: "A" },
+                    { text: "f", struck: "A" },
+                  ],
+                  [
+                    { text: "f" },
+                    { text: "f", struck: "B" },
+                    { text: "ab", struck: "B" },
+                  ],
+                ],
+                ranges: [
+                  {
+                    start: { paragraph: 0, at: 1 },
+                    end: { paragraph: 2, at: 0 },
+                  },
+                  {
+                    start: { paragraph: 0, at: 0 },
+                    end: { paragraph: 0, at: 1 },
+                  },
+                ],
+                replaced: {
+                  paragraph: 0,
+                  from: 0,
+                  to: 1,
+                  fromCut: 0,
+                  toCut: 0,
+                },
+                author: "A",
+              },
+              steps: [
+                { paragraph: 0, start: 0, share: 1 },
+                { paragraph: 0, start: 0, share: 1 },
+              ],
+              mode: "tracked",
+            },
+          ],
+        ],
+      },
     );
   },
   propertyTestTimeout(60_000),

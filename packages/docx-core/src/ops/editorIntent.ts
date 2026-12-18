@@ -48,7 +48,6 @@ import {
 import {
   commentExhaustionCheck,
   freshCommentId,
-  gapOutsideExhaustedComments,
   linksEmptiedByRetirement,
   openSplitCommentIds,
 } from "./comments";
@@ -158,6 +157,8 @@ import {
 } from "./plan";
 import { blockFollower, isBlockBoundary } from "./rangeBoundaries";
 import {
+  type AcceptedView,
+  acceptedViewOf,
   cutPieceHandoffs,
   pastEndedComments,
   planTrackedReplace,
@@ -177,7 +178,7 @@ import {
   ownInsertionReplacementSlice,
   ownInsertionSlice,
 } from "./revisionGrouping";
-import { isOwnRecord, isSameAuthorRecord } from "./revisionOwner";
+import { isOwnRecord } from "./revisionOwner";
 import { formattingEquals, runsMergeable } from "./runMerge";
 import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { identitySlots } from "./slots";
@@ -5866,6 +5867,17 @@ const compileInStory = (
         // Where a tracked replacement puts its words, so a comment the
         // range ends keeps none of them.
         const typedAt = pastEndedComments(paragraph.content, end);
+        // Where the author's own deletions or the comments their acceptance
+        // retires move the words, the tracked replacement places them.
+        const inPlaceFits =
+          compareGaps(
+            pastEndedComments(
+              paragraph.content,
+              end,
+              acceptedViewOf(document, mode.revision),
+            ),
+            typedAt,
+          ) === 0;
         const start = {
           offset: from.offset,
           zeroWidthBefore:
@@ -5880,24 +5892,7 @@ const compileInStory = (
           stamp: mode.revision,
           content,
         });
-        const owner = mode.revision;
-        // A comment left with struck words alone keeps none of the typed text,
-        // which then goes outside its range, and so outside the insertion.
-        if (
-          inPlace !== undefined &&
-          compareGaps(
-            gapOutsideExhaustedComments({
-              document,
-              story: from.story,
-              paragraph,
-              gap: typedAt,
-              taken: { from: start, to: end },
-              replaced: new Map([[paragraph, { from: start, to: end }]]),
-              isGone: (info) => isSameAuthorRecord(info, owner),
-            }),
-            typedAt,
-          ) === 0
-        ) {
+        if (inPlace !== undefined && inPlaceFits) {
           // Text replacing words of the author's own pending insertion edits
           // it in place: the text goes into it, and into the containers in it
           // holding the words, after the words, which then go outright, so
@@ -6075,6 +6070,7 @@ const compileInStory = (
                   ? {}
                   : { inside: intent.inside }),
                 struck: true,
+                view: acceptedViewOf(document, mode.revision),
               })
             : undefined;
         ops = [];
@@ -7288,7 +7284,13 @@ const continuation = (
   {
     inside = {},
     struck = false,
-  }: { inside?: { start?: boolean; end?: boolean }; struck?: boolean } = {},
+    view,
+  }: {
+    inside?: { start?: boolean; end?: boolean };
+    struck?: boolean;
+    /** The view a tracked replacement places its words in (`pastEndedComments`). */
+    view?: AcceptedView;
+  } = {},
 ): Continuation => {
   const spans = leafSpans(items);
   // A range starts where its deletion does: after the markers at its start
@@ -7393,7 +7395,9 @@ const continuation = (
   // comment goes with the words a direct edit took, and with it the link
   // piece holding only its start (`linksEmptiedByRetirement`).
   const passedEnd =
-    caret || containers.length === 0 ? end : pastEndedComments(items, end);
+    caret || containers.length === 0
+      ? end
+      : pastEndedComments(items, end, view);
   const passed =
     compareGaps(passedEnd, end) === 0
       ? undefined

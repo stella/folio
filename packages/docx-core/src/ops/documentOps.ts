@@ -398,7 +398,6 @@ export {
   survivingComments,
   withoutCommentThreads,
   type CommentExhaustionInput,
-  type ReplacedWords,
 } from "./comments";
 
 export { planWholeParagraphReplacement } from "./wholeParagraphReplacement";
