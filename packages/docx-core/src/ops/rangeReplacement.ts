@@ -107,6 +107,15 @@ type RangeEndAfterDeletionOptions = {
  *   so it places its words where the same edits made directly place them,
  *   and a comment keeps or loses the new words alike in both modes. Another
  *   author's struck words stand: their deletion is resolved on its own.
+ * - Split ownership: once a paragraph is replaced whole, a range it opens
+ *   that holds content in another paragraph, struck or not, belongs to that
+ *   content alone, so the new words go before its opening, and before the
+ *   opening of any range around it whose words all went; the markers after
+ *   that opening follow the new words. A range it opens that holds nothing
+ *   past it (ending at the next paragraph's start) ends past the new words
+ *   and keeps them; a held range opening before one that covered words then
+ *   keeps the new words too, so that comment is not retired. "Whole" is
+ *   read in the author's accepted view, so both modes agree.
  * - Tracked, the struck words keep every marker among them
  *   (`replacementDeletionSegments` ends a stretch at each), so rejecting
  *   restores each anchor exactly and accepting leaves the direct result.
@@ -197,10 +206,7 @@ export const rangeEndAfterDeletion = ({
       ? undefined
       : acceptedViewOf(before, (info) => isSameAuthorRecord(info, owner));
   const goneToAuthor = ownView === undefined ? () => false : goneIn(ownView);
-  // Once its paragraph is replaced whole, words struck in another paragraph
-  // hold no range open, whoever struck them. A range holding nothing there
-  // ends past the new words and keeps them. Whole is read as the author's
-  // own edits leave the paragraph once accepted, so both modes agree on it.
+  // Split ownership (see the doc comment).
   const whole =
     placesText !== undefined &&
     idKey(from.blockId) === idKey(to.blockId) &&
@@ -216,16 +222,29 @@ export const rangeEndAfterDeletion = ({
   if (heldPast.size > 0) {
     const covered = coveredCommentIds(before, { view: "unstruck" });
     const opened = openSplitCommentIds(source);
+    const openings = leafSpans(source.content).flatMap(({ node }) =>
+      node.type === "commentRangeStart" ? [node.id] : [],
+    );
+    const keepsNewWords = (id: number) =>
+      opened.has(id) &&
+      !heldPast.has(id) &&
+      covered.has(id) &&
+      ownView?.isRetired(id) !== true;
+    const leavable = new Set(
+      [...heldPast].filter(
+        (id) => !openings.slice(openings.indexOf(id) + 1).some(keepsNewWords),
+      ),
+    );
     return {
       story: from.story,
       blockId: holder.paraId ?? to.blockId,
       ...gapOutsideExhaustedComments({
         document: after,
-        // Ranges the replaced words held, or the author's deletions retire,
-        // save one this paragraph opens that holds nothing past it.
-        leaves: (id) =>
-          (covered.has(id) || ownView?.isRetired(id) === true) &&
-          (heldPast.has(id) || !opened.has(id)),
+        // The other half of a split range keeps it, and the author's
+        // deletions retire some; a range this paragraph opens that holds
+        // nothing past it ends past the new words and keeps them.
+        leaves: (id) => leavable.has(id) || ownView?.isRetired(id) === true,
+        empties: (id) => covered.has(id) && !opened.has(id),
         story: from.story,
         paragraph: target,
         gap: pastEndedComments(target.content, gap, ownView),

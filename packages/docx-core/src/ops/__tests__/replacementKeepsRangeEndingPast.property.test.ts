@@ -4,8 +4,8 @@
  * earlier that still hold it open. That holds directly and once a tracked
  * replacement is accepted, over ranges across paragraphs, words struck in
  * any paragraph by either author, and whole-paragraph replacements. A
- * paragraph replaced whole is the one exception: a range it opens that only
- * struck words hold elsewhere goes.
+ * paragraph replaced whole follows split ownership (`rangeEndAfterDeletion`),
+ * so a range it opens that only struck words hold elsewhere goes.
  *
  * A tracked edit is compared with the same edit made directly on the document
  * its author sees: the one their own earlier deletions leave once accepted.
@@ -176,11 +176,15 @@ const accept = (document: Document, revisionIds: readonly number[]) =>
 const commentIds = (document: Document): number[] =>
   (document.package.document.comments ?? []).map(({ id }) => id);
 
+/** A gap: characters, then markers past them. */
+type At = { offset: number; zeroWidthBefore: number };
+const atOffset = (offset: number): At => ({ offset, zeroWidthBefore: 0 });
+
 type ReplaceOptions = {
   document: Document;
   blockId: string;
-  from: number;
-  to: number;
+  from: At;
+  to: At;
   author?: string | undefined;
   suggestionId?: string | undefined;
 };
@@ -192,16 +196,10 @@ const replace = ({
   author,
   suggestionId,
 }: ReplaceOptions): Document => {
-  const at = (offset: number) => ({
-    story: OP_STORIES.MAIN,
-    blockId,
-    offset,
-    zeroWidthBefore: 0,
-  });
   const intent = {
     type: "replaceText" as const,
-    from: at(from),
-    to: at(to),
+    from: { story: OP_STORIES.MAIN, blockId, ...from },
+    to: { story: OP_STORIES.MAIN, blockId, ...to },
     text: "new",
   };
   const ids = allocateEditorIntentIds(document, intent);
@@ -405,8 +403,8 @@ test(
         const options = {
           document,
           blockId: paraId(paragraph),
-          from: offset(from, fromCut),
-          to: offset(to, toCut),
+          from: atOffset(offset(from, fromCut)),
+          to: atOffset(offset(to, toCut)),
         };
         const segments = drawn.paragraphs[paragraph] ?? [];
         // A paragraph replaced whole, its author's struck words aside, holds
@@ -458,28 +456,35 @@ test(
         const source = document.package.document.content[paragraph];
         if (source?.type !== "paragraph")
           throw new TypeError("Missing paragraph");
-        const inView = (raw: number) => {
-          let width = 0;
+        // The same gap in the view: the characters and the markers that
+        // stand before it there, so a stretch keeps the markers it held.
+        const inView = ({ offset: raw }: At): At => {
+          const at = atOffset(0);
           for (const {
             node,
             before: start,
             after: end,
             ancestors,
           } of leafSpans(source.content)) {
+            if (start.offset >= raw) break;
             const gone =
               ancestors.some(
                 (record) =>
                   record.type === "deletion" &&
                   record.info.author === drawn.author,
               ) ||
-              (node.type === "commentReference" && retired.has(node.id));
-            if (!gone)
-              width += Math.min(
-                Math.max(raw - start.offset, 0),
-                end.offset - start.offset,
-              );
+              ((node.type === "commentReference" ||
+                node.type === "commentRangeStart" ||
+                node.type === "commentRangeEnd") &&
+                retired.has(node.id));
+            if (gone) continue;
+            const width = Math.min(raw, end.offset) - start.offset;
+            if (width > 0) {
+              at.offset += width;
+              at.zeroWidthBefore = 0;
+            } else at.zeroWidthBefore += 1;
           }
-          return width;
+          return at;
         };
         const direct = replace({
           ...options,
@@ -498,6 +503,60 @@ test(
         numRuns: 300,
         expectedFailures: [ONLY_STRUCK_REPLACED, RANGE_ONLY_AUTHOR_HOLDS],
         examples: [
+          // A range opening after a held one, ending at the next paragraph's
+          // start, keeps the new words.
+          [
+            {
+              paragraphs: [
+                [{ text: "ab", struck: "A" }, { text: "f" }],
+                [
+                  { text: "cde", struck: "A" },
+                  { text: "f" },
+                  { text: "cde", struck: "A" },
+                ],
+              ],
+              ranges: [
+                {
+                  start: { paragraph: 0, at: 0 },
+                  end: { paragraph: 1, at: 2 },
+                  reference: "last",
+                },
+                {
+                  start: { paragraph: 0, at: 0 },
+                  end: { paragraph: 1, at: 0 },
+                },
+              ],
+              replaced: { paragraph: 0, from: 0, to: 2, fromCut: 0, toCut: 0 },
+              author: "A",
+            },
+          ],
+          // The tracked stretch keeps the markers before the author's struck
+          // words at its end.
+          [
+            {
+              paragraphs: [
+                [
+                  { text: "cde", struck: "A" },
+                  { text: "f" },
+                  { text: "ab", struck: "B" },
+                ],
+                [{ text: "ab", struck: "A" }],
+                [{ text: "cde", struck: "A" }],
+              ],
+              ranges: [
+                {
+                  start: { paragraph: 0, at: 1 },
+                  end: { paragraph: 0, at: 3 },
+                },
+                {
+                  start: { paragraph: 0, at: 2 },
+                  end: { paragraph: 2, at: 0 },
+                },
+              ],
+              replaced: { paragraph: 0, from: 0, to: 3, fromCut: 0, toCut: 0 },
+              author: "B",
+            },
+          ],
           [
             {
               paragraphs: [[{ text: "f" }], [{ text: "cde", struck: "A" }]],
@@ -686,65 +745,117 @@ const sequenceArbitrary = fc
 type Sequence =
   typeof sequenceArbitrary extends fc.Arbitrary<infer T> ? T : never;
 
+/** The document after `steps`, each replacing a stretch of standing words. */
+const replaceInTurn = ({
+  document,
+  steps,
+  mode,
+  author,
+}: {
+  document: Document;
+  steps: Sequence["steps"];
+  mode: Sequence["mode"];
+  author?: string;
+}): Document => {
+  let current = document;
+  for (const [index, { paragraph, start, share }] of steps.entries()) {
+    const blockId = paraId(paragraph);
+    const length = standingOf(current, blockId).length;
+    const from = Math.floor(start * length);
+    const to = from + Math.ceil(share * (length - from));
+    if (from === to) continue;
+    current = replace({
+      document: current,
+      blockId,
+      from: atOffset(pastStanding(current, blockId, from)),
+      to: atOffset(pastStanding(current, blockId, to)),
+      author,
+      suggestionId: mode === "suggested" ? `s${String(index)}` : undefined,
+    });
+  }
+  return current;
+};
+
 /**
- * Whether a range only the author's earlier deletions hold, in a paragraph
- * the edits reach, crosses another range: the new words must then stand in
- * one of the two, while the direct edits, with that range already retired,
- * need not.
+ * Whether, before some edit, a range only the author's deletions hold, drawn
+ * or struck by the edits before it, crosses another range in a paragraph that
+ * edit or a later one reaches: the new words must then stand in one of the
+ * two, while the direct edits, with that range already retired, need not.
  */
-const crossesRangeOnlyAuthorHolds = ([{ drawn, steps }]: [
+const crossesRangeOnlyAuthorHolds = ([{ drawn, steps, mode }]: [
   Sequence,
 ]): boolean => {
   const { document } = build(drawn);
-  const order: { id: number; side: "start" | "end" }[] = [];
-  const open = new Set<number>();
-  const held = new Map<number, "author" | "other">();
-  for (const block of document.package.document.content) {
-    if (block.type !== "paragraph") continue;
-    for (const node of block.content) {
-      if (node.type === "commentRangeStart") {
-        open.add(node.id);
-        order.push({ id: node.id, side: "start" });
-      } else if (node.type === "commentRangeEnd") {
-        open.delete(node.id);
-        order.push({ id: node.id, side: "end" });
-      } else if (node.type === "run" || node.type === "deletion")
-        for (const id of open)
-          if (
-            node.type === "run" ||
-            node.info.author !== drawn.author ||
-            held.get(id) === "other"
-          )
-            held.set(id, "other");
-          else held.set(id, "author");
+  return steps.some((_, index) => {
+    const before = replaceInTurn({
+      document,
+      steps: steps.slice(0, index),
+      mode,
+      author: drawn.author,
+    });
+    const order: { id: number; side: "start" | "end" }[] = [];
+    const open = new Set<number>();
+    const held = new Map<number, "author" | "other">();
+    const spans = new Map<number, { first: number; last: number }>();
+    for (const [
+      paragraph,
+      block,
+    ] of before.package.document.content.entries()) {
+      if (block.type !== "paragraph") continue;
+      for (const node of block.content) {
+        if (node.type === "commentRangeStart") {
+          open.add(node.id);
+          order.push({ id: node.id, side: "start" });
+          spans.set(node.id, { first: paragraph, last: paragraph });
+        } else if (node.type === "commentRangeEnd") {
+          open.delete(node.id);
+          order.push({ id: node.id, side: "end" });
+          const span = spans.get(node.id);
+          if (span !== undefined) span.last = paragraph;
+        } else if (
+          node.type === "run" ||
+          node.type === "insertion" ||
+          node.type === "deletion"
+        )
+          // Inserted words, the earlier edits' own, hold a range too.
+          for (const id of open)
+            if (
+              node.type !== "deletion" ||
+              node.info.author !== drawn.author ||
+              held.get(id) === "other"
+            )
+              held.set(id, "other");
+            else held.set(id, "author");
+      }
     }
-  }
-  const at = (id: number, side: "start" | "end") =>
-    order.findIndex((marker) => marker.id === id && marker.side === side);
-  const inside = (id: number, other: number, side: "start" | "end") =>
-    at(id, "start") < at(other, side) && at(other, side) < at(id, "end");
-  // An edit reaches the range: it replaces words in a paragraph it spans.
-  const reached = (id: number) => {
-    const range = drawn.ranges[id];
-    return (
-      range !== undefined &&
-      steps.some(
-        ({ paragraph }) =>
-          range.start.paragraph <= paragraph &&
-          paragraph <= range.end.paragraph,
-      )
+    const at = (id: number, side: "start" | "end") =>
+      order.findIndex((marker) => marker.id === id && marker.side === side);
+    const inside = (id: number, other: number, side: "start" | "end") =>
+      at(id, "start") < at(other, side) && at(other, side) < at(id, "end");
+    // An edit reaches the range: it replaces words in a paragraph it spans.
+    const reached = (id: number) => {
+      const span = spans.get(id);
+      return (
+        span !== undefined &&
+        steps
+          .slice(index)
+          .some(
+            ({ paragraph }) =>
+              span.first <= paragraph && paragraph <= span.last,
+          )
+      );
+    };
+    return [...held].some(
+      ([id, by]) =>
+        by === "author" &&
+        reached(id) &&
+        [...held.keys()].some(
+          (other) =>
+            other !== id &&
+            inside(id, other, "start") !== inside(id, other, "end"),
+        ),
     );
-  };
-  return [...held].some(
-    ([id, by]) =>
-      by === "author" &&
-      reached(id) &&
-      [...held.keys()].some(
-        (other) =>
-          other !== id &&
-          inside(id, other, "start") !== inside(id, other, "end"),
-      ),
-  );
+  });
 };
 
 const CROSSING_RETIRED_RANGE = {
@@ -759,26 +870,8 @@ test(
     await assertKnownProperty(
       fc.property(sequenceArbitrary, ({ drawn, steps, mode }) => {
         const { document } = build(drawn);
-        const inTurn = (initial: Document, author?: string) => {
-          let current = initial;
-          for (const [index, { paragraph, start, share }] of steps.entries()) {
-            const blockId = paraId(paragraph);
-            const length = standingOf(current, blockId).length;
-            const from = Math.floor(start * length);
-            const to = from + Math.ceil(share * (length - from));
-            if (from === to) continue;
-            current = replace({
-              document: current,
-              blockId,
-              from: pastStanding(current, blockId, from),
-              to: pastStanding(current, blockId, to),
-              author,
-              suggestionId:
-                mode === "suggested" ? `s${String(index)}` : undefined,
-            });
-          }
-          return current;
-        };
+        const inTurn = (initial: Document, author?: string) =>
+          replaceInTurn({ document: initial, steps, mode, author });
         // The author's edits read their own earlier deletions as gone, so
         // the direct edits start from the document with those accepted.
         const direct = inTurn(
@@ -801,6 +894,37 @@ test(
         numRuns: 300,
         expectedFailures: [CROSSING_RETIRED_RANGE],
         examples: [
+          // The first edit strikes the only words of a crossing range.
+          [
+            {
+              drawn: {
+                paragraphs: [[{ text: "f" }], [{ text: "f" }, { text: "cde" }]],
+                ranges: [
+                  {
+                    start: { paragraph: 0, at: 1 },
+                    end: { paragraph: 1, at: 1 },
+                  },
+                  {
+                    start: { paragraph: 0, at: 0 },
+                    end: { paragraph: 0, at: 1 },
+                  },
+                ],
+                replaced: {
+                  paragraph: 0,
+                  from: 0,
+                  to: 1,
+                  fromCut: 0,
+                  toCut: 0,
+                },
+                author: "A",
+              },
+              steps: [
+                { paragraph: 1, start: 0, share: 1 },
+                { paragraph: 0, start: 0, share: 1 },
+              ],
+              mode: "tracked",
+            },
+          ],
           [
             {
               drawn: {

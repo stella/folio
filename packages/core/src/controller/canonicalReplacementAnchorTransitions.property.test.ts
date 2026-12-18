@@ -149,7 +149,8 @@ const sourceDocument = (anchors: readonly Anchor[]): Document => {
 /**
  * The policy, on the token view: the words in `[from, to)` go, every marker
  * they held moves to the start of the new words, in its order, and a ranged
- * comment whose every word went goes with them.
+ * comment whose every word went goes with them. A paragraph replaced whole
+ * follows split ownership (`rangeEndAfterDeletion` in @stll/docx-core).
  */
 const expectedView = (
   anchors: readonly Anchor[],
@@ -191,6 +192,51 @@ const expectedView = (
           paragraph === from.paragraph ? joined : whole(paragraph),
         )
       : [joined];
+  const replacesFirstWhole =
+    from.paragraph === 0 &&
+    to.paragraph === 0 &&
+    from.offset === 0 &&
+    to.offset === TEXTS[0].length;
+  const tokens = moved.match(/\[[SER]\d+\]/gu) ?? [];
+  const indexOf = (marker: string) => tokens.indexOf(marker);
+  const opensPast = (anchor: Anchor) =>
+    replacesFirstWhole &&
+    anchor.kind === "range" &&
+    anchor.start.paragraph === 0 &&
+    anchor.end.paragraph === 1;
+  const keepers = anchors.flatMap((anchor, id) =>
+    opensPast(anchor) && anchor.kind === "range" && anchor.end.offset === 0
+      ? [id]
+      : [],
+  );
+  const heldPast = anchors.flatMap((anchor, id) =>
+    opensPast(anchor) &&
+    anchor.kind === "range" &&
+    anchor.end.offset > 0 &&
+    !keepers.some((keeper) => indexOf(`[S${keeper}]`) > indexOf(`[S${id}]`))
+      ? [id]
+      : [],
+  );
+  if (heldPast.length > 0) {
+    let opening = Math.min(...heldPast.map((id) => indexOf(`[S${id}]`)));
+    for (let moving = true; moving;) {
+      moving = false;
+      for (const [id] of anchors.entries()) {
+        const start = indexOf(`[S${id}]`);
+        const end = indexOf(`[E${id}]`);
+        if (start !== -1 && start < opening && end >= opening) {
+          opening = start;
+          moving = true;
+        }
+      }
+    }
+    paragraphs = [
+      tokens.slice(0, opening).join("") +
+        REPLACEMENT +
+        tokens.slice(opening).join(""),
+      whole(1),
+    ];
+  }
   // A ranged comment that covered words and covers none now goes with them.
   const covers = (texts: readonly string[], id: number) => {
     const all = texts.join("\n");
@@ -225,145 +271,184 @@ const gapArbitrary = fc.record({
   offset: fc.integer({ min: 0, max: TEXTS[0].length }),
 });
 
+const anchorsArbitrary = fc.array(
+  fc.oneof(
+    fc.tuple(gapArbitrary, gapArbitrary).map(([left, right]): Anchor => {
+      const [start, end] =
+        order(left, right) <= 0 ? [left, right] : [right, left];
+      return { kind: "range", start, end };
+    }),
+    gapArbitrary.map((at): Anchor => ({ kind: "point", at })),
+  ),
+  { minLength: 1, maxLength: 3 },
+);
+const modeArbitrary = fc.constantFrom(
+  "editing" as const,
+  "suggesting" as const,
+);
+
+/**
+ * Whether a drawn case is one the policy decides: words replaced, and no
+ * marker at an edge of them, where it sits on either side at the editor's
+ * choice.
+ */
+const decided = ({
+  from,
+  to,
+  anchors,
+}: {
+  from: Gap;
+  to: Gap;
+  anchors: readonly Anchor[];
+}) => {
+  if (order(from, to) === 0) return false;
+  const offEdges = (gap: Gap) => order(gap, from) !== 0 && order(gap, to) !== 0;
+  return anchors.every((anchor) =>
+    anchor.kind === "point"
+      ? offEdges(anchor.at)
+      : offEdges(anchor.start) &&
+        offEdges(anchor.end) &&
+        // An empty range is a point the source already collapsed.
+        order(anchor.start, anchor.end) < 0,
+  );
+};
+
 const caseArbitrary = fc
   .record({
     from: gapArbitrary,
     to: gapArbitrary,
-    anchors: fc.array(
-      fc.oneof(
-        fc.tuple(gapArbitrary, gapArbitrary).map(([left, right]): Anchor => {
-          const [start, end] =
-            order(left, right) <= 0 ? [left, right] : [right, left];
-          return { kind: "range", start, end };
-        }),
-        gapArbitrary.map((at): Anchor => ({ kind: "point", at })),
-      ),
-      { minLength: 1, maxLength: 3 },
-    ),
-    mode: fc.constantFrom("editing" as const, "suggesting" as const),
+    anchors: anchorsArbitrary,
+    mode: modeArbitrary,
   })
   .map(({ from, to, anchors, mode }) =>
     order(from, to) <= 0
       ? { from, to, anchors, mode }
       : { from: to, to: from, anchors, mode },
   )
-  .filter(({ from, to, anchors }) => {
-    if (order(from, to) === 0) return false;
-    // A marker at an edge of the replaced words sits on either side of
-    // them at the editor's choice; the property draws markers off the edges.
-    const offEdges = (gap: Gap) =>
-      order(gap, from) !== 0 && order(gap, to) !== 0;
-    return anchors.every((anchor) =>
-      anchor.kind === "point"
-        ? offEdges(anchor.at)
-        : offEdges(anchor.start) &&
-          offEdges(anchor.end) &&
-          // An empty range is a point the source already collapsed.
-          order(anchor.start, anchor.end) < 0,
+  .filter(decided);
+
+/**
+ * The first paragraph replaced whole, which the drawn stretches above rarely
+ * reach: ranges it opens that end in the next paragraph, at its start or past
+ * it, meet split ownership.
+ */
+const wholeFirstArbitrary = fc
+  .record({ anchors: anchorsArbitrary, mode: modeArbitrary })
+  .map(({ anchors, mode }) => ({
+    from: { paragraph: 0 as const, offset: 0 },
+    to: { paragraph: 0 as const, offset: TEXTS[0].length },
+    anchors,
+    mode,
+  }))
+  .filter(decided);
+
+const policyHolds = (cases: typeof caseArbitrary) =>
+  fc.asyncProperty(cases, async ({ from, to, anchors, mode }) => {
+    const source = sourceDocument(anchors);
+    const session = createCanonicalSession(source).unwrap();
+    session.setMode(
+      mode === "editing" ? { type: mode } : { type: mode, author: "Reviewer" },
     );
+    const original = session.document;
+    let state = EditorState.create({ doc: session.projection.doc });
+    const publish = (commit: CanonicalCommit) => {
+      state = publishCanonicalProjection({
+        session,
+        state,
+        commit,
+      }).unwrap().state;
+    };
+    // The editor position right after a gap's characters, counting
+    // words only; no marker stands at a drawn edge, so its side needs
+    // no choice.
+    const position = (gap: Gap) => {
+      const paragraph = session.projection.paragraph(BLOCK_IDS[gap.paragraph]);
+      if (paragraph === undefined) throw new Error("Missing paragraph");
+      if (gap.offset === 0) return paragraph.start;
+      let seen = 0;
+      let at: number | undefined;
+      state.doc.nodesBetween(
+        paragraph.start,
+        paragraph.start + paragraph.node.content.size,
+        (node, offset) => {
+          if (at !== undefined || !node.isText) return at === undefined;
+          const length = node.text?.length ?? 0;
+          if (seen + length >= gap.offset) at = offset + gap.offset - seen;
+          seen += length;
+          return false;
+        },
+      );
+      if (at === undefined) throw new Error("Missing gap");
+      return at;
+    };
+    state = state.apply(
+      state.tr.setSelection(
+        TextSelection.create(state.doc, position(from), position(to)),
+      ),
+    );
+    const expected = expectedView(anchors, from, to);
+    publish(
+      session
+        .prepareReplace(state, {
+          from: state.selection.from,
+          to: state.selection.to,
+          text: REPLACEMENT,
+          semantic: "typing",
+        })
+        .unwrap(),
+    );
+    if (mode === "suggesting") {
+      const revisionIds = [...getTrackedChangeStatsFromDoc(state.doc).ids];
+      // Pending, every marker stays among the deleted words.
+      expect(view(session.document).comments).toEqual(view(original).comments);
+      publish(
+        session
+          .prepareResolve(state, { revisionIds, resolution: "reject" })
+          .unwrap(),
+      );
+      expect(view(session.document)).toEqual(view(original));
+      expect(session.document).toEqual(original);
+      publish(session.prepareUndo(state).unwrap());
+      publish(
+        session
+          .prepareResolve(state, { revisionIds, resolution: "accept" })
+          .unwrap(),
+      );
+    }
+    expect(view(session.document)).toEqual(expected);
+    const saved = await serializeCanonicalSave({
+      snapshot: session.captureSaveSnapshot(),
+    });
+    const reopened = await parseDocx(saved.buffer, {
+      preloadFonts: false,
+      detectVariables: false,
+    });
+    expect(view(reopened)).toEqual(expected);
+    while (session.canUndo) publish(session.prepareUndo(state).unwrap());
+    expect(session.document).toEqual(original);
   });
 
 test(
   "replacing words over comment markers moves them to the start of the new words, directly, accepted, rejected, undone and saved",
   async () => {
     setSystemTime(new Date("2026-01-02T03:04:05Z"));
-    await assertProperty(
-      fc.asyncProperty(caseArbitrary, async ({ from, to, anchors, mode }) => {
-        const source = sourceDocument(anchors);
-        const session = createCanonicalSession(source).unwrap();
-        session.setMode(
-          mode === "editing"
-            ? { type: mode }
-            : { type: mode, author: "Reviewer" },
-        );
-        const original = session.document;
-        let state = EditorState.create({ doc: session.projection.doc });
-        const publish = (commit: CanonicalCommit) => {
-          state = publishCanonicalProjection({
-            session,
-            state,
-            commit,
-          }).unwrap().state;
-        };
-        // The editor position right after a gap's characters, counting
-        // words only; no marker stands at a drawn edge, so its side needs
-        // no choice.
-        const position = (gap: Gap) => {
-          const paragraph = session.projection.paragraph(
-            BLOCK_IDS[gap.paragraph],
-          );
-          if (paragraph === undefined) throw new Error("Missing paragraph");
-          if (gap.offset === 0) return paragraph.start;
-          let seen = 0;
-          let at: number | undefined;
-          state.doc.nodesBetween(
-            paragraph.start,
-            paragraph.start + paragraph.node.content.size,
-            (node, offset) => {
-              if (at !== undefined || !node.isText) return at === undefined;
-              const length = node.text?.length ?? 0;
-              if (seen + length >= gap.offset) at = offset + gap.offset - seen;
-              seen += length;
-              return false;
-            },
-          );
-          if (at === undefined) throw new Error("Missing gap");
-          return at;
-        };
-        state = state.apply(
-          state.tr.setSelection(
-            TextSelection.create(state.doc, position(from), position(to)),
-          ),
-        );
-        const expected = expectedView(anchors, from, to);
-        publish(
-          session
-            .prepareReplace(state, {
-              from: state.selection.from,
-              to: state.selection.to,
-              text: REPLACEMENT,
-              semantic: "typing",
-            })
-            .unwrap(),
-        );
-        if (mode === "suggesting") {
-          const revisionIds = [...getTrackedChangeStatsFromDoc(state.doc).ids];
-          // Pending, every marker stays among the deleted words.
-          expect(view(session.document).comments).toEqual(
-            view(original).comments,
-          );
-          publish(
-            session
-              .prepareResolve(state, { revisionIds, resolution: "reject" })
-              .unwrap(),
-          );
-          expect(view(session.document)).toEqual(view(original));
-          expect(session.document).toEqual(original);
-          publish(session.prepareUndo(state).unwrap());
-          publish(
-            session
-              .prepareResolve(state, { revisionIds, resolution: "accept" })
-              .unwrap(),
-          );
-        }
-        expect(view(session.document)).toEqual(expected);
-        const saved = await serializeCanonicalSave({
-          snapshot: session.captureSaveSnapshot(),
-        });
-        const reopened = await parseDocx(saved.buffer, {
-          preloadFonts: false,
-          detectVariables: false,
-        });
-        expect(view(reopened)).toEqual(expected);
-        while (session.canUndo) publish(session.prepareUndo(state).unwrap());
-        expect(session.document).toEqual(original);
-      }),
-      {
-        id: "replacement anchor transitions",
-        seed: 3_640_001,
-        numRuns: 120,
-      },
-    );
+    await assertProperty(policyHolds(caseArbitrary), {
+      id: "replacement anchor transitions",
+      seed: 3_640_001,
+      numRuns: 120,
+    });
+  },
+  propertyTestTimeout(60_000),
+);
+
+test(
+  "replacing a whole paragraph over comment markers follows split ownership, directly, accepted, rejected, undone and saved",
+  async () => {
+    setSystemTime(new Date("2026-01-02T03:04:05Z"));
+    await assertProperty(policyHolds(wholeFirstArbitrary), {
+      id: "whole paragraph anchor transitions",
+      numRuns: 60,
+    });
   },
   propertyTestTimeout(60_000),
 );

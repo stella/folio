@@ -833,18 +833,21 @@ export const commentsRetiredOnceAccepted = (
  */
 export const gapOutsideExhaustedComments = ({
   document,
-  leaves,
+  leaves = () => false,
+  empties,
   story,
   paragraph,
   gap,
   from = gap,
 }: {
   document: Document;
-  /**
-   * The comments whose range the text leaves once no unstruck word stands in
-   * it; by default those whose range covers any content.
-   */
+  /** Comments whose range the text leaves, whatever it still holds elsewhere. */
   leaves?: (commentId: number) => boolean;
+  /**
+   * Comments whose range the text leaves once no unstruck word stands in it;
+   * by default those whose range covers any content.
+   */
+  empties?: (commentId: number) => boolean;
   story: OpStory;
   /** A paragraph of the story, or of a text box drawn in it. */
   paragraph: Paragraph;
@@ -886,13 +889,15 @@ export const gapOutsideExhaustedComments = ({
   );
   if (body === undefined) return gap;
   const survives = coveredRangeIdsIn(storyCoverageNodes(body), "unstruck");
-  let left = leaves;
-  if (left === undefined) {
+  let emptied = empties;
+  if (emptied === undefined) {
     const covered = coveredCommentIds(document);
-    left = (id) => covered.has(id);
+    emptied = (id) => covered.has(id);
   }
   const exhaustedAround = (at: Gap) =>
-    [...emptiedAround(at)].filter(([id]) => left(id) && !survives.has(id));
+    [...emptiedAround(at)].filter(
+      ([id]) => leaves(id) || (emptied(id) && !survives.has(id)),
+    );
   // The opening of one such range can stand inside another that ends before
   // the gap, which the text then leaves too.
   let opening = gap;

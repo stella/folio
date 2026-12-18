@@ -5892,8 +5892,8 @@ const compileInStory = (
           stamp: mode.revision,
           content,
         });
-        // A range the paragraph opens may hold only struck words elsewhere,
-        // which the general placement leaves (`rangeEndAfterDeletion`).
+        // A range the paragraph opens may hold content elsewhere, which the
+        // general placement leaves (split ownership, `rangeEndAfterDeletion`).
         if (
           inPlace !== undefined &&
           inPlaceFits &&

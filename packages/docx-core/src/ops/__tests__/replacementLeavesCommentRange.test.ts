@@ -10,7 +10,12 @@ import { expect, test } from "bun:test";
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
-import { OP_STORIES } from "../types";
+import {
+  DOCUMENT_OP_TYPES,
+  OP_STORIES,
+  REVISION_DECISIONS,
+  type RevisionDecision,
+} from "../types";
 
 const DATE = "2026-01-01T00:00:00Z";
 const IDS = ["12345678", "12345679"] as const;
@@ -116,6 +121,25 @@ const textOf = (content: readonly unknown[]): string =>
     .map(([, text]) => text)
     .join("");
 
+/** Every pending change, resolved one way. */
+const resolveAll = (document: Document, decision: RevisionDecision) =>
+  applyDocumentOps(document, [
+    {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: document.package.document.content.flatMap((block) =>
+        block.type === "paragraph"
+          ? block.content.flatMap((node) =>
+              node.type === "insertion" || node.type === "deletion"
+                ? [node.info.id]
+                : [],
+            )
+          : [],
+      ),
+      decision,
+    },
+  ]).unwrap().document;
+
 /** The paragraph's content in order: words, `-struck-`, `+inserted+`, `[`, `]`. */
 const layout = (document: Document, index: number): string => {
   const block = document.package.document.content[index];
@@ -154,6 +178,31 @@ test("a tracked replacement goes into a range an earlier paragraph opens, before
     "-last-+new+-gone-] after.",
   ]);
 });
+
+for (const tracked of [false, true])
+  // Split ownership (`rangeEndAfterDeletion`).
+  test(`a ${tracked ? "tracked" : "direct"} replacement of a whole paragraph leaves a range that words in the next one hold`, () => {
+    const document = documentOf(
+      [OPENING, run("T")],
+      [run("he buyer pays."), ...ENDING],
+    );
+    const edited = replaceWords({
+      document,
+      blockId: IDS[0],
+      length: 1,
+      tracked,
+    });
+    expect(layout(edited, 0)).toBe(tracked ? "+new+[-T-" : "new[");
+    expect(layout(edited, 1)).toBe("he buyer pays.]");
+    if (!tracked) return;
+    const accepted = resolveAll(edited, REVISION_DECISIONS.ACCEPT);
+    expect(layout(accepted, 0)).toBe("new[");
+    const rejected = resolveAll(edited, REVISION_DECISIONS.REJECT);
+    expect([layout(rejected, 0), layout(rejected, 1)]).toEqual([
+      "[T",
+      "he buyer pays.]",
+    ]);
+  });
 
 for (const tracked of [false, true])
   test(`a ${tracked ? "tracked" : "direct"} replacement of a whole paragraph leaving a range struck words hold in the next one leaves one its words emptied too`, () => {
