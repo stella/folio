@@ -32,11 +32,25 @@ export const intersectBands = (
   return { top, bottom: Math.max(top, Math.min(band.bottom, clip.bottom)) };
 };
 
+/**
+ * Both painters sum row heights to their row and band edges, from different
+ * origins, so an edge that lies on a band edge can land a rounding error to
+ * either side of it; a comparison with a band edge allows that much.
+ */
+const BAND_EDGE_TOLERANCE_PX = 1e-6;
+
 export const isOutsideBand = (
   band: VisibleBand | undefined,
   top: number,
   bottom: number,
-): boolean => band !== undefined && (bottom <= band.top || top >= band.bottom);
+): boolean =>
+  band !== undefined &&
+  (bottom <= band.top + BAND_EDGE_TOLERANCE_PX ||
+    top >= band.bottom - BAND_EDGE_TOLERANCE_PX);
+
+/** Whether something starting at `top` starts inside `band`, not above it. */
+export const startsInBand = (band: VisibleBand, top: number): boolean =>
+  top >= band.top - BAND_EDGE_TOLERANCE_PX;
 
 /**
  * Where a row's paint ends: a merged cell belongs to the row that opens it and

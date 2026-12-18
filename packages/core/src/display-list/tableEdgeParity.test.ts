@@ -712,3 +712,32 @@ describe("cell diagonals on both painters", () => {
     );
   });
 });
+
+describe("nested table top edges on both painters", () => {
+  test("a nested table its cell's page break cuts opens at the first row it shows whole", async () => {
+    const nested = table({ borders: BORDERED, rows: oneLineRows() });
+    const painted = await paint(
+      table({
+        borders: "",
+        rows: tableRow(
+          cell(paragraph(text("Lead")) + nested + paragraph(text("Tail"))),
+        ),
+      }),
+    );
+    const page = painted.list.pages[1];
+    // The outer cell is row 0; the nested rows page two shows come after it.
+    const firstNestedRow = Math.min(
+      ...[...(page ? displayCells(page.primitives, page.regions).keys() : [])]
+        .map((key) => Number(key.split(":").at(0)))
+        .filter((rowIndex) => rowIndex > 0),
+    );
+
+    expect(
+      insetsAt(painted, {
+        pageIndex: 1,
+        key: cellKey(firstNestedRow, 0),
+        side: "top",
+      }),
+    ).toEqual({ displayList: BORDER_PX, pagePainter: BORDER_PX });
+  });
+});

@@ -4,7 +4,7 @@ import { paintsCssBorder } from "../../utils/borderCss";
 import type { CellBorderSpec, TableBlock, TableCell, TableRow } from "../types";
 import { resolveTableCellPadding } from "../types";
 import { tableCellBorderWidth } from "./tableBorderBands";
-import type { VisibleBand } from "./tableVisibleBand";
+import { startsInBand, type VisibleBand } from "./tableVisibleBand";
 
 export type TableCellGrid = {
   occupiedColumnsByRow: ReadonlyMap<number, ReadonlySet<number>>;
@@ -354,7 +354,9 @@ export const tableRowAbove = ({
 }: TableRowAboveOptions): TableRowAbove => {
   const opens =
     rowIndex === fromRow ||
-    (visibleBand !== undefined && firstShown && rowTop >= visibleBand.top);
+    (visibleBand !== undefined &&
+      firstShown &&
+      startsInBand(visibleBand, rowTop));
   if (!opens) {
     return { kind: "row", rowIndex: rowIndex - 1 };
   }
