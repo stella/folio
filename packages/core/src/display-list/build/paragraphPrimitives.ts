@@ -251,11 +251,19 @@ const runFontStyle = (run: PaintableRun | TabRun): FontStyle =>
       }
     : buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 
+type FieldTextContext = Pick<
+  BuildContext,
+  "pageNumber" | "totalPages" | "runningStyle" | "story"
+>;
+
 /**
  * Resolve fields whose inputs are available in the layout. Clock-dependent
  * fields and other unresolved instructions keep their cached results.
  */
-const resolveFieldText = (run: FieldRun, context: BuildContext): string => {
+export const resolveFieldText = (
+  run: FieldRun,
+  context: FieldTextContext,
+): string => {
   if (run.formula !== undefined) {
     return (
       evaluateFieldFormula(run.formula, {
