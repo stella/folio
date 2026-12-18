@@ -37,12 +37,10 @@ export const readXml: (xml: string, input: XmlReadOptions) => XmlReadResult;
 export const repairMissingDrawingNamespace: (xml: string) => string;
 
 // @public
-export const rewriteStreamingXmlDecimalAttributes: (xml: string, visitOpenTag: OpenTagVisitor) => {
-    status: "rewritten";
-    value: string;
-} | {
-    status: "unsupported";
-};
+export const rewriteStreamingXmlAttributes: (xml: string, visitOpenTag: OpenTagVisitor) => XmlRewriteResult;
+
+// @public
+export const rewriteStreamingXmlDecimalAttributes: (xml: string, visitOpenTag: OpenTagVisitor) => XmlRewriteResult;
 
 // @public
 export const scanStreamingXmlElements: (xml: string, visitElement: ElementScanVisitor, inheritedNamespaceScope?: XmlNamespaceScope) => {
@@ -124,6 +122,8 @@ export type XmlReferenceHandling = "decode" | "raw";
 // @public
 export type XmlRefusal = {
     type: "markup";
+} | {
+    type: "depth";
 } | {
     type: "malformedReference";
     kind: XmlMalformedReferenceKind;

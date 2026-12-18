@@ -4,9 +4,6 @@
 
 ```ts
 
-import { AcceptAutocompleteResult } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { acceptAutocompleteSuggestion } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { acceptAutocompleteWord } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
 import { AIBarStatus } from '@stll/folio-core/ai-suggestions/types';
 import { AIChatMode } from '@stll/folio-core/ai-suggestions/types';
 import { AICitation } from '@stll/folio-core/ai-suggestions/types';
@@ -18,41 +15,35 @@ import { AISuggestionApplyMode } from '@stll/folio-core/ai-suggestions/types';
 import { AISuggestionPreset } from '@stll/folio-core/ai-suggestions/types';
 import { AISuggestionSeverity } from '@stll/folio-core/ai-suggestions/types';
 import { AISuggestionStatus } from '@stll/folio-core/ai-suggestions/types';
-import { anonymizationDecorationsKey } from '@stll/folio-core/prosemirror/plugins/anonymizationDecorations';
-import { AnonymizationMatch } from '@stll/folio-core/prosemirror/plugins/anonymizationDecorations';
-import { AnonymizationTerm } from '@stll/folio-core/prosemirror/plugins/anonymizationDecorations';
-import { appendAutocompleteToken } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { applyFolioAIEditOperations } from '@stll/folio-core/ai-edits';
 import { ApplyResult } from '@stll/folio-core/ai-suggestions/apply';
 import { applySuggestions } from '@stll/folio-core/ai-suggestions/apply';
-import { autocompleteSuggestionKey } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { autocompleteSuggestionPlugin } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { AutocompleteSuggestionPluginOptions } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { AutocompleteSuggestionState } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { AutocompleteSuggestionStatus } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { AutocompleteTriggerCheck } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { AutocompleteTriggerOptions } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { AutocompleteTriggerSkipReason } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
+import { BlockRect } from '@stll/folio-core/paged-layout/blockGeometry';
 import { buildPositionalText } from '@stll/folio-core/ai-suggestions/text-positions';
+import { CanonicalHistoryDrop } from '@stll/folio-core/canonical/canonicalSession';
+import { CanonicalHistoryEffect } from '@stll/folio-core/canonical/canonicalSession';
+import { CanonicalPasteWarning } from '@stll/folio-core/controller/canonicalClipboard';
+import { CanonicalRoomCollaboration } from '@stll/folio-core/controller/canonicalRoomEditor';
 import { Checkbox } from '@base-ui/react/checkbox';
-import { clearAutocompleteSuggestion } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
 import { clearTemplateSlashMenu } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
 import { ColorValue } from '@stll/folio-core/types/document';
 import { Comment as Comment_2 } from '@stll/folio-core/types/content';
 import { ComponentProps } from 'react';
 import { ComponentType } from 'react';
+import { configureFolioMessageAssets } from '@stll/folio-core/i18n/messages';
+import { configureHyphenationAssets } from '@stll/folio-core/hyphenation';
+import { configureTiffDecoding } from '@stll/folio-core/tiff-decoding';
 import { consumeTemplateSlashQuery } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
 import { ContentControlFilter } from '@stll/folio-core/content-controls';
 import { createAICitationDecorationsPlugin } from '@stll/folio-core/prosemirror/plugins/aiCitationDecorations';
-import { createDocx } from '@stll/folio-core/docx/rezip';
+import { createDocx } from '@stll/folio-core/docx/createDocx';
 import { createEmptyDocument } from '@stll/folio-core/utils/createDocument';
 import { CreateEmptyDocumentOptions } from '@stll/folio-core/utils/createDocument';
 import { createFolioAIEditSnapshot } from '@stll/folio-core/ai-edits';
 import { createStellaStyleDocumentPreset } from '@stll/folio-core/style-sets/stellaStyle';
 import { createStellaStyleSet } from '@stll/folio-core/style-sets/stellaStyle';
 import { CSSProperties } from 'react';
+import { DeepReadonly } from '@stll/folio-core/types/documentModel';
 import { DEFAULT_AI_SUGGESTION_PRESETS } from '@stll/folio-core/ai-suggestions/types';
-import { DEFAULT_AUTOCOMPLETE_DEAD_ZONE_NODES } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
 import { deriveBlockId } from '@stll/folio-core/types/block-id';
 import { DeriveBlockIdInput } from '@stll/folio-core/types/block-id';
 import { Dialog } from '@base-ui/react/dialog';
@@ -69,16 +60,15 @@ import { DocumentStyleSet } from '@stll/folio-core/style-sets/types';
 import { DocxCompatibility } from '@stll/folio-core/docx/compatibility';
 import { DocxInput } from '@stll/folio-core/utils/docxInput';
 import { EditorMode } from '@stll/folio-core/managers/EditorModeManager';
+import { EditorReadOnlyReason } from '@stll/folio-core/managers/EditorModeManager';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { EndnoteProperties } from '@stll/folio-core/types/document';
 import { extractDocumentStyleSet } from '@stll/folio-core/style-sets/extract';
 import { extractDocumentStyleSetFromDocx } from '@stll/folio-core/style-sets/extract';
 import { ExtractDocumentStyleSetOptions } from '@stll/folio-core/style-sets/extract';
 import { FindMatch } from '@stll/folio-core/utils/findReplace';
 import { FindOptions } from '@stll/folio-core/utils/findReplace';
 import { FindResult } from '@stll/folio-core/utils/findReplace';
-import { finishAutocompleteSuggestion } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
 import { FolioAIBlock } from '@stll/folio-core/ai-edits';
 import { FolioAIBlockAnchor } from '@stll/folio-core/ai-edits';
 import { FolioAIBlockKind } from '@stll/folio-core/ai-edits';
@@ -88,28 +78,38 @@ import { FolioAIEditAppliedOperation } from '@stll/folio-core/ai-edits';
 import { FolioAIEditApplyMode } from '@stll/folio-core/ai-edits';
 import { FolioAIEditApplyResult } from '@stll/folio-core/ai-edits';
 import { FolioAIEditOperation } from '@stll/folio-core/ai-edits';
+import { FolioAIEditParagraphIdentity } from '@stll/folio-core/ai-edits';
 import { FolioAIEditReviewMeta } from '@stll/folio-core/ai-edits';
 import { FolioAIEditSeverity } from '@stll/folio-core/ai-edits';
 import { FolioAIEditSkippedOperation } from '@stll/folio-core/ai-edits';
 import { FolioAIEditSkipReason } from '@stll/folio-core/ai-edits';
 import { FolioAIEditSnapshot } from '@stll/folio-core/ai-edits';
 import { FolioAISignatureParty } from '@stll/folio-core/ai-edits';
+import { FolioAnonymizationMatch } from '@stll/folio-core/controller/anonymizationHighlights';
+import { FolioAnonymizationTerm } from '@stll/folio-core/controller/anonymizationHighlights';
+import { FolioAutocompleteApi } from '@stll/folio-core/controller/autocompleteSuggestion';
+import { FolioAutocompleteState } from '@stll/folio-core/controller/autocompleteSuggestion';
 import { FolioBlockId } from '@stll/folio-core/types/block-id';
 import { FolioCommentAnchor } from '@stll/folio-core/ai-edits';
+import { FolioDerivedFields } from '@stll/folio-core/types/fields';
 import { FolioDocumentNavigationTarget } from '@stll/folio-core/ai-edits';
 import { FolioDocumentOperationBatch } from '@stll/folio-core/server';
 import { FolioDocumentOperationResult } from '@stll/folio-core/server';
 import { FolioDocumentOperationUndoHandle } from '@stll/folio-core/server';
 import { FolioDocumentOperationUndoResult } from '@stll/folio-core/server';
 import { FolioEditor } from '@stll/folio-core/controller/folioEditor';
+import { FolioFieldInsertion } from '@stll/folio-core/types/fields';
+import { FolioMessageAssetOptions } from '@stll/folio-core/i18n/messages';
+import { FolioMessageCatalogError } from '@stll/folio-core/i18n/messages';
+import { FolioPendingSuggestionLoadResult } from '@stll/folio-core/ai-edits';
+import { FolioPendingSuggestionRecord } from '@stll/folio-core/ai-edits';
 import { FolioReviewChange } from '@stll/folio-core/ai-edits';
+import { FolioSaveOptions } from '@stll/folio-core/controller/folioEditor';
 import { FolioSelectiveSaveFlags } from '@stll/folio-core/docx/selectiveSaveFlags';
-import { FolioSuggestion } from '@stll/folio-core/prosemirror/commands/comments';
-import { FootnoteProperties } from '@stll/folio-core/types/document';
+import { FolioSuggestion } from '@stll/folio-core/prosemirror/suggestionQueries';
+import { FolioUndefinedReferencePolicy } from '@stll/folio-core/ai-edits';
 import { ForwardRefExoticComponent } from 'react';
 import { fromMarkdown } from '@stll/folio-core/markdown';
-import { getAnonymizationMatches } from '@stll/folio-core/prosemirror/plugins/anonymizationDecorations';
-import { getAutocompleteSuggestion } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
 import { getDocumentWatermark } from '@stll/folio-core/watermark';
 import { getFolioCaretViewportRect } from '@stll/folio-core/paged-layout/selectionViewportRect';
 import { getFolioParaIdFromBlockId } from '@stll/folio-core/types/block-id';
@@ -117,6 +117,12 @@ import { getFolioSelectionViewportRect } from '@stll/folio-core/paged-layout/sel
 import { getTemplateDirectives } from '@stll/folio-core/prosemirror/plugins/templateDirectives';
 import { getTemplateSlashMenu } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
 import { hashFolioAIBlockText } from '@stll/folio-core/ai-edits';
+import { HostShortcut } from '@stll/folio-core/managers/editorShortcuts';
+import { HYPHENATION_DICTIONARY_IDS } from '@stll/folio-core/hyphenation';
+import { HyphenationAssetOptions } from '@stll/folio-core/hyphenation';
+import { HyphenationDictionaryError } from '@stll/folio-core/hyphenation';
+import { HyphenationDictionaryId } from '@stll/folio-core/hyphenation';
+import { HyphenationPatterns } from '@stll/folio-core/hyphenation';
 import { ImageMeta } from '@stll/folio-core/markdown';
 import { ImageRef } from '@stll/folio-core/markdown';
 import { insertImageFromFile } from '@stll/folio-core/prosemirror';
@@ -129,68 +135,74 @@ import { isFolioBlockId } from '@stll/folio-core/types/block-id';
 import { isSequentialFolioBlockId } from '@stll/folio-core/types/block-id';
 import { isSuggestionStale } from '@stll/folio-core/ai-suggestions/conflict';
 import { JSX } from 'react';
+import { KeyboardShortcutScope } from '@stll/folio-core/managers/editorShortcuts';
 import { Layout } from '@stll/folio-core/layout-engine/types';
+import { ListState } from '@stll/folio-core/prosemirror';
+import { loadFolioMessages } from '@stll/folio-core/i18n/messages';
 import { MarkdownOptions } from '@stll/folio-core/markdown';
 import { MarkdownResult } from '@stll/folio-core/markdown';
 import { Menu } from '@base-ui/react/menu';
 import { normalizeFolioAIBlockText } from '@stll/folio-core/ai-edits';
+import { OutlineDepth } from '@stll/folio-core/utils/outlineDepth';
+import { PageRendererName } from '@stll/folio-core/display-list/editor/pageRenderer';
 import { ParagraphAlignment } from '@stll/folio-core/types/document';
 import { PictureWatermark } from '@stll/folio-core/watermark';
 import { Plugin as Plugin_2 } from 'prosemirror-state';
 import { Popover } from '@base-ui/react/popover';
 import { PositionalText } from '@stll/folio-core/ai-suggestions/text-positions';
+import { preloadFolioMessages } from '@stll/folio-core/i18n/messages';
+import { preloadHyphenationDictionaries } from '@stll/folio-core/hyphenation';
 import React$1 from 'react';
 import { default as React_2 } from 'react';
+import { ReactElement } from 'react';
 import { ReactNode } from 'react';
+import { ReadonlyDocument } from '@stll/folio-core/types/documentModel';
 import { RefAttributes } from 'react';
 import { RefObject } from 'react';
+import { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
+import { ReplaceEligibility } from '@stll/folio-core/utils/findReplace';
 import { resetTemplateSlashQuery } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
 import { ResolvedAnchor } from '@stll/folio-core/ai-suggestions/conflict';
 import { resolveSuggestionAnchor } from '@stll/folio-core/ai-suggestions/conflict';
+import { ReviewDisplayMode } from '@stll/folio-core/managers/reviewDisplayMode';
 import { scanDirectives } from '@stll/folio-core/prosemirror/plugins/templateDirectives';
 import { scrollFolioPositionIntoView } from '@stll/folio-core/paged-layout/scrollToPmPosition';
 import { ScrollToParaIdOptions } from '@stll/folio-core/paged-layout/paragraphFlash';
 import { SdtProperties } from '@stll/folio-core/types/document';
-import { SectionProperties } from '@stll/folio-core/types/document';
 import { Select } from '@base-ui/react/select';
 import { SelectionState } from '@stll/folio-core/prosemirror';
 import { setActiveCitationMeta } from '@stll/folio-core/prosemirror/plugins/aiCitationDecorations';
 import { setAICitationsMeta } from '@stll/folio-core/prosemirror/plugins/aiCitationDecorations';
 import { setAISuggestionsMeta } from '@stll/folio-core/prosemirror/plugins/aiSuggestionDecorations';
-import { setAnonymizationTermsMeta } from '@stll/folio-core/prosemirror/plugins/anonymizationDecorations';
 import { SetContentControlContentInput } from '@stll/folio-core/content-controls';
 import { SetContentControlValueInput } from '@stll/folio-core/content-controls';
 import { setDocumentWatermark } from '@stll/folio-core/watermark';
 import { setFocusedSuggestionMeta } from '@stll/folio-core/prosemirror/plugins/aiSuggestionDecorations';
 import { setTemplatePreviewValues } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
-import { shouldTriggerAutocomplete } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
-import { startAutocompleteSuggestion } from '@stll/folio-core/prosemirror/plugins/autocompleteSuggestion';
 import { STELLA_STYLE_SET_NAME } from '@stll/folio-core/style-sets/stellaStyle';
 import { Style } from '@stll/folio-core/types/document';
-import { SuggestionAppliedAs } from '@stll/folio-core/prosemirror/commands/comments';
-import { SuggestionKind } from '@stll/folio-core/prosemirror/commands/comments';
+import { SuggestionAppliedAs } from '@stll/folio-core/prosemirror/suggestionQueries';
+import { SuggestionKind } from '@stll/folio-core/prosemirror/suggestionQueries';
 import { TableAction } from '@stll/folio-core/utils/tableOperations';
+import { TemplatePreviewHiddenRange } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewSpan } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewValue } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewValues } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { templateSlashMenuKey } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
 import { TemplateSlashMenuKeyAction } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
 import { TemplateSlashMenuState } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
+import { TextPosition } from '@stll/folio-core/controller/folioEditor';
 import { TextWatermark } from '@stll/folio-core/watermark';
 import { Theme } from '@stll/folio-core/types/document';
+import { TiffDecoder } from '@stll/folio-core/tiff-decoding';
+import { TiffDecodingOptions } from '@stll/folio-core/tiff-decoding';
 import { toMarkdown } from '@stll/folio-core/markdown';
 import { toMarkdownResult } from '@stll/folio-core/markdown';
+import { ToolbarReadOnly } from '@stll/folio-core/managers/EditorModeManager';
 import { Transaction } from 'prosemirror-state';
 import { TripwireResult } from '@stll/folio-core/docx/selectiveSaveTripwire';
 import { Watermark } from '@stll/folio-core/watermark';
 import { WordDiffSegment } from '@stll/folio-core/ai-edits';
-import { XmlFragment } from 'yjs';
-
-export { AcceptAutocompleteResult }
-
-export { acceptAutocompleteSuggestion }
-
-export { acceptAutocompleteWord }
 
 export { AIBarStatus }
 
@@ -214,16 +226,6 @@ export { AISuggestionSeverity }
 
 export { AISuggestionStatus }
 
-export { anonymizationDecorationsKey }
-
-export { AnonymizationMatch }
-
-export { AnonymizationTerm }
-
-export { appendAutocompleteToken }
-
-export { applyFolioAIEditOperations }
-
 export { ApplyResult }
 
 export { applySuggestions }
@@ -246,28 +248,12 @@ export type AutocompleteCaretRect = {
     maxWidth?: number | undefined;
 };
 
-export { autocompleteSuggestionKey }
-
-export { autocompleteSuggestionPlugin }
-
-export { AutocompleteSuggestionPluginOptions }
-
-export { AutocompleteSuggestionState }
-
-export { AutocompleteSuggestionStatus }
-
-export { AutocompleteTriggerCheck }
-
-export { AutocompleteTriggerOptions }
-
-export { AutocompleteTriggerSkipReason }
+export { BlockRect }
 
 export { buildPositionalText }
 
 // @public
 export function clampZoom(zoom: number, minZoom?: number, maxZoom?: number): number;
-
-export { clearAutocompleteSuggestion }
 
 export { clearTemplateSlashMenu }
 
@@ -277,6 +263,12 @@ export type ColorPreset = {
     value: string;
     color?: string;
 };
+
+export { configureFolioMessageAssets }
+
+export { configureHyphenationAssets }
+
+export { configureTiffDecoding }
 
 export { consumeTemplateSlashQuery }
 
@@ -295,8 +287,6 @@ export { createStellaStyleDocumentPreset }
 export { createStellaStyleSet }
 
 export { DEFAULT_AI_SUGGESTION_PRESETS }
-
-export { DEFAULT_AUTOCOMPLETE_DEAD_ZONE_NODES }
 
 export { deriveBlockId }
 
@@ -329,24 +319,14 @@ export const DocxEditor: ForwardRefExoticComponent<DocxEditorProps & RefAttribut
 
 // @public (undocumented)
 export type DocxEditorApplyDocumentOperationsOptions = {
+    undefinedReferences: FolioUndefinedReferencePolicy;
     snapshot: FolioAIEditSnapshot;
     batch: FolioDocumentOperationBatch;
     author?: string;
 };
 
-// @public (undocumented)
-export type DocxEditorCollaboration = {
-    awareness?: {
-        clientID: number;
-        getStates: () => Map<number, unknown>;
-        off: (event: "change" | "update", handler: () => void) => void;
-        on: (event: "change" | "update", handler: () => void) => void;
-    } | undefined;
-    onSeeded?: (() => void) | undefined;
-    plugins?: Plugin_2[] | undefined;
-    shouldSeed?: boolean | undefined;
-    yXmlFragment: XmlFragment;
-};
+// @public
+export type DocxEditorCollaboration = CanonicalRoomCollaboration;
 
 // @public
 export type DocxEditorHandle = EditorHandle & {
@@ -357,10 +337,12 @@ export type DocxEditorHandle = EditorHandle & {
 
 // @public (undocumented)
 export type DocxEditorProps = {
+    accessibleName: string;
+    onFindResultChange?: (result: FindResult | null) => void;
     documentBuffer?: DocxInput | null;
     password?: string | undefined;
+    derivedFields?: FolioDerivedFields | undefined;
     document?: Document_2 | null;
-    documentKey?: string;
     onSave?: (buffer: ArrayBuffer) => void;
     author?: string;
     onChange?: (document: Document_2) => void;
@@ -374,18 +356,23 @@ export type DocxEditorProps = {
     onFontsLoaded?: () => void;
     fontFamilies?: ReadonlyArray<string | FontOption>;
     fonts?: ReadonlyArray<FontDefinition>;
-    theme?: Theme | null;
+    theme?: DeepReadonly<Theme> | null;
     showToolbar?: boolean;
     showZoomControl?: boolean;
     showReviewControls?: boolean;
     showHeaderFooterEditing?: boolean;
+    pageRenderer?: PageRendererName;
     showMarginGuides?: boolean;
     marginGuideColor?: string;
     showRuler?: boolean;
     rulerUnit?: "inch" | "cm";
     initialZoom?: number | "fit-width";
     enableWheelZoom?: boolean;
+    keyboardShortcuts?: KeyboardShortcutScope;
+    hostShortcuts?: readonly HostShortcut[];
     readOnly?: boolean;
+    reviewDisplayMode?: ReviewDisplayMode;
+    showCommentHighlights?: boolean;
     autoOpenReviewSidebar?: boolean;
     components?: Partial<FolioUIComponents>;
     toolbarExtra?: ReactNode;
@@ -397,6 +384,8 @@ export type DocxEditorProps = {
     initialScrollTop?: number;
     onScrollTopChange?: (scrollTop: number) => void;
     showOutline?: boolean;
+    outlineDepth?: OutlineDepth;
+    onOutlineDepthChange?: (depth: OutlineDepth) => void;
     showPrintButton?: boolean;
     onPrint?: () => void;
     onInsertImage?: (() => void) | undefined;
@@ -409,13 +398,19 @@ export type DocxEditorProps = {
     onPaste?: () => void;
     mode?: EditorMode;
     onModeChange?: (mode: EditorMode) => void;
-    onReadonlyEditAttempt?: () => void;
+    onReadonlyEditAttempt?: (reason: EditorReadOnlyReason) => void;
     comments?: Comment_2[];
     onCommentsChange?: (comments: Comment_2[]) => void;
     onCompatibilityChange?: (compatibility: DocxCompatibility) => void;
     onEditorViewReady?: (view: EditorView | null) => void;
+    onCanonicalHistory?: (effect: CanonicalHistoryEffect) => void;
+    onCanonicalHistoryDrop?: (drop: CanonicalHistoryDrop) => void;
+    onCanonicalPasteWarnings?: (warnings: readonly CanonicalPasteWarning[]) => void;
+    plugins?: readonly Plugin_2[] | undefined;
     collaboration?: DocxEditorCollaboration | undefined;
-    onAnonymizationMatchesChange?: (matches: readonly AnonymizationMatch[]) => void;
+    anonymizationTerms?: readonly FolioAnonymizationTerm[] | undefined;
+    onAutocompleteChange?: ((state: FolioAutocompleteState) => void) | undefined;
+    onAnonymizationMatchesChange?: (matches: readonly FolioAnonymizationMatch[]) => void;
     onAnonymizationTermClick?: ((canonical: string, label: string) => void) | undefined;
     selectedAnonymizationCanonical?: string | null | undefined;
     anonymizationSelectionSeq?: number | undefined;
@@ -438,13 +433,17 @@ export type DocxEditorProps = {
 
 // @public
 export type DocxEditorRef = {
+    getReadOnlyReason: () => EditorReadOnlyReason | null;
+    find: (searchText: string, options?: Partial<FindOptions>) => FindResult | null;
+    findNext: () => FindMatch | null;
+    findPrevious: () => FindMatch | null;
+    getFindResult: () => FindResult | null;
+    clearFind: () => void;
     getDocument: () => Document_2 | null;
     hasPendingChanges: () => boolean;
     getEditorRef: () => PagedEditorRef | null;
     getEditor: () => FolioEditor | null;
-    save: (options?: {
-        selective?: boolean;
-    }) => Promise<ArrayBuffer | null>;
+    save: (options?: FolioSaveOptions) => Promise<ArrayBuffer | null>;
     setZoom: (zoom: number) => void;
     getZoom: () => number;
     focus: () => void;
@@ -454,6 +453,8 @@ export type DocxEditorRef = {
     scrollToParaId: (paraId: string, options?: ScrollToParaIdOptions) => boolean;
     openPrintPreview: () => void;
     print: () => void;
+    openFind: () => void;
+    openReplace: () => void;
     loadDocument: (doc: Document_2) => void;
     loadDocumentBuffer: (buffer: DocxInput) => Promise<void>;
     ensureEditorView: (options?: {
@@ -463,6 +464,7 @@ export type DocxEditorRef = {
     applyDocumentOperations: (options: DocxEditorApplyDocumentOperationsOptions) => FolioDocumentOperationResult;
     undoDocumentOperations: (undoHandle: FolioDocumentOperationUndoHandle) => FolioDocumentOperationUndoResult;
     applyAIEditOperations: (options: {
+        undefinedReferences: FolioUndefinedReferencePolicy;
         snapshot: FolioAIEditSnapshot;
         operations: FolioAIEditOperation[];
         mode?: FolioAIEditApplyMode;
@@ -478,6 +480,8 @@ export type DocxEditorRef = {
     clearPassageHighlight: () => void;
     showInDocument: (target: FolioDocumentNavigationTarget, snapshot?: FolioAIEditSnapshot) => boolean;
     getSuggestions: () => FolioSuggestion[];
+    exportPendingSuggestions: () => FolioPendingSuggestionRecord[];
+    loadPendingSuggestions: (records: readonly unknown[]) => FolioPendingSuggestionLoadResult[];
     acceptSuggestion: (suggestionId: string, options?: {
         author?: string;
     }) => {
@@ -491,6 +495,14 @@ export type DocxEditorRef = {
     getSelectionText: () => string;
     getPageText: (page: number) => string | null;
     getTargetPage: (target: FolioDocumentNavigationTarget, snapshot?: FolioAIEditSnapshot) => number | null;
+    getPositionPage: (position: TextPosition) => number | null;
+    autocomplete: FolioAutocompleteApi;
+    getAnonymizationMatches: () => readonly FolioAnonymizationMatch[];
+    insertField: (field: FolioFieldInsertion) => boolean;
+    getBlockRect: (blockId: string) => BlockRect | null;
+    getBlockRects: (blockIds: readonly string[]) => ReadonlyMap<string, BlockRect>;
+    getScrollRoot: () => HTMLElement | null;
+    onLayoutChange: (listener: () => void) => () => void;
     getContentControls: (filter?: ContentControlFilter) => {
         properties: SdtProperties;
         path: number[];
@@ -519,34 +531,19 @@ export type EditorHandle = {
 
 export { EditorMode }
 
+export { EditorReadOnlyReason }
+
 export { extractDocumentStyleSet }
 
 export { extractDocumentStyleSetFromDocx }
 
 export { ExtractDocumentStyleSetOptions }
 
-// @public
-export function FindReplaceDialog(input: FindReplaceDialogProps): React_2.ReactElement | null;
+export { FindMatch }
 
-// @public
-export type FindReplaceDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onFind: (searchText: string, options: FindOptions) => FindResult | null;
-    onFindNext: () => FindMatch | null;
-    onFindPrevious: () => FindMatch | null;
-    onReplace: (replaceText: string) => boolean;
-    onReplaceAll: (searchText: string, replaceText: string, options: FindOptions) => number;
-    onHighlightMatches?: (matches: FindMatch[]) => void;
-    onClearHighlights?: () => void;
-    initialSearchText?: string;
-    replaceMode?: boolean;
-    currentResult?: FindResult | null;
-    className?: string;
-    style?: CSSProperties;
-};
+export { FindOptions }
 
-export { finishAutocompleteSuggestion }
+export { FindResult }
 
 export { FolioAIBlock }
 
@@ -566,6 +563,8 @@ export { FolioAIEditApplyResult }
 
 export { FolioAIEditOperation }
 
+export { FolioAIEditParagraphIdentity }
+
 export { FolioAIEditReviewMeta }
 
 export { FolioAIEditSeverity }
@@ -578,13 +577,37 @@ export { FolioAIEditSnapshot }
 
 export { FolioAISignatureParty }
 
+export { FolioAnonymizationMatch }
+
+export { FolioAnonymizationTerm }
+
+export { FolioAutocompleteApi }
+
+export { FolioAutocompleteState }
+
 export { FolioBlockId }
 
 // @public
-export type FolioButtonProps = Pick<ComponentProps<"button">, "onClick" | "onMouseDown" | "className" | "disabled" | "type" | "title" | "aria-label" | "aria-pressed" | "children"> & {
+export type FolioButtonProps = Pick<ComponentProps<"button">, "onClick" | "onMouseDown" | "onKeyDown" | "className" | "type" | "aria-label" | "aria-pressed" | "children"> & {
     variant?: "default" | "ghost";
     size?: "sm" | "xs" | "icon-xs";
-};
+} & ((Pick<ComponentProps<"button">, "disabled" | "title"> & {
+    "aria-disabled"?: never;
+    disabledReason?: never;
+}) | {
+    "aria-disabled": true;
+    disabledReason: string;
+    disabled?: never;
+    title?: never;
+});
+
+export { FolioDerivedFields }
+
+export { FolioFieldInsertion }
+
+export { FolioMessageAssetOptions }
+
+export { FolioMessageCatalogError }
 
 export { FolioSuggestion }
 
@@ -616,23 +639,11 @@ export type FontDefinition = {
     style?: string;
 };
 
-// @public
+// @public (undocumented)
 export type FontOption = {
     name: string;
     fontFamily: string;
     category?: "sans-serif" | "serif" | "monospace" | "other";
-};
-
-// @public (undocumented)
-export function FootnotePropertiesDialog(input: FootnotePropertiesDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type FootnotePropertiesDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onApply: (footnoteProps: FootnoteProperties, endnoteProps: EndnoteProperties) => void;
-    footnotePr?: FootnoteProperties;
-    endnotePr?: EndnoteProperties;
 };
 
 // @public (undocumented)
@@ -642,6 +653,7 @@ export function FormattingBar(props: FormattingBarProps): React_2.JSX.Element;
 export type FormattingBarProps = {
     children?: ReactNode;
     priorityExtra?: ReactNode;
+    panelToggles?: ReactNode;
     inlineExtra?: ReactNode;
     stylePickerLabel?: string | undefined;
     stylePickerLabelStyle?: CSSProperties | undefined;
@@ -652,10 +664,6 @@ export type FormattingBarProps = {
 export function formatZoom(zoom: number): string;
 
 export { fromMarkdown }
-
-export { getAnonymizationMatches }
-
-export { getAutocompleteSuggestion }
 
 export { getDocumentWatermark }
 
@@ -681,148 +689,27 @@ export type HighlightPassageOptions = {
 // @public
 export type HighlightPassageResult = "passage" | "block" | "none";
 
-// @public (undocumented)
-export type HyperlinkBookmarkOption = {
-    name: string;
-    label?: string;
-};
+export { HYPHENATION_DICTIONARY_IDS }
 
-// @public (undocumented)
-export function HyperlinkDialog(input: HyperlinkDialogProps): JSX.Element;
+export { HyphenationAssetOptions }
 
-// @public (undocumented)
-export type HyperlinkDialogData = {
-    href: string;
-    displayText: string;
-    tooltip?: string;
-};
+export { HyphenationDictionaryError }
 
-// @public (undocumented)
-export type HyperlinkDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onSubmit: (data: HyperlinkDialogData) => void;
-    onRemove?: () => void;
-    currentData?: Partial<HyperlinkDialogData>;
-    selectedText?: string;
-    bookmarks?: readonly HyperlinkBookmarkOption[];
-};
+export { HyphenationDictionaryId }
+
+export { HyphenationPatterns }
 
 export { ImageMeta }
 
-// @public
-export type ImagePositionData = {
-    horizontal?: {
-        relativeTo?: string;
-        posOffset?: number;
-        align?: string;
-    };
-    vertical?: {
-        relativeTo?: string;
-        posOffset?: number;
-        align?: string;
-    };
-    distTop?: number;
-    distBottom?: number;
-    distLeft?: number;
-    distRight?: number;
-};
-
-// @public (undocumented)
-export function ImagePositionDialog(input: ImagePositionDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type ImagePositionDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onApply: (data: ImagePositionData) => void;
-    currentData?: ImagePositionData;
-};
-
-// @public
-export type ImagePropertiesData = {
-    alt?: string;
-    borderWidth?: number;
-    borderColor?: string;
-    borderStyle?: string;
-};
-
-// @public (undocumented)
-export function ImagePropertiesDialog(input: ImagePropertiesDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type ImagePropertiesDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onApply: (data: ImagePropertiesData) => void;
-    currentData?: ImagePropertiesData;
-};
-
 export { ImageRef }
-
-// @public (undocumented)
-export function InsertImageDialog(input: InsertImageDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type InsertImageDialogData = {
-    file: File;
-    alt?: string;
-    width?: number;
-    height?: number;
-};
-
-// @public (undocumented)
-export type InsertImageDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onInsert: (data: InsertImageDialogData) => void;
-    accept?: string;
-};
 
 export { insertImageFromFile }
 
 export { insertPageBreakInView }
 
-// @public (undocumented)
-export function InsertSymbolDialog(input: InsertSymbolDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type InsertSymbolDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onInsert: (symbol: string) => void;
-};
-
-// @public (undocumented)
-export function InsertTableDialog(input: InsertTableDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type InsertTableDialogData = {
-    rows: number;
-    columns: number;
-    autofit: boolean;
-    styleId?: string;
-};
-
-// @public (undocumented)
-export type InsertTableDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onInsert: (data: InsertTableDialogData) => void;
-    defaultRows?: number;
-    defaultColumns?: number;
-    styleOptions?: readonly InsertTableStyleOption[];
-};
-
 export { insertTableInView }
 
 export { insertTableOfContentsInView }
-
-// @public (undocumented)
-export type InsertTableStyleOption = {
-    id: string;
-    name: string;
-};
 
 export { inspectDocumentStyles }
 
@@ -834,11 +721,17 @@ export { isSequentialFolioBlockId }
 
 export { isSuggestionStale }
 
+export { KeyboardShortcutScope }
+
+export { loadFolioMessages }
+
 export { MarkdownOptions }
 
 export { MarkdownResult }
 
 export { normalizeFolioAIBlockText }
+
+export { OutlineDepth }
 
 // @public
 export type OutlineItem = {
@@ -849,51 +742,36 @@ export type OutlineItem = {
     color?: string;
 };
 
-// @public (undocumented)
-export function PageSetupDialog(input: PageSetupDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type PageSetupDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onApply: (props: Partial<SectionProperties>) => void;
-    currentProps?: SectionProperties;
-};
-
 // @public
 export function parseZoom(zoomString: string): number | null;
-
-// @public (undocumented)
-export function PasteSpecialDialog(input: PasteSpecialDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type PasteSpecialDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onPaste: (mode: PasteSpecialMode) => void;
-    defaultMode?: PasteSpecialMode;
-};
-
-// @public (undocumented)
-export type PasteSpecialMode = "keepFormatting" | "mergeFormatting" | "plainText";
 
 export { PictureWatermark }
 
 export { PositionalText }
 
+export { preloadFolioMessages }
+
+export { preloadHyphenationDictionaries }
+
 // @public
-export const renderAsync: (input: DocxInput, container: HTMLElement, options?: RenderAsyncOptions) => Promise<DocxEditorHandle>;
+export const renderAsync: (input: DocxInput, container: HTMLElement, options: RenderAsyncOptions) => Promise<DocxEditorHandle>;
 
 // @public
 export type RenderAsyncOptions = Omit<DocxEditorProps, "documentBuffer" | "document"> & {
     locale?: string;
 };
 
+export { ReplaceAllSummary }
+
+export { ReplaceEligibility }
+
 export { resetTemplateSlashQuery }
 
 export { ResolvedAnchor }
 
 export { resolveSuggestionAnchor }
+
+export { ReviewDisplayMode }
 
 export { scanDirectives }
 
@@ -907,36 +785,11 @@ export { setAICitationsMeta }
 
 export { setAISuggestionsMeta }
 
-export { setAnonymizationTermsMeta }
-
 export { setDocumentWatermark }
 
 export { setFocusedSuggestionMeta }
 
 export { setTemplatePreviewValues }
-
-export { shouldTriggerAutocomplete }
-
-// @public (undocumented)
-export function SplitCellDialog(input: SplitCellDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type SplitCellDialogData = {
-    rows: number;
-    columns: number;
-    mergeBeforeSplit: boolean;
-};
-
-// @public (undocumented)
-export type SplitCellDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onSplit: (data: SplitCellDialogData) => void;
-    defaultRows?: number;
-    defaultColumns?: number;
-};
-
-export { startAutocompleteSuggestion }
 
 export { STELLA_STYLE_SET_NAME }
 
@@ -944,27 +797,7 @@ export { SuggestionAppliedAs }
 
 export { SuggestionKind }
 
-// @public
-export type TableProperties = {
-    width?: number | null;
-    widthType?: string | null;
-    justification?: "left" | "center" | "right" | null;
-};
-
-// @public (undocumented)
-export function TablePropertiesDialog(input: TablePropertiesDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type TablePropertiesDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onApply: (props: TableProperties) => void;
-    currentProps?: {
-        width?: number;
-        widthType?: string;
-        justification?: string;
-    };
-};
+export { TemplatePreviewHiddenRange }
 
 export { TemplatePreviewSpan }
 
@@ -979,6 +812,10 @@ export { TemplateSlashMenuKeyAction }
 export { TemplateSlashMenuState }
 
 export { TextWatermark }
+
+export { TiffDecoder }
+
+export { TiffDecodingOptions }
 
 export { toMarkdown }
 
@@ -997,7 +834,8 @@ export type UseWheelZoomOptions = {
     containerRef?: RefObject<HTMLElement | null>;
     getCurrentZoom?: () => number;
     onZoomChange?: (zoom: number) => void;
-    enableKeyboardShortcuts?: boolean;
+    keyboardShortcuts?: KeyboardShortcutScope;
+    shortcutRoots?: readonly RefObject<HTMLElement | null>[];
     preventDefault?: boolean;
 };
 
@@ -1019,17 +857,6 @@ export type UseWheelZoomReturn = {
 
 export { Watermark }
 
-// @public (undocumented)
-export function WatermarkDialog(input: WatermarkDialogProps): JSX.Element;
-
-// @public (undocumented)
-export type WatermarkDialogProps = {
-    isOpen: boolean;
-    onClose: () => void;
-    onApply: (watermark: Watermark | undefined) => void;
-    currentWatermark?: Watermark;
-};
-
 export { WordDiffSegment }
 
 // @public
@@ -1048,7 +875,7 @@ export type ZoomControlProps = {
     compact?: boolean;
 };
 
-// @public
+// @public (undocumented)
 export type ZoomLevel = {
     value: number;
     label: string;

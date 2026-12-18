@@ -5,6 +5,7 @@
 ```ts
 
 import { CSSProperties } from 'react';
+import { DeepReadonly } from '@stll/folio-core/types/documentModel';
 import { EndnoteProperties } from '@stll/folio-core/types/document';
 import { FindMatch } from '@stll/folio-core/utils/findReplace';
 import { FindOptions } from '@stll/folio-core/utils/findReplace';
@@ -12,26 +13,33 @@ import { FindResult } from '@stll/folio-core/utils/findReplace';
 import { FootnoteProperties } from '@stll/folio-core/types/document';
 import { JSX } from 'react';
 import { default as React_2 } from 'react';
+import { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
 import { SectionProperties } from '@stll/folio-core/types/document';
+import { TablePropertiesCommand } from '@stll/folio-core/utils/tableOperations';
 import { Watermark } from '@stll/folio-core/watermark';
 
 // @public
-export function FindReplaceDialog(input: FindReplaceDialogProps): React_2.ReactElement | null;
+export function FindReplaceDialog(props: FindReplaceDialogProps): React_2.ReactElement | null;
 
 // @public
 export type FindReplaceDialogProps = {
     isOpen: boolean;
     onClose: () => void;
     onFind: (searchText: string, options: FindOptions) => FindResult | null;
+    onQueryChange?: (searchText: string, options: FindOptions) => void;
     onFindNext: () => FindMatch | null;
     onFindPrevious: () => FindMatch | null;
     onReplace: (replaceText: string) => boolean;
-    onReplaceAll: (searchText: string, replaceText: string, options: FindOptions) => number;
+    onReplaceAll: (searchText: string, replaceText: string, options: FindOptions) => ReplaceAllSummary;
+    readOnly?: boolean;
     onHighlightMatches?: (matches: FindMatch[]) => void;
     onClearHighlights?: () => void;
     initialSearchText?: string;
     replaceMode?: boolean;
-    currentResult?: FindResult | null;
+    currentSearch?: {
+        queryKey: string;
+        result: FindResult;
+    } | null;
     className?: string;
     style?: CSSProperties;
 };
@@ -44,8 +52,8 @@ export type FootnotePropertiesDialogProps = {
     isOpen: boolean;
     onClose: () => void;
     onApply: (footnoteProps: FootnoteProperties, endnoteProps: EndnoteProperties) => void;
-    footnotePr?: FootnoteProperties;
-    endnotePr?: EndnoteProperties;
+    footnotePr?: DeepReadonly<FootnoteProperties>;
+    endnotePr?: DeepReadonly<EndnoteProperties>;
 };
 
 // @public (undocumented)
@@ -55,7 +63,7 @@ export type HyperlinkBookmarkOption = {
 };
 
 // @public (undocumented)
-export function HyperlinkDialog(input: HyperlinkDialogProps): JSX.Element;
+export function HyperlinkDialog(props: HyperlinkDialogProps): JSX.Element | null;
 
 // @public (undocumented)
 export type HyperlinkDialogData = {
@@ -75,7 +83,7 @@ export type HyperlinkDialogProps = {
     bookmarks?: readonly HyperlinkBookmarkOption[];
 };
 
-// @public
+// @public (undocumented)
 export type ImagePositionData = {
     horizontal?: {
         relativeTo?: string;
@@ -94,7 +102,7 @@ export type ImagePositionData = {
 };
 
 // @public (undocumented)
-export function ImagePositionDialog(input: ImagePositionDialogProps): JSX.Element;
+export function ImagePositionDialog(props: ImagePositionDialogProps): JSX.Element | null;
 
 // @public (undocumented)
 export type ImagePositionDialogProps = {
@@ -104,7 +112,7 @@ export type ImagePositionDialogProps = {
     currentData?: ImagePositionData;
 };
 
-// @public
+// @public (undocumented)
 export type ImagePropertiesData = {
     alt?: string;
     borderWidth?: number;
@@ -113,7 +121,7 @@ export type ImagePropertiesData = {
 };
 
 // @public (undocumented)
-export function ImagePropertiesDialog(input: ImagePropertiesDialogProps): JSX.Element;
+export function ImagePropertiesDialog(props: ImagePropertiesDialogProps): JSX.Element | null;
 
 // @public (undocumented)
 export type ImagePropertiesDialogProps = {
@@ -124,7 +132,7 @@ export type ImagePropertiesDialogProps = {
 };
 
 // @public (undocumented)
-export function InsertImageDialog(input: InsertImageDialogProps): JSX.Element;
+export function InsertImageDialog(props: InsertImageDialogProps): JSX.Element | null;
 
 // @public (undocumented)
 export type InsertImageDialogData = {
@@ -153,7 +161,7 @@ export type InsertSymbolDialogProps = {
 };
 
 // @public (undocumented)
-export function InsertTableDialog(input: InsertTableDialogProps): JSX.Element;
+export function InsertTableDialog(props: InsertTableDialogProps): JSX.Element | null;
 
 // @public (undocumented)
 export type InsertTableDialogData = {
@@ -180,18 +188,18 @@ export type InsertTableStyleOption = {
 };
 
 // @public (undocumented)
-export function PageSetupDialog(input: PageSetupDialogProps): JSX.Element;
+export function PageSetupDialog(props: PageSetupDialogProps): JSX.Element | null;
 
 // @public (undocumented)
 export type PageSetupDialogProps = {
     isOpen: boolean;
     onClose: () => void;
     onApply: (props: Partial<SectionProperties>) => void;
-    currentProps?: SectionProperties;
+    currentProps?: DeepReadonly<SectionProperties>;
 };
 
 // @public (undocumented)
-export function PasteSpecialDialog(input: PasteSpecialDialogProps): JSX.Element;
+export function PasteSpecialDialog(props: PasteSpecialDialogProps): JSX.Element | null;
 
 // @public (undocumented)
 export type PasteSpecialDialogProps = {
@@ -205,7 +213,7 @@ export type PasteSpecialDialogProps = {
 export type PasteSpecialMode = "keepFormatting" | "mergeFormatting" | "plainText";
 
 // @public (undocumented)
-export function SplitCellDialog(input: SplitCellDialogProps): JSX.Element;
+export function SplitCellDialog(props: SplitCellDialogProps): JSX.Element | null;
 
 // @public (undocumented)
 export type SplitCellDialogData = {
@@ -223,30 +231,22 @@ export type SplitCellDialogProps = {
     defaultColumns?: number;
 };
 
-// @public
-export type TableProperties = {
-    width?: number | null;
-    widthType?: string | null;
-    justification?: "left" | "center" | "right" | null;
-};
+// @public (undocumented)
+export type TableProperties = TablePropertiesCommand;
 
 // @public (undocumented)
-export function TablePropertiesDialog(input: TablePropertiesDialogProps): JSX.Element;
+export function TablePropertiesDialog(props: TablePropertiesDialogProps): JSX.Element | null;
 
 // @public (undocumented)
 export type TablePropertiesDialogProps = {
     isOpen: boolean;
     onClose: () => void;
     onApply: (props: TableProperties) => void;
-    currentProps?: {
-        width?: number;
-        widthType?: string;
-        justification?: string;
-    };
+    currentProps?: TableProperties;
 };
 
 // @public (undocumented)
-export function WatermarkDialog(input: WatermarkDialogProps): JSX.Element;
+export function WatermarkDialog(props: WatermarkDialogProps): JSX.Element | null;
 
 // @public (undocumented)
 export type WatermarkDialogProps = {

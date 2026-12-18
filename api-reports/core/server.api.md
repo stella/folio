@@ -65,6 +65,28 @@ export type ApplyFolioAIEditsToBufferResult = FolioAIEditApplyResult & {
 export const applyFolioVersionDiffPrivacy: (diff: FolioVersionDiff, options: FolioVersionDiffPrivacyOptions) => FolioVersionDiff;
 
 // @public
+export const applyLetterhead: (input: ApplyLetterheadOptions) => Promise<Result<ApplyLetterheadResult, LetterheadError>>;
+
+// @public (undocumented)
+export type ApplyLetterheadOptions = {
+    document: Uint8Array;
+    letterhead: Uint8Array;
+    ifDocumentHasHeaders?: "skip-if-present" | "replace";
+};
+
+// @public (undocumented)
+export type ApplyLetterheadResult = {
+    docx: Uint8Array;
+    applied: boolean;
+    reason?: "document_has_headers" | "letterhead_has_no_headers";
+    copiedParts: {
+        headers: number;
+        footers: number;
+        media: number;
+    };
+};
+
+// @public
 export const applyTemplatePlan: (input: ApplyTemplatePlanArgs) => Promise<Result<ApplyTemplatePlanResult, TemplatePlanError>>;
 
 // @public (undocumented)
@@ -1918,6 +1940,7 @@ export type FolioReviewerRepackReason = "structuralChange" | "untrackedChange" |
 // @public
 export type FolioReviewerSaveOptions = {
     repack?: "allow" | "refuse";
+    reviewHistory?: "keep" | "omit";
 };
 
 // @public
@@ -2155,6 +2178,14 @@ export class InvalidFolioDocxXmlPatchProposalOptionsError extends InvalidFolioDo
 }> {}
 
 // @public
+export class InvalidFolioOptionsError extends InvalidFolioOptionsErrorBase<{
+    message: string;
+    entry: string;
+    path: string;
+    reason: string;
+}> {}
+
+// @public
 export class InvalidFolioReportBuilderOptionsError extends InvalidFolioReportBuilderOptionsErrorBase<{
     message: string;
     path: string;
@@ -2205,6 +2236,23 @@ export const isSequentialFolioBlockId: (id: string) => boolean;
 export const isSupportedFolioDocumentOperationVersion: (value: unknown) => value is typeof FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION;
 
 // @public (undocumented)
+export const LETTERHEAD_ERROR_CODES: {
+    readonly invalidDocument: "invalid_document";
+    readonly invalidLetterhead: "invalid_letterhead";
+    readonly unsupportedMultipleSections: "unsupported_multiple_sections";
+    readonly unsupportedLinkedMedia: "unsupported_linked_media";
+};
+
+// @public (undocumented)
+export class LetterheadError extends LetterheadErrorBase<{
+    code: LetterheadErrorCode;
+    message: string;
+}> {}
+
+// @public (undocumented)
+export type LetterheadErrorCode = (typeof LETTERHEAD_ERROR_CODES)[keyof typeof LETTERHEAD_ERROR_CODES];
+
+// @public (undocumented)
 export const normalizeFolioAIBlockText: (text: string) => string;
 
 // @public
@@ -2242,6 +2290,9 @@ export function readBilingualDocx(input: ArrayBuffer | Uint8Array): Promise<Bili
 
 // @public
 export const readFolioDocumentSection: (snapshot: FolioAIEditSnapshot, handle: FolioDocumentSectionHandle) => FolioDocumentSectionReadResult;
+
+// @public
+export const removeReviewHistory: (buffer: ArrayBuffer) => Promise<ArrayBuffer>;
 
 // @public
 export const replyToComment: (doc: import__stll_docx_core_model.Document, parentCommentId: number, input: CreateCommentReplyInput) => import__stll_docx_core_model.Comment | null;

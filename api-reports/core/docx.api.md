@@ -17,10 +17,33 @@ import { ParagraphNumberingSlots } from '@stll/docx-core/model';
 import { paragraphNumberingSlots } from '@stll/docx-core/model';
 import { ResolvedParagraphNumbering } from '@stll/docx-core/model';
 import { resolveParagraphNumbering } from '@stll/docx-core/model';
+import { Result } from 'better-result';
 import { sameEffectiveParagraphNumbering } from '@stll/docx-core/model';
 import { sameStatedParagraphNumbering } from '@stll/docx-core/model';
 import { TaggedErrorClass } from 'better-result';
 import { XmlElement } from '@stll/docx-core/xml';
+
+// @public
+export const applyLetterhead: (input: ApplyLetterheadOptions) => Promise<Result<ApplyLetterheadResult, LetterheadError>>;
+
+// @public (undocumented)
+export type ApplyLetterheadOptions = {
+    document: Uint8Array;
+    letterhead: Uint8Array;
+    ifDocumentHasHeaders?: "skip-if-present" | "replace";
+};
+
+// @public (undocumented)
+export type ApplyLetterheadResult = {
+    docx: Uint8Array;
+    applied: boolean;
+    reason?: "document_has_headers" | "letterhead_has_no_headers";
+    copiedParts: {
+        headers: number;
+        footers: number;
+        media: number;
+    };
+};
 
 // @public
 export const decryptDocxIfNeeded: (data: ArrayBuffer | Uint8Array, options?: DecryptDocxOptions) => Promise<DecryptDocxResult>;
@@ -102,6 +125,23 @@ export const isFolioDocumentPrivacyTransform: (value: unknown) => value is Folio
 
 export { isNumberingReference }
 
+// @public (undocumented)
+export const LETTERHEAD_ERROR_CODES: {
+    readonly invalidDocument: "invalid_document";
+    readonly invalidLetterhead: "invalid_letterhead";
+    readonly unsupportedMultipleSections: "unsupported_multiple_sections";
+    readonly unsupportedLinkedMedia: "unsupported_linked_media";
+};
+
+// @public (undocumented)
+export class LetterheadError extends LetterheadErrorBase<{
+    code: LetterheadErrorCode;
+    message: string;
+}> {}
+
+// @public (undocumented)
+export type LetterheadErrorCode = (typeof LETTERHEAD_ERROR_CODES)[keyof typeof LETTERHEAD_ERROR_CODES];
+
 export { mergeParagraphNumbering }
 
 export { NO_NUMBERING_NUM_ID }
@@ -125,6 +165,9 @@ export { paragraphNumberingSlots }
 
 // @public
 export const readParagraphNumbering: (numPr: XmlElement | null | undefined) => ParagraphNumberingOverride | undefined;
+
+// @public
+export const removeReviewHistory: (buffer: ArrayBuffer) => Promise<ArrayBuffer>;
 
 export { ResolvedParagraphNumbering }
 
