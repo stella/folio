@@ -5,6 +5,7 @@ import type {
   TableFragment,
   TableMeasure,
 } from "../layout-engine/types";
+import { testPageFields } from "./__tests__/testPageFields";
 import { renderTableFragment } from "./renderTable";
 import type { RenderContext } from "./renderUtils";
 
@@ -42,8 +43,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const renderContext: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 

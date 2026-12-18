@@ -26,6 +26,7 @@ import type {
   Measure,
   Page,
 } from "../layout-engine/types";
+import { testPageFields } from "../layout-painter/__tests__/testPageFields";
 import { renderPage } from "../layout-painter/renderPage";
 import {
   toggleBulletList,
@@ -253,7 +254,7 @@ describe("header/footer list toggling", () => {
 
         const pageEl = renderPage(
           page,
-          { pageNumber: 1, totalPages: 1, section: "body" },
+          { ...testPageFields(), section: "body" },
           { document: fakeDocument, headerContent },
         ) as unknown as FakeElement;
         const markers = collectMarkers(pageEl);
@@ -284,7 +285,7 @@ describe("header/footer list toggling", () => {
 
       const pageEl = renderPage(
         page,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument, headerContent },
       ) as unknown as FakeElement;
       const markers = collectMarkers(pageEl);

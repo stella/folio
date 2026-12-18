@@ -6,6 +6,7 @@ import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeT
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { renderTableFragment } from "../../layout-painter/renderTable";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import type {
@@ -116,7 +117,7 @@ const paintDocTable = (table: Table) => {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
     const rowTops = [fragment.y];

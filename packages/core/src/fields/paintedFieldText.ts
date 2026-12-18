@@ -23,8 +23,15 @@ import type {
   RunningStyleReferences,
 } from "./runningStyleReferences";
 
+/**
+ * Held only by a context `layoutPageFieldContext` built: no other module can
+ * name the key, so a page's field context has one owner.
+ */
+const LAID_OUT_PAGE: unique symbol = Symbol("laidOutPage");
+
 /** The page a field is painted on, which is all a `perPage` field reads. */
 export type PageFieldContext = {
+  readonly [LAID_OUT_PAGE]: true;
   readonly pageNumber: number;
   readonly pageNumberFormat?: NumberFormat;
   readonly totalPages: number;
@@ -49,6 +56,7 @@ export const layoutPageFieldContext = ({
 }: LayoutPageFieldContextOptions): PageFieldContext => {
   const sectionPages = sectionPageCounts.get(page.sectionIndex ?? 0);
   return {
+    [LAID_OUT_PAGE]: true,
     pageNumber: page.logicalNumber,
     ...(page.logicalNumberFormat === undefined
       ? {}
@@ -65,6 +73,22 @@ export const layoutPageFieldContext = ({
         }),
   };
 };
+
+/** The page fields alone, of a context that carries more. */
+export const pageFieldsOf = ({
+  pageNumber,
+  pageNumberFormat,
+  totalPages,
+  sectionPages,
+  runningStyle,
+}: PageFieldContext): PageFieldContext => ({
+  [LAID_OUT_PAGE]: true,
+  pageNumber,
+  ...(pageNumberFormat === undefined ? {} : { pageNumberFormat }),
+  totalPages,
+  ...(sectionPages === undefined ? {} : { sectionPages }),
+  ...(runningStyle === undefined ? {} : { runningStyle }),
+});
 
 /**
  * One line's field runs, by the run object a painter holds, to the text the

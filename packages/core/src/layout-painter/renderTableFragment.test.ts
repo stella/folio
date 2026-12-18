@@ -11,6 +11,7 @@ import type {
   TableMeasure,
 } from "../layout-engine/types";
 import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
+import { testPageFields } from "./__tests__/testPageFields";
 import type { PageGeometry } from "./anchoredImagePosition";
 import { PARAGRAPH_CLASS_NAMES } from "./renderParagraph";
 import { renderTableFragment, TABLE_CLASS_NAMES } from "./renderTable";
@@ -90,8 +91,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const renderContext: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 
@@ -1099,7 +1099,10 @@ describe("renderTableFragment bottom-to-top cell text", () => {
         fragment,
         block,
         measure,
-        { ...renderContext, pageNumber: 2, totalPages: 2 },
+        {
+          ...renderContext,
+          ...testPageFields({ pageNumber: 2, totalPages: 2 }),
+        },
         { document: fakeDocument },
       ) as unknown as FakeElement;
       const content = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent).at(0);

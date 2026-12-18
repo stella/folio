@@ -17,6 +17,7 @@ import type {
   TableRow,
 } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { renderTableFragment } from "../../layout-painter/renderTable";
 import { schema } from "../../prosemirror/schema";
 import type { DisplayPrimitive, DisplayRect } from "../types";
@@ -104,7 +105,7 @@ const paint = (tableNode: PMNode) => {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
     painted = {

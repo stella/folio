@@ -22,6 +22,7 @@ import {
   fakeDocument,
   type FakeElement,
 } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { renderParagraphFragment } from "../../layout-painter/renderParagraph";
 import type { DisplayGlyphRun, DisplayPrimitive } from "../types";
 import { buildDisplayList } from "./buildDisplayList";
@@ -224,7 +225,7 @@ describe("distributed alignment", () => {
         fragment,
         block,
         measure,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument },
       ) as unknown as FakeElement;
       const line = element.children.at(0);

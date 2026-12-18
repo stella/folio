@@ -7,6 +7,7 @@ import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type { TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import {
   renderTableFragment,
   TABLE_CLASS_NAMES,
@@ -87,7 +88,7 @@ test("a hatched table edge reserves a fixed four-pixel band across authored widt
         fragment,
         table,
         measure,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument },
       );
       const cell = legacy.querySelector<HTMLElement>(

@@ -3,9 +3,10 @@
  * Extracted to break import cycles between renderPage, renderParagraph, renderTable, etc.
  */
 
-import type { LineFieldText } from "../fields/paintedFieldText";
-import type { RunningStyleContext } from "../fields/runningStyleReferences";
-import type { NumberFormat } from "../types/document";
+import type {
+  LineFieldText,
+  PageFieldContext,
+} from "../fields/paintedFieldText";
 import type { HorizontalClipViewport } from "../utils/paragraphInlineLayout";
 import { resolveImageLineAlign } from "../utils/paragraphInlineLayout";
 
@@ -32,20 +33,11 @@ export { resolveImageLineAlign };
 /**
  * Context passed to fragment renderers
  */
-export type RenderContext = {
-  /** Current page number (1-indexed) */
-  pageNumber: number;
-  /** OOXML section-level format for the current logical page number. */
-  pageNumberFormat?: NumberFormat;
-  /** Total number of pages */
-  totalPages: number;
+export type RenderContext = PageFieldContext & {
   /** Which section is being rendered */
   section: "body" | "header" | "footer";
-  runningStyle?: RunningStyleContext;
   /** The line being painted's field runs, as it was measured. */
   lineFields?: LineFieldText;
-  /** Pages in this page's section, for resolving SECTIONPAGES fields. */
-  sectionPages?: number;
   /** Content width in pixels (page width minus margins) - used for justify */
   contentWidth?: number;
   /** When true, floating images render in-flow instead of being skipped (for table cells) */

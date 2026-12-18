@@ -10,7 +10,10 @@ import { panic } from "better-result";
 import { statesNoBorder } from "@stll/docx-core/model";
 
 import { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
-import { layoutPageFieldContext } from "../fields/paintedFieldText";
+import {
+  layoutPageFieldContext,
+  pageFieldsOf,
+} from "../fields/paintedFieldText";
 import type { RunningStyleReferences } from "../fields/runningStyleReferences";
 import {
   type DocumentFontFacts,
@@ -1272,7 +1275,7 @@ export function renderFootnoteArea(
   footnotes: FootnoteRenderItem[],
   contentWidth: number,
   doc: Document,
-  context?: RenderContext,
+  context: RenderContext,
   windows?: readonly FootnoteWindow[],
   separatorBand: FootnoteSeparatorBand = DEFAULT_FOOTNOTE_SEPARATOR_BAND,
 ): HTMLElement {
@@ -1337,7 +1340,7 @@ function renderFootnoteContent(
   footnote: FootnoteRenderItem,
   contentWidth: number,
   doc: Document,
-  context?: RenderContext,
+  context: RenderContext,
   noteWindow?: FootnoteWindow,
 ): HTMLElement {
   const content = footnote.content;
@@ -1363,15 +1366,8 @@ function renderFootnoteContent(
   }
 
   const renderContext: RenderContext = {
-    pageNumber: context?.pageNumber ?? 0,
-    ...(context?.pageNumberFormat === undefined
-      ? {}
-      : { pageNumberFormat: context.pageNumberFormat }),
-    totalPages: context?.totalPages ?? 0,
-    section: context?.section ?? "body",
-    ...(context?.sectionPages === undefined
-      ? {}
-      : { sectionPages: context.sectionPages }),
+    ...pageFieldsOf(context),
+    section: context.section,
     contentWidth,
     inlinePictureSizing: "textColumnFit",
     inlinePictureViewport: { left: 0, right: contentWidth },

@@ -11,6 +11,7 @@ import {
 } from "../../layout-engine/measure/tableBorderBands";
 import type { TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { computePageFingerprint } from "../../layout-painter/renderPage";
 import {
   renderTableFragment,
@@ -117,7 +118,7 @@ test("large-gap compound table borders reverse the two stroke widths", () => {
         fragment,
         table,
         measure,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument },
       );
       const cell = painted.querySelector<HTMLElement>(

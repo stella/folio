@@ -11,6 +11,7 @@ import {
 import { resolveTableSideBorderAlignment } from "../../layout-engine/tableIndentCompatibility";
 import type { ParagraphBlock, TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { renderTableFragment } from "../../layout-painter/renderTable";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import type { Document, Table } from "../../types/document";
@@ -60,7 +61,7 @@ const paintTableBlock = (block: TableBlock) => {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
     output = { lines, texts, dom, fragmentX: fragment.x };

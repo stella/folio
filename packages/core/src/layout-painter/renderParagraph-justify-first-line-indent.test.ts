@@ -18,6 +18,7 @@ import type {
   ParagraphFragment,
   ParagraphMeasure,
 } from "../layout-engine/types";
+import { testPageFields } from "./__tests__/testPageFields";
 import { renderLine, renderParagraphFragment } from "./renderParagraph";
 
 type FakeStyle = Record<string, string | undefined> &
@@ -183,7 +184,7 @@ function renderJustifiedFirstLine(
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
     return { firstLineEl: fragmentEl.children[0] as HTMLElement, fragmentEl };
@@ -456,8 +457,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       isFirstLine: false,
       finalLineStretches: false,
       context: {
-        pageNumber: 1,
-        totalPages: 1,
+        ...testPageFields(),
         section: "body",
       },
     }) as unknown as FakeElement;
@@ -590,7 +590,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       isLastLine: true,
       isFirstLine: false,
       finalLineStretches: false,
-      context: { pageNumber: 1, totalPages: 1, section: "body" },
+      context: { ...testPageFields(), section: "body" },
     }) as unknown as FakeElement;
 
     expect(lineEl.children.at(0)?.style.transform).toBe("scaleX(0)");
@@ -675,8 +675,7 @@ describe("Issue #868 — justify first line to full content width on indented pa
       isFirstLine: true,
       finalLineStretches: false,
       context: {
-        pageNumber: 1,
-        totalPages: 1,
+        ...testPageFields(),
         section: "body",
       },
     });

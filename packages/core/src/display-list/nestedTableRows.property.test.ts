@@ -29,6 +29,7 @@ import {
   type TableMeasure,
   type TableRow,
 } from "../layout-engine/types";
+import { testPageFields } from "../layout-painter/__tests__/testPageFields";
 import type { BlockLookup } from "../layout-painter/index";
 import { renderTableFragment } from "../layout-painter/renderTable";
 import type { RenderContext } from "../layout-painter/renderUtils";
@@ -319,8 +320,7 @@ const tableFragments = (layout: Layout): [TableFragment, number][] =>
   );
 
 const context: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 const doc = new Window().document as unknown as Document;
