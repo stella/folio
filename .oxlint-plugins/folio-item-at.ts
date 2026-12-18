@@ -42,7 +42,7 @@ const namesAt = (member: AstNode): boolean => {
   if (!isAstNode(property)) return false;
   return member["computed"] === true
     ? property.type === "Literal" && property["value"] === "at"
-    : property["name"] === "at";
+    : property.type === "Identifier" && property["name"] === "at";
 };
 
 /** The parts of a `list.at(index) ?? panic(...)` expression. */
