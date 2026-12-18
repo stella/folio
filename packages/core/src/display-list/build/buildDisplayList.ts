@@ -383,6 +383,17 @@ type BuildPageOptions = {
   readonly commentsById: Map<number, DisplayCommentInput>;
 };
 
+/**
+ * The story of an endnote flowed with the body. It is its own story, as a
+ * footnote in the band is: a click on it edits that note.
+ */
+const flowedNoteStoryOf = (
+  entry: BlockLookupEntry | undefined,
+): DisplayStoryRef | undefined =>
+  entry?.noteStory === undefined
+    ? undefined
+    : { kind: entry.noteStory.kind, id: entry.noteStory.noteId };
+
 const buildPage = ({
   cellTextMode,
   splitRowText,
@@ -445,15 +456,18 @@ const buildPage = ({
   const behindFloats: DisplayPrimitive[] = [];
   const frontFloats: DisplayPrimitive[] = [];
   for (const [index, fragment] of page.fragments.entries()) {
-    const block = entries[index]?.block;
+    const entry = entries[index];
+    const block = entry?.block;
     if (fragment.kind !== "paragraph" || block?.kind !== "paragraph") {
       continue;
     }
+    // A float in a flowed endnote belongs to that note's story, as its text does.
+    const story = flowedNoteStoryOf(entry);
     for (const placement of collectFloatingImages({
       block,
       fragmentYPx: fragment.y,
       geometry,
-      context,
+      context: story === undefined ? context : { ...context, story },
       placed: placedFloats,
     })) {
       (placement.behindDoc ? behindFloats : frontFloats).push(
@@ -547,17 +561,11 @@ const buildPage = ({
             },
           );
         };
-        const noteStory = entry.noteStory;
-        if (noteStory === undefined) {
+        const story = flowedNoteStoryOf(entry);
+        if (story === undefined) {
           paint(context);
           continue;
         }
-        // An endnote flowed with the body is its own story, as a footnote in
-        // the band is: a click on it edits that note.
-        const story: DisplayStoryRef = {
-          kind: noteStory.kind,
-          id: noteStory.noteId,
-        };
         composer.region(
           {
             kind: HIT_REGION_KINDS.note,

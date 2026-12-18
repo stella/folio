@@ -38,6 +38,8 @@ import {
 
 const DOCUMENT_PART = "word/document.xml";
 const DOCUMENT_RELS_PART = "word/_rels/document.xml.rels";
+const CONTENT_TYPES_PART = "[Content_Types].xml";
+const ENDNOTES_PART = "word/endnotes.xml";
 
 /** A 1x1 PNG, so the picture has media its relationship can reach. */
 const PNG_1X1_BASE64 =
@@ -95,34 +97,66 @@ const TEXT_BOX =
 const BODY =
   `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r></w:p>` + PICTURE + TABLE + TEXT_BOX;
 
-const packageWithBody = async (body: string): Promise<ArrayBuffer> => {
+const NAMESPACES =
+  `xmlns:w="${WORDPROCESSING}" xmlns:r="${OFFICE_RELATIONSHIP}" ` +
+  `xmlns:wp="${DRAWING_WORDPROCESSING}" xmlns:a="${DRAWING_MAIN}" ` +
+  `xmlns:wps="${WORD_SHAPE}" xmlns:pic="${DRAWING_PICTURE}"`;
+
+/** A package with `body`, and an endnotes part holding `endnote` as note 1. */
+const packageWithBody = async (
+  body: string,
+  endnote?: string,
+): Promise<ArrayBuffer> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
   const rels = await zip.entry(DOCUMENT_RELS_PART)?.text();
   if (rels === undefined) {
     throw new Error("the empty package has no main-part relationships");
   }
+  const endnotesRelationship =
+    endnote === undefined
+      ? ""
+      : `<Relationship Id="rIdEndnotes" Type="${OFFICE_RELATIONSHIP}/endnotes" Target="endnotes.xml"/>`;
   zip.set(
     DOCUMENT_RELS_PART,
     rels.replace(
       "</Relationships>",
-      `<Relationship Id="${PICTURE_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/art.png"/></Relationships>`,
+      `<Relationship Id="${PICTURE_RELATIONSHIP_ID}" Type="${OFFICE_RELATIONSHIP}/image" Target="media/art.png"/>${endnotesRelationship}</Relationships>`,
     ),
   );
+  if (endnote !== undefined) {
+    const types = await zip.entry(CONTENT_TYPES_PART)?.text();
+    if (types === undefined) {
+      throw new Error("the empty package has no content types");
+    }
+    zip.set(
+      CONTENT_TYPES_PART,
+      types.replace(
+        "</Types>",
+        `<Override PartName="/${ENDNOTES_PART}" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.endnotes+xml"/></Types>`,
+      ),
+    );
+    zip.set(
+      ENDNOTES_PART,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+        `<w:endnotes ${NAMESPACES}><w:endnote w:id="1">${endnote}</w:endnote></w:endnotes>`,
+    );
+  }
   zip.set("word/media/art.png", base64ToBytes(PNG_1X1_BASE64));
   zip.set(
     DOCUMENT_PART,
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
-      `<w:document xmlns:w="${WORDPROCESSING}" xmlns:r="${OFFICE_RELATIONSHIP}" ` +
-      `xmlns:wp="${DRAWING_WORDPROCESSING}" xmlns:a="${DRAWING_MAIN}" ` +
-      `xmlns:wps="${WORD_SHAPE}" xmlns:pic="${DRAWING_PICTURE}">` +
+      `<w:document ${NAMESPACES}>` +
       `<w:body>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body>` +
       `</w:document>`,
   );
   return zip.generate({ compression: "store" }).then((bytes) => bytes.buffer);
 };
 
-const exported = async (body = BODY): Promise<AuditableExport> => {
-  const result = await exportForAudit(await packageWithBody(body));
+const exported = async (
+  body = BODY,
+  endnote?: string,
+): Promise<AuditableExport> => {
+  const result = await exportForAudit(await packageWithBody(body, endnote));
   if (result.isErr()) {
     throw result.error;
   }
@@ -333,6 +367,28 @@ describe("a seeded drop in the display list", () => {
     expect(
       audit.list.unsupported.filter(({ item }) => item !== undefined),
     ).not.toEqual([]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
+  test("a floating picture in an endnote flowed with the body is reported by its note", async () => {
+    const floating = PICTURE.replace(PICTURE_RELATIONSHIP_ID, "rIdMissing")
+      .replace(
+        "<wp:inline>",
+        `<wp:anchor behindDoc="0">` +
+          `<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+          `<wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>`,
+      )
+      .replace("<wp:docPr", '<wp:wrapSquare wrapText="bothSides"/><wp:docPr')
+      .replace("</wp:inline>", "</wp:anchor>");
+    const audit = await exported(
+      `<w:p><w:r><w:t>${BODY_TEXT}</w:t></w:r>` +
+        `<w:r><w:endnoteReference w:id="1"/></w:r></w:p>`,
+      floating,
+    );
+    const stories = audit.list.unsupported.flatMap(({ item }) =>
+      item === undefined ? [] : [item.story],
+    );
+    expect(stories).toEqual([{ kind: "endnote", id: 1 }]);
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
   });
 
