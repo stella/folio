@@ -2435,7 +2435,12 @@ describe("measureTableBlock w:noWrap column pinning", () => {
           id: "nested",
           widthType,
           width: widthType === "pct" ? 5000 : 0,
-          rows: [{ cells: [{ blocks: [para("nested-text", "A")] }] }],
+          rows: [
+            {
+              id: "inner-row",
+              cells: [{ id: "inner-cell", blocks: [para("nested-text", "A")] }],
+            },
+          ],
         };
         const table: TableBlock = {
           kind: "table",
@@ -2443,8 +2448,10 @@ describe("measureTableBlock w:noWrap column pinning", () => {
           columnWidths: [200],
           rows: [
             {
+              id: "outer-row",
               cells: [
                 {
+                  id: "outer-cell",
                   noWrap: true,
                   padding: { left: 12, right: 8, top: 0, bottom: 0 },
                   blocks: [nested],
