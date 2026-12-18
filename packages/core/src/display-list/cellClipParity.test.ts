@@ -13,6 +13,11 @@ import { ZipArchive } from "@stll/docx-core/zip";
 
 import { installHeadlessMeasureProvider } from "../fonts/headlessMeasure";
 import { layoutDocxHeadless } from "../headless-layout";
+import { clearAllCaches } from "../layout-engine/measure/cache";
+import {
+  getMeasureProvider,
+  setMeasureProvider,
+} from "../layout-engine/measure/measureProvider";
 import {
   fakeDocument,
   type FakeElement,
@@ -226,7 +231,24 @@ type Painted = {
   readonly pages: readonly FakeElement[];
 };
 
+/**
+ * Lays out and paints with the headless measurer, then puts back whichever
+ * provider was installed, and empties the measure caches on both sides, so
+ * neither this file nor later ones read measurements another provider made.
+ */
 const paint = async (body: string): Promise<Painted> => {
+  const installed = getMeasureProvider();
+  clearAllCaches();
+  installHeadlessMeasureProvider({ load: () => [] });
+  try {
+    return await paintHeadless(body);
+  } finally {
+    setMeasureProvider(installed);
+    clearAllCaches();
+  }
+};
+
+const paintHeadless = async (body: string): Promise<Painted> => {
   const laidOut = await layoutDocxHeadless(await packageOf(body), {
     pageGap: 0,
   });
@@ -400,8 +422,6 @@ const stacking = (
 };
 
 describe("both painters clip a table cell the same way", () => {
-  installHeadlessMeasureProvider({ load: () => [] });
-
   test.each([
     {
       name: "content that fits",
@@ -480,8 +500,6 @@ describe("both painters clip a table cell the same way", () => {
 });
 
 describe("both painters paint floating content above later cells", () => {
-  installHeadlessMeasureProvider({ load: () => [] });
-
   test("a floating box overlapping the next row", async () => {
     // The 48 px box floats out of a 20 px row, over the row below it.
     const { list, pages } = await paint(
@@ -503,8 +521,6 @@ describe("both painters paint floating content above later cells", () => {
 });
 
 describe("both painters paint pictures floating in a cell", () => {
-  installHeadlessMeasureProvider({ load: () => [] });
-
   test("a floating picture in a cell", async () => {
     const { list, pages } = await paint(
       table(tableRow(paragraph(text("Anchor") + FLOATING_PICTURE))),
