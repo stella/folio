@@ -1,4 +1,6 @@
+import { readTableWidthKind } from "../../types/tableWidthKind";
 import { minOf } from "../../utils/extremes";
+import { twipsToPixels } from "../../utils/units";
 import { hasPageBreakBefore } from "../keep-together";
 import {
   type MeasureOutcome,
@@ -268,6 +270,69 @@ const measureTableCellContentWidth = ({
   return contentWidth;
 };
 
+const FIXED_TABLE_WIDTH_TOLERANCE_PX = twipsToPixels(1) + 1e-9;
+
+type ResolveFixedTableColumnWidthsOptions = {
+  table: TableBlock;
+  columnWidths: readonly number[];
+  explicitWidthPx: number;
+};
+
+const resolveFixedTableColumnWidths = ({
+  table,
+  columnWidths,
+  explicitWidthPx,
+}: ResolveFixedTableColumnWidthsOptions): number[] | undefined => {
+  const row = table.rows.at(0);
+  if (
+    table.layout !== "fixed" ||
+    !row ||
+    row.hidden ||
+    row.gridBefore ||
+    row.gridAfter
+  ) {
+    return undefined;
+  }
+
+  // Only a complete row that agrees with the table width can supersede
+  // the imported grid. A merged cell specifies the sum, not its partition.
+  const widths: number[] = [];
+  let total = 0;
+  for (const cell of row.cells) {
+    const preferred = cell.preferredWidth;
+    if (!preferred || readTableWidthKind(preferred.type) !== "twips") {
+      return undefined;
+    }
+    const width = resolveTableWidthPx(preferred.value, preferred.type, 0);
+    if (width === undefined || !Number.isFinite(width)) return undefined;
+
+    const span = cell.colSpan ?? 1;
+    const end = widths.length + span;
+    if (!Number.isInteger(span) || span < 1 || end > columnWidths.length) {
+      return undefined;
+    }
+    if (span === 1) {
+      widths.push(width);
+    } else {
+      const group = columnWidths.slice(widths.length, end);
+      if (group.some((w) => !Number.isFinite(w) || w <= 0)) return undefined;
+      const groupWidth = group.reduce((sum, w) => sum + w, 0);
+      for (const w of group) widths.push((w / groupWidth) * width);
+    }
+    total += width;
+  }
+
+  if (
+    widths.length !== columnWidths.length ||
+    Math.abs(total - explicitWidthPx) > FIXED_TABLE_WIDTH_TOLERANCE_PX
+  ) {
+    return undefined;
+  }
+  return total === explicitWidthPx
+    ? widths
+    : widths.map((w) => w * (explicitWidthPx / total));
+};
+
 export function measureTableBlock(
   tableBlock: TableBlock,
   contentWidth: number,
@@ -300,7 +365,12 @@ export function measureTableBlock(
       Math.abs(totalWidth - explicitWidthPx) > 1
     ) {
       const scale = explicitWidthPx / totalWidth;
-      columnWidths = columnWidths.map((w) => w * scale);
+      columnWidths =
+        resolveFixedTableColumnWidths({
+          table: tableBlock,
+          columnWidths,
+          explicitWidthPx,
+        }) ?? columnWidths.map((w) => w * scale);
     }
   }
 
