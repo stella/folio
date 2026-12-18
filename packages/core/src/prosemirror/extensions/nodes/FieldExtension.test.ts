@@ -226,7 +226,7 @@ describe("FieldExtension", () => {
     expect(JSON.stringify(toDOM(field))).not.toContain("aria-hidden");
     expect(JSON.stringify(toDOM(field))).not.toContain("Target");
     expect(field.textContent).toBe("Target");
-    expect(field.content.toJSON().map((child) => child.type)).toEqual([
+    expect(field.children.map((child) => child.type.name)).toEqual([
       "bookmarkBoundary",
       "text",
       "bookmarkBoundary",
