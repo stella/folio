@@ -1776,6 +1776,81 @@ describe("runLayoutPipeline", () => {
     expect(layoutErrors).toHaveLength(1);
     expect(layoutCompletes).toHaveLength(0);
   });
+
+  test("forwards shared document settings to body blocks and header/footer story options", () => {
+    const document = createEmptyDocument();
+    document.package.settings = {
+      defaultTabStop: 1080,
+      compatibilityMode: 14,
+      doNotUseHTMLParagraphAutoSpacing: true,
+      autoHyphenation: true,
+      doNotHyphenateCaps: false,
+      consecutiveHyphenLimit: 2,
+      hyphenationZoneTwips: 360,
+      lineBreakRules: {
+        useLegacyEthiopicAmharicRules: true,
+      },
+    };
+    let capturedHfOptions:
+      | Parameters<LayoutPipelineDeps<null>["renderHfFromContentOrPm"]>[5]
+      | undefined;
+
+    const outcome = runLayoutPipeline(
+      makeDeps(createLayoutSession(), {
+        document,
+        defaultTabStop: 1080,
+        renderHfFromContentOrPm: (
+          _hf,
+          _rId,
+          _hfPMs,
+          _contentWidth,
+          _metrics,
+          options,
+        ) => {
+          capturedHfOptions = options;
+          return undefined;
+        },
+      }),
+      makeState(),
+    );
+
+    const firstParagraph = outcome.blocks?.find(
+      (block) => block.kind === "paragraph",
+    );
+    expect(firstParagraph?.attrs?.defaultTabStopTwips).toBe(1080);
+    expect(firstParagraph?.attrs?.justificationCompatibility).toEqual({
+      type: "legacy",
+    });
+    expect(firstParagraph?.attrs?.lineBreakRules).toEqual({
+      useLegacyEthiopicAmharicRules: true,
+      noBreakSpaceJoinsSpaces: true,
+    });
+    expect(firstParagraph?.attrs?.automaticHyphenation).toEqual({
+      enabled: true,
+      doNotHyphenateCaps: false,
+      consecutiveLineLimit: 2,
+      hyphenationZoneTwips: 360,
+    });
+
+    expect(capturedHfOptions?.defaultTabStopTwips).toBe(1080);
+    expect(capturedHfOptions?.doNotUseHTMLParagraphAutoSpacing).toBe(true);
+    expect(capturedHfOptions?.justificationCompatibility).toEqual({
+      type: "legacy",
+    });
+    expect(capturedHfOptions?.tableIndentCompatibility).toEqual({
+      type: "legacy",
+    });
+    expect(capturedHfOptions?.lineBreakRules).toEqual({
+      useLegacyEthiopicAmharicRules: true,
+      noBreakSpaceJoinsSpaces: true,
+    });
+    expect(capturedHfOptions?.automaticHyphenation).toEqual({
+      enabled: true,
+      doNotHyphenateCaps: false,
+      consecutiveLineLimit: 2,
+      hyphenationZoneTwips: 360,
+    });
+  });
 });
 
 describe("createLayoutSession", () => {
