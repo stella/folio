@@ -11,6 +11,7 @@
  */
 
 import type { RunningStyleContext } from "../../fields/runningStyleReferences";
+import type { StoryFieldValues } from "../../layout-engine/types";
 import { AUTHOR_COLORS } from "../../utils/authorColors";
 import type { HorizontalClipViewport } from "../../utils/paragraphInlineLayout";
 import type {
@@ -78,6 +79,12 @@ export type BuildContext = {
   readonly pageNumber: number;
   readonly totalPages: number;
   readonly runningStyle?: RunningStyleContext;
+  /**
+   * The fields of the header or footer story being built, as its layout
+   * measured them. Absent in the body and notes, whose fields were measured at
+   * their cached results.
+   */
+  readonly storyFields?: StoryFieldValues;
   /** Horizontal crop bounds for inline images in this painted story. */
   readonly inlinePictureViewport?: HorizontalClipViewport;
 };

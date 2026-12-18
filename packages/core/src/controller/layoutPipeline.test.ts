@@ -455,6 +455,7 @@ const paragraphText = (block: FlowBlock): string =>
     : block.kind;
 
 const makePreparedHeaderFooter = (height: number): HeaderFooterContent => ({
+  fieldValues: new Map(),
   blocks: [],
   measures: [],
   height,
@@ -1018,6 +1019,7 @@ describe("runLayoutPipeline", () => {
         renderHfFromContentOrPm: (hf, _rId, _hfPMs, _contentWidth, metrics) =>
           hf && metrics.section === "footer"
             ? {
+                fieldValues: new Map(),
                 blocks: [],
                 measures: [],
                 height: 120,
@@ -1044,6 +1046,7 @@ describe("runLayoutPipeline", () => {
         renderHfFromContentOrPm: (hf, _rId, _hfPMs, _contentWidth, metrics) =>
           hf && metrics.section === "footer"
             ? {
+                fieldValues: new Map(),
                 blocks: [],
                 measures: [],
                 height: 20,
@@ -1068,6 +1071,7 @@ describe("runLayoutPipeline", () => {
         renderHfFromContentOrPm: (hf, _rId, _hfPMs, _contentWidth, metrics) =>
           hf && metrics.section === "header"
             ? {
+                fieldValues: new Map(),
                 blocks: [],
                 measures: [],
                 height: 120,
@@ -1095,6 +1099,7 @@ describe("runLayoutPipeline", () => {
         renderHfFromContentOrPm: (hf, _rId, _hfPMs, _contentWidth, metrics) =>
           hf && metrics.section === "header"
             ? {
+                fieldValues: new Map(),
                 blocks: [],
                 measures: [],
                 height: 20,
@@ -1122,6 +1127,7 @@ describe("runLayoutPipeline", () => {
         renderHfFromContentOrPm: (hf) =>
           hf
             ? {
+                fieldValues: new Map(),
                 blocks: [],
                 measures: [],
                 height: 120,
@@ -1146,6 +1152,7 @@ describe("runLayoutPipeline", () => {
         renderHfFromContentOrPm: (hf, _rId, _hfPMs, _contentWidth, metrics) =>
           hf && metrics.section === "header"
             ? {
+                fieldValues: new Map(),
                 blocks: [],
                 measures: [],
                 height: 0,
@@ -1384,6 +1391,7 @@ describe("runLayoutPipeline", () => {
         renderHfFromContentOrPm: (hf, _rId, _hfPMs, _contentWidth, metrics) =>
           hf && metrics.section === "header"
             ? {
+                fieldValues: new Map(),
                 blocks: [],
                 measures: [],
                 height: 120,
@@ -1419,6 +1427,7 @@ describe("runLayoutPipeline", () => {
         renderHfFromContentOrPm: (hf, _rId, _hfPMs, _contentWidth, metrics) =>
           hf && metrics.section === "footer"
             ? {
+                fieldValues: new Map(),
                 blocks: [],
                 measures: [],
                 height: 120,
@@ -1713,6 +1722,7 @@ describe("runLayoutPipeline", () => {
                 [
                   "final-footer",
                   {
+                    fieldValues: new Map(),
                     blocks: [],
                     measures: [],
                     height: 120,

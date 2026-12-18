@@ -356,22 +356,19 @@ const convertStories = ({
   for (const [rId, part] of parts ?? []) {
     const content = convertHeaderFooterToContent(part, contentWidth, metrics, {
       ...storyOptions,
-      measureBlocks: (blocks, width) =>
-        measureBlocks(
+      resolveFields: (blocks) =>
+        buildHeaderFooterFieldValues(
           blocks,
-          width,
-          undefined,
-          undefined,
-          buildHeaderFooterFieldValues(
-            blocks,
-            pageCount,
-            clock,
-            getRunningStyleReferences === undefined
-              ? {}
-              : { getRunningStyleReferences },
-          ),
-          { allowEndTabOverflow: true },
+          pageCount,
+          clock,
+          getRunningStyleReferences === undefined
+            ? {}
+            : { getRunningStyleReferences },
         ),
+      measureBlocks: (blocks, width, fieldText) =>
+        measureBlocks(blocks, width, undefined, undefined, fieldText, {
+          allowEndTabOverflow: true,
+        }),
       rId,
     });
     if (content) {

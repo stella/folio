@@ -10,6 +10,8 @@ import type {
   FieldRun,
   FlowBlock,
   Page,
+  StoryFieldText,
+  StoryFieldValues,
 } from "../layout-engine/types";
 import type { NumberFormat } from "../types/document";
 import { maxOf } from "../utils/extremes";
@@ -123,21 +125,36 @@ const EMPTY_STRING_NUMBER: ReadonlyMap<string, number> = new Map();
 const EMPTY_STRING_STRING: ReadonlyMap<string, string> = new Map();
 const EMPTY_NUMBER_NUMBER: ReadonlyMap<number, number> = new Map();
 
+/** The text each field of a story is measured at. */
+export const storyFieldMeasureText = (
+  values: StoryFieldValues,
+): Map<number, string> =>
+  new Map(
+    [...values].map(([pmStart, value]) => [
+      pmStart,
+      value.type === "fixed" ? value.text : value.measureText,
+    ]),
+  );
+
+const PER_PAGE_FIELD_TYPES: ReadonlySet<ParsedFieldInstruction["type"]> =
+  new Set(["PAGE", "NUMPAGES", "SECTIONPAGES"]);
+
 /**
- * Field values for measuring header/footer blocks, which are laid out once but
+ * The text of each field in header/footer blocks, which are laid out once but
  * painted on every page with a different page number. Page-number fields
  * (PAGE/NUMPAGES/SECTIONPAGES) are reserved at the width of the largest page
  * (`pageCount`) so a multi-digit number on a later page can't wrap differently
  * than the single layout. STYLEREF reserves space for the running heading.
  * `pageCount` can use the prior render's count until the body is re-laid-out.
+ * Every other field is evaluated once here, and painted as measured.
  */
 export function buildHeaderFooterFieldValues(
   blocks: readonly FlowBlock[],
   pageCount: number,
   clock: FieldClock,
   inputs?: Partial<HeaderFooterFieldInputs>,
-): Map<number, string> {
-  const values = new Map<number, string>();
+): Map<number, StoryFieldText> {
+  const values = new Map<number, StoryFieldText>();
   const fields: FieldRun[] = [];
   for (const block of blocks) {
     collectFieldRuns(block, fields);
@@ -161,22 +178,28 @@ export function buildHeaderFooterFieldValues(
     }
     const parsed = parseFieldInstruction(run.instruction || run.fieldType);
     if (parsed.type === "STYLEREF" && !run.fldLock) {
-      values.set(
-        run.pmStart,
-        runningStyleReferenceMeasureText(
-          parsed,
-          inputs?.getRunningStyleReferences?.(),
-        ) ??
+      values.set(run.pmStart, {
+        type: "perPage",
+        measureText:
+          runningStyleReferenceMeasureText(
+            parsed,
+            inputs?.getRunningStyleReferences?.(),
+          ) ??
           run.fallback ??
           "",
-      );
+      });
       continue;
     }
     if (run.formula !== undefined && !run.fldLock) {
-      values.set(
-        run.pmStart,
-        widestFormulaValue(run.formula, context, pageCount, run.fallback ?? ""),
-      );
+      values.set(run.pmStart, {
+        type: "perPage",
+        measureText: widestFormulaValue(
+          run.formula,
+          context,
+          pageCount,
+          run.fallback ?? "",
+        ),
+      });
       continue;
     }
     const fieldContext: FieldContext = {
@@ -194,13 +217,16 @@ export function buildHeaderFooterFieldValues(
           }
         : {}),
     };
+    const text = evaluateField(parsed, fieldContext, {
+      fallback: run.fallback ?? "",
+      instanceId: run.pmStart,
+      ...(run.fldLock ? { locked: true } : {}),
+    });
     values.set(
       run.pmStart,
-      evaluateField(parsed, fieldContext, {
-        fallback: run.fallback ?? "",
-        instanceId: run.pmStart,
-        ...(run.fldLock ? { locked: true } : {}),
-      }),
+      PER_PAGE_FIELD_TYPES.has(parsed.type) && !run.fldLock
+        ? { type: "perPage", measureText: text }
+        : { type: "fixed", text },
     );
   }
   return values;

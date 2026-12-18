@@ -414,6 +414,7 @@ const fieldBlockLookup: BlockLookup = new Map([
 ]);
 
 const fieldHeaderContent: HeaderFooterContent = {
+  fieldValues: new Map(),
   blocks: [fieldParagraph],
   measures: [fieldMeasure],
   height: 24,

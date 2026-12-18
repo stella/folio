@@ -76,6 +76,7 @@ const placeStory = (
     context: {
       ...context,
       story,
+      storyFields: content.fieldValues,
       inlinePictureViewport: { left: 0, right: page.size.w },
     },
     label: content.rId === undefined ? section : `${section} ${content.rId}`,

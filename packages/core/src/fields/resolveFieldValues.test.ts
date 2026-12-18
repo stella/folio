@@ -120,9 +120,9 @@ describe("resolveFieldValues", () => {
 
     expect(values.get(10)).toBe("5");
     expect(values.get(20)).toBe("7");
-    expect(buildHeaderFooterFieldValues(blocks, 6, NEW_YEAR_2026).get(10)).toBe(
-      "10",
-    );
+    expect(
+      buildHeaderFooterFieldValues(blocks, 6, NEW_YEAR_2026).get(10),
+    ).toEqual({ type: "perPage", measureText: "10" });
     // Reserved at the widest page: `NUMPAGES - PAGE` is widest on page 1.
     const remaining: FieldRun = {
       ...field(30, " = NUMPAGES - PAGE "),
@@ -139,7 +139,7 @@ describe("resolveFieldValues", () => {
         100,
         NEW_YEAR_2026,
       ).get(30),
-    ).toBe("99");
+    ).toEqual({ type: "perPage", measureText: "99" });
   });
 
   test("evaluates PAGE from the authored logical number", () => {
@@ -291,9 +291,9 @@ describe("buildHeaderFooterFieldValues", () => {
     const values = buildHeaderFooterFieldValues(blocks, 42, NEW_YEAR_2026);
 
     // All three reserve the largest page count's width.
-    expect(values.get(10)).toBe("42");
-    expect(values.get(20)).toBe("42");
-    expect(values.get(30)).toBe("42");
+    expect(values.get(10)).toEqual({ type: "perPage", measureText: "42" });
+    expect(values.get(20)).toEqual({ type: "perPage", measureText: "42" });
+    expect(values.get(30)).toEqual({ type: "perPage", measureText: "42" });
   });
 
   test("measures resolvable header/footer fields with shared inputs", () => {
@@ -312,10 +312,27 @@ describe("buildHeaderFooterFieldValues", () => {
       seqValues: new Map([[40, 3]]),
     });
 
-    expect(values.get(10)).toBe("IV");
-    expect(values.get(20)).toBe("12");
-    expect(values.get(30)).toBe("Figure 2: Caption");
-    expect(values.get(40)).toBe("3");
+    expect(values.get(10)).toEqual({ type: "perPage", measureText: "IV" });
+    expect(values.get(20)).toEqual({ type: "fixed", text: "12" });
+    expect(values.get(30)).toEqual({
+      type: "fixed",
+      text: "Figure 2: Caption",
+    });
+    expect(values.get(40)).toEqual({ type: "fixed", text: "3" });
+  });
+
+  test("evaluates a clock or locked field once, to be painted as measured", () => {
+    const blocks: FlowBlock[] = [
+      para("p", [
+        field(10, 'DATE \\@ "yyyy-MM-dd"'),
+        { ...field(20, "PAGE"), fldLock: true, fallback: "7" },
+      ]),
+    ];
+
+    const values = buildHeaderFooterFieldValues(blocks, 9, NEW_YEAR_2026);
+
+    expect(values.get(10)).toEqual({ type: "fixed", text: "2026-01-01" });
+    expect(values.get(20)).toEqual({ type: "fixed", text: "7" });
   });
 
   test("reserves formatted PAGE fields at a wider display value", () => {
@@ -325,8 +342,8 @@ describe("buildHeaderFooterFieldValues", () => {
 
     const values = buildHeaderFooterFieldValues(blocks, 9, NEW_YEAR_2026);
 
-    expect(values.get(10)).toBe("VIII");
-    expect(values.get(20)).toBe("9");
+    expect(values.get(10)).toEqual({ type: "perPage", measureText: "VIII" });
+    expect(values.get(20)).toEqual({ type: "perPage", measureText: "9" });
   });
 
   test("measures SECTIONPAGES against section page counts", () => {
@@ -344,7 +361,7 @@ describe("buildHeaderFooterFieldValues", () => {
       ]),
     });
 
-    expect(values.get(10)).toBe("8");
-    expect(values.get(20)).toBe("VIII");
+    expect(values.get(10)).toEqual({ type: "perPage", measureText: "8" });
+    expect(values.get(20)).toEqual({ type: "perPage", measureText: "VIII" });
   });
 });

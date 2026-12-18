@@ -97,6 +97,7 @@ const storyContent = (id: string, text: string): HeaderFooterContent => {
   const measures = measureBlocks(blocks, CONTENT_WIDTH);
   const measure = measures.at(0);
   return {
+    fieldValues: new Map(),
     blocks,
     measures,
     height: measure?.kind === "paragraph" ? measure.totalHeight : 0,
@@ -124,11 +125,7 @@ const storyBlocks = (blocks: FlowBlock[]): HeaderFooterContent => {
         measure satisfies never;
     }
   }
-  return {
-    blocks,
-    measures,
-    height,
-  };
+  return { fieldValues: new Map(), blocks, measures, height };
 };
 
 const footnoteContent = (id: number, text: string): FootnoteContent => {

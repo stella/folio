@@ -125,14 +125,20 @@ const storyMeasures = {
       { type: "header", hdrFtrType: "default", content },
       CONTENT_WIDTH,
       { ...metrics, section: "header" },
-      { measureBlocks, styles },
+      {
+        measureBlocks: (blocks, width) => measureBlocks(blocks, width),
+        styles,
+      },
     ),
   footer: (content: Paragraph[]) =>
     convertHeaderFooterToContent(
       { type: "footer", hdrFtrType: "default", content },
       CONTENT_WIDTH,
       { ...metrics, section: "footer" },
-      { measureBlocks, styles },
+      {
+        measureBlocks: (blocks, width) => measureBlocks(blocks, width),
+        styles,
+      },
     ),
 };
 

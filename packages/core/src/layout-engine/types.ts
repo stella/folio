@@ -1877,6 +1877,19 @@ export const footnoteSeparatorBandOf = (page: {
 export const FOOTNOTE_FALLBACK_LINE_HEIGHT = 13;
 
 /**
+ * A header or footer field's text. A story is measured once and painted on
+ * every page: a `fixed` field paints exactly the text it was measured at; a
+ * `perPage` field (page numbers, page formulas, running style references)
+ * paints its own page's value and is measured at the widest one.
+ */
+export type StoryFieldText =
+  | { readonly type: "fixed"; readonly text: string }
+  | { readonly type: "perPage"; readonly measureText: string };
+
+/** Field run `pmStart` -> its text in one header or footer story. */
+export type StoryFieldValues = ReadonlyMap<number, StoryFieldText>;
+
+/**
  * Header / footer content prepared by the bridge for the painter. Lives here
  * because both layers reference the shape; the painter must not import it from
  * the bridge and the bridge must not import it from the painter.
@@ -1913,6 +1926,11 @@ export type HeaderFooterContent = {
    * painter to re-render shells.
    */
   textSig?: string;
+  /**
+   * The story's fields as they were measured: a painter paints a `fixed` one
+   * exactly as given and evaluates only a `perPage` one for its page.
+   */
+  fieldValues: StoryFieldValues;
 };
 
 /**

@@ -49,6 +49,7 @@ import type { MeasureBlocksFn } from "../layout-bridge/convert/footnoteLayout";
 import { bodyMarginsClearHeaderFooter } from "../layout-bridge/convert/headerFooterBodyClearance";
 import type {
   ConvertHeaderFooterOptions,
+  HeaderFooterMeasureBlocksFn,
   HeaderFooterMetrics,
 } from "../layout-bridge/convert/headerFooterLayout";
 import { remapMarkupViewBlocks } from "../layout-bridge/convert/markupViewFlow";
@@ -629,20 +630,14 @@ function runLayoutPipelineMeasured<THfPMs>(
       pageCount: number,
       fieldInputs?: HeaderFooterFieldInputs,
     ) => {
-      const hfMeasureBlocks: MeasureBlocksFn = (hfBlocks, hfWidth) =>
-        measureBlocks(
-          hfBlocks,
-          hfWidth,
-          undefined,
-          undefined,
-          buildHeaderFooterFieldValues(
-            hfBlocks,
-            pageCount,
-            fieldClock,
-            fieldInputs,
-          ),
-          { allowEndTabOverflow: true },
-        );
+      const hfMeasureBlocks: HeaderFooterMeasureBlocksFn = (
+        hfBlocks,
+        hfWidth,
+        fieldText,
+      ) =>
+        measureBlocks(hfBlocks, hfWidth, undefined, undefined, fieldText, {
+          allowEndTabOverflow: true,
+        });
       return {
         ...resolvedDocumentSettings.storyFlowOptions,
         markupView,
@@ -661,6 +656,13 @@ function runLayoutPipelineMeasured<THfPMs>(
         ...(flowOpts.documentFontFacts === undefined
           ? {}
           : { documentFontFacts: flowOpts.documentFontFacts }),
+        resolveFields: (hfBlocks: readonly FlowBlock[]) =>
+          buildHeaderFooterFieldValues(
+            hfBlocks,
+            pageCount,
+            fieldClock,
+            fieldInputs,
+          ),
         measureBlocks: hfMeasureBlocks,
       };
     };

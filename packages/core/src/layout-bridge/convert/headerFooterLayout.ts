@@ -21,6 +21,7 @@
 import type { Node as PMNode } from "prosemirror-model";
 
 import { cloneParagraphWithPropertySource } from "../../docx/paragraphPropertySource";
+import { storyFieldMeasureText } from "../../fields/resolveFieldValues";
 import {
   headerFooterHoldsSpacing,
   type HeaderFooterLayoutInfo,
@@ -42,6 +43,7 @@ import type {
   PageMargins,
   ParagraphBlock,
   Run,
+  StoryFieldValues,
   TableBlock,
 } from "../../layout-engine/types";
 import {
@@ -64,7 +66,6 @@ import type {
 import type { DeepReadonly } from "../../types/documentModel";
 import { emuToPixels } from "../../utils/units";
 import { ALT_CHUNK_CONTENT } from "./flowConversionShared";
-import type { MeasureBlocksFn } from "./footnoteLayout";
 import { limitHeaderFooterStory } from "./headerFooterStoryLimit";
 import { remapMarkupViewBlocks } from "./markupViewFlow";
 import { toFlowBlocks } from "./toFlowBlocks";
@@ -651,6 +652,19 @@ export function calculateHeaderFooterBodyTopClearance(
 // 4. HeaderFooter -> HeaderFooterContent (the public entry point)
 // =============================================================================
 
+/**
+ * Measures a header or footer story. `fieldText` maps a field run's `pmStart`
+ * to the text it is measured at; a field it does not name is measured at its
+ * cached result.
+ */
+export type HeaderFooterMeasureBlocksFn = (
+  blocks: FlowBlock[],
+  contentWidth: number,
+  fieldText: ReadonlyMap<number, string>,
+) => Measure[];
+
+const NO_FIELDS: StoryFieldValues = new Map();
+
 export type ConvertHeaderFooterOptions = {
   /** Review projection applied before header/footer measurement. Defaults to All Markup. */
   markupView?: DisplayMode;
@@ -665,7 +679,14 @@ export type ConvertHeaderFooterOptions = {
   embeddedFontFamilyMap?: ReadonlyMap<string, string>;
   documentFontFacts?: ToFlowBlocksOptions["documentFontFacts"];
   mathPresentation?: ToFlowBlocksOptions["mathPresentation"];
-  measureBlocks: MeasureBlocksFn;
+  /** Measures the story's blocks, its fields at the text `resolveFields` gave. */
+  measureBlocks: HeaderFooterMeasureBlocksFn;
+  /**
+   * Evaluates the story's fields once. Their text is measured and carried on
+   * the content for the painter; without it, every field keeps its cached
+   * result.
+   */
+  resolveFields?: (blocks: readonly FlowBlock[]) => StoryFieldValues;
   /** Document-wide `w:defaultTabStop` in twips — forwarded to toFlowBlocks. */
   defaultTabStopTwips?: number;
   lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
@@ -925,7 +946,10 @@ function finalizeHeaderFooterContent(
   authoredBlocks: FlowBlock[],
   contentWidth: number,
   metrics: HeaderFooterMetrics,
-  options: { measureBlocks: MeasureBlocksFn; rId?: string },
+  options: Pick<
+    ConvertHeaderFooterOptions,
+    "measureBlocks" | "resolveFields" | "rId"
+  >,
 ): HeaderFooterContent | undefined {
   if (authoredBlocks.length === 0) {
     return undefined;
@@ -938,9 +962,14 @@ function finalizeHeaderFooterContent(
     blocks,
     metrics.section,
   );
+  const fieldValues = options.resolveFields?.(blocksForMeasure) ?? NO_FIELDS;
   const measuredBlocks = collapseStoryParagraphSpacing({
     blocks: blocksForMeasure,
-    measures: options.measureBlocks(blocksForMeasure, contentWidth),
+    measures: options.measureBlocks(
+      blocksForMeasure,
+      contentWidth,
+      storyFieldMeasureText(fieldValues),
+    ),
     flowHeightOf: getHeaderFooterFlowMeasureHeight,
   });
   const limited = limitHeaderFooterStory({
@@ -995,6 +1024,7 @@ function finalizeHeaderFooterContent(
     marginPushBottom,
     ...(bodyTopClearance !== undefined ? { bodyTopClearance } : {}),
     textSig: computeHeaderFooterTextSig(storyBlocks, measures),
+    fieldValues,
     ...(options.rId ? { rId: options.rId } : {}),
   };
 }

@@ -102,7 +102,12 @@ describe("header/footer inline picture paper clipping", () => {
       },
       {
         document: fakeDocument,
-        headerContent: { blocks: [block], measures: [measure], height: 30 },
+        headerContent: {
+          fieldValues: new Map(),
+          blocks: [block],
+          measures: [measure],
+          height: 30,
+        },
       },
     ) as unknown as FakeElement;
     const header = findByClass(pageElement, "layout-page-header");
@@ -326,6 +331,7 @@ function headerFooterTextContent(text: string): HeaderFooterContent {
     blocks: [block],
     measures: [measure],
     height: 12,
+    fieldValues: new Map(),
   };
 }
 
@@ -748,6 +754,7 @@ describe("header and footer rendering", () => {
         totalHeight: 20,
       };
       const content: HeaderFooterContent = {
+        fieldValues: new Map(),
         blocks: [block],
         measures: [measure],
         height: 20,
@@ -772,6 +779,7 @@ describe("header and footer rendering", () => {
 
   test("keeps horizontal paragraph rule endpoints visible outside the text band", () => {
     const content: HeaderFooterContent = {
+      fieldValues: new Map(),
       blocks: [
         {
           kind: "paragraph",
@@ -956,6 +964,7 @@ describe("header and footer rendering", () => {
       {
         document: fakeDocument,
         headerContent: {
+          fieldValues: new Map(),
           blocks: [textBoxBlock, afterBlock],
           measures: [
             textBoxMeasure(textBoxBlock.width, textBoxBlock.height),
@@ -1010,6 +1019,7 @@ describe("header and footer rendering", () => {
       {
         document: fakeDocument,
         footerContent: {
+          fieldValues: new Map(),
           rId: "rIdFooter",
           blocks: [textBoxBlock],
           measures: [textBoxMeasure(textBoxBlock.width, textBoxBlock.height)],
@@ -1063,6 +1073,7 @@ describe("header and footer rendering", () => {
       {
         document: fakeDocument,
         headerContent: {
+          fieldValues: new Map(),
           blocks: [hostBlock, textBoxBlock],
           measures: [
             { kind: "paragraph", lines: [], totalHeight: 12 },
@@ -1116,6 +1127,7 @@ describe("header and footer rendering", () => {
       {
         document: fakeDocument,
         headerContent: {
+          fieldValues: new Map(),
           blocks: [hostBlock, textBoxBlock],
           measures: [
             { kind: "paragraph", lines: [], totalHeight: 12 },
@@ -1153,6 +1165,7 @@ describe("header and footer rendering", () => {
       {
         document: fakeDocument,
         headerContent: {
+          fieldValues: new Map(),
           blocks: [para("h")],
           measures: [measure],
           height: 30,
@@ -1180,6 +1193,7 @@ describe("header and footer rendering", () => {
         {
           document: fakeDocument,
           footerContent: {
+            fieldValues: new Map(),
             blocks: [para("f")],
             measures: [measure],
             height: 30,
@@ -1218,6 +1232,7 @@ describe("header and footer rendering", () => {
       {
         document: fakeDocument,
         headerContent: {
+          fieldValues: new Map(),
           blocks: [
             {
               kind: "paragraph",
@@ -1269,6 +1284,7 @@ describe("header and footer rendering", () => {
       {
         document: fakeDocument,
         footerContent: {
+          fieldValues: new Map(),
           rId: "rIdFooter",
           blocks: [footerImageBlock],
           measures: [{ kind: "paragraph", lines: [], totalHeight: 0 }],
@@ -1317,6 +1333,7 @@ describe("header and footer rendering", () => {
       blocks: [block],
       measures: [{ kind: "paragraph" as const, lines: [], totalHeight: 12 }],
       height: 12,
+      fieldValues: new Map(),
     });
 
     const pageElement = renderPage(

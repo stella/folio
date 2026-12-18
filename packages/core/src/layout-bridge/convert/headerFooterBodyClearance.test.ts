@@ -18,6 +18,7 @@ const MARGINS: PageMargins = {
 };
 
 const story = (height: number): HeaderFooterContent => ({
+  fieldValues: new Map(),
   blocks: [],
   measures: [],
   height,

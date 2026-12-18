@@ -250,10 +250,19 @@ const runFontStyle = (run: PaintableRun | TabRun): FontStyle =>
     : buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 
 /**
- * Resolve fields whose inputs are available in the layout. Clock-dependent
- * fields and other unresolved instructions keep their cached results.
+ * A field's painted text. A header or footer field its layout evaluated paints
+ * the text it was measured at; page numbers, page formulas and running style
+ * references are resolved for the page; anything else keeps its cached result,
+ * which is also what it was measured at.
  */
 const resolveFieldText = (run: FieldRun, context: BuildContext): string => {
+  const measured =
+    run.pmStart === undefined
+      ? undefined
+      : context.storyFields?.get(run.pmStart);
+  if (measured?.type === "fixed") {
+    return measured.text;
+  }
   if (run.formula !== undefined) {
     return (
       evaluateFieldFormula(run.formula, {
