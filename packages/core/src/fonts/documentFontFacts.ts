@@ -29,27 +29,33 @@ class OwnedDocumentFontFacts {
   }
 }
 
+const BASIC_LATIN = 1;
 const LATIN_EXTENDED_A = 1 << 2;
+const REQUIRED_LATIN_RANGES = BASIC_LATIN | LATIN_EXTENDED_A;
+const ANSI_CHARSET = "00";
 
 // ANSI charset alone also occurs on fonts intended for non-Latin scripts.
 // Carry only the supported PANOSE Latin Text styles with corroborating
 // OS/2 Unicode coverage into the paragraph cache identity.
 const latinStyleOf = (font: FontInfo): DocumentFontInfo["latinStyle"] => {
-  const ranges = font.sig?.usb0;
-  const panose = font.panose1;
+  if (font.pitch !== "variable" || font.charset?.val?.trim() !== ANSI_CHARSET)
+    return undefined;
+  const ranges = font.sig?.usb0?.trim();
+  const panose = font.panose1?.trim();
   if (
     !ranges ||
     !/^[0-9a-f]{8}$/iu.test(ranges) ||
-    !(Number.parseInt(ranges, 16) & LATIN_EXTENDED_A) ||
+    (Number.parseInt(ranges, 16) & REQUIRED_LATIN_RANGES) !==
+      REQUIRED_LATIN_RANGES ||
     !panose ||
     !/^02[0-9a-f]{18}$/iu.test(panose)
   )
     return undefined;
   switch (panose.slice(2, 4).toUpperCase()) {
     case "0B":
-      return "normal-sans";
+      return font.family === "swiss" ? "normal-sans" : undefined;
     case "05":
-      return "obtuse-square-cove";
+      return font.family === "roman" ? "obtuse-square-cove" : undefined;
     default:
       return undefined;
   }

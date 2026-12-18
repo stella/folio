@@ -982,29 +982,21 @@ const serifHangulStandIn = (
   return FONT_MAPPINGS["바탕"];
 };
 
-/** `w:charset` code page for ANSI Latin. */
-const ANSI_CHARSET = "00";
-
-// Use the same fallback for the face and its line metrics. Ambiguous
-// classifications retain the generic stack.
 const ansiVariableStandIn = (
   fontName: string,
   documentFontFacts: DocumentFontFacts | undefined,
 ): FontMapping | undefined => {
-  const font = documentFontInfoOf(fontName, documentFontFacts);
-  if (
-    font?.pitch !== "variable" ||
-    font.charset?.val?.trim().toLowerCase() !== ANSI_CHARSET
-  ) {
-    return undefined;
+  const style = documentFontInfoOf(fontName, documentFontFacts)?.latinStyle;
+  switch (style) {
+    case "normal-sans":
+      return FONT_MAPPINGS.calibri;
+    case "obtuse-square-cove":
+      return FONT_MAPPINGS.cambria;
+    case undefined:
+      return undefined;
+    default:
+      return style satisfies never;
   }
-  if (font.family === "swiss" && font.latinStyle === "normal-sans") {
-    return FONT_MAPPINGS.calibri;
-  }
-  if (font.family === "roman" && font.latinStyle === "obtuse-square-cove") {
-    return FONT_MAPPINGS.cambria;
-  }
-  return undefined;
 };
 
 /**

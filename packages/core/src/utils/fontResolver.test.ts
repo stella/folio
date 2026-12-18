@@ -297,11 +297,26 @@ describe("fontResolver — alternate families", () => {
   test("keeps ambiguous classifications out of the classified font cache", () => {
     const name = latinFace.name;
     const classified = buildDocumentFontFacts({ fonts: [latinFace] });
+    expect(
+      getResolvedData(name, { documentFontFacts: classified }).cssFallback,
+    ).toContain("Carlito");
+    const fixed = { ...latinFace, pitch: "fixed" } as const;
+    expect(
+      documentFontFactsCacheIdentity(
+        buildDocumentFontFacts({ fonts: [fixed] }),
+      ),
+    ).toBe(
+      documentFontFactsCacheIdentity(
+        buildDocumentFontFacts({ fonts: [{ ...fixed, sig: {} }] }),
+      ),
+    );
     for (const changes of [
       { pitch: "fixed" },
       { charset: { val: "cc" } },
       { family: "roman" },
       { sig: { usb0: "00008003" } },
+      { sig: { usb0: "00000004" } },
+      { panose1: "02050604020202020204" },
       { sig: { usb0: "7invalid" } },
       { panose1: "020b" },
       { panose1: "00000000000000000000" },
@@ -309,6 +324,9 @@ describe("fontResolver — alternate families", () => {
       const documentFontFacts = buildDocumentFontFacts({
         fonts: [{ ...latinFace, ...changes }],
       });
+      expect(
+        getResolvedData(name, { documentFontFacts }).cssFallback,
+      ).not.toContain("Carlito");
       expect(documentFontFactsCacheIdentity(documentFontFacts)).not.toBe(
         documentFontFactsCacheIdentity(classified),
       );
