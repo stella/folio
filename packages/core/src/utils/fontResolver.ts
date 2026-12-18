@@ -982,6 +982,23 @@ const serifHangulStandIn = (
   return FONT_MAPPINGS["바탕"];
 };
 
+const ansiVariableStandIn = (
+  fontName: string,
+  documentFontFacts: DocumentFontFacts | undefined,
+): FontMapping | undefined => {
+  const style = documentFontInfoOf(fontName, documentFontFacts)?.latinStyle;
+  switch (style) {
+    case "normal-sans":
+      return FONT_MAPPINGS["calibri"];
+    case "obtuse-square-cove":
+      return FONT_MAPPINGS["cambria"];
+    case undefined:
+      return undefined;
+    default:
+      return style satisfies never;
+  }
+};
+
 /**
  * Romanized CJK font spellings → the native key already present in
  * FONT_MAPPINGS (port of eigenpal/docx-editor#957). Word writes either the
@@ -1142,6 +1159,33 @@ type FontResolutionOptions = {
   script?: string | undefined;
 };
 
+type StandInResolutionParams = {
+  docxFontName: string;
+  leadFamily: string;
+  standIn: FontMapping;
+  googleFont: string | null;
+  script: string | undefined;
+};
+
+const resolveStandInFont = ({
+  docxFontName,
+  leadFamily,
+  standIn,
+  googleFont,
+  script,
+}: StandInResolutionParams): ResolvedFont => ({
+  googleFont,
+  cssFallback: withArabicFallback(
+    dedupeFontFamilies([leadFamily, ...standIn.fallbackStack])
+      .map(quoteFontName)
+      .join(", "),
+    script,
+  ),
+  originalFont: docxFontName,
+  hasGoogleEquivalent: googleFont !== null,
+  singleLineRatio: standIn.singleLineRatio,
+});
+
 /** Resolve against the calling editor's immutable embedded-font lookup. */
 export function resolveFontFamily(
   docxFontName: string,
@@ -1245,21 +1289,26 @@ export function resolveFontFamily(
 
   const serifHangul = serifHangulStandIn(docxFontName, documentFontFacts);
   if (serifHangul !== undefined) {
-    return {
+    return resolveStandInFont({
+      docxFontName,
+      leadFamily: scopedFamily ?? docxFontName,
+      standIn: serifHangul,
       googleFont: googleFontsEnabled ? serifHangul.googleFont : null,
-      cssFallback: withArabicFallback(
-        dedupeFontFamilies([
-          scopedFamily ?? docxFontName,
-          ...serifHangul.fallbackStack,
-        ])
-          .map(quoteFontName)
-          .join(", "),
+      script,
+    });
+  }
+
+  if (scopedFamily === null) {
+    const ansiVariable = ansiVariableStandIn(docxFontName, documentFontFacts);
+    if (ansiVariable !== undefined) {
+      return resolveStandInFont({
+        docxFontName,
+        leadFamily: docxFontName,
+        standIn: ansiVariable,
+        googleFont: null,
         script,
-      ),
-      originalFont: docxFontName,
-      hasGoogleEquivalent: googleFontsEnabled,
-      singleLineRatio: serifHangul.singleLineRatio,
-    };
+      });
+    }
   }
 
   const category = categoryFromDocumentFacts(docxFontName, documentFontFacts);
