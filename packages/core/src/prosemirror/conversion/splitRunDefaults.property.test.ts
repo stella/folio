@@ -59,7 +59,7 @@ const tokens = (doc: PMNode) => {
     for (const text of node.text ?? "") {
       result.push({
         text,
-        ref: ref ? { id: ref.attrs.id, kind: ref.attrs.noteType } : null,
+        ref: ref ? { id: ref.attrs["id"], kind: ref.attrs["noteType"] } : null,
         bold: node.marks.some((mark) => mark.type.name === "bold"),
         italic: node.marks.some((mark) => mark.type.name === "italic"),
       });
@@ -171,7 +171,7 @@ test("split paragraphs retain authored run defaults through typed and pasted con
         );
         expect(view.pressKey("Enter")).toBe(true);
         expect(
-          view.state.selection.$from.parent.attrs._originalFormatting,
+          view.state.selection.$from.parent.attrs["_originalFormatting"],
         ).toMatchObject({
           runProperties,
           ...paragraphProperties,

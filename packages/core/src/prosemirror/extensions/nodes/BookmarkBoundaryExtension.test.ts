@@ -27,7 +27,8 @@ class FakeHTMLElement {
 }
 
 const parseBookmarkBoundary = (attrs: Readonly<Record<string, string>>) => {
-  const getAttrs = schema.nodes.bookmarkBoundary.spec.parseDOM?.at(0)?.getAttrs;
+  const getAttrs =
+    schema.nodes["bookmarkBoundary"].spec.parseDOM?.at(0)?.getAttrs;
   if (!getAttrs) {
     throw new Error(
       "BookmarkBoundaryExtension must define parseDOM[0].getAttrs",

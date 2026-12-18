@@ -95,7 +95,7 @@ const schema = new Schema({
         plainText: { default: "" },
       },
     },
-    bookmarkBoundary: editorSchema.nodes.bookmarkBoundary.spec,
+    bookmarkBoundary: editorSchema.nodes["bookmarkBoundary"].spec,
     table: {
       content: "tableRow+",
       group: "block",

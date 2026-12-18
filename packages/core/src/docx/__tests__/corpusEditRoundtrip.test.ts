@@ -242,7 +242,7 @@ describe("corpus edit/save/reopen", () => {
         panic("parser must retain the imported package");
       const originalPm = toProseDoc(parsed);
       const marker = `${EDIT_MARKER_PREFIX}${filename}`;
-      const markerParagraph = originalPm.type.schema.nodes.paragraph.create(
+      const markerParagraph = originalPm.type.schema.nodes["paragraph"].create(
         null,
         originalPm.type.schema.text(marker),
       );

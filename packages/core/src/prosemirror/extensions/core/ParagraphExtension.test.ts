@@ -35,7 +35,7 @@ class FakeParagraphElement {
 }
 
 const parseParagraphDomAttrs = (dataset: Record<string, string>) => {
-  const getAttrs = schema.nodes.paragraph.spec.parseDOM?.at(0)?.getAttrs;
+  const getAttrs = schema.nodes["paragraph"].spec.parseDOM?.at(0)?.getAttrs;
   if (!getAttrs) {
     panic("ParagraphExtension must define parseDOM[0].getAttrs");
   }
@@ -72,7 +72,7 @@ describe("ParagraphExtension", () => {
     "omits absent optional paragraph attribute %s from serialized state",
     (attribute) => {
       expect(
-        schema.nodes.paragraph.spec.attrs?.[attribute]?.default,
+        schema.nodes["paragraph"].spec.attrs?.[attribute]?.default,
       ).toBeUndefined();
       expect(JSON.stringify(schema.node("paragraph").toJSON())).not.toContain(
         `"${attribute}"`,

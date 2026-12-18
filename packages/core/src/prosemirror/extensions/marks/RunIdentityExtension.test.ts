@@ -4,7 +4,7 @@ import { readRunIdentityMarkAttrs } from "../../attrs";
 import { schema } from "../../schema";
 
 const parseRunIdentity = (rawId: string | undefined) => {
-  const getAttrs = schema.marks.runIdentity.spec.parseDOM?.at(0)?.getAttrs;
+  const getAttrs = schema.marks["runIdentity"].spec.parseDOM?.at(0)?.getAttrs;
   if (!getAttrs) {
     throw new Error("RunIdentityExtension must define parseDOM[0].getAttrs");
   }
@@ -38,7 +38,7 @@ describe("run identity", () => {
   });
 
   test("does not synthesize identity zero when an ID is omitted", () => {
-    const mark = schema.marks.runIdentity.create();
+    const mark = schema.marks["runIdentity"].create();
     const result = readRunIdentityMarkAttrs(mark);
 
     expect(mark.attrs["id"]).not.toBe(0);
@@ -49,7 +49,7 @@ describe("run identity", () => {
     "rejects non-safe model identity %p",
     (id) => {
       const result = readRunIdentityMarkAttrs(
-        schema.marks.runIdentity.create({ id }),
+        schema.marks["runIdentity"].create({ id }),
       );
 
       expect(result.ok).toBe(false);
@@ -63,7 +63,7 @@ describe("run identity", () => {
 
   test("refuses a remainder entry that is not a resolved name and a string value", () => {
     const result = readRunIdentityMarkAttrs(
-      schema.marks.runIdentity.create({
+      schema.marks["runIdentity"].create({
         id: 1,
         preservedAttributes: [{ name: "rsidR", value: 7 }],
       }),
@@ -79,7 +79,7 @@ describe("run identity", () => {
 
   test("refuses a sink child with no ordinal to put it back at", () => {
     const result = readRunIdentityMarkAttrs(
-      schema.marks.runIdentity.create({
+      schema.marks["runIdentity"].create({
         id: 1,
         preserved: { children: [{ xml: "<w:u/>" }] },
       }),
@@ -94,11 +94,11 @@ describe("run identity", () => {
   });
 
   test("the DOM carries the id and nothing else", () => {
-    const mark = schema.marks.runIdentity.create({
+    const mark = schema.marks["runIdentity"].create({
       id: 4,
       preservedAttributes: [{ name: "rsidR", value: "00ABCDEF" }],
     });
-    const spec = schema.marks.runIdentity.spec.toDOM?.(mark, false);
+    const spec = schema.marks["runIdentity"].spec.toDOM?.(mark, false);
 
     expect(spec).toEqual(["span", { "data-docx-run-identity": "4" }, 0]);
   });

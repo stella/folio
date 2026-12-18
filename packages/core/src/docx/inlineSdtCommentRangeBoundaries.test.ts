@@ -279,7 +279,7 @@ describe("comment range boundaries in inline content controls", () => {
     const source = documentWithCommentParagraph(
       commentParagraph(`<w:r><w:t>before</w:t></w:r>`),
     );
-    const comment = schema.marks.comment.create({ commentId: 9 });
+    const comment = schema.marks["comment"].create({ commentId: 9 });
     const editor = schema.node("doc", null, [
       schema.node("paragraph", null, [
         schema.text("before", [comment]),

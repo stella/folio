@@ -10,7 +10,7 @@ const isStringRecord = (value: unknown): value is Record<string, string> =>
 
 describe("ImageExtension border serialization", () => {
   test("serializes and parses borderStyle without using borderKind", () => {
-    const image = schema.nodes.image.create({
+    const image = schema.nodes["image"].create({
       src: "data:image/png;base64,",
       width: 100,
       height: 80,
@@ -19,7 +19,7 @@ describe("ImageExtension border serialization", () => {
       borderStyle: "dashed",
     });
 
-    const output = schema.nodes.image.spec.toDOM?.(image);
+    const output = schema.nodes["image"].spec.toDOM?.(image);
     expect(Array.isArray(output)).toBe(true);
     if (!Array.isArray(output)) {
       return;
@@ -37,7 +37,7 @@ describe("ImageExtension border serialization", () => {
     expect(domAttrs["data-border-kind"]).toBeUndefined();
     expect(domAttrs["style"]).toContain("border: 2px dashed currentColor");
 
-    const parseRule = schema.nodes.image.spec.parseDOM?.at(0);
+    const parseRule = schema.nodes["image"].spec.parseDOM?.at(0);
     expect(typeof parseRule?.getAttrs).toBe("function");
     if (typeof parseRule?.getAttrs !== "function") {
       return;

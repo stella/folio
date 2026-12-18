@@ -6,7 +6,7 @@ import { toFlowBlocks } from "./toFlowBlocks";
 
 describe("image border conversion", () => {
   test("carries image border attrs into inline layout runs", () => {
-    const image = schema.nodes.image.create({
+    const image = schema.nodes["image"].create({
       src: "data:image/png;base64,",
       width: 100,
       height: 80,

@@ -35,9 +35,9 @@ test.each(["accept", "reject"] as const)(
           ? [schema.text("Unchanged.")]
           : [
               schema.text("Unchanged.", [
-                schema.marks.comment.create({ commentId }),
+                schema.marks["comment"].create({ commentId }),
               ]),
-              schema.nodes.commentReference.create({ commentId }),
+              schema.nodes["commentReference"].create({ commentId }),
             ];
       const doc = schema.node("doc", null, [
         schema.node("paragraph", null, content),
