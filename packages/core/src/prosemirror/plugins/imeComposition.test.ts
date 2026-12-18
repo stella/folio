@@ -13,6 +13,7 @@
  * `appendTransaction` runs exactly as it would in the browser).
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { Schema } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
@@ -90,7 +91,13 @@ function deletionText(state: EditorState): string[] {
   return out;
 }
 
-type DomEvents = Record<string, (view: unknown, event?: unknown) => boolean>;
+type DomEventHandler = (view: unknown, event?: unknown) => boolean;
+
+/** The composition handlers the plugin registers; a missing one fails the test. */
+type DomEvents = {
+  compositionstart: DomEventHandler;
+  compositionend: DomEventHandler;
+};
 
 /** Build an active suggestion-mode editor with the cursor at the end of `text`. */
 function setup(text: string): {
@@ -116,7 +123,7 @@ function setup(text: string): {
   );
   // SAFETY: handleDOMEvents and handleTextInput are present on this plugin.
   const props = plugin.props as {
-    handleDOMEvents: DomEvents;
+    handleDOMEvents: Partial<Record<keyof DomEvents, DomEventHandler>>;
     handleKeyDown: (v: unknown, event: unknown) => boolean;
     handleTextInput: (
       v: unknown,
@@ -127,7 +134,14 @@ function setup(text: string): {
   };
   return {
     view,
-    domEvents: props.handleDOMEvents,
+    domEvents: {
+      compositionstart:
+        props.handleDOMEvents.compositionstart ??
+        panic("The plugin handles compositionstart."),
+      compositionend:
+        props.handleDOMEvents.compositionend ??
+        panic("The plugin handles compositionend."),
+    },
     handleKeyDown: props.handleKeyDown,
     handleTextInput: props.handleTextInput,
   };
@@ -137,7 +151,7 @@ describe("SuggestionMode IME composition", () => {
   test("composed text is NOT marked while a composition is in flight", () => {
     const { view, domEvents } = setup("Hello");
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     // PM commits composed text as a plain (non-suggestion) transaction.
     view.dispatch(view.state.tr.insertText("日本語", 6, 6));
 
@@ -151,9 +165,9 @@ describe("SuggestionMode IME composition", () => {
   test("compositionend marks the committed range as a tracked insertion", async () => {
     const { view, domEvents } = setup("Hello");
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     view.dispatch(view.state.tr.insertText("日本語", 6, 6));
-    domEvents["compositionend"](view);
+    domEvents.compositionend(view);
     // Marking is deferred one microtask so it lands after the composition settles.
     await Promise.resolve();
     await Promise.resolve();
@@ -172,13 +186,13 @@ describe("SuggestionMode IME composition", () => {
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)),
     );
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     view.dispatch(view.state.tr.insertText("日本語", 1, 1));
     // Removing the composing text reads back as the text around it, with the
     // caret at that text's end.
     const removed = view.state.tr.delete(1, 4);
     view.dispatch(removed.setSelection(TextSelection.create(removed.doc, 6)));
-    domEvents["compositionend"](view);
+    domEvents.compositionend(view);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -192,10 +206,10 @@ describe("SuggestionMode IME composition", () => {
     handleTextInput(view, 6, 6, "abc");
     expect(insertionText(view.state)).toEqual(["abc"]);
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     // Reading the removal back replaces the tracked text with an unmarked copy.
     view.dispatch(view.state.tr.insertText("abc", 6, 9).removeMark(6, 9));
-    domEvents["compositionend"](view);
+    domEvents.compositionend(view);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -206,12 +220,12 @@ describe("SuggestionMode IME composition", () => {
   test("another writer's deletion during a composition leaves the composed text tracked", async () => {
     const { view, domEvents } = setup("Hello");
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     view.dispatch(
       view.state.tr.delete(1, 4).setMeta("y-sync$", { isChangeOrigin: true }),
     );
     view.dispatch(view.state.tr.insertText("日本語", 3, 3));
-    domEvents["compositionend"](view);
+    domEvents.compositionend(view);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -225,8 +239,8 @@ describe("SuggestionMode IME composition", () => {
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 3)),
     );
 
-    domEvents["compositionstart"](view);
-    domEvents["compositionend"](view);
+    domEvents.compositionstart(view);
+    domEvents.compositionend(view);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -242,13 +256,13 @@ describe("SuggestionMode IME composition", () => {
       author: "Other",
     });
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     view.dispatch(
       view.state.tr
         .addMark(1, 3, mark)
         .setMeta("y-sync$", { isChangeOrigin: true }),
     );
-    domEvents["compositionend"](view);
+    domEvents.compositionend(view);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -259,13 +273,13 @@ describe("SuggestionMode IME composition", () => {
     const { view, domEvents, handleTextInput } = setup("Hello");
     handleTextInput(view, 6, 6, "abc");
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     view.dispatch(
       view.state.tr.setMeta("addToHistory", false).insertText("!", 1, 1),
     );
     view.dispatch(view.state.tr.delete(1, 2).setMeta("addToHistory", false));
     view.dispatch(view.state.tr.insertText("abc", 6, 9).removeMark(6, 9));
-    domEvents["compositionend"](view);
+    domEvents.compositionend(view);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -279,11 +293,11 @@ describe("SuggestionMode IME composition", () => {
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)),
     );
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     const typed = view.state.tr.insertText("日本語", 1, 1);
     // The caret does not bound the composition: it can land past existing text.
     view.dispatch(typed.setSelection(TextSelection.create(typed.doc, 9)));
-    domEvents["compositionend"](view);
+    domEvents.compositionend(view);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -294,7 +308,7 @@ describe("SuggestionMode IME composition", () => {
   test("a Backspace read from a composition's own removal is not a tracked deletion", () => {
     const { view, domEvents, handleKeyDown } = setup("Hello");
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     view.dispatch(view.state.tr.insertText("日本語", 6, 6));
     const handled = handleKeyDown(view, {
       key: "Backspace",
@@ -315,7 +329,7 @@ describe("SuggestionMode IME composition", () => {
     // handler must decline while a composition is in flight.
     const { view, domEvents, handleTextInput } = setup("Hello");
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     const handled = handleTextInput(view, 6, 6, "あ");
 
     expect(handled).toBe(false);
@@ -335,11 +349,11 @@ describe("SuggestionMode IME composition", () => {
   test("composed text is left unmarked if suggestion mode is toggled off before compositionend settles", async () => {
     const { view, domEvents } = setup("Hello");
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     view.dispatch(view.state.tr.insertText("日本語", 6, 6));
     // Toggle suggestion mode OFF before the deferred marking runs.
     view.dispatch(view.state.tr.setMeta(suggestionModeKey, { active: false }));
-    domEvents["compositionend"](view);
+    domEvents.compositionend(view);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -355,15 +369,15 @@ describe("SuggestionMode IME composition", () => {
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 7, 12)),
     );
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     // The editor must leave the composing DOM alone. Chromium can emit another
     // compositionstart during the same IME update; the original range remains
     // the replacement source until compositionend.
     expect(view.state.selection.from).toBe(7);
     expect(view.state.selection.to).toBe(12);
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     view.dispatch(view.state.tr.insertText("世界", 7, 12));
-    domEvents["compositionend"](view);
+    domEvents.compositionend(view);
     await Promise.resolve();
     await Promise.resolve();
 
@@ -378,8 +392,8 @@ describe("SuggestionMode IME composition", () => {
     view.dispatch(
       view.state.tr.setSelection(TextSelection.create(view.state.doc, 7, 12)),
     );
-    domEvents["compositionstart"](view);
-    domEvents["compositionend"](view);
+    domEvents.compositionstart(view);
+    domEvents.compositionend(view);
     // ProseMirror queues this flush after plugin DOM handlers have returned.
     queueMicrotask(() =>
       view.dispatch(view.state.tr.insertText("世界", 7, 12)),
@@ -395,9 +409,9 @@ describe("SuggestionMode IME composition", () => {
   test("the catch-all resumes for non-composition input after composing ends", async () => {
     const { view, domEvents } = setup("Hello");
 
-    domEvents["compositionstart"](view);
+    domEvents.compositionstart(view);
     view.dispatch(view.state.tr.insertText("あ", 6, 6));
-    domEvents["compositionend"](view);
+    domEvents.compositionend(view);
     await Promise.resolve();
     await Promise.resolve();
 
