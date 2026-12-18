@@ -209,7 +209,7 @@ type PaintCellOptions = {
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
   /** The band of this cell's content a line-by-line row cut shows, on the page. */
-  readonly contentBandPx?: { readonly top: number; readonly bottom: number };
+  readonly contentBandPx?: VisibleBand;
   readonly sides: {
     readonly top: boolean;
     readonly bottom: boolean;
@@ -219,6 +219,14 @@ type PaintCellOptions = {
   readonly sideSegments?: readonly TableCellSideSegment[];
   readonly collapsedLeftInsetPx?: number;
   readonly centerSideOnGrid?: boolean;
+};
+
+const intersectVisibleBands = (
+  band: VisibleBand,
+  clip: VisibleBand,
+): VisibleBand => {
+  const top = Math.max(band.top, clip.top);
+  return { top, bottom: Math.max(top, Math.min(band.bottom, clip.bottom)) };
 };
 
 const paintCell = ({
@@ -346,7 +354,8 @@ const paintCell = ({
   // Every direction the painter turns, not the two that were spelled here: a
   // vertical flow this builder paints horizontally is the same report whichever
   // of `ST_TextDirection`'s spellings the cell used.
-  if (cellTextRotationDegrees(cell.textDirection) !== 0) {
+  const hasRotatedCellText = cellTextRotationDegrees(cell.textDirection) !== 0;
+  if (hasRotatedCellText) {
     context.unsupported.report(
       UNSUPPORTED_CONSTRUCT.verticalCellText,
       context.pageIndex,
@@ -359,6 +368,13 @@ const paintCell = ({
   composer.push(primitives);
   primitives.length = 0;
   const contentComposer = contentBandPx ? createPageComposer() : composer;
+  let contentVisibleBand = visibleBand ?? contentBandPx;
+  if (contentVisibleBand && contentBandPx) {
+    contentVisibleBand = intersectVisibleBands(
+      contentVisibleBand,
+      contentBandPx,
+    );
+  }
   paintCellBlocks({
     composer: contentComposer,
     blocks: cell.blocks,
@@ -369,7 +385,8 @@ const paintCell = ({
     inlinePictureViewport: cellPictureViewport,
     context,
     paintTextBox,
-    visibleBand,
+    visibleBand:
+      context.splitRowText === "visible" ? contentVisibleBand : visibleBand,
   });
   if (contentBandPx) {
     composer.push([
@@ -496,6 +513,9 @@ const paintCellBlocks = ({
             measure,
             context,
             inlinePictureViewport,
+            ...(context.splitRowText === "visible" && visibleBand
+              ? { visibleBand }
+              : {}),
             ...(previous?.kind === "paragraph"
               ? {
                   prevParagraph: {
