@@ -649,6 +649,13 @@ const recordEntries = ({
     state.runs.push(run);
     changed = true;
   }
+  // A fingerprint failing now is not fixed, whether or not this run reopens.
+  const seen = new Set(entries.map(({ row }) => row.fingerprint));
+  const fixed = state.fixed.filter((fingerprint) => !seen.has(fingerprint));
+  if (fixed.length !== state.fixed.length) {
+    state.fixed = fixed;
+    changed = true;
+  }
   for (const { cause, row } of entries) {
     if (!state.causes.includes(cause.signature)) {
       state.causes.push(cause.signature);
@@ -1004,14 +1011,12 @@ export const fileClasses = async ({
     const preserved = preservedBodyFields(issue.body);
     const state = previousState ?? emptyState(key);
     const wasQuiet = state.quiet;
-    if (reopen) {
-      // The fix closed every fingerprint listed so far; those failing again
-      // need new evidence, like the new ones.
-      const again = new Set(entries.map(({ row }) => row.fingerprint));
+    // The fix closed every fingerprint listed so far; `recordEntries` takes
+    // back those failing again, which need new evidence like the new ones.
+    if (reopen)
       state.fixed = [
         ...new Set([...state.fixed, ...listedFingerprints(state)]),
-      ].filter((fingerprint) => !again.has(fingerprint));
-    }
+      ];
     let changed = recordEntries({ state, entries, run, context });
     let { note } = preserved;
     if (reopen) {

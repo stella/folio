@@ -6,6 +6,7 @@ import {
   failureRecord,
 } from "../test/consumer-scenarios/support/failure-fingerprints";
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
+import { type Evidence, uncoveredFingerprints } from "./fuzz-closure-check";
 import { failureClass, upgradeClassKey } from "./fuzz-failure-class";
 import { type Context, type Finding, RUN_TRIGGER } from "./fuzz-failure-issues";
 import {
@@ -280,6 +281,45 @@ describe("class issue filing", () => {
     expect(listedFingerprints(state).toSorted()).toEqual(
       fingerprints.toSorted(),
     );
+  });
+
+  test("a fixed fingerprint failing again on the reopened issue needs evidence again", async () => {
+    const [a, b] = [familyCase(0), familyCase(1)];
+    const fake = fakeStore();
+    await report(fake, [a, b]);
+    const filed = fake.issues.at(0);
+    if (filed === undefined) throw new Error("Missing filed issue");
+    fake.issues[0] = {
+      ...filed,
+      state: "closed",
+      closedAt: "2026-10-01T12:00:00Z",
+      disposition: FIXED,
+    };
+    const fixedAfter = (): string[] =>
+      stateOfIssue({ number: 1, body: bodyOf(fake, 1) })?.fixed ?? [];
+    // Run 1 reopens on A: only B is still fixed.
+    await report(fake, [a], { ...context, runUrl: `${context.runUrl}1` });
+    expect(fake.reopens).toEqual([1]);
+    expect(fixedAfter()).toEqual([b.record.marker.fingerprint]);
+    // Run 2 sees B fail on the open issue: nothing is fixed any more, so a
+    // pull request with evidence for A alone cannot close it.
+    await report(fake, [b], { ...context, runUrl: `${context.runUrl}2` });
+    expect(fake.reopens).toEqual([1]);
+    expect(fixedAfter()).toEqual([]);
+    const state = stateOfIssue({ number: 1, body: bodyOf(fake, 1) });
+    if (state === null) throw new Error("Missing class state");
+    const evidenceForA: Evidence[] = [
+      {
+        kind: "flow",
+        issue: 1,
+        file: "test/consumer-scenarios/flows/a.json",
+        title: `Guards #1 (${a.record.marker.fingerprint})`,
+        digest: "0123abcd",
+      },
+    ];
+    expect(uncoveredFingerprints(state, evidenceForA)).toEqual([
+      b.record.marker.fingerprint,
+    ]);
   });
 
   test("a run of a commit without the fix files to the fixed issue and leaves it closed", async () => {

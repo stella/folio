@@ -374,6 +374,20 @@ type SignatureIssueStore = Pick<IssueStore, "list" | "create"> & {
 
 const PAGE_SIZE = 100;
 
+/**
+ * Two calls, so each retries what it safely can: a reopen is idempotent, a
+ * comment would post twice on a blind retry.
+ */
+export const reopenWithComment = async (
+  number: number,
+  comment: string,
+): Promise<void> => {
+  await gh(["issue", "reopen", String(number)]);
+  await gh(["issue", "comment", String(number), "--body", comment], {
+    retry: GH_RETRY.rateLimitOnly,
+  });
+};
+
 type Label = { name: string; color: string; description: string };
 export const createLabel = async ({
   name,
@@ -518,12 +532,7 @@ export const githubClassIssueStore = (): IssueStore => {
         writeBody(body),
       ]);
     },
-    reopen: async (number, comment) => {
-      // The comment would post twice on a blind retry.
-      await gh(["issue", "reopen", String(number), "--comment", comment], {
-        retry: GH_RETRY.rateLimitOnly,
-      });
-    },
+    reopen: reopenWithComment,
     closingCommit: issues.closingCommit,
     label: async (number, name, present) => {
       if (present) await createLabel(QUIET_LABEL);

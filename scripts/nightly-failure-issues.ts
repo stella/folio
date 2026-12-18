@@ -30,7 +30,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { seedFileFor } from "../test/seed-registry";
-import { createLabel, parseIssueResponse } from "./fuzz-failure-issues";
+import {
+  createLabel,
+  parseIssueResponse,
+  reopenWithComment,
+} from "./fuzz-failure-issues";
 import type { IssueStore } from "./fuzz-issue-classes";
 import { gh, GH_RETRY } from "./lib/gh";
 import { escapeRegExp, shellQuote } from "./lib/shell-quote";
@@ -692,11 +696,7 @@ const main = async (): Promise<void> => {
           writeFileSync(bodyFile, body);
           await gh(["issue", "edit", String(number), "--body-file", bodyFile]);
         },
-        reopen: async (number, comment) => {
-          await gh(["issue", "reopen", String(number), "--comment", comment], {
-            retry: GH_RETRY.rateLimitOnly,
-          });
-        },
+        reopen: reopenWithComment,
       },
     });
     return;
