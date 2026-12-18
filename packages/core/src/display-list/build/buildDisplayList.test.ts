@@ -1194,14 +1194,13 @@ describe("buildDisplayList: paint order", () => {
     "rotates %s table cell text in a rotateGroup while keeping background and borders fixed",
     (textDirection, expectedDegrees) => {
       withFakeTextMeasure(() => {
-        // "Vertical" is 40px wide: wider than the 32px horizontal cell inner
-        // width, so staying on one line proves measurement swapped to the cell's
-        // vertical span (less the two padding insets).
+        // A single unbreakable word widens the column to its minimum content
+        // width. Use breakable words so only a quarter turn fits one line.
+        const text = "Turn cell text";
+        const runWidthPx = text.length * CHAR_WIDTH_PX;
         const list = buildDisplayList({
           cellTextMode: "print",
-          ...buildLayout([
-            rotatedCellTable(textDirection, [para("cp", "Vertical")]),
-          ]),
+          ...buildLayout([rotatedCellTable(textDirection, [para("cp", text)])]),
           documentFeatures: { pageBorders: false, watermark: false },
         });
         const primitives = list.pages.at(0)?.primitives.slice(1) ?? [];
@@ -1235,9 +1234,9 @@ describe("buildDisplayList: paint order", () => {
         expect(cellRect).toMatchObject({
           xPx: MARGINS.left,
           yPx: MARGINS.top,
-          widthPx: 40,
         });
-        expect(cellRect.heightPx).toBeGreaterThanOrEqual(120);
+        expect(cellRect.widthPx).toBeLessThan(runWidthPx);
+        expect(cellRect.heightPx - 12).toBeGreaterThan(runWidthPx);
         expect(rotated.degrees).toBe(expectedDegrees);
         expect(rotated.originXPx).toBeCloseTo(
           cellRect.xPx + cellRect.widthPx / 2,
@@ -1254,9 +1253,8 @@ describe("buildDisplayList: paint order", () => {
         if (run === undefined) {
           throw new Error("Expected rotated glyph run");
         }
-        expect(run.text).toBe("Vertical");
+        expect(run.text).toBe(text);
 
-        const runWidthPx = "Vertical".length * CHAR_WIDTH_PX;
         const matrix = transformMatrix(rotated);
         const start = applyMatrix(matrix, run.xPx, run.baselineYPx);
         const end = applyMatrix(matrix, run.xPx + runWidthPx, run.baselineYPx);
