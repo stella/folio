@@ -2,4 +2,4 @@
 "@stll/folio-vue": patch
 ---
 
-Load the passage highlight overlay only while the editor has a range to highlight.
+Load the autocomplete overlay when a suggestion is active and avoid scheduling its layout while idle.
