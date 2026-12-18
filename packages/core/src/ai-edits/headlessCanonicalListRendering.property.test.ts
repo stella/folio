@@ -16,6 +16,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { checkCoverageSample } from "../../../../test/property-coverage";
@@ -208,11 +209,9 @@ const ilvl = fc.integer({ min: 0, max: 1 });
 
 /** Set, clear, change the level of, inherit, or start a new list. */
 const numberingArbitrary: fc.Arbitrary<FolioAIListNumbering> = fc.oneof(
-  fc.record({
-    kind: fc.constant("reference" as const),
-    numId: fc.constantFrom(5, 6),
-    ilvl,
-  }),
+  fc
+    .record({ numId: fc.constantFrom(5, 6), ilvl })
+    .map((reference) => paragraphNumberingReference(reference)),
   fc.constant({ kind: "none" as const }),
   fc.record({ kind: fc.constant("levelOnly" as const), ilvl }),
   fc.constant({ kind: "inherit" as const }),
@@ -330,7 +329,7 @@ const RUNS = 40;
 const CELL_REFERENCE: Draw = {
   target: { story: MAIN_STORY, text: "Cell plain" },
   mode: "tracked-changes",
-  numbering: { kind: "reference", numId: 5, ilvl: 0 },
+  numbering: paragraphNumberingReference({ numId: 5, ilvl: 0 }),
 };
 
 /** Numbering removed from a list-styled paragraph the first level indents. */
@@ -420,7 +419,7 @@ describe("numbering an operation sets", () => {
       const read = await liveAndReopened(buffer, {
         target,
         mode: "tracked-changes",
-        numbering: { kind: "reference", numId: 6, ilvl: 1 },
+        numbering: paragraphNumberingReference({ numId: 6, ilvl: 1 }),
       });
       expect(read).not.toBeNull();
       if (read === null) continue;
