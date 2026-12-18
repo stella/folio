@@ -14,7 +14,11 @@ import {
 } from "@stll/folio-core/prosemirror/markupViewProjection";
 import { BodySelectionOverlay } from "@stll/folio-core/render-dom/BodySelectionOverlay";
 
-import type { ImageSelectionInfo } from "../components/imageSelectionTypes";
+import {
+  type ImageSelectionInfo,
+  imageSelectionInfo,
+  sameImageSelection,
+} from "../components/imageSelectionTypes";
 import { Z_INDEX } from "../styles/zIndex";
 
 export type UseSelectionSyncOptions = {
@@ -99,20 +103,11 @@ export const useSelectionSync = (
 
       if (result.type === "image") {
         const current = opts.selectedImage.value;
-        const width = result.element.offsetWidth;
-        const height = result.element.offsetHeight;
-        if (
-          current?.element !== result.element ||
-          current.pmPos !== result.pmPos ||
-          current.width !== width ||
-          current.height !== height
-        ) {
-          opts.selectedImage.value = {
-            element: result.element,
-            pmPos: result.pmPos,
-            width,
-            height,
-          };
+        const next = imageSelectionInfo(view, result);
+        // An edit can change whether the image takes direct edits while it
+        // stays selected, so the comparison covers every field.
+        if (current === null || !sameImageSelection(current, next)) {
+          opts.selectedImage.value = next;
         }
         return;
       }
