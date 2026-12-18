@@ -523,6 +523,76 @@ describe("right-to-left runs", () => {
   });
 });
 
+describe("literal tab handling", () => {
+  test("preserves tab spacing and following positions without reporting U+0009 as unencodable", async () => {
+    const tabbed = listWith([
+      {
+        kind: "glyphRun",
+        font: 0,
+        fontSizePx: 16,
+        color: BLACK,
+        xPx: 72,
+        baselineYPx: 100,
+        text: "A\tB",
+        advancesPx: [10, 48, 12],
+        direction: "ltr",
+        kerning: false,
+        smallCaps: false,
+      },
+    ]);
+    const result = await write(tabbed);
+    expect(result.unencodable).toEqual([]);
+    const content = contentStreamOf(result.bytes);
+    expect(content).toContain("1 0 0 -1 72 100 Tm\n(A) Tj");
+    expect(content).toContain("1 0 0 -1 130 100 Tm\n(B) Tj");
+    expect(content).not.toContain("\\011");
+  });
+
+  test("keeps real unencodable characters reported alongside a literal tab", async () => {
+    const mixed = listWith([
+      {
+        kind: "glyphRun",
+        font: 0,
+        fontSizePx: 16,
+        color: BLACK,
+        xPx: 72,
+        baselineYPx: 100,
+        text: "A\tř",
+        advancesPx: [10, 48, 12],
+        direction: "ltr",
+        kerning: false,
+        smallCaps: false,
+      },
+    ]);
+    const result = await write(mixed);
+    expect(result.unencodable.map(({ codePoint }) => codePoint)).toEqual([
+      0x159,
+    ]);
+  });
+
+  test("skips a tab-only run without reporting a font substitution or emitting text operators", async () => {
+    const tabOnly = listWith([
+      {
+        kind: "glyphRun",
+        font: 0,
+        fontSizePx: 16,
+        color: BLACK,
+        xPx: 72,
+        baselineYPx: 100,
+        text: "\t\t",
+        advancesPx: [24, 24],
+        direction: "ltr",
+        kerning: false,
+        smallCaps: false,
+      },
+    ]);
+    const result = await write(tabOnly);
+    expect(result.substitutions).toEqual([]);
+    expect(result.unencodable).toEqual([]);
+    expect(contentStreamOf(result.bytes)).not.toContain("BT");
+  });
+});
+
 /** SOI, a baseline frame header for a 96x64 RGB image, then a scan marker. */
 const TINY_JPEG = Uint8Array.from([
   0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x40, 0x00, 0x60, 0x03, 0x01,
@@ -939,8 +1009,8 @@ describe("vector pictures", () => {
     );
     const detail = "image 0: GIF is not PNG or JPEG";
     expect(unsupported).toEqual([
-      { construct: "imageFormat", pageIndex: 0, detail },
-      { construct: "imageFormat", pageIndex: 1, detail },
+      { construct: "pictureOmission", pageIndex: 0, detail },
+      { construct: "pictureOmission", pageIndex: 1, detail },
     ]);
   });
 });

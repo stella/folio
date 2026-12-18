@@ -82,6 +82,8 @@ export type ConvertFootnoteOptions = Pick<
   doNotUseHTMLParagraphAutoSpacing?: ToFlowBlocksOptions["doNotUseHTMLParagraphAutoSpacing"];
   justificationCompatibility?: ToFlowBlocksOptions["justificationCompatibility"];
   tableIndentCompatibility?: ToFlowBlocksOptions["tableIndentCompatibility"];
+  tableSideBorderAlignment?: ToFlowBlocksOptions["tableSideBorderAlignment"];
+  forceAnchorLayoutInCell?: ToFlowBlocksOptions["forceAnchorLayoutInCell"];
   automaticHyphenation?: ToFlowBlocksOptions["automaticHyphenation"];
   /**
    * The note's reference text, when it is not the plain display number: an
@@ -361,27 +363,37 @@ export function convertFootnoteToContent(
     options,
     displayText,
   );
-  const blocks = hasReferenceMark
-    ? flowBlocks.map(applyFootnoteBlockPresentation)
-    : applyFootnotePresentation(flowBlocks, displayText);
+  const blocks = resolveEffectiveParagraphSpacingTree(
+    hasReferenceMark
+      ? flowBlocks.map(applyFootnoteBlockPresentation)
+      : applyFootnotePresentation(flowBlocks, displayText),
+  );
 
   const measures = options.measureBlocks
     ? options.measureBlocks(blocks, contentWidth)
     : measureFootnoteBlocks(blocks, contentWidth);
-
-  let totalHeight = 0;
-  for (const measure of measures) {
-    totalHeight += storyBlockHeight(measure);
-  }
 
   return {
     id: footnote.id,
     displayNumber,
     blocks,
     measures,
-    height: totalHeight,
+    height: stackedStoryHeight(measures),
   };
 }
+
+/**
+ * A footnote's blocks stack by height at the foot of a page, where nothing else
+ * joins the spacing between its paragraphs. An endnote's flow with the body.
+ */
+const stackFootnoteContent = (content: FootnoteContent): FootnoteContent => {
+  const measures = collapseStoryParagraphSpacing({
+    blocks: content.blocks,
+    measures: content.measures,
+    flowHeightOf: (_block, measure) => storyBlockHeight(measure),
+  });
+  return { ...content, measures, height: stackedStoryHeight(measures) };
+};
 
 /**
  * A note story's content as flow blocks, through the same projection and
@@ -449,6 +461,12 @@ export function convertNoteStoryToFlowBlocks(
   }
   if (options.tableIndentCompatibility) {
     flowOptions.tableIndentCompatibility = options.tableIndentCompatibility;
+  }
+  if (options.tableSideBorderAlignment) {
+    flowOptions.tableSideBorderAlignment = options.tableSideBorderAlignment;
+  }
+  if (options.forceAnchorLayoutInCell !== undefined) {
+    flowOptions.forceAnchorLayoutInCell = options.forceAnchorLayoutInCell;
   }
   if (options.automaticHyphenation) {
     flowOptions.automaticHyphenation = options.automaticHyphenation;
@@ -938,6 +956,14 @@ function storyBlockHeight(measure: Measure): number {
     : 0;
 }
 
+function stackedStoryHeight(measures: readonly Measure[]): number {
+  let height = 0;
+  for (const measure of measures) {
+    height += storyBlockHeight(measure);
+  }
+  return height;
+}
+
 /**
  * The `w:separator` footnote story (§17.11.23) as a page's footnote area opens
  * with it. The separator mark sits in an ordinary paragraph, so the story's
@@ -967,10 +993,7 @@ export function measureFootnoteSeparatorBand(
     measures: options.measureBlocks(flowBlocks, contentWidth),
     flowHeightOf: (_block, measure) => storyBlockHeight(measure),
   });
-  let height = 0;
-  for (const measure of measures) {
-    height += storyBlockHeight(measure);
-  }
+  const height = stackedStoryHeight(measures);
   const first = flowBlocks[0];
   const firstMeasure = measures[0];
   const firstLine =
@@ -1017,7 +1040,14 @@ export function buildFootnoteContentMap(
     }
     contentMap.set(
       footnoteId,
-      convertFootnoteToContent(footnote, displayNumber, contentWidth, options),
+      stackFootnoteContent(
+        convertFootnoteToContent(
+          footnote,
+          displayNumber,
+          contentWidth,
+          options,
+        ),
+      ),
     );
   }
 

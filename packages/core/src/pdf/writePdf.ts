@@ -99,9 +99,11 @@ export type WritePdfResult = {
   /** Code points painted as `.notdef` because no supplied face covers them. */
   readonly unencodable: readonly PdfUnencodable[];
   /**
-   * Images this backend cannot represent, one entry per page that draws one.
-   * Their boxes are left empty: one picture does not cost a reader the rest of
-   * the document, and an empty box nobody reported would be a silent loss.
+   * Images this backend cannot represent (`imageFormat`), and what a picture
+   * it does draw leaves out (`pictureOmission`), one entry per page that draws
+   * one. An image left out leaves its box empty: one picture does not cost a
+   * reader the rest of the document, and an empty box nobody reported would be
+   * a silent loss.
    */
   readonly unsupported: readonly DisplayUnsupported[];
 };
@@ -618,10 +620,17 @@ export const writePdf = async (
         }),
       );
     }
-    const report = (reason: string): void => {
+    // An image left out is `imageFormat`; what a drawn picture leaves out of
+    // itself is `pictureOmission`, so a reader can still expect the picture.
+    const report = (
+      construct:
+        | typeof UNSUPPORTED_CONSTRUCT.imageFormat
+        | typeof UNSUPPORTED_CONSTRUCT.pictureOmission,
+      reason: string,
+    ): void => {
       for (const pageIndex of pageIndices) {
         unsupported.push({
-          construct: UNSUPPORTED_CONSTRUCT.imageFormat,
+          construct,
           pageIndex,
           detail: `image ${String(imageIndex)}: ${reason}`,
         });
@@ -629,18 +638,21 @@ export const writePdf = async (
     };
     if (source.format === "svg") {
       if (source.vector?.status !== "drawn") {
-        report(source.vector?.reason ?? "the SVG was not read for PDF");
+        report(
+          UNSUPPORTED_CONSTRUCT.imageFormat,
+          source.vector?.reason ?? "the SVG was not read for PDF",
+        );
         continue;
       }
       pictures.set(imageIndex, source.vector.picture);
       for (const omission of source.vector.picture.omissions) {
-        report(omission);
+        report(UNSUPPORTED_CONSTRUCT.pictureOmission, omission);
       }
       continue;
     }
     const decoded = decodeImage(source, pngPixelBudget);
     if (decoded.isErr()) {
-      report(decoded.error.message);
+      report(UNSUPPORTED_CONSTRUCT.imageFormat, decoded.error.message);
       continue;
     }
     imageRefs.set(imageIndex, buildImageObject(document, decoded.value));

@@ -45,6 +45,16 @@ export function parseHorizontalScalePercent(
   return normalizeHorizontalScalePercent(Number(numericValue));
 }
 
+/**
+ * Word lays out an authored zero at normal width. Keep zero in the model
+ * for round trips and resolve it only when crossing into layout or CSS.
+ */
+export function resolveTextScalePercent(
+  authored: number | null | undefined,
+): number | undefined {
+  return authored === 0 ? 100 : normalizeHorizontalScalePercent(authored);
+}
+
 export function getHorizontalScaleFactor(
   horizontalScale: number | null | undefined,
 ): number {

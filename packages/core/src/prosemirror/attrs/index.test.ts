@@ -115,7 +115,9 @@ describe("ProseMirror attr readers", () => {
     if (!result.ok) {
       throw new Error("Expected paragraph attrs to parse");
     }
-    expect(result.value.numPr?.numId).toBe(4);
+    expect(
+      result.value.numPr?.kind === "reference" && result.value.numPr.numId,
+    ).toBe(4);
     expect(result.value.alignment).toBe("center");
     expect(result.value.alignmentFromStyle).toBe("right");
     expect(result.value.bookmarks?.at(0)?.name).toBe("_Ref7");
@@ -676,6 +678,42 @@ describe("ProseMirror attr readers", () => {
         });
       }
     }
+  });
+
+  test("accepts lifted text boxes only on a preview-only image, and never none", () => {
+    const lifted = [{ path: [0], text: "a" }];
+    const issuesOf = (attrs: Record<string, unknown>) => {
+      const result = readImageAttrs(
+        requireNodeType(schema, "image").create({
+          src: "",
+          _docxRawXml: "<w:drawing/>",
+          ...attrs,
+        }),
+      );
+      return result.ok ? [] : result.issues;
+    };
+    expect(
+      issuesOf({
+        _docxRawXmlMode: DRAWING_RAW_XML_MODES.PREVIEW_ONLY,
+        _docxLiftedTextBoxes: lifted,
+      }),
+    ).toEqual([]);
+    for (const mode of [undefined, DRAWING_RAW_XML_MODES.PRESERVE_ONLY])
+      expect(
+        issuesOf({ _docxRawXmlMode: mode, _docxLiftedTextBoxes: lifted }),
+      ).toContainEqual({
+        path: "image.attrs._docxLiftedTextBoxes",
+        message: "Only a preview-only drawing lifts text boxes.",
+      });
+    expect(
+      issuesOf({
+        _docxRawXmlMode: DRAWING_RAW_XML_MODES.PREVIEW_ONLY,
+        _docxLiftedTextBoxes: [],
+      }),
+    ).toContainEqual({
+      path: "image.attrs._docxLiftedTextBoxes",
+      message: "Expected a non-empty array.",
+    });
   });
 
   test("clears image attrs with explicit undefined patches", () => {

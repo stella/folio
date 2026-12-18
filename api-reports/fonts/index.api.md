@@ -43,7 +43,7 @@ export type FolioFontFamily = {
 };
 
 // @public
-export type FolioFontFamilyName = "Amiri" | "Arimo" | "Caladea" | "Carlito" | "Cousine" | "Lato" | "Noto Sans Arabic" | "Source Sans 3" | "Tinos" | "Noto Sans Symbols 2" | "Noto Sans Math";
+export type FolioFontFamilyName = "Amiri" | "Arimo" | "Caladea" | "Carlito" | "Cousine" | "Lato" | "Montserrat" | "Noto Sans Arabic" | "Source Sans 3" | "Tinos" | "Noto Sans Symbols 2" | "Noto Sans Math";
 
 // @public
 export type FolioFontFiles = {

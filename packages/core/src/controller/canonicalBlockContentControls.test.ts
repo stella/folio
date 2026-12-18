@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import { CanonicalPublicOperations } from "../canonical/canonicalPublicOperations";
 import {
@@ -252,7 +254,7 @@ describe("block content controls in the canonical session", () => {
     if (first?.type !== "paragraph") return panic("No clause.");
     block.content[0] = {
       ...first,
-      formatting: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+      formatting: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
     };
     const current = createCanonicalSession(document).unwrap();
     let state = stateFor(current);
@@ -265,11 +267,9 @@ describe("block content controls in the canonical session", () => {
     const edited = control(readModel(current.document)).content[0];
     if (edited?.type !== "paragraph") return panic("No clause.");
     expect(texts([edited])).toEqual(["First clauses"]);
-    expect(edited.formatting?.numPr).toEqual({
-      kind: "reference",
-      numId: 1,
-      ilvl: 0,
-    });
+    expect(edited.formatting?.numPr).toEqual(
+      paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    );
   });
 
   describe("locks", () => {

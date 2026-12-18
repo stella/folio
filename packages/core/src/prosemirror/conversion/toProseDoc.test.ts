@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { parseSettings } from "../../docx/settingsParser";
 import { toFlowBlocks } from "../../layout-bridge/convert/toFlowBlocks";
 import type {
@@ -59,7 +61,9 @@ describe("toProseDoc", () => {
             {
               styleId: "SectionStyle",
               type: "paragraph",
-              pPr: { numPr: { kind: "reference", numId: 23, ilvl: 0 } },
+              pPr: {
+                numPr: paragraphNumberingReference({ numId: 23, ilvl: 0 }),
+              },
             },
           ],
         },
@@ -82,11 +86,9 @@ describe("toProseDoc", () => {
 
     const attrs = toProseDoc(document).firstChild?.attrs;
     expect(attrs?.["numPr"]).toEqual({ kind: "levelOnly", ilvl: 1 });
-    expect(attrs?.["numPrFromStyle"]).toEqual({
-      kind: "reference",
-      numId: 23,
-      ilvl: 0,
-    });
+    expect(attrs?.["numPrFromStyle"]).toEqual(
+      paragraphNumberingReference({ numId: 23, ilvl: 0 }),
+    );
   });
 
   test("keeps a direct numbering identity ahead of the style identity", () => {
@@ -97,7 +99,9 @@ describe("toProseDoc", () => {
             {
               styleId: "SectionStyle",
               type: "paragraph",
-              pPr: { numPr: { kind: "reference", numId: 23, ilvl: 0 } },
+              pPr: {
+                numPr: paragraphNumberingReference({ numId: 23, ilvl: 0 }),
+              },
             },
           ],
         },
@@ -107,7 +111,7 @@ describe("toProseDoc", () => {
               type: "paragraph",
               formatting: {
                 styleId: "SectionStyle",
-                numPr: { kind: "reference", numId: 7 },
+                numPr: paragraphNumberingReference({ numId: 7 }),
               },
               content: [
                 { type: "run", content: [{ type: "text", text: "Section" }] },
@@ -119,7 +123,7 @@ describe("toProseDoc", () => {
     };
 
     const attrs = toProseDoc(document).firstChild?.attrs;
-    expect(attrs?.["numPr"]).toEqual({ kind: "reference", numId: 7 });
+    expect(attrs?.["numPr"]).toEqual(paragraphNumberingReference({ numId: 7 }));
     expect(attrs?.["numPrFromStyle"]).toBeNull();
   });
 
@@ -185,7 +189,7 @@ describe("toProseDoc", () => {
         "data-docx-symbol-font": "Wingdings",
         style: 'font-family: "Wingdings", sans-serif;',
       },
-      "\u25CB",
+      "\u25FB",
     ]);
 
     const paragraph = toFlowBlocks(pmDoc).at(0);
@@ -194,7 +198,7 @@ describe("toProseDoc", () => {
       return;
     }
     expect(paragraph.runs).toMatchObject([
-      { kind: "text", text: "\u25CB", fontFamily: "Wingdings" },
+      { kind: "text", text: "\u25FB", fontFamily: "Wingdings" },
     ]);
 
     const rebuilt = fromProseDoc(pmDoc, document, {

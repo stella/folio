@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { propertyTestTimeout } from "../../../../test/property-testing";
 import { heldBlockIds } from "../__tests__/heldBlockIds";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
@@ -51,7 +53,7 @@ const documentOf = (shapes: readonly Shape[]): Document => ({
         ...(numbered
           ? {
               formatting: {
-                numPr: { kind: "reference", numId: 1, ilvl: 0 },
+                numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
               },
             }
           : {}),

@@ -5,6 +5,7 @@ import {
   finalizeParagraphFormatting,
   paragraphNumberingLevel,
   type ParagraphNumberingOverride,
+  paragraphNumberingReference,
   paragraphNumberingReferenceId,
 } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -96,11 +97,11 @@ const buildSource = async (): Promise<Document> => {
     paragraph("Definitions", "ClauseHeading1"),
     paragraph("Agreement means this contract.", "ClauseParagraph1"),
     paragraph(""),
-    paragraph("first bullet", "Normal", {
-      kind: "reference",
-      numId: bulletNumId,
-      ilvl: 0,
-    }),
+    paragraph(
+      "first bullet",
+      "Normal",
+      paragraphNumberingReference({ numId: bulletNumId, ilvl: 0 }),
+    ),
     sourceTable(),
   ];
   const sectionBreak: Paragraph = {
@@ -321,11 +322,11 @@ describe("createBilingualDocument", () => {
         },
       },
       {
-        ...paragraph("Numbered clause", undefined, {
-          kind: "reference",
-          numId: bulletNumId,
-          ilvl: 0,
-        }),
+        ...paragraph(
+          "Numbered clause",
+          undefined,
+          paragraphNumberingReference({ numId: bulletNumId, ilvl: 0 }),
+        ),
         formatting: {
           indentFirstLine: -360,
           hangingIndent: true,
@@ -1153,7 +1154,9 @@ describe("createBilingualDocx", () => {
               styleId: "Clause",
               type: "paragraph",
               name: "Clause",
-              pPr: { numPr: { kind: "reference", numId: numId!, ilvl: 0 } },
+              pPr: {
+                numPr: paragraphNumberingReference({ numId: numId!, ilvl: 0 }),
+              },
             },
           ],
         },

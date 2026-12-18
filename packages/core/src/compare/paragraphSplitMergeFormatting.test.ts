@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
@@ -594,7 +595,7 @@ const listDocumentWith = async (
     type: "paragraph",
     paraId,
     textId: paraId,
-    formatting: { numPr: { kind: "reference", numId: 1, ilvl } },
+    formatting: { numPr: paragraphNumberingReference({ numId: 1, ilvl }) },
     content: [{ type: "run", content: [{ type: "text", text }] }],
   }));
   return await createDocx(document);
@@ -609,7 +610,7 @@ const listProjection = (reviewer: FolioDocxReviewer) =>
 
 const listItemProjection = ({ text, ilvl }: Omit<ListItem, "paraId">) => ({
   text,
-  statedNumbering: { kind: "reference", numId: 1, ilvl },
+  statedNumbering: paragraphNumberingReference({ numId: 1, ilvl }),
   directIndentation: undefined,
 });
 

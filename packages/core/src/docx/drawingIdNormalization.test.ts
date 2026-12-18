@@ -1,12 +1,14 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { RelationshipId } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import type { Document, DrawingContent } from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
 import { normalizeDrawingIds } from "./drawingIdNormalization";
@@ -95,7 +97,7 @@ describe("drawing ID normalization", () => {
       rId,
     }: {
       id: string;
-      rId: string;
+      rId: RelationshipId;
     }): DrawingContent => ({
       type: "drawing",
       image: {
@@ -108,8 +110,11 @@ describe("drawing ID normalization", () => {
       },
       rawXml: `<w:drawing><wp:inline><wp:docPr id="${id}" name="Picture"/><pic:cNvPr id="${id}" name="Picture"/><a:blip r:embed="${rId}"/></wp:inline></w:drawing>`,
     });
-    const main = rawDrawing({ id: "9", rId: "rIdMain" });
-    const importedHeader = rawDrawing({ id: "9", rId: "rId_img_compare" });
+    const main = rawDrawing({ id: "9", rId: fixtureRelationshipId("rIdMain") });
+    const importedHeader = rawDrawing({
+      id: "9",
+      rId: fixtureRelationshipId("rId_img_compare"),
+    });
     const documentBody = {
       content: [
         {

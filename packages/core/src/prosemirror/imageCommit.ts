@@ -1,5 +1,6 @@
 /**
- * Image resize / drag-move PM commits shared by the React and Vue adapters.
+ * Image attr, resize, rotation and drag-move PM commits shared by the React
+ * and Vue adapters.
  *
  * The float-vs-inline fork is identical across adapters; only the DOM lookups
  * differ (which `.layout-page-content` the drop landed in; how the inline drop
@@ -14,6 +15,10 @@ import type { EditorView } from "prosemirror-view";
 
 import { allowsDirectDrawingEdit } from "../docx/imageRawXml";
 import { expectImageAttrs, mergeImageAttrs } from "./attrs";
+import {
+  authoredTransformAttrs,
+  readAuthoredTransform,
+} from "./authoredTransformAttrs";
 
 /** True when the image is floating (anchored) rather than inline. */
 export function isFloatingImage(node: PMNode): boolean {
@@ -27,14 +32,39 @@ export function isFloatingImage(node: PMNode): boolean {
 /**
  * Resolve the image node at `pmPos`, or null if it isn't an image or is one
  * whose raw XML says more than the model does. Refusing the node leaves the
- * rest of the document editable.
+ * rest of the document editable. A caller may hold `pmPos` across a gesture,
+ * a dialog or a file pick, so a position the document has since lost is
+ * refused too.
  */
-function imageNodeAt(view: EditorView, pmPos: number): PMNode | null {
+export function editableImageAt(
+  view: EditorView,
+  pmPos: number,
+): PMNode | null {
+  if (pmPos < 0 || pmPos >= view.state.doc.content.size) return null;
   const node = view.state.doc.nodeAt(pmPos);
   if (!node || node.type.name !== "image") return null;
   if (!allowsDirectDrawingEdit(expectImageAttrs(node)._docxRawXmlMode))
     return null;
   return node;
+}
+
+type ImageAttrPatch = Parameters<typeof mergeImageAttrs>[1];
+
+/**
+ * Merge `patch` into the attrs of the image at `pmPos`. Returns `pmPos` to
+ * re-select, or null if the position holds no image that takes direct edits.
+ */
+export function commitImageAttrs(
+  view: EditorView,
+  pmPos: number,
+  patch: ImageAttrPatch,
+): number | null {
+  const node = editableImageAt(view, pmPos);
+  if (!node) return null;
+  view.dispatch(
+    view.state.tr.setNodeMarkup(pmPos, undefined, mergeImageAttrs(node, patch)),
+  );
+  return pmPos;
 }
 
 /**
@@ -48,20 +78,36 @@ export function commitImageResize(
   newHeight: number,
 ): number | null {
   try {
-    const node = imageNodeAt(view, pmPos);
-    if (!node) return null;
-    view.dispatch(
-      view.state.tr.setNodeMarkup(
-        pmPos,
-        undefined,
-        mergeImageAttrs(node, { width: newWidth, height: newHeight }),
-      ),
-    );
-    return pmPos;
+    return commitImageAttrs(view, pmPos, {
+      width: newWidth,
+      height: newHeight,
+    });
   } catch {
     // Position may have shifted during resize.
     return null;
   }
+}
+
+/**
+ * Rotation commit: state the image's rotation as `degrees`, keeping its
+ * flips. Returns `pmPos` to re-select, or null if the position holds no image
+ * that takes direct edits.
+ */
+export function commitImageRotation(
+  view: EditorView,
+  pmPos: number,
+  degrees: number,
+): number | null {
+  const node = editableImageAt(view, pmPos);
+  if (!node) return null;
+  const transform = readAuthoredTransform(expectImageAttrs(node));
+  // A gesture that ends where it began states nothing new.
+  if ((transform?.rotation ?? 0) === degrees) return pmPos;
+  return commitImageAttrs(
+    view,
+    pmPos,
+    authoredTransformAttrs({ ...transform, rotation: degrees }),
+  );
 }
 
 /**
@@ -76,21 +122,12 @@ export function commitImageFloatMove(
   vOffsetEmu: number,
 ): number | null {
   try {
-    const node = imageNodeAt(view, pmPos);
-    if (!node) return null;
-    view.dispatch(
-      view.state.tr.setNodeMarkup(
-        pmPos,
-        undefined,
-        mergeImageAttrs(node, {
-          position: {
-            horizontal: { posOffset: hOffsetEmu, relativeTo: "margin" },
-            vertical: { posOffset: vOffsetEmu, relativeTo: "margin" },
-          },
-        }),
-      ),
-    );
-    return pmPos;
+    return commitImageAttrs(view, pmPos, {
+      position: {
+        horizontal: { posOffset: hOffsetEmu, relativeTo: "margin" },
+        vertical: { posOffset: vOffsetEmu, relativeTo: "margin" },
+      },
+    });
   } catch {
     return null;
   }
@@ -107,7 +144,7 @@ export function commitImageInlineMove(
   dropPos: number,
 ): number | null {
   try {
-    const node = imageNodeAt(view, pmPos);
+    const node = editableImageAt(view, pmPos);
     if (!node) return null;
     if (dropPos === pmPos || dropPos === pmPos + 1) return null;
 

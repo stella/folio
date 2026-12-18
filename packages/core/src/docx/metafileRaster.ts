@@ -106,15 +106,3 @@ export function extractMetafileRaster(
 
   return null;
 }
-
-const METAFILE_MIME = new Set([
-  "image/x-emf",
-  "image/emf",
-  "image/x-wmf",
-  "image/wmf",
-]);
-
-/** True for EMF/WMF MIME types — the formats browsers cannot render natively. */
-export function isMetafileMimeType(mimeType: string | undefined): boolean {
-  return !!mimeType && METAFILE_MIME.has(mimeType);
-}

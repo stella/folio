@@ -2326,7 +2326,6 @@
   "scripts/fuzz-failure-workflows.test.ts": 11,
   "scripts/fuzz-health-check.test.ts": 17,
   "scripts/fuzz-issue-classes.test.ts": 183,
-  "scripts/fuzz-root-cause-consolidation.test.ts": 8,
   "scripts/fuzz-root-cause.test.ts": 4,
   "scripts/fuzz-triage.test.ts": 14,
   "scripts/generate-fuzz-schema.test.ts": 69,

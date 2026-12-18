@@ -129,17 +129,20 @@ const changedRoot = (
     const second = (id >>> 16) & BYTE_MASK;
     const third = (id >>> 8) & BYTE_MASK;
     const last = id & BYTE_MASK;
-    const prefix = draftPage(pages.get(first), drafts);
-    const suffix = draftPage(prefix.get(second), drafts);
-    const leaf = draftPage(suffix.get(third), drafts);
+    const existingPrefix = pages.get(first);
+    const prefix = draftPage(existingPrefix, drafts);
+    const existingSuffix = prefix.get(second);
+    const suffix = draftPage(existingSuffix, drafts);
+    const existingLeaf = suffix.get(third);
+    const leaf = draftPage(existingLeaf, drafts);
     if (held.length === 0) leaf.delete(last);
     else leaf.set(last, held);
     if (leaf.size === 0) suffix.delete(third);
-    else suffix.set(third, leaf);
+    else if (leaf !== existingLeaf) suffix.set(third, leaf);
     if (suffix.size === 0) prefix.delete(second);
-    else prefix.set(second, suffix);
+    else if (suffix !== existingSuffix) prefix.set(second, suffix);
     if (prefix.size === 0) pages.delete(first);
-    else pages.set(first, prefix);
+    else if (prefix !== existingPrefix) pages.set(first, prefix);
   }
   return { type: "root", pages, other, depth: 0 };
 };
@@ -174,14 +177,20 @@ const blockPosition = (
 
 const rootOf = (blocks: readonly BlockContent[]): IndexNode => {
   const holders = new Map<string, BlockContent[]>();
+  const addHolder = (key: string, block: BlockContent): void => {
+    const list = holders.get(key);
+    if (list === undefined) holders.set(key, [block]);
+    else list.push(block);
+  };
   for (const [index, block] of blocks.entries()) {
     rememberPosition(blocks, index);
+    if (block.type === "paragraph") {
+      if (block.paraId !== undefined) addHolder(idKey(block.paraId), block);
+      continue;
+    }
     for (const [key, held] of locationsIn(block))
-      for (let count = 0; count < held.length; count += 1) {
-        const list = holders.get(key);
-        if (list === undefined) holders.set(key, [block]);
-        else list.push(block);
-      }
+      for (let count = 0; count < held.length; count += 1)
+        addHolder(key, block);
   }
   return changedRoot(holders);
 };

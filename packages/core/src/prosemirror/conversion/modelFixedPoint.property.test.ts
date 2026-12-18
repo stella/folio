@@ -14,7 +14,10 @@ import fc from "fast-check";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
-import { paragraphNumberingReferenceId } from "@stll/docx-core/model";
+import {
+  paragraphNumberingReference,
+  paragraphNumberingReferenceId,
+} from "@stll/docx-core/model";
 
 import {
   assertProperty,
@@ -192,7 +195,7 @@ const numberedDocumentArb: fc.Arbitrary<Document> = fc
       }
       paragraph.formatting = {
         ...paragraph.formatting,
-        numPr: { kind: "reference", numId, ilvl },
+        numPr: paragraphNumberingReference({ numId, ilvl }),
       };
     }
     if (startOverride !== undefined) {

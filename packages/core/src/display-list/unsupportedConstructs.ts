@@ -18,6 +18,8 @@ export const UNSUPPORTED_CONSTRUCT = {
   mathRun: "mathRun",
   /** An image whose bytes are in no format a backend draws (WMF/EMF/TIFF/GIF). */
   imageFormat: "imageFormat",
+  /** Part of a picture a backend draws: the rest of the picture is painted. */
+  pictureOmission: "pictureOmission",
   /** An image whose bytes the builder could not reach (remote or opaque `src`). */
   imageSource: "imageSource",
   /** A colour literal the producer could not resolve to concrete channels. */
@@ -34,7 +36,7 @@ export const UNSUPPORTED_CONSTRUCT = {
   footnoteContent: "footnoteContent",
   /** Header and footer stories, which the layout does not carry. */
   headerFooterContent: "headerFooterContent",
-  /** `a:bodyPr` middle/bottom anchoring inside a text box. */
+  /** `a:bodyPr` vertical anchoring modes not painted inside a text box (distributed/justified). */
   textBoxVerticalAlign: "textBoxVerticalAlign",
   /** A text box's `a:gradFill`: the primitives carry no gradient. */
   textBoxGradientFill: "textBoxGradientFill",

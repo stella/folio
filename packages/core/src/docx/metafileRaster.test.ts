@@ -4,7 +4,8 @@ import { resolve } from "node:path";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import { extractMetafileRaster, isMetafileMimeType } from "./metafileRaster";
+import { isMetafileMimeType } from "../utils/unpaintableImages";
+import { extractMetafileRaster } from "./metafileRaster";
 
 const FIXTURE = resolve(import.meta.dir, "__fixtures__/header-vml-emf.docx");
 

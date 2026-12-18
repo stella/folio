@@ -15,8 +15,10 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import type { RelationshipId } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import type { HeaderFooter } from "../types/document";
 import { createEmptyHeaderFooter } from "../utils/headerFooter";
 import { parseDocx } from "./parser";
@@ -31,7 +33,7 @@ import {
 import { attemptSelectiveSave } from "./selectiveSave";
 import { unzipDocx } from "./unzip";
 
-const headerWithInlineImage = (rId: string): HeaderFooter => ({
+const headerWithInlineImage = (rId: RelationshipId): HeaderFooter => ({
   type: "header",
   hdrFtrType: "default",
   content: [
@@ -132,7 +134,7 @@ describe("header/footer part materialization on save", () => {
 
     const synthRId = "rId_new_default";
     doc.package.headers = new Map([
-      [synthRId, headerWithInlineImage("rId_img_1")],
+      [synthRId, headerWithInlineImage(fixtureRelationshipId("rId_img_1"))],
     ]);
     doc.package.document.finalSectionProperties = {
       ...doc.package.document.finalSectionProperties,
@@ -166,7 +168,10 @@ describe("header/footer part materialization on save", () => {
     const doc = await parseDocx(base, { preloadFonts: false });
 
     doc.package.headers = new Map([
-      ["rId_new_default", headerWithInlineImage("rId_img_1")],
+      [
+        "rId_new_default",
+        headerWithInlineImage(fixtureRelationshipId("rId_img_1")),
+      ],
     ]);
     doc.package.document.finalSectionProperties = {
       ...doc.package.document.finalSectionProperties,

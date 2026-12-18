@@ -14,6 +14,7 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import { parseDocx } from "./parser";
 import { createEmptyDocx } from "./rezip";
 
@@ -29,7 +30,7 @@ const WP_NAMESPACE =
 const PIC_NAMESPACE =
   "http://schemas.openxmlformats.org/drawingml/2006/picture";
 
-const IMAGE_RID = "rIdPicture";
+const IMAGE_RID = fixtureRelationshipId("rIdPicture");
 
 /** A 1×1 PNG, so the drawing has a real picture relationship to resolve. */
 const PNG = Buffer.from(

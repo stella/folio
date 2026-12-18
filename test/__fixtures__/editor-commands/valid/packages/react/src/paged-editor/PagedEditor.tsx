@@ -5,5 +5,3 @@ export const handleMouseUp = () => {
   commitRightEdgeResize(view, edge);
   commitRowResize(view, row);
 };
-
-export const otherTableCommand = () => transaction.setNodeMarkup(position, undefined, { columnWidths });

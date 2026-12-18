@@ -13,6 +13,7 @@ import {
   isPageRendererName,
   type PageRendererName,
 } from "@stll/folio-core/display-list/editor/pageRenderer";
+import { deterministicHexId } from "@stll/folio-core/utils/hexId";
 import {
   createEmptyDocument,
   createStellaStyleDocumentPreset,
@@ -583,6 +584,7 @@ function createLargeDocument(paragraphCount: number): FolioDocument {
   for (let i = 0; i < paragraphCount; i += 1) {
     paragraphs.push({
       type: "paragraph",
+      paraId: deterministicHexId(`playground-paragraph-${i}`),
       content: [
         {
           type: "run",
@@ -882,7 +884,9 @@ const DocumentPlayground = () => {
     input.addEventListener("change", () => {
       const file = input.files?.[0];
       if (file) {
-        insertImageFromFile(view, file, () => view.focus()).catch(handleError);
+        void insertImageFromFile(view, file, () => view.focus()).then(
+          (inserted) => inserted.tapError(handleError),
+        );
       }
     });
     input.click();

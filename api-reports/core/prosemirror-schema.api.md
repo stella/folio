@@ -216,6 +216,7 @@ export type ImageAttrs = {
     _docxRawXml?: string;
     _docxRawXmlMode?: import__stll_docx_core_model.DrawingRawXmlMode;
     _docxRawImageFingerprint?: string;
+    _docxLiftedTextBoxes?: import__stll_docx_core_model.LiftedGroupTextBoxes;
     _docxObjectPreview?: boolean;
     _docxRunFormatting?: import__stll_docx_core_model.TextFormatting;
 };
@@ -659,6 +660,7 @@ export type TableRowAttrs = {
     height?: number;
     heightRule?: NonNullable<import__stll_docx_core_model.TableRowFormatting["heightRule"]>;
     isHeader?: boolean;
+    _resolvedHeader?: boolean;
     hidden?: boolean;
     _resolvedJustification?: NonNullable<import__stll_docx_core_model.TableRowFormatting["justification"]>;
     _originalFormatting?: import__stll_docx_core_model.TableRowFormatting;

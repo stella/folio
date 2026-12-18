@@ -80,7 +80,7 @@ export type LayoutScheduler = {
    * Repeated calls in the window join the pending request, so a typing burst
    * paints once while still honoring the max-latency cap.
    */
-  schedule: () => void;
+  schedule: (paint?: () => (() => void) | undefined) => void;
   /** Cancel any pending timer/frame. Call on teardown. */
   dispose: () => void;
 };
@@ -89,6 +89,7 @@ type PendingLayoutRequest = {
   firstScheduledAt: number;
   rafId: number | null;
   timerId: number | null;
+  paint?: { clear: () => void; phase: "current" | "superseded" };
 };
 
 export const createLayoutScheduler = <TState>(
@@ -103,8 +104,10 @@ export const createLayoutScheduler = <TState>(
       return;
     }
     pending.timerId = null;
-    pending.rafId = clock.requestFrame(() => {
+    const request = pending;
+    const run = () => {
       pending = null;
+      request.paint?.clear();
       lastRunAt = clock.now();
       const state = config.readState();
       if (state === null) {
@@ -114,6 +117,13 @@ export const createLayoutScheduler = <TState>(
         reason: "transaction",
         measure: LAYOUT_MEASURE.incremental,
       });
+    };
+    // A committed line can present on this frame. Keep the existing frame
+    // deadline if a second edit invalidates it before the browser paints.
+    request.rafId = clock.requestFrame(() => {
+      if (request.paint?.phase === "current")
+        request.rafId = clock.requestFrame(run);
+      else run();
     });
   };
 
@@ -133,8 +143,10 @@ export const createLayoutScheduler = <TState>(
   };
 
   return {
-    schedule() {
+    schedule(paint) {
       if (pending) {
+        // Keep the accepted text visible until the replacement paints.
+        if (pending.paint) pending.paint.phase = "superseded";
         armTimer(pending);
         return;
       }
@@ -149,6 +161,8 @@ export const createLayoutScheduler = <TState>(
         (lastRunAt === null || clock.now() - lastRunAt >= config.maxDelayMs)
       ) {
         flushPending();
+        const clear = paint?.();
+        if (clear) next.paint = { clear, phase: "current" };
         return;
       }
       armTimer(next);
@@ -163,7 +177,9 @@ export const createLayoutScheduler = <TState>(
       if (pending.rafId !== null) {
         clock.cancelFrame(pending.rafId);
       }
+      const { paint } = pending;
       pending = null;
+      paint?.clear();
     },
   };
 };

@@ -19,6 +19,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import {
   applyDocumentOp,
   applyDocumentOps,
@@ -406,7 +407,7 @@ describe("numbering revision records survive a w:pPr the serializer has to rebui
     // Changing the numbering is what a reviewer's next edit does, and it is
     // what stops the captured `w:pPr` from being replayed.
     if (paragraph.formatting?.numPr) {
-      paragraph.formatting.numPr = { kind: "reference", numId: 9 };
+      paragraph.formatting.numPr = paragraphNumberingReference({ numId: 9 });
     }
     const xml = serializeParagraph(paragraph);
     expect(xml).toContain('<w:numId w:val="9"/>');
