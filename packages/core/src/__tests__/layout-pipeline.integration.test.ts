@@ -213,7 +213,10 @@ describe("Layout Engine - Page Production", () => {
         number: 1,
         logicalNumber: 13,
       });
-      expect(resolved.values.get(field?.pmStart ?? -1)).toBe("13");
+      expect(resolved.values.get(field?.pmStart ?? -1)).toEqual({
+        type: "perPage",
+        measureText: "13",
+      });
     });
 
     test("starts logical numbering from the initial section policy", () => {

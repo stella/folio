@@ -10,8 +10,9 @@
  * layout would not compare equal.
  */
 
+import type { LineFieldText } from "../../fields/paintedFieldText";
 import type { RunningStyleContext } from "../../fields/runningStyleReferences";
-import type { StoryFieldValues } from "../../layout-engine/types";
+import type { NumberFormat } from "../../types/document";
 import { AUTHOR_COLORS } from "../../utils/authorColors";
 import type { HorizontalClipViewport } from "../../utils/paragraphInlineLayout";
 import type {
@@ -77,14 +78,13 @@ export type BuildContext = {
   readonly pageIndex: number;
   /** Authored page number, for `PAGE` fields. */
   readonly pageNumber: number;
+  readonly pageNumberFormat?: NumberFormat;
   readonly totalPages: number;
+  /** Pages in this page's section, for `SECTIONPAGES`. */
+  readonly sectionPages?: number;
   readonly runningStyle?: RunningStyleContext;
-  /**
-   * The fields of the header or footer story being built, as its layout
-   * measured them. Absent in the body and notes, whose fields were measured at
-   * their cached results.
-   */
-  readonly storyFields?: StoryFieldValues;
+  /** The line being painted's field runs, as it was measured. */
+  readonly lineFields?: LineFieldText;
   /** Horizontal crop bounds for inline images in this painted story. */
   readonly inlinePictureViewport?: HorizontalClipViewport;
 };

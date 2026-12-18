@@ -2649,7 +2649,11 @@ describe("measureParagraph justified shrink tolerance", () => {
           attrs: { alignment: "justify" },
         },
         21.3,
-        { fieldValues: new Map([[1, opaqueSpaceRichText]]) },
+        {
+          fieldValues: new Map([
+            [1, { type: "fixed", text: opaqueSpaceRichText }],
+          ]),
+        },
       );
 
     withFakeTextMeasure(

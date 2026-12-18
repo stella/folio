@@ -9,6 +9,8 @@ import { isCjkFont } from "../../utils/fontResolver";
 import { inlineImageBoundingBox } from "../../utils/rotationBoundingBox";
 import { measuredLineAdvance, measuredLineBaseline } from "../lineFlow";
 import type {
+  FieldTextValues,
+  MeasuredFieldText,
   MeasuredLine,
   ParagraphBlock,
   ParagraphMeasure,
@@ -98,6 +100,7 @@ import {
   isMathRun,
   isTabRun,
   isTextRun,
+  measuredFieldText,
   measureFieldWidth,
   runToFontStyle,
   WIDTH_TOLERANCE,
@@ -149,9 +152,9 @@ export type MeasureParagraphOptions = {
   floatingZones?: FloatingImageZone[];
   /** Y offset of this paragraph relative to the exclusion zones (default: 0) */
   paragraphYOffset?: number;
-  /** Field run `pmStart` -> resolved display text, so a field measures at its
+  /** Field run `pmStart` -> its evaluated text, so a field measures at its
    *  painted width instead of the cached fallback. */
-  fieldValues?: ReadonlyMap<number, string>;
+  fieldValues?: FieldTextValues;
   /** Header/footer tabs may be authored in the page margin, beyond body width. */
   allowEndTabOverflow?: boolean;
   /** Preserve whole unbreakable segments when probing a table's minimum width. */
@@ -164,9 +167,36 @@ export type MeasureParagraphOptions = {
  * @param block - The paragraph block to measure
  * @param maxWidth - Maximum available width for the paragraph
  * @param options - Optional measurement options (floating zones, Y offset)
- * @returns ParagraphMeasure with lines and total height
+ * @returns ParagraphMeasure with lines and total height, each line carrying
+ *   the text its field runs were measured at
  */
 export function measureParagraph(
+  block: ParagraphBlock,
+  maxWidth: number,
+  options?: MeasureParagraphOptions,
+): ParagraphMeasure {
+  const measure = measureParagraphLines(block, maxWidth, options);
+  if (!block.runs.some(isFieldRun)) {
+    return measure;
+  }
+  // The lines are this call's own, so each takes its fields' text in place.
+  for (const line of measure.lines) {
+    const fieldText = new Map<number, MeasuredFieldText>();
+    for (let index = line.fromRun; index <= line.toRun; index += 1) {
+      const run = block.runs[index];
+      if (run !== undefined && isFieldRun(run)) {
+        fieldText.set(index, measuredFieldText(run, options?.fieldValues));
+      }
+    }
+    if (fieldText.size > 0) {
+      line.fieldText = fieldText;
+    }
+  }
+  return measure;
+}
+
+/** Line breaks and heights; `measureParagraph` adds each line's field text. */
+function measureParagraphLines(
   block: ParagraphBlock,
   maxWidth: number,
   options?: MeasureParagraphOptions,

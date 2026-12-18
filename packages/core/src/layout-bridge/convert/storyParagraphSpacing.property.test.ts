@@ -260,7 +260,10 @@ describe("paragraphs stacked in a header, a footer, a footnote or a note separat
             ],
             [{ footnoteId: 1 }],
             CONTENT_WIDTH,
-            { styles, measureBlocks },
+            {
+              styles,
+              measureBlocks: (blocks, width) => measureBlocks(blocks, width),
+            },
           ).get(1);
           const measures = note?.measures ?? [];
           expect(measures).toHaveLength(paragraphs.length);

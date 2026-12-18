@@ -9,7 +9,6 @@ import {
 } from "bun:test";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
-import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import type {
   MeasuredLine,
   Page,
@@ -235,10 +234,7 @@ const mountPages = () => {
   });
 
   const { pages, blockLookup } = buildPages();
-  renderPages(pages, container, {
-    fieldClock: DEFAULT_FIELD_CLOCK,
-    blockLookup,
-  });
+  renderPages(pages, container, { blockLookup });
   const shells = [
     ...container.querySelectorAll<HTMLElement>(`.${PAGE_CLASS_NAMES.page}`),
   ];

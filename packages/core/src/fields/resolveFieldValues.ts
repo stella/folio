@@ -4,14 +4,15 @@ import {
   parseFieldInstruction,
 } from "../docx/fieldParser";
 import type { ParsedFieldInstruction } from "../docx/fieldParser";
+import { measuredFieldText } from "../layout-engine/measure/paragraphMeasureShared";
 import type {
   BlockId,
   FieldFormulaPart,
   FieldRun,
+  FieldTextValues,
   FlowBlock,
+  MeasuredFieldText,
   Page,
-  StoryFieldText,
-  StoryFieldValues,
 } from "../layout-engine/types";
 import type { NumberFormat } from "../types/document";
 import { maxOf } from "../utils/extremes";
@@ -35,7 +36,7 @@ export type SharedFieldInputs = {
   clock: FieldClock;
 };
 
-export type HeaderFooterFieldInputs = Pick<
+export type StoryFieldInputs = Pick<
   SharedFieldInputs,
   "bookmarkPages" | "bookmarkText" | "seqValues" | "sectionPageCounts"
 > & { getRunningStyleReferences?: () => RunningStyleReferences };
@@ -50,12 +51,12 @@ type FieldAnchor =
   | { type: "tableRow"; blockId: BlockId; rowIndex: number; run: FieldRun };
 
 export type ResolvedFieldValues = {
-  /** Field run `pmStart` -> resolved display text. */
-  values: Map<number, string>;
+  /** Field run `pmStart` -> its text, evaluated for the page it lands on. */
+  values: Map<number, MeasuredFieldText>;
   /**
-   * True when at least one field resolved to a string that differs from the
-   * text it was measured at (`fallback || "1"`), i.e. a re-measure would change
-   * line widths. The driver uses this to skip re-layout when nothing moved.
+   * True when at least one field resolved to text, or to a kind, that differs
+   * from what it was measured at without values (its cached result, painted
+   * once). The driver uses this to skip re-layout when nothing moved.
    */
   changed: boolean;
 };
@@ -64,8 +65,9 @@ export type ResolvedFieldValues = {
  * Resolve every field run to its display value against a finished layout, keyed
  * by the run's `pmStart`. Each field is evaluated for the page its top-level
  * block lands on (fields inside a table/text box take that container's page).
- * Feed `values` back into `measureBlocks({ fieldValues })` so fields measure at
- * their painted width.
+ * Feed `values` back into `measureBlocks({ fieldValues })`: each measured line
+ * carries its fields' text, which every painter draws; a page-number field
+ * draws its value for the page the line lands on.
  */
 export function resolveFieldValues(
   blocks: readonly FlowBlock[],
@@ -78,7 +80,7 @@ export function resolveFieldValues(
   for (const block of blocks) {
     collectFieldAnchors(block, block.id, fields);
   }
-  const values = new Map<number, string>();
+  const values = new Map<number, MeasuredFieldText>();
   let changed = false;
 
   for (const field of fields) {
@@ -102,18 +104,18 @@ export function resolveFieldValues(
       clock: shared.clock,
       ...(sectionPages === undefined ? {} : { sectionPages }),
     };
-    const value = evaluateField(
-      parseFieldInstruction(run.instruction || run.fieldType),
-      context,
-      {
-        fallback: run.fallback ?? "",
-        instanceId: run.pmStart,
-        ...(run.fldLock ? { locked: true } : {}),
-        ...(run.formula === undefined ? {} : { formula: run.formula }),
-      },
-    );
-    values.set(run.pmStart, value);
-    if (value !== (run.fallback || "1")) {
+    const parsed = parseFieldInstruction(run.instruction || run.fieldType);
+    const value = evaluateField(parsed, context, {
+      fallback: run.fallback ?? "",
+      instanceId: run.pmStart,
+      ...(run.fldLock ? { locked: true } : {}),
+      ...(run.formula === undefined ? {} : { formula: run.formula }),
+    });
+    const measured: MeasuredFieldText = readsPage(run, parsed)
+      ? { type: "perPage", measureText: value }
+      : { type: "fixed", text: value };
+    values.set(run.pmStart, measured);
+    if (!measuredFieldTextEqual(measured, measuredFieldText(run, undefined))) {
       changed = true;
     }
   }
@@ -125,36 +127,53 @@ const EMPTY_STRING_NUMBER: ReadonlyMap<string, number> = new Map();
 const EMPTY_STRING_STRING: ReadonlyMap<string, string> = new Map();
 const EMPTY_NUMBER_NUMBER: ReadonlyMap<number, number> = new Map();
 
-/** The text each field of a story is measured at. */
-export const storyFieldMeasureText = (
-  values: StoryFieldValues,
-): Map<number, string> =>
-  new Map(
-    [...values].map(([pmStart, value]) => [
-      pmStart,
-      value.type === "fixed" ? value.text : value.measureText,
-    ]),
-  );
-
 const PER_PAGE_FIELD_TYPES: ReadonlySet<ParsedFieldInstruction["type"]> =
   new Set(["PAGE", "NUMPAGES", "SECTIONPAGES"]);
 
 /**
- * The text of each field in header/footer blocks, which are laid out once but
- * painted on every page with a different page number. Page-number fields
+ * Whether a field paints its value for the page it is drawn on rather than
+ * once: page numbers and page formulas, unless locked. The painter evaluates
+ * only these, from the page facts alone.
+ */
+const readsPage = (run: FieldRun, parsed: ParsedFieldInstruction): boolean =>
+  !run.fldLock &&
+  (run.formula !== undefined || PER_PAGE_FIELD_TYPES.has(parsed.type));
+
+/** The stories laid out once and painted wherever they fall. */
+export const PAINTED_STORY = {
+  /** Runs under the page's heading: `STYLEREF` reads the page it is drawn on. */
+  furniture: "furniture",
+  /** Like the body, a note keeps a `STYLEREF` field's cached result. */
+  note: "note",
+} as const;
+
+type StoryFieldValuesOptions = {
+  readonly blocks: readonly FlowBlock[];
+  readonly story: (typeof PAINTED_STORY)[keyof typeof PAINTED_STORY];
+  /** Page-number fields reserve this page count's width. */
+  readonly pageCount: number;
+  readonly clock: FieldClock;
+  readonly inputs?: Partial<StoryFieldInputs>;
+};
+
+/**
+ * The text of each field in a header, footer or note story, laid out once but
+ * painted wherever it falls, with that page's number. Page-number fields
  * (PAGE/NUMPAGES/SECTIONPAGES) are reserved at the width of the largest page
  * (`pageCount`) so a multi-digit number on a later page can't wrap differently
- * than the single layout. STYLEREF reserves space for the running heading.
- * `pageCount` can use the prior render's count until the body is re-laid-out.
- * Every other field is evaluated once here, and painted as measured.
+ * than the single layout. A header or footer STYLEREF reserves space for the
+ * running heading. `pageCount` can use the prior render's count until the body
+ * is re-laid-out. Every other field is evaluated once here, and painted as
+ * measured.
  */
-export function buildHeaderFooterFieldValues(
-  blocks: readonly FlowBlock[],
-  pageCount: number,
-  clock: FieldClock,
-  inputs?: Partial<HeaderFooterFieldInputs>,
-): Map<number, StoryFieldText> {
-  const values = new Map<number, StoryFieldText>();
+export function buildStoryFieldValues({
+  blocks,
+  story,
+  pageCount,
+  clock,
+  inputs,
+}: StoryFieldValuesOptions): Map<number, MeasuredFieldText> {
+  const values = new Map<number, MeasuredFieldText>();
   const fields: FieldRun[] = [];
   for (const block of blocks) {
     collectFieldRuns(block, fields);
@@ -177,7 +196,11 @@ export function buildHeaderFooterFieldValues(
       continue;
     }
     const parsed = parseFieldInstruction(run.instruction || run.fieldType);
-    if (parsed.type === "STYLEREF" && !run.fldLock) {
+    if (
+      story === PAINTED_STORY.furniture &&
+      parsed.type === "STYLEREF" &&
+      !run.fldLock
+    ) {
       values.set(run.pmStart, {
         type: "perPage",
         measureText:
@@ -224,7 +247,7 @@ export function buildHeaderFooterFieldValues(
     });
     values.set(
       run.pmStart,
-      PER_PAGE_FIELD_TYPES.has(parsed.type) && !run.fldLock
+      readsPage(run, parsed)
         ? { type: "perPage", measureText: text }
         : { type: "fixed", text },
     );
@@ -330,14 +353,14 @@ const PAGE_WIDTH_SCORE: Readonly<Record<string, number>> = {
 
 /** Whether two resolved-value maps are identical, for loop convergence. */
 export function fieldValuesEqual(
-  a: ReadonlyMap<number, string>,
-  b: ReadonlyMap<number, string>,
+  a: FieldTextValues,
+  b: FieldTextValues,
 ): boolean {
   if (a.size !== b.size) {
     return false;
   }
   for (const [key, value] of a) {
-    if (b.get(key) !== value) {
+    if (!measuredFieldTextEqual(b.get(key), value)) {
       return false;
     }
   }
@@ -503,3 +526,15 @@ function collectFieldRuns(block: FlowBlock, out: FieldRun[]): void {
     }
   }
 }
+
+const measuredFieldTextEqual = (
+  a: MeasuredFieldText | undefined,
+  b: MeasuredFieldText,
+): boolean => {
+  switch (b.type) {
+    case "fixed":
+      return a?.type === "fixed" && a.text === b.text;
+    case "perPage":
+      return a?.type === "perPage" && a.measureText === b.measureText;
+  }
+};

@@ -7,7 +7,6 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import type {
   MeasuredLine,
   ParagraphBlock,
@@ -509,12 +508,7 @@ describe("renderLine right-tab flex anchor", () => {
       leftIndentPx: 0,
       contentWidthPx: 400,
       lineRightEdgePx: 400,
-      context: {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "header",
-      },
+      context: { pageNumber: 1, totalPages: 1, section: "header" },
     }) as unknown as FakeElement;
 
     expect(lineEl.dataset["flexLine"]).toBeUndefined();
@@ -812,7 +806,7 @@ describe("renderLine right-tab flex anchor", () => {
     expect(lineEl.dataset["flexLine"]).toBeUndefined();
   });
 
-  test("uses cached fallback text for non-live fields even with render context", () => {
+  test("paints the cached result of a field its line does not carry", () => {
     const block: ParagraphBlock = {
       kind: "paragraph",
       id: "cached-pageref",
@@ -839,11 +833,9 @@ describe("renderLine right-tab flex anchor", () => {
     const lineEl = renderLine(block, line, undefined, fakeDocument, {
       availableWidth: 600,
       context: {
-        fieldClock: DEFAULT_FIELD_CLOCK,
         pageNumber: 1,
         totalPages: 10,
         section: "body",
-        bookmarkPages: new Map([["_Toc1", 6]]),
       },
     }) as unknown as FakeElement;
 

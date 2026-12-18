@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { buildDisplayList } from "../display-list/build/buildDisplayList";
 import type { DisplayLine, DisplayRectPrimitive } from "../display-list/types";
-import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import {
   getMeasureProvider,
   type MeasureProvider,
@@ -165,7 +164,6 @@ describe("paragraph box-edge grouping (ECMA-376 §17.3.1.24)", () => {
       spacing: { before: 24 },
     });
     const renderContext = {
-      fieldClock: DEFAULT_FIELD_CLOCK,
       pageNumber: 1,
       totalPages: 1,
       section: "body" as const,
@@ -254,7 +252,6 @@ describe("paragraph box-edge grouping (ECMA-376 §17.3.1.24)", () => {
     ).toBe(0);
 
     const renderContext = {
-      fieldClock: DEFAULT_FIELD_CLOCK,
       pageNumber: 1,
       totalPages: 1,
       section: "body" as const,

@@ -7,9 +7,11 @@
 import { getHorizontalScaleFactor } from "../../utils/horizontalScale";
 import type {
   FieldRun,
+  FieldTextValues,
   ImageRun,
   LineBreakRun,
   MathRun,
+  MeasuredFieldText,
   MeasuredLine,
   ParagraphBlock,
   Run,
@@ -208,15 +210,26 @@ export function isFieldRun(run: Run): run is FieldRun {
   return run.kind === "field";
 }
 
-/** Text a field run is measured at: its resolved value when known (so the
- *  measurer agrees with the painter), else the cached fallback. */
-export function fieldMeasureText(
+/**
+ * The text a field run is measured at, and that every painter paints it from:
+ * the value its story's evaluation gave it, else its cached result.
+ */
+export function measuredFieldText(
   run: FieldRun,
-  fieldValues: ReadonlyMap<number, string> | undefined,
-): string {
+  fieldValues: FieldTextValues | undefined,
+): MeasuredFieldText {
   const resolved =
     run.pmStart === undefined ? undefined : fieldValues?.get(run.pmStart);
-  return resolved ?? (run.fallback || "1");
+  return resolved ?? { type: "fixed", text: run.fallback ?? "" };
+}
+
+/** Text a field run is measured at. */
+export function fieldMeasureText(
+  run: FieldRun,
+  fieldValues: FieldTextValues | undefined,
+): string {
+  const measured = measuredFieldText(run, fieldValues);
+  return measured.type === "fixed" ? measured.text : measured.measureText;
 }
 
 /** Natural single-line height of the field font, used for both sides of the box. */

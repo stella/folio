@@ -1,4 +1,4 @@
-import type { ParagraphBlock } from "../types";
+import type { FieldTextValues, ParagraphBlock } from "../types";
 import {
   fieldMeasureText,
   isFieldRun,
@@ -69,7 +69,7 @@ export type NoBreakSpaceJoins = {
   closed: (runIndex: number, offset: number) => boolean;
 };
 
-type FieldValues = ReadonlyMap<number, string> | undefined;
+type FieldValues = FieldTextValues | undefined;
 
 const inlineText = (
   run: ParagraphBlock["runs"][number],

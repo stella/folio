@@ -18,7 +18,6 @@
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { DEFAULT_FIELD_CLOCK } from "../../fields/fieldClock";
 import { layoutDocxHeadless } from "../../headless-layout";
 import { ptToPx } from "../../layout-engine/measure/measureHelpers";
 import {
@@ -116,7 +115,6 @@ const boxOf = (element: HTMLElement) => ({
 });
 
 const contextFor = (page: Page, totalPages: number): RenderContext => ({
-  fieldClock: DEFAULT_FIELD_CLOCK,
   pageNumber: page.logicalNumber,
   totalPages,
   section: "body",

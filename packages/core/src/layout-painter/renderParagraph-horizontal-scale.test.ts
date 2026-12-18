@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import type { MeasuredLine, ParagraphBlock, Run } from "../layout-engine/types";
 import { renderLine } from "./renderParagraph";
 
@@ -70,12 +69,7 @@ const renderSingleRun = (run: Run): FakeElement => {
 
   const lineElement = renderLine(block, line, undefined, fakeDocument, {
     availableWidth: 360,
-    context: {
-      fieldClock: DEFAULT_FIELD_CLOCK,
-      pageNumber: 1,
-      totalPages: 1,
-      section: "body",
-    },
+    context: { pageNumber: 1, totalPages: 1, section: "body" },
   }) as unknown as FakeElement;
   const runElement = lineElement.children.at(0);
   if (!runElement) {

@@ -53,6 +53,7 @@ import {
   convertFootnoteToContent,
   convertNoteStoryToFlowBlocks,
   type MeasureBlocksFn,
+  measureNoteStory,
 } from "./footnoteLayout";
 
 type EndnoteNumberingInput = {
@@ -228,7 +229,7 @@ export function prepareEndnoteAreas(
         block.attrs = { ...block.attrs, keepNext: true };
       }
     }
-    const measures: Measure[] = input.options.measureBlocks(blocks, width);
+    const measures = measureNoteStory(blocks, width, input.options);
     separatorBlockIds.set(separatorId, "separator");
     for (const noteId of noteIds) {
       const note = notesById.get(noteId)!; // SAFETY: filtered above
@@ -448,7 +449,7 @@ function continuationSeparatorParagraph(
   options: ConvertFootnoteOptions & { measureBlocks: MeasureBlocksFn },
 ): { block: ParagraphBlock; measure: ParagraphMeasure } {
   const [block] = separatorStoryBlocks(id, story, options);
-  const [measure] = options.measureBlocks([block], width);
+  const [measure] = measureNoteStory([block], width, options);
   if (measure?.kind !== "paragraph") {
     panic("An endnote separator paragraph must measure as a paragraph");
   }

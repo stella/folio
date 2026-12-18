@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import type {
   TableBlock,
   TableFragment,
@@ -43,7 +42,6 @@ const fakeDocument = {
 } as unknown as Document;
 
 const renderContext: RenderContext = {
-  fieldClock: DEFAULT_FIELD_CLOCK,
   pageNumber: 1,
   totalPages: 1,
   section: "body",

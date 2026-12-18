@@ -30,6 +30,7 @@ import {
   resolveTableWidthPx,
 } from "../types";
 import type {
+  FieldTextValues,
   FlowBlock,
   ImageBlock,
   ImageRun,
@@ -176,7 +177,7 @@ function wrapTableCellParagraphsAroundFloats(
   cell: TableCell,
   cellMeasure: TableCellMeasure,
   contentWidth: number,
-  fieldValues: ReadonlyMap<number, string> | undefined,
+  fieldValues: FieldTextValues | undefined,
 ): void {
   const zones = buildTableCellFloatingZones(
     getTableCellFloatingImages(cell, cellMeasure, contentWidth),
@@ -212,7 +213,7 @@ function wrapTableCellParagraphsAroundFloats(
 }
 
 type MeasureTableCellContentWidthOptions = MeasureCellContentWidthOptions & {
-  fieldValues: ReadonlyMap<number, string> | undefined;
+  fieldValues: FieldTextValues | undefined;
 };
 
 const measureTableCellContentWidth = ({
@@ -337,7 +338,7 @@ const resolveFixedTableColumnWidths = ({
 export function measureTableBlock(
   tableBlock: TableBlock,
   contentWidth: number,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues?: FieldTextValues,
 ): TableMeasure {
   // columnWidths are already in pixels (converted in toFlowBlocks)
   let columnWidths = tableBlock.columnWidths ?? [];
@@ -814,7 +815,7 @@ type ExtractFloatingZonesOptions = {
   contentWidth: number | number[];
   marginTop: number | number[];
   pageGeometry: BandPageGeometry | undefined;
-  fieldValues: ReadonlyMap<number, string> | undefined;
+  fieldValues: FieldTextValues | undefined;
 };
 
 function extractFloatingZones({
@@ -1424,7 +1425,7 @@ export function measureBlock(
   contentWidth: number,
   floatingZones?: FloatingImageZone[],
   cumulativeY?: number,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues?: FieldTextValues,
   options?: MeasureBlocksOptions,
 ): Measure {
   return measureBlockWithOutcome(
@@ -1453,7 +1454,7 @@ function measureBlockWithOutcome(
   contentWidth: number,
   floatingZones?: FloatingImageZone[],
   cumulativeY?: number,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues?: FieldTextValues,
   options?: MeasureBlocksOptions,
 ): MeasuredBlock {
   switch (block.kind) {
@@ -1557,7 +1558,7 @@ function measureBlockWithOutcome(
 
 export function measureTextBoxBlock(
   tb: TextBoxBlock,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues?: FieldTextValues,
 ): TextBoxMeasure {
   const margins = tb.margins ?? DEFAULT_TEXTBOX_MARGINS;
   const innerWidth = tb.width - margins.left - margins.right;
@@ -1631,7 +1632,7 @@ export function measureBlocks(
   contentWidth: number | number[],
   marginTop: number | number[] = 0,
   pageGeometry?: BandPageGeometry,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues?: FieldTextValues,
   options?: MeasureBlocksOptions,
 ): Measure[] {
   blocks = resolveFloatingTableAnchorContextualSpacing(blocks);

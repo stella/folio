@@ -18,6 +18,7 @@ import {
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import type {
+  FieldTextValues,
   FlowBlock,
   FootnoteContent,
   HeaderFooterContent,
@@ -72,8 +73,15 @@ type Built = { layout: Layout; blockLookup: BlockLookup };
 const buildLayout = (
   blocks: FlowBlock[],
   options: Partial<LayoutOptions> = {},
+  fieldValues?: FieldTextValues,
 ): Built => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(
+    blocks,
+    CONTENT_WIDTH,
+    undefined,
+    undefined,
+    fieldValues,
+  );
   const blockLookup: BlockLookup = new Map();
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];
@@ -97,7 +105,6 @@ const storyContent = (id: string, text: string): HeaderFooterContent => {
   const measures = measureBlocks(blocks, CONTENT_WIDTH);
   const measure = measures.at(0);
   return {
-    fieldValues: new Map(),
     blocks,
     measures,
     height: measure?.kind === "paragraph" ? measure.totalHeight : 0,
@@ -125,7 +132,11 @@ const storyBlocks = (blocks: FlowBlock[]): HeaderFooterContent => {
         measure satisfies never;
     }
   }
-  return { fieldValues: new Map(), blocks, measures, height };
+  return {
+    blocks,
+    measures,
+    height,
+  };
 };
 
 const footnoteContent = (id: number, text: string): FootnoteContent => {
@@ -1370,7 +1381,16 @@ describe("model ranges", () => {
           },
         ],
       };
-      const runs = glyphRuns(buildDisplayList(buildLayout([block])));
+      // A page formula paints its own page's value, whatever it measured at.
+      const runs = glyphRuns(
+        buildDisplayList(
+          buildLayout(
+            [block],
+            {},
+            new Map([[2, { type: "perPage", measureText: "99" }]]),
+          ),
+        ),
+      );
       expect(runs.at(0)?.text).toBe("2");
     }, fakeMeasure);
   });
@@ -1390,7 +1410,15 @@ describe("model ranges", () => {
           },
         ],
       };
-      const runs = glyphRuns(buildDisplayList(buildLayout([block])));
+      const runs = glyphRuns(
+        buildDisplayList(
+          buildLayout(
+            [block],
+            {},
+            new Map([[2, { type: "perPage", measureText: "9" }]]),
+          ),
+        ),
+      );
       expect(runs.at(0)?.text).toBe("1");
       expect(runs.at(0)?.pmRange).toBeUndefined();
       expect(runs.at(0)?.decorationRange).toBeUndefined();

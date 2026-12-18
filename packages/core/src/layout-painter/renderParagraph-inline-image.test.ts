@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import { clearTextWidthCache } from "../layout-engine/measure/cache";
 import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
 import type {
@@ -216,7 +215,6 @@ describe("renderLine inline image handling", () => {
         pageNumber: 1,
         totalPages: 1,
         section: "body",
-        fieldClock: DEFAULT_FIELD_CLOCK,
       },
     });
     const imageEl = lineEl.children[0] as HTMLElement | undefined;
@@ -293,12 +291,7 @@ describe("renderLine inline image handling", () => {
         isLastLine: true,
         isFirstLine: true,
         finalLineStretches: false,
-        context: {
-          ...context,
-          pageNumber: 1,
-          totalPages: 1,
-          fieldClock: DEFAULT_FIELD_CLOCK,
-        },
+        context: { ...context, pageNumber: 1, totalPages: 1 },
       });
       const imageEl = lineEl.children.at(0);
 
@@ -322,12 +315,7 @@ describe("renderLine inline image handling", () => {
             isLastLine: true,
             isFirstLine: true,
             finalLineStretches: false,
-            context: {
-              ...context,
-              pageNumber: 1,
-              totalPages: 1,
-              fieldClock: DEFAULT_FIELD_CLOCK,
-            },
+            context: { ...context, pageNumber: 1, totalPages: 1 },
           },
         );
         expect(alignedLine.style.justifyContent).toBeFalsy();
@@ -1197,12 +1185,7 @@ describe("renderParagraphFragment indentation handling", () => {
       fragment,
       block,
       measure,
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       { document: fakeDocument },
     );
 
@@ -1268,12 +1251,7 @@ describe("renderParagraphFragment indentation handling", () => {
         fragment,
         block,
         measure,
-        {
-          fieldClock: DEFAULT_FIELD_CLOCK,
-          pageNumber: 1,
-          totalPages: 1,
-          section: "body",
-        },
+        { pageNumber: 1, totalPages: 1, section: "body" },
         { document: fakeDocument },
       );
     } finally {
@@ -1338,12 +1316,7 @@ describe("renderParagraphFragment indentation handling", () => {
       fragment,
       block,
       measure,
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       { document: fakeDocument },
     );
     const lineEl = fragmentEl.children[0] as HTMLElement | undefined;

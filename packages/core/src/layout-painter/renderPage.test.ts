@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import { withFakeTextMeasure as withFakeCanvasTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { clearAllCaches } from "../layout-engine/measure/cache";
 import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
@@ -94,20 +93,10 @@ describe("header/footer inline picture paper clipping", () => {
     };
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
-        headerContent: {
-          fieldValues: new Map(),
-          blocks: [block],
-          measures: [measure],
-          height: 30,
-        },
+        headerContent: { blocks: [block], measures: [measure], height: 30 },
       },
     ) as unknown as FakeElement;
     const header = findByClass(pageElement, "layout-page-header");
@@ -171,12 +160,7 @@ describe("header/footer inline picture paper clipping", () => {
     };
     const pageElement = renderPage(
       bodyPage,
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         blockLookup: new Map([[String(block.id), { block, measure }]]),
@@ -242,12 +226,7 @@ describe("page margin guides", () => {
         fragments: [],
         margins: { top: 36, right: 54, bottom: 72, left: 90 },
       },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         showMarginGuides: true,
@@ -267,12 +246,7 @@ describe("page margin guides", () => {
   test("omits the overlay by default", () => {
     const rendered = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       { document: fakeDocument },
     ) as unknown as FakeElement;
 
@@ -331,7 +305,6 @@ function headerFooterTextContent(text: string): HeaderFooterContent {
     blocks: [block],
     measures: [measure],
     height: 12,
-    fieldValues: new Map(),
   };
 }
 
@@ -666,12 +639,7 @@ describe("floating text box render zones", () => {
             },
           ],
         },
-        {
-          fieldClock: DEFAULT_FIELD_CLOCK,
-          pageNumber: 1,
-          totalPages: 1,
-          section: "body",
-        },
+        { pageNumber: 1, totalPages: 1, section: "body" },
         {
           document: fakeDocument,
           blockLookup: new Map([
@@ -702,12 +670,7 @@ describe("header and footer rendering", () => {
   test("preserves authored header and footer colors", () => {
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       { document: fakeDocument },
     );
 
@@ -754,7 +717,6 @@ describe("header and footer rendering", () => {
         totalHeight: 20,
       };
       const content: HeaderFooterContent = {
-        fieldValues: new Map(),
         blocks: [block],
         measures: [measure],
         height: 20,
@@ -762,12 +724,7 @@ describe("header and footer rendering", () => {
 
       const pageElement = renderPage(
         { ...page, fragments: [] },
-        {
-          fieldClock: DEFAULT_FIELD_CLOCK,
-          pageNumber: 1,
-          totalPages: 1,
-          section: "body",
-        },
+        { pageNumber: 1, totalPages: 1, section: "body" },
         { document: fakeDocument, headerContent: content },
       ) as unknown as FakeElement;
 
@@ -779,7 +736,6 @@ describe("header and footer rendering", () => {
 
   test("keeps horizontal paragraph rule endpoints visible outside the text band", () => {
     const content: HeaderFooterContent = {
-      fieldValues: new Map(),
       blocks: [
         {
           kind: "paragraph",
@@ -799,12 +755,7 @@ describe("header and footer rendering", () => {
     };
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       { document: fakeDocument, headerContent: content },
     ) as unknown as FakeElement;
     const header = findByClass(pageElement, "layout-page-header");
@@ -955,16 +906,10 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         headerContent: {
-          fieldValues: new Map(),
           blocks: [textBoxBlock, afterBlock],
           measures: [
             textBoxMeasure(textBoxBlock.width, textBoxBlock.height),
@@ -1010,16 +955,10 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         footerContent: {
-          fieldValues: new Map(),
           rId: "rIdFooter",
           blocks: [textBoxBlock],
           measures: [textBoxMeasure(textBoxBlock.width, textBoxBlock.height)],
@@ -1064,16 +1003,10 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         headerContent: {
-          fieldValues: new Map(),
           blocks: [hostBlock, textBoxBlock],
           measures: [
             { kind: "paragraph", lines: [], totalHeight: 12 },
@@ -1118,16 +1051,10 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         headerContent: {
-          fieldValues: new Map(),
           blocks: [hostBlock, textBoxBlock],
           measures: [
             { kind: "paragraph", lines: [], totalHeight: 12 },
@@ -1156,16 +1083,10 @@ describe("header and footer rendering", () => {
     // would sit over the body and swallow its clicks.
     const headerPage = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         headerContent: {
-          fieldValues: new Map(),
           blocks: [para("h")],
           measures: [measure],
           height: 30,
@@ -1184,16 +1105,10 @@ describe("header and footer rendering", () => {
     const renderFooter = (visualTop: number, visualBottom: number) =>
       renderPage(
         { ...page, fragments: [] },
-        {
-          fieldClock: DEFAULT_FIELD_CLOCK,
-          pageNumber: 1,
-          totalPages: 1,
-          section: "body",
-        },
+        { pageNumber: 1, totalPages: 1, section: "body" },
         {
           document: fakeDocument,
           footerContent: {
-            fieldValues: new Map(),
             blocks: [para("f")],
             measures: [measure],
             height: 30,
@@ -1223,16 +1138,10 @@ describe("header and footer rendering", () => {
     // stay visible.
     const headerPage = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         headerContent: {
-          fieldValues: new Map(),
           blocks: [
             {
               kind: "paragraph",
@@ -1275,16 +1184,10 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         footerContent: {
-          fieldValues: new Map(),
           rId: "rIdFooter",
           blocks: [footerImageBlock],
           measures: [{ kind: "paragraph", lines: [], totalHeight: 0 }],
@@ -1333,17 +1236,11 @@ describe("header and footer rendering", () => {
       blocks: [block],
       measures: [{ kind: "paragraph" as const, lines: [], totalHeight: 12 }],
       height: 12,
-      fieldValues: new Map(),
     });
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         pageBorders: {
@@ -1446,12 +1343,7 @@ describe("header and footer rendering", () => {
           },
         ],
       },
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
+      { pageNumber: 1, totalPages: 1, section: "body" },
       {
         document: fakeDocument,
         blockLookup,
@@ -1491,6 +1383,11 @@ describe("footnote rendering", () => {
           ascent: 8,
           descent: 2,
           lineHeight: 12,
+          // Measured as a note measures its page numbers: painted per page.
+          fieldText: new Map([
+            [1, { type: "perPage", measureText: "0" }],
+            [3, { type: "perPage", measureText: "0" }],
+          ]),
         },
       ],
       totalHeight: 12,
@@ -1503,7 +1400,6 @@ describe("footnote rendering", () => {
         fragments: [],
       },
       {
-        fieldClock: DEFAULT_FIELD_CLOCK,
         pageNumber: 7,
         pageNumberFormat: "upperRoman",
         totalPages: 9,
@@ -1605,12 +1501,6 @@ describe("footnote rendering", () => {
       ],
       400,
       fakeDocument,
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
     );
 
     expect(footnoteArea.textContent).toContain("Cell");
@@ -1668,12 +1558,6 @@ describe("footnote paragraph spacing", () => {
       ],
       400,
       fakeDocument,
-      {
-        fieldClock: DEFAULT_FIELD_CLOCK,
-        pageNumber: 1,
-        totalPages: 1,
-        section: "body",
-      },
     );
     const elements: FakeElement[] = [];
     const collect = (element: FakeElement) => {
@@ -1737,12 +1621,7 @@ describe("flowed endnote painting", () => {
           ],
           noteSeparators: [{ x: 72, y: 90, width: 221.76 }],
         },
-        {
-          fieldClock: DEFAULT_FIELD_CLOCK,
-          pageNumber: 1,
-          totalPages: 1,
-          section: "body",
-        },
+        { pageNumber: 1, totalPages: 1, section: "body" },
         {
           document: fakeDocument,
           blockLookup: new Map([

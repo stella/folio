@@ -17,9 +17,7 @@
  * put a right-aligned line's tabs on the wrong stops.
  */
 
-import { parseFieldInstruction } from "../../docx/fieldParser";
-import { evaluateFieldFormula } from "../../fields/formulaField";
-import { resolveRunningStyleReference } from "../../fields/runningStyleReferences";
+import { lineFieldText, paintedFieldText } from "../../fields/paintedFieldText";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import {
   getListMarkerInlineWidth,
@@ -249,52 +247,9 @@ const runFontStyle = (run: PaintableRun | TabRun): FontStyle =>
       }
     : buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 
-/**
- * A field's painted text. A header or footer field its layout evaluated paints
- * the text it was measured at; page numbers, page formulas and running style
- * references are resolved for the page; anything else keeps its cached result,
- * which is also what it was measured at.
- */
-const resolveFieldText = (run: FieldRun, context: BuildContext): string => {
-  const measured =
-    run.pmStart === undefined
-      ? undefined
-      : context.storyFields?.get(run.pmStart);
-  if (measured?.type === "fixed") {
-    return measured.text;
-  }
-  if (run.formula !== undefined) {
-    return (
-      evaluateFieldFormula(run.formula, {
-        pageNumber: context.pageNumber,
-        totalPages: context.totalPages,
-      }) ??
-      run.fallback ??
-      ""
-    );
-  }
-  if (run.fieldType === "PAGE") {
-    return String(context.pageNumber);
-  }
-  if (run.fieldType === "NUMPAGES") {
-    return String(context.totalPages);
-  }
-  if (
-    !run.fldLock &&
-    run.instruction !== undefined &&
-    context.runningStyle !== undefined &&
-    (context.story.kind === "header" || context.story.kind === "footer")
-  ) {
-    const text = resolveRunningStyleReference(
-      parseFieldInstruction(run.instruction),
-      context.runningStyle,
-    );
-    if (text !== undefined) {
-      return text;
-    }
-  }
-  return run.fallback ?? "";
-};
+/** A field paints the text its line was measured at. */
+const resolveFieldText = (run: FieldRun, context: BuildContext): string =>
+  paintedFieldText(run, context.lineFields, context);
 
 const paintableText = (run: PaintableRun, context: BuildContext): string => {
   switch (run.kind) {
@@ -1177,7 +1132,7 @@ const paintLine = ({
   block,
   line,
   geometry,
-  context,
+  context: storyContext,
   alignment,
   isRtl,
   isFirstLine,
@@ -1186,6 +1141,10 @@ const paintLine = ({
   markerInlineWidthPx,
   inlinePictureViewport,
 }: PaintLineOptions): PaintedLine => {
+  const context: BuildContext = {
+    ...storyContext,
+    lineFields: lineFieldText(block, line),
+  };
   const sink: LineSink = {
     visibleBand,
     backgrounds: [],

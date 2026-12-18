@@ -3,7 +3,7 @@
  * Extracted to break import cycles between renderPage, renderParagraph, renderTable, etc.
  */
 
-import type { FieldClock } from "../fields/fieldClock";
+import type { LineFieldText } from "../fields/paintedFieldText";
 import type { RunningStyleContext } from "../fields/runningStyleReferences";
 import type { NumberFormat } from "../types/document";
 import type { HorizontalClipViewport } from "../utils/paragraphInlineLayout";
@@ -41,15 +41,9 @@ export type RenderContext = {
   totalPages: number;
   /** Which section is being rendered */
   section: "body" | "header" | "footer";
-  /** Bookmark name -> 1-indexed page, for resolving PAGEREF fields. */
-  bookmarkPages?: ReadonlyMap<string, number>;
-  /** Bookmark name -> paragraph text, for resolving REF fields. */
-  bookmarkText?: ReadonlyMap<string, string>;
-  /** The clock `DATE` and `TIME` fields are painted with. */
-  fieldClock: FieldClock;
-  /** Field run `pmStart` -> precomputed SEQ value, for resolving SEQ fields. */
-  seqValues?: ReadonlyMap<number, number>;
   runningStyle?: RunningStyleContext;
+  /** The line being painted's field runs, as it was measured. */
+  lineFields?: LineFieldText;
   /** Pages in this page's section, for resolving SECTIONPAGES fields. */
   sectionPages?: number;
   /** Content width in pixels (page width minus margins) - used for justify */

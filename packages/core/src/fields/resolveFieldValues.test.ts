@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   FieldRun,
   FlowBlock,
+  MeasuredFieldText,
   Page,
   PageMargins,
   ParagraphBlock,
@@ -12,10 +13,11 @@ import type {
 } from "../layout-engine/types";
 import { DEFAULT_FIELD_CLOCK, type FieldClock } from "./fieldClock";
 import {
-  buildHeaderFooterFieldValues,
+  buildStoryFieldValues,
+  PAINTED_STORY,
   resolveFieldValues,
 } from "./resolveFieldValues";
-import type { SharedFieldInputs } from "./resolveFieldValues";
+import type { SharedFieldInputs, StoryFieldInputs } from "./resolveFieldValues";
 
 const NEW_YEAR_2026: FieldClock = {
   ...DEFAULT_FIELD_CLOCK,
@@ -82,6 +84,31 @@ const shared = (over: Partial<SharedFieldInputs> = {}): SharedFieldInputs => ({
   ...over,
 });
 
+const perPage = (measureText: string): MeasuredFieldText => ({
+  type: "perPage",
+  measureText,
+});
+const fixed = (text: string): MeasuredFieldText => ({ type: "fixed", text });
+
+const storyFields = (
+  story: (typeof PAINTED_STORY)[keyof typeof PAINTED_STORY],
+  blocks: readonly FlowBlock[],
+  pageCount: number,
+  inputs?: Partial<StoryFieldInputs>,
+) =>
+  buildStoryFieldValues({
+    blocks,
+    story,
+    pageCount,
+    clock: NEW_YEAR_2026,
+    ...(inputs === undefined ? {} : { inputs }),
+  });
+const furnitureFields = (
+  blocks: readonly FlowBlock[],
+  pageCount: number,
+  inputs?: Partial<StoryFieldInputs>,
+) => storyFields(PAINTED_STORY.furniture, blocks, pageCount, inputs);
+
 describe("resolveFieldValues", () => {
   test("evaluates each field for the page its block lands on", () => {
     const blocks: FlowBlock[] = [
@@ -92,9 +119,9 @@ describe("resolveFieldValues", () => {
 
     const { values } = resolveFieldValues(blocks, pages, shared());
 
-    expect(values.get(10)).toBe("1"); // block a on page 1
-    expect(values.get(20)).toBe("3"); // block b on page 3
-    expect(values.get(30)).toBe("4"); // NUMPAGES = totalPages
+    expect(values.get(10)).toEqual(perPage("1")); // block a on page 1
+    expect(values.get(20)).toEqual(perPage("3")); // block b on page 3
+    expect(values.get(30)).toEqual(perPage("4")); // NUMPAGES = totalPages
   });
 
   test("evaluates an = formula over nested page fields per page", () => {
@@ -118,11 +145,12 @@ describe("resolveFieldValues", () => {
       shared(),
     );
 
-    expect(values.get(10)).toBe("5");
-    expect(values.get(20)).toBe("7");
-    expect(
-      buildHeaderFooterFieldValues(blocks, 6, NEW_YEAR_2026).get(10),
-    ).toEqual({ type: "perPage", measureText: "10" });
+    expect(values.get(10)).toEqual(perPage("5"));
+    expect(values.get(20)).toEqual(perPage("7"));
+    expect(furnitureFields(blocks, 6).get(10)).toEqual({
+      type: "perPage",
+      measureText: "10",
+    });
     // Reserved at the widest page: `NUMPAGES - PAGE` is widest on page 1.
     const remaining: FieldRun = {
       ...field(30, " = NUMPAGES - PAGE "),
@@ -133,13 +161,10 @@ describe("resolveFieldValues", () => {
         { kind: "field", instruction: " PAGE " },
       ],
     };
-    expect(
-      buildHeaderFooterFieldValues(
-        [para("f", [remaining])],
-        100,
-        NEW_YEAR_2026,
-      ).get(30),
-    ).toEqual({ type: "perPage", measureText: "99" });
+    expect(furnitureFields([para("f", [remaining])], 100).get(30)).toEqual({
+      type: "perPage",
+      measureText: "99",
+    });
   });
 
   test("evaluates PAGE from the authored logical number", () => {
@@ -148,7 +173,7 @@ describe("resolveFieldValues", () => {
 
     expect(
       resolveFieldValues(blocks, [logicalPage], shared()).values.get(10),
-    ).toBe("13");
+    ).toEqual(perPage("13"));
   });
 
   test("resolves PAGEREF and SEQ from the shared inputs", () => {
@@ -166,8 +191,8 @@ describe("resolveFieldValues", () => {
       }),
     );
 
-    expect(values.get(10)).toBe("7");
-    expect(values.get(20)).toBe("3");
+    expect(values.get(10)).toEqual(fixed("7"));
+    expect(values.get(20)).toEqual(fixed("3"));
   });
 
   test("preserves locked field fallback values", () => {
@@ -190,8 +215,8 @@ describe("resolveFieldValues", () => {
       shared({ bookmarkPages: new Map([["_Ref1", 9]]) }),
     );
 
-    expect(values.get(10)).toBe("cached page");
-    expect(values.get(20)).toBe("cached ref");
+    expect(values.get(10)).toEqual(fixed("cached page"));
+    expect(values.get(20)).toEqual(fixed("cached ref"));
   });
 
   test("evaluates fields inside split tables for their row page", () => {
@@ -241,18 +266,18 @@ describe("resolveFieldValues", () => {
       shared({ sectionPageCounts: new Map([[1, 7]]) }),
     );
 
-    expect(values.get(10)).toBe("9");
-    expect(values.get(20)).toBe("10");
-    expect(values.get(30)).toBe("7");
+    expect(values.get(10)).toEqual(perPage("9"));
+    expect(values.get(20)).toEqual(perPage("10"));
+    expect(values.get(30)).toEqual(perPage("7"));
   });
 
   test("a field with no fragment for its block falls back to page 1", () => {
     const blocks: FlowBlock[] = [para("orphan", [field(10, "PAGE")])];
     const { values } = resolveFieldValues(blocks, [], shared());
-    expect(values.get(10)).toBe("1");
+    expect(values.get(10)).toEqual(perPage("1"));
   });
 
-  test("changed flags whether a resolved value differs from its fallback", () => {
+  test("changed flags whether a field measures unlike its cached result", () => {
     // fallback "?" (from the helper) != resolved page -> changed.
     const onPage2 = resolveFieldValues(
       [para("a", [field(10, "PAGE")])],
@@ -261,24 +286,33 @@ describe("resolveFieldValues", () => {
     );
     expect(onPage2.changed).toBe(true);
 
-    // A field whose fallback already equals the resolved value -> unchanged.
+    // A field painted once whose fallback already equals its value: unchanged.
     const matching: FieldRun = {
       kind: "field",
       fieldType: "OTHER",
-      instruction: "PAGE",
+      instruction: "PAGEREF _Ref1 \\h",
       pmStart: 10,
       fallback: "2",
     };
     const stable = resolveFieldValues(
       [para("a", [matching])],
       [page(2, ["a"])],
-      shared(),
+      shared({ bookmarkPages: new Map([["_Ref1", 2]]) }),
     );
     expect(stable.changed).toBe(false);
+
+    // A page number paints per page, which its cached result cannot carry,
+    // even when the text matches.
+    const pageNumber = resolveFieldValues(
+      [para("a", [{ ...matching, instruction: "PAGE" }])],
+      [page(2, ["a"])],
+      shared(),
+    );
+    expect(pageNumber.changed).toBe(true);
   });
 });
 
-describe("buildHeaderFooterFieldValues", () => {
+describe("buildStoryFieldValues", () => {
   test("reserves page-number fields at the widest page width", () => {
     const blocks: FlowBlock[] = [
       para("p", [
@@ -288,7 +322,7 @@ describe("buildHeaderFooterFieldValues", () => {
       ]),
     ];
 
-    const values = buildHeaderFooterFieldValues(blocks, 42, NEW_YEAR_2026);
+    const values = furnitureFields(blocks, 42);
 
     // All three reserve the largest page count's width.
     expect(values.get(10)).toEqual({ type: "perPage", measureText: "42" });
@@ -306,7 +340,7 @@ describe("buildHeaderFooterFieldValues", () => {
       ]),
     ];
 
-    const values = buildHeaderFooterFieldValues(blocks, 4, NEW_YEAR_2026, {
+    const values = furnitureFields(blocks, 4, {
       bookmarkPages: new Map([["_x", 12]]),
       bookmarkText: new Map([["_caption", "Figure 2: Caption"]]),
       seqValues: new Map([[40, 3]]),
@@ -329,10 +363,26 @@ describe("buildHeaderFooterFieldValues", () => {
       ]),
     ];
 
-    const values = buildHeaderFooterFieldValues(blocks, 9, NEW_YEAR_2026);
+    const values = furnitureFields(blocks, 9);
 
     expect(values.get(10)).toEqual({ type: "fixed", text: "2026-01-01" });
     expect(values.get(20)).toEqual({ type: "fixed", text: "7" });
+  });
+
+  test("runs STYLEREF under the page's heading in furniture, not in a note", () => {
+    const blocks: FlowBlock[] = [
+      para("p", [
+        { ...field(10, 'STYLEREF "Heading 1"'), fallback: "cached" },
+        field(20, "PAGE"),
+      ]),
+    ];
+
+    const furniture = storyFields(PAINTED_STORY.furniture, blocks, 3);
+    const note = storyFields(PAINTED_STORY.note, blocks, 3);
+
+    expect(furniture.get(10)).toEqual(perPage("cached"));
+    expect(note.get(10)).toEqual(fixed("cached"));
+    expect(note.get(20)).toEqual(perPage("3"));
   });
 
   test("reserves formatted PAGE fields at a wider display value", () => {
@@ -340,7 +390,7 @@ describe("buildHeaderFooterFieldValues", () => {
       para("p", [field(10, "PAGE \\* ROMAN"), field(20, "PAGE")]),
     ];
 
-    const values = buildHeaderFooterFieldValues(blocks, 9, NEW_YEAR_2026);
+    const values = furnitureFields(blocks, 9);
 
     expect(values.get(10)).toEqual({ type: "perPage", measureText: "VIII" });
     expect(values.get(20)).toEqual({ type: "perPage", measureText: "9" });
@@ -354,7 +404,7 @@ describe("buildHeaderFooterFieldValues", () => {
       ]),
     ];
 
-    const values = buildHeaderFooterFieldValues(blocks, 9, NEW_YEAR_2026, {
+    const values = furnitureFields(blocks, 9, {
       sectionPageCounts: new Map([
         [0, 1],
         [1, 8],

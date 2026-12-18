@@ -11,13 +11,14 @@ import {
 import { resolveDocumentGridLinePitch } from "../docx/documentGrid";
 import { buildBookmarkPageMap } from "../fields/bookmarkPages";
 import { buildBookmarkText } from "../fields/bookmarkText";
-import { environmentFieldClock, type FieldClock } from "../fields/fieldClock";
+import { environmentFieldClock } from "../fields/fieldClock";
 import {
-  buildHeaderFooterFieldValues,
+  buildStoryFieldValues,
   fieldValuesEqual,
+  PAINTED_STORY,
   resolveFieldValues,
 } from "../fields/resolveFieldValues";
-import type { HeaderFooterFieldInputs } from "../fields/resolveFieldValues";
+import type { StoryFieldInputs } from "../fields/resolveFieldValues";
 import {
   collectRunningStyleReferences,
   type RunningStyleReferences,
@@ -49,7 +50,6 @@ import type { MeasureBlocksFn } from "../layout-bridge/convert/footnoteLayout";
 import { bodyMarginsClearHeaderFooter } from "../layout-bridge/convert/headerFooterBodyClearance";
 import type {
   ConvertHeaderFooterOptions,
-  HeaderFooterMeasureBlocksFn,
   HeaderFooterMetrics,
 } from "../layout-bridge/convert/headerFooterLayout";
 import { remapMarkupViewBlocks } from "../layout-bridge/convert/markupViewFlow";
@@ -94,6 +94,7 @@ import {
   resolveEffectiveParagraphSpacingTree,
 } from "../layout-engine/paragraphSpacing";
 import type {
+  FieldTextValues,
   FlowBlock,
   FootnoteContent,
   FootnoteSeparatorBand,
@@ -628,14 +629,14 @@ function runLayoutPipelineMeasured<THfPMs>(
     const hfPageCountEstimate = layout?.pages.length ?? 1;
     const buildHfOptions = (
       pageCount: number,
-      fieldInputs?: HeaderFooterFieldInputs,
+      fieldInputs?: StoryFieldInputs,
     ) => {
-      const hfMeasureBlocks: HeaderFooterMeasureBlocksFn = (
+      const hfMeasureBlocks: MeasureBlocksFn = (
         hfBlocks,
         hfWidth,
-        fieldText,
+        fieldValues,
       ) =>
-        measureBlocks(hfBlocks, hfWidth, undefined, undefined, fieldText, {
+        measureBlocks(hfBlocks, hfWidth, undefined, undefined, fieldValues, {
           allowEndTabOverflow: true,
         });
       return {
@@ -657,12 +658,13 @@ function runLayoutPipelineMeasured<THfPMs>(
           ? {}
           : { documentFontFacts: flowOpts.documentFontFacts }),
         resolveFields: (hfBlocks: readonly FlowBlock[]) =>
-          buildHeaderFooterFieldValues(
-            hfBlocks,
+          buildStoryFieldValues({
+            blocks: hfBlocks,
+            story: PAINTED_STORY.furniture,
             pageCount,
-            fieldClock,
-            fieldInputs,
-          ),
+            clock: fieldClock,
+            ...(fieldInputs === undefined ? {} : { inputs: fieldInputs }),
+          }),
         measureBlocks: hfMeasureBlocks,
       };
     };
@@ -741,7 +743,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     phaseStartedAt = performance.now();
     const measureBody = (
       inputs: FloatingWrapInputs & {
-        fieldValues?: ReadonlyMap<number, string> | undefined;
+        fieldValues?: FieldTextValues | undefined;
       } = {},
     ) => pageGeometry.measure(newBlocks, inputs.fieldValues, inputs);
     const previousArtifacts = session.artifacts;
@@ -791,7 +793,15 @@ function runLayoutPipelineMeasured<THfPMs>(
         measureBlocks: MeasureBlocksFn;
       } = {
         ...resolvedDocumentSettings.storyFlowOptions,
-        measureBlocks,
+        measureBlocks: (blocks, width, fieldValues) =>
+          measureBlocks(blocks, width, undefined, undefined, fieldValues),
+        resolveFields: (blocks) =>
+          buildStoryFieldValues({
+            blocks,
+            story: PAINTED_STORY.note,
+            pageCount: hfPageCountEstimate,
+            clock: fieldClock,
+          }),
         showCommentHighlights: displayCommentHighlights,
         ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
         markupView,
@@ -850,7 +860,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         noteAreas: endnoteAreas.noteAreas,
       });
     };
-    let stabilizedFieldValues: Map<number, string> | undefined;
+    let stabilizedFieldValues: FieldTextValues | undefined;
     const layoutWithNoteAreas = (
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
     ): Layout => {
@@ -1017,7 +1027,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         return;
       }
       const MAX_FIELD_STABILIZATION_PASSES = 3;
-      let previousFieldValues: Map<number, string> | null = null;
+      let previousFieldValues: FieldTextValues | null = null;
       for (let pass = 0; pass < MAX_FIELD_STABILIZATION_PASSES; pass++) {
         const seqValues = buildSeqValues(newBlocks);
         const bookmarkTextInputs =
@@ -1120,7 +1130,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         stabilizedFieldValues === undefined
           ? { seqValues }
           : { fieldValues: stabilizedFieldValues, seqValues };
-      const finalHfFieldInputs: HeaderFooterFieldInputs = {
+      const finalHfFieldInputs: StoryFieldInputs = {
         bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
         bookmarkText: buildBookmarkText(newBlocks, bookmarkTextInputs),
         seqValues,
@@ -1241,7 +1251,6 @@ function runLayoutPipelineMeasured<THfPMs>(
       const renderOpts: RenderPageOptions & {
         pageGap?: number;
         footnotesByPage?: Map<number, FootnoteRenderItem[]>;
-        fieldClock: FieldClock;
       } = {
         ...embeddedFontFamilies,
         ...(documentFontFacts === undefined ? {} : { documentFontFacts }),
@@ -1249,7 +1258,6 @@ function runLayoutPipelineMeasured<THfPMs>(
         showShadow: true,
         blockLookup,
         titlePg: hasTitlePg,
-        fieldClock,
       };
       if (showMarginGuides) {
         renderOpts.showMarginGuides = true;
@@ -1301,26 +1309,6 @@ function runLayoutPipelineMeasured<THfPMs>(
       }
       if (footnotesByPage !== undefined && footnotesByPage.size > 0) {
         renderOpts.footnotesByPage = footnotesByPage;
-      }
-      // Map bookmarks to the pages they land on so PAGEREF fields resolve
-      // to live page numbers at paint.
-      const bookmarkPages = buildBookmarkPageMap(newLayout.pages, newBlocks);
-      if (bookmarkPages.size > 0) {
-        renderOpts.bookmarkPages = bookmarkPages;
-      }
-      // Assign SEQ caption numbers in document order so SEQ fields resolve.
-      const seqValues = buildSeqValues(newBlocks);
-      if (seqValues.size > 0) {
-        renderOpts.seqValues = seqValues;
-      }
-      // Bookmark text for REF cross-references.
-      const bookmarkTextInputs =
-        stabilizedFieldValues === undefined
-          ? { seqValues }
-          : { fieldValues: stabilizedFieldValues, seqValues };
-      const bookmarkText = buildBookmarkText(newBlocks, bookmarkTextInputs);
-      if (bookmarkText.size > 0) {
-        renderOpts.bookmarkText = bookmarkText;
       }
       // Per-section page counts so SECTIONPAGES fields resolve.
       renderOpts.sectionPageCounts = buildSectionPageCounts(newLayout.pages);

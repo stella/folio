@@ -8,7 +8,6 @@
 import { panic } from "better-result";
 
 import { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
-import type { FieldClock } from "../fields/fieldClock";
 import type {
   FlowBlock,
   Fragment,
@@ -184,7 +183,7 @@ export class LayoutPainter {
   /**
    * Paint a layout to the container
    */
-  paint(layout: Layout, fieldClock: FieldClock): void {
+  paint(layout: Layout): void {
     if (!this.container) {
       panic("LayoutPainter: not mounted");
     }
@@ -206,7 +205,6 @@ export class LayoutPainter {
           : { pageNumberFormat: page.logicalNumberFormat }),
         totalPages: this.totalPages,
         section: "body",
-        fieldClock,
       };
 
       const pageEl = this.renderPageWithLookup(page, context);

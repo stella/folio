@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import { hitTestTableCell } from "../layout-bridge/engine/hitTest";
 import { selectionToRects } from "../layout-bridge/engine/selectionRects";
 import { clearAllCaches } from "../layout-engine/measure";
@@ -52,7 +51,6 @@ const fakeDocument = {
 } as unknown as Document;
 
 const renderContext: RenderContext = {
-  fieldClock: DEFAULT_FIELD_CLOCK,
   pageNumber: 1,
   totalPages: 1,
   section: "body",

@@ -1249,7 +1249,27 @@ export type MeasuredLine = {
   discretionaryHyphen?: { runIndex: number };
   /** A cached pagination boundary occurs immediately before this line. */
   renderedPageBreakBefore?: boolean;
+  /**
+   * Run index -> the text each field run on the line was measured at. Every
+   * painter paints a field from here, so it draws exactly what was measured.
+   * Measurement sets it on every line that holds a field run.
+   */
+  fieldText?: ReadonlyMap<number, MeasuredFieldText>;
 };
+
+/**
+ * A field's text, evaluated once when its story is measured. A `fixed` field
+ * paints exactly that text. A `perPage` field (a page number or page formula,
+ * or a running style reference in a header or footer) paints its own page's
+ * value. It is measured at `measureText`: in the body, the value on the page
+ * it lands on; in a header, footer or note, the widest any page shows.
+ */
+export type MeasuredFieldText =
+  | { readonly type: "fixed"; readonly text: string }
+  | { readonly type: "perPage"; readonly measureText: string };
+
+/** Field run `pmStart` -> its text, as one story's measurement is given it. */
+export type FieldTextValues = ReadonlyMap<number, MeasuredFieldText>;
 
 /**
  * Measurement result for a paragraph block.
@@ -1877,19 +1897,6 @@ export const footnoteSeparatorBandOf = (page: {
 export const FOOTNOTE_FALLBACK_LINE_HEIGHT = 13;
 
 /**
- * A header or footer field's text. A story is measured once and painted on
- * every page: a `fixed` field paints exactly the text it was measured at; a
- * `perPage` field (page numbers, page formulas, running style references)
- * paints its own page's value and is measured at the widest one.
- */
-export type StoryFieldText =
-  | { readonly type: "fixed"; readonly text: string }
-  | { readonly type: "perPage"; readonly measureText: string };
-
-/** Field run `pmStart` -> its text in one header or footer story. */
-export type StoryFieldValues = ReadonlyMap<number, StoryFieldText>;
-
-/**
  * Header / footer content prepared by the bridge for the painter. Lives here
  * because both layers reference the shape; the painter must not import it from
  * the bridge and the bridge must not import it from the painter.
@@ -1926,11 +1933,6 @@ export type HeaderFooterContent = {
    * painter to re-render shells.
    */
   textSig?: string;
-  /**
-   * The story's fields as they were measured: a painter paints a `fixed` one
-   * exactly as given and evaluates only a `perPage` one for its page.
-   */
-  fieldValues: StoryFieldValues;
 };
 
 /**

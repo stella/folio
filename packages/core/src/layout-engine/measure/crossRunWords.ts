@@ -4,7 +4,7 @@ import { sliceText } from "../../utils/sliceText";
  * the segments of a word collected across several runs.
  */
 import { splitTrailingToken } from "../../utils/trailingText";
-import type { ParagraphBlock, Run, TextRun } from "../types";
+import type { FieldTextValues, ParagraphBlock, Run, TextRun } from "../types";
 import { automaticRunGap } from "./automaticTextSpacing";
 import { resolveEffectiveLineBreakPolicy } from "./effectiveLineBreakPolicy";
 import { MAX_HYPHENATION_WORD_LENGTH } from "./lineBreakProvider";
@@ -23,7 +23,7 @@ import {
   runToFontStyle,
 } from "./paragraphMeasureShared";
 
-type FieldValues = ReadonlyMap<number, string> | undefined;
+type FieldValues = FieldTextValues | undefined;
 
 /**
  * Width of the unbreakable text glued to the end of each run.

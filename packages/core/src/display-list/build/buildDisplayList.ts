@@ -14,6 +14,7 @@
 
 import { headingLevelOf } from "@stll/docx-core/model";
 
+import { buildSectionPageCounts } from "../../fields/sectionPageCounts";
 import type { EmbeddedFont } from "../../fonts/embeddedFonts";
 import type {
   Fragment,
@@ -360,6 +361,8 @@ type BuildPageOptions = {
   readonly page: Page;
   readonly pageIndex: number;
   readonly totalPages: number;
+  /** Section index -> its page count, for `SECTIONPAGES`. */
+  readonly sectionPageCounts: ReadonlyMap<number, number>;
   readonly blockLookup: BlockLookup;
   readonly pageBackground: DisplayColor;
   readonly bookmarkTargets: ReadonlyMap<string, DisplayLinkTarget>;
@@ -376,6 +379,7 @@ const buildPage = ({
   page,
   pageIndex,
   totalPages,
+  sectionPageCounts,
   blockLookup,
   pageBackground,
   bookmarkTargets,
@@ -388,6 +392,7 @@ const buildPage = ({
 }: BuildPageOptions): DisplayPage => {
   const links: DisplayLink[] = [];
   const commentRects = new Map<number, DisplayRect[]>();
+  const sectionPages = sectionPageCounts.get(page.sectionIndex ?? 0);
   const context: BuildContext = {
     splitRowText,
     fonts,
@@ -400,7 +405,11 @@ const buildPage = ({
     story: { kind: "body" },
     pageIndex,
     pageNumber: page.logicalNumber,
+    ...(page.logicalNumberFormat === undefined
+      ? {}
+      : { pageNumberFormat: page.logicalNumberFormat }),
     totalPages,
+    ...(sectionPages === undefined ? {} : { sectionPages }),
     ...(furniture.runningStyleReferences === undefined
       ? {}
       : {
@@ -682,6 +691,7 @@ export const createDisplayListBuilder = ({
     }
   }
 
+  const sectionPageCounts = buildSectionPageCounts(layout.pages);
   const built = new Map<number, DisplayPage>();
 
   const pageAt = (pageIndex: number): DisplayPage | undefined => {
@@ -698,6 +708,7 @@ export const createDisplayListBuilder = ({
       page,
       pageIndex,
       totalPages: layout.pages.length,
+      sectionPageCounts,
       blockLookup,
       pageBackground: pageBackground ?? DOC_CANVAS,
       bookmarkTargets,

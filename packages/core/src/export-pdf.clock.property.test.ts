@@ -2,8 +2,7 @@
  * `exportDocxToPdf` depends only on its arguments: the same package and the
  * same options give the same PDF bytes, whatever the process's clock, time
  * zone or locale. A header `DATE` or `TIME` field is the one place a layout
- * reads a clock, so every generated package puts one there, and the property
- * also holds the PDF to painting that field at the text its layout measured.
+ * reads a clock, so every generated package puts one there.
  */
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import fc from "fast-check";
@@ -23,16 +22,7 @@ import {
   runChild,
   subprocessTestTimeout,
 } from "../../../test/subprocess";
-import { buildDisplayList } from "./display-list/build/buildDisplayList";
-import type { DisplayGlyphRun, DisplayPrimitive } from "./display-list/types";
 import { exportDocxToPdf, type ExportDocxToPdfOptions } from "./export-pdf";
-import {
-  DEFAULT_FIELD_LOCALE,
-  DEFAULT_FIELD_TIME_ZONE,
-} from "./fields/fieldClock";
-import { installHeadlessMeasureProvider } from "./fonts/headlessMeasure";
-import { layoutDocxHeadless } from "./headless-layout";
-import type { FieldRun } from "./layout-engine/types";
 
 const WORDPROCESSING =
   "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -126,83 +116,6 @@ const digestOf = async (
   return createHash("sha256").update(exported.value.bytes).digest("hex");
 };
 
-const glyphRunsOf = (
-  primitives: readonly DisplayPrimitive[],
-): DisplayGlyphRun[] =>
-  primitives.flatMap((primitive) => {
-    switch (primitive.kind) {
-      case "glyphRun":
-        return [primitive];
-      case "clipGroup":
-      case "rotateGroup":
-      case "opacityGroup":
-        return glyphRunsOf(primitive.children);
-      default:
-        return [];
-    }
-  });
-
-type HeaderFieldTexts = { readonly measured: string; readonly painted: string };
-
-/**
- * The header field's text as the layout measured it and as the display list
- * the PDF is written from paints it. The field paints between the runs that
- * end at its start and start at its end; its own glyphs name no model range.
- */
-const headerFieldTexts = async (
-  input: ArrayBuffer,
-  { timestamp, timeZone, locale }: ClockOptions,
-): Promise<HeaderFieldTexts> => {
-  installHeadlessMeasureProvider({ load: () => [] });
-  const laidOut = await layoutDocxHeadless(input, {
-    pageGap: 0,
-    clock: {
-      instant: new Date(timestamp),
-      timeZone: timeZone ?? DEFAULT_FIELD_TIME_ZONE,
-      locale: locale ?? DEFAULT_FIELD_LOCALE,
-    },
-  });
-  if (laidOut.isErr()) {
-    throw laidOut.error;
-  }
-  const { layout, blockLookup, documentFeatures, furniture, embeddedFonts } =
-    laidOut.value;
-  const header = furniture.headerContentByRId?.get(HEADER_RELATIONSHIP);
-  const field = header?.blocks
-    .flatMap((block) => (block.kind === "paragraph" ? block.runs : []))
-    .find((run): run is FieldRun => run.kind === "field");
-  if (field?.pmStart === undefined || field.pmEnd === undefined) {
-    return expect.unreachable("the header holds no field run");
-  }
-  const measured = header?.fieldValues.get(field.pmStart);
-  expect(measured?.type).toBe("fixed");
-  const list = buildDisplayList({
-    layout,
-    blockLookup,
-    documentFeatures,
-    ...furniture,
-    embeddedFonts,
-  });
-  const runs = glyphRunsOf(list.pages.at(0)?.primitives ?? []);
-  const inHeader = (run: DisplayGlyphRun): boolean =>
-    run.pmRange?.story.kind === "header";
-  const before = runs.findIndex(
-    (run) => inHeader(run) && run.pmRange?.end === field.pmStart,
-  );
-  const after = runs.findIndex(
-    (run) => inHeader(run) && run.pmRange?.start === field.pmEnd,
-  );
-  expect(before).toBeGreaterThanOrEqual(0);
-  expect(after).toBeGreaterThan(before);
-  return {
-    measured: measured?.type === "fixed" ? measured.text : "",
-    painted: runs
-      .slice(before + 1, after)
-      .map((run) => run.text)
-      .join(""),
-  };
-};
-
 const instantArbitrary = fc.date({
   min: new Date("2000-01-01T00:00:00.000Z"),
   max: new Date("2099-12-31T23:59:59.999Z"),
@@ -243,11 +156,6 @@ describe("a PDF export depends only on its arguments", () => {
             const second = await digestOf(input, options);
             setSystemTime();
             expect(second).toBe(first);
-            const { measured, painted } = await headerFieldTexts(
-              input,
-              options,
-            );
-            expect(painted).toBe(measured);
           },
         ),
         { id: "export-pdf/clock-independent-bytes", numRuns: 25 },
