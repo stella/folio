@@ -16,6 +16,8 @@ import {
   type TextDirectionFlow,
 } from "@stll/docx-core/model";
 
+import { CSS_BORDER_STROKE_PATTERNS } from "../display-list/build/strokes";
+import { STROKE_DASH_FACTORS } from "../display-list/primitives";
 import { measureParagraph } from "../layout-engine/measure";
 import {
   type TableBorderSide,
@@ -23,6 +25,7 @@ import {
   tableCellBorderDash,
   tableCellBorderHatch,
   tableCellBorderWidth,
+  tableCellEdgeInset,
 } from "../layout-engine/measure/tableBorderBands";
 import { tableCellContentBox } from "../layout-engine/measure/tableCellContentBox";
 import {
@@ -779,40 +782,85 @@ const BORDER_BOX_SIDES = {
 const prependBackgroundLayer = (existing: string, layer: string): string =>
   existing ? `${layer}, ${existing}` : layer;
 
-function authoredEdgeBackground(border: CellBorderSpec, horizontal: boolean) {
+type EdgeGradientOptions = {
+  readonly border: CellBorderSpec;
+  readonly horizontal: boolean;
+  /** The edge's band, `tableCellEdgeInset`. */
+  readonly widthPx: number;
+};
+
+/**
+ * An edge thinner than a pixel: CSS widens a fractional border width to a
+ * device pixel, so a band keeps the width the display list strokes.
+ */
+function subPixelEdgeGradient({
+  border,
+  horizontal,
+  widthPx,
+}: EdgeGradientOptions): string {
+  const color = border.color ?? "#000000";
+  const pattern =
+    border.style === undefined
+      ? "solid"
+      : CSS_BORDER_STROKE_PATTERNS[border.style];
+  switch (pattern) {
+    case "dashed":
+    case "dotted": {
+      const { dash, gap } = STROKE_DASH_FACTORS[pattern];
+      return repeatingStrokeGradient({
+        color,
+        direction: horizontal ? "to right" : "to bottom",
+        dashArrayPx: [widthPx * dash, widthPx * gap],
+      });
+    }
+    // A double rule thinner than a pixel cannot show its gap.
+    case "solid":
+    case "double":
+    case "none":
+      return `linear-gradient(${color}, ${color})`;
+    default:
+      pattern satisfies never;
+      return panic(`unknown table border pattern ${String(pattern)}`);
+  }
+}
+
+/**
+ * What paints a cell edge in its band, or `undefined` for an edge a CSS
+ * border draws at exactly that width.
+ */
+function authoredEdgeGradient({
+  border,
+  horizontal,
+  widthPx,
+}: EdgeGradientOptions): string | undefined {
   const hatch = tableCellBorderHatch(border);
   if (hatch) {
-    return {
-      widthPx: hatch.widthPx,
-      gradient: diagonalHatchGradient(border.color ?? "#000000", hatch.hatch),
-    };
+    return diagonalHatchGradient(border.color ?? "#000000", hatch.hatch);
   }
   const dash = tableCellBorderDash(border);
   if (dash) {
-    return {
-      widthPx: dash.widthPx,
-      gradient: repeatingStrokeGradient({
-        color: border.color ?? "#000000",
-        direction: horizontal ? "to right" : "to bottom",
-        dashArrayPx: dash.dashArrayPx,
-      }),
-    };
+    return repeatingStrokeGradient({
+      color: border.color ?? "#000000",
+      direction: horizontal ? "to right" : "to bottom",
+      dashArrayPx: dash.dashArrayPx,
+    });
   }
   const strokeBand = tableCellBorderBands(border);
-  if (!strokeBand) return undefined;
+  if (!strokeBand) {
+    return widthPx === resolveCssBorderStroke(border).width
+      ? undefined
+      : subPixelEdgeGradient({ border, horizontal, widthPx });
+  }
   const stops = [];
   let endPx = 0;
-  for (const { color, offsetPx, widthPx } of strokeBand.bands) {
+  for (const { color, offsetPx, widthPx: bandPx } of strokeBand.bands) {
     if (offsetPx > endPx) stops.push(`transparent ${endPx}px ${offsetPx}px`);
-    endPx = offsetPx + widthPx;
+    endPx = offsetPx + bandPx;
     stops.push(
       `rgb(${color.r}, ${color.g}, ${color.b}) ${offsetPx}px ${endPx}px`,
     );
   }
-  return {
-    widthPx: strokeBand.widthPx,
-    gradient: `linear-gradient(to ${horizontal ? "bottom" : "right"}, ${stops.join(", ")})`,
-  };
+  return `linear-gradient(to ${horizontal ? "bottom" : "right"}, ${stops.join(", ")})`;
 }
 
 /**
@@ -837,12 +885,12 @@ function applyBorder(
     return NO_APPLIED_BORDER;
   }
   const horizontal = side === "top" || side === "bottom";
-  const background = authoredEdgeBackground(border, horizontal);
-  if (!background) {
+  const widthPx = tableCellEdgeInset(border);
+  const gradient = authoredEdgeGradient({ border, horizontal, widthPx });
+  if (gradient === undefined) {
     el.style[props.border] = borderStrokeToCss(border);
-    return { cssBorderPx: resolveCssBorderStroke(border).width, bandPx: 0 };
+    return { cssBorderPx: widthPx, bandPx: 0 };
   }
-  const { widthPx, gradient } = background;
   // CSS rounds border widths, so reserve the precise stroke band in the
   // border box with padding and paint the strokes on top of the cell fill.
   el.style[props.border] = "none";

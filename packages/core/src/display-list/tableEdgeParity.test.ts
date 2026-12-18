@@ -397,3 +397,22 @@ describe("table top edges on both painters", () => {
     ).toEqual({ displayList: BORDER_PX, pagePainter: BORDER_PX });
   });
 });
+
+describe("sub-pixel table borders on both painters", () => {
+  test.each(["top", "left"] as const)(
+    "a %s border thinner than a pixel insets the cell by its own width",
+    async (side) => {
+      const painted = await paint(
+        table({ borders: tableBorders(4), rows: oneLineRow("Thin") }),
+      );
+      const { displayList, pagePainter } = insetsAt(painted, {
+        pageIndex: 0,
+        key: cellKey(0, 0),
+        side,
+      });
+
+      expect(displayList).toBeCloseTo(2 / 3, 6);
+      expect(pagePainter).toBeCloseTo(displayList, 6);
+    },
+  );
+});

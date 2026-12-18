@@ -59,6 +59,7 @@ const ROOMY_EXTRA = 40;
 type Scenario = {
   readonly top: number;
   readonly bottom: number;
+  readonly left: number;
   readonly aboveBottom: number;
   readonly padTop: number;
   readonly padBottom: number;
@@ -72,6 +73,7 @@ type Scenario = {
 const scenarioArbitrary: fc.Arbitrary<Scenario> = fc.record({
   top: fc.constantFrom(...BORDER_WIDTHS),
   bottom: fc.constantFrom(...BORDER_WIDTHS),
+  left: fc.constantFrom(...BORDER_WIDTHS),
   aboveBottom: fc.constantFrom(...BORDER_WIDTHS),
   padTop: fc.constantFrom(0, 3),
   padBottom: fc.constantFrom(0, 5),
@@ -126,7 +128,7 @@ const buildTable = (
     borders: {
       top: solid(scenario.top),
       bottom: solid(scenario.bottom),
-      left: solid(1),
+      left: solid(scenario.left),
       right: solid(1),
     },
     blocks: Array.from({ length: scenario.lineCount }, (_, index) => {
@@ -550,6 +552,7 @@ describe("table cell content top", () => {
       checkScenario({
         top: 4,
         bottom: 4,
+        left: 1,
         aboveBottom: 0,
         padTop: 0,
         padBottom: 0,
