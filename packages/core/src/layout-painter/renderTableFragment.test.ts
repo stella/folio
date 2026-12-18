@@ -468,8 +468,15 @@ describe("renderTableFragment split-row cell content", () => {
     const cell = findByClass(table, TABLE_CLASS_NAMES.cell)[0];
     const image = findByClass(table, PARAGRAPH_CLASS_NAMES.image)[0];
 
+    const content = findByClass(table, TABLE_CLASS_NAMES.cellContent)[0];
+
     expect(cell?.style["width"]).toBe("200px");
-    expect(cell?.style["overflow"]).toBe("hidden");
+    // The content, 36px in from the cell's left edge, clips at both edges of
+    // the 200px cell.
+    expect(content?.style["left"]).toBe("36px");
+    expect(content?.style["clipPath"]).toBe(
+      "inset(0px calc(100% - 164px) calc(100% - 30px) -36px)",
+    );
     expect(image?.style["width"]).toBe("300px");
     expect(image?.style["maxWidth"]).toBeFalsy();
 
@@ -668,18 +675,18 @@ describe("renderTableFragment split-row cell content", () => {
         ).at(0);
 
         expect(tableEl.style["overflow"]).toBe("visible");
-        expect(content?.style["height"]).toBe("100px");
-        expect(content?.style["overflow"]).toBe("hidden");
+        expect(content?.style["overflow"]).toBeUndefined();
         expect(floatingLayer?.style["clipPath"]).toBeUndefined();
 
         return content?.style["clipPath"];
       });
     });
 
+    // Each slice's band of the 100px cell, from the content's top-left corner.
     expect(clipPaths).toEqual([
-      "inset(0px 0 70px 0)",
-      "inset(30px 0 30px 0)",
-      "inset(70px 0 0px 0)",
+      "inset(0px calc(100% - 100px) calc(100% - 30px) 0px)",
+      "inset(30px calc(100% - 100px) calc(100% - 70px) 0px)",
+      "inset(70px calc(100% - 100px) calc(100% - 100px) 0px)",
     ]);
   });
 
@@ -769,8 +776,12 @@ describe("renderTableFragment split-row cell content", () => {
       ) as unknown as FakeElement;
       const contents = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent);
 
-      expect(contents.at(0)?.style["clipPath"]).toBe("inset(0px 0 0px 0)");
-      expect(contents.at(1)?.style["clipPath"]).toBe("inset(0px 0 70px 0)");
+      expect(contents.at(0)?.style["clipPath"]).toBe(
+        "inset(0px calc(100% - 100px) calc(100% - 100px) 0px)",
+      );
+      expect(contents.at(1)?.style["clipPath"]).toBe(
+        "inset(0px calc(100% - 100px) calc(100% - 30px) 0px)",
+      );
     });
   });
 
@@ -1314,9 +1325,10 @@ describe("renderTableFragment floating cell content", () => {
       ).at(0);
       const textBox = findByClass(tableEl, "layout-textbox").at(1);
 
+      // The cell box clips nothing; its content element alone clips.
       expect(tableEl.style["overflow"]).toBe("visible");
-      expect(cell?.style["overflow"]).toBe("visible");
-      expect(content?.style["overflow"]).toBe("hidden");
+      expect(cell?.style["overflow"]).toBeUndefined();
+      expect(content?.style["clipPath"]).toStartWith("inset(");
       expect(imageLayer?.style["left"]).toBe("4px");
       expect(imageLayer?.style["top"]).toBe("2px");
       expect(imageLayer?.style["overflow"]).toBe("visible");

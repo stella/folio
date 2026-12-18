@@ -92,7 +92,7 @@ describe("tableCellContentBox", () => {
       contentTop: 5,
       innerTop: 5,
       innerBottom: 19,
-      overflowPx: 4,
+      clip: { top: 4, bottom: 20 },
     });
   });
 });

@@ -44,7 +44,7 @@ import {
   TABLE_CLASS_NAMES,
 } from "../layout-painter/renderTable";
 import { buildDisplayList } from "./build/buildDisplayList";
-import type { DisplayHitRegion } from "./types";
+import type { DisplayHitRegion, DisplayPrimitive } from "./types";
 
 const EPSILON = 0.01;
 const PAGE = {
@@ -189,6 +189,32 @@ const findRegion = (
   return undefined;
 };
 
+/**
+ * The region of `blockId` on a page: a clip group carries the regions over
+ * its own children, in page space, so a cell that clips its content holds
+ * its lines' regions there.
+ */
+const findPageRegion = (
+  page: {
+    readonly regions: readonly DisplayHitRegion[];
+    readonly primitives: readonly DisplayPrimitive[];
+  },
+  blockId: string,
+): DisplayHitRegion | undefined => {
+  const groups = (
+    primitives: readonly DisplayPrimitive[],
+  ): DisplayHitRegion[] =>
+    primitives.flatMap((primitive) =>
+      primitive.kind === "clipGroup"
+        ? [...primitive.regions, ...groups(primitive.children)]
+        : [],
+    );
+  return (
+    findRegion(page.regions, blockId) ??
+    findRegion(groups(page.primitives), blockId)
+  );
+};
+
 const pxOf = (value: string | undefined): number | undefined => {
   if (value === undefined) {
     return undefined;
@@ -310,7 +336,7 @@ const paint = (scenario: Scenario): Painted => {
     subjectLine(index),
   );
   const displayList = lines.map(({ id }) => {
-    const region = findRegion(page?.regions ?? [], id);
+    const region = page && findPageRegion(page, id);
     if (!region) {
       throw new Error(`The display list has no region for ${id}`);
     }

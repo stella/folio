@@ -8,6 +8,8 @@
  * - Basic cell styling (borders, backgrounds)
  */
 
+import { panic } from "better-result";
+
 import {
   TEXT_DIRECTION_FLOW_BY_TOKEN,
   type TextDirection,
@@ -60,9 +62,8 @@ import {
 import { tableCellKeepsNoWrap } from "../layout-engine/measure/tableNoWrapWidths";
 import {
   bandFromOrigin,
+  intersectBands,
   isOutsideBand,
-  TABLE_CELL_CLIP,
-  tableCellClip,
   tableHasFloatingCellContent,
   tableRowPaintBottom,
   type VisibleBand,
@@ -162,13 +163,98 @@ const CELL_TEXT_ROTATION_DEGREES = {
   lr: -90,
 } as const satisfies Record<TextDirectionFlow, number>;
 
+type CellTextRotation = (typeof CELL_TEXT_ROTATION_DEGREES)[TextDirectionFlow];
+
 /** The quarter turn a cell's `w:textDirection` puts on its content. */
 export const cellTextRotationDegrees = (
   direction: TextDirection | undefined,
-): number =>
+): CellTextRotation =>
   direction === undefined
     ? 0
     : CELL_TEXT_ROTATION_DEGREES[TEXT_DIRECTION_FLOW_BY_TOKEN[direction]];
+
+/** A length of `percent` of the element's own box plus `px`. */
+type InsetLength = { readonly percent: number; readonly px: number };
+
+const insetLengthCss = ({ percent, px }: InsetLength): string => {
+  if (percent === 0) {
+    return `${px}px`;
+  }
+  return `calc(${percent}% ${px < 0 ? "-" : "+"} ${Math.abs(px)}px)`;
+};
+
+/** Where a cell's content element sits, in the cell's border box. */
+type CellContentPlacement =
+  | {
+      readonly rotation: 0;
+      /** The element's top-left corner. */
+      readonly left: number;
+      readonly top: number;
+    }
+  | {
+      readonly rotation: 90 | -90;
+      /** The point the element is centred on before it turns. */
+      readonly centerX: number;
+      readonly centerY: number;
+    };
+
+type CellContentClipPathOptions = {
+  readonly placement: CellContentPlacement;
+  /** The clip, from the top of the cell's border box. */
+  readonly band: VisibleBand;
+  readonly cellWidth: number;
+};
+
+/**
+ * The `clip-path` that clips a cell's content element to the cell's width and
+ * `band`. An inset is read in the element's own, unturned box, so a turned
+ * element's insets swap axes.
+ */
+const cellContentClipPath = ({
+  placement,
+  band,
+  cellWidth,
+}: CellContentClipPathOptions): string => {
+  let insets: readonly [InsetLength, InsetLength, InsetLength, InsetLength];
+  switch (placement.rotation) {
+    case 0: {
+      const { left, top } = placement;
+      insets = [
+        { percent: 0, px: band.top - top },
+        { percent: 100, px: left - cellWidth },
+        { percent: 100, px: top - band.bottom },
+        { percent: 0, px: -left },
+      ];
+      break;
+    }
+    case 90: {
+      // Turned clockwise: the element's x runs down the cell, its y leftwards.
+      const { centerX, centerY } = placement;
+      insets = [
+        { percent: 50, px: centerX - cellWidth },
+        { percent: 50, px: centerY - band.bottom },
+        { percent: 50, px: -centerX },
+        { percent: 50, px: band.top - centerY },
+      ];
+      break;
+    }
+    case -90: {
+      // Turned anticlockwise: the element's x runs up the cell, its y rightwards.
+      const { centerX, centerY } = placement;
+      insets = [
+        { percent: 50, px: -centerX },
+        { percent: 50, px: band.top - centerY },
+        { percent: 50, px: centerX - cellWidth },
+        { percent: 50, px: centerY - band.bottom },
+      ];
+      break;
+    }
+    default:
+      placement satisfies never;
+      return panic("unhandled cell content placement");
+  }
+  return `inset(${insets.map(insetLengthCss).join(" ")})`;
+};
 
 /**
  * Options for rendering a table fragment
@@ -892,7 +978,6 @@ function renderTableCell({
   cellEl.style.top = `${y}px`;
   cellEl.style.width = `${width}px`;
   cellEl.style.height = `${rowHeight}px`;
-  cellEl.style.overflow = "hidden";
   cellEl.style.boxSizing = "border-box";
   // Use per-cell padding from DOCX margins, default to Word's visual rendering
   const {
@@ -910,7 +995,9 @@ function renderTableCell({
   const paintSideSegments =
     sideSegments !== undefined && sideSegments.length > 0;
   let appliedTop = NO_APPLIED_BORDER;
+  let appliedBottom = NO_APPLIED_BORDER;
   let appliedLeft = NO_APPLIED_BORDER;
+  let appliedRight = NO_APPLIED_BORDER;
   if (cell.borders || cell.rowBorders) {
     // Collapse shared borders to avoid double-thick lines.
     // Strategy: "bottom wins" for rows, "right wins" for columns.
@@ -927,7 +1014,7 @@ function renderTableCell({
       });
     }
     if (borderFlags.drawBottom) {
-      applyBorder(cellEl, {
+      appliedBottom = applyBorder(cellEl, {
         side: "bottom",
         border: bottomBorder,
         paddingPx: padBottom,
@@ -942,7 +1029,7 @@ function renderTableCell({
         });
       }
       if (borderFlags.drawRight !== false) {
-        applyBorder(cellEl, {
+        appliedRight = applyBorder(cellEl, {
           side: "right",
           border: cell.borders?.right,
           paddingPx: padRight,
@@ -996,10 +1083,6 @@ function renderTableCell({
   };
   const contentLeftInPaddingBox = contentOrigin.x - appliedLeft.cssBorderPx;
   const contentTopInPaddingBox = contentOrigin.y - appliedTop.cssBorderPx;
-  const contentHeight = Math.max(
-    0,
-    contentBox.innerBottom - contentBox.contentTop,
-  );
   const contentBand =
     visibleBand && cellTextRotation === 0
       ? bandFromOrigin(visibleBand, contentBox.contentTop)
@@ -1032,30 +1115,33 @@ function renderTableCell({
     renderedContent.content.style.top = "50%";
     renderedContent.content.style.transform = `translate(-50%, -50%) rotate(${cellTextRotation}deg)`;
   }
-  // The same clip the display list reads: a cell that floats content of its
-  // own clips its flow content alone, and its floating layers paint outside
-  // the box.
-  if (
-    tableCellClip({ cell, boxHeight: rowHeight, insets: borderInsets }).kind ===
-    TABLE_CELL_CLIP.flowContent
-  ) {
-    renderedContent.content.style.height = `${contentHeight}px`;
-    renderedContent.content.style.overflow = "hidden";
-    cellEl.style.overflow = "visible";
-  }
-  if (contentClip) {
-    const clipTop = Math.min(
-      contentHeight,
-      Math.max(0, contentClip.top - contentBox.contentTop),
-    );
-    const clipBottom = Math.min(
-      contentHeight,
-      Math.max(clipTop, contentClip.bottom - contentBox.contentTop),
-    );
-    renderedContent.content.style.height = `${contentHeight}px`;
-    renderedContent.content.style.overflow = "hidden";
-    renderedContent.content.style.clipPath = `inset(${clipTop}px 0 ${contentHeight - clipBottom}px 0)`;
-  }
+  // The cell box itself clips nothing: the content element alone is clipped,
+  // to the band the display list clips to, so the cell's own floating
+  // layers paint above it unclipped.
+  renderedContent.content.style.clipPath = cellContentClipPath({
+    placement:
+      cellTextRotation === 0
+        ? {
+            rotation: cellTextRotation,
+            left: contentOrigin.x,
+            top: contentOrigin.y,
+          }
+        : {
+            rotation: cellTextRotation,
+            // `left` and `top` of 50% centre it on the padding box.
+            centerX:
+              appliedLeft.cssBorderPx +
+              (width - appliedLeft.cssBorderPx - appliedRight.cssBorderPx) / 2,
+            centerY:
+              appliedTop.cssBorderPx +
+              (rowHeight - appliedTop.cssBorderPx - appliedBottom.cssBorderPx) /
+                2,
+          },
+    band: contentClip
+      ? intersectBands(contentBox.clip, contentClip)
+      : contentBox.clip,
+    cellWidth: width,
+  });
   cellEl.append(renderedContent.content);
   if (paintSideSegments) {
     for (const segment of sideSegments) {

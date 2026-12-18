@@ -7,8 +7,6 @@
 
 import type { TableBlock, TableCell, TableRow } from "../types";
 import { isFloatingImageRun, isFloatingTextBoxBlock } from "../types";
-import { tableCellInnerBox } from "./tableCellContentBox";
-import type { TableCellBorderInsets } from "./tableCellGrid";
 
 /** A vertical span in the coordinates of whatever is being painted. */
 export type VisibleBand = {
@@ -24,6 +22,15 @@ export const bandFromOrigin = (
   top: band.top - origin,
   bottom: band.bottom - origin,
 });
+
+/** The part of `band` that `clip` leaves, empty at `clip`'s nearer edge. */
+export const intersectBands = (
+  band: VisibleBand,
+  clip: VisibleBand,
+): VisibleBand => {
+  const top = Math.max(band.top, clip.top);
+  return { top, bottom: Math.max(top, Math.min(band.bottom, clip.bottom)) };
+};
 
 export const isOutsideBand = (
   band: VisibleBand | undefined,
@@ -72,55 +79,4 @@ export function tableHasFloatingCellContent(block: TableBlock): boolean {
         ),
     ),
   );
-}
-
-/** What a cell's box clips of content that overflows it. */
-export const TABLE_CELL_CLIP: {
-  readonly cellBox: "cellBox";
-  readonly flowContent: "flowContent";
-} = {
-  /** All of it, at the cell's box. */
-  cellBox: "cellBox",
-  /**
-   * Its flow content, at the box inside the border bands and padding: the
-   * cell floats content of its own, which paints unclipped above it. Content
-   * floating in a nested table stays inside the nested table's own clip and
-   * this one.
-   */
-  flowContent: "flowContent",
-} as const;
-export type TableCellClipKind =
-  (typeof TABLE_CELL_CLIP)[keyof typeof TABLE_CELL_CLIP];
-
-/** The part of a cell's box, from its top, that shows its flow content. */
-export type TableCellClip = VisibleBand & { readonly kind: TableCellClipKind };
-
-type TableCellClipOptions = {
-  readonly cell: TableCell | undefined;
-  readonly boxHeight: number;
-  readonly insets: TableCellBorderInsets;
-};
-
-/**
- * How a cell's box clips its content, for both painters: the page painter's
- * `overflow: hidden` and the display list's clip group.
- */
-export function tableCellClip({
-  cell,
-  boxHeight,
-  insets,
-}: TableCellClipOptions): TableCellClip {
-  if (cell === undefined || !cellFloatsOwnContent(cell)) {
-    return { kind: TABLE_CELL_CLIP.cellBox, top: 0, bottom: boxHeight };
-  }
-  const { innerTop, innerBottom } = tableCellInnerBox({
-    cell,
-    boxHeight,
-    insets,
-  });
-  return {
-    kind: TABLE_CELL_CLIP.flowContent,
-    top: Math.min(innerTop, boxHeight),
-    bottom: Math.min(innerBottom, boxHeight),
-  };
 }

@@ -60,8 +60,8 @@ import {
 } from "../../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../../layout-engine/measure/tableGapFill";
 import {
+  intersectBands,
   isOutsideBand,
-  tableCellClip,
   tableHasFloatingCellContent,
   tableRowPaintBottom,
   type VisibleBand,
@@ -319,14 +319,6 @@ type PaintCellOptions = {
   readonly centerSideOnGrid?: boolean;
 };
 
-const intersectVisibleBands = (
-  band: VisibleBand,
-  clip: VisibleBand,
-): VisibleBand => {
-  const top = Math.max(band.top, clip.top);
-  return { top, bottom: Math.max(top, Math.min(band.bottom, clip.bottom)) };
-};
-
 /** A band of a cell's box, from the box's top, on the page. */
 const bandFrom = (box: CellBox, band: VisibleBand): VisibleBand => ({
   top: box.yPx + band.top,
@@ -521,21 +513,36 @@ const paintCell = ({
   // blocks inside it open their regions here, then anything drawn over them.
   composer.push(primitives);
   primitives.length = 0;
-  // The box clips content that overflows it, as the page painter's
-  // `overflow: hidden` does: a fixed row (§17.4.81) cuts off what it cannot
-  // hold.
-  const cellClip = tableCellClip({
-    cell,
-    boxHeight: box.heightPx,
-    insets: borderInsets,
-  });
-  const overflows = isRotated
-    ? contentHeightPx > box.widthPx + CELL_OVERFLOW_EPSILON_PX
-    : contentBox.overflowPx > CELL_OVERFLOW_EPSILON_PX;
-  const overflowClip =
-    lineBandPx === undefined && overflows ? cellClip : undefined;
-  const contentBandPx =
-    lineBandPx ?? (overflowClip && bandFrom(box, overflowClip));
+  // The cell clips its content to the band its content box gives, as the
+  // page painter does: a fixed row (§17.4.81) cuts off what it cannot hold.
+  // Content inside the band needs no clip group.
+  const cellClipPx = bandFrom(box, contentBox.clip);
+  const contentExtent = isRotated
+    ? {
+        left: originXPx - contentHeightPx / 2,
+        right: originXPx + contentHeightPx / 2,
+        top: originYPx - contentWidthPx / 2,
+        bottom: originYPx + contentWidthPx / 2,
+      }
+    : {
+        left: box.xPx,
+        right: box.xPx + box.widthPx,
+        top: contentYPx,
+        bottom:
+          contentYPx +
+          Math.max(0, cellMeasure.height - padding.top - padding.bottom),
+      };
+  const overflows =
+    contentExtent.left < box.xPx - CELL_OVERFLOW_EPSILON_PX ||
+    contentExtent.right > box.xPx + box.widthPx + CELL_OVERFLOW_EPSILON_PX ||
+    contentExtent.top < cellClipPx.top - CELL_OVERFLOW_EPSILON_PX ||
+    contentExtent.bottom > cellClipPx.bottom + CELL_OVERFLOW_EPSILON_PX;
+  let contentBandPx: VisibleBand | undefined;
+  if (lineBandPx) {
+    contentBandPx = intersectBands(lineBandPx, cellClipPx);
+  } else if (overflows) {
+    contentBandPx = cellClipPx;
+  }
   // Content floating in a nested table stays inside this cell's clip;
   // content floating out of the cell's own flow escapes it and paints over
   // the nested content, pictures under text boxes, in the painter's order.
@@ -586,10 +593,7 @@ const paintCell = ({
     contentBandPx || isRotated ? createPageComposer() : composer;
   let contentVisibleBand = visibleBand ?? contentBandPx;
   if (contentVisibleBand && contentBandPx) {
-    contentVisibleBand = intersectVisibleBands(
-      contentVisibleBand,
-      contentBandPx,
-    );
+    contentVisibleBand = intersectBands(contentVisibleBand, contentBandPx);
   }
   const horizontalBand =
     context.splitRowText === "visible" ? contentVisibleBand : visibleBand;
@@ -638,7 +642,7 @@ const paintCell = ({
   if (contentLayer.length > 0) {
     // The painter's cell box clips what floats in its nested tables whether
     // or not the cell's own flow fits it.
-    const nestedClip = contentBandPx ?? bandFrom(box, cellClip);
+    const nestedClip = contentBandPx ?? cellClipPx;
     floatingLayer.push((target) => {
       const clipped = createPageComposer();
       paintFloatingLayer(contentLayer, clipped);
