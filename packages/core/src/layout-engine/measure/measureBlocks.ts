@@ -38,6 +38,7 @@ import type {
   TableCell,
   TableCellMeasure,
   TableMeasure,
+  TableRowMeasure,
   TextBoxBlock,
   TextBoxMeasure,
 } from "../types";
@@ -323,7 +324,7 @@ export function measureTableBlock(
 
   // Calculate cell widths based on colSpan and columnWidths,
   // skipping columns occupied by spanning cells from previous rows.
-  const rows = tableBlock.rows.map((row, rowIdx) => {
+  const rows: TableRowMeasure[] = tableBlock.rows.map((row, rowIdx) => {
     let columnIndex = getFirstAvailableColumn(
       cellGrid,
       rowIdx,
@@ -494,9 +495,12 @@ export function measureTableBlock(
     } else if (explicitHeight) {
       // Compatibility layouts treat both 'atLeast' and auto-with-val as a
       // content floor; cell padding and horizontal borders remain outside it.
+      const minimumHeight = explicitHeight + maxCellInsets;
       row.height =
-        Math.max(maxCellHeightWithBorders, explicitHeight + maxCellInsets) +
-        spacingHeight;
+        Math.max(maxCellHeightWithBorders, minimumHeight) + spacingHeight;
+      if (explicitHeight > 0 && minimumHeight > maxCellHeightWithBorders) {
+        row.heightSource = "minimum";
+      }
     } else {
       // No explicit height — use content height directly.
       row.height = maxCellHeightWithBorders + spacingHeight;
