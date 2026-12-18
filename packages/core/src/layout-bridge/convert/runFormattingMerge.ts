@@ -15,7 +15,6 @@ import {
 import type { RunFormattingOverrideAttrs } from "../../prosemirror/schema/marks";
 import type { TextFormatting } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
-import { resolveTextScalePercent } from "../../utils/horizontalScale";
 import { STYLE_TOGGLE_KEYS } from "../../utils/textFormattingMerge";
 
 const DEFAULT_BLACK_TEXT_COLOR_VALUES = new Set(["000000", "000"]);
@@ -305,7 +304,7 @@ const RUN_FORMATTING_OVERRIDE_HANDLERS = {
     }
   },
   scale(formatting, value) {
-    if (typeof value === "number" && resolveTextScalePercent(value) === 100) {
+    if (value === 100) {
       formatting.horizontalScale = 100;
     }
   },
