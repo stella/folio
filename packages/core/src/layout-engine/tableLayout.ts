@@ -693,7 +693,13 @@ export function layoutTable({
           renderedBreakHintIndex += 1;
           forceRenderedPageBreak = true;
         }
-        const sliceBottom = consumed + slice;
+        // Reconstructing a snapped offset after subtraction can leave a
+        // fractional-pixel tail and force a blank continuation page.
+        const endOffset = consumed + slice;
+        const sliceBottom =
+          Math.abs(splitHeight - endOffset) <= BREAK_OFFSET_EPSILON
+            ? splitHeight
+            : endOffset;
         const continuationSkip =
           sliceBottom < splitHeight
             ? getRowContinuationSkip(breakInfo, currentRowIndex, sliceBottom)
