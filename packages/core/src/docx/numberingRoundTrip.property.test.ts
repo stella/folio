@@ -116,7 +116,12 @@ describe("every `<w:numPr>` spelling parses to one arm and saves back to itself"
     expect(parsed).toEqual(expected);
     // Save and parse again: whatever the arm is, stating it twice states the
     // same thing. An absent `w:ilvl` in particular must not acquire a zero.
-    expect(savedAndReread(parsed)).toEqual(expected);
+    const reread = savedAndReread(parsed);
+    expect(reread).toEqual(expected);
+    if (!("ilvl" in authored)) {
+      expect(parsed).not.toHaveProperty("ilvl");
+      expect(reread).not.toHaveProperty("ilvl");
+    }
   });
 
   test("a cancellation still emits the reserved id, because deleting the element uncovers the style", () => {

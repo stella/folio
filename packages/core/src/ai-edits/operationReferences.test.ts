@@ -29,6 +29,7 @@ import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
+import { paragraphNumberingAttr } from "../prosemirror/numberingAttr";
 import { createDocumentNumberingPlugin } from "../prosemirror/plugins/documentNumbering";
 import { createDocumentStylesPlugin } from "../prosemirror/plugins/documentStyles";
 import { schema } from "../prosemirror/schema";
@@ -583,7 +584,9 @@ describe("findIntroducedModelErrors", () => {
       return tr.setNodeAttribute(
         position,
         "numPr",
-        paragraphNumberingReference({ numId: id, ilvl: 0 }),
+        paragraphNumberingAttr(
+          paragraphNumberingReference({ numId: id, ilvl: 0 }),
+        ),
       );
     };
     return { state, setNumbering, numId };
