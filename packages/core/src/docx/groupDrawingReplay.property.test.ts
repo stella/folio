@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 /**
  * A drawing folio cannot project is written back untouched, in every part.
  *
- * A `wpg:wgp` group has no editable projection: `parseGroupDrawing` renders it
+ * A `wpg:wgp` group or `wpc:wpc` canvas has no editable projection: `parseGroupDrawing` renders it
  * to an SVG preview and the model holds that render, not the group. The
  * capture is therefore the content, and regenerating DrawingML from the
  * preview emits whichever child picture the rasterizer saw first, under that
@@ -11,10 +11,10 @@ import { describe, expect, test } from "bun:test";
  * path ran.
  *
  * The property fixes the input class the single corpus file does not cover:
- * every part a drawing can live in (body, header, footer, footnote, endnote)
+ * a group and a canvas, in every part a drawing can live in (body, header, footer, footnote, endnote)
  * crossed with the three states the model can be in when the save runs — as
  * parsed, with the preview's fingerprint poisoned exactly as the `reserialize`
- * invariant poisons it, and after an editor round trip. In all fifteen, the
+ * invariant poisons it, and after an editor round trip. In all thirty, the
  * part must come back carrying the source `w:drawing` byte for byte and its
  * relationship must still resolve to the same target.
  */
@@ -45,6 +45,7 @@ const NS = [
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"',
   'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"',
   'xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"',
+  'xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"',
   'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"',
 ].join(" ");
 
@@ -54,7 +55,14 @@ const IMAGE_TARGET = "media/group-child.png";
 /** A group holding a picture and a shape: no single model can stand for it. */
 const GROUP_DRAWING = `<w:drawing><wp:inline><wp:extent cx="2000000" cy="1000000"/><wp:docPr id="11" name="Group 11"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><pic:pic><pic:nvPicPr><pic:cNvPr id="12" name="child.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${IMAGE_RELATIONSHIP_ID}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1000000" cy="500000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic><wps:wsp><wps:spPr><a:xfrm><a:off x="1000000" y="0"/><a:ext cx="1000000" cy="500000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="DBEDF3"/></a:solidFill></wps:spPr></wps:wsp></wpg:wgp></a:graphicData></a:graphic></wp:inline></w:drawing>`;
 
-const GROUP_PARAGRAPH = `<w:p><w:r>${GROUP_DRAWING}</w:r></w:p>`;
+const DRAWINGS = {
+  group: GROUP_DRAWING,
+  canvas: GROUP_DRAWING.replace("/wordprocessingGroup", "/wordprocessingCanvas")
+    .replace("<wpg:wgp>", "<wpc:wpc><wpc:bg/><wpc:whole/>")
+    .replace("</wpg:wgp>", "</wpc:wpc>"),
+} as const;
+
+type DrawingKind = keyof typeof DRAWINGS;
 
 /** Every part a run-level drawing can live in. */
 const PART_PLACEMENTS = {
@@ -76,6 +84,7 @@ const MODEL_STATES = [
 type ModelState = (typeof MODEL_STATES)[number];
 
 const placementCase = fc.record({
+  kind: fc.constantFrom(...(Object.keys(DRAWINGS) as DrawingKind[])),
   placement: fc.constantFrom(
     ...(Object.keys(PART_PLACEMENTS) as PartPlacement[]),
   ),
@@ -84,8 +93,12 @@ const placementCase = fc.record({
 
 const filler = "<w:p><w:r><w:t>text</w:t></w:r></w:p>";
 
-const contentFor = (placement: PartPlacement, part: PartPlacement): string =>
-  placement === part ? GROUP_PARAGRAPH : filler;
+const contentFor = (
+  kind: DrawingKind,
+  placement: PartPlacement,
+  part: PartPlacement,
+): string =>
+  placement === part ? `<w:p><w:r>${DRAWINGS[kind]}</w:r></w:p>` : filler;
 
 const PNG_1X1_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -102,7 +115,10 @@ const partRels = (
       : ""
   }</Relationships>`;
 
-const docxFor = (placement: PartPlacement): Promise<ArrayBuffer> => {
+const docxFor = (
+  placement: PartPlacement,
+  kind: DrawingKind = "group",
+): Promise<ArrayBuffer> => {
   const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
@@ -127,23 +143,23 @@ const docxFor = (placement: PartPlacement): Promise<ArrayBuffer> => {
   );
   zip.set(
     "word/document.xml",
-    `${XML_DECLARATION}<w:document ${NS}><w:body>${contentFor(placement, "body")}<w:sectPr><w:headerReference w:type="default" r:id="rIdHdr"/><w:footerReference w:type="default" r:id="rIdFtr"/></w:sectPr></w:body></w:document>`,
+    `${XML_DECLARATION}<w:document ${NS}><w:body>${contentFor(kind, placement, "body")}<w:sectPr><w:headerReference w:type="default" r:id="rIdHdr"/><w:footerReference w:type="default" r:id="rIdFtr"/></w:sectPr></w:body></w:document>`,
   );
   zip.set(
     "word/header1.xml",
-    `${XML_DECLARATION}<w:hdr ${NS}>${contentFor(placement, "header")}</w:hdr>`,
+    `${XML_DECLARATION}<w:hdr ${NS}>${contentFor(kind, placement, "header")}</w:hdr>`,
   );
   zip.set(
     "word/footer1.xml",
-    `${XML_DECLARATION}<w:ftr ${NS}>${contentFor(placement, "footer")}</w:ftr>`,
+    `${XML_DECLARATION}<w:ftr ${NS}>${contentFor(kind, placement, "footer")}</w:ftr>`,
   );
   zip.set(
     "word/footnotes.xml",
-    `${XML_DECLARATION}<w:footnotes ${NS}><w:footnote w:id="1">${contentFor(placement, "footnote")}</w:footnote></w:footnotes>`,
+    `${XML_DECLARATION}<w:footnotes ${NS}><w:footnote w:id="1">${contentFor(kind, placement, "footnote")}</w:footnote></w:footnotes>`,
   );
   zip.set(
     "word/endnotes.xml",
-    `${XML_DECLARATION}<w:endnotes ${NS}><w:endnote w:id="1">${contentFor(placement, "endnote")}</w:endnote></w:endnotes>`,
+    `${XML_DECLARATION}<w:endnotes ${NS}><w:endnote w:id="1">${contentFor(kind, placement, "endnote")}</w:endnote></w:endnotes>`,
   );
   const SIDECAR_PARTS = {
     header1: "header",
@@ -219,8 +235,8 @@ describe("a group drawing is replayed, never rebuilt", () => {
     "every part keeps the source drawing and its relationship, in every model state",
     async () => {
       await fc.assert(
-        fc.asyncProperty(placementCase, async ({ placement, state }) => {
-          const source = await docxFor(placement);
+        fc.asyncProperty(placementCase, async ({ kind, placement, state }) => {
+          const source = await docxFor(placement, kind);
           const parsed = await parseDocx(source, {
             detectVariables: false,
             preloadFonts: false,
@@ -230,14 +246,14 @@ describe("a group drawing is replayed, never rebuilt", () => {
           });
 
           const path = PART_PLACEMENTS[placement];
-          expect(await partText(saved, path)).toContain(GROUP_DRAWING);
+          expect(await partText(saved, path)).toContain(DRAWINGS[kind]);
 
           const relsPath = path.replace("word/", "word/_rels/").concat(".rels");
           const rels = await partText(saved, relsPath);
           expect(rels).toContain(`Id="${IMAGE_RELATIONSHIP_ID}"`);
           expect(rels).toContain(`Target="${IMAGE_TARGET}"`);
         }),
-        propertyConfig({ numRuns: 45 }),
+        propertyConfig({ numRuns: 90 }),
       );
     },
     propertyTestTimeout(60_000),

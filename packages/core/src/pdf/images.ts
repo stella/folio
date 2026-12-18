@@ -17,8 +17,9 @@ import { Result, TaggedError, type TaggedErrorClass } from "better-result";
  */
 import { inflateSync } from "node:zlib";
 
-import type { DisplayImageSource } from "../display-list/types";
+import type { DisplayRasterSource } from "../display-list/types";
 import { decodeText } from "../utils/textEncoding";
+import { decodeBmp } from "./bmp";
 import {
   pdfArray,
   pdfHexString,
@@ -819,12 +820,30 @@ const decodeJpeg = (
   return Result.err(new PdfImageError({ message: "JPEG has no frame header" }));
 };
 
+const bmpSamples = (
+  bytes: Uint8Array,
+  budget: PngPixelBudget,
+): Result<PdfImageSamples, PdfImageError> =>
+  decodeBmp(bytes, { budget, maxPixels: MAX_PDF_PNG_PIXELS })
+    .map(({ widthPx, heightPx, rgb }): PdfImageSamples => {
+      return {
+        widthPx,
+        heightPx,
+        bitsPerComponent: EIGHT_BIT,
+        colorSpace: pdfName("DeviceRGB"),
+        encoding: "raw",
+        data: rgb,
+      };
+    })
+    .mapError(({ message }) => new PdfImageError({ message }));
+
 /**
  * Decode one image for painting. A PNG spends from `budget` whether or not it
- * decodes; JPEG passes through undecoded and spends nothing.
+ * decodes, and a BMP once its headers hold; JPEG passes through undecoded and spends
+ * nothing.
  */
 export const decodeImage = (
-  source: DisplayImageSource,
+  source: DisplayRasterSource,
   budget: PngPixelBudget = { remainingPixels: MAX_PDF_PNG_PIXELS },
 ): Result<PdfImageSamples, PdfImageError> => {
   switch (source.format) {
@@ -832,10 +851,8 @@ export const decodeImage = (
       return decodePng(source.bytes, budget);
     case "jpeg":
       return decodeJpeg(source.bytes);
-    case "svg":
-      return Result.err(
-        new PdfImageError({ message: "SVG images are not supported in PDF" }),
-      );
+    case "bmp":
+      return bmpSamples(source.bytes, budget);
     default: {
       const unreachable: never = source.format;
       return Result.err(

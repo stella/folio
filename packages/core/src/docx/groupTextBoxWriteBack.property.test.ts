@@ -28,6 +28,7 @@ const NAMESPACES = [
   'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"',
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"',
   'xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"',
+  'xmlns:wpc="http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas"',
   'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"',
 ].join(" ");
 
@@ -40,8 +41,32 @@ const ALIGNED =
 const textBoxXml = (text: string, index: number): string =>
   `<wps:wsp><wps:cNvPr id="${20 + index}" name="Box ${index}"/><wps:cNvSpPr txBox="1"/><wps:spPr><a:xfrm><a:off x="${index * 250}" y="0"/><a:ext cx="200" cy="100"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></wps:spPr><wps:txbx><w:txbxContent><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:txbxContent></wps:txbx><wps:bodyPr/></wps:wsp>`;
 
-const groupXml = (id: number, placement: string, texts: readonly string[]) =>
-  `<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="7" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>${placement}<wp:extent cx="2000000" cy="1000000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="Group ${id}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="1000000"/><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></wpg:grpSpPr>${texts.map(textBoxXml).join("")}</wpg:wgp></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
+/** A group maps a child space onto its frame; a canvas places in its own EMUs. */
+const GROUP_PAYLOADS = {
+  group: {
+    uri: "http://schemas.microsoft.com/office/word/2010/wordprocessingGroup",
+    open: '<wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="1000000"/><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></wpg:grpSpPr>',
+    close: "</wpg:wgp>",
+  },
+  canvas: {
+    uri: "http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas",
+    open: "<wpc:wpc><wpc:bg/><wpc:whole/>",
+    close: "</wpc:wpc>",
+  },
+} as const;
+type GroupKind = keyof typeof GROUP_PAYLOADS;
+
+type GroupXmlOptions = {
+  id: number;
+  kind: GroupKind;
+  placement: string;
+  texts: readonly string[];
+};
+
+const groupXml = ({ id, kind, placement, texts }: GroupXmlOptions): string => {
+  const { uri, open, close } = GROUP_PAYLOADS[kind];
+  return `<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="7" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>${placement}<wp:extent cx="2000000" cy="1000000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="Group ${id}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="${uri}">${open}${texts.map(textBoxXml).join("")}${close}</a:graphicData></a:graphic></wp:anchor></w:drawing>`;
+};
 
 /** The drawing and the text boxes lifted out of it, as the parser reads them. */
 const parsedGroup = (xml: string): RunContent[] => {
@@ -67,6 +92,7 @@ const REVISIONS = [
 type Revision = (typeof REVISIONS)[number];
 
 type GroupCase = {
+  kind: GroupKind;
   aligned: boolean;
   /** The drawing deleted, its lifted text boxes left behind. */
   deleted: boolean;
@@ -77,7 +103,10 @@ type GroupCase = {
   boxes: readonly { text: string; kept: boolean; edited: boolean }[];
 };
 
+const isGroupKind = (key: string): key is GroupKind => key in GROUP_PAYLOADS;
+
 const groupCase: fc.Arbitrary<GroupCase> = fc.record({
+  kind: fc.constantFrom(...Object.keys(GROUP_PAYLOADS).filter(isGroupKind)),
   aligned: fc.boolean(),
   deleted: fc.boolean(),
   separated: fc.boolean(),
@@ -128,7 +157,7 @@ const written = (xml: string): { groups: string[][]; boxes: string[] } => {
           .map(([, text]) => text ?? "")
           .join(""),
     );
-    if (drawing.includes("<wpg:wgp>")) groups.push(texts);
+    if (/<(?:wpg:wgp|wpc:wpc)>/u.test(drawing)) groups.push(texts);
     else boxes.push(...texts);
   }
   return { groups, boxes: boxes.toSorted() };
@@ -159,7 +188,12 @@ test("a lifted text box goes back only into the group it stands behind, which ho
         for (const [index, group] of cases.entries()) {
           const texts = group.boxes.map(({ text }) => text);
           const [drawing, ...lifted] = parsedGroup(
-            groupXml(index + 1, group.aligned ? ALIGNED : FLOATING, texts),
+            groupXml({
+              id: index + 1,
+              kind: group.kind,
+              placement: group.aligned ? ALIGNED : FLOATING,
+              texts,
+            }),
           );
           if (drawing === undefined) throw new TypeError("No drawing parsed.");
           // An aligned group keeps its text boxes, which nothing lifts out.

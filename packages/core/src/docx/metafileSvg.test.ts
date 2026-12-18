@@ -4,9 +4,12 @@ import { resolve } from "node:path";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import { renderEmfSvg } from "./metafileSvg";
+import { drawable } from "./__tests__/drawableSvg";
+import { renderEmfSvg as produceEmfSvg } from "./metafileSvg";
 import { parseDocx } from "./parser";
 import { repackDocx } from "./rezip";
+
+const renderEmfSvg = drawable(produceEmfSvg);
 
 const FIXTURE = resolve(import.meta.dir, "__fixtures__/header-vml-emf.docx");
 
