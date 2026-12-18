@@ -244,7 +244,7 @@ const referenceProjection = (document: Document): string[] => {
   };
   visitBlocks(document.package.document.content);
   for (const reference of document.package.document.finalSectionProperties
-    .headerReferences ?? []) {
+    ?.headerReferences ?? []) {
     projected.push(
       `header:${reference.type}:${resolution(relationships, reference.rId)}`,
     );

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { Window } from "happy-dom";
@@ -367,7 +368,11 @@ const assertShape = (outer: TableShape, pageHeight: number): void => {
       const block = buildTable(outer, "t");
       const measures = measureBlocks(
         [block],
-        CELL_WIDTH * block.columnWidths.length,
+        CELL_WIDTH *
+          (
+            block.columnWidths ??
+            panic("The table fixture states its column widths.")
+          ).length,
       );
       const measure = measures[0];
       if (measure?.kind !== "table") {

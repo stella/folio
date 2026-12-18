@@ -21,6 +21,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { requireNodeType } from "../../../../test/schemaTypes";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph } from "../types/document";
 import {
@@ -211,7 +212,7 @@ const run = (
       const from = nodes[step.source % Math.max(1, nodes.length)];
       if (from === undefined) return;
       transferProseParagraphPropertySource(
-        schema.nodes["paragraph"].create(),
+        requireNodeType(schema, "paragraph").create(),
         from,
         `T${String(step.indent ?? 0)}`,
       );

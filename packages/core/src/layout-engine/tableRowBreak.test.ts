@@ -5,9 +5,11 @@
  * eigenpal/docx-editor#698 (their #570).
  */
 
+import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -138,6 +140,10 @@ function markInternalTableParagraphBreak(
 }
 
 /** A single-cell, single-paragraph table whose one row is `n` lines tall. */
+const firstCellPaddingOf = (block: TableBlock) =>
+  itemAt(itemAt(block.rows, 0).cells, 0).padding ??
+  panic("The table fixture states its first cell's padding.");
+
 function tallTable(n: number): { block: TableBlock; measure: TableMeasure } {
   const height = n * LINE;
   const block: TableBlock = {
@@ -1151,7 +1157,7 @@ describe("left-aligned table placement", () => {
   test("applies an authored w:tblInd to the table edge", () => {
     const { block, measure } = tallTable(1);
     block.indent = 10;
-    block.rows[0]!.cells[0]!.padding.left = 7;
+    firstCellPaddingOf(block).left = 7;
 
     const fragment = tableFragments(block, measure).at(0);
 
@@ -1171,7 +1177,7 @@ describe("left-aligned table placement", () => {
   test("allows a negative authored indent to move the table into the margin", () => {
     const { block, measure } = tallTable(1);
     block.indent = -10;
-    block.rows[0]!.cells[0]!.padding.left = 7;
+    firstCellPaddingOf(block).left = 7;
 
     const fragment = tableFragments(block, measure).at(0);
 
@@ -1184,7 +1190,7 @@ describe("text-edge table placement", () => {
     const { block, measure } = tallTable(1);
     block.indent = 10;
     block.indentCompatibility = { type: "legacy" };
-    block.rows[0]!.cells[0]!.padding.left = 7;
+    firstCellPaddingOf(block).left = 7;
 
     const fragment = tableFragments(block, measure).at(0);
 
@@ -1196,7 +1202,7 @@ describe("text-edge table placement", () => {
     block.bidi = true;
     block.indent = 10;
     block.indentCompatibility = { type: "legacy" };
-    block.rows[0]!.cells[0]!.padding.right = 7;
+    firstCellPaddingOf(block).right = 7;
 
     const fragment = tableFragments(block, measure).at(0);
     const contentRight = OPTIONS.pageSize.w - OPTIONS.margins.right;
@@ -1225,7 +1231,7 @@ describe("RTL table placement", () => {
     const { block, measure } = tallTable(1);
     block.bidi = true;
     block.indent = 10;
-    block.rows[0]!.cells[0]!.padding.right = 7;
+    firstCellPaddingOf(block).right = 7;
 
     const fragment = tableFragments(block, measure).at(0);
     const contentRight = OPTIONS.pageSize.w - OPTIONS.margins.right;
@@ -1237,7 +1243,7 @@ describe("RTL table placement", () => {
     const { block, measure } = tallTable(1);
     block.bidi = true;
     block.indent = -10;
-    block.rows[0]!.cells[0]!.padding.right = 7;
+    firstCellPaddingOf(block).right = 7;
 
     const fragment = tableFragments(block, measure).at(0);
     const contentRight = OPTIONS.pageSize.w - OPTIONS.margins.right;

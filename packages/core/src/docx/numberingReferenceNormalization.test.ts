@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { paragraphNumberingReferenceId } from "@stll/docx-core/model";
@@ -433,7 +434,13 @@ describe("normalizeStyleNumberingReferences", () => {
     expect(styleSet.numbering).toBeUndefined();
     // The source document keeps what the caller handed over.
     expect(
-      styleById(document.package.styles.styles, "Dangling")?.pPr?.numPr,
+      styleById(
+        (
+          document.package.styles ??
+          panic("The document carries a style sheet.")
+        ).styles,
+        "Dangling",
+      )?.pPr?.numPr,
     ).toEqual({
       kind: "reference",
       numId: 42,

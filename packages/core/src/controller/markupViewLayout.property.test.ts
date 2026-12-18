@@ -44,6 +44,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { requireNodeType } from "../../../../test/schemaTypes";
 import {
   buildRawPackage,
   SECTION,
@@ -1065,8 +1066,8 @@ const expectSettled = (verdict: MarkupViewVerdict): void => {
 
 describe("markup views lay out the text they show", () => {
   test("addressing oracle rejects a text run whose editor span is too short", () => {
-    const doc = schema.nodes["doc"].create(null, [
-      schema.nodes["paragraph"].create(null, schema.text("abc")),
+    const doc = requireNodeType(schema, "doc").create(null, [
+      requireNodeType(schema, "paragraph").create(null, schema.text("abc")),
     ]);
     const state = EditorState.create({ doc });
     const blocks = [
