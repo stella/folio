@@ -12,12 +12,21 @@ import { describe, expect, test } from "bun:test";
 import { ptToPx } from "../layout-engine/measure/measureHelpers";
 import type { MeasureProvider } from "../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../layout-engine/measure/measureTypes";
+import { buildDocumentFontFacts } from "./documentFontFacts";
+import { createFontsourceFaces } from "./fontsourceFaces";
 import {
   assertNoSubstitutions,
   createHeadlessMeasureProvider,
 } from "./headlessMeasure";
-import type { HeadlessFontSource } from "./headlessMeasure";
-import { readTestFont } from "./sfnt/__tests__/testFonts";
+import type {
+  HeadlessFontRequest,
+  HeadlessFontSource,
+} from "./headlessMeasure";
+import {
+  readTestFont,
+  TEST_FONTS_INSTALLED,
+  TEST_FONTS_SKIP_REASON,
+} from "./sfnt/__tests__/testFonts";
 import { toSfntBytes } from "./sfnt/woff";
 
 /** The family folio substitutes for Arial, and the file that carries it. */
@@ -303,6 +312,135 @@ describe.skipIf(arimo === null || arimoExt === null)(
 
       expect(receivedWeights).toEqual([400, 700]);
       expect(boldWidth).toBeGreaterThan(regularWidth);
+    });
+  },
+);
+
+describe("headless font request fallback propagation", () => {
+  test("forwards authored alternates and document font facts in request fallbacks without cross-document cache bleed", () => {
+    const requests: HeadlessFontRequest[] = [];
+    const { provider } = createHeadlessMeasureProvider({
+      load: (request) => {
+        requests.push(request);
+        return [];
+      },
+    });
+    const romanFacts = buildDocumentFontFacts({
+      fonts: [{ name: "UnavailableSans", family: "roman", pitch: "variable" }],
+    });
+    if (romanFacts === undefined) {
+      throw new Error("Expected populated document font facts");
+    }
+
+    provider.measureTextWidth("Hello", {
+      fontFamily: "UnavailableSans",
+      alternateFontFamily: "Calibri",
+      fontSize: 11,
+    });
+    provider.measureTextWidth("Hello", {
+      fontFamily: "UnavailableSans",
+      documentFontFacts: romanFacts,
+      fontSize: 11,
+    });
+    provider.measureTextWidth("Hello", {
+      fontFamily: "UnavailableSans",
+      fontSize: 11,
+    });
+
+    expect(requests).toHaveLength(3);
+    expect(requests.at(0)?.family).toBe("UnavailableSans");
+    expect(requests.at(0)?.fallbacks?.at(0)).toBe("Calibri");
+    expect(requests.at(1)?.family).toBe("UnavailableSans");
+    expect(requests.at(1)?.fallbacks?.at(0)).toBe("Times New Roman");
+    expect(requests.at(2)?.family).toBe("UnavailableSans");
+    expect(requests.at(2)?.fallbacks?.at(0)).toBe("Arial");
+  });
+});
+
+describe.skipIf(!TEST_FONTS_INSTALLED)(
+  `headless measurement with authored alternates (${TEST_FONTS_SKIP_REASON})`,
+  () => {
+    test("honors alternateFontFamily and documentFontFacts while preserving primary precedence and cache isolation", async () => {
+      const [arimoWoff, carlitoWoff, tinosWoff] = await Promise.all([
+        readTestFont({ family: "arimo", subset: "latin" }),
+        readTestFont({ family: "carlito", subset: "latin" }),
+        readTestFont({ family: "tinos", subset: "latin" }),
+      ]);
+      const files = new Map<string, Uint8Array>([
+        ["arimo/files/arimo-latin-400-normal.woff", arimoWoff],
+        ["carlito/files/carlito-latin-400-normal.woff", carlitoWoff],
+        ["tinos/files/tinos-latin-400-normal.woff", tinosWoff],
+      ]);
+      const faces = createFontsourceFaces({
+        read: (pkg, rel) => files.get(`${pkg}/${rel}`) ?? null,
+      });
+      const headless = createHeadlessMeasureProvider(faces.source);
+      const sample = "Hamburgefonstiv";
+      const romanFacts = buildDocumentFontFacts({
+        fonts: [
+          { name: "UnavailableSans", family: "roman", pitch: "variable" },
+        ],
+      });
+      if (romanFacts === undefined) {
+        throw new Error("Expected populated document font facts");
+      }
+
+      const calibriWidth = headless.provider.measureTextWidth(sample, {
+        fontFamily: "Calibri",
+        fontSize: 11,
+      });
+      const arialWidth = headless.provider.measureTextWidth(sample, {
+        fontFamily: "Arial",
+        fontSize: 11,
+      });
+      const timesWidth = headless.provider.measureTextWidth(sample, {
+        fontFamily: "Times New Roman",
+        fontSize: 11,
+      });
+      const calibriMetrics = headless.provider.getFontMetrics({
+        fontFamily: "Calibri",
+        fontSize: 11,
+      });
+
+      expect(calibriWidth).not.toBeCloseTo(arialWidth, 2);
+
+      // Unavailable primary with authored Calibri alternate measures as Calibri (Carlito).
+      const withAltStyle: FontStyle = {
+        fontFamily: "UnavailableSans",
+        alternateFontFamily: "Calibri",
+        fontSize: 11,
+      };
+      expect(
+        headless.provider.measureTextWidth(sample, withAltStyle),
+      ).toBeCloseTo(calibriWidth, 6);
+      const withAltMetrics = headless.provider.getFontMetrics(withAltStyle);
+      expect(withAltMetrics.ascent).toBeCloseTo(calibriMetrics.ascent, 6);
+      expect(withAltMetrics.descent).toBeCloseTo(calibriMetrics.descent, 6);
+
+      // Same unavailable primary on the same provider without alternate or with roman facts must not bleed.
+      expect(
+        headless.provider.measureTextWidth(sample, {
+          fontFamily: "UnavailableSans",
+          fontSize: 11,
+        }),
+      ).toBeCloseTo(arialWidth, 6);
+      expect(
+        headless.provider.measureTextWidth(sample, {
+          fontFamily: "UnavailableSans",
+          documentFontFacts: romanFacts,
+          fontSize: 11,
+        }),
+      ).toBeCloseTo(timesWidth, 6);
+
+      // Available primary keeps precedence over an authored alternate.
+      expect(
+        headless.provider.measureTextWidth(sample, {
+          fontFamily: "Arial",
+          alternateFontFamily: "Calibri",
+          fontSize: 11,
+        }),
+      ).toBeCloseTo(arialWidth, 6);
+      expect(headless.substitutions()).toHaveLength(0);
     });
   },
 );
