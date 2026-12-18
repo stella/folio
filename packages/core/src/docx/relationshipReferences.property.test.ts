@@ -15,6 +15,7 @@
  * it resolved to before: a target to the same target, and nothing to nothing.
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -243,8 +244,10 @@ const referenceProjection = (document: Document): string[] => {
     }
   };
   visitBlocks(document.package.document.content);
-  for (const reference of document.package.document.finalSectionProperties
-    .headerReferences ?? []) {
+  const finalSection =
+    document.package.document.finalSectionProperties ??
+    panic("Every generated document has a final section.");
+  for (const reference of finalSection.headerReferences ?? []) {
     projected.push(
       `header:${reference.type}:${resolution(relationships, reference.rId)}`,
     );

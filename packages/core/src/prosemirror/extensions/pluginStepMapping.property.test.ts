@@ -24,6 +24,7 @@ import {
   RemoveNodeMarkStep,
 } from "prosemirror-transform";
 
+import { itemAt } from "../../../../../test/itemAt";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -384,7 +385,7 @@ const referenceDirtyRange = (transaction: Transaction) => {
     map.forEach((_oldStart, _oldEnd, newStart, newEnd) =>
       extend(newStart, newEnd),
     );
-    const step = transaction.steps[stepIndex];
+    const step = itemAt(transaction.steps, stepIndex);
     if (step instanceof AddMarkStep || step instanceof RemoveMarkStep) {
       extend(step.from, step.to);
     }

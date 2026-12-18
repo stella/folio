@@ -10,6 +10,7 @@
 
 import { beforeAll, describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../test/itemAt";
 import { layoutDocument } from "./index";
 import type {
   FlowBlock,
@@ -342,7 +343,7 @@ describe("Layout Engine Performance", () => {
       console.log("\nLayout scaling:");
       for (const [i, size] of sizes.entries()) {
         console.log(
-          `  ${size} paragraphs: ${(timePerBlock[i] * 1000).toFixed(3)}µs/paragraph`,
+          `  ${size} paragraphs: ${(itemAt(timePerBlock, i) * 1000).toFixed(3)}µs/paragraph`,
         );
       }
 
@@ -373,7 +374,7 @@ describe("Layout Engine Performance", () => {
       // Create modified document (simulate single char edit in first paragraph)
       const modifiedBlocks = [...tenPageDoc.blocks];
       const originalBlock = modifiedBlocks[0] as ParagraphBlock;
-      const firstRun = originalBlock.runs[0];
+      const firstRun = itemAt(originalBlock.runs, 0);
 
       // Only modify if it's a text run
       if (firstRun.kind !== "text") {

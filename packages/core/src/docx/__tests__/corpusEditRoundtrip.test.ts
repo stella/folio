@@ -13,6 +13,8 @@ import { EditorState } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../../test/itemAt";
+import { requireNodeType } from "../../../../../test/schemaTypes";
 import { fromProseDoc } from "../../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import { parseDocx } from "../parser";
@@ -242,10 +244,10 @@ describe("corpus edit/save/reopen", () => {
         panic("parser must retain the imported package");
       const originalPm = toProseDoc(parsed);
       const marker = `${EDIT_MARKER_PREFIX}${filename}`;
-      const markerParagraph = originalPm.type.schema.nodes["paragraph"].create(
-        null,
-        originalPm.type.schema.text(marker),
-      );
+      const markerParagraph = requireNodeType(
+        originalPm.type.schema,
+        "paragraph",
+      ).create(null, originalPm.type.schema.text(marker));
       const state = EditorState.create({ doc: originalPm });
       const editedPm = state.apply(
         state.tr.insert(state.doc.content.size, markerParagraph),
@@ -280,7 +282,7 @@ describe("structured corpus edits", () => {
     const tables = nodesOfType(result.reopenedPm, "table");
 
     expect(tables).toHaveLength(1);
-    expect(tables[0].textContent).toContain("B2 edited");
+    expect(itemAt(tables, 0).textContent).toContain("B2 edited");
     expect(nodesOfType(tables[0], "tableRow")).toHaveLength(3);
     expect(nodesOfType(tables[0], "tableCell")).toHaveLength(9);
     await expectUnrelatedPartsPreserved(result);
@@ -392,8 +394,10 @@ describe("structured corpus edits", () => {
 
     expect(originalWrappers).toHaveLength(1);
     expect(reopenedWrappers).toHaveLength(1);
-    expect(reopenedWrappers[0].attrs).toEqual(originalWrappers[0].attrs);
-    expect(reopenedWrappers[0].textContent).toBe(
+    expect(itemAt(reopenedWrappers, 0).attrs).toEqual(
+      itemAt(originalWrappers, 0).attrs,
+    );
+    expect(itemAt(reopenedWrappers, 0).textContent).toBe(
       "Inside edited commented sdt.",
     );
     await expectUnrelatedPartsPreserved(result);

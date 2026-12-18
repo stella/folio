@@ -6,6 +6,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../../../test/property-testing";
+import { requireNodeType } from "../../../../../../test/schemaTypes";
 import { MAX_REVIEW_HISTORY_ATTRIBUTE_LENGTH } from "../../../reviewHistoryLimits";
 import { schema } from "../../schema";
 import { validateProseMirrorDocument } from "../../validation";
@@ -27,8 +28,10 @@ class FakeHTMLElement {
 }
 
 const parseBookmarkBoundary = (attrs: Readonly<Record<string, string>>) => {
-  const getAttrs =
-    schema.nodes["bookmarkBoundary"].spec.parseDOM?.at(0)?.getAttrs;
+  const getAttrs = requireNodeType(
+    schema,
+    "bookmarkBoundary",
+  ).spec.parseDOM?.at(0)?.getAttrs;
   if (!getAttrs) {
     throw new Error(
       "BookmarkBoundaryExtension must define parseDOM[0].getAttrs",

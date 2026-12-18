@@ -16,6 +16,10 @@ import {
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import {
+  requireMarkType,
+  requireNodeType,
+} from "../../../../../test/schemaTypes";
+import {
   acceptAllChanges,
   acceptChange,
   rejectAllChanges,
@@ -124,7 +128,7 @@ const revisionMark = (
   revisionId: number,
   moveKind?: "moveTo" | "moveFrom",
 ): Mark =>
-  schema.marks[type].create({
+  requireMarkType(schema, type).create({
     revisionId,
     author: AUTHOR,
     date: DATE,
@@ -151,7 +155,7 @@ const paragraphMark = (
 
 describe("generic bulk acceptance with suggestions", () => {
   test("refuses a mixed story without changing either revision", () => {
-    const suggested = schema.marks["insertion"].create({
+    const suggested = requireMarkType(schema, "insertion").create({
       revisionId: 2,
       author: "AI",
       date: DATE,
@@ -195,10 +199,10 @@ const paragraph = (
   const insertionId = nextId();
   const deletionId = nextId();
   const runPropertyId = nextId();
-  const comment = schema.marks["comment"].create({
+  const comment = requireMarkType(schema, "comment").create({
     commentId: seed * 100 + index,
   });
-  const runProperty = schema.marks["runPropertyChange"].create({
+  const runProperty = requireMarkType(schema, "runPropertyChange").create({
     changes: [
       {
         type: "runPropertyChange",
@@ -208,7 +212,7 @@ const paragraph = (
       },
     ],
   });
-  const fieldHyperlink = schema.marks["hyperlink"].create({
+  const fieldHyperlink = requireMarkType(schema, "hyperlink").create({
     href: `#field-${seed}`,
     anchor: `field-${seed}`,
     _docxHyperlinkIndex: seed,
@@ -223,7 +227,7 @@ const paragraph = (
     ]),
     ...(index === 0
       ? [
-          schema.nodes["bookmarkBoundary"].create({
+          requireNodeType(schema, "bookmarkBoundary").create({
             type: "start",
             id: seed,
             name: `seed-${seed}`,
@@ -231,9 +235,16 @@ const paragraph = (
         ]
       : []),
     schema.text(` anchor-${index} `, [comment]),
-    schema.nodes["commentReference"].create({ commentId: seed * 100 + index }),
+    requireNodeType(schema, "commentReference").create({
+      commentId: seed * 100 + index,
+    }),
     ...(index === 0
-      ? [schema.nodes["bookmarkBoundary"].create({ type: "end", id: seed })]
+      ? [
+          requireNodeType(schema, "bookmarkBoundary").create({
+            type: "end",
+            id: seed,
+          }),
+        ]
       : []),
     schema.text(`new-${seed}-${index}`, [
       revisionMark(
@@ -243,10 +254,10 @@ const paragraph = (
       ),
     ]),
     schema.text(` format-${index}`, [
-      schema.marks["bold"].create(),
+      requireMarkType(schema, "bold").create(),
       runProperty,
     ]),
-    schema.nodes["hardBreak"].create(
+    requireNodeType(schema, "hardBreak").create(
       { breakType: index % 2 === 0 ? "column" : null },
       null,
       [revisionMark(index % 2 === 0 ? "insertion" : "deletion", nextId())],
@@ -279,7 +290,7 @@ const paragraph = (
                     fieldHyperlink,
                     revisionMark("deletion", nextId()),
                   ]),
-                  schema.nodes["bookmarkBoundary"].create(
+                  requireNodeType(schema, "bookmarkBoundary").create(
                     {
                       type: "start",
                       id: seed + 1000,
@@ -292,7 +303,7 @@ const paragraph = (
                     fieldHyperlink,
                     revisionMark("insertion", nextId()),
                   ]),
-                  schema.nodes["bookmarkBoundary"].create(
+                  requireNodeType(schema, "bookmarkBoundary").create(
                     { type: "end", id: seed + 1000 },
                     null,
                     [fieldHyperlink],
@@ -342,7 +353,7 @@ const paragraph = (
 };
 
 const nestedTable = (seed: number, nextId: () => number): PMNode => {
-  const emptyRunProperty = schema.marks["runPropertyChange"].create({
+  const emptyRunProperty = requireMarkType(schema, "runPropertyChange").create({
     changes: [],
   });
   const nested = schema.node("table", null, [

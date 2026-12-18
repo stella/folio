@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { requireNodeType } from "../../../../test/schemaTypes";
 import type { PositionedBookmarkMarker } from "../types/document";
 import { schema } from "./schema";
 import {
@@ -496,7 +497,7 @@ describe("ProseMirror document validation", () => {
   });
 
   test("rejects children forged onto an ordinary field leaf", () => {
-    const field = schema.nodes["field"].create(
+    const field = requireNodeType(schema, "field").create(
       {
         fieldType: "PAGE",
         instruction: " PAGE ",

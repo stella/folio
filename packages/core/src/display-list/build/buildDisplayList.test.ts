@@ -1228,7 +1228,7 @@ describe("buildDisplayList: contract obligations", () => {
       const page = list.pages[0];
       const annotation = page?.comments[0];
       const highlight = page?.primitives.find(
-        (primitive) => primitive.kind === "rect" && primitive.fill.a === 0.08,
+        (primitive) => primitive.kind === "rect" && primitive.fill?.a === 0.08,
       );
       const border = page?.primitives.find(
         (primitive) =>

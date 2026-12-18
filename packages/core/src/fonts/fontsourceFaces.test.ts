@@ -104,6 +104,17 @@ describe("createFontsourceFaces", () => {
       read: (pkg, rel) => files.get(`${pkg}/${rel}`) ?? null,
     });
 
+    expect(
+      faces.preflight({
+        family: "Caladea",
+        bold: false,
+        italic: false,
+        script: "Arab",
+      }),
+    ).toEqual({
+      classification: "exact",
+      bundledFamily: "Caladea",
+    });
     const arabicOrder = faces.source
       .load({
         family: "Caladea",
@@ -163,6 +174,22 @@ describe("createFontsourceFaces", () => {
     const decode = (binaries: readonly Uint8Array[]) =>
       binaries.map((bytes) => new TextDecoder().decode(bytes));
 
+    for (const [fallback, bundledFamily] of [
+      ["Calibri", "Carlito"],
+      ["Times New Roman", "Tinos"],
+    ] as const) {
+      expect(
+        faces.preflight({
+          family: "UnavailableSans",
+          bold: false,
+          italic: false,
+          fallbacks: [fallback],
+        }),
+      ).toEqual({
+        classification: "fallback",
+        bundledFamily,
+      });
+    }
     const withCalibriFallback = faces.source.load({
       family: "UnavailableSans",
       bold: false,
@@ -218,5 +245,54 @@ describe("createFontsourceFaces", () => {
         }),
       ),
     ).toEqual(["carlito", "arimo"]);
+  });
+
+  test("preflight uses the named sans substitute ahead of generic fallbacks", () => {
+    const faces = createFontsourceFaces({
+      read: (pkg, file) =>
+        pkg === "source-sans-3" &&
+        file === "files/source-sans-3-latin-400-normal.woff"
+          ? encode("source")
+          : null,
+    });
+    const request = { family: "Segoe UI", bold: false, italic: false };
+    expect(faces.preflight(request)).toEqual({
+      classification: "mapped",
+      bundledFamily: "Source Sans 3",
+    });
+    expect(faces.source.load(request)).toEqual([encode("source")]);
+  });
+
+  test("preflight distinguishes authored names sharing the same binaries", () => {
+    const reads: string[] = [];
+    const faces = createFontsourceFaces(arimoFiles(reads));
+    for (const [family, classification] of [
+      ["  aRiMo ", "exact"],
+      ["Arial", "mapped"],
+      ["Verdana", "fallback"],
+      ["sans-serif", "fallback"],
+      ["Unregistered Sans Face", "fallback"],
+    ] as const) {
+      const request = { family, bold: false, italic: false };
+      expect(faces.preflight(request)).toEqual({
+        classification,
+        bundledFamily: "Arimo",
+      });
+      const readCount = reads.length;
+      expect(faces.source.load(request)).toHaveLength(2);
+      expect(reads.length).toBe(readCount);
+      for (const variant of [
+        { ...request, bold: true },
+        { ...request, italic: true },
+      ]) {
+        expect(faces.source.load(variant)).toEqual([]);
+        const afterLoad = reads.length;
+        expect(faces.preflight(variant)).toEqual({
+          classification: "missing",
+          bundledFamily: null,
+        });
+        expect(reads.length).toBe(afterLoad);
+      }
+    }
   });
 });
