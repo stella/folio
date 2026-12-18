@@ -85,6 +85,7 @@ import {
   getTableCellVerticalBorderHeight,
   getTableGridColumnCount,
 } from "./tableCellGrid";
+import { resolveTableInlineAvailableWidth } from "./tableInlinePlacement";
 import { recordTableMeasure, takenTableMeasure } from "./tableMeasureMemo";
 import {
   expandAutoFitColumns,
@@ -347,9 +348,13 @@ export function measureTableBlock(
     contentWidth,
   );
 
+  const availableWidth =
+    tableBlock.layout === "fixed"
+      ? contentWidth
+      : resolveTableInlineAvailableWidth(tableBlock, contentWidth);
   if (columnWidths.length === 0 && tableBlock.rows.length > 0) {
     const colCount = getTableGridColumnCount(tableBlock);
-    const totalWidth = explicitWidthPx ?? contentWidth;
+    const totalWidth = explicitWidthPx ?? availableWidth;
     const equalWidth = totalWidth / Math.max(1, colCount);
     columnWidths = Array.from({ length: colCount }, () => equalWidth);
   } else if (columnWidths.length > 0 && explicitWidthPx) {
@@ -377,7 +382,7 @@ export function measureTableBlock(
 
   const cellGrid = buildTableCellGrid(tableBlock.rows, columnWidths.length);
   const fit = expandAutoFitColumns({
-    availableWidth: contentWidth,
+    availableWidth,
     table: tableBlock,
     grid: cellGrid,
     columnWidths,

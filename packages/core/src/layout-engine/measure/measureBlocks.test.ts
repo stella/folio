@@ -2298,6 +2298,101 @@ describe("measureTableBlock AutoFit minimum content width", () => {
   });
 });
 
+describe("measureTableBlock AutoFit table indent", () => {
+  const rowText =
+    "Row 001 alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
+
+  const indentedAutoFitTable = (
+    overrides: Partial<TableBlock> = {},
+  ): TableBlock => ({
+    kind: "table",
+    id: "indented-autofit-table",
+    widthType: "auto",
+    layout: "autofit",
+    indent: 48,
+    columnWidths: [144, 48],
+    rows: [
+      {
+        id: "r0",
+        cells: [
+          {
+            id: "c0",
+            preferredWidth: { type: "auto", value: 0 },
+            padding: { top: 0, right: 12, bottom: 0, left: 12 },
+            blocks: [para("p0", "ID 001")],
+          },
+          {
+            id: "c1",
+            preferredWidth: { type: "auto", value: 0 },
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            blocks: [
+              {
+                ...para("p1", rowText),
+                attrs: { indent: { left: 12, right: 12, firstLine: 12 } },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  });
+
+  const secondCellLines = (table: TableBlock): string[] => {
+    const paragraph = measureTableBlock(table, 440)
+      .rows.at(0)
+      ?.cells.at(1)
+      ?.blocks.at(0);
+    if (paragraph?.kind !== "paragraph") {
+      throw new Error("Expected paragraph measure");
+    }
+    return paragraph.lines.map((line) =>
+      rowText.slice(line.fromChar, line.toChar).trimEnd(),
+    );
+  };
+
+  test("reduces auto-fit intrinsic width by a positive leading table indent", () => {
+    withFakeTextMeasure(() => {
+      const indented = indentedAutoFitTable();
+      const unindented = indentedAutoFitTable({ indent: 0 });
+
+      expect(measureTableBlock(indented, 440).totalWidth).toBeCloseTo(392, 5);
+      expect(secondCellLines(indented)).toEqual([
+        "Row 001 alpha beta gamma delta epsilon zeta eta theta iota",
+        "kappa lambda mu",
+      ]);
+
+      expect(measureTableBlock(unindented, 440).totalWidth).toBeCloseTo(440, 5);
+      expect(secondCellLines(unindented)).toEqual([
+        "Row 001 alpha beta gamma delta epsilon zeta eta theta iota kappa",
+        "lambda mu",
+      ]);
+    }, fakeMeasure);
+  });
+
+  test("uses the same inline budget to seed a missing automatic grid", () => {
+    withFakeTextMeasure(() => {
+      const table = indentedAutoFitTable({ columnWidths: [] });
+      expect(measureTableBlock(table, 440).columnWidths).toEqual([196, 196]);
+    }, fakeMeasure);
+  });
+
+  test("does not deduct table indent when justification ignores it", () => {
+    withFakeTextMeasure(() => {
+      expect(
+        measureTableBlock(
+          indentedAutoFitTable({ justification: "center" }),
+          440,
+        ).totalWidth,
+      ).toBeCloseTo(440, 5);
+      expect(
+        measureTableBlock(indentedAutoFitTable({ justification: "right" }), 440)
+          .totalWidth,
+      ).toBeCloseTo(440, 5);
+    }, fakeMeasure);
+  });
+});
+
 describe("measureTableBlock w:tblCellSpacing", () => {
   const spacedCell = (id: string) => ({
     id,
