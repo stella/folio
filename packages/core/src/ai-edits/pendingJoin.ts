@@ -335,12 +335,13 @@ export const pendingJoinParagraphs = (
     (joinsIn(options) || joinRunsWordsInto(options))
   ) {
     const survivor = paragraphLeftAfter({ doc, paragraphPos });
-    if (
-      survivor !== null &&
-      endsAt !== undefined &&
-      endsAt > paragraphPos &&
-      endsAt <= survivor
-    ) {
+    // The join reaches a gap up to the paragraph it leaves, or past it where
+    // that one's break goes too, with nothing after it to join.
+    const last = survivor ?? paragraphPos;
+    const reach = markGoesWhenAccepted(doc.nodeAt(last)?.attrs["pPrMark"])
+      ? endOfParagraphWithItsTextBoxes(doc, last)
+      : last;
+    if (endsAt !== undefined && endsAt > paragraphPos && endsAt <= reach) {
       after = lastParagraphBefore(doc, paragraphPos, endsAt);
       backFrom = endsAt;
     } else if (

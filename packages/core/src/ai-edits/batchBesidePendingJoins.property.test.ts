@@ -125,8 +125,15 @@ const after = async (setup: Case, batches: readonly (readonly number[])[]) => {
       .skipped.map(({ id }) => id),
   );
   const live = read(reviewer);
+  const markDeleted = new Set(
+    reviewer
+      .getChanges()
+      .flatMap(({ type, blockId }) =>
+        type === "paragraphMarkDeleted" && blockId !== null ? [blockId] : [],
+      ),
+  );
   reviewer.acceptAll();
-  return { skipped, live, accepted: read(reviewer) };
+  return { skipped, live, markDeleted, accepted: read(reviewer) };
 };
 
 type Block = ReturnType<typeof read>[number];
@@ -161,7 +168,8 @@ const propertiesOf = (
  * What the batch must read as (`batchInsertionGaps.property.test.ts`): the
  * gap each insertion lands in one at a time, in batch order, read right after
  * it ran (the document's blocks before it; put before a block, before the
- * blocks right before it that accepting removes whole); accepted, the
+ * blocks right before it that accepting removes whole, unless a pending join
+ * runs into them from words before, as `insertionGap` reads it); accepted, the
  * document's surviving words with the inserted ones by gap, then batch order;
  * and each block's properties as one at a time.
  */
@@ -178,8 +186,12 @@ const expectedOf = async (setup: Case) => {
   );
   const gapOf = (blocks: readonly Block[], at: number) => {
     let end = blocks.findIndex(({ text }) => text === `I${at} alone.`);
-    if (setup.insertions[at]?.side === "before")
-      while (end > 0 && goesWhole.has(blocks[end - 1]?.id ?? "")) end -= 1;
+    if (setup.insertions[at]?.side === "before") {
+      let start = end;
+      while (start > 0 && goesWhole.has(blocks[start - 1]?.id ?? ""))
+        start -= 1;
+      if (!before.markDeleted.has(blocks[start - 1]?.id ?? "")) end = start;
+    }
     return blocks.slice(0, end).filter(({ id }) => original.has(id)).length;
   };
   const gaps = [gapOf(afterFirst.live, 0), gapOf(inOrder.live, 1)];
@@ -218,6 +230,26 @@ const caseArbitrary: fc.Arbitrary<Case> = fc.record({
 });
 
 const examples: [Case][] = [
+  // An emptied paragraph joins the block put before a deleted one after it.
+  [
+    {
+      states: ["emptied", "deleted", "kept"],
+      insertions: [
+        { side: "before", anchor: 1 },
+        { side: "after", anchor: 0 },
+      ],
+    },
+  ],
+  // Two blocks before a joined paragraph and the blank one it runs into.
+  [
+    {
+      states: ["joined", "blank", "kept"],
+      insertions: [
+        { side: "before", anchor: 1 },
+        { side: "before", anchor: 0 },
+      ],
+    },
+  ],
   // `KNOWN_FAILURES`: a join an earlier insertion ends, copied after.
   [
     {
@@ -238,7 +270,7 @@ const examples: [Case][] = [
       ],
     },
   ],
-  // `KNOWN_FAILURES`: blocks on both sides of a paragraph going whole.
+  // Blocks on both sides of a blank paragraph a join runs into.
   [
     {
       states: ["joined", "blank", "emptied"],
@@ -292,15 +324,9 @@ const examples: [Case][] = [
   ],
 ];
 
-/** The states that leave a paragraph no words of its own once accepted. */
-const GOING_WHOLE: ReadonlySet<string> = new Set([
-  "blank",
-  "deleted",
-  "emptied",
-]);
-
-const between = (states: readonly string[], from: number, to: number) =>
-  states.slice((from % states.length) + 1, to % states.length);
+/** Whether some paragraph has a change pending. */
+const pending = (states: readonly State[]) =>
+  states.some((state) => state !== "kept" && state !== "blank");
 
 const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
   // A block put before a paragraph whose break goes, then one put beside a
@@ -315,6 +341,7 @@ const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
         insertions: [first, second],
       },
     ]) =>
+      pending(states) &&
       first.side === "before" &&
       first.anchor % states.length < second.anchor % states.length,
   },
@@ -331,30 +358,10 @@ const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
         insertions: [first, second],
       },
     ]) =>
+      pending(states) &&
       first.side === "before" &&
       second.side === "after" &&
       second.anchor % states.length < first.anchor % states.length,
-  },
-  // A block put before a paragraph, then one put after an earlier paragraph,
-  // with only paragraphs that may go whole between: where accepting removes
-  // them whole the two share a gap, yet the second lands before the first,
-  // as one at a time.
-  {
-    family:
-      "batch orders two blocks around paragraphs going whole as one at a time",
-    fingerprint: "1f0ba5e42d2b5956",
-    matches: ([
-      {
-        states,
-        insertions: [first, second],
-      },
-    ]) =>
-      first.side === "before" &&
-      second.side === "after" &&
-      between(states, second.anchor, first.anchor).length > 0 &&
-      between(states, second.anchor, first.anchor).every((state) =>
-        GOING_WHOLE.has(state),
-      ),
   },
 ];
 
