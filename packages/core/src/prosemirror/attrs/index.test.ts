@@ -684,7 +684,7 @@ describe("ProseMirror attr readers", () => {
     const lifted = [{ path: [0], text: "a" }];
     const issuesOf = (attrs: Record<string, unknown>) => {
       const result = readImageAttrs(
-        schema.nodes.image.create({
+        requireNodeType(schema, "image").create({
           src: "",
           _docxRawXml: "<w:drawing/>",
           ...attrs,
