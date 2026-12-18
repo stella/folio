@@ -12,6 +12,7 @@ import {
   parseSourceModule,
   walkAst,
 } from "../../../../scripts/lib/oxc-ast";
+import { expectParagraphFlowBlock } from "../../../../test/paragraphBlock";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -831,5 +832,5 @@ test("preserves template punctuation across readers for unresolved child placeho
   ).toBe("1..");
   const blocks = toFlowBlocks(pm);
   expect(blocks.at(0)?.kind).toBe("paragraph");
-  expect(blocks.at(0)?.attrs?.listMarker).toBe("1..");
+  expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe("1..");
 });

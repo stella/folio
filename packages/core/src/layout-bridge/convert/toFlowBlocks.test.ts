@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 
-import { expectParagraphBlock } from "../../../../../test/paragraphBlock";
+import {
+  expectParagraphBlock,
+  expectParagraphFlowBlock,
+} from "../../../../../test/paragraphBlock";
 import { createFolioAIEditSnapshot } from "../../ai-edits/snapshot";
 import { hashParagraphBlock } from "../../layout-engine/measure/cache";
 import { getHyperlinkInstanceIndex } from "../../layout-engine/measure/hyperlinkInstance";
@@ -631,8 +634,8 @@ describe("toFlowBlocks paragraph formatting", () => {
     expect(blocks.at(1)).toMatchObject({ pmStart: 2, pmEnd: 3 });
     expect(blocks.at(2)).toMatchObject({ pmStart: 3, pmEnd: 4 });
     expect(
-      blocks.at(2)?.kind === "paragraph" &&
-        blocks.at(2)?.attrs?.suppressEmptyParagraphHeight,
+      expectParagraphFlowBlock(blocks.at(2)).attrs
+        ?.suppressEmptyParagraphHeight,
     ).toBeFalsy();
   });
 
@@ -1178,12 +1181,11 @@ describe("toFlowBlocks paragraph formatting", () => {
       "paragraph",
     ]);
     expect(
-      compact.at(1)?.kind === "paragraph" &&
-        compact.at(1)?.attrs?.suppressEmptyParagraphHeight,
+      expectParagraphFlowBlock(compact.at(1)).attrs
+        ?.suppressEmptyParagraphHeight,
     ).toBe(true);
     expect(
-      split.at(1)?.kind === "paragraph" &&
-        split.at(1)?.attrs?.suppressEmptyParagraphHeight,
+      expectParagraphFlowBlock(split.at(1)).attrs?.suppressEmptyParagraphHeight,
     ).toBeFalsy();
     expect(compact.at(0)).toMatchObject({ pmStart: 1, pmEnd: 2 });
     expect(compact.at(1)).toMatchObject({ pmStart: 2, pmEnd: 3 });
@@ -1224,11 +1226,9 @@ describe("toFlowBlocks paragraph formatting", () => {
       pmStart: 3,
       pmEnd: 5,
     });
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe("1.");
     expect(
-      blocks.at(0)?.kind === "paragraph" && blocks.at(0)?.attrs?.listMarker,
-    ).toBe("1.");
-    expect(
-      blocks.at(2)?.kind === "paragraph" && blocks.at(2)?.attrs?.listMarker,
+      expectParagraphFlowBlock(blocks.at(2)).attrs?.listMarker,
     ).toBeUndefined();
   });
 
@@ -1379,57 +1379,63 @@ describe("toFlowBlocks paragraph formatting", () => {
   });
 
   test("does not add a default list indent to an authored first-line position", () => {
-    const paragraph = toFlowBlocks(
-      schema.node("doc", null, [
-        schema.node(
-          "paragraph",
-          {
-            numPr: { kind: "reference", numId: 1, ilvl: 0 },
-            listMarker: "%1)",
-            indentFirstLine: 780,
-            tabs: [{ position: 1200, alignment: "left" }],
-          },
-          [schema.text("First item")],
-        ),
-      ]),
-    ).at(0);
+    const paragraph = expectParagraphFlowBlock(
+      toFlowBlocks(
+        schema.node("doc", null, [
+          schema.node(
+            "paragraph",
+            {
+              numPr: { kind: "reference", numId: 1, ilvl: 0 },
+              listMarker: "%1)",
+              indentFirstLine: 780,
+              tabs: [{ position: 1200, alignment: "left" }],
+            },
+            [schema.text("First item")],
+          ),
+        ]),
+      ).at(0),
+    );
 
-    expect(paragraph?.attrs?.indent).toEqual({ firstLine: 52 });
+    expect(paragraph.attrs?.indent).toEqual({ firstLine: 52 });
   });
 
   test("keeps the default indent for a list without authored positioning", () => {
-    const paragraph = toFlowBlocks(
-      schema.node("doc", null, [
-        schema.node(
-          "paragraph",
-          {
-            numPr: { kind: "reference", numId: 1, ilvl: 1 },
-            listMarker: "%1.%2.",
-          },
-          [schema.text("Nested item")],
-        ),
-      ]),
-    ).at(0);
+    const paragraph = expectParagraphFlowBlock(
+      toFlowBlocks(
+        schema.node("doc", null, [
+          schema.node(
+            "paragraph",
+            {
+              numPr: { kind: "reference", numId: 1, ilvl: 1 },
+              listMarker: "%1.%2.",
+            },
+            [schema.text("Nested item")],
+          ),
+        ]),
+      ).at(0),
+    );
 
-    expect(paragraph?.attrs?.indent).toEqual({ left: 96, hanging: 24 });
+    expect(paragraph.attrs?.indent).toEqual({ left: 96, hanging: 24 });
   });
 
   test("keeps an explicit list-marker bold override", () => {
-    const paragraph = toFlowBlocks(
-      schema.node("doc", null, [
-        schema.node(
-          "paragraph",
-          {
-            numPr: { kind: "reference", numId: 1, ilvl: 0 },
-            listMarker: "%1.",
-            listMarkerFormatting: { bold: false },
-          },
-          [schema.text("List item")],
-        ),
-      ]),
-    ).at(0);
+    const paragraph = expectParagraphFlowBlock(
+      toFlowBlocks(
+        schema.node("doc", null, [
+          schema.node(
+            "paragraph",
+            {
+              numPr: { kind: "reference", numId: 1, ilvl: 0 },
+              listMarker: "%1.",
+              listMarkerFormatting: { bold: false },
+            },
+            [schema.text("List item")],
+          ),
+        ]),
+      ).at(0),
+    );
 
-    expect(paragraph?.attrs?.listMarkerFormatting?.bold).toBe(false);
+    expect(paragraph.attrs?.listMarkerFormatting?.bold).toBe(false);
   });
 
   test("preserves native frame wrap spacing on the positioned container", () => {
@@ -1749,16 +1755,15 @@ describe("toFlowBlocks paragraph formatting", () => {
       }),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.kind).toBe("paragraph");
-    expect(paragraph?.attrs?.defaultFontSize).toBe(1);
-    expect(paragraph?.attrs?.defaultFontFamily).toBe("Arial");
-    expect(paragraph?.attrs?.outlineLevel).toEqual({
+    expect(paragraph.attrs?.defaultFontSize).toBe(1);
+    expect(paragraph.attrs?.defaultFontFamily).toBe("Arial");
+    expect(paragraph.attrs?.outlineLevel).toEqual({
       kind: "heading",
       level: 0,
     });
-    expect(paragraph?.attrs?.reserveEmptyOutlineHeight).toBe(true);
+    expect(paragraph.attrs?.reserveEmptyOutlineHeight).toBe(true);
   });
 
   test("whitespace-only paragraph measurement uses direct paragraph-mark font metrics", () => {
@@ -1781,11 +1786,10 @@ describe("toFlowBlocks paragraph formatting", () => {
       ),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.kind).toBe("paragraph");
-    expect(paragraph?.attrs?.defaultFontSize).toBe(8);
-    expect(paragraph?.attrs?.defaultFontFamily).toBe("Arial Narrow");
+    expect(paragraph.attrs?.defaultFontSize).toBe(8);
+    expect(paragraph.attrs?.defaultFontFamily).toBe("Arial Narrow");
   });
 
   test("preserves a larger complex-script paragraph-mark size for visible right-to-left lists", () => {
@@ -1821,10 +1825,18 @@ describe("toFlowBlocks paragraph formatting", () => {
       ]),
     );
 
-    expect(blocks.at(0)?.attrs?.defaultFontSize).toBe(10.5);
-    expect(blocks.at(0)?.attrs?.listParagraphMarkFontSize).toBe(11);
-    expect(blocks.at(1)?.attrs?.listParagraphMarkFontSize).toBeUndefined();
-    expect(blocks.at(2)?.attrs?.listParagraphMarkFontSize).toBeUndefined();
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.defaultFontSize).toBe(
+      10.5,
+    );
+    expect(
+      expectParagraphFlowBlock(blocks.at(0)).attrs?.listParagraphMarkFontSize,
+    ).toBe(11);
+    expect(
+      expectParagraphFlowBlock(blocks.at(1)).attrs?.listParagraphMarkFontSize,
+    ).toBeUndefined();
+    expect(
+      expectParagraphFlowBlock(blocks.at(2)).attrs?.listParagraphMarkFontSize,
+    ).toBeUndefined();
   });
 
   test("does not reserve extra outline height away from the start of the story", () => {
@@ -1837,22 +1849,26 @@ describe("toFlowBlocks paragraph formatting", () => {
       ]),
     );
 
-    expect(blocks.at(1)?.attrs?.outlineLevel).toEqual({
+    expect(expectParagraphFlowBlock(blocks.at(1)).attrs?.outlineLevel).toEqual({
       kind: "heading",
       level: 0,
     });
-    expect(blocks.at(1)?.attrs?.reserveEmptyOutlineHeight).toBeUndefined();
+    expect(
+      expectParagraphFlowBlock(blocks.at(1)).attrs?.reserveEmptyOutlineHeight,
+    ).toBeUndefined();
   });
 
   test("ignores a null outline attribute at the layout boundary", () => {
-    const paragraph = toFlowBlocks(
-      schema.node("doc", null, [
-        schema.node("paragraph", { outlineLevel: null }),
-      ]),
-    ).at(0);
+    const paragraph = expectParagraphFlowBlock(
+      toFlowBlocks(
+        schema.node("doc", null, [
+          schema.node("paragraph", { outlineLevel: null }),
+        ]),
+      ).at(0),
+    );
 
-    expect(paragraph?.attrs?.outlineLevel).toBeUndefined();
-    expect(paragraph?.attrs?.reserveEmptyOutlineHeight).toBeUndefined();
+    expect(paragraph.attrs?.outlineLevel).toBeUndefined();
+    expect(paragraph.attrs?.reserveEmptyOutlineHeight).toBeUndefined();
   });
 
   test("marks direct formatting on an empty paragraph for spacing layout", () => {
@@ -1863,19 +1879,17 @@ describe("toFlowBlocks paragraph formatting", () => {
       }),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.kind).toBe("paragraph");
-    expect(paragraph?.attrs?.hasDirectParagraphFormatting).toBe(true);
+    expect(paragraph.attrs?.hasDirectParagraphFormatting).toBe(true);
   });
 
   test("does not mark a bare empty paragraph as directly formatted", () => {
     const doc = schema.node("doc", null, [schema.node("paragraph")]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.kind).toBe("paragraph");
-    expect(paragraph?.attrs?.hasDirectParagraphFormatting).toBeUndefined();
+    expect(paragraph.attrs?.hasDirectParagraphFormatting).toBeUndefined();
   });
 
   test("tracks paragraph-mark character styling separately from paragraph formatting", () => {
@@ -1885,11 +1899,10 @@ describe("toFlowBlocks paragraph formatting", () => {
       }),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.kind).toBe("paragraph");
-    expect(paragraph?.attrs?.hasDirectParagraphFormatting).toBeUndefined();
-    expect(paragraph?.attrs?.hasDirectParagraphMarkFormatting).toBe(true);
+    expect(paragraph.attrs?.hasDirectParagraphFormatting).toBeUndefined();
+    expect(paragraph.attrs?.hasDirectParagraphMarkFormatting).toBe(true);
   });
 
   test("does not mark an empty paragraph-mark property bag as directly formatted", () => {
@@ -1897,10 +1910,9 @@ describe("toFlowBlocks paragraph formatting", () => {
       schema.node("paragraph", { _originalFormatting: { runProperties: {} } }),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.kind).toBe("paragraph");
-    expect(paragraph?.attrs?.hasDirectParagraphMarkFormatting).toBeUndefined();
+    expect(paragraph.attrs?.hasDirectParagraphMarkFormatting).toBeUndefined();
   });
 
   test("preserves Word rendered-page-break hints for layout", () => {
@@ -1910,10 +1922,9 @@ describe("toFlowBlocks paragraph formatting", () => {
       ]),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.kind).toBe("paragraph");
-    expect(paragraph?.attrs?.renderedPageBreakBefore).toBe(true);
+    expect(paragraph.attrs?.renderedPageBreakBefore).toBe(true);
   });
 
   test("preserves a cached page boundary inside a paragraph", () => {
@@ -2158,11 +2169,10 @@ describe("toFlowBlocks paragraph formatting", () => {
     ]);
 
     const blocks = toFlowBlocks(doc);
-    const paragraph = blocks.at(0);
+    const paragraph = expectParagraphFlowBlock(blocks.at(0));
 
-    expect(paragraph?.kind).toBe("paragraph");
-    expect(paragraph?.attrs?.spacing).toBeUndefined();
-    expect(paragraph?.attrs?.indent).toBeUndefined();
+    expect(paragraph.attrs?.spacing).toBeUndefined();
+    expect(paragraph.attrs?.indent).toBeUndefined();
   });
 
   test("surfaces auto spacing (beforeAutospacing/afterAutospacing) as 14pt for pagination", () => {
@@ -2187,12 +2197,11 @@ describe("toFlowBlocks paragraph formatting", () => {
       ),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.kind).toBe("paragraph");
-    expect(paragraph?.attrs?.spacing?.before).toBe(AUTO_PARAGRAPH_SPACING_PX);
-    expect(paragraph?.attrs?.spacing?.after).toBe(AUTO_PARAGRAPH_SPACING_PX);
-    expect(paragraph?.attrs?.automaticSpacing).toEqual({
+    expect(paragraph.attrs?.spacing?.before).toBe(AUTO_PARAGRAPH_SPACING_PX);
+    expect(paragraph.attrs?.spacing?.after).toBe(AUTO_PARAGRAPH_SPACING_PX);
+    expect(paragraph.attrs?.automaticSpacing).toEqual({
       before: true,
       after: true,
     });
@@ -2247,10 +2256,10 @@ describe("toFlowBlocks paragraph formatting", () => {
       ),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.attrs?.spacing?.before).toBe(16); // 240 twips, not the 14pt auto gap
-    expect(paragraph?.attrs?.automaticSpacing).toBeUndefined();
+    expect(paragraph.attrs?.spacing?.before).toBe(16); // 240 twips, not the 14pt auto gap
+    expect(paragraph.attrs?.automaticSpacing).toBeUndefined();
   });
 
   test("auto spacing still applies when a style supplies spacing the import lacked (#823)", () => {
@@ -2269,9 +2278,9 @@ describe("toFlowBlocks paragraph formatting", () => {
       ),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.attrs?.spacing?.before).toBe(AUTO_PARAGRAPH_SPACING_PX);
+    expect(paragraph.attrs?.spacing?.before).toBe(AUTO_PARAGRAPH_SPACING_PX);
   });
 
   test("auto spacing applies when the auto flag itself came from a style (#823)", () => {
@@ -2287,9 +2296,9 @@ describe("toFlowBlocks paragraph formatting", () => {
       ),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.attrs?.spacing?.before).toBe(AUTO_PARAGRAPH_SPACING_PX);
+    expect(paragraph.attrs?.spacing?.before).toBe(AUTO_PARAGRAPH_SPACING_PX);
   });
 
   test("an edit overrides auto spacing when the import baseline came from a style (#823)", () => {
@@ -2305,9 +2314,9 @@ describe("toFlowBlocks paragraph formatting", () => {
       ),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.attrs?.spacing?.before).toBe(16);
+    expect(paragraph.attrs?.spacing?.before).toBe(16);
   });
 
   test("keeps auto spacing on an empty paragraph by marking it explicit (#823)", () => {
@@ -2328,11 +2337,11 @@ describe("toFlowBlocks paragraph formatting", () => {
       ),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.attrs?.spacing?.before).toBe(AUTO_PARAGRAPH_SPACING_PX);
-    expect(paragraph?.attrs?.spacingExplicit?.before).toBe(true);
-    expect(paragraph?.attrs?.spacingExplicit?.after).toBe(true);
+    expect(paragraph.attrs?.spacing?.before).toBe(AUTO_PARAGRAPH_SPACING_PX);
+    expect(paragraph.attrs?.spacingExplicit?.before).toBe(true);
+    expect(paragraph.attrs?.spacingExplicit?.after).toBe(true);
   });
 
   test("keeps document-default spacing on an empty paragraph", () => {
@@ -2347,10 +2356,10 @@ describe("toFlowBlocks paragraph formatting", () => {
       ),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.attrs?.spacing?.after).toBe(160 / 15);
-    expect(paragraph?.attrs?.spacingExplicit?.after).toBe(true);
+    expect(paragraph.attrs?.spacing?.after).toBe(160 / 15);
+    expect(paragraph.attrs?.spacingExplicit?.after).toBe(true);
   });
 
   test("keeps implicit default-style spacing on an empty paragraph", () => {
@@ -2366,11 +2375,11 @@ describe("toFlowBlocks paragraph formatting", () => {
       ),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.attrs?.spacing?.before).toBe(120 / 15);
-    expect(paragraph?.attrs?.spacing?.after).toBe(160 / 15);
-    expect(paragraph?.attrs?.spacingExplicit).toEqual({
+    expect(paragraph.attrs?.spacing?.before).toBe(120 / 15);
+    expect(paragraph.attrs?.spacing?.after).toBe(160 / 15);
+    expect(paragraph.attrs?.spacingExplicit).toEqual({
       before: true,
       after: true,
     });
@@ -2389,10 +2398,10 @@ describe("toFlowBlocks paragraph formatting", () => {
       ),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.attrs?.suppressEmptyParagraphHeight).toBe(true);
-    expect(paragraph?.attrs?.listMarkerHidden).toBe(true);
+    expect(paragraph.attrs?.suppressEmptyParagraphHeight).toBe(true);
+    expect(paragraph.attrs?.listMarkerHidden).toBe(true);
   });
 
   test("suppresses a paragraph whose mark and text runs are hidden", () => {
@@ -2440,9 +2449,9 @@ describe("toFlowBlocks paragraph formatting", () => {
       schema.node("paragraph", { _pageBreakCarrier: true, spaceBefore: 360 }),
     ]);
 
-    const paragraph = toFlowBlocks(doc).at(0);
+    const paragraph = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(paragraph?.attrs?.suppressEmptyParagraphHeight).toBe(true);
+    expect(paragraph.attrs?.suppressEmptyParagraphHeight).toBe(true);
   });
 
   test("keeps authored empty paragraphs and visible break-carrier markers", () => {
@@ -2453,8 +2462,14 @@ describe("toFlowBlocks paragraph formatting", () => {
 
     const blocks = toFlowBlocks(doc);
 
-    expect(blocks.at(0)?.attrs?.suppressEmptyParagraphHeight).toBeUndefined();
-    expect(blocks.at(1)?.attrs?.suppressEmptyParagraphHeight).toBeUndefined();
+    expect(
+      expectParagraphFlowBlock(blocks.at(0)).attrs
+        ?.suppressEmptyParagraphHeight,
+    ).toBeUndefined();
+    expect(
+      expectParagraphFlowBlock(blocks.at(1)).attrs
+        ?.suppressEmptyParagraphHeight,
+    ).toBeUndefined();
   });
 
   test("preserves explicit automatic line spacing", () => {
@@ -2465,10 +2480,9 @@ describe("toFlowBlocks paragraph formatting", () => {
     ]);
 
     const blocks = toFlowBlocks(doc);
-    const paragraph = blocks.at(0);
+    const paragraph = expectParagraphFlowBlock(blocks.at(0));
 
-    expect(paragraph?.kind).toBe("paragraph");
-    expect(paragraph?.attrs?.spacing).toEqual({
+    expect(paragraph.attrs?.spacing).toEqual({
       line: 1,
       lineRule: "auto",
       lineUnit: "multiplier",
@@ -3495,10 +3509,12 @@ describe("toFlowBlocks table cell formatting", () => {
 
     const cells = table.rows.at(0)?.cells;
     expect(
-      cells?.at(0)?.blocks.at(-1)?.attrs?.suppressEmptyParagraphHeight,
+      expectParagraphFlowBlock(cells?.at(0)?.blocks.at(-1)).attrs
+        ?.suppressEmptyParagraphHeight,
     ).toBeUndefined();
     expect(
-      cells?.at(1)?.blocks.at(0)?.attrs?.suppressEmptyParagraphHeight,
+      expectParagraphFlowBlock(cells?.at(1)?.blocks.at(0)).attrs
+        ?.suppressEmptyParagraphHeight,
     ).toBeUndefined();
   });
 
@@ -3527,8 +3543,8 @@ describe("toFlowBlocks table cell formatting", () => {
     }
 
     expect(
-      table.rows.at(0)?.cells.at(0)?.blocks.at(-1)?.attrs
-        ?.suppressEmptyParagraphHeight,
+      expectParagraphFlowBlock(table.rows.at(0)?.cells.at(0)?.blocks.at(-1))
+        .attrs?.suppressEmptyParagraphHeight,
     ).toBe(true);
   });
 
@@ -3579,7 +3595,10 @@ describe("toFlowBlocks table cell formatting", () => {
       ]),
     );
 
-    expect(blocks.at(-1)?.attrs?.suppressEmptyParagraphHeight).toBe(true);
+    expect(
+      expectParagraphFlowBlock(blocks.at(-1)).attrs
+        ?.suppressEmptyParagraphHeight,
+    ).toBe(true);
   });
 
   test("keeps terminal empty paragraph height when the preceding block is prose", () => {
@@ -3590,7 +3609,10 @@ describe("toFlowBlocks table cell formatting", () => {
       ]),
     );
 
-    expect(blocks.at(-1)?.attrs?.suppressEmptyParagraphHeight).toBeUndefined();
+    expect(
+      expectParagraphFlowBlock(blocks.at(-1)).attrs
+        ?.suppressEmptyParagraphHeight,
+    ).toBeUndefined();
   });
 
   test("keeps one line before the final marker in a repeated terminal empty run", () => {
@@ -3622,7 +3644,10 @@ describe("toFlowBlocks table cell formatting", () => {
     );
 
     expect(
-      blocks.map((block) => block.attrs?.suppressEmptyParagraphHeight),
+      blocks.map(
+        (block) =>
+          expectParagraphFlowBlock(block).attrs?.suppressEmptyParagraphHeight,
+      ),
     ).toEqual([undefined, undefined]);
   });
 
@@ -3641,7 +3666,10 @@ describe("toFlowBlocks table cell formatting", () => {
       ]),
     );
 
-    expect(blocks.at(-1)?.attrs?.suppressEmptyParagraphHeight).toBeUndefined();
+    expect(
+      expectParagraphFlowBlock(blocks.at(-1)).attrs
+        ?.suppressEmptyParagraphHeight,
+    ).toBeUndefined();
   });
 
   test("keeps empty paragraphs between a table and later body content", () => {
@@ -3657,7 +3685,10 @@ describe("toFlowBlocks table cell formatting", () => {
       ]),
     );
 
-    expect(blocks.at(1)?.attrs?.suppressEmptyParagraphHeight).toBeUndefined();
+    expect(
+      expectParagraphFlowBlock(blocks.at(1)).attrs
+        ?.suppressEmptyParagraphHeight,
+    ).toBeUndefined();
   });
 });
 
@@ -3678,7 +3709,9 @@ describe("toFlowBlocks list numbering", () => {
     const blocks = toFlowBlocks(doc);
 
     expect(blocks.at(0)?.kind).toBe("paragraph");
-    expect(blocks.at(0)?.attrs?.listMarker).toBe("\u2022");
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe(
+      "\u2022",
+    );
   });
 
   test("marks newly added numbering as a tracked insertion", () => {
@@ -3702,7 +3735,9 @@ describe("toFlowBlocks list numbering", () => {
 
     const blocks = toFlowBlocks(doc);
 
-    expect(blocks.at(0)?.attrs?.listMarkerRevision).toEqual({
+    expect(
+      expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarkerRevision,
+    ).toEqual({
       kind: "ins",
       author: "Reviewer",
       date: "2026-01-01",
@@ -3742,11 +3777,14 @@ describe("toFlowBlocks list numbering", () => {
       theme: { fontScheme: { majorFont: { cs: "Sakkal Majalla" } } },
     });
 
-    expect(blocks.at(0)?.attrs?.listMarker).toBe("1.");
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe("1.");
     expect(
-      blocks.at(0)?.attrs?.listMarkerFormatting?.complexScriptFontFamily,
+      expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarkerFormatting
+        ?.complexScriptFontFamily,
     ).toBe("Sakkal Majalla");
-    expect(blocks.at(0)?.attrs?.listMarkerRevision).toEqual({
+    expect(
+      expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarkerRevision,
+    ).toEqual({
       kind: "del",
       author: "Reviewer",
       date: "2026-01-02",
@@ -3796,10 +3834,10 @@ describe("toFlowBlocks list numbering", () => {
         ),
       ]);
 
-      const block = toFlowBlocks(doc).at(1);
+      const block = expectParagraphFlowBlock(toFlowBlocks(doc).at(1));
 
-      expect(block?.attrs?.listMarker).toBeUndefined();
-      expect(block?.attrs?.listMarkerRevision).toBeUndefined();
+      expect(block.attrs?.listMarker).toBeUndefined();
+      expect(block.attrs?.listMarkerRevision).toBeUndefined();
     }
   });
 
@@ -3824,10 +3862,10 @@ describe("toFlowBlocks list numbering", () => {
       ),
     ]);
 
-    const block = toFlowBlocks(doc).at(0);
+    const block = expectParagraphFlowBlock(toFlowBlocks(doc).at(0));
 
-    expect(block?.attrs?.listMarker).toBe("1.");
-    expect(block?.attrs?.listMarkerRevision).toEqual({
+    expect(block.attrs?.listMarker).toBe("1.");
+    expect(block.attrs?.listMarkerRevision).toEqual({
       kind: "del",
       author: "Reviewer",
       date: "2026-01-03",
@@ -4007,8 +4045,12 @@ describe("toFlowBlocks list numbering", () => {
 
     const blocks = toFlowBlocks(doc);
 
-    expect(blocks.at(0)?.attrs?.listMarker).toBe("\u2022");
-    expect(blocks.at(0)?.attrs?.listMarkerRevision).toEqual({
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe(
+      "\u2022",
+    );
+    expect(
+      expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarkerRevision,
+    ).toEqual({
       kind: "ins",
       author: "Reviewer",
       date: "2026-01-03",
@@ -4037,7 +4079,9 @@ describe("toFlowBlocks list numbering", () => {
 
     const blocks = toFlowBlocks(doc);
 
-    expect(blocks.at(0)?.attrs?.listMarkerRevision).toBeUndefined();
+    expect(
+      expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarkerRevision,
+    ).toBeUndefined();
   });
 
   test("formats numbered markers using the paragraph number format", () => {
@@ -4065,9 +4109,11 @@ describe("toFlowBlocks list numbering", () => {
     const blocks = toFlowBlocks(doc);
 
     expect(blocks.at(0)?.kind).toBe("paragraph");
-    expect(blocks.at(0)?.attrs?.listMarker).toBe("I.");
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe("I.");
     expect(blocks.at(1)?.kind).toBe("paragraph");
-    expect(blocks.at(1)?.attrs?.listMarker).toBe("II.");
+    expect(expectParagraphFlowBlock(blocks.at(1)).attrs?.listMarker).toBe(
+      "II.",
+    );
   });
 
   test("renders repeated placeholders and repeated-letter counters after z", () => {
@@ -4086,10 +4132,18 @@ describe("toFlowBlocks list numbering", () => {
 
     const blocks = toFlowBlocks(schema.node("doc", null, paragraphs));
 
-    expect(blocks.at(0)?.attrs?.listMarker).toBe("a.a");
-    expect(blocks.at(25)?.attrs?.listMarker).toBe("z.z");
-    expect(blocks.at(26)?.attrs?.listMarker).toBe("aa.aa");
-    expect(blocks.at(27)?.attrs?.listMarker).toBe("bb.bb");
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe(
+      "a.a",
+    );
+    expect(expectParagraphFlowBlock(blocks.at(25)).attrs?.listMarker).toBe(
+      "z.z",
+    );
+    expect(expectParagraphFlowBlock(blocks.at(26)).attrs?.listMarker).toBe(
+      "aa.aa",
+    );
+    expect(expectParagraphFlowBlock(blocks.at(27)).attrs?.listMarker).toBe(
+      "bb.bb",
+    );
   });
 
   test("formats each level in a multi-level marker with its own number format", () => {
@@ -4118,8 +4172,10 @@ describe("toFlowBlocks list numbering", () => {
 
     const blocks = toFlowBlocks(doc);
 
-    expect(blocks.at(0)?.attrs?.listMarker).toBe("I.");
-    expect(blocks.at(1)?.attrs?.listMarker).toBe("I.a)");
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe("I.");
+    expect(expectParagraphFlowBlock(blocks.at(1)).attrs?.listMarker).toBe(
+      "I.a)",
+    );
   });
 
   test("restarts a child counter after returning to its parent level", () => {
@@ -4142,12 +4198,9 @@ describe("toFlowBlocks list numbering", () => {
 
     const blocks = toFlowBlocks(doc);
 
-    expect(blocks.map((block) => block.attrs?.listMarker)).toEqual([
-      "1.",
-      "1.1.",
-      "2.",
-      "2.1.",
-    ]);
+    expect(
+      blocks.map((block) => expectParagraphFlowBlock(block).attrs?.listMarker),
+    ).toEqual(["1.", "1.1.", "2.", "2.1."]);
   });
 
   test("never emits a non-finite list marker", () => {
@@ -4174,7 +4227,9 @@ describe("toFlowBlocks list numbering", () => {
       ),
     );
 
-    const markers = toFlowBlocks(doc).map((block) => block.attrs?.listMarker);
+    const markers = toFlowBlocks(doc).map(
+      (block) => expectParagraphFlowBlock(block).attrs?.listMarker,
+    );
 
     expect(markers).toEqual(["4.", "4.", "4."]);
     expect(markers.every((marker) => !/NaN|Infinity/.test(marker ?? ""))).toBe(
@@ -4210,8 +4265,12 @@ describe("toFlowBlocks list numbering", () => {
 
     const blocks = toFlowBlocks(doc);
 
-    expect(blocks.at(0)?.attrs?.listMarker).toBe("3.3.");
-    expect(blocks.at(1)?.attrs?.listMarker).toBe("3.4.");
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe(
+      "3.3.",
+    );
+    expect(expectParagraphFlowBlock(blocks.at(1)).attrs?.listMarker).toBe(
+      "3.4.",
+    );
   });
 
   test("advances nested lists whose authored start is zero", () => {
@@ -4242,8 +4301,12 @@ describe("toFlowBlocks list numbering", () => {
 
     const blocks = toFlowBlocks(doc);
 
-    expect(blocks.at(0)?.attrs?.listMarker).toBe("0.0.");
-    expect(blocks.at(1)?.attrs?.listMarker).toBe("0.1.");
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe(
+      "0.0.",
+    );
+    expect(expectParagraphFlowBlock(blocks.at(1)).attrs?.listMarker).toBe(
+      "0.1.",
+    );
   });
 
   test("formats legal multilevel markers with decimal parent placeholders", () => {
@@ -4292,7 +4355,9 @@ describe("toFlowBlocks list numbering", () => {
 
     const blocks = toFlowBlocks(schema.node("doc", null, paragraphs));
 
-    expect(blocks.at(-1)?.attrs?.listMarker).toBe("7.5.1");
+    expect(expectParagraphFlowBlock(blocks.at(-1)).attrs?.listMarker).toBe(
+      "7.5.1",
+    );
   });
 
   test("continues numbering inside text boxes", () => {
@@ -4322,7 +4387,7 @@ describe("toFlowBlocks list numbering", () => {
     const blocks = toFlowBlocks(doc);
     const textBox = blocks.at(1);
 
-    expect(blocks.at(0)?.attrs?.listMarker).toBe("1.");
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe("1.");
     expect(textBox?.kind).toBe("textBox");
     if (textBox?.kind !== "textBox") {
       throw new Error("Expected textBox block");
@@ -4379,8 +4444,8 @@ describe("toFlowBlocks list numbering", () => {
 
     const blocks = toFlowBlocks(doc);
 
-    expect(blocks.at(0)?.attrs?.listMarker).toBe("1.");
-    expect(blocks.at(1)?.attrs?.listMarker).toBe("1.");
+    expect(expectParagraphFlowBlock(blocks.at(0)).attrs?.listMarker).toBe("1.");
+    expect(expectParagraphFlowBlock(blocks.at(1)).attrs?.listMarker).toBe("1.");
   });
 });
 
