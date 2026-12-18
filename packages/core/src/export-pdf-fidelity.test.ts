@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { UNSUPPORTED_CONSTRUCT } from "./display-list/unsupportedConstructs";
 import { exportDocxToPdf } from "./export-pdf";
 import { buildPdfExportFidelityReport } from "./export-pdf-fidelity";
 import {
@@ -33,7 +34,7 @@ test("all diagnostic combinations preserve counts, omit details and prioritize l
       mask & bit ? ["detail", "another detail"] : [];
     const diagnostics = {
       unsupported: issues(1).map((detail) => ({
-        construct: "imageFormat",
+        construct: UNSUPPORTED_CONSTRUCT.imageFormat,
         detail,
       })),
       layoutGaps: issues(2),
@@ -41,12 +42,13 @@ test("all diagnostic combinations preserve counts, omit details and prioritize l
       measurementSubstitutions: issues(8),
       embeddingSubstitutions: issues(16),
     };
-    const counts = Object.fromEntries(
-      Object.entries(diagnostics).map(([key, entries]) => [
-        key,
-        entries.length,
-      ]),
-    );
+    const counts = {
+      unsupported: issues(1).length,
+      layoutGaps: issues(2).length,
+      unencodable: issues(4).length,
+      measurementSubstitutions: issues(8).length,
+      embeddingSubstitutions: issues(16).length,
+    };
     let status = "no-reported-loss";
     if (mask & 7) status = "degraded";
     else if (mask) status = "approximate";
