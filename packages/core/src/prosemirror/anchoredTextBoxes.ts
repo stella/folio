@@ -165,11 +165,12 @@ export const rangeAcrossGroupDrawings = (
 });
 
 /**
- * The character deletion of `from` to `to` takes. The editor holds a group
- * drawing's text box anchors as characters after its picture, which shows
- * them: deleting one deletes the whole drawing.
+ * The range a deletion toward the start takes over `from` to `to`, as a
+ * Backspace does: a start falling among a group drawing's text box anchors
+ * moves back to its picture, which shows them, and an end falling there
+ * moves past them.
  */
-export const characterAcrossGroupDrawing = (
+export const backwardRangeAcrossGroupDrawings = (
   doc: PMNode,
   { from, to }: { from: number; to: number },
 ): { from: number; to: number } => ({

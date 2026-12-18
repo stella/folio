@@ -107,7 +107,7 @@ import {
   recordCanonicalTyping,
 } from "../internal/canonicalTyping";
 import {
-  characterAcrossGroupDrawing,
+  backwardRangeAcrossGroupDrawings,
   outsideGroupDrawing,
   rangeAcrossGroupDrawings,
 } from "../prosemirror/anchoredTextBoxes";
@@ -5075,6 +5075,12 @@ const visibleDeletionContext = (state: EditorState) => {
       const value = cell.type === "text" ? cell.text : "\uFFFC";
       const from = containerStart + paragraphOffset + 1 + cell.from;
       const to = containerStart + paragraphOffset + 1 + cell.to;
+      // A group drawing's picture shows the text box anchors after it: they
+      // are one character, which ends past the last of them.
+      const end =
+        cell.type === "text" ? to : outsideGroupDrawing(state.doc, to);
+      if (cell.type !== "text" && outsideGroupDrawing(state.doc, from) !== from)
+        continue;
       if (
         cell.type !== "text" &&
         selection.from > from &&
@@ -5091,7 +5097,7 @@ const visibleDeletionContext = (state: EditorState) => {
         const position = from + (cell.type === "text" ? unit : 0);
         physicalStarts.push(position);
         text += value.charAt(unit);
-        physicalEnds.push(cell.type === "text" ? position + 1 : to);
+        physicalEnds.push(cell.type === "text" ? position + 1 : end);
         if (position < selection.from) visibleOffset += 1;
       }
     }
@@ -5181,7 +5187,7 @@ export const deletionRange = (
   );
   if (from === undefined || to === undefined)
     panic("Canonical deletion lost a grapheme boundary.");
-  return Result.ok(characterAcrossGroupDrawing(state.doc, { from, to }));
+  return Result.ok({ from, to });
 };
 
 /**
@@ -5190,22 +5196,29 @@ export const deletionRange = (
  * such character's start to the last one's end. Zero-width anchors at the
  * range's edges stay, as they do beside a plain character deletion; an inline
  * atom only partly covered stays; `null` when the range covers no visible
- * character.
+ * character. A group drawing's text box anchors, which the browser does not
+ * show, belong to its picture: a deletion back into them takes the picture,
+ * and one forward from them starts past them.
  */
 export const measuredDeletionRange = (
   state: EditorState,
   measured: { from: number; to: number },
+  direction: "backward" | "forward",
 ): Result<{ from: number; to: number } | null, CanonicalSessionError> => {
   const context = visibleDeletionContext(state);
   if (context.isErr()) return context;
   const { physicalStarts, physicalEnds } = context.value;
+  const covered =
+    direction === "backward"
+      ? backwardRangeAcrossGroupDrawings(state.doc, measured)
+      : rangeAcrossGroupDrawings(state.doc, measured);
   let from: number | undefined;
   let to: number | undefined;
   for (const [unit, start] of physicalStarts.entries()) {
     const end = physicalEnds.at(unit);
     if (end === undefined)
       panic("Canonical deletion lost a visible character's end.");
-    if (start < measured.from || end > measured.to) continue;
+    if (start < covered.from || end > covered.to) continue;
     from ??= start;
     to = end;
   }

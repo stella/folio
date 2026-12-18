@@ -1,10 +1,10 @@
-import { panic } from "better-result";
 /**
  * The text boxes of a shape group are in the group's markup and are lifted out
  * of it to be edited. Whatever a gesture does to a group, beside another group
  * or not, a save writes each group's text boxes once, inside it, or none with
  * the group gone.
  */
+import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { Fragment, type Node as ProseNode, Slice } from "prosemirror-model";
@@ -25,6 +25,8 @@ import {
   type CanonicalSession,
   createCanonicalSession,
   deletionRange,
+  isCanonicalJoinBoundary,
+  measuredDeletionRange,
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
 import { serializeCanonicalSave } from "../docx/canonicalSave";
@@ -96,14 +98,22 @@ const groupXml = ({ id, texts, nested, picture }: GroupCase): string => {
   return `<w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="7" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>500000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>250000</wp:posOffset></wp:positionV><wp:extent cx="2000000" cy="1000000"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${id}" name="Group"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="${GROUP}"><wpg:wgp><wpg:cNvGrpSpPr/><wpg:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="1000000"/><a:chOff x="0" y="0"/><a:chExt cx="1000" cy="500"/></a:xfrm></wpg:grpSpPr>${boxes.join("")}</wpg:wgp></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
 };
 
+type PackageOptions = {
+  group: GroupCase;
+  other?: GroupCase | null;
+  /** The text right after the group; none ends its paragraph there. */
+  after?: string;
+};
+
 /**
- * "One", the group, "two", the other group if any and "three" in one
+ * "One", the group, `after`, the other group if any and "three" in one
  * paragraph, then "Tail".
  */
-const packageWith = async (
-  group: GroupCase,
-  other: GroupCase | null,
-): Promise<Document> => {
+const packageWith = async ({
+  group,
+  other = null,
+  after = "two",
+}: PackageOptions): Promise<Document> => {
   const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
@@ -124,7 +134,7 @@ const packageWith = async (
       : `<w:r>${groupXml({ ...other, id: other.id + 10 })}</w:r><w:r><w:t>three</w:t></w:r>`;
   zip.set(
     "word/document.xml",
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ROOT_NAMESPACES}><w:body><w:p w14:paraId="10000001"><w:r><w:t>One</w:t></w:r><w:r>${groupXml(group)}</w:r><w:r><w:t>two</w:t></w:r>${second}</w:p><w:p w14:paraId="10000002"><w:r><w:t>Tail</w:t></w:r></w:p></w:body></w:document>`,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${ROOT_NAMESPACES}><w:body><w:p w14:paraId="10000001"><w:r><w:t>One</w:t></w:r><w:r>${groupXml(group)}</w:r>${after === "" ? "" : `<w:r><w:t>${after}</w:t></w:r>`}${second}</w:p><w:p w14:paraId="10000002"><w:r><w:t>Tail</w:t></w:r></w:p></w:body></w:document>`,
   );
   return parseDocx((await zip.generate()).buffer, { preloadFonts: false });
 };
@@ -569,10 +579,10 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
         const { name } = gesture;
         // A move onto its own group lands where it was: give it another.
         if (name === "moveDrawing" && beside && other === null) return;
-        const source = await packageWith(generated, other);
+        const source = await packageWith({ group: generated, other });
         const copiedFrom =
           name === "pasteParagraph" || name === "copyDrawingAcross"
-            ? await packageWith(generated, other)
+            ? await packageWith({ group: generated, other })
             : source;
         if (edited) {
           editTextBoxes(source);
@@ -653,7 +663,7 @@ test("a group is saved with each of its text boxes once, inside it, whatever is 
 test("a picture pasted without its group's markup takes none of the group's text boxes", async () => {
   await assertProperty(
     fc.asyncProperty(group, async (generated) => {
-      const from = await packageWith(generated, null);
+      const from = await packageWith({ group: generated });
       const shown = createCanonicalSession(from).unwrap().projection.doc;
       const copy = canonicalCopy(
         EditorState.create({
@@ -689,7 +699,7 @@ test("a picture pasted without its group's markup takes none of the group's text
         copy.slice.openEnd,
       );
       const session = createCanonicalSession(
-        await packageWith(generated, null),
+        await packageWith({ group: generated }),
       ).unwrap();
       const state = EditorState.create({ doc: session.projection.doc });
       const commit = prepareCanonicalPaste({
@@ -708,6 +718,91 @@ test("a picture pasted without its group's markup takes none of the group's text
     {
       numRuns: 20,
       id: "a picture pasted without its group's markup takes none of the group's text boxes",
+    },
+  );
+});
+
+const DELETION_KEYS = [
+  "Backspace",
+  "Delete",
+  "wordBackward",
+  "wordForward",
+] as const;
+
+test("a key deletes a group drawing only from right behind it", async () => {
+  await assertProperty(
+    fc.asyncProperty(
+      group,
+      fc.boolean(),
+      fc.constantFrom(...DELETION_KEYS),
+      fc.nat({ max: 8 }),
+      fc.nat({ max: 8 }),
+      async (generated, ends, key, place, reach) => {
+        const session = createCanonicalSession(
+          await packageWith({ group: generated, after: ends ? "" : "two" }),
+        ).unwrap();
+        const { doc } = session.projection;
+        const image = positionOf(doc, isImage);
+        const anchorsEnd = afterAnchors(doc, image);
+        // At the picture, right after it, between its anchors or after them.
+        const caret = image + (place % (anchorsEnd - image + 1));
+        const state = EditorState.create({
+          doc,
+          selection: TextSelection.create(doc, caret),
+        });
+        const direction =
+          key === "Backspace" || key === "wordBackward"
+            ? "backward"
+            : "forward";
+        let commit: CanonicalCommit | undefined;
+        // As the editor routes the key: a join at a paragraph edge, a
+        // character, or the word the browser measured from the caret.
+        if (isCanonicalJoinBoundary(state, direction))
+          commit = session.prepareJoin(state, direction).unwrap();
+        else if (key === "Backspace" || key === "Delete")
+          commit = session
+            .prepareReplace(state, {
+              ...deletionRange(state, direction).unwrap(),
+              text: "",
+              semantic:
+                direction === "backward" ? "deleteBackward" : "deleteForward",
+            })
+            .unwrap();
+        else {
+          const paragraphEnd = doc.resolve(caret).end();
+          const measured =
+            direction === "backward"
+              ? { from: Math.max(image - 3, caret - 1 - reach), to: caret }
+              : {
+                  from: caret,
+                  to: Math.min(paragraphEnd, caret + 1 + reach),
+                };
+          const range = measuredDeletionRange(
+            state,
+            measured,
+            direction,
+          ).unwrap();
+          if (range !== null)
+            commit = session
+              .prepareReplace(state, {
+                ...range,
+                text: "",
+                semantic:
+                  direction === "backward" ? "deleteBackward" : "deleteForward",
+              })
+              .unwrap();
+        }
+        if (commit !== undefined) publish(session, state, commit);
+        // Only the picture and its anchors are behind a caret past it.
+        const gone = direction === "backward" ? caret > image : caret === image;
+        expect(drawingTextBoxes(await savedXml(session))).toEqual(
+          gone ? [] : [generated.texts.join("|")],
+        );
+      },
+    ),
+    {
+      numRuns: 100,
+      id: "a key deletes a group drawing only from right behind it",
     },
   );
 });
