@@ -197,7 +197,10 @@ const expectedView = (
     to.paragraph === 0 &&
     from.offset === 0 &&
     to.offset === TEXTS[0].length;
-  const tokens = moved.match(/\[[SER]\d+\]/gu) ?? [];
+  const tokens = Array.from(
+    moved.matchAll(/\[[SER]\d+\]/gu),
+    ([marker]) => marker,
+  );
   const indexOf = (marker: string) => tokens.indexOf(marker);
   const opensPast = (anchor: Anchor) =>
     replacesFirstWhole &&

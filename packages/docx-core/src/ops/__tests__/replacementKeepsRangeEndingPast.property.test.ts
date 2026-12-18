@@ -755,7 +755,7 @@ const replaceInTurn = ({
   document: Document;
   steps: Sequence["steps"];
   mode: Sequence["mode"];
-  author?: string;
+  author?: string | undefined;
 }): Document => {
   let current = document;
   for (const [index, { paragraph, start, share }] of steps.entries()) {
