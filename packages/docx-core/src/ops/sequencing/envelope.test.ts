@@ -407,7 +407,7 @@ test("wire validation accepts a revision stamp naming its suggestion", () => {
 
 test("wire validation refuses non-JSON data without executing getters", () => {
   const cycle: Record<string, unknown> = {};
-  cycle.self = cycle;
+  cycle["self"] = cycle;
   let getterRead = false;
   const getter = Object.defineProperty({}, "ops", {
     enumerable: true,

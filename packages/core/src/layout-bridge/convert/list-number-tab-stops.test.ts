@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   computeListRendering,
   parseNumbering,
@@ -45,7 +47,7 @@ const listDocument = (settings?: DocumentSettings): Document => {
           {
             type: "paragraph",
             formatting: {
-              numPr: { kind: "reference", numId: 1, ilvl: 0 },
+              numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
               indentLeft: 1440,
               hangingIndent: true,
               indentFirstLine: -720,

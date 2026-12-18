@@ -387,7 +387,7 @@ describe("renderDisplayListToDom", () => {
     ]);
     // Anchors follow the list index, not the engine's physical page number.
     expect(pages.map((page) => page.id)).toEqual(["page-0", "page-1"]);
-    expect(pages.at(0)?.style.width).toBe("816px");
+    expect(pages.at(0)?.style["width"]).toBe("816px");
   });
 
   test("states the measured text properties on the page, so a host page's stop there", () => {
@@ -420,7 +420,7 @@ describe("renderDisplayListToDom", () => {
         [PRIMITIVE_SAMPLES.glyphRun],
         [{ ...FONT, family, fallbacks: ["Arial"] }],
       ).children.at(0);
-      expect(parseFontFamilyList(span?.style.fontFamily ?? "")).toEqual([
+      expect(parseFontFamilyList(span?.style["fontFamily"] ?? "")).toEqual([
         family,
         "Arial",
         "serif",
@@ -432,28 +432,28 @@ describe("renderDisplayListToDom", () => {
     const span = renderPrimitives([PRIMITIVE_SAMPLES.glyphRun]).children.at(0);
 
     expect(span?.tagName).toBe("span");
-    expect(span?.style.left).toBe("100px");
+    expect(span?.style["left"]).toBe("100px");
     // A 12px face whose font box is 0.75 above the baseline: the box top is
     // 9px above it and the line box is exactly the font box tall.
-    expect(span?.style.top).toBe("41px");
-    expect(span?.style.lineHeight).toBe("12px");
-    expect(span?.style.width).toBe("18px");
-    expect(span?.dataset.advanceSum).toBe("18");
+    expect(span?.style["top"]).toBe("41px");
+    expect(span?.style["lineHeight"]).toBe("12px");
+    expect(span?.style["width"]).toBe("18px");
+    expect(span?.dataset["advanceSum"]).toBe("18");
     expect(runText(span)).toBe("abc");
-    expect(span?.style.fontFamily).toBe(`"Times New Roman", serif`);
-    expect(span?.style.direction).toBe("ltr");
+    expect(span?.style["fontFamily"]).toBe(`"Times New Roman", serif`);
+    expect(span?.style["direction"]).toBe("ltr");
     // Nothing may re-derive a position from inline flow, or re-order a run.
-    expect(span?.style.textAlign).toBeUndefined();
-    expect(span?.style.textIndent).toBeUndefined();
-    expect(span?.style.unicodeBidi).toBeUndefined();
+    expect(span?.style["textAlign"]).toBeUndefined();
+    expect(span?.style["textIndent"]).toBeUndefined();
+    expect(span?.style["unicodeBidi"]).toBeUndefined();
   });
 
   test("states whether the run kerns rather than leaving it to the browser", () => {
     // A browser asked nothing kerns whenever the face has the table, and OOXML
     // kerns only above `w:kern`. A run measured unkerned and painted kerned is
     // narrower than the line it was fitted into.
-    expect(renderRun({ kerning: false })?.style.fontKerning).toBe("none");
-    expect(renderRun({ kerning: true })?.style.fontKerning).toBe("normal");
+    expect(renderRun({ kerning: false })?.style["fontKerning"]).toBe("none");
+    expect(renderRun({ kerning: true })?.style["fontKerning"]).toBe("normal");
   });
 
   test("paints a small-caps glyph run's text and size as given, not as CSS font-variant", () => {
@@ -463,8 +463,12 @@ describe("renderDisplayListToDom", () => {
     // at its own `fontSizePx`, exactly as it would any other glyph run.
     // `font-variant: small-caps` is never set: a browser's own synthesis of
     // that scales at its own, uncontrollable ratio.
-    expect(renderRun({ smallCaps: true })?.style.fontVariant).toBeUndefined();
-    expect(renderRun({ smallCaps: false })?.style.fontVariant).toBeUndefined();
+    expect(
+      renderRun({ smallCaps: true })?.style["fontVariant"],
+    ).toBeUndefined();
+    expect(
+      renderRun({ smallCaps: false })?.style["fontVariant"],
+    ).toBeUndefined();
   });
 
   test("reapplies the spacing the advances were measured with", () => {
@@ -476,9 +480,9 @@ describe("renderDisplayListToDom", () => {
       },
     });
 
-    expect(span?.style.letterSpacing).toBe("2px");
-    expect(span?.style.wordSpacing).toBe("-1.5px");
-    expect(span?.style.transform).toBeUndefined();
+    expect(span?.style["letterSpacing"]).toBe("2px");
+    expect(span?.style["wordSpacing"]).toBe("-1.5px");
+    expect(span?.style["transform"]).toBeUndefined();
   });
 
   test("keeps a no-break space out of a justified line's word spacing", () => {
@@ -533,20 +537,20 @@ describe("renderDisplayListToDom", () => {
       adjustments: { letterSpacingPx: 3, horizontalScale: 2, wordSpacingPx: 4 },
     });
 
-    expect(span?.style.transform).toBe("scaleX(2)");
-    expect(span?.style.transformOrigin).toBe("left center");
-    expect(span?.style.width).toBe("10px");
-    expect(span?.dataset.advanceSum).toBe("20");
-    expect(span?.style.letterSpacing).toBe("1.5px");
-    expect(span?.style.wordSpacing).toBe("2px");
+    expect(span?.style["transform"]).toBe("scaleX(2)");
+    expect(span?.style["transformOrigin"]).toBe("left center");
+    expect(span?.style["width"]).toBe("10px");
+    expect(span?.dataset["advanceSum"]).toBe("20");
+    expect(span?.style["letterSpacing"]).toBe("1.5px");
+    expect(span?.style["wordSpacing"]).toBe("2px");
   });
 
   test("a run with nothing added to its advances carries no spacing at all", () => {
     const span = renderRun({});
 
-    expect(span?.style.letterSpacing).toBeUndefined();
-    expect(span?.style.wordSpacing).toBeUndefined();
-    expect(span?.style.transform).toBeUndefined();
+    expect(span?.style["letterSpacing"]).toBeUndefined();
+    expect(span?.style["wordSpacing"]).toBeUndefined();
+    expect(span?.style["transform"]).toBeUndefined();
   });
 
   test("names every family the measurer would have fallen through", () => {
@@ -560,7 +564,7 @@ describe("renderDisplayListToDom", () => {
     };
     const page = renderPrimitives([PRIMITIVE_SAMPLES.glyphRun], [face]);
 
-    expect(page.children.at(0)?.style.fontFamily).toBe(
+    expect(page.children.at(0)?.style["fontFamily"]).toBe(
       `"Calibri", "Carlito", "Arial", sans-serif`,
     );
   });
@@ -571,9 +575,9 @@ describe("renderDisplayListToDom", () => {
       { ...PRIMITIVE_SAMPLES.glyphRun, direction: "rtl" },
     ]).children.at(0);
 
-    expect(rtl?.style.left).toBe(ltr?.style.left);
-    expect(rtl?.style.width).toBe(ltr?.style.width);
-    expect(rtl?.style.direction).toBe("rtl");
+    expect(rtl?.style["left"]).toBe(ltr?.style["left"]);
+    expect(rtl?.style["width"]).toBe(ltr?.style["width"]);
+    expect(rtl?.style["direction"]).toBe("rtl");
   });
 
   test("forces the order of an override and leaves an embedding to resolve", () => {
@@ -587,12 +591,14 @@ describe("renderDisplayListToDom", () => {
     } as const;
 
     expect(
-      renderRun({ ...mixed, unicodeBidi: "bidi-override" })?.style.unicodeBidi,
+      renderRun({ ...mixed, unicodeBidi: "bidi-override" })?.style[
+        "unicodeBidi"
+      ],
     ).toBe("bidi-override");
     expect(
-      renderRun({ ...mixed, unicodeBidi: "embed" })?.style.unicodeBidi,
+      renderRun({ ...mixed, unicodeBidi: "embed" })?.style["unicodeBidi"],
     ).toBe("embed");
-    expect(renderRun(mixed)?.style.unicodeBidi).toBeUndefined();
+    expect(renderRun(mixed)?.style["unicodeBidi"]).toBeUndefined();
   });
 
   test("emits a run's text as one shaped element", () => {
@@ -604,8 +610,8 @@ describe("renderDisplayListToDom", () => {
 
     expect(runText(span)).toBe("abc");
     expect(span?.children.length ?? 0).toBe(0);
-    expect(span?.style.width).toBe("18px");
-    expect(span?.dataset.advanceSum).toBe("18");
+    expect(span?.style["width"]).toBe("18px");
+    expect(span?.dataset["advanceSum"]).toBe("18");
   });
 
   test("keeps a cursively joined word whole", () => {
@@ -622,7 +628,7 @@ describe("renderDisplayListToDom", () => {
   test("counts code points, not UTF-16 units, when sizing a run", () => {
     const span = renderRun({ text: "a\u{1f600}b", advancesPx: [5, 12, 5] });
 
-    expect(span?.dataset.advanceSum).toBe("22");
+    expect(span?.dataset["advanceSum"]).toBe("22");
     expect(runText(span)).toBe("a\u{1f600}b");
   });
 
@@ -646,7 +652,7 @@ describe("renderDisplayListToDom", () => {
           stroke: { color: BLUE, thicknessPx: 2, pattern },
         },
       ]).children.at(0);
-      return element?.style.background ?? "";
+      return element?.style["background"] ?? "";
     });
 
     expect(new Set(backgrounds).size).toBe(patterns.length);
@@ -661,7 +667,7 @@ describe("renderDisplayListToDom", () => {
           stroke: { color: BLUE, thicknessPx: 2, pattern },
         },
       ]).children.at(0);
-      return [element?.style.height, element?.style.top];
+      return [element?.style["height"], element?.style["top"]];
     };
 
     // Centred on the path: a 2px dash sits 1px above y=10, a 6px double 3px.
@@ -679,7 +685,7 @@ describe("renderDisplayListToDom", () => {
     ]).children.at(0);
 
     // STROKE_DASH_FACTORS.dashed is 3 on, 2 off, at 2px thick.
-    expect(element?.style.background).toBe(
+    expect(element?.style["background"]).toBe(
       "repeating-linear-gradient(to right, rgb(0, 0, 255) 0px, rgb(0, 0, 255) 6px, transparent 6px, transparent 10px)",
     );
   });
@@ -689,9 +695,9 @@ describe("renderDisplayListToDom", () => {
       { ...PRIMITIVE_SAMPLES.line, x1Px: 0, y1Px: 0, x2Px: 3, y2Px: 4 },
     ]).children.at(0);
 
-    expect(element?.style.width).toBe("5px");
-    expect(element?.style.transformOrigin).toBe("0 50%");
-    expect(element?.style.transform).toBe("rotate(53.13010235415598deg)");
+    expect(element?.style["width"]).toBe("5px");
+    expect(element?.style["transformOrigin"]).toBe("0 50%");
+    expect(element?.style["transform"]).toBe("rotate(53.13010235415598deg)");
   });
 
   test("clips a group and offsets its children to the clip origin", () => {
@@ -710,14 +716,14 @@ describe("renderDisplayListToDom", () => {
       },
     ]).children.at(0);
 
-    expect(clip?.style.overflow).toBe("hidden");
-    expect(clip?.style.left).toBe("10px");
-    expect(clip?.style.top).toBe("20px");
-    expect(clip?.style.width).toBe("100px");
+    expect(clip?.style["overflow"]).toBe("hidden");
+    expect(clip?.style["left"]).toBe("10px");
+    expect(clip?.style["top"]).toBe("20px");
+    expect(clip?.style["width"]).toBe("100px");
 
     const child = clip?.children.at(0);
-    expect(child?.style.left).toBe("20px");
-    expect(child?.style.top).toBe("40px");
+    expect(child?.style["left"]).toBe("20px");
+    expect(child?.style["top"]).toBe("40px");
   });
 
   test("keeps child coordinates through transformed and opacity groups", () => {
@@ -733,9 +739,11 @@ describe("renderDisplayListToDom", () => {
       },
     ]).children.at(0);
 
-    expect(rotate?.style.transform).toBe("rotate(90deg) scaleX(-1) scaleY(-1)");
-    expect(rotate?.style.transformOrigin).toBe("40px 50px");
-    expect(rotate?.children.at(0)?.style.left).toBe("10px");
+    expect(rotate?.style["transform"]).toBe(
+      "rotate(90deg) scaleX(-1) scaleY(-1)",
+    );
+    expect(rotate?.style["transformOrigin"]).toBe("40px 50px");
+    expect(rotate?.children.at(0)?.style["left"]).toBe("10px");
 
     const opacity = renderPrimitives([
       {
@@ -745,8 +753,8 @@ describe("renderDisplayListToDom", () => {
       },
     ]).children.at(0);
 
-    expect(opacity?.style.opacity).toBe("0.25");
-    expect(opacity?.children.at(0)?.style.top).toBe("20px");
+    expect(opacity?.style["opacity"]).toBe("0.25");
+    expect(opacity?.children.at(0)?.style["top"]).toBe("20px");
   });
 
   test("serializes an opaque colour as rgb and a translucent one as rgba", () => {
@@ -765,8 +773,8 @@ describe("renderDisplayListToDom", () => {
       },
     ]).children.at(0);
 
-    expect(opaque?.style.backgroundColor).toBe("rgb(1, 2, 3)");
-    expect(translucent?.style.backgroundColor).toBe("rgba(1, 2, 3, 0.5)");
+    expect(opaque?.style["backgroundColor"]).toBe("rgb(1, 2, 3)");
+    expect(translucent?.style["backgroundColor"]).toBe("rgba(1, 2, 3, 0.5)");
   });
 
   test("centres a solid rect border on the rect path", () => {
@@ -778,10 +786,10 @@ describe("renderDisplayListToDom", () => {
       },
     ]).children.at(0);
 
-    expect(element?.style.left).toBe("9px");
-    expect(element?.style.width).toBe("32px");
-    expect(element?.style.boxSizing).toBe("border-box");
-    expect(element?.style.border).toBe("2px solid rgb(0, 0, 255)");
+    expect(element?.style["left"]).toBe("9px");
+    expect(element?.style["width"]).toBe("32px");
+    expect(element?.style["boxSizing"]).toBe("border-box");
+    expect(element?.style["border"]).toBe("2px solid rgb(0, 0, 255)");
   });
 
   test("strokes a patterned rect edge by edge, sharing the line implementation", () => {
@@ -795,7 +803,7 @@ describe("renderDisplayListToDom", () => {
       ]).children;
 
       expect(children, pattern).toHaveLength(5);
-      expect(children.at(0)?.style.border, pattern).toBeUndefined();
+      expect(children.at(0)?.style["border"], pattern).toBeUndefined();
       const line = renderPrimitives([
         {
           kind: "line",
@@ -806,8 +814,8 @@ describe("renderDisplayListToDom", () => {
           stroke: { color: BLUE, thicknessPx: 1, pattern },
         },
       ]).children.at(0);
-      expect(children.at(1)?.style.background, pattern).toBe(
-        line?.style.background ?? "",
+      expect(children.at(1)?.style["background"], pattern).toBe(
+        line?.style["background"] ?? "",
       );
     }
   });
@@ -830,10 +838,10 @@ describe("renderDisplayListToDom", () => {
       ]).children.at(0);
 
     const heavy = underline(heavyPx);
-    expect(heavy?.style.height).toBe(`${heavyPx}px`);
+    expect(heavy?.style["height"]).toBe(`${heavyPx}px`);
     // Centred on the path, so the extra weight grows both ways.
-    expect(heavy?.style.top).toBe(`${PATH_YPX - heavyPx / 2}px`);
-    expect(underline(underlineThicknessPx(FONT_SIZE_PX))?.style.height).toBe(
+    expect(heavy?.style["top"]).toBe(`${PATH_YPX - heavyPx / 2}px`);
+    expect(underline(underlineThicknessPx(FONT_SIZE_PX))?.style["height"]).toBe(
       `${heavyPx / UNDERLINE_STROKES.thick.weight}px`,
     );
   });
@@ -851,16 +859,18 @@ describe("renderDisplayListToDom", () => {
       },
     ]).children.at(0);
 
-    expect(clip?.style.overflow).toBe("hidden");
+    expect(clip?.style["overflow"]).toBe("hidden");
 
     const image = clip?.children.at(0);
     expect(image?.tagName).toBe("img");
-    expect(image?.style.width).toBe("100px");
-    expect(image?.style.height).toBe("100px");
-    expect(image?.style.left).toBe("-25px");
-    expect(image?.style.top).toBe("0px");
-    expect(image?.style.opacity).toBe("0.5");
-    expect(image?.style.filter).toBe("contrast(0.157067) brightness(1.910013)");
+    expect(image?.style["width"]).toBe("100px");
+    expect(image?.style["height"]).toBe("100px");
+    expect(image?.style["left"]).toBe("-25px");
+    expect(image?.style["top"]).toBe("0px");
+    expect(image?.style["opacity"]).toBe("0.5");
+    expect(image?.style["filter"]).toBe(
+      "contrast(0.157067) brightness(1.910013)",
+    );
     expect(
       image?.src.startsWith("blob:") || image?.src.startsWith("data:image/png"),
     ).toBe(true);
@@ -883,7 +893,7 @@ describe("renderDisplayListToDom", () => {
     expect(rules.at(1)?.textContent).toBe(rules.at(0)?.textContent ?? "");
 
     const span = pages.at(0)?.children.at(1);
-    expect(span?.style.fontFamily).toBe(
+    expect(span?.style["fontFamily"]).toBe(
       `"embedded-1", "Folio Sans", sans-serif`,
     );
   });
@@ -917,7 +927,7 @@ describe("renderDisplayListToDom", () => {
     expect(external?.tagName).toBe("a");
     expect(external?.href).toBe("https://example.org/");
     expect(external?.title).toBe("Example");
-    expect(external?.style.left).toBe("1px");
+    expect(external?.style["left"]).toBe("1px");
     expect(internal?.href).toBe("#page-2");
   });
 
@@ -943,7 +953,7 @@ describe("renderDisplayListToDom", () => {
       }),
     );
 
-    expect(page.style.backgroundColor).toBe("rgb(255, 255, 255)");
+    expect(page.style["backgroundColor"]).toBe("rgb(255, 255, 255)");
   });
 
   test("an SVG is never an object URL, which would run its scripts as the page's own", () => {

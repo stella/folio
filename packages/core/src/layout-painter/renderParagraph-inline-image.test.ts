@@ -363,10 +363,10 @@ describe("renderLine inline image handling", () => {
     // Wrapper: sized to visible extent, overflow-hidden, inline-block so it
     // flows with text and clips the upscaled inner bitmap.
     expect(wrapperEl?.tagName).toBe("span");
-    expect(wrapperEl?.style.display).toBe("inline-block");
-    expect(wrapperEl?.style.overflow).toBe("hidden");
-    expect(wrapperEl?.style.width).toBe("100px");
-    expect(wrapperEl?.style.height).toBe("100px");
+    expect(wrapperEl?.style["display"]).toBe("inline-block");
+    expect(wrapperEl?.style["overflow"]).toBe("hidden");
+    expect(wrapperEl?.style["width"]).toBe("100px");
+    expect(wrapperEl?.style["height"]).toBe("100px");
 
     const imgEl = wrapperEl?.children[0] as FakeElement | undefined;
     expect(imgEl?.tagName).toBe("img");
@@ -378,18 +378,18 @@ describe("renderLine inline image handling", () => {
     // FP precision: the painter computes 1/(1-l-r) where l+r is FP-noisy, so
     // assert with a numeric tolerance on the parsed percent rather than the
     // exact decimal expansion.
-    const widthPct = Number.parseFloat(imgEl?.style.width ?? "");
-    const heightPct = Number.parseFloat(imgEl?.style.height ?? "");
-    const marginLeftPct = Number.parseFloat(imgEl?.style.marginLeft ?? "");
+    const widthPct = Number.parseFloat(imgEl?.style["width"] ?? "");
+    const heightPct = Number.parseFloat(imgEl?.style["height"] ?? "");
+    const marginLeftPct = Number.parseFloat(imgEl?.style["marginLeft"] ?? "");
     expect(widthPct).toBeCloseTo((1 / 0.65) * 100, 6);
     expect(heightPct).toBeCloseTo((1 / 0.85) * 100, 6);
     expect(marginLeftPct).toBeCloseTo((-0.15 / 0.65) * 100, 6);
-    expect(imgEl?.style.transform).toBe("translateY(-10%)");
-    expect(imgEl?.style.marginTop).toBeFalsy();
-    expect(imgEl?.style.objectFit).toBe("fill");
+    expect(imgEl?.style["transform"]).toBe("translateY(-10%)");
+    expect(imgEl?.style["marginTop"]).toBeFalsy();
+    expect(imgEl?.style["objectFit"]).toBe("fill");
     // The legacy clip-path approach must not be used.
-    expect(imgEl?.style.clipPath).toBeFalsy();
-    expect(wrapperEl?.style.clipPath).toBeFalsy();
+    expect(imgEl?.style["clipPath"]).toBeFalsy();
+    expect(wrapperEl?.style["clipPath"]).toBeFalsy();
   });
 
   test("positions a top crop from the bitmap height for a wide, shallow image", () => {
@@ -425,14 +425,14 @@ describe("renderLine inline image handling", () => {
     const wrapperEl = lineEl.children[0] as FakeElement | undefined;
     const imgEl = wrapperEl?.children[0] as FakeElement | undefined;
 
-    expect(wrapperEl?.style.width).toBe("480px");
-    expect(wrapperEl?.style.height).toBe("48px");
-    expect(Number.parseFloat(imgEl?.style.height ?? "")).toBeCloseTo(
+    expect(wrapperEl?.style["width"]).toBe("480px");
+    expect(wrapperEl?.style["height"]).toBe("48px");
+    expect(Number.parseFloat(imgEl?.style["height"] ?? "")).toBeCloseTo(
       (1 / 0.7) * 100,
       6,
     );
-    expect(imgEl?.style.transform).toBe("translateY(-20%)");
-    expect(imgEl?.style.marginTop).toBeFalsy();
+    expect(imgEl?.style["transform"]).toBe("translateY(-20%)");
+    expect(imgEl?.style["marginTop"]).toBeFalsy();
   });
 
   // Pathological crops (e.g. cropLeft + cropRight ≥ 1) would otherwise divide
@@ -473,10 +473,10 @@ describe("renderLine inline image handling", () => {
 
     // Wrapper still exists (hasImageVisualAttrs was truthy), but the inner
     // <img> keeps its 100%/100% sizing instead of an upscale-by-infinity.
-    expect(imgEl?.style.width).toBe("100%");
-    expect(imgEl?.style.height).toBe("100%");
-    expect(imgEl?.style.marginLeft).toBeFalsy();
-    expect(imgEl?.style.marginTop).toBeFalsy();
+    expect(imgEl?.style["width"]).toBe("100%");
+    expect(imgEl?.style["height"]).toBe("100%");
+    expect(imgEl?.style["marginLeft"]).toBeFalsy();
+    expect(imgEl?.style["marginTop"]).toBeFalsy();
   });
 
   test("does not wrap or transform when no crop is set", () => {
@@ -512,7 +512,7 @@ describe("renderLine inline image handling", () => {
     // Without crop the painter inserts the raw `<img>` directly into the
     // line, with no wrapper and no clip-path / transform leakage.
     expect(imageEl?.tagName).toBe("img");
-    expect(imageEl?.style.clipPath).toBeFalsy();
+    expect(imageEl?.style["clipPath"]).toBeFalsy();
   });
 
   // The image+text flex branch must not treat a floating image as inline.
@@ -916,7 +916,7 @@ describe("renderLine text styling", () => {
 
     expect(textEl?.style.backgroundColor).toBe("rgba(255, 212, 0, 0.08)");
     expect(textEl?.style.color).toBeUndefined();
-    expect(textEl?.dataset.commentId).toBe("42");
+    expect(textEl?.dataset["commentId"]).toBe("42");
   });
 
   test("preserves explicit text colors on DOCX highlights", () => {

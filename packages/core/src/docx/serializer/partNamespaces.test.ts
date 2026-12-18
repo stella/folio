@@ -9,13 +9,13 @@ import {
 
 const declaredPrefixes = (xml: string): string[] =>
   [...xml.matchAll(/xmlns:(?<prefix>[\w.-]+)=/gu)].map(
-    (match) => match.groups?.prefix ?? "",
+    (match) => match.groups?.["prefix"] ?? "",
   );
 
 const ignorablePrefixes = (xml: string): string[] => {
   const attribute = /mc:Ignorable="(?<value>[^"]*)"/u.exec(xml);
   return attribute
-    ? (attribute.groups?.value ?? "").split(" ").filter(Boolean)
+    ? (attribute.groups?.["value"] ?? "").split(" ").filter(Boolean)
     : [];
 };
 

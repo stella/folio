@@ -24,6 +24,7 @@ import {
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
 import { parseDocx } from "../docx/parser";
+import { readModel } from "../types/documentModel";
 import {
   type BatchMeta,
   caretOf,
@@ -119,7 +120,7 @@ const simulate = async (
     parseDocx(bytes, { preloadFonts: false, detectVariables: false });
   // The room starts from the document a session reads from the saved file.
   const room: Sequencer = createSequencer(
-    createCanonicalSession(await parse()).unwrap().document,
+    readModel(createCanonicalSession(await parse()).unwrap().document),
   );
   for (let index = 0; index < peersCount; index += 1) {
     const actor = `actor-${index}`;
@@ -127,14 +128,14 @@ const simulate = async (
     const session = createCanonicalSession(await parse(), undefined, {
       idLease: room.grantIdLease(actor).unwrap(),
     }).unwrap();
-    const home = paragraphs(session.document).at(index)?.paraId;
+    const home = paragraphs(readModel(session.document)).at(index)?.paraId;
     if (home === undefined) return panic("The seed has a paragraph per peer.");
     const peer: Peer = {
       index,
       actor,
       home,
       session,
-      client: createClient(session.document),
+      client: createClient(readModel(session.document)),
       state: homeState(session, home),
       history: [],
       replaced: false,
@@ -297,7 +298,7 @@ const simulate = async (
   for (const peer of peers) {
     expect(peer.client.pending).toHaveLength(0);
     expect(peer.client.headRev).toBe(room.headRev);
-    expect(documentText(peer.session.document)).toBe(finalText);
+    expect(documentText(readModel(peer.session.document))).toBe(finalText);
   }
   await expectIdenticalSaves(peers.map(({ session }) => session));
   // The caret followed each peer's own typing across every remote edit.

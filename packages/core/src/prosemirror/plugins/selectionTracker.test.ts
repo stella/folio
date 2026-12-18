@@ -8,8 +8,8 @@ import { extractSelectionContext } from "./selectionTracker";
 
 describe("extractSelectionContext", () => {
   test("reports marks found anywhere in a non-collapsed selection", () => {
-    const bold = schema.marks.bold;
-    const underline = schema.marks.underline;
+    const bold = schema.marks["bold"];
+    const underline = schema.marks["underline"];
     if (!bold || !underline) {
       panic("Expected bold and underline marks in schema");
     }
@@ -35,7 +35,7 @@ describe("extractSelectionContext", () => {
   });
 
   test("prefers visible underline when hidden underline occurs first", () => {
-    const underline = schema.marks.underline;
+    const underline = schema.marks["underline"];
     if (!underline) {
       panic("Expected underline mark in schema");
     }

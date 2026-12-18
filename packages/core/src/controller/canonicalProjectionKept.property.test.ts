@@ -27,6 +27,7 @@ import {
 } from "../canonical/canonicalSession";
 import { schema } from "../prosemirror/schema";
 import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 import {
   applyEdit,
   editArbitrary,
@@ -159,7 +160,7 @@ describe("a projection keeping the blocks of the one before", () => {
             if (projection !== previous && keepsBlocks(projection, previous))
               counts.kept += 1;
             const full = projectCanonicalStory({
-              document: session.document,
+              document: readModel(session.document),
               styles: session.document.package.styles,
             }).unwrap();
             expect(answersOf(projection, full)).toEqual(answersOf(full, full));

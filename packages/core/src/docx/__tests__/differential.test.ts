@@ -29,7 +29,7 @@ import {
   runDifferential,
 } from "../../../scripts/differential/diff";
 
-const REQUIRED = process.env.DIFFERENTIAL_REQUIRED === "1";
+const REQUIRED = process.env["DIFFERENTIAL_REQUIRED"] === "1";
 const PYTHON_DOCX_TIMEOUT_MS = 5_000;
 const OPEN_XML_SDK_TIMEOUT_MS = 15_000;
 

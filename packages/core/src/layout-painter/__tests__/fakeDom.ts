@@ -147,15 +147,15 @@ export class FakeElement {
     if (selector === 'img[style*="z-index"]') {
       return (
         this.tagName.toLowerCase() === "img" &&
-        this.style.zIndex !== undefined &&
-        this.style.zIndex !== ""
+        this.style["zIndex"] !== undefined &&
+        this.style["zIndex"] !== ""
       );
     }
     if (selector === '.layout-textbox[style*="z-index"]') {
       return (
         this.className.split(" ").includes("layout-textbox") &&
-        this.style.zIndex !== undefined &&
-        this.style.zIndex !== ""
+        this.style["zIndex"] !== undefined &&
+        this.style["zIndex"] !== ""
       );
     }
     if (selector.startsWith(".")) {

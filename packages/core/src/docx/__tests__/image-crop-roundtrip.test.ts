@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type { Image, Run } from "../../types/document";
 import { parseDrawing } from "../imageParser";
 import { serializeRun } from "../serializer/runSerializer";
@@ -119,7 +120,7 @@ describe("wp:srcRect crop serialization", () => {
   test("omits a:srcRect when image has no crop", () => {
     const xml = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 1_000_000, height: 500_000 },
       wrap: { type: "inline" },
     });
@@ -129,7 +130,7 @@ describe("wp:srcRect crop serialization", () => {
   test("emits a:srcRect with non-zero sides converted to 1/100000 units", () => {
     const xml = serializeImage({
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 1_000_000, height: 500_000 },
       wrap: { type: "inline" },
       crop: { left: 0.1, top: 0, right: 0.15, bottom: 0.2 },
@@ -144,7 +145,7 @@ describe("wp:srcRect crop round-trip", () => {
   test("parse → serialize → re-parse preserves crop fractions", () => {
     const original: Image = {
       type: "image",
-      rId: "rId1",
+      rId: fixtureRelationshipId("rId1"),
       size: { width: 1_000_000, height: 500_000 },
       wrap: { type: "inline" },
       crop: { left: 0.1, top: 0.05, right: 0.15, bottom: 0.2 },

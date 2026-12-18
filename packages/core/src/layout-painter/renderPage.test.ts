@@ -105,9 +105,9 @@ describe("header/footer inline picture paper clipping", () => {
     }
     const imageElement = findByClass(header, PARAGRAPH_CLASS_NAMES.image);
 
-    expect(header?.style.overflowY).not.toBe("clip");
-    expect(imageElement?.style.width).toBe("800px");
-    expect(imageElement?.parent?.style.clipPath).toBe(
+    expect(header?.style["overflowY"]).not.toBe("clip");
+    expect(imageElement?.style["width"]).toBe("800px");
+    expect(imageElement?.parent?.style["clipPath"]).toBe(
       "inset(0px 56px 0px 0px)",
     );
   });
@@ -168,9 +168,9 @@ describe("header/footer inline picture paper clipping", () => {
     ) as unknown as FakeElement;
     const imageElement = findByClass(pageElement, PARAGRAPH_CLASS_NAMES.image);
 
-    expect(pageElement.style.overflow).toBe("hidden");
-    expect(imageElement?.style.width).toBe("900px");
-    expect(imageElement?.parent?.style.clipPath).toBe(
+    expect(pageElement.style["overflow"]).toBe("hidden");
+    expect(imageElement?.style["width"]).toBe("900px");
+    expect(imageElement?.parent?.style["clipPath"]).toBe(
       "inset(0px 56px 0px 28px)",
     );
   });
@@ -235,12 +235,12 @@ describe("page margin guides", () => {
     ) as unknown as FakeElement;
 
     const guide = findByClass(rendered, "layout-page-margin-guide");
-    expect(guide?.style.top).toBe("36px");
-    expect(guide?.style.right).toBe("54px");
-    expect(guide?.style.bottom).toBe("72px");
-    expect(guide?.style.left).toBe("90px");
-    expect(guide?.style.border).toBe("1px dashed rgb(12, 34, 56)");
-    expect(guide?.style.pointerEvents).toBe("none");
+    expect(guide?.style["top"]).toBe("36px");
+    expect(guide?.style["right"]).toBe("54px");
+    expect(guide?.style["bottom"]).toBe("72px");
+    expect(guide?.style["left"]).toBe("90px");
+    expect(guide?.style["border"]).toBe("1px dashed rgb(12, 34, 56)");
+    expect(guide?.style["pointerEvents"]).toBe("none");
   });
 
   test("omits the overlay by default", () => {
@@ -660,8 +660,8 @@ describe("floating text box render zones", () => {
         "layout-line",
       );
 
-      expect(beforeLine?.style.marginTop).toBeUndefined();
-      expect(afterLine?.style.marginTop).toBe("80px");
+      expect(beforeLine?.style["marginTop"]).toBeUndefined();
+      expect(afterLine?.style["marginTop"]).toBe("80px");
     });
   });
 });
@@ -676,11 +676,11 @@ describe("header and footer rendering", () => {
 
     expect(
       findByClass(pageElement as unknown as FakeElement, "layout-page-header")
-        ?.style.opacity,
+        ?.style["opacity"],
     ).toBeUndefined();
     expect(
       findByClass(pageElement as unknown as FakeElement, "layout-page-footer")
-        ?.style.opacity,
+        ?.style["opacity"],
     ).toBeUndefined();
   });
 
@@ -728,7 +728,7 @@ describe("header and footer rendering", () => {
         { document: fakeDocument, headerContent: content },
       ) as unknown as FakeElement;
 
-      expect(findByClass(pageElement, "layout-table")?.style.left).toBe(
+      expect(findByClass(pageElement, "layout-table")?.style["left"]).toBe(
         expectedLeft,
       );
     },
@@ -761,11 +761,11 @@ describe("header and footer rendering", () => {
     const header = findByClass(pageElement, "layout-page-header");
     const rule = findByClass(pageElement, "layout-paragraph-border");
 
-    expect(header?.style.overflowY).toBe("clip");
-    expect(header?.style.overflowX).toBe("visible");
-    expect(header?.style.overflowClipMargin).toBe("2px");
-    expect(rule?.style.left).toBe("-2px");
-    expect(rule?.style.right).toBe("-2px");
+    expect(header?.style["overflowY"]).toBe("clip");
+    expect(header?.style["overflowX"]).toBe("visible");
+    expect(header?.style["overflowClipMargin"]).toBe("2px");
+    expect(rule?.style["left"]).toBe("-2px");
+    expect(rule?.style["right"]).toBe("-2px");
   });
 
   test("ignores even footers unless odd/even headers are enabled", () => {
@@ -932,7 +932,7 @@ describe("header and footer rendering", () => {
       (element) => element.dataset["blockId"] === "hf-after",
     );
 
-    expect(afterParagraph?.style.top).toBe("40px");
+    expect(afterParagraph?.style["top"]).toBe("40px");
   });
 
   test("honors page-relative vertical positions for footer text boxes", () => {
@@ -969,7 +969,7 @@ describe("header and footer rendering", () => {
 
     const textBox = findByClass(pageElement, "layout-textbox");
     expect(textBox?.parent).toBe(pageElement);
-    expect(textBox?.style.top).toBe(`${anchoredTop}px`);
+    expect(textBox?.style["top"]).toBe(`${anchoredTop}px`);
     expect(textBox?.dataset["hfSlotKind"]).toBe("footer");
     expect(textBox?.dataset["hfRid"]).toBe("rIdFooter");
   });
@@ -1017,7 +1017,9 @@ describe("header and footer rendering", () => {
       },
     ) as unknown as FakeElement;
 
-    expect(findByClass(pageElement, "layout-textbox")?.style.top).toBe("8px");
+    expect(findByClass(pageElement, "layout-textbox")?.style["top"]).toBe(
+      "8px",
+    );
   });
 
   test("keeps line-relative header text boxes anchored to the current flow cursor", () => {
@@ -1063,7 +1065,9 @@ describe("header and footer rendering", () => {
       },
     ) as unknown as FakeElement;
 
-    expect(findByClass(pageElement, "layout-textbox")?.style.top).toBe("20px");
+    expect(findByClass(pageElement, "layout-textbox")?.style["top"]).toBe(
+      "20px",
+    );
   });
 
   test("interactive header/footer box tracks the flow band, not a floating shape's extent (#869)", () => {
@@ -1093,7 +1097,7 @@ describe("header and footer rendering", () => {
     );
     expect(
       findByClass(headerPage as unknown as FakeElement, "layout-page-header")
-        ?.style.height,
+        ?.style["height"],
     ).toBe("30px");
 
     // Footer with a shape anchored ABOVE the footer line (very negative
@@ -1122,9 +1126,9 @@ describe("header and footer rendering", () => {
       "layout-page-footer",
     );
     // Height pins to the 30px flow band regardless of the above-flow shape...
-    expect(shapedFooter?.style.height).toBe("30px");
+    expect(shapedFooter?.style["height"]).toBe("30px");
     // ...and the box top does not move up with the shape (no body coverage).
-    expect(shapedFooter?.style.top).toBe(plainFooter?.style.top);
+    expect(shapedFooter?.style["top"]).toBe(plainFooter?.style["top"]);
   });
 
   test("does not clip header content overflowing the flow band within the margin (#869)", () => {
@@ -1156,7 +1160,7 @@ describe("header and footer rendering", () => {
       headerPage as unknown as FakeElement,
       "layout-page-header",
     );
-    expect(header?.style.overflow).not.toBe("hidden");
+    expect(header?.style["overflow"]).not.toBe("hidden");
   });
 
   test("preserves footer content offset when moving behind images to the page layer", () => {
@@ -1197,9 +1201,9 @@ describe("header and footer rendering", () => {
     const image = (pageElement as unknown as FakeElement).querySelector("img");
 
     expect(image?.parent).toBe(pageElement);
-    expect(image?.style.top).toBe("0px");
-    expect(image?.style.left).toBe("72px");
-    expect(image?.style.zIndex).toBe("0");
+    expect(image?.style["top"]).toBe("0px");
+    expect(image?.style["left"]).toBe("72px");
+    expect(image?.style["zIndex"]).toBe("0");
     expect(image?.dataset["hfSlotKind"]).toBe("footer");
     expect(image?.dataset["hfRid"]).toBe("rIdFooter");
   });
@@ -1348,8 +1352,10 @@ describe("header and footer rendering", () => {
 
     const image = pageElement.querySelector("img");
     const floatContainer = image?.parent;
-    expect(floatContainer?.style.top).toBe(`${page.size.h - 120 - 72}px`);
-    expect(floatContainer?.style.top).not.toBe(`${page.size.h - 120 - 160}px`);
+    expect(floatContainer?.style["top"]).toBe(`${page.size.h - 120 - 72}px`);
+    expect(floatContainer?.style["top"]).not.toBe(
+      `${page.size.h - 120 - 160}px`,
+    );
   });
 });
 
@@ -1505,6 +1511,70 @@ describe("footnote rendering", () => {
   });
 });
 
+describe("footnote paragraph spacing", () => {
+  test("starts the lines below the space and shades it between shaded paragraphs", () => {
+    const SPACE = 12;
+    const LINE = 10;
+    const note = ["First", "Second"].map((text) => ({
+      block: {
+        kind: "paragraph",
+        id: text,
+        runs: [{ kind: "text", text }],
+        attrs: { shading: "ABCDEF", spacing: { before: SPACE } },
+      } satisfies ParagraphBlock,
+      measure: {
+        kind: "paragraph",
+        lines: [
+          {
+            fromRun: 0,
+            fromChar: 0,
+            toRun: 0,
+            toChar: text.length,
+            width: 24,
+            ascent: 8,
+            descent: 2,
+            lineHeight: LINE,
+          },
+        ],
+        totalHeight: SPACE + LINE,
+      } satisfies ParagraphMeasure,
+    }));
+    const area = renderFootnoteArea(
+      [
+        {
+          displayNumber: "1",
+          noteId: 7,
+          content: {
+            blocks: note.map(({ block }) => block),
+            measures: note.map(({ measure }) => measure),
+            height: 2 * (SPACE + LINE),
+          },
+        },
+      ],
+      400,
+      fakeDocument,
+    );
+    const elements: FakeElement[] = [];
+    const collect = (element: FakeElement) => {
+      elements.push(element);
+      for (const child of element.children) collect(child);
+    };
+    collect(area as unknown as FakeElement);
+    const withClass = (name: string) =>
+      elements.filter(({ className }) => className.split(" ").includes(name));
+
+    expect(
+      withClass("layout-paragraph").map(({ style }) => style["top"]),
+    ).toEqual([`${SPACE}px`, `${2 * SPACE + LINE}px`]);
+    expect(
+      withClass("layout-paragraph-shading-gap").map(({ style }) => [
+        style["top"],
+        style["height"],
+      ]),
+    ).toEqual([[`${-SPACE}px`, `${SPACE}px`]]);
+  });
+});
+
 describe("flowed endnote painting", () => {
   test("addresses endnote fragments by note and draws the separator rules", () => {
     withFakeTextMeasure(() => {
@@ -1569,10 +1639,10 @@ describe("flowed endnote painting", () => {
       });
 
       const rule = findByClass(rendered, "layout-note-separator");
-      expect(rule?.style.left).toBe("0px");
-      expect(rule?.style.top).toBe("18px");
-      expect(rule?.style.width).toBe("221.76px");
-      expect(rule?.style.height).toBe("0.5px");
+      expect(rule?.style["left"]).toBe("0px");
+      expect(rule?.style["top"]).toBe("18px");
+      expect(rule?.style["width"]).toBe("221.76px");
+      expect(rule?.style["height"]).toBe("0.5px");
     });
   });
 });

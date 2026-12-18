@@ -23,6 +23,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { requireMarkType } from "../../../../test/schemaTypes";
 import { createSuggestionModePlugin } from "../__tests__/reference-editor/suggestionMode";
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import type { FolioDocumentOperationStory } from "../document-operations";
@@ -73,10 +74,8 @@ type Spy = { calls: number };
 
 type DepsOverrides = Partial<HiddenEditorManagerDeps>;
 
-const makeDeps = (
-  overrides: DepsOverrides = {},
-): { deps: HiddenEditorManagerDeps; spies: Record<string, Spy> } => {
-  const spies: Record<string, Spy> = {
+const makeDeps = (overrides: DepsOverrides = {}) => {
+  const spies = {
     onTransaction: { calls: 0 },
     onCanonicalCompositionLayout: { calls: 0 },
     onSelectionChange: { calls: 0 },
@@ -88,7 +87,7 @@ const makeDeps = (
     onEditorViewReady: { calls: 0 },
     onEditorViewDestroy: { calls: 0 },
     onRemoteSelectionsChange: { calls: 0 },
-  };
+  } satisfies Record<string, Spy>;
 
   const deps: HiddenEditorManagerDeps = {
     getHost: () => null,
@@ -1715,7 +1714,7 @@ test("canonical native paste and cut share one journal and clipboard failures ca
               "paragraph",
               null,
               view.state.schema.text("copiedX", [
-                view.state.schema.marks["bold"].create(),
+                requireMarkType(view.state.schema, "bold").create(),
               ]),
             ),
           ),
@@ -1746,7 +1745,7 @@ test("canonical native paste and cut share one journal and clipboard failures ca
           "paragraph",
           { paraId: "4AFE0001" },
           view.state.schema.text("X", [
-            view.state.schema.marks["bold"].create(),
+            requireMarkType(view.state.schema, "bold").create(),
           ]),
         ),
       ),

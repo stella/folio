@@ -30,6 +30,7 @@ import type {
   ParagraphContent,
   RunContent,
 } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
@@ -184,7 +185,7 @@ const checkGeometry = (ranges: readonly Interval[], units: readonly Unit[]) => {
     expect(
       node.marks
         .filter((mark) => mark.type.name === "comment")
-        .map((mark) => mark.attrs.commentId)
+        .map((mark) => mark.attrs["commentId"])
         .toSorted((left, right) => left - right),
     ).toEqual(
       ranges.flatMap((range, index) =>
@@ -373,14 +374,14 @@ test("parsed comments fixture executes canonical formatting and saves its exact 
     const intents = getCanonicalCommandIntents(command, state);
     if (!intents)
       throw new TypeError("Bold command lost its canonical descriptor");
-    const baseline = commentGeometry(session.document);
+    const baseline = commentGeometry(readModel(session.document));
     const commit = prepareCanonicalCommands(session, state, intents).unwrap();
     expect(publishCanonicalProjection({ session, state, commit }).isOk()).toBe(
       true,
     );
-    expect(commentGeometry(session.document)).toEqual(baseline);
+    expect(commentGeometry(readModel(session.document))).toEqual(baseline);
     const reopened = await parseShapeDocument(
-      new Uint8Array(await createDocx(session.document)),
+      new Uint8Array(await createDocx(readModel(session.document))),
     );
     expect(commentGeometry(reopened)).toEqual(baseline);
     expect(createCanonicalSession(reopened).isOk()).toBe(true);

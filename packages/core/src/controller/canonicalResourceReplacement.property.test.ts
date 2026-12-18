@@ -21,6 +21,7 @@ import { createSimpleDocument } from "../docx/serializer/documentSerializer";
 import { schema } from "../prosemirror/schema";
 import type { CanonicalSaveSnapshot } from "../types/canonicalSave";
 import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 import {
   FOLIO_DOCX_SERIALIZATION_MODE,
   type FolioDocxSerializationMode,
@@ -244,10 +245,13 @@ test("a canonical save writes replaced styles, style defaults and media as the s
         const session = createCanonicalSession(source).unwrap();
         let state = EditorState.create({ schema, doc: session.projection.doc });
         const baseline = session.captureSaveSnapshot();
-        const replaced = replacedOf(session.document, kind, value);
+        const replaced = replacedOf(readModel(session.document), kind, value);
         const commit = session
           .prepareOperations(state, [
-            packageResourcesOpOf({ before: session.document, after: replaced }),
+            packageResourcesOpOf({
+              before: readModel(session.document),
+              after: replaced,
+            }),
           ])
           .unwrap();
         state = state.apply(commit.transaction);

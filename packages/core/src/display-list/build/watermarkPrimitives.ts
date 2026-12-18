@@ -191,7 +191,7 @@ const paintPictureWatermark = (
     const reason =
       context.images.failureFor(imageSrc) ?? "image could not be decoded";
     context.unsupported.report(
-      reason.includes("not PNG or JPEG")
+      context.images.isFormatFailure(imageSrc)
         ? UNSUPPORTED_CONSTRUCT.imageFormat
         : UNSUPPORTED_CONSTRUCT.imageSource,
       context.pageIndex,

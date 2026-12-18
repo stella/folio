@@ -27,6 +27,7 @@ import { findChildByNamespaceUri, parseXmlDocument } from "../docx/xmlParser";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { expectParagraphAttrs } from "../prosemirror/attrs";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
+import { paragraphNumberingAttr } from "../prosemirror/numberingAttr";
 import { directParagraphIndentation } from "../prosemirror/paragraphIndentation";
 import { singletonManager } from "../prosemirror/schema";
 import { createEmptyDocument } from "../utils/createDocument";
@@ -156,9 +157,9 @@ test.each(CACHE_CASES)(
     const authored = structuredClone(source);
     const projected = toProseDoc(source);
     const attrs = projected.firstChild?.attrs;
-    expect(attrs?.indentLeft).toBe(1440);
-    expect(attrs?.indentFirstLine).toBe(-480);
-    expect(attrs?.hangingIndent).toBe(true);
+    expect(attrs?.["indentLeft"]).toBe(1440);
+    expect(attrs?.["indentFirstLine"]).toBe(-480);
+    expect(attrs?.["hangingIndent"]).toBe(true);
     const bytes = await createDocx(source);
     const reopened = await parseDocx(bytes, { preloadFonts: false });
     expect(modelMarkdown(source)).toBe(modelMarkdown(reopened));
@@ -307,11 +308,14 @@ test.each(LEVEL_CHANGE_CASES)(
       if (live === null)
         throw new TypeError("Level-change fixture lost its paragraph.");
       const attrs = expectParagraphAttrs(live);
-      expect(attrs.numPr).toEqual({
-        kind: "reference",
-        numId: numPr.numId,
-        ilvl: targetLevel,
-      });
+      expect(attrs.numPr).toEqual(
+        paragraphNumberingAttr(
+          paragraphNumberingReference({
+            numId: numPr.numId,
+            ilvl: targetLevel,
+          }),
+        ),
+      );
       expect(directParagraphIndentation(attrs)).toEqual(expectedDirect);
       expect(attrs.indentLeft).toBe(
         expectedDirect?.indentLeft ?? 720 * (targetLevel + 1),
@@ -406,7 +410,8 @@ test.each(["editing", "suggesting"] as const)(
     try {
       const positions: number[] = [];
       driver.state.doc.forEach((node, offset) => {
-        if (node.attrs.numPr?.kind === "reference") positions.push(offset + 1);
+        if (node.attrs["numPr"]?.kind === "reference")
+          positions.push(offset + 1);
       });
       for (const position of positions) {
         driver.history.setSelection(position, position);
@@ -487,7 +492,7 @@ test.each(PROVENANCE_CASES)(
     try {
       let position: number | undefined;
       driver.state.doc.forEach((node, offset) => {
-        if (node.attrs.numPr?.kind === "reference") position = offset + 1;
+        if (node.attrs["numPr"]?.kind === "reference") position = offset + 1;
       });
       if (position === undefined)
         throw new TypeError("Provenance fixture lacks a numbered item.");

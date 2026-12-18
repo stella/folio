@@ -134,7 +134,7 @@ describe("OOXML parsing", () => {
     const detachedDefault = defaultChild
       ? cloneWithXmlnsDeclarations(defaultChild, { xmlns: "urn:fallback" })
       : null;
-    expect(detachedDefault?.attributes?.xmlns).toBe("");
+    expect(detachedDefault?.attributes?.["xmlns"]).toBe("");
     expect(detachedDefault ? elementToXml(detachedDefault) : "").toBe(
       '<child xmlns=""/>',
     );

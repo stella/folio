@@ -221,6 +221,7 @@ import { listIndentationProvenancePatch } from "../styles/resolvedStyleAttrs";
 import { cascadeStyleTextFormatting } from "../styles/styleToggleCascade";
 import {
   tableCellStyleRegions,
+  tableRowStyleRegions,
   tableStyleHeaderRows,
 } from "../styles/tableStyleRegions";
 import {
@@ -2602,6 +2603,7 @@ function paragraphFormattingToAttrs(
  */
 type TableConditionalStyle = {
   tcPr?: DeepReadonly<TableCellFormatting>;
+  trPr?: DeepReadonly<TableRowFormatting>;
   rPr?: DeepReadonly<TextFormatting>;
   pPr?: TableCellParagraphSpacingOverlay;
 };
@@ -2644,6 +2646,9 @@ function resolveTableStyleConditional(
   if (conditional.tcPr) {
     result.tcPr = conditional.tcPr;
   }
+  if (conditional.trPr) {
+    result.trPr = conditional.trPr;
+  }
   if (mergedRunProps) {
     result.rPr = mergedRunProps;
   }
@@ -2682,13 +2687,18 @@ function resolveTableBaseStyle(
   if (style.tcPr) {
     result.tcPr = style.tcPr;
   }
+  if (style.trPr) {
+    result.trPr = style.trPr;
+  }
   if (mergedRunProps) {
     result.rPr = mergedRunProps;
   }
   if (paragraphOverlay) {
     result.pPr = paragraphOverlay;
   }
-  return result.tcPr || result.rPr || result.pPr ? result : undefined;
+  return result.tcPr || result.trPr || result.rPr || result.pPr
+    ? result
+    : undefined;
 }
 
 function mergeConditionalStyles(
@@ -2737,6 +2747,13 @@ function mergeConditionalStyles(
     }
 
     merged.tcPr = tcPr;
+  }
+
+  if (base.trPr || override.trPr) {
+    merged.trPr = {
+      ...base.trPr,
+      ...override.trPr,
+    };
   }
 
   const mergedRPr = mergeTextFormatting(base.rPr, override.rPr);
@@ -2825,11 +2842,6 @@ function convertTable(
 
   // Get the table style's conditional formatting
   const tableStyleId = table.formatting?.styleId;
-  // `attrs.look` keeps what the author wrote; every read of a flag goes through
-  // the resolver, so a table that states its look only as `w:val` — anything
-  // older than the attribute form — gets its banding and its header row.
-  const look = resolveTableLook(table.formatting?.look);
-
   // Resolve table borders through inline style, table style, then default table style.
   // A `w:tblStyle` naming a style the part does not define is treated as
   // absent, so the default table style applies (ECMA-376 §17.7.6).
@@ -2839,6 +2851,14 @@ function convertTable(
   const fallbackTableStyle = tableStyle
     ? undefined
     : styleResolver?.getDefaultTableStyle();
+  // `attrs.look` keeps what the author wrote; every read of a flag goes through
+  // the resolver, so a table that states its look only as `w:val` — anything
+  // older than the attribute form — gets its banding and its header row.
+  const look = resolveTableLook(
+    table.formatting?.look ??
+      tableStyle?.tblPr?.look ??
+      fallbackTableStyle?.tblPr?.look,
+  );
   const conditionalTableStyleId =
     tableStyle?.styleId ?? fallbackTableStyle?.styleId;
   const resolvedTableBorders =
@@ -3012,9 +3032,21 @@ function convertTable(
     );
     // Conditional formatting flag: firstRow in tblLook means "apply first-row styling"
     const isFirstRowStyled = rowIndex === 0 && look.firstRow;
-    const resolvedRowJustification =
-      tableStyle?.trPr?.justification ??
-      fallbackTableStyle?.trPr?.justification;
+    let rowConditionalStyle: TableConditionalStyle | undefined;
+    for (const region of tableRowStyleRegions({
+      look,
+      rowIndex,
+      totalRows,
+      headerRows,
+      rowConditionalFormat: row.formatting?.conditionalFormat,
+    })) {
+      rowConditionalStyle = mergeConditionalStyles(
+        rowConditionalStyle,
+        conditionalStyles[region],
+      );
+    }
+    const resolvedRowHeader = rowConditionalStyle?.trPr?.header;
+    const resolvedRowJustification = rowConditionalStyle?.trPr?.justification;
     // The table properties this row restates in `w:tblPrEx` stand
     // in for the table's own for its cells, side by side: an edge or margin
     // the exception leaves out keeps the table's.
@@ -3045,6 +3077,7 @@ function convertTable(
       resolvedRowJustification,
       table.rows,
       rowTableBordersByRow,
+      resolvedRowHeader,
     );
   });
   passPreservedCommentRanges(
@@ -3152,13 +3185,18 @@ function convertTableRow(
   resolvedJustification?: NonNullable<TableRowFormatting["justification"]>,
   tableRows?: readonly TableRow[],
   rowTableBordersByRow?: readonly (DeepReadonly<TableBorders> | undefined)[],
+  resolvedHeader?: boolean,
 ): PMNode {
   const attrsWithoutStructuralChange: Omit<TableRowAttrs, "trIns" | "trDel"> = {
     // isHeader controls header row REPETITION on page breaks.
-    // Only w:tblHeader (row.formatting.header) should trigger this — NOT tblLook/firstRow
-    // which is purely a conditional formatting flag (ECMA-376 §17.7.6.1).
-    isHeader: !!row.formatting?.header,
+    // Direct w:tblHeader (including an explicit off) wins; otherwise inherit
+    // w:tblHeader from the table style's applicable row properties.
+    // tblLook/firstRow alone is purely conditional formatting (ECMA-376 §17.7.6.1).
+    isHeader: row.formatting?.header ?? resolvedHeader ?? false,
   };
+  if (resolvedHeader !== undefined) {
+    attrsWithoutStructuralChange._resolvedHeader = resolvedHeader;
+  }
   if (row.formatting?.height?.value !== undefined) {
     attrsWithoutStructuralChange.height = row.formatting.height.value;
   }

@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../../test/itemAt";
 import type { DocDefaults, StyleDefinitions } from "../../types/document";
 import { createStyleResolver } from "./styleResolver";
 
@@ -450,11 +451,11 @@ describe("StyleResolver", () => {
       const resolver = createStyleResolver(styleDefinitions);
       const styles = resolver.getParagraphStyles();
 
-      expect(styles[0].styleId).toBe("Normal"); // Priority 0
+      expect(itemAt(styles, 0).styleId).toBe("Normal"); // Priority 0
       // Priority 9 styles sorted by name
-      expect(styles[1].styleId).toBe("Heading1");
-      expect(styles[2].styleId).toBe("Heading3");
-      expect(styles[3].styleId).toBe("Title"); // Priority 10
+      expect(itemAt(styles, 1).styleId).toBe("Heading1");
+      expect(itemAt(styles, 2).styleId).toBe("Heading3");
+      expect(itemAt(styles, 3).styleId).toBe("Title"); // Priority 10
     });
   });
 

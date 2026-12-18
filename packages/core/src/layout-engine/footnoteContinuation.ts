@@ -12,6 +12,7 @@
  */
 
 import { measuredLineAdvance } from "./lineFlow";
+import { noteSpaceBefore } from "./measure/storyParagraphSpacing";
 import type {
   FlowBlock,
   FootnoteContent,
@@ -71,9 +72,8 @@ const inBlockBreakOffsets = (
   block: FlowBlock | undefined,
 ): number[] => {
   const offsets: number[] = [];
-  let bottom = top;
+  let bottom = top + noteSpaceBefore(block, measure);
   if (measure.kind === "paragraph") {
-    // A note's lines start at its block's top; paragraph spacing trails them.
     // Under widow/orphan control a cut leaves two lines on either side.
     const minimum = keepsTwoLines(block) ? 2 : 1;
     const count = measure.lines.length;

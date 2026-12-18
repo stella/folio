@@ -9,6 +9,9 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
+import { itemAt } from "../../../../test/itemAt";
 import { parseDocumentBody } from "../docx/documentParser";
 import { resolveFieldValues } from "../fields/resolveFieldValues";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
@@ -147,7 +150,7 @@ describe("Layout Engine - Page Production", () => {
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
       expect(layout.pages.length).toBe(1);
-      expect(layout.pages[0].fragments.length).toBe(0);
+      expect(itemAt(layout.pages, 0).fragments.length).toBe(0);
       expect(layout.pageSize).toEqual(DEFAULT_PAGE_SIZE);
     });
 
@@ -160,9 +163,9 @@ describe("Layout Engine - Page Production", () => {
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
       expect(layout.pages.length).toBe(1);
-      expect(layout.pages[0].fragments.length).toBe(1);
+      expect(itemAt(layout.pages, 0).fragments.length).toBe(1);
 
-      const fragment = layout.pages[0].fragments[0];
+      const fragment = itemAt(itemAt(layout.pages, 0).fragments, 0);
       expect(fragment.kind).toBe("paragraph");
       expect(fragment.blockId).toBe(0);
     });
@@ -292,7 +295,9 @@ describe("Layout Engine - Page Production", () => {
 
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
-      expect(layout.pages[0].fragments[0]?.y).toBe(DEFAULT_MARGINS.top + 18);
+      expect(itemAt(layout.pages, 0).fragments[0]?.y).toBe(
+        DEFAULT_MARGINS.top + 18,
+      );
     });
 
     test("multiple paragraphs fit on one page", () => {
@@ -310,7 +315,7 @@ describe("Layout Engine - Page Production", () => {
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
       expect(layout.pages.length).toBe(1);
-      expect(layout.pages[0].fragments.length).toBe(3);
+      expect(itemAt(layout.pages, 0).fragments.length).toBe(3);
     });
 
     test("paragraph positions are stacked vertically", () => {
@@ -325,8 +330,8 @@ describe("Layout Engine - Page Production", () => {
 
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
-      const frag0 = layout.pages[0].fragments[0];
-      const frag1 = layout.pages[0].fragments[1];
+      const frag0 = itemAt(itemAt(layout.pages, 0).fragments, 0);
+      const frag1 = itemAt(itemAt(layout.pages, 0).fragments, 1);
 
       // Second fragment should start below first
       expect(frag1.y).toBeGreaterThan(frag0.y);
@@ -351,9 +356,9 @@ describe("Layout Engine - Page Production", () => {
 
       expect(layout.pages.length).toBe(2);
       // First page should have fragments
-      expect(layout.pages[0].fragments.length).toBeGreaterThan(0);
+      expect(itemAt(layout.pages, 0).fragments.length).toBeGreaterThan(0);
       // Second page should have remaining fragments
-      expect(layout.pages[1].fragments.length).toBeGreaterThan(0);
+      expect(itemAt(layout.pages, 1).fragments.length).toBeGreaterThan(0);
     });
 
     test("explicit page break creates new page", () => {
@@ -371,8 +376,8 @@ describe("Layout Engine - Page Production", () => {
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
       expect(layout.pages.length).toBe(2);
-      expect(layout.pages[0].fragments.length).toBe(1);
-      expect(layout.pages[1].fragments.length).toBe(1);
+      expect(itemAt(layout.pages, 0).fragments.length).toBe(1);
+      expect(itemAt(layout.pages, 1).fragments.length).toBe(1);
     });
 
     test("consecutive explicit page breaks preserve a blank page", () => {
@@ -392,8 +397,8 @@ describe("Layout Engine - Page Production", () => {
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
       expect(layout.pages.length).toBe(3);
-      expect(layout.pages[1].fragments).toEqual([]);
-      expect(layout.pages[2].fragments[0].blockId).toBe(3);
+      expect(itemAt(layout.pages, 1).fragments).toEqual([]);
+      expect(itemAt(itemAt(layout.pages, 2).fragments, 0).blockId).toBe(3);
     });
 
     test("pageBreakBefore attribute creates new page", () => {
@@ -411,8 +416,8 @@ describe("Layout Engine - Page Production", () => {
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
       expect(layout.pages.length).toBe(2);
-      expect(layout.pages[0].fragments[0].blockId).toBe(0);
-      expect(layout.pages[1].fragments[0].blockId).toBe(1);
+      expect(itemAt(itemAt(layout.pages, 0).fragments, 0).blockId).toBe(0);
+      expect(itemAt(itemAt(layout.pages, 1).fragments, 0).blockId).toBe(1);
     });
 
     test("pageBreakBefore after an explicit page break starts on the page the break opened", () => {
@@ -432,7 +437,7 @@ describe("Layout Engine - Page Production", () => {
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
       expect(layout.pages.length).toBe(2);
-      expect(layout.pages[1].fragments[0].blockId).toBe(2);
+      expect(itemAt(itemAt(layout.pages, 1).fragments, 0).blockId).toBe(2);
     });
 
     test("rendered page break reuses a page opened by a structural break", () => {
@@ -457,8 +462,10 @@ describe("Layout Engine - Page Production", () => {
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
       expect(layout.pages.length).toBe(2);
-      expect(layout.pages[1].fragments[0].blockId).toBe(2);
-      expect(layout.pages[1].fragments[0].y).toBe(DEFAULT_MARGINS.top);
+      expect(itemAt(itemAt(layout.pages, 1).fragments, 0).blockId).toBe(2);
+      expect(itemAt(itemAt(layout.pages, 1).fragments, 0).y).toBe(
+        DEFAULT_MARGINS.top,
+      );
     });
 
     test("rendered page break reuses an authored boundary across an empty carrier", () => {
@@ -751,8 +758,8 @@ describe("Layout Engine - Page Production", () => {
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
       expect(layout.pages.length).toBe(2);
-      expect(layout.pages[0].fragments[0].blockId).toBe(0);
-      expect(layout.pages[1].fragments[0].blockId).toBe(1);
+      expect(itemAt(itemAt(layout.pages, 0).fragments, 0).blockId).toBe(0);
+      expect(itemAt(itemAt(layout.pages, 1).fragments, 0).blockId).toBe(1);
     });
 
     test("rendered page break reuses a page opened by the preceding paragraph continuation", () => {
@@ -775,9 +782,9 @@ describe("Layout Engine - Page Production", () => {
 
       expect(layout.pages).toHaveLength(2);
       expect(
-        layout.pages[1].fragments.map((fragment) => fragment.blockId),
+        itemAt(layout.pages, 1).fragments.map((fragment) => fragment.blockId),
       ).toEqual([0, 1]);
-      expect(layout.pages[1].fragments[0]).toMatchObject({
+      expect(itemAt(itemAt(layout.pages, 1).fragments, 0)).toMatchObject({
         continuesFromPrev: true,
       });
     });
@@ -808,7 +815,7 @@ describe("Layout Engine - Page Production", () => {
 
       expect(layout.pages.length).toBe(2);
       expect(
-        layout.pages[1].fragments.map((fragment) => fragment.blockId),
+        itemAt(layout.pages, 1).fragments.map((fragment) => fragment.blockId),
       ).toEqual([1, 2]);
     });
 
@@ -916,12 +923,12 @@ describe("Layout Engine - Page Production", () => {
     test("stale rendered page break remains advisory after a whole paragraph moves", () => {
       const previousItem = {
         ...makeParagraphBlock(1, "Moves intact", 23),
-        attrs: { numPr: { kind: "reference" as const, numId: 4, ilvl: 1 } },
+        attrs: { numPr: paragraphNumberingReference({ numId: 4, ilvl: 1 }) },
       };
       const marker = {
         ...makeParagraphBlock(2, "Cached boundary", 50),
         attrs: {
-          numPr: { kind: "reference" as const, numId: 4, ilvl: 0 },
+          numPr: paragraphNumberingReference({ numId: 4, ilvl: 0 }),
           renderedPageBreakBefore: true,
         },
       };
@@ -947,12 +954,12 @@ describe("Layout Engine - Page Production", () => {
     test("rendered page break reuses a page opened within one numbered sequence", () => {
       const previousItem = {
         ...makeParagraphBlock(1, "Moves intact", 23),
-        attrs: { numPr: { kind: "reference" as const, numId: 4, ilvl: 1 } },
+        attrs: { numPr: paragraphNumberingReference({ numId: 4, ilvl: 1 }) },
       };
       const marker = {
         ...makeParagraphBlock(2, "Cached boundary", 50),
         attrs: {
-          numPr: { kind: "reference" as const, numId: 4, ilvl: 1 },
+          numPr: paragraphNumberingReference({ numId: 4, ilvl: 1 }),
           renderedPageBreakBefore: true,
         },
       };
@@ -1120,7 +1127,7 @@ describe("Layout Engine - Page Production", () => {
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
       expect(layout.pages.length).toBe(2);
-      expect(layout.pages[1].fragments[0].blockId).toBe(1);
+      expect(itemAt(itemAt(layout.pages, 1).fragments, 0).blockId).toBe(1);
     });
   });
 
@@ -1143,7 +1150,7 @@ describe("Layout Engine - Page Production", () => {
       expect(layout.pages.length).toBeGreaterThan(1);
 
       // First page fragment should have fromLine = 0
-      const firstFrag = layout.pages[0].fragments[0];
+      const firstFrag = itemAt(itemAt(layout.pages, 0).fragments, 0);
       expect(firstFrag.kind).toBe("paragraph");
       if (firstFrag.kind === "paragraph") {
         expect(firstFrag.fromLine).toBe(0);
@@ -1152,7 +1159,7 @@ describe("Layout Engine - Page Production", () => {
       }
 
       // Second page fragment should continue
-      const secondFrag = layout.pages[1].fragments[0];
+      const secondFrag = itemAt(itemAt(layout.pages, 1).fragments, 0);
       expect(secondFrag.kind).toBe("paragraph");
       if (secondFrag.kind === "paragraph") {
         expect(secondFrag.continuesFromPrev).toBe(true);
@@ -1270,7 +1277,7 @@ describe("Layout Engine - Page Production", () => {
 
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
-      const fragment = layout.pages[0].fragments[0];
+      const fragment = itemAt(itemAt(layout.pages, 0).fragments, 0);
 
       // Fragment X should be at left margin
       expect(fragment.x).toBe(DEFAULT_MARGINS.left);
@@ -1287,7 +1294,7 @@ describe("Layout Engine - Page Production", () => {
 
       const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
-      const fragment = layout.pages[0].fragments[0];
+      const fragment = itemAt(itemAt(layout.pages, 0).fragments, 0);
       const expectedWidth =
         DEFAULT_PAGE_SIZE.w - DEFAULT_MARGINS.left - DEFAULT_MARGINS.right;
 
@@ -1562,8 +1569,8 @@ describe("Document Updates", () => {
         makeLayoutOptions(),
       );
 
-      expect(updatedLayout.pages[0].fragments.length).toBe(
-        initialLayout.pages[0].fragments.length + 1,
+      expect(itemAt(updatedLayout.pages, 0).fragments.length).toBe(
+        itemAt(initialLayout.pages, 0).fragments.length + 1,
       );
     });
 
@@ -1628,8 +1635,8 @@ describe("Document Updates", () => {
         makeLayoutOptions(),
       );
 
-      expect(afterLayout.pages[0].fragments.length).toBe(
-        beforeLayout.pages[0].fragments.length - 1,
+      expect(itemAt(afterLayout.pages, 0).fragments.length).toBe(
+        itemAt(beforeLayout.pages, 0).fragments.length - 1,
       );
     });
 
@@ -1691,13 +1698,13 @@ describe("Document Updates", () => {
 
       // Both should have same structure but different PM bounds
       expect(modifiedLayout.pages.length).toBe(originalLayout.pages.length);
-      expect(modifiedLayout.pages[0].fragments.length).toBe(
-        originalLayout.pages[0].fragments.length,
+      expect(itemAt(modifiedLayout.pages, 0).fragments.length).toBe(
+        itemAt(originalLayout.pages, 0).fragments.length,
       );
 
       // PM end should differ based on text length
-      const originalFrag = originalLayout.pages[0].fragments[0];
-      const modifiedFrag = modifiedLayout.pages[0].fragments[0];
+      const originalFrag = itemAt(itemAt(originalLayout.pages, 0).fragments, 0);
+      const modifiedFrag = itemAt(itemAt(modifiedLayout.pages, 0).fragments, 0);
 
       expect(modifiedFrag.pmEnd).toBeGreaterThan(originalFrag.pmEnd ?? 0);
     });
@@ -1733,8 +1740,8 @@ describe("Document Updates", () => {
       );
 
       // Second fragment should be positioned further down with larger line height
-      const smallSecondY = smallLayout.pages[0].fragments[1].y;
-      const largeSecondY = largeLayout.pages[0].fragments[1].y;
+      const smallSecondY = itemAt(itemAt(smallLayout.pages, 0).fragments, 1).y;
+      const largeSecondY = itemAt(itemAt(largeLayout.pages, 0).fragments, 1).y;
 
       expect(largeSecondY).toBeGreaterThan(smallSecondY);
     });
@@ -1761,8 +1768,12 @@ describe("Section Breaks", () => {
     const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
     expect(layout.pages.length).toBe(2);
-    expect(layout.pages[0].fragments.some((f) => f.blockId === 0)).toBe(true);
-    expect(layout.pages[1].fragments.some((f) => f.blockId === 2)).toBe(true);
+    expect(itemAt(layout.pages, 0).fragments.some((f) => f.blockId === 0)).toBe(
+      true,
+    );
+    expect(itemAt(layout.pages, 1).fragments.some((f) => f.blockId === 2)).toBe(
+      true,
+    );
   });
 
   test("coalesced blank section page gets the next section header and footer refs", () => {
@@ -1787,10 +1798,14 @@ describe("Section Breaks", () => {
     );
 
     expect(layout.pages.length).toBe(1);
-    expect(layout.pages[0].sectionIndex).toBe(1);
-    expect(layout.pages[0].sectionPageNumber).toBe(1);
-    expect(layout.pages[0].headerFooterRefs?.footerDefault).toBe("next-footer");
-    expect(layout.pages[0].fragments.some((f) => f.blockId === 2)).toBe(true);
+    expect(itemAt(layout.pages, 0).sectionIndex).toBe(1);
+    expect(itemAt(layout.pages, 0).sectionPageNumber).toBe(1);
+    expect(itemAt(layout.pages, 0).headerFooterRefs?.footerDefault).toBe(
+      "next-footer",
+    );
+    expect(itemAt(layout.pages, 0).fragments.some((f) => f.blockId === 2)).toBe(
+      true,
+    );
   });
 
   test("continues and restarts authored page numbers across section configs", () => {
@@ -1896,7 +1911,7 @@ describe("Section Breaks", () => {
     const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
     expect(layout.pages.length).toBe(1);
-    expect(layout.pages[0].fragments.length).toBe(2);
+    expect(itemAt(layout.pages, 0).fragments.length).toBe(2);
   });
 
   test("evenPage section break preserves the blank parity page", () => {
@@ -1919,8 +1934,10 @@ describe("Section Breaks", () => {
     const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
     expect(layout.pages.length).toBe(4);
-    expect(layout.pages[2].fragments).toEqual([]);
-    expect(layout.pages[3].fragments.some((f) => f.blockId === 2)).toBe(true);
+    expect(itemAt(layout.pages, 2).fragments).toEqual([]);
+    expect(itemAt(layout.pages, 3).fragments.some((f) => f.blockId === 2)).toBe(
+      true,
+    );
   });
 
   test("applies each section transition at its own boundary", () => {
@@ -2018,12 +2035,13 @@ describe("Layout Engine - Contextual Spacing", () => {
     const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
     expect(layout.pages.length).toBe(1);
-    const frags = layout.pages[0].fragments;
+    const frags = itemAt(layout.pages, 0).fragments;
     expect(frags.length).toBe(2);
 
     // With contextual spacing suppressed, second paragraph should be immediately
     // after the first (no spaceAfter on first, no spaceBefore on second)
-    const gap = frags[1].y - (frags[0].y + frags[0].height);
+    const gap =
+      itemAt(frags, 1).y - (itemAt(frags, 0).y + itemAt(frags, 0).height);
     expect(gap).toBe(0);
   });
 
@@ -2048,9 +2066,10 @@ describe("Layout Engine - Contextual Spacing", () => {
 
     const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
-    const frags = layout.pages[0].fragments;
+    const frags = itemAt(layout.pages, 0).fragments;
     // Gap = max(spaceAfter, spaceBefore) = 13 (Word-style collapsed spacing)
-    const gap = frags[1].y - (frags[0].y + frags[0].height);
+    const gap =
+      itemAt(frags, 1).y - (itemAt(frags, 0).y + itemAt(frags, 0).height);
     expect(gap).toBe(13);
   });
 
@@ -2075,10 +2094,11 @@ describe("Layout Engine - Contextual Spacing", () => {
 
     const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
-    const frags = layout.pages[0].fragments;
+    const frags = itemAt(layout.pages, 0).fragments;
     // Different styles — spacing should NOT be suppressed
     // gap = max(spaceAfter, spaceBefore) = 13
-    const gap = frags[1].y - (frags[0].y + frags[0].height);
+    const gap =
+      itemAt(frags, 1).y - (itemAt(frags, 0).y + itemAt(frags, 0).height);
     expect(gap).toBe(13);
   });
 
@@ -2103,10 +2123,11 @@ describe("Layout Engine - Contextual Spacing", () => {
 
     const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
-    const frags = layout.pages[0].fragments;
+    const frags = itemAt(layout.pages, 0).fragments;
     // The first paragraph suppresses its own spaceAfter; the second paragraph
     // retains its 5px spaceBefore.
-    const gap = frags[1].y - (frags[0].y + frags[0].height);
+    const gap =
+      itemAt(frags, 1).y - (itemAt(frags, 0).y + itemAt(frags, 0).height);
     expect(gap).toBe(5);
   });
 
@@ -2138,12 +2159,14 @@ describe("Layout Engine - Contextual Spacing", () => {
 
     const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
-    const frags = layout.pages[0].fragments;
+    const frags = itemAt(layout.pages, 0).fragments;
     expect(frags.length).toBe(3);
 
     // All gaps should be zero
-    const gap1 = frags[1].y - (frags[0].y + frags[0].height);
-    const gap2 = frags[2].y - (frags[1].y + frags[1].height);
+    const gap1 =
+      itemAt(frags, 1).y - (itemAt(frags, 0).y + itemAt(frags, 0).height);
+    const gap2 =
+      itemAt(frags, 2).y - (itemAt(frags, 1).y + itemAt(frags, 1).height);
     expect(gap1).toBe(0);
     expect(gap2).toBe(0);
   });
@@ -2182,21 +2205,24 @@ describe("Layout Engine - Contextual Spacing", () => {
 
     const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
-    const frags = layout.pages[0].fragments;
+    const frags = itemAt(layout.pages, 0).fragments;
     expect(frags.length).toBe(4);
 
     // Gap between Normal and Bullet 1 — Normal has no contextualSpacing, so
     // gap = max(spaceAfter, spaceBefore) = 13
-    const gap0to1 = frags[1].y - (frags[0].y + frags[0].height);
+    const gap0to1 =
+      itemAt(frags, 1).y - (itemAt(frags, 0).y + itemAt(frags, 0).height);
     expect(gap0to1).toBe(13);
 
     // Gap between Bullet 1 and Bullet 2 — both contextual, same style → suppressed
-    const gap1to2 = frags[2].y - (frags[1].y + frags[1].height);
+    const gap1to2 =
+      itemAt(frags, 2).y - (itemAt(frags, 1).y + itemAt(frags, 1).height);
     expect(gap1to2).toBe(0);
 
     // Gap between Bullet 2 and Normal 2 — Normal 2 has no contextualSpacing
     // gap = max(spaceAfter, spaceBefore) = 13
-    const gap2to3 = frags[3].y - (frags[2].y + frags[2].height);
+    const gap2to3 =
+      itemAt(frags, 3).y - (itemAt(frags, 2).y + itemAt(frags, 2).height);
     expect(gap2to3).toBe(13);
   });
 
@@ -2221,8 +2247,9 @@ describe("Layout Engine - Contextual Spacing", () => {
 
     const layout = layoutDocument(blocks, measures, makeLayoutOptions());
 
-    const frags = layout.pages[0].fragments;
-    const gap = frags[1].y - (frags[0].y + frags[0].height);
+    const frags = itemAt(layout.pages, 0).fragments;
+    const gap =
+      itemAt(frags, 1).y - (itemAt(frags, 0).y + itemAt(frags, 0).height);
     expect(gap).toBe(0);
   });
 });

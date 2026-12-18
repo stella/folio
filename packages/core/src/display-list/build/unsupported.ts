@@ -18,7 +18,7 @@ export class UnsupportedCollector {
 
   report(
     construct: UnsupportedConstruct,
-    pageIndex: number,
+    pageIndex: number | "document",
     detail: string,
   ): void {
     const key = `${construct}\u0000${pageIndex}\u0000${detail}`;
@@ -26,7 +26,11 @@ export class UnsupportedCollector {
       return;
     }
     this.seen.add(key);
-    this.entries.push({ construct, pageIndex, detail });
+    this.entries.push(
+      pageIndex === "document"
+        ? { construct, pageIndex: 0, scope: "document", detail }
+        : { construct, pageIndex, detail },
+    );
   }
 
   snapshot(): readonly DisplayUnsupported[] {

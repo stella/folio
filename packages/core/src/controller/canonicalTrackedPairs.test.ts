@@ -32,6 +32,7 @@ import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 /*
  * Concurrent tracked changes of one paragraph whose two orders record other
@@ -183,8 +184,9 @@ const OVERLAPS = {
 describe("overlapping tracked deletions", () => {
   for (const [name, [first, second]] of Object.entries(OVERLAPS))
     test(`${name}: the deletion sequenced first holds the shared content, and every decision saves and reopens`, async () => {
-      const base = createCanonicalSession(await open(await seed())).unwrap()
-        .document;
+      const base = readModel(
+        createCanonicalSession(await open(await seed())).unwrap().document,
+      );
       const blockId = firstParagraph(base).paraId ?? panic("Identified.");
       const room = createSequencer(base);
       const actors = ["first", "second", "watcher"];
@@ -276,8 +278,9 @@ describe("overlapping tracked deletions", () => {
             await serializeDocumentToDocx(decided),
           )
         ).unwrap();
-        const reopened = createCanonicalSession(await open(saved)).unwrap()
-          .document;
+        const reopened = readModel(
+          createCanonicalSession(await open(saved)).unwrap().document,
+        );
         expect(acceptedText(reopened, left)).toBe(without(expected));
       }
     });
@@ -286,7 +289,9 @@ describe("overlapping tracked deletions", () => {
 describe("a replaced change in a session", () => {
   test("drops the local history through the history drop signal and maps the selection", async () => {
     const bytes = await seed();
-    const parsed = createCanonicalSession(await open(bytes)).unwrap().document;
+    const parsed = readModel(
+      createCanonicalSession(await open(bytes)).unwrap().document,
+    );
     const room = createSequencer(parsed);
     const sessions = await Promise.all(
       ["local", "remote"].map(async (actor) =>
@@ -299,7 +304,7 @@ describe("a replaced change in a session", () => {
     if (local === undefined || remote === undefined)
       return panic("Two sessions.");
     const blockId =
-      firstParagraph(local.document).paraId ?? panic("Identified.");
+      firstParagraph(readModel(local.document)).paraId ?? panic("Identified.");
     const state = (session: typeof local, offset: number) => {
       const doc = session.projection.doc;
       return EditorState.create({
@@ -317,7 +322,7 @@ describe("a replaced change in a session", () => {
     });
     const drops: CanonicalHistoryDrop[] = [];
     local.onHistoryDrop((drop) => drops.push(drop));
-    const localClient = createClient(local.document);
+    const localClient = createClient(readModel(local.document));
     const leaseOf = (actor: string) => room.grantIdLease(actor).unwrap();
 
     // The local peer suggests deleting 4..5 and keeps its caret at 16; the
