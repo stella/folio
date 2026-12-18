@@ -68,7 +68,7 @@ test("adapters change node attrs only through core owners", () => {
       "invalid/packages/vue/src/composables/useImageActions.ts",
       marker,
     ),
-  ).toBe(1);
+  ).toBe(2);
   expect(
     lintFixture(
       "valid/packages/react/src/paged-editor/PagedEditor.tsx",

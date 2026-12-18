@@ -5,3 +5,7 @@ export function handleImageTransform() {
   });
   view.dispatch(tr);
 }
+
+export function handleImageAlt() {
+  view.dispatch(view.state.tr.setNodeAttribute(position, "alt", alt));
+}

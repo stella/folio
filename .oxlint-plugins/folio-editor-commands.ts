@@ -145,12 +145,15 @@ export default {
             const callee = node.callee;
             if (callee.type !== "MemberExpression") return;
             const property = callee.property;
-            if (
-              (callee.computed !== true && named(property, "setNodeMarkup")) ||
-              (isNode(property) &&
-                property.type === "Literal" &&
-                property.value === "setNodeMarkup")
-            )
+            const method =
+              callee.computed === true
+                ? isNode(property) && property.type === "Literal"
+                  ? property.value
+                  : undefined
+                : isNode(property) && property.type === "Identifier"
+                  ? property.name
+                  : undefined;
+            if (method === "setNodeMarkup" || method === "setNodeAttribute")
               context.report({ node, messageId: "nodeMarkupOwner" });
           },
         };
