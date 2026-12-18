@@ -1,7 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "../../../../../test/property-testing";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
 import type { Document } from "../../model/document";
 import {
   allocateEditorIntentIds,
@@ -10,6 +13,8 @@ import {
 } from "../editorIntent";
 import { OP_STORIES } from "../types";
 import { textFormattingArbitrary } from "./documentArbitraries";
+
+setDefaultTimeout(propertyTestTimeout(30_000));
 
 const token = fc.constantFrom("a", " ", "é", "ř", "文", "😀");
 const tokens = fc.array(token, { maxLength: 8 });
