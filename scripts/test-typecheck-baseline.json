@@ -559,9 +559,6 @@
     "TS2769": 2,
     "TS4111": 7
   },
-  "packages/core/src/compare/inline-atoms-model.property.test.ts": {
-    "TS2375": 1
-  },
   "packages/core/src/compare/inline-atoms.test.ts": {
     "TS2322": 1,
     "TS2353": 1
@@ -593,9 +590,6 @@
   "packages/core/src/compare/paragraphSplitMergeFormatting.test.ts": {
     "TS2322": 1,
     "TS2769": 4
-  },
-  "packages/core/src/compare/pictureRoundTrip.test.ts": {
-    "TS2375": 1
   },
   "packages/core/src/compare/plan.test.ts": {
     "TS2322": 3,
@@ -950,20 +944,11 @@
   "packages/core/src/docx/__tests__/horizontalScaleRoundtrip.test.ts": {
     "TS18048": 1
   },
-  "packages/core/src/docx/__tests__/image-crop-roundtrip.test.ts": {
-    "TS2322": 3
-  },
-  "packages/core/src/docx/__tests__/image-effect-extent-opacity-overlap.test.ts": {
-    "TS2322": 13
-  },
   "packages/core/src/docx/__tests__/nil-borders-roundtrip.test.ts": {
     "TS2322": 1
   },
   "packages/core/src/docx/__tests__/parserXmlMutations.ts": {
     "TS2769": 1
-  },
-  "packages/core/src/docx/__tests__/partNamespaceDeclarations.test.ts": {
-    "TS2322": 1
   },
   "packages/core/src/docx/__tests__/repack-image-count.test.ts": {
     "TS2339": 1
@@ -1032,9 +1017,8 @@
     "TS2769": 1
   },
   "packages/core/src/docx/compatibility.test.ts": {
-    "TS2322": 3,
-    "TS2345": 1,
-    "TS2375": 1
+    "TS2322": 2,
+    "TS2345": 1
   },
   "packages/core/src/docx/containerChildren.property.test.ts": {
     "TS2322": 3
@@ -1048,18 +1032,14 @@
     "TS2412": 1
   },
   "packages/core/src/docx/drawingIdNormalization.test.ts": {
-    "TS2322": 2
+    "TS2322": 1
   },
   "packages/core/src/docx/drawingNumericIds.property.test.ts": {
     "TS1360": 2,
     "TS2375": 2
   },
   "packages/core/src/docx/drawingObjectNames.property.test.ts": {
-    "TS2322": 1,
     "TS2379": 1
-  },
-  "packages/core/src/docx/drawingPrefixIndependence.test.ts": {
-    "TS2769": 1
   },
   "packages/core/src/docx/drawingWrapPath.property.test.ts": {
     "TS2345": 4,
@@ -1096,9 +1076,6 @@
   "packages/core/src/docx/foldedListNumberFields.property.test.ts": {
     "TS2769": 1
   },
-  "packages/core/src/docx/headerFooterMaterialize.test.ts": {
-    "TS2322": 1
-  },
   "packages/core/src/docx/headerFooterVerbatim.test.ts": {
     "TS2769": 2
   },
@@ -1111,9 +1088,6 @@
   },
   "packages/core/src/docx/hyperlinkTargetFrame.property.test.ts": {
     "TS2353": 1
-  },
-  "packages/core/src/docx/imageTrackedChangeSave.test.ts": {
-    "TS2412": 1
   },
   "packages/core/src/docx/imageTransformAuthoredValue.property.test.ts": {
     "TS2322": 1
@@ -1161,9 +1135,6 @@
   },
   "packages/core/src/docx/notePartCommentRangeBalance.property.test.ts": {
     "TS2322": 1
-  },
-  "packages/core/src/docx/notePictureMedia.test.ts": {
-    "TS2769": 1
   },
   "packages/core/src/docx/numberFormatEnumeration.test.ts": {
     "TS2769": 2
@@ -1234,9 +1205,6 @@
   "packages/core/src/docx/paraIdAttribute.test.ts": {
     "TS2345": 1
   },
-  "packages/core/src/docx/pictureWatermarkRebind.test.ts": {
-    "TS2322": 1
-  },
   "packages/core/src/docx/propertyElementAttributeSurvival.property.test.ts": {
     "TS2769": 1
   },
@@ -1293,9 +1261,6 @@
   "packages/core/src/docx/serializer/fontTableSerializer.test.ts": {
     "TS2375": 1
   },
-  "packages/core/src/docx/serializer/imageTrackedChangeSerializer.test.ts": {
-    "TS2322": 3
-  },
   "packages/core/src/docx/serializer/paragraphSerializer-indentRoundtrip.test.ts": {
     "TS2339": 2
   },
@@ -1303,7 +1268,7 @@
     "TS4111": 2
   },
   "packages/core/src/docx/serializer/runSerializer.test.ts": {
-    "TS2322": 5
+    "TS2322": 1
   },
   "packages/core/src/docx/serializer/sdt-content-roundtrip.test.ts": {
     "TS2532": 6
@@ -1391,8 +1356,7 @@
     "TS2345": 1
   },
   "packages/core/src/docx/vmlImageParser.test.ts": {
-    "TS2345": 4,
-    "TS2769": 18
+    "TS2345": 4
   },
   "packages/core/src/docx/wmfSvg.test.ts": {
     "TS2769": 4
@@ -1772,8 +1736,7 @@
     "TS7006": 1
   },
   "packages/core/src/prosemirror/conversion/drawingTransform.property.test.ts": {
-    "TS2322": 1,
-    "TS2375": 1
+    "TS2375": 2
   },
   "packages/core/src/prosemirror/conversion/emptyParagraphCaretFormatting.property.test.ts": {
     "TS2379": 1
@@ -1804,19 +1767,13 @@
     "TS2375": 1
   },
   "packages/core/src/prosemirror/conversion/fromProseDoc.test.ts": {
-    "TS2322": 14,
+    "TS2322": 12,
     "TS2339": 1,
     "TS2345": 5,
     "TS2379": 8,
     "TS2532": 2,
     "TS2769": 6,
     "TS4111": 7
-  },
-  "packages/core/src/prosemirror/conversion/image-wrap-distance-zero.test.ts": {
-    "TS2322": 1
-  },
-  "packages/core/src/prosemirror/conversion/imageTrackedChanges.test.ts": {
-    "TS2322": 1
   },
   "packages/core/src/prosemirror/conversion/inlineSdtRevisionHoist.test.ts": {
     "TS2345": 5
@@ -1843,7 +1800,6 @@
     "TS2339": 1
   },
   "packages/core/src/prosemirror/conversion/pageBreakRunOwnership.test.ts": {
-    "TS2322": 2,
     "TS2339": 1,
     "TS2769": 3
   },
@@ -1868,15 +1824,13 @@
     "TS2353": 1
   },
   "packages/core/src/prosemirror/conversion/shapeGeometry.property.test.ts": {
-    "TS2322": 1,
-    "TS2353": 1,
+    "TS2353": 2,
     "TS2379": 4
   },
   "packages/core/src/prosemirror/conversion/splitRunDefaults.property.test.ts": {
     "TS4111": 3
   },
   "packages/core/src/prosemirror/conversion/styleResolvedFormatting.property.test.ts": {
-    "TS2322": 1,
     "TS2375": 1,
     "TS2379": 3,
     "TS2739": 1
