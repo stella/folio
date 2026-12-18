@@ -306,6 +306,7 @@ export function measureTableBlock(
 
   const cellGrid = buildTableCellGrid(tableBlock.rows, columnWidths.length);
   columnWidths = expandAutoFitColumns({
+    availableWidth: contentWidth,
     table: tableBlock,
     grid: cellGrid,
     columnWidths,
