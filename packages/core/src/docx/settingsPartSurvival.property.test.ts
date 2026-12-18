@@ -36,7 +36,7 @@ const SETTINGS = "word/settings.xml";
 const SETTINGS_RELS = "word/_rels/settings.xml.rels";
 const PARAGRAPH_ID = "10000001";
 
-/** Settings children that name an external relationship of the settings part, as Word writes them. */
+/** Settings children that name an external relationship of the settings part. */
 const REFERENCES = [
   {
     xml: (id: string) => `<w:attachedTemplate r:id="${id}"/>`,
