@@ -23,7 +23,7 @@ export const VML_NAMED_COLOR_HEX = {
   navy: "000080",
   teal: "008080",
   aqua: "00FFFF",
-} as const satisfies Record<string, string>;
+} satisfies Record<string, string>;
 
 const VML_NAMED_COLOR_MAP = new Map(Object.entries(VML_NAMED_COLOR_HEX));
 
