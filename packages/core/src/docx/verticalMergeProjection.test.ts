@@ -25,7 +25,11 @@ test("empty text placeholders retain adjacent vertical merges and continuation m
     expect(spans.get(`0-${column}`)).toEqual({
       rowSpan: 3,
       skip: false,
-      continuationCells: table.rows.slice(1).map((row) => row.cells.at(column)),
+      continuationCells: table.rows.slice(1).map((row) => {
+        const cell = row.cells.at(column);
+        if (!cell) throw new TypeError("Expected a continuation cell");
+        return cell;
+      }),
     });
     for (const row of [1, 2]) {
       expect(spans.get(`${row}-${column}`)?.skip).toBe(true);
