@@ -17,7 +17,6 @@ export type ImageContextMenuState = {
   pmPos: number;
   currentWrapType: WrapType;
   currentCssFloat?: ImageAttrsCssFloat;
-  inlinePositionEmu?: { horizontalEmu: number; verticalEmu: number };
 };
 
 /**
