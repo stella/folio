@@ -329,13 +329,15 @@ describe("exportDocxToPdf and authored w:altName fallbacks", () => {
     `embedded font selection (${TEST_FONTS_SKIP_REASON})`,
     () => {
       test("honors w:altName in measurement and PDF embedding, preserves primary precedence, and avoids cross-document cache bleed", async () => {
-        const [arimoWoff, carlitoWoff] = await Promise.all([
+        const [arimoWoff, carlitoWoff, tinosWoff] = await Promise.all([
           readTestFont({ family: "arimo", subset: "latin" }),
           readTestFont({ family: "carlito", subset: "latin" }),
+          readTestFont({ family: "tinos", subset: "latin" }),
         ]);
         const files = new Map<string, Uint8Array>([
           ["arimo/files/arimo-latin-400-normal.woff", arimoWoff],
           ["carlito/files/carlito-latin-400-normal.woff", carlitoWoff],
+          ["tinos/files/tinos-latin-400-normal.woff", tinosWoff],
         ]);
         const faces = createFontsourceFaces({
           read: (pkg, rel) => files.get(`${pkg}/${rel}`) ?? null,
