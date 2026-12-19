@@ -16,12 +16,14 @@ import {
   OP_STORIES,
   storyParagraphs,
 } from "@stll/docx-core/ops";
+import { readDocxZip } from "@stll/docx-core/zip";
 
 import { serializeCanonicalSave } from "../docx/canonicalSave";
 import {
   CANONICAL_DOCX_PARSE_OPTIONS,
   openCanonicalDocx,
   openOwnedCanonicalDocx,
+  prepareCanonicalDocxInput,
 } from "../docx/canonicalSessionInput";
 import { getDocumentSourceBaseline } from "../docx/headerFooterVerbatim";
 import type { Document } from "../types/document";
@@ -104,6 +106,97 @@ describe("an editor's own open compares its saves against the parsed body itself
     };
     expect(baselineOf(owned)).toBe(owned.package.document);
     expect(baselineOf(copied)).not.toBe(copied.package.document);
+  });
+
+  test.each(["buffer", "view", "offset", "blob"])(
+    "a scheduled open keeps the saved bytes when the caller reuses its %s",
+    async (kind) => {
+      const [name] = FIXTURES;
+      if (name === undefined) throw new Error("the corpus has no fixture");
+      // Normalize first so the reader has no reason to rewrite the archive.
+      const expected = new Uint8Array(
+        (await prepareCanonicalDocxInput(read(name))).unwrap(),
+      );
+      const offset = kind === "offset" ? 1 : 0;
+      const bytes = new Uint8Array(expected.length + offset).subarray(offset);
+      bytes.set(expected);
+      const binary = kind === "buffer" ? bytes.buffer : bytes;
+      const input = kind === "blob" ? new Blob([bytes]) : binary;
+      let pauses = 0;
+      let time = 0;
+      const opened = await openOwnedCanonicalDocx(
+        input,
+        CANONICAL_DOCX_PARSE_OPTIONS,
+        {
+          now: () => (time += 20),
+          yield: () => {
+            pauses += 1;
+            bytes.fill(0);
+            return Promise.resolve();
+          },
+        },
+      );
+      const session = createCanonicalSessionTaking(
+        opened.unwrap().document,
+      ).unwrap();
+      expect(pauses).toBe(2);
+      expect((await saved(session)).bytes).toEqual(expected);
+    },
+  );
+
+  test("a large borrowed package yields only once parsing has finished", async () => {
+    const [name] = FIXTURES;
+    if (name === undefined) throw new Error("the corpus has no fixture");
+    const archive = await readDocxZip(read(name));
+    archive.set("padding.bin", new Uint8Array(1024 * 1024), {
+      compression: "store",
+    });
+    const input = new Uint8Array(await archive.generate());
+    let time = 0;
+    let progress = 0;
+    const pauses: number[] = [];
+    const result = await openOwnedCanonicalDocx(
+      input,
+      {
+        ...CANONICAL_DOCX_PARSE_OPTIONS,
+        onProgress: (_, percent) => {
+          progress = percent;
+        },
+      },
+      {
+        now: () => (time += 20),
+        yield: () => {
+          pauses.push(progress);
+          return Promise.resolve();
+        },
+      },
+    );
+    expect(result.isOk()).toBe(true);
+    expect(pauses).toEqual([100]);
+  });
+
+  test("an interrupted pause after normalization prevents parsing", async () => {
+    const [name] = FIXTURES;
+    if (name === undefined) throw new Error("the corpus has no fixture");
+    let time = 0;
+    let reports = 0;
+    const cause = new DOMException("Cancelled", "AbortError");
+    const result = await openOwnedCanonicalDocx(
+      read(name),
+      {
+        ...CANONICAL_DOCX_PARSE_OPTIONS,
+        onProgress: () => {
+          reports += 1;
+        },
+      },
+      {
+        now: () => (time += 20),
+        yield: () => Promise.reject(cause),
+      },
+    );
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) expect(result.error).toMatchObject({ cause });
+    expect(reports).toBe(0);
   });
 
   test.each(FIXTURES)(
