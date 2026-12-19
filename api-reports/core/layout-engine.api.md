@@ -570,6 +570,7 @@ export type MeasuredLine = {
     ascent: number;
     descent: number;
     lineHeight: number;
+    textHeight?: number;
     characterFillBand?: {
         topPx: number;
         heightPx: number;

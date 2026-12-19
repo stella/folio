@@ -72,6 +72,46 @@ const withSyntheticProvider = (run: () => void): void => {
 };
 
 describe("line typography font-box baseline placement", () => {
+  test("one-and-a-half and double spacing add advance below the text baseline", () => {
+    withSyntheticProvider(() => {
+      for (const fontSize of [10, 12, 24]) {
+        const metrics = syntheticMetrics(fontSize);
+        const single = calculateTypographyMetrics(fontSize, undefined, metrics);
+        for (const multiplier of [1.5, 2]) {
+          const measured = measureParagraph(
+            {
+              kind: "paragraph",
+              id: "spaced",
+              attrs: {
+                spacing: {
+                  line: multiplier,
+                  lineUnit: "multiplier",
+                  lineRule: "auto",
+                },
+              },
+              runs: [
+                { kind: "text", text: "One", fontSize },
+                { kind: "lineBreak" },
+                { kind: "text", text: "Two", fontSize },
+              ],
+            },
+            400,
+          );
+          expect(measured.lines).toHaveLength(2);
+          const advance = single.lineHeight * multiplier;
+          expect(measured.totalHeight).toBeCloseTo(2 * advance, 6);
+          for (const [index, line] of measured.lines.entries()) {
+            expect(measuredLineBaseline(line, index * advance)).toBeCloseTo(
+              measuredLineBaseline(single) + index * advance,
+              6,
+            );
+            expect(line.descent).toBeCloseTo(metrics.fontBoxDescent, 6);
+          }
+        }
+      }
+    });
+  });
+
   test("calculateTypographyMetrics uses font-box ascent/descent rather than ink bounds", () => {
     for (const fontSize of [10, 12, 24]) {
       const metrics = syntheticMetrics(fontSize);
