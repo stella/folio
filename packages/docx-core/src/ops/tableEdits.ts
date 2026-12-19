@@ -836,6 +836,77 @@ const gridWidthsBeforeEdit = (table: Table, width: number) =>
   statedTableColumnWidths(table) ??
   Array.from({ length: width }, () => undefined);
 
+/** In an absolute grid, cells and omitted slots must use the same rounded
+ * boundaries. Reserve a twip for each remaining column, even at narrow edges. */
+const fitInsertedGrid = (
+  table: Table,
+  widths: readonly number[],
+  target: number,
+): Table => {
+  const total = widths.reduce((sum, width) => sum + width, 0);
+  if (!Number.isSafeInteger(total) || total <= target || target < widths.length)
+    return withTableColumnWidths(table, widths);
+
+  const edges = [0];
+  let original = 0;
+  let previous = 0;
+  const fitted = widths.map((width, index) => {
+    original += width;
+    const remaining = widths.length - index - 1;
+    const edge = Math.min(
+      target - remaining,
+      Math.max(previous + 1, Math.round((original / total) * target)),
+    );
+    edges.push(edge);
+    const result = edge - previous;
+    previous = edge;
+    return result;
+  });
+  const absolute = (start: number, end: number): TableMeasurement => {
+    const left = edges[start];
+    const right = edges[end];
+    if (left === undefined || right === undefined)
+      return panic("A table width must fall within the edited grid.");
+    return { type: "dxa", value: right - left };
+  };
+  const rows = table.rows.map((row) => {
+    const before = row.formatting?.gridBefore ?? 0;
+    const after = row.formatting?.gridAfter ?? 0;
+    let column = before;
+    const cells = row.cells.map((cell) => {
+      const start = column;
+      column += gridSpanInColumns(cell.formatting?.gridSpan);
+      if (cell.formatting?.width?.type !== "dxa") return cell;
+      return {
+        ...cell,
+        formatting: authored({
+          ...cell.formatting,
+          width: absolute(start, column),
+        }),
+      };
+    });
+    const updated = { ...row, cells };
+    if (row.formatting?.widthBefore?.type === "dxa" && before > 0)
+      updated.formatting = authored({
+        ...updated.formatting,
+        widthBefore: absolute(0, before),
+      });
+    if (row.formatting?.widthAfter?.type === "dxa" && after > 0)
+      updated.formatting = authored({
+        ...updated.formatting,
+        widthAfter: absolute(column, column + after),
+      });
+    return updated;
+  });
+  return withTableColumnWidths({ ...table, rows }, fitted);
+};
+
+const mayStyleInsertedColumns = (table: Table, op: ColumnOp) =>
+  op.type === DOCUMENT_OP_TYPES.INSERT_COLUMN &&
+  op.revision === undefined &&
+  !hasReviewBlockingColumns(table, false) &&
+  table.rows.every((row) => row.structuralChange === undefined);
+
 const withEditedColumnWidths = (table: Table, op: ColumnOp): Table => {
   const widths = statedTableColumnWidths(table);
   if (widths === undefined) return table;
@@ -848,6 +919,15 @@ const withEditedColumnWidths = (table: Table, op: ColumnOp): Table => {
       ),
     );
   else widths.splice(op.column, op.count ?? 1);
+  const target = table.formatting?.width;
+  if (
+    target?.type === "dxa" &&
+    Number.isSafeInteger(target.value) &&
+    widths.every((width) => width !== undefined) &&
+    widths.every((width) => Number.isSafeInteger(width) && width > 0) &&
+    mayStyleInsertedColumns(table, op)
+  )
+    return fitInsertedGrid(table, widths, target.value);
   return withTableColumnWidths(table, widths);
 };
 
@@ -1588,14 +1668,25 @@ const columnEdit = ({
       ? restatedCell(before, after, CELL_SPAN_FIELDS).mapError(earlierSpans)
       : Result.ok(after);
   let freshIndex = 0;
+  const inheritBorders = mayStyleInsertedColumns(table, op);
   /** The row's new cells, each recorded under a stamp of its own. */
   const newCells = (
     rowIndex: number,
   ): Result<TableCell[], DocumentOpRefusal> => {
     const cells: TableCell[] = [];
+    const entries = grid.rows[rowIndex] ?? [];
+    const template =
+      entries.find(({ start }) => start === op.column) ?? entries.at(-1);
+    const borders = inheritBorders
+      ? template?.cell.formatting?.borders
+      : undefined;
     for (let column = 0; column < count; column++) {
-      const cell = fresh.value[freshIndex++];
-      if (cell === undefined) return mismatch(op, "A fresh cell is missing.");
+      const blank = fresh.value[freshIndex++];
+      if (blank === undefined) return mismatch(op, "A fresh cell is missing.");
+      const cell =
+        borders === undefined
+          ? blank
+          : { ...blank, formatting: { ...blank.formatting, borders } };
       const stamp = rowStamp(rowIndex, column);
       cells.push(
         stamp === undefined
