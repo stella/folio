@@ -18,6 +18,7 @@ import {
   relationshipTargetPath,
   relativeTarget,
 } from "./copiedPackageParts";
+import { parseHeaderFooterType } from "./headerFooterRefParser";
 import {
   applyLetterheadSection,
   captureLetterheadFragment,
@@ -227,14 +228,13 @@ const readHeaderFooterRefs = (
     const local = getLocalName(child.name);
     if (local !== "headerReference" && local !== "footerReference") continue;
     const family = local === "headerReference" ? "header" : "footer";
-    const type = wordAttr(child, "type") ?? "default";
+    const type = parseHeaderFooterType(wordAttr(child, "type"));
     const rId = getAttributeByNamespaceUri(
       child,
       OFFICE_RELATIONSHIP_NAMESPACE_URIS,
       "id",
     );
-    if (!rId || (type !== "default" && type !== "first" && type !== "even"))
-      throw invalid(code, "Invalid header or footer reference");
+    if (!rId) throw invalid(code, "Invalid header or footer reference");
     const slot = `${family}/${type}`;
     const prior = refs.get(slot);
     if (prior && prior.rId !== rId)
@@ -568,10 +568,10 @@ const apply = async ({
 
 /** Apply one single-section letterhead without exposing a partial package on read failure. */
 export const applyLetterhead = (
-  options: ApplyLetterheadOptions,
+  input: ApplyLetterheadOptions,
 ): Promise<Result<ApplyLetterheadResult, LetterheadError>> =>
   Result.tryPromise({
-    try: () => apply(options),
+    try: () => apply(input),
     catch: (cause: unknown) =>
       cause instanceof LetterheadError
         ? cause

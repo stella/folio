@@ -3,6 +3,7 @@ import { DOCX_CONFORMANCE_CLASSES } from "@stll/docx-core/model";
 import { SEQUENCE_CHILDREN } from "@stll/docx-core/schema";
 import { getXmlSourceRange } from "@stll/docx-core/xml";
 
+import type { HeaderFooterType } from "../types/document";
 import { spliceXml, type XmlSplice } from "./selectiveXmlPatch";
 import {
   materializeReplayFragment,
@@ -23,7 +24,7 @@ import { appendToXmlRoot } from "./xmlRootInsertion";
 
 export type LetterheadSectionRef = {
   readonly family: "header" | "footer";
-  readonly type: "default" | "first" | "even";
+  readonly type: HeaderFooterType;
   readonly rId: string;
 };
 
