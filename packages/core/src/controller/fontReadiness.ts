@@ -31,6 +31,7 @@ import {
 import {
   expectFontFamilyMarkAttrs,
   expectParagraphAttrs,
+  expectRunFormattingOverrideMarkAttrs,
 } from "../prosemirror/attrs";
 import type { Document, TextFormatting } from "../types/document";
 import {
@@ -214,17 +215,16 @@ export function waitForInitialLayoutFonts(
   }
   const documentModel = model && readModel(model);
 
-  const text = collectLayoutText(documentModel, pmDoc);
-  const loadChecks: string[] = [];
-  for (const face of collectInitialLayoutFontFaces(documentModel, pmDoc)) {
-    loadChecks.push(
-      `${face.style} ${face.weight} 16px "${escapeCssFontFamily(face.family)}"`,
-    );
-  }
-
+  const { text, sharedText } = collectLayoutProbes(documentModel, pmDoc);
+  const { faces, bodyFamilies } = collectLayoutFontPlan(documentModel, pmDoc);
   let timeout: ReturnType<typeof globalThis.setTimeout> | undefined;
   const loadFonts = Promise.allSettled(
-    loadChecks.map((check) => fontSet.load(check, text)),
+    faces.map((face) =>
+      fontSet.load(
+        `${face.style} ${face.weight} 16px "${escapeCssFontFamily(face.family)}"`,
+        bodyFamilies.has(face.family.toLowerCase()) ? text : sharedText,
+      ),
+    ),
   )
     .then(() => fontSet.ready)
     .then(() => true);
@@ -249,12 +249,51 @@ export function collectLayoutText(
   documentModel: Document | null,
   pmDoc: EditorState["doc"],
 ): string {
+  return collectLayoutProbes(documentModel, pmDoc).text;
+}
+
+// Only directly assigned Latin text has a known stack independent of styles.
+// Keep ambiguous slots, markers and other stories on every candidate face.
+function hasDirectLatinFont(node: PMNode): boolean {
+  const family = readFontFamilyMarkAttrs(node.marks);
+  if (
+    !family?.ascii ||
+    family.ascii !== family.hAnsi ||
+    family.hint ||
+    !family.ascii.trim() ||
+    family.asciiTheme ||
+    family.hAnsiTheme ||
+    CSS_GENERIC_FONT_FAMILIES.has(family.ascii.trim().toLowerCase())
+  ) {
+    return false;
+  }
+  const override = node.marks.find(
+    (mark) => mark.type.name === "runFormattingOverride",
+  );
+  return (
+    override !== undefined &&
+    expectRunFormattingOverrideMarkAttrs(
+      override,
+    ).directFontProperties?.includes("fontFamily") === true
+  );
+}
+
+// Limit narrowing to Latin Extended A, B and Additional. Fullwidth Latin
+// can use a separate East Asian slot.
+const EXTENDED_LATIN = /[\u0100-\u024f\u1e00-\u1eff]/u;
+
+function collectLayoutProbes(
+  documentModel: Document | null,
+  pmDoc: EditorState["doc"],
+) {
   const characters = new Set<string>([" "]);
   // A long document repeats a small alphabet: each BMP code unit is looked up
   // in a table and reaches the set once.
   const seenUnits = new Uint8Array(0x1_00_00);
-  seenUnits[0x20] = 1;
-  const addText = (text: string) => {
+  const bodyOnly = 1;
+  const shared = 2;
+  seenUnits[0x20] = shared;
+  const addText = (text: string, scope = shared) => {
     for (let index = 0; index < text.length; index += 1) {
       const unit = text.charCodeAt(index);
       if (isHighSurrogate(unit) && isLowSurrogate(text.charCodeAt(index + 1))) {
@@ -262,17 +301,23 @@ export function collectLayoutText(
         index += 1;
         continue;
       }
-      if (unit < 0x20 || seenUnits[unit] === 1) {
+      if (unit < 0x20 || seenUnits[unit] >= scope) {
         continue;
       }
-      seenUnits[unit] = 1;
+      seenUnits[unit] = scope;
       characters.add(String.fromCharCode(unit));
     }
   };
 
   pmDoc.descendants((node) => {
     if (node.isText) {
-      addText(node.text ?? "");
+      const text = node.text ?? "";
+      addText(
+        text,
+        EXTENDED_LATIN.test(text) && hasDirectLatinFont(node)
+          ? bodyOnly
+          : shared,
+      );
     } else if (node.type.name === "paragraph") {
       addText(expectParagraphAttrs(node).listMarker ?? "");
     }
@@ -289,7 +334,17 @@ export function collectLayoutText(
     addText(blockPlainText(story.content));
   }
 
-  return Array.from(characters).join("");
+  const alphabet = Array.from(characters);
+  return {
+    text: alphabet.join(""),
+    sharedText: alphabet
+      .filter(
+        (char) =>
+          seenUnits[char.charCodeAt(0)] === shared ||
+          !EXTENDED_LATIN.test(char),
+      )
+      .join(""),
+  };
 }
 
 export function collectInitialLayoutFontFamilies(
@@ -307,6 +362,13 @@ export function collectInitialLayoutFontFaces(
   documentModel: Document | null,
   pmDoc: EditorState["doc"],
 ): LayoutFontFace[] {
+  return collectLayoutFontPlan(documentModel, pmDoc).faces;
+}
+
+function collectLayoutFontPlan(
+  documentModel: Document | null,
+  pmDoc: EditorState["doc"],
+) {
   const faces = new Map<string, LayoutFontFace>();
   const resolution: FontFaceResolutionContext = {
     fontAlternates: buildFontAlternates(documentModel?.package.fontTable),
@@ -351,14 +413,21 @@ export function collectInitialLayoutFontFaces(
     addTextFormattingFontFaces({ faces, formatting: style.rPr, resolution });
   }
 
+  // Share the resolution cache but track body demand independently, including
+  // stacks already declared by a style. Emphasis can be inherited separately.
+  const bodyFaces = new Map<string, LayoutFontFace>();
   collectProseMirrorFontFaces({
-    faces,
+    faces: bodyFaces,
     node: pmDoc,
     inheritedTextFormatting: undefined,
-    resolution,
+    resolution: { ...resolution, requested: new Set() },
   });
-
-  return Array.from(faces.values());
+  const bodyFamilies = new Set<string>();
+  for (const [key, face] of bodyFaces) {
+    bodyFamilies.add(face.family.toLowerCase());
+    faces.set(key, face);
+  }
+  return { faces: Array.from(faces.values()), bodyFamilies };
 }
 
 type AddTextFormattingFontFacesOptions = {
@@ -451,7 +520,7 @@ function readParagraphDefaultTextFormatting(
     : undefined;
 }
 
-function readFontFamilyMarkAttrs(marks: readonly Mark[]): unknown {
+function readFontFamilyMarkAttrs(marks: readonly Mark[]) {
   for (const mark of marks) {
     if (mark.type.name === "fontFamily") {
       return expectFontFamilyMarkAttrs(mark);
