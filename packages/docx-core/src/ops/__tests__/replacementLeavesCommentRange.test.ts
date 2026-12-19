@@ -1012,3 +1012,34 @@ for (const { name, contents, tracked, direct } of KNOWN_LAW_BREAKS)
       expectLaws(documentOf(...contents), { tracked, direct });
     },
   );
+
+test("a range marker inside the author's struck words stands where accepting them leaves it", () => {
+  const endInside = documentOf([
+    openingOf(1),
+    run("ab"),
+    deletedByA(10, run("old"), closingOf(1)),
+    run("cd"),
+    referenceOf(1),
+  ]);
+  const startInside = documentOf([
+    run("ab"),
+    deletedByA(10, openingOf(1), run("old")),
+    run("cd"),
+    closingOf(1),
+    referenceOf(1),
+  ]);
+  // "cd" stands at 5 past the struck "old", and at 2 once it is accepted.
+  const cases: [Document, number, number][] = [
+    [endInside, 0, 0],
+    [endInside, 5, 2],
+    [startInside, 0, 0],
+    [startInside, 5, 2],
+  ];
+  for (const [document, offset, accepted] of cases) {
+    const spanAt = (at: number) => ({
+      from: { blockId: IDS[0], offset: at },
+      to: { blockId: IDS[0], offset: at + 2 },
+    });
+    expectLaws(document, { tracked: spanAt(offset), direct: spanAt(accepted) });
+  }
+});

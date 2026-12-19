@@ -815,7 +815,8 @@ export const acceptedViewOf = (
 /**
  * A paragraph's leaves as an accepted view reads them (`AcceptedView`): the
  * deletions it accepts and the markers of the comments that retires are
- * absent. The leaves keep their gaps in the paragraph itself, so a gap read
+ * absent; other markers stand where they are, inside those deletions too,
+ * as accepting them leaves the markers in place. The leaves keep their gaps in the paragraph itself, so a gap read
  * in the view is one in the paragraph; a tracked edit and the same edit made
  * on the accepted document see the same leaves in the same order.
  */
@@ -851,12 +852,13 @@ export class ParagraphView {
     if (view === undefined)
       return new ParagraphView(all, all, () => false, openAtStart);
     return new ParagraphView(
-      all.filter(
-        ({ node, ancestors }) =>
-          !ancestors.some(
-            (record) =>
-              isRemovedRevisionNode(record) && view.isGone(record.info),
-          ) && !(isCommentAnchor(node) && view.isRetired(node.id)),
+      all.filter(({ node, ancestors }) =>
+        isCommentAnchor(node)
+          ? !view.isRetired(node.id)
+          : !ancestors.some(
+              (record) =>
+                isRemovedRevisionNode(record) && view.isGone(record.info),
+            ),
       ),
       all,
       view.isRetired,
