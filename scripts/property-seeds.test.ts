@@ -283,7 +283,7 @@ process.stdout.write(JSON.stringify(Object.keys(readSeedRegistry()).length));${t
 import fc from "fast-check";
 import { assertProperty } from "../property-testing";
 test("nightly replay fixture", () => {
-  assertProperty(fc.property(fc.constant(false), (value) => value), { seed: 33, numRuns: 1, id: "nightly replay fixture" });
+  assertProperty(fc.property(fc.constant(false), (value) => value), { seed: 33, numRuns: 2, examples: [[true]], id: "nightly replay fixture" });
 });
 `,
       );
@@ -322,6 +322,11 @@ test("nightly replay fixture", () => {
           ),
         );
         expect(persisted?.marker.seed).toBe(33);
+        expect(persisted?.marker.path).toBe("1");
+        expect(persisted?.marker.pin).toEqual({
+          path: "0",
+          digest: counterexampleDigest([false]),
+        });
         expect(persisted?.marker.test).toBe(
           `${relative}::nightly replay fixture`,
         );

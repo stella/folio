@@ -74,6 +74,7 @@ export const extractFailureMarkers = (log: string): FailureMarker[] =>
       typeof value["assertion"] !== "string"
     )
       throw malformed();
+    const pin = value["pin"];
     return [
       {
         fingerprint: value["fingerprint"],
@@ -81,6 +82,13 @@ export const extractFailureMarkers = (log: string): FailureMarker[] =>
         seed: value["seed"],
         repro: value["repro"],
         path: value["path"],
+        ...(isRecord(pin) &&
+        typeof pin["path"] === "string" &&
+        /^\d+(?::\d+)*$/u.test(pin["path"]) &&
+        typeof pin["digest"] === "string" &&
+        /^[0-9a-f]{8}$/u.test(pin["digest"])
+          ? { pin: { path: pin["path"], digest: pin["digest"] } }
+          : {}),
         assertion: value["assertion"],
         ...(typeof value["diff"] === "string" ? { diff: value["diff"] } : {}),
         ...(typeof value["flow"] === "string" &&
