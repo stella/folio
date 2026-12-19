@@ -143,7 +143,7 @@ export function suppressEmptyInlineTextBoxHosts(blocks: FlowBlock[]): void {
   for (const block of blocks) {
     if (block.kind !== "textBox") continue;
     const id = readTextBoxAnchorBlockId(block);
-    if (typeof id === "string" || typeof id === "number") {
+    if (id !== undefined) {
       anchors.set(id, (anchors.get(id) ?? 0) + 1);
     }
   }
