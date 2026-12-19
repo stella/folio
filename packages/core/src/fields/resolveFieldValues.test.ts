@@ -6,6 +6,7 @@ import {
   fieldTable,
   fieldTextBox,
 } from "../layout-engine/__tests__/tableFieldRows";
+import { NO_NESTED_OPENINGS } from "../layout-engine/measure/tableFragmentRows";
 import type {
   FieldRun,
   FlowBlock,
@@ -662,6 +663,7 @@ describe("a field in a table row split over pages", () => {
         },
       ],
       rows: [],
+      nested: NO_NESTED_OPENINGS,
     };
     const pages = pagesOf(table, [
       { fromRow: 0, toRow: 1, bottomClip: 40 },
@@ -800,6 +802,7 @@ describe("a field in a table row split over pages", () => {
         },
       ],
       rows: [],
+      nested: NO_NESTED_OPENINGS,
     };
     const pages = pagesOf(table, [
       { fromRow: 0, toRow: 1, bottomClip: 20 },

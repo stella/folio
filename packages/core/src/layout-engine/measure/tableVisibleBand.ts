@@ -50,11 +50,6 @@ export const isOutsideBand = (
   (bottom <= band.top + BAND_EDGE_TOLERANCE_PX ||
     top >= band.bottom - BAND_EDGE_TOLERANCE_PX);
 
-/** Whether something starting at `top` starts inside `band`. */
-export const startsInBand = (band: VisibleBand, top: number): boolean =>
-  top >= band.top - BAND_EDGE_TOLERANCE_PX &&
-  top < band.bottom - BAND_EDGE_TOLERANCE_PX;
-
 /**
  * Whether text spanning `[top, bottom)` paints nothing in `band`: the band is
  * empty, or the text lies wholly above or below it. The display list skips

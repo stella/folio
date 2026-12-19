@@ -25,7 +25,10 @@ type RuleContext = {
 const OWNERS = {
   tableFragmentOpening: {
     messageId: "openingOutsidePagination",
-    files: ["packages/core/src/layout-engine/tableLayout.ts"],
+    files: [
+      "packages/core/src/layout-engine/tableLayout.ts",
+      "packages/core/src/layout-engine/tableSliceOpening.ts",
+    ],
   },
   tableRowsAboveInFlow: {
     messageId: "inFlowRowAbove",
@@ -70,7 +73,7 @@ export default {
         type: "problem",
         messages: {
           openingOutsidePagination:
-            "Only pagination (layout-engine/tableLayout.ts) sizes a continuation's opening row; " +
+            "Only pagination (layout-engine/tableLayout.ts, tableSliceOpening.ts) sizes a continuation's opening row; " +
             "read it from the fragment through tableFragmentMeasure({ fragment, block, measure }).",
           inFlowRowAbove:
             "A table fragment reader takes the row above from " +
