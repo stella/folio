@@ -2350,7 +2350,6 @@
   "scripts/lib/scoped-editor-css.test.ts": 30,
   "scripts/lib/stable-relative-import-order.test.ts": 50,
   "scripts/math-extremes-lint.test.ts": 220,
-  "scripts/migrate-eigenpal.test.ts": 3,
   "scripts/model-types-lint.test.ts": 462,
   "scripts/narrowed-enum-schema-types.test.ts": 109,
   "scripts/new-list-allocation-owner.test.ts": 83,

@@ -4,7 +4,6 @@ import { pruneDeclarations } from "../../../scripts/lib/prune-declarations";
 
 const entrypoints = [
   "src/index.ts",
-  "src/compat/eigenpal.tsx",
   "src/dialogs.ts",
   "src/i18n/messages.ts",
   ...[...FOLIO_LOCALES, "locales"].map(

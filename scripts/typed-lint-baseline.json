@@ -2322,9 +2322,6 @@
     "typescript(no-unsafe-member-access) e5f95abd4111d1ae": 1,
     "typescript(strict-boolean-expressions) 255fd376dedfe9fa": 2
   },
-  "packages/react/src/compat/eigenpal.tsx": {
-    "typescript(consistent-return) cf8a2e35f5b5b72b": 1
-  },
   "packages/react/src/components/CommentsSidebar.tsx": {
     "typescript(consistent-return) 5dfd5ef7feb052f2": 1,
     "typescript(consistent-return) cf8a2e35f5b5b72b": 4,
