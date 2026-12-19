@@ -22,8 +22,25 @@ const loadingFonts = new Map<string, Promise<boolean>>();
 // Callbacks to notify when fonts are loaded
 const loadCallbacks = new Set<(fonts: string[]) => void>();
 
-// Track overall loading state
-let isLoadingAny = false;
+const SYSTEM_FONT_TIMEOUT_MS = 1000;
+const EMBEDDED_FONT_TIMEOUT_MS = 3000;
+
+async function waitForFont(
+  fonts: FontFaceSet,
+  check: string,
+  timeoutMs: number,
+) {
+  const request = fonts.load(check);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+  });
+  try {
+    await Promise.race([request, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Mapping from authored faces to local substitutes and generic families.
@@ -81,33 +98,24 @@ export function loadFont(fontFamily: string): Promise<boolean> {
     return Promise.resolve(true);
   }
 
-  // For non-bundled fonts, check if the system has it
-  const loadPromise = (async (): Promise<boolean> => {
-    isLoadingAny = true;
-    try {
-      if ("fonts" in document) {
-        const check = `400 16px "${normalized}"`;
-        await Promise.race([
-          document.fonts.load(check),
-          new Promise<void>((resolve) => {
-            setTimeout(resolve, 1000);
-          }),
-        ]);
-        const available = document.fonts.check(check);
-        if (available) {
-          loadedFonts.add(normalized);
-          notifyCallbacks([normalized]);
-        }
-        return available;
+  const fonts = document.fonts;
+  if (!fonts) {
+    return Promise.resolve(false);
+  }
+
+  const check = `400 16px "${normalized}"`;
+  const loadPromise = waitForFont(fonts, check, SYSTEM_FONT_TIMEOUT_MS)
+    .then(() => {
+      const available = fonts.check(check);
+      if (available) {
+        loadedFonts.add(normalized);
+        notifyCallbacks([normalized]);
       }
-      return false;
-    } finally {
+      return available;
+    })
+    .finally(() => {
       loadingFonts.delete(normalized);
-      if (loadingFonts.size === 0) {
-        isLoadingAny = false;
-      }
-    }
-  })();
+    });
 
   loadingFonts.set(normalized, loadPromise);
   return loadPromise;
@@ -142,7 +150,7 @@ export function isFontLoaded(fontFamily: string): boolean {
 }
 
 export function isLoading(): boolean {
-  return isLoadingAny;
+  return loadingFonts.size > 0;
 }
 
 export function getLoadedFonts(): string[] {
@@ -223,12 +231,7 @@ export async function loadFontFromBuffer(
 
     if ("fonts" in document) {
       const check = `${options?.weight ?? 400} 16px "${normalized}"`;
-      await Promise.race([
-        document.fonts.load(check),
-        new Promise<void>((resolve) => {
-          setTimeout(resolve, 3000);
-        }),
-      ]);
+      await waitForFont(document.fonts, check, EMBEDDED_FONT_TIMEOUT_MS);
     }
 
     loadedFonts.add(normalized);
