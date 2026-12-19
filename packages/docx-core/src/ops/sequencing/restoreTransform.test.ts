@@ -26,8 +26,8 @@ import {
 import { applyBatch } from "./applyBatch";
 import type { DocumentBatch, SequencedBatch } from "./envelope";
 import { PAIR_RULES, type PairRules } from "./pairRules";
+import { rebaseBatch } from "./rebase";
 import { restoredSpan } from "./restoreTransform";
-import { rebaseBatch } from "./transform";
 
 const BLOCK = "00000001";
 
