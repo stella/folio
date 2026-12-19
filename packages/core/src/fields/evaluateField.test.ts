@@ -1,8 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { parseFieldInstruction } from "../docx/fieldParser";
 import { evaluateField, evaluateFieldInstruction } from "./evaluateField";
-import { UTC_TIME_ZONE } from "./fieldClock";
+import { environmentFieldClock, UTC_TIME_ZONE } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
 
 const baseContext = (overrides: Partial<FieldContext> = {}): FieldContext => ({
@@ -30,6 +30,35 @@ const evalInstr = (
     fallback: "FB",
     ...(instanceId === undefined ? {} : { instanceId }),
   });
+
+test("only calendar fields resolve the environment, once per layout clock", () => {
+  const english = new Intl.DateTimeFormat("en-US", { timeZone: "UTC" });
+  const czech = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague" });
+  const utc = english.resolvedOptions();
+  const prague = czech.resolvedOptions();
+  const resolved = spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+    .mockReturnValueOnce(utc)
+    .mockReturnValue(prague);
+  try {
+    const first = baseContext({ clock: environmentFieldClock() });
+    expect(evalInstr("PAGE", first)).toBe("3");
+    expect(resolved).toHaveBeenCalledTimes(0);
+
+    expect(evalInstr("DATE", first)).toBe(english.format(first.clock.instant));
+    expect(evalInstr("TIME", first)).toBe(
+      first.clock.instant.toLocaleTimeString(utc.locale, {
+        timeZone: utc.timeZone,
+      }),
+    );
+    expect(resolved).toHaveBeenCalledTimes(1);
+
+    const second = baseContext({ clock: environmentFieldClock() });
+    expect(evalInstr("DATE", second)).toBe(czech.format(second.clock.instant));
+    expect(resolved).toHaveBeenCalledTimes(2);
+  } finally {
+    resolved.mockRestore();
+  }
+});
 
 describe("evaluateField page-number family", () => {
   test("PAGE / NUMPAGES / SECTIONPAGES read their context counts", () => {
