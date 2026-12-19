@@ -512,6 +512,33 @@ const makeDeps = (
   ...overrides,
 });
 
+const FORCED_MISS: UnplacedField = { pmStart: 1, detail: "forced miss" };
+
+/**
+ * Lays out a plain document once with each field resolution passed through
+ * `adjust`, given its index in the run; returns how many resolutions ran.
+ */
+const layOutAdjustingFields = (
+  adjust: (
+    resolved: fieldResolution.ResolvedFieldValues,
+    call: number,
+  ) => fieldResolution.ResolvedFieldValues,
+): number => {
+  const original = { ...fieldResolution };
+  let calls = 0;
+  mock.module("../fields/resolveFieldValues", () => ({
+    ...original,
+    resolveFieldValues: (options: fieldResolution.ResolveFieldValuesOptions) =>
+      adjust(original.resolveFieldValues(options), calls++),
+  }));
+  try {
+    runLayoutPipeline(makeDeps(createLayoutSession()), makeState());
+  } finally {
+    mock.module("../fields/resolveFieldValues", () => original);
+  }
+  return calls;
+};
+
 // Capture the instrumentation callbacks the pipeline fires on
 // complete/error without spying on a directly-imported module.
 let layoutCompletes: { reason: string }[] = [];
@@ -629,24 +656,25 @@ describe("runLayoutPipeline", () => {
   });
 
   test("reports a field no part of its split row paints", () => {
-    const original = { ...fieldResolution };
-    const missed: UnplacedField = { pmStart: 1, detail: "forced miss" };
-    mock.module("../fields/resolveFieldValues", () => ({
-      ...original,
-      resolveFieldValues: (
-        options: fieldResolution.ResolveFieldValuesOptions,
-      ): fieldResolution.ResolvedFieldValues => ({
-        ...original.resolveFieldValues(options),
-        unplaced: [missed],
-      }),
+    const resolutions = layOutAdjustingFields((resolved) => ({
+      ...resolved,
+      unplaced: [FORCED_MISS],
     }));
-    try {
-      runLayoutPipeline(makeDeps(createLayoutSession()), makeState());
-    } finally {
-      mock.module("../fields/resolveFieldValues", () => original);
-    }
 
-    expect(unplacedFields).toEqual([missed]);
+    expect(resolutions).toBe(1);
+    expect(unplacedFields).toEqual([FORCED_MISS]);
+    expect(layoutErrors).toEqual([]);
+  });
+
+  test("reports no miss of a resolution a later pass replaced", () => {
+    const resolutions = layOutAdjustingFields((resolved, call) =>
+      call === 0
+        ? { ...resolved, changed: true, unplaced: [FORCED_MISS] }
+        : resolved,
+    );
+
+    expect(resolutions).toBe(2);
+    expect(unplacedFields).toEqual([]);
     expect(layoutErrors).toEqual([]);
   });
 

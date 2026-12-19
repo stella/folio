@@ -886,6 +886,8 @@ function runLayoutPipelineMeasured<THfPMs>(
       });
     };
     let stabilizedFieldValues = NO_FIELD_VALUES;
+    // The misses of the resolution `stabilizedFieldValues` came from.
+    let unplacedFields: readonly UnplacedField[] = [];
     const layoutWithNoteAreas = (
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
     ): Layout => {
@@ -1059,7 +1061,6 @@ function runLayoutPipelineMeasured<THfPMs>(
       }
       const MAX_FIELD_STABILIZATION_PASSES = 3;
       let previousFieldValues: FieldTextValues | null = null;
-      let unplaced: readonly UnplacedField[] = [];
       for (let pass = 0; pass < MAX_FIELD_STABILIZATION_PASSES; pass++) {
         const seqValues = buildSeqValues(newBlocks);
         const bookmarkTextInputs =
@@ -1080,7 +1081,7 @@ function runLayoutPipelineMeasured<THfPMs>(
           },
         });
         const { values, changed } = resolved;
-        unplaced = resolved.unplaced;
+        unplacedFields = resolved.unplaced;
         const settled =
           previousFieldValues === null
             ? !changed
@@ -1099,11 +1100,6 @@ function runLayoutPipelineMeasured<THfPMs>(
           measures: newMeasures,
         };
         outcome.measures = newMeasures;
-      }
-      // The pages paint the last pass's values, so its misses are the ones
-      // they show.
-      for (const field of unplaced) {
-        recordUnplacedField(field);
       }
     };
 
@@ -1202,6 +1198,11 @@ function runLayoutPipelineMeasured<THfPMs>(
     }
 
     pendingNoteFields = noteFields;
+    // Reported once the footnote and note-field relayouts are done: the
+    // pages paint the last resolution's values, so its misses are theirs.
+    for (const field of unplacedFields) {
+      recordUnplacedField(field);
+    }
 
     newLayout = attachAuthoredMarginsToLayoutPages(newLayout, {
       authoredMargins: margins,
