@@ -1298,6 +1298,39 @@ describe("RTL table placement", () => {
 });
 
 describe("floating table placement", () => {
+  test.each([
+    { offset: 0, lines: 3, page: 1, y: 140 },
+    { offset: 1, lines: 3, page: 2, y: 41 },
+    { offset: 20, lines: 5, page: 2, y: 60 },
+    { offset: 10, lines: 5, page: 2, y: 50, firstTop: 60 },
+  ])(
+    "keeps a $lines-line text float with offset $offset on page $page",
+    ({ offset, lines, page, y, firstTop = OPTIONS.margins.top }) => {
+      const { block, measure } = tallTable(lines);
+      block.floating = { vertAnchor: "text", tblpY: offset };
+      const lead: ParagraphBlock = {
+        kind: "paragraph",
+        id: "lead",
+        runs: [{ kind: "text", text: "x" }],
+      };
+
+      const layout = layoutDocument([lead, block], [paraMeasure(5), measure], {
+        ...OPTIONS,
+        firstPageMargins: { ...OPTIONS.margins, top: firstTop },
+      });
+      const tables = layout.pages.flatMap(({ number, fragments }) =>
+        fragments
+          .filter(({ kind }) => kind === "table")
+          .map((fragment) => ({
+            page: number,
+            y: fragment.y,
+            height: fragment.height,
+          })),
+      );
+      expect(tables).toEqual([{ page, y, height: lines * LINE }]);
+    },
+  );
+
   test("positions a text-anchored table from the active column", () => {
     const { block, measure } = tallTable(1);
     block.floating = { horzAnchor: "text", tblpXSpec: "center" };
