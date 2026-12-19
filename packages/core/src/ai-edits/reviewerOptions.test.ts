@@ -634,3 +634,44 @@ for (const reserved of [[], [5], [1, 3, MAX_REVISION_ID]]) {
     }
   });
 }
+
+for (const stage of ["undo", "accept", "reopen then accept"]) {
+  test(`automatic revision ids follow explicit stamps after ${stage}`, async () => {
+    let reviewer = await open();
+    const batch = { ...batchFor(reviewer), mode: "tracked-changes" as const };
+    const first = reviewer.applyDocumentOperations(batch, {
+      revisionStamp: STAMP,
+      undefinedReferences: "refuse",
+    });
+    const issued = reviewer.getChanges().map(({ id }) => id);
+    expect(issued).toHaveLength(2);
+    expect(issued).toContain(STAMP.idSeed);
+    if (stage === "undo") {
+      if (!first.undoHandle) throw new Error("Missing undo handle");
+      expect(reviewer.undoDocumentOperations(first.undoHandle).status).toBe(
+        "undone",
+      );
+    } else {
+      if (stage === "reopen then accept")
+        reviewer = await FolioDocxReviewer.fromBuffer(
+          await reviewer.toBuffer(),
+        );
+      reviewer.acceptAll();
+    }
+    expect(reviewer.getChanges()).toEqual([]);
+    const followup = batchFor(reviewer);
+    for (const operation of followup.operations) {
+      operation.find = stage === "undo" ? "First" : "Opening";
+      operation.replace = "New";
+    }
+    const result = reviewer.applyDocumentOperations(
+      { ...followup, mode: "tracked-changes" },
+      { undefinedReferences: "refuse" },
+    );
+    expect(result.status).toBe("committed");
+    const changes = reviewer.getChanges();
+    expect(changes).toHaveLength(2);
+    for (const change of changes)
+      expect(change.id).toBeGreaterThan(Math.max(...issued));
+  });
+}
