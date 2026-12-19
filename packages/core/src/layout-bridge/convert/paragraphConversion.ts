@@ -10,6 +10,7 @@ import { statesNoBorder } from "@stll/docx-core/model";
 
 import { getFontAlternate } from "../../fonts/fontAlternates";
 import { setParagraphFrame } from "../../layout-engine/paragraphFrame";
+import { isFloatingImageRun } from "../../layout-engine/types";
 import type {
   ParagraphAttrs,
   ParagraphBlock,
@@ -61,19 +62,10 @@ const expectDetachedWatermarkHostAttr = (
   return value;
 };
 
-/**
- * Convert a paragraph node to a ParagraphBlock.
- */
-function hasOnlyVisuallyEmptyTextRuns(runs: Run[]): boolean {
-  return (
-    runs.length > 0 &&
-    runs.every(
-      (run) =>
-        run.kind === "text" &&
-        run.text.replace(/\u00a0/gu, " ").trim().length === 0,
-    )
-  );
-}
+/** An explicit position also anchors drawings with no wrap mode. */
+export const isAnchoredImageRun = (run: Run): boolean =>
+  run.kind === "image" &&
+  (run.position !== undefined || isFloatingImageRun(run));
 
 function hasOnlyHiddenTextRuns(runs: Run[]): boolean {
   return (
@@ -220,7 +212,15 @@ export function convertParagraphWithListMarker(
     attrs.automaticHyphenation = options.automaticHyphenation;
   }
   const defaultTextFormatting = pmAttrs.defaultTextFormatting;
-  if (runs.length === 0 || hasOnlyVisuallyEmptyTextRuns(runs)) {
+  // Removing floating drawings for story measurement leaves a line whose
+  // size and face come from the paragraph mark.
+  if (
+    runs.every(
+      (run) =>
+        (options.storyKind === "headerFooter" && isAnchoredImageRun(run)) ||
+        (run.kind === "text" && run.text.trim().length === 0),
+    )
+  ) {
     const hasDirectParagraphFormatting =
       pmAttrs._originalFormatting &&
       Object.entries(pmAttrs._originalFormatting).some(
