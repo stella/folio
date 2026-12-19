@@ -54,17 +54,26 @@ const PM_STRIDE = 10;
 
 type Edge = (typeof EDGE_WIDTHS)[number] | "none";
 
+const ALIGNS = ["top", "center", "bottom"] as const;
+
 type CellSpec = {
+  /** `0` for an empty cell. */
   readonly lines: number;
   readonly rowSpan: 1 | 2;
   readonly top: Edge;
   readonly bottom: Edge;
+  /** `top` when absent. */
+  readonly align?: (typeof ALIGNS)[number];
+  /** The line whose paragraph carries a rendered page break before it. */
+  readonly hintLine?: number | undefined;
 };
 
 type RowSpec = {
   readonly hidden: boolean;
   readonly cantSplit: boolean;
   readonly cells: readonly CellSpec[];
+  /** A `w:hRule="exact"` height in pixels; content-sized when absent. */
+  readonly exact?: number | undefined;
 };
 
 type TableSpec = {
@@ -79,11 +88,32 @@ const edgeArbitrary: fc.Arbitrary<Edge> = fc.constantFrom(
 );
 
 const cellArbitrary: fc.Arbitrary<CellSpec> = fc.record({
-  lines: fc.integer({ min: 1, max: 18 }),
+  lines: fc
+    .integer({ min: 0, max: 18 })
+    .map((lines) => (lines === 18 ? 0 : lines + 1)),
   rowSpan: fc.constantFrom(1 as const, 2 as const),
   top: edgeArbitrary,
   bottom: edgeArbitrary,
+  align: fc.constantFrom(...ALIGNS),
+  hintLine: fc.option(fc.integer({ min: 1, max: 17 }), {
+    nil: undefined,
+    freq: 5,
+  }),
 });
+
+const rowArbitrary = (columns: TableSpec["columns"]): fc.Arbitrary<RowSpec> =>
+  fc.record({
+    hidden: fc.integer({ min: 0, max: 3 }).map((draw) => draw === 0),
+    cantSplit: fc.boolean(),
+    cells: fc.array(cellArbitrary, {
+      minLength: columns,
+      maxLength: columns,
+    }),
+    exact: fc.option(fc.integer({ min: 4, max: 120 }), {
+      nil: undefined,
+      freq: 6,
+    }),
+  });
 
 const tableArbitrary: fc.Arbitrary<TableSpec> = fc
   .constantFrom(1 as const, 2 as const)
@@ -91,17 +121,7 @@ const tableArbitrary: fc.Arbitrary<TableSpec> = fc
     fc.record({
       columns: fc.constant(columns),
       header: fc.boolean(),
-      rows: fc.array(
-        fc.record({
-          hidden: fc.integer({ min: 0, max: 3 }).map((draw) => draw === 0),
-          cantSplit: fc.boolean(),
-          cells: fc.array(cellArbitrary, {
-            minLength: columns,
-            maxLength: columns,
-          }),
-        }),
-        { minLength: 3, maxLength: 7 },
-      ),
+      rows: fc.array(rowArbitrary(columns), { minLength: 3, maxLength: 7 }),
     }),
   );
 
@@ -116,12 +136,13 @@ const edgeSpec = (edge: Edge): CellBorderSpec | undefined =>
 
 type PmCursor = { next: number };
 
+/** A cell's paragraphs, one line each; an empty cell holds one empty paragraph. */
 const lineBlocks = (
   id: string,
-  count: number,
+  { lines, hintLine }: CellSpec,
   cursor: PmCursor,
 ): ParagraphBlock[] =>
-  Array.from({ length: count }, (_, index) => {
+  Array.from({ length: Math.max(lines, 1) }, (_, index) => {
     const pmStart = cursor.next;
     cursor.next += PM_STRIDE;
     return {
@@ -129,9 +150,20 @@ const lineBlocks = (
       id: `${id}-${String(index)}`,
       pmStart,
       pmEnd: pmStart + 4,
-      runs: [
-        { kind: "text", text: "Ab", pmStart: pmStart + 1, pmEnd: pmStart + 3 },
-      ],
+      runs:
+        lines === 0
+          ? []
+          : [
+              {
+                kind: "text",
+                text: "Ab",
+                pmStart: pmStart + 1,
+                pmEnd: pmStart + 3,
+              },
+            ],
+      ...(index === hintLine
+        ? { attrs: { renderedPageBreakBefore: true } }
+        : {}),
     } satisfies ParagraphBlock;
   });
 
@@ -161,11 +193,12 @@ const buildTable = ({ columns, header, rows }: TableSpec): TableBlock => {
           id,
           ...(rowSpan > 1 ? { rowSpan } : {}),
           padding: { top: 0, bottom: 0, left: 2, right: 2 },
+          ...(cell.align ? { verticalAlign: cell.align } : {}),
           borders: {
             ...(top ? { top } : {}),
             ...(bottom ? { bottom } : {}),
           },
-          blocks: lineBlocks(id, cell.lines, cursor),
+          blocks: lineBlocks(id, cell, cursor),
         },
       ];
     });
@@ -174,6 +207,9 @@ const buildTable = ({ columns, header, rows }: TableSpec): TableBlock => {
       cells,
       ...(spec.hidden ? { hidden: true } : {}),
       ...(spec.cantSplit ? { cantSplit: true } : {}),
+      ...(spec.exact === undefined
+        ? {}
+        : { heightRule: "exact" as const, height: spec.exact }),
       ...(header && rowIndex === 0 ? { isHeader: true } : {}),
     };
   });
@@ -301,6 +337,14 @@ const painterTopBand = (cellEl: FakeElement): number => {
 };
 
 /** The bottom band the display list strokes along a cell, `0` for none. */
+/**
+ * Whether a display list cell's strokes say which edge they lie on. A cell
+ * no taller than an edge band (an exact-height row that gave up its band)
+ * puts its top and bottom strokes in the same place.
+ */
+const bandsReadable = ({ rect }: DisplayCell): boolean =>
+  rect.heightPx > Math.max(...EDGE_WIDTHS) + EPSILON;
+
 const displayBottomBand = ({ rect, primitives }: DisplayCell): number => {
   for (const primitive of primitives) {
     if (primitive.kind !== "line" || primitive.y1Px !== primitive.y2Px) {
@@ -318,8 +362,11 @@ const paintsCss = (border: string | undefined): boolean =>
   border !== undefined && border !== "" && border !== "none";
 
 type PaintedPage = {
+  readonly spec: TableSpec;
   readonly pageIndex: number;
   readonly firstFragment: TableFragment;
+  /** The bottom of the page's last table fragment; content below it is clipped. */
+  readonly bodyBottom: number;
   readonly displayed: Map<string, DisplayCell>;
   readonly painted: Map<string, FakeElement>;
   readonly lines: Map<string, DisplayRect>;
@@ -414,8 +461,10 @@ const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
           }
         }
         check({
+          spec,
           pageIndex,
           firstFragment,
+          bodyBottom: Math.max(...fragments.map(({ y, height }) => y + height)),
           displayed: displayCells(page.primitives, page.regions),
           painted,
           lines: blockRegions(page.primitives, page.regions),
@@ -448,7 +497,7 @@ const pageBody = ({ firstFragment, displayed }: PaintedPage) => {
   const showsBottom = (key: string, cell: DisplayCell): boolean =>
     showsTop(key, cell) ||
     cell.rect.yPx + cell.rect.heightPx > bodyTop + EPSILON;
-  return { showsTop, showsBottom };
+  return { bodyTop, showsTop, showsBottom };
 };
 
 const checkReservedTops = (page: PaintedPage): void => {
@@ -463,13 +512,18 @@ const checkReservedTops = (page: PaintedPage): void => {
       `${cellId(rowIndex ?? -1, columnIndex ?? -1)}-0`,
     );
     const cellEl = painted.get(key);
+    const spec = specCell(page.spec, key);
+    // Alignment places a cell's first line below the band it reserves.
+    if ((spec?.lines ?? 0) === 0 || (spec?.align ?? "top") !== "top") {
+      continue;
+    }
     if (!firstLine || !cellEl) {
       throw new Error(
         `page ${String(pageIndex)} cell ${key} is not painted by both painters`,
       );
     }
     const reserved = firstLine.yPx - cell.rect.yPx;
-    const displayBand = displayTopBand(cell);
+    const displayBand = bandsReadable(cell) ? displayTopBand(cell) : reserved;
     const painterBand = painterTopBand(cellEl);
     if (
       Math.abs(displayBand - reserved) > EPSILON ||
@@ -538,7 +592,10 @@ const checkEdgesOnce = (spec: TableSpec, page: PaintedPage): void => {
     const lowerTop = edgeWidth(specCell(spec, lowerKey)?.top);
     if (upperEntry === undefined) {
       const at = `page ${String(pageIndex)}: cell ${lowerKey} opens the page and declares a ${String(lowerTop)} px top`;
-      if (Math.abs(displayTopBand(lower) - lowerTop) > EPSILON) {
+      if (
+        bandsReadable(lower) &&
+        Math.abs(displayTopBand(lower) - lowerTop) > EPSILON
+      ) {
         throw new Error(
           `${at}; the display list paints ${String(displayTopBand(lower))}`,
         );
@@ -575,11 +632,13 @@ const checkEdgesOnce = (spec: TableSpec, page: PaintedPage): void => {
         );
       }
     };
-    once({
-      painter: "the display list",
-      bottom: displayBottomBand(upper),
-      top: displayTopBand(lower),
-    });
+    if (bandsReadable(upper) && bandsReadable(lower)) {
+      once({
+        painter: "the display list",
+        bottom: displayBottomBand(upper),
+        top: displayTopBand(lower),
+      });
+    }
     once({
       painter: "the page painter",
       bottom: painterBottomBand(upperEl),
@@ -597,6 +656,163 @@ const checkEdgeLaw = (spec: TableSpec): void => {
     checkReservedTops(page);
     checkEdgesOnce(spec, page);
   });
+};
+
+/** Whether a cell spans a row whose exact height may clip its lines. */
+const spansExactRow = (spec: TableSpec, key: string): boolean => {
+  const [rowIndex = -1] = key.split(":").map(Number);
+  const rowSpan = specCell(spec, key)?.rowSpan ?? 1;
+  return spec.rows
+    .slice(rowIndex, rowIndex + rowSpan)
+    .some(({ exact }) => exact !== undefined);
+};
+
+/**
+ * Every line of a body cell the table shows is painted on exactly one page,
+ * inside its cell: no slice shows a line an earlier one showed, or loses
+ * one. An exact-height row's box may clip its lines.
+ */
+const checkLinesOnce = (spec: TableSpec): void => {
+  const painted = new Map<string, number>();
+  paintedPages(spec, (page) => {
+    const { pageIndex, displayed, lines, bodyBottom } = page;
+    const { bodyTop } = pageBody(page);
+    for (const [key, cell] of displayed) {
+      const [rowIndex = -1, columnIndex = -1] = key.split(":").map(Number);
+      if (spec.header && rowIndex === 0) {
+        continue;
+      }
+      for (let line = 0; line < (specCell(spec, key)?.lines ?? 0); line++) {
+        const id = `${cellId(rowIndex, columnIndex)}-${String(line)}`;
+        const rect = lines.get(id);
+        if (
+          !rect ||
+          rect.yPx < bodyTop - EPSILON ||
+          rect.yPx + rect.heightPx > bodyBottom + EPSILON
+        ) {
+          continue;
+        }
+        painted.set(id, (painted.get(id) ?? 0) + 1);
+        if (
+          !spansExactRow(spec, key) &&
+          (rect.yPx < cell.rect.yPx - EPSILON ||
+            rect.yPx + rect.heightPx >
+              cell.rect.yPx + cell.rect.heightPx + EPSILON)
+        ) {
+          throw new Error(
+            `page ${String(pageIndex)}: line ${id} lies outside cell ${key}`,
+          );
+        }
+      }
+    }
+  });
+  for (const [rowIndex, row] of buildTable(spec).rows.entries()) {
+    if (row.hidden || (spec.header && rowIndex === 0)) {
+      continue;
+    }
+    for (const cell of row.cells) {
+      const column = spec.rows[rowIndex]?.cells.findIndex(
+        (_, columnIndex) => cellId(rowIndex, columnIndex) === cell.id,
+      );
+      const key = cellKey(rowIndex, column ?? -1);
+      if (spansExactRow(spec, key)) {
+        continue;
+      }
+      const shown = specCell(spec, key)?.lines ?? 0;
+      for (const { id } of cell.blocks.slice(0, shown)) {
+        const count = painted.get(String(id)) ?? 0;
+        if (count !== 1) {
+          throw new Error(`line ${id} is painted on ${String(count)} pages`);
+        }
+      }
+    }
+  }
+};
+
+/**
+ * Every fragment that shows a row of the table is taller than nothing, and
+ * a fragment that continues on the next page is followed by one.
+ */
+const checkProgress = (spec: TableSpec): void => {
+  withFakeTextMeasure(
+    () => {
+      const { layout } = layOutTable(spec);
+      const fragments = layout.pages.flatMap(({ fragments: onPage }) =>
+        onPage.filter(
+          (fragment): fragment is TableFragment => fragment.kind === "table",
+        ),
+      );
+      fragments.forEach((fragment, index) => {
+        const showsRow = spec.rows
+          .slice(fragment.fromRow, fragment.toRow)
+          .some(({ hidden }) => !hidden);
+        if (showsRow && fragment.height <= EPSILON) {
+          throw new Error(
+            `fragment ${String(index)} (rows ${String(fragment.fromRow)}-${String(fragment.toRow)}) is empty`,
+          );
+        }
+        if (fragment.continuesOnNext && index === fragments.length - 1) {
+          throw new Error(`the last fragment continues on the next page`);
+        }
+      });
+    },
+    { charWidth: fixedCharWidth(5) },
+  );
+};
+
+/** The table's fragments on each page, by page. */
+const tablePages = (spec: TableSpec): TableFragment[][] => {
+  let pages: TableFragment[][] = [];
+  withFakeTextMeasure(
+    () => {
+      pages = layOutTable(spec).layout.pages.map(({ fragments }) =>
+        fragments.filter(
+          (fragment): fragment is TableFragment => fragment.kind === "table",
+        ),
+      );
+    },
+    { charWidth: fixedCharWidth(5) },
+  );
+  return pages;
+};
+
+/**
+ * Rows appended below a table change nothing on the pages before its last
+ * one: what a page shows depends only on the rows above its end. The last
+ * row's merges stop at that row, so the appended rows start no band of
+ * their own with it.
+ */
+const checkPrefixInvariance = ({
+  spec,
+  appended,
+}: {
+  readonly spec: TableSpec;
+  readonly appended: readonly RowSpec[];
+}): void => {
+  const lastRow = spec.rows.length - 1;
+  const prefix: TableSpec = {
+    ...spec,
+    rows: spec.rows.map((row, rowIndex) =>
+      rowIndex === lastRow
+        ? {
+            ...row,
+            cells: row.cells.map((cell) => ({ ...cell, rowSpan: 1 as const })),
+          }
+        : row,
+    ),
+  };
+  const before = tablePages(prefix);
+  const after = tablePages({ ...prefix, rows: [...prefix.rows, ...appended] });
+  const lastPage = before.findLastIndex((fragments) => fragments.length > 0);
+  for (let pageIndex = 0; pageIndex < lastPage; pageIndex++) {
+    const expected = JSON.stringify(before[pageIndex]);
+    const actual = JSON.stringify(after[pageIndex]);
+    if (expected !== actual) {
+      throw new Error(
+        `page ${String(pageIndex)} changes when rows are appended:\n${expected}\n${actual}`,
+      );
+    }
+  }
 };
 
 const plain = (lines: number, edges: Partial<CellSpec> = {}): CellSpec => ({
@@ -864,6 +1080,61 @@ describe("table opening edge", () => {
           numRuns: 150,
           id: "table row edge painted exactly once per page",
         },
+      );
+    },
+    propertyTestTimeout(90_000),
+  );
+
+  test(
+    "every body line is painted once, inside its cell",
+    async () => {
+      await assertProperty(
+        fc.property(
+          tableArbitrary.filter((spec) => !headerMergesIntoBody(spec)),
+          checkLinesOnce,
+        ),
+        {
+          numRuns: 150,
+          id: "table body line painted once inside its cell",
+        },
+      );
+    },
+    propertyTestTimeout(90_000),
+  );
+
+  test(
+    "every fragment showing a row has height, and continues into one",
+    async () => {
+      // A merge a hidden row starts covers the row below it, which then
+      // shows nothing of its own.
+      await assertProperty(
+        fc.property(
+          tableArbitrary.filter((spec) => !hiddenRowStartsMerge(spec)),
+          checkProgress,
+        ),
+        { numRuns: 150, id: "table fragment progress" },
+      );
+    },
+    propertyTestTimeout(90_000),
+  );
+
+  test(
+    "rows appended below a table leave its earlier pages unchanged",
+    async () => {
+      await assertProperty(
+        fc.property(
+          tableArbitrary.chain((spec) =>
+            fc.record({
+              spec: fc.constant(spec),
+              appended: fc.array(rowArbitrary(spec.columns), {
+                minLength: 1,
+                maxLength: 3,
+              }),
+            }),
+          ),
+          checkPrefixInvariance,
+        ),
+        { numRuns: 150, id: "table prefix invariance" },
       );
     },
     propertyTestTimeout(90_000),
