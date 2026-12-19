@@ -40,11 +40,8 @@ import {
   tableCellFloatingTextBoxOrigin,
 } from "../layout-engine/measure/tableCellFloating";
 import {
-  createTableCellFlowState,
-  finishTableCellFlow,
   type PlacedTableCellMeasure,
-  placeTableCellBlock,
-  reflowTableCellParagraph,
+  walkTableCellFlow,
 } from "../layout-engine/measure/tableCellFlow";
 import {
   buildTableCellGrid,
@@ -95,16 +92,12 @@ import {
 } from "../layout-engine/measure/tableVisibleBand";
 import type {
   CellBorderSpec,
-  ParagraphBlock,
   ParagraphFragment,
-  ParagraphMeasure,
   TableBlock,
   TableCell,
   TableFragment,
   TableMeasure,
-  TextBoxBlock,
   TextBoxFragment,
-  TextBoxMeasure,
 } from "../layout-engine/types";
 import {
   isFloatingTextBoxBlock,
@@ -417,208 +410,191 @@ function renderCellContent({
     floatingLayers.push(floatingLayer);
   }
 
-  const flowState = createTableCellFlowState({
-    blocks: cell.blocks,
-    gaps: cellMeasure.gaps,
-  });
   let floatingTextBoxesLayer: HTMLElement | undefined;
-  for (let i = 0; i < cell.blocks.length; i++) {
-    const block = cell.blocks[i];
-    const measure = cellMeasure.blocks[i];
+  const wrap =
+    contentWidthOverride === undefined
+      ? ({ kind: "measured", width: contentWidth } as const)
+      : ({ kind: "turned", width: contentWidth } as const);
+  const flowHeight = walkTableCellFlow(
+    {
+      blocks: cell.blocks,
+      measures: cellMeasure.blocks,
+      gaps: cellMeasure.gaps,
+      wrap,
+      floatingZones,
+    },
+    (step) => {
+      if (step.kind === "missing") {
+        return;
+      }
+      const { index: i, block, measure, placement, floatAnchorTop } = step;
 
-    if (block?.kind === "paragraph" && measure?.kind === "paragraph") {
-      const paragraphBlock = block as ParagraphBlock;
-      let paragraphMeasure = measure as ParagraphMeasure;
+      if (block.kind === "paragraph" && measure.kind === "paragraph") {
+        const paragraphBlock = block;
+        const paragraphMeasure = measure;
 
-      // Re-measure when wrapping width changes or floating exclusions apply.
-      if (floatingZones.length > 0 || contentWidthOverride !== undefined) {
-        paragraphMeasure = reflowTableCellParagraph(flowState, {
-          block: paragraphBlock,
-          measure: paragraphMeasure,
+        // Create synthetic fragment for the paragraph
+        const syntheticFragment: ParagraphFragment = {
+          kind: "paragraph",
+          blockId: paragraphBlock.id,
+          x: 0,
+          y: 0,
           width: contentWidth,
-          floatingZones,
-        });
-      }
-      const placement = placeTableCellBlock(
-        flowState,
-        paragraphBlock,
-        paragraphMeasure,
-      );
+          height: placement.contentHeight,
+          fromLine: 0,
+          toLine: paragraphMeasure.lines.length,
+          ...(paragraphBlock.pmStart !== undefined
+            ? { pmStart: paragraphBlock.pmStart }
+            : {}),
+          ...(paragraphBlock.pmEnd !== undefined
+            ? { pmEnd: paragraphBlock.pmEnd }
+            : {}),
+        };
 
-      // Create synthetic fragment for the paragraph
-      const syntheticFragment: ParagraphFragment = {
-        kind: "paragraph",
-        blockId: paragraphBlock.id,
-        x: 0,
-        y: 0,
-        width: contentWidth,
-        height: placement.contentHeight,
-        fromLine: 0,
-        toLine: paragraphMeasure.lines.length,
-        ...(paragraphBlock.pmStart !== undefined
-          ? { pmStart: paragraphBlock.pmStart }
-          : {}),
-        ...(paragraphBlock.pmEnd !== undefined
-          ? { pmEnd: paragraphBlock.pmEnd }
-          : {}),
-      };
-
-      // Consecutive paragraphs sharing border definitions and box edges form
-      // one frame with an interior `w:between` rule (ECMA-376 §17.3.1.7,
-      // §17.3.1.24).
-      const previousBlock = cell.blocks[i - 1];
-      const nextBlock = cell.blocks[i + 1];
-      const prevParagraph =
-        previousBlock?.kind === "paragraph"
-          ? { block: previousBlock, gapPx: placement.leadingSpacing }
-          : undefined;
-      const nextParagraph =
-        nextBlock?.kind === "paragraph" ? { block: nextBlock } : undefined;
-      const inlinePictureSizing =
-        cell.textDirection === "btLr"
-          ? ("textColumnFit" as const)
-          : ("authoredExtent" as const);
-      const cellContext = {
-        ...context,
-        insideTableCell: true as const,
-        inlinePictureOriginX: 0,
-        inlinePictureViewport:
+        // Consecutive paragraphs sharing border definitions and box edges form
+        // one frame with an interior `w:between` rule (ECMA-376 §17.3.1.7,
+        // §17.3.1.24).
+        const previousBlock = cell.blocks[i - 1];
+        const nextBlock = cell.blocks[i + 1];
+        const prevParagraph =
+          previousBlock?.kind === "paragraph"
+            ? { block: previousBlock, gapPx: placement.leadingSpacing }
+            : undefined;
+        const nextParagraph =
+          nextBlock?.kind === "paragraph" ? { block: nextBlock } : undefined;
+        const inlinePictureSizing =
           cell.textDirection === "btLr"
-            ? { left: 0, right: contentWidth }
-            : {
-                left: -cellPadding.left,
-                right: contentWidth + cellPadding.right,
-              },
-        inlinePictureSizing,
-      };
-      const fragEl = renderParagraphFragment(
-        syntheticFragment,
-        paragraphBlock,
-        paragraphMeasure,
-        cellContext,
-        {
-          document: doc,
-          leadingSpacingIncludedInFragment: true,
-          ...(prevParagraph !== undefined ? { prevParagraph } : {}),
-          ...(nextParagraph !== undefined ? { nextParagraph } : {}),
-        },
-      );
+            ? ("textColumnFit" as const)
+            : ("authoredExtent" as const);
+        const cellContext = {
+          ...context,
+          insideTableCell: true as const,
+          inlinePictureOriginX: 0,
+          inlinePictureViewport:
+            cell.textDirection === "btLr"
+              ? { left: 0, right: contentWidth }
+              : {
+                  left: -cellPadding.left,
+                  right: contentWidth + cellPadding.right,
+                },
+          inlinePictureSizing,
+        };
+        const fragEl = renderParagraphFragment(
+          syntheticFragment,
+          paragraphBlock,
+          paragraphMeasure,
+          cellContext,
+          {
+            document: doc,
+            leadingSpacingIncludedInFragment: true,
+            ...(prevParagraph !== undefined ? { prevParagraph } : {}),
+            ...(nextParagraph !== undefined ? { nextParagraph } : {}),
+          },
+        );
 
-      fragEl.style.position = "relative";
-      fragEl.style.boxSizing = "border-box";
-      fragEl.style.height = `${placement.leadingSpacing + placement.contentHeight}px`;
-      if (placement.leadingSpacing > 0) {
-        fragEl.style.paddingTop = `${placement.leadingSpacing}px`;
-      }
-      contentEl.append(fragEl);
-    } else if (block?.kind === "table" && measure?.kind === "table") {
-      // Nested table - render in normal document flow.
-      // Avoid cumulative marginTop offsets here: cell content already flows vertically,
-      // and compounding offsets can produce enormous heights on deeply nested tables.
-      const tableBlock = block as TableBlock;
-      const tableMeasure = measure as TableMeasure;
-      const placement = placeTableCellBlock(
-        flowState,
-        tableBlock,
-        tableMeasure,
-      );
-      const placedTable = nestedTableMeasure({
-        block: tableBlock,
-        measure: tableMeasure,
-        opening: nested.get(tableBlock.id),
-      });
-      if (
-        isOutsideBand(
-          visibleBand,
-          placement.top,
-          placement.contentTop + placedTable.totalHeight,
-        )
-      ) {
-        const unbuilt = doc.createElement("div");
-        unbuilt.style.height = `${placement.leadingSpacing + placement.contentHeight}px`;
-        contentEl.append(unbuilt);
-        continue;
-      }
-
-      const nestedTableEl = renderNestedTable(
-        tableBlock,
-        placedTable,
-        context,
-        doc,
-        contentWidth,
-        visibleBand && bandFromOrigin(visibleBand, placement.contentTop),
-      );
-      nestedTableEl.style.position = "relative";
-      // What the opening grew the table by, the cell flow keeps after it as
-      // the next block's leading space; its rows paint past this height, over
-      // that space, which a shaded paragraph's padding would otherwise cover.
-      nestedTableEl.style.height = `${placement.contentHeight}px`;
-      if (placedTable.totalHeight > placement.contentHeight) {
-        nestedTableEl.style.zIndex = "1";
-      }
-      if (placement.leadingSpacing > 0) {
-        const spacer = doc.createElement("div");
-        spacer.style.height = `${placement.leadingSpacing}px`;
-        contentEl.append(spacer);
-      }
-      contentEl.append(nestedTableEl);
-    } else if (block?.kind === "textBox" && measure?.kind === "textBox") {
-      const textBoxBlock = block as TextBoxBlock;
-      const textBoxMeasure = measure as TextBoxMeasure;
-      const syntheticFragment: TextBoxFragment = {
-        kind: "textBox",
-        blockId: textBoxBlock.id,
-        x: 0,
-        y: 0,
-        width: textBoxMeasure.width,
-        height: textBoxMeasure.height,
-        ...(textBoxBlock.pmStart !== undefined
-          ? { pmStart: textBoxBlock.pmStart }
-          : {}),
-        ...(textBoxBlock.pmEnd !== undefined
-          ? { pmEnd: textBoxBlock.pmEnd }
-          : {}),
-      };
-      const textBoxEl = renderTextBoxFragment(
-        syntheticFragment,
-        textBoxBlock,
-        textBoxMeasure,
-        { ...context, insideTableCell: true },
-        { document: doc, renderTable: renderNestedTable },
-      );
-
-      if (isFloatingTextBoxBlock(textBoxBlock)) {
-        floatingTextBoxesLayer ??= createCellFloatingTextBoxesLayer(doc);
-        const origin = tableCellFloatingTextBoxOrigin({
-          block: textBoxBlock,
-          anchorTop: flowState.floatAnchorTop,
-          contentWidth,
+        fragEl.style.position = "relative";
+        fragEl.style.boxSizing = "border-box";
+        fragEl.style.height = `${placement.leadingSpacing + placement.contentHeight}px`;
+        if (placement.leadingSpacing > 0) {
+          fragEl.style.paddingTop = `${placement.leadingSpacing}px`;
+        }
+        contentEl.append(fragEl);
+      } else if (block.kind === "table" && measure.kind === "table") {
+        // Nested table - render in normal document flow.
+        // Avoid cumulative marginTop offsets here: cell content already flows vertically,
+        // and compounding offsets can produce enormous heights on deeply nested tables.
+        const placedTable = nestedTableMeasure({
+          block,
+          measure,
+          opening: nested.get(block.id),
         });
-        textBoxEl.style.left = `${origin.x}px`;
-        textBoxEl.style.top = `${origin.y}px`;
-        textBoxEl.style.pointerEvents = "auto";
-        floatingTextBoxesLayer.append(textBoxEl);
-        placeTableCellBlock(flowState, textBoxBlock, textBoxMeasure);
-        continue;
-      }
+        if (
+          isOutsideBand(
+            visibleBand,
+            placement.top,
+            placement.contentTop + placedTable.totalHeight,
+          )
+        ) {
+          const unbuilt = doc.createElement("div");
+          unbuilt.style.height = `${placement.leadingSpacing + placement.contentHeight}px`;
+          contentEl.append(unbuilt);
+          return;
+        }
 
-      const placement = placeTableCellBlock(
-        flowState,
-        textBoxBlock,
-        textBoxMeasure,
-      );
-      if (placement.leadingSpacing > 0) {
-        const spacer = doc.createElement("div");
-        spacer.style.height = `${placement.leadingSpacing}px`;
-        contentEl.append(spacer);
+        const nestedTableEl = renderNestedTable(
+          block,
+          placedTable,
+          context,
+          doc,
+          contentWidth,
+          visibleBand && bandFromOrigin(visibleBand, placement.contentTop),
+        );
+        nestedTableEl.style.position = "relative";
+        // What the opening grew the table by, the cell flow keeps after it as
+        // the next block's leading space; its rows paint past this height, over
+        // that space, which a shaded paragraph's padding would otherwise cover.
+        nestedTableEl.style.height = `${placement.contentHeight}px`;
+        if (placedTable.totalHeight > placement.contentHeight) {
+          nestedTableEl.style.zIndex = "1";
+        }
+        if (placement.leadingSpacing > 0) {
+          const spacer = doc.createElement("div");
+          spacer.style.height = `${placement.leadingSpacing}px`;
+          contentEl.append(spacer);
+        }
+        contentEl.append(nestedTableEl);
+      } else if (block.kind === "textBox" && measure.kind === "textBox") {
+        const textBoxBlock = block;
+        const textBoxMeasure = measure;
+        const syntheticFragment: TextBoxFragment = {
+          kind: "textBox",
+          blockId: textBoxBlock.id,
+          x: 0,
+          y: 0,
+          width: textBoxMeasure.width,
+          height: textBoxMeasure.height,
+          ...(textBoxBlock.pmStart !== undefined
+            ? { pmStart: textBoxBlock.pmStart }
+            : {}),
+          ...(textBoxBlock.pmEnd !== undefined
+            ? { pmEnd: textBoxBlock.pmEnd }
+            : {}),
+        };
+        const textBoxEl = renderTextBoxFragment(
+          syntheticFragment,
+          textBoxBlock,
+          textBoxMeasure,
+          { ...context, insideTableCell: true },
+          { document: doc, renderTable: renderNestedTable },
+        );
+
+        if (isFloatingTextBoxBlock(textBoxBlock)) {
+          floatingTextBoxesLayer ??= createCellFloatingTextBoxesLayer(doc);
+          const origin = tableCellFloatingTextBoxOrigin({
+            block: textBoxBlock,
+            anchorTop: floatAnchorTop,
+            contentWidth,
+          });
+          textBoxEl.style.left = `${origin.x}px`;
+          textBoxEl.style.top = `${origin.y}px`;
+          textBoxEl.style.pointerEvents = "auto";
+          floatingTextBoxesLayer.append(textBoxEl);
+          return;
+        }
+
+        if (placement.leadingSpacing > 0) {
+          const spacer = doc.createElement("div");
+          spacer.style.height = `${placement.leadingSpacing}px`;
+          contentEl.append(spacer);
+        }
+        textBoxEl.style.position = "relative";
+        textBoxEl.style.left = "0";
+        textBoxEl.style.top = "0";
+        contentEl.append(textBoxEl);
       }
-      textBoxEl.style.position = "relative";
-      textBoxEl.style.left = "0";
-      textBoxEl.style.top = "0";
-      contentEl.append(textBoxEl);
-    }
-  }
-  contentEl.style.height = `${finishTableCellFlow(flowState)}px`;
+    },
+  );
+  contentEl.style.height = `${flowHeight}px`;
 
   if (floatingTextBoxesLayer) {
     floatingLayers.push(floatingTextBoxesLayer);

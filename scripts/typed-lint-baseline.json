@@ -528,9 +528,6 @@
     "typescript(strict-boolean-expressions) efdc0123c1b3ea43": 1,
     "typescript(strict-boolean-expressions) fbc9b488321c56aa": 1
   },
-  "packages/core/src/display-list/build/tablePrimitives.ts": {
-    "typescript(strict-boolean-expressions) 5959c28f7df3930a": 1
-  },
   "packages/core/src/display-list/build/vectorPicture.ts": {
     "typescript(no-misused-spread) 01fbccb3ca42d0b7": 1,
     "typescript(no-unsafe-return) 3aa106654e1297e8": 1
@@ -1004,7 +1001,7 @@
   },
   "packages/core/src/layout-bridge/engine/selectionRects.ts": {
     "typescript(no-unnecessary-condition) 246a552bd00f8b36": 1,
-    "typescript(no-unnecessary-condition) 4df5092ef9b6c491": 8,
+    "typescript(no-unnecessary-condition) 4df5092ef9b6c491": 6,
     "typescript(no-unnecessary-type-assertion) 07acb03a8dbe9de7": 2,
     "typescript(no-unnecessary-type-assertion) 0f7ca10cec5c4eaa": 2,
     "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 2
@@ -1194,12 +1191,6 @@
     "typescript(strict-boolean-expressions) f54b7cfd19c9f0c0": 1
   },
   "packages/core/src/layout-painter/renderTable.ts": {
-    "typescript(no-unnecessary-type-assertion) 081fb3a88a78e80d": 1,
-    "typescript(no-unnecessary-type-assertion) 278ef7ca1e0fd17a": 1,
-    "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 1,
-    "typescript(no-unnecessary-type-assertion) 781e79b2b1ca1ddb": 1,
-    "typescript(no-unnecessary-type-assertion) c24d2ff8f9c0fa6d": 1,
-    "typescript(no-unnecessary-type-assertion) d3949fb517605253": 1,
     "typescript(strict-boolean-expressions) 9afdf120dcbed0b2": 1
   },
   "packages/core/src/layout-painter/renderTextBox.ts": {
