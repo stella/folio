@@ -80,3 +80,76 @@ test(
   },
   subprocessTestTimeout(),
 );
+
+test(
+  "wildcard exports retain nested and type-only modules with stable ESM imports",
+  async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "folio-mirror-"));
+    try {
+      await mkdir(path.join(root, "src/nested"), { recursive: true });
+      await writeFile(
+        path.join(root, "package.json"),
+        JSON.stringify({
+          type: "module",
+          sideEffects: false,
+          exports: { ".": "./src/index.ts", "./*": "./src/*.ts" },
+        }),
+      );
+      await writeFile(
+        path.join(root, "tsconfig.json"),
+        JSON.stringify({ compilerOptions: { module: "Preserve", types: [] } }),
+      );
+      await writeFile(
+        path.join(root, "src/index.ts"),
+        `
+      import { z } from "./z";
+      import { a } from "./nested/a";
+      export const result: [typeof z, typeof a] = [z, a];
+    `,
+      );
+      await writeFile(path.join(root, "src/z.ts"), "export const z = 1;");
+      await writeFile(
+        path.join(root, "src/nested/a.ts"),
+        "export const a = 2;",
+      );
+      await writeFile(
+        path.join(root, "src/types.ts"),
+        "export type Name = string;",
+      );
+      await writeFile(
+        path.join(root, "src/a.test.ts"),
+        "export const test = true;",
+      );
+      const result = expectExited(
+        runChild(
+          [
+            process.execPath,
+            path.join(import.meta.dir, "build-esm.ts"),
+            "browser",
+          ],
+          { cwd: root },
+        ),
+      );
+      expect(result.exitCode, result.stderr).toBe(0);
+      const dist = path.join(root, "dist");
+      expect((await readdir(dist, { recursive: true })).toSorted()).toEqual([
+        "index.d.ts",
+        "index.js",
+        "nested",
+        "nested/a.d.ts",
+        "nested/a.js",
+        "types.d.ts",
+        "types.js",
+        "z.d.ts",
+        "z.js",
+      ]);
+      for (const file of ["index.js", "index.d.ts"]) {
+        const code = await readFile(path.join(dist, file), "utf8");
+        expect(code).toMatch(/\.\/nested\/a\.js.*\.\/z\.js/su);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  subprocessTestTimeout(),
+);

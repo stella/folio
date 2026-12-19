@@ -6,6 +6,7 @@ import path from "node:path";
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const ESM_BUILD_INPUTS = new Set([
   "scripts/build-esm.ts",
+  "scripts/lib/stable-relative-import-order.ts",
   "scripts/lib/oxc-ast.ts",
 ]);
 const API_CONTROL_PATHS = new Set([
