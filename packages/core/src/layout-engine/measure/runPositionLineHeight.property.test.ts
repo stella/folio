@@ -114,3 +114,42 @@ test(
   },
   propertyTestTimeout(15_000),
 );
+
+test(
+  "fractional leading leaves the positioned text box unchanged",
+  async () => {
+    await assertProperty(
+      fc.property(
+        runCase,
+        fc.integer({ min: 241, max: 720 }),
+        ({ markerSize, bodySize, shiftPt }, units) => {
+          withFakeTextMeasure(() => {
+            const measure = (line: number) =>
+              measureParagraph(
+                block(markerSize, bodySize, shiftPt * PT_TO_PX, {
+                  line,
+                  lineRule: "auto",
+                  lineUnit: "multiplier",
+                }),
+                600,
+                { fieldValues: NO_FIELD_VALUES },
+              ).lines[0]!;
+            const single = measure(1);
+            const expanded = measure(units / 240);
+            expect(expanded.lineHeight).toBeGreaterThan(single.lineHeight);
+            expect(expanded.textHeight).toBeCloseTo(single.lineHeight, 6);
+            expect(measuredLineBaseline(expanded)).toBeCloseTo(
+              measuredLineBaseline(single),
+              6,
+            );
+          });
+        },
+      ),
+      {
+        numRuns: 200,
+        id: "automatic leading preserves the positioned text box",
+      },
+    );
+  },
+  propertyTestTimeout(15_000),
+);

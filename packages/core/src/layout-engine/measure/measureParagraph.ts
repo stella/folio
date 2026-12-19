@@ -715,24 +715,18 @@ function measureParagraphLines(
         characterFillBand: { topPx: 0, heightPx: placed.lineHeight },
       };
 
-    // With one-and-a-half and double spacing, text keeps its single-line
-    // baseline. Reserve the rest below it without changing line advances.
+    // Automatic leading follows the text box at every multiplier. Keep
+    // raised/lowered run overhang in the box and grid snapping in the advance.
     if (
       (consumedText || line.hasFieldText) &&
       !shiftedImages &&
       inlineObjectHeight === 0 &&
-      placed.lineHeight === finalTypography.lineHeight &&
-      spacing?.lineUnit === "multiplier" &&
-      spacing.lineRule !== "atLeast" &&
-      (spacing.line === 1.5 || spacing.line === 2)
+      placed.lineHeight === finalTypography.lineHeight
     ) {
-      return {
-        ...placed,
-        // Preserve the overhang added for raised or lowered text.
-        textHeight:
-          placed.lineHeight -
-          automaticExtraLineSpacing({ fontSize, spacing, metrics }),
-      };
+      const leading = automaticExtraLineSpacing({ fontSize, spacing, metrics });
+      if (leading > 0) {
+        return { ...placed, textHeight: placed.lineHeight - leading };
+      }
     }
 
     // The picture and the text descent are the natural content at the
