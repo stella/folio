@@ -26,11 +26,13 @@ import {
   buildTableRowBreakInfo,
   cellBandFromLines,
   getRowContinuationSkip,
+  openingBandBreakInfo,
   perCellRowCut,
   snapOversizedRowBreak,
   snapRowBreak,
   tableBandHeight,
   tableBandRows,
+  type TableGeometrySource,
   tableGeometrySource,
 } from "./tableRowBreak";
 import type {
@@ -39,6 +41,7 @@ import type {
   TableBlock,
   TableCell,
   TableFragment,
+  TableFragmentOpening,
   TableMeasure,
   TableRowAbove,
 } from "./types";
@@ -190,6 +193,36 @@ export function layoutTable({
     lastHeaderRow < 0
       ? { kind: "opensFragment" }
       : { kind: "row", rowIndex: lastHeaderRow };
+  const rowAboveOpening = (repeatsHeaders: boolean): TableRowAbove =>
+    repeatsHeaders ? repeatedHeaderRowAbove : { kind: "opensFragment" };
+  // A continuation's opening under `rowAbove`. The table's first row opens
+  // the table itself, as measured.
+  const openingOf = (
+    rowIndex: number,
+    rowAbove: TableRowAbove,
+  ): TableFragmentOpening | undefined =>
+    rowIndex === 0
+      ? undefined
+      : tableFragmentOpening({
+          block,
+          measure,
+          grid: geometrySource.grid,
+          rowIndex,
+          rowAbove,
+        });
+  // The band's height where `opening` places it.
+  const openedBandHeight = (
+    rowIndex: number,
+    opening: TableFragmentOpening | undefined,
+  ): number =>
+    (opening?.rows ?? []).reduce(
+      (height, row) => height + row.height - (rows[row.rowIndex]?.height ?? 0),
+      bandHeight(rowIndex),
+    );
+  const bandBreakInfo = (opening: TableFragmentOpening | undefined) =>
+    opening === undefined
+      ? breakInfo
+      : openingBandBreakInfo(block, measure, opening);
 
   const opening = paginator.getCurrentState();
   if (
@@ -285,13 +318,19 @@ export function layoutTable({
     availableHeight: number,
   ): boolean => {
     const sourceRow = block.rows[rowIndex];
-    const height = bandHeight(rowIndex);
+    const alone = openedBandHeight(
+      rowIndex,
+      openingOf(rowIndex, rowAboveOpening(false)),
+    );
+    const underHeaders =
+      headerRowsHeight +
+      openedBandHeight(rowIndex, openingOf(rowIndex, rowAboveOpening(true)));
     return (
       sourceRow !== undefined &&
       bandEnd(rowIndex) === rowIndex + 1 &&
       (sourceRow.cantSplit === true || sourceRow.heightRule === "exact") &&
-      height <= availableHeight &&
-      height + headerRowsHeight > availableHeight
+      alone <= availableHeight &&
+      underHeaders > availableHeight
     );
   };
 
@@ -315,6 +354,18 @@ export function layoutTable({
   ): boolean =>
     canRepeatHeaders(rowIndex, state) &&
     !(consumed === 0 && hasAdjacentPriorTableRows(rowIndex, state));
+  // The band's height opening a placement in `state`.
+  const currentOpenedBandHeight = (
+    rowIndex: number,
+    state = paginator.getCurrentState(),
+  ): number =>
+    openedBandHeight(
+      rowIndex,
+      openingOf(
+        rowIndex,
+        rowAboveOpening(shouldRepeatHeaderRows(rowIndex, 0, state)),
+      ),
+    );
 
   // True when nothing of this column precedes the row except, possibly, this
   // table's own leading header rows placed at the column top. Moving on from
@@ -366,11 +417,14 @@ export function layoutTable({
     ) {
       return false;
     }
-    const freshHeaderOverhead = canRepeatHeaders(rowIndex, state)
-      ? headerRowsHeight
-      : 0;
-    const height = bandHeight(rowIndex);
-    const requiredHeight = height + freshHeaderOverhead;
+    const freshRepeats = canRepeatHeaders(rowIndex, state);
+    const freshHeaderOverhead = freshRepeats ? headerRowsHeight : 0;
+    const height = currentOpenedBandHeight(rowIndex, state);
+    const requiredHeight =
+      openedBandHeight(
+        rowIndex,
+        openingOf(rowIndex, rowAboveOpening(freshRepeats)),
+      ) + freshHeaderOverhead;
     const oversized = requiredHeight > getCurrentRowCapacity(state);
     // Inside a band, a `w:cantSplit` row is kept whole by the band's offsets.
     if (!multiRow && sourceRow.cantSplit) {
@@ -405,11 +459,12 @@ export function layoutTable({
   };
 
   const bandCellBands = (
+    source: TableGeometrySource,
     rowIndex: number,
     band: { shownThrough: number; cut: number },
   ) =>
-    bandCellLineBands(geometrySource, rowIndex, bandEnd(rowIndex)).map(
-      (cells) => cells.map((lines) => cellBandFromLines(lines, band)),
+    bandCellLineBands(source, rowIndex, bandEnd(rowIndex)).map((cells) =>
+      cells.map((lines) => cellBandFromLines(lines, band)),
     );
 
   while (currentRowIndex < rows.length) {
@@ -450,7 +505,7 @@ export function layoutTable({
         currentRowIndex,
         bandEnd(currentRowIndex),
       ) &&
-      bandHeight(currentRowIndex) > rowAvailableHeight
+      currentOpenedBandHeight(currentRowIndex, rowState) > rowAvailableHeight
     ) {
       paginator.forcePageBreak();
       continue;
@@ -462,24 +517,51 @@ export function layoutTable({
     if (canSplitRow(currentRowIndex)) {
       const bandStart = currentRowIndex;
       const splitEnd = bandEnd(bandStart);
-      const splitHeight = bandHeight(bandStart);
-      const bandRows = tableBandRows(block, breakInfo, bandStart);
+      // The band as the slice opening it places it: a continuation sizes and
+      // edges its opening rows for that page (`tableFragmentOpening`). Every
+      // slice of the band cuts in this geometry, so each carries the opening.
+      const bandLayoutOf = (state: PageState) => {
+        const bandOpening = openingOf(
+          bandStart,
+          rowAboveOpening(shouldRepeatHeaderRows(bandStart, 0, state)),
+        );
+        const info = bandBreakInfo(bandOpening);
+        const bandRows = tableBandRows(block, info, bandStart);
+        return {
+          opening: bandOpening,
+          info,
+          source:
+            bandOpening === undefined
+              ? geometrySource
+              : tableGeometrySource(block, measure, bandOpening),
+          height: tableBandHeight(info, bandStart),
+          rows: bandRows,
+          authoredBreaks: bandRows
+            .filter(({ row, top }) => top > 0 && row.breakBefore === "page")
+            .map(({ top }) => top),
+          renderedBreakHints: tableRowsHaveTrackedChanges(
+            block,
+            bandStart,
+            splitEnd,
+          )
+            ? []
+            : (info.renderedBreakHints[bandStart] ?? []),
+        };
+      };
+      let band = bandLayoutOf(paginator.getCurrentState());
       // The inner row with `rule` that `offset` falls strictly inside.
       const innerRowAt = (
         offset: number,
         rule: (row: TableBlock["rows"][number]) => boolean,
       ) =>
-        bandRows.length > 1
-          ? bandRows.find(
+        band.rows.length > 1
+          ? band.rows.find(
               ({ row, top, bottom }) =>
                 rule(row) &&
                 top < offset - BREAK_OFFSET_EPSILON &&
                 offset < bottom - BREAK_OFFSET_EPSILON,
             )
           : undefined;
-      const authoredBreaks = bandRows
-        .filter(({ row, top }) => top > 0 && row.breakBefore === "page")
-        .map(({ top }) => top);
       let consumed = 0;
       // Lines ending at or above this were shown by an earlier fragment.
       let shownThrough = 0;
@@ -489,7 +571,7 @@ export function layoutTable({
       const rowNotesFrom = (from: number, to: number, onPage: Set<number>) => {
         const ids: number[] = [];
         let height = 0;
-        bandRows.forEach(({ top }, index) => {
+        band.rows.forEach(({ top }, index) => {
           if (
             top < from - BREAK_OFFSET_EPSILON ||
             top >= to - BREAK_OFFSET_EPSILON
@@ -505,18 +587,11 @@ export function layoutTable({
         });
         return { ids, height };
       };
-      const renderedBreakHints = tableRowsHaveTrackedChanges(
-        block,
-        currentRowIndex,
-        splitEnd,
-      )
-        ? []
-        : (breakInfo.renderedBreakHints[currentRowIndex] ?? []);
       let renderedBreakHintIndex = 0;
       const discardPassedRenderedBreakHints = (): void => {
         while (
-          (renderedBreakHints[renderedBreakHintIndex]?.offset ?? Infinity) <=
-          consumed
+          (band.renderedBreakHints[renderedBreakHintIndex]?.offset ??
+            Infinity) <= consumed
         ) {
           renderedBreakHintIndex += 1;
         }
@@ -527,13 +602,16 @@ export function layoutTable({
         discardPassedRenderedBreakHints();
         if (
           paginator.getCurrentState().page.number > previousPageNumber &&
-          renderedBreakHintIndex < renderedBreakHints.length
+          renderedBreakHintIndex < band.renderedBreakHints.length
         ) {
           renderedBreakHintIndex += 1;
         }
       };
-      while (consumed < splitHeight) {
+      while (consumed < band.height) {
         const sliceState = paginator.getCurrentState();
+        if (consumed === 0) {
+          band = bandLayoutOf(sliceState);
+        }
         const repeatHeaderRows = shouldRepeatHeaderRows(
           currentRowIndex,
           consumed,
@@ -569,7 +647,7 @@ export function layoutTable({
             ? regionAvail
             : regionAvail - noteGrowth;
         let slice = snapRowBreak(
-          breakInfo,
+          band.info,
           currentRowIndex,
           consumed,
           sliceAvail,
@@ -579,7 +657,7 @@ export function layoutTable({
         // Where the band resumes when an exact-height row's box is clipped.
         let clippedThrough: number | undefined;
         const cellCutFrom = {
-          cellLines: bandCellLines(bandStart),
+          cellLines: bandCellLineBands(band.source, bandStart, splitEnd).flat(),
           bandTop: consumed,
           shownThrough: Math.max(shownThrough, consumed),
         };
@@ -596,7 +674,7 @@ export function layoutTable({
             ),
           )
         ) {
-          slice = Math.min(sliceAvail, splitHeight - consumed);
+          slice = Math.min(sliceAvail, band.height - consumed);
         }
         if (slice <= 0) {
           if (!isFreshPage) {
@@ -611,7 +689,7 @@ export function layoutTable({
           // taller than it, so it breaks between its lines. If a single line
           // still exceeds the page, place it anyway so the loop makes progress.
           slice = snapOversizedRowBreak(
-            breakInfo,
+            band.info,
             currentRowIndex,
             consumed,
             sliceAvail,
@@ -644,10 +722,10 @@ export function layoutTable({
           }
           if (slice <= 0) {
             const from = consumed;
-            const next = breakInfo.oversizedBreakOffsets[currentRowIndex]?.find(
+            const next = band.info.oversizedBreakOffsets[currentRowIndex]?.find(
               (o) => o > from,
             );
-            slice = (next ?? splitHeight) - consumed;
+            slice = (next ?? band.height) - consumed;
             // An exact-height row (§17.4.81) keeps its fixed box: the page
             // clips it and the band resumes below it. Otherwise no boundary
             // every cell shares fits on a page, so each cell breaks at its own
@@ -675,7 +753,7 @@ export function layoutTable({
         // there; lines crossing it wait for the next page.
         const resumedFrom =
           Math.max(consumed, shownThrough) + BREAK_OFFSET_EPSILON;
-        const authoredBreak = authoredBreaks.find(
+        const authoredBreak = band.authoredBreaks.find(
           (offset) => offset > resumedFrom,
         );
         if (
@@ -685,14 +763,15 @@ export function layoutTable({
           slice = authoredBreak - consumed;
           clippedThrough = undefined;
           const breakAt = authoredBreak;
-          perCellCut = breakInfo.breakOffsets[bandStart]?.some(
+          perCellCut = band.info.breakOffsets[bandStart]?.some(
             (offset) => Math.abs(offset - breakAt) <= BREAK_OFFSET_EPSILON,
           )
             ? null
             : perCellRowCut({ ...cellCutFrom, maxSlice: breakAt - consumed });
         }
         discardPassedRenderedBreakHints();
-        const renderedBreakHint = renderedBreakHints[renderedBreakHintIndex];
+        const renderedBreakHint =
+          band.renderedBreakHints[renderedBreakHintIndex];
         if (
           !perCellCut &&
           renderedBreakHint &&
@@ -709,23 +788,23 @@ export function layoutTable({
         // fractional-pixel tail and force a blank continuation page.
         const endOffset = consumed + slice;
         const sliceBottom =
-          Math.abs(splitHeight - endOffset) <= BREAK_OFFSET_EPSILON
-            ? splitHeight
+          Math.abs(band.height - endOffset) <= BREAK_OFFSET_EPSILON
+            ? band.height
             : endOffset;
         const continuationSkip =
-          sliceBottom < splitHeight
-            ? getRowContinuationSkip(breakInfo, currentRowIndex, sliceBottom)
+          sliceBottom < band.height
+            ? getRowContinuationSkip(band.info, currentRowIndex, sliceBottom)
             : 0;
         const nextConsumed =
           clippedThrough ??
           (perCellCut
             ? perCellCut.nextTop
-            : Math.min(splitHeight, sliceBottom + continuationSkip));
+            : Math.min(band.height, sliceBottom + continuationSkip));
         const forcePageAfter =
           forceRenderedPageBreak ||
           (authoredBreak !== undefined &&
             sliceBottom >= authoredBreak - BREAK_OFFSET_EPSILON);
-        const reachesRowEnd = nextConsumed >= splitHeight;
+        const reachesRowEnd = nextConsumed >= band.height;
         const moreAfter = !reachesRowEnd || splitEnd < rows.length;
         const fragmentHeight = headerOverhead + slice;
         const sliceFragment: TableFragment = {
@@ -748,13 +827,13 @@ export function layoutTable({
           ...(moreAfter ? { continuesOnNext: true } : {}),
           ...(repeatHeaderRows ? { headerRowCount } : {}),
           ...(consumed > 0 ? { topClip: consumed } : {}),
-          ...(sliceBottom >= splitHeight ? {} : { bottomClip: sliceBottom }),
+          ...(sliceBottom >= band.height ? {} : { bottomClip: sliceBottom }),
           ...(perCellCut || shownThrough > consumed
             ? {
                 cellLineBand: {
                   shownThrough,
                   cut: sliceBottom,
-                  rows: bandCellBands(currentRowIndex, {
+                  rows: bandCellBands(band.source, currentRowIndex, {
                     shownThrough,
                     cut: sliceBottom,
                   }),
@@ -762,6 +841,7 @@ export function layoutTable({
               }
             : {}),
           ...(block.sdtGroups ? { sdtGroups: block.sdtGroups } : {}),
+          ...(band.opening ? { opening: band.opening } : {}),
         };
         const sliceNotes = rowNotesFrom(notedThrough, sliceBottom, pageNotes);
         if (sliceNotes.height > 0) {
@@ -781,7 +861,7 @@ export function layoutTable({
         });
         consumed = nextConsumed;
         shownThrough = perCellCut ? perCellCut.cut : consumed;
-        if (consumed < splitHeight) {
+        if (consumed < band.height) {
           if (forcePageAfter) {
             paginator.forcePageBreak();
           } else {
@@ -840,17 +920,10 @@ export function layoutTable({
       rowIndex: currentRowIndex,
     });
 
-    const openingRow = isFirstFragment
-      ? undefined
-      : tableFragmentOpening({
-          block,
-          measure,
-          grid: geometrySource.grid,
-          rowIndex: currentRowIndex,
-          rowAbove: repeatHeaderRowsForNormalFragment
-            ? repeatedHeaderRowAbove
-            : { kind: "opensFragment" },
-        });
+    const openingRow = openingOf(
+      currentRowIndex,
+      rowAboveOpening(repeatHeaderRowsForNormalFragment),
+    );
 
     for (let j = currentRowIndex; j < rows.length; j = bandEnd(j)) {
       if (
@@ -868,9 +941,7 @@ export function layoutTable({
       }
       const bandRowCount = bandEnd(j) - j;
       const rowHeight =
-        j === openingRow?.rowIndex
-          ? bandHeight(j) - (rows[j]?.height ?? 0) + openingRow.height
-          : bandHeight(j);
+        j === currentRowIndex ? openedBandHeight(j, openingRow) : bandHeight(j);
       const currentRowFootnoteIds = bandFootnoteIds(j);
       const fragmentFootnoteCountBeforeRow = fragmentFootnoteIds.length;
       let rowFootnoteHeight = 0;
@@ -986,14 +1057,25 @@ export function layoutTable({
           paginator.getAvailableHeight() -
           nextHeaderOverhead -
           nextState.trailingSpacing;
-        if (snapRowBreak(breakInfo, currentRowIndex, 0, nextSliceAvail) > 0) {
+        const nextOpening = openingOf(
+          currentRowIndex,
+          rowAboveOpening(nextHeaderOverhead > 0),
+        );
+        if (
+          snapRowBreak(
+            bandBreakInfo(nextOpening),
+            currentRowIndex,
+            0,
+            nextSliceAvail,
+          ) > 0
+        ) {
           continue;
         }
       }
       // Need space for at least one content row plus repeated header rows
       const nextState = paginator.getCurrentState();
       const nextRowHeight =
-        bandHeight(currentRowIndex) +
+        currentOpenedBandHeight(currentRowIndex, nextState) +
         (shouldRepeatHeaderRows(currentRowIndex, 0, nextState)
           ? headerRowsHeight
           : 0);

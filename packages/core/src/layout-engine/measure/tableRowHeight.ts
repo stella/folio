@@ -24,9 +24,7 @@ import {
   getTableCellBorderInsets,
   type TableCellBorderInsets,
   type TableCellGrid,
-  tableRowAboveInFlow,
 } from "./tableCellGrid";
-import { tableRowsHeight } from "./tableFragmentRows";
 
 type TableRowBaseHeightOptions = {
   readonly row: TableRow | undefined;
@@ -134,11 +132,11 @@ type TableFragmentOpeningOptions = {
 /**
  * The row a continuation opens with, sized against the row its page shows
  * above it, which measurement could not know. The row grows by what its
- * cells' top bands need beyond the bands measured for them, a merged cell's
- * across the rows it covers. An exact-height row keeps its height, less the
- * previous row's bottom band when it opens the page without a top edge of
- * its own. Pagination calls it once per continuation; readers take the
- * result from the fragment.
+ * cells' top bands need beyond its measured height; an exact-height row keeps
+ * its height, less the previous row's bottom band when it opens the page
+ * without a top edge of its own. A merged cell starting there grows the last
+ * row of its span that can grow, as measurement does. Pagination calls it
+ * once per continuation; readers take the result from the fragment.
  */
 export const tableFragmentOpening = ({
   block,
@@ -148,52 +146,74 @@ export const tableFragmentOpening = ({
   rowAbove,
 }: TableFragmentOpeningOptions): TableFragmentOpening => {
   const row = block.rows[rowIndex];
-  const measured = measure.rows[rowIndex]?.height ?? 0;
-  const opening = (height: number): TableFragmentOpening => ({
+  const heights = new Map<number, number>();
+  const heightOf = (index: number): number =>
+    heights.get(index) ?? measure.rows[index]?.height ?? 0;
+  const opening = (): TableFragmentOpening => ({
     rowIndex,
     rowAbove,
-    height,
+    rows: [...heights].map(([index, height]) => ({ rowIndex: index, height })),
   });
   // Separated borders paint every top edge, wherever the row lands.
   if (!row || row.hidden || (block.cellSpacing ?? 0) > 0) {
-    return opening(measured);
+    return opening();
   }
+  const measured = heightOf(rowIndex);
+  const cells = measure.rows[rowIndex]?.cells ?? [];
+  const opened = (cell: TableCell | undefined) =>
+    getTableCellBorderInsets({
+      grid,
+      cell,
+      rowAbove,
+      bordersSeparated: false,
+    });
   if (row.heightRule === "exact" && row.height) {
     const drop =
       rowAbove.kind === "opensFragment"
         ? exactRowBorderDrop(block, rowIndex, grid)
         : 0;
-    return opening(Math.max(0, measured - drop));
-  }
-  const cells = measure.rows[rowIndex]?.cells ?? [];
-  const insetsAbove = (above: TableRowAbove) => (cell: TableCell | undefined) =>
-    getTableCellBorderInsets({
-      grid,
-      cell,
-      rowAbove: above,
-      bordersSeparated: false,
-    });
-  const baseAbove = (above: TableRowAbove): number =>
-    tableRowBaseHeight({
+    if (drop > 0) {
+      heights.set(rowIndex, Math.max(0, measured - drop));
+    }
+  } else {
+    // Against the measured height, which already holds the in-flow bands and
+    // anything a merged cell added to the row.
+    const base = tableRowBaseHeight({
       row,
       cells,
       sourceCells: row.cells,
-      insets: insetsAbove(above),
+      insets: opened,
     }).height;
-  let growth = baseAbove(rowAbove) - baseAbove(tableRowAboveInFlow(rowIndex));
-  const opened = insetsAbove(rowAbove);
+    if (base > measured) {
+      heights.set(rowIndex, base);
+    }
+  }
   for (const [index, cell] of row.cells.entries()) {
     const span = Math.trunc(cell.rowSpan ?? 1);
     if (span <= 1) {
       continue;
     }
+    const spanEnd = Math.min(block.rows.length, rowIndex + span);
+    const target = block.rows
+      .slice(rowIndex, spanEnd)
+      .findLastIndex(
+        (spanned) =>
+          !spanned.hidden &&
+          !(spanned.heightRule === "exact" && spanned.height),
+      );
+    if (target < 0) {
+      continue;
+    }
     const bands = opened(cell);
-    const needed =
-      (cells[index]?.height ?? 0) +
-      bands.top +
-      bands.bottom -
-      tableRowsHeight(measure, rowIndex, rowIndex + span);
-    growth = Math.max(growth, needed);
+    let slot = 0;
+    for (let spanned = rowIndex; spanned < spanEnd; spanned++) {
+      slot += heightOf(spanned);
+    }
+    const deficit =
+      (cells[index]?.height ?? 0) + bands.top + bands.bottom - slot;
+    if (deficit > 0) {
+      heights.set(rowIndex + target, heightOf(rowIndex + target) + deficit);
+    }
   }
-  return opening(measured + Math.max(0, growth));
+  return opening();
 };

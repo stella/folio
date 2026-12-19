@@ -36,27 +36,39 @@ export const unbrokenTableMeasure = (
   [placedRows]: true,
 });
 
-/** The rows as `fragment` lays them out. */
-export const tableFragmentMeasure = (
-  fragment: TableFragment,
+/** The rows with the heights a continuation's opening gives its band. */
+export const openedTableMeasure = (
   measure: TableMeasure,
+  opening: TableFragmentOpening | undefined,
 ): TablePlacedMeasure => {
-  const { opening } = fragment;
-  const openingRow =
-    opening === undefined ? undefined : measure.rows[opening.rowIndex];
-  if (opening === undefined || openingRow === undefined) {
+  if (opening === undefined) {
     return unbrokenTableMeasure(measure);
   }
+  const placed = new Map(
+    opening.rows.map(({ rowIndex, height }) => [rowIndex, height]),
+  );
+  const rows = measure.rows.map((row, rowIndex) => {
+    const height = placed.get(rowIndex);
+    return height === undefined ? row : { ...row, height };
+  });
   return {
     ...measure,
-    rows: measure.rows.map((row, rowIndex) =>
-      rowIndex === opening.rowIndex ? { ...row, height: opening.height } : row,
+    rows,
+    totalHeight: rows.reduce(
+      (total, row, rowIndex) =>
+        total + row.height - (measure.rows[rowIndex]?.height ?? 0),
+      measure.totalHeight,
     ),
-    totalHeight: measure.totalHeight + opening.height - openingRow.height,
     opening,
     [placedRows]: true,
   };
 };
+
+/** The rows as `fragment` lays them out. */
+export const tableFragmentMeasure = (
+  fragment: TableFragment,
+  measure: TableMeasure,
+): TablePlacedMeasure => openedTableMeasure(measure, fragment.opening);
 
 /**
  * The row whose cells share a row's top edge where the placement lays it

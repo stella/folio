@@ -1434,15 +1434,22 @@ export type TableRowAbove =
   | { readonly kind: "opensFragment" }
   | { readonly kind: "row"; readonly rowIndex: number };
 
+/** A row height a placement gives a row instead of its measured one. */
+export type TableRowPlacedHeight = {
+  readonly rowIndex: number;
+  readonly height: number;
+};
+
 /**
  * The whole row a table continuation opens with: what its page shows above
- * it, and the height the row takes there (`tableOpeningRowHeight`), which
- * can differ from the measured one as the row's top edge bands do.
+ * it, and the rows of its band whose height that changes (`tableFragmentOpening`):
+ * the row itself, as its top edge bands do, and the row a merged cell starting
+ * there grows, as measurement grows it.
  */
 export type TableFragmentOpening = {
   readonly rowIndex: number;
   readonly rowAbove: TableRowAbove;
-  readonly height: number;
+  readonly rows: readonly TableRowPlacedHeight[];
 };
 
 /**

@@ -33,8 +33,6 @@ const OWNERS = {
       "packages/core/src/layout-engine/measure/measureBlocks.ts",
       "packages/core/src/layout-engine/measure/tableCellGrid.ts",
       "packages/core/src/layout-engine/measure/tableFragmentRows.ts",
-      "packages/core/src/layout-engine/measure/tableRowHeight.ts",
-      "packages/core/src/layout-engine/tableRowBreak.ts",
     ],
   },
 } as const satisfies Record<

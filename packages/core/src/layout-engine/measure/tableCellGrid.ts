@@ -518,6 +518,12 @@ export const getTableCellBorderInsets = ({
   bordersSeparated,
 }: TableCellBorderInsetsOptions): TableCellBorderInsets => {
   const sourceColumn = cell ? getSourceCellColumn(grid, cell) : undefined;
+  // A cell the grid does not hold is a copy of the table's own (one spacing
+  // resolution made, say): its neighbour above would be lost, and with it
+  // who owns the shared edge.
+  if (cell && sourceColumn === undefined) {
+    return panic("table cell border insets: the cell is not in the grid");
+  }
   const paintsTop = tableCellPaintsTopEdge({
     bordersSeparated,
     ...(sourceColumn === undefined

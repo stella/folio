@@ -31,6 +31,7 @@ import type {
   MeasuredFieldText,
   Page,
   TableBlock,
+  TableFragmentOpening,
 } from "../layout-engine/types";
 import type { NumberFormat } from "../types/document";
 import type { NoteStoryKey } from "../types/editor-story";
@@ -145,21 +146,26 @@ export function resolveFieldValues({
     ReadonlyMap<FieldRun, TableRowFieldLine>
   >();
   const geometrySources = new Map<BlockId, TableGeometrySource>();
-  const tableRowFieldLine = (
-    tableId: BlockId,
-    rowIndex: number,
-    run: FieldRun,
-  ): TableRowFieldLine | undefined => {
+  const tableRowFieldLine = ({
+    tableId,
+    rowIndex,
+    run,
+    opening,
+  }: TableRowFieldLineQuery): TableRowFieldLine | undefined => {
     const key = tableRowKey(tableId, rowIndex);
     let lines = rowFieldLines.get(key);
     if (lines === undefined) {
       const table = tableById.get(tableId);
       const measure = measureById.get(tableId);
       if (table && measure?.kind === "table") {
-        let source = geometrySources.get(tableId);
+        // A row lies in one band, so its lines need one opening's geometry.
+        let source =
+          opening === undefined ? geometrySources.get(tableId) : undefined;
         if (source === undefined) {
-          source = tableGeometrySource(table, measure);
-          geometrySources.set(tableId, source);
+          source = tableGeometrySource(table, measure, opening);
+          if (opening === undefined) {
+            geometrySources.set(tableId, source);
+          }
         }
         lines = tableRowFieldLines(source, rowIndex);
       } else {
@@ -653,6 +659,8 @@ type TableRowPart = {
   readonly place: FieldPlace;
   /** Undefined when the page shows the row whole. */
   readonly clip: TableFragmentRowClip | undefined;
+  /** The opening of the band the part cuts, in whose geometry its clip lies. */
+  readonly opening: TableFragmentOpening | undefined;
 };
 
 type TableRowShowings = {
@@ -708,6 +716,7 @@ function buildTableRowShowings(
         showingsOf(fragment.blockId, rowIndex).parts.push({
           place,
           clip: clips?.[rowIndex - fragment.fromRow],
+          opening: fragment.opening,
         });
       }
     }
@@ -730,14 +739,19 @@ function tableRowKey(blockId: BlockId, rowIndex: number): string {
   return `${blockId}:${rowIndex}`;
 }
 
+type TableRowFieldLineQuery = {
+  readonly tableId: BlockId;
+  readonly rowIndex: number;
+  readonly run: FieldRun;
+  readonly opening: TableFragmentOpening | undefined;
+};
+
 type AnchorPlaces = {
   readonly blockPage: ReadonlyMap<BlockId, FieldPlace>;
   readonly linePages: ReadonlyMap<BlockId, readonly LineRange[]>;
   readonly tableRowShowings: ReadonlyMap<string, TableRowShowings>;
   readonly tableRowFieldLine: (
-    tableId: BlockId,
-    rowIndex: number,
-    run: FieldRun,
+    query: TableRowFieldLineQuery,
   ) => TableRowFieldLine | undefined;
   readonly measureById: ReadonlyMap<BlockId, Measure>;
 };
@@ -824,10 +838,14 @@ function tableRowPlacement(
   if (showings.parts.length === 1) {
     return { kind: "page", place: first.place };
   }
-  // Only a band split between lines shows in parts, and pagination gives
-  // such a band no opening height, so its lines lie where the unbroken
-  // table measures them.
-  const line = tableRowFieldLine(field.blockId, field.rowIndex, field.run);
+  // Only a band split between lines shows in parts; every part cuts the band
+  // in the geometry of its opening.
+  const line = tableRowFieldLine({
+    tableId: field.blockId,
+    rowIndex: field.rowIndex,
+    run: field.run,
+    opening: first.opening,
+  });
   if (line === undefined) {
     return {
       kind: "unplaced",

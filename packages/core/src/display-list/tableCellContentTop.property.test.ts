@@ -25,10 +25,13 @@ import {
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
-import { buildTableRowBreakInfo } from "../layout-engine/tableRowBreak";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
+import {
+  buildTableRowBreakInfo,
+  openingBandBreakInfo,
+} from "../layout-engine/tableRowBreak";
 import type {
   CellBorderSpec,
-  FlowBlock,
   Layout,
   Measure,
   ParagraphBlock,
@@ -76,13 +79,33 @@ type Scenario = {
   readonly rowKind: "auto" | "exactRoomy" | "exactTight";
   readonly lineCount: number;
   readonly layout: SubjectLayout;
+  readonly spacing: SubjectSpacing;
+  readonly topEdge: SubjectTopEdge;
+  /** Rows the subject cell covers: its own, or that and an auto row below. */
+  readonly span: 1 | 2;
 };
+
+/** `absent`: the subject states no top edge, so an exact row drops a band. */
+const SUBJECT_TOP_EDGES = ["solid", "absent"] as const;
+type SubjectTopEdge = (typeof SUBJECT_TOP_EDGES)[number];
+/** Lines a page cannot hold: a split subject row breaks on page two. */
+const SPLIT_LINE_COUNT = 80;
+
+/**
+ * `collapsing`: the subject's paragraphs carry contextual space after, which
+ * collapses against the row end (§17.3.1.9), so measurement sizes a copy of
+ * the cell that spacing resolution makes rather than the table's own cell.
+ */
+const SUBJECT_SPACINGS = ["plain", "collapsing"] as const;
+type SubjectSpacing = (typeof SUBJECT_SPACINGS)[number];
+const COLLAPSING_SPACE_AFTER = 6;
 
 /**
  * Where the subject row lands. `belowOwner`: under a row whose cell owns the
  * shared edge. The `continued` layouts put that row at the foot of page one,
  * so the subject row opens page two: alone, under a repeated header row that
- * owns the edge, or under one with no bottom edge.
+ * owns the edge, or under one with no bottom edge. The `split` ones make it
+ * taller than page two, so it opens the page and breaks between its lines.
  */
 const SUBJECT_LAYOUTS = [
   "single",
@@ -90,18 +113,25 @@ const SUBJECT_LAYOUTS = [
   "continued",
   "continuedUnderHeader",
   "continuedUnderBareHeader",
+  "split",
+  "splitUnderHeader",
+  "splitUnderBareHeader",
 ] as const;
 type SubjectLayout = (typeof SUBJECT_LAYOUTS)[number];
 
 /** The band of the subject's top edge on its page. */
-const insetTopOf = ({ layout, top }: Scenario): number => {
+const insetTopOf = ({ layout, top, topEdge }: Scenario): number => {
+  const own = topEdge === "absent" ? 0 : top;
   switch (layout) {
     case "single":
     case "continued":
     case "continuedUnderBareHeader":
-      return top;
+    case "split":
+    case "splitUnderBareHeader":
+      return own;
     case "belowOwner":
     case "continuedUnderHeader":
+    case "splitUnderHeader":
       return 0;
     default:
       layout satisfies never;
@@ -112,12 +142,15 @@ const insetTopOf = ({ layout, top }: Scenario): number => {
 const headerOf = (layout: SubjectLayout): "owner" | "bare" | undefined => {
   switch (layout) {
     case "continuedUnderHeader":
+    case "splitUnderHeader":
       return "owner";
     case "continuedUnderBareHeader":
+    case "splitUnderBareHeader":
       return "bare";
     case "single":
     case "belowOwner":
     case "continued":
+    case "split":
       return undefined;
     default:
       layout satisfies never;
@@ -127,6 +160,18 @@ const headerOf = (layout: SubjectLayout): "owner" | "bare" | undefined => {
 
 const continues = (layout: SubjectLayout): boolean =>
   layout !== "single" && layout !== "belowOwner";
+
+const splits = (layout: SubjectLayout): boolean =>
+  layout === "split" ||
+  layout === "splitUnderHeader" ||
+  layout === "splitUnderBareHeader";
+
+/** A split row can only grow, so it is never exact. */
+const rowKindOf = ({ layout, rowKind }: Scenario): Scenario["rowKind"] =>
+  splits(layout) ? "auto" : rowKind;
+
+const lineCountOf = ({ layout, lineCount }: Scenario): number =>
+  splits(layout) ? SPLIT_LINE_COUNT : lineCount;
 
 const scenarioArbitrary: fc.Arbitrary<Scenario> = fc.record({
   top: fc.constantFrom(...BORDER_WIDTHS),
@@ -139,6 +184,9 @@ const scenarioArbitrary: fc.Arbitrary<Scenario> = fc.record({
   rowKind: fc.constantFrom("auto", "exactRoomy", "exactTight"),
   lineCount: fc.integer({ min: 1, max: 3 }),
   layout: fc.constantFrom(...SUBJECT_LAYOUTS),
+  spacing: fc.constantFrom(...SUBJECT_SPACINGS),
+  topEdge: fc.constantFrom(...SUBJECT_TOP_EDGES),
+  span: fc.constantFrom(1 as const, 2 as const),
 });
 
 const solid = (width: number): CellBorderSpec => ({
@@ -147,11 +195,24 @@ const solid = (width: number): CellBorderSpec => ({
   style: "solid",
 });
 
-const paragraph = (id: string, text: string, pmStart: number) =>
+const paragraph = (
+  id: string,
+  text: string,
+  pmStart: number,
+  spacing: SubjectSpacing = "plain",
+) =>
   ({
     kind: "paragraph",
     id,
     pmStart,
+    ...(spacing === "collapsing"
+      ? {
+          attrs: {
+            contextualSpacing: true,
+            spacing: { after: COLLAPSING_SPACE_AFTER },
+          },
+        }
+      : {}),
     pmEnd: pmStart + text.length + 2,
     runs: [
       {
@@ -164,6 +225,9 @@ const paragraph = (id: string, text: string, pmStart: number) =>
   }) satisfies ParagraphBlock;
 
 const SUBJECT_PM_STRIDE = 10;
+/** Past every subject line, a split row's too. */
+const ABOVE_PM_START = 2 + SPLIT_LINE_COUNT * SUBJECT_PM_STRIDE;
+const HEADER_PM_START = ABOVE_PM_START + SUBJECT_PM_STRIDE;
 const subjectLine = (index: number) => ({
   id: `subject-${String(index)}`,
   text: `Sub${String(index)}`,
@@ -190,23 +254,24 @@ const buildTable = (
       left: 4,
       right: 4,
     },
+    ...(scenario.span > 1 ? { rowSpan: scenario.span } : {}),
     borders: {
-      top: solid(scenario.top),
+      ...(scenario.topEdge === "absent" ? {} : { top: solid(scenario.top) }),
       bottom: solid(scenario.bottom),
       left: solid(scenario.left),
       right: solid(1),
     },
-    blocks: Array.from({ length: scenario.lineCount }, (_, index) => {
+    blocks: Array.from({ length: lineCountOf(scenario) }, (_, index) => {
       const line = subjectLine(index);
-      return paragraph(line.id, line.text, line.pmStart);
+      return paragraph(line.id, line.text, line.pmStart, scenario.spacing);
     }),
   };
   const continued = continues(scenario.layout);
   const subjectRow: TableRow = {
     id: "subject-row",
     cells: [subject],
-    // A continuation opens with a whole row.
-    ...(continued ? { cantSplit: true } : {}),
+    // A continuation opens with a whole row, unless it is to split there.
+    ...(continued && !splits(scenario.layout) ? { cantSplit: true } : {}),
     ...(exactHeight === undefined
       ? {}
       : { height: exactHeight, heightRule: "exact" }),
@@ -217,7 +282,7 @@ const buildTable = (
       {
         id: "above",
         borders: { top: solid(1), bottom: solid(scenario.aboveBottom) },
-        blocks: [paragraph("above-0", "Up", 200)],
+        blocks: [paragraph("above-0", "Up", ABOVE_PM_START)],
       },
     ],
     ...(continued ? { height: fillHeight, heightRule: "exact" } : {}),
@@ -235,7 +300,7 @@ const buildTable = (
             ? { bottom: solid(scenario.aboveBottom) }
             : {}),
         },
-        blocks: [paragraph("header-0", "Head", 300)],
+        blocks: [paragraph("header-0", "Head", HEADER_PM_START)],
       },
     ],
   };
@@ -247,6 +312,8 @@ const buildTable = (
       ...(header === undefined ? [] : [headerRow]),
       ...(scenario.layout === "single" ? [] : [aboveRow]),
       subjectRow,
+      // The merged subject covers this row, which has no cell of its own.
+      ...(scenario.span > 1 ? [{ id: "spanned-row", cells: [] }] : []),
     ],
   };
 };
@@ -283,31 +350,30 @@ const findRegion = (
   return undefined;
 };
 
+type PageRegions = {
+  readonly regions: readonly DisplayHitRegion[];
+  readonly primitives: readonly DisplayPrimitive[];
+};
+
 /**
- * The region of `blockId` on a page: a clip group carries the regions over
- * its own children, in page space, so a cell that clips its content holds
- * its lines' regions there.
+ * The regions on a page: a clip group carries the regions over its own
+ * children, in page space, so a cell that clips its content, or a row
+ * split across pages, holds its regions there.
  */
-const findPageRegion = (
-  page: {
-    readonly regions: readonly DisplayHitRegion[];
-    readonly primitives: readonly DisplayPrimitive[];
-  },
-  blockId: string,
-): DisplayHitRegion | undefined => {
-  const groups = (
-    primitives: readonly DisplayPrimitive[],
-  ): DisplayHitRegion[] =>
-    primitives.flatMap((primitive) =>
+const pageRegions = ({ regions, primitives }: PageRegions) => {
+  const groups = (children: readonly DisplayPrimitive[]): DisplayHitRegion[] =>
+    children.flatMap((primitive) =>
       primitive.kind === "clipGroup"
         ? [...primitive.regions, ...groups(primitive.children)]
         : [],
     );
-  return (
-    findRegion(page.regions, blockId) ??
-    findRegion(groups(page.primitives), blockId)
-  );
+  return [...regions, ...groups(primitives)];
 };
+
+const findPageRegion = (
+  page: PageRegions,
+  blockId: string,
+): DisplayHitRegion | undefined => findRegion(pageRegions(page), blockId);
 
 /** Every glyph run a page paints, inside clip groups too. */
 const glyphRunsOf = (
@@ -454,10 +520,16 @@ const paint = (scenario: Scenario): Painted => {
     exactTight: measuredHeight - scenario.padBottom + insetSum / 2,
   } satisfies Record<Scenario["rowKind"], number | undefined>;
   const { table, measures, measure } = measureTable({
-    exactHeight: exactHeights[scenario.rowKind],
+    exactHeight: exactHeights[rowKindOf(scenario)],
     fillHeight,
   });
-  const blocks: FlowBlock[] = [table];
+  // Layout and every reader take spacing-resolved blocks, as the document
+  // pipeline hands them; measurement resolves its own copy.
+  const blocks = resolveEffectiveParagraphSpacingTree([table]);
+  const placedTable = blocks.at(0);
+  if (placedTable?.kind !== "table") {
+    throw new Error("Expected the table block");
+  }
   const layout: Layout = layoutDocument(blocks, measures, PAGE);
   const pageIndex = continues(scenario.layout) ? 1 : 0;
   const layoutPage = layout.pages[pageIndex];
@@ -489,18 +561,70 @@ const paint = (scenario: Scenario): Painted => {
 
   const page = buildDisplayList({
     layout,
-    blockLookup: new Map([["t", { block: table, measure }]]),
+    blockLookup: new Map([["t", { block: placedTable, measure }]]),
   }).pages.at(pageIndex);
-  const rowRegion = allRegions(page?.regions ?? []).find(
+  const regions = page ? allRegions(pageRegions(page)) : [];
+  const rowRegion = regions.find(
     (region) =>
       region.kind === "tableRow" && region.model?.rowIndex === rowIndex,
   );
   if (!rowRegion) {
     throw new Error("The display list has no region for the subject row");
   }
-  const lines = Array.from({ length: scenario.lineCount }, (_, index) =>
-    subjectLine(index),
+  const cellRegion = regions.find(
+    (region) =>
+      region.kind === "tableCell" &&
+      region.model?.rowIndex === rowIndex &&
+      region.model.columnIndex === 0,
   );
+  if (!cellRegion) {
+    throw new Error("The display list has no region for the subject cell");
+  }
+  // A merged subject's box covers the rows it spans; a split one's part
+  // on this page ends with the fragment.
+  const boxHeight = splits(scenario.layout)
+    ? fragment.y + fragment.height - rowTop
+    : cellRegion.rect.heightPx;
+  // A split row's page part ends between two lines, where its break
+  // geometry lets it.
+  if (splits(scenario.layout)) {
+    const partBottom = rowTop + boxHeight;
+    for (let index = 0; index < lineCountOf(scenario); index += 1) {
+      const region = page && findPageRegion(page, subjectLine(index).id);
+      if (
+        region &&
+        region.rect.yPx < partBottom - EPSILON &&
+        region.rect.yPx + region.rect.heightPx > partBottom + EPSILON
+      ) {
+        throw new Error(
+          `the split row's part ends at ${partBottom.toFixed(3)}, inside line ${index}`,
+        );
+      }
+    }
+  }
+  // A split row shows its first lines on the page it opens.
+  const lines = Array.from({ length: lineCountOf(scenario) }, (_, index) =>
+    subjectLine(index),
+  ).filter(({ id }) => {
+    // A split row's band paints every line; the cell's box clips those past
+    // the part its page holds.
+    const region = page && findPageRegion(page, id);
+    return (
+      region !== undefined &&
+      (!splits(scenario.layout) ||
+        region.rect.yPx + region.rect.heightPx <= rowTop + boxHeight + EPSILON)
+    );
+  });
+  const shownAll = lines.length === lineCountOf(scenario);
+  if (
+    lines.length === 0 ||
+    shownAll === splits(scenario.layout) ||
+    lines.some(({ id }, index) => id !== subjectLine(index).id)
+  ) {
+    throw new Error(
+      `The subject row shows lines ${lines.map(({ id }) => id).join(",")} on its page`,
+    );
+  }
   const displayList = lines.map(({ id }) => {
     const region = page && findPageRegion(page, id);
     if (!region) {
@@ -540,12 +664,25 @@ const paint = (scenario: Scenario): Painted => {
       ),
     };
   });
-  // Pagination places a row that opens a continuation whole, so only an
-  // unbroken table's rows break at their lines.
-  const breakOffsets = continues(scenario.layout)
-    ? undefined
-    : (buildTableRowBreakInfo(table, measure).breakOffsets[rowIndex] ?? []);
-  const boxHeight = rowRegion.rect.heightPx;
+  // A whole row that opens a continuation never breaks there; a split one
+  // breaks in the geometry of its opening.
+  const breakOffsets = (() => {
+    if (splits(scenario.layout)) {
+      if (!fragment.opening) {
+        throw new Error("Expected the split row to carry its opening");
+      }
+      return (
+        openingBandBreakInfo(placedTable, measure, fragment.opening)
+          .breakOffsets[rowIndex] ?? []
+      );
+    }
+    // Nor does an exact row inside a merged cell's band.
+    return continues(scenario.layout) ||
+      (scenario.span > 1 && rowKindOf(scenario) !== "auto")
+      ? undefined
+      : (buildTableRowBreakInfo(placedTable, measure).breakOffsets[rowIndex] ??
+          []);
+  })();
   const clicks = displayList.flatMap((line, index) => {
     const pageY = line.top + CLICK_DEPTH_PX;
     if (pageY >= rowTop + boxHeight) return [];
@@ -567,7 +704,7 @@ const paint = (scenario: Scenario): Painted => {
 
   const tableEl = renderTableFragment(
     fragment,
-    table,
+    placedTable,
     measure,
     { ...testPageFields(), section: "body" },
     { document: fakeDocument },
@@ -684,11 +821,26 @@ const checkScenario = (scenario: Scenario): void => {
         painted.measuredHeight + insetTop + scenario.bottom <=
         painted.boxHeight + EPSILON;
       // A row without an exact height is as tall as its content and the bands
-      // its page shows: a continuation sizes its opening row for its own page.
-      if (!fits && scenario.rowKind === "auto") {
-        throw new Error(
-          `row height ${painted.boxHeight.toFixed(3)} leaves no room for content ${painted.measuredHeight.toFixed(3)} and bands ${(insetTop + scenario.bottom).toFixed(3)}`,
-        );
+      // its page shows: a continuation sizes its opening row for its own page,
+      // and a band the page does not show is not reserved. A merged cell grows
+      // the auto row it spans into when its first row is too short; a split
+      // row's box is the part its page holds.
+      if (!splits(scenario.layout)) {
+        if (
+          scenario.rowKind === "auto" ||
+          (scenario.span > 1 && scenario.rowKind === "exactTight")
+        ) {
+          expectClose(
+            painted.boxHeight,
+            painted.measuredHeight + insetTop + scenario.bottom,
+            "auto row height",
+          );
+        }
+        if (scenario.span > 1 && !fits) {
+          throw new Error(
+            `merged cell box ${painted.boxHeight.toFixed(3)} holds no ${(painted.measuredHeight + insetTop + scenario.bottom).toFixed(3)}`,
+          );
+        }
       }
       if (!fits) {
         expectClose(first.top, innerTop, "overflowing content top");
@@ -780,6 +932,69 @@ describe("table cell content top", () => {
         rowKind: "exactRoomy",
         lineCount: 2,
         layout: "single",
+        spacing: "plain",
+        topEdge: "solid",
+        span: 1,
+      });
+    }).not.toThrow();
+  });
+
+  test("a cell measured through a spacing copy reserves no band the row above owns", () => {
+    expect(() => {
+      checkScenario({
+        top: 1,
+        bottom: 1,
+        left: 1,
+        aboveBottom: 1,
+        padTop: 0,
+        padBottom: 0,
+        align: "none",
+        rowKind: "auto",
+        lineCount: 1,
+        layout: "belowOwner",
+        spacing: "collapsing",
+        topEdge: "solid",
+        span: 1,
+      });
+    }).not.toThrow();
+  });
+
+  test("a row split on the page it opens breaks between lines in the geometry of its opening", () => {
+    expect(() => {
+      checkScenario({
+        top: 4,
+        bottom: 1,
+        left: 1,
+        aboveBottom: 0,
+        padTop: 0,
+        padBottom: 0,
+        align: "none",
+        rowKind: "auto",
+        lineCount: 1,
+        layout: "splitUnderBareHeader",
+        spacing: "plain",
+        topEdge: "solid",
+        span: 1,
+      });
+    }).not.toThrow();
+  });
+
+  test("a merged cell opening a continuation grows the auto row it spans into", () => {
+    expect(() => {
+      checkScenario({
+        top: 0.5,
+        bottom: 0,
+        left: 0,
+        aboveBottom: 0,
+        padTop: 0,
+        padBottom: 0,
+        align: "none",
+        rowKind: "auto",
+        lineCount: 1,
+        layout: "continuedUnderBareHeader",
+        spacing: "plain",
+        topEdge: "solid",
+        span: 2,
       });
     }).not.toThrow();
   });
