@@ -18,7 +18,7 @@ jobs:
       pull-requests: read
       checks: read
     # The repository owner publishes this versioned shared contract.
-    uses: stella/.github/.github/workflows/changeset-release-pr.yml@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
+    uses: stella/.github/.github/workflows/changeset-release-pr.yml@a7bf18e381807d6fc6d8dc62ae5e2611294c9337
     with:
       # Versioning regenerates both Wasm binaries compared byte-for-byte in CI.
       runs-on: '["ubuntu-24.04"]'

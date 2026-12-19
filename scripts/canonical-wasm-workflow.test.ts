@@ -3,6 +3,11 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import {
+  workflowFixturePath,
+  workflowReference,
+} from "./lib/reusable-workflow-permissions";
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -32,6 +37,43 @@ function* generationCommands(jobs: Record<string, unknown>) {
     }
   }
 }
+
+test("the pinned release workflow builds Wasm with the repository Rust channel", () => {
+  const toolchain: unknown = Bun.TOML.parse(
+    readFileSync(path.join(repoRoot, "rust-toolchain.toml"), "utf8"),
+  );
+  if (!isRecord(toolchain) || !isRecord(toolchain["toolchain"])) {
+    return panic("Expected a Rust toolchain");
+  }
+  const channel = toolchain["toolchain"]["channel"];
+  if (typeof channel !== "string") return panic("Expected a Rust channel");
+
+  const release = loadWorkflow("release-pr.yml").jobs["version"];
+  if (!isRecord(release) || typeof release["uses"] !== "string") {
+    return panic("Expected a reusable release workflow");
+  }
+  const reference = workflowReference(release["uses"]);
+  if (!reference) return panic("Expected a pinned release workflow");
+  const callee: unknown = Bun.YAML.parse(
+    readFileSync(workflowFixturePath(repoRoot, reference), "utf8"),
+  );
+  if (!isRecord(callee) || !isRecord(callee["jobs"])) {
+    return panic("Expected release workflow jobs");
+  }
+  const version = callee["jobs"]["version"];
+  if (!isRecord(version) || !Array.isArray(version["steps"])) {
+    return panic("Expected release versioning steps");
+  }
+  // RUSTUP_TOOLCHAIN overrides rust-toolchain.toml even on an identical runner.
+  expect(version["env"]).toMatchObject({ RUSTUP_TOOLCHAIN: channel });
+  const install = version["steps"].find(
+    (step: unknown) =>
+      isRecord(step) &&
+      typeof step["uses"] === "string" &&
+      step["uses"].startsWith("dtolnay/rust-toolchain@"),
+  );
+  expect(install).toMatchObject({ with: { toolchain: channel } });
+});
 
 test("release and verification jobs generate Wasm on the same pinned image", () => {
   const release = loadWorkflow("release-pr.yml").jobs["version"];
