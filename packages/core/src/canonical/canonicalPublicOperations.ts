@@ -2327,8 +2327,10 @@ type PlaceAfterOptions = Omit<BesidePendingJoinOptions, "side">;
  * Where a paragraph put after `paragraph` goes (`insertionAfterPendingBreak`):
  * right after it, or after the paragraph its pending join leaves, in every
  * mode, so a suggestion lands where the same tracked insertion does. A
- * paragraph the batch already put between the two ends the join there, so
- * it goes right after `paragraph`, as one at a time (`joinAsTheBatchRuns`).
+ * paragraph the batch already put between the two ends the join there, as one
+ * at a time (`endOfJoinAsTheBatchRuns`): it goes right after a `paragraph` with
+ * words, which run into the earlier one, and after the earlier one where
+ * `paragraph` has none and reads as one with it.
  */
 const placeAfter = ({
   paragraph,
@@ -2342,22 +2344,28 @@ const placeAfter = ({
     paragraphPos: paragraph.start - 1,
     noteReferences,
     wordsWritten,
+    ...joinBoundsAsTheBatchRuns(
+      landedEarlier,
+      paragraph.start - 1,
+      projection.doc,
+    ),
   });
   switch (rule.type) {
     case "afterParagraph":
       return besideAsItStands(paragraph);
     case "afterJoin": {
-      const end = positionAfter(paragraph, projection.doc);
-      if (
-        [...(landedEarlier ?? [])].some(
-          (at) => at >= end && at <= rule.survivor,
-        )
-      )
+      const last = endOfJoinAsTheBatchRuns({
+        join: { first: paragraph.start - 1, last: rule.survivor },
+        landed: landedEarlier,
+        paragraphPos: paragraph.start - 1,
+        doc: projection.doc,
+      });
+      if (last !== rule.survivor && rule.keepsWords)
         return besideAsItStands(paragraph);
-      const survivor =
-        projection.paragraphStartingAt(rule.survivor) ??
+      const end =
+        projection.paragraphStartingAt(last) ??
         panic("A pending join lost its paragraph.");
-      return besideAsItStands(survivor);
+      return besideAsItStands(end);
     }
     default: {
       const unreachable: never = rule;
@@ -2368,52 +2376,64 @@ const placeAfter = ({
 
 type JoinAsTheBatchRunsOptions = {
   join: PendingJoinParagraphs;
-  side: "before" | "after";
   /** `BesidePendingJoinOptions.landedEarlier`. */
   landed: ReadonlySet<number> | undefined;
-  /** Where the paragraph the block is put beside starts. */
+  /** Where the paragraph the block is put after starts. */
   paragraphPos: number;
   doc: PMNode;
 };
 
 /**
- * A pending join as the batch reads it once its earlier operations ran: a
- * paragraph one of them puts between two paragraphs of the join takes the
- * words before it, ending the join there, as it does applied one at a time.
- * A later block put before a paragraph past it reads a join starting past
- * it; one put after a paragraph before it, a join ending before it.
+ * The last paragraph of a pending join as the batch reads it once its earlier
+ * operations ran: a paragraph one of them puts between two paragraphs of the
+ * join takes the words before it, ending the join there, as it does applied
+ * one at a time. Where it starts is `joinBoundsAsTheBatchRuns`.
  */
-const joinAsTheBatchRuns = ({
+const endOfJoinAsTheBatchRuns = ({
   join,
-  side,
   landed,
   paragraphPos,
   doc,
-}: JoinAsTheBatchRunsOptions): PendingJoinParagraphs => {
-  if (landed === undefined || landed.size === 0) return join;
+}: JoinAsTheBatchRunsOptions): number => {
+  if (landed === undefined || landed.size === 0) return join.last;
   const at = doc.resolve(join.first);
-  let { first } = join;
   let position = join.first;
   // Only paragraphs are ends of the join: a text box or a range boundary may
   // stand between two of them.
   let last = join.first;
-  let startsAgain = false;
   for (let index = at.index(); index < at.parent.childCount; index++) {
     const block = at.parent.child(index);
     const next = position + block.nodeSize;
-    if (block.type.name === "paragraph") {
-      last = position;
-      if (startsAgain) first = position;
-      startsAgain = false;
-    }
-    if (next > join.last || (side === "before" && position >= paragraphPos))
-      break;
-    if (landed.has(next) && side === "after" && last >= paragraphPos)
-      return { first, last };
-    if (landed.has(next) && side === "before") startsAgain = true;
+    if (block.type.name === "paragraph") last = position;
+    if (next > join.last) break;
+    if (landed.has(next) && last >= paragraphPos) return last;
     position = next;
   }
-  return { first, last: join.last };
+  return join.last;
+};
+
+/**
+ * Where a pending join through the paragraph at `paragraphPos` starts again
+ * and ends as the batch runs (`PendingJoinBoundsOptions.startsFrom` and
+ * `endsAt`): the nearest gaps at or before it and after it where an earlier
+ * operation put a paragraph, among the blocks beside it. One put inside a
+ * text box drawn between two paragraphs stands in no gap between them.
+ */
+const joinBoundsAsTheBatchRuns = (
+  landed: ReadonlySet<number> | undefined,
+  paragraphPos: number,
+  doc: PMNode,
+): { startsFrom: number | undefined; endsAt: number | undefined } => {
+  let startsFrom: number | undefined;
+  let endsAt: number | undefined;
+  const $paragraph = doc.resolve(paragraphPos);
+  for (const gap of landed ?? []) {
+    if (!doc.resolve(gap).sameParent($paragraph)) continue;
+    if (gap <= paragraphPos) {
+      if (startsFrom === undefined || gap > startsFrom) startsFrom = gap;
+    } else if (endsAt === undefined || gap < endsAt) endsAt = gap;
+  }
+  return { startsFrom, endsAt };
 };
 
 type BesidePendingJoinOptions = {
@@ -2424,7 +2444,7 @@ type BesidePendingJoinOptions = {
   /**
    * The block boundaries, in the document the batch read, where its earlier
    * operations put paragraphs: one between two paragraphs of the join ends
-   * the join there as the batch runs (`joinAsTheBatchRuns`).
+   * the join there as the batch runs (`joinBoundsAsTheBatchRuns`).
    */
   landedEarlier?: ReadonlySet<number>;
   /**
@@ -2619,19 +2639,19 @@ const besidePendingJoin = ({
     noteReferences,
     wordsWritten,
   };
-  const join = joinAsTheBatchRuns({
-    join: pendingJoinParagraphs(options),
-    side,
-    landed: landedEarlier,
-    paragraphPos: options.paragraphPos,
-    doc: projection.doc,
+  const join = pendingJoinParagraphs({
+    ...options,
+    ...joinBoundsAsTheBatchRuns(
+      landedEarlier,
+      options.paragraphPos,
+      projection.doc,
+    ),
   });
-  const after = side === "after";
   const at = (position: number) =>
     position === options.paragraphPos
       ? paragraph
       : projection.paragraphStartingAt(position);
-  const place = at(after ? join.last : join.first);
+  const place = at(side === "after" ? join.last : join.first);
   const formattingSource = at(join.last);
   if (place === undefined || formattingSource === undefined)
     return panic("A pending join lost its paragraph.");

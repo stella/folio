@@ -1,0 +1,406 @@
+/**
+ * Two paragraphs one batch puts beside paragraphs another reviewer left
+ * pending read, pending and accepted, as the same two insertions made one at
+ * a time in batch order: where they land and whose properties they copy. Two
+ * landing in one gap keep the batch's order there
+ * (`batchInsertionGaps.property.test.ts`).
+ *
+ * Three or four paragraphs, headings and body text in turn, each left in one
+ * state: kept, blanked directly, deleted (words and mark pending), emptied
+ * (words accepted, mark pending) or joined (words kept, mark pending). A
+ * paragraph whose mark is pending runs into the next once accepted, so a
+ * batch reads the joins its earlier insertions end or start again.
+ *
+ * A case opens the document six times, some 0.25 s; the budget is 120 s for
+ * the stated runs, scaled by the nightly factor.
+ */
+
+import { panic } from "better-result";
+import { expect, test } from "bun:test";
+import fc from "fast-check";
+import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
+
+import {
+  assertKnownProperty,
+  type KnownPropertyFailure,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
+import type { FolioDocumentOperation } from "../document-operations";
+import { ensureParaIds } from "../docx/ensureParaIds";
+import { createDocx } from "../docx/rezip";
+import { fromMarkdown } from "../markdown/fromMarkdown";
+import { FolioDocxReviewer } from "./headless";
+
+/** What another reviewer left of a paragraph (see the file comment). */
+const STATES = ["kept", "blank", "deleted", "emptied", "joined"] as const;
+type State = (typeof STATES)[number];
+
+type Insertion = { side: "before" | "after"; anchor: number };
+type Case = { states: State[]; insertions: [Insertion, Insertion] };
+
+/** The case's paragraphs, left in their states and reopened. */
+const prepared = async ({ states }: Case) => {
+  const { docx } = await ensureParaIds(
+    await createDocx(
+      fromMarkdown(
+        states
+          .map((_, index) => `${index % 2 === 0 ? "## " : ""}P${index} words.`)
+          .join("\n\n"),
+      ),
+    ),
+  );
+  const earlier = await FolioDocxReviewer.fromBuffer(docx.slice().buffer, {
+    author: "Earlier",
+  });
+  const ids = earlier.snapshot().blocks.map(({ id }) => id);
+  for (const [index, state] of states.entries()) {
+    const blockId = ids[index] ?? "";
+    if (state === "kept") continue;
+    const { skipped } = earlier.applyOperations(
+      [
+        state === "blank"
+          ? { id: "blank", type: "replaceBlock", blockId, text: "" }
+          : { id: "delete", type: "deleteBlock", blockId },
+      ],
+      {
+        undefinedReferences: "refuse",
+        mode: state === "blank" ? "direct" : "tracked-changes",
+      },
+    );
+    expect(skipped).toEqual([]);
+    if (state === "blank" || state === "deleted") continue;
+    const words = earlier
+      .getChanges()
+      .find(
+        (change) => change.type === "deletion" && change.blockId === blockId,
+      );
+    if (words === undefined) throw new TypeError(`No deletion in ${blockId}`);
+    expect(
+      state === "emptied"
+        ? earlier.acceptChange(words)
+        : earlier.rejectChange(words),
+    ).toBe(true);
+  }
+  return FolioDocxReviewer.fromBuffer(await earlier.toBuffer(), {
+    author: "Reviewer",
+  });
+};
+
+const operationOf = (
+  { side, anchor }: Insertion,
+  index: number,
+  ids: readonly string[],
+): FolioDocumentOperation => ({
+  id: `I${index}`,
+  type: side === "after" ? "insertAfterBlock" : "insertBeforeBlock",
+  blockId: ids[anchor % ids.length] ?? "",
+  text: `I${index} alone.`,
+});
+
+const read = (reviewer: FolioDocxReviewer) =>
+  reviewer
+    .snapshot()
+    .blocks.map(({ id, text, styleId }) => ({ id, text, styleId }));
+
+/**
+ * The case's document after `batches` ran, in turn, pending and accepted; the
+ * ids of the operations refused.
+ */
+const after = async (setup: Case, batches: readonly (readonly number[])[]) => {
+  const reviewer = await prepared(setup);
+  const ids = reviewer.snapshot().blocks.map(({ id }) => id);
+  const skipped = batches.flatMap((batch) =>
+    reviewer
+      .applyOperations(
+        batch.map((at) =>
+          operationOf(
+            setup.insertions[at] ?? panic("A case lost an insertion."),
+            at,
+            ids,
+          ),
+        ),
+        { undefinedReferences: "refuse", mode: "tracked-changes" },
+      )
+      .skipped.map(({ id }) => id),
+  );
+  const live = read(reviewer);
+  const markDeleted = new Set(
+    reviewer
+      .getChanges()
+      .flatMap(({ type, blockId }) =>
+        type === "paragraphMarkDeleted" && blockId !== null ? [blockId] : [],
+      ),
+  );
+  reviewer.acceptAll();
+  return { skipped, live, markDeleted, accepted: read(reviewer) };
+};
+
+type Block = ReturnType<typeof read>[number];
+
+const LABEL = /\b(?:P\d|I\d)\b/gu;
+/** What a paragraph with no words reads as among the labels. */
+const BLANK = "¶";
+
+/** Each block's labels: the words it holds, or `BLANK`. */
+const blockLabels = ({ text }: Block): string[] =>
+  text === "" ? [BLANK] : (text.match(LABEL) ?? []);
+
+const labelsOf = (blocks: readonly Block[]): string[] =>
+  blocks.flatMap(blockLabels);
+
+/**
+ * Each block's properties, a document's own block named by its id and an
+ * inserted one by its text, in a stable order.
+ */
+const propertiesOf = (
+  blocks: readonly Block[],
+  original: ReadonlySet<string>,
+) =>
+  blocks
+    .map(({ id, text, styleId }) => ({
+      block: original.has(id) ? id : text,
+      styleId,
+    }))
+    .toSorted((left, right) => left.block.localeCompare(right.block));
+
+/**
+ * What the batch must read as (`batchInsertionGaps.property.test.ts`): the
+ * gap each insertion lands in one at a time, in batch order, read right after
+ * it ran (the document's blocks before it; put before a block, before the
+ * blocks right before it that accepting removes whole, unless a pending join
+ * runs into them from words before, as `insertionGap` reads it); accepted, the
+ * document's surviving words with the inserted ones by gap, then batch order;
+ * and each block's properties as one at a time.
+ */
+const expectedOf = async (setup: Case) => {
+  const before = await after(setup, []);
+  const afterFirst = await after(setup, [[0]]);
+  const inOrder = await after(setup, [[0], [1]]);
+  const original = new Set(before.live.map(({ id }) => id));
+  const kept = new Set(before.accepted.map(({ id }) => id));
+  const goesWhole = new Set(
+    before.live.flatMap(({ id, text }) =>
+      text === "" && !kept.has(id) ? [id] : [],
+    ),
+  );
+  const gapOf = (blocks: readonly Block[], at: number) => {
+    let end = blocks.findIndex(({ text }) => text === `I${at} alone.`);
+    if (setup.insertions[at]?.side === "before") {
+      let start = end;
+      while (start > 0 && goesWhole.has(blocks[start - 1]?.id ?? ""))
+        start -= 1;
+      if (!before.markDeleted.has(blocks[start - 1]?.id ?? "")) end = start;
+    }
+    return blocks.slice(0, end).filter(({ id }) => original.has(id)).length;
+  };
+  const gaps = [gapOf(afterFirst.live, 0), gapOf(inOrder.live, 1)];
+  const surviving = new Set(
+    before.accepted.flatMap(({ text }) => text.match(LABEL) ?? []),
+  );
+  // A paragraph with no words stays blank where it does one at a time: a
+  // join keeps the identity of the paragraph it runs into.
+  const blank = new Set(
+    inOrder.accepted.flatMap(({ id, text }) => (text === "" ? [id] : [])),
+  );
+  const labels: string[] = [];
+  for (const [index, block] of [...before.live, undefined].entries()) {
+    for (const at of [0, 1]) if (gaps[at] === index) labels.push(`I${at}`);
+    if (block === undefined) continue;
+    const label = block.text.match(LABEL)?.[0];
+    if (label === undefined ? blank.has(block.id) : surviving.has(label))
+      labels.push(label ?? BLANK);
+  }
+  return {
+    inOrder,
+    labels,
+    properties: propertiesOf(inOrder.live, original),
+    original,
+  };
+};
+
+const insertionArbitrary = fc.record({
+  side: fc.constantFrom<Insertion["side"][]>("before", "after"),
+  anchor: fc.integer({ min: 0, max: 3 }),
+});
+
+const caseArbitrary: fc.Arbitrary<Case> = fc.record({
+  states: fc.array(fc.constantFrom(...STATES), { minLength: 3, maxLength: 4 }),
+  insertions: fc.tuple(insertionArbitrary, insertionArbitrary),
+});
+
+const examples: [Case][] = [
+  // An emptied paragraph joins the block put before a deleted one after it.
+  [
+    {
+      states: ["emptied", "deleted", "kept"],
+      insertions: [
+        { side: "before", anchor: 1 },
+        { side: "after", anchor: 0 },
+      ],
+    },
+  ],
+  // Two blocks before a joined paragraph and the blank one it runs into.
+  [
+    {
+      states: ["joined", "blank", "kept"],
+      insertions: [
+        { side: "before", anchor: 1 },
+        { side: "before", anchor: 0 },
+      ],
+    },
+  ],
+  // `KNOWN_FAILURES`: a join an earlier insertion ends, copied after.
+  [
+    {
+      states: ["kept", "deleted", "deleted"],
+      insertions: [
+        { side: "before", anchor: 2 },
+        { side: "after", anchor: 1 },
+      ],
+    },
+  ],
+  // A join an earlier insertion ends.
+  [
+    {
+      states: ["joined", "kept", "kept"],
+      insertions: [
+        { side: "after", anchor: 0 },
+        { side: "before", anchor: 0 },
+      ],
+    },
+  ],
+  // Blocks on both sides of a blank paragraph a join runs into.
+  [
+    {
+      states: ["joined", "blank", "emptied"],
+      insertions: [
+        { side: "before", anchor: 2 },
+        { side: "after", anchor: 0 },
+      ],
+    },
+  ],
+  // `KNOWN_FAILURES`: a join a later insertion ends.
+  [
+    {
+      states: ["joined", "joined", "joined", "deleted"],
+      insertions: [
+        { side: "before", anchor: 0 },
+        { side: "before", anchor: 3 },
+      ],
+    },
+  ],
+  // One gap with nothing pending: the batch keeps its own order there.
+  [
+    {
+      states: ["kept", "kept", "kept"],
+      insertions: [
+        { side: "before", anchor: 1 },
+        { side: "after", anchor: 0 },
+      ],
+    },
+  ],
+  // An emptied paragraph joining one with words: after the latter, then
+  // after the former, which then reads as one with the first block.
+  [
+    {
+      states: ["emptied", "joined", "kept"],
+      insertions: [
+        { side: "after", anchor: 1 },
+        { side: "after", anchor: 0 },
+      ],
+    },
+  ],
+  // After a paragraph with words joining across a deleted one, then before
+  // the deleted one: the join starts again at it.
+  [
+    {
+      states: ["joined", "deleted", "kept"],
+      insertions: [
+        { side: "after", anchor: 0 },
+        { side: "before", anchor: 1 },
+      ],
+    },
+  ],
+];
+
+/** Whether some paragraph has a change pending. */
+const pending = (states: readonly State[]) =>
+  states.some((state) => state !== "kept" && state !== "blank");
+
+const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
+  // A block put before a paragraph whose break goes, then one put beside a
+  // later paragraph: the batch runs the second first, and the first copies
+  // the join as the second ends it.
+  {
+    family: "batch copies a join as a later insertion ends it",
+    fingerprint: "4a53ec9f047dd70f",
+    matches: ([
+      {
+        states,
+        insertions: [first, second],
+      },
+    ]) =>
+      pending(states) &&
+      first.side === "before" &&
+      first.anchor % states.length < second.anchor % states.length,
+  },
+  // A block put before a paragraph, then one put after an earlier paragraph
+  // whose join, as the batch runs, ends in the first: one at a time the
+  // second copies the first, which the batch has not put in yet.
+  {
+    family:
+      "batch copies the paragraph before an earlier insertion ending a join",
+    fingerprint: "4a53ec9f047dd70f",
+    matches: ([
+      {
+        states,
+        insertions: [first, second],
+      },
+    ]) =>
+      pending(states) &&
+      first.side === "before" &&
+      second.side === "after" &&
+      second.anchor % states.length < first.anchor % states.length,
+  },
+];
+
+test(
+  "two blocks a batch puts beside pending joins read as the two put one at a time in batch order",
+  async () => {
+    await assertKnownProperty(
+      fc.asyncProperty(caseArbitrary, async (setup) => {
+        const { inOrder, labels, properties, original } =
+          await expectedOf(setup);
+        // A block refused at its turn (one that would follow a paragraph
+        // whose properties are pending) leaves nothing to compare.
+        fc.pre(inOrder.skipped.length === 0);
+        const batch = await after(setup, [[0, 1]]);
+        expect(batch.skipped).toEqual([]);
+        assert.deepStrictEqual(
+          labelsOf(batch.accepted),
+          labels,
+          "the accepted words differ from the gap contract",
+        );
+        // Where the batch's order is the order one at a time, the accepted
+        // paragraphs hold the same words.
+        if (isDeepStrictEqual(labelsOf(inOrder.accepted), labels))
+          expect(batch.accepted.map(blockLabels)).toEqual(
+            inOrder.accepted.map(blockLabels),
+          );
+        assert.deepStrictEqual(
+          propertiesOf(batch.live, original),
+          properties,
+          "a block's properties differ from one at a time",
+        );
+      }),
+      {
+        id: "two blocks a batch puts beside pending joins read as the two put one at a time in batch order",
+        numRuns: 60,
+        examples,
+        expectedFailures: KNOWN_FAILURES,
+      },
+    );
+  },
+  propertyTestTimeout(120_000),
+);
