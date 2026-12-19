@@ -7,6 +7,7 @@ import {
   syncImeCaretAnchor,
 } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
 import type { DisplayMode } from "@stll/folio-core/managers/EditorModeManager";
+import { getEditorScrollRoot } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import type { LayoutSelectionGate } from "@stll/folio-core/paged-layout/LayoutSelectionGate";
 import {
   projectMarkupView,
@@ -123,6 +124,17 @@ export const useSelectionSync = (
   watch([opts.zoom, opts.editorView, opts.pagesRef], updateSelectionOverlay, {
     flush: "post",
   });
+  watch(
+    opts.pagesRef,
+    (pages, _previous, onCleanup) => {
+      const root = getEditorScrollRoot(pages);
+      if (!root) return;
+      const observer = new ResizeObserver(updateSelectionOverlay);
+      observer.observe(root);
+      onCleanup(() => observer.disconnect());
+    },
+    { immediate: true },
+  );
   watch(
     opts.hiddenContainer,
     (hiddenContainer, _previous, onCleanup) => {

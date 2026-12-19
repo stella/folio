@@ -369,6 +369,7 @@ export function selectionToRects(
   measures: Measure[],
   from: number,
   to: number,
+  pageIndices?: Iterable<number>,
 ): SelectionRect[] {
   // Empty selection
   if (from === to) {
@@ -386,10 +387,9 @@ export function selectionToRects(
   >();
 
   const blockIndices = indexBlocksById(blocks);
-  // Walk through all pages and fragments
-  for (let pageIndex = 0; pageIndex < layout.pages.length; pageIndex++) {
-    // SAFETY: pageIndex < layout.pages.length in for loop
-    const page = layout.pages[pageIndex]!;
+  for (const pageIndex of pageIndices ?? layout.pages.keys()) {
+    const page = layout.pages[pageIndex];
+    if (!page) continue;
     const pageTopY = getPageTop(layout, pageIndex);
 
     for (const fragment of page.fragments) {
