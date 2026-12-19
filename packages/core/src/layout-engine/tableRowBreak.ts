@@ -37,6 +37,7 @@ import {
 } from "./measure/tableCellFloating";
 import {
   createTableCellFlowState,
+  type PlacedTableCellMeasure,
   placeTableCellBlock,
   reflowTableCellParagraph,
 } from "./measure/tableCellFlow";
@@ -66,7 +67,6 @@ import {
   type ParagraphMeasure,
   type TableBlock,
   type TableCell,
-  type TableCellMeasure,
   type TableMeasure,
   type TableRow,
 } from "./types";
@@ -184,7 +184,7 @@ function shiftCellGeometry(
 type RowCellVisit = {
   readonly cellIndex: number;
   readonly cell: TableCell | undefined;
-  readonly measure: TableCellMeasure;
+  readonly measure: PlacedTableCellMeasure;
   /** Where the cell's content box starts, from the row top. */
   readonly offset: number;
   /** What of the cell shows its content, as both painters clip it, from the row top. */
@@ -449,7 +449,7 @@ type PlacedCellBlock =
  */
 function forEachPlacedCellBlock(
   cell: TableCell | undefined,
-  measure: TableCellMeasure,
+  measure: PlacedTableCellMeasure,
   visit: (placed: PlacedCellBlock) => void,
 ): void {
   const cellBlocks = cell?.blocks;
@@ -583,7 +583,7 @@ export function tableCellGapAnchor({
 /** Cumulative break geometry within a single cell, relative to its content top. */
 function cellBreakGeometry(
   cell: TableCell | undefined,
-  measure: TableCellMeasure,
+  measure: PlacedTableCellMeasure,
 ): CellBreakGeometry {
   const bottoms: number[] = [];
   const renderedBreakHints: RenderedRowBreakHint[] = [];
@@ -704,7 +704,7 @@ export function tableRowFieldLines(
 
 function collectCellFieldLines(
   cell: TableCell | undefined,
-  measure: TableCellMeasure,
+  measure: PlacedTableCellMeasure,
   /** Receives each run's text, which the painter tests against a slice's band. */
   into: (run: FieldRun, text: VisibleBand) => void,
 ): void {

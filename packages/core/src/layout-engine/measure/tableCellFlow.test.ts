@@ -14,6 +14,7 @@ import {
   createTableCellFlowState,
   finishTableCellFlow,
   NO_CELL_FLOW_GAPS,
+  NO_TABLE_CELL_GAPS,
   placeTableCellBlock,
 } from "./tableCellFlow";
 
@@ -128,7 +129,7 @@ describe("table cell block flow", () => {
 
     const images = getTableCellFloatingImages(
       cell,
-      cellMeasure,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
       100,
       (_run, paragraphY) => {
         pageResolverCalled = true;
@@ -163,7 +164,7 @@ describe("table cell block flow", () => {
 
     const images = getTableCellFloatingImages(
       cell,
-      cellMeasure,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
       100,
       (_run, paragraphY) => ({
         side: "right",
@@ -199,7 +200,11 @@ describe("table cell block flow", () => {
     // Callers without page geometry (row-break measurement, selection rects)
     // must agree with the painter: an anchor that escapes the cell cannot be
     // approximated as cell-scoped, so it drops out of this cell's geometry.
-    const images = getTableCellFloatingImages(cell, cellMeasure, 100);
+    const images = getTableCellFloatingImages(
+      cell,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
+      100,
+    );
 
     expect(images).toHaveLength(0);
   });
@@ -228,10 +233,15 @@ describe("table cell block flow", () => {
     };
     let pageResolverCalled = false;
 
-    const images = getTableCellFloatingImages(cell, cellMeasure, 100, () => {
-      pageResolverCalled = true;
-      return { side: "left", x: -96, y: 0 };
-    });
+    const images = getTableCellFloatingImages(
+      cell,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
+      100,
+      () => {
+        pageResolverCalled = true;
+        return { side: "left", x: -96, y: 0 };
+      },
+    );
 
     expect(pageResolverCalled).toBe(false);
     expect(images.at(0)).toMatchObject({ x: -96, y: 0, side: "left" });

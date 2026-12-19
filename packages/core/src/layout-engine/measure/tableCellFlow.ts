@@ -10,11 +10,38 @@ import type {
   Measure,
   ParagraphBlock,
   ParagraphMeasure,
-  TableCellGaps,
+  TableCellMeasure,
 } from "../types";
 import { isFloatingTextBoxBlock } from "../types";
 import type { FloatingImageZone } from "./floatingZones";
-import { measuredFieldValues, measureParagraph } from "./measureParagraph";
+import {
+  measuredFieldValues,
+  measureGappedParagraph,
+  NO_LINE_GAPS,
+} from "./measureParagraph";
+
+/**
+ * Space a slice opening inserted into a cell (`TableGapAnchor`), by block
+ * index. The cell flow stacks a block gap into the block's leading spacing;
+ * a line gap is already in its paragraph measure as the line's leading skip,
+ * and a reader that measures the paragraph again lays it out again there.
+ */
+export type TableCellGaps = {
+  readonly blocks: ReadonlyMap<number, number>;
+  /** Before a paragraph's line after its first, by line index. */
+  readonly lines: ReadonlyMap<number, ReadonlyMap<number, number>>;
+};
+
+/** A cell as measured: no placement has inserted space into it yet. */
+export const NO_TABLE_CELL_GAPS: TableCellGaps = {
+  blocks: new Map(),
+  lines: new Map(),
+};
+
+/** A cell's measure as a placement lays it out, with the space it inserted. */
+export type PlacedTableCellMeasure = TableCellMeasure & {
+  readonly gaps: TableCellGaps;
+};
 
 export type TableCellBlockPlacement = {
   /**
@@ -72,13 +99,13 @@ export type TableCellFlowState = {
 /** A cell's blocks and the gaps its measure inserts into them, by index. */
 export type TableCellFlowGaps = {
   readonly blocks: readonly FlowBlock[] | undefined;
-  readonly gaps: TableCellGaps | undefined;
+  readonly gaps: TableCellGaps;
 };
 
 /** No gaps: a cell as measured, before any placement. */
 export const NO_CELL_FLOW_GAPS: TableCellFlowGaps = {
   blocks: undefined,
-  gaps: undefined,
+  gaps: NO_TABLE_CELL_GAPS,
 };
 
 /**
@@ -95,18 +122,18 @@ export const createTableCellFlowState = ({
   position: TABLE_CELL_FLOW_POSITION.start,
   previousParagraphWasEmpty: false,
   trailingSpacing: { type: TABLE_CELL_TRAILING_SPACING_TYPE.none },
-  blockGaps: byBlock(blocks, gaps?.blocks),
-  lineGaps: byBlock(blocks, gaps?.lines),
+  blockGaps: byBlock(blocks, gaps.blocks),
+  lineGaps: byBlock(blocks, gaps.lines),
   pendingGap: 0,
 });
 
 /** Values by block index, keyed by the blocks themselves. */
 const byBlock = <Value>(
   blocks: readonly FlowBlock[] | undefined,
-  values: ReadonlyMap<number, Value> | undefined,
+  values: ReadonlyMap<number, Value>,
 ): ReadonlyMap<FlowBlock, Value> =>
   new Map(
-    [...(values ?? [])].flatMap(([index, value]) => {
+    [...values].flatMap(([index, value]) => {
       const block = blocks?.[index];
       return block === undefined ? [] : [[block, value] as const];
     }),
@@ -264,11 +291,10 @@ export const reflowTableCellParagraph = (
   { block, measure, width, floatingZones }: ReflowTableCellParagraphOptions,
 ): ParagraphMeasure => {
   const preview = placeTableCellBlock({ ...state }, block, measure);
-  const lineGaps = state.lineGaps.get(block);
-  return measureParagraph(block, width, {
+  return measureGappedParagraph(block, width, {
     fieldValues: measuredFieldValues(block, measure),
     floatingZones,
     paragraphYOffset: preview.contentTop,
-    ...(lineGaps === undefined ? {} : { lineGaps }),
+    lineGaps: state.lineGaps.get(block) ?? NO_LINE_GAPS,
   });
 };

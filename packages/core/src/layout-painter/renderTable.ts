@@ -39,6 +39,7 @@ import {
 import {
   createTableCellFlowState,
   finishTableCellFlow,
+  type PlacedTableCellMeasure,
   placeTableCellBlock,
   reflowTableCellParagraph,
 } from "../layout-engine/measure/tableCellFlow";
@@ -92,7 +93,6 @@ import type {
   ParagraphMeasure,
   TableBlock,
   TableCell,
-  TableCellMeasure,
   TableFragment,
   TableMeasure,
   TextBoxBlock,
@@ -296,7 +296,7 @@ type RenderedCellContent = {
 
 type RenderCellContentOptions = {
   cell: TableCell;
-  cellMeasure: TableCellMeasure;
+  cellMeasure: PlacedTableCellMeasure;
   context: RenderContext;
   doc: Document;
   contentWidthOverride?: number;
@@ -685,7 +685,7 @@ export function renderNestedTable(
   let paintedRow = false;
   for (let rowIndex = 0; rowIndex < block.rows.length; rowIndex++) {
     const row = block.rows[rowIndex];
-    const rowMeasure = measure.rows[rowIndex];
+    const rowMeasure = placed.rows[rowIndex];
 
     if (!row || !rowMeasure) {
       continue;
@@ -960,7 +960,7 @@ const nestedPaintedAbove =
 
 type RenderTableCellOptions = {
   cell: TableCell;
-  cellMeasure: TableCellMeasure;
+  cellMeasure: PlacedTableCellMeasure;
   x: number;
   /** Top of the cell box inside its row (the `w:tblCellSpacing` inset). */
   y?: number;
@@ -1308,7 +1308,7 @@ const continuationRowBottomBorderOffsets = (
  */
 type RenderTableRowOptions = {
   row: TableBlock["rows"][number];
-  rowMeasure: TableMeasure["rows"][number];
+  rowMeasure: TablePlacedMeasure["rows"][number];
   rowIndex: number;
   y: number;
   columnWidths: number[];

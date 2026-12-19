@@ -45,8 +45,10 @@ import {
 import {
   createTableCellFlowState,
   finishTableCellFlow,
+  type PlacedTableCellMeasure,
   placeTableCellBlock,
   reflowTableCellParagraph,
+  type TableCellGaps,
 } from "../../layout-engine/measure/tableCellFlow";
 import {
   buildTableCellGrid,
@@ -93,7 +95,6 @@ import type {
   Measure,
   TableBlock,
   TableCell,
-  TableCellMeasure,
   TableFragment,
   TableMeasure,
   TableRow,
@@ -158,7 +159,7 @@ const cellTextDirectionMode = (
 const measureCellContentHeight = (
   blocks: readonly FlowBlock[],
   measures: readonly (Measure | undefined)[],
-  gaps: TableCellMeasure["gaps"],
+  gaps: TableCellGaps,
 ): number => {
   const flowState = createTableCellFlowState({ blocks, gaps });
   for (let index = 0; index < blocks.length; index += 1) {
@@ -174,7 +175,7 @@ const measureCellContentHeight = (
 
 type RotatedCellMeasuresOptions = {
   readonly cell: TableCell;
-  readonly cellMeasure: TableCellMeasure;
+  readonly cellMeasure: PlacedTableCellMeasure;
   /** The cell's height less its padding, which turned lines run along. */
   readonly width: number;
 };
@@ -346,7 +347,7 @@ type PaintCellOptions = {
   /** Resolves pictures anchored to the page rather than the cell. */
   readonly pageGeometry: PageGeometry | undefined;
   readonly cell: TableCell;
-  readonly cellMeasure: TableCellMeasure;
+  readonly cellMeasure: PlacedTableCellMeasure;
   readonly box: CellBox;
   /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
   readonly borderInsets: TableCellBorderInsets;
@@ -754,7 +755,7 @@ type PaintCellBlocksOptions = {
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
-  readonly gaps: TableCellMeasure["gaps"];
+  readonly gaps: TableCellGaps;
   /** The cell's floats its paragraphs wrap around; none for turned text. */
   readonly floatingZones: FloatingImageZone[];
 };
@@ -991,7 +992,7 @@ type PaintTableBodyOptions = {
 
 type PaintRowCellsOptions = {
   readonly row: TableRow;
-  readonly rowMeasure: TableMeasure["rows"][number];
+  readonly rowMeasure: TablePlacedMeasure["rows"][number];
   readonly rowIndex: number;
   readonly rowYPx: number;
   /** What the page paints above the row's cell in `column`. */

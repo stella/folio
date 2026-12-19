@@ -2218,28 +2218,32 @@ describe("table opening edge", () => {
     propertyTestTimeout(90_000),
   );
 
-  test("the generator reaches every table feature the properties cover", () => {
-    const reached = new Set<string>();
-    for (const spec of fc.sample(tableArbitrary, { numRuns: 300, seed: 7 })) {
-      for (const feature of reachedFeatures(spec)) {
-        reached.add(feature);
+  test(
+    "the generator reaches every table feature the properties cover",
+    () => {
+      const reached = new Set<string>();
+      for (const spec of fc.sample(tableArbitrary, { numRuns: 300, seed: 7 })) {
+        for (const feature of reachedFeatures(spec)) {
+          reached.add(feature);
+        }
       }
-    }
-    expect([...reached].toSorted()).toEqual([
-      "aligned cell crossing a cut",
-      "block gap",
-      "cells opened above",
-      "empty cell",
-      "end gap",
-      "floating picture crossing a cut",
-      "footnote reserve",
-      "headers on some pages only",
-      "line gap",
-      "opened exact row",
-      "per-cell cut",
-      "rendered break hint",
-    ]);
-  });
+      expect([...reached].toSorted()).toEqual([
+        "aligned cell crossing a cut",
+        "block gap",
+        "cells opened above",
+        "empty cell",
+        "end gap",
+        "floating picture crossing a cut",
+        "footnote reserve",
+        "headers on some pages only",
+        "line gap",
+        "opened exact row",
+        "per-cell cut",
+        "rendered break hint",
+      ]);
+    },
+    propertyTestTimeout(30_000),
+  );
 
   test("a centred cell that showed all it holds keeps its line in place as a later slice grows it", () => {
     const bare = { top: "none", bottom: "none" } as const;

@@ -15,6 +15,7 @@ import type {
   TableCellMeasure,
   TableFragment,
   TableMeasure,
+  TableRowMeasure,
 } from "../types";
 import type {
   TableCellGap,
@@ -25,6 +26,10 @@ import {
   type TableCellContentBox,
   tableCellContentBox,
 } from "./tableCellContentBox";
+import {
+  NO_TABLE_CELL_GAPS,
+  type PlacedTableCellMeasure,
+} from "./tableCellFlow";
 import {
   getSourceCellColumn,
   getTableCellBorderInsets,
@@ -41,7 +46,13 @@ import {
 const pagePlacedRows: unique symbol = Symbol("tablePagePlacedRows");
 const nestedPlacedRows: unique symbol = Symbol("tableNestedPlacedRows");
 
-type PlacedRows = TableMeasure & {
+/** A row as a placement lays it out: its cells with the space it inserted. */
+type PlacedTableRowMeasure = Omit<TableRowMeasure, "cells"> & {
+  cells: PlacedTableCellMeasure[];
+};
+
+type PlacedRows = Omit<TableMeasure, "rows"> & {
+  rows: PlacedTableRowMeasure[];
   /** Each row's row above where the table runs unbroken. */
   readonly rowsAboveInFlow: readonly TableRowAbove[];
 };
@@ -76,6 +87,10 @@ export const nestedTableMeasure = (
   measure: TableMeasure,
 ): NestedTablePlacedMeasure => ({
   ...measure,
+  rows: measure.rows.map((row) => ({
+    ...row,
+    cells: row.cells.map((cell) => gappedCell(cell, undefined)),
+  })),
   rowsAboveInFlow: tableRowsAboveInFlow(block.rows),
   placement: "nested",
   opening: undefined,
@@ -154,13 +169,13 @@ const gappedParagraph = (
 const gappedCell = (
   cell: TableCellMeasure,
   gaps: readonly TableCellGap[] | undefined,
-): TableCellMeasure => {
+): PlacedTableCellMeasure => {
   if (gaps === undefined) {
-    return cell;
+    return { ...cell, gaps: NO_TABLE_CELL_GAPS };
   }
   let blocks = cell.blocks;
-  const blockGaps = new Map(cell.gaps?.blocks ?? []);
-  const lineGaps = new Map(cell.gaps?.lines ?? []);
+  const blockGaps = new Map<number, number>();
+  const lineGaps = new Map<number, ReadonlyMap<number, number>>();
   let height = cell.height;
   for (const { anchor, by } of gaps) {
     height += by;

@@ -21,6 +21,7 @@ import {
   getTableCellContentWidth,
   getTableCellFloatingImages,
 } from "./tableCellFloating";
+import { NO_TABLE_CELL_GAPS } from "./tableCellFlow";
 
 const CELL_WIDTH = 200;
 const PICTURE_HEIGHT = 80;
@@ -110,7 +111,11 @@ function laidOutCell(run: ImageRun) {
   const cellMeasure = measure.rows[0]!.cells[0]!;
   const contentWidth = getTableCellContentWidth(cell, cellMeasure);
   const zones = buildTableCellFloatingZones(
-    getTableCellFloatingImages(cell, cellMeasure, contentWidth),
+    getTableCellFloatingImages(
+      cell,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
+      contentWidth,
+    ),
     contentWidth,
   );
   const paragraph = cell.blocks[0] as ParagraphBlock;
@@ -156,7 +161,7 @@ test.each(["margin", "page", "paragraph"] as const)(
     const { y } =
       getTableCellFloatingImages(
         cell,
-        cellMeasure,
+        { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
         getTableCellContentWidth(cell, cellMeasure),
       ).at(0) ?? {};
     const frameY = relativeTo === "paragraph" ? preceding.totalHeight : 0;

@@ -1301,26 +1301,12 @@ export type ImageMeasure = {
 };
 
 /**
- * Space a slice opening inserted into a cell (`TableGapAnchor`), by block
- * index. The cell flow stacks a block gap into the block's leading spacing;
- * a line gap is already in its paragraph measure as the line's leading skip,
- * and a reader that measures the paragraph again lays it out again there.
- */
-export type TableCellGaps = {
-  readonly blocks: ReadonlyMap<number, number>;
-  /** Before a paragraph's line after its first, by line index. */
-  readonly lines: ReadonlyMap<number, ReadonlyMap<number, number>>;
-};
-
-/**
  * Measurement result for a table cell.
  */
 export type TableCellMeasure = {
   blocks: Measure[];
   width: number;
   height: number;
-  /** Space a slice opening inserted into the cell's content. */
-  gaps?: TableCellGaps;
   colSpan?: number;
   rowSpan?: number;
 };
