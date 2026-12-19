@@ -11,6 +11,8 @@ export type TableCellGrid = {
   sourceCellsByRow: ReadonlyMap<number, ReadonlyMap<number, TableCell>>;
   sourceColumnsByCell: ReadonlyMap<TableCell, number>;
   sourceRowByCell: ReadonlyMap<TableCell, number>;
+  /** Rows that paint nothing (`TableRow.hidden`). */
+  hiddenRows: ReadonlySet<number>;
 };
 
 export type TableCellPlacement = {
@@ -136,11 +138,15 @@ export const buildTableCellGrid = (
   const sourceCellsByRow = new Map<number, Map<number, TableCell>>();
   const sourceColumnsByCell = new Map<TableCell, number>();
   const sourceRowByCell = new Map<TableCell, number>();
+  const hiddenRows = new Set<number>();
 
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex];
     if (!row) {
       continue;
+    }
+    if (row.hidden === true) {
+      hiddenRows.add(rowIndex);
     }
 
     const gridBefore = Math.max(
@@ -205,6 +211,7 @@ export const buildTableCellGrid = (
     sourceCellsByRow,
     sourceColumnsByCell,
     sourceRowByCell,
+    hiddenRows,
   };
 };
 
@@ -221,6 +228,50 @@ export const getSourceCellAt = (
   columnIndex: number,
 ): TableCell | undefined =>
   grid.sourceCellsByRow.get(rowIndex)?.get(columnIndex);
+
+/**
+ * Whether `cell` spans a shown row after `rowIndex`. A page that shows the
+ * cell only down to `rowIndex` cuts it short there, and the cut shows no
+ * bottom: a repeated header does, which stops at its own rows.
+ */
+export const tableCellSpansShownRowAfter = (
+  grid: TableCellGrid,
+  cell: TableCell,
+  rowIndex: number,
+): boolean => {
+  const column =
+    grid.sourceColumnsByCell.get(cell) ??
+    panic("table cell span: the cell is not in the grid");
+  for (
+    let spanned = rowIndex + 1;
+    grid.sourceCellsByRow.get(spanned)?.get(column) === cell;
+    spanned++
+  ) {
+    if (!grid.hiddenRows.has(spanned)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+type TableCellShownRowSpanOptions = {
+  readonly cell: TableCell;
+  /** The row the cell starts in. */
+  readonly rowIndex: number;
+  /** The last row the call shows. */
+  readonly lastRow: number;
+};
+
+/**
+ * How many rows of `cell`'s span a call shows: a repeated header shows its
+ * cells only down to its own last row.
+ */
+export const tableCellShownRowSpan = ({
+  cell,
+  rowIndex,
+  lastRow,
+}: TableCellShownRowSpanOptions): number =>
+  Math.max(1, Math.min(Math.trunc(cell.rowSpan ?? 1), lastRow + 1 - rowIndex));
 
 export const getSourceCellColumn = (
   grid: TableCellGrid,
@@ -316,7 +367,13 @@ export const tableCellPaintsTopEdge = ({
   );
 };
 
-/** The {@link tableCellPaintsTopEdge} neighbour of a cell in `column`. */
+/**
+ * The {@link tableCellPaintsTopEdge} neighbour of a cell in `column` under
+ * `rowAbove`. A cell above shares the edge only where the page shows its
+ * bottom: in flow every row between it and the row below is hidden, but a
+ * repeated header cuts short a cell that spans on into the body
+ * ({@link tableCellSpansShownRowAfter}).
+ */
 export const tableCellNeighbourAbove = (
   grid: TableCellGrid,
   rowAbove: TableRowAbove,
@@ -325,11 +382,17 @@ export const tableCellNeighbourAbove = (
   switch (rowAbove.kind) {
     case "opensFragment":
       return { opensFragment: true, aboveCell: undefined };
-    case "row":
+    case "row": {
+      const aboveCell = getSourceCellAt(grid, rowAbove.rowIndex, column);
       return {
         opensFragment: false,
-        aboveCell: getSourceCellAt(grid, rowAbove.rowIndex, column),
+        aboveCell:
+          aboveCell === undefined ||
+          tableCellSpansShownRowAfter(grid, aboveCell, rowAbove.rowIndex)
+            ? undefined
+            : aboveCell,
       };
+    }
     default:
       rowAbove satisfies never;
       return panic(`unknown table row neighbour ${String(rowAbove)}`);

@@ -12,6 +12,7 @@ import {
   getTableCellSpacingInsetsY,
   type TableCellGrid,
   type TableCellPlacements,
+  tableCellShownRowSpan,
 } from "./tableCellGrid";
 
 /** A filled rectangle, from the table's left edge and the row's top. */
@@ -27,6 +28,8 @@ type Span = { readonly start: number; readonly end: number };
 export type TableRowGapRectsOptions = {
   readonly rowCount: number;
   readonly rowIndex: number;
+  /** The row the call shows merged cells down to (`tableCellShownRowSpan`). */
+  readonly lastRow: number;
   /** Row tops over the whole table: `rows.length + 1` entries. */
   readonly rowTops: readonly number[];
   readonly grid: TableCellGrid;
@@ -80,6 +83,7 @@ const subtractSpans = (
 export const tableRowGapRects = ({
   rowCount,
   rowIndex,
+  lastRow,
   rowTops,
   grid,
   placements,
@@ -124,7 +128,11 @@ export const tableRowGapRects = ({
     const cellRight = placement.left + placement.width;
 
     const startRow = cellStartRow(grid, cell, rowIndex, placement.sourceColumn);
-    const rowSpan = Math.max(1, Math.trunc(cell.rowSpan ?? 1));
+    const rowSpan = tableCellShownRowSpan({
+      cell,
+      rowIndex: startRow,
+      lastRow,
+    });
     const endRow = Math.min(rowTops.length - 1, startRow + rowSpan);
     const insetsY = getTableCellSpacingInsetsY(
       cellSpacing,

@@ -37,13 +37,13 @@ const tableWithRowHeights = (heights: readonly number[]): TableMeasure => ({
 });
 
 describe("fragment measure signature", () => {
-  test("covers the body rows a repeated header cell spans", () => {
+  test("leaves out the body rows a repeated header cell spans, since the header stops at its own rows", () => {
     expect(
       fragmentMeasureSignature(
         continuation,
         tableWithRowHeights([20, 30, 40, 30]),
       ),
-    ).not.toBe(
+    ).toBe(
       fragmentMeasureSignature(
         continuation,
         tableWithRowHeights([20, 40, 30, 30]),
