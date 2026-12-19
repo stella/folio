@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { archiveContent } from "../fixtures/archive-content";
 import { buildEditExpectationSeeds } from "../fixtures/build-edit-expectation-fixtures";
 import { EDIT_OPERATION_SCRIPTS } from "../fixtures/edit-operation-scripts";
 
@@ -24,7 +25,9 @@ describe("synthetic edit expectation seeds", () => {
           path.join(import.meta.dir, "../fixtures", name),
         ).arrayBuffer(),
       );
-      expect(Buffer.from(bytes).equals(Buffer.from(committed))).toBeTrue();
+      expect(await archiveContent(committed)).toEqual(
+        await archiveContent(bytes),
+      );
       const zip = await ZipArchive.read(bytes);
       const document = await zip.entry("word/document.xml")?.text();
       if (!document)
