@@ -105,32 +105,36 @@ export const HiddenHeaderFooterPMs: NamedExoticComponent<
       useLayoutEffect(() => {
         // A host document replacement must resync even when the session reader is stable.
         committed.current = props;
-        managerRef.current ??= createHeaderFooterEditorManager({
-          getHost: () => hostRef.current,
-          getReadOnly: () => committed.current.readOnly ?? false,
-          getStyles: () => committed.current.styles,
-          getCanonicalApi: () => committed.current.getCanonicalApi?.() ?? null,
-          readCanonicalDocument: () =>
-            committed.current.readCanonicalDocument(),
-          onSessionRefusal: (reason, ground, error) =>
-            committed.current.onSessionRefusal?.(reason, ground, error),
-          onTransaction: ({
-            rId,
-            kind,
-            view,
-            docChanged,
-            selectionChanged,
-          }) => {
-            committed.current.onTransaction?.(
+        const manager =
+          managerRef.current ??
+          createHeaderFooterEditorManager({
+            getHost: () => hostRef.current,
+            getReadOnly: () => committed.current.readOnly ?? false,
+            getStyles: () => committed.current.styles,
+            getCanonicalApi: () =>
+              committed.current.getCanonicalApi?.() ?? null,
+            readCanonicalDocument: () =>
+              committed.current.readCanonicalDocument(),
+            onSessionRefusal: (reason, ground, error) =>
+              committed.current.onSessionRefusal?.(reason, ground, error),
+            onTransaction: ({
               rId,
               kind,
               view,
               docChanged,
               selectionChanged,
-            );
-          },
-        });
-        managerRef.current.sync();
+            }) => {
+              committed.current.onTransaction?.(
+                rId,
+                kind,
+                view,
+                docChanged,
+                selectionChanged,
+              );
+            },
+          });
+        managerRef.current = manager;
+        manager.sync();
       }, [props]);
 
       useEffect(

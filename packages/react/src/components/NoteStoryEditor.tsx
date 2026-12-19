@@ -108,24 +108,26 @@ const NoteStoryEditorComponent = forwardRef<
   useEffect(() => {
     // A host document replacement must resync even when the session reader is stable.
     committed.current = props;
-    managerRef.current ??= createNoteEditorManager({
-      getHost: () => hostRef.current,
-      getStyles: () => committed.current.styles,
-      getCanonicalApi: () => committed.current.getCanonicalApi?.() ?? null,
-      readCanonicalDocument: () => committed.current.readCanonicalDocument(),
-      onSessionRefusal: (reason, ground, error) =>
-        committed.current.onSessionRefusal?.(reason, ground, error),
-      onTransaction: ({ docChanged, selectionChanged, view }) => {
-        if (docChanged) {
-          // The session's own document, never a copy; the host's copy is
-          // made once the edit settles.
-          const model = committed.current.readCanonicalDocument();
-          if (model) committed.current.onDocumentChange(model);
-        }
-        committed.current.onStoryChange(view, docChanged, selectionChanged);
-      },
-    });
-    const manager = managerRef.current;
+    const manager =
+      managerRef.current ??
+      createNoteEditorManager({
+        getHost: () => hostRef.current,
+        getStyles: () => committed.current.styles,
+        getCanonicalApi: () => committed.current.getCanonicalApi?.() ?? null,
+        readCanonicalDocument: () => committed.current.readCanonicalDocument(),
+        onSessionRefusal: (reason, ground, error) =>
+          committed.current.onSessionRefusal?.(reason, ground, error),
+        onTransaction: ({ docChanged, selectionChanged, view }) => {
+          if (docChanged) {
+            // The session's own document, never a copy; the host's copy is
+            // made once the edit settles.
+            const model = committed.current.readCanonicalDocument();
+            if (model) committed.current.onDocumentChange(model);
+          }
+          committed.current.onStoryChange(view, docChanged, selectionChanged);
+        },
+      });
+    managerRef.current = manager;
     manager.sync();
     if (active && !manager.getActive()) {
       setActive(null);
