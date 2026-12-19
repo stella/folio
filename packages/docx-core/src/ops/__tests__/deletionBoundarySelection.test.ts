@@ -7,7 +7,7 @@ import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { normalizeForOps } from "../contract";
 import * as deletionBoundaries from "../deletionBoundaries";
 import { childNodes, type InlineNode, leafPlaces } from "../leaves";
-import { DOCUMENT_OP_TYPES, OP_STORIES } from "../types";
+import { DOCUMENT_OP_TYPES, OP_STORIES, REVISION_DECISIONS } from "../types";
 
 afterEach(() => mock.restore());
 
@@ -146,3 +146,87 @@ for (const length of [0, 1, 2, 3])
     expect(undone.value.document).toStrictEqual(document);
     expect(document).toStrictEqual(original);
   });
+
+test("accepting the deletions that hold a comment's markers keeps them around the content standing between", () => {
+  const info = (id: number) => ({
+    id,
+    author: "A",
+    date: "2026-01-01T00:00:00Z",
+  });
+  // Words, and records a range covers that take no text width.
+  const standing: [string, ParagraphContent][] = [
+    ["b", run("b")],
+    [
+      "preservedInline",
+      { type: "preservedInline", xml: "<w:pict/>", text: "" },
+    ],
+    [
+      "renderedPageBreak",
+      { type: "run", content: [{ type: "renderedPageBreak" }] },
+    ],
+  ];
+  for (const [between, content] of standing) {
+    const document: Document = {
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: "00000001",
+              content: [
+                {
+                  type: "deletion",
+                  info: info(10),
+                  content: [{ type: "commentRangeStart", id: 1 }, run("a")],
+                },
+                content,
+                {
+                  type: "deletion",
+                  info: info(11),
+                  content: [run("c"), { type: "commentRangeEnd", id: 1 }],
+                },
+                { type: "commentReference", id: 1 },
+              ],
+            },
+          ],
+          comments: [
+            {
+              id: 1,
+              author: "R",
+              date: "2026-01-01T00:00:00Z",
+              content: [
+                { type: "paragraph", paraId: "0A000001", content: [run("N")] },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const markers = (revisionIds: number[][]) => {
+      let current = document;
+      for (const ids of revisionIds)
+        current = applyDocumentOp(current, {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story: OP_STORIES.MAIN,
+          revisionIds: ids,
+          decision: REVISION_DECISIONS.ACCEPT,
+        }).unwrap().document;
+      const [paragraph] = current.package.document.content;
+      return paragraph?.type === "paragraph"
+        ? leafPlaces(paragraph.content).map(({ node }) =>
+            node.type === "text" ? node.text : node.type,
+          )
+        : [];
+    };
+    const expected = [
+      "commentRangeStart",
+      between,
+      "commentRangeEnd",
+      "commentReference",
+    ];
+    expect([markers([[10, 11]]), markers([[10], [11]])]).toEqual([
+      expected,
+      expected,
+    ]);
+  }
+});

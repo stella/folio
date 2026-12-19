@@ -17,7 +17,6 @@ import {
   type TrackedChangeInfo,
 } from "../model/document";
 import { maxOf } from "../model/extremes";
-import { isPreservedAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import {
   type PreservedCommentRangeMarker,
   preservedCommentRangeMarker,
@@ -51,6 +50,7 @@ import {
   childNodes,
   type CommentAnchorCarrier,
   compareGaps,
+  coversContent,
   defaultInsertionGap,
   type Gap,
   type InlineNode,
@@ -707,17 +707,7 @@ export const rangeCommentIdsOpenedInBlock = (
 const sourceCommentAnchorIds = (document: Document): Set<number> =>
   new Set(sourceCommentAnchorsIn(document).map(({ id }) => id));
 
-/** Positions and empty records cover no content, even before normalization. */
-const coversContent = (node: InlineNode): boolean =>
-  !isCommentAnchor(node) &&
-  !isEmptyRecord(node) &&
-  !(isParagraphContent(node) && isRangeBoundary(node)) &&
-  !(node.type === "preservedInline" && isPreservedAnnotationMarker(node));
-
-/**
- * Range coverage in source order; comment anchors and range boundaries are
- * only carriers. `unstruck` skips struck content, markers included.
- */
+/** Range coverage in source order; comment anchors and range boundaries are only carriers. */
 const coveredRangeIdsIn = (
   leaves: readonly { node: InlineNode; ancestors?: readonly InlineNode[] }[],
   view: "source" | "unstruck",
@@ -1220,9 +1210,9 @@ export const isCommentExhausted = (input: CommentExhaustionInput): boolean => {
  * Whether an edit from `before` to `after` retires a root comment it keeps:
  * it was not exhausted and now is (`commentExhaustionCheck`), or it is a
  * point whose range markers held content that rejecting every pending change
- * keeps and hold none after. A load reads a range holding no such content as
- * a point (`loadedAnchorKinds`), so its comment retires as a range's would
- * once it gains words and loses them, with or without a reload between.
+ * keeps and hold none after. A load reads a range covering content as a
+ * range, so a point that gained words and loses them retires as it would
+ * after a reload.
  */
 export const commentRetirementCheck = (
   before: Document,
@@ -1399,24 +1389,6 @@ export const withoutCommentThreads = (
   }
 
   return comments.filter(({ id }) => !removedIds.has(id));
-};
-
-/**
- * The anchor kind a load gives each root comment with an anchor: a range
- * while its markers hold content that rejecting every pending change keeps,
- * a point otherwise. A range holding only pending insertions is a point, so
- * rejecting them keeps its comment.
- */
-export const loadedAnchorKinds = (
-  document: Document,
-): Map<number, NonNullable<Comment["anchorKind"]>> => {
-  const orphaned = orphanRootCommentIds(document);
-  const covered = standingCoverage(document);
-  return new Map(
-    (document.package.document.comments ?? [])
-      .filter(({ id, parentId }) => parentId === undefined && !orphaned.has(id))
-      .map(({ id }) => [id, covered.has(id) ? "range" : "point"]),
-  );
 };
 
 /**
