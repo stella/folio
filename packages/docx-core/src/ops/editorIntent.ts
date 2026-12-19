@@ -46,7 +46,7 @@ import {
   storyParagraphs,
 } from "./blocks";
 import {
-  commentExhaustionCheck,
+  commentRetirementCheck,
   freshCommentId,
   gapOutsideExhaustedComments,
   linksEmptiedByRetirement,
@@ -6390,15 +6390,13 @@ const compileGeneralIntent = (
             panic(
               "Whole-host replacement must retire its selected source paragraphs.",
             );
-          const wasExhausted = commentExhaustionCheck(document);
-          const isExhausted = commentExhaustionCheck(afterDeletion);
+          const retires = commentRetirementCheck(document, afterDeletion);
           const expired = (document.package.document.comments ?? [])
             .filter(
               ({ id, parentId }) =>
                 parentId === undefined &&
                 ownership.commentIds.has(id) &&
-                !wasExhausted(id) &&
-                isExhausted(id),
+                retires(id),
             )
             .map(
               ({ id }) =>
@@ -6809,11 +6807,9 @@ const finishInStory = ({
     // so keeping it would show a comment the reopened file no longer has.
     const beforeRetirement = current;
     const retiredIds = new Set<number>();
-    const wasExhausted = commentExhaustionCheck(document);
-    let isExhausted = commentExhaustionCheck(current);
+    let retires = commentRetirementCheck(document, current);
     for (const { id, parentId } of document.package.document.comments ?? []) {
-      if (parentId !== undefined || wasExhausted(id) || !isExhausted(id))
-        continue;
+      if (parentId !== undefined || !retires(id)) continue;
       const retire = {
         type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
         id,
@@ -6824,7 +6820,7 @@ const finishInStory = ({
       compact.push(retire);
       steps.push(retired.value);
       current = retired.value.document;
-      isExhausted = commentExhaustionCheck(current);
+      retires = commentRetirementCheck(document, current);
       retiredIds.add(id);
     }
     for (const removal of linksEmptiedByRetirement({

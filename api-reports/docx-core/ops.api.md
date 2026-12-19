@@ -1080,6 +1080,9 @@ export type LeasedIdCensus = Readonly<Record<IdLeaseKind, ReadonlySet<number>>>;
 export const leasedIdCensus: (document: Document_2) => LeasedIdCensus;
 
 // @public
+export const loadedAnchorKinds: (document: Document_2) => Map<number, NonNullable<Comment_2["anchorKind"]>>;
+
+// @public
 export const locateParagraphInBlockList: (body: DocumentBody, blockId: string) => {
     paragraph: Paragraph;
     blocks: readonly BlockContent[];
