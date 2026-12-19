@@ -286,6 +286,8 @@ export type DocxEditorProps = {
   initialScrollTop?: number;
   /** Callback when the editor's document scroll container scrolls. */
   onScrollTopChange?: (scrollTop: number) => void;
+  /** First layout of each document, then changes to the one-based viewport page or page count. */
+  onPagesChange?: (pages: { current: number; total: number }) => void;
   /** Whether to show the document outline when headings exist (default: true). Its column, rail, or drawer presentation follows the available editor width. */
   showOutline?: boolean;
   /** Maximum heading depth shown in the outline. Defaults to 2 (Heading 1–2). */

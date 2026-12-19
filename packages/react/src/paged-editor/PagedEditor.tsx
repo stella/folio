@@ -496,8 +496,8 @@ export type PagedEditorProps = {
   }) => void;
   /** Callback with pre-computed Y positions for comment/tracked-change anchors (for sidebar positioning without DOM queries). */
   onAnchorPositionsChange?: (positions: Map<string, number>) => void;
-  /** Callback when layout reports a different total page count. */
-  onTotalPagesChange?: (totalPages: number) => void;
+  /** Reports each completed layout, including replacements with the same page count. */
+  onPagesLayout?: (layout: Layout, documentIdentity: string) => void;
   /** Callback for failures the editor recovers from, such as a hyphenation dictionary that cannot load. */
   onError?: (error: Error) => void;
   /** Which mark anchors should be mapped for sidebars/margin markers. */
@@ -1639,7 +1639,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       onHyperlinkClick,
       onContextMenu,
       onAnchorPositionsChange,
-      onTotalPagesChange,
+      onPagesLayout,
       onError,
       anchorPositionMode = "comments-and-revisions",
       onAnonymizationTermClick,
@@ -1752,9 +1752,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const onSelectionTextChangeRef = useRef(onSelectionTextChange);
     const onEditorViewReadyRef = useRef(onEditorViewReady);
     const onDocumentChangeRef = useRef(onDocumentChange);
-    const onTotalPagesChangeRef = useRef(onTotalPagesChange);
+    const onPagesLayoutRef = useRef(onPagesLayout);
     const onErrorRef = useRef(onError);
-    const lastTotalPagesRef = useRef<number | null>(null);
 
     // Publish callbacks only after this render commits.
     useLayoutEffect(() => {
@@ -1762,14 +1761,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       onSelectionTextChangeRef.current = onSelectionTextChange;
       onEditorViewReadyRef.current = onEditorViewReady;
       onDocumentChangeRef.current = onDocumentChange;
-      onTotalPagesChangeRef.current = onTotalPagesChange;
+      onPagesLayoutRef.current = onPagesLayout;
       onErrorRef.current = onError;
     }, [
       onSelectionChange,
       onSelectionTextChange,
       onEditorViewReady,
       onDocumentChange,
-      onTotalPagesChange,
+      onPagesLayout,
       onError,
     ]);
     const handleSessionRefusal = useCallback(
@@ -1782,7 +1781,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     // State
-    const [layout, setLayout] = useState<Layout | null>(null);
+    const [completed, setCompleted] = useState<{
+      layout: Layout;
+      identity: string;
+    } | null>(null);
+    const layout = completed?.layout ?? null;
     // The pipeline publishes the completed layout before emitting its event.
     // Keeping that imperative snapshot avoids callback churn and lets event
     // subscribers read the completed layout before React commits its state.
@@ -2438,7 +2441,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           setMeasures(outcome.measures);
         }
         if (outcome.layout) {
-          setLayout(outcome.layout);
+          setCompleted({ layout: outcome.layout, identity: documentIdentity });
         }
         if (outcome.blockLookup) {
           painterRef.current?.setBlockLookup(outcome.blockLookup);
@@ -2480,6 +2483,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         _theme,
         sectionProperties,
         document,
+        documentIdentity,
         defaultTabStop,
         mirrorMargins,
         styles,
@@ -6606,18 +6610,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     useEffect(() => {
-      if (!layout) {
-        return;
-      }
-
-      const totalPages = layout.pages.length;
-      if (lastTotalPagesRef.current === totalPages) {
-        return;
-      }
-
-      lastTotalPagesRef.current = totalPages;
-      onTotalPagesChangeRef.current?.(totalPages);
-    }, [layout]);
+      if (completed)
+        onPagesLayoutRef.current?.(completed.layout, completed.identity);
+    }, [completed]);
 
     // Update selection overlay when layout changes
     // This is needed because handleEditorViewReady calls runLayoutPipeline which

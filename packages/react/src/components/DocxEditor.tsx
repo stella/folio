@@ -88,7 +88,6 @@ import {
 import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { getPageTextFromLayout } from "@stll/folio-core/paged-layout/pageText";
 import type { ScrollToParaIdOptions } from "@stll/folio-core/paged-layout/paragraphFlash";
-import { updateScrollPageTotal } from "@stll/folio-core/paged-layout/scrollPageInfo";
 import { getPageSize } from "@stll/folio-core/paged-layout/sectionGeometry";
 // ProseMirror editor
 import {
@@ -576,6 +575,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       preserveDocumentWhileLoading = false,
       initialScrollTop,
       onScrollTopChange,
+      onPagesChange,
       showOutline: showOutlineProp = true,
       outlineDepth: outlineDepthProp,
       onOutlineDepthChange,
@@ -1228,8 +1228,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       zoomRef,
       setZoomWithViewportAnchor,
       scrollPageInfo,
-      setScrollPageInfo,
+      handlePagesLayout,
     } = useZoomAndPageInfo({
+      onPagesChange,
       scrollContainerRef,
       scrollContainer,
       pagedEditorRef,
@@ -4446,14 +4447,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       },
       [getActiveEditorView, handleSelectionChange],
     );
-    const handleTotalPagesChange = useCallback(
-      (totalPages: number) => {
-        setScrollPageInfo((previous) =>
-          updateScrollPageTotal(previous, totalPages),
-        );
-      },
-      [setScrollPageInfo],
-    );
     const handleCommentClick = useCallback(
       (id: number | null) => setActiveCommentId(id),
       [setActiveCommentId],
@@ -5425,7 +5418,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                             {...(showCommentsSidebar
                               ? { onAnchorPositionsChange: setAnchorPositions }
                               : {})}
-                            onTotalPagesChange={handleTotalPagesChange}
+                            onPagesLayout={handlePagesLayout}
                             onError={handleEditorError}
                             scrollContainerRef={scrollContainerRef}
                             sidebarOverlay={commentsSidebarOverlay}

@@ -221,7 +221,7 @@
         ref="editorScrollRef"
         class="docx-editor-vue__editor-scroll"
         data-folio-scroll=""
-        @scroll="handleEditorScroll"
+        @scroll.passive="handleEditorScroll"
       >
         <div class="docx-editor-vue__editor-area" :style="editorAreaStyle">
           <!-- Horizontal ruler — sticky-top, centered over the page so it scrolls
@@ -961,6 +961,7 @@ const {
   isDirty,
   parseError,
   layout,
+  layoutSequence,
   modelDocument,
   sourceBuffer,
   hiddenEditorWidth,
@@ -1193,6 +1194,7 @@ const {
   tableInsertButton,
   hfEdit,
   scrollPageInfo,
+  handleViewportScroll,
   resolvePos,
   setPmSelection,
   scrollVisiblePositionIntoView,
@@ -1217,6 +1219,8 @@ const {
     editor.applyCanonicalOperations(operations),
   zoom,
   layout,
+  layoutSequence,
+  onPagesChange: (pages) => props.onPagesChange?.(pages),
   tableResize: {
     tryStartResize: tableResize.tryStartResize,
     isResizing: computed(() => tableResize.isResizing()),
@@ -1870,6 +1874,7 @@ watch(
 const initialScrollAppliedRef = ref(false);
 
 function handleEditorScroll(event: Event): void {
+  handleViewportScroll();
   const target = event.currentTarget;
   if (target instanceof HTMLElement) {
     props.onScrollTopChange?.(target.scrollTop);
