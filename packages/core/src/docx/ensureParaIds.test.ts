@@ -18,6 +18,8 @@ import {
   ENSURE_PARA_IDS_REASONS,
   ensureParaIds,
   EnsureParaIdsError,
+  mintParaId,
+  paragraphMintKeys,
 } from "./ensureParaIds";
 import { parseDocx } from "./parser";
 
@@ -86,6 +88,27 @@ const PARA = (text: string, attrs = ""): string =>
   `<w:p${attrs}><w:r><w:t>${text}</w:t></w:r></w:p>`;
 
 describe("ensureParaIds", () => {
+  test("scanned paragraphs mint the same ids as the source-range tree", async () => {
+    const repeated = PARA("A &amp; B");
+    const nested = `<w:p><w:r><w:txbxContent><w:p/></w:txbxContent></w:r></w:p>`;
+    const alternate = `<mc:AlternateContent><mc:Choice Requires="w">${repeated}</mc:Choice><mc:Fallback>${repeated}</mc:Fallback></mc:AlternateContent>`;
+    const xml = documentXml(`${nested}${alternate}<w:p/>${repeated}`, MC_NS);
+    const path = "word/document.xml";
+    const keys = paragraphMintKeys(xml);
+    expect(keys).toEqual([
+      `0:${nested}`,
+      "0:<w:p/>",
+      `0:${repeated}`,
+      "1:<w:p/>",
+      `1:${repeated}`,
+    ]);
+    const context = { taken: new Set<string>() };
+    const result = await ensureParaIds(await buildDocx({ [path]: xml }));
+    expect(collectIds(await getPart(result.docx, path))).toEqual(
+      keys?.map((_, index) => mintParaId(context, path, index + 1, keys)),
+    );
+  });
+
   test("backfills paraId + textId on every paragraph, including table cells", async () => {
     const input = await buildDocx({
       "word/document.xml": documentXml(
