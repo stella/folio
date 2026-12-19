@@ -894,6 +894,9 @@ export const isBorderStyle: (value: string) => value is BorderStyle;
 export const isCanonicallyEmptyParagraphFormatting: (formatting: ParagraphFormatting | undefined) => boolean;
 
 // @public
+export const isDeferredParagraphJoin: (mark: ParagraphMarkChange) => boolean;
+
+// @public
 export const isNumberingLevel: (value: number) => boolean;
 
 // @public
