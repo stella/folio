@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
 import { measuredLineBaseline } from "../lineFlow";
-import type { ImageRun, ParagraphBlock, ParagraphSpacing } from "../types";
+import type {
+  FieldTextValues,
+  ImageRun,
+  ParagraphBlock,
+  ParagraphSpacing,
+} from "../types";
 import {
   calculateEmptyParagraphMetrics,
   calculateTypographyMetrics,
@@ -125,7 +130,7 @@ describe("line typography font-box baseline placement", () => {
         } as const;
         const measure = (
           runs: ParagraphBlock["runs"],
-          fieldValues?: ReadonlyMap<number, string>,
+          fieldValues: FieldTextValues = NO_FIELD_VALUES,
         ) =>
           measureParagraph(
             {
@@ -141,13 +146,23 @@ describe("line typography font-box baseline placement", () => {
               runs,
             },
             400,
-            fieldValues === undefined ? undefined : { fieldValues },
+            { fieldValues },
           ).lines.at(0)?.textHeight;
         const text = measure([{ kind: "text", text: "7", fontSize: 12 }]);
         expect(text).toBeDefined();
         expect(measure([field])).toBe(text);
-        expect(measure([field], new Map([[1, "8"]]))).toBe(text);
-        expect(measure([field], new Map([[1, ""]]))).toBeUndefined();
+        expect(
+          measure([field], new Map([[1, { type: "fixed", text: "8" }]])),
+        ).toBe(text);
+        expect(
+          measure(
+            [field],
+            new Map([[1, { type: "perPage", measureText: "88" }]]),
+          ),
+        ).toBe(text);
+        expect(
+          measure([field], new Map([[1, { type: "fixed", text: "" }]])),
+        ).toBeUndefined();
         expect(
           measure([{ ...field, resultShape: "checkbox" }]),
         ).toBeUndefined();
