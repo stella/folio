@@ -33,9 +33,7 @@ test("the universal CLI backend loads from disk and computes Unicode distances i
       target: "node",
       format: "esm",
       metafile: true,
-      banner: `import { createRequire } from 'node:module';
-          const require = createRequire(import.meta.url);
-          globalThis.fetch = () => { throw new Error("The CLI must read its wasm from disk"); };
+      banner: `globalThis.fetch = () => { throw new Error("The CLI must read its wasm from disk"); };
           globalThis.Worker = class { constructor() { throw new Error("Synchronous distances need no workers"); } };`,
       plugins: [fuzzyFromDisk],
     });
@@ -47,7 +45,7 @@ test("the universal CLI backend loads from disk and computes Unicode distances i
     ).toBe(false);
     await copyFuzzyWasm(directory);
     const child = expectExited(runChild(["node", outfile]));
-    expect(child.exitCode).toBe(0);
+    expect(child.exitCode, child.stderr).toBe(0);
     expect(JSON.parse(child.stdout)).toEqual([3, 2, 1, 1, 0]);
     await writeFile(
       path.join(directory, "fuzzy-search.wasm32-wasi.wasm"),

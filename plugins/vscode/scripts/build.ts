@@ -163,11 +163,10 @@ await Promise.all([
     format: "esm",
     // PNG output only: an optional peer the CLI imports on demand.
     external: ["playwright-core"],
-    // CommonJS dependencies call `require` for Node.js built-ins.
     // Electron 27 exposes Web Crypto through node:crypto, without the global
     // used by the browser-native document model. Initialize only this CLI process.
     banner:
-      "import { createRequire as __folioCreateRequire } from 'node:module'; import { webcrypto as __folioWebCrypto } from 'node:crypto'; const require = __folioCreateRequire(import.meta.url); globalThis.crypto ??= __folioWebCrypto;",
+      "import { webcrypto as __folioWebCrypto } from 'node:crypto'; globalThis.crypto ??= __folioWebCrypto;",
     plugins: [shaperFromDisk, fuzzyFromDisk, fontsBesideCli],
   }),
 ]);
