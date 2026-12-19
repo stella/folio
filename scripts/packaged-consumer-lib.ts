@@ -104,13 +104,36 @@ export const hostPeerInstallArgs = (
     )
     .map(([name, range]) => `${name}@${range}`);
 
-export const assertStandaloneInstall = async (consumerDir: string) => {
+// The editor ships selected icons and a hyphenator with selected dictionaries.
+// The optional room owns its peers and their supporting libraries.
+const standaloneExclusions = [...ROOM_PEERS, "hyphen"];
+const reactExclusions = [
+  ...standaloneExclusions,
+  "lucide-react",
+  "lib0",
+  "isomorphic.js",
+];
+
+export const assertStandaloneInstall = async ({
+  consumerDir,
+  packageName,
+}: {
+  consumerDir: string;
+  packageName: string;
+}) => {
   const lock: Lock = Bun.JSONC.parse(
     await Bun.file(path.join(consumerDir, "bun.lock")).text(),
   );
-  for (const [resolution] of Object.values(lock.packages)) {
-    if (ROOM_PEERS.some((peer) => resolution.startsWith(`${peer}@`))) {
-      throw new TypeError(`Standalone consumer installed ${resolution}`);
+  if (!Object.hasOwn(lock.packages, packageName))
+    throw new TypeError(`Standalone lock is missing ${packageName}`);
+  const excluded =
+    packageName === reactManifest.name ? reactExclusions : standaloneExclusions;
+  // A nested dependency or npm alias can have a different lock key.
+  for (const [key, [resolution]] of Object.entries(lock.packages)) {
+    if (excluded.some((name) => resolution.startsWith(`${name}@`))) {
+      throw new TypeError(
+        `Standalone ${packageName} installed ${resolution} at ${key}`,
+      );
     }
   }
 };

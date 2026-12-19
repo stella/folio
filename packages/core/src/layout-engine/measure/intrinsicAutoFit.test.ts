@@ -198,6 +198,59 @@ describe("intrinsic autofit column distribution", () => {
     expect(minimaExceed).toEqual([160, 140]);
   });
 
+  describe("percentage table with an implicit column distribution", () => {
+    const label: TableCell = {
+      id: "label",
+      blocks: [paragraph("label-p")],
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+    };
+    const fit = (
+      columnWidths: number[],
+      options: Partial<TableBlock>,
+      body = autoCell("body"),
+    ) => {
+      const table = autoTable([row("r", [label, body])], {
+        widthType: "pct",
+        width: 5000,
+        ...options,
+      });
+      return expandAutoFitColumns({
+        table,
+        grid: buildTableCellGrid(table.rows, columnWidths.length),
+        columnWidths,
+        availableWidth: 400,
+        measureContentWidth: measureFromMap(
+          new Map([
+            [label, { minimum: 40, unwrapped: 120 }],
+            [body, { minimum: 40, unwrapped: 600 }],
+          ]),
+        ),
+      });
+    };
+
+    test("allocates a full-width grid by content for missing and auto cell widths", () => {
+      expect(fit([200, 200], {})).toEqual({
+        mode: "intrinsic",
+        widths: [80, 320],
+      });
+    });
+
+    test("preserves authored column preferences and partial widths", () => {
+      const equal = [200, 200];
+      const pinned = autoCell("body", {
+        preferredWidth: { type: "dxa", value: 3000 },
+      });
+      expect(fit(equal, {}, pinned).widths).toEqual(equal);
+      expect(
+        fit(equal, {}, { ...label, id: "body", noWrap: true }).widths,
+      ).toEqual(equal);
+      expect(fit(equal, { layout: "fixed" }).widths).toEqual(equal);
+      expect(fit(equal, { width: 2500 }).widths).toEqual(equal);
+      expect(fit([120, 280], {}).widths).toEqual([120, 280]);
+      expect(fit([150, 150], {}).widths).toEqual([150, 150]);
+    });
+  });
+
   test("preserves an auto grid already within a pixel of the available width", () => {
     const table = autoTable([row("r", [autoCell("a"), autoCell("b")])]);
     const columnWidths = [120, 279.5];

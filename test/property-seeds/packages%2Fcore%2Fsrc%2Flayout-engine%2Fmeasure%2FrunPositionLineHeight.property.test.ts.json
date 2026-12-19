@@ -7,6 +7,14 @@
       "counterexample": "[{\"markerSize\":8,\"bodySize\":8,\"shiftPt\":0.5,\"spacing\":{\"line\":1,\"lineUnit\":\"multiplier\",\"lineRule\":\"auto\"}}]",
       "note": "A raised run did not grow its single-spaced line, so the line under-reserved the room above its baseline.",
       "date": "2026-12-07"
+    },
+    {
+      "seed": -706070424,
+      "path": "4:0:0:0:0:1",
+      "digest": "6d87c865",
+      "counterexample": "[{\"markerSize\":6,\"bodySize\":6,\"shiftPt\":-0.5,\"spacing\":{\"line\":2,\"lineUnit\":\"multiplier\",\"lineRule\":\"auto\"}}]",
+      "note": "Double spacing keeps a lowered run below the text baseline while reserving its overhang.",
+      "date": "2026-12-19"
     }
   ]
 }

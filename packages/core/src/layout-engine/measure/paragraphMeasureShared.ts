@@ -119,6 +119,7 @@ export type LineTypography = {
  * State tracking for line accumulation
  */
 export type LineState = {
+  hasFieldText?: true;
   fromRun: number;
   fromChar: number;
   toRun: number;

@@ -216,6 +216,8 @@ test("incremental layout after editing stays stable and matches a fresh full rel
   const downstreamPmStartBefore = await readFirstPmStartOnRenderedPage(page, 1);
 
   await clickFirstParagraph(page);
+  const beforeTyping = await readEditState(page);
+  expect(beforeTyping.anchor).toBe(beforeTyping.head);
   await typeBurstOnPausedClock(page, TYPING_TEXT, docTextLengthBefore);
   await waitForTypedEditSettled({
     browserPage: page,
@@ -230,6 +232,15 @@ test("incremental layout after editing stays stable and matches a fresh full rel
   expect(idleStats.layoutReasons.initial).toBe(0);
   expect(idleStats.layoutReasons.transaction).toBeGreaterThan(0);
   expect(idleStats.measureBlockCalls).toBe(BURST_MEASURED_BLOCKS);
+
+  const afterTyping = await readEditState(page);
+  expect(afterTyping.anchor).toBe(beforeTyping.anchor + TYPING_TEXT.length);
+  expect(afterTyping.head).toBe(afterTyping.anchor);
+  expect(afterTyping.text).toBe(
+    beforeTyping.text.slice(0, beforeTyping.offset) +
+      TYPING_TEXT +
+      beforeTyping.text.slice(beforeTyping.offset),
+  );
 
   const idleSnapshot = await readLayoutSnapshot(page);
   expect(idleSnapshot.pages.length).toBeGreaterThanOrEqual(MIN_LARGE_DOC_PAGES);
@@ -261,6 +272,36 @@ test("incremental layout after editing stays stable and matches a fresh full rel
 
   const fullRelayoutSnapshot = await readLayoutSnapshot(page);
   expect(idleSnapshot).toEqual(fullRelayoutSnapshot);
+
+  // Replaying history must restore the same document positions and geometry,
+  // even for pages outside the rendered window.
+  for (const [shortcut, state, layout, downstream] of [
+    [
+      "ControlOrMeta+z",
+      beforeTyping,
+      beforeEditSnapshot,
+      downstreamPmStartBefore,
+    ],
+    [
+      "ControlOrMeta+Shift+z",
+      afterTyping,
+      idleSnapshot,
+      downstreamPmStartBefore + TYPING_TEXT.length,
+    ],
+  ] as const) {
+    await resetLayoutMeasurementStats(page);
+    await page.keyboard.press(shortcut);
+    await waitForTypedEditSettled({
+      browserPage: page,
+      expectedDocTextLength: state.text.length,
+      expectedDownstreamPmStart: downstream,
+    });
+    expect(await readEditState(page)).toEqual(state);
+    expect(await readLayoutSnapshot(page)).toEqual(layout);
+    const historyStats = await readLayoutMeasurementStats(page);
+    expect(historyStats.layoutErrors).toEqual([]);
+    expect(historyStats.measureBlockErrors).toEqual([]);
+  }
 });
 
 test("virtualized long documents render later pages on scroll", async ({
@@ -631,6 +672,23 @@ async function readLayoutMeasurementStats(
 async function resetLayoutMeasurementStats(browserPage: Page): Promise<void> {
   await browserPage.evaluate(() => {
     globalThis.__resetFolioEditingGateStats?.();
+  });
+}
+
+async function readEditState(browserPage: Page) {
+  return browserPage.evaluate(() => {
+    const view = globalThis.__folioPlayground
+      ?.getEditorRef()
+      ?.getEditorRef()
+      ?.getView();
+    if (!view) throw new TypeError("Expected an editor for history checks");
+    const { doc, selection } = view.state;
+    return {
+      text: doc.textContent,
+      offset: doc.textBetween(0, selection.head, "").length,
+      anchor: selection.anchor,
+      head: selection.head,
+    };
   });
 }
 
