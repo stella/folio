@@ -115,6 +115,8 @@ import { getFolioSelectionViewportRect } from '@stll/folio-core/paged-layout/sel
 import { getTemplateDirectives } from '@stll/folio-core/prosemirror/plugins/templateDirectives';
 import { getTemplateSlashMenu } from '@stll/folio-core/prosemirror/plugins/templateSlashMenu';
 import { hashFolioAIBlockText } from '@stll/folio-core/ai-edits';
+import { HeaderFooterEditorManager } from '@stll/folio-core/controller/headerFooterEditorManager';
+import { HeaderFooterPartKey } from '@stll/folio-core/controller/headerFooterEditorManager';
 import { HostShortcut } from '@stll/folio-core/managers/editorShortcuts';
 import { HYPHENATION_DICTIONARY_IDS } from '@stll/folio-core/hyphenation';
 import { HyphenationAssetOptions } from '@stll/folio-core/hyphenation';

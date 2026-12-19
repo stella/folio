@@ -189,7 +189,8 @@ describe("header and footer page fields", () => {
             expect(node?.type.name).toBe("field");
             expect(node?.attrs["fieldType"]).toBe(field);
             expect(node?.attrs["fieldKind"]).toBe("simple");
-            expect(doc.textContent).toBe(text);
+            expect(node?.textContent).toBe("1");
+            expect(doc.textContent).toBe(text.replace(" text", "1 text"));
           };
           check(editor.projection());
           expect(editor.view.state.doc.eq(editor.projection())).toBe(true);
@@ -216,6 +217,7 @@ describe("header and footer page fields", () => {
               direction: "undo",
             }),
           ).toBe(true);
+          expect(editor.projection().textContent).toBe(text);
           expect(api.getCanonicalDocument()).toEqual(before);
           expect(api.canUndo()).toBe(false);
         } finally {
