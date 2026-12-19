@@ -129,6 +129,7 @@ import {
   inDeletedTablePart,
   insertionAfterPendingBreak,
   joinedFromBefore,
+  joinRunsParagraphsInto,
   joinStopsAtTableAfter,
   markJoinsOnFromBefore,
   PENDING_BREAK_TABLE_REFUSAL,
@@ -848,6 +849,7 @@ type CanonicalBatchOrderOptions<
 > = {
   items: readonly T[];
   doc: PMNode;
+  noteReferences: () => NoteReferenceLabels;
   mode: FolioDocumentOperationMode;
 };
 
@@ -886,6 +888,7 @@ const orderCanonicalBatch = <
 >({
   items,
   doc,
+  noteReferences,
   mode,
 }: CanonicalBatchOrderOptions<T>): {
   ordered: T[];
@@ -1149,7 +1152,16 @@ const orderCanonicalBatch = <
       ? paragraphLeftAfter({ doc, paragraphPos: block })
       : null;
     if (left !== null) return left;
-    return joinedFromBefore(doc, block) === null ? undefined : block;
+    if (joinedFromBefore(doc, block) === null) return undefined;
+    // A whole deletion before this block leaves nothing joined to it. Its
+    // own merge must then run before an insertion copies its formatting.
+    return joinRunsParagraphsInto({
+      doc,
+      paragraphPos: block,
+      noteReferences: noteReferences(),
+    })
+      ? block
+      : undefined;
   };
   const access = (
     item: T,
@@ -7632,6 +7644,8 @@ export class CanonicalPublicOperations {
     } = orderCanonicalBatch({
       items: resolved,
       doc: projected.value.doc,
+      noteReferences: () =>
+        (batchNoteReferences ??= collectNoteReferenceLabels(state.doc)),
       mode: batch.mode ?? "tracked-changes",
     });
     let document = readModel(session.document);
