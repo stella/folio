@@ -23,8 +23,8 @@ export const updateScrollPageTotal = (
 });
 
 export type ScrollPageMetrics = {
-  /** Laid-out page heights (unscaled), top to bottom. */
-  pageHeights: readonly number[];
+  /** Unscaled page heights or the layout pages themselves to avoid a per-scroll array. */
+  pageHeights: readonly number[] | readonly { size: { h: number } }[];
   /** Current scroll offset of the container (scaled by zoom). */
   scrollTop: number;
   /** Visible height of the scroll container. */
@@ -39,7 +39,7 @@ export type ScrollPageMetrics = {
 
 /**
  * Derive the current page (the one under the viewport center) and total page
- * count from the laid-out page heights and the live scroll position. Returns
+ * count from the laid-out pages or heights and the live scroll position. Returns
  * null when there are no pages to measure.
  */
 export const computeScrollPageInfo = ({
@@ -62,7 +62,8 @@ export const computeScrollPageInfo = ({
   let currentPage = 1;
   for (let i = 0; i < totalPages; i++) {
     // SAFETY: i is bounded by totalPages
-    const pageHeight = pageHeights[i]!;
+    const page = pageHeights[i]!;
+    const pageHeight = typeof page === "number" ? page : page.size.h;
     const pageEnd = accumulatedY + pageHeight;
     if (viewportCenter < pageEnd) {
       currentPage = i + 1;

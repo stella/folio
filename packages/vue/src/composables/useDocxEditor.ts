@@ -1208,6 +1208,9 @@ export function useDocxEditor(
     // loaded document has no unsaved edits yet (mirrors React clearing its dirty
     // signals on document reset).
     loadSequence += 1;
+    // Keep the previous layout during parsing. Once a replacement commits,
+    // the old pages no longer describe the document waiting for fonts.
+    layout.value = null;
     sourceBuffer.value = docModel.value?.originalBuffer ?? null;
     isDirty.value = false;
     headerFooterSelection.value = null;

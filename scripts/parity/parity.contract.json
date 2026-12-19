@@ -48,6 +48,7 @@
       "onInsertTable",
       "onModeChange",
       "onOutlineDepthChange",
+      "onPagesChange",
       "onPaste",
       "onPrint",
       "onReadonlyEditAttempt",

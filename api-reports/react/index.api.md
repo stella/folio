@@ -379,6 +379,10 @@ export type DocxEditorProps = {
     preserveDocumentWhileLoading?: boolean;
     initialScrollTop?: number;
     onScrollTopChange?: (scrollTop: number) => void;
+    onPagesChange?: (pages: {
+        current: number;
+        total: number;
+    }) => void;
     showOutline?: boolean;
     outlineDepth?: OutlineDepth;
     onOutlineDepthChange?: (depth: OutlineDepth) => void;

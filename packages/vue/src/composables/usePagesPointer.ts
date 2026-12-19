@@ -1,9 +1,9 @@
 /**
  * Pages-area pointer composable — owns every mousedown / mousemove /
- * click / dblclick / scroll handler on the pages viewport, plus the
+ * click / dblclick handler on the pages viewport, plus the
  * incidental state those handlers own: multi-click detection, drag
  * selection, the table quick-insert button, the header/footer
- * double-click editor state, and the page-indicator scroll tracker.
+ * double-click editor state.
  * Reads `selectedImage` / `imageInteracting` from `useImageActions`
  * and the table-resize bridge from `useTableResize`. The
  * selection-overlay (caret + text-rect) primitive `clearOverlay`
@@ -90,24 +90,16 @@ export type HfEditState = {
   } | null;
 };
 
-export type ScrollPageInfo = {
-  currentPage: number;
-  totalPages: number;
-  visible: boolean;
-};
-
 export type UsePagesPointerOptions = {
   editorView: Ref<EditorView | null>;
   pagesRef: Ref<HTMLElement | null>;
   pagesViewportRef: Ref<HTMLElement | null>;
-  scrollRootRef: Ref<HTMLElement | null>;
   selectedImage: ShallowRef<ImageSelectionInfo | null>;
   imageInteracting: Ref<boolean>;
   hyperlinkPopupData: Ref<HyperlinkPopupData | null>;
   readOnly: Ref<boolean>;
   showHeaderFooterEditing: Ref<boolean>;
   applyCanonicalOperations?: (operations: readonly DocumentOp[]) => boolean;
-  zoom: Ref<number>;
   layout: Ref<Layout | null>;
   tableResize: TableResizeApi;
   getCommands: () => Commands;
@@ -129,7 +121,6 @@ const MULTI_CLICK_DELAY = 500;
 export type UsePagesPointerReturn = {
   tableInsertButton: Ref<TableInsertButton | null>;
   hfEdit: ShallowRef<HfEditState | null>;
-  scrollPageInfo: Ref<ScrollPageInfo>;
   resolvePos: (clientX: number, clientY: number) => number | null;
   setPmSelection: (anchor: number, head?: number) => void;
   scrollVisiblePositionIntoView: (pmPos: number) => void;
@@ -179,14 +170,6 @@ export function usePagesPointer(
       if (pos !== null && pos !== dragAnchor) setPmSelection(dragAnchor, pos);
     },
   });
-
-  // ─── Page-indicator overlay ─────────────────────────────────────────────
-  const scrollPageInfo = ref<ScrollPageInfo>({
-    currentPage: 1,
-    totalPages: 1,
-    visible: false,
-  });
-  let scrollFadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   function resolvePos(clientX: number, clientY: number): number | null {
     return resolvePosImpl(
@@ -735,63 +718,20 @@ export function usePagesPointer(
     dragAutoScroll.stopAutoScroll();
   }
 
-  function handleViewportScroll() {
-    const container = opts.scrollRootRef.value;
-    const lay = opts.layout.value;
-    if (!container || !lay || lay.pages.length === 0) return;
-
-    const scrollTop = container.scrollTop;
-    const totalPages = lay.pages.length;
-    const PAGE_GAP = 24; // matches DEFAULT_PAGE_GAP in useDocxEditor
-    const PADDING_TOP = 24;
-
-    const viewportCenter = scrollTop + container.clientHeight / 2;
-    let accumulatedY = PADDING_TOP;
-    let currentPage = 1;
-    for (let i = 0; i < lay.pages.length; i++) {
-      const page = lay.pages[i];
-      if (!page) continue;
-      const pageEnd = accumulatedY + page.size.h;
-      if (viewportCenter < pageEnd) {
-        currentPage = i + 1;
-        break;
-      }
-      accumulatedY = pageEnd + PAGE_GAP;
-      currentPage = i + 2;
-    }
-    currentPage = Math.min(currentPage, totalPages);
-
-    scrollPageInfo.value = { currentPage, totalPages, visible: true };
-
-    if (scrollFadeTimer) clearTimeout(scrollFadeTimer);
-    scrollFadeTimer = setTimeout(() => {
-      scrollPageInfo.value = { ...scrollPageInfo.value, visible: false };
-    }, 600);
-  }
-
   onMounted(() => {
     window.addEventListener("mousemove", handleMouseMove);
     window.addEventListener("mouseup", handleMouseUp);
-    opts.scrollRootRef.value?.addEventListener("scroll", handleViewportScroll, {
-      passive: true,
-    });
   });
 
   onBeforeUnmount(() => {
     clearTableInsertTimer();
     window.removeEventListener("mousemove", handleMouseMove);
     window.removeEventListener("mouseup", handleMouseUp);
-    opts.scrollRootRef.value?.removeEventListener(
-      "scroll",
-      handleViewportScroll,
-    );
-    if (scrollFadeTimer) clearTimeout(scrollFadeTimer);
   });
 
   return {
     tableInsertButton,
     hfEdit,
-    scrollPageInfo,
     resolvePos,
     setPmSelection,
     scrollVisiblePositionIntoView,

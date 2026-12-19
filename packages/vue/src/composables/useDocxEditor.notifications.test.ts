@@ -12,8 +12,16 @@ Object.defineProperty(navigator, "platform", {
 import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
 
-const { createApp, defineComponent, h, isProxy, reactive, shallowRef } =
-  await import("vue");
+const {
+  createApp,
+  defineComponent,
+  effectScope,
+  h,
+  isProxy,
+  nextTick,
+  reactive,
+  shallowRef,
+} = await import("vue");
 
 import {
   DOCUMENT_OP_TYPES,
@@ -26,6 +34,7 @@ import { readModel } from "@stll/folio-core/types/documentModel";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
 const { useDocxEditor } = await import("./useDocxEditor");
+const { useViewportPages } = await import("./useViewportPages");
 
 afterAll(() => GlobalRegistrator.unregister());
 
@@ -249,6 +258,44 @@ const mountDefaultEditor = async (text: string) => {
     },
   };
 };
+
+test("a replacement reports its first measured page even with the same page count", async () => {
+  const { adapter, unmount } = await mountDefaultEditor("First");
+  const scope = effectScope();
+  const events: { current: number; total: number }[] = [];
+  try {
+    const viewport =
+      scope.run(() =>
+        useViewportPages({
+          scrollRootRef: shallowRef(document.createElement("div")),
+          zoom: shallowRef(1),
+          layout: adapter.layout,
+          onPagesChange: (pages) => events.push(pages),
+        }),
+      ) ?? panic("Expected viewport");
+    expect(events).toEqual([{ current: 1, total: 1 }]);
+    const replacement = await createDocx(
+      createEmptyDocument({ initialText: "Second" }),
+    );
+    const completed = new Promise<void>((resolve) => {
+      const off = adapter.editor.on("layoutComplete", () => {
+        off();
+        resolve();
+      });
+    });
+    await adapter.loadBuffer(replacement);
+    await completed;
+    await nextTick();
+    viewport.handleViewportScroll();
+    expect(events).toEqual([
+      { current: 1, total: 1 },
+      { current: 1, total: 1 },
+    ]);
+  } finally {
+    scope.stop();
+    unmount();
+  }
+});
 
 test("typing in the legacy session's body hands the host one copy per settled change, never the model", async () => {
   const mounted = await mountDefaultEditor("Body");

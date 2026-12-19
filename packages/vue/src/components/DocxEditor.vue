@@ -221,7 +221,7 @@
         ref="editorScrollRef"
         class="docx-editor-vue__editor-scroll"
         data-folio-scroll=""
-        @scroll="handleEditorScroll"
+        @scroll.passive="handleEditorScroll"
       >
         <div class="docx-editor-vue__editor-area" :style="editorAreaStyle">
           <!-- Horizontal ruler — sticky-top, centered over the page so it scrolls
@@ -641,6 +641,7 @@ import { useSelectionSync } from "../composables/useSelectionSync";
 import { useTableResize } from "../composables/useTableResize";
 import { useTrackedChanges } from "../composables/useTrackedChanges";
 import { useTransientNotice } from "../composables/useTransientNotice";
+import { useViewportPages } from "../composables/useViewportPages";
 import { useZoom } from "../composables/useZoom";
 import { useEditorTranslation } from "../i18n";
 import { LocaleLoading } from "../i18n/LocaleLoading";
@@ -1189,10 +1190,16 @@ const tableResize = useTableResize({
   },
 });
 
+const { scrollPageInfo, handleViewportScroll } = useViewportPages({
+  scrollRootRef: editorScrollRef,
+  zoom,
+  layout,
+  onPagesChange: (pages) => props.onPagesChange?.(pages),
+});
+
 const {
   tableInsertButton,
   hfEdit,
-  scrollPageInfo,
   resolvePos,
   setPmSelection,
   scrollVisiblePositionIntoView,
@@ -1207,7 +1214,6 @@ const {
   editorView,
   pagesRef,
   pagesViewportRef,
-  scrollRootRef: editorScrollRef,
   selectedImage,
   imageInteracting,
   hyperlinkPopupData,
@@ -1215,7 +1221,6 @@ const {
   showHeaderFooterEditing: computed(() => props.showHeaderFooterEditing),
   applyCanonicalOperations: (operations) =>
     editor.applyCanonicalOperations(operations),
-  zoom,
   layout,
   tableResize: {
     tryStartResize: tableResize.tryStartResize,
@@ -1870,6 +1875,7 @@ watch(
 const initialScrollAppliedRef = ref(false);
 
 function handleEditorScroll(event: Event): void {
+  handleViewportScroll();
   const target = event.currentTarget;
   if (target instanceof HTMLElement) {
     props.onScrollTopChange?.(target.scrollTop);

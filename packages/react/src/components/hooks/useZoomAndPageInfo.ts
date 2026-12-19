@@ -1,16 +1,21 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { RefObject } from "react";
 
 import type { FolioEditor } from "@stll/folio-core/controller/folioEditor";
+import type { Layout } from "@stll/folio-core/layout-engine/types";
 import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { fitWidthZoom } from "@stll/folio-core/paged-layout/fitWidthZoom";
-import { computeScrollPageInfo } from "@stll/folio-core/paged-layout/scrollPageInfo";
+import {
+  computeScrollPageInfo,
+  updateScrollPageTotal,
+} from "@stll/folio-core/paged-layout/scrollPageInfo";
 import type { ScrollPageInfo } from "@stll/folio-core/paged-layout/scrollPageInfo";
 import {
   getScrollTopForZoomAnchor,
@@ -23,10 +28,12 @@ import {
   VIEWPORT_PADDING_TOP,
 } from "../../paged-editor/PagedEditor";
 import type { PagedEditorRef } from "../../paged-editor/PagedEditor";
+import type { DocxEditorProps } from "../DocxEditor.props";
 
 const PAGE_INFO_FADE_MS = 600;
 
 export type UseZoomAndPageInfoArgs = {
+  onPagesChange?: DocxEditorProps["onPagesChange"];
   scrollContainerRef: RefObject<HTMLDivElement | null>;
   scrollContainer: HTMLDivElement | null;
   pagedEditorRef: RefObject<PagedEditorRef | null>;
@@ -51,7 +58,7 @@ export type UseZoomAndPageInfoReturn = {
    */
   setZoomWithViewportAnchor: (zoom: number) => void;
   scrollPageInfo: ScrollPageInfo;
-  setScrollPageInfo: Dispatch<SetStateAction<ScrollPageInfo>>;
+  handlePagesLayout: (layout: Layout, documentIdentity: string) => void;
   /** Recompute current/total page indicators from the live scroll position. */
   updateScrollPageInfo: (scrollContainer: HTMLDivElement) => void;
   /** Hide the page indicator overlay after a short delay. */
@@ -59,6 +66,7 @@ export type UseZoomAndPageInfoReturn = {
 };
 
 export function useZoomAndPageInfo({
+  onPagesChange,
   scrollContainerRef,
   scrollContainer: scrollContainerEl,
   pagedEditorRef,
@@ -73,11 +81,21 @@ export function useZoomAndPageInfo({
   const zoomRef = useRef(zoom);
   const pendingZoomAnchorRef = useRef<ViewportCenterZoomAnchor | null>(null);
 
-  const [scrollPageInfo, setScrollPageInfo] = useState<ScrollPageInfo>({
+  const [scrollPageInfo, setScrollPageInfo] = useState<
+    ScrollPageInfo & { documentIdentity?: string }
+  >({
     currentPage: 1,
     totalPages: 1,
     visible: false,
   });
+  const { currentPage, totalPages, documentIdentity } = scrollPageInfo;
+  const reportPages = useEffectEvent((current: number, total: number) => {
+    onPagesChange?.({ current, total });
+  });
+  useEffect(() => {
+    if (documentIdentity !== undefined) reportPages(currentPage, totalPages);
+  }, [documentIdentity, currentPage, totalPages]);
+
   const scrollFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const scheduleScrollPageInfoFade = useCallback(() => {
@@ -89,29 +107,76 @@ export function useZoomAndPageInfo({
     }, PAGE_INFO_FADE_MS);
   }, []);
 
-  const updateScrollPageInfo = useCallback(
-    (scrollContainer: HTMLDivElement) => {
-      const layout = pagedEditorRef.current?.getLayout();
-      if (!layout) {
-        return;
-      }
-
-      const info = computeScrollPageInfo({
-        pageHeights: layout.pages.map((page) => page.size.h),
-        scrollTop: scrollContainer.scrollTop,
-        clientHeight: scrollContainer.clientHeight,
+  const measure = useCallback(
+    (layout: Layout, container: HTMLDivElement) =>
+      computeScrollPageInfo({
+        pageHeights: layout.pages,
+        scrollTop: container.scrollTop,
+        clientHeight: container.clientHeight,
         zoom: zoomRef.current,
         viewportPaddingTop: VIEWPORT_PADDING_TOP,
         pageGap: DEFAULT_PAGE_GAP,
-      });
-      if (!info) {
-        return;
-      }
-
-      setScrollPageInfo({ ...info, visible: true });
-    },
-    [pagedEditorRef],
+      }),
+    [],
   );
+
+  // A scroll can land after the pipeline published a new layout, before
+  // the editor has committed that layout's document identity.
+  const committed = useRef<{ layout: Layout; identity: string } | null>(null);
+  const handlePagesLayout = useCallback(
+    (layout: Layout, identity: string) => {
+      committed.current = { layout, identity };
+      if (layout.pages.length === 0) return;
+      const container = scrollContainerRef.current;
+      const info = container && measure(layout, container);
+      setScrollPageInfo((previous) => {
+        if (!info && previous.documentIdentity !== identity) return previous;
+        const pages =
+          info ?? updateScrollPageTotal(previous, layout.pages.length);
+        if (
+          previous.documentIdentity === identity &&
+          previous.currentPage === pages.currentPage &&
+          previous.totalPages === pages.totalPages
+        )
+          return previous;
+        return { ...previous, ...pages, documentIdentity: identity };
+      });
+    },
+    [measure, scrollContainerRef],
+  );
+
+  const updateScrollPageInfo = useCallback(
+    (scrollContainer: HTMLDivElement) => {
+      const layout = pagedEditorRef.current?.getLayout();
+      if (!layout || layout !== committed.current?.layout) return;
+      const info = measure(layout, scrollContainer);
+      if (!info) return;
+      setScrollPageInfo((previous) =>
+        previous.visible &&
+        previous.currentPage === info.currentPage &&
+        previous.totalPages === info.totalPages
+          ? previous
+          : { ...previous, ...info, visible: true },
+      );
+    },
+    [measure, pagedEditorRef],
+  );
+
+  useEffect(() => {
+    if (!pagedEditorRef.current) {
+      committed.current = null;
+      return;
+    }
+    const snapshot = committed.current;
+    if (
+      snapshot &&
+      scrollContainerEl &&
+      zoomRef.current === zoom &&
+      snapshot.layout === pagedEditorRef.current.getLayout()
+    ) {
+      handlePagesLayout(snapshot.layout, snapshot.identity);
+    }
+  }, [scrollContainerEl, zoom, handlePagesLayout, pagedEditorRef]);
 
   const setZoomWithViewportAnchor = useCallback(
     (nextZoom: number) => {
@@ -255,7 +320,7 @@ export function useZoomAndPageInfo({
     zoomRef,
     setZoomWithViewportAnchor,
     scrollPageInfo,
-    setScrollPageInfo,
+    handlePagesLayout,
     updateScrollPageInfo,
     scheduleScrollPageInfoFade,
   };

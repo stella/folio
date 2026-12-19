@@ -300,6 +300,8 @@ export type DocxEditorProps = {
   initialScrollTop?: number;
   /** Callback when the editor's document scroll container scrolls. */
   onScrollTopChange?: (scrollTop: number) => void;
+  /** First layout of each document, then changes to the one-based viewport page or page count. */
+  onPagesChange?: (pages: { current: number; total: number }) => void;
   /**
    * Whether to show the document outline when it has two or more headings
    * (default: true). The editor lays the page out between the outline (start
