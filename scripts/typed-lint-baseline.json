@@ -1001,23 +1001,16 @@
     "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 1
   },
   "packages/core/src/layout-bridge/engine/hitTest.ts": {
-    "typescript(no-unnecessary-type-assertion) 081fb3a88a78e80d": 1,
     "typescript(no-unnecessary-type-assertion) 33ed6aa2d9a7d541": 1,
     "typescript(no-unnecessary-type-assertion) 7c91476945b71076": 1,
-    "typescript(no-unnecessary-type-assertion) 98f44fb06794cdf7": 1,
-    "typescript(no-unnecessary-type-assertion) c24d2ff8f9c0fa6d": 1
+    "typescript(no-unnecessary-type-assertion) 98f44fb06794cdf7": 1
   },
   "packages/core/src/layout-bridge/engine/selectionRects.ts": {
     "typescript(no-unnecessary-condition) 246a552bd00f8b36": 1,
     "typescript(no-unnecessary-condition) 4df5092ef9b6c491": 8,
     "typescript(no-unnecessary-type-assertion) 07acb03a8dbe9de7": 2,
-    "typescript(no-unnecessary-type-assertion) 081fb3a88a78e80d": 1,
     "typescript(no-unnecessary-type-assertion) 0f7ca10cec5c4eaa": 2,
-    "typescript(no-unnecessary-type-assertion) 22bbd54dfe2be643": 1,
-    "typescript(no-unnecessary-type-assertion) 59cb265ab24da56c": 1,
-    "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 2,
-    "typescript(no-unnecessary-type-assertion) 7c91476945b71076": 1,
-    "typescript(no-unnecessary-type-assertion) c24d2ff8f9c0fa6d": 1
+    "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 2
   },
   "packages/core/src/layout-bridge/headerFooterLayout.ts": {
     "typescript(no-unnecessary-condition) 76b7acdf0c81784c": 1,
@@ -1066,13 +1059,11 @@
     "typescript(prefer-nullish-coalescing) e3e667a22b109b6d": 1,
     "typescript(strict-boolean-expressions) 0a9d8c9d5b0f4d12": 1,
     "typescript(strict-boolean-expressions) 2bdd4b265855497d": 1,
-    "typescript(strict-boolean-expressions) 50bbed50a5287e03": 1,
     "typescript(strict-boolean-expressions) 868e77f1895d811d": 1,
     "typescript(strict-boolean-expressions) 9e9ba6bb2b957d52": 1,
     "typescript(strict-boolean-expressions) c75f69ffa522996f": 1,
     "typescript(strict-boolean-expressions) cafcba3d1ca281bf": 1,
-    "typescript(strict-boolean-expressions) e3e667a22b109b6d": 1,
-    "typescript(strict-boolean-expressions) f05635458001d0b8": 1
+    "typescript(strict-boolean-expressions) e3e667a22b109b6d": 1
   },
   "packages/core/src/layout-engine/measure/measureContainer.ts": {
     "typescript(strict-boolean-expressions) 1d15148d12c51064": 1,
