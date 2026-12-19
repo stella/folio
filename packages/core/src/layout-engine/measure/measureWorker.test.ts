@@ -254,6 +254,20 @@ describe("prefetchMeasurement (batching + dedup)", () => {
     expect(transport.posted[0]?.entries).toHaveLength(1);
   });
 
+  test("separates text and font names containing delimiters", () => {
+    const transport = makeFakeTransport();
+    __setMeasureWorkerTransport(() => transport);
+
+    prefetchForTest("x|11px A", "12px B", 0, 1);
+    prefetchForTest("x", "11px A|12px B", 0, 1);
+    __flushMeasureQueueForTests();
+
+    expect(transport.posted[0]?.entries.map(({ text }) => text)).toEqual([
+      "x|11px A",
+      "x",
+    ]);
+  });
+
   test("does not dedupe entries that differ only by font or letterSpacing", () => {
     const transport = makeFakeTransport();
     __setMeasureWorkerTransport(() => transport);

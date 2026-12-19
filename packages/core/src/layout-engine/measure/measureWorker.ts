@@ -148,7 +148,8 @@ function makeKey(
   fontCacheKey: string,
   letterSpacing: number,
 ): string {
-  return `${text}|${fontCacheKey}|${letterSpacing}`;
+  // Both the text and the font can contain delimiters.
+  return `${letterSpacing}:${fontCacheKey.length}:${fontCacheKey}${text}`;
 }
 
 function createTransport(): MeasureWorkerTransport | null {
