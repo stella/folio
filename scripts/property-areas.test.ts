@@ -76,7 +76,8 @@ const actualPropertyDrivers = (
           const { callee } = node;
           drives =
             (callee.type === "Identifier" &&
-              callee.name === "assertProperty") ||
+              (callee.name === "assertProperty" ||
+                callee.name === "assertKnownProperty")) ||
             (callee.type === "MemberExpression" &&
               !callee.computed &&
               callee.object.type === "Identifier" &&
@@ -455,6 +456,15 @@ describe("property areas", () => {
 describe("property scheduling profiles", () => {
   const profileSource = (text: string) =>
     propertyFileProfile({ file: "probe.test.ts", text });
+  test("schedules generated draws even with a known case, excluding fixed-only replays", () => {
+    expect(
+      profileSource(`
+      test("generated", () => assertKnownProperty(p, options), propertyTestTimeout(12_000));
+      test("fixed", () => assertPinnedProperty(q));
+    `),
+    ).toEqual({ drivers: 1, weightMs: 12_000, missingBudgets: 0 });
+  });
+
   test("sums per-test budgets and applies the file default to unbudgeted drivers", () => {
     const profile = profileSource(`
       const BASE_BUDGET = 30_000;
