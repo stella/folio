@@ -231,7 +231,74 @@ export type CopiedPackagePart = WritableRecord & {
 };
 
 // @public
-export const COUNTER_FORMATS: readonly ["decimal", "upperRoman", "lowerRoman", "upperLetter", "lowerLetter", "ordinal", "cardinalText", "ordinalText", "hex", "chicago", "ideographDigital", "japaneseCounting", "aiueo", "iroha", "decimalFullWidth", "decimalHalfWidth", "japaneseLegal", "japaneseDigitalTenThousand", "decimalEnclosedCircle", "decimalFullWidth2", "aiueoFullWidth", "irohaFullWidth", "decimalZero", "bullet", "ganada", "chosung", "decimalEnclosedFullstop", "decimalEnclosedParen", "decimalEnclosedCircleChinese", "ideographEnclosedCircle", "ideographTraditional", "ideographZodiac", "ideographZodiacTraditional", "taiwaneseCounting", "ideographLegalTraditional", "taiwaneseCountingThousand", "taiwaneseDigital", "chineseCounting", "chineseLegalSimplified", "chineseCountingThousand", "koreanDigital", "koreanCounting", "koreanLegal", "koreanDigital2", "vietnameseCounting", "russianLower", "russianUpper", "none", "numberInDash", "hebrew1", "hebrew2", "arabicAlpha", "arabicAbjad", "hindiVowels", "hindiConsonants", "hindiNumbers", "hindiCounting", "thaiLetters", "thaiNumbers", "thaiCounting", "bahtText", "dollarText", "custom", "decimalZero3", "decimalZero4", "decimalZero5"];
+export const COUNTER_FORMATS: readonly [
+"decimal",
+"upperRoman",
+"lowerRoman",
+"upperLetter",
+"lowerLetter",
+"ordinal",
+"cardinalText",
+"ordinalText",
+"hex",
+"chicago",
+"ideographDigital",
+"japaneseCounting",
+"aiueo",
+"iroha",
+"decimalFullWidth",
+"decimalHalfWidth",
+"japaneseLegal",
+"japaneseDigitalTenThousand",
+"decimalEnclosedCircle",
+"decimalFullWidth2",
+"aiueoFullWidth",
+"irohaFullWidth",
+"decimalZero",
+"bullet",
+"ganada",
+"chosung",
+"decimalEnclosedFullstop",
+"decimalEnclosedParen",
+"decimalEnclosedCircleChinese",
+"ideographEnclosedCircle",
+"ideographTraditional",
+"ideographZodiac",
+"ideographZodiacTraditional",
+"taiwaneseCounting",
+"ideographLegalTraditional",
+"taiwaneseCountingThousand",
+"taiwaneseDigital",
+"chineseCounting",
+"chineseLegalSimplified",
+"chineseCountingThousand",
+"koreanDigital",
+"koreanCounting",
+"koreanLegal",
+"koreanDigital2",
+"vietnameseCounting",
+"russianLower",
+"russianUpper",
+"none",
+"numberInDash",
+"hebrew1",
+"hebrew2",
+"arabicAlpha",
+"arabicAbjad",
+"hindiVowels",
+"hindiConsonants",
+"hindiNumbers",
+"hindiCounting",
+"thaiLetters",
+"thaiNumbers",
+"thaiCounting",
+"bahtText",
+"dollarText",
+"custom",
+"decimalZero3",
+"decimalZero4",
+"decimalZero5"
+];
 
 // @public (undocumented)
 export type CounterFormat = (typeof COUNTER_FORMATS)[number];
@@ -245,7 +312,9 @@ export type CustomXmlMarkupRevision = WritableRecord & {
 export const declaredUnmeasuredColumnCount: (unmeasuredColumnCount: number | undefined) => number | undefined;
 
 // @public
-export type DeepReadonly<Value> = Value extends ((...args: never[]) => unknown) ? Value : Value extends ArrayBuffer ? Value : Value extends Date ? ReadonlyDate : Value extends ReadonlyMap<infer Key, infer Entry> ? ReadonlyMap<DeepReadonly<Key>, DeepReadonly<Entry>> : Value extends ReadonlySet<infer Entry> ? ReadonlySet<DeepReadonly<Entry>> : Value extends readonly (infer Element)[] ? readonly DeepReadonly<Element>[] : Value extends object ? { readonly [Key in keyof Value]: DeepReadonly<Value[Key]>; } : Value;
+export type DeepReadonly<Value> = Value extends (...args: never[]) => unknown ? Value : Value extends ArrayBuffer ? Value : Value extends Date ? ReadonlyDate : Value extends ReadonlyMap<infer Key, infer Entry> ? ReadonlyMap<DeepReadonly<Key>, DeepReadonly<Entry>> : Value extends ReadonlySet<infer Entry> ? ReadonlySet<DeepReadonly<Entry>> : Value extends readonly (infer Element)[] ? readonly DeepReadonly<Element>[] : Value extends object ? {
+    readonly [Key in keyof Value]: DeepReadonly<Value[Key]>;
+} : Value;
 
 // @public
 export const DEFAULT_TAB_STOP_TWIPS = 720;
@@ -888,7 +957,10 @@ export type LevelSuffix = "tab" | "space" | "nothing";
 export type LiftedGroupTextBox = WritableRecord & Pick<DrawingGroupChild, "path" | "text">;
 
 // @public
-export type LiftedGroupTextBoxes = [LiftedGroupTextBox, ...LiftedGroupTextBox[]];
+export type LiftedGroupTextBoxes = [
+LiftedGroupTextBox,
+...LiftedGroupTextBox[]
+];
 
 // @public
 export type LineNumberRestart = "continuous" | "newPage" | "newSection";
@@ -999,7 +1071,7 @@ export type MathEquation = WritableRecord & {
 export const MAX_RETAINED_PARSE_WARNINGS_PER_CODE = 20;
 
 // @public
-export const MAX_REVISION_ID = 0x7fffffff;
+export const MAX_REVISION_ID = 2147483647;
 
 // @public
 export const MAX_TABLE_GEOMETRY_HISTORY_LENGTH: number;
@@ -1008,7 +1080,7 @@ export const MAX_TABLE_GEOMETRY_HISTORY_LENGTH: number;
 export const MAX_TABLE_GRID_COLUMNS = 4096;
 
 // @public
-export const MAX_TABLE_PICTURE_ID = 0x7ffffffe;
+export const MAX_TABLE_PICTURE_ID = 2147483646;
 
 // @public
 export type MediaFile = WritableRecord & {
@@ -1198,7 +1270,12 @@ export type Paragraph = WritableRecord & {
 export const PARAGRAPH_ALIGNMENTS: readonly ["start", "center", "end", "both", "mediumKashida", "distribute", "numTab", "highKashida", "lowKashida", "thaiDistribute", "left", "right"];
 
 // @public
-export const PARAGRAPH_MARK_CHANGE_KINDS: readonly ["moveFrom", "moveTo", "ins", "del"];
+export const PARAGRAPH_MARK_CHANGE_KINDS: readonly [
+"moveFrom",
+"moveTo",
+"ins",
+"del"
+];
 
 // @public (undocumented)
 export type ParagraphAlignment = "start" | "center" | "end" | "both" | "mediumKashida" | "distribute" | "numTab" | "highKashida" | "lowKashida" | "thaiDistribute" | "left" | "right";
