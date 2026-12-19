@@ -2574,6 +2574,7 @@ type PageContainerState = {
 type PageObservers = {
   populate: IntersectionObserver;
   retain: IntersectionObserver;
+  detachJumpListener: (() => void) | undefined;
 };
 
 /**
@@ -3414,6 +3415,7 @@ export function renderPages(
   // Disconnect any previous observer
   const prevObservers = pc.__pageObservers;
   if (prevObservers) {
+    prevObservers.detachJumpListener?.();
     prevObservers.populate.disconnect();
     prevObservers.retain.disconnect();
     delete pc.__pageObservers;
@@ -3560,7 +3562,11 @@ export function renderPages(
 
   // Store observers and render state on the container BEFORE eager rendering,
   // so the populatePageShell calls below can find state if needed.
-  pc.__pageObservers = { populate, retain };
+  pc.__pageObservers = {
+    populate,
+    retain,
+    detachJumpListener: watchPageJumps(pc, observerRoot),
+  };
   pc.__pageRenderState = {
     retainedShells: new Set(),
     pageStates: pageShells.map((el) => ({
@@ -3668,6 +3674,47 @@ function populatePageShell(
   if (container instanceof HTMLElement) {
     emitPainterPainted(container);
   }
+}
+
+// IntersectionObserver runs after the first frame of a jump beyond its
+// margin. Only those jumps need a synchronous search through the shells.
+// Their actual bounds account for mixed paper sizes, zoom and page gaps.
+function watchPageJumps(container: PageContainer, root: HTMLElement | null) {
+  if (!root) {
+    return undefined;
+  }
+  let previousTop = 0;
+  const onScroll = () => {
+    if (!root.contains(container)) {
+      root.removeEventListener("scroll", onScroll);
+      return;
+    }
+    const top = root.scrollTop;
+    const distance = Math.abs(top - previousTop);
+    previousTop = top;
+    const state = container.__pageRenderState;
+    if (distance < VIRTUALIZATION_ROOT_MARGIN_PX || !state) {
+      return;
+    }
+    const bounds = root.getBoundingClientRect();
+    const center = (bounds.top + bounds.bottom) / 2;
+    let low = 0;
+    let high = state.pageStates.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      const shell = state.pageStates[middle]!.element; // SAFETY: low <= middle < high
+      if (shell.getBoundingClientRect().bottom < center) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    if (low < state.pageStates.length) {
+      populatePageRange(state, low);
+    }
+  };
+  root.addEventListener("scroll", onScroll, { passive: true });
+  return () => root.removeEventListener("scroll", onScroll);
 }
 
 /** Paint the page at `index` and its buffer neighbours. */
