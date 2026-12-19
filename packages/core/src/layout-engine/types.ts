@@ -859,12 +859,6 @@ export type TableRow = {
   isHeader?: boolean;
   /** `w:cantSplit`: keep this row in one flow region. */
   cantSplit?: boolean;
-  /**
-   * Start this row on a fresh page. The layout bridge never sets it from a
-   * `w:br w:type="page"` inside a cell: a page break in a table cell does not
-   * break the page.
-   */
-  breakBefore?: "page";
   hidden?: boolean;
   /**
    * The colour of this row's `w:tblCellSpacing` gaps: the table's `w:shd`, or

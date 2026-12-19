@@ -1180,7 +1180,6 @@ export type TableRow = {
     justification?: "left" | "center" | "right";
     isHeader?: boolean;
     cantSplit?: boolean;
-    breakBefore?: "page";
     hidden?: boolean;
     gapFill?: string;
 };
