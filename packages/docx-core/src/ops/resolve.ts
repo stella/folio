@@ -12796,7 +12796,11 @@ const planSingleRecordResolution = (
   /** Marks whose cut lost a piece to this acceptance: the side it stood on. */
   const emptiedCutPieces = new Map<string, "before" | "after">();
   const body = storyBody(document, op.story);
-  type FollowingCuts = { leadingCut: number; chainCut: number };
+  type FollowingCuts = {
+    leadingCut: number;
+    chainCut: number;
+    source: readonly InlineNode[];
+  };
   const followingCutsByList = new WeakMap<
     readonly BlockContent[],
     Map<number, FollowingCuts>
@@ -12810,8 +12814,13 @@ const planSingleRecordResolution = (
       known = new Map();
       followingCutsByList.set(list, known);
     }
-    const visited: { index: number; cuts: FollowingCuts }[] = [];
-    let suffix: FollowingCuts = { leadingCut: 0, chainCut: 0 };
+    const visited: {
+      index: number;
+      leadingCut: number;
+      chainCut: number;
+      source: readonly InlineNode[] | undefined;
+    }[] = [];
+    let suffix: FollowingCuts = { leadingCut: 0, chainCut: 0, source: [] };
     for (let index = start; index < list.length; index += 1) {
       const cached = known.get(index);
       if (cached !== undefined) {
@@ -12828,28 +12837,39 @@ const planSingleRecordResolution = (
         mark === undefined ||
         !markWasAdded(mark.kind)
       ) {
-        suffix = { leadingCut: firstCut, chainCut: 0 };
+        suffix = {
+          leadingCut: firstCut,
+          chainCut: 0,
+          source: candidate.content,
+        };
         known.set(index, suffix);
         break;
       }
       // An inserted paragraph left empty, or with only the boundaries a
       // rejection keeps (they hold no piece of the cut), can carry part of a
       // cut to a later join.
-      const chainCut =
-        op.decision === REVISION_DECISIONS.REJECT && ids.has(mark.info.id)
-          ? (mark.resolutionJoin ?? 0)
-          : 0;
+      const removed =
+        op.decision === REVISION_DECISIONS.REJECT && ids.has(mark.info.id);
+      const chainCut = removed ? (mark.resolutionJoin ?? 0) : 0;
       visited.push({
         index,
-        cuts: { leadingCut: Math.max(firstCut, chainCut), chainCut },
+        leadingCut: Math.max(firstCut, chainCut),
+        chainCut,
+        // Rejecting an empty split exposes the next source piece. A paragraph
+        // emptied by this resolution still contributes its original cut.
+        source:
+          removed && candidate.content.length === 0
+            ? undefined
+            : candidate.content,
       });
     }
-    for (const { index, cuts } of visited.reverse()) {
+    for (const cuts of visited.reverse()) {
       suffix = {
         leadingCut: Math.max(cuts.leadingCut, suffix.leadingCut),
         chainCut: Math.max(cuts.chainCut, suffix.chainCut),
+        source: cuts.source ?? suffix.source,
       };
-      known.set(index, suffix);
+      known.set(cuts.index, suffix);
     }
     return suffix;
   };
@@ -12879,8 +12899,11 @@ const planSingleRecordResolution = (
             resolution,
           })
         : undefined;
-    const { leadingCut, chainCut } = cutsFollowing(list, location.index + 1);
-    const nextContent = next?.type === "paragraph" ? next.content : [];
+    const {
+      leadingCut,
+      chainCut,
+      source: nextContent,
+    } = cutsFollowing(list, location.index + 1);
     // Rejoining the split reaches only the levels its source pieces still hold.
     const retiredWithin = (levels: number): number =>
       retiredCutLevels({
