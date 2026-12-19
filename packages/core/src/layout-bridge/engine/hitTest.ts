@@ -12,6 +12,7 @@ import {
   buildTableCellGrid,
   buildTableCellPlacements,
   getTableCellSpacingInsetsY,
+  tableCellShownRowSpan,
 } from "../../layout-engine/measure/tableCellGrid";
 import {
   tableFragmentMeasure,
@@ -552,16 +553,24 @@ export function hitTestTableCell(
     const cellLocalX = localX - cellLeft - padLeft;
     const cellContentWidth = getTableCellContentWidth(cell, cellMeasure);
     const clipOffset = isClickOnHeader ? 0 : (tableFragment.topClip ?? 0);
+    // A repeated header shows its cells only down to its own last row.
+    const rowSpan = tableCellShownRowSpan({
+      cell,
+      rowIndex,
+      lastRow: isClickOnHeader
+        ? headerRowCount - 1
+        : tableBlock.rows.length - 1,
+    });
     const cellSpacing = getTableCellSpacingInsetsY(
       tableBlock.cellSpacing,
       rowIndex,
-      cell.rowSpan ?? 1,
+      rowSpan,
       tableBlock.rows.length,
     );
     const slotHeight = tableRowsHeight(
       tableMeasure,
       rowIndex,
-      rowIndex + Math.max(1, cell.rowSpan ?? 1),
+      rowIndex + rowSpan,
     );
     const { contentTop } = tablePlacedCellContentBox({
       measure: tableMeasure,
