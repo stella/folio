@@ -43,6 +43,13 @@ type TableCellTrailingSpacing =
 
 export type TableCellFlowState = {
   height: number;
+  /**
+   * The top a text box floating after the blocks placed so far is offset
+   * from: the last paragraph's content top, or the end of any other block,
+   * since a box after a table hangs from a shape-only paragraph the cell
+   * leaves out, at the table's end.
+   */
+  floatAnchorTop: number;
   position: TableCellFlowPosition;
   previousParagraphWasEmpty: boolean;
   trailingSpacing: TableCellTrailingSpacing;
@@ -50,6 +57,7 @@ export type TableCellFlowState = {
 
 export const createTableCellFlowState = (): TableCellFlowState => ({
   height: 0,
+  floatAnchorTop: 0,
   position: TABLE_CELL_FLOW_POSITION.start,
   previousParagraphWasEmpty: false,
   trailingSpacing: { type: TABLE_CELL_TRAILING_SPACING_TYPE.none },
@@ -134,6 +142,7 @@ export const placeTableCellBlock = (
     measure.kind === "paragraph" &&
     isSuppressedParagraphMeasure(measure)
   ) {
+    state.floatAnchorTop = top;
     return { top, contentTop: top, contentHeight: 0, leadingSpacing: 0 };
   }
   // Floating text boxes paint outside the cell's block flow. Keeping this a
@@ -145,6 +154,7 @@ export const placeTableCellBlock = (
     const leadingSpacing = trailingSpacingValue(state.trailingSpacing);
     const contentTop = top + leadingSpacing;
     state.height = contentTop + contentHeight;
+    state.floatAnchorTop = state.height;
     state.position = TABLE_CELL_FLOW_POSITION.interior;
     state.previousParagraphWasEmpty = false;
     state.trailingSpacing = { type: TABLE_CELL_TRAILING_SPACING_TYPE.none };
@@ -166,6 +176,7 @@ export const placeTableCellBlock = (
       : collapseParagraphSpacing({ before, after: trailingSpacing });
   const contentTop = top + leadingSpacing;
   state.height = contentTop + contentHeight;
+  state.floatAnchorTop = contentTop;
   state.position = TABLE_CELL_FLOW_POSITION.interior;
   state.previousParagraphWasEmpty = empty;
   // Numbered lists keep their automatic trailing margin at the cell edge.

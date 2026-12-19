@@ -7,6 +7,7 @@ import {
   resolveTableCellPadding,
   type TableCell,
   type TableCellMeasure,
+  type TextBoxBlock,
 } from "../types";
 import { clampFloatingWrapMargins } from "./clampFloatingWrapMargins";
 import type { FloatingImageZone } from "./floatingZones";
@@ -40,6 +41,41 @@ export type TableCellFloatingImage = {
   pmEnd?: number;
   /** The paragraph and run the picture is anchored in, which name it in a report. */
   anchor: { readonly block: ParagraphBlock; readonly run: ImageRun };
+};
+
+type TableCellFloatingTextBoxOriginOptions = {
+  readonly block: TextBoxBlock;
+  /** `TableCellFlowState.floatAnchorTop` when the box is reached. */
+  readonly anchorTop: number;
+  readonly contentWidth: number;
+};
+
+/**
+ * Where a text box floating in a cell sits, from the cell's content origin:
+ * at its offset from the column and from its paragraph's top. Both painters
+ * place the box here.
+ */
+export const tableCellFloatingTextBoxOrigin = ({
+  block,
+  anchorTop,
+  contentWidth,
+}: TableCellFloatingTextBoxOriginOptions): { x: number; y: number } => {
+  const horizontal = block.position?.horizontal;
+  const vertical = block.position?.vertical;
+  let x = 0;
+  if (horizontal?.posOffset !== undefined) {
+    x = emuToPixels(horizontal.posOffset);
+  } else if (horizontal?.align === "center") {
+    x = (contentWidth - block.width) / 2;
+  } else if (horizontal?.align === "right" || horizontal?.align === "outside") {
+    x = contentWidth - block.width;
+  }
+  return {
+    x,
+    y:
+      anchorTop +
+      (vertical?.posOffset === undefined ? 0 : emuToPixels(vertical.posOffset)),
+  };
 };
 
 type TableCellFloatingPosition = Pick<

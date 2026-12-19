@@ -37,6 +37,7 @@ import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
   getTableCellFloatingImages,
+  tableCellFloatingTextBoxOrigin,
 } from "../layout-engine/measure/tableCellFloating";
 import {
   createTableCellFlowState,
@@ -109,7 +110,6 @@ import {
 } from "../utils/paintedPositions";
 import { repeatingStrokeGradient } from "../utils/repeatingStrokeGradient";
 import { applySanitizedImageSrc } from "../utils/sanitizeImageSrc";
-import { emuToPixels } from "../utils/units";
 import {
   type PageGeometry,
   resolveAnchoredImagePosition,
@@ -406,7 +406,6 @@ function renderCellContent({
   }
 
   const flowState = createTableCellFlowState();
-  let anchorParagraphY = 0;
   let floatingTextBoxesLayer: HTMLElement | undefined;
   for (let i = 0; i < cell.blocks.length; i++) {
     const block = cell.blocks[i];
@@ -502,7 +501,6 @@ function renderCellContent({
         fragEl.style.paddingTop = `${placement.leadingSpacing}px`;
       }
       contentEl.append(fragEl);
-      anchorParagraphY = placement.contentTop;
     } else if (block?.kind === "table" && measure?.kind === "table") {
       // Nested table - render in normal document flow.
       // Avoid cumulative marginTop offsets here: cell content already flows vertically,
@@ -524,7 +522,6 @@ function renderCellContent({
         const unbuilt = doc.createElement("div");
         unbuilt.style.height = `${placement.leadingSpacing + placement.contentHeight}px`;
         contentEl.append(unbuilt);
-        anchorParagraphY = flowState.height;
         continue;
       }
 
@@ -543,11 +540,6 @@ function renderCellContent({
         contentEl.append(spacer);
       }
       contentEl.append(nestedTableEl);
-      // A standalone anchored shape after a nested table belongs to a
-      // shape-only host paragraph at the current flow position. That host is
-      // omitted from the ProseMirror cell, so the nested table's bottom is the
-      // anchor Y for the following floating text box.
-      anchorParagraphY = flowState.height;
     } else if (block?.kind === "textBox" && measure?.kind === "textBox") {
       const textBoxBlock = block as TextBoxBlock;
       const textBoxMeasure = measure as TextBoxMeasure;
@@ -575,8 +567,13 @@ function renderCellContent({
 
       if (isFloatingTextBoxBlock(textBoxBlock)) {
         floatingTextBoxesLayer ??= createCellFloatingTextBoxesLayer(doc);
-        textBoxEl.style.left = `${resolveCellTextBoxX(textBoxBlock, contentWidth)}px`;
-        textBoxEl.style.top = `${anchorParagraphY + resolveCellTextBoxY(textBoxBlock)}px`;
+        const origin = tableCellFloatingTextBoxOrigin({
+          block: textBoxBlock,
+          anchorTop: flowState.floatAnchorTop,
+          contentWidth,
+        });
+        textBoxEl.style.left = `${origin.x}px`;
+        textBoxEl.style.top = `${origin.y}px`;
         textBoxEl.style.pointerEvents = "auto";
         floatingTextBoxesLayer.append(textBoxEl);
         continue;
@@ -596,7 +593,6 @@ function renderCellContent({
       textBoxEl.style.left = "0";
       textBoxEl.style.top = "0";
       contentEl.append(textBoxEl);
-      anchorParagraphY = flowState.height;
     }
   }
   contentEl.style.height = `${finishTableCellFlow(flowState)}px`;
@@ -620,31 +616,6 @@ function createCellFloatingTextBoxesLayer(doc: Document): HTMLElement {
   layer.style.zIndex = "10";
   layer.style.overflow = "visible";
   return layer;
-}
-
-function resolveCellTextBoxX(
-  block: TextBoxBlock,
-  contentWidth: number,
-): number {
-  const horizontal = block.position?.horizontal;
-  if (horizontal?.posOffset !== undefined) {
-    return emuToPixels(horizontal.posOffset);
-  }
-  if (horizontal?.align === "center") {
-    return (contentWidth - block.width) / 2;
-  }
-  if (horizontal?.align === "right" || horizontal?.align === "outside") {
-    return contentWidth - block.width;
-  }
-  return 0;
-}
-
-function resolveCellTextBoxY(block: TextBoxBlock): number {
-  const vertical = block.position?.vertical;
-  if (vertical?.posOffset !== undefined) {
-    return emuToPixels(vertical.posOffset);
-  }
-  return 0;
 }
 
 /**

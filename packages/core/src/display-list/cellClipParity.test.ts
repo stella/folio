@@ -31,6 +31,7 @@ import type { CellTextMode } from "./build/buildContext";
 import { buildDisplayList } from "./build/buildDisplayList";
 import type {
   DisplayGlyphRun,
+  DisplayHitRegion,
   DisplayImagePrimitive,
   DisplayList,
   DisplayPrimitive,
@@ -981,5 +982,237 @@ describe("both painters paint pictures floating in a cell", () => {
       displayList: list.pages.map((page) => imagesOf(page.primitives)),
       pagePainter: pages.map((page) => cellFloatingPicturesOf(page)),
     }).toEqual({ displayList: [1], pagePainter: [1] });
+  });
+});
+
+/** `box` with its column offset set to `emu` instead of 0. */
+const shiftedRight = (box: string, emu: number): string =>
+  box.replace(
+    '<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset>',
+    `<wp:positionH relativeFrom="column"><wp:posOffset>${String(emu)}</wp:posOffset>`,
+  );
+
+/** An element's absolute `left` and `top` inside its containing block. */
+const absoluteOffset = (element: FakeElement): Point => ({
+  x: offsetOf(element, "left"),
+  y: offsetOf(element, "top"),
+});
+
+/**
+ * Where the page painter puts each text box a top-level cell floats: the
+ * floating layer sits at its offset in the cell's padding box, each box at its
+ * own `left` and `top` in the layer.
+ */
+const painterFloatingBoxCorners = (
+  element: FakeElement,
+  origin: Point = { x: 0, y: 0 },
+): Point[] => {
+  const at = {
+    x: origin.x + absoluteOffset(element).x,
+    y: origin.y + absoluteOffset(element).y,
+  };
+  if (element.className !== TABLE_CLASS_NAMES.cell) {
+    return element.children.flatMap((child) =>
+      painterFloatingBoxCorners(child, at),
+    );
+  }
+  const borders = cssBordersOf(element);
+  return element.children
+    .filter((child) => child.className !== TABLE_CLASS_NAMES.cellContent)
+    .flatMap((layer) =>
+      layer.children.map((floating) => ({
+        x:
+          at.x +
+          borders.left +
+          offsetOf(layer, "left") +
+          offsetOf(floating, "left"),
+        y:
+          at.y +
+          borders.top +
+          offsetOf(layer, "top") +
+          offsetOf(floating, "top"),
+      })),
+    );
+};
+
+/** Where the display list puts each text box, from its hit regions. */
+const displayListTextBoxCorners = (
+  regions: readonly DisplayHitRegion[],
+): Point[] =>
+  regions.flatMap((region) => [
+    ...(region.kind === "textBox"
+      ? [{ x: region.rect.xPx, y: region.rect.yPx }]
+      : []),
+    ...displayListTextBoxCorners(region.children),
+  ]);
+
+const roundedPoints = (points: readonly Point[]): Point[] =>
+  points.map(({ x, y }) => ({
+    x: Math.round(x * 100) / 100,
+    y: Math.round(y * 100) / 100,
+  }));
+
+describe("both painters place a text box floating in a cell at its offsets from its paragraph", () => {
+  test.each([
+    {
+      name: "a box at no offset from its paragraph",
+      body: table(
+        tableRow(
+          paragraph(text("Anchor") + floatingTextBox(paragraph(MARKED_TEXT))) +
+            paragraph(text("After")),
+        ),
+      ),
+    },
+    {
+      name: "a box an inch below its paragraph's top",
+      body: table(
+        tableRow(
+          paragraph(
+            text("Anchor") + floatingTextBox(paragraph(MARKED_TEXT), 914_400),
+          ) + paragraph(text("After")),
+        ),
+      ),
+    },
+    {
+      name: "a box anchored in the cell's second paragraph",
+      body: table(
+        tableRow(
+          paragraph(text("First")) +
+            paragraph(
+              text("Anchor") + floatingTextBox(paragraph(MARKED_TEXT), 91_440),
+            ),
+        ),
+      ),
+    },
+    {
+      name: "a box half an inch right of the column",
+      body: table(
+        tableRow(
+          paragraph(
+            text("Anchor") +
+              shiftedRight(floatingTextBox(paragraph(MARKED_TEXT)), 457_200),
+          ),
+        ),
+      ),
+    },
+  ])("$name", async ({ body }) => {
+    const { list, pages } = await paint(body);
+    const painter = pages.flatMap((page) => painterFloatingBoxCorners(page));
+    expect(painter).toHaveLength(1);
+    expect(
+      roundedPoints(
+        list.pages.flatMap((page) => displayListTextBoxCorners(page.regions)),
+      ),
+    ).toEqual(roundedPoints(painter));
+  });
+});
+
+/** Where the page painter's `clip-path` lets `cell`'s upright content show, on the page. */
+const painterContentClipOf = (
+  element: FakeElement,
+  cell: FakeElement,
+  origin: Point = { x: 0, y: 0 },
+): Rect | undefined => {
+  const at = {
+    x: origin.x + absoluteOffset(element).x,
+    y: origin.y + absoluteOffset(element).y,
+  };
+  if (element !== cell) {
+    return element.children
+      .map((child) => painterContentClipOf(child, cell, at))
+      .find((clip) => clip !== undefined);
+  }
+  const content = cell.children.find(
+    (child) => child.className === TABLE_CLASS_NAMES.cellContent,
+  );
+  if (!content || turnOf(content) !== 0) {
+    throw new Error("Expected an upright content element in the cell");
+  }
+  const borders = cssBordersOf(cell);
+  const left = at.x + borders.left + offsetOf(content, "left");
+  const top = at.y + borders.top + offsetOf(content, "top");
+  const width = pxOf(content.style["width"]) ?? 0;
+  const height = pxOf(content.style["height"]) ?? 0;
+  const own = clipPathRect(content, width, height);
+  return {
+    left: left + own.left,
+    right: left + own.right,
+    top: top + own.top,
+    bottom: top + own.bottom,
+  };
+};
+
+/** Every glyph run the display list paints, clipped or not. */
+const glyphRunsOf = (
+  primitives: readonly DisplayPrimitive[],
+): DisplayGlyphRun[] =>
+  primitives.flatMap((primitive) => {
+    switch (primitive.kind) {
+      case "glyphRun":
+        return [primitive];
+      case "clipGroup":
+      case "rotateGroup":
+      case "opacityGroup":
+        return glyphRunsOf(primitive.children);
+      default:
+        return [];
+    }
+  });
+
+const BOLD_MARKED_TEXT = `<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${OPEN_MARK} marked ${CLOSE_MARK}</w:t></w:r>`;
+/** Two columns: a narrow first cell and a wide second one. */
+const twoCellRow = (first: string, second: string): string =>
+  '<w:tbl><w:tblGrid><w:gridCol w:w="1440"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>' +
+  `<w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/></w:tcPr>${first}</w:tc>` +
+  `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${second}</w:tc>` +
+  "</w:tr></w:tbl>";
+const indented = (indent: string, content: string): string =>
+  `<w:p><w:pPr><w:ind ${indent}/></w:pPr>${content}</w:p>`;
+
+/**
+ * A row that fits, with a line the cell's indents carry past one of its sides.
+ * The page painter's `clip-path` holds the cell's content to its box across;
+ * the display list must hide the same marked run. Both painters lay the line
+ * out from one measure, so the run starts at the display list's `xPx` in both.
+ */
+describe("both painters clip a line running past a cell's side", () => {
+  test.each([
+    {
+      name: "a line inside the cell",
+      body: twoCellRow(paragraph(text("Filler")), paragraph(BOLD_MARKED_TEXT)),
+    },
+    {
+      name: "a line past the cell's right side",
+      body: twoCellRow(
+        indented(
+          'w:right="-3000"',
+          text("Filler filler filler") + BOLD_MARKED_TEXT,
+        ),
+        paragraph(text("Next")),
+      ),
+    },
+    {
+      name: "a line past the cell's left side",
+      body: twoCellRow(
+        paragraph(text("Before")),
+        indented('w:left="-1800"', BOLD_MARKED_TEXT),
+      ),
+    },
+  ])("$name", async ({ body }) => {
+    const { list, pages } = await paint(body);
+    const page = pages.at(0);
+    const cell = page && markedCellOf(page);
+    const clip = page && cell && painterContentClipOf(page, cell);
+    const start = list.pages
+      .flatMap((displayPage) => glyphRunsOf(displayPage.primitives))
+      .find((run) => run.text.includes(OPEN_MARK));
+    if (!clip || !start) throw new Error("Expected a marked cell and run");
+    const shownByPainter = contains(clip, {
+      x: start.xPx + 1,
+      y: start.baselineYPx,
+    })
+      ? 1
+      : 0;
+    expect((await visibleCopies(body)).displayList).toBe(shownByPainter);
   });
 });
