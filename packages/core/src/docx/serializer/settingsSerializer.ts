@@ -49,15 +49,46 @@ const serializeCompat = (settings: DocumentSettings): string => {
   return `<w:compat>${[...compatSettings, noColumnBalance].join("")}</w:compat>`;
 };
 
+const serializeDocumentProtection = (settings: DocumentSettings): string => {
+  if (settings.documentProtection !== undefined) {
+    const attrs: string[] = [];
+    if (settings.documentProtection.edit !== undefined) {
+      attrs.push(
+        `w:edit="${escapeXmlAttribute(settings.documentProtection.edit)}"`,
+      );
+    }
+    if (settings.documentProtection.enforcement) {
+      attrs.push('w:enforcement="1"');
+    }
+    if (attrs.length > 0) {
+      return `<w:documentProtection ${attrs.join(" ")}/>`;
+    }
+  }
+  return settings.enforcedReview === "trackedChanges"
+    ? '<w:documentProtection w:edit="trackedChanges" w:enforcement="1"/>'
+    : "";
+};
+
+const serializeDocVars = (settings: DocumentSettings): string => {
+  const entries = settings.docVars ? Object.entries(settings.docVars) : [];
+  if (entries.length === 0) return "";
+  const items = entries
+    .map(
+      ([name, val]) =>
+        `<w:docVar w:name="${escapeXmlAttribute(name)}" w:val="${escapeXmlAttribute(val)}"/>`,
+    )
+    .join("");
+  return `<w:docVars>${items}</w:docVars>`;
+};
+
 export const serializeSettingsXml = (settings: DocumentSettings): string => {
   const parts = [
-    settings.enforcedReview === "trackedChanges"
-      ? '<w:documentProtection w:edit="trackedChanges" w:enforcement="1"/>'
-      : "",
+    serializeDocumentProtection(settings),
     `<w:defaultTabStop w:val="${intAttr(settings.defaultTabStop)}"/>`,
     serializeOnOffElement(settings.evenAndOddHeaders, "evenAndOddHeaders"),
     serializeOnOffElement(settings.updateFields, "updateFields"),
     serializeCompat(settings),
+    serializeDocVars(settings),
   ];
   if (settings.themeFontLang) {
     const attrs: string[] = [];

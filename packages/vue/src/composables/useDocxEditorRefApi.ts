@@ -942,6 +942,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     insertField: (field) =>
       opts.getActiveView() === opts.editorView.value &&
       opts.editor.insertField(field),
+    updateFields: () => opts.editor.updateFields(),
     getBlockRect,
     getBlockRects,
     getScrollRoot: () => getEditorScrollRoot(opts.scrollRootRef.value),

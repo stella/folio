@@ -126,6 +126,7 @@
       "getCommentAnchors",
       "getAnonymizationMatches",
       "insertField",
+      "updateFields",
       "getBlockRect",
       "getBlockRects",
       "getContentControls",

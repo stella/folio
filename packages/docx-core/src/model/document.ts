@@ -449,6 +449,13 @@ export const DEFAULT_TAB_STOP_TWIPS = 720;
 export type DocumentSettings = WritableRecord & {
   /** Enforced w:documentProtection with w:edit="trackedChanges". */
   enforcedReview?: "trackedChanges";
+  /** Document protection (`w:documentProtection`, ECMA-376 §17.15.1.29). */
+  documentProtection?: WritableRecord & {
+    edit?: "none" | "readOnly" | "comments" | "trackedChanges" | "forms";
+    enforcement?: boolean;
+  };
+  /** Document variables (`w:docVars`, ECMA-376 §17.15.1.30) keyed by name. */
+  docVars?: WritableRecord & Record<string, string>;
   /**
    * Application compatibility generation from
    * `w:compat/w:compatSetting[@w:name="compatibilityMode"]`.
@@ -622,9 +629,14 @@ export type DocxPackage = WritableRecord & {
     keywords?: string;
     description?: string;
     lastModifiedBy?: string;
+    category?: string;
+    company?: string;
+    manager?: string;
+    template?: string;
     revision?: number;
     created?: Date;
     modified?: Date;
+    custom?: WritableRecord & Record<string, string>;
   };
 };
 

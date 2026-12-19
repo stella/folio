@@ -17,6 +17,7 @@ import {
   findChild,
   findChildByNamespaceUri,
   findChildren,
+  findChildrenByNamespaceUri,
   getAttribute,
   getAttributeByNamespaceUri,
   parseBooleanElement,
@@ -68,10 +69,22 @@ export function parseSettings(xml: string | null): DocumentSettings {
       WORDPROCESSINGML_NAMESPACE_URIS,
       name,
     );
+  const protectionEdit = parseDocumentProtectionEdit(
+    protectionAttribute("edit"),
+  );
+  const protectionEnforcement = parseOnOffValue(
+    protectionAttribute("enforcement"),
+  );
   if (
-    protectionAttribute("edit") === "trackedChanges" &&
-    parseOnOffValue(protectionAttribute("enforcement"))
+    protection !== null &&
+    (protectionEdit !== undefined || protectionEnforcement)
   ) {
+    settings.documentProtection = {
+      ...(protectionEdit !== undefined ? { edit: protectionEdit } : {}),
+      ...(protectionEnforcement ? { enforcement: true } : {}),
+    };
+  }
+  if (protectionEdit === "trackedChanges" && protectionEnforcement) {
     settings.enforcedReview = "trackedChanges";
   }
   // On/off flags are resolved by namespace URI: a foreign-namespace element
@@ -241,7 +254,57 @@ export function parseSettings(xml: string | null): DocumentSettings {
     }
   }
 
+  // Document variables (`w:docVars`, ECMA-376 §17.15.1.30).
+  const docVarsElement = findChildByNamespaceUri(
+    root,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "docVars",
+  );
+  if (docVarsElement !== null) {
+    const docVars = new Map<string, string>();
+    for (const entry of findChildrenByNamespaceUri(
+      docVarsElement,
+      WORDPROCESSINGML_NAMESPACE_URIS,
+      "docVar",
+    )) {
+      const name = getAttributeByNamespaceUri(
+        entry,
+        WORDPROCESSINGML_NAMESPACE_URIS,
+        "name",
+      );
+      if (!name) continue;
+      const val =
+        getAttributeByNamespaceUri(
+          entry,
+          WORDPROCESSINGML_NAMESPACE_URIS,
+          "val",
+        ) ?? "";
+      docVars.set(name, val);
+    }
+    if (docVars.size > 0) {
+      settings.docVars = Object.fromEntries(docVars);
+    }
+  }
+
   return settings;
+}
+
+const PROTECTION_EDITS = new Set([
+  "none",
+  "readOnly",
+  "comments",
+  "trackedChanges",
+  "forms",
+] as const);
+
+function parseDocumentProtectionEdit(
+  value: string | null | undefined,
+): NonNullable<DocumentSettings["documentProtection"]>["edit"] {
+  if (!value) return undefined;
+  for (const allowed of PROTECTION_EDITS) {
+    if (allowed === value) return allowed;
+  }
+  return undefined;
 }
 
 function parseCompatibilityMode(compat: XmlElement | null): number | undefined {

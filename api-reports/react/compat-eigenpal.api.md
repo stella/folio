@@ -199,6 +199,7 @@ export type DocxEditorRef = {
     autocomplete: FolioAutocompleteApi;
     getAnonymizationMatches: () => readonly FolioAnonymizationMatch[];
     insertField: (field: FolioFieldInsertion) => boolean;
+    updateFields: () => Promise<boolean>;
     getBlockRect: (blockId: string) => BlockRect | null;
     getBlockRects: (blockIds: readonly string[]) => ReadonlyMap<string, BlockRect>;
     getScrollRoot: () => HTMLElement | null;
