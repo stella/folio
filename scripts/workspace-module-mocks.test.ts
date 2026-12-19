@@ -29,8 +29,8 @@ import {
   walkAst,
 } from "./lib/oxc-ast";
 
-// The slowest test runs three git children and parses every tracked source
-// that calls a `module` method.
+// The slowest test runs three git children and parses every source that
+// imports bun:test and names `module`.
 setDefaultTimeout(subprocessTestTimeout(3, 30_000));
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -38,6 +38,7 @@ const BASELINE_PATH = "scripts/workspace-module-mocks.baseline.json";
 const TEST_MODULE = "bun:test";
 const MOCK_EXPORT = "mock";
 const MODULE_METHOD = "module";
+const MODULE_WORD = new RegExp(`\\b${MODULE_METHOD}\\b`, "u");
 const SOURCE_EXTENSIONS = ["ts", "tsx", "mts", "cts", "js", "mjs"];
 const PATH_PREFIXES = [".", "/"];
 
@@ -142,6 +143,9 @@ const currentCounts = (): Counts => {
   const listed = git([
     "ls-files",
     "-z",
+    "--cached",
+    "--others",
+    "--exclude-standard",
     "--",
     ...SOURCE_EXTENSIONS.map((extension) => `*.${extension}`),
   ]);
@@ -150,7 +154,9 @@ const currentCounts = (): Counts => {
     const absolute = path.join(REPO_ROOT, file);
     if (file === "" || !existsSync(absolute)) continue;
     const text = readFileSync(absolute, "utf8");
-    if (!text.includes(`.${MODULE_METHOD}(`)) continue;
+    // A counted call imports `mock` from bun:test and names `module`, in any
+    // member form (`.module(`, `["module"]`, `.module?.(`).
+    if (!text.includes(TEST_MODULE) || !MODULE_WORD.test(text)) continue;
     const count = workspaceModuleMocks({ file, text, packages });
     if (count > 0) counts[file] = count;
   }
@@ -220,13 +226,15 @@ mock.module(\`../\${name}\`, () => ({}));`),
   ).toBe(4);
 });
 
-test("aliased and namespace mocks count", () => {
+test("aliased, namespace, computed and optional mocks count", () => {
   expect(
     count(`import { mock as replace } from "bun:test";
 import * as bun from "bun:test";
 replace.module("../envelope", () => ({}));
-bun.mock.module("../client", () => ({}));`),
-  ).toBe(2);
+bun.mock.module("../client", () => ({}));
+replace["module"]("../sequencer", () => ({}));
+replace.module?.("../scope", () => ({}));`),
+  ).toBe(4);
 });
 
 test("npm packages, builtins and lookalike calls do not count", () => {

@@ -117,11 +117,12 @@ const testFiles = (directory: string): string[] => {
 };
 
 type RunOptions = { cwd: string; files: readonly string[]; report: string };
+type RunResult = { outcomes: Map<string, Outcome>; exitCode: number | null };
 
-const run = ({ cwd, files, report }: RunOptions): Map<string, Outcome> => {
-  Bun.spawnSync(
+const run = ({ cwd, files, report }: RunOptions): RunResult => {
+  const { exitCode } = Bun.spawnSync(
     [
-      "bun",
+      process.execPath,
       "test",
       "--reporter=junit",
       `--reporter-outfile=${report}`,
@@ -134,7 +135,7 @@ const run = ({ cwd, files, report }: RunOptions): Map<string, Outcome> => {
   if (!existsSync(report)) panic(`bun test wrote no report to ${report}`);
   const outcomes = junitOutcomes(readFileSync(report, "utf8"));
   if (outcomes.size === 0) panic(`No tests ran from ${cwd}`);
-  return outcomes;
+  return { outcomes, exitCode };
 };
 
 if (import.meta.main) {
@@ -146,25 +147,37 @@ if (import.meta.main) {
   if (files.length < 2) panic(`Fewer than two test files in ${target}`);
   const cwd = packageRoot(directory);
   const reports = mkdtempSync(path.join(tmpdir(), "test-order-"));
-  const forward = run({
-    cwd,
-    files,
-    report: path.join(reports, "forward.xml"),
+  const [forward, reverse] = (() => {
+    try {
+      return [
+        run({ cwd, files, report: path.join(reports, "forward.xml") }),
+        run({
+          cwd,
+          files: files.toReversed(),
+          report: path.join(reports, "reverse.xml"),
+        }),
+      ];
+    } finally {
+      rmSync(reports, { recursive: true, force: true });
+    }
+  })();
+  const differences = orderDifferences({
+    forward: forward.outcomes,
+    reverse: reverse.outcomes,
   });
-  const reverse = run({
-    cwd,
-    files: files.toReversed(),
-    report: path.join(reports, "reverse.xml"),
-  });
-  rmSync(reports, { recursive: true });
-  const differences = orderDifferences({ forward, reverse });
   if (differences.length > 0) {
     console.error(
       `${String(differences.length)} tests end differently by file order:\n${differences.join("\n")}`,
     );
     process.exit(1);
   }
+  // Same outcomes, but a failing test or a file that failed to load still
+  // fails the check.
+  if (forward.exitCode !== 0 || reverse.exitCode !== 0) {
+    console.error("bun test failed in both orders.");
+    process.exit(1);
+  }
   console.log(
-    `${String(forward.size)} tests in ${String(files.length)} files end the same in both orders.`,
+    `${String(forward.outcomes.size)} tests in ${String(files.length)} files end the same in both orders.`,
   );
 }
