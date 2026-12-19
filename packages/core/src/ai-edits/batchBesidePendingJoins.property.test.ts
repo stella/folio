@@ -35,7 +35,7 @@ import { FolioDocxReviewer } from "./headless";
 const STATES = ["kept", "blank", "deleted", "emptied", "joined"] as const;
 type State = (typeof STATES)[number];
 
-type Insertion = { side: "before" | "after"; anchor: number };
+type Insertion = { side: "before" | "after"; anchor: number; text?: string };
 type Case = { states: State[]; insertions: [Insertion, Insertion] };
 
 /** The case's paragraphs, left in their states and reopened. */
@@ -87,14 +87,14 @@ const prepared = async ({ states }: Case) => {
 };
 
 const operationOf = (
-  { side, anchor }: Insertion,
+  { side, anchor, text }: Insertion,
   index: number,
   ids: readonly string[],
 ): FolioDocumentOperation => ({
   id: `I${index}`,
   type: side === "after" ? "insertAfterBlock" : "insertBeforeBlock",
   blockId: ids[anchor % ids.length] ?? "",
-  text: `I${index} alone.`,
+  text: text ?? `I${index} alone.`,
 });
 
 const read = (reviewer: FolioDocxReviewer) =>
@@ -372,3 +372,22 @@ test(
   },
   propertyTestTimeout(120_000),
 );
+
+test("an empty insertion ends a pending join without lending a style", async () => {
+  for (const earlier of ["", "earlier words"]) {
+    const setup: Case = {
+      states: ["joined", "joined", "kept"],
+      insertions: [
+        { side: "after", anchor: 1, text: earlier },
+        { side: "before", anchor: 0 },
+      ],
+    };
+    const separate = await after(setup, [[0], [1]]);
+    const batch = await after(setup, [[0, 1]]);
+    expect(separate.skipped).toEqual([]);
+    expect(batch.skipped).toEqual([]);
+    const content = ({ text, styleId }: Block) => ({ text, styleId });
+    expect(batch.live.map(content)).toEqual(separate.live.map(content));
+    expect(batch.accepted.map(content)).toEqual(separate.accepted.map(content));
+  }
+});
