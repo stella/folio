@@ -121,7 +121,7 @@
     },
     "packages/core": {
       "name": "@stll/folio-core",
-      "version": "0.96.0",
+      "version": "0.96.1",
       "dependencies": {
         "@stll/docx-core": "workspace:^",
         "@stll/template-conditions": "^0.7.0",
@@ -172,7 +172,7 @@
     },
     "packages/docx-core": {
       "name": "@stll/docx-core",
-      "version": "0.57.0",
+      "version": "0.57.1",
       "dependencies": {
         "@stll/utf8-boundaries": "workspace:*",
         "better-result": "3.0.1",
@@ -291,7 +291,7 @@
     },
     "packages/react": {
       "name": "@stll/folio-react",
-      "version": "0.46.0",
+      "version": "0.46.1",
       "dependencies": {
         "@base-ui/react": "1.9.0",
         "@stll/folio-core": "workspace:^",
