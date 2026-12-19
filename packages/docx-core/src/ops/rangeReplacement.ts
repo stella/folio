@@ -14,7 +14,8 @@ import {
   authorViewOf,
   gapExits,
   newlyExhaustedCommentIds,
-  type ParagraphView,
+  ParagraphView,
+  withoutAnchors,
 } from "./comments";
 import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
@@ -143,9 +144,12 @@ type RangeEndAfterDeletionOptions = {
  * after the struck content in a redline, and after whatever a deletion keeps
  * in place, so that accepting a tracked replacement gives the direct one.
  * A range across containers is replaced in its first paragraph run, at that
- * run's end. Content after the range's end is untouched by the deletion, so
- * the gap is found by its distance from the end of the paragraph now holding
- * that content; joins may have moved it into an earlier paragraph of the run.
+ * run's end. Content after the range's end is untouched by the deletion but
+ * for the anchors of comments it retires, so the gap is found by its distance
+ * from the end of the paragraph now holding that content, less those anchors;
+ * joins may have moved it into an earlier paragraph of the run. Where the
+ * text would pass retired end marks, it goes where accepting the same
+ * suggestion puts it.
  * `after` may also hold content inserted at the gap; the gap then follows it.
  */
 export const rangeEndAfterDeletion = ({
@@ -206,9 +210,90 @@ export const rangeEndAfterDeletion = ({
   }
   if (holder === undefined || target === undefined)
     panic("A successful range deletion must retain a selected paragraph.");
-  const offset = paragraphLength(target) - (sourceLength - end.offset);
-  const following =
-    zeroWidthLeavesAt(source.content, end.offset).length - end.zeroWidthBefore;
+  // Retiring a comment removes every anchor of it (`withoutAnchors`), past
+  // the range too: they no longer stand between the gap and the paragraph's
+  // end. A comment the deletion only shrinks keeps its anchors past the end,
+  // so one with none left in the paragraph holding them is retired.
+  const anchoredIds = (content: readonly InlineNode[]) =>
+    new Set(
+      leafSpans(content).flatMap(({ node }) =>
+        isCommentAnchor(node) ? [node.id] : [],
+      ),
+    );
+  const remainingIds = anchoredIds(target.content);
+  const sourceSpans = leafSpans(source.content);
+  const retiredIds = new Set(
+    [...anchoredIds(source.content)].filter((id) => !remainingIds.has(id)),
+  );
+  const isRetired = (node: InlineNode) =>
+    isCommentAnchor(node) && retiredIds.has(node.id);
+  const pastEnd = sourceSpans.filter(
+    ({ before: leafStart }) => compareGaps(end, leafStart) <= 0,
+  );
+  // Text replacing the range goes past the comment ends closing at it
+  // (`pastEndedComments`). Where retired anchors are among them, the gap
+  // is past them: the suggestion's text goes there, and accepting it leaves
+  // what they passed before the text. A caret stays at its gap.
+  const endsPassed = pastEndedComments(ParagraphView.of(source.content), end);
+  const cut =
+    !caret &&
+    pastEnd.some(
+      ({ node, after: leafEnd }) =>
+        isRetired(node) && compareGaps(leafEnd, endsPassed) <= 0,
+    )
+      ? endsPassed
+      : end;
+  const pastCut = pastEnd.filter(
+    ({ before: leafStart }) => compareGaps(cut, leafStart) <= 0,
+  );
+  const retiredWidth = pastCut
+    .filter(({ node }) => isRetired(node))
+    .reduce(
+      (width, { before: leafStart, after: leafEnd }) =>
+        width + leafEnd.offset - leafStart.offset,
+      0,
+    );
+  const offset =
+    paragraphLength(target) - (sourceLength - cut.offset - retiredWidth);
+  // The outermost wrapper around a retired anchor that retiring leaves as
+  // an empty leaf (`withoutAnchors`), if any.
+  const emptiedWrapper = (ancestors: readonly InlineNode[]) =>
+    ancestors.find((ancestor) => {
+      const kept = withoutAnchors([ancestor], retiredIds).at(0);
+      return kept !== undefined && childNodes(kept)?.length === 0;
+    });
+  // The zero-width leaves that stand at the gap's offset after it: those
+  // past the cut that land on its offset once the retired anchors before
+  // them are gone, up to the first unit that stays. A wrapper retiring
+  // empties stands where its first leaf did.
+  const emptied = new Set(
+    sourceSpans
+      .filter(
+        ({ node, before: leafStart }) =>
+          isRetired(node) && compareGaps(cut, leafStart) > 0,
+      )
+      .flatMap(({ ancestors }) => emptiedWrapper(ancestors) ?? []),
+  );
+  let following = 0;
+  let retiredSoFar = 0;
+  for (const {
+    node,
+    ancestors,
+    before: leafStart,
+    after: leafEnd,
+  } of pastCut) {
+    if (leafStart.offset - retiredSoFar !== cut.offset) break;
+    if (isRetired(node)) {
+      retiredSoFar += leafEnd.offset - leafStart.offset;
+      const wrapper = emptiedWrapper(ancestors);
+      if (wrapper === undefined || emptied.has(wrapper)) continue;
+      emptied.add(wrapper);
+      following += 1;
+      continue;
+    }
+    if (leafStart.offset !== leafEnd.offset) break;
+    following += 1;
+  }
   const zeroWidthBefore =
     zeroWidthLeavesAt(target.content, offset).length - following;
   const gap = { offset, zeroWidthBefore };
