@@ -301,7 +301,8 @@ function collectLayoutProbes(
         index += 1;
         continue;
       }
-      if (unit < 0x20 || seenUnits[unit] >= scope) {
+      const previous = seenUnits[unit];
+      if (unit < 0x20 || previous === shared || previous === scope) {
         continue;
       }
       seenUnits[unit] = scope;
