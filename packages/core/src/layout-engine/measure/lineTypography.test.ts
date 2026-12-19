@@ -112,6 +112,48 @@ describe("line typography font-box baseline placement", () => {
     });
   });
 
+  for (const multiplier of [1.5, 2]) {
+    test(`field results share the text baseline at ${multiplier} spacing`, () => {
+      withSyntheticProvider(() => {
+        const field = {
+          kind: "field",
+          fieldType: "PAGE",
+          fallback: "7",
+          pmStart: 1,
+          fontSize: 12,
+        } as const;
+        const measure = (
+          runs: ParagraphBlock["runs"],
+          fieldValues?: ReadonlyMap<number, string>,
+        ) =>
+          measureParagraph(
+            {
+              kind: "paragraph",
+              id: "field",
+              attrs: {
+                spacing: {
+                  line: multiplier,
+                  lineUnit: "multiplier",
+                  lineRule: "auto",
+                },
+              },
+              runs,
+            },
+            400,
+            fieldValues === undefined ? undefined : { fieldValues },
+          ).lines.at(0)?.textHeight;
+        const text = measure([{ kind: "text", text: "7", fontSize: 12 }]);
+        expect(text).toBeDefined();
+        expect(measure([field])).toBe(text);
+        expect(measure([field], new Map([[1, "8"]]))).toBe(text);
+        expect(measure([field], new Map([[1, ""]]))).toBeUndefined();
+        expect(
+          measure([{ ...field, resultShape: "checkbox" }]),
+        ).toBeUndefined();
+      });
+    });
+  }
+
   test("calculateTypographyMetrics uses font-box ascent/descent rather than ink bounds", () => {
     for (const fontSize of [10, 12, 24]) {
       const metrics = syntheticMetrics(fontSize);

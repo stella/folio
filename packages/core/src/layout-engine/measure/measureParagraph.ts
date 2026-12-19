@@ -629,7 +629,7 @@ export function measureParagraph(
     // With one-and-a-half and double spacing, text keeps its single-line
     // baseline. Reserve the rest below it without changing line advances.
     if (
-      consumedText &&
+      (consumedText || line.hasFieldText) &&
       !shiftedImages &&
       inlineObjectHeight === 0 &&
       placed.lineHeight === finalTypography.lineHeight &&
@@ -1233,6 +1233,9 @@ export function measureParagraph(
         updateMaxFont(style);
       }
 
+      if (run.resultShape !== "checkbox" && fallback.length > 0) {
+        currentLine.hasFieldText = true;
+      }
       currentLine.width += fieldWidth;
       currentLine.regularSpaceWidth += fieldSpaceWidth;
       currentLine.trailingWhitespaceWidth = 0;
