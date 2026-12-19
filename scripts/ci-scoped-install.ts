@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { type LockTrust, trustViolation } from "./check-lockfile-trust";
 import {
   installFrozenRepositoryDependencies,
   settleRepositoryLockfile,
@@ -67,7 +68,7 @@ export const isInstallScope = (
   scope: string,
 ): scope is keyof typeof INSTALL_SCOPES => Object.hasOwn(INSTALL_SCOPES, scope);
 
-type Manifest = {
+type Manifest = LockTrust & {
   name: string;
   workspaces?: string[];
   dependencies?: Record<string, string>;
@@ -75,7 +76,7 @@ type Manifest = {
   optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
 };
-export type Lock = {
+export type Lock = LockTrust & {
   workspaces: Record<string, Manifest>;
   packages: Record<string, [string, ...unknown[]]>;
   patchedDependencies?: Record<string, string>;
@@ -180,6 +181,8 @@ export const scopeInstall = (
   };
   const root: Manifest = JSON.parse(read("package.json"));
   const lock: Lock = Bun.JSONC.parse(read("bun.lock"));
+  const violation = trustViolation(".", root, lock);
+  if (violation !== undefined) throw new TypeError(violation);
   const profile = INSTALL_SCOPES[scope];
   const dependencies: Record<string, string> = {};
   for (const name of profile.roots) {
