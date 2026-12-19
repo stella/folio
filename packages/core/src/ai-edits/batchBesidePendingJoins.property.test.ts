@@ -22,8 +22,7 @@ import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 
 import {
-  assertKnownProperty,
-  type KnownPropertyFailure,
+  assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import type { FolioDocumentOperation } from "../document-operations";
@@ -250,13 +249,24 @@ const examples: [Case][] = [
       ],
     },
   ],
-  // `KNOWN_FAILURES`: a join an earlier insertion ends, copied after.
+  // A join an earlier insertion ends, copied after.
   [
     {
       states: ["kept", "deleted", "deleted"],
       insertions: [
         { side: "before", anchor: 2 },
         { side: "after", anchor: 1 },
+      ],
+    },
+  ],
+  // A source retaining its words keeps its formatting when the new
+  // survivor carries a different style.
+  [
+    {
+      states: ["joined", "kept", "emptied"],
+      insertions: [
+        { side: "before", anchor: 2 },
+        { side: "after", anchor: 0 },
       ],
     },
   ],
@@ -324,35 +334,10 @@ const examples: [Case][] = [
   ],
 ];
 
-/** Whether some paragraph has a change pending. */
-const pending = (states: readonly State[]) =>
-  states.some((state) => state !== "kept" && state !== "blank");
-
-const KNOWN_FAILURES: KnownPropertyFailure<[Case]>[] = [
-  // A block put before a paragraph, then one put after an earlier paragraph
-  // whose join, as the batch runs, ends in the first: one at a time the
-  // second copies the first, which the batch has not put in yet.
-  {
-    family:
-      "batch copies the paragraph before an earlier insertion ending a join",
-    fingerprint: "4a53ec9f047dd70f",
-    matches: ([
-      {
-        states,
-        insertions: [first, second],
-      },
-    ]) =>
-      pending(states) &&
-      first.side === "before" &&
-      second.side === "after" &&
-      second.anchor % states.length < first.anchor % states.length,
-  },
-];
-
 test(
   "two blocks a batch puts beside pending joins read as the two put one at a time in batch order",
   async () => {
-    await assertKnownProperty(
+    await assertProperty(
       fc.asyncProperty(caseArbitrary, async (setup) => {
         const { inOrder, labels, properties, original } =
           await expectedOf(setup);
@@ -382,7 +367,6 @@ test(
         id: "two blocks a batch puts beside pending joins read as the two put one at a time in batch order",
         numRuns: 60,
         examples,
-        expectedFailures: KNOWN_FAILURES,
       },
     );
   },

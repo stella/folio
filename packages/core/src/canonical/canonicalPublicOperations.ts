@@ -3944,11 +3944,8 @@ type InsertionIntentsAsItRunsOptions = {
   story: OpStory;
   /** Each paragraph the batch joined away, to the one it now lives in. */
   survivorOf: ReadonlyMap<string, string>;
-  /**
-   * Whether an operation later in input order, which the batch ran first,
-   * put `block` in: one at a time it is not there yet.
-   */
-  insertedLater: (block: BlockContent) => boolean;
+  insertedBy: ReadonlyMap<string, number>;
+  inputIndex: number;
   resolvedOperation: PreparedOperation;
 };
 
@@ -3963,7 +3960,8 @@ const insertionIntentsAsItRuns = ({
   document,
   story,
   survivorOf,
-  insertedLater,
+  insertedBy,
+  inputIndex,
   resolvedOperation,
 }: InsertionIntentsAsItRunsOptions): readonly EditorIntent[] => {
   const { intents, inheritsFrom } = resolvedOperation;
@@ -3981,7 +3979,16 @@ const insertionIntentsAsItRuns = ({
   // this block list, past range boundaries standing between them, as the
   // join that accepting makes crosses them, and past paragraphs a later
   // operation put in. A table or wrapper ends the chain.
-  if (!inheritsFrom.followsAnchor) {
+  if (
+    !inheritsFrom.followsAnchor ||
+    (inheritsFrom.markDeleted && insertedBy.size > 0)
+  ) {
+    const producer = (block: BlockContent) =>
+      block.type === "paragraph" && block.paraId !== undefined
+        ? insertedBy.get(idKey(block.paraId))
+        : undefined;
+    const insertedLater = (block: BlockContent) =>
+      (producer(block) ?? inputIndex) > inputIndex;
     let index = at.index;
     let reached = source;
     while (markGoesWhenAccepted(reached.pPrMark)) {
@@ -4003,6 +4010,11 @@ const insertionIntentsAsItRuns = ({
     if (!inheritsFrom.markDeleted) source = reached;
     else if (
       reached !== source &&
+      // An earlier insertion can become the survivor of the anchor's
+      // pending join even when the anchor originally stood alone.
+      (!inheritsFrom.followsAnchor ||
+        (producer(reached) !== undefined &&
+          !paragraphHoldsContentOnceAccepted(source))) &&
       paragraphHoldsContentOnceAccepted(reached) &&
       joinRunsWordsOn(at.blocks, at.index, insertedLater)
     )
@@ -7861,18 +7873,10 @@ export class CanonicalPublicOperations {
           document: sourceDocument,
           story,
           survivorOf,
-          insertedLater: (block) => {
-            const by =
-              block.type === "paragraph" && block.paraId !== undefined
-                ? survivors.insertedBy.get(idKey(block.paraId))
-                : undefined;
-            return (
-              by !== undefined &&
-              by >
-                (inputIndices.get(operation.id) ??
-                  panic("A batch operation lost its input index."))
-            );
-          },
+          insertedBy: survivors.insertedBy,
+          inputIndex:
+            inputIndices.get(operation.id) ??
+            panic("A batch operation lost its input index."),
           resolvedOperation,
         }),
       });
