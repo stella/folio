@@ -1,6 +1,5 @@
-// Barrel for the DOCX parse layer. Adapters import numbering helpers from
-// `@stll/folio-core/docx`; the parser, serializer, and other modules stay
-// reachable at their explicit subpaths via the core `"./*"` export wildcard.
+// Public DOCX entry point. Editor adapters use direct subpaths so that
+// importing numbering helpers does not pull in the encrypted reader.
 export { getCachedNumberingMap } from "./numberingParser";
 export {
   isNumberingReference,
