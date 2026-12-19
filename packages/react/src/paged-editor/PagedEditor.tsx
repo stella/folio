@@ -1781,15 +1781,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     // State
-    const [completed, setCompleted] = useState<{
-      layout: Layout;
-      identity: string;
-    } | null>(null);
-    const layout = completed?.layout ?? null;
+    const [layout, setLayout] = useState<Layout | null>(null);
     // The pipeline publishes the completed layout before emitting its event.
     // Keeping that imperative snapshot avoids callback churn and lets event
     // subscribers read the completed layout before React commits its state.
     const layoutRef = useRef<Layout | null>(null);
+    const layoutDocumentRef = useRef(documentIdentity);
     const [blocks, setBlocks] = useState<FlowBlock[]>([]);
     const [measures, setMeasures] = useState<Measure[]>([]);
     // Reactive "has the hidden editor been requested" signal. The manager owns
@@ -2440,9 +2437,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         if (outcome.measures !== undefined) {
           setMeasures(outcome.measures);
         }
-        if (outcome.layout) {
-          setCompleted({ layout: outcome.layout, identity: documentIdentity });
-        }
         if (outcome.blockLookup) {
           painterRef.current?.setBlockLookup(outcome.blockLookup);
         }
@@ -2450,6 +2444,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           // Publish before the event so subscribers observe this completed
           // layout while React is still committing its state update.
           layoutRef.current = outcome.layout;
+          layoutDocumentRef.current = documentIdentity;
+          setLayout(outcome.layout);
           laidOutLayoutInputSignatureRef.current = layoutInputSignature;
           folioEmitterRef.current.emit("layoutComplete", outcome.layout);
         }
@@ -6610,9 +6606,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     useEffect(() => {
-      if (completed)
-        onPagesLayoutRef.current?.(completed.layout, completed.identity);
-    }, [completed]);
+      // A newer pass may already have published a different document.
+      if (layout && layout === layoutRef.current) {
+        onPagesLayoutRef.current?.(layout, layoutDocumentRef.current);
+      }
+    }, [layout]);
 
     // Update selection overlay when layout changes
     // This is needed because handleEditorViewReady calls runLayoutPipeline which

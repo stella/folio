@@ -491,7 +491,6 @@ export type UseDocxEditorReturn = {
   parseError: Ref<string | null>;
   /** Computed page layout, or null before first paint. */
   layout: Ref<Layout | null>;
-  layoutSequence: Ref<number>;
   /**
    * The document model the editor holds, to derive toolbar and overlay state
    * from: in a canonical session the session's own document, replaced on each
@@ -622,7 +621,6 @@ export function useDocxEditor(
   // Per-load identity for the hidden-editor manager: advanced on every document
   // swap, unchanged across internal edits (not reactive; read at sync time).
   let loadSequence = 0;
-  const layoutSequence = ref(0);
   let destroyed = false;
   let initialFontWaitId = 0;
   let initialFontWaitPending = false;
@@ -794,7 +792,6 @@ export function useDocxEditor(
 
   function applyOutcome(outcome: LayoutOutcome): void {
     if (outcome.layout) {
-      layoutSequence.value = loadSequence;
       layout.value = outcome.layout;
     }
     if (outcome.blocks) {
@@ -1210,6 +1207,9 @@ export function useDocxEditor(
     // loaded document has no unsaved edits yet (mirrors React clearing its dirty
     // signals on document reset).
     loadSequence += 1;
+    // Keep the previous layout during parsing. Once a replacement commits,
+    // the old pages no longer describe the document waiting for fonts.
+    layout.value = null;
     sourceBuffer.value = docModel.value?.originalBuffer ?? null;
     isDirty.value = false;
     headerFooterSelection.value = null;
@@ -1564,7 +1564,6 @@ export function useDocxEditor(
     sourceBuffer,
     hiddenEditorWidth,
     layout,
-    layoutSequence,
     blocks,
     measures,
     syncCoordinator,

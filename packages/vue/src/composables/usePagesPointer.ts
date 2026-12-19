@@ -1,9 +1,9 @@
 /**
  * Pages-area pointer composable — owns every mousedown / mousemove /
- * click / dblclick / scroll handler on the pages viewport, plus the
+ * click / dblclick handler on the pages viewport, plus the
  * incidental state those handlers own: multi-click detection, drag
  * selection, the table quick-insert button, the header/footer
- * double-click editor state, and the page-indicator scroll tracker.
+ * double-click editor state.
  * Reads `selectedImage` / `imageInteracting` from `useImageActions`
  * and the table-resize bridge from `useTableResize`. The
  * selection-overlay (caret + text-rect) primitive `clearOverlay`
@@ -35,10 +35,6 @@ import {
 } from "@stll/folio-core/layout-bridge/tableInsertHover";
 import type { Layout } from "@stll/folio-core/layout-engine";
 import { findImageElement } from "@stll/folio-core/layout-painter/imageLayout";
-import {
-  computeScrollPageInfo,
-  type ScrollPageInfo,
-} from "@stll/folio-core/paged-layout/scrollPageInfo";
 import {
   createCellDragTracker,
   findCellPosFromPmPos,
@@ -98,17 +94,13 @@ export type UsePagesPointerOptions = {
   editorView: Ref<EditorView | null>;
   pagesRef: Ref<HTMLElement | null>;
   pagesViewportRef: Ref<HTMLElement | null>;
-  scrollRootRef: Ref<HTMLElement | null>;
   selectedImage: ShallowRef<ImageSelectionInfo | null>;
   imageInteracting: Ref<boolean>;
   hyperlinkPopupData: Ref<HyperlinkPopupData | null>;
   readOnly: Ref<boolean>;
   showHeaderFooterEditing: Ref<boolean>;
   applyCanonicalOperations?: (operations: readonly DocumentOp[]) => boolean;
-  zoom: Ref<number>;
   layout: Ref<Layout | null>;
-  layoutSequence: Ref<number>;
-  onPagesChange: (pages: { current: number; total: number }) => void;
   tableResize: TableResizeApi;
   getCommands: () => Commands;
   getDocument: () => Document | null;
@@ -129,8 +121,6 @@ const MULTI_CLICK_DELAY = 500;
 export type UsePagesPointerReturn = {
   tableInsertButton: Ref<TableInsertButton | null>;
   hfEdit: ShallowRef<HfEditState | null>;
-  scrollPageInfo: Ref<ScrollPageInfo>;
-  handleViewportScroll: () => void;
   resolvePos: (clientX: number, clientY: number) => number | null;
   setPmSelection: (anchor: number, head?: number) => void;
   scrollVisiblePositionIntoView: (pmPos: number) => void;
@@ -180,14 +170,6 @@ export function usePagesPointer(
       if (pos !== null && pos !== dragAnchor) setPmSelection(dragAnchor, pos);
     },
   });
-
-  // ─── Page-indicator overlay ─────────────────────────────────────────────
-  const scrollPageInfo = ref<ScrollPageInfo>({
-    currentPage: 1,
-    totalPages: 1,
-    visible: false,
-  });
-  let scrollFadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   function resolvePos(clientX: number, clientY: number): number | null {
     return resolvePosImpl(
@@ -736,47 +718,6 @@ export function usePagesPointer(
     dragAutoScroll.stopAutoScroll();
   }
 
-  let reportedSequence: number | undefined;
-  function refreshPageInfo(source: "layout" | "scroll") {
-    const container = opts.scrollRootRef.value;
-    const layout = opts.layout.value;
-    if (!container || !layout) return;
-    const info = computeScrollPageInfo({
-      pageHeights: layout.pages,
-      scrollTop: container.scrollTop,
-      clientHeight: container.clientHeight,
-      zoom: opts.zoom.value,
-      viewportPaddingTop: 24,
-      pageGap: 24,
-    });
-    if (!info) return;
-    const previous = scrollPageInfo.value;
-    const visible = source === "scroll" || previous.visible;
-    const changed =
-      previous.currentPage !== info.currentPage ||
-      previous.totalPages !== info.totalPages;
-    if (changed || previous.visible !== visible)
-      scrollPageInfo.value = { ...info, visible };
-    if (changed || reportedSequence !== opts.layoutSequence.value) {
-      reportedSequence = opts.layoutSequence.value;
-      opts.onPagesChange({ current: info.currentPage, total: info.totalPages });
-    }
-  }
-
-  watch(
-    [opts.layout, opts.layoutSequence, opts.zoom, opts.scrollRootRef],
-    () => refreshPageInfo("layout"),
-    { flush: "post", immediate: true },
-  );
-
-  function handleViewportScroll() {
-    refreshPageInfo("scroll");
-    if (scrollFadeTimer) clearTimeout(scrollFadeTimer);
-    scrollFadeTimer = setTimeout(() => {
-      scrollPageInfo.value = { ...scrollPageInfo.value, visible: false };
-    }, 600);
-  }
-
   onMounted(() => {
     window.addEventListener("mousemove", handleMouseMove);
     window.addEventListener("mouseup", handleMouseUp);
@@ -786,14 +727,11 @@ export function usePagesPointer(
     clearTableInsertTimer();
     window.removeEventListener("mousemove", handleMouseMove);
     window.removeEventListener("mouseup", handleMouseUp);
-    if (scrollFadeTimer) clearTimeout(scrollFadeTimer);
   });
 
   return {
     tableInsertButton,
     hfEdit,
-    scrollPageInfo,
-    handleViewportScroll,
     resolvePos,
     setPmSelection,
     scrollVisiblePositionIntoView,

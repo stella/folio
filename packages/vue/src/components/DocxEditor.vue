@@ -641,6 +641,7 @@ import { useSelectionSync } from "../composables/useSelectionSync";
 import { useTableResize } from "../composables/useTableResize";
 import { useTrackedChanges } from "../composables/useTrackedChanges";
 import { useTransientNotice } from "../composables/useTransientNotice";
+import { useViewportPages } from "../composables/useViewportPages";
 import { useZoom } from "../composables/useZoom";
 import { useEditorTranslation } from "../i18n";
 import { LocaleLoading } from "../i18n/LocaleLoading";
@@ -961,7 +962,6 @@ const {
   isDirty,
   parseError,
   layout,
-  layoutSequence,
   modelDocument,
   sourceBuffer,
   hiddenEditorWidth,
@@ -1190,11 +1190,16 @@ const tableResize = useTableResize({
   },
 });
 
+const { scrollPageInfo, handleViewportScroll } = useViewportPages({
+  scrollRootRef: editorScrollRef,
+  zoom,
+  layout,
+  onPagesChange: (pages) => props.onPagesChange?.(pages),
+});
+
 const {
   tableInsertButton,
   hfEdit,
-  scrollPageInfo,
-  handleViewportScroll,
   resolvePos,
   setPmSelection,
   scrollVisiblePositionIntoView,
@@ -1209,7 +1214,6 @@ const {
   editorView,
   pagesRef,
   pagesViewportRef,
-  scrollRootRef: editorScrollRef,
   selectedImage,
   imageInteracting,
   hyperlinkPopupData,
@@ -1217,10 +1221,7 @@ const {
   showHeaderFooterEditing: computed(() => props.showHeaderFooterEditing),
   applyCanonicalOperations: (operations) =>
     editor.applyCanonicalOperations(operations),
-  zoom,
   layout,
-  layoutSequence,
-  onPagesChange: (pages) => props.onPagesChange?.(pages),
   tableResize: {
     tryStartResize: tableResize.tryStartResize,
     isResizing: computed(() => tableResize.isResizing()),
