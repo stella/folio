@@ -4,6 +4,7 @@ import {
   asParagraphContent,
   childNodes,
   compareGaps,
+  coversContent,
   type Gap,
   type InlineNode,
   type LeafPlace,
@@ -86,8 +87,8 @@ export const keptDeletionBoundaryPaths = ({
           for (const leaf of leafPlaces(block.content)) {
             const boundary = balancedRangeOf(leaf.node);
             if (boundary === undefined) {
-              const holdsContent = leaf.before.offset !== leaf.after.offset;
-              if (holdsContent && !removes(leaf, block)) standingBefore += 1;
+              if (coversContent(leaf.node) && !removes(leaf, block))
+                standingBefore += 1;
               continue;
             }
             record(

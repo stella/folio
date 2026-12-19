@@ -17,7 +17,6 @@ import {
   type TrackedChangeInfo,
 } from "../model/document";
 import { maxOf } from "../model/extremes";
-import { isPreservedAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import {
   type PreservedCommentRangeMarker,
   preservedCommentRangeMarker,
@@ -51,6 +50,7 @@ import {
   childNodes,
   type CommentAnchorCarrier,
   compareGaps,
+  coversContent,
   defaultInsertionGap,
   type Gap,
   type InlineNode,
@@ -711,13 +711,6 @@ export const rangeCommentIdsOpenedInBlock = (
 /** Source anchor presence also sees records inside atomic field results. */
 const sourceCommentAnchorIds = (document: Document): Set<number> =>
   new Set(sourceCommentAnchorsIn(document).map(({ id }) => id));
-
-/** Positions and empty records cover no content, even before normalization. */
-const coversContent = (node: InlineNode): boolean =>
-  !isCommentAnchor(node) &&
-  !isEmptyRecord(node) &&
-  !(isParagraphContent(node) && isRangeBoundary(node)) &&
-  !(node.type === "preservedInline" && isPreservedAnnotationMarker(node));
 
 /** Range coverage in source order; comment anchors and range boundaries are only carriers. */
 const coveredRangeIdsIn = (
