@@ -1330,7 +1330,7 @@ export const paintTableBlock = ({
     // The painter resolves page-anchored pictures in a top-level table only.
     pageGeometry: undefined,
     block,
-    measure: nestedTableMeasure(measure),
+    measure: nestedTableMeasure(block, measure),
     xPx,
     yPx,
     fromRow: 0,
@@ -1378,7 +1378,11 @@ export const paintTableFragment = ({
   context,
   paintTextBox,
 }: TablePaintOptions): void => {
-  const measure = tableFragmentMeasure(fragment, tableMeasure);
+  const measure = tableFragmentMeasure({
+    fragment,
+    block,
+    measure: tableMeasure,
+  });
   const headerRowCount =
     fragment.continuesFromPrev === true ? (fragment.headerRowCount ?? 0) : 0;
   let headerHeightPx = 0;

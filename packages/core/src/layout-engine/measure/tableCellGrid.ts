@@ -458,7 +458,7 @@ type TableCellBorderInsetsOptions = {
   readonly cell: TableCell | undefined;
   /**
    * The row above as the cell's page shows it: a fragment's reader passes
-   * its own, measurement the unbroken table's (`tableRowAboveInFlow`).
+   * its own, measurement the unbroken table's (`tableRowsAboveInFlow`).
    */
   readonly rowAbove: TableRowAbove;
   readonly bordersSeparated: boolean;
@@ -492,11 +492,25 @@ export const getTableCellBorderInsets = ({
   };
 };
 
-/** The row above `rowIndex` in the table laid out on one page. */
-export const tableRowAboveInFlow = (rowIndex: number): TableRowAbove =>
-  rowIndex === 0
-    ? { kind: "opensFragment" }
-    : { kind: "row", rowIndex: rowIndex - 1 };
+/**
+ * Each row's row above in the table laid out on one page: the nearest row
+ * shown above it, since a hidden row paints no edge to share.
+ */
+export const tableRowsAboveInFlow = (
+  rows: readonly TableRow[],
+): TableRowAbove[] => {
+  let shownRow: number | undefined;
+  return rows.map((row, rowIndex): TableRowAbove => {
+    const above: TableRowAbove =
+      shownRow === undefined
+        ? { kind: "opensFragment" }
+        : { kind: "row", rowIndex: shownRow };
+    if (!row.hidden) {
+      shownRow = rowIndex;
+    }
+    return above;
+  });
+};
 
 /**
  * The band each edge a cell shows paints inside its box, whichever element

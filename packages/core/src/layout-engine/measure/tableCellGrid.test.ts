@@ -10,7 +10,6 @@ import {
   getSourceCellColumn,
   getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
-  tableRowAboveInFlow,
 } from "./tableCellGrid";
 
 const cell = (id: number, options: Partial<TableCell> = {}): TableCell => ({
@@ -79,13 +78,14 @@ describe("table cell grid", () => {
         bottom: { width: 4, style: "solid" },
       },
     });
-    const grid = buildTableCellGrid([row(10, [above]), row(11, [below])], 1);
+    const rows = [row(10, [above]), row(11, [below])];
+    const grid = buildTableCellGrid(rows, 1);
 
     expect(
       getTableCellBorderInsets({
         grid,
         cell: below,
-        rowAbove: tableRowAboveInFlow(1),
+        rowAbove: { kind: "row", rowIndex: 0 },
         bordersSeparated: false,
       }),
     ).toEqual({ top: 0, bottom: 4 });
@@ -99,13 +99,14 @@ describe("table cell grid", () => {
         bottom: { width: 4, style: "solid" },
       },
     });
-    const grid = buildTableCellGrid([row(10, [above]), row(11, [below])], 1);
+    const rows = [row(10, [above]), row(11, [below])];
+    const grid = buildTableCellGrid(rows, 1);
 
     expect(
       getTableCellBorderInsets({
         grid,
         cell: below,
-        rowAbove: tableRowAboveInFlow(1),
+        rowAbove: { kind: "row", rowIndex: 0 },
         bordersSeparated: false,
       }),
     ).toEqual({ top: 3, bottom: 4 });
@@ -121,13 +122,14 @@ describe("table cell grid", () => {
         bottom: { width: 4, style: "solid" },
       },
     });
-    const grid = buildTableCellGrid([row(10, [above]), row(11, [below])], 1);
+    const rows = [row(10, [above]), row(11, [below])];
+    const grid = buildTableCellGrid(rows, 1);
 
     expect(
       getTableCellBorderInsets({
         grid,
         cell: below,
-        rowAbove: tableRowAboveInFlow(1),
+        rowAbove: { kind: "row", rowIndex: 0 },
         bordersSeparated: false,
       }),
     ).toEqual({ top: 0, bottom: 4 });
@@ -226,13 +228,14 @@ describe("w:tblCellSpacing cell boxes", () => {
         bottom: { width: 4, style: "solid" },
       },
     });
-    const grid = buildTableCellGrid([row(10, [above]), row(11, [below])], 1);
+    const rows = [row(10, [above]), row(11, [below])];
+    const grid = buildTableCellGrid(rows, 1);
 
     expect(
       getTableCellBorderInsets({
         grid,
         cell: below,
-        rowAbove: tableRowAboveInFlow(1),
+        rowAbove: { kind: "row", rowIndex: 0 },
         bordersSeparated: false,
       }),
     ).toEqual({ top: 0, bottom: 4 });
@@ -240,7 +243,7 @@ describe("w:tblCellSpacing cell boxes", () => {
       getTableCellBorderInsets({
         grid,
         cell: below,
-        rowAbove: tableRowAboveInFlow(1),
+        rowAbove: { kind: "row", rowIndex: 0 },
         bordersSeparated: true,
       }),
     ).toEqual({ top: 3, bottom: 4 });

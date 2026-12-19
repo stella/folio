@@ -521,7 +521,11 @@ export function selectionToRects(
 
         const tableBlock = block;
         const tableFragment = fragment;
-        const tableMeasure = tableFragmentMeasure(tableFragment, measure);
+        const tableMeasure = tableFragmentMeasure({
+          fragment: tableFragment,
+          block: tableBlock,
+          measure,
+        });
         let cellGrid = tableCellGrids.get(tableBlock);
         if (!cellGrid) {
           const grid = buildTableCellGrid(

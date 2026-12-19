@@ -201,7 +201,7 @@ export const tableGeometrySource = (
   opening?: TableFragmentOpening,
 ): TableGeometrySource => ({
   block,
-  measure: openedTableMeasure(measure, opening),
+  measure: openedTableMeasure({ block, measure, opening }),
   grid: buildTableCellGrid(block.rows, measure.columnWidths.length),
 });
 

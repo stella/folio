@@ -678,7 +678,7 @@ export function renderNestedTable(
   // Render all rows
   const keepCellUnwrapped = (cell: TableCell) =>
     tableCellKeepsNoWrap(block, cell);
-  const placed = nestedTableMeasure(measure);
+  const placed = nestedTableMeasure(block, measure);
   const cellGrid = buildTableCellGrid(block.rows, measure.columnWidths.length);
   const cellPlacements = buildTableCellPlacements({
     grid: cellGrid,
@@ -1636,7 +1636,7 @@ export function renderTableFragment(
   context: RenderContext,
   options: RenderTableFragmentOptions = {},
 ): HTMLElement {
-  const placed = tableFragmentMeasure(fragment, measure);
+  const placed = tableFragmentMeasure({ fragment, block, measure });
   const doc = options.document ?? document;
   const tablePageContentPosition = options.pageGeometry
     ? {

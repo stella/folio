@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { readTableWidthKind } from "../../types/tableWidthKind";
 import { minOf } from "../../utils/extremes";
 import { twipsToPixels } from "../../utils/units";
@@ -86,7 +88,7 @@ import {
   getTableCellSpacingInsetsX,
   getTableCellSpacingInsetsY,
   getTableGridColumnCount,
-  tableRowAboveInFlow,
+  tableRowsAboveInFlow,
 } from "./tableCellGrid";
 import { resolveTableInlineAvailableWidth } from "./tableInlinePlacement";
 import { recordTableMeasure, takenTableMeasure } from "./tableMeasureMemo";
@@ -379,6 +381,10 @@ export function measureTableBlock(
   }
 
   const cellGrid = buildTableCellGrid(tableBlock.rows, columnWidths.length);
+  const rowsAboveInFlow = tableRowsAboveInFlow(tableBlock.rows);
+  const rowAboveInFlow = (rowIndex: number) =>
+    rowsAboveInFlow[rowIndex] ??
+    panic(`table row ${String(rowIndex)} is outside its table`);
   const fit = expandAutoFitColumns({
     availableWidth,
     table: tableBlock,
@@ -556,7 +562,7 @@ export function measureTableBlock(
         getTableCellBorderInsets({
           grid: cellGrid,
           cell,
-          rowAbove: tableRowAboveInFlow(rowIdx),
+          rowAbove: rowAboveInFlow(rowIdx),
           bordersSeparated,
         }),
     });
@@ -616,7 +622,7 @@ export function measureTableBlock(
       const insets = getTableCellBorderInsets({
         grid: cellGrid,
         cell: sourceCell,
-        rowAbove: tableRowAboveInFlow(rowIdx),
+        rowAbove: rowAboveInFlow(rowIdx),
         bordersSeparated,
       });
       const requiredHeight =

@@ -8,11 +8,7 @@ import {
 import { measureBlocks } from "./measureBlocks";
 import { NO_FIELD_VALUES } from "./measureParagraph";
 import { tableCellContentBox } from "./tableCellContentBox";
-import {
-  buildTableCellGrid,
-  getTableCellBorderInsets,
-  tableRowAboveInFlow,
-} from "./tableCellGrid";
+import { buildTableCellGrid, getTableCellBorderInsets } from "./tableCellGrid";
 
 const BORDER = { width: 4, color: "#000000", style: "solid" } as const;
 
@@ -56,7 +52,7 @@ describe("tableCellContentBox", () => {
         const insets = getTableCellBorderInsets({
           grid: buildTableCellGrid(table.rows, 1),
           cell,
-          rowAbove: tableRowAboveInFlow(0),
+          rowAbove: { kind: "opensFragment" },
           bordersSeparated: false,
         });
         const box = tableCellContentBox({

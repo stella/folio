@@ -6,9 +6,11 @@
  * testing, selection, field placement) takes the fragment's rows from here.
  */
 
+import { panic } from "better-result";
+
 import type { TableBlock, TableFragment, TableMeasure } from "../types";
 import type { TableFragmentOpening, TableRowAbove } from "./measureTypes";
-import { tableRowAboveInFlow } from "./tableCellGrid";
+import { tableRowsAboveInFlow } from "./tableCellGrid";
 import {
   bandFromOrigin,
   startsInBand,
@@ -19,12 +21,17 @@ import {
 const pagePlacedRows: unique symbol = Symbol("tablePagePlacedRows");
 const nestedPlacedRows: unique symbol = Symbol("tableNestedPlacedRows");
 
+type PlacedRows = TableMeasure & {
+  /** Each row's row above where the table runs unbroken. */
+  readonly rowsAboveInFlow: readonly TableRowAbove[];
+};
+
 /**
  * A table's measure as pagination lays out its rows on a page: a
  * continuation's opening rows at the heights pagination gave them. Only this
  * module makes one, so a reader cannot place rows from the bare measure.
  */
-export type TablePagePlacedMeasure = TableMeasure & {
+export type TablePagePlacedMeasure = PlacedRows & {
   readonly [pagePlacedRows]: true;
   readonly placement: "page";
   readonly opening: TableFragmentOpening | undefined;
@@ -34,7 +41,7 @@ export type TablePagePlacedMeasure = TableMeasure & {
  * A table laid out whole inside a cell or text box: no page places it, and
  * only the box holding it slices it.
  */
-export type NestedTablePlacedMeasure = TableMeasure & {
+export type NestedTablePlacedMeasure = PlacedRows & {
   readonly [nestedPlacedRows]: true;
   readonly placement: "nested";
   readonly opening: undefined;
@@ -45,19 +52,28 @@ export type TablePlacedMeasure =
 
 /** The rows of a table nested in a cell or text box, laid out unbroken. */
 export const nestedTableMeasure = (
+  block: TableBlock,
   measure: TableMeasure,
 ): NestedTablePlacedMeasure => ({
   ...measure,
+  rowsAboveInFlow: tableRowsAboveInFlow(block.rows),
   placement: "nested",
   opening: undefined,
   [nestedPlacedRows]: true,
 });
 
+type OpenedTableMeasureOptions = {
+  readonly block: TableBlock;
+  readonly measure: TableMeasure;
+  readonly opening: TableFragmentOpening | undefined;
+};
+
 /** The rows a page lays out, with the heights a continuation's opening gives. */
-export const openedTableMeasure = (
-  measure: TableMeasure,
-  opening: TableFragmentOpening | undefined,
-): TablePagePlacedMeasure => {
+export const openedTableMeasure = ({
+  block,
+  measure,
+  opening,
+}: OpenedTableMeasureOptions): TablePagePlacedMeasure => {
   const placed = new Map(
     (opening?.rows ?? []).map(({ rowIndex, height }) => [rowIndex, height]),
   );
@@ -73,17 +89,26 @@ export const openedTableMeasure = (
         total + row.height - (measure.rows[rowIndex]?.height ?? 0),
       measure.totalHeight,
     ),
+    rowsAboveInFlow: tableRowsAboveInFlow(block.rows),
     placement: "page",
     opening,
     [pagePlacedRows]: true,
   };
 };
 
+type TableFragmentMeasureOptions = {
+  readonly fragment: TableFragment;
+  readonly block: TableBlock;
+  readonly measure: TableMeasure;
+};
+
 /** The rows as `fragment` lays them out. */
-export const tableFragmentMeasure = (
-  fragment: TableFragment,
-  measure: TableMeasure,
-): TablePagePlacedMeasure => openedTableMeasure(measure, fragment.opening);
+export const tableFragmentMeasure = ({
+  fragment,
+  block,
+  measure,
+}: TableFragmentMeasureOptions): TablePagePlacedMeasure =>
+  openedTableMeasure({ block, measure, opening: fragment.opening });
 
 /**
  * The row whose cells share a row's top edge where the placement lays it
@@ -95,7 +120,8 @@ export const tablePlacedRowAbove = (
 ): TableRowAbove =>
   measure.opening?.rowIndex === rowIndex
     ? measure.opening.rowAbove
-    : tableRowAboveInFlow(rowIndex);
+    : (measure.rowsAboveInFlow[rowIndex] ??
+      panic(`table row ${String(rowIndex)} is outside the placed table`));
 
 type NestedTableRowAboveOptions = {
   readonly measure: NestedTablePlacedMeasure;

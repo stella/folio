@@ -139,7 +139,7 @@ export function resolveFieldValues({
   const blockPage = buildBlockPageMap(pages);
   const linePages = buildParagraphLinePageMap(pages);
   const tableRowShowings = fields.some(({ type }) => type === "tableRow")
-    ? buildTableRowShowings(pages, measureById)
+    ? buildTableRowShowings({ pages, measureById, tableById })
     : NO_TABLE_ROW_SHOWINGS;
   const rowFieldLines = new Map<
     string,
@@ -672,11 +672,18 @@ type TableRowShowings = {
 
 const NO_TABLE_ROW_SHOWINGS: ReadonlyMap<string, TableRowShowings> = new Map();
 
+type BuildTableRowShowingsOptions = {
+  readonly pages: readonly Page[];
+  readonly measureById: ReadonlyMap<BlockId, Measure>;
+  readonly tableById: ReadonlyMap<BlockId, TableBlock>;
+};
+
 /** Every page showing each table row, itself or as a repeated header row. */
-function buildTableRowShowings(
-  pages: readonly Page[],
-  measureById: ReadonlyMap<BlockId, Measure>,
-): Map<string, TableRowShowings> {
+function buildTableRowShowings({
+  pages,
+  measureById,
+  tableById,
+}: BuildTableRowShowingsOptions): Map<string, TableRowShowings> {
   const map = new Map<string, TableRowShowings>();
   const showingsOf = (blockId: BlockId, rowIndex: number): TableRowShowings => {
     const key = tableRowKey(blockId, rowIndex);
@@ -701,11 +708,12 @@ function buildTableRowShowings(
         showingsOf(fragment.blockId, rowIndex).repeats.push(place);
       }
       const measure = measureById.get(fragment.blockId);
+      const block = tableById.get(fragment.blockId);
       const clips =
-        measure?.kind === "table"
+        measure?.kind === "table" && block !== undefined
           ? tableFragmentRowClips(
               fragment,
-              tableFragmentMeasure(fragment, measure),
+              tableFragmentMeasure({ fragment, block, measure }),
             )
           : undefined;
       for (
