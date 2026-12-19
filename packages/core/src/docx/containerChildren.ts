@@ -43,7 +43,6 @@ import {
 import { TRANSITIONAL_NAMESPACE_BY_STRICT_URI } from "./strictValueEncodings.gen";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
-  getChildElements,
   getLocalName,
   getNamespaceUri,
   WORDPROCESSINGML_NAMESPACE_URIS,
@@ -316,18 +315,13 @@ export const dispatchChildrenWithContext = <
   context,
 }: DispatchChildrenOptions<Container, Context> & { context: Context }):
   PreservedMarkup | undefined => {
-  const children: PreservedChild[] = [];
-  const capture = (child: XmlElement): void => {
-    children.push({
-      index: capturePosition(child),
-      xml: captureVerbatimXml(child),
-    });
-  };
-
+  if (!element.elements) return undefined;
+  let children: PreservedChild[] | undefined;
   const declared: Readonly<
     Record<string, ChildDisposition<DispatchedContainer, string, Context>>
   > = handlers;
-  for (const child of getChildElements(element)) {
+  for (const child of element.elements) {
+    if (child.type !== "element") continue;
     // The generated set names one namespace's children, so a child is
     // declared only when it is in that namespace. Matching on the local name
     // alone hands `m:r` to the `w:r` handler, and a math run parsed as a text
@@ -352,21 +346,21 @@ export const dispatchChildrenWithContext = <
           undeclaredNamespaces,
           transitionalNamespaceOf(namespace),
         ));
-    if (disposition === undefined || disposition === CAPTURE) {
-      capture(child);
-      continue;
-    }
-    // `DROPPED_WITH_ITS_WRAPPER`, or a child another reader owns: either way
-    // this walk writes nothing down and the decision is recorded elsewhere.
-    if (typeof disposition !== "function") {
-      continue;
-    }
-    if (disposition(child, context) === CAPTURE) {
-      capture(child);
+    if (
+      disposition === undefined ||
+      disposition === CAPTURE ||
+      (typeof disposition === "function" &&
+        disposition(child, context) === CAPTURE)
+    ) {
+      children ??= [];
+      children.push({
+        index: capturePosition(child),
+        xml: captureVerbatimXml(child),
+      });
     }
   }
 
-  return children.length === 0 ? undefined : { children };
+  return children === undefined ? undefined : { children };
 };
 
 /**
@@ -501,8 +495,10 @@ const computeSequencePositions = (
   const extensionAt =
     extension === undefined ? -1 : (ordinals.get(extension.after) ?? -1);
   const positions = new Map<XmlElement, number>();
+  if (!element.elements) return positions;
   let previous = -1;
-  for (const child of getChildElements(element)) {
+  for (const child of element.elements) {
+    if (child.type !== "element") continue;
     const namespace = getNamespaceUri(child);
     const isDeclaredNamespace =
       namespace === undefined || WORDPROCESSINGML_NAMESPACE_URIS.has(namespace);
