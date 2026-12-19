@@ -1417,6 +1417,8 @@ export type ParagraphFragment = FragmentBase & {
   inlinePictureViewport?: { left: number; right: number };
   /** Structural PM carrier that must not make an otherwise blank page visible. */
   paginationRole?: "empty-carrier";
+  /** Logical group position survives a column or page boundary with no visible neighbor. */
+  borderGroup?: "first" | "interior" | "last";
   /** First line index (inclusive) from the measure. */
   fromLine: number;
   /** Last line index (exclusive) from the measure. */

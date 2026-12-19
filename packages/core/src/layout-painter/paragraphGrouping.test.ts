@@ -16,6 +16,13 @@ import type {
   ParagraphFragment,
   ParagraphMeasure,
 } from "../layout-engine/types";
+import {
+  paragraphBoxEdgesMatch,
+  paragraphsFormBorderGroup,
+  resolveBetweenBorderTopOffsetPx,
+  resolveParagraphBoxEdges,
+  resolveParagraphShadingGapTopPx,
+} from "../utils/paragraphGrouping";
 import { twipsToPixels } from "../utils/units";
 import {
   collectByClass,
@@ -24,13 +31,6 @@ import {
 } from "./__tests__/fakeDom";
 import { testPageFields } from "./__tests__/testPageFields";
 import type { BlockLookup } from "./index";
-import {
-  paragraphBoxEdgesMatch,
-  paragraphsFormBorderGroup,
-  resolveBetweenBorderTopOffsetPx,
-  resolveParagraphBoxEdges,
-  resolveParagraphShadingGapTopPx,
-} from "./paragraphGrouping";
 import { renderParagraphFragment } from "./renderParagraph";
 
 const BOX_BORDERS: ParagraphBorders = {

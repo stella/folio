@@ -105,6 +105,10 @@ import {
   writePaintedRange,
 } from "../utils/paintedPositions";
 import {
+  adjacentParagraphNeighbor,
+  type ParagraphGroupNeighbor,
+} from "../utils/paragraphGrouping";
+import {
   pageHorizontalColumns,
   paragraphInlinePictureViewport,
 } from "../utils/paragraphInlineLayout";
@@ -118,10 +122,6 @@ import {
 import type { BlockLookup } from "./index";
 import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
 import { applyPageShellStyles } from "./pageShellStyles";
-import {
-  adjacentParagraphNeighbor,
-  type ParagraphGroupNeighbor,
-} from "./paragraphGrouping";
 import { paintedImageSource } from "./previewSvg";
 import { reconcileRenderedContent } from "./reconcileRenderedContent";
 import { renderFragment } from "./renderFragment";

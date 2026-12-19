@@ -6,6 +6,7 @@
 
 import { panic } from "better-result";
 
+import { paragraphBorderAdvances } from "../utils/paragraphGrouping";
 import { reflowFootnoteColumns } from "./footnoteColumnReflow";
 import { footnoteReservationHeights } from "./footnoteContinuation";
 import { layoutImage } from "./imageLayout";
@@ -479,6 +480,7 @@ function layoutDocumentPass(
     switch (block.kind) {
       case "paragraph":
         layoutParagraph({
+          borders: paragraphBorderAdvances(blocks, i),
           block,
           measure: measure as ParagraphMeasure,
           paginator,

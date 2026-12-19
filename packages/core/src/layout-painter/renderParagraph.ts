@@ -90,6 +90,15 @@ import { itemBefore } from "../utils/listItems";
 import { writePaintedRange } from "../utils/paintedPositions";
 import { getParagraphFrame } from "../utils/paragraphFrame";
 import {
+  bordersFormGroup,
+  fragmentBorderEdges,
+  type ParagraphGroupNeighbor,
+  paragraphsFormBorderGroup,
+  resolveParagraphBorderVerticalOffsets,
+  resolveParagraphBoxEdges,
+  resolveParagraphShadingGapTopPx,
+} from "../utils/paragraphGrouping";
+import {
   hangingPunctuationOverflow,
   inlinePictureClipInsets,
   justifiedFinalLineStretches,
@@ -127,14 +136,6 @@ import {
   setAuthoredBackgroundColor,
   setAuthoredTextColor,
 } from "./documentColors";
-import {
-  bordersFormGroup,
-  type ParagraphGroupNeighbor,
-  paragraphsFormBorderGroup,
-  resolveParagraphBorderVerticalOffsets,
-  resolveParagraphBoxEdges,
-  resolveParagraphShadingGapTopPx,
-} from "./paragraphGrouping";
 import { paintedImageSource } from "./previewSvg";
 import {
   applyImageBorder,
@@ -3787,8 +3788,8 @@ export function renderParagraphFragment(
   // was removed to avoid conflicts with the explicit per-line pixel heights.
 
   // Apply borders
-  const borders = block.attrs?.borders;
-  if (borders) {
+  const allBorders = block.attrs?.borders;
+  if (allBorders) {
     // Ensure box-sizing is set for proper border calculations
     fragmentEl.style.boxSizing = "border-box";
 
@@ -3803,14 +3804,15 @@ export function renderParagraphFragment(
     // edges in whole twips form a single group.
     const groupedWithPrev = options.prevParagraph
       ? paragraphsFormBorderGroup(options.prevParagraph.block, block)
-      : bordersFormGroup(options.prevBorders, borders);
+      : bordersFormGroup(options.prevBorders, allBorders);
     const groupedWithNext = options.nextParagraph
       ? paragraphsFormBorderGroup(block, options.nextParagraph.block)
-      : bordersFormGroup(borders, options.nextBorders);
+      : bordersFormGroup(allBorders, options.nextBorders);
 
     // Paragraph borders paint on an absolutely positioned overlay so they
     // follow the text extents and indents rather than stretching across the
     // full paragraph fragment width.
+    const borders = fragmentBorderEdges(fragment, allBorders);
     const renderedTopBorder = groupedWithPrev ? borders.between : borders.top;
     const renderedBottomBorder = !groupedWithNext ? borders.bottom : undefined;
 
