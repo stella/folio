@@ -7,5 +7,15 @@
       "note": "Bullet definitions must replace stale cached glyphs; cleared folded displays retain their literal suffix",
       "date": "2026-10-02"
     }
+  ],
+  "unnumbered parent levels restart children without painting a parent marker": [
+    {
+      "seed": -885699109,
+      "path": "0:0:0:0",
+      "digest": "fe9f87ed",
+      "counterexample": "[[1,1],1,1]",
+      "note": "Two invisible parents each contain a single numbered child.",
+      "date": "2026-12-19"
+    }
   ]
 }

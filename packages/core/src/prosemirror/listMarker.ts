@@ -307,7 +307,9 @@ export function advanceListMarker(
   attrs: ParagraphAttrs,
   state: ListCounterState,
 ): string | null {
-  if (!hasListRendering(attrs)) {
+  // An invisible parent still starts a new group of subordinate clauses.
+  const renders = hasListRendering(attrs);
+  if (!renders && (attrs.listNumFmt !== "none" || attrs.listIsBullet)) {
     return null;
   }
   const markerTemplate = attrs.listMarkerTemplate ?? attrs.listMarker;
@@ -324,6 +326,7 @@ export function advanceListMarker(
   }
   const numId = paragraphNumberingReferenceId(effectiveNumbering);
   if (numId === undefined) {
+    if (!renders) return null;
     let marker: string | null = null;
     if (markerTemplate?.includes("%") && !attrs.listIsBullet) {
       const counters = getLastListCounters(state);
@@ -401,6 +404,7 @@ export function advanceListMarker(
     state.abstractCounters.set(abstractNumId, counters);
   }
 
+  if (!renders) return null;
   const levelFormats =
     attrs.listLevelNumFmts ??
     (attrs.listNumFmt ? [attrs.listNumFmt] : undefined);
