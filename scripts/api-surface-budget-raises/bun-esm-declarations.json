@@ -1,11 +1,7 @@
 {
   "docx-core": {
     "reportLines": 298,
-    "declarationBytes": 285212,
-    "declarationLines": 5954
-  },
-  "cli": {
-    "declarationBytes": 1853,
-    "declarationLines": 79
+    "declarationBytes": 168173,
+    "declarationLines": 3536
   }
 }

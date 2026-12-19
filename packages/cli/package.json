@@ -42,7 +42,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist && bun build src/bin.ts src/cli.ts src/editor-lease.ts src/save.ts --root=src --outdir=dist --target=node --packages=external --splitting --dts",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts node",
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",

@@ -31,7 +31,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "rm -rf dist && bun build src/runtime.ts src/oxlint.ts src/testing.ts --root=src --outdir=dist --target=browser --packages=external --splitting --dts",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts browser",
     "test": "bun test src",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
     "prepack": "bun run build"

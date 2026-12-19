@@ -50,7 +50,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "rm -rf dist && bun build src/index.ts src/model/document.ts src/ops/documentOps.ts src/projection.ts src/schema/sequenceChildren.ts src/xml/streamingXmlParser.ts src/xml/xmlResourceLimits.ts src/xml/xmlNamespaceContext.ts src/zip/archive.ts src/zip/stream.ts --root=src --outdir=dist --target=browser --packages=external --splitting --dts --external='#generated/docx_kernel.js'",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts browser",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",

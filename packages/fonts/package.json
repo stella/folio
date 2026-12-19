@@ -48,7 +48,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "rm -rf dist && bun build src/index.ts src/node.ts --root=src --outdir=dist --target=node --packages=external --splitting --dts",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts node",
     "test": "bun test src",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
     "prepack": "bun run build"
