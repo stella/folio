@@ -1063,7 +1063,24 @@ export function layoutFloatingTable(
     marginTop: anchorState.page.margins.top,
     marginBottom: anchorState.page.margins.bottom,
   });
-  const state = vertical ? anchorState : paginator.ensureFits(tableHeight);
+  let state = anchorState;
+  if (!vertical) {
+    state = paginator.ensureFits(tableHeight);
+  } else if (
+    floating?.vertAnchor === "text" &&
+    vertical.frame === "anchor" &&
+    vertical.top >= 0
+  ) {
+    // A float can occupy the bottom margin. Move its anchor only if the
+    // physical page would clip it and a fresh text area can hold it whole.
+    const extent = vertical.top + tableHeight;
+    if (
+      anchorState.cursorY + extent > anchorState.page.size.h &&
+      extent <= paginator.getContentHeight()
+    ) {
+      state = paginator.ensureFits(extent);
+    }
+  }
   const { page } = state;
   const { margins } = page;
   let x = paginator.getColumnX(state.columnIndex);
