@@ -16,6 +16,7 @@ import { panic, Result } from "better-result";
 import {
   HELD_PARAGRAPH_JOINS,
   INSERTION_SEAM_POLICIES,
+  isDeferredParagraphJoin,
 } from "../model/content";
 import { MAX_REVISION_ID } from "../model/document";
 import type {
@@ -12119,18 +12120,28 @@ const settleTwoRecordMarks = (
 };
 
 /**
- * The op with every paragraph property change that belongs to a revision it
- * resolves (`resolvesWith`): a tracked join's property change is decided with
- * the join's paragraph-mark deletion, so rejecting the join does not leave
- * the properties it gave pending.
+ * Select decisions before expanding their dependent property changes. A
+ * deferred join still owns its id for save and undo, but only the outstanding
+ * table or follower deletion can now determine whether the break goes.
  */
-const withBelongingPropertyChanges = (
+const selectParagraphRevisions = (
   document: Document,
   op: ResolveRevisionOp,
 ): ResolveRevisionOp => {
+  const paragraphs = storyParagraphs(storyBody(document, op.story));
   const ids = new Set(op.revisionIds);
-  const belonging: number[] = [];
-  for (const { paragraph } of storyParagraphs(storyBody(document, op.story)))
+  let changed = false;
+  for (const {
+    paragraph: { pPrMark },
+  } of paragraphs) {
+    if (
+      pPrMark &&
+      isDeferredParagraphJoin(pPrMark) &&
+      ids.delete(pPrMark.info.id)
+    )
+      changed = true;
+  }
+  for (const { paragraph } of paragraphs)
     for (const { resolvesWith, info } of paragraph.propertyChanges ?? [])
       if (
         resolvesWith !== undefined &&
@@ -12138,11 +12149,9 @@ const withBelongingPropertyChanges = (
         !ids.has(info.id)
       ) {
         ids.add(info.id);
-        belonging.push(info.id);
+        changed = true;
       }
-  return belonging.length === 0
-    ? op
-    : { ...op, revisionIds: [...op.revisionIds, ...belonging] };
+  return changed ? { ...op, revisionIds: [...ids] } : op;
 };
 
 /**
@@ -12186,7 +12195,7 @@ const planRevisionResolutionSteps = (
   const { document, applyOps } = options;
   const grouped = withBelongingTableGeometry(
     document,
-    withBelongingPropertyChanges(document, options.op),
+    selectParagraphRevisions(document, options.op),
   );
   if (grouped.isErr()) return Result.err(grouped.error);
   const { op, nativeMoves, sharedRangeEdits } = grouped.value;
@@ -13018,8 +13027,7 @@ const planSingleRecordResolution = (
     const keepsBreak =
       awaited?.kind === "retired" || (markResolved && added === accepting);
     const awaitsAcceptance =
-      mark?.joinsPastTables === "awaitingTables" ||
-      mark?.awaitsFollower === true;
+      mark !== undefined && isDeferredParagraphJoin(mark);
     const waits =
       markResolved && !keepsBreak && accepting && awaited?.kind === "pending";
     const joinsNow =

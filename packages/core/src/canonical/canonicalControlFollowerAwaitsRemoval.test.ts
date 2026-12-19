@@ -165,19 +165,20 @@ describe("a deleted mark ending a content control before content pending removal
         );
       });
 
-  test("an accepted mark waiting on the removal lists as a change of its author", async () => {
+  test("only the pending removal remains actionable after accepting the mark", async () => {
     const reviewer = await open(await original("deletedWords"));
     for (const change of reviewer.getChanges())
       if (change.author === "Marker") reviewer.acceptChange(change);
-    expect(
-      reviewer
-        .getChanges()
-        .map(({ author }) => author)
-        .toSorted(),
-    ).toEqual(["Remover", "Remover"]);
-    reviewer.acceptAll();
-    expect(reviewer.getChanges()).toEqual([]);
-    expect(read(reviewer)).toEqual(["0000000A", "[0000000B]"]);
+    const reopened = await open(await reviewer.toBuffer());
+    for (const current of [reviewer, reopened]) {
+      const pending = current.getChanges();
+      expect(pending).toHaveLength(1);
+      expect(pending.at(0)?.author).toBe("Remover");
+      expect(pending.at(0)?.type).not.toBe("paragraphMarkDeleted");
+      current.acceptAll();
+      expect(current.getChanges()).toEqual([]);
+      expect(read(current)).toEqual(["0000000A", "[0000000B]"]);
+    }
   });
 
   test("Accept All resolves a removal with nothing to show along with the mark", async () => {

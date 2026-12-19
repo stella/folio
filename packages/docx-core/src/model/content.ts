@@ -2682,6 +2682,10 @@ export type ParagraphMarkChange = WritableRecord & {
   deletion?: ParagraphMarkDeletion | undefined;
 };
 
+/** An accepted paragraph mark retains its identity until its dependencies settle. */
+export const isDeferredParagraphJoin = (mark: ParagraphMarkChange): boolean =>
+  mark.joinsPastTables === "awaitingTables" || mark.awaitsFollower === true;
+
 /**
  * The later removal an added paragraph mark holds beside its insertion. It
  * resolves as a deletion of the break does, whichever record says so.

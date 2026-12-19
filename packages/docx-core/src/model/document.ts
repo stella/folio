@@ -264,6 +264,7 @@ export {
 export {
   BIDI_CONTROLS,
   DRAWING_RAW_XML_MODES,
+  isDeferredParagraphJoin,
   isOoxmlSymbolCharacter,
   MAX_REVISION_ID,
   normalizeRevisionId,
