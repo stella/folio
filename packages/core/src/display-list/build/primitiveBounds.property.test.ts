@@ -258,10 +258,6 @@ const pdfPainted = (primitive: DisplayPrimitive): Point[] => {
       case "l":
         subpaths.at(-1)?.points.push(point(0));
         break;
-      case "c":
-        // A Bezier curve lies inside the hull of its control points.
-        subpaths.at(-1)?.points.push(point(0), point(2), point(4));
-        break;
       case "h": {
         const last = subpaths.at(-1);
         if (last) last.closed = true;
