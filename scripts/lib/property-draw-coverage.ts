@@ -28,6 +28,7 @@ import {
   staticMemberName,
   walkAst,
 } from "./oxc-ast";
+import { PROPERTY_RUNNERS } from "./property-runners";
 
 /** Methods that write the collection they are called on. */
 const MUTATING_METHODS = new Set([
@@ -45,7 +46,7 @@ const MUTATING_METHODS = new Set([
 ]);
 
 const PROPERTY_BUILDERS = new Set(["property", "asyncProperty"]);
-const PROPERTY_RUNNERS = new Set(["assertProperty", "assertKnownProperty"]);
+
 /**
  * Runners that replay the same cases everywhere: only the seeds
  * test/property-seeds/ pins, or a fixed sample (test/property-coverage.ts).

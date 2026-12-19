@@ -169,7 +169,7 @@ describe("a canonical edit inside an irregular table", () => {
           expect(state.doc.eq(session.projection.doc)).toBe(true);
           const edited = session.document;
           const after = state.doc;
-          const tokens = (doc: typeof state.doc) => {
+          const tokens = (doc: typeof after) => {
             const owners: { id: unknown; token: unknown }[] = [];
             doc.descendants((node) => {
               if (

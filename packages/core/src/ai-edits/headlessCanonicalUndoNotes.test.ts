@@ -12,7 +12,7 @@
  * tracked, and undoes it: every read and the document are the ones before.
  */
 
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
@@ -466,27 +466,15 @@ describe("undo of any public operation on a paragraph holding a note reference",
     async () => {
       // The test-only break: the session keeps each restore's expectation
       // as its operation recorded it, before list rendering ran.
-      const original = { ...documentOps };
-      let rebases = 0;
-      mock.module("@stll/docx-core/ops", () => ({
-        ...original,
-        inverseMeetingDocument: (
-          _document: Parameters<typeof original.inverseMeetingDocument>[0],
-          inverse: Parameters<typeof original.inverseMeetingDocument>[1],
-        ) => {
-          rebases++;
-          return inverse;
-        },
-      }));
-      try {
-        for (const kind of ["footnote", "endnote"] as const)
-          await expect(nativeNoteBatchUndoLaw(kind)).rejects.toThrow(
-            "Story lifecycle inverse is stale",
-          );
-        expect(rebases).toBeGreaterThan(0);
-      } finally {
-        mock.module("@stll/docx-core/ops", () => original);
-      }
+      using rebase = spyOn(
+        documentOps,
+        "inverseMeetingDocument",
+      ).mockImplementation((_document, inverse) => inverse);
+      for (const kind of ["footnote", "endnote"] as const)
+        await expect(nativeNoteBatchUndoLaw(kind)).rejects.toThrow(
+          "Story lifecycle inverse is stale",
+        );
+      expect(rebase).toHaveBeenCalled();
     },
     propertyTestTimeout(60_000),
   );

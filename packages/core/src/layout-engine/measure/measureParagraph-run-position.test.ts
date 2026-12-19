@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { measuredLineBaseline } from "../lineFlow";
 import type { ParagraphBlock, ParagraphSpacing, TextRun } from "../types";
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const PT_TO_PX = 96 / 72;
 
@@ -23,7 +23,8 @@ const paragraph = (
 });
 
 const firstLine = (block: ParagraphBlock) => {
-  const line = measureParagraph(block, 600).lines[0];
+  const line = measureParagraph(block, 600, { fieldValues: NO_FIELD_VALUES })
+    .lines[0];
   if (!line) throw new Error("expected a measured line");
   return { line, baseline: measuredLineBaseline(line) };
 };

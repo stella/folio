@@ -24,7 +24,7 @@ import {
   ContentControlTypeError,
 } from "../../content-controls/errors";
 import { isContentLocked } from "../../content-controls/mutateContentControls";
-import { formatDate } from "../../docx/fieldParser";
+import { formatSdtDateBody } from "../../content-controls/sdtDate";
 import {
   preservedSdtChild,
   withoutPreservedSdtChild,
@@ -490,7 +490,7 @@ export function setContentControlValueTr(
   // display string into the body — `w:fullDate` is the bound value, the
   // body text is what Word shows. Mirrors the headless setter.
   const dateFormatAttr = match.node.attrs["dateFormat"];
-  const display = formatDateForBody(
+  const display = formatSdtDateBody(
     input.date,
     typeof dateFormatAttr === "string" ? dateFormatAttr : undefined,
   );
@@ -503,62 +503,6 @@ export function setContentControlValueTr(
       ...bindingOverride,
     },
   );
-}
-
-function formatDateForBody(
-  isoDate: string,
-  dateFormat: string | undefined,
-): string {
-  if (!dateFormat) {
-    return isoDate;
-  }
-  const parsed = parseSdtDate(isoDate);
-  if (!parsed) {
-    return isoDate;
-  }
-  return formatDate(parsed, dateFormat);
-}
-
-/**
- * See `formatDateForSdtBody` in the headless helpers for the rationale.
- * Supports date-only (`YYYY-MM-DD`) and date+time
- * (`YYYY-MM-DDTHH:mm[:ss]`) inputs, building a local-time Date so
- * `formatDate`'s accessors return the picked wall-clock components
- * regardless of TZ.
- */
-// See headless helper for the rationale on the regex shape — in
-// particular the optional fractional-seconds group.
-const SDT_DATE_RE =
-  // oxlint-disable-next-line sonarjs/regex-complexity -- mirrors headless helper
-  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(?:[Tt](?<hours>\d{2}):(?<minutes>\d{2})(?::(?<seconds>\d{2})(?:\.\d+)?)?)?(?:[Zz]|[+-]\d{2}:?\d{2})?$/u;
-
-function parseSdtDate(iso: string): Date | null {
-  const match = SDT_DATE_RE.exec(iso);
-  if (match) {
-    const groups = match.groups!;
-    const year = Number(groups["year"]);
-    const month = Number(groups["month"]);
-    const day = Number(groups["day"]);
-    const hours = groups["hours"] ? Number(groups["hours"]) : 0;
-    const minutes = groups["minutes"] ? Number(groups["minutes"]) : 0;
-    const seconds = groups["seconds"] ? Number(groups["seconds"]) : 0;
-    const candidate = new Date(year, month - 1, day, hours, minutes, seconds);
-    // See headless helper: JS silently normalizes overflow components;
-    // reject the parse when the result disagrees with what was asked for.
-    if (
-      candidate.getFullYear() !== year ||
-      candidate.getMonth() !== month - 1 ||
-      candidate.getDate() !== day ||
-      candidate.getHours() !== hours ||
-      candidate.getMinutes() !== minutes ||
-      candidate.getSeconds() !== seconds
-    ) {
-      return null;
-    }
-    return candidate;
-  }
-  const parsed = new Date(iso);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
 function isRepeatingSection(node: PMNode): boolean {

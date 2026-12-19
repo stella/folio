@@ -474,6 +474,22 @@ const CSS_NO_BORDER = "none" as const satisfies CssBorderStyle;
 export const paintsCssBorder = (style: CssBorderStyle | undefined): boolean =>
   style !== CSS_NO_BORDER;
 
+const HAIRLINE_STROKE_PX = 1;
+
+/**
+ * The thickness a painted stroke of `authoredWidth` px takes: a sub-pixel
+ * width as authored, anything else at least the 1px hairline (also the width
+ * of a stroke that states none).
+ */
+export const paintedStrokeWidth = (
+  authoredWidth: number | undefined,
+): number =>
+  authoredWidth !== undefined &&
+  authoredWidth > 0 &&
+  authoredWidth < HAIRLINE_STROKE_PX
+    ? authoredWidth
+    : Math.max(HAIRLINE_STROKE_PX, authoredWidth ?? HAIRLINE_STROKE_PX);
+
 /**
  * The CSS `border-style` for a parsed `w:val`.
  *

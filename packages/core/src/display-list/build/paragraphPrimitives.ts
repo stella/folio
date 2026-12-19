@@ -17,9 +17,7 @@
  * put a right-aligned line's tabs on the wrong stops.
  */
 
-import { parseFieldInstruction } from "../../docx/fieldParser";
-import { evaluateFieldFormula } from "../../fields/formulaField";
-import { resolveRunningStyleReference } from "../../fields/runningStyleReferences";
+import { lineFieldText, paintedFieldText } from "../../fields/paintedFieldText";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import {
   getListMarkerInlineWidth,
@@ -52,7 +50,7 @@ import {
   type TabWidthResult,
 } from "../../layout-engine/measure/tabCalculator";
 import {
-  isOutsideBand,
+  isTextOutsideBand,
   type VisibleBand,
 } from "../../layout-engine/measure/tableVisibleBand";
 import {
@@ -76,14 +74,6 @@ import type {
 import { resolveParagraphBorderHorizontalOutsets } from "../../layout-painter/borderStroke";
 import { getAutomaticTextColorForBackground } from "../../layout-painter/documentColors";
 import {
-  bordersFormGroup,
-  type ParagraphGroupNeighbor,
-  paragraphsFormBorderGroup,
-  resolveParagraphBorderVerticalOffsets,
-  resolveParagraphBoxEdges,
-  resolveParagraphShadingGapTopPx,
-} from "../../layout-painter/paragraphGrouping";
-import {
   getLeaderChar,
   getRenderableListMarkerColor,
   getRenderableTextColor,
@@ -99,6 +89,15 @@ import {
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
 import { resolvedShaper } from "../../shaping/shaper";
 import { getParagraphFrame } from "../../utils/paragraphFrame";
+import {
+  bordersFormGroup,
+  fragmentBorderEdges,
+  type ParagraphGroupNeighbor,
+  paragraphsFormBorderGroup,
+  resolveParagraphBorderVerticalOffsets,
+  resolveParagraphBoxEdges,
+  resolveParagraphShadingGapTopPx,
+} from "../../utils/paragraphGrouping";
 import {
   hangingPunctuationOverflow,
   inlinePictureVisibleBounds,
@@ -176,8 +175,6 @@ const SUBSCRIPT_DROP_RATIO = 0.2;
 
 /** Matches `RIGHT_EDGE_EPSILON_PX` in the painter and `WIDTH_TOLERANCE` in the measurer. */
 const WIDTH_EPSILON_PX = 0.5;
-/** Absorbs floating-point drift from accumulating non-integer line heights. */
-const VISIBLE_BAND_EPSILON_PX = 1e-4;
 
 /** `w:pBdr` bar borders hang this far left of the text (`renderParagraph.ts:3072`). */
 const BAR_BORDER_OFFSET_PX = 8;
@@ -251,51 +248,9 @@ const runFontStyle = (run: PaintableRun | TabRun): FontStyle =>
       }
     : buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 
-type FieldTextContext = Pick<
-  BuildContext,
-  "pageNumber" | "totalPages" | "runningStyle" | "story"
->;
-
-/**
- * Resolve fields whose inputs are available in the layout. Clock-dependent
- * fields and other unresolved instructions keep their cached results.
- */
-export const resolveFieldText = (
-  run: FieldRun,
-  context: FieldTextContext,
-): string => {
-  if (run.formula !== undefined) {
-    return (
-      evaluateFieldFormula(run.formula, {
-        pageNumber: context.pageNumber,
-        totalPages: context.totalPages,
-      }) ??
-      run.fallback ??
-      ""
-    );
-  }
-  if (run.fieldType === "PAGE") {
-    return String(context.pageNumber);
-  }
-  if (run.fieldType === "NUMPAGES") {
-    return String(context.totalPages);
-  }
-  if (
-    !run.fldLock &&
-    run.instruction !== undefined &&
-    context.runningStyle !== undefined &&
-    (context.story.kind === "header" || context.story.kind === "footer")
-  ) {
-    const text = resolveRunningStyleReference(
-      parseFieldInstruction(run.instruction),
-      context.runningStyle,
-    );
-    if (text !== undefined) {
-      return text;
-    }
-  }
-  return run.fallback ?? "";
-};
+/** A field paints the text its line was measured at. */
+const resolveFieldText = (run: FieldRun, context: BuildContext): string =>
+  paintedFieldText(run, context.lineFields, context);
 
 const paintableText = (run: PaintableRun, context: BuildContext): string => {
   switch (run.kind) {
@@ -403,17 +358,18 @@ const paintParagraphChrome = ({
     });
   }
 
-  const borders = block.attrs?.borders;
-  if (!borders) {
+  const allBorders = block.attrs?.borders;
+  if (!allBorders) {
     return primitives;
   }
 
   const groupedWithPrev = prevParagraph
     ? paragraphsFormBorderGroup(prevParagraph.block, block)
-    : bordersFormGroup(prevBorders, borders);
+    : bordersFormGroup(prevBorders, allBorders);
   const groupedWithNext = nextParagraph
     ? paragraphsFormBorderGroup(block, nextParagraph.block)
-    : bordersFormGroup(borders, nextBorders);
+    : bordersFormGroup(allBorders, nextBorders);
+  const borders = fragmentBorderEdges(fragment, allBorders);
   const topBorder = groupedWithPrev ? borders.between : borders.top;
   const bottomBorder = groupedWithNext ? undefined : borders.bottom;
   const outsets = resolveParagraphBorderHorizontalOutsets(
@@ -750,7 +706,7 @@ const emitGlyphRun = ({
   if (sink.visibleBand) {
     const metrics = getFontMetrics(style);
     if (
-      outsideTextBand(
+      isTextOutsideBand(
         sink.visibleBand,
         runBaselineYPx - metrics.fontBoxAscent,
         runBaselineYPx + metrics.fontBoxDescent,
@@ -1179,7 +1135,7 @@ const paintLine = ({
   block,
   line,
   geometry,
-  context,
+  context: storyContext,
   alignment,
   isRtl,
   isFirstLine,
@@ -1188,6 +1144,10 @@ const paintLine = ({
   markerInlineWidthPx,
   inlinePictureViewport,
 }: PaintLineOptions): PaintedLine => {
+  const context: BuildContext = {
+    ...storyContext,
+    lineFields: lineFieldText(block, line),
+  };
   const sink: LineSink = {
     visibleBand,
     backgrounds: [],
@@ -1979,14 +1939,6 @@ const measureDecimalPrefixWidth = (
   return width;
 };
 
-const outsideTextBand = (band: VisibleBand, top: number, bottom: number) =>
-  band.bottom <= band.top + VISIBLE_BAND_EPSILON_PX ||
-  isOutsideBand(
-    band,
-    top + VISIBLE_BAND_EPSILON_PX,
-    bottom - VISIBLE_BAND_EPSILON_PX,
-  );
-
 /** Every primitive a paragraph fragment paints, back to front. */
 export const paintParagraphFragment = (
   options: ParagraphPaintOptions,
@@ -2035,7 +1987,7 @@ export const paintParagraphFragment = (
     // lines there, but let pictures and raised text paint their overhangs.
     if (
       visibleBand &&
-      outsideTextBand(
+      isTextOutsideBand(
         visibleBand,
         geometry.baselineYPx - line.ascent,
         geometry.baselineYPx + line.descent,

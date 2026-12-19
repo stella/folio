@@ -304,6 +304,16 @@ export const IMPORTED_ID_COLLISION_REGISTRY: {
   },
 } as const satisfies Record<ImportedIdCollisionKind, CollisionRule>;
 
+const COLLISION_RULES = Object.values(IMPORTED_ID_COLLISION_REGISTRY);
+const IDENTITY_NAMES = new Set(COLLISION_RULES.map((rule) => rule.attribute));
+
+// XML names are literal even when values contain references. A match only
+// admits a part to the namespace-aware scan, including any false positives.
+const IDENTITY_ASSIGNMENT = new RegExp(
+  `(?:${[...IDENTITY_NAMES].map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("|")})\\s*=`,
+  "u",
+);
+
 /**
  * The rules naming each element local name, in registry order, each with the
  * namespaces it names that local name in: most elements of a part are named by
@@ -317,7 +327,7 @@ const RULES_BY_LOCAL_NAME: ReadonlyMap<
     string,
     { rule: CollisionRule; namespaces: Set<string> }[]
   >();
-  for (const rule of Object.values(IMPORTED_ID_COLLISION_REGISTRY)) {
+  for (const rule of COLLISION_RULES) {
     for (const site of rule.sites) {
       for (const localName of site.elements) {
         let rules = index.get(localName);
@@ -359,6 +369,7 @@ export const diagnoseImportedIdCollisions = (
 ): void => {
   const packageSeen = new Map<string, { part: string; offset: number }>();
   for (const [part, xml] of parts) {
+    if (!IDENTITY_ASSIGNMENT.test(xml)) continue;
     const partSeen = new Map<string, { part: string; offset: number }>();
     const scoped = context.scoped({ part });
     scanSelectedStreamingXmlElements(

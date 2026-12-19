@@ -472,6 +472,27 @@ describe("fontResolver — alternate families", () => {
     expect(families).not.toContain("Brand Face");
   });
 
+  test("canvas shorthand preserves style order and leaves small caps to the painter", () => {
+    const fontFamily = "Arial";
+    const fallback = resolveFontFamily(fontFamily).cssFallback;
+    for (const italic of [false, true]) {
+      for (const bold of [false, true]) {
+        const font = buildFontString({
+          fontFamily,
+          fontSize: 12,
+          italic,
+          bold,
+          fontVariant: "small-caps",
+        });
+        expect(font).toBe(
+          [italic && "italic", bold && "700", "16px", fallback]
+            .filter(Boolean)
+            .join(" "),
+        );
+      }
+    }
+  });
+
   test("includes the alternate in the measurement font string", () => {
     const font = buildFontString({
       fontFamily: "Unknown Brand Face",

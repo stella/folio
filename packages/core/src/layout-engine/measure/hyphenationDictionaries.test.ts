@@ -11,16 +11,19 @@ import { hashParagraphBlock } from "./cache";
 import {
   collectRequestedHyphenationDictionaries,
   configureHyphenationAssets,
+  getHyphenationDictionaryGeneration,
+  type HyphenateWord,
   HYPHENATION_DICTIONARY_IDS,
   hyphenationDictionaryFor,
   type HyphenationDictionaryId,
   hyphenationDictionaryStatus,
+  requestHyphenationDictionary,
   resetHyphenationDictionaries,
 } from "./hyphenationDictionaries";
 import { preloadHyphenationDictionaries } from "./hyphenationPreload";
 import { findHyphenationBreaks } from "./lineBreaks";
 import { measureBlocks } from "./measureBlocks";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const DICTIONARY_LOCALES = {
   cs: "cs-CZ",
@@ -59,7 +62,10 @@ const measureAtNarrowWidth = (blocks: readonly ParagraphBlock[]) => {
   withFakeTextMeasure(
     () => {
       for (const block of blocks) {
-        lines.push(...measureParagraph(block, 70).lines);
+        lines.push(
+          ...measureParagraph(block, 70, { fieldValues: NO_FIELD_VALUES })
+            .lines,
+        );
       }
     },
     { charWidth: fixedCharWidth(10) },
@@ -93,6 +99,28 @@ describe("hyphenation dictionaries", () => {
     expect(hyphenationDictionaryFor("en")).toBeUndefined();
     expect(hyphenationDictionaryFor("csb")).toBeUndefined();
     expect(hyphenationDictionaryFor(undefined)).toBeUndefined();
+  });
+
+  test("explicit Latin scripts preserve each dictionary's word breaks", async () => {
+    for (const id of HYPHENATION_DICTIONARY_IDS) {
+      const locale = DICTIONARY_LOCALES[id];
+      const latin = locale.replace("-", "-Latn-");
+      expect(hyphenationDictionaryFor(latin)).toBe(id);
+      expect(hyphenationDictionaryFor(`${latin}-x-private`)).toBe(id);
+      expect(
+        hyphenationDictionaryFor(locale.replace("-", "-Cyrl-")),
+      ).toBeUndefined();
+      expect(hyphenationDictionaryFor(`${locale}-x-cyrl`)).toBe(id);
+      expect((await preloadHyphenationDictionaries([latin])).isOk()).toBe(true);
+      const breaks = findHyphenationBreaks(WORDS[id], { locale });
+      expect(breaks.length).toBeGreaterThan(0);
+      expect(findHyphenationBreaks(WORDS[id], { locale: latin })).toEqual(
+        breaks,
+      );
+    }
+    for (const locale of ["en-Latn", "en-Latn-AU", "en-x-us"]) {
+      expect(hyphenationDictionaryFor(locale)).toBeUndefined();
+    }
   });
 
   test("a paragraph without automatic hyphenation never requests a dictionary", () => {
@@ -157,7 +185,7 @@ describe("hyphenation dictionaries", () => {
         for (let run = 0; run < 2; run += 1) {
           missingPerRun.push(
             collectRequestedHyphenationDictionaries(() =>
-              measureBlocks(blocks, 70),
+              measureBlocks(blocks, 70, NO_FIELD_VALUES),
             ).missing.size,
           );
         }
@@ -194,6 +222,58 @@ describe("hyphenation dictionary assets", () => {
       new URL(`../../../assets/hyphenation/${id}.json`, import.meta.url),
       "utf8",
     ).then((json): unknown => JSON.parse(json));
+
+  test.each(["loaded", "failed"])(
+    "a superseded %s request leaves the active dictionary and generation alone",
+    async (status) => {
+      const first = Promise.withResolvers<HyphenateWord>();
+      const second = Promise.withResolvers<HyphenateWord>();
+      let attempts = 0;
+      const load = () => (++attempts === 1 ? first.promise : second.promise);
+      resetHyphenationDictionaries({
+        cs: load,
+        sk: load,
+        "en-gb": load,
+        "en-us": load,
+      });
+      const initial = getHyphenationDictionaryGeneration();
+      const earlier = requestHyphenationDictionary("cs");
+      configureHyphenationAssets({});
+      const latest = requestHyphenationDictionary("cs");
+      expect(latest).not.toBe(earlier);
+      expect(requestHyphenationDictionary("cs")).toBe(latest);
+
+      if (status === "failed") {
+        first.reject(new Error("previous source unavailable"));
+      } else {
+        first.resolve((word) => word);
+      }
+      expect((await earlier).status).toBe(status);
+      expect(hyphenationDictionaryStatus("cs")).toBe("loading");
+      expect(getHyphenationDictionaryGeneration()).toBe(initial);
+
+      second.resolve((word) => word);
+      const active = await latest;
+      expect(active.status).toBe("loaded");
+      expect(getHyphenationDictionaryGeneration()).toBe(initial + 1);
+      configureHyphenationAssets({});
+      expect(await requestHyphenationDictionary("cs")).toBe(active);
+      expect(attempts).toBe(2);
+    },
+  );
+
+  test("preloading picks up a new source while the previous read is pending", async () => {
+    const cs = await packaged("cs");
+    configureHyphenationAssets({ baseUrl: nowhere });
+    const earlier = preloadHyphenationDictionaries(["cs-CZ"]);
+    configureHyphenationAssets({ dictionaries: { cs } });
+    const latest = preloadHyphenationDictionaries(["cs-CZ"]);
+    expect((await earlier).isErr()).toBe(true);
+    expect((await latest).isOk()).toBe(true);
+    expect(findHyphenationBreaks(WORDS.cs, { locale: "cs-CZ" })).toEqual([
+      3, 5, 7, 10, 12, 14, 16, 18, 20, 23, 26,
+    ]);
+  });
 
   test("the packaged files are the pinned patterns", async () => {
     for (const id of HYPHENATION_DICTIONARY_IDS) {

@@ -131,7 +131,8 @@ export class BatchRejection extends BatchRejectionBase<{
     overType?: DocumentOpType;
     idKind?: IdLeaseKind;
     part?: ExclusivePart;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type BatchRejectionReason = (typeof BATCH_REJECTION_REASONS)[keyof typeof BATCH_REJECTION_REASONS];
@@ -143,7 +144,7 @@ export type BatchSubmission = BatchAck | BatchReject;
 export const beginTrackedInsertionCompilation: (input: TrackedBatchOptions) => TrackedInsertionCompiler;
 
 // @public
-export type BlockBoundary = Exclude<Boundary, CommentAnchor$1>;
+export type BlockBoundary = Exclude<Boundary, CommentAnchor_2>;
 
 // @public
 export const blockControlHolding: (blocks: readonly BlockContent[], blockId: string) => {
@@ -303,7 +304,8 @@ export type CounterRevisionPlan = {
 export class CounterRevisionRefusal extends CounterRevisionRefusalBase<{
     message: string;
     revisionId: number;
-}> {}
+}> {
+}
 
 // @public
 export const createClient: (document: Document_2) => {
@@ -572,7 +574,8 @@ export class DocumentOpRefusal extends DocumentOpRefusalBase<{
     reason: DocumentOpRefusalReason;
     opType: DocumentOpType | undefined;
     blockedParagraphMarkRevisionId?: number;
-}> {}
+}> {
+}
 
 // @public
 export type DocumentOpRefusalReason = (typeof DOCUMENT_OP_REFUSAL_REASONS)[keyof typeof DOCUMENT_OP_REFUSAL_REASONS];
@@ -581,7 +584,8 @@ export type DocumentOpRefusalReason = (typeof DOCUMENT_OP_REFUSAL_REASONS)[keyof
 export class DocumentOpsContractError extends DocumentOpsContractErrorBase<{
     message: string;
     reason: DocumentOpRefusalReason;
-}> {}
+}> {
+}
 
 // @public
 export type DocumentOpType = (typeof DOCUMENT_OP_TYPES)[keyof typeof DOCUMENT_OP_TYPES];
@@ -791,7 +795,9 @@ export const formatParaId: (id: number) => string;
 export function formattingEquals(a: DeepReadonly<ComparedTextFormatting> | undefined, b: DeepReadonly<ComparedTextFormatting> | undefined): boolean;
 
 // @public
-export type FormattingPatch<Formatting> = { readonly [Key in keyof Formatting]?: Formatting[Key] | null | undefined; };
+export type FormattingPatch<Formatting> = {
+    readonly [Key in keyof Formatting]?: Formatting[Key] | null | undefined;
+};
 
 // @public
 export const freshCommentId: (document: Document_2, lease?: IdLease) => Result<number, DocumentOpRefusal>;
@@ -873,7 +879,8 @@ export class IdLeaseRefusal extends IdLeaseRefusalBase<{
     message: string;
     reason: IdLeaseRefusalReason;
     kind?: IdLeaseKind;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type IdLeaseRefusalReason = (typeof ID_LEASE_REFUSAL_REASONS)[keyof typeof ID_LEASE_REFUSAL_REASONS];
@@ -1143,7 +1150,7 @@ export type NumberingPartState = {
 };
 
 // @public
-export const OBJECT_REPLACEMENT_CHARACTER = "￼";
+export const OBJECT_REPLACEMENT_CHARACTER = "\uFFFC";
 
 // @public
 export const OP_STORIES: Readonly<{
@@ -1223,7 +1230,10 @@ export type PackageResources = {
 export const packageResourcesOpOf: (input: PackageResourcesOpOptions) => SetPackageResourcesOp;
 
 // @public
-export const PARAGRAPH_MARK_FORMATTING_KEYS: readonly ["runProperties", "runInWithNext"];
+export const PARAGRAPH_MARK_FORMATTING_KEYS: readonly [
+"runProperties",
+"runInWithNext"
+];
 
 // @public
 export type ParagraphAbsorption = {
@@ -1901,9 +1911,11 @@ export type TableInsertionPoint = BlockInsertionPoint | {
 };
 
 // @public
-export type TableIntentOperation = { [Kind in TableEditOp["type"]]: Omit<Extract<TableEditOp, {
+export type TableIntentOperation = {
+    [Kind in TableEditOp["type"]]: Omit<Extract<TableEditOp, {
         type: Kind;
-    }>, "revision" | "newIds" | "newBlockIds">; }[TableEditOp["type"]];
+    }>, "revision" | "newIds" | "newBlockIds">;
+}[TableEditOp["type"]];
 
 // @public
 export type TableRowIntentOperation = Omit<InsertRowOp, "revision" | "newIds"> | Omit<DeleteRowOp, "revision" | "newIds">;

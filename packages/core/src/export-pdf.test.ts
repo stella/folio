@@ -13,6 +13,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { encodeUtf8 } from "@stll/utf8-boundaries";
 
 import { buildDocxDisplayList, exportDocxToPdf } from "./export-pdf";
+import { DEFAULT_FIELD_CLOCK } from "./fields/fieldClock";
 import { createFontsourceFaces } from "./fonts/fontsourceFaces";
 import type {
   HeadlessFontRequest,
@@ -506,9 +507,18 @@ describe("exportDocxToPdf and authored w:altName fallbacks", () => {
 
         // Verify display-list advances match Calibri when w:altName="Calibri" is present.
         const [listWithAlt, listCalibri, listWithoutAlt] = await Promise.all([
-          buildDocxDisplayList(docWithAlt, { fonts: faces.source }),
-          buildDocxDisplayList(docCalibri, { fonts: faces.source }),
-          buildDocxDisplayList(docWithoutAlt, { fonts: faces.source }),
+          buildDocxDisplayList(docWithAlt, {
+            fonts: faces.source,
+            clock: DEFAULT_FIELD_CLOCK,
+          }),
+          buildDocxDisplayList(docCalibri, {
+            fonts: faces.source,
+            clock: DEFAULT_FIELD_CLOCK,
+          }),
+          buildDocxDisplayList(docWithoutAlt, {
+            fonts: faces.source,
+            clock: DEFAULT_FIELD_CLOCK,
+          }),
         ]);
         if (
           listWithAlt.isErr() ||

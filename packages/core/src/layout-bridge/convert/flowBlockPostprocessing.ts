@@ -27,23 +27,18 @@ import {
 } from "../../utils/paragraphFrame";
 import { hasVisibleParagraphPayload } from "./paragraphConversion";
 
-/**
- * `block` with `attrs` added, as a new block in its place: the list's blocks
- * may be kept from an earlier conversion, so they are never written.
- */
-function replaceParagraphAttrs(
-  blocks: FlowBlock[],
-  index: number,
+/** Copy layout attributes without mutating a cached block or losing its frame. */
+export function withParagraphAttrs(
   block: ParagraphBlock,
   attrs: ParagraphAttrs,
-): void {
+): ParagraphBlock {
   const replaced: ParagraphBlock = {
     ...block,
     attrs: { ...block.attrs, ...attrs },
   };
   const frame = getParagraphFrame(block);
   if (frame !== undefined) setParagraphFrame(replaced, frame);
-  blocks[index] = replaced;
+  return replaced;
 }
 
 /**
@@ -100,7 +95,7 @@ export function suppressFinalEmptyParagraphAfterTable(
 
   const finalBlock = blocks.at(-1);
   if (isPaintlessTerminalParagraph(finalBlock)) {
-    replaceParagraphAttrs(blocks, blocks.length - 1, finalBlock, {
+    blocks[blocks.length - 1] = withParagraphAttrs(finalBlock, {
       suppressEmptyParagraphHeight: true,
     });
   }
@@ -127,7 +122,7 @@ export function suppressFinalParagraphInRepeatedEmptySuffix(
 
   const finalBlock = blocks.at(-1);
   if (isPaintlessTerminalParagraph(finalBlock)) {
-    replaceParagraphAttrs(blocks, blocks.length - 1, finalBlock, {
+    blocks[blocks.length - 1] = withParagraphAttrs(finalBlock, {
       suppressEmptyParagraphHeight: true,
     });
   }
@@ -143,7 +138,7 @@ export function suppressEmptyInlineTextBoxHosts(blocks: FlowBlock[]): void {
   for (const block of blocks) {
     if (block.kind !== "textBox") continue;
     const id = readTextBoxAnchorBlockId(block);
-    if (typeof id === "string" || typeof id === "number") {
+    if (id !== undefined) {
       anchors.set(id, (anchors.get(id) ?? 0) + 1);
     }
   }
@@ -177,7 +172,7 @@ export function suppressEmptyInlineTextBoxHosts(blocks: FlowBlock[]): void {
       continue;
 
     const { spacing, alignment, indent } = attrs;
-    replaceParagraphAttrs(blocks, index, host, {
+    blocks[index] = withParagraphAttrs(host, {
       suppressEmptyParagraphHeight: true,
       ...(spacing && { spacing: { ...spacing, after: 0 } }),
       ...(spacing?.before !== undefined && {
@@ -212,7 +207,7 @@ export function reserveLeadingEmptyOutlineHeight(blocks: FlowBlock[]): void {
     return;
   }
 
-  replaceParagraphAttrs(blocks, 0, firstBlock, {
+  blocks[0] = withParagraphAttrs(firstBlock, {
     reserveEmptyOutlineHeight: true,
   });
 }

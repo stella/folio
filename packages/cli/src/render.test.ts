@@ -23,6 +23,7 @@ import {
 } from "./__tests__/fixtures";
 import { captureIo, dataOf, envelopeOf } from "./__tests__/io";
 import { runFolioCli } from "./cli";
+import { buildDisplayList } from "./render";
 
 setDefaultTimeout(DISK_SYNC_TEST_TIMEOUT_MS);
 
@@ -71,6 +72,22 @@ const chromiumAvailable = (): boolean => {
 };
 
 const RENDER_TIMEOUT_MS = 120_000;
+
+describe("buildDisplayList", () => {
+  test("refuses a timestamp fields cannot read", async () => {
+    const built = await buildDisplayList(
+      {
+        path: file,
+        bytes: new Uint8Array(await readFile(file)),
+        fileVersion: "fixture",
+        identity: { dev: 0, ino: 0 },
+        links: 1,
+      },
+      "not a date",
+    );
+    expect(built.isErr() ? built.error.code : "built").toBe("invalid_input");
+  });
+});
 
 describe("folio render", () => {
   test(

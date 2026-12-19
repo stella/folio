@@ -23,8 +23,9 @@ test("strings that differ in one code unit, or in length alone, hash apart", () 
     texts.add("a".repeat(length));
   }
   // Each of the four words of a block reaches the hash.
-  for (let at = 0; at < 16; at += 1)
-    texts.add(`${"b".repeat(at)}c${"b".repeat(15 - at)}`);
+  const block = "b".repeat(16);
+  for (let at = 0; at < block.length; at += 1)
+    texts.add(`${block.slice(0, at)}c${block.slice(at + 1)}`);
   const hashes = new Set([...texts].map(contentHash128));
   expect(hashes.size).toBe(texts.size);
 });

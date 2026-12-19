@@ -267,19 +267,24 @@ export const dictionaryWordBreaks = (
   text: string,
   locale?: string,
 ): number[] => {
-  const segments = [
-    ...getSegmenter(wordSegmenters, "word", locale).segment(text),
-  ];
+  if (!DICTIONARY_BREAK_SCRIPT.test(text)) return [];
   const breaks: number[] = [];
-  for (const [index, segment] of segments.entries()) {
-    const next = segments[index + 1];
-    if (
-      segment.isWordLike &&
-      next?.isWordLike === true &&
-      DICTIONARY_BREAK_SCRIPT.test(segment.segment + next.segment)
-    ) {
-      breaks.push(segment.index + segment.segment.length);
+  let previousWord: string | undefined;
+  for (const segment of getSegmenter(wordSegmenters, "word", locale).segment(
+    text,
+  )) {
+    if (!segment.isWordLike) {
+      previousWord = undefined;
+      continue;
     }
+    if (
+      previousWord !== undefined &&
+      (DICTIONARY_BREAK_SCRIPT.test(previousWord) ||
+        DICTIONARY_BREAK_SCRIPT.test(segment.segment))
+    ) {
+      breaks.push(segment.index);
+    }
+    previousWord = segment.segment;
   }
   return breaks;
 };
@@ -624,11 +629,16 @@ const findUnicodeBreaks = (
     }
   }
 
-  for (const end of dictionaryWordBreaks(text, policy?.locale)) {
+  const dictionaryBreaks = dictionaryWordBreaks(text, policy?.locale);
+  const hasCjk = CJK_SCRIPT.test(text);
+  // The grapheme pass alone produces unique offsets in ascending order.
+  if (dictionaryBreaks.length === 0 && !hasCjk) return breaks;
+
+  for (const end of dictionaryBreaks) {
     pushBreak(breaks, text, end, policy, usesEastAsianRules);
   }
 
-  if (CJK_SCRIPT.test(text)) {
+  if (hasCjk) {
     for (const index of graphemeBreaks) {
       const previous = previousCodePoint(text, index);
       if (isCjkLineBreakParticipant(previous, policy)) {

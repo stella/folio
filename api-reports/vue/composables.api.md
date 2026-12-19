@@ -36,6 +36,7 @@ import { FolioEditor } from '@stll/folio-core/controller/folioEditor';
 import { FolioSaveOptions } from '@stll/folio-core/controller/folioEditor';
 import { FolioSelectiveSaveFlags } from '@stll/folio-core/docx/selectiveSaveFlags';
 import { getSelectionRuns } from '@stll/folio-core/managers/ClipboardManager';
+import { HeaderFooterEditorManager } from '@stll/folio-core/controller/headerFooterEditorManager';
 import { HeaderFooterPartKind } from '@stll/folio-core/controller/headerFooterEditorManager';
 import { HiddenProseMirrorRemoteSelection } from '@stll/folio-core/controller/hiddenEditorManager';
 import { HistoryShortcutOwner } from '@stll/folio-core/prosemirror/extensions/core/historyCommands';
@@ -203,6 +204,7 @@ export type UseDocxEditorReturn = {
     readDocument: () => ReadonlyDocument | null;
     setDocument: (doc: Document_2) => void;
     getHeaderFooterView: (rId: string) => EditorView | null;
+    insertHeaderFooterPageField: HeaderFooterEditorManager["insertPageField"];
     syncHeaderFooterViews: () => void;
     openNoteStory: (story: NoteStoryKey) => void;
     closeNoteStory: () => void;

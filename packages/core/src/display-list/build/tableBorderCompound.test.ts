@@ -4,12 +4,14 @@ import { convertCellBorderSpecToLayout } from "../../layout-bridge/convert/flowB
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import {
   tableCellBorderBands,
-  tableCellBorderWidth,
+  tableCellEdgeInset,
 } from "../../layout-engine/measure/tableBorderBands";
 import type { TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { computePageFingerprint } from "../../layout-painter/renderPage";
 import {
   renderTableFragment,
@@ -49,7 +51,7 @@ test.each([
     const rulePx = size / 6;
     const color = { r: red, g: 0, b: 0, a: 1 };
 
-    expect(tableCellBorderWidth(border)).toBeCloseTo(3 * rulePx);
+    expect(tableCellEdgeInset(border)).toBeCloseTo(3 * rulePx);
     expect(tableCellBorderBands(border)).toMatchObject({
       widthPx: 3 * rulePx,
       bands: [
@@ -92,7 +94,7 @@ test("large-gap compound table borders reverse the two stroke widths", () => {
           },
         ],
       };
-      const measures = measureBlocks([table], contentWidth);
+      const measures = measureBlocks([table], contentWidth, NO_FIELD_VALUES);
       const measure = measures.at(0);
       if (measure?.kind !== "table")
         throw new Error("Expected a table measure");
@@ -116,7 +118,7 @@ test("large-gap compound table borders reverse the two stroke widths", () => {
         fragment,
         table,
         measure,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument },
       );
       const cell = painted.querySelector<HTMLElement>(
@@ -173,7 +175,7 @@ test.each([
 
     expect(compound.width).toBeCloseTo(2 / 3);
     expect(single.width).toBe(2);
-    expect(tableCellBorderWidth(compound)).toBeCloseTo(8 / 3);
+    expect(tableCellEdgeInset(compound)).toBeCloseTo(8 / 3);
     const bands = tableCellBorderBands(compound)?.bands;
     expect(bands).toHaveLength(2);
     expect(bands?.at(0)?.offsetPx).toBe(0);

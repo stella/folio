@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { measureParagraph } from "../../layout-engine/measure";
+import { measureParagraph, NO_FIELD_VALUES } from "../../layout-engine/measure";
 import {
   fixedCharWidth,
   withFakeTextMeasure,
@@ -303,7 +303,9 @@ describe("applyTemplatePreviewToBlocks", () => {
           textRun("{{client.name}}", 7),
           textRun(" end", 22),
         ]);
-        const sourceMeasure = measureParagraph(source, 150);
+        const sourceMeasure = measureParagraph(source, 150, {
+          fieldValues: NO_FIELD_VALUES,
+        });
         expect(sourceMeasure.lines).toHaveLength(1);
         expect(sourceMeasure.lines[0]!.width).toBe(125);
 
@@ -314,7 +316,9 @@ describe("applyTemplatePreviewToBlocks", () => {
           hidden: [],
           mode: "plain",
         });
-        const shortMeasure = measureParagraph(short as ParagraphBlock, 150);
+        const shortMeasure = measureParagraph(short as ParagraphBlock, 150, {
+          fieldValues: NO_FIELD_VALUES,
+        });
         expect(shortMeasure.lines).toHaveLength(1);
         // "Name: " (6) + "1234" (4) + " end" (4) = 14 chars * 5px.
         expect(shortMeasure.lines[0]!.width).toBe(70);
@@ -328,7 +332,9 @@ describe("applyTemplatePreviewToBlocks", () => {
           hidden: [],
           mode: "plain",
         });
-        const longMeasure = measureParagraph(long as ParagraphBlock, 150);
+        const longMeasure = measureParagraph(long as ParagraphBlock, 150, {
+          fieldValues: NO_FIELD_VALUES,
+        });
         expect(longMeasure.lines.length).toBeGreaterThan(1);
       },
       { charWidth: fixedCharWidth(5) },
@@ -463,7 +469,9 @@ describe("applyTemplatePreviewToBlocks", () => {
         // Wide enough that nothing wraps: every line comes from a newline. The
         // marker used to measure as one line and paint as three, so whatever
         // the layout placed below it was painted over.
-        const measure = measureParagraph(block as ParagraphBlock, 6000);
+        const measure = measureParagraph(block as ParagraphBlock, 6000, {
+          fieldValues: NO_FIELD_VALUES,
+        });
         expect(measure.lines).toHaveLength(3);
       },
       { charWidth: fixedCharWidth(5) },

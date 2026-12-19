@@ -1,5 +1,15 @@
 # @stll/folio-nuxt
 
+## 0.5.12
+
+### Patch Changes
+
+- [#4743](https://github.com/stella/folio/pull/4743) [`218dc67`](https://github.com/stella/folio/commit/218dc673366cfcb56e293469f8101ce4a225082d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Limit direct UTF-8 helper dependencies to the packages and tests that import them.
+
+- [#4689](https://github.com/stella/folio/pull/4689) [`778dc0b`](https://github.com/stella/folio/commit/778dc0b698ea3b92746a0c65cd986dfe8977cb57) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Make Yjs and y-protocols optional for standalone consumers. Hosts using the Yjs room should install both peers.
+- Updated dependencies [[`1d3916e`](https://github.com/stella/folio/commit/1d3916eba0283fd8a8f424110037db27018f604a), [`211d08e`](https://github.com/stella/folio/commit/211d08e3bf5cdb5c96fef1c52c27f5b07f0b18ff), [`3915df5`](https://github.com/stella/folio/commit/3915df57c0bd2e81b777c6787e249710a53637af), [`218dc67`](https://github.com/stella/folio/commit/218dc673366cfcb56e293469f8101ce4a225082d), [`778dc0b`](https://github.com/stella/folio/commit/778dc0b698ea3b92746a0c65cd986dfe8977cb57), [`61c9b2e`](https://github.com/stella/folio/commit/61c9b2ef0d712d3b846264fd112ff85882a17684), [`14c7d87`](https://github.com/stella/folio/commit/14c7d87339f960128595c5bd18d7def318da03a8), [`3067b3b`](https://github.com/stella/folio/commit/3067b3b6ee5a43df2e655c26fe295a56135156c8), [`21682f1`](https://github.com/stella/folio/commit/21682f1299d43cc5d28e771e0fcc553604923239), [`b677ba4`](https://github.com/stella/folio/commit/b677ba453b2b5336ef5d6738c7faa1f5d8aae7b1), [`fb164f6`](https://github.com/stella/folio/commit/fb164f66cd4737d1adfe27cbb863dd852add4422)]:
+  - @stll/folio-vue@0.42.0
+
 ## 0.5.11
 
 ### Patch Changes

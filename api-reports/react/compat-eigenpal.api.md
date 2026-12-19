@@ -53,6 +53,8 @@ import { FolioSelectiveSaveFlags } from '@stll/folio-core/docx/selectiveSaveFlag
 import { FolioSuggestion } from '@stll/folio-core/prosemirror/suggestionQueries';
 import { FolioUndefinedReferencePolicy } from '@stll/folio-core/ai-edits';
 import { ForwardRefExoticComponent } from 'react';
+import { HeaderFooterEditorManager } from '@stll/folio-core/controller/headerFooterEditorManager';
+import { HeaderFooterPartKey } from '@stll/folio-core/controller/headerFooterEditorManager';
 import { HostShortcut } from '@stll/folio-core/managers/editorShortcuts';
 import { JSX } from 'react';
 import { KeyboardShortcutScope } from '@stll/folio-core/managers/editorShortcuts';

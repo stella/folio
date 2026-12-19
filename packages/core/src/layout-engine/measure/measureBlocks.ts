@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { readTableWidthKind } from "../../types/tableWidthKind";
 import { minOf } from "../../utils/extremes";
 import { twipsToPixels } from "../../utils/units";
@@ -30,6 +32,7 @@ import {
   resolveTableWidthPx,
 } from "../types";
 import type {
+  FieldTextValues,
   FlowBlock,
   ImageBlock,
   ImageRun,
@@ -75,16 +78,18 @@ import {
 import {
   createTableCellFlowState,
   finishTableCellFlow,
+  NO_TABLE_CELL_GAPS,
   placeTableCellBlock,
 } from "./tableCellFlow";
 import {
   buildTableCellGrid,
   getExactTableRowBottomMargins,
   getFirstAvailableColumn,
+  getTableCellBorderInsets,
   getTableCellSpacingInsetsX,
   getTableCellSpacingInsetsY,
-  getTableCellVerticalBorderHeight,
   getTableGridColumnCount,
+  tableRowsAboveInFlow,
 } from "./tableCellGrid";
 import { resolveTableInlineAvailableWidth } from "./tableInlinePlacement";
 import { recordTableMeasure, takenTableMeasure } from "./tableMeasureMemo";
@@ -93,6 +98,7 @@ import {
   type MeasureCellContentWidthOptions,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
+import { exactTableRowHeight, tableRowBaseHeight } from "./tableRowHeight";
 import { readTextBoxAnchorBlockId } from "./textBoxAnchor";
 import {
   markTextBoxClearancePageStart,
@@ -177,16 +183,23 @@ function wrapTableCellParagraphsAroundFloats(
   cell: TableCell,
   cellMeasure: TableCellMeasure,
   contentWidth: number,
-  fieldValues: ReadonlyMap<number, string> | undefined,
+  fieldValues: FieldTextValues,
 ): void {
   const zones = buildTableCellFloatingZones(
-    getTableCellFloatingImages(cell, cellMeasure, contentWidth),
+    getTableCellFloatingImages(
+      cell,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
+      contentWidth,
+    ),
     contentWidth,
   );
   if (zones.length === 0) {
     return;
   }
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({
+    blocks: cell.blocks,
+    gaps: NO_TABLE_CELL_GAPS,
+  });
   for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
     const block = cell.blocks[blockIdx];
     let blockMeasure = cellMeasure.blocks[blockIdx];
@@ -202,9 +215,9 @@ function wrapTableCellParagraphsAroundFloats(
       blockMeasure = measureBlock(
         block,
         contentWidth,
+        fieldValues,
         zones,
         preview.contentTop,
-        fieldValues,
       );
       cellMeasure.blocks[blockIdx] = blockMeasure;
     }
@@ -213,7 +226,7 @@ function wrapTableCellParagraphsAroundFloats(
 }
 
 type MeasureTableCellContentWidthOptions = MeasureCellContentWidthOptions & {
-  fieldValues: ReadonlyMap<number, string> | undefined;
+  fieldValues: FieldTextValues;
 };
 
 const measureTableCellContentWidth = ({
@@ -235,17 +248,12 @@ const measureTableCellContentWidth = ({
     }
     const measure =
       mode === "minimum-content" && block.kind === "paragraph"
-        ? measureParagraph(block, 1, {
-            widthMode: mode,
-            ...(fieldValues === undefined ? {} : { fieldValues }),
-          })
+        ? measureParagraph(block, 1, { widthMode: mode, fieldValues })
         : measureBlock(
             block,
             block.kind === "paragraph"
               ? NO_WRAP_MEASURE_WIDTH
               : currentContentWidth,
-            undefined,
-            undefined,
             fieldValues,
           );
     if (block.kind === "paragraph" && measure.kind === "paragraph") {
@@ -338,7 +346,7 @@ const resolveFixedTableColumnWidths = ({
 export function measureTableBlock(
   tableBlock: TableBlock,
   contentWidth: number,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues: FieldTextValues,
 ): TableMeasure {
   // columnWidths are already in pixels (converted in toFlowBlocks)
   let columnWidths = tableBlock.columnWidths ?? [];
@@ -381,6 +389,10 @@ export function measureTableBlock(
   }
 
   const cellGrid = buildTableCellGrid(tableBlock.rows, columnWidths.length);
+  const rowsAboveInFlow = tableRowsAboveInFlow(tableBlock.rows);
+  const rowAboveInFlow = (rowIndex: number) =>
+    rowsAboveInFlow[rowIndex] ??
+    panic(`table row ${String(rowIndex)} is outside its table`);
   const fit = expandAutoFitColumns({
     availableWidth,
     table: tableBlock,
@@ -462,7 +474,7 @@ export function measureTableBlock(
             ) {
               return measureParagraph(block, cellContentWidth, {
                 widthMode: "intrinsic-cell",
-                ...(fieldValues === undefined ? {} : { fieldValues }),
+                fieldValues,
               });
             }
             return measureBlock(
@@ -470,8 +482,6 @@ export function measureTableBlock(
               keepSingleLine && block.kind === "paragraph"
                 ? NO_WRAP_MEASURE_WIDTH
                 : cellContentWidth,
-              undefined,
-              undefined,
               fieldValues,
             );
           }),
@@ -498,8 +508,6 @@ export function measureTableBlock(
     };
   });
 
-  const exactHeight = (row: TableBlock["rows"][number] | undefined) =>
-    row?.heightRule === "exact" && row.height ? row.height : undefined;
   const cellSpan = (span: number | undefined) => Math.trunc(span ?? 1);
   const exactRowBottomMargins = getExactTableRowBottomMargins(tableBlock.rows);
   // Calculate cell heights, respecting explicit row height rules
@@ -516,19 +524,13 @@ export function measureTableBlock(
       continue;
     }
     const sourceRowCells = spacingRows[rowIdx]?.cells;
-    // Take the max over per-cell totals (content + padding + vertical borders),
-    // not the sum of an independent content-max and border-max: those two maxes
-    // can come from different cells, which over-allocates the row when the
-    // tallest-content cell is not also the tallest-border cell. `cell.height`
-    // stays content + padding (the painter lays cell content out within it); the
-    // border only contributes to the row total here.
-    let maxCellHeightWithBorders = 0;
-    let maxCellInsets = 0;
     for (let cellIdx = 0; cellIdx < row.cells.length; cellIdx++) {
       const cell = row.cells[cellIdx]!; // SAFETY: cellIdx < row.cells.length
       const sourceCell = sourceRowCells?.[cellIdx];
-      cell.height = 0;
-      const flowState = createTableCellFlowState();
+      const flowState = createTableCellFlowState({
+        blocks: sourceCell?.blocks,
+        gaps: NO_TABLE_CELL_GAPS,
+      });
       for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
         const sourceBlock = sourceCell?.blocks[blockIdx];
         const blockMeasure = cell.blocks[blockIdx];
@@ -537,32 +539,10 @@ export function measureTableBlock(
         }
         placeTableCellBlock(flowState, sourceBlock, blockMeasure);
       }
-      cell.height = finishTableCellFlow(flowState);
       const { top: padTop, bottom: padBottom } =
         resolveTableCellPadding(sourceCell);
-      cell.height += padTop + padBottom;
-      if (cellSpan(sourceCell?.rowSpan) > 1) {
-        continue;
-      }
-      const borderHeight = getTableCellVerticalBorderHeight(
-        cellGrid,
-        sourceCell,
-        rowIdx,
-        bordersSeparated,
-      );
-      maxCellHeightWithBorders = Math.max(
-        maxCellHeightWithBorders,
-        cell.height + borderHeight,
-      );
-      maxCellInsets = Math.max(
-        maxCellInsets,
-        padTop + padBottom + borderHeight,
-      );
+      cell.height = finishTableCellFlow(flowState) + padTop + padBottom;
     }
-
-    // Apply heightRule from the source row
-    const explicitHeight = sourceRow?.height;
-    const fixedHeight = exactHeight(sourceRow);
 
     // Cell spacing sits outside the cell boxes, so it adds to the row's pitch.
     // An exact height is the one exception: it already spends one spacing
@@ -574,24 +554,32 @@ export function measureTableBlock(
       rowCount,
     );
     const spacingHeight = spacing.top + spacing.bottom;
+    const fixedHeight = exactTableRowHeight(sourceRow);
     if (fixedHeight !== undefined) {
       const exactBoxHeight = bordersSeparated
         ? Math.max(0, fixedHeight - (cellSpacing ?? 0))
         : fixedHeight;
       row.height =
         exactBoxHeight + (exactRowBottomMargins[rowIdx] ?? 0) + spacingHeight;
-    } else if (explicitHeight) {
-      // Compatibility layouts treat both 'atLeast' and auto-with-val as a
-      // content floor; cell padding and horizontal borders remain outside it.
-      const minimumHeight = explicitHeight + maxCellInsets;
-      row.height =
-        Math.max(maxCellHeightWithBorders, minimumHeight) + spacingHeight;
-      if (explicitHeight > 0 && minimumHeight > maxCellHeightWithBorders) {
-        row.heightSource = "minimum";
-      }
-    } else {
-      // No explicit height — use content height directly.
-      row.height = maxCellHeightWithBorders + spacingHeight;
+      continue;
+    }
+    // The grid knows the table's own cells, not the copies spacing resolution
+    // makes, so bands are looked up by the table's cells.
+    const base = tableRowBaseHeight({
+      row: sourceRow,
+      cells: row.cells,
+      sourceCells: sourceRow?.cells ?? [],
+      insets: (cell) =>
+        getTableCellBorderInsets({
+          grid: cellGrid,
+          cell,
+          rowAbove: rowAboveInFlow(rowIdx),
+          bordersSeparated,
+        }),
+    });
+    row.height = base.height + spacingHeight;
+    if (base.source === "minimum") {
+      row.heightSource = "minimum";
     }
   }
 
@@ -625,7 +613,7 @@ export function measureTableBlock(
       if (!lastExpandableRow) {
         let lastExpandable = -1;
         lastExpandableRow = tableBlock.rows.map((row, idx) => {
-          if (!row.hidden && exactHeight(row) === undefined) {
+          if (!row.hidden && exactTableRowHeight(row) === undefined) {
             lastExpandable = idx;
           }
           return lastExpandable;
@@ -642,14 +630,16 @@ export function measureTableBlock(
         rowSpan,
         rowCount,
       );
+      const insets = getTableCellBorderInsets({
+        grid: cellGrid,
+        cell: sourceCell,
+        rowAbove: rowAboveInFlow(rowIdx),
+        bordersSeparated,
+      });
       const requiredHeight =
         measuredCell.height +
-        getTableCellVerticalBorderHeight(
-          cellGrid,
-          sourceCell,
-          rowIdx,
-          bordersSeparated,
-        ) +
+        insets.top +
+        insets.bottom +
         spanSpacing.top +
         spanSpacing.bottom;
       constraintsByTargetRow ??= rows.map(() => undefined);
@@ -829,7 +819,7 @@ type ExtractFloatingZonesOptions = {
   contentWidth: number | number[];
   marginTop: number | number[];
   pageGeometry: BandPageGeometry | undefined;
-  fieldValues: ReadonlyMap<number, string> | undefined;
+  fieldValues: FieldTextValues;
 };
 
 function extractFloatingZones({
@@ -845,12 +835,7 @@ function extractFloatingZones({
     ? (contentWidth[0] ?? 0)
     : contentWidth;
   const textBoxGroupAnchors = new Map<string, number>();
-  const blockIndexById = new Map<FlowBlock["id"], number>();
-  blocks.forEach((block, blockIndex) => {
-    if (!blockIndexById.has(block.id)) {
-      blockIndexById.set(block.id, blockIndex);
-    }
-  });
+  const hostIndices = new Map<FlowBlock["id"], number | null>();
   // A `paragraph`-relative vertical offset measures from the top of the
   // paragraph holding the anchor (ST_RelFromV), which layout also places the
   // box from. The box block follows that paragraph in flow order, so its
@@ -860,8 +845,8 @@ function extractFloatingZones({
     if (tb.position?.vertical?.relativeTo === "paragraph") {
       const hostId = readTextBoxAnchorBlockId(tb);
       const hostIndex =
-        typeof hostId === "string" ? blockIndexById.get(hostId) : undefined;
-      if (hostIndex !== undefined && hostIndex <= blockIndex) {
+        hostId === undefined ? undefined : hostIndices.get(hostId);
+      if (typeof hostIndex === "number" && hostIndex <= blockIndex) {
         return hostIndex;
       }
     }
@@ -878,7 +863,12 @@ function extractFloatingZones({
   };
   const paragraphFrameGroupSizes = new Map<string, number>();
   for (const block of blocks) {
-    if (block.kind !== "textBox" || !isParagraphFrameTextBox(block)) {
+    if (block.kind !== "textBox") continue;
+    if (block.position?.vertical?.relativeTo === "paragraph") {
+      const hostId = readTextBoxAnchorBlockId(block);
+      if (hostId !== undefined) hostIndices.set(hostId, null);
+    }
+    if (!isParagraphFrameTextBox(block)) {
       continue;
     }
     const groupId = getTextBoxGroupId(block);
@@ -888,6 +878,13 @@ function extractFloatingZones({
         (paragraphFrameGroupSizes.get(groupId) ?? 0) + 1,
       );
     }
+  }
+  // Index only referenced hosts. Preserve the first occurrence of a repeated
+  // id, even when side-wrapped boxes and bands visit anchors in different orders.
+  if (hostIndices.size > 0) {
+    blocks.forEach(({ id }, index) => {
+      if (hostIndices.get(id) === null) hostIndices.set(id, index);
+    });
   }
   const defaultMarginTop = Array.isArray(marginTop)
     ? (marginTop[0] ?? 0)
@@ -1185,7 +1182,7 @@ function extractFloatingZones({
       continue;
     }
 
-    const measure = measureTextBoxBlock(tb);
+    const measure = measureTextBoxBlock(tb, fieldValues);
     const blockMarginTop = perBlockNumberValue(
       marginTop,
       blockIndex,
@@ -1303,7 +1300,7 @@ function extractFloatingZones({
     }
     const v = tb.position?.vertical;
 
-    const height = measureTextBoxBlock(tb).height;
+    const height = measureTextBoxBlock(tb, fieldValues).height;
     const distTop = tb.distTop ?? 0;
     const distBottom = tb.distBottom ?? 0;
     const blockMarginTop = perBlockNumberValue(
@@ -1418,17 +1415,17 @@ function activateFloatingTablePageRect(
 export function measureBlock(
   block: FlowBlock,
   contentWidth: number,
+  fieldValues: FieldTextValues,
   floatingZones?: FloatingImageZone[],
   cumulativeY?: number,
-  fieldValues?: ReadonlyMap<number, string>,
   options?: MeasureBlocksOptions,
 ): Measure {
   return measureBlockWithOutcome(
     block,
     contentWidth,
+    fieldValues,
     floatingZones,
     cumulativeY,
-    fieldValues,
     options,
   ).measure;
 }
@@ -1447,9 +1444,9 @@ const constant = (measure: Measure): MeasuredBlock => ({
 function measureBlockWithOutcome(
   block: FlowBlock,
   contentWidth: number,
+  fieldValues: FieldTextValues,
   floatingZones?: FloatingImageZone[],
   cumulativeY?: number,
-  fieldValues?: ReadonlyMap<number, string>,
   options?: MeasureBlocksOptions,
 ): MeasuredBlock {
   switch (block.kind) {
@@ -1463,11 +1460,13 @@ function measureBlockWithOutcome(
       // layout context (cumulative Y, neighboring floating tables/images).
       // Resolved field values change measured field width and are not part of
       // the cache key. Only paragraphs with field runs need a fresh measure in
-      // the stabilization pass; field-free paragraphs stay cacheable.
+      // the stabilization pass; field-free paragraphs stay cacheable, and so
+      // does every paragraph measured without values, its fields at their
+      // cached results.
       const hasFieldRuns = pBlock.runs.some((run) => run.kind === "field");
       const cacheable =
         (!floatingZones || floatingZones.length === 0) &&
-        (!fieldValues || !hasFieldRuns) &&
+        (fieldValues.size === 0 || !hasFieldRuns) &&
         options?.allowEndTabOverflow !== true;
       if (cacheable) {
         const cached = getCachedParagraphMeasure(pBlock, contentWidth);
@@ -1478,12 +1477,10 @@ function measureBlockWithOutcome(
 
       const measureOpts: Parameters<typeof measureParagraph>[2] = {
         paragraphYOffset: cumulativeY ?? 0,
+        fieldValues,
       };
       if (floatingZones) {
         measureOpts.floatingZones = floatingZones;
-      }
-      if (fieldValues) {
-        measureOpts.fieldValues = fieldValues;
       }
       if (options?.allowEndTabOverflow === true) {
         measureOpts.allowEndTabOverflow = true;
@@ -1507,7 +1504,8 @@ function measureBlockWithOutcome(
       // table's measure depends only on the table and the width. A measure
       // that layout writes a band skip into is never taken or handed out here.
       const reusable =
-        (!floatingZones || floatingZones.length === 0) && !fieldValues;
+        (!floatingZones || floatingZones.length === 0) &&
+        fieldValues.size === 0;
       if (reusable) {
         const taken = takenTableMeasure(table, contentWidth);
         if (taken) return { measure: taken, outcome: "reused" };
@@ -1553,7 +1551,7 @@ function measureBlockWithOutcome(
 
 export function measureTextBoxBlock(
   tb: TextBoxBlock,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues: FieldTextValues,
 ): TextBoxMeasure {
   const margins = tb.margins ?? DEFAULT_TEXTBOX_MARGINS;
   const innerWidth = tb.width - margins.left - margins.right;
@@ -1563,11 +1561,7 @@ export function measureTextBoxBlock(
     }
     const measureWidth =
       tb.textWrap === "none" ? NO_WRAP_MEASURE_WIDTH : innerWidth;
-    return measureParagraph(
-      block,
-      measureWidth,
-      fieldValues ? { fieldValues } : undefined,
-    );
+    return measureParagraph(block, measureWidth, { fieldValues });
   });
   let naturalContentWidth = 0;
   for (let index = 0; index < innerMeasures.length; index++) {
@@ -1625,9 +1619,9 @@ export function measureTextBoxBlock(
 export function measureBlocks(
   blocks: FlowBlock[],
   contentWidth: number | number[],
+  fieldValues: FieldTextValues,
   marginTop: number | number[] = 0,
   pageGeometry?: BandPageGeometry,
-  fieldValues?: ReadonlyMap<number, string>,
   options?: MeasureBlocksOptions,
 ): Measure[] {
   blocks = resolveFloatingTableAnchorContextualSpacing(blocks);
@@ -1947,9 +1941,9 @@ export function measureBlocks(
       ({ measure, outcome } = measureBlockWithOutcome(
         block,
         blockWidth,
+        fieldValues,
         blockZones,
         cumulativeY,
-        fieldValues,
         options,
       ));
       if (measure.kind === "paragraph") {
@@ -2040,12 +2034,24 @@ export function measureBlocks(
   });
 }
 
-export function measureSingleBlockWithoutFloatingZones(
-  block: FlowBlock,
-  blockWidth: number,
-  blockIndex: number,
-): Measure {
-  const { measure, outcome } = measureBlockWithOutcome(block, blockWidth);
+type MeasureSingleBlockOptions = {
+  block: FlowBlock;
+  blockWidth: number;
+  blockIndex: number;
+  fieldValues: FieldTextValues;
+};
+
+export function measureSingleBlockWithoutFloatingZones({
+  block,
+  blockWidth,
+  blockIndex,
+  fieldValues,
+}: MeasureSingleBlockOptions): Measure {
+  const { measure, outcome } = measureBlockWithOutcome(
+    block,
+    blockWidth,
+    fieldValues,
+  );
   recordMeasureOutcome(blockIndex, block, outcome);
   return measure;
 }

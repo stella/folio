@@ -25,6 +25,7 @@ import {
   FakeElement,
   findByClass,
 } from "./__tests__/fakeDom";
+import { testPageFields } from "./__tests__/testPageFields";
 import type { BlockLookup } from "./index";
 import {
   applySectionHeaderFooterOptions,
@@ -191,7 +192,7 @@ describe("floating table wrap zones", () => {
       });
       const rendered = renderPage(
         twoColumnPage,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument, blockLookup },
       );
       if (!(rendered instanceof FakeElement))
@@ -215,6 +216,130 @@ describe("floating table wrap zones", () => {
       expect(col2Line?.style["marginLeft"]).toBeUndefined();
       expect(col2Line?.style["marginRight"]).toBeUndefined();
       expect(col2Line).toBeDefined();
+    });
+  });
+
+  test("a paragraph re-measured around a float keeps its page's field text", () => {
+    withFakeTextMeasure(() => {
+      const tableBlock: TableBlock = {
+        kind: "table",
+        id: "field-float-table",
+        columnWidths: [100],
+        floating: {
+          vertAnchor: "text",
+          leftFromText: 12,
+          rightFromText: 12,
+          topFromText: 0,
+          bottomFromText: 0,
+        },
+        rows: [
+          {
+            id: "r1",
+            cells: [
+              {
+                id: "c1",
+                blocks: [],
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+              },
+            ],
+          },
+        ],
+      };
+      const tableMeasure: TableMeasure = {
+        kind: "table",
+        rows: [{ cells: [{ blocks: [], width: 100, height: 40 }], height: 40 }],
+        columnWidths: [100],
+        totalWidth: 100,
+        totalHeight: 40,
+      };
+      const pageField: FieldRun = {
+        kind: "field",
+        fieldType: "PAGE",
+        fallback: "9",
+        pmStart: 6,
+        pmEnd: 7,
+      };
+      const paragraphBlock: ParagraphBlock = {
+        kind: "paragraph",
+        id: "field-float-p",
+        runs: [{ kind: "text", text: "Page " }, pageField],
+      };
+      // Layout evaluated the body field for page 2, where its line landed.
+      const paragraphMeasure: ParagraphMeasure = {
+        kind: "paragraph",
+        lines: [
+          {
+            fromRun: 0,
+            fromChar: 0,
+            toRun: 1,
+            toChar: 1,
+            width: 30,
+            ascent: 8,
+            descent: 2,
+            lineHeight: 12,
+            fieldText: new Map([[1, { type: "fixed", text: "2" }]]),
+          },
+        ],
+        totalHeight: 12,
+      };
+      const secondPage: Page = {
+        number: 2,
+        logicalNumber: 2,
+        margins: { top: 72, right: 72, bottom: 72, left: 72 },
+        size: { w: 644, h: 1056 },
+        fragments: [
+          {
+            kind: "table",
+            blockId: tableBlock.id,
+            x: 472,
+            y: 72,
+            width: 100,
+            height: 40,
+            fromRow: 0,
+            toRow: 1,
+          },
+          {
+            kind: "paragraph",
+            blockId: paragraphBlock.id,
+            x: 72,
+            y: 72,
+            width: 500,
+            height: 12,
+            fromLine: 0,
+            toLine: 1,
+          },
+        ],
+      };
+      const blockLookup: BlockLookup = new Map();
+      blockLookup.set(String(tableBlock.id), {
+        block: tableBlock,
+        measure: tableMeasure,
+      });
+      blockLookup.set(String(paragraphBlock.id), {
+        block: paragraphBlock,
+        measure: paragraphMeasure,
+      });
+
+      const rendered = renderPage(
+        secondPage,
+        {
+          ...testPageFields({ pageNumber: 2, totalPages: 2 }),
+          section: "body",
+        },
+        { document: fakeDocument, blockLookup },
+      );
+      if (!(rendered instanceof FakeElement))
+        throw new Error("Missing test page");
+      const line = findByClass(
+        collectByClass(rendered, "layout-paragraph").find(
+          (el) => el.dataset["blockId"] === "field-float-p",
+        )!,
+        "layout-line",
+      );
+
+      // The float narrowed the line, so the painter re-measured it.
+      expect(line?.style["marginRight"]).toBe("112px");
+      expect(line?.textContent).toBe("Page 2");
     });
   });
 });
@@ -252,7 +377,7 @@ describe("header/footer inline picture paper clipping", () => {
     };
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         headerContent: { blocks: [block], measures: [measure], height: 30 },
@@ -319,7 +444,7 @@ describe("header/footer inline picture paper clipping", () => {
     };
     const pageElement = renderPage(
       bodyPage,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         blockLookup: new Map([[String(block.id), { block, measure }]]),
@@ -385,7 +510,7 @@ describe("page margin guides", () => {
         fragments: [],
         margins: { top: 36, right: 54, bottom: 72, left: 90 },
       },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         showMarginGuides: true,
@@ -405,7 +530,7 @@ describe("page margin guides", () => {
   test("omits the overlay by default", () => {
     const rendered = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     ) as unknown as FakeElement;
 
@@ -798,7 +923,7 @@ describe("floating text box render zones", () => {
             },
           ],
         },
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         {
           document: fakeDocument,
           blockLookup: new Map([
@@ -829,7 +954,7 @@ describe("header and footer rendering", () => {
   test("preserves authored header and footer colors", () => {
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
 
@@ -883,7 +1008,7 @@ describe("header and footer rendering", () => {
 
       const pageElement = renderPage(
         { ...page, fragments: [] },
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument, headerContent: content },
       ) as unknown as FakeElement;
 
@@ -914,7 +1039,7 @@ describe("header and footer rendering", () => {
     };
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument, headerContent: content },
     ) as unknown as FakeElement;
     const header = findByClass(pageElement, "layout-page-header");
@@ -1065,7 +1190,7 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         headerContent: {
@@ -1114,7 +1239,7 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         footerContent: {
@@ -1162,7 +1287,7 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         headerContent: {
@@ -1210,7 +1335,7 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         headerContent: {
@@ -1242,7 +1367,7 @@ describe("header and footer rendering", () => {
     // would sit over the body and swallow its clicks.
     const headerPage = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         headerContent: {
@@ -1264,7 +1389,7 @@ describe("header and footer rendering", () => {
     const renderFooter = (visualTop: number, visualBottom: number) =>
       renderPage(
         { ...page, fragments: [] },
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         {
           document: fakeDocument,
           footerContent: {
@@ -1297,7 +1422,7 @@ describe("header and footer rendering", () => {
     // stay visible.
     const headerPage = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         headerContent: {
@@ -1343,7 +1468,7 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         footerContent: {
@@ -1399,7 +1524,7 @@ describe("header and footer rendering", () => {
 
     const pageElement = renderPage(
       { ...page, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         pageBorders: {
@@ -1502,7 +1627,7 @@ describe("header and footer rendering", () => {
           },
         ],
       },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       {
         document: fakeDocument,
         blockLookup,
@@ -1542,6 +1667,11 @@ describe("footnote rendering", () => {
           ascent: 8,
           descent: 2,
           lineHeight: 12,
+          // Measured as a note measures its page numbers: painted per page.
+          fieldText: new Map([
+            [1, { type: "perPage", measureText: "0" }],
+            [3, { type: "perPage", measureText: "0" }],
+          ]),
         },
       ],
       totalHeight: 12,
@@ -1554,9 +1684,11 @@ describe("footnote rendering", () => {
         fragments: [],
       },
       {
-        pageNumber: 7,
-        pageNumberFormat: "upperRoman",
-        totalPages: 9,
+        ...testPageFields({
+          pageNumber: 7,
+          pageNumberFormat: "upperRoman",
+          totalPages: 9,
+        }),
         section: "body",
       },
       {
@@ -1655,6 +1787,7 @@ describe("footnote rendering", () => {
       ],
       400,
       fakeDocument,
+      { ...testPageFields({ pageNumber: 0, totalPages: 0 }), section: "body" },
     );
 
     expect(footnoteArea.textContent).toContain("Cell");
@@ -1712,6 +1845,7 @@ describe("footnote paragraph spacing", () => {
       ],
       400,
       fakeDocument,
+      { ...testPageFields({ pageNumber: 0, totalPages: 0 }), section: "body" },
     );
     const elements: FakeElement[] = [];
     const collect = (element: FakeElement) => {
@@ -1775,7 +1909,7 @@ describe("flowed endnote painting", () => {
           ],
           noteSeparators: [{ x: 72, y: 90, width: 221.76 }],
         },
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         {
           document: fakeDocument,
           blockLookup: new Map([

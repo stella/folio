@@ -38,7 +38,8 @@ export class XmlResourceLimitError extends XmlResourceLimitErrorBase<{
     partPath?: string;
     observed: number;
     allowed: number;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type XmlResourceLimits = {

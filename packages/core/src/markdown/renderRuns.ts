@@ -85,9 +85,8 @@ function marksFor(run: Run): MarkKey[] {
     return [];
   }
   const out: MarkKey[] = [];
-  // Innermost first. Strikethrough goes inside emphasis: an emphasis
-  // delimiter beside a tilde opens and closes wherever it stands, where the
-  // other way round (`~~*`) needs a blank or punctuation outside.
+  // Innermost first. Outer tildes beside an asterisk need a blank or
+  // punctuation outside the pair.
   if (f.strike) {
     out.push("strike");
   }
@@ -157,10 +156,8 @@ const isBlank = (ch: Neighbor): boolean =>
 type EmphasisKey = Exclude<MarkKey, "code">;
 
 /**
- * Which mark wraps a stretch of runs first, outermost first. Strikethrough
- * goes inside emphasis: an emphasis delimiter beside a tilde opens and closes
- * wherever it stands, where the other way round (`~~*`) needs a blank or
- * punctuation outside.
+ * Prefer strikethrough inside emphasis: the other way round (`~~*`)
+ * needs a blank or punctuation outside.
  */
 const GROUPING_ORDER: readonly EmphasisKey[] = ["italic", "bold", "strike"];
 
@@ -170,12 +167,14 @@ const GROUPING_ORDERS: readonly (readonly EmphasisKey[])[] = [
   ["bold", "italic", "strike"],
 ];
 
+const SHARED_STRIKE_ORDERS = [...GROUPING_ORDERS, "shared-strike"] as const;
+const STRIKE_FIRST: readonly EmphasisKey[] = ["strike", "italic", "bold"];
+
 /**
  * CommonMark punctuation (Unicode P and S categories) as a delimiter of
  * `mark` meets it. Beside an emphasis delimiter, an asterisk is another
- * delimiter that runs together with it, and a tilde does not let it close
- * (the GFM reader's rule): both count as letters. (Words carry them escaped,
- * as a two-character unit.)
+ * delimiter that runs together with it. Treat tildes like letters here
+ * and let the reader check the resulting nesting.
  */
 const punctuationFor =
   (mark: EmphasisKey) =>
@@ -304,14 +303,25 @@ function renderPieces(
   pieces: readonly Piece[],
   outer: ReadonlySet<EmphasisKey>,
   edges: RunNeighbors,
-  order: readonly EmphasisKey[] = GROUPING_ORDER,
+  order: (typeof SHARED_STRIKE_ORDERS)[number],
 ): string {
+  // GFM can close emphasis across tildes when a nested mark ends at
+  // the same letter. On retry wrap shared strikethrough around the
+  // changing marks, leaving isolated strikes inside for word boundaries.
+  const orderAt = (index: number) => {
+    if (order !== "shared-strike") return order;
+    return pieces[index + 1]?.marks.has("strike")
+      ? STRIKE_FIRST
+      : GROUPING_ORDER;
+  };
   let out = "";
   let index = 0;
   while (index < pieces.length) {
     const piece = pieces[index];
     if (!piece) break;
-    const mark = order.find((key) => piece.marks.has(key) && !outer.has(key));
+    const mark = orderAt(index).find(
+      (key) => piece.marks.has(key) && !outer.has(key),
+    );
     if (mark === undefined) {
       out += piece.text;
       index++;
@@ -324,7 +334,10 @@ function renderPieces(
     // one delimiter run, which opens or closes by what stands outside both.
     const around: RunNeighbors = {
       before: out.length > 0 ? out.at(-1) : edges.before,
-      after: next === undefined ? edges.after : pieceStart(next, outer, order),
+      after:
+        next === undefined
+          ? edges.after
+          : pieceStart(next, outer, orderAt(last + 1)),
     };
     const inner = renderPieces(
       pieces.slice(index, last + 1),
@@ -611,11 +624,17 @@ function renderRuns(
   if (!pieces.some(({ marks }) => marks.size > 0)) {
     return plain;
   }
+  const orders = pieces.some(
+    ({ marks }, index) =>
+      marks.has("strike") && pieces[index + 1]?.marks.has("strike"),
+  )
+    ? SHARED_STRIKE_ORDERS
+    : GROUPING_ORDERS;
   let fallback: string | undefined;
   // Emphasis spanning a space can nest past what the reader matches; the
   // last tries close it at each space instead, leaving the spaces plain.
   for (const split of [pieces, splitAtBlanks(pieces)]) {
-    for (const order of GROUPING_ORDERS) {
+    for (const order of orders) {
       for (const neighbors of [edges, UNKNOWN_NEIGHBORS]) {
         const rendered = renderPieces(split, new Set(), neighbors, order);
         const read = readBack(rendered, pieces, edges);

@@ -15,9 +15,7 @@
 // working directory and re-applies that pass's plugin to declaration chunks,
 // which rolldown then fails to parse.
 //
-// No build here accepts an out-dir override — core/agents/docx-core pin
-// `outDir` in tsdown.config.ts, react appends a CSS step that writes into
-// `dist`, vue builds through Vite and nuxt through nuxt-module-build — so the
+// Each package owns its output layout and post-build steps, so the
 // first build's `dist` is moved aside, the second build recreates it, and the
 // two trees are compared. The second build's `dist` is left in place: later CI
 // steps (`api:check`, `validate-dist`) read it.

@@ -8,18 +8,17 @@ import { panic, Result } from "better-result";
 
 import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
 
-import type { RelationshipMap } from "../../../types/document";
-import { parseRelationships, RELATIONSHIP_TYPES } from "../../relsParser";
+import type { Relationship, RelationshipMap } from "../../../types/document";
+import { EMPTY_RELS_XML, relationshipAppender } from "../../partRelationships";
+import { RELATIONSHIP_TYPES } from "../../relsParser";
 import { captureVerbatimXml } from "../../verbatimCapture";
 import {
   cloneElement,
   getLocalName,
   OFFICE_RELATIONSHIP_NAMESPACE_URIS,
-  parseXmlDocument,
   WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
 } from "../../xmlParser";
-import { appendToXmlRoot } from "../../xmlRootInsertion";
 import type { AnalyzedDocument, AnalyzedNote } from "./blocks";
 import {
   bookmarkEndXml,
@@ -65,9 +64,6 @@ import {
   wName,
 } from "./xml";
 
-const PACKAGE_RELATIONSHIPS_NAMESPACE =
-  "http://schemas.openxmlformats.org/package/2006/relationships";
-
 export type RelationshipsEditor = {
   path: string;
   add: (relationship: {
@@ -87,34 +83,10 @@ export const createRelationshipsEditor = (
   path: string,
   existing: string | null,
 ): RelationshipsEditor | null => {
-  const source =
-    existing ??
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${PACKAGE_RELATIONSHIPS_NAMESPACE}"></Relationships>`;
-  const known = parseRelationships(source);
-  // Ids are strings: every one in use is reserved as written, and the
-  // counter only follows suffixes it can count on exactly.
-  const reserved = new Set(known.keys());
-  let next = 1;
-  for (const id of reserved) {
-    const number = /^rId(?<number>\d{1,15})$/u.exec(id)?.groups?.["number"];
-    if (number !== undefined) {
-      next = Math.max(next, Number(number) + 1);
-    }
-  }
+  const writer = relationshipAppender(existing ?? EMPTY_RELS_XML);
+  if (!writer) return null;
   const added = new Map<string, string>();
-  const markup: string[] = [];
-  const root = parseXmlDocument(source);
-  if (
-    root?.name === undefined ||
-    getLocalName(root.name) !== "Relationships" ||
-    root.namespaceUri !== PACKAGE_RELATIONSHIPS_NAMESPACE
-  ) {
-    return null;
-  }
-  const rootName = root.name;
-  const colon = rootName.indexOf(":");
-  const elementName =
-    colon === -1 ? "Relationship" : `${rootName.slice(0, colon)}:Relationship`;
+  const entries: Relationship[] = [];
   return {
     path,
     add: ({ type, target, external }) => {
@@ -123,23 +95,17 @@ export const createRelationshipsEditor = (
       if (reused !== undefined) {
         return reused;
       }
-      let id = `rId${next}`;
-      while (reserved.has(id)) {
-        next += 1;
-        id = `rId${next}`;
-      }
-      next += 1;
-      reserved.add(id);
+      const id = writer.nextId();
       added.set(key, id);
-      markup.push(
-        `<${elementName} Id="${id}" Type="${escapeXmlAttribute(type)}" Target="${escapeXmlAttribute(target)}"${external ? ' TargetMode="External"' : ""}/>`,
-      );
+      entries.push({
+        id,
+        type,
+        target,
+        ...(external ? { targetMode: "External" } : {}),
+      });
       return id;
     },
-    xml: () =>
-      markup.length === 0
-        ? null
-        : appendToXmlRoot(source, { rootName, markup: markup.join("") }),
+    xml: () => (entries.length === 0 ? null : writer.withEntries(entries)),
   };
 };
 

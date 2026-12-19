@@ -64,6 +64,7 @@ import {
 } from "./ci-test-shard-plan";
 import { changedTestFiles, junitFileTimings } from "./ci-test-shards";
 import { type Node, nodeText, parseSourceModule, walkAst } from "./lib/oxc-ast";
+import { PROPERTY_RUNNERS } from "./lib/property-runners";
 import measuredPropertyTimings from "./property-test-timings.json";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -236,7 +237,7 @@ export const propertyFileProfile = ({
     if (node.type === "CallExpression") {
       const { callee } = node;
       if (
-        (callee.type === "Identifier" && callee.name === "assertProperty") ||
+        (callee.type === "Identifier" && PROPERTY_RUNNERS.has(callee.name)) ||
         (callee.type === "MemberExpression" &&
           !callee.computed &&
           callee.object.type === "Identifier" &&
@@ -373,32 +374,30 @@ export const areaOf = (repoPath: string): string | undefined => {
   return match[2] === undefined ? match[1] : `${match[1]}/${match[2]}`;
 };
 
+const packagePropertyFiles = (pkg: string): PropertyFile[] => {
+  const src = path.join(PACKAGES_DIR, pkg, "src");
+  if (!existsSync(src)) return [];
+  const files = walk(src);
+  return files
+    .filter((file) => PROPERTY_FILE.test(file))
+    .flatMap((file) => {
+      const profile = profileProperty(file);
+      if (profile.drivers === 0) return [];
+      const repoPath = path.relative(REPO_ROOT, file).replaceAll("\\", "/");
+      return {
+        area: areaOf(repoPath) ?? panic(`No area for ${repoPath}`),
+        packageDir: `packages/${pkg}`,
+        file: repoPath,
+        weightMs: profile.weightMs,
+        modes: profile.modes,
+      };
+    })
+    .toSorted((a, b) => a.file.localeCompare(b.file));
+};
+
 /** Every package and root test file that drives a fast-check property. */
 export const propertyFiles = (): PropertyFile[] => {
-  const packages = readdirSync(PACKAGES_DIR).flatMap((pkg) => {
-    const src = path.join(PACKAGES_DIR, pkg, "src");
-    let files: string[];
-    try {
-      files = walk(src);
-    } catch {
-      return [];
-    }
-    return files
-      .filter((file) => PROPERTY_FILE.test(file))
-      .flatMap((file) => {
-        const profile = profileProperty(file);
-        if (profile.drivers === 0) return [];
-        const repoPath = path.relative(REPO_ROOT, file).replaceAll("\\", "/");
-        return {
-          area: areaOf(repoPath) as string,
-          packageDir: `packages/${pkg}`,
-          file: repoPath,
-          weightMs: profile.weightMs,
-          modes: profile.modes,
-        };
-      })
-      .toSorted((a, b) => a.file.localeCompare(b.file));
-  });
+  const packages = readdirSync(PACKAGES_DIR).flatMap(packagePropertyFiles);
   const rootTests = ROOT_TEST_DIRS.flatMap((root) =>
     walk(path.join(REPO_ROOT, root))
       .filter((file) => PROPERTY_FILE.test(file))
@@ -684,6 +683,19 @@ const changedFiles = async (base: string): Promise<string[]> => {
 const minutes = (ms: number) => (ms / 60_000).toFixed(1);
 
 const main = async () => {
+  if (process.argv[2] === "--current-package") {
+    const cwd = process.cwd();
+    if (path.dirname(cwd) !== PACKAGES_DIR)
+      return panic("Run --current-package from a package directory.");
+    const files = packagePropertyFiles(path.basename(cwd)).map(({ file }) =>
+      path.relative(cwd, path.join(REPO_ROOT, file)),
+    );
+    if (files.length === 0)
+      return panic("No property tests in the current package.");
+    const run = await $`bun test ${files} ${process.argv.slice(3)}`.nothrow();
+    process.exitCode = run.exitCode;
+    return;
+  }
   const { base, factor, dryRun, all, plan, timings, shard, budget } = parseArgs(
     process.argv.slice(2),
   );

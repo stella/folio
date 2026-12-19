@@ -5,6 +5,7 @@ import {
 } from "../docx/fieldParser";
 import type { ParsedFieldInstruction } from "../docx/fieldParser";
 import type { FieldFormulaPart } from "../layout-engine/types";
+import { localeDate, localeTime } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
 import { evaluateFieldFormula } from "./formulaField";
 import { resolveRunningStyleReference } from "./runningStyleReferences";
@@ -87,16 +88,12 @@ export function evaluateField(
 
     case "TIME": {
       const format = dateFormatSwitch(parsed);
-      return format
-        ? formatDate(ctx.now, format)
-        : ctx.now.toLocaleTimeString();
+      return format ? formatDate(ctx.clock, format) : localeTime(ctx.clock);
     }
 
     case "DATE": {
       const format = dateFormatSwitch(parsed);
-      return format
-        ? formatDate(ctx.now, format)
-        : ctx.now.toLocaleDateString();
+      return format ? formatDate(ctx.clock, format) : localeDate(ctx.clock);
     }
 
     case "CREATEDATE":

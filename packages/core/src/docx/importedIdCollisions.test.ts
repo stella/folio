@@ -6,6 +6,7 @@ import {
 } from "./importedIdCollisions";
 import { PARA_ID_NAMESPACE_URIS } from "./paraIdAttribute";
 import { createParseWarningCollector } from "./parseContext";
+import * as identityScan from "./selectedXmlIdentityScan";
 import * as xmlParser from "./xmlParser";
 
 test("every registered definition site diagnoses repetitions and ignores part boundaries", () => {
@@ -22,7 +23,7 @@ test("every registered definition site diagnoses repetitions and ignores part bo
           rule.attributeNamespace === null
             ? rule.attribute
             : `y:${rule.attribute}`;
-        const node = `<x:${element} xmlns:x="${site.namespace}"${namespace} ${attribute}="${value}"/>`;
+        const node = `<x:${element} xmlns:x="${site.namespace}"${namespace} ${attribute} \t\r\n="${value}"/>`;
         const collector = createParseWarningCollector();
         diagnoseImportedIdCollisions(
           new Map([
@@ -135,13 +136,35 @@ test("Strict namespace aliases and decimal spellings identify the same source de
   );
 });
 
+test("only parts with potential identity assignments enter the collision scan", () => {
+  const ordinary = '<p rsidR="0000"><t>Identity and id</t></p>';
+  const candidate =
+    '<w:bookmarkStart xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" w:id="7"/>';
+  const scan = spyOn(identityScan, "scanSelectedStreamingXmlElements");
+  const collector = createParseWarningCollector();
+  try {
+    diagnoseImportedIdCollisions(
+      new Map([
+        ["ordinary.xml", ordinary],
+        ["candidate.xml", candidate],
+      ]),
+      collector.context,
+    );
+    expect(scan.mock.calls.map(([xml]) => xml)).toEqual([candidate]);
+    expect(collector.warnings()).toEqual([]);
+  } finally {
+    scan.mockRestore();
+  }
+});
+
 test("only the elements a rule names have their namespace resolved", () => {
   const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   // 20 paragraphs, each with 50 runs no rule names.
   const runs = "<w:r><w:t>x</w:t></w:r>".repeat(50);
   const body = Array.from(
     { length: 20 },
-    (_, index) => `<w:p w:rsidR="00${index}">${runs}</w:p>`,
+    (_, index) =>
+      `<w:p w:paraId="000000${String(index + 1).padStart(2, "0")}">${runs}</w:p>`,
   ).join("");
   const resolved = spyOn(xmlParser, "getNamespaceUri");
   try {
@@ -152,6 +175,7 @@ test("only the elements a rule names have their namespace resolved", () => {
       createParseWarningCollector().context,
     );
     // Matching every element against every rule resolved all 2,021.
+    expect(resolved.mock.calls.length).toBeGreaterThan(0);
     expect(resolved.mock.calls.length).toBeLessThanOrEqual(20);
   } finally {
     resolved.mockRestore();

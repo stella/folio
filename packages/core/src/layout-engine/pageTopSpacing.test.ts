@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
+import {
+  fragmentBorderEdges,
+  paragraphsFormBorderGroup,
+} from "../utils/paragraphGrouping";
 import { layoutDocument } from "./index";
+import { balancedParagraphSectionHeight } from "./sectionLayout";
 import type {
   BlockId,
   FlowBlock,
@@ -171,5 +176,133 @@ describe("w:spacing/@w:before at the top of a page", () => {
       page: 1,
       y: 10 + BEFORE,
     });
+  });
+});
+
+describe("paragraph borders in body flow", () => {
+  const borders = {
+    top: { width: 1, space: 3 },
+    bottom: { width: 2, space: 4 },
+  };
+
+  test("reserves the outer edges once around matching paragraphs", () => {
+    const first = para({ borders });
+    const second = para({ borders });
+    const after = para();
+    const result = layout([first, second, after]);
+    expect(firstFragmentY(result, first.block.id)).toEqual({ page: 1, y: 14 });
+    expect(firstFragmentY(result, second.block.id)).toEqual({ page: 1, y: 24 });
+    expect(firstFragmentY(result, after.block.id)).toEqual({ page: 1, y: 40 });
+  });
+
+  test("keeps distinct edges outside collapsed paragraph spacing", () => {
+    const first = para({ borders, spacing: { after: 8 } });
+    const second = para({
+      borders,
+      indent: { left: 15 },
+      spacing: { before: 5 },
+    });
+    const result = layout([first, second]);
+    expect(firstFragmentY(result, second.block.id)).toEqual({ page: 1, y: 42 });
+  });
+
+  test("reserves the bottom edge of a single-line keep-with-next anchor", () => {
+    const heading = para({ keepNext: true });
+    const body = para({ borders: { bottom: borders.bottom } });
+    const result = layout([...fillPage(8), heading, body]);
+    expect(firstFragmentY(result, heading.block.id)).toEqual({
+      page: 2,
+      y: 10,
+    });
+    expect(firstFragmentY(result, body.block.id)).toEqual({ page: 2, y: 20 });
+  });
+
+  test("keeps the bottom edge with the final line across a page break", () => {
+    const body = para(
+      { borders: { bottom: borders.bottom }, widowControl: false },
+      3,
+    );
+    const after = para();
+    const result = layout([...fillPage(7), body, after]);
+    expect(firstFragmentY(result, body.block.id)).toEqual({ page: 1, y: 80 });
+    expect(firstFragmentY(result, after.block.id)).toEqual({ page: 2, y: 26 });
+  });
+});
+
+describe("paragraph border continuity", () => {
+  const borders = { top: { width: 2 }, bottom: { width: 3 } };
+  test("keeps the edges of an empty paragraph in flow", () => {
+    const after = para();
+    const result = layout([para({ borders }, 0), after]);
+    expect(firstFragmentY(result, after.block.id)).toEqual({ page: 1, y: 15 });
+  });
+  test("does not paint outer edges between matching paragraphs on different pages", () => {
+    const result = layout([
+      ...fillPage(8),
+      para({ borders }),
+      para({ borders }),
+    ]);
+    const edges = result.pages.flatMap((page) =>
+      page.fragments.flatMap((fragment) =>
+        fragment.kind === "paragraph" && fragment.borderGroup
+          ? [
+              {
+                page: page.number,
+                edges: fragmentBorderEdges(fragment, borders),
+              },
+            ]
+          : [],
+      ),
+    );
+    expect(edges).toEqual([
+      { page: 1, edges: { top: borders.top } },
+      { page: 2, edges: { bottom: borders.bottom } },
+    ]);
+  });
+  test("starts a new border group after an authored page break", () => {
+    const second = para({ borders, pageBreakBefore: true });
+    const first = para({ borders });
+    expect(paragraphsFormBorderGroup(first.block, second.block)).toBe(false);
+    const result = layout([first, second]);
+    expect(firstFragmentY(result, second.block.id)).toEqual({ page: 2, y: 12 });
+  });
+
+  test("refits all lines when the top border moves the opening line", () => {
+    const body = para({ borders, widowControl: false }, 3);
+    const result = layout([...fillPage(9), body]);
+    const fragments = result.pages.flatMap((page) =>
+      page.fragments.filter((f) => f.blockId === body.block.id),
+    );
+    expect(fragments).toHaveLength(1);
+    expect(fragments[0]).toMatchObject({
+      fromLine: 0,
+      toLine: 3,
+      y: 12,
+      height: 30,
+    });
+    expect(
+      fragmentBorderEdges(
+        { continuesFromPrev: true },
+        { ...borders, between: { width: 1 } },
+      ),
+    ).toEqual({ bottom: borders.bottom });
+  });
+
+  test("balances bordered paragraphs by the same height they occupy", () => {
+    for (const lines of [0, 1, 2]) {
+      const items = Array.from({ length: 4 }, (_, index) =>
+        para({ borders, indent: { left: index * 10 } }, lines),
+      );
+      const height = balancedParagraphSectionHeight({
+        blocks: items.map((item) => item.block),
+        measures: items.map((item) => item.measure),
+        startIndex: 0,
+        endIndex: items.length,
+        incomingSpacing: 0,
+        columnCount: 2,
+        availableHeight: 100,
+      });
+      expect(height).toBeCloseTo(2 * (lines * LINE + 5), 2);
+    }
   });
 });

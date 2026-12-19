@@ -1,3 +1,4 @@
+import type { UnplacedField } from "../fields/resolveFieldValues";
 import type { SelectiveSaveDecline } from "../types/selectiveSaveDecline";
 import type { FlowBlock } from "./types";
 
@@ -62,6 +63,11 @@ export type LayoutInstrumentation = {
    * authored: a revision there has no resolution.
    */
   onMarkupViewIncomplete?: (event: { view: string }) => void;
+  /**
+   * No part of a split table row paints the line holding a field, so the
+   * field was evaluated for the row's first page.
+   */
+  onUnplacedField?: (event: UnplacedField) => void;
   onLayoutPhase?: (event: {
     durationMs: number;
     phase: LayoutPhase;
@@ -173,6 +179,10 @@ export function recordLayoutError(
 
 export function recordMarkupViewIncomplete(view: string): void {
   globalThis.__folioLayoutInstrumentation?.onMarkupViewIncomplete?.({ view });
+}
+
+export function recordUnplacedField(field: UnplacedField): void {
+  globalThis.__folioLayoutInstrumentation?.onUnplacedField?.(field);
 }
 
 /** A dictionary failed to load; layout continues without hyphenating that language. */

@@ -12,21 +12,13 @@ import { panic } from "better-result";
  */
 import { deflateSync } from "node:zlib";
 
+import { pdfQuantized } from "../display-list/primitives";
 import {
   bytesToHex,
   encodeBinaryString,
   encodeUtf8,
   encodeUtf16BE,
 } from "../utils/textEncoding";
-
-/**
- * PDF reals carry roughly five significant digits; four decimals on a
- * coordinate in points is a third of a micron, far below anything a
- * rasterizer resolves. Fixing the precision here is what makes two runs that
- * computed the same coordinate by different arithmetic routes emit the same
- * bytes.
- */
-const NUMBER_DECIMALS = 4;
 
 /**
  * No page coordinate, font metric or matrix entry folio produces comes near
@@ -53,13 +45,9 @@ export const formatNumber = (value: number): string => {
   if (Math.abs(value) > MAX_ABS_NUMBER) {
     panic(`PDF number out of range: ${String(value)}`);
   }
-  const trimmed = value
-    .toFixed(NUMBER_DECIMALS)
-    .replace(/0+$/u, "")
-    .replace(/\.$/u, "");
-  // A signed zero, or any value that rounds to zero from below, collapses to
-  // "0": "-0" and "0" are the same point but different bytes.
-  return trimmed === "" || trimmed === "-" || trimmed === "-0" ? "0" : trimmed;
+  // Below 1e21 a number prints without an exponent, and a quantized one
+  // with at most its four decimals.
+  return String(pdfQuantized(value));
 };
 
 /**

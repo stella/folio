@@ -8,6 +8,7 @@ import {
   measureBlocks,
   measureTableBlock,
 } from "@stll/folio-core/layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "@stll/folio-core/layout-engine/measure/measureParagraph";
 import type {
   FlowBlock,
   ImageBlock,
@@ -60,7 +61,12 @@ describe("measureBlocks floating text-box bands", () => {
         runs: [{ kind: "text", text: "after" }],
       };
 
-      const measures = measureBlocks([before, band, after], 500, 96);
+      const measures = measureBlocks(
+        [before, band, after],
+        500,
+        NO_FIELD_VALUES,
+        96,
+      );
       const beforeMeasure = measures.at(0);
       const afterMeasure = measures.at(2);
 
@@ -109,7 +115,12 @@ describe("measureBlocks floating text-box bands", () => {
         runs: [{ kind: "text", text: "after" }],
       };
 
-      const measures = measureBlocks([before, band, after], 200, 96);
+      const measures = measureBlocks(
+        [before, band, after],
+        200,
+        NO_FIELD_VALUES,
+        96,
+      );
       const beforeMeasure = measures.at(0);
       const afterMeasure = measures.at(2);
 
@@ -147,7 +158,7 @@ describe("measureBlocks floating text-box bands", () => {
         runs: [{ kind: "text", text: "after" }],
       };
 
-      const measures = measureBlocks([band, after], 500, 96);
+      const measures = measureBlocks([band, after], 500, NO_FIELD_VALUES, 96);
       const bandMeasure = measures.at(0);
       const afterMeasure = measures.at(1);
 
@@ -191,6 +202,7 @@ describe("measureBlocks floating text-box bands", () => {
       const measures = measureBlocks(
         [before, band, after],
         [500, 500, 500],
+        NO_FIELD_VALUES,
         [96, 144, 144],
       );
       const beforeMeasure = measures.at(0);
@@ -251,7 +263,12 @@ describe("measureBlocks floating text-box bands", () => {
         runs: [{ kind: "text", text: "after" }],
       };
 
-      const measures = measureBlocks([bandA, mid, bandB, after], 500, 96);
+      const measures = measureBlocks(
+        [bandA, mid, bandB, after],
+        500,
+        NO_FIELD_VALUES,
+        96,
+      );
       const midMeasure = measures.at(1);
       const afterMeasure = measures.at(3);
 
@@ -297,7 +314,12 @@ describe("measureBlocks floating text-box bands", () => {
         runs: [{ kind: "text", text: "after" }],
       };
 
-      const measures = measureBlocks([before, pageBreak, band, after], 200, 96);
+      const measures = measureBlocks(
+        [before, pageBreak, band, after],
+        200,
+        NO_FIELD_VALUES,
+        96,
+      );
       const beforeMeasure = measures.at(0);
       const afterMeasure = measures.at(3);
 
@@ -343,6 +365,7 @@ describe("measureBlocks floating text-box bands", () => {
       const measures = measureBlocks(
         [before, sectionBreak, band, after],
         200,
+        NO_FIELD_VALUES,
         96,
       );
       const afterMeasure = measures.at(3);
@@ -386,6 +409,7 @@ describe("measureBlocks floating text-box bands", () => {
       const measures = measureBlocks(
         [before, sectionBreak, band, after],
         200,
+        NO_FIELD_VALUES,
         96,
       );
       const beforeMeasure = measures.at(0);
@@ -424,7 +448,12 @@ describe("measureBlocks floating text-box bands", () => {
         runs: [{ kind: "text", text: "after" }],
       };
 
-      const measures = measureBlocks([band, pageBreak, after], 200, 96);
+      const measures = measureBlocks(
+        [band, pageBreak, after],
+        200,
+        NO_FIELD_VALUES,
+        96,
+      );
       const afterMeasure = measures.at(2);
       if (afterMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph measure after the break");
@@ -480,6 +509,7 @@ describe("measureBlocks floating text-box bands", () => {
       const measures = measureBlocks(
         [before, floatImagePara, band, after],
         200,
+        NO_FIELD_VALUES,
         96,
       );
       const beforeMeasure = measures.at(0);
@@ -541,8 +571,18 @@ describe("measureBlocks floating text-box bands", () => {
         height: 40,
       };
 
-      const tableMeasure = measureBlocks([band, table], 200, 96).at(1);
-      const imageMeasure = measureBlocks([band, image], 200, 96).at(1);
+      const tableMeasure = measureBlocks(
+        [band, table],
+        200,
+        NO_FIELD_VALUES,
+        96,
+      ).at(1);
+      const imageMeasure = measureBlocks(
+        [band, image],
+        200,
+        NO_FIELD_VALUES,
+        96,
+      ).at(1);
 
       // The band bottom sits at 60 (margin-relative offset 0, height 60), so the
       // follower is pushed down by the full band height.
@@ -583,6 +623,7 @@ describe("measureTableBlock", () => {
         ],
       },
       300,
+      NO_FIELD_VALUES,
     );
 
     expect(tableMeasure.rows[0]?.height).toBeCloseTo(36, 1);
@@ -628,6 +669,7 @@ describe("measureTableBlock", () => {
             columnWidths: [80],
           },
           500,
+          NO_FIELD_VALUES,
         );
 
         const blockMeasure = tableMeasure.rows[0]?.cells[0]?.blocks[0];
@@ -660,6 +702,7 @@ describe("measureTableBlock", () => {
             columnWidths: [80],
           },
           500,
+          NO_FIELD_VALUES,
         );
 
         const blockMeasure = tableMeasure.rows[0]?.cells[0]?.blocks[0];

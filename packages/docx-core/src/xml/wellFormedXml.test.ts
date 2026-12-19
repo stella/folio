@@ -61,8 +61,10 @@ describe("wellFormedXmlIssue", () => {
 });
 
 describe("the nesting limit", () => {
-  const nested = (depth: number, innermost: string): string =>
-    `${"<a>".repeat(depth - 1)}${innermost}${"</a>".repeat(depth - 1)}`;
+  const nested = (depth: number, innermost: string): string => {
+    const ancestors = depth - 1;
+    return `${"<a>".repeat(ancestors)}${innermost}${"</a>".repeat(ancestors)}`;
+  };
   const { maxDepth } = FOLIO_XML_RESOURCE_LIMITS;
 
   test("counts a self-closing element like an open one", () => {

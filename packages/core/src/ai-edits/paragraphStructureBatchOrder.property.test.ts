@@ -458,9 +458,16 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
             !deletesFollower &&
             physicalGaps.get(step) === removedAt + 1)),
     );
-    return beforeTables.length === 0 || afterTables.length === 0
-      ? []
-      : [[...beforeTables, ...afterTables]];
+    // A pending join can redirect either insertion to the far end of
+    // surviving text. Only empty paragraphs can disappear between them.
+    return beforeTables.flatMap((left) =>
+      afterTables.flatMap((right) => {
+        const a = physicalGaps.get(left) ?? panic("Expected a table gap");
+        const b = physicalGaps.get(right) ?? panic("Expected a table gap");
+        const between = found.slice(Math.min(a, b), Math.max(a, b));
+        return between.every(({ text }) => text === "") ? [[left, right]] : [];
+      }),
+    );
   });
   // A table can border two removals. Propagate the minimum through every
   // linked boundary, regardless of the order in which removals were recorded.
@@ -532,22 +539,6 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
       ? survivor
       : undefined;
   };
-  // The first paragraph of the pending join into `block`: tracked, deleting
-  // `block` removes the join from there, so the tables in the gap before
-  // that paragraph land ahead of the deletion, as they do beside the
-  // paragraph alone.
-  const joinOpening = (position: number): number => {
-    if (mode !== "tracked-changes") return position;
-    let opening = position;
-    while (opening > 0) {
-      const previous = opening - 1;
-      const id = blocks.at(previous);
-      if (id === undefined || !deletedMarks.has(id) || stopsJoinAfter(previous))
-        break;
-      opening = previous;
-    }
-    return opening;
-  };
   // Tracked, a merge requested after the deletion of its target from a source
   // already pending whole removal runs after that deletion so its separator
   // stays on the surviving join.
@@ -569,6 +560,34 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     );
     return deletionIndex >= 0 ? deletionIndex : undefined;
   };
+  const retainedSources = new Map<number, string>();
+  for (const [index, step] of steps.entries()) {
+    const deletion = deletionBeforeMerge(step, index);
+    if (
+      deletion !== undefined &&
+      batch.applied.includes(operations[index]?.id ?? "")
+    )
+      retainedSources.set(
+        deletion,
+        IDS[step.block] ?? panic("Expected a merge source"),
+      );
+  }
+  // The first paragraph of the pending join into `block`: tracked, deleting
+  // `block` removes the join from there, so the tables in the gap before
+  // that paragraph land ahead of the deletion, as they do beside the
+  // paragraph alone.
+  const joinOpening = (position: number, deletion: number): number => {
+    if (mode !== "tracked-changes") return position;
+    let opening = position;
+    for (let previous = position - 1; previous >= 0; previous--) {
+      const id = blocks.at(previous);
+      if (id === undefined || !deletedMarks.has(id) || stopsJoinAfter(previous))
+        break;
+      // A later merge still owns its source and can put text there.
+      if (id !== retainedSources.get(deletion)) opening = previous;
+    }
+    return opening;
+  };
   const rankOfStep = (step: Step, index: number): number => {
     const deletionIndex = deletionBeforeMerge(step, index);
     if (deletionIndex !== undefined) {
@@ -582,7 +601,7 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
       return rankOf({ ...step, block: survivor }, ranks) + 0.375;
     if (step.type !== "delete") return rankOf(step, ranks);
     const position = rankOf(step, ranks);
-    const opening = joinOpening(position);
+    const opening = joinOpening(position, index);
     // An explicitly deleted join source gives up its words before the
     // survivor is deleted. Otherwise the survivor's singleton takes both.
     let afterSources = position;

@@ -123,6 +123,37 @@ const resolveFlowAlignment = (
   }
 };
 
+function automaticAfter(pmAttrs: PMParagraphAttrs, disabled: boolean) {
+  return (
+    !disabled &&
+    autospacingMatchesBase(
+      pmAttrs._autospacingBase,
+      "after",
+      pmAttrs.spaceAfter,
+    )
+  );
+}
+
+function spaceAfterPixels(pmAttrs: PMParagraphAttrs, autoAfter: boolean) {
+  if (autoAfter) return AUTO_PARAGRAPH_SPACING_PX;
+  return typeof pmAttrs.spaceAfter === "number"
+    ? twipsToPixels(pmAttrs.spaceAfter)
+    : undefined;
+}
+
+/** A section mark consumes space after even when it paints no line. */
+export function sectionMarkSpaceAfter(
+  pmAttrs: PMParagraphAttrs,
+  doNotUseHTMLParagraphAutoSpacing: boolean,
+) {
+  return (
+    spaceAfterPixels(
+      pmAttrs,
+      automaticAfter(pmAttrs, doNotUseHTMLParagraphAutoSpacing),
+    ) ?? 0
+  );
+}
+
 /** A paragraph's layout attributes, advancing the list counters past it. */
 export function convertParagraphAttrs(
   pmAttrs: PMParagraphAttrs,
@@ -175,7 +206,8 @@ export function paragraphAttrsWithListMarker(
   // Under `w:doNotUseHTMLParagraphAutoSpacing` the flags give nothing: each
   // side keeps its stated measurement, in a list or a table cell alike.
   const spaceBefore = pmAttrs.spaceBefore;
-  const spaceAfter = pmAttrs.spaceAfter;
+  const autoAfter = automaticAfter(pmAttrs, doNotUseHTMLParagraphAutoSpacing);
+  const after = spaceAfterPixels(pmAttrs, autoAfter);
   const lineSpacing = pmAttrs.lineSpacing;
   if (typeof pmAttrs.snapToGrid === "boolean") {
     attrs.snapToGrid = pmAttrs.snapToGrid;
@@ -183,14 +215,10 @@ export function paragraphAttrsWithListMarker(
   const autoBefore =
     !doNotUseHTMLParagraphAutoSpacing &&
     autospacingMatchesBase(pmAttrs._autospacingBase, "before", spaceBefore);
-  const autoAfter =
-    !doNotUseHTMLParagraphAutoSpacing &&
-    autospacingMatchesBase(pmAttrs._autospacingBase, "after", spaceAfter);
   if (
     autoBefore ||
-    autoAfter ||
+    after !== undefined ||
     typeof spaceBefore === "number" ||
-    typeof spaceAfter === "number" ||
     typeof lineSpacing === "number"
   ) {
     attrs.spacing = {};
@@ -199,11 +227,7 @@ export function paragraphAttrsWithListMarker(
     } else if (typeof spaceBefore === "number") {
       attrs.spacing.before = twipsToPixels(spaceBefore);
     }
-    if (autoAfter) {
-      attrs.spacing.after = AUTO_PARAGRAPH_SPACING_PX;
-    } else if (typeof spaceAfter === "number") {
-      attrs.spacing.after = twipsToPixels(spaceAfter);
-    }
+    if (after !== undefined) attrs.spacing.after = after;
     if (autoBefore || autoAfter) {
       attrs.automaticSpacing = {
         ...(autoBefore ? { before: true } : {}),

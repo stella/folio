@@ -9,22 +9,21 @@
     "build": "bun scripts/build.ts",
     "test": "bun test src",
     "test:e2e": "bun scripts/build.ts && bunx playwright test -c playwright.config.ts",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json"
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.build.json"
   },
   "dependencies": {
     "@stll/folio-core": "workspace:*",
     "@stll/folio-react": "workspace:*",
-    "@stll/utf8-boundaries": "workspace:*",
     "better-result": "3.0.1",
     "prosemirror-state": "^1.4.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "use-intl": "^4.15.1"
+    "use-intl": "^4.16.2"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
     "@stll/docx-core": "workspace:*",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "esbuild": "0.28.2"

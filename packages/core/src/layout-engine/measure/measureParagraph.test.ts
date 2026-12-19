@@ -10,9 +10,11 @@ import {
 import { hashParagraphBlock } from "./cache";
 import { preloadHyphenationDictionaries } from "./hyphenationPreload";
 import {
+  defaultLineBreakProvider,
   resetLineBreakProvider,
   setLineBreakProvider,
 } from "./lineBreakProvider";
+import { createWordChunker, findMaxFittingLength } from "./lineFitting";
 import {
   buildFontString,
   buildRunFontStyle,
@@ -22,6 +24,7 @@ import {
   clampFloatingWrapMargins,
   getRunCharWidths,
   measureParagraph,
+  NO_FIELD_VALUES,
 } from "./measureParagraph";
 import {
   getFontMetrics,
@@ -179,6 +182,7 @@ describe("script measurement", () => {
             runs: [{ kind: "text", text: "x", fontSize: 18 }],
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const halfSize = measureParagraph(
           {
@@ -187,6 +191,7 @@ describe("script measurement", () => {
             runs: [{ kind: "text", text: "x", fontSize: 12 }],
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const scriptedBlock: ParagraphBlock = {
           kind: "paragraph",
@@ -203,7 +208,9 @@ describe("script measurement", () => {
             { kind: "text", text: "x", fontSize: 12 },
           ],
         };
-        const scripted = measureParagraph(scriptedBlock, 30);
+        const scripted = measureParagraph(scriptedBlock, 30, {
+          fieldValues: NO_FIELD_VALUES,
+        });
 
         expect(scripted.lines).toHaveLength(4);
         const sourceOffset = ({
@@ -274,17 +281,23 @@ describe("run kerning threshold", () => {
         const availableWidth = runs[0]!.text.length * charWidth;
         const base = { kind: "paragraph" as const, id: "kerning", runs };
 
-        expect(measureParagraph(base, availableWidth).lines).toHaveLength(2);
+        expect(
+          measureParagraph(base, availableWidth, {
+            fieldValues: NO_FIELD_VALUES,
+          }).lines,
+        ).toHaveLength(2);
         expect(
           measureParagraph(
             { ...base, runs: [{ ...runs[0]!, kerningMinPt: 10 }] },
             availableWidth,
+            { fieldValues: NO_FIELD_VALUES },
           ).lines,
         ).toHaveLength(1);
         expect(
           measureParagraph(
             { ...base, runs: [{ ...runs[0]!, kerningMinPt: 12 }] },
             availableWidth,
+            { fieldValues: NO_FIELD_VALUES },
           ).lines,
         ).toHaveLength(2);
       },
@@ -466,6 +479,7 @@ describe("empty paragraph line-height floor", () => {
           },
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines.at(0)?.lineHeight).toBeCloseTo(
@@ -485,6 +499,7 @@ describe("empty paragraph line-height floor", () => {
           attrs: { documentGridLinePitch: 24 },
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines.at(0)?.lineHeight).toBe(24);
@@ -502,6 +517,7 @@ describe("empty paragraph line-height floor", () => {
       const unsnapped = measureParagraph(
         { ...base, attrs: { ...base.attrs, snapToGrid: false } },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
       const exact = measureParagraph(
         {
@@ -512,6 +528,7 @@ describe("empty paragraph line-height floor", () => {
           },
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(unsnapped.lines.at(0)?.lineHeight).toBeLessThan(24);
@@ -534,6 +551,7 @@ describe("empty paragraph line-height floor", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(measure.totalHeight).toBeCloseTo(11 * PT_TO_PX * 1.15, 1);
@@ -554,6 +572,7 @@ describe("empty paragraph line-height floor", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(measure.totalHeight).toBeCloseTo(8, 1);
@@ -580,6 +599,7 @@ describe("empty paragraph line-height floor", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(measure.totalHeight).toBeCloseTo(11 * PT_TO_PX * 1.15 + 12, 1);
@@ -597,7 +617,9 @@ describe("empty paragraph line-height floor", () => {
         defaultFontFamily: "Arial",
       },
     };
-    const ordinary = measureParagraph(paragraph, 600);
+    const ordinary = measureParagraph(paragraph, 600, {
+      fieldValues: NO_FIELD_VALUES,
+    });
     const outlined = measureParagraph(
       {
         ...paragraph,
@@ -608,6 +630,7 @@ describe("empty paragraph line-height floor", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(outlined.lines).toHaveLength(1);
@@ -631,10 +654,13 @@ describe("empty paragraph line-height floor", () => {
     };
 
     withFakeTextMeasure(() => {
-      const ordinary = measureParagraph(base, 600);
+      const ordinary = measureParagraph(base, 600, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const outlined = measureParagraph(
         { ...base, attrs: { outlineLevel: HEADING_ONE_OUTLINE_LEVEL } },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(outlined.totalHeight).toBe(ordinary.totalHeight);
@@ -664,6 +690,7 @@ describe("empty paragraph line-height floor", () => {
           },
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -688,6 +715,7 @@ describe("empty paragraph line-height floor", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(measure.lines[0]?.lineHeight).toBeCloseTo(8 * PT_TO_PX * 1.15, 1);
@@ -707,6 +735,7 @@ describe("empty paragraph line-height floor", () => {
         attrs: { defaultFontSize: 8, defaultFontFamily: "Arial Narrow" },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(measure.lines[0]?.lineHeight).toBeCloseTo(8 * PT_TO_PX * 1.15, 1);
@@ -727,6 +756,7 @@ describe("empty paragraph line-height floor", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(measure.totalHeight).toBe(0);
@@ -747,6 +777,7 @@ describe("empty paragraph line-height floor", () => {
         attrs: { suppressEmptyParagraphHeight: true },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(measure.totalHeight).toBe(0);
@@ -793,6 +824,7 @@ describe("empty paragraph line-height floor", () => {
           },
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(3);
@@ -805,6 +837,37 @@ describe("empty paragraph line-height floor", () => {
 });
 
 describe("inline rendered page boundaries", () => {
+  test("only cached boundaries before later content start a new line", () => {
+    withFakeTextMeasure(() => {
+      for (const count of [1, 2, 8]) {
+        const markers: Run[] = [];
+        for (let index = 0; index < count; index += 1) {
+          markers.push(
+            { kind: "text", text: "" },
+            { kind: "renderedPageBreak" },
+          );
+        }
+        const runs: Run[] = [
+          { kind: "text", text: "before" },
+          ...markers,
+          { kind: "text", text: "after" },
+          ...markers,
+        ];
+        const { lines } = measureParagraph(
+          { kind: "paragraph", id: "cached-boundaries", runs },
+          600,
+          { fieldValues: NO_FIELD_VALUES },
+        );
+        expect(lines).toHaveLength(2);
+        expect(lines.at(1)).toMatchObject({
+          fromRun: markers.length + 1,
+          toRun: runs.length - 1,
+          renderedPageBreakBefore: true,
+        });
+      }
+    }, fakeMeasure);
+  });
+
   test("starts a measured line at a cached mid-paragraph boundary", () => {
     withFakeTextMeasure(() => {
       const measure = measureParagraph(
@@ -818,6 +881,7 @@ describe("inline rendered page boundaries", () => {
           ],
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(2);
@@ -857,7 +921,9 @@ describe("measureParagraph cross-run line breaking", () => {
     withFakeTextMeasure(
       (getMeasureCount) => {
         const text = "alpha beta gamma delta epsilon zeta eta theta";
-        measureParagraph(paragraph([{ kind: "text", text }]), 1000);
+        measureParagraph(paragraph([{ kind: "text", text }]), 1000, {
+          fieldValues: NO_FIELD_VALUES,
+        });
 
         // Eight visible words, one shared space measurement, and one font-metrics probe.
         expect(getMeasureCount()).toBe(10);
@@ -875,6 +941,7 @@ describe("measureParagraph cross-run line breaking", () => {
             { kind: "text", text: "confirmation " },
           ]),
           1000,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const split = measureParagraph(
           paragraph([
@@ -882,6 +949,7 @@ describe("measureParagraph cross-run line breaking", () => {
             { kind: "text", text: "ation " },
           ]),
           1000,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(split.lines).toHaveLength(1);
@@ -902,7 +970,9 @@ describe("measureParagraph cross-run line breaking", () => {
         };
         const fontStyle = buildRunFontStyle(run, "Calibri", 11);
         const expectedWidth = measureTextWidth(run.text, fontStyle);
-        const measured = measureParagraph(paragraph([run]), 1000);
+        const measured = measureParagraph(paragraph([run]), 1000, {
+          fieldValues: NO_FIELD_VALUES,
+        });
 
         expect(measured.lines[0]?.width).toBe(expectedWidth);
       },
@@ -914,7 +984,9 @@ describe("measureParagraph cross-run line breaking", () => {
     withFakeTextMeasure(
       () => {
         const run = { kind: "text" as const, text: "aa bb", letterSpacing: -2 };
-        const measured = measureParagraph(paragraph([run]), 18);
+        const measured = measureParagraph(paragraph([run]), 18, {
+          fieldValues: NO_FIELD_VALUES,
+        });
 
         expect(measured.lines).toHaveLength(1);
         expect(measured.lines[0]?.width).toBe(17);
@@ -934,6 +1006,7 @@ describe("measureParagraph cross-run line breaking", () => {
             { kind: "text", text: "bb", letterSpacing: -2 },
           ]),
           17.2,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measured.lines).toHaveLength(1);
@@ -954,6 +1027,7 @@ describe("measureParagraph cross-run line breaking", () => {
           const measured = measureParagraph(
             paragraph([{ kind: "text", text: "aa  ", letterSpacing }]),
             1000,
+            { fieldValues: NO_FIELD_VALUES },
           );
 
           expect(measured.lines).toHaveLength(1);
@@ -975,6 +1049,7 @@ describe("measureParagraph cross-run line breaking", () => {
           const measured = measureParagraph(
             paragraph([{ kind: "text", text: "aa  bb", letterSpacing }]),
             18,
+            { fieldValues: NO_FIELD_VALUES },
           );
 
           expect(measured.lines).toHaveLength(2);
@@ -1012,10 +1087,12 @@ describe("measureParagraph cross-run line breaking", () => {
         const kerned = measureParagraph(
           paragraph([{ kind: "text", text: "AV X", kerningMinPt: 1 }]),
           1000,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const tabbed = measureParagraph(
           paragraph([{ kind: "text", text: "a\tb" }]),
           1000,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(kerned.lines[0]?.width).toBe(18);
@@ -1033,7 +1110,9 @@ describe("measureParagraph cross-run line breaking", () => {
         { kind: "text", text: " gamma" },
       ];
       const maxWidth = width("alpha beta.") + width("1") - 0.6;
-      const { lines } = measureParagraph(paragraph(runs), maxWidth);
+      const { lines } = measureParagraph(paragraph(runs), maxWidth, {
+        fieldValues: NO_FIELD_VALUES,
+      });
 
       expect(lineStartsAtRun(lines, 1)).toBe(false);
     }, fakeMeasure);
@@ -1052,10 +1131,12 @@ describe("measureParagraph cross-run line breaking", () => {
       const ordinaryMeasure = measureParagraph(
         paragraph(ordinaryWhitespace),
         width("alpha o"),
+        { fieldValues: NO_FIELD_VALUES },
       );
       const noBreakMeasure = measureParagraph(
         paragraph(noBreakWhitespace),
         width("alpha o"),
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(lineStartsAtRun(ordinaryMeasure.lines, 1)).toBe(true);
@@ -1072,7 +1153,9 @@ describe("measureParagraph cross-run line breaking", () => {
         { kind: "text", text: " gamma" },
       ];
       const maxWidth = width("alpha beta ") + width("1") - 0.6;
-      const { lines } = measureParagraph(paragraph(runs), maxWidth);
+      const { lines } = measureParagraph(paragraph(runs), maxWidth, {
+        fieldValues: NO_FIELD_VALUES,
+      });
 
       expect(lineStartsAtRun(lines, 1)).toBe(true);
     }, fakeMeasure);
@@ -1084,6 +1167,7 @@ describe("measureParagraph cross-run line breaking", () => {
       const { lines } = measureParagraph(
         paragraph([{ kind: "text", text }]),
         width(text.trimEnd()),
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(lines).toHaveLength(1);
@@ -1098,6 +1182,7 @@ describe("measureParagraph cross-run line breaking", () => {
       const { lines } = measureParagraph(
         paragraph([{ kind: "text", text }]),
         width("alpha beta"),
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(lines).toHaveLength(2);
@@ -1112,12 +1197,72 @@ describe("measureParagraph cross-run line breaking", () => {
       const { lines } = measureParagraph(
         paragraph([{ kind: "text", text }]),
         width("abcd"),
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(lines).toHaveLength(2);
       expect(lines[1]?.toChar).toBe(text.length);
       expect(lines[1]?.width).toBe(width("efgh"));
     }, fakeMeasure);
+  });
+
+  test("a narrow fit probes short prefixes and can retry without consuming text", () => {
+    let measured = 0;
+    withFakeTextMeasure(
+      () => {
+        const text = "a".repeat(4096);
+        const nextEnd = createWordChunker(text, style);
+        expect(nextEnd(4, false)).toBe(0);
+        expect(nextEnd(24, true)).toBe(3);
+        expect(nextEnd(16, true)).toBe(5);
+        expect(findMaxFittingLength(text, style, 24)).toBe(3);
+        expect(measured).toBeGreaterThan(0);
+        expect(measured).toBeLessThan(128);
+      },
+      {
+        charWidth: () => {
+          measured += 1;
+          return 8;
+        },
+      },
+    );
+  });
+
+  test("segments each oversized word once across all emergency wraps", () => {
+    const text = "a".repeat(257);
+    const requests: string[] = [];
+    try {
+      setLineBreakProvider({
+        ...defaultLineBreakProvider,
+        findGraphemeBreaks(value, policy) {
+          requests.push(value);
+          return defaultLineBreakProvider.findGraphemeBreaks(value, policy);
+        },
+      });
+      withFakeTextMeasure(
+        () => {
+          for (const capacity of [1, 3, 8, 17, 64]) {
+            requests.length = 0;
+            const { lines } = measureParagraph(
+              paragraph([{ kind: "text", text }]),
+              capacity * 8,
+              { fieldValues: NO_FIELD_VALUES },
+            );
+            expect(requests).toEqual([text]);
+            expect(lines).toHaveLength(Math.ceil(text.length / capacity));
+            for (const [index, line] of lines.entries()) {
+              expect(line.fromChar).toBe(index * capacity);
+              expect(line.toChar).toBe(
+                Math.min(text.length, (index + 1) * capacity),
+              );
+            }
+          }
+        },
+        { charWidth: fixedCharWidth(8) },
+      );
+    } finally {
+      resetLineBreakProvider();
+    }
   });
 
   test("hard-breaks long words only at grapheme boundaries", () => {
@@ -1128,6 +1273,7 @@ describe("measureParagraph cross-run line breaking", () => {
         const { lines } = measureParagraph(
           paragraph([{ kind: "text", text }]),
           10,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(lines).toHaveLength(2);
@@ -1148,6 +1294,7 @@ describe("measureParagraph cross-run line breaking", () => {
         const { lines } = measureParagraph(
           paragraph([{ kind: "text", text }]),
           10,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(lines).toHaveLength(2);
@@ -1176,6 +1323,7 @@ describe("measureParagraph cross-run line breaking", () => {
           const { lines } = measureParagraph(
             paragraph([{ kind: "text", text }]),
             10,
+            { fieldValues: NO_FIELD_VALUES },
           );
           expect(lines).toHaveLength(2);
           expect(lines[0]).toMatchObject({ fromChar: 0, toChar: stack.length });
@@ -1196,6 +1344,7 @@ describe("measureParagraph cross-run line breaking", () => {
           const { lines } = measureParagraph(
             paragraph([{ kind: "text", text }]),
             5,
+            { fieldValues: NO_FIELD_VALUES },
           );
 
           expect(lines).toHaveLength(2);
@@ -1222,6 +1371,7 @@ describe("measureParagraph cross-run line breaking", () => {
       const { lines } = measureParagraph(
         paragraph([{ kind: "text", text }]),
         width("alpha"),
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(lines).toHaveLength(2);
@@ -1240,6 +1390,7 @@ describe("measureParagraph cross-run line breaking", () => {
       const { lines } = measureParagraph(
         paragraph([{ kind: "text", text }]),
         width(text),
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(lines).toHaveLength(1);
@@ -1258,7 +1409,9 @@ describe("measureParagraph cross-run line breaking", () => {
         { kind: "lineBreak" },
         { kind: "text", text: "  beta" },
       ];
-      const { lines } = measureParagraph(paragraph(runs), width("  beta"));
+      const { lines } = measureParagraph(paragraph(runs), width("  beta"), {
+        fieldValues: NO_FIELD_VALUES,
+      });
 
       expect(lines).toHaveLength(2);
       expect(lines[1]).toMatchObject({
@@ -1277,7 +1430,9 @@ describe("measureParagraph cross-run line breaking", () => {
         { kind: "text", text: " topic" },
       ];
       const maxWidth = width("alpha well") + width("-") - 0.6;
-      const { lines } = measureParagraph(paragraph(runs), maxWidth);
+      const { lines } = measureParagraph(paragraph(runs), maxWidth, {
+        fieldValues: NO_FIELD_VALUES,
+      });
 
       expect(lineStartsAt(lines, 0, "alpha ".length)).toBe(true);
       expect(lineStartsAtRun(lines, 1)).toBe(false);
@@ -1293,7 +1448,9 @@ describe("measureParagraph cross-run line breaking", () => {
       }));
       const runs: Run[] = [{ kind: "text", text: "alpha " }, ...wordRuns];
       const maxWidth = width("alpha well-") - 0.6;
-      const { lines } = measureParagraph(paragraph(runs), maxWidth);
+      const { lines } = measureParagraph(paragraph(runs), maxWidth, {
+        fieldValues: NO_FIELD_VALUES,
+      });
 
       expect(lineStartsAtRun(lines, 1)).toBe(true);
       for (let runIndex = 2; runIndex < runs.length; runIndex++) {
@@ -1309,7 +1466,9 @@ describe("measureParagraph cross-run line breaking", () => {
         text,
         bold: index % 2 === 0,
       }));
-      const { lines } = measureParagraph(paragraph(runs), width("abcd"));
+      const { lines } = measureParagraph(paragraph(runs), width("abcd"), {
+        fieldValues: NO_FIELD_VALUES,
+      });
 
       expect(lines[0]).toMatchObject({
         fromRun: 0,
@@ -1343,6 +1502,7 @@ describe("measureParagraph cross-run line breaking", () => {
           },
         },
         width("abcde"),
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(lineStartsAtRun(lines, 1)).toBe(true);
@@ -1356,13 +1516,16 @@ describe("measureParagraph cross-run line breaking", () => {
       const runs: Run[] = [{ kind: "text", text }];
       const tightWidth = width(text) - 0.8;
 
-      const leftMeasure = measureParagraph(paragraph(runs), tightWidth);
+      const leftMeasure = measureParagraph(paragraph(runs), tightWidth, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const justifiedMeasure = measureParagraph(
         {
           ...paragraph(runs),
           attrs: { alignment: "justify" },
         },
         tightWidth,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(leftMeasure.lines).toHaveLength(2);
@@ -1379,7 +1542,9 @@ describe("measureParagraph cross-run line breaking", () => {
           kind: "text",
           text: String.fromCharCode(97 + (index % 26)),
         }));
-        const { lines } = measureParagraph(paragraph(runs), 2000);
+        const { lines } = measureParagraph(paragraph(runs), 2000, {
+          fieldValues: NO_FIELD_VALUES,
+        });
 
         expect(lines).toHaveLength(1);
       },
@@ -1406,6 +1571,7 @@ describe("automatic hyphenation", () => {
         const measured = measureParagraph(
           paragraph({ automaticHyphenation: { enabled: true } }),
           70,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measured.lines).toHaveLength(2);
@@ -1444,6 +1610,7 @@ describe("automatic hyphenation", () => {
             attrs: { automaticHyphenation: { enabled: true } },
           },
           90,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measured.lines[0]).toMatchObject({
@@ -1483,6 +1650,7 @@ describe("automatic hyphenation", () => {
           },
         },
         100,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
     withFakeTextMeasure(
@@ -1513,6 +1681,7 @@ describe("automatic hyphenation", () => {
             suppressAutoHyphens: true,
           }),
           70,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measured.lines[0]).toMatchObject({
@@ -1550,6 +1719,7 @@ describe("automatic hyphenation", () => {
             },
           },
           50,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measured.lines[0]?.discretionaryHyphen).toEqual({ runIndex: 0 });
@@ -1577,6 +1747,7 @@ describe("automatic hyphenation", () => {
             ],
           },
           70,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measured.lines[0]?.discretionaryHyphen).toBeUndefined();
@@ -1604,6 +1775,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             attrs: { alignment: "justify" },
           },
           100,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const spacePoorMeasure = measureParagraph(
           {
@@ -1613,6 +1785,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             attrs: { alignment: "justify" },
           },
           100,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(spaceRichMeasure.lines).toHaveLength(1);
@@ -1638,6 +1811,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           100,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -1667,6 +1841,7 @@ describe("measureParagraph justified shrink tolerance", () => {
               },
             },
             110 - slack,
+            { fieldValues: NO_FIELD_VALUES },
           );
 
           expect(measure.lines).toHaveLength(expectedLines);
@@ -1689,6 +1864,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             attrs: { alignment: "justify" },
           },
           100,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -1712,6 +1888,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             attrs: { alignment: "justify" },
           },
           100,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(1);
@@ -1733,6 +1910,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             attrs: { alignment: "justify" },
           },
           100,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -1760,6 +1938,7 @@ describe("measureParagraph justified shrink tolerance", () => {
               attrs: { alignment: "justify" },
             },
             80,
+            { fieldValues: NO_FIELD_VALUES },
           );
 
           expect(measure.lines).toHaveLength(2);
@@ -1794,6 +1973,7 @@ describe("measureParagraph justified shrink tolerance", () => {
               attrs: { alignment: "justify" },
             },
             78,
+            { fieldValues: NO_FIELD_VALUES },
           );
 
           expect(measure.lines).toHaveLength(2);
@@ -1821,6 +2001,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             attrs: { alignment: "justify" },
           },
           80,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(1);
@@ -1922,6 +2103,7 @@ describe("measureParagraph justified shrink tolerance", () => {
               attrs,
             },
             maxWidth,
+            { fieldValues: NO_FIELD_VALUES },
           );
 
           expect(measure.lines).toHaveLength(expectedLines);
@@ -1951,6 +2133,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           148,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(1);
@@ -1979,6 +2162,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           100,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -2004,6 +2188,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           100,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(1);
@@ -2037,6 +2222,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           100,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -2061,6 +2247,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           100,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -2088,6 +2275,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           53,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const spacePoorMeasure = measureParagraph(
           {
@@ -2101,6 +2289,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           53,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(spaceRichMeasure.lines).toHaveLength(1);
@@ -2138,6 +2327,7 @@ describe("measureParagraph justified shrink tolerance", () => {
               },
             },
             114,
+            { fieldValues: NO_FIELD_VALUES },
           );
 
           const proseLine = measure.lines[line === "first" ? 0 : 1];
@@ -2176,6 +2366,7 @@ describe("measureParagraph justified shrink tolerance", () => {
               },
             },
             114,
+            { fieldValues: NO_FIELD_VALUES },
           );
 
           expect(measure.lines[0]?.toRun).toBe(1);
@@ -2212,6 +2403,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -2248,6 +2440,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           136.4,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const spacePoorMeasure = measureParagraph(
           {
@@ -2265,6 +2458,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           136.4,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(spaceRichMeasure.lines).toHaveLength(2);
@@ -2298,6 +2492,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           136,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const intermediateTokenMeasure = measureParagraph(
           {
@@ -2315,6 +2510,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           136,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(finalTokenMeasure.lines).toHaveLength(2);
@@ -2357,6 +2553,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           136,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -2394,8 +2591,12 @@ describe("measureParagraph justified shrink tolerance", () => {
           },
         });
 
-        const hanging = measureParagraph(paragraph(true), 136);
-        const contained = measureParagraph(paragraph(false), 136);
+        const hanging = measureParagraph(paragraph(true), 136, {
+          fieldValues: NO_FIELD_VALUES,
+        });
+        const contained = measureParagraph(paragraph(false), 136, {
+          fieldValues: NO_FIELD_VALUES,
+        });
 
         expect(hanging.lines).toHaveLength(2);
         expect(hanging.lines.at(-1)?.width).toBe(103);
@@ -2432,12 +2633,14 @@ describe("measureParagraph justified shrink tolerance", () => {
         });
 
         expect(
-          measureParagraph(paragraph(" "), 100).lines.at(0)
-            ?.hangingPunctuationWidth,
+          measureParagraph(paragraph(" "), 100, {
+            fieldValues: NO_FIELD_VALUES,
+          }).lines.at(0)?.hangingPunctuationWidth,
         ).toBe(1);
         expect(
-          measureParagraph(paragraph(" a"), 100).lines.at(0)
-            ?.hangingPunctuationWidth,
+          measureParagraph(paragraph(" a"), 100, {
+            fieldValues: NO_FIELD_VALUES,
+          }).lines.at(0)?.hangingPunctuationWidth,
         ).toBeUndefined();
       },
       { charWidth: fixedCharWidth(1) },
@@ -2463,6 +2666,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           136,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(3);
@@ -2492,6 +2696,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           136,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -2517,6 +2722,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             attrs,
           },
           300,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const fieldTail = measureParagraph(
           {
@@ -2530,6 +2736,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             attrs,
           },
           300,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const mathTail = measureParagraph(
           {
@@ -2549,6 +2756,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             attrs,
           },
           300,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(singleLine.lines.at(-1)?.justificationPaint).toBeUndefined();
@@ -2580,6 +2788,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           136,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(3);
@@ -2609,6 +2818,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           124.4,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -2631,6 +2841,7 @@ describe("measureParagraph justified shrink tolerance", () => {
           attrs: { alignment: "justify" },
         },
         21.3,
+        { fieldValues: NO_FIELD_VALUES },
       );
     const measureResolvedField = () =>
       measureParagraph(
@@ -2649,7 +2860,11 @@ describe("measureParagraph justified shrink tolerance", () => {
           attrs: { alignment: "justify" },
         },
         21.3,
-        { fieldValues: new Map([[1, opaqueSpaceRichText]]) },
+        {
+          fieldValues: new Map([
+            [1, { type: "fixed", text: opaqueSpaceRichText }],
+          ]),
+        },
       );
 
     withFakeTextMeasure(
@@ -2700,6 +2915,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           118,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(3);
@@ -2729,6 +2945,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           136,
+          { fieldValues: NO_FIELD_VALUES },
         );
         const spacePoorMeasure = measureParagraph(
           {
@@ -2746,6 +2963,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           136,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(spaceRichMeasure.lines).toHaveLength(2);
@@ -2776,6 +2994,7 @@ describe("measureParagraph justified shrink tolerance", () => {
             },
           },
           110,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(3);
@@ -2804,6 +3023,7 @@ describe("measureParagraph document default tab interval", () => {
             attrs: { defaultTabStopTwips: 600 },
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(1);
@@ -2839,6 +3059,7 @@ describe("inline image paragraph measurement", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(measure.lines[0]?.lineHeight).toBe(imageHeight);
@@ -2864,6 +3085,7 @@ describe("inline image paragraph measurement", () => {
         },
         40,
         {
+          fieldValues: NO_FIELD_VALUES,
           floatingZones: [
             {
               leftMargin: 35,
@@ -2904,6 +3126,7 @@ describe("inline image paragraph measurement", () => {
           ],
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       const line = measure.lines.at(0);
@@ -2938,6 +3161,7 @@ describe("inline image paragraph measurement", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     const line = measure.lines.at(0);
@@ -2968,6 +3192,7 @@ describe("inline image paragraph measurement", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(measure.lines[0]).toMatchObject({
@@ -3003,6 +3228,7 @@ describe("inline image paragraph measurement", () => {
           ],
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       const line = measure.lines.at(0);
@@ -3042,6 +3268,7 @@ describe("inline image paragraph measurement", () => {
           ],
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines.length).toBeGreaterThanOrEqual(2);
@@ -3072,6 +3299,7 @@ describe("inline image paragraph measurement", () => {
           ],
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -3102,6 +3330,7 @@ describe("inline image paragraph measurement", () => {
           ],
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       // No spurious leading empty line; the image is the only line.
@@ -3132,6 +3361,7 @@ describe("inline image paragraph measurement", () => {
         ],
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     const line = measure.lines.at(0);
@@ -3162,6 +3392,7 @@ describe("inline image paragraph measurement", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     const line = measure.lines.at(0);
@@ -3192,6 +3423,7 @@ describe("inline image paragraph measurement", () => {
           ],
         },
         150,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       // Two lines: leading text on one, the rotated image alone on the next.
@@ -3215,6 +3447,7 @@ describe("inline image paragraph measurement", () => {
         ],
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     const line = measure.lines.at(0);
@@ -3249,6 +3482,7 @@ describe("math paragraph measurement", () => {
           ],
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
       const stackedMeasure = measureParagraph(
         {
@@ -3271,6 +3505,7 @@ describe("math paragraph measurement", () => {
           ],
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       const inlineLineHeight = inlineMeasure.lines.at(0)?.lineHeight ?? 0;
@@ -3311,6 +3546,7 @@ describe("block image rotation measurement", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     // Rotated bbox of 120x60 at 270deg is 60x120: reserve the 120px
@@ -3343,6 +3579,7 @@ describe("block image rotation measurement", () => {
         },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
     expect(measure.lines[0]?.lineHeight).toBeGreaterThanOrEqual(60 + 12);
@@ -3372,6 +3609,7 @@ describe("block image rotation measurement", () => {
           ],
         },
         600,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -3401,7 +3639,9 @@ describe("paragraph indentation measurement", () => {
         },
       };
 
-      expect(measureParagraph(block, 100).lines).toHaveLength(1);
+      expect(
+        measureParagraph(block, 100, { fieldValues: NO_FIELD_VALUES }).lines,
+      ).toHaveLength(1);
     }, fakeMeasure);
   });
 });
@@ -3427,6 +3667,7 @@ describe("all-caps paragraph measurement", () => {
           runs: [{ kind: "text", text: "iiii", allCaps: true }],
         },
         25,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(2);
@@ -3442,6 +3683,7 @@ describe("all-caps paragraph measurement", () => {
           runs: [{ kind: "text", text: "iiii", horizontalScale: 150 }],
         },
         25,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(2);
@@ -3457,6 +3699,7 @@ describe("all-caps paragraph measurement", () => {
           runs: [{ kind: "text", text: "iiii", smallCaps: true }],
         },
         25,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(2);
@@ -3547,7 +3790,9 @@ describe("CJK line breaking", () => {
           ],
         };
 
-        const measure = measureParagraph(block, 50);
+        const measure = measureParagraph(block, 50, {
+          fieldValues: NO_FIELD_VALUES,
+        });
 
         expect(measure.lines).toHaveLength(2);
         expect(measure.lines[0]?.toRun).toBe(1);
@@ -3574,7 +3819,9 @@ describe("CJK line breaking", () => {
           ],
         };
 
-        const measure = measureParagraph(block, 45);
+        const measure = measureParagraph(block, 45, {
+          fieldValues: NO_FIELD_VALUES,
+        });
 
         expect(measure.lines).toHaveLength(2);
         expect(measure.lines[0]?.toRun).toBe(0);
@@ -3602,10 +3849,16 @@ describe("CJK line breaking", () => {
           },
         });
 
-        expect(measureParagraph(paragraph(false), 20).lines).toHaveLength(2);
+        expect(
+          measureParagraph(paragraph(false), 20, {
+            fieldValues: NO_FIELD_VALUES,
+          }).lines,
+        ).toHaveLength(2);
         for (const hanging of [
-          measureParagraph(paragraph(), 20),
-          measureParagraph(paragraph(true), 20),
+          measureParagraph(paragraph(), 20, { fieldValues: NO_FIELD_VALUES }),
+          measureParagraph(paragraph(true), 20, {
+            fieldValues: NO_FIELD_VALUES,
+          }),
         ]) {
           expect(hanging.lines).toHaveLength(1);
           expect(hanging.lines[0]?.width).toBe(30);
@@ -3629,7 +3882,9 @@ describe("CJK line breaking", () => {
           },
         };
 
-        const measure = measureParagraph(paragraph, 20);
+        const measure = measureParagraph(paragraph, 20, {
+          fieldValues: NO_FIELD_VALUES,
+        });
 
         expect(measure.lines).toHaveLength(2);
         expect(measure.lines[0]?.toChar).toBe(2);
@@ -3654,7 +3909,10 @@ describe("CJK line breaking", () => {
           },
         };
 
-        expect(measureParagraph(paragraph, 20).lines.length).toBeGreaterThan(1);
+        expect(
+          measureParagraph(paragraph, 20, { fieldValues: NO_FIELD_VALUES })
+            .lines.length,
+        ).toBeGreaterThan(1);
       },
       { charWidth: fixedCharWidth(10) },
     );
@@ -3679,7 +3937,10 @@ describe("CJK line breaking", () => {
           },
         };
 
-        expect(measureParagraph(paragraph, 20).lines).toHaveLength(1);
+        expect(
+          measureParagraph(paragraph, 20, { fieldValues: NO_FIELD_VALUES })
+            .lines,
+        ).toHaveLength(1);
       },
       { charWidth: fixedCharWidth(10) },
     );
@@ -3708,7 +3969,9 @@ describe("CJK line breaking", () => {
             },
           };
 
-          const measure = measureParagraph(paragraph, 20);
+          const measure = measureParagraph(paragraph, 20, {
+            fieldValues: NO_FIELD_VALUES,
+          });
 
           expect(measure.lines).toHaveLength(1);
           expect(measure.lines[0]?.width).toBe(40);
@@ -3731,6 +3994,7 @@ describe("tab run line height", () => {
         attrs: { tabs: [{ val: "start", pos: 1440 }], defaultFontSize: 12 },
       },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
     expect(measure.lines).toHaveLength(1);
     return measure.lines[0]?.lineHeight ?? 0;
@@ -3779,6 +4043,7 @@ describe("CJK line height", () => {
     const measure = measureParagraph(
       { kind: "paragraph", id: "cjk-height", pmStart: 0, pmEnd: 1, runs },
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
     return measure.lines[0]?.lineHeight ?? 0;
   };

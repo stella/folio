@@ -1,5 +1,13 @@
 # @stll/folio-fonts
 
+## 0.3.1
+
+### Patch Changes
+
+- [#4644](https://github.com/stella/folio/pull/4644) [`bd1ddff`](https://github.com/stella/folio/commit/bd1ddffe7b80be694ab974fad3952e0fa6d81acd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use bundled Montserrat faces for documents that request them in the editor and PDF export.
+
+- [#4658](https://github.com/stella/folio/pull/4658) [`4281b32`](https://github.com/stella/folio/commit/4281b3287f8d21e0261c479b02c6e86f3d1312a8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use the bundled Montserrat faces for unavailable Verdana text while preserving Verdana line metrics.
+
 ## 0.3.0
 
 ### Minor Changes

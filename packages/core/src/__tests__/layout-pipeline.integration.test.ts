@@ -13,6 +13,7 @@ import { paragraphNumberingReference } from "@stll/docx-core/model";
 
 import { itemAt } from "../../../../test/itemAt";
 import { parseDocumentBody } from "../docx/documentParser";
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import { resolveFieldValues } from "../fields/resolveFieldValues";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import {
@@ -192,27 +193,36 @@ describe("Layout Engine - Page Production", () => {
       }
       const field = paragraph.runs.find((run) => run.kind === "field");
       expect(field?.pmStart).toBeDefined();
+      const measures = [makeParagraphMeasure([makeLine(0, 0, 0, 1, 10, 24)])];
       const layout = layoutDocument(
         blocks,
-        [makeParagraphMeasure([makeLine(0, 0, 0, 1, 10, 24)])],
+        measures,
         makeLayoutOptions({
           finalPageNumbering: getPageNumbering(body.finalSectionProperties),
         }),
       );
-      const resolved = resolveFieldValues(blocks, layout.pages, {
-        totalPages: layout.pages.length,
-        bookmarkPages: new Map(),
-        bookmarkText: new Map(),
-        seqValues: new Map(),
-        sectionPageCounts: new Map([[0, 1]]),
-        now: new Date(0),
+      const resolved = resolveFieldValues({
+        blocks,
+        measures,
+        pages: layout.pages,
+        shared: {
+          totalPages: layout.pages.length,
+          bookmarkPages: new Map(),
+          bookmarkText: new Map(),
+          seqValues: new Map(),
+          sectionPageCounts: new Map([[0, 1]]),
+          clock: DEFAULT_FIELD_CLOCK,
+        },
       });
 
       expect(layout.pages.at(0)).toMatchObject({
         number: 1,
         logicalNumber: 13,
       });
-      expect(resolved.values.get(field?.pmStart ?? -1)).toBe("13");
+      expect(resolved.values.get(field?.pmStart ?? -1)).toEqual({
+        type: "fixed",
+        text: "13",
+      });
     });
 
     test("starts logical numbering from the initial section policy", () => {

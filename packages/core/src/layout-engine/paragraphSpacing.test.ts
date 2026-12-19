@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { expectParagraphFlowBlock } from "../../../../test/paragraphBlock";
 import { withFakeTextMeasure } from "./measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "./measure/measureBlocks";
+import { NO_FIELD_VALUES } from "./measure/measureParagraph";
 import {
   collapseParagraphSpacing,
   resolveBodyTableLeadingSpacing,
@@ -350,7 +351,7 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
           throw new Error("Expected lead paragraph and table");
         }
         const cellStart = resolvedTable.rows.at(0)?.cells.at(0)?.blocks.at(0);
-        const measure = measureBlocks(blocks, 220).at(1);
+        const measure = measureBlocks(blocks, 220, NO_FIELD_VALUES).at(1);
         if (cellStart?.kind !== "paragraph" || measure?.kind !== "table") {
           throw new Error("Expected a measured table with a cell paragraph");
         }
@@ -447,7 +448,7 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
             { id: "outer-row", cells: [{ id: "outer-cell", blocks: [inner] }] },
           ],
         };
-        const measure = measureBlocks([outer], 220).at(0);
+        const measure = measureBlocks([outer], 220, NO_FIELD_VALUES).at(0);
         if (measure?.kind !== "table") {
           throw new Error("Expected a measured table");
         }

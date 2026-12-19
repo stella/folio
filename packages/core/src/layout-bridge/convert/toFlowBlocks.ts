@@ -8,7 +8,9 @@
 import type { Node as PMNode } from "prosemirror-model";
 
 import { resolveDocumentGridLinePitch } from "../../docx/documentGrid";
+import { isPositionedHeaderFooterTextBoxBlock } from "../../layout-engine/measure/headerFooterPlacement";
 import { noteTableOrigin } from "../../layout-engine/measure/tableMeasureMemo";
+import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import type {
   ColumnBreakBlock,
   FlowBlock,
@@ -38,6 +40,7 @@ import {
 import { resolveNumberedRefFields } from "../../prosemirror/numberedRefFields";
 import { paragraphHoldsOnlySectionMark } from "../../prosemirror/sectionCarrier";
 import { expectTextBoxAnchorAttrs } from "../../prosemirror/textBoxAnchorAttrs";
+import { textBoxHostParagraph } from "../../prosemirror/textBoxHostParagraph";
 import { assertValidProseMirrorDocument } from "../../prosemirror/validation";
 import { createStyleEngine } from "../../style-engine";
 import { getColumns } from "../sectionColumns";
@@ -67,8 +70,12 @@ import {
   type ParagraphBreakProjection,
   splitParagraphAtBreaks,
 } from "./pageBreakSplitting";
-import type { ParagraphListMarker } from "./paragraphAttrs";
 import {
+  type ParagraphListMarker,
+  sectionMarkSpaceAfter,
+} from "./paragraphAttrs";
+import {
+  convertParagraph,
   convertParagraphWithListMarker,
   drawsParagraphBorder,
   paragraphListMarker,
@@ -81,6 +88,7 @@ import {
   coalesceTrailingPageBreakBeforeContinuousSection,
   getLastMapKey,
   readFinalSectionStart,
+  type SectionMark,
 } from "./sectionBoundaries";
 import { convertTable, convertTextBoxNode } from "./tableConversion";
 import {
@@ -257,8 +265,7 @@ export function toFlowBlocks(
 
   /** Blocks emitted before the current section's first block. */
   let sectionStartBlockCount = 0;
-  /** Section breaks whose empty w:sectPr paragraph projected no block. */
-  const sectionBreaksWithoutMarker = new Set<SectionBreakBlock["id"]>();
+  const sectionMarks = new Map<SectionBreakBlock["id"], SectionMark>();
   /**
    * The page break a text box anchored in an earlier part of its paragraph
    * must be laid out before, keyed by `_docxAnchorId`.
@@ -314,9 +321,38 @@ export function toFlowBlocks(
     });
   };
 
+  // Only the first lifted box carries the host. Its siblings share the
+  // same line and paragraph-relative origin, regardless of box height.
+  const hostByGroup =
+    options.storyKind === "headerFooter"
+      ? new Map<string, ParagraphBlock["id"]>()
+      : undefined;
   const pushTextBox = (node: PMNode, pos: number): void => {
     const textBox = convertTextBoxNode(node, pos, opts);
-    const anchorId = expectTextBoxAttrs(node)._docxAnchorId;
+    const {
+      _docxAnchorId: anchorId,
+      _docxGroupId: group,
+      _docxPlacement: placement,
+    } = expectTextBoxAttrs(node);
+    if (
+      hostByGroup &&
+      placement === "standalone" &&
+      isPositionedHeaderFooterTextBoxBlock(textBox)
+    ) {
+      const host = textBoxHostParagraph(node);
+      if (host) {
+        const line = convertParagraph(host, pos, opts);
+        // This line exists only in layout. The box owns the editor range.
+        delete line.pmStart;
+        delete line.pmEnd;
+        trackedPush(line);
+        if (group !== undefined) hostByGroup.set(group, line.id);
+        recordTextBoxAnchorBlockId(textBox, line.id);
+      } else if (group !== undefined) {
+        const id = hostByGroup.get(group);
+        if (id !== undefined) recordTextBoxAnchorBlockId(textBox, id);
+      }
+    }
     const pageBreak =
       anchorId === undefined
         ? undefined
@@ -679,9 +715,13 @@ export function toFlowBlocks(
 
           trackedPush(sectionBreak);
           sectionStartBlockCount = blocks.length;
-          if (markerDropped) {
-            sectionBreaksWithoutMarker.add(sectionBreak.id);
-          }
+          sectionMarks.set(sectionBreak.id, {
+            projection: markerDropped ? "omitted" : "visible",
+            after: sectionMarkSpaceAfter(
+              pmAttrs,
+              options.doNotUseHTMLParagraphAutoSpacing === true,
+            ),
+          });
         }
         break;
       }
@@ -962,7 +1002,9 @@ export function toFlowBlocks(
       trailingEndnoteIds.has(noteId),
     );
   if (!endsInEndnoteArea) {
-    suppressFinalEmptyParagraphAfterTable(blocks);
+    if (options.storyKind !== "headerFooter") {
+      suppressFinalEmptyParagraphAfterTable(blocks);
+    }
     suppressFinalParagraphInRepeatedEmptySuffix(blocks);
   }
   const mergedBlocks = mergeRunInParagraphs(blocks);
@@ -975,11 +1017,12 @@ export function toFlowBlocks(
   const boundaryBlocks = applySectionStartsToBoundaries(
     griddedBlocks,
     readFinalSectionStart(doc),
+    sectionMarks,
   );
   const reconciledBlocks = coalesceTrailingPageBreakBeforeContinuousSection(
     boundaryBlocks,
     options.splitPageBreakAndParagraphMark === true,
-    sectionBreaksWithoutMarker,
+    sectionMarks,
   );
   const result = groupParagraphFrames(reconciledBlocks);
   if (recording && freezesKeptBlocks()) {

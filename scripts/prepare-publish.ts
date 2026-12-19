@@ -177,6 +177,9 @@ if (pkg.bin !== undefined) {
   pkg.bin = distBin;
 }
 
+// Publish runs the build before this rewrite. A second build during pack
+// would read the distribution targets in place of its source entry points.
+if (pkg.scripts?.prepack === "bun run build") delete pkg.scripts.prepack;
 pkg.exports = distExports;
 pkg.main = root.import;
 pkg.types = root.types;
@@ -188,6 +191,21 @@ pkg.types = root.types;
 pkg.files = [
   "dist",
   "src",
+  // Exclude source assets only when private imports redirect them to dist.
+  ...(Object.keys(pkg.publishConfig?.imports ?? {}).some((key) =>
+    key.startsWith("#generated/"),
+  )
+    ? ["!src/generated/**"]
+    : []),
+  // AOT imports generated TypeScript. Both readers load translations from
+  // the exported assets, so the generator inputs and tooling stay in git.
+  ...(distExports["./i18n/*.json"] === "./assets/i18n/*.json"
+    ? [
+        "!src/i18n/messages/*.json",
+        "!src/i18n/*.json",
+        "!src/i18n/GLOSSARY-NOTES.md",
+      ]
+    : []),
   "!src/**/*.test.*",
   "!src/**/*.spec.*",
   "!src/**/__tests__/**",

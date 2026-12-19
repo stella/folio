@@ -555,7 +555,7 @@ test(
             for (const [i, left] of flowParagraphs.entries())
               for (const [j, right] of flowParagraphs.entries())
                 expect(
-                  continuesNumberedSequence(left, right),
+                  continuesNumberedSequence(left, right, "level"),
                   `layout list sequence for paragraphs ${i} and ${j}`,
                 ).toBe(
                   ownerLists[i] !== undefined &&

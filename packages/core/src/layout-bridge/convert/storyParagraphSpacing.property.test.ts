@@ -11,6 +11,7 @@ import { footnoteBreakOffsets } from "../../layout-engine/footnoteContinuation";
 import { installFixedWidthProvider } from "../../layout-engine/measure/__tests__/fixedWidthProvider";
 import { headerFooterSpaceBefore } from "../../layout-engine/measure/headerFooterPlacement";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { noteSpaceBefore } from "../../layout-engine/measure/storyParagraphSpacing";
 import {
   type Measure,
@@ -113,14 +114,22 @@ const storyMeasures = {
       { type: "header", hdrFtrType: "default", content },
       CONTENT_WIDTH,
       { ...metrics, section: "header" },
-      { measureBlocks, styles },
+      {
+        measureBlocks: (blocks, width) =>
+          measureBlocks(blocks, width, NO_FIELD_VALUES),
+        styles,
+      },
     ),
   footer: (content: Paragraph[]) =>
     convertHeaderFooterToContent(
       { type: "footer", hdrFtrType: "default", content },
       CONTENT_WIDTH,
       { ...metrics, section: "footer" },
-      { measureBlocks, styles },
+      {
+        measureBlocks: (blocks, width) =>
+          measureBlocks(blocks, width, NO_FIELD_VALUES),
+        styles,
+      },
     ),
 };
 
@@ -200,7 +209,7 @@ describe("paragraphs stacked in a header, a footer, a footnote or a note separat
             {
               styles,
               measureBlocks: (blocks, width) => {
-                const measures = measureBlocks(blocks, width);
+                const measures = measureBlocks(blocks, width, NO_FIELD_VALUES);
                 lines = lineHeights(measures);
                 firstLine = lineHeights(measures.slice(0, 1));
                 return measures;
@@ -242,7 +251,11 @@ describe("paragraphs stacked in a header, a footer, a footnote or a note separat
             ],
             [{ footnoteId: 1 }],
             CONTENT_WIDTH,
-            { styles, measureBlocks },
+            {
+              styles,
+              measureBlocks: (blocks, width) =>
+                measureBlocks(blocks, width, NO_FIELD_VALUES),
+            },
           ).get(1);
           const measures = note?.measures ?? [];
           expect(measures).toHaveLength(paragraphs.length);
@@ -344,7 +357,7 @@ describe("paragraphs stacked in a header, a footer, a footnote or a note separat
       {
         styles,
         measureBlocks: (blocks, width) =>
-          measureBlocks(blocks, width).map((measure) =>
+          measureBlocks(blocks, width, NO_FIELD_VALUES).map((measure) =>
             measure.kind === "paragraph"
               ? {
                   kind: "paragraph",

@@ -3,11 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const RULE_ID = "folio-find-navigation(navigation-owner)";
@@ -86,22 +83,7 @@ const lintFixture = (source: string): string[] => {
   try {
     const fixture = path.join(directory, "fixture.ts");
     writeFileSync(fixture, source);
-    const result = expectExited(
-      runChild(
-        [
-          "bun",
-          "--bun",
-          "oxlint",
-          "-c",
-          "oxlint.fixtures.config.ts",
-          "--no-ignore",
-          "--format",
-          "json",
-          fixture,
-        ],
-        { cwd: REPO_ROOT },
-      ),
-    );
+    const result = runLintFixtures(fixture);
     const { diagnostics } = z
       .object({ diagnostics: z.array(z.object({ code: z.string() })) })
       .parse(JSON.parse(result.stdout));
