@@ -6198,7 +6198,10 @@ const compileGeneralIntent = (
         to.offset === paragraphLength(paragraph) &&
         paragraphLength(paragraph) > 0 &&
         text.length > 0 &&
-        gapBeforeAll(from).zeroWidthBefore > 0 &&
+        // Rewriting the paragraph keeps every range boundary in it.
+        (intent.retireCommentIds ?? []).length === 0 &&
+        gapOf(paragraph.content, from, ZERO_WIDTH_DEFAULTS.AFTER_ALL)
+          .zeroWidthBefore > 0 &&
         replacementPreservesOutsideContent({ paragraph, from, to }) &&
         openSplitCommentIds(paragraph).size === 0 &&
         !(document.package.document.comments ?? []).some(
@@ -6450,7 +6453,7 @@ const compileGeneralIntent = (
     case "splitParagraph": {
       const enclosing = inlineControlsAroundNodes(
         document,
-        intent.to ?? intent.at,
+        splitPointOf(document, intent.at, intent.to),
       );
       const blocked = enclosing.findLast(
         (control) =>
@@ -7017,6 +7020,25 @@ type Continuation = {
 };
 
 /**
+ * Where a paragraph break over `at..to` goes once the range's content is
+ * gone: at the caret an empty range stands at, else before the zero-width
+ * leaves at the end's offset, as the deletion leaves its end.
+ */
+const splitPointOf = (
+  document: Document,
+  at: TextPosition,
+  to: TextPosition | undefined,
+): TextPosition => {
+  if (to === undefined) return at;
+  const paragraph = paragraphAt(document, to);
+  const caret =
+    paragraph === undefined || idKey(at.blockId) !== idKey(to.blockId)
+      ? undefined
+      : caretGapOf(paragraph.content, at, to);
+  return { ...to, ...(caret ?? gapBeforeAll(to)) };
+};
+
+/**
  * Every inline content control a position stands inside, outermost first, with
  * its content on both sides. Empty at a control's edge or outside every
  * control.
@@ -7066,8 +7088,12 @@ const coversWholeInlinePrompt = (
   const first = contentSpans.at(0);
   const last = contentSpans.at(-1);
   if (first === undefined || last === undefined) return true;
-  const startGap: Gap = gapBeforeAll(from);
-  const endGap: Gap = gapBeforeAll(to);
+  const startGap = gapOf(
+    paragraph.content,
+    from,
+    ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+  );
+  const endGap = gapBeforeAll(to);
   return (
     compareGaps(startGap, first.before) <= 0 &&
     compareGaps(endGap, last.after) >= 0
