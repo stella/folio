@@ -175,7 +175,7 @@ export const longestIncreasingFolioContentPairs = (
     coordinates.map((coordinate, index) => [coordinate, index + 1] as const),
   );
   const treeIndexes = new Int32Array(coordinates.length + 1).fill(-1);
-  const lengths = new Int32Array(pairs.length).fill(1);
+  const lengths = new Int32Array(pairs.length);
   const predecessors = new Int32Array(pairs.length).fill(-1);
   const priorities = new Int32Array(pairs.length);
 
@@ -896,10 +896,10 @@ type PairByNestedUniqueExactTextOptions<
  * charged to the structural allowance; a refused pass leaves its sub-gap to
  * the similarity pairing.
  */
-const pairByNestedUniqueExactText = <Block extends FolioContentBlockIdentity>({
-  workSession,
-  ...gap
-}: PairByNestedUniqueExactTextOptions<Block>): FolioContentBlockPair[] => {
+const pairByNestedUniqueExactText = <Block extends FolioContentBlockIdentity>(
+  gap: PairByNestedUniqueExactTextOptions<Block>,
+): FolioContentBlockPair[] => {
+  const { workSession } = gap;
   const anchors: FolioContentBlockPair[] = [];
   const pending = [gap];
   for (
@@ -911,7 +911,7 @@ const pairByNestedUniqueExactText = <Block extends FolioContentBlockIdentity>({
     if (found.length === 0) {
       continue;
     }
-    anchors.push(...found);
+    for (const pair of found) anchors.push(pair);
     let baseFrom = current.baseFrom;
     let revisedFrom = current.revisedFrom;
     for (const anchor of [
@@ -927,11 +927,14 @@ const pairByNestedUniqueExactText = <Block extends FolioContentBlockIdentity>({
       ) {
         workSession.remainingStructuralTokenLookups -= size;
         pending.push({
-          ...current,
+          base: gap.base,
+          revised: gap.revised,
           baseFrom,
           baseTo: anchor.baseIndex,
           revisedFrom,
           revisedTo: anchor.revisedIndex,
+          canPair: gap.canPair,
+          workSession,
         });
       }
       baseFrom = anchor.baseIndex + 1;
@@ -970,9 +973,16 @@ const pairsInAnchorGaps = ({
     ...anchors,
     { baseIndex: baseLength, revisedIndex: revisedLength },
   ]) {
-    pairs.push(
-      ...pairGap(baseFrom, anchor.baseIndex, revisedFrom, anchor.revisedIndex),
-    );
+    if (baseFrom < anchor.baseIndex && revisedFrom < anchor.revisedIndex) {
+      for (const pair of pairGap(
+        baseFrom,
+        anchor.baseIndex,
+        revisedFrom,
+        anchor.revisedIndex,
+      )) {
+        pairs.push(pair);
+      }
+    }
     baseFrom = anchor.baseIndex + 1;
     revisedFrom = anchor.revisedIndex + 1;
   }
@@ -1428,6 +1438,12 @@ const alignFolioContentBlocksInScope = <
     revisedFrom: number,
     revisedTo: number,
   ): void => {
+    // No pair can cross an empty side. Emit insertions or deletions without
+    // slicing the gap, tokenizing its blocks or allocating a score matrix.
+    if (baseFrom === baseTo || revisedFrom === revisedTo) {
+      emitPositionalGap(baseFrom, baseTo, revisedFrom, revisedTo);
+      return;
+    }
     const pairing = pairGapBySimilarity({
       base: prepared.base.slice(baseFrom, baseTo),
       revised: prepared.revised.slice(revisedFrom, revisedTo),
