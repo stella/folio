@@ -114,7 +114,9 @@ describe("an editor's own open compares its saves against the parsed body itself
       const [name] = FIXTURES;
       if (name === undefined) throw new Error("the corpus has no fixture");
       // Normalize first so the reader has no reason to rewrite the archive.
-      const expected = (await prepareCanonicalDocxInput(read(name))).unwrap();
+      const expected = new Uint8Array(
+        (await prepareCanonicalDocxInput(read(name))).unwrap(),
+      );
       const offset = kind === "offset" ? 1 : 0;
       const bytes = new Uint8Array(expected.length + offset).subarray(offset);
       bytes.set(expected);
