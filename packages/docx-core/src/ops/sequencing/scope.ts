@@ -27,11 +27,9 @@ import {
   type ExclusivePart,
   sequencedEffectType,
   type SequencedOpEffect,
-  TABLE_EXCLUSIVE_OP_TYPES,
 } from "./envelope";
-import { heldRevisionIds } from "./heldRevisions";
+import { PAIR_RULES, type PairRules } from "./pairRules";
 import { isInlineInsertion } from "./points";
-import { transformRestorePair } from "./restoreTransform";
 
 type PartAccess = {
   part: ExclusivePart;
@@ -53,8 +51,8 @@ type OpFootprint = {
  * Whether the operation changes the structure of the table holding its
  * paragraph: rows, columns, cells, grid or the table's own properties.
  */
-export const restructuresTable = (op: DocumentOp): boolean =>
-  Object.hasOwn(TABLE_EXCLUSIVE_OP_TYPES, op.type) ||
+export const restructuresTable = (op: DocumentOp, rules: PairRules): boolean =>
+  rules.isTableExclusive(op) ||
   (op.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS &&
     sequencedEffectType(op) === TOUCHED_BLOCKS_EFFECT);
 
@@ -161,11 +159,14 @@ const pastedCommentParts = (op: InsertContentOp): PartAccess[] => {
  * concurrent decision of one of them would resolve a change in one order
  * that the other order has already resolved: the operation writes them.
  */
-const heldRevisions = (content: unknown): PartAccess[] =>
+const heldRevisions = (
+  content: unknown,
+  { heldRevisionIds }: PairRules,
+): PartAccess[] =>
   heldRevisionIds(content).map((id) => write(EXCLUSIVE_PARTS.REVISIONS, id));
 
 /** The footprint of every operation kind. */
-const footprintOf = (op: DocumentOp): OpFootprint => {
+const footprintOf = (op: DocumentOp, rules: PairRules): OpFootprint => {
   const facts = payloadFacts(op);
   const numbering = facts.numIds.map((id) =>
     read(EXCLUSIVE_PARTS.NUMBERING, `num:${String(id)}`),
@@ -213,7 +214,7 @@ const footprintOf = (op: DocumentOp): OpFootprint => {
         ),
       );
     case DOCUMENT_OP_TYPES.INSERT_BLOCKS:
-      return restructuresTable(op)
+      return restructuresTable(op, rules)
         ? scoped([op.at.blockId])
         : positional([op.at.blockId]);
     // Decisions address revisions by id: no offset of theirs moves.
@@ -245,19 +246,19 @@ const footprintOf = (op: DocumentOp): OpFootprint => {
           ...sections(
             op.sectionBoundaries !== undefined || op.sectionView !== undefined,
           ),
-          ...heldRevisions(op.blocks),
+          ...heldRevisions(op.blocks, rules),
         ],
       );
     case DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW:
-      return scoped([op.blockId], heldRevisions(op.review));
+      return scoped([op.blockId], heldRevisions(op.review, rules));
     // A control's properties belong to the paragraphs it holds or sits in.
     case DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL:
       return scoped(op.blockIds);
     case DOCUMENT_OP_TYPES.REPLACE_INLINE:
-      return scoped([op.blockId], heldRevisions(op.content));
+      return scoped([op.blockId], heldRevisions(op.content, rules));
     case DOCUMENT_OP_TYPES.SET_CUSTOM_XML_MARKUP:
     case DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS:
-      return scoped([op.blockId], heldRevisions(op.blocks));
+      return scoped([op.blockId], heldRevisions(op.blocks, rules));
     case DOCUMENT_OP_TYPES.DELETE_TABLE:
     case DOCUMENT_OP_TYPES.INSERT_ROW:
     case DOCUMENT_OP_TYPES.DELETE_ROW:
@@ -458,7 +459,7 @@ const footprintOf = (op: DocumentOp): OpFootprint => {
 
 /** Whether the operation is sequenced with a block footprint, not a position transform. */
 export const isBlockScoped = (op: DocumentOp): boolean =>
-  !footprintOf(op).positional;
+  !footprintOf(op, PAIR_RULES).positional;
 
 const partsConflict = (
   left: readonly PartAccess[],
@@ -480,6 +481,7 @@ type ScopedPair = {
   over: DocumentOp;
   effect: SequencedOpEffect | undefined;
   order: "before" | "after";
+  rules: PairRules;
 };
 
 export const TOUCHED_BLOCKS_EFFECT = "touchedBlocks";
@@ -499,12 +501,13 @@ export const transformByFootprint = ({
   over,
   effect,
   order,
+  rules,
 }: ScopedPair): Result<readonly DocumentOp[], BatchRejection> | undefined => {
   // Two comment operations decide by the comments they use and their anchors.
   if (isCommentOp(op) && isCommentOp(over))
     return transformCommentPair({ op, over, effect, order });
-  const mine = footprintOf(op);
-  const theirs = footprintOf(over);
+  const mine = footprintOf(op, rules);
+  const theirs = footprintOf(over, rules);
   const refuse = (
     reason: BatchRejectionReason,
     message: string,
@@ -531,7 +534,7 @@ export const transformByFootprint = ({
   const changed = keys([...theirs.blocks, ...(touched?.blockIds ?? [])]);
   const addressed = mine.blocks.map(idKey);
   if (
-    restructuresTable(op) &&
+    restructuresTable(op, rules) &&
     addressed.some((id) => keys(touched?.tableBlockIds ?? []).has(id))
   )
     return refuse(
@@ -539,8 +542,8 @@ export const transformByFootprint = ({
       "A concurrent operation restructured the same table.",
     );
   if (
-    ((touchesUnnamedBlocks(op) && restructuresTable(over)) ||
-      (restructuresTable(op) && touchesUnnamedBlocks(over))) &&
+    ((touchesUnnamedBlocks(op) && restructuresTable(over, rules)) ||
+      (restructuresTable(op, rules) && touchesUnnamedBlocks(over))) &&
     (touched === undefined || changed.size > 0)
   )
     return refuse(
@@ -549,7 +552,7 @@ export const transformByFootprint = ({
     );
   if (addressed.some((id) => changed.has(id))) {
     // A restoration passes an edit of its paragraph outside what it changes.
-    const restored = transformRestorePair(op, over);
+    const restored = rules.transformRestorePair(op, over);
     if (restored !== undefined) return restored;
     return refuse(
       BATCH_REJECTION_REASONS.BLOCK_CONFLICT,
@@ -677,7 +680,8 @@ export const blockScopedEffect = (
       blockIds,
       comments: changedComments(before, after),
     };
-  if (!restructuresTable(op)) return { type: TOUCHED_BLOCKS_EFFECT, blockIds };
+  if (!restructuresTable(op, PAIR_RULES))
+    return { type: TOUCHED_BLOCKS_EFFECT, blockIds };
   const table = [
     ...new Set([
       ...tableParagraphIds(before, op),

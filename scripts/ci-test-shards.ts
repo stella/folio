@@ -239,6 +239,19 @@ const resolveSpecifier = (
     );
     return absolute ? normalize(path.relative(repoRoot, absolute)) : undefined;
   }
+  return resolveWorkspaceTarget({ specifier, importer, repoRoot });
+};
+
+/** Resolve package imports in the referring file's package scope, as Bun does. */
+export const resolveWorkspaceTarget = ({
+  specifier,
+  importer,
+  repoRoot,
+}: {
+  specifier: string;
+  importer: string;
+  repoRoot: string;
+}) => {
   if (specifier.startsWith("node:")) return null;
   const resolved = Bun.resolveSync(
     specifier,

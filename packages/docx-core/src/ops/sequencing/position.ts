@@ -12,7 +12,7 @@ import {
 } from "./commentTransform";
 import type { SequencedBatch } from "./envelope";
 import { isInlineInsertion, mapPoint } from "./points";
-import { operationStory, operationTargets } from "./transform";
+import { operationStory, operationTargets } from "./rebase";
 
 /**
  * A position among zero-width children (a note's own mark, a bookmark) at an

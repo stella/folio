@@ -1,0 +1,19 @@
+{
+  "packages/core/src/ai-edits/headlessCanonicalListRendering.property.test.ts": 2,
+  "packages/core/src/ai-edits/headlessCanonicalParagraphProperties.property.test.ts": 2,
+  "packages/core/src/ai-edits/headlessDirectJoinSurvivor.property.test.ts": 2,
+  "packages/core/src/ai-edits/headlessLoneBookmarks.test.ts": 2,
+  "packages/core/src/ai-edits/headlessReplaceAroundNoteReferences.test.ts": 2,
+  "packages/core/src/ai-edits/undefinedReferences.test.ts": 2,
+  "packages/core/src/controller/canonicalTabRoom.property.test.ts": 2,
+  "packages/core/src/controller/layoutPipeline.test.ts": 2,
+  "packages/core/src/docx/mainDocumentPart.test.ts": 2,
+  "packages/core/src/docx/xmlStructureLimits.test.ts": 1,
+  "packages/docx-core/src/ops/__tests__/blockDeletionAcceptance.property.test.ts": 4,
+  "packages/docx-core/src/ops/__tests__/pendingPropertyChangeDirectEdit.test.ts": 2,
+  "packages/docx-core/src/ops/__tests__/review.property.test.ts": 8,
+  "packages/docx-core/src/ops/__tests__/review.test.ts": 2,
+  "packages/react/src/paged-editor/embeddedFonts.test.ts": 1,
+  "packages/vue/src/utils/embeddedFonts.test.ts": 1,
+  "plugins/vscode/src/extension.test.ts": 1
+}

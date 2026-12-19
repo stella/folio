@@ -2223,12 +2223,6 @@
   "packages/docx-core/src/ops/sequencing/trackedTransform.ts": {
     "typescript(no-unnecessary-condition) 23f22988fcb940aa": 1
   },
-  "packages/docx-core/src/ops/sequencing/transform.ts": {
-    "typescript(no-unnecessary-condition) 3ca9862515244642": 1,
-    "typescript(no-unnecessary-condition) 902020aceef923b7": 1,
-    "typescript(no-unnecessary-condition) 93ceaa9708deec96": 1,
-    "typescript(no-unnecessary-condition) cd447e86bf959b80": 1
-  },
   "packages/docx-core/src/ops/stories.ts": {
     "typescript(no-unnecessary-condition) 788aee83b4396653": 1
   },
