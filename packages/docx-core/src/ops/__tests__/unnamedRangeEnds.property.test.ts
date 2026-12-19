@@ -196,7 +196,7 @@ for (const mode of ["direct", "suggesting"] as const)
       { type: "commentRangeStart", id: 1 },
       run("abc"),
       { type: "commentRangeEnd", id: 1 },
-      { type: "run", content: [{ type: "commentReference", id: 1 }] },
+      { type: "commentReference", id: 1 },
       run("z"),
     ]);
     const replace = (from: TextPosition): EditorIntent => ({
