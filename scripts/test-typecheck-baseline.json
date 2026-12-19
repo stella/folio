@@ -30,10 +30,6 @@
   "packages/agents/src/reader-consistency.test.ts": {
     "TS2379": 1
   },
-  "packages/agents/tsdown.config.ts": {
-    "TS2769": 2,
-    "TS5097": 1
-  },
   "packages/cli/src/execute-write.test.ts": {
     "TS2769": 1
   },

@@ -939,7 +939,7 @@ const tsconfigs: Record<string, { module: string; moduleResolution: string }> =
 // `bundler` (what Vite/Nuxt consumers use) but not under node16/nodenext ESM,
 // which requires explicit `.js` specifiers. Vue/Nuxt consumers use bundler
 // resolution, so check that here; node16-clean declarations are a pre-existing
-// vue build gap tracked separately. core/react/agents (tsdown) stay checked in both.
+// vue build gap tracked separately. core/react/agents stay checked in both.
 const typeCheckModes =
   target === "vue"
     ? Object.entries(tsconfigs).filter(([mode]) => mode === "bundler")

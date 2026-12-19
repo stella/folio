@@ -212,6 +212,7 @@ describe("manifest-derived published API scope", () => {
       "modules/private/package.json",
       "scripts/api-surface-budget.json",
       "scripts/build-esm.ts",
+      "scripts/lib/stable-relative-import-order.ts",
       "scripts/lib/oxc-ast.ts",
       "scripts/api-surface-budget.ts",
       "scripts/api-reports.ts",
@@ -321,6 +322,7 @@ describe("manifest-derived packed dependency scope", () => {
       "bunfig.toml",
       "packages/editor-web/scripts/check-eager-bundle.ts",
       "scripts/build-esm.ts",
+      "scripts/lib/stable-relative-import-order.ts",
       "scripts/lib/oxc-ast.ts",
     ])
       expect(
