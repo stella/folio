@@ -1111,19 +1111,29 @@ describe("both painters place a text box floating in a cell at its offsets from 
   });
 });
 
+type PainterContentClipOptions = {
+  /** The painted element to search, `cell` or one holding it. */
+  readonly element: FakeElement;
+  readonly cell: FakeElement;
+  /** Where `element`'s parent sits on the page. */
+  readonly origin?: Point;
+};
+
 /** Where the page painter's `clip-path` lets `cell`'s upright content show, on the page. */
-const painterContentClipOf = (
-  element: FakeElement,
-  cell: FakeElement,
-  origin: Point = { x: 0, y: 0 },
-): Rect | undefined => {
+const painterContentClipOf = ({
+  element,
+  cell,
+  origin = { x: 0, y: 0 },
+}: PainterContentClipOptions): Rect | undefined => {
   const at = {
     x: origin.x + absoluteOffset(element).x,
     y: origin.y + absoluteOffset(element).y,
   };
   if (element !== cell) {
     return element.children
-      .map((child) => painterContentClipOf(child, cell, at))
+      .map((child) =>
+        painterContentClipOf({ element: child, cell, origin: at }),
+      )
       .find((clip) => clip !== undefined);
   }
   const content = cell.children.find(
@@ -1209,7 +1219,7 @@ describe("both painters clip a line running past a cell's side", () => {
     const { list, pages } = await paint(body);
     const page = pages.at(0);
     const cell = page && markedCellOf(page);
-    const clip = page && cell && painterContentClipOf(page, cell);
+    const clip = page && cell && painterContentClipOf({ element: page, cell });
     const start = list.pages
       .flatMap((displayPage) => glyphRunsOf(displayPage.primitives))
       .find((run) => run.text.includes(OPEN_MARK));
