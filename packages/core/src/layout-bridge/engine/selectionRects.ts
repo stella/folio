@@ -30,6 +30,10 @@ import {
   getTableCellFloatingImages,
 } from "../../layout-engine/measure/tableCellFloating";
 import {
+  createTableCellFlowState,
+  placeTableCellBlock,
+} from "../../layout-engine/measure/tableCellFlow";
+import {
   buildTableCellGrid,
   buildTableCellPlacements,
   getTableCellBorderInsets,
@@ -121,19 +125,6 @@ function runToFontStyle(run: TextRun | TabRun): FontStyle {
 
 function getCellContentOffsetX(cell: TableCell): number {
   return resolveTableCellPadding(cell).left;
-}
-
-function getMeasuredBlockHeight(measure: Measure | undefined): number {
-  if (!measure) {
-    return 0;
-  }
-  if ("totalHeight" in measure) {
-    return measure.totalHeight;
-  }
-  if ("height" in measure) {
-    return measure.height;
-  }
-  return 0;
 }
 
 /** Clamp a projected PM position to the run's own end position. */
@@ -633,23 +624,29 @@ export function selectionToRects(
               continue;
             }
 
-            // Check each paragraph in the cell
-            let blockY = 0;
+            // Stack the cell's blocks as every other reader does, so spacing
+            // the cell flow collapses moves no selection line.
+            const flowState = createTableCellFlowState();
             for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
               const cellBlock = cell.blocks[blockIdx];
               const cellBlockMeasure = cellMeasure.blocks[blockIdx];
-
-              if (!cellBlock || cellBlock.kind !== "paragraph") {
-                blockY += getMeasuredBlockHeight(cellBlockMeasure);
+              if (!cellBlock || !cellBlockMeasure) {
                 continue;
               }
-              if (!cellBlockMeasure || cellBlockMeasure.kind !== "paragraph") {
-                blockY += getMeasuredBlockHeight(cellBlockMeasure);
+              const blockY = placeTableCellBlock(
+                flowState,
+                cellBlock,
+                cellBlockMeasure,
+              ).contentTop;
+              if (
+                cellBlock.kind !== "paragraph" ||
+                cellBlockMeasure.kind !== "paragraph"
+              ) {
                 continue;
               }
 
-              const paragraphBlock = cellBlock as ParagraphBlock;
-              let paragraphMeasure = cellBlockMeasure as ParagraphMeasure;
+              const paragraphBlock = cellBlock;
+              let paragraphMeasure = cellBlockMeasure;
               if (floatingZones.length > 0) {
                 paragraphMeasure = measureParagraph(
                   paragraphBlock,
@@ -762,8 +759,6 @@ export function selectionToRects(
                   pageIndex,
                 });
               }
-
-              blockY += paragraphMeasure.totalHeight;
             }
           }
 
