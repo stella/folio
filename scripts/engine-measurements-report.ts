@@ -163,12 +163,18 @@ const ratio = (
     ? "n/a"
     : `${(numerator / denominator).toFixed(2)}x`;
 
-const table = (header: readonly string[], body: readonly string[][]) =>
-  [
+const table = (header: readonly string[], body: readonly string[][]) => {
+  if (body.some((row) => row.length !== header.length)) {
+    throw new TypeError(
+      `Measurement row does not match columns ${header.join(", ")}`,
+    );
+  }
+  return [
     `| ${header.join(" | ")} |`,
     `|${header.map((_, index) => (index === 0 ? "---" : "---:")).join("|")}|`,
     ...body.map((row) => `| ${row.join(" | ")} |`),
   ].join("\n");
+};
 
 const first = measurements[0];
 const lines = [
@@ -287,7 +293,15 @@ if (termRows.length > 0)
     "## Canonical typing with term highlighting off and on (react host)",
     "",
     table(
-      ["Document", "Off median", "Off p95", "On median", "On p95", "Note"],
+      [
+        "Document",
+        "Off median",
+        "Off p95",
+        "On median",
+        "On p95",
+        "Ratio on / off median",
+        "Note",
+      ],
       termRows.map(({ document, off, on }) => [
         document.label,
         ms(off.medianMs),
