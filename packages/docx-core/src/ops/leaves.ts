@@ -27,12 +27,14 @@ import type {
   SimpleField,
   TrackedRunChange,
 } from "../model/document";
+import { isPreservedAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import { structurallyEqual } from "./equality";
 import {
   childrenOf,
   inlineWidth,
   isInlineContainer,
   isOpeningMarker,
+  isRangeBoundary,
   runContentWidth,
   withChildren,
 } from "./offsets";
@@ -999,3 +1001,13 @@ export const compareGaps = (left: Gap, right: Gap): number =>
   left.offset === right.offset
     ? left.zeroWidthBefore - right.zeroWidthBefore
     : left.offset - right.offset;
+
+/**
+ * Whether a record is content a range can cover: positions and empty records
+ * are not, even before normalization.
+ */
+export const coversContent = (node: InlineNode): boolean =>
+  !isCommentAnchor(node) &&
+  !isEmptyRecord(node) &&
+  !(isParagraphContent(node) && isRangeBoundary(node)) &&
+  !(node.type === "preservedInline" && isPreservedAnnotationMarker(node));

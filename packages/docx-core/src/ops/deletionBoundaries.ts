@@ -4,6 +4,7 @@ import {
   asParagraphContent,
   childNodes,
   compareGaps,
+  coversContent,
   type Gap,
   type InlineNode,
   type LeafPlace,
@@ -31,7 +32,11 @@ const balancedRangeOf = (node: { type: string; id?: unknown }) => {
     : undefined;
 };
 
-type Occurrence = { side: "start" | "end" } & (
+/**
+ * One marker of a range: its side, how many leaves with content that stand
+ * after the resolution come before it, and whether it stands or goes.
+ */
+type Occurrence = { side: "start" | "end"; standingBefore: number } & (
   { type: "standing" } | { type: "removed"; paragraph: Paragraph; path: string }
 );
 
@@ -51,14 +56,17 @@ type KeptDeletionBoundaryPathsOptions = {
 
 /**
  * Source paths to retain, per paragraph. Paths identify occurrences even when
- * two positions hold the same immutable marker object. Complete source-ordered
- * groups are removed independently; malformed ranges are not repaired.
+ * two positions hold the same immutable marker object. A complete
+ * source-ordered group goes only when its standing markers stay balanced and
+ * no content standing after the resolution lies between its ends, as when it
+ * sits whole in removed content; malformed ranges are not repaired.
  */
 export const keptDeletionBoundaryPaths = ({
   body,
   removes,
 }: KeptDeletionBoundaryPathsOptions): Map<Paragraph, Set<string>> => {
   const ranges = new Map<string, Occurrence[]>();
+  let standingBefore = 0;
   const record = (
     range: NonNullable<ReturnType<typeof balancedRangeOf>>,
     occurrence: Occurrence,
@@ -71,24 +79,29 @@ export const keptDeletionBoundaryPaths = ({
     for (const block of blocks) {
       const range = balancedRangeOf(block);
       if (range !== undefined) {
-        record(range, { type: "standing", side: range.side });
+        record(range, { type: "standing", side: range.side, standingBefore });
         continue;
       }
       switch (block.type) {
         case "paragraph":
           for (const leaf of leafPlaces(block.content)) {
             const boundary = balancedRangeOf(leaf.node);
-            if (boundary === undefined) continue;
+            if (boundary === undefined) {
+              if (coversContent(leaf.node) && !removes(leaf, block))
+                standingBefore += 1;
+              continue;
+            }
             record(
               boundary,
               removes(leaf, block)
                 ? {
                     type: "removed",
                     side: boundary.side,
+                    standingBefore,
                     paragraph: block,
                     path: leaf.path.join("."),
                   }
-                : { type: "standing", side: boundary.side },
+                : { type: "standing", side: boundary.side, standingBefore },
             );
           }
           break;
@@ -129,7 +142,12 @@ export const keptDeletionBoundaryPaths = ({
       group.push(occurrence);
       depth += occurrence.side === "start" ? 1 : -1;
       if (depth !== 0) continue;
-      if (!wellFormed(group.filter(({ type }) => type === "standing")))
+      const first = group.at(0)?.standingBefore ?? 0;
+      const last = group.at(-1)?.standingBefore ?? 0;
+      if (
+        last > first ||
+        !wellFormed(group.filter(({ type }) => type === "standing"))
+      )
         for (const removed of group) {
           if (removed.type !== "removed") continue;
           const paths = kept.get(removed.paragraph) ?? new Set<string>();
