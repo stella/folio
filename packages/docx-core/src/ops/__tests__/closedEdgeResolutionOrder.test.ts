@@ -14,8 +14,10 @@ import type {
   Document,
   Paragraph,
   ParagraphContent,
+  Run,
 } from "../../model/document";
 import { applyDocumentOp } from "../apply";
+import { sameOwnFields } from "../leaves";
 import { mergeAtSeam } from "../resolve";
 import {
   DOCUMENT_OP_TYPES,
@@ -1038,3 +1040,30 @@ for (const [name, shape] of Object.entries({ ...shapes, ...cutShapes }))
         ).toEqual(context.left(shape.left));
       });
   });
+
+test("a review seam compares run attributes independently of order but preserves other fields", () => {
+  const first = { name: "rsidR", value: "00A1B2C3" };
+  const second = { name: "rsidDel", value: "00FF0011" };
+  const left: Run = {
+    type: "run",
+    content: [{ type: "text", text: "a" }],
+    preservedAttributes: [first, second],
+  };
+  const right: Run = { ...left, preservedAttributes: [second, first] };
+  expect(sameOwnFields(left, right)).toBe(false);
+  expect(mergeAtSeam(left, right)).toEqual([
+    { ...left, content: [{ type: "text", text: "aa" }] },
+  ]);
+  for (const other of [
+    {
+      ...right,
+      preservedAttributes: [second, { ...first, value: "00B1B2C3" }],
+    },
+    {
+      ...right,
+      preservedAttributes: [second, { ...first, namespace: "urn:other" }],
+    },
+    { ...right, formatting: { bold: true } },
+  ])
+    expect(mergeAtSeam(left, other)).toEqual([left, other]);
+});
