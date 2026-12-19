@@ -91,12 +91,19 @@ export const attachXmlNamespaceContext = (
   inheritedNamespaceScope: XmlNamespaceScope = EMPTY_NAMESPACE_SCOPE,
 ): XmlNamespaceScope => {
   let localBindings: Map<string, string> | null = null;
-  if (element.attributes) {
-    for (const [attribute, value] of Object.entries(element.attributes)) {
+  const attributes = element.attributes;
+  if (attributes) {
+    // Most elements declare no namespaces. Avoid materializing an entry
+    // pair for every ordinary attribute on the way through the tree.
+    for (const attribute in attributes) {
       if (
-        typeof value !== "string" ||
-        (attribute !== "xmlns" && !attribute.startsWith("xmlns:"))
+        (attribute !== "xmlns" && !attribute.startsWith("xmlns:")) ||
+        !Object.hasOwn(attributes, attribute)
       ) {
+        continue;
+      }
+      const value = attributes[attribute];
+      if (typeof value !== "string") {
         continue;
       }
       localBindings ??= new Map();
