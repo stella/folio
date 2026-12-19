@@ -42,6 +42,10 @@ test("publish preparation maps source, asset and private exports to dist", async
       `${JSON.stringify(
         {
           name: "@stll/fixture",
+          scripts: {
+            prepack: "bun run build",
+            build: "bun build src/index.ts",
+          },
           version: "1.0.0",
           type: "module",
           imports: { "#hyphen": "hyphen", "#other": "./other.js" },
@@ -73,6 +77,7 @@ test("publish preparation maps source, asset and private exports to dist", async
       path.join(packageRoot, "package.json"),
     ).json();
 
+    expect(manifest.scripts).toEqual({ build: "bun build src/index.ts" });
     expect(manifest.imports["#other"]).toBe("./other.js");
     expect(manifest.imports["#hyphen"]).toBe("./dist/internal/hyphen.js");
     expect(manifest.exports["./private"]).toBeNull();

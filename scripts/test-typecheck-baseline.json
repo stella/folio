@@ -52,10 +52,6 @@
   "packages/cli/src/zipEntryNames.property.test.ts": {
     "TS2740": 3
   },
-  "packages/cli/tsdown.config.ts": {
-    "TS2769": 2,
-    "TS5097": 2
-  },
   "packages/core/scripts/differential/projection.ts": {
     "TS2322": 1
   },

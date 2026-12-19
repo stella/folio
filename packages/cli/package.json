@@ -42,7 +42,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist && tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts node",
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",

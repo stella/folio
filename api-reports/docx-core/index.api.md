@@ -4,7 +4,7 @@
 
 ```ts
 
-import { Buffer as Buffer_2 } from 'node:buffer';
+import type { Buffer as Buffer_2 } from 'node:buffer';
 import { TaggedErrorClass } from 'better-result';
 
 // @public (undocumented)
@@ -172,7 +172,8 @@ export class InvalidOoxmlNumericIdError extends InvalidOoxmlNumericIdErrorBase<{
     elementName: string;
     attributeName: string;
     value: string;
-}> {}
+}> {
+}
 
 // @public
 export const isCanonicallyEmptyParagraphFormatting: (formatting: ParagraphFormatting | undefined) => boolean;

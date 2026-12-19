@@ -7,19 +7,82 @@
 import { TaggedErrorClass } from 'better-result';
 
 // @public
-export type DocxAttributedComment = readonly [commentId: string, author: string, initials: string | null, date: string | null, parentCommentId: string | null, threadState: "open" | "resolved", contentStatus: "known", startParagraphOrdinal: number, startUtf8: number, startUtf16: number, endParagraphOrdinal: number, endUtf8: number, endUtf16: number, commentText: string, referencedText: string] | readonly [commentId: string, author: string, initials: string | null, date: string | null, parentCommentId: string | null, threadState: "open" | "resolved", contentStatus: "unknown", reason: DocxReviewUnknownReason];
+export type DocxAttributedComment =
+| readonly [
+commentId: string,
+author: string,
+initials: string | null,
+date: string | null,
+parentCommentId: string | null,
+threadState: "open" | "resolved",
+contentStatus: "known",
+startParagraphOrdinal: number,
+startUtf8: number,
+startUtf16: number,
+endParagraphOrdinal: number,
+endUtf8: number,
+endUtf16: number,
+commentText: string,
+referencedText: string,
+]
+| readonly [
+commentId: string,
+author: string,
+initials: string | null,
+date: string | null,
+parentCommentId: string | null,
+threadState: "open" | "resolved",
+contentStatus: "unknown",
+reason: DocxReviewUnknownReason,
+];
 
 // @public
-export type DocxAttributedRevision = readonly [type: DocxRevisionKind, author: string, date: string | null, revisionId: string | null, contentStatus: "known", startParagraphOrdinal: number, startUtf8: number, startUtf16: number, endParagraphOrdinal: number, endUtf8: number, endUtf16: number, text: string, contentKind: "text" | "formatting-only" | "paragraph-mark"] | readonly [type: DocxRevisionKind, author: string, date: string | null, revisionId: string | null, contentStatus: "unknown", reason: DocxReviewUnknownReason];
+export type DocxAttributedRevision =
+| readonly [
+type: DocxRevisionKind,
+author: string,
+date: string | null,
+revisionId: string | null,
+contentStatus: "known",
+startParagraphOrdinal: number,
+startUtf8: number,
+startUtf16: number,
+endParagraphOrdinal: number,
+endUtf8: number,
+endUtf16: number,
+text: string,
+contentKind: "text" | "formatting-only" | "paragraph-mark",
+]
+| readonly [
+type: DocxRevisionKind,
+author: string,
+date: string | null,
+revisionId: string | null,
+contentStatus: "unknown",
+reason: DocxReviewUnknownReason,
+];
 
 // @public
-export type DocxPackageProjectionWire = readonly [schemaVersion: 2, document: DocxProjectionWire, reviewFacts: DocxReviewFactsWire];
+export type DocxPackageProjectionWire = readonly [
+schemaVersion: 2,
+document: DocxProjectionWire,
+reviewFacts: DocxReviewFactsWire,
+];
 
 // @public (undocumented)
-export type DocxParagraphFragmentWire = readonly [schemaVersion: DocxProjectionWire[0], paragraphs: readonly [DocxProjectionParagraph], structuralFacts: DocxParagraphFragmentFacts<DocxProjectionStructuralFacts>, revisionStatus: DocxProjectionWire[3], formattingCompleteness: DocxProjectionWire[4]];
+export type DocxParagraphFragmentWire = readonly [
+schemaVersion: DocxProjectionWire[0],
+paragraphs: readonly [DocxProjectionParagraph],
+structuralFacts: DocxParagraphFragmentFacts<DocxProjectionStructuralFacts>,
+revisionStatus: DocxProjectionWire[3],
+formattingCompleteness: DocxProjectionWire[4],
+];
 
 // @public (undocumented)
-export type DocxProjectionAlignment = readonly [value: DocxProjectionAlignmentValue, source: DocxProjectionAlignmentSource] | null;
+export type DocxProjectionAlignment = readonly [
+value: DocxProjectionAlignmentValue,
+source: DocxProjectionAlignmentSource,
+] | null;
 
 // @public (undocumented)
 export type DocxProjectionAlignmentSource = "direct" | "style" | "docDefaults";
@@ -28,7 +91,12 @@ export type DocxProjectionAlignmentSource = "direct" | "style" | "docDefaults";
 export type DocxProjectionAlignmentValue = "center" | "justify" | "left" | "right";
 
 // @public (undocumented)
-export type DocxProjectionBookmarkFact = readonly [paragraphOrdinal: number, bookmarkId: number, name: string, span: DocxProjectionStructuralSpan];
+export type DocxProjectionBookmarkFact = readonly [
+paragraphOrdinal: number,
+bookmarkId: number,
+name: string,
+span: DocxProjectionStructuralSpan,
+];
 
 // @public (undocumented)
 export type DocxProjectionContainer = "body" | "tableCell";
@@ -37,85 +105,218 @@ export type DocxProjectionContainer = "body" | "tableCell";
 export class DocxProjectionError extends DocxProjectionErrorBase<{
     message: string;
     cause: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
-export type DocxProjectionFactSet<T> = readonly [status: "known", items: readonly T[]] | readonly [status: "unknown", reason: DocxProjectionUnknownReason];
+export type DocxProjectionFactSet<T> =
+| readonly [status: "known", items: readonly T[]]
+| readonly [status: "unknown", reason: DocxProjectionUnknownReason];
 
 // @public (undocumented)
-export type DocxProjectionFormattingCompleteness = Readonly<Record<DocxProjectionFormattingFamily, DocxProjectionFormattingFamilyStatus>>;
+export type DocxProjectionFormattingCompleteness = Readonly<
+Record<DocxProjectionFormattingFamily, DocxProjectionFormattingFamilyStatus>
+>;
 
 // @public (undocumented)
 export type DocxProjectionFormattingFamily = DocxProjectionFormattingSpan[2] | "alignment";
 
 // @public (undocumented)
-export type DocxProjectionFormattingFamilyStatus = readonly [status: "known"] | readonly [status: "unknown-missing-styles", reason: "document-part-only" | "styles-part-unavailable"] | readonly [status: "unknown-unread", reason: "unsupported-styles" | "unsupported-alignment"];
+export type DocxProjectionFormattingFamilyStatus =
+| readonly [status: "known"]
+| readonly [
+status: "unknown-missing-styles",
+reason: "document-part-only" | "styles-part-unavailable",
+]
+| readonly [status: "unknown-unread", reason: "unsupported-styles" | "unsupported-alignment"];
 
 // @public (undocumented)
-export type DocxProjectionFormattingSpan = readonly [startUtf16: number, endUtf16: number, style: "bold" | "highlight" | "superscript"];
+export type DocxProjectionFormattingSpan = readonly [
+startUtf16: number,
+endUtf16: number,
+style: "bold" | "highlight" | "superscript",
+];
 
 // @public (undocumented)
-export type DocxProjectionFormattingUnknownReason = "document-part-only" | "styles-part-unavailable" | "unsupported-styles" | "unsupported-alignment";
+export type DocxProjectionFormattingUnknownReason =
+| "document-part-only"
+| "styles-part-unavailable"
+| "unsupported-styles"
+| "unsupported-alignment";
 
 // @public (undocumented)
-export type DocxProjectionIndentationFact = readonly [paragraphOrdinal: number, firstLineTwips: number | null, hangingTwips: number | null, leftTwips: number | null, rightTwips: number | null, startTwips: number | null, endTwips: number | null, firstLineCharsHundredths: number | null, hangingCharsHundredths: number | null, leftCharsHundredths: number | null, rightCharsHundredths: number | null, startCharsHundredths: number | null, endCharsHundredths: number | null];
+export type DocxProjectionIndentationFact = readonly [
+paragraphOrdinal: number,
+firstLineTwips: number | null,
+hangingTwips: number | null,
+leftTwips: number | null,
+rightTwips: number | null,
+startTwips: number | null,
+endTwips: number | null,
+firstLineCharsHundredths: number | null,
+hangingCharsHundredths: number | null,
+leftCharsHundredths: number | null,
+rightCharsHundredths: number | null,
+startCharsHundredths: number | null,
+endCharsHundredths: number | null,
+];
 
 // @public (undocumented)
 export class DocxProjectionInitializationError extends DocxProjectionInitializationErrorBase<{
     message: string;
     cause: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
-export type DocxProjectionNumberingFact = readonly [paragraphOrdinal: number, parentParagraphOrdinal: number | null, childParagraphOrdinals: readonly number[]];
+export type DocxProjectionNumberingFact = readonly [
+paragraphOrdinal: number,
+parentParagraphOrdinal: number | null,
+childParagraphOrdinals: readonly number[],
+];
 
 // @public (undocumented)
-export type DocxProjectionOutlineLevelFact = readonly [paragraphOrdinal: number, outlineLevel: number];
+export type DocxProjectionOutlineLevelFact = readonly [
+paragraphOrdinal: number,
+outlineLevel: number,
+];
 
 // @public (undocumented)
-export type DocxProjectionParagraph = readonly [ordinal: number, text: string, packageParagraphId: string | null, formatting: readonly DocxProjectionFormattingSpan[], structure: DocxProjectionStructure, styleId: string | null, alignment: DocxProjectionAlignment, container: DocxProjectionContainer];
+export type DocxProjectionParagraph = readonly [
+ordinal: number,
+text: string,
+packageParagraphId: string | null,
+formatting: readonly DocxProjectionFormattingSpan[],
+structure: DocxProjectionStructure,
+styleId: string | null,
+alignment: DocxProjectionAlignment,
+container: DocxProjectionContainer,
+];
 
 // @public (undocumented)
-export type DocxProjectionReferenceFact = readonly [paragraphOrdinal: number, referenceId: string, role: "source" | "target", span: DocxProjectionStructuralSpan];
+export type DocxProjectionReferenceFact = readonly [
+paragraphOrdinal: number,
+referenceId: string,
+role: "source" | "target",
+span: DocxProjectionStructuralSpan,
+];
 
 // @public (undocumented)
-export type DocxProjectionRevisionStatus = readonly [status: "complete"] | readonly [status: "incomplete", reasons: readonly DocxProjectionRevisionUnsupportedReason[]];
+export type DocxProjectionRevisionStatus =
+| readonly [status: "complete"]
+| readonly [
+status: "incomplete",
+reasons: readonly DocxProjectionRevisionUnsupportedReason[],
+];
 
 // @public (undocumented)
-export type DocxProjectionRevisionUnsupportedReason = "incompatible-paragraph-merge" | "structural-table-revision" | "unsupported-revision-markup";
+export type DocxProjectionRevisionUnsupportedReason =
+| "incompatible-paragraph-merge"
+| "structural-table-revision"
+| "unsupported-revision-markup";
 
 // @public
 export const docxProjectionSchemaVersion: () => Promise<number>;
 
 // @public (undocumented)
-export type DocxProjectionStructuralFacts = readonly [indentation: DocxProjectionFactSet<DocxProjectionIndentationFact>, numberingHierarchy: DocxProjectionFactSet<DocxProjectionNumberingFact>, bookmarks: DocxProjectionFactSet<DocxProjectionBookmarkFact>, internalReferences: DocxProjectionFactSet<DocxProjectionReferenceFact>, outlineLevels: DocxProjectionFactSet<DocxProjectionOutlineLevelFact>];
+export type DocxProjectionStructuralFacts = readonly [
+indentation: DocxProjectionFactSet<DocxProjectionIndentationFact>,
+numberingHierarchy: DocxProjectionFactSet<DocxProjectionNumberingFact>,
+bookmarks: DocxProjectionFactSet<DocxProjectionBookmarkFact>,
+internalReferences: DocxProjectionFactSet<DocxProjectionReferenceFact>,
+outlineLevels: DocxProjectionFactSet<DocxProjectionOutlineLevelFact>,
+];
 
 // @public (undocumented)
-export type DocxProjectionStructuralSpan = readonly [startUtf8: number, endUtf8: number, startUtf16: number, endUtf16: number, coverage: "complete" | "continues-before" | "continues-after" | "continues-before-and-after"];
+export type DocxProjectionStructuralSpan = readonly [
+startUtf8: number,
+endUtf8: number,
+startUtf16: number,
+endUtf16: number,
+coverage:
+| "complete"
+| "continues-before"
+| "continues-after"
+| "continues-before-and-after",
+];
 
 // @public (undocumented)
-export type DocxProjectionStructure = readonly [] | readonly [type: "table", tableId: string, row: number, column: number];
+export type DocxProjectionStructure =
+| readonly []
+| readonly [
+type: "table",
+tableId: string,
+row: number,
+column: number,
+];
 
 // @public (undocumented)
-export type DocxProjectionUnknownReason = "paragraph-fragment" | "document-part-only" | "styles-part-unavailable" | "unsupported-styles" | "unsupported-numbering" | "incomplete-bookmark-ranges" | "unsupported-internal-references";
+export type DocxProjectionUnknownReason =
+| "paragraph-fragment"
+| "document-part-only"
+| "styles-part-unavailable"
+| "unsupported-styles"
+| "unsupported-numbering"
+| "incomplete-bookmark-ranges"
+| "unsupported-internal-references";
 
 // @public (undocumented)
 export type DocxProjectionWasmSource = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 // @public (undocumented)
-export type DocxProjectionWire = readonly [schemaVersion: 7, paragraphs: readonly DocxProjectionParagraph[], structuralFacts: DocxProjectionStructuralFacts, revisionStatus: DocxProjectionRevisionStatus, formattingCompleteness: DocxProjectionFormattingCompleteness];
+export type DocxProjectionWire = readonly [
+schemaVersion: 7,
+paragraphs: readonly DocxProjectionParagraph[],
+structuralFacts: DocxProjectionStructuralFacts,
+revisionStatus: DocxProjectionRevisionStatus,
+formattingCompleteness: DocxProjectionFormattingCompleteness,
+];
 
 // @public (undocumented)
-export type DocxReviewFactSet<T> = readonly [status: "known", items: readonly T[]] | readonly [status: "unknown", reason: DocxReviewUnknownReason];
+export type DocxReviewFactSet<T> =
+| readonly [status: "known", items: readonly T[]]
+| readonly [status: "unknown", reason: DocxReviewUnknownReason];
 
 // @public
-export type DocxReviewFactsWire = readonly [schemaVersion: 2, revisions: DocxReviewFactSet<DocxAttributedRevision>, comments: DocxReviewFactSet<DocxAttributedComment>];
+export type DocxReviewFactsWire = readonly [
+schemaVersion: 2,
+revisions: DocxReviewFactSet<DocxAttributedRevision>,
+comments: DocxReviewFactSet<DocxAttributedComment>,
+];
 
 // @public (undocumented)
-export type DocxReviewUnknownReason = "invalid-document" | "invalid-comments" | "invalid-comments-extended" | "resource-limit" | "unsupported-location";
+export type DocxReviewUnknownReason =
+| "invalid-document"
+| "invalid-comments"
+| "invalid-comments-extended"
+| "resource-limit"
+| "unsupported-location";
 
 // @public (undocumented)
-export type DocxRevisionKind = "insertion" | "deletion" | "moveFrom" | "moveTo" | "cellIns" | "cellDel" | "cellMerge" | "pPrChange" | "rPrChange" | "sectPrChange" | "tblPrChange" | "tblPrExChange" | "trPrChange" | "tcPrChange" | "tblGridChange" | "customXmlDelRangeStart" | "customXmlDelRangeEnd" | "customXmlInsRangeStart" | "customXmlInsRangeEnd" | "customXmlMoveFromRangeStart" | "customXmlMoveFromRangeEnd" | "customXmlMoveToRangeStart" | "customXmlMoveToRangeEnd";
+export type DocxRevisionKind =
+| "insertion"
+| "deletion"
+| "moveFrom"
+| "moveTo"
+| "cellIns"
+| "cellDel"
+| "cellMerge"
+| "pPrChange"
+| "rPrChange"
+| "sectPrChange"
+| "tblPrChange"
+| "tblPrExChange"
+| "trPrChange"
+| "tcPrChange"
+| "tblGridChange"
+| "customXmlDelRangeStart"
+| "customXmlDelRangeEnd"
+| "customXmlInsRangeStart"
+| "customXmlInsRangeEnd"
+| "customXmlMoveFromRangeStart"
+| "customXmlMoveFromRangeEnd"
+| "customXmlMoveToRangeStart"
+| "customXmlMoveToRangeEnd";
 
 // @public
 export const initializeDocxProjection: (input?: InitializeDocxProjectionOptions) => Promise<void>;

@@ -4,8 +4,8 @@
 
 ```ts
 
-import { Readable } from 'node:stream';
-import { Writable } from 'node:stream';
+import type { Readable } from 'node:stream';
+import type { Writable } from 'node:stream';
 
 // @public
 export type FolioCliIo = {
