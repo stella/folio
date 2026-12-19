@@ -16,6 +16,8 @@ import {
   type TextDirectionFlow,
 } from "@stll/docx-core/model";
 
+import { CSS_BORDER_STROKE_PATTERNS } from "../display-list/build/strokes";
+import { STROKE_DASH_FACTORS } from "../display-list/primitives";
 import {
   measuredFieldValues,
   measureParagraph,
@@ -25,9 +27,12 @@ import {
   tableCellBorderBands,
   tableCellBorderDash,
   tableCellBorderHatch,
-  tableCellBorderWidth,
+  tableCellEdgeInset,
 } from "../layout-engine/measure/tableBorderBands";
-import { tableCellContentBox } from "../layout-engine/measure/tableCellContentBox";
+import {
+  tableCellContentBox,
+  tableCellTurnCentre,
+} from "../layout-engine/measure/tableCellContentBox";
 import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
@@ -49,11 +54,17 @@ import {
   effectiveCellTopBorder,
   getSourceCellAt,
   getTableCellBorderInsets,
+  getTableCellEdgeBands,
   getTableCellSpacingInsetsY,
   type TableCellBorderInsets,
+  type TableCellEdgeBands,
   type TableCellGrid,
+  tableCellNeighbourAbove,
+  tableCellPaintsTopEdge,
   type TableCellPlacements,
   type TableCellSideSegment,
+  type TableRowAbove,
+  tableRowAbove,
 } from "../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragmentBorderGeometry";
 import { tableFragmentRowClips } from "../layout-engine/measure/tableFragmentRows";
@@ -90,7 +101,7 @@ import {
   resolveTableCellPadding,
 } from "../layout-engine/types";
 import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
-import { paintsCssBorder } from "../utils/borderCss";
+import { paintedStrokeWidth, paintsCssBorder } from "../utils/borderCss";
 import { diagonalHatchGradient } from "../utils/diagonalHatch";
 import {
   writePaintedRange,
@@ -728,9 +739,14 @@ export function renderNestedTable(
       context,
       doc,
       rowYPositions,
-      // The first row a continuation shows whole has no painted row above it.
-      isFirstRowInFragment:
-        visibleBand !== undefined && !paintedRow && y >= visibleBand.top,
+      rowAbove: tableRowAbove({
+        rowIndex,
+        fromRow: 0,
+        repeatedHeaderRow: undefined,
+        firstShown: !paintedRow,
+        rowTop: y,
+        visibleBand,
+      }),
       bidi: block.bidi === true,
       keepCellUnwrapped,
       cellGrid,
@@ -774,70 +790,108 @@ const BORDER_BOX_SIDES = {
 const prependBackgroundLayer = (existing: string, layer: string): string =>
   existing ? `${layer}, ${existing}` : layer;
 
-function authoredEdgeBackground(border: CellBorderSpec, horizontal: boolean) {
+type EdgeGradientOptions = {
+  readonly border: CellBorderSpec;
+  readonly horizontal: boolean;
+  /** The edge's band, `tableCellEdgeInset`. */
+  readonly widthPx: number;
+};
+
+/**
+ * An edge thinner than a pixel: CSS widens a fractional border width to a
+ * device pixel, so a band keeps the width the display list strokes.
+ */
+function subPixelEdgeGradient({
+  border,
+  horizontal,
+  widthPx,
+}: EdgeGradientOptions): string {
+  const color = border.color ?? "#000000";
+  const pattern =
+    border.style === undefined
+      ? "solid"
+      : CSS_BORDER_STROKE_PATTERNS[border.style];
+  switch (pattern) {
+    case "dashed":
+    case "dotted": {
+      const { dash, gap } = STROKE_DASH_FACTORS[pattern];
+      return repeatingStrokeGradient({
+        color,
+        direction: horizontal ? "to right" : "to bottom",
+        dashArrayPx: [widthPx * dash, widthPx * gap],
+      });
+    }
+    // A double rule thinner than a pixel cannot show its gap.
+    case "solid":
+    case "double":
+    case "none":
+      return `linear-gradient(${color}, ${color})`;
+    default:
+      pattern satisfies never;
+      return panic(`unknown table border pattern ${String(pattern)}`);
+  }
+}
+
+/**
+ * What paints a cell edge in its band, or `undefined` for an edge a CSS
+ * border draws at exactly that width.
+ */
+function authoredEdgeGradient({
+  border,
+  horizontal,
+  widthPx,
+}: EdgeGradientOptions): string | undefined {
   const hatch = tableCellBorderHatch(border);
   if (hatch) {
-    return {
-      widthPx: hatch.widthPx,
-      gradient: diagonalHatchGradient(border.color ?? "#000000", hatch.hatch),
-    };
+    return diagonalHatchGradient(border.color ?? "#000000", hatch.hatch);
   }
   const dash = tableCellBorderDash(border);
   if (dash) {
-    return {
-      widthPx: dash.widthPx,
-      gradient: repeatingStrokeGradient({
-        color: border.color ?? "#000000",
-        direction: horizontal ? "to right" : "to bottom",
-        dashArrayPx: dash.dashArrayPx,
-      }),
-    };
+    return repeatingStrokeGradient({
+      color: border.color ?? "#000000",
+      direction: horizontal ? "to right" : "to bottom",
+      dashArrayPx: dash.dashArrayPx,
+    });
   }
   const strokeBand = tableCellBorderBands(border);
-  if (!strokeBand) return undefined;
+  if (!strokeBand) {
+    return widthPx === resolveCssBorderStroke(border).width
+      ? undefined
+      : subPixelEdgeGradient({ border, horizontal, widthPx });
+  }
   const stops = [];
   let endPx = 0;
-  for (const { color, offsetPx, widthPx } of strokeBand.bands) {
+  for (const { color, offsetPx, widthPx: bandPx } of strokeBand.bands) {
     if (offsetPx > endPx) stops.push(`transparent ${endPx}px ${offsetPx}px`);
-    endPx = offsetPx + widthPx;
+    endPx = offsetPx + bandPx;
     stops.push(
       `rgb(${color.r}, ${color.g}, ${color.b}) ${offsetPx}px ${endPx}px`,
     );
   }
-  return {
-    widthPx: strokeBand.widthPx,
-    gradient: `linear-gradient(to ${horizontal ? "bottom" : "right"}, ${stops.join(", ")})`,
-  };
+  return `linear-gradient(to ${horizontal ? "bottom" : "right"}, ${stops.join(", ")})`;
 }
 
 /**
- * How a painted edge moves an absolutely positioned child's origin (the
- * padding box): a CSS border moves the padding box itself, a background band
- * widens the padding inside it.
+ * Paints a cell edge and returns the CSS border it set, which moves an
+ * absolutely positioned child's origin (the padding box). A background band
+ * widens the padding inside it instead, so it returns `0`.
  */
-type AppliedBorder = {
-  readonly cssBorderPx: number;
-  readonly bandPx: number;
-};
-
-const NO_APPLIED_BORDER: AppliedBorder = { cssBorderPx: 0, bandPx: 0 };
-
 function applyBorder(
   el: HTMLElement,
   { side, border, paddingPx = 0 }: CellBorderPaintOptions,
-): AppliedBorder {
+): number {
   const props = BORDER_BOX_SIDES[side];
   if (!border || !paintsCssBorder(border.style)) {
     el.style[props.border] = "none";
-    return NO_APPLIED_BORDER;
+    return 0;
   }
   const horizontal = side === "top" || side === "bottom";
-  const background = authoredEdgeBackground(border, horizontal);
-  if (!background) {
+  const widthPx = tableCellEdgeInset(border);
+  const gradient = authoredEdgeGradient({ border, horizontal, widthPx });
+  if (gradient === undefined) {
     el.style[props.border] = borderStrokeToCss(border);
-    return { cssBorderPx: resolveCssBorderStroke(border).width, bandPx: 0 };
+    return widthPx;
   }
-  const { widthPx, gradient } = background;
   // CSS rounds border widths, so reserve the precise stroke band in the
   // border box with padding and paint the strokes on top of the cell fill.
   el.style[props.border] = "none";
@@ -857,7 +911,7 @@ function applyBorder(
     el.style.backgroundSize,
     horizontal ? `100% ${widthPx}px` : `${widthPx}px 100%`,
   );
-  return { cssBorderPx: 0, bandPx: widthPx };
+  return 0;
 }
 
 type CellDiagonalDirection =
@@ -883,9 +937,8 @@ function renderCellDiagonalBorder({
   }
 
   const line = doc.createElement("div");
-  const stroke = resolveCssBorderStroke(border ?? {});
-  const strokeWidth = stroke.width;
-  const color = stroke.color;
+  const strokeWidth = paintedStrokeWidth(border?.width);
+  const color = border?.color ?? "#000000";
   const length = Math.hypot(cellWidth, cellHeight);
   const angle = Math.atan2(cellHeight, cellWidth);
 
@@ -936,6 +989,8 @@ type RenderTableCellOptions = {
   rowHeight: number;
   /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
   borderInsets: TableCellBorderInsets;
+  /** The painted edge bands (`getTableCellEdgeBands`), however this painter draws them. */
+  edgeBands: TableCellEdgeBands;
   borderFlags: {
     drawTop: boolean;
     drawBottom: boolean;
@@ -963,6 +1018,7 @@ function renderTableCell({
   width,
   rowHeight,
   borderInsets,
+  edgeBands,
   borderFlags,
   sideSegments,
   collapsedLeftInsetPx = 0,
@@ -998,10 +1054,8 @@ function renderTableCell({
   const bottomBorder = effectiveCellBottomBorder(cell);
   const paintSideSegments =
     sideSegments !== undefined && sideSegments.length > 0;
-  let appliedTop = NO_APPLIED_BORDER;
-  let appliedBottom = NO_APPLIED_BORDER;
-  let appliedLeft = NO_APPLIED_BORDER;
-  let appliedRight = NO_APPLIED_BORDER;
+  let topCssBorderPx = 0;
+  let leftCssBorderPx = 0;
   if (cell.borders || cell.rowBorders) {
     // Collapse shared borders to avoid double-thick lines.
     // Strategy: "bottom wins" for rows, "right wins" for columns.
@@ -1011,14 +1065,14 @@ function renderTableCell({
     // own the shared edge. This also preserves partial boxes that begin inside
     // a table instead of limiting those sides to the table perimeter.
     if (borderFlags.drawTop) {
-      appliedTop = applyBorder(cellEl, {
+      topCssBorderPx = applyBorder(cellEl, {
         side: "top",
         border: topBorder,
         paddingPx: padTop,
       });
     }
     if (borderFlags.drawBottom) {
-      appliedBottom = applyBorder(cellEl, {
+      applyBorder(cellEl, {
         side: "bottom",
         border: bottomBorder,
         paddingPx: padBottom,
@@ -1026,14 +1080,14 @@ function renderTableCell({
     }
     if (!paintSideSegments) {
       if (borderFlags.drawLeft) {
-        appliedLeft = applyBorder(cellEl, {
+        leftCssBorderPx = applyBorder(cellEl, {
           side: "left",
           border: cell.borders?.left,
           paddingPx: effectivePadLeft,
         });
       }
       if (borderFlags.drawRight !== false) {
-        appliedRight = applyBorder(cellEl, {
+        applyBorder(cellEl, {
           side: "right",
           border: cell.borders?.right,
           paddingPx: padRight,
@@ -1082,11 +1136,16 @@ function renderTableCell({
   // floating layers and page-anchored floats all place from it; absolutely
   // positioned children measure from the padding box, inside the CSS borders.
   const contentOrigin = {
-    x: appliedLeft.cssBorderPx + appliedLeft.bandPx + effectivePadLeft,
+    x: edgeBands.left + effectivePadLeft,
     y: contentBox.contentTop,
   };
-  const contentLeftInPaddingBox = contentOrigin.x - appliedLeft.cssBorderPx;
-  const contentTopInPaddingBox = contentOrigin.y - appliedTop.cssBorderPx;
+  const contentLeftInPaddingBox = contentOrigin.x - leftCssBorderPx;
+  const contentTopInPaddingBox = contentOrigin.y - topCssBorderPx;
+  const turnCenter = tableCellTurnCentre({
+    boxWidth: width,
+    boxHeight: rowHeight,
+    bands: edgeBands,
+  });
   const contentBand =
     visibleBand && cellTextRotation === 0
       ? bandFromOrigin(visibleBand, contentBox.contentTop)
@@ -1115,8 +1174,8 @@ function renderTableCell({
     renderedContent.content.style.left = `${contentLeftInPaddingBox}px`;
     renderedContent.content.style.top = `${contentTopInPaddingBox}px`;
   } else {
-    renderedContent.content.style.left = "50%";
-    renderedContent.content.style.top = "50%";
+    renderedContent.content.style.left = `${turnCenter.x - leftCssBorderPx}px`;
+    renderedContent.content.style.top = `${turnCenter.y - topCssBorderPx}px`;
     renderedContent.content.style.transform = `translate(-50%, -50%) rotate(${cellTextRotation}deg)`;
   }
   // The cell box itself clips nothing: the content element alone is clipped,
@@ -1132,14 +1191,8 @@ function renderTableCell({
           }
         : {
             rotation: cellTextRotation,
-            // `left` and `top` of 50% centre it on the padding box.
-            centerX:
-              appliedLeft.cssBorderPx +
-              (width - appliedLeft.cssBorderPx - appliedRight.cssBorderPx) / 2,
-            centerY:
-              appliedTop.cssBorderPx +
-              (rowHeight - appliedTop.cssBorderPx - appliedBottom.cssBorderPx) /
-                2,
+            centerX: turnCenter.x,
+            centerY: turnCenter.y,
           },
     band: contentClip
       ? intersectBands(contentBox.clip, contentClip)
@@ -1284,7 +1337,7 @@ type RenderTableRowOptions = {
   context: RenderContext;
   doc: Document;
   rowYPositions?: number[];
-  isFirstRowInFragment?: boolean;
+  rowAbove: TableRowAbove;
   bidi?: boolean;
   centerSideOnGrid?: boolean;
   keepCellUnwrapped: (cell: TableCell) => boolean;
@@ -1309,7 +1362,7 @@ function renderTableRow({
   context,
   doc,
   rowYPositions,
-  isFirstRowInFragment,
+  rowAbove,
   bidi = false,
   centerSideOnGrid = false,
   keepCellUnwrapped,
@@ -1400,7 +1453,6 @@ function renderTableRow({
       }
     }
 
-    const isFirstRow = rowIndex === 0 || isFirstRowInFragment === true;
     const isLastRow = rowIndex + rowSpan >= totalRows;
     // Outer-border sides are visual: in RTL the logical last column is the
     // visual first (leftmost), so swap which cell draws the left/right border.
@@ -1408,14 +1460,13 @@ function renderTableRow({
     const atLogicalEnd = columnIndex + colSpan >= columnWidths.length;
     const isFirstCol = bidi ? atLogicalEnd : atLogicalStart;
     const isLastCol = bidi ? atLogicalStart : atLogicalEnd;
-    const aboveCell = getSourceCellAt(cellGrid, rowIndex - 1, columnIndex);
     const leftNeighborColumn = bidi ? columnIndex + colSpan : columnIndex - 1;
     const leftCell = getSourceCellAt(cellGrid, rowIndex, leftNeighborColumn);
     // Spaced cells share no edge, so each one paints all four of its own.
-    const drawTop =
-      bordersSeparated ||
-      isFirstRow ||
-      !hasVisibleBorder(effectiveCellBottomBorder(aboveCell));
+    const drawTop = tableCellPaintsTopEdge({
+      bordersSeparated,
+      ...tableCellNeighbourAbove(cellGrid, rowAbove, columnIndex),
+    });
     const drawLeft =
       bordersSeparated ||
       isFirstCol ||
@@ -1489,6 +1540,12 @@ function renderTableRow({
         rowIndex,
         bordersSeparated,
       }),
+      edgeBands: getTableCellEdgeBands({
+        cell,
+        drawTop,
+        drawLeft,
+        sideSegments,
+      }),
       borderFlags: {
         drawTop,
         drawBottom: !paintBottomBorderSeparately,
@@ -1533,7 +1590,7 @@ function renderTableRow({
       if (!border) {
         return;
       }
-      const strokeWidth = tableCellBorderWidth(border);
+      const strokeWidth = tableCellEdgeInset(border);
       if (strokeWidth <= 0) {
         return;
       }
@@ -1696,6 +1753,7 @@ export function renderTableFragment(
   // and offset only the content row stack by topClip.
   const headerRowCount = fragment.headerRowCount ?? 0;
   let y = 0;
+  let repeatedHeaderRow: number | undefined;
   if (headerRowCount > 0 && fragment.continuesFromPrev) {
     for (let hdrIdx = 0; hdrIdx < headerRowCount; hdrIdx++) {
       const hdrRow = block.rows[hdrIdx];
@@ -1718,7 +1776,14 @@ export function renderTableFragment(
         context,
         doc,
         rowYPositions,
-        isFirstRowInFragment: hdrIdx === 0,
+        rowAbove: tableRowAbove({
+          rowIndex: hdrIdx,
+          fromRow: 0,
+          repeatedHeaderRow: undefined,
+          firstShown: repeatedHeaderRow === undefined,
+          rowTop: y,
+          visibleBand: undefined,
+        }),
         bidi: block.bidi === true,
         centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
         keepCellUnwrapped,
@@ -1736,11 +1801,18 @@ export function renderTableFragment(
       });
       rowEl.dataset["repeatedHeader"] = "true";
       tableEl.append(rowEl);
+      repeatedHeaderRow = hdrIdx;
       y += hdrRowMeasure.height;
     }
   }
 
   const topClip = fragment.topClip ?? 0;
+  const bodyTop = y;
+  const clipsBody =
+    (fragment.topClip !== undefined || fragment.bottomClip !== undefined) &&
+    !hasFloatingCellContent;
+  // What of the body rows the page shows, in the coordinates `y` takes below.
+  let bodyBand: VisibleBand | undefined;
   let contentParent: HTMLElement = tableEl;
   if (headerRowCount > 0 && fragment.continuesFromPrev && topClip > 0) {
     const contentClipEl = doc.createElement("div");
@@ -1753,12 +1825,19 @@ export function renderTableFragment(
     tableEl.append(contentClipEl);
     contentParent = contentClipEl;
     y = -topClip;
+    bodyBand = clipsBody
+      ? { top: 0, bottom: fragment.height - bodyTop }
+      : undefined;
   } else {
     y -= topClip;
+    bodyBand = clipsBody
+      ? { top: bodyTop, bottom: fragment.height }
+      : undefined;
   }
 
   // Render content rows from fragment.fromRow to fragment.toRow
   const rowClips = tableFragmentRowClips(fragment, measure);
+  let shownBodyRow = false;
   for (let rowIndex = fragment.fromRow; rowIndex < fragment.toRow; rowIndex++) {
     const row = block.rows[rowIndex];
     const rowMeasure = measure.rows[rowIndex];
@@ -1771,11 +1850,21 @@ export function renderTableFragment(
       continue;
     }
 
-    // First content row in a continuation fragment with headers should draw top border
-    const isFirstRowInFragment =
-      headerRowCount > 0 && fragment.continuesFromPrev
-        ? false // header rows already drawn, content rows are not "first"
-        : fragment.continuesFromPrev === true && rowIndex === fragment.fromRow;
+    const rowAbove = tableRowAbove({
+      rowIndex,
+      fromRow: fragment.fromRow,
+      repeatedHeaderRow,
+      firstShown: !shownBodyRow,
+      rowTop: y,
+      visibleBand: bodyBand,
+    });
+    shownBodyRow ||= !isOutsideBand(
+      bodyBand,
+      y,
+      y +
+        tableRowPaintBottom(row, rowIndex, rowYPositions) -
+        (rowYPositions[rowIndex] ?? 0),
+    );
     const rowClip = rowClips?.[rowIndex - fragment.fromRow];
     const contentClip = rowClip
       ? { top: rowClip.top, bottom: rowClip.bottom }
@@ -1798,7 +1887,7 @@ export function renderTableFragment(
       context,
       doc,
       rowYPositions,
-      isFirstRowInFragment,
+      rowAbove,
       bidi: block.bidi === true,
       centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
       keepCellUnwrapped,

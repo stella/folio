@@ -4,7 +4,8 @@
  * painter. Layout reserves the cell's border bands in the row height, so the
  * content lies inside them; content that fits stays inside the band left
  * between the border bands and the padding, and a `w:vAlign` (§17.4.84)
- * distributes that band's spare height.
+ * distributes that band's spare height. Each painted line's glyphs sit on the
+ * baseline layout measured for it, below the top selection gives the line.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -17,6 +18,7 @@ import {
 import { hitTestTableCell } from "../layout-bridge/engine/hitTest";
 import { selectionToRects } from "../layout-bridge/engine/selectionRects";
 import { layoutDocument } from "../layout-engine/index";
+import { measuredLineBaseline } from "../layout-engine/lineFlow";
 import {
   fixedCharWidth,
   withFakeTextMeasure,
@@ -46,7 +48,11 @@ import {
   TABLE_CLASS_NAMES,
 } from "../layout-painter/renderTable";
 import { buildDisplayList } from "./build/buildDisplayList";
-import type { DisplayHitRegion, DisplayPrimitive } from "./types";
+import type {
+  DisplayGlyphRun,
+  DisplayHitRegion,
+  DisplayPrimitive,
+} from "./types";
 
 const EPSILON = 0.01;
 const PAGE = {
@@ -61,6 +67,7 @@ const ROOMY_EXTRA = 40;
 type Scenario = {
   readonly top: number;
   readonly bottom: number;
+  readonly left: number;
   readonly aboveBottom: number;
   readonly padTop: number;
   readonly padBottom: number;
@@ -74,6 +81,7 @@ type Scenario = {
 const scenarioArbitrary: fc.Arbitrary<Scenario> = fc.record({
   top: fc.constantFrom(...BORDER_WIDTHS),
   bottom: fc.constantFrom(...BORDER_WIDTHS),
+  left: fc.constantFrom(...BORDER_WIDTHS),
   aboveBottom: fc.constantFrom(...BORDER_WIDTHS),
   padTop: fc.constantFrom(0, 3),
   padBottom: fc.constantFrom(0, 5),
@@ -128,7 +136,7 @@ const buildTable = (
     borders: {
       top: solid(scenario.top),
       bottom: solid(scenario.bottom),
-      left: solid(1),
+      left: solid(scenario.left),
       right: solid(1),
     },
     blocks: Array.from({ length: scenario.lineCount }, (_, index) => {
@@ -217,6 +225,41 @@ const findPageRegion = (
   );
 };
 
+/** Every glyph run a page paints, inside clip groups too. */
+const glyphRunsOf = (
+  primitives: readonly DisplayPrimitive[],
+): DisplayGlyphRun[] =>
+  primitives.flatMap((primitive) => {
+    switch (primitive.kind) {
+      case "glyphRun":
+        return [primitive];
+      case "clipGroup":
+        return glyphRunsOf(primitive.children);
+      default:
+        return [];
+    }
+  });
+
+type MeasuredLineInput = {
+  readonly measure: TableMeasure;
+  readonly rowIndex: number;
+  readonly line: number;
+};
+
+/** The one line layout measured for subject line `line`. */
+const measuredSubjectLine = ({
+  measure,
+  rowIndex,
+  line,
+}: MeasuredLineInput) => {
+  const block = measure.rows[rowIndex]?.cells[0]?.blocks[line];
+  const measured = block?.kind === "paragraph" ? block.lines : undefined;
+  if (measured?.length !== 1 || measured[0] === undefined) {
+    throw new Error(`Expected subject line ${String(line)} on one line`);
+  }
+  return measured[0];
+};
+
 const pxOf = (value: string | undefined): number | undefined => {
   if (value === undefined) {
     return undefined;
@@ -278,6 +321,11 @@ type Painted = {
   readonly measuredHeight: number;
   readonly displayList: readonly (LineBox & { readonly left: number })[];
   readonly selection: readonly LineBox[];
+  /** Each line's painted glyph baseline, and how far below its top layout measured it. */
+  readonly baselines: readonly {
+    readonly painted: number;
+    readonly belowLineTop: number;
+  }[];
   readonly breakOffsets: readonly number[];
   readonly painterContentTop: number;
   readonly painterContentLeft: number;
@@ -363,6 +411,20 @@ const paint = (scenario: Scenario): Painted => {
     }
     return { top: rect.y, bottom: rect.y + rect.height };
   });
+  const glyphRuns = glyphRunsOf(page?.primitives ?? []);
+  const baselines = lines.map(({ text }, line) => {
+    const runs = glyphRuns.filter((run) => run.text === text);
+    const painted = runs.at(0);
+    if (runs.length !== 1 || painted === undefined) {
+      throw new Error(`The display list paints ${text} in ${runs.length} runs`);
+    }
+    return {
+      painted: painted.baselineYPx,
+      belowLineTop: measuredLineBaseline(
+        measuredSubjectLine({ measure, rowIndex, line }),
+      ),
+    };
+  });
   const breakOffsets =
     buildTableRowBreakInfo(table, measure).breakOffsets[rowIndex] ?? [];
   const boxHeight = measure.rows[rowIndex]?.height ?? NaN;
@@ -409,6 +471,7 @@ const paint = (scenario: Scenario): Painted => {
     measuredHeight,
     displayList,
     selection,
+    baselines,
     breakOffsets,
     painterContentTop: fragment.y + paintedOffset(content, tableEl, "top"),
     painterContentLeft: fragment.x + paintedOffset(content, tableEl, "left"),
@@ -452,6 +515,12 @@ const checkScenario = (scenario: Scenario): void => {
           line.bottom,
           painter?.bottom ?? NaN,
           `selection line ${index} bottom`,
+        );
+        const baseline = painted.baselines[index];
+        expectClose(
+          baseline?.painted ?? NaN,
+          line.top + (baseline?.belowLineTop ?? NaN),
+          `painted line ${index} baseline`,
         );
       });
       for (const [index, line] of painted.displayList.entries()) {
@@ -554,6 +623,7 @@ describe("table cell content top", () => {
       checkScenario({
         top: 4,
         bottom: 4,
+        left: 1,
         aboveBottom: 0,
         padTop: 0,
         padBottom: 0,

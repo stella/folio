@@ -21,7 +21,7 @@
 import type { PresetLineDashVal, UnderlineStyle } from "@stll/docx-core/model";
 
 import { resolveCssBorderStroke } from "../../layout-painter/borderStroke";
-import type { CssBorderStyle } from "../../utils/borderCss";
+import { type CssBorderStyle, paintedStrokeWidth } from "../../utils/borderCss";
 import type { DisplayStroke, DisplayStrokePattern } from "../types";
 import { parseDisplayColor } from "./colors";
 import {
@@ -284,15 +284,10 @@ const strokeWith = (
   }
 
   const css = resolveCssBorderStroke(border);
-  // A sub-pixel authored width comes back from the painter's helper as a
-  // 1px stroke whose colour carries the fractional coverage. Undo exactly that
-  // substitution: keep the authored width, keep the plain colour.
+  // The CSS helper mixes a sub-pixel width's coverage into the colour; the
+  // stroke keeps the plain colour at `paintedStrokeWidth`.
   const isSubPixelEncoded = css.color.startsWith("color-mix");
-  const authoredWidth = border.width ?? css.width;
-  const thicknessPx = isSubPixelEncoded ? authoredWidth : css.width;
-  if (thicknessPx <= 0) {
-    return {};
-  }
+  const thicknessPx = paintedStrokeWidth(border.width);
 
   const colorSource = isSubPixelEncoded
     ? (border.color ?? "#000000")
@@ -307,7 +302,7 @@ const strokeWith = (
 
 /**
  * Turn an authored CSS border into a paintable stroke. `undefined` stroke means
- * "draw nothing": an explicit `none` style, a non-positive width, or a colour
+ * "draw nothing": an explicit `none` style or a colour
  * this producer cannot resolve.
  */
 export const resolveBorderStroke = (border: BorderInput): ResolveStrokeResult =>

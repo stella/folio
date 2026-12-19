@@ -10,7 +10,10 @@
 import { panic } from "better-result";
 
 import { resolveTableCellPadding, type TableCell } from "../types";
-import type { TableCellBorderInsets } from "./tableCellGrid";
+import type {
+  TableCellBorderInsets,
+  TableCellEdgeBands,
+} from "./tableCellGrid";
 import type { VisibleBand } from "./tableVisibleBand";
 
 /** Offsets from the top of the cell box. */
@@ -85,3 +88,23 @@ export const tableCellContentBox = ({
     },
   };
 };
+
+type TableCellTurnCentreOptions = {
+  readonly boxWidth: number;
+  readonly boxHeight: number;
+  readonly bands: TableCellEdgeBands;
+};
+
+/**
+ * The point a cell's turned content (`w:textDirection` `btLr`, `tbRl`) turns
+ * about, from the cell box's corner: the centre between its painted edge
+ * bands.
+ */
+export const tableCellTurnCentre = ({
+  boxWidth,
+  boxHeight,
+  bands,
+}: TableCellTurnCentreOptions): { readonly x: number; readonly y: number } => ({
+  x: (boxWidth + bands.left - bands.right) / 2,
+  y: (boxHeight + bands.top - bands.bottom) / 2,
+});

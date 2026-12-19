@@ -32,14 +32,28 @@ export const intersectBands = (
   return { top, bottom: Math.max(top, Math.min(band.bottom, clip.bottom)) };
 };
 
+/**
+ * Both painters sum row heights and line heights to their edges, from
+ * different origins, so an edge that lies on a band edge can land a rounding
+ * error to either side of it. Every comparison with a band edge allows that
+ * much, so the painters, row breaking and field placement agree on what a
+ * band holds.
+ */
+const BAND_EDGE_TOLERANCE_PX = 1e-4;
+
 export const isOutsideBand = (
   band: VisibleBand | undefined,
   top: number,
   bottom: number,
-): boolean => band !== undefined && (bottom <= band.top || top >= band.bottom);
+): boolean =>
+  band !== undefined &&
+  (bottom <= band.top + BAND_EDGE_TOLERANCE_PX ||
+    top >= band.bottom - BAND_EDGE_TOLERANCE_PX);
 
-/** Absorbs floating-point drift from accumulating non-integer line heights. */
-const VISIBLE_BAND_EPSILON_PX = 1e-4;
+/** Whether something starting at `top` starts inside `band`. */
+export const startsInBand = (band: VisibleBand, top: number): boolean =>
+  top >= band.top - BAND_EDGE_TOLERANCE_PX &&
+  top < band.bottom - BAND_EDGE_TOLERANCE_PX;
 
 /**
  * Whether text spanning `[top, bottom)` paints nothing in `band`: the band is
@@ -52,12 +66,8 @@ export const isTextOutsideBand = (
   top: number,
   bottom: number,
 ): boolean =>
-  band.bottom <= band.top + VISIBLE_BAND_EPSILON_PX ||
-  isOutsideBand(
-    band,
-    top + VISIBLE_BAND_EPSILON_PX,
-    bottom - VISIBLE_BAND_EPSILON_PX,
-  );
+  band.bottom <= band.top + BAND_EDGE_TOLERANCE_PX ||
+  isOutsideBand(band, top, bottom);
 
 /**
  * Where a row's paint ends: a merged cell belongs to the row that opens it and
