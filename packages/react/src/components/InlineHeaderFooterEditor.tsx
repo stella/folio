@@ -14,9 +14,7 @@
  * This component is now just chrome: a positioned label, an options menu
  * (Insert PAGE / NUMPAGES / Remove / Close), and the separator bar.
  *
- * The ref still exposes `getView` / `focus` / `undo` / `redo` so existing
- * callers (`useHeaderFooterEditor`, toolbar wiring) keep working — those
- * methods now delegate to the active HF PM via `getActiveView`.
+ * History belongs to the paged editor and its active story.
  */
 
 import {
@@ -34,7 +32,6 @@ import type {
   RefAttributes,
 } from "react";
 
-import { redo, undo } from "prosemirror-history";
 import type { EditorView } from "prosemirror-view";
 import { useTranslations } from "use-intl";
 
@@ -62,8 +59,7 @@ export type InlineHeaderFooterEditorProps = {
   parentElement: HTMLElement;
   /**
    * Returns the persistent hidden HF EditorView the user is currently
-   * editing. The chrome's ref methods (`getView`, `focus`, `undo`, `redo`)
-   * route through this.
+   * editing.
    */
   getActiveView: () => EditorView | null;
   insertField: (field: PageField) => boolean;
@@ -78,10 +74,6 @@ export type InlineHeaderFooterEditorRef = {
   getView: () => EditorView | null;
   /** Focus the active HF PM. */
   focus: () => void;
-  /** Undo on the active HF PM. */
-  undo: () => boolean;
-  /** Redo on the active HF PM. */
-  redo: () => boolean;
 };
 
 // ============================================================================
@@ -274,20 +266,6 @@ const InlineHeaderFooterEditorComponent = forwardRef<
   useImperativeHandle(ref, () => ({
     getView: () => getActiveView(),
     focus: () => getActiveView()?.focus(),
-    undo: () => {
-      const view = getActiveView();
-      if (!view) {
-        return false;
-      }
-      return undo(view.state, view.dispatch);
-    },
-    redo: () => {
-      const view = getActiveView();
-      if (!view) {
-        return false;
-      }
-      return redo(view.state, view.dispatch);
-    },
   }));
 
   const label =
