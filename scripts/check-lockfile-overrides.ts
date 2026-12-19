@@ -47,12 +47,6 @@ const INTENTIONAL_BREAKS: IntentionalBreaks = {
   ],
   minimatch: [
     {
-      dependent: "@microsoft/api-extractor",
-      range: "10.2.3",
-      reason:
-        "minimatch 11.0.1 is the first release that fixes GHSA-g3hv-75wg-m249",
-    },
-    {
       dependent: "readdir-glob",
       range: "^10.2.2",
       reason:
