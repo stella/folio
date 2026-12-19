@@ -1251,23 +1251,27 @@ const paddedTwoCellRow = (first: string, second: string): string =>
   `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${second}</w:tc>` +
   "</w:tr></w:tbl>";
 
-/** How far right each painted stroke of `thicknessPx` shows, past any clip it sits in. */
+type StrokeRightEdge = {
+  /** Where the stroke paints to. */
+  readonly painted: number;
+  /** Where it shows to, once the clips it sits in cut it. */
+  readonly shown: number;
+};
+
+/** How far right each stroke of `thicknessPx` paints, and shows. */
 const strokeRightEdges = (
   primitives: readonly DisplayPrimitive[],
   thicknessPx: number,
   clipRight = Number.POSITIVE_INFINITY,
-): number[] =>
+): StrokeRightEdge[] =>
   primitives.flatMap((primitive) => {
     switch (primitive.kind) {
-      case "line":
-        return primitive.stroke.thicknessPx === thicknessPx
-          ? [
-              Math.min(
-                clipRight,
-                Math.max(primitive.x1Px, primitive.x2Px) + thicknessPx / 2,
-              ),
-            ]
-          : [];
+      case "line": {
+        if (primitive.stroke.thicknessPx !== thicknessPx) return [];
+        const painted =
+          Math.max(primitive.x1Px, primitive.x2Px) + thicknessPx / 2;
+        return [{ painted, shown: Math.min(clipRight, painted) }];
+      }
       case "clipGroup":
         return strokeRightEdges(
           primitive.children,
@@ -1296,17 +1300,28 @@ const firstCellRight = (regions: readonly DisplayHitRegion[]): number[] =>
  */
 describe("both painters clip a stroke running past a cell's side", () => {
   test("a thick paragraph rule at the padding edge", async () => {
-    const { list } = await paint(
-      paddedTwoCellRow(rightRuled(text("Hi")), paragraph(text("Next"))),
+    const { list, pages } = await paint(
+      paddedTwoCellRow(rightRuled(MARKED_TEXT), paragraph(text("Next"))),
     );
     const page = list.pages.at(0);
     const cellRight = page && firstCellRight(page.regions).at(0);
     const edges = page ? strokeRightEdges(page.primitives, RIGHT_RULE_PX) : [];
-    if (cellRight === undefined || edges.length === 0) {
+    const painterPage = pages.at(0);
+    const painterCell = painterPage && markedCellOf(painterPage);
+    const painterClip =
+      painterPage &&
+      painterCell &&
+      painterContentClipOf({ element: painterPage, cell: painterCell });
+    if (cellRight === undefined || edges.length === 0 || !painterClip) {
       throw new Error("Expected the ruled first cell");
     }
-    for (const edge of edges) {
-      expect(edge).toBeLessThanOrEqual(cellRight + 1e-6);
+    // The rule paints past the cell's side, and both painters stop it there.
+    expect(Math.max(...edges.map(({ painted }) => painted))).toBeGreaterThan(
+      cellRight,
+    );
+    expect(painterClip.right).toBeLessThanOrEqual(cellRight + 1e-6);
+    for (const { shown } of edges) {
+      expect(shown).toBeLessThanOrEqual(cellRight + 1e-6);
     }
   });
 });

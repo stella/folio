@@ -1,8 +1,8 @@
 /**
- * The box `primitivesBounds` gives holds every point a stroke paints: the
- * band its cross extent covers each side of the path, and the tip of every
- * join the PDF backend mitres. A cell decides from this box whether its
- * content needs the clip the page painter always applies.
+ * The box `primitivesBounds` gives is the box the backends paint a stroke in:
+ * every point the PDF backend's operators paint inside their clip, and every
+ * box the DOM backend paints, and nothing past both. A cell decides from this
+ * box whether its content needs the clip the page painter always applies.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -12,21 +12,23 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
+import { paintPage } from "../../pdf/paint";
 import { BLACK, strokeCrossExtentPx } from "../primitives";
 import type {
   DisplayPrimitive,
   DisplayStroke,
   DisplayStrokePattern,
 } from "../types";
-import { primitivesBounds } from "./primitiveBounds";
+import { type PrimitiveBounds, primitivesBounds } from "./primitiveBounds";
 
 type Point = { readonly x: number; readonly y: number };
 
-const EPSILON = 1e-6;
-/** Samples across and along each stroked segment. */
-const SAMPLES = 8;
-/** ISO 32000-1, 8.4.3.5: the miter limit a PDF content stream starts with. */
+/** The PDF writer rounds coordinates; compare to within its precision. */
+const EPSILON = 0.01;
+/** ISO 32000-1, 8.4.3.5: the miter limit a content stream starts with. */
 const PDF_MITER_LIMIT = 10;
+/** A zero-length segment paints nothing in either backend. */
+const MIN_SEGMENT_PX = 0.5;
 const PATTERNS = [
   "solid",
   "dashed",
@@ -41,61 +43,94 @@ const strokeArbitrary: fc.Arbitrary<DisplayStroke> = fc.record({
   pattern: fc.constantFrom(...PATTERNS),
 });
 const coordinate = fc.double({ min: -300, max: 300, noNaN: true });
+const extent = fc.double({ min: MIN_SEGMENT_PX, max: 300, noNaN: true });
+type PointPx = { readonly xPx: number; readonly yPx: number };
 const pointArbitrary = fc.record({ xPx: coordinate, yPx: coordinate });
+const apart = (a: PointPx, b: PointPx): boolean =>
+  Math.hypot(b.xPx - a.xPx, b.yPx - a.yPx) >= MIN_SEGMENT_PX;
 
 const strokedArbitrary: fc.Arbitrary<DisplayPrimitive> = fc.oneof(
-  fc.record({
-    kind: fc.constant("line" as const),
-    x1Px: coordinate,
-    y1Px: coordinate,
-    x2Px: coordinate,
-    y2Px: coordinate,
-    stroke: strokeArbitrary,
-  }),
-  fc.record({
-    kind: fc.constant("polyline" as const),
-    points: fc.array(pointArbitrary, { minLength: 2, maxLength: 5 }),
-    stroke: strokeArbitrary,
-  }),
+  fc
+    .record({
+      kind: fc.constant("line" as const),
+      x1Px: coordinate,
+      y1Px: coordinate,
+      x2Px: coordinate,
+      y2Px: coordinate,
+      stroke: strokeArbitrary,
+    })
+    .filter((line) =>
+      apart(
+        { xPx: line.x1Px, yPx: line.y1Px },
+        { xPx: line.x2Px, yPx: line.y2Px },
+      ),
+    ),
+  fc
+    .record({
+      kind: fc.constant("polyline" as const),
+      points: fc.array(pointArbitrary, { minLength: 2, maxLength: 5 }),
+      stroke: strokeArbitrary,
+    })
+    .filter(({ points }) =>
+      points.slice(1).every((point, index) => {
+        const previous = points[index];
+        return previous !== undefined && apart(previous, point);
+      }),
+    ),
   fc.record({
     kind: fc.constant("rect" as const),
     rect: fc.record({
       xPx: coordinate,
       yPx: coordinate,
-      widthPx: fc.double({ min: 0, max: 300, noNaN: true }),
-      heightPx: fc.double({ min: 0, max: 300, noNaN: true }),
+      widthPx: extent,
+      heightPx: extent,
     }),
     stroke: strokeArbitrary,
   }),
 );
 
-const along = (a: Point, b: Point, t: number): Point => ({
-  x: a.x + (b.x - a.x) * t,
-  y: a.y + (b.y - a.y) * t,
-});
+const boxOf = (points: readonly Point[]): PrimitiveBounds | undefined =>
+  points.length === 0
+    ? undefined
+    : {
+        left: Math.min(...points.map(({ x }) => x)),
+        right: Math.max(...points.map(({ x }) => x)),
+        top: Math.min(...points.map(({ y }) => y)),
+        bottom: Math.max(...points.map(({ y }) => y)),
+      };
 
-/** Points spread over the band a stroke of `reach` paints along `a` to `b`. */
-const bandSamples = (a: Point, b: Point, reach: number): Point[] => {
-  const length = Math.hypot(b.x - a.x, b.y - a.y);
-  if (length === 0) return [];
-  const normal = { x: -(b.y - a.y) / length, y: (b.x - a.x) / length };
-  return Array.from({ length: SAMPLES + 1 }, (_, i) => i / SAMPLES).flatMap(
-    (t) =>
-      Array.from({ length: SAMPLES + 1 }, (_, j) => (2 * j) / SAMPLES - 1).map(
-        (s) => {
-          const centre = along(a, b, t);
-          return {
-            x: centre.x + normal.x * s * reach,
-            y: centre.y + normal.y * s * reach,
-          };
-        },
-      ),
-  );
+const intersect = (
+  a: PrimitiveBounds,
+  b: PrimitiveBounds | undefined,
+): PrimitiveBounds | undefined => {
+  if (!b) return a;
+  const box = {
+    left: Math.max(a.left, b.left),
+    right: Math.min(a.right, b.right),
+    top: Math.max(a.top, b.top),
+    bottom: Math.min(a.bottom, b.bottom),
+  };
+  return box.left <= box.right && box.top <= box.bottom ? box : undefined;
+};
+
+/** The corners of the butt-ended band a stroke of `reach` paints along a to b. */
+const bandCorners = (a: Point, b: Point, reach: number): Point[] => {
+  const span = Math.hypot(b.x - a.x, b.y - a.y);
+  if (span === 0) return [];
+  const nx = (-(b.y - a.y) / span) * reach;
+  const ny = ((b.x - a.x) / span) * reach;
+  return [
+    { x: a.x + nx, y: a.y + ny },
+    { x: a.x - nx, y: a.y - ny },
+    { x: b.x + nx, y: b.y + ny },
+    { x: b.x - nx, y: b.y - ny },
+  ];
 };
 
 /**
- * The outer corner a mitred join paints to: where the two segments' outer
- * edges meet, when it lies within the miter limit.
+ * The outer corner of a mitred join: where the two segments' outer edges
+ * meet, while the miter stays within the limit. A bevel adds no point the
+ * bands do not.
  */
 const miterCorner = (
   [previous, at, next]: readonly [Point, Point, Point],
@@ -106,91 +141,227 @@ const miterCorner = (
   const cross = d1.x * d2.y - d1.y * d2.x;
   const l1 = Math.hypot(d1.x, d1.y);
   const l2 = Math.hypot(d2.x, d2.y);
-  if (l1 === 0 || l2 === 0 || Math.abs(cross) < EPSILON * l1 * l2) {
+  if (l1 === 0 || l2 === 0 || Math.abs(cross) < 1e-9 * l1 * l2) {
     return undefined;
   }
   // The outer side is right of a left turn and left of a right turn.
   const side = cross > 0 ? -1 : 1;
-  const n1 = { x: (-d1.y / l1) * side, y: (d1.x / l1) * side };
-  const n2 = { x: (-d2.y / l2) * side, y: (d2.x / l2) * side };
-  const p1 = { x: at.x + n1.x * reach, y: at.y + n1.y * reach };
-  const p2 = { x: at.x + n2.x * reach, y: at.y + n2.y * reach };
+  const p1 = {
+    x: at.x + (-d1.y / l1) * side * reach,
+    y: at.y + (d1.x / l1) * side * reach,
+  };
+  const p2 = {
+    x: at.x + (-d2.y / l2) * side * reach,
+    y: at.y + (d2.x / l2) * side * reach,
+  };
   // p1 + u * d1 = p2 + v * d2
   const u = ((p2.x - p1.x) * d2.y - (p2.y - p1.y) * d2.x) / cross;
   const corner = { x: p1.x + u * d1.x, y: p1.y + u * d1.y };
-  const miter = Math.hypot(corner.x - at.x, corner.y - at.y);
-  return miter / reach <= PDF_MITER_LIMIT ? corner : undefined;
+  const miterLength = 2 * Math.hypot(corner.x - at.x, corner.y - at.y);
+  return miterLength / (2 * reach) <= PDF_MITER_LIMIT ? corner : undefined;
 };
 
-const paintedSamples = (primitive: DisplayPrimitive): Point[] => {
+type Subpath = { readonly points: Point[]; closed: boolean };
+
+/** What a stroked path paints with a content stream's default caps and joins. */
+const strokedPathPoints = (
+  subpaths: readonly Subpath[],
+  widthPx: number,
+): Point[] =>
+  subpaths.flatMap(({ points, closed }) => {
+    const reach = widthPx / 2;
+    const start = points.at(0);
+    const ring = closed && start ? [...points, start] : points;
+    const bands = ring
+      .slice(1)
+      .flatMap((point, index) =>
+        bandCorners(ring[index] ?? point, point, reach),
+      );
+    const joins: Point[] = [];
+    const vertices: (readonly [Point, Point, Point])[] = [];
+    for (let index = 1; index + 1 < ring.length; index++) {
+      const [previous, at, next] = [
+        ring[index - 1],
+        ring[index],
+        ring[index + 1],
+      ];
+      if (previous && at && next) vertices.push([previous, at, next]);
+    }
+    const second = ring.at(1);
+    const beforeStart = ring.at(-2);
+    if (closed && start && second && beforeStart) {
+      vertices.push([beforeStart, start, second]);
+    }
+    for (const vertex of vertices) {
+      const corner = miterCorner(vertex, reach);
+      if (corner) joins.push(corner);
+    }
+    return [...bands, ...joins];
+  });
+
+const pdfOperatorLines = (primitive: DisplayPrimitive): string[] =>
+  paintPage({
+    page: {
+      pageNumber: 1,
+      widthPx: 816,
+      heightPx: 1056,
+      orientation: "portrait",
+      primitives: [primitive],
+      regions: [],
+      links: [],
+      comments: [],
+    },
+    fonts: new Map(),
+    images: new Set(),
+    pictures: new Map(),
+  })
+    .flatMap((part) => (part.kind === "literal" ? [part.text] : []))
+    .join("")
+    .split("\n")
+    .filter(Boolean);
+
+type GraphicsState = {
+  readonly widthPx: number;
+  readonly clip: PrimitiveBounds | undefined;
+};
+
+/**
+ * The box the PDF backend paints `primitive` in: each stroked path's box cut
+ * by the clip in force, read from the operators it writes.
+ */
+const pdfPainted = (primitive: DisplayPrimitive): Point[] => {
+  const stack: GraphicsState[] = [];
+  let state: GraphicsState = { widthPx: 1, clip: undefined };
+  let subpaths: Subpath[] = [];
+  const painted: Point[] = [];
+  for (const line of pdfOperatorLines(primitive)) {
+    const tokens = line.split(" ");
+    const operator = tokens.at(-1);
+    const numbers = tokens.slice(0, -1).map(Number);
+    const point = (index: number): Point => ({
+      x: numbers[index] ?? 0,
+      y: numbers[index + 1] ?? 0,
+    });
+    switch (operator) {
+      case "q":
+        stack.push(state);
+        break;
+      case "Q":
+        state = stack.pop() ?? state;
+        break;
+      case "w":
+        state = { ...state, widthPx: numbers[0] ?? 1 };
+        break;
+      case "m":
+        subpaths.push({ points: [point(0)], closed: false });
+        break;
+      case "l":
+        subpaths.at(-1)?.points.push(point(0));
+        break;
+      case "c":
+        // A Bezier curve lies inside the hull of its control points.
+        subpaths.at(-1)?.points.push(point(0), point(2), point(4));
+        break;
+      case "h": {
+        const last = subpaths.at(-1);
+        if (last) last.closed = true;
+        break;
+      }
+      case "re": {
+        const { x, y } = point(0);
+        const { x: w, y: h } = point(2);
+        subpaths.push({
+          points: [
+            { x, y },
+            { x: x + w, y },
+            { x: x + w, y: y + h },
+            { x, y: y + h },
+          ],
+          closed: true,
+        });
+        break;
+      }
+      case "S": {
+        const box = boxOf(strokedPathPoints(subpaths, state.widthPx));
+        const shown = box && intersect(box, state.clip);
+        if (shown) {
+          painted.push(
+            { x: shown.left, y: shown.top },
+            { x: shown.right, y: shown.bottom },
+          );
+        }
+        subpaths = [];
+        break;
+      }
+      case "n": {
+        if (tokens[0] === "W" || tokens[0] === "W*") {
+          const box = boxOf(subpaths.flatMap(({ points }) => points));
+          state = { ...state, clip: box && intersect(box, state.clip) };
+        }
+        subpaths = [];
+        break;
+      }
+      case "f":
+      case "f*":
+        subpaths = [];
+        break;
+      default:
+        break;
+    }
+  }
+  return painted;
+};
+
+/** The boxes the DOM backend paints `primitive` in. */
+const domPainted = (primitive: DisplayPrimitive): Point[] => {
   switch (primitive.kind) {
-    case "line": {
-      const reach = strokeCrossExtentPx(primitive.stroke) / 2;
-      return bandSamples(
+    case "line":
+      // One box per segment, as long as it and as tall as the cross extent.
+      return bandCorners(
         { x: primitive.x1Px, y: primitive.y1Px },
         { x: primitive.x2Px, y: primitive.y2Px },
-        reach,
+        strokeCrossExtentPx(primitive.stroke) / 2,
       );
-    }
     case "polyline": {
       const reach = strokeCrossExtentPx(primitive.stroke) / 2;
       const points = primitive.points.map(({ xPx, yPx }) => ({
         x: xPx,
         y: yPx,
       }));
-      const bands = points
+      return points
         .slice(1)
         .flatMap((point, index) =>
-          bandSamples(points[index] ?? point, point, reach),
+          bandCorners(points[index] ?? point, point, reach),
         );
-      const corners = points.slice(1, -1).flatMap((point, index) => {
-        const previous = points[index];
-        const next = points[index + 2];
-        const corner =
-          previous && next
-            ? miterCorner([previous, point, next], reach)
-            : undefined;
-        return corner ? [corner] : [];
-      });
-      return [...bands, ...corners];
     }
     case "rect": {
-      const { xPx, yPx, widthPx, heightPx } = primitive.rect;
+      // A border straddling the box, or the four edges' boxes.
       const reach = primitive.stroke
         ? strokeCrossExtentPx(primitive.stroke) / 2
         : 0;
-      const corners = [
-        { x: xPx, y: yPx },
-        { x: xPx + widthPx, y: yPx },
-        { x: xPx + widthPx, y: yPx + heightPx },
-        { x: xPx, y: yPx + heightPx },
+      const { xPx, yPx, widthPx, heightPx } = primitive.rect;
+      return [
+        { x: xPx - reach, y: yPx - reach },
+        { x: xPx + widthPx + reach, y: yPx + heightPx + reach },
       ];
-      const edges = corners.flatMap((corner, index) =>
-        bandSamples(
-          corner,
-          corners[(index + 1) % corners.length] ?? corner,
-          reach,
-        ),
-      );
-      return [...corners, ...edges];
     }
     default:
       return [];
   }
 };
 
-const checkContains = (primitive: DisplayPrimitive): void => {
+const checkBounds = (primitive: DisplayPrimitive): void => {
   const bounds = primitivesBounds([primitive]);
-  for (const { x, y } of paintedSamples(primitive)) {
-    if (
-      !bounds ||
-      x < bounds.left - EPSILON ||
-      x > bounds.right + EPSILON ||
-      y < bounds.top - EPSILON ||
-      y > bounds.bottom + EPSILON
-    ) {
+  const painted = boxOf([...pdfPainted(primitive), ...domPainted(primitive)]);
+  if (!bounds || !painted) {
+    throw new Error(
+      `${primitive.kind}: bounds ${JSON.stringify(bounds)}, painted ${JSON.stringify(painted)}`,
+    );
+  }
+  for (const side of ["left", "right", "top", "bottom"] as const) {
+    if (Math.abs(bounds[side] - painted[side]) > EPSILON) {
       throw new Error(
-        `${primitive.kind} paints (${x.toFixed(3)}, ${y.toFixed(3)}) outside ${JSON.stringify(bounds)}`,
+        `${primitive.kind} ${side}: bounds ${bounds[side].toFixed(3)}, painted ${painted[side].toFixed(3)}`,
       );
     }
   }
@@ -198,11 +369,11 @@ const checkContains = (primitive: DisplayPrimitive): void => {
 
 describe("primitive bounds", () => {
   test(
-    "hold every point a stroke paints",
+    "are the box the backends paint a stroke in",
     async () => {
-      await assertProperty(fc.property(strokedArbitrary, checkContains), {
+      await assertProperty(fc.property(strokedArbitrary, checkBounds), {
         numRuns: 300,
-        id: "primitive bounds hold every stroked point",
+        id: "primitive bounds are the box the backends paint a stroke in",
       });
     },
     propertyTestTimeout(30_000),
@@ -220,5 +391,18 @@ describe("primitive bounds", () => {
       },
     ]);
     expect(bounds).toEqual({ left: 178, right: 190, top: 10, bottom: 30 });
+  });
+
+  test("a wavy rule paints within its band in a PDF", () => {
+    expect(() => {
+      checkBounds({
+        kind: "line",
+        x1Px: 10,
+        y1Px: 50,
+        x2Px: 70,
+        y2Px: 50,
+        stroke: { color: BLACK, thicknessPx: 4, pattern: "wavy" },
+      });
+    }).not.toThrow();
   });
 });

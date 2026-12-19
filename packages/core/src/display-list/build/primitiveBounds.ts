@@ -48,17 +48,24 @@ const union = (
  */
 const PDF_DEFAULT_MITER_LIMIT = 10;
 
-/** The corners of the band a stroke of `reach` each side paints along `a` to `b`, with butt ends. */
-const segmentBand = (a: Point, b: Point, reach: number): Point[] => {
-  const length = Math.hypot(b.x - a.x, b.y - a.y);
-  if (length === 0) return [a];
-  const nx = (-(b.y - a.y) / length) * reach;
-  const ny = ((b.x - a.x) / length) * reach;
+type SegmentBandOptions = {
+  readonly from: Point;
+  readonly to: Point;
+  /** How far the stroke reaches each side of the segment. */
+  readonly reach: number;
+};
+
+/** The corners of the butt-ended band a stroke paints along a segment. */
+const segmentBand = ({ from, to, reach }: SegmentBandOptions): Point[] => {
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  if (length === 0) return [from];
+  const nx = (-(to.y - from.y) / length) * reach;
+  const ny = ((to.x - from.x) / length) * reach;
   return [
-    { x: a.x + nx, y: a.y + ny },
-    { x: a.x - nx, y: a.y - ny },
-    { x: b.x + nx, y: b.y + ny },
-    { x: b.x - nx, y: b.y - ny },
+    { x: from.x + nx, y: from.y + ny },
+    { x: from.x - nx, y: from.y - ny },
+    { x: to.x + nx, y: to.y + ny },
+    { x: to.x - nx, y: to.y - ny },
   ];
 };
 
@@ -69,13 +76,21 @@ const unit = (from: Point, to: Point): Point | undefined => {
     : { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
 };
 
+type MiterTipOptions = {
+  readonly previous: Point;
+  readonly at: Point;
+  readonly next: Point;
+  /** Half the width of the stroke that joins there. */
+  readonly reach: number;
+};
+
 /** Where a mitred join at `at` reaches, when the miter limit keeps it. */
-const miterTip = (
-  previous: Point,
-  at: Point,
-  next: Point,
-  reach: number,
-): Point | undefined => {
+const miterTip = ({
+  previous,
+  at,
+  next,
+  reach,
+}: MiterTipOptions): Point | undefined => {
   const incoming = unit(previous, at);
   const outgoing = unit(at, next);
   if (!incoming || !outgoing) return undefined;
@@ -89,7 +104,11 @@ const miterTip = (
   return { x: at.x + outward.x * distance, y: at.y + outward.y * distance };
 };
 
-/** Every point a stroke along `points` paints out to. */
+/**
+ * Every point a stroke along `points` paints out to: each segment's band of
+ * the stroke's cross extent, and, where the PDF backend joins segments of
+ * one path at the stroke's width, the tips of those joins.
+ */
 const strokedPathReach = (
   points: readonly Point[],
   stroke: DisplayStroke,
@@ -98,17 +117,20 @@ const strokedPathReach = (
   const bands = points
     .slice(1)
     .flatMap((point, index) =>
-      segmentBand(points[index] ?? point, point, reach),
+      segmentBand({ from: points[index] ?? point, to: point, reach }),
     );
-  const tips = points.slice(1, -1).flatMap((point, index) => {
+  const tips = points.slice(1, -1).flatMap((at, index) => {
     const previous = points[index];
     const next = points[index + 2];
     const tip =
-      previous && next ? miterTip(previous, point, next, reach) : undefined;
+      previous && next
+        ? miterTip({ previous, at, next, reach: stroke.thicknessPx / 2 })
+        : undefined;
     return tip ? [tip] : [];
   });
   return [...(bands.length > 0 ? bands : points), ...tips];
 };
+
 const corners = ({ left, right, top, bottom }: PrimitiveBounds): Point[] => [
   { x: left, y: top },
   { x: right, y: top },
