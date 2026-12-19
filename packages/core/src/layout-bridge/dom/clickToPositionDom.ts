@@ -1,3 +1,4 @@
+import { getEditorScrollRoot } from "../../paged-layout/editorScrollRoot";
 /**
  * DOM-based Click-to-Position Mapping
  *
@@ -8,8 +9,6 @@
  * DOM elements are tagged with data-pm-start and data-pm-end attributes,
  * enabling binary search to find exact character positions.
  */
-
-import { getEditorScrollRoot } from "../../paged-layout/editorScrollRoot";
 import {
   closestHtmlElement,
   findHtmlElement,
@@ -24,6 +23,7 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../../utils/paintedPositions";
+import { nearestLine } from "./nearestLine";
 import {
   descendantTextNodes,
   logicalTextOffset,
@@ -299,20 +299,7 @@ function findNearestSpanInElement(
 
   // Find the closest line within this element
   const lines = htmlQueryAll(element, ".layout-line");
-  let closestLine: HTMLElement | null = null;
-  let closestLineDistance = Infinity;
-
-  for (const line of lines) {
-    const rect = line.getBoundingClientRect();
-    const centerY = (rect.top + rect.bottom) / 2;
-    const distance = Math.abs(clientY - centerY);
-
-    if (distance < closestLineDistance) {
-      closestLineDistance = distance;
-      closestLine = line;
-    }
-  }
-
+  const closestLine = nearestLine(lines, clientY);
   if (!closestLine) {
     // No lines - try paragraph directly
     const paragraph = queryHtmlElement(
@@ -401,20 +388,7 @@ function findNearestSpan(
 
   // Find the closest line to the click Y
   const lines = htmlQueryAll(pageEl, ".layout-page-content .layout-line");
-  let closestLine: HTMLElement | null = null;
-  let closestLineDistance = Infinity;
-
-  for (const line of lines) {
-    const rect = line.getBoundingClientRect();
-    const centerY = (rect.top + rect.bottom) / 2;
-    const distance = Math.abs(clientY - centerY);
-
-    if (distance < closestLineDistance) {
-      closestLineDistance = distance;
-      closestLine = line;
-    }
-  }
-
+  const closestLine = nearestLine(lines, clientY);
   if (!closestLine) {
     return null;
   }
