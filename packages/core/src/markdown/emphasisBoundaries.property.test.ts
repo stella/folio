@@ -210,15 +210,25 @@ describe("markdown emphasis boundaries (properties)", () => {
     );
   });
 
-  test("all pairs of adjacent struck letters keep their emphasis", () => {
-    const styles = [false, true].flatMap((bold) =>
-      [false, true].map((italic) => ({ bold, italic, strike: true })),
+  test("two words with independent emphasis changes keep every letter's marks", () => {
+    const flags = [false, true];
+    const styles = flags.flatMap((bold) =>
+      flags.flatMap((italic) =>
+        flags.map((strike) => ({ bold, italic, strike })),
+      ),
     );
-    for (const left of styles) {
-      for (const right of styles) {
+    const words = styles.flatMap((left) =>
+      styles.map((right) => [
+        { text: "a", ...left },
+        { text: "b", ...right },
+      ]),
+    );
+    for (const first of words) {
+      for (const second of words) {
         const { markdown, before, after } = roundTrip([
-          { text: "a", ...left },
-          { text: "b", ...right },
+          ...first,
+          { text: " ", bold: false, italic: false, strike: false },
+          ...second,
         ]);
         expect({ markdown, after }).toEqual({ markdown, after: before });
       }

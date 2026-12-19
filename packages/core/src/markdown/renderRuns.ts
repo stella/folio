@@ -167,13 +167,8 @@ const GROUPING_ORDERS: readonly (readonly EmphasisKey[])[] = [
   ["bold", "italic", "strike"],
 ];
 
-// GFM can close outer emphasis across tildes when a nested mark ends at
-// the same letter. Keep those tildes outside the asterisks on a retry.
-const STRUCK_GROUPING_ORDERS: readonly (readonly EmphasisKey[])[] = [
-  ...GROUPING_ORDERS,
-  ["strike", "italic", "bold"],
-  ["strike", "bold", "italic"],
-];
+const SHARED_STRIKE_ORDERS = [...GROUPING_ORDERS, "shared-strike"] as const;
+const STRIKE_FIRST: readonly EmphasisKey[] = ["strike", "italic", "bold"];
 
 /**
  * CommonMark punctuation (Unicode P and S categories) as a delimiter of
@@ -308,14 +303,25 @@ function renderPieces(
   pieces: readonly Piece[],
   outer: ReadonlySet<EmphasisKey>,
   edges: RunNeighbors,
-  order: readonly EmphasisKey[] = GROUPING_ORDER,
+  order: (typeof SHARED_STRIKE_ORDERS)[number],
 ): string {
+  // GFM can close emphasis across tildes when a nested mark ends at
+  // the same letter. On retry wrap shared strikethrough around the
+  // changing marks, leaving isolated strikes inside for word boundaries.
+  const orderAt = (index: number) => {
+    if (order !== "shared-strike") return order;
+    return pieces[index + 1]?.marks.has("strike")
+      ? STRIKE_FIRST
+      : GROUPING_ORDER;
+  };
   let out = "";
   let index = 0;
   while (index < pieces.length) {
     const piece = pieces[index];
     if (!piece) break;
-    const mark = order.find((key) => piece.marks.has(key) && !outer.has(key));
+    const mark = orderAt(index).find(
+      (key) => piece.marks.has(key) && !outer.has(key),
+    );
     if (mark === undefined) {
       out += piece.text;
       index++;
@@ -328,7 +334,10 @@ function renderPieces(
     // one delimiter run, which opens or closes by what stands outside both.
     const around: RunNeighbors = {
       before: out.length > 0 ? out.at(-1) : edges.before,
-      after: next === undefined ? edges.after : pieceStart(next, outer, order),
+      after:
+        next === undefined
+          ? edges.after
+          : pieceStart(next, outer, orderAt(last + 1)),
     };
     const inner = renderPieces(
       pieces.slice(index, last + 1),
@@ -615,8 +624,11 @@ function renderRuns(
   if (!pieces.some(({ marks }) => marks.size > 0)) {
     return plain;
   }
-  const orders = pieces.some(({ marks }) => marks.has("strike"))
-    ? STRUCK_GROUPING_ORDERS
+  const orders = pieces.some(
+    ({ marks }, index) =>
+      marks.has("strike") && pieces[index + 1]?.marks.has("strike"),
+  )
+    ? SHARED_STRIKE_ORDERS
     : GROUPING_ORDERS;
   let fallback: string | undefined;
   // Emphasis spanning a space can nest past what the reader matches; the
