@@ -32,8 +32,10 @@
  * - `batchSequential`: a batch leaves what its applied operations leave one
  *   at a time, with pre-batch anchors mapped through earlier operations, in
  *   the order `orderBatchOperations` gives. Insertions inherit paragraph
- *   properties current when their canonical execution group runs; their
- *   stable target identity still comes from the pre-state. Each batch is
+ *   properties current when their canonical execution group runs, except
+ *   that one beside a pending join copies the paragraph that join leaves as
+ *   the insertions listed before it leave it; their stable target identity
+ *   still comes from the pre-state. Each batch is
  *   classified first (`classifyBatch`): disjoint targets, or dependent ones
  *   with the overlap named. Both are compared; a batch whose operations do
  *   not re-resolve one at a time is skipped with its class and the unmet
