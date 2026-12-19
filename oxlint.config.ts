@@ -87,7 +87,6 @@ export default library({
     typeAware: false,
   },
   rules: {
-    ...bunRules,
     "folio-editor-commands/command-owner-boundary": "error",
     "folio-editor-commands/run-formatting-lock-boundary": "error",
     "folio-editor-commands/node-markup-owner": "error",
@@ -195,6 +194,7 @@ export default library({
     ...(profile === "fixtures" ? [] : ["test/__fixtures__/**"]),
   ],
   overrides: [
+    { files: ["**/*"], rules: bunRules },
     {
       // The .spec.ts suites use Playwright and .tear.ts uses Tear.
       files: ["**/*.test.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"],

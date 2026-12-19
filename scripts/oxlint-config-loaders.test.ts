@@ -33,6 +33,8 @@ test("Bun enforces runtime and test rules in a Bun test file", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "folio-bun-rules-"));
   try {
     const file = path.join(directory, "rules.test.ts");
+    const source = path.join(directory, "source.ts");
+    writeFileSync(source, 'export const repeated = "x".repeat(-1);\n');
     writeFileSync(
       file,
       `import { test } from "bun:test";
@@ -40,9 +42,9 @@ test("Bun enforces runtime and test rules in a Bun test file", () => {
 test.only("example", () => { "x".repeat(-1); });
 `,
     );
-    const { exitCode, stdout, stderr } = runLintFixtures(file);
+    const { exitCode, stdout, stderr } = runLintFixtures(file, source);
     expect(exitCode, stderr).toBe(1);
-    expect(stdout).toContain("bun(no-negative-repeat-count)");
+    expect(stdout.match(/bun\(no-negative-repeat-count\)/gu)).toHaveLength(2);
     expect(stdout).toContain("bun:test(no-focused-tests)");
   } finally {
     rmSync(directory, { recursive: true, force: true });
