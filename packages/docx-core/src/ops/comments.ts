@@ -17,7 +17,6 @@ import {
   type TrackedChangeInfo,
 } from "../model/document";
 import { maxOf } from "../model/extremes";
-import { isPreservedAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import {
   type PreservedCommentRangeMarker,
   preservedCommentRangeMarker,
@@ -51,6 +50,7 @@ import {
   childNodes,
   type CommentAnchorCarrier,
   compareGaps,
+  coversContent,
   defaultInsertionGap,
   type Gap,
   type InlineNode,
@@ -314,7 +314,7 @@ const positionedCommentRanges = (
 /** Read table and row boundaries at their source gaps, then the adjacent cell content. */
 const walkTableCommentContent = (
   table: Table,
-  walk: (blocks: readonly BlockContent[]) => void,
+  walk: (blocks: readonly BlockContent[], row?: Table["rows"][number]) => void,
 ): void => {
   const tableRanges = positionedCommentRanges(
     table.preserved?.children,
@@ -330,7 +330,7 @@ const walkTableCommentContent = (
     for (const [cellIndex, cell] of row.cells.entries()) {
       const beforeCell = rowRanges?.get(cellIndex);
       if (beforeCell !== undefined) walk(beforeCell);
-      walk(cell.content);
+      walk(cell.content, row);
     }
     const afterCells = rowRanges?.get(row.cells.length);
     if (afterCells !== undefined) walk(afterCells);
@@ -570,20 +570,33 @@ const storyCoverageNodes = (
   ) => readonly { node: InlineNode; ancestors?: readonly InlineNode[] }[] = ({
     content,
   }) => leafSpans(content),
+  rows: "source" | "standing" = "source",
 ): { node: InlineNode; ancestors?: readonly InlineNode[] }[] => {
   const out: { node: InlineNode; ancestors?: readonly InlineNode[] }[] = [];
-  const walk = (blocks: readonly BlockContent[]): void => {
+  const walk = (
+    blocks: readonly BlockContent[],
+    scope: "all" | "markers" = "all",
+  ): void => {
     for (const block of blocks) {
       switch (block.type) {
         case "paragraph":
-          out.push(...leavesOf(block));
+          for (const leaf of leavesOf(block))
+            if (scope === "all" || isCommentAnchor(leaf.node)) out.push(leaf);
           break;
         case "table":
-          walkTableCommentContent(block, walk);
+          walkTableCommentContent(block, (content, row) =>
+            walk(
+              content,
+              rows === "standing" &&
+                row?.structuralChange?.type === "tableRowInsertion"
+                ? "markers"
+                : scope,
+            ),
+          );
           break;
         case "blockSdt":
         case "blockCustomXml":
-          walk(block.content);
+          walk(block.content, scope);
           break;
         case "commentRangeStart":
         case "commentRangeEnd":
@@ -712,13 +725,6 @@ export const rangeCommentIdsOpenedInBlock = (
 const sourceCommentAnchorIds = (document: Document): Set<number> =>
   new Set(sourceCommentAnchorsIn(document).map(({ id }) => id));
 
-/** Positions and empty records cover no content, even before normalization. */
-const coversContent = (node: InlineNode): boolean =>
-  !isCommentAnchor(node) &&
-  !isEmptyRecord(node) &&
-  !(isParagraphContent(node) && isRangeBoundary(node)) &&
-  !(node.type === "preservedInline" && isPreservedAnnotationMarker(node));
-
 /** Range coverage in source order; comment anchors and range boundaries are only carriers. */
 const coveredRangeIdsIn = (
   leaves: readonly { node: InlineNode; ancestors?: readonly InlineNode[] }[],
@@ -728,7 +734,7 @@ const coveredRangeIdsIn = (
   const covered = new Set<number>();
   const open = new Set<number>();
   for (const { node, ancestors } of leaves) {
-    if (view === "unstruck" && ancestors?.some(isStruck)) continue;
+    // Resolving struck content keeps the range markers inside it in place.
     if (node.type === "commentRangeStart") {
       open.add(node.id);
       continue;
@@ -737,21 +743,44 @@ const coveredRangeIdsIn = (
       open.delete(node.id);
       continue;
     }
+    if (view === "unstruck" && ancestors?.some(isStruck)) continue;
     if (!coversContent(node)) continue;
     for (const id of open) covered.add(id);
   }
   return covered;
 };
 
-const coveredCommentIds = (document: Document): Set<number> => {
+type CoverageOptions =
+  | { view: "source" | "standing" }
+  | { view: "unstruck"; isStruck?: (node: InlineNode) => boolean };
+
+const coveredCommentIds = (
+  document: Document,
+  options: CoverageOptions = { view: "source" },
+): Set<number> => {
   const covered = new Set<number>();
-  for (const story of documentStories(document))
-    for (const body of storyBodiesIncludingTextBoxes(
-      storyBody(document, story),
-      keptParagraphAnchorFacts,
+  const standing = options.view === "standing";
+  const visit = (body: StoryBodyContent): void => {
+    const leaves = storyCoverageNodes(
+      body,
+      undefined,
+      standing ? "standing" : "source",
+    );
+    for (const id of coveredRangeIdsIn(
+      leaves,
+      options.view === "source" ? "source" : "unstruck",
+      options.view === "unstruck" ? options.isStruck : isAddedRevision,
     ))
-      for (const id of coveredRangeIdsIn(storyCoverageNodes(body), "source"))
-        covered.add(id);
+      covered.add(id);
+    // A text box starts a separate range scope, but goes with its carrier.
+    for (const { node, ancestors } of leaves) {
+      if (node.type !== "shape" || node.shape.textBody === undefined) continue;
+      if (standing && ancestors?.some(isAddedRevision)) continue;
+      visit(node.shape.textBody);
+    }
+  };
+  for (const story of documentStories(document))
+    visit(storyBody(document, story));
   return covered;
 };
 
@@ -946,29 +975,57 @@ export const isCommentExhausted = (input: CommentExhaustionInput): boolean => {
   return commentExhaustionCheck(input.document)(input.id);
 };
 
-/** Root comment threads that still had coverage before an edit consumed it. */
+/**
+ * Whether an edit from `before` to `after` retires a root comment it keeps:
+ * it was not exhausted and now is (`commentExhaustionCheck`), or it is a
+ * point whose range markers held content that rejecting every pending change
+ * keeps and hold none after. A load reads a range covering content as a
+ * range, so a point that gained words and loses them retires as it would
+ * after a reload.
+ */
+export const commentRetirementCheck = (
+  before: Document,
+  after: Document,
+): ((id: number) => boolean) => {
+  const previous = new Map<number, Comment>();
+  for (const comment of before.package.document.comments ?? [])
+    if (comment.parentId === undefined && !previous.has(comment.id))
+      previous.set(comment.id, comment);
+  const current = new Map<number, Comment>();
+  for (const comment of after.package.document.comments ?? [])
+    if (!current.has(comment.id)) current.set(comment.id, comment);
+  const wasExhausted = commentExhaustionIn(before);
+  const isExhausted = commentExhaustionIn(after);
+  let held: ReadonlySet<number> | undefined;
+  let covered: ReadonlySet<number> | undefined;
+  const emptied = (id: number) => {
+    held ??= coveredCommentIds(before, { view: "standing" });
+    if (!held.has(id)) return false;
+    covered ??= coveredCommentIds(after);
+    return !covered.has(id);
+  };
+  return (id) => {
+    const source = previous.get(id);
+    const target = current.get(id);
+    if (source === undefined || target === undefined) return false;
+    if (wasExhausted(source)) return false;
+    return (
+      isExhausted(target) || (source.anchorKind === "point" && emptied(id))
+    );
+  };
+};
+
+/** Root comment threads an edit retires (`commentRetirementCheck`). */
 export const newlyExhaustedCommentIds = (
   before: Document,
   after: Document,
 ): number[] => {
   const previous = before.package.document.comments ?? [];
   if (previous.length === 0) return [];
-  const current = new Map(
-    (after.package.document.comments ?? []).map((comment) => [
-      comment.id,
-      comment,
-    ]),
-  );
-  const wasExhausted = commentExhaustionIn(before);
-  const isExhausted = commentExhaustionIn(after);
-  const exhausted: number[] = [];
-  for (const source of previous) {
-    if (source.parentId !== undefined) continue;
-    const target = current.get(source.id);
-    if (target !== undefined && isExhausted(target) && !wasExhausted(source))
-      exhausted.push(source.id);
-  }
-  return exhausted;
+  const retires = commentRetirementCheck(before, after);
+  return previous
+    .filter(({ id, parentId }) => parentId === undefined && retires(id))
+    .map(({ id }) => id);
 };
 
 type LinksEmptiedByRetirementOptions = {
