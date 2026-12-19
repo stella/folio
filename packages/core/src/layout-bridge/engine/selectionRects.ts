@@ -656,12 +656,6 @@ export function selectionToRects(
 
                 for (const { line, index } of intersectingLines) {
                   const range = computeLinePmRange(paragraphBlock, line);
-                  if (
-                    range.pmStart === undefined ||
-                    range.pmEnd === undefined
-                  ) {
-                    continue;
-                  }
 
                   // Only a true empty paragraph draws a sliver — not the blank row
                   // a trailing hard break leaves behind (eigenpal/docx-editor#836).

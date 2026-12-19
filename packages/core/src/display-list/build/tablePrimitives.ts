@@ -179,7 +179,9 @@ const turnsInPrint = (blocks: readonly FlowBlock[]): boolean =>
       block.runs.every((run) =>
         run.kind === "image"
           ? isFloatingImageRun(run)
-          : run.kind === "text" && !run.hyperlink && !run.commentIds?.length,
+          : run.kind === "text" &&
+            run.hyperlink === undefined &&
+            (run.commentIds?.length ?? 0) === 0,
       )
     );
   });
