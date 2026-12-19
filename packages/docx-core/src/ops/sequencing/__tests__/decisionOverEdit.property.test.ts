@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
@@ -25,16 +25,16 @@ import {
   type TextPosition,
 } from "../../types";
 import { applyBatch } from "../applyBatch";
-import { createClient } from "../client";
-import * as envelope from "../envelope";
+import { clientOver } from "../client";
 import {
   BATCH_REJECTION_REASONS,
+  BatchRejection,
   type DocumentBatch,
   type SequencedBatch,
 } from "../envelope";
 import { isBlockScoped } from "../scope";
-import { createSequencer } from "../sequencer";
-import * as transformModule from "../transform";
+import { sequencerOver, SEQUENCING_KERNEL } from "../sequencer";
+import { transformBatch } from "../transform";
 import { canonicalBase } from "./canonicalEdits";
 
 /*
@@ -56,10 +56,9 @@ const CELL = formatParaId(0x2000_0000);
 const CUT_REFUSAL =
   "A concurrent edit cut a revision record this decision resolves.";
 
-type Transform = typeof transformModule.transformBatch;
+type Transform = typeof transformBatch;
 
-// Read once: a test-only break replaces the module's export.
-const honestTransform: Transform = transformModule.transformBatch;
+const honestTransform: Transform = transformBatch;
 
 const batchOf = (opId: string, ops: readonly DocumentOp[]): DocumentBatch => ({
   schema: DOCUMENT_OP_SCHEMA_VERSION,
@@ -313,7 +312,7 @@ const refusingDecisions: Transform = (batch, over, options) =>
   batch.ops.some(({ type }) => type === DOCUMENT_OP_TYPES.RESOLVE_REVISION) &&
   over.some(({ ops }) => ops.some((op) => !isBlockScoped(op)))
     ? Result.err(
-        new envelope.BatchRejection({
+        new BatchRejection({
           reason: BATCH_REJECTION_REASONS.UNSUPPORTED_PAIR,
           message: "Break: no decision over a direct edit.",
         }),
@@ -368,10 +367,11 @@ const twoRevisions = (): Document => {
  * another. Peer b's typing is dropped against the acceptance; its decision
  * rebases over the typing's inverse and is sequenced.
  */
-const rejectionCascade = () => {
+const rejectionCascade = (transform: Transform) => {
   const base = twoRevisions();
-  const sequencer = createSequencer(base);
-  const peers = { a: createClient(base), b: createClient(base) };
+  const kernel = { ...SEQUENCING_KERNEL, transformBatch: transform };
+  const sequencer = sequencerOver(base, { kernel });
+  const peers = { a: clientOver(base, kernel), b: clientOver(base, kernel) };
   const enqueue = (
     peer: keyof typeof peers,
     opId: string,
@@ -486,7 +486,7 @@ describe("a revision decision over a concurrent direct edit", () => {
   );
 
   test("a decision survives the drop of its peer's unrelated typing before it", () => {
-    expect(rejectionCascade()).toEqual({
+    expect(rejectionCascade(honestTransform)).toEqual({
       dropped: ["typing"],
       sequenced: ["accept", "reject"],
       converged: true,
@@ -494,15 +494,9 @@ describe("a revision decision over a concurrent direct edit", () => {
     });
     // The test-only break: decisions do not rebase over a direct edit, so
     // the decision goes with the typing.
-    const original = { ...transformModule };
-    mock.module("../transform", () => ({
-      ...original,
-      transformBatch: refusingDecisions,
-    }));
-    try {
-      expect(rejectionCascade().dropped).toEqual(["typing", "reject"]);
-    } finally {
-      mock.module("../transform", () => original);
-    }
+    expect(rejectionCascade(refusingDecisions).dropped).toEqual([
+      "typing",
+      "reject",
+    ]);
   });
 });
