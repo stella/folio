@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import {
@@ -25,9 +25,9 @@ import {
 } from "../types";
 import { applyBatch } from "./applyBatch";
 import type { DocumentBatch, SequencedBatch } from "./envelope";
-import * as restoreTransformModule from "./restoreTransform";
+import { PAIR_RULES, type PairRules } from "./pairRules";
+import { rebaseBatch } from "./rebase";
 import { restoredSpan } from "./restoreTransform";
-import { transformBatch } from "./transform";
 
 const BLOCK = "00000001";
 
@@ -278,24 +278,31 @@ const batchOf = (opId: string, op: DocumentOp): DocumentBatch => ({
   ops: [op],
 });
 
-/** `first` sequenced, then `second` rebased over it and applied. */
-const inOrder = (
-  base: Document,
-  first: DocumentBatch,
-  second: DocumentBatch,
-): Document | string => {
-  const applied = applyBatch(base, first.ops);
-  if (applied.isErr()) return applied.error.message;
-  const sequenced: SequencedBatch = {
-    ...first,
-    revision: 1,
-    effects: applied.value.effects,
+/**
+ * `first` sequenced, then `second` rebased over it under the given pair
+ * rules and applied.
+ */
+const inOrderUnder =
+  (rules: PairRules) =>
+  (
+    base: Document,
+    first: DocumentBatch,
+    second: DocumentBatch,
+  ): Document | string => {
+    const applied = applyBatch(base, first.ops);
+    if (applied.isErr()) return applied.error.message;
+    const sequenced: SequencedBatch = {
+      ...first,
+      revision: 1,
+      effects: applied.value.effects,
+    };
+    const rebased = rebaseBatch(second, [sequenced], { rules });
+    if (rebased.isErr()) return rebased.error.message;
+    const next = applyBatch(applied.value.document, rebased.value.ops);
+    return next.isErr() ? next.error.message : next.value.document;
   };
-  const rebased = transformBatch(second, [sequenced]);
-  if (rebased.isErr()) return rebased.error.message;
-  const next = applyBatch(applied.value.document, rebased.value.ops);
-  return next.isErr() ? next.error.message : next.value.document;
-};
+
+const inOrder = inOrderUnder(PAIR_RULES);
 
 const restoration = (story: OpStory): DocumentBatch =>
   batchOf("restoration", {
@@ -428,26 +435,21 @@ describe("a paragraph restoration and an edit of its paragraph", () => {
   test("a restore transform that passes no comment is caught", () => {
     // The test-only break: a comment anchored in a restored paragraph meets
     // it by the block footprint alone, as before comments passed the span.
-    const original = { ...restoreTransformModule };
-    mock.module("./restoreTransform", () => ({
-      ...original,
-      transformRestorePair: (op: DocumentOp, over: DocumentOp) =>
+    const broken = inOrderUnder({
+      ...PAIR_RULES,
+      transformRestorePair: (op, over) =>
         [op, over].some(({ type }) => type === DOCUMENT_OP_TYPES.CREATE_COMMENT)
           ? undefined
-          : original.transformRestorePair(op, over),
-    }));
-    try {
-      const base = PLACES.main.document(before);
-      const created = batchOf(
-        "comment",
-        COMMENTS["a range comment before the span"](OP_STORIES.MAIN),
-      );
-      expect(inOrder(base, created, restoration(OP_STORIES.MAIN))).toBe(
-        "A concurrent operation changed a paragraph this operation addresses.",
-      );
-    } finally {
-      mock.module("./restoreTransform", () => original);
-    }
+          : PAIR_RULES.transformRestorePair(op, over),
+    });
+    const base = PLACES.main.document(before);
+    const created = batchOf(
+      "comment",
+      COMMENTS["a range comment before the span"](OP_STORIES.MAIN),
+    );
+    expect(broken(base, created, restoration(OP_STORIES.MAIN))).toBe(
+      "A concurrent operation changed a paragraph this operation addresses.",
+    );
   });
 
   test("typing inside the span conflicts with it in either order", () => {
@@ -497,22 +499,17 @@ describe("a paragraph restoration and an edit of its paragraph", () => {
   test("a restore transform that passes nothing is caught", () => {
     // The test-only break: every restoration conflicts with every edit of
     // its paragraph, as a block footprint alone decides.
-    const original = { ...restoreTransformModule };
-    mock.module("./restoreTransform", () => ({
-      ...original,
+    const broken = inOrderUnder({
+      ...PAIR_RULES,
       transformRestorePair: () => undefined,
-    }));
-    try {
-      const base = PLACES.main.document(before);
-      const typing = batchOf(
-        "edit",
-        EDITS["typing after the span"](OP_STORIES.MAIN),
-      );
-      expect(inOrder(base, restoration(OP_STORIES.MAIN), typing)).toBe(
-        "A concurrent operation changed a paragraph this operation addresses.",
-      );
-    } finally {
-      mock.module("./restoreTransform", () => original);
-    }
+    });
+    const base = PLACES.main.document(before);
+    const typing = batchOf(
+      "edit",
+      EDITS["typing after the span"](OP_STORIES.MAIN),
+    );
+    expect(broken(base, restoration(OP_STORIES.MAIN), typing)).toBe(
+      "A concurrent operation changed a paragraph this operation addresses.",
+    );
   });
 });

@@ -20,6 +20,7 @@ import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { commentDocumentIssue, sourceCommentAnchorsIn } from "../comments";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "../refusal";
 import { BATCH_REJECTION_REASONS } from "../sequencing/envelope";
+import { PAIR_RULES } from "../sequencing/pairRules";
 import { transformByFootprint } from "../sequencing/scope";
 import {
   DOCUMENT_OP_TYPES,
@@ -876,6 +877,7 @@ describe("a pasted copy of a standing comment's range", () => {
       over: structuredClone(op),
       effect: undefined,
       order: "before",
+      rules: PAIR_RULES,
     });
     expect(decided?.isErr() && decided.error.reason).toBe(
       BATCH_REJECTION_REASONS.PART_CONFLICT,
