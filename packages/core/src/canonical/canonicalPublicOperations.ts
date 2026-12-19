@@ -3714,17 +3714,19 @@ const wordsAfterJoin = (
   breakPending: boolean,
 ) => {
   let removes = false;
+  let reachedStandingMark = false;
   for (const block of blocks) {
     if (isBlockBoundary(block)) continue;
     if (block.type !== "paragraph")
       return (removes || breakPending) && block.type === "table"
         ? "inTable"
         : "standing";
-    if (
-      paragraphHoldsContentOnceAccepted(block) ||
-      (!breakPending && !markGoesWhenAccepted(block.pPrMark))
-    )
+    // Only the first surviving paragraph can carry the pending join.
+    // Another paragraph keeps the table outside this join.
+    if (reachedStandingMark || paragraphHoldsContentOnceAccepted(block))
       return "standing";
+    reachedStandingMark = !markGoesWhenAccepted(block.pPrMark);
+    if (!breakPending && reachedStandingMark) return "standing";
     removes ||= paragraphHoldsContent(block) || block.pPrMark?.kind === "del";
   }
   return removes ? "noneRemaining" : "standing";
