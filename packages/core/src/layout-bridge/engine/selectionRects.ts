@@ -626,7 +626,10 @@ export function selectionToRects(
 
             // Stack the cell's blocks as every other reader does, so spacing
             // the cell flow collapses moves no selection line.
-            const flowState = createTableCellFlowState();
+            const flowState = createTableCellFlowState({
+              blocks: cell.blocks,
+              gaps: cellMeasure.blockGaps,
+            });
             for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
               const cellBlock = cell.blocks[blockIdx];
               const cellBlockMeasure = cellMeasure.blocks[blockIdx];

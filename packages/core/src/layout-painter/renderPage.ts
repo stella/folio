@@ -2663,22 +2663,37 @@ function computePageFingerprintInternal(
         fp += `,hr:${frag.headerRowCount}`;
       }
       if (frag.opening !== undefined) {
-        const { cells, shifts, rows } = frag.opening;
-        for (const { rowIndex, column, rowAbove } of cells) {
-          switch (rowAbove.kind) {
-            case "row":
-              fp += `,op:${rowIndex}.${column}:${rowAbove.rowIndex}`;
-              break;
-            case "opensFragment":
-              fp += `,op:${rowIndex}.${column}:${rowAbove.kind}`;
-              break;
-            default:
-              rowAbove satisfies never;
-              return panic("unhandled table row above");
+        const { cells, cellsAbove, gaps, rows } = frag.opening;
+        for (const [tag, list] of [
+          ["op", cells],
+          ["oa", cellsAbove],
+        ] as const) {
+          for (const { rowIndex, column, rowAbove } of list) {
+            switch (rowAbove.kind) {
+              case "row":
+                fp += `,${tag}:${rowIndex}.${column}:${rowAbove.rowIndex}`;
+                break;
+              case "opensFragment":
+                fp += `,${tag}:${rowIndex}.${column}:${rowAbove.kind}`;
+                break;
+              default:
+                rowAbove satisfies never;
+                return panic("unhandled table row above");
+            }
           }
         }
-        for (const { rowIndex, column, below, by } of shifts) {
-          fp += `,sh:${rowIndex}.${column}:${below}+${by}`;
+        for (const { rowIndex, cellIndex, anchor, by } of gaps) {
+          switch (anchor.kind) {
+            case "line":
+              fp += `,gl:${rowIndex}.${cellIndex}:${anchor.block}.${anchor.line}+${by}`;
+              break;
+            case "block":
+              fp += `,gb:${rowIndex}.${cellIndex}:${anchor.block}+${by}`;
+              break;
+            default:
+              anchor satisfies never;
+              return panic("unhandled table gap anchor");
+          }
         }
         for (const row of rows) {
           fp += `:${row.rowIndex}=${row.height}`;

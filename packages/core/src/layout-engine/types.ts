@@ -1307,6 +1307,12 @@ export type TableCellMeasure = {
   blocks: Measure[];
   width: number;
   height: number;
+  /**
+   * Space a placement inserted before blocks that hold no lines of their
+   * own, by block index (`TableGapAnchor` "block"); the cell flow stacks it
+   * into the block's leading spacing.
+   */
+  blockGaps?: ReadonlyMap<number, number>;
   colSpan?: number;
   rowSpan?: number;
 };

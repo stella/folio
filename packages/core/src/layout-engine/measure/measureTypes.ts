@@ -131,27 +131,38 @@ export type TableCellOpening = {
 };
 
 /**
- * A cell crossing a slice's cut that an opening below the cut grew: its lines
- * the cut left unshown move down by `by`, those already shown stay.
+ * Where an inserted gap sits in a cell's content: before a paragraph's line,
+ * or before a block that holds no lines of its own.
  */
-export type TableCellShift = {
+export type TableGapAnchor =
+  | { readonly kind: "line"; readonly block: number; readonly line: number }
+  | { readonly kind: "block"; readonly block: number };
+
+/**
+ * Space an opening inserts into a cell crossing a slice's cut: the content
+ * from `anchor` on, which the cut left unshown, moves down by `by`, and
+ * what the cell already showed stays.
+ */
+export type TableCellGap = {
   /** The row the cell starts at. */
   readonly rowIndex: number;
-  readonly column: number;
-  /** Lines ending at or above this, in the band's coordinates before the shift, stay. */
-  readonly below: number;
+  /** The cell's index in its row. */
+  readonly cellIndex: number;
+  readonly anchor: TableGapAnchor;
   readonly by: number;
 };
 
 /**
  * What a table fragment's placement changes in its rows
- * (`tableFragmentOpening`): the cells it opens, the cells crossing an earlier
- * slice's cut whose unshown lines it moved, and the rows whose height that
- * changes, as the opened cells' top edge bands and merged cells grow them.
- * Earlier slices of the band keep theirs, in order.
+ * (`tableFragmentOpening`): the cells that open at its own top, the cells
+ * earlier slices of its band opened (their top edge bands stay reserved),
+ * the gaps openings inserted into cells crossing a cut, and the rows whose
+ * height that changes, as opened cells' top edge bands and merged cells
+ * grow them.
  */
 export type TableFragmentOpening = {
   readonly cells: readonly TableCellOpening[];
-  readonly shifts: readonly TableCellShift[];
+  readonly cellsAbove: readonly TableCellOpening[];
+  readonly gaps: readonly TableCellGap[];
   readonly rows: readonly TableRowPlacedHeight[];
 };

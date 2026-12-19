@@ -74,7 +74,6 @@ import {
   type TableFragmentRowClip,
   tableFragmentRowClips,
   tablePlacedCellAbove,
-  tablePlacedCellShift,
   type TablePlacedMeasure,
 } from "../../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../../layout-engine/measure/tableGapFill";
@@ -95,6 +94,7 @@ import type {
   Measure,
   TableBlock,
   TableCell,
+  TableCellMeasure,
   TableFragment,
   TableMeasure,
   TableRow,
@@ -159,8 +159,9 @@ const cellTextDirectionMode = (
 const measureCellContentHeight = (
   blocks: readonly FlowBlock[],
   measures: readonly (Measure | undefined)[],
+  blockGaps: TableCellMeasure["blockGaps"],
 ): number => {
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({ blocks, gaps: blockGaps });
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index];
     const measure = measures[index];
@@ -310,12 +311,10 @@ type PaintCellOptions = {
   /** Resolves pictures anchored to the page rather than the cell. */
   readonly pageGeometry: PageGeometry | undefined;
   readonly cell: TableCell;
-  readonly cellMeasure: { blocks: Measure[]; width: number; height: number };
+  readonly cellMeasure: TableCellMeasure;
   readonly box: CellBox;
   /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
   readonly borderInsets: TableCellBorderInsets;
-  /** How far the placement moved the cell's content (`tablePlacedCellShift`). */
-  readonly contentShift: number;
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
@@ -354,7 +353,6 @@ const paintCell = ({
   cellMeasure,
   box,
   borderInsets,
-  contentShift,
   context,
   paintTextBox,
   visibleBand,
@@ -504,7 +502,11 @@ const paintCell = ({
     : box.xPx + edgeBands.left + collapsedLeftInsetPx + padding.left;
   // A turned cell's content height runs across the cell's width.
   const contentHeightPx = isRotated
-    ? measureCellContentHeight(cell.blocks, blockMeasures)
+    ? measureCellContentHeight(
+        cell.blocks,
+        blockMeasures,
+        cellMeasure.blockGaps,
+      )
     : cellMeasure.height;
   // The content box applies `w:vAlign`'s spare height, as the editor's caret
   // and the page painter place it.
@@ -513,7 +515,6 @@ const paintCell = ({
     measuredHeight: cellMeasure.height,
     boxHeight: box.heightPx,
     insets: borderInsets,
-    shift: contentShift,
   });
   const contentYPx = isRotated
     ? originYPx - contentHeightPx / 2
@@ -625,6 +626,7 @@ const paintCell = ({
     context,
     paintTextBox,
     visibleBand: isRotated ? undefined : horizontalBand,
+    blockGaps: cellMeasure.blockGaps,
   });
   // The page painter clips a cell's content across to the cell's box too, so
   // a line its indents carry past a side needs the clip a fitting row skips.
@@ -725,6 +727,7 @@ type PaintCellBlocksOptions = {
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
+  readonly blockGaps: TableCellMeasure["blockGaps"];
 };
 
 type PaintTextBox = (options: {
@@ -752,8 +755,9 @@ const paintCellBlocks = ({
   context,
   paintTextBox,
   visibleBand,
+  blockGaps,
 }: PaintCellBlocksOptions): void => {
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({ blocks, gaps: blockGaps });
 
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index];
@@ -1187,7 +1191,6 @@ const paintTableBody = ({
             cell,
             cellMeasure,
             box,
-            contentShift: tablePlacedCellShift(placedCell),
             borderInsets: getTableCellBorderInsets({
               grid,
               cell,

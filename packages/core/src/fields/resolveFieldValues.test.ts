@@ -652,7 +652,15 @@ describe("a field in a table row split over pages", () => {
     // that, so the fourth line lies 70 to 90px into the row from page 2 on.
     const opening = {
       cells: [],
-      shifts: [{ rowIndex: 0, column: 0, below: 40, by: 10 }],
+      cellsAbove: [],
+      gaps: [
+        {
+          rowIndex: 0,
+          cellIndex: 0,
+          anchor: { kind: "line" as const, block: 0, line: 2 },
+          by: 10,
+        },
+      ],
       rows: [],
     };
     const pages = pagesOf(table, [

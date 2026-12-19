@@ -60,7 +60,6 @@ describe("tableCellContentBox", () => {
           measuredHeight: cellMeasure.height,
           boxHeight: rowHeight,
           insets,
-          shift: 0,
         });
         const linesHeight = cellMeasure.blocks.reduce(
           (total, block) =>
@@ -88,7 +87,6 @@ describe("tableCellContentBox", () => {
       measuredHeight: 20,
       boxHeight: 24,
       insets: { top: 4, bottom: 4 },
-      shift: 0,
     });
 
     expect(box).toEqual({

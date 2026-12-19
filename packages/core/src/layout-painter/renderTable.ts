@@ -72,7 +72,6 @@ import {
   tableFragmentMeasure,
   tableFragmentRowClips,
   tablePlacedCellAbove,
-  tablePlacedCellShift,
   type TablePlacedMeasure,
 } from "../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../layout-engine/measure/tableGapFill";
@@ -411,7 +410,10 @@ function renderCellContent({
     floatingLayers.push(floatingLayer);
   }
 
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({
+    blocks: cell.blocks,
+    gaps: cellMeasure.blockGaps,
+  });
   let floatingTextBoxesLayer: HTMLElement | undefined;
   for (let i = 0; i < cell.blocks.length; i++) {
     const block = cell.blocks[i];
@@ -973,8 +975,6 @@ type RenderTableCellOptions = {
   rowHeight: number;
   /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
   borderInsets: TableCellBorderInsets;
-  /** How far the placement moved the cell's content (`tablePlacedCellShift`). */
-  contentShift: number;
   /** The painted edge bands (`getTableCellEdgeBands`), however this painter draws them. */
   edgeBands: TableCellEdgeBands;
   borderFlags: {
@@ -1004,7 +1004,6 @@ function renderTableCell({
   width,
   rowHeight,
   borderInsets,
-  contentShift,
   edgeBands,
   borderFlags,
   sideSegments,
@@ -1118,7 +1117,6 @@ function renderTableCell({
     measuredHeight: cellMeasure.height,
     boxHeight: rowHeight,
     insets: borderInsets,
-    shift: contentShift,
   });
   // The content's origin from the cell's border-box corner. The content, its
   // floating layers and page-anchored floats all place from it; absolutely
@@ -1538,7 +1536,6 @@ function renderTableRow({
       width,
       rowHeight: boxHeight,
       borderInsets,
-      contentShift: tablePlacedCellShift(placedCell),
       edgeBands: getTableCellEdgeBands({
         cell,
         insets: borderInsets,

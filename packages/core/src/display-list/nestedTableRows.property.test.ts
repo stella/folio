@@ -16,6 +16,7 @@ import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import {
   createTableCellFlowState,
+  NO_CELL_FLOW_GAPS,
   placeTableCellBlock,
 } from "../layout-engine/measure/tableCellFlow";
 import {
@@ -206,7 +207,7 @@ const walkCell = (
   placed: PlacedParagraph[],
 ): void => {
   const padTop = resolveTableCellPadding(cell).top;
-  const flow = createTableCellFlowState();
+  const flow = createTableCellFlowState(NO_CELL_FLOW_GAPS);
   cell.blocks.forEach((block, index) => {
     const blockMeasure = measure.blocks[index];
     if (!blockMeasure) {

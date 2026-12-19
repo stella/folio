@@ -9,12 +9,18 @@
 import { panic } from "better-result";
 
 import type {
+  Measure,
   TableBlock,
   TableCell,
+  TableCellMeasure,
   TableFragment,
   TableMeasure,
 } from "../types";
-import type { TableFragmentOpening, TableRowAbove } from "./measureTypes";
+import type {
+  TableCellGap,
+  TableFragmentOpening,
+  TableRowAbove,
+} from "./measureTypes";
 import {
   type TableCellContentBox,
   tableCellContentBox,
@@ -91,9 +97,17 @@ export const openedTableMeasure = ({
   const placed = new Map(
     (opening?.rows ?? []).map(({ rowIndex, height }) => [rowIndex, height]),
   );
+  const gaps = new Map<string, TableCellGap[]>();
+  for (const gap of opening?.gaps ?? []) {
+    const key = `${String(gap.rowIndex)}:${String(gap.cellIndex)}`;
+    gaps.set(key, [...(gaps.get(key) ?? []), gap]);
+  }
   const rows = measure.rows.map((row, rowIndex) => {
-    const height = placed.get(rowIndex);
-    return height === undefined ? row : { ...row, height };
+    const height = placed.get(rowIndex) ?? row.height;
+    const cells = row.cells.map((cell, cellIndex) =>
+      gappedCell(cell, gaps.get(`${String(rowIndex)}:${String(cellIndex)}`)),
+    );
+    return { ...row, height, cells };
   });
   return {
     ...measure,
@@ -108,6 +122,63 @@ export const openedTableMeasure = ({
     opening,
     [pagePlacedRows]: true,
   };
+};
+
+/** A paragraph measure with `by` more space before one of its lines. */
+const gappedParagraph = (
+  measure: Measure,
+  line: number,
+  by: number,
+): Measure =>
+  measure.kind === "paragraph"
+    ? {
+        ...measure,
+        lines: measure.lines.map((measured, index) =>
+          index === line
+            ? {
+                ...measured,
+                floatSkipBefore: (measured.floatSkipBefore ?? 0) + by,
+              }
+            : measured,
+        ),
+        totalHeight: measure.totalHeight + by,
+      }
+    : panic("a line gap sits before a line of a paragraph");
+
+/**
+ * A cell's measure with the gaps a placement inserted: before a paragraph's
+ * line, the line's leading skip; before another block, the cell flow's
+ * leading spacing for it. Either way only the content from the gap on moves.
+ */
+const gappedCell = (
+  cell: TableCellMeasure,
+  gaps: readonly TableCellGap[] | undefined,
+): TableCellMeasure => {
+  if (gaps === undefined) {
+    return cell;
+  }
+  let blocks = cell.blocks;
+  const blockGaps = new Map(cell.blockGaps ?? []);
+  let height = cell.height;
+  for (const { anchor, by } of gaps) {
+    height += by;
+    switch (anchor.kind) {
+      case "line":
+        blocks = blocks.map((measure, index) =>
+          index === anchor.block
+            ? gappedParagraph(measure, anchor.line, by)
+            : measure,
+        );
+        break;
+      case "block":
+        blockGaps.set(anchor.block, (blockGaps.get(anchor.block) ?? 0) + by);
+        break;
+      default:
+        anchor satisfies never;
+        return panic("unhandled table gap anchor");
+    }
+  }
+  return { ...cell, blocks, height, blockGaps };
 };
 
 type TableFragmentMeasureOptions = {
@@ -142,29 +213,13 @@ export const tablePlacedCellAbove = ({
   rowIndex,
   column,
 }: TablePlacedCellOptions): TableRowAbove =>
-  measure.opening?.cells.find(
-    (cell) => cell.rowIndex === rowIndex && cell.column === column,
-  )?.rowAbove ??
+  [
+    ...(measure.opening?.cells ?? []),
+    ...(measure.opening?.cellsAbove ?? []),
+  ].find((cell) => cell.rowIndex === rowIndex && cell.column === column)
+    ?.rowAbove ??
   measure.rowsAboveInFlow[rowIndex] ??
   panic(`table row ${String(rowIndex)} is outside the placed table`);
-
-/**
- * How far the placement moved a cell's unshown lines down: what openings
- * below earlier slices' cuts grew inside it.
- */
-export const tablePlacedCellShift = ({
-  measure,
-  rowIndex,
-  column,
-}: TablePlacedCellOptions): number => {
-  let shift = 0;
-  for (const cellShift of measure.opening?.shifts ?? []) {
-    if (cellShift.rowIndex === rowIndex && cellShift.column === column) {
-      shift += cellShift.by;
-    }
-  }
-  return shift;
-};
 
 type TablePlacedCellContentBoxOptions = {
   readonly measure: TablePlacedMeasure;
@@ -180,8 +235,8 @@ type TablePlacedCellContentBoxOptions = {
 
 /**
  * A cell's content box where the placement lays it out: its top edge band
- * owned as the placement opens it, its content moved as the placement moved
- * it. Every reader placing a cell's content takes it from here.
+ * owned as the placement opens it. Every reader placing a cell's content
+ * takes it from here.
  */
 export const tablePlacedCellContentBox = ({
   measure,
@@ -209,7 +264,6 @@ export const tablePlacedCellContentBox = ({
       rowAbove: tablePlacedCellAbove(placed),
       bordersSeparated,
     }),
-    shift: tablePlacedCellShift(placed),
   });
 };
 

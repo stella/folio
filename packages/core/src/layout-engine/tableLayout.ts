@@ -41,6 +41,7 @@ import {
   tableBandHeight,
   type TableBandRow,
   tableBandRows,
+  tableCellGapAnchor,
   type TableGeometrySource,
   tableGeometrySource,
 } from "./tableRowBreak";
@@ -257,7 +258,8 @@ export function layoutTable({
     }));
     return {
       cells,
-      shifts: [],
+      cellsAbove: [],
+      gaps: [],
       rows: tableFragmentOpening({
         block,
         measure: openedTableMeasure({ block, measure, opening: undefined }),
@@ -302,8 +304,12 @@ export function layoutTable({
     const bandRowEnd = bandStart + band.rows.length;
     const lines = bandCellLineBands(band.source, bandStart, bandRowEnd);
     const opened: TableCellOpening[] = [];
-    const crossing: { rowIndex: number; column: number; spanEnd: number }[] =
-      [];
+    const crossing: {
+      rowIndex: number;
+      cellIndex: number;
+      top: number;
+      spanEnd: number;
+    }[] = [];
     band.rows.forEach(({ row, top }, index) => {
       if (row.hidden) {
         return;
@@ -327,12 +333,19 @@ export function layoutTable({
           top < nextTop + BREAK_OFFSET_EPSILON &&
           bottom > nextTop + BREAK_OFFSET_EPSILON
         ) {
-          crossing.push({ rowIndex, column, spanEnd });
+          crossing.push({ rowIndex, cellIndex, top, spanEnd });
         }
       });
     });
+    // Cells earlier slices opened keep their top edge bands reserved.
+    const cellsAbove = [
+      ...(before?.cellsAbove ?? []),
+      ...(before?.cells ?? []),
+    ];
     if (opened.length === 0) {
-      return before;
+      return before === undefined
+        ? undefined
+        : { cells: [], cellsAbove, gaps: before.gaps, rows: before.rows };
     }
     const heightsBefore = new Map(
       (before?.rows ?? []).map(({ rowIndex, height }) => [rowIndex, height]),
@@ -349,8 +362,9 @@ export function layoutTable({
           block,
           measure,
           opening: {
-            cells: before?.cells ?? [],
-            shifts: before?.shifts ?? [],
+            cells: [],
+            cellsAbove,
+            gaps: before?.gaps ?? [],
             rows: [...heights].map(([index, height]) => ({
               rowIndex: index,
               height,
@@ -390,15 +404,25 @@ export function layoutTable({
       BREAK_OFFSET_EPSILON
         ? dropped
         : sized("keeps");
-    const shifts = crossing.flatMap(({ rowIndex, column, spanEnd }) => {
+    // A cell crossing the cut grows with the rows it spans: its content the
+    // cut left unshown moves down by that much, what it showed stays.
+    const gaps = crossing.flatMap(({ rowIndex, cellIndex, top, spanEnd }) => {
       const by = growthIn(heights, rowIndex, spanEnd);
-      return by > BREAK_OFFSET_EPSILON
-        ? [{ rowIndex, column, below: shownThrough, by }]
-        : [];
+      const anchor =
+        by > BREAK_OFFSET_EPSILON
+          ? tableCellGapAnchor({
+              table: band.source,
+              rowIndex,
+              cellIndex,
+              from: shownThrough - top,
+            })
+          : undefined;
+      return anchor === undefined ? [] : [{ rowIndex, cellIndex, anchor, by }];
     });
     return {
-      cells: [...(before?.cells ?? []), ...opened],
-      shifts: [...(before?.shifts ?? []), ...shifts],
+      cells: opened,
+      cellsAbove,
+      gaps: [...(before?.gaps ?? []), ...gaps],
       rows: [...heights].map(([rowIndex, height]) => ({ rowIndex, height })),
     };
   };
@@ -1106,9 +1130,7 @@ export function layoutTable({
           ...(repeatHeaderRows ? { headerRowCount } : {}),
           ...(consumed > 0 ? { topClip: consumed } : {}),
           ...(sliceBottom >= band.height ? {} : { bottomClip: sliceBottom }),
-          ...(perCellCut ||
-          shownThrough > consumed ||
-          (consumed > 0 && (bandOpening?.shifts.length ?? 0) > 0)
+          ...(perCellCut || shownThrough > consumed
             ? {
                 cellLineBand: {
                   shownThrough,

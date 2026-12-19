@@ -53,14 +53,45 @@ export type TableCellFlowState = {
   position: TableCellFlowPosition;
   previousParagraphWasEmpty: boolean;
   trailingSpacing: TableCellTrailingSpacing;
+  /** Space a placement inserted before a block (`TableCellMeasure.blockGaps`). */
+  blockGaps: ReadonlyMap<FlowBlock, number>;
+  /** Gap a block placing no content passed on to the next one. */
+  pendingGap: number;
 };
 
-export const createTableCellFlowState = (): TableCellFlowState => ({
+/** A cell's blocks and the gaps its measure inserts before them, by index. */
+export type TableCellFlowGaps = {
+  readonly blocks: readonly FlowBlock[] | undefined;
+  readonly gaps: ReadonlyMap<number, number> | undefined;
+};
+
+/** No gaps: a cell as measured, before any placement. */
+export const NO_CELL_FLOW_GAPS: TableCellFlowGaps = {
+  blocks: undefined,
+  gaps: undefined,
+};
+
+/**
+ * A cell's block stacking from its top. Every reader passes the cell
+ * measure's gaps, so the space a placement inserts moves the same blocks
+ * for all of them, whichever blocks a reader skips.
+ */
+export const createTableCellFlowState = ({
+  blocks,
+  gaps,
+}: TableCellFlowGaps): TableCellFlowState => ({
   height: 0,
   floatAnchorTop: 0,
   position: TABLE_CELL_FLOW_POSITION.start,
   previousParagraphWasEmpty: false,
   trailingSpacing: { type: TABLE_CELL_TRAILING_SPACING_TYPE.none },
+  blockGaps: new Map(
+    [...(gaps ?? [])].flatMap(([index, by]) => {
+      const block = blocks?.[index];
+      return block === undefined ? [] : [[block, by] as const];
+    }),
+  ),
+  pendingGap: 0,
 });
 
 const trailingSpacingValue = (spacing: TableCellTrailingSpacing): number => {
@@ -137,21 +168,25 @@ export const placeTableCellBlock = (
 ): TableCellBlockPlacement => {
   const top = state.height;
   const contentHeight = getTableCellBlockContentHeight(block, measure);
+  const gap = state.pendingGap + (state.blockGaps.get(block) ?? 0);
+  state.pendingGap = 0;
   if (
     block.kind === "paragraph" &&
     measure.kind === "paragraph" &&
     isSuppressedParagraphMeasure(measure)
   ) {
     state.floatAnchorTop = top;
+    state.pendingGap = gap;
     return { top, contentTop: top, contentHeight: 0, leadingSpacing: 0 };
   }
   // Floating text boxes paint outside the cell's block flow. Keeping this a
   // no-op matches the painter and preserves the boundary for visible content.
   if (block.kind === "textBox" && isFloatingTextBoxBlock(block)) {
+    state.pendingGap = gap;
     return { top, contentTop: top, contentHeight: 0, leadingSpacing: 0 };
   }
   if (block.kind !== "paragraph" || measure.kind !== "paragraph") {
-    const leadingSpacing = trailingSpacingValue(state.trailingSpacing);
+    const leadingSpacing = trailingSpacingValue(state.trailingSpacing) + gap;
     const contentTop = top + leadingSpacing;
     state.height = contentTop + contentHeight;
     state.floatAnchorTop = state.height;
@@ -171,9 +206,9 @@ export const placeTableCellBlock = (
       : spacing.before;
   const trailingSpacing = trailingSpacingValue(state.trailingSpacing);
   const leadingSpacing =
-    empty && state.previousParagraphWasEmpty
+    (empty && state.previousParagraphWasEmpty
       ? before + trailingSpacing
-      : collapseParagraphSpacing({ before, after: trailingSpacing });
+      : collapseParagraphSpacing({ before, after: trailingSpacing })) + gap;
   const contentTop = top + leadingSpacing;
   state.height = contentTop + contentHeight;
   state.floatAnchorTop = contentTop;
