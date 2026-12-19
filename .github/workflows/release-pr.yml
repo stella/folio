@@ -20,6 +20,8 @@ jobs:
     # The repository owner publishes this versioned shared contract.
     uses: stella/.github/.github/workflows/changeset-release-pr.yml@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
     with:
+      # Versioning regenerates both Wasm binaries compared byte-for-byte in CI.
+      runs-on: '["ubuntu-24.04"]'
       bun-version-file: package.json
       prepare-rust-wasm: true
     secrets:

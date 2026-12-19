@@ -8,21 +8,57 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const repoRoot = path.resolve(import.meta.dir, "..");
 
-test("canonical artifact triggers cover their package command owners", () => {
+const loadWorkflow = (file: string) => {
   const workflow: unknown = Bun.YAML.parse(
-    readFileSync(
-      path.join(repoRoot, ".github/workflows/canonical-wasm.yml"),
-      "utf8",
-    ),
+    readFileSync(path.join(repoRoot, ".github/workflows", file), "utf8"),
   );
   if (
     !isRecord(workflow) ||
     !isRecord(workflow["on"]) ||
     !isRecord(workflow["jobs"])
   ) {
-    return panic("Invalid canonical artifact workflow");
+    return panic(`Invalid artifact workflow: ${file}`);
   }
-  const trigger = workflow["on"]["pull_request"];
+  return { jobs: workflow["jobs"], on: workflow["on"] };
+};
+
+function* generationCommands(jobs: Record<string, unknown>) {
+  for (const [id, job] of Object.entries(jobs)) {
+    if (!isRecord(job) || !Array.isArray(job["steps"])) continue;
+    for (const step of job["steps"]) {
+      if (!isRecord(step) || typeof step["run"] !== "string") continue;
+      if (!step["run"].includes("wasm:generate")) continue;
+      yield { id, image: job["runs-on"], command: step["run"] };
+    }
+  }
+}
+
+test("release and verification jobs generate Wasm on the same pinned image", () => {
+  const release = loadWorkflow("release-pr.yml").jobs["version"];
+  if (!isRecord(release) || !isRecord(release["with"])) {
+    return panic("Release job needs reusable workflow inputs");
+  }
+  const inputs = release["with"];
+  expect(inputs["prepare-rust-wasm"]).toBe(true);
+  const labels = inputs["runs-on"];
+  if (typeof labels !== "string") {
+    return panic("Release job must pass explicit runner labels");
+  }
+  const runners: unknown = JSON.parse(labels);
+  for (const file of ["canonical-wasm.yml", "ci.yml"]) {
+    const generators = [...generationCommands(loadWorkflow(file).jobs)];
+    expect(generators.length, file).toBeGreaterThan(0);
+    for (const { id, image } of generators) {
+      if (typeof image !== "string") return panic(`Missing image for ${id}`);
+      expect(image, id).toMatch(/^ubuntu-\d+\.\d+$/u);
+      expect(runners, id).toEqual([image]);
+    }
+  }
+});
+
+test("canonical artifact triggers cover their package command owners", () => {
+  const workflow = loadWorkflow("canonical-wasm.yml");
+  const trigger = workflow.on["pull_request"];
   if (!isRecord(trigger) || !Array.isArray(trigger["paths"])) {
     return panic("Canonical artifact workflow needs PR path filters");
   }
@@ -31,15 +67,9 @@ test("canonical artifact triggers cover their package command owners", () => {
     return panic("Canonical artifact path filters must be strings");
   }
   const selected = new Set<string>();
-  for (const job of Object.values(workflow["jobs"])) {
-    if (!isRecord(job) || !Array.isArray(job["steps"])) continue;
-    for (const step of job["steps"]) {
-      if (!isRecord(step) || typeof step["run"] !== "string") continue;
-      const name = step["run"]
-        .match(/bun --filter '([^']+)' wasm:generate/u)
-        ?.at(1);
-      if (name !== undefined) selected.add(name);
-    }
+  for (const { command } of generationCommands(workflow.jobs)) {
+    const name = command.match(/bun --filter '([^']+)' wasm:generate/u)?.at(1);
+    if (name !== undefined) selected.add(name);
   }
   expect(selected.size).toBeGreaterThan(0);
   const exercised = new Set<string>();
