@@ -29,6 +29,7 @@ import type {
 } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 import { markMisplacedAutomaticNoteMarks } from "./automaticNoteMarkImport";
+import { hasPointHistory } from "./commentAnchorHistory";
 import { commentThreadParaId } from "./commentThreadKey";
 import {
   CAPTURE,
@@ -432,6 +433,7 @@ export function parseComments(
       comment: {
         id,
         author,
+        ...(hasPointHistory(child) ? { anchorKind: "point" as const } : {}),
         ...(initials !== undefined ? { initials } : {}),
         ...(date !== undefined ? { date } : {}),
         ...(done !== undefined ? { done } : {}),

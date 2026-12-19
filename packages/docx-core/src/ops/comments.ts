@@ -314,7 +314,7 @@ const positionedCommentRanges = (
 /** Read table and row boundaries at their source gaps, then the adjacent cell content. */
 const walkTableCommentContent = (
   table: Table,
-  walk: (blocks: readonly BlockContent[]) => void,
+  walk: (blocks: readonly BlockContent[], row?: Table["rows"][number]) => void,
 ): void => {
   const tableRanges = positionedCommentRanges(
     table.preserved?.children,
@@ -330,7 +330,7 @@ const walkTableCommentContent = (
     for (const [cellIndex, cell] of row.cells.entries()) {
       const beforeCell = rowRanges?.get(cellIndex);
       if (beforeCell !== undefined) walk(beforeCell);
-      walk(cell.content);
+      walk(cell.content, row);
     }
     const afterCells = rowRanges?.get(row.cells.length);
     if (afterCells !== undefined) walk(afterCells);
@@ -570,20 +570,33 @@ const storyCoverageNodes = (
   ) => readonly { node: InlineNode; ancestors?: readonly InlineNode[] }[] = ({
     content,
   }) => leafSpans(content),
+  rows: "source" | "standing" = "source",
 ): { node: InlineNode; ancestors?: readonly InlineNode[] }[] => {
   const out: { node: InlineNode; ancestors?: readonly InlineNode[] }[] = [];
-  const walk = (blocks: readonly BlockContent[]): void => {
+  const walk = (
+    blocks: readonly BlockContent[],
+    scope: "all" | "markers" = "all",
+  ): void => {
     for (const block of blocks) {
       switch (block.type) {
         case "paragraph":
-          out.push(...leavesOf(block));
+          for (const leaf of leavesOf(block))
+            if (scope === "all" || isCommentAnchor(leaf.node)) out.push(leaf);
           break;
         case "table":
-          walkTableCommentContent(block, walk);
+          walkTableCommentContent(block, (content, row) =>
+            walk(
+              content,
+              rows === "standing" &&
+                row?.structuralChange?.type === "tableRowInsertion"
+                ? "markers"
+                : scope,
+            ),
+          );
           break;
         case "blockSdt":
         case "blockCustomXml":
-          walk(block.content);
+          walk(block.content, scope);
           break;
         case "commentRangeStart":
         case "commentRangeEnd":
@@ -737,33 +750,39 @@ const coveredRangeIdsIn = (
   return covered;
 };
 
-type CoverageOptions = {
-  view: "source" | "unstruck";
-  isStruck?: (node: InlineNode) => boolean;
-};
+type CoverageOptions =
+  | { view: "source" | "standing" }
+  | { view: "unstruck"; isStruck?: (node: InlineNode) => boolean };
 
 const coveredCommentIds = (
   document: Document,
-  { view, isStruck }: CoverageOptions = { view: "source" },
+  options: CoverageOptions = { view: "source" },
 ): Set<number> => {
   const covered = new Set<number>();
-  for (const story of documentStories(document))
-    for (const body of storyBodiesIncludingTextBoxes(
-      storyBody(document, story),
-      keptParagraphAnchorFacts,
+  const standing = options.view === "standing";
+  const visit = (body: StoryBodyContent): void => {
+    const leaves = storyCoverageNodes(
+      body,
+      undefined,
+      standing ? "standing" : "source",
+    );
+    for (const id of coveredRangeIdsIn(
+      leaves,
+      options.view === "source" ? "source" : "unstruck",
+      options.view === "unstruck" ? options.isStruck : isAddedRevision,
     ))
-      for (const id of coveredRangeIdsIn(
-        storyCoverageNodes(body),
-        view,
-        isStruck,
-      ))
-        covered.add(id);
+      covered.add(id);
+    // A text box starts a separate range scope, but goes with its carrier.
+    for (const { node, ancestors } of leaves) {
+      if (node.type !== "shape" || node.shape.textBody === undefined) continue;
+      if (standing && ancestors?.some(isAddedRevision)) continue;
+      visit(node.shape.textBody);
+    }
+  };
+  for (const story of documentStories(document))
+    visit(storyBody(document, story));
   return covered;
 };
-
-/** Comments whose markers hold content that rejecting every pending change keeps. */
-const standingCoverage = (document: Document): Set<number> =>
-  coveredCommentIds(document, { view: "unstruck", isStruck: isAddedRevision });
 
 /**
  * Where text added at `gap` goes, outside any range around the gap none of
@@ -980,7 +999,7 @@ export const commentRetirementCheck = (
   let held: ReadonlySet<number> | undefined;
   let covered: ReadonlySet<number> | undefined;
   const emptied = (id: number) => {
-    held ??= standingCoverage(before);
+    held ??= coveredCommentIds(before, { view: "standing" });
     if (!held.has(id)) return false;
     covered ??= coveredCommentIds(after);
     return !covered.has(id);

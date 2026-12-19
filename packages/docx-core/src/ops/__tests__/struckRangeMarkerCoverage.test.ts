@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 
-import type { Document, ParagraphContent } from "../../model/document";
+import type {
+  BlockContent,
+  Document,
+  ParagraphContent,
+} from "../../model/document";
 import { applyDocumentOps } from "../apply";
+import { commentRetirementCheck } from "../comments";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
 import {
   DOCUMENT_OP_TYPES,
@@ -116,4 +121,78 @@ test("a tracked replacement of a range's last standing words, which ends inside 
     false,
   );
   expect(commentIds(tracked)).toEqual(commentIds(direct));
+});
+
+test("a point enclosing only an inserted row or text box has no standing words", () => {
+  const start = { type: "commentRangeStart", id: 1 } as const;
+  const end = { type: "commentRangeEnd", id: 1 } as const;
+  const info = { id: 10, author: "A", date: DATE };
+  const doc = (content: BlockContent[]): Document => ({
+    package: {
+      document: {
+        content,
+        comments: [{ id: 1, author: "R", content: [], anchorKind: "point" }],
+      },
+    },
+  });
+  const point = doc([{ type: "paragraph", content: [start, end] }]);
+  for (const pending of [true, false]) {
+    const row = doc([
+      start,
+      {
+        type: "table",
+        columnWidths: [1000],
+        rows: [
+          {
+            type: "tableRow",
+            ...(pending
+              ? {
+                  structuralChange: {
+                    type: "tableRowInsertion" as const,
+                    info,
+                  },
+                }
+              : {}),
+            cells: [
+              {
+                type: "tableCell",
+                content: [{ type: "paragraph", content: [run("word")] }],
+              },
+            ],
+          },
+        ],
+      },
+      end,
+    ]);
+    const box = {
+      type: "run" as const,
+      content: [
+        {
+          type: "shape" as const,
+          shape: {
+            type: "shape" as const,
+            shapeType: "textBox" as const,
+            size: { width: 100, height: 100 },
+            textBody: {
+              content: [
+                {
+                  type: "paragraph" as const,
+                  content: [start, run("word"), end],
+                },
+              ],
+            },
+          },
+        },
+      ],
+    };
+    const drawing = doc([
+      {
+        type: "paragraph",
+        content: [pending ? { type: "insertion", info, content: [box] } : box],
+      },
+    ]);
+    for (const before of [row, drawing]) {
+      expect(commentRetirementCheck(before, point)(1)).toBe(!pending);
+    }
+  }
 });
