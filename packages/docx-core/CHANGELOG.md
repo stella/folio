@@ -1,5 +1,13 @@
 # @stll/docx-core
 
+## 0.57.1
+
+### Patch Changes
+
+- [#4792](https://github.com/stella/folio/pull/4792) [`b35e33e`](https://github.com/stella/folio/commit/b35e33e070a54d8aa86025bc74fda0c62115a5d6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the placement of bookmarks inside links when resolving nested insertions in different orders.
+
+- [#4789](https://github.com/stella/folio/pull/4789) [`be6ca32`](https://github.com/stella/folio/commit/be6ca3222cf504c0c918744c17642044a5b42670) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep adjacent links distinct when rejecting a run of paragraph splits together.
+
 ## 0.57.0
 
 ### Minor Changes

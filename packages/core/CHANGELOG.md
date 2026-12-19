@@ -1,5 +1,44 @@
 # @stll/folio-core
 
+## 0.96.1
+
+### Patch Changes
+
+- [#4782](https://github.com/stella/folio/pull/4782) [`6e5e3b3`](https://github.com/stella/folio/commit/6e5e3b33572d250114417bb4394e31fa5fe6aa7f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep text on its single-line baseline for fractional automatic line spacing and let the final line fit when only its extra spacing crosses the page boundary.
+  Keep clicks within the full height of lines with different spacing.
+
+- [#4774](https://github.com/stella/folio/pull/4774) [`c6b94ed`](https://github.com/stella/folio/commit/c6b94ed00816185038d6948d7812fdd3f77cc774) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep paragraph-relative text boxes attached to numeric and string block IDs and index only referenced hosts during measurement.
+
+- [#4773](https://github.com/stella/folio/pull/4773) [`5a9ab06`](https://github.com/stella/folio/commit/5a9ab068e6ca6105d7f2435ca8850f13fa70d5de) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow document font probes to retry after an unavailable font API or a failed request and release their timers when loading finishes.
+
+- [#4781](https://github.com/stella/folio/pull/4781) [`c43723e`](https://github.com/stella/folio/commit/c43723e1c25edb32ebc2411eb0ea1b222547c1db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce temporary allocations when opening DOCX files by reading formatting children directly and allocating preservation records only for captured markup.
+
+- [#4785](https://github.com/stella/folio/pull/4785) [`3026122`](https://github.com/stella/folio/commit/3026122996926343d5610f93c03f165cc74d9e2c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a paragraph inserted before a merge after a pending whole deletion styled the same in tracked and direct edits.
+
+- [#4788](https://github.com/stella/folio/pull/4788) [`0a11ad8`](https://github.com/stella/folio/commit/0a11ad88446715e45ac3b255492914913b93c448) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep tables separate when a batch inserts a paragraph into a pending join and deletes the paragraph that follows it.
+
+- [#4778](https://github.com/stella/folio/pull/4778) [`ccf747a`](https://github.com/stella/folio/commit/ccf747a1ab5054a24d3423a9e044295e22df5d07) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reserve space for outer paragraph borders when fitting body text and keep-with-next groups on a page.
+
+- [#4790](https://github.com/stella/folio/pull/4790) [`479615f`](https://github.com/stella/folio/commit/479615f5665c7afb48adcdd22b609eb166899425) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep an empty paragraph between tables blank when merging across pending deletions in direct and tracked edits.
+
+- [#4787](https://github.com/stella/folio/pull/4787) [`c82b6d8`](https://github.com/stella/folio/commit/c82b6d81d839470fa6c7e456e70fe33a885d4545) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve relationship namespaces, authored XML and literal link targets when adding DOCX parts.
+
+- [#4777](https://github.com/stella/folio/pull/4777) [`0a891bc`](https://github.com/stella/folio/commit/0a891bc29cf7254f971a7780d4d6c6d378e3114e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Share the relative relationship target calculation across DOCX paste and save, and simplify repeated counter letters.
+
+- [#4772](https://github.com/stella/folio/pull/4772) [`3dabe4b`](https://github.com/stella/folio/commit/3dabe4ba9421d3ec4555df4b97f1a73adb81b074) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use the same exact row height calculation during table measurement and pagination.
+
+- [#4779](https://github.com/stella/folio/pull/4779) [`ba76048`](https://github.com/stella/folio/commit/ba76048be83225bee29eb59059283fc1fe92bae3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse empty boundary measurements for single-run paragraphs and skip word lookahead beyond paragraph edges.
+
+- [#4783](https://github.com/stella/folio/pull/4783) [`6c70108`](https://github.com/stella/folio/commit/6c7010813da9ab21d7377330d2a9c66e89506241) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Collapse paragraph spacing across page-starting sections, including sections ending in an empty paragraph mark.
+
+- [#4754](https://github.com/stella/folio/pull/4754) [`fddcac9`](https://github.com/stella/folio/commit/fddcac97f21d2d86663c0c4c5b7ab205873bf436) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Size the rows a table continuation opens with for the edges its page shows, so a cell that paints its own top edge on the new page keeps its content inside the row; both painters, hit testing, selection and field placement read those heights from the fragment. A row split across pages breaks between lines where its page places them, and a merged cell that opens a continuation grows the row it spans into to hold its content. A table cell edge reserves the band content placement reads, and a zero-width hairline paints over the box edge without reserving one. Selection places a cell's lines where the cell paints them when paragraph spacing collapses inside it. A continuation or split row that starts at a hidden row opens at the first row it shows, and both painters draw a page-placed table's top edges from the rows above its layout placed, so the band a cell paints is the band its content sits below; a later slice of a band split across pages still paints the first row it shows as opening the page.
+
+- [#4775](https://github.com/stella/folio/pull/4775) [`2358c14`](https://github.com/stella/folio/commit/2358c14cf12eae469894059d90c46d7d728bc418) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A table row below a hidden row shares its top edge with the nearest row shown above, so the edge is painted once and content sits below the band it takes. A placement below a fragment of hidden rows alone opens under what the page shows above that fragment.
+
+- [#4780](https://github.com/stella/folio/pull/4780) [`ca27021`](https://github.com/stella/folio/commit/ca27021a733c83e29706f70e275cdea12ca92b94) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A later slice of a split table band opens each cell that starts at the cut and still has lines to show, and reserves its top edge. A cell the cut crosses keeps the lines it already showed in place and moves its unshown content down by the growth the opening inserts, including a picture anchored to that content; a cell that showed everything, or whose text is turned, keeps its content in place and only grows. Selection, row breaking, the DOM painter and the display list all wrap that content around a cell's floating pictures at its new place. An exact-height row gives up its top band only while it keeps some height of its own. A page field in such a row takes the page that paints its line in that slice's own geometry, or the row's first page when a part clips that line away.
+- Updated dependencies [[`b35e33e`](https://github.com/stella/folio/commit/b35e33e070a54d8aa86025bc74fda0c62115a5d6), [`be6ca32`](https://github.com/stella/folio/commit/be6ca3222cf504c0c918744c17642044a5b42670)]:
+  - @stll/docx-core@0.57.1
+
 ## 0.96.0
 
 ### Minor Changes
