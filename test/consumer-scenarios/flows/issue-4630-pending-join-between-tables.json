@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "tracked-changes",
+  "seed": 1545513629,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 2745243772,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "483CD5EB",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "story batch",
+      "seed": 970042856,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "31617F9A",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3369503142,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "483CD5EB"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 324315146,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "5E88C024",
+          "separator": " "
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert of 0daf8879ad0aca3f",
+  "title": "#4630: preserve the empty paragraph separating tables across a pending join"
+}

@@ -3717,7 +3717,9 @@ const wordsAfterJoin = (
   for (const block of blocks) {
     if (isBlockBoundary(block)) continue;
     if (block.type !== "paragraph")
-      return removes && block.type === "table" ? "inTable" : "standing";
+      return (removes || breakPending) && block.type === "table"
+        ? "inTable"
+        : "standing";
     if (
       paragraphHoldsContentOnceAccepted(block) ||
       (!breakPending && !markGoesWhenAccepted(block.pPrMark))
@@ -3797,12 +3799,11 @@ const mergeIntentsAsItRuns = ({
           siblings.slice(here.index + 1),
           markGoesWhenAccepted(here.paragraph.pPrMark),
         );
-  // A tracked join can run live paragraph content into an adjacent table.
-  // When the whole group is already deleted, its separator would be the
-  // only content that reaches the first cell.
+  // A pending join can end in an empty paragraph separating tables.
+  // Direct deletion clears it, tracked deletion keeps its deleted runs.
+  // Neither leaves words for a separator.
   const omitBeforeTable =
     words === "inTable" &&
-    mode === "tracked-changes" &&
     here.paragraph.pPrMark?.kind === "del" &&
     editorParagraphGroupsThroughTextBoxes(document, story)
       .find(({ paragraphs }) => paragraphs.includes(here.paragraph))
