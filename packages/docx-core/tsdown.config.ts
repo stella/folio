@@ -18,14 +18,9 @@ export default defineConfig({
   dts: { generator: "oxc" },
   outDir: "dist",
   clean: true,
-  // Keep the Wasm loader beside its binary, but inline the public wire types.
+  // Use the single generated source loader and inline the public wire types.
   deps: {
     neverBundle: ["#generated/docx_kernel.js"],
     dts: { neverBundle: [], alwaysBundle: ["#generated/docx_kernel.js"] },
   },
-  copy: [
-    { from: "src/generated/docx_kernel.d.ts", to: "dist" },
-    { from: "src/generated/docx_kernel.js", to: "dist" },
-    { from: "src/generated/docx_kernel_bg.wasm", to: "dist" },
-  ],
 });

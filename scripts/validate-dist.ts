@@ -544,7 +544,7 @@ const projectionBytesRuntimeCheck =
     ? `
 const { readFileSync } = await import("node:fs");
 const kernel = await import("@stll/docx-core/projection");
-const wasm = readFileSync(new URL("./node_modules/@stll/docx-core/dist/docx_kernel_bg.wasm", import.meta.url));
+const wasm = readFileSync(new URL("./node_modules/@stll/docx-core/src/generated/docx_kernel_bg.wasm", import.meta.url));
 await kernel.initializeDocxProjection({ wasm });
 if (!(await kernel.docxProjectionSchemaVersion() > 0)) {
   failed = true;

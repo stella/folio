@@ -188,7 +188,7 @@ pkg.types = root.types;
 pkg.files = [
   "dist",
   "src",
-  // Both entry points use the generated loaders and binaries in dist.
+  // Exclude source assets only when private imports redirect them to dist.
   ...(Object.keys(pkg.publishConfig?.imports ?? {}).some((key) =>
     key.startsWith("#generated/"),
   )

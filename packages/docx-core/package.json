@@ -46,10 +46,7 @@
     "./zip/stream": "./src/zip/stream.ts"
   },
   "publishConfig": {
-    "access": "public",
-    "imports": {
-      "#generated/docx_kernel.js": "./dist/docx_kernel.js"
-    }
+    "access": "public"
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
