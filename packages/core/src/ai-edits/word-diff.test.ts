@@ -431,14 +431,16 @@ describe("diffWordSegments", () => {
     );
   });
 
-  test("adjacent segments never share a status, and a deletion never follows its insertion", () => {
+  test("segments are nonempty and coalesced, with deletions before insertions", () => {
     fc.assert(
       fc.property(sentence, sentence, (before, after) => {
-        const types = diffWordSegments(before, after).map(({ type }) => type);
-        for (const [index, type] of types.entries()) {
-          expect(type).not.toBe(types[index - 1]);
+        const segments = diffWordSegments(before, after);
+        for (const [index, { type, text }] of segments.entries()) {
+          const previous = segments[index - 1]?.type;
+          expect(text).not.toBe("");
+          expect(type).not.toBe(previous);
           if (type === "del") {
-            expect(types[index - 1]).not.toBe("ins");
+            expect(previous).not.toBe("ins");
           }
         }
       }),

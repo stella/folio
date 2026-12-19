@@ -11,6 +11,7 @@ import type {
   TableMeasure,
 } from "../layout-engine/types";
 import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
+import { testPageFields } from "./__tests__/testPageFields";
 import type { PageGeometry } from "./anchoredImagePosition";
 import { PARAGRAPH_CLASS_NAMES } from "./renderParagraph";
 import { renderTableFragment, TABLE_CLASS_NAMES } from "./renderTable";
@@ -90,8 +91,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const renderContext: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 
@@ -468,8 +468,15 @@ describe("renderTableFragment split-row cell content", () => {
     const cell = findByClass(table, TABLE_CLASS_NAMES.cell)[0];
     const image = findByClass(table, PARAGRAPH_CLASS_NAMES.image)[0];
 
+    const content = findByClass(table, TABLE_CLASS_NAMES.cellContent)[0];
+
     expect(cell?.style["width"]).toBe("200px");
-    expect(cell?.style["overflow"]).toBe("hidden");
+    // The content, 36px in from the cell's left edge, clips at both edges of
+    // the 200px cell.
+    expect(content?.style["left"]).toBe("36px");
+    expect(content?.style["clipPath"]).toBe(
+      "inset(0px calc(100% - 164px) calc(100% - 30px) -36px)",
+    );
     expect(image?.style["width"]).toBe("300px");
     expect(image?.style["maxWidth"]).toBeFalsy();
 
@@ -668,18 +675,18 @@ describe("renderTableFragment split-row cell content", () => {
         ).at(0);
 
         expect(tableEl.style["overflow"]).toBe("visible");
-        expect(content?.style["height"]).toBe("100px");
-        expect(content?.style["overflow"]).toBe("hidden");
+        expect(content?.style["overflow"]).toBeUndefined();
         expect(floatingLayer?.style["clipPath"]).toBeUndefined();
 
         return content?.style["clipPath"];
       });
     });
 
+    // Each slice's band of the 100px cell, from the content's top-left corner.
     expect(clipPaths).toEqual([
-      "inset(0px 0 70px 0)",
-      "inset(30px 0 30px 0)",
-      "inset(70px 0 0px 0)",
+      "inset(0px calc(100% - 100px) calc(100% - 30px) 0px)",
+      "inset(30px calc(100% - 100px) calc(100% - 70px) 0px)",
+      "inset(70px calc(100% - 100px) calc(100% - 100px) 0px)",
     ]);
   });
 
@@ -769,8 +776,12 @@ describe("renderTableFragment split-row cell content", () => {
       ) as unknown as FakeElement;
       const contents = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent);
 
-      expect(contents.at(0)?.style["clipPath"]).toBe("inset(0px 0 0px 0)");
-      expect(contents.at(1)?.style["clipPath"]).toBe("inset(0px 0 70px 0)");
+      expect(contents.at(0)?.style["clipPath"]).toBe(
+        "inset(0px calc(100% - 100px) calc(100% - 100px) 0px)",
+      );
+      expect(contents.at(1)?.style["clipPath"]).toBe(
+        "inset(0px calc(100% - 100px) calc(100% - 30px) 0px)",
+      );
     });
   });
 
@@ -844,8 +855,14 @@ describe("renderTableFragment split-row cell content", () => {
       ) as unknown as FakeElement;
       const contents = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent);
 
-      expect(contents.map((content) => content.style["paddingTop"])).toEqual([
+      expect(contents.map((content) => content.style["top"])).toEqual([
         "160px",
+        "0px",
+        "0px",
+      ]);
+      // The offset is a position, not padding inside a fixed-height box.
+      expect(contents.map((content) => content.style["paddingTop"])).toEqual([
+        undefined,
         undefined,
         undefined,
       ]);
@@ -1012,12 +1029,103 @@ describe("renderTableFragment bottom-to-top cell text", () => {
       const content = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent).at(0);
 
       expect(content?.style["position"]).toBe("absolute");
-      expect(content?.style["left"]).toBe("50%");
-      expect(content?.style["top"]).toBe("50%");
+      // The centre of the borderless 100 x 80 cell.
+      expect(content?.style["left"]).toBe("50px");
+      expect(content?.style["top"]).toBe("40px");
       expect(content?.style["width"]).toBe("74px");
       expect(content?.style["transform"]).toBe(
         "translate(-50%, -50%) rotate(-90deg)",
       );
+    });
+  });
+
+  test("re-measures a rotated cell with its page's field text", () => {
+    const paragraph: ParagraphBlock = {
+      kind: "paragraph",
+      id: "para",
+      runs: [
+        { kind: "text", text: "Page " },
+        {
+          kind: "field",
+          fieldType: "PAGE",
+          fallback: "9",
+          pmStart: 6,
+          pmEnd: 7,
+        },
+      ],
+    };
+    // Layout evaluated the body field for page 2, where its row landed.
+    const paragraphMeasure: ParagraphMeasure = {
+      kind: "paragraph",
+      lines: [
+        {
+          fromRun: 0,
+          fromChar: 0,
+          toRun: 1,
+          toChar: 1,
+          width: 30,
+          ascent: 8,
+          descent: 2,
+          lineHeight: 12,
+          fieldText: new Map([[1, { type: "fixed", text: "2" }]]),
+        },
+      ],
+      totalHeight: 12,
+    };
+    const block: TableBlock = {
+      kind: "table",
+      id: "tbl",
+      rows: [
+        {
+          id: "row",
+          cells: [
+            {
+              id: "cell",
+              textDirection: "btLr",
+              blocks: [paragraph],
+            },
+          ],
+        },
+      ],
+      columnWidths: [100],
+    };
+    const measure: TableMeasure = {
+      kind: "table",
+      rows: [
+        {
+          cells: [{ blocks: [paragraphMeasure], width: 100, height: 80 }],
+          height: 80,
+        },
+      ],
+      columnWidths: [100],
+      totalWidth: 100,
+      totalHeight: 80,
+    };
+    const fragment: TableFragment = {
+      kind: "table",
+      blockId: "tbl",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 80,
+      fromRow: 0,
+      toRow: 1,
+    };
+
+    withFakeTextMeasure(() => {
+      const tableEl = renderTableFragment(
+        fragment,
+        block,
+        measure,
+        {
+          ...renderContext,
+          ...testPageFields({ pageNumber: 2, totalPages: 2 }),
+        },
+        { document: fakeDocument },
+      ) as unknown as FakeElement;
+      const content = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent).at(0);
+
+      expect(content?.textContent).toBe("Page 2");
     });
   });
 });
@@ -1308,9 +1416,10 @@ describe("renderTableFragment floating cell content", () => {
       ).at(0);
       const textBox = findByClass(tableEl, "layout-textbox").at(1);
 
+      // The cell box clips nothing; its content element alone clips.
       expect(tableEl.style["overflow"]).toBe("visible");
-      expect(cell?.style["overflow"]).toBe("visible");
-      expect(content?.style["overflow"]).toBe("hidden");
+      expect(cell?.style["overflow"]).toBeUndefined();
+      expect(content?.style["clipPath"]).toStartWith("inset(");
       expect(imageLayer?.style["left"]).toBe("4px");
       expect(imageLayer?.style["top"]).toBe("2px");
       expect(imageLayer?.style["overflow"]).toBe("visible");
@@ -1327,7 +1436,10 @@ describe("renderTableFragment floating cell content", () => {
 describe("renderTableFragment cell floating images", () => {
   const renderFloatingImage = (
     image: ImageRun,
-    options: { pageGeometry?: PageGeometry } = {},
+    {
+      borders,
+      ...options
+    }: { pageGeometry?: PageGeometry; borders?: TableCell["borders"] } = {},
   ): FakeElement => {
     const block: TableBlock = {
       kind: "table",
@@ -1339,6 +1451,7 @@ describe("renderTableFragment cell floating images", () => {
             {
               id: "cell",
               padding: { top: 10, right: 10, bottom: 10, left: 10 },
+              ...(borders ? { borders } : {}),
               blocks: [{ kind: "paragraph", id: "anchor", runs: [image] }],
             },
           ],
@@ -1411,6 +1524,76 @@ describe("renderTableFragment cell floating images", () => {
     expect(image?.style["left"]).toBe("-158px");
     expect(image?.style["top"]).toBe("0px");
   });
+
+  /** The elements from `root` down to `target`, both included. */
+  const pathTo = (
+    root: FakeElement,
+    target: FakeElement,
+  ): FakeElement[] | undefined => {
+    if (root === target) return [root];
+    for (const child of root.children) {
+      const path = pathTo(child, target);
+      if (path) return [root, ...path];
+    }
+    return undefined;
+  };
+
+  /** Where the painter put `target` across the page: each stated `left` below the table, plus every ancestor's CSS left border. */
+  const paintedPageX = (
+    table: FakeElement,
+    target: FakeElement,
+    fragmentX: number,
+  ): number => {
+    const path = pathTo(table, target);
+    if (!path) throw new Error("Expected the target inside the table");
+    let x = fragmentX;
+    for (const [index, element] of path.entries()) {
+      if (index === 0) continue;
+      x += Number.parseFloat(element.style["left"] || "0");
+      const border = path[index - 1]?.style["borderLeft"];
+      x += border && border !== "none" ? Number.parseFloat(border) : 0;
+    }
+    return x;
+  };
+
+  test.each([
+    ["a borderless cell", undefined],
+    [
+      "a cell with a left border",
+      { left: { width: 4, color: "#000000", style: "solid" as const } },
+    ],
+  ])(
+    "paints a page-anchored float in %s at its page position",
+    (_, borders) => {
+      const table = renderFloatingImage(
+        {
+          kind: "image",
+          src: "floating.png",
+          width: 80,
+          height: 30,
+          displayMode: "float",
+          wrapType: "inFront",
+          layoutInCell: false,
+          position: {
+            horizontal: { relativeTo: "margin", posOffset: -457_200 },
+            vertical: { relativeTo: "paragraph", posOffset: 0 },
+          },
+        },
+        { pageGeometry, ...(borders ? { borders } : {}) },
+      );
+
+      const image = findByClass(
+        table,
+        LAYOUT_IMAGE_CLASSES.cellFloatingImage,
+      ).at(0);
+      if (!image) throw new Error("Expected a painted floating image");
+      // -457,200 EMU is 48px left of the margin, wherever the cell sits.
+      expect(paintedPageX(table, image, 196)).toBeCloseTo(
+        pageGeometry.marginLeft - 48,
+        6,
+      );
+    },
+  );
 
   test("resolves default table-cell anchor offsets from the cell origin", () => {
     const table = renderFloatingImage(

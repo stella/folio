@@ -190,28 +190,32 @@ export const joinedFromBefore = (
   return before.position;
 };
 
-/**
- * Whether a pending join runs earlier words on to `paragraphPos`, the start of
- * a paragraph or a place between blocks: the paragraphs before it, back to one
- * that keeps words, all have their breaks pending removal.
- */
-export const joinRunsWordsInto = ({
-  doc,
-  paragraphPos,
-  noteReferences,
-  wordsWritten,
-}: PendingJoinBoundsOptions): boolean => {
+const incomingJoinIncludes = (
+  { doc, paragraphPos, noteReferences, wordsWritten }: PendingJoinBoundsOptions,
+  include: (paragraph: PendingJoinBoundsOptions) => boolean,
+): boolean => {
   for (
     let previous = joinedFromBefore(doc, paragraphPos);
     previous !== null;
     previous = joinedFromBefore(doc, previous)
   )
-    if (
-      keepsWords({ doc, paragraphPos: previous, noteReferences, wordsWritten })
-    )
+    if (include({ doc, paragraphPos: previous, noteReferences, wordsWritten }))
       return true;
   return false;
 };
+
+/**
+ * Whether a pending join runs earlier words on to `paragraphPos`, the start of
+ * a paragraph or a place between blocks: the paragraphs before it, back to one
+ * that keeps words, all have their breaks pending removal.
+ */
+export const joinRunsWordsInto = (options: PendingJoinBoundsOptions): boolean =>
+  incomingJoinIncludes(options, keepsWords);
+
+/** Empty paragraphs join too. Paragraphs taken whole leave no join to order against. */
+export const joinRunsParagraphsInto = (
+  options: PendingJoinBoundsOptions,
+): boolean => incomingJoinIncludes(options, joinsIn);
 
 /**
  * The first paragraph a pending join runs into the table at `tablePos`, its

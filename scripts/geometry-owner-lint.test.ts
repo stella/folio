@@ -5,11 +5,8 @@ import { z } from "zod";
 
 import { IMAGE_RESIZE_ADAPTERS } from "../.oxlint-plugins/folio-geometry-owners";
 import { IMAGE_RESIZE_HANDLES } from "../packages/core/src/utils/imageResize";
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 const RULE = "folio-geometry-owners(image-resize-owner)";
@@ -58,6 +55,11 @@ const CASES = {
   typeOnly: {
     prelude: `import type { calculateResizedImageDimensions as resize } from "${OWNER}";`,
     body: `return resize(${OPTIONS});`,
+    count: 1,
+  },
+  unusedImport: {
+    prelude: IMPORT,
+    body: "return { width: 180, height: 90 };",
     count: 1,
     other: (file: string) =>
       file.endsWith(".vue") ? [] : ["eslint(no-unused-vars)"],
@@ -165,22 +167,7 @@ test(
         }
       }
 
-      const result = expectExited(
-        runChild(
-          [
-            "bun",
-            "--bun",
-            "oxlint",
-            "-c",
-            "oxlint.fixtures.config.ts",
-            "--no-ignore",
-            "--format",
-            "json",
-            directory,
-          ],
-          { cwd: REPOSITORY_ROOT },
-        ),
-      );
+      const result = runLintFixtures(directory);
       const output = `${result.stdout}${result.stderr}`;
       expect(output).not.toContain("Failed to load");
       expect(output).not.toContain("Failed to parse");

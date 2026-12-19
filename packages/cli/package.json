@@ -1,6 +1,6 @@
 {
   "name": "@stll/folio-cli",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "description": "Command line and stdio MCP server for reading, reviewing, and redlining .docx files with folio: tracked-change edits, comments, and comparisons written atomically with version preconditions.",
   "keywords": [
     "cli",
@@ -42,28 +42,28 @@
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist && tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts node",
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.build.json",
     "test": "bun test src",
     "test:tear": "tear test src/__tests__/lock.tear.ts --seed 20260901 --runs 100"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
-    "@stll/agent-input": "0.5.1",
+    "@modelcontextprotocol/server": "2.5.0",
+    "@stll/agent-input": "0.6.3",
     "@stll/docx-core": "workspace:^",
     "@stll/folio-agents": "workspace:^",
     "@stll/folio-core": "workspace:^",
     "@stll/folio-fonts": "workspace:^",
     "@stll/fuzzy-search": "1.4.2",
-    "@stll/utf8-boundaries": "workspace:*",
     "better-result": "3.0.1"
   },
   "devDependencies": {
     "@anomaly/tear": "0.3.1",
-    "@modelcontextprotocol/client": "2.4.0",
-    "playwright-core": "1.65.2"
+    "@modelcontextprotocol/client": "2.5.0",
+    "@stll/utf8-boundaries": "workspace:*",
+    "playwright-core": "1.66.0"
   },
   "peerDependencies": {
     "playwright-core": ">=1.50.0",

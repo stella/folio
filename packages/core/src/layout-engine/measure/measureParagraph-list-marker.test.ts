@@ -9,7 +9,7 @@ import {
   DEFAULT_TAB_STOP_TWIPS,
   getListMarkerInlineWidth,
 } from "./listMarkerWidth";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const DEFAULT_TAB_STOP_PX = (DEFAULT_TAB_STOP_TWIPS / 1440) * 96;
 
@@ -39,7 +39,9 @@ describe("measureParagraph reserves the marker's tab-stop footprint", () => {
         },
       };
 
-      const measure = measureParagraph(block, 60);
+      const measure = measureParagraph(block, 60, {
+        fieldValues: NO_FIELD_VALUES,
+      });
 
       expect(measure.lines).toHaveLength(2);
       expect(measure.lines.at(0)?.lineHeight).toBeCloseTo(
@@ -80,7 +82,9 @@ describe("measureParagraph reserves the marker's tab-stop footprint", () => {
 
       // 200 px content; the painter slot for the marker is the same value
       // measure must subtract from the first-line budget.
-      const measure = measureParagraph(block, 200);
+      const measure = measureParagraph(block, 200, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const firstLine = measure.lines.at(0);
       expect(firstLine).toBeDefined();
       // After subtracting the marker footprint, the first line has at most
@@ -125,7 +129,9 @@ describe("measureParagraph reserves the marker's tab-stop footprint", () => {
       // Marker footprint (suff=nothing) = naturalWidth("1.") = 20 px.
       // Correct first-line text budget = 200 − 20 = 180 px.
       // 19 'a's = 190 px > 180 → must wrap to ≥ 2 lines.
-      const measure = measureParagraph(block, 200);
+      const measure = measureParagraph(block, 200, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       expect(measure.lines.length).toBeGreaterThanOrEqual(2);
     }, fakeMeasure);
   });
@@ -148,7 +154,9 @@ describe("measureParagraph reserves the marker's tab-stop footprint", () => {
         },
       };
 
-      const measure = measureParagraph(block, 300);
+      const measure = measureParagraph(block, 300, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const firstLine = measure.lines.at(0);
       expect(firstLine).toBeDefined();
       // 4-char body = 40 px. Should fit on one line — no over-budget wrap.

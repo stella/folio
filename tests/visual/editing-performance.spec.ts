@@ -11,6 +11,7 @@ import type {
 import { PAINTED_START_SELECTOR } from "../../packages/core/src/utils/paintedPositions";
 import { PLAYGROUND_ERROR_STATUS_SELECTOR } from "../../packages/playground/src/playgroundStatus";
 import type { DocxEditorRef } from "../../packages/react/src/components/DocxEditor.props";
+import { driveBrowserIme } from "./browserImeDriver";
 
 const PARAGRAPH_COUNT = 1500;
 const TYPING_TEXT = "abc";
@@ -126,7 +127,7 @@ test("typing in a large document does not remeasure every block during the burst
   const downstreamPmStartBefore = await readFirstPmStartOnRenderedPage(page, 1);
 
   await clickFirstParagraph(page);
-  await typeBurstOnPausedClock(page, TYPING_TEXT);
+  await typeBurstOnPausedClock(page, TYPING_TEXT, docTextLengthBefore);
   await waitForTypedEditSettled({
     browserPage: page,
     expectedDocTextLength: docTextLengthBefore + TYPING_TEXT.length,
@@ -216,7 +217,9 @@ test("incremental layout after editing stays stable and matches a fresh full rel
   const downstreamPmStartBefore = await readFirstPmStartOnRenderedPage(page, 1);
 
   await clickFirstParagraph(page);
-  await typeBurstOnPausedClock(page, TYPING_TEXT);
+  const beforeTyping = await readEditState(page);
+  expect(beforeTyping.anchor).toBe(beforeTyping.head);
+  await typeBurstOnPausedClock(page, TYPING_TEXT, docTextLengthBefore);
   await waitForTypedEditSettled({
     browserPage: page,
     expectedDocTextLength: docTextLengthBefore + TYPING_TEXT.length,
@@ -230,6 +233,15 @@ test("incremental layout after editing stays stable and matches a fresh full rel
   expect(idleStats.layoutReasons.initial).toBe(0);
   expect(idleStats.layoutReasons.transaction).toBeGreaterThan(0);
   expect(idleStats.measureBlockCalls).toBe(BURST_MEASURED_BLOCKS);
+
+  const afterTyping = await readEditState(page);
+  expect(afterTyping.anchor).toBe(beforeTyping.anchor + TYPING_TEXT.length);
+  expect(afterTyping.head).toBe(afterTyping.anchor);
+  expect(afterTyping.text).toBe(
+    beforeTyping.text.slice(0, beforeTyping.offset) +
+      TYPING_TEXT +
+      beforeTyping.text.slice(beforeTyping.offset),
+  );
 
   const idleSnapshot = await readLayoutSnapshot(page);
   expect(idleSnapshot.pages.length).toBeGreaterThanOrEqual(MIN_LARGE_DOC_PAGES);
@@ -261,6 +273,36 @@ test("incremental layout after editing stays stable and matches a fresh full rel
 
   const fullRelayoutSnapshot = await readLayoutSnapshot(page);
   expect(idleSnapshot).toEqual(fullRelayoutSnapshot);
+
+  // Replaying history must restore the same document positions and geometry,
+  // even for pages outside the rendered window.
+  for (const [shortcut, state, layout, downstream] of [
+    [
+      "ControlOrMeta+z",
+      beforeTyping,
+      beforeEditSnapshot,
+      downstreamPmStartBefore,
+    ],
+    [
+      "ControlOrMeta+Shift+z",
+      afterTyping,
+      idleSnapshot,
+      downstreamPmStartBefore + TYPING_TEXT.length,
+    ],
+  ] as const) {
+    await resetLayoutMeasurementStats(page);
+    await page.keyboard.press(shortcut);
+    await waitForTypedEditSettled({
+      browserPage: page,
+      expectedDocTextLength: state.text.length,
+      expectedDownstreamPmStart: downstream,
+    });
+    expect(await readEditState(page)).toEqual(state);
+    expect(await readLayoutSnapshot(page)).toEqual(layout);
+    const historyStats = await readLayoutMeasurementStats(page);
+    expect(historyStats.layoutErrors).toEqual([]);
+    expect(historyStats.measureBlockErrors).toEqual([]);
+  }
 });
 
 test("virtualized long documents render later pages on scroll", async ({
@@ -284,17 +326,117 @@ test("virtualized long documents render later pages on scroll", async ({
   );
   await expect(targetPage.locator(".layout-page-content")).toHaveCount(0);
 
-  await targetPage.scrollIntoViewIfNeeded();
+  const firstFrame = await targetPage.evaluate(async (shell) => {
+    const root = globalThis.__folioPlayground?.getEditorRef()?.getScrollRoot();
+    if (!root) {
+      throw new Error("Missing editor scroll root");
+    }
+    const before = root.scrollTop;
+    const scrolled = new Promise<void>((resolve) => {
+      root.addEventListener("scroll", () => resolve(), { once: true });
+    });
+    shell.scrollIntoView({ block: "center", behavior: "instant" });
+    if (root.scrollTop === before) {
+      throw new Error("Expected a jump to an unpainted page");
+    }
+    await scrolled;
+    // Inspect the destination during scroll delivery, before the intersection
+    // observer can populate a blank shell on a later frame.
+    const viewport = root.getBoundingClientRect();
+    const runs = shell.querySelectorAll(
+      ".layout-page-content .layout-run-text",
+    );
+    return Array.from(runs).some((run) => {
+      const rect = run.getBoundingClientRect();
+      return (
+        rect.width > 0 &&
+        rect.bottom > viewport.top &&
+        rect.top < viewport.bottom &&
+        !!run.textContent?.trim()
+      );
+    });
+  });
+  expect(firstFrame).toBe(true);
   await expect(targetPage.locator(".layout-page-content")).toHaveCount(1);
-  await expect(targetPage.locator(".layout-page-content")).not.toHaveText("");
 
-  const scrollTop = await page.evaluate(
-    () =>
-      globalThis.__folioPlayground?.getEditorRef()?.getScrollRoot()
-        ?.scrollTop ?? 0,
+  const stats = await readLayoutMeasurementStats(page);
+  expect(stats.layoutErrors).toEqual([]);
+  expect(stats.measureBlockErrors).toEqual([]);
+});
+
+test("a distant page accepts composition and copies the full edit across virtual pages", async ({
+  page,
+}) => {
+  await installLayoutMeasurement(page);
+  await page.goto(`/?paragraphs=${PARAGRAPH_COUNT}`);
+  await waitForLargeDocumentReady(page);
+
+  const target = page.locator(
+    `.layout-page[data-page-index="${TARGET_VIRTUAL_PAGE_INDEX}"]`,
   );
-  expect(scrollTop).toBeGreaterThan(0);
+  const content = target.locator(".layout-page-content");
+  await expect(content).toHaveCount(0);
+  await target.scrollIntoViewIfNeeded();
+  await content.locator(".layout-run-text").nth(2).click();
+  const start = await readFirstPmStartOnRenderedPage(
+    page,
+    TARGET_VIRTUAL_PAGE_INDEX,
+  );
+  await expect
+    .poll(async () => (await readEditState(page)).head)
+    .toBeGreaterThanOrEqual(start);
+  const before = await readEditState(page);
+  expect(before.anchor).toBe(before.head);
 
+  const committed = "契約";
+  await driveBrowserIme(page, {
+    kind: "imeReplacement",
+    updates: ["契", committed],
+    completion: "commit",
+  });
+  const expected =
+    before.text.slice(0, before.offset) +
+    committed +
+    before.text.slice(before.offset);
+  await expect
+    .poll(async () => (await readEditState(page)).text)
+    .toBe(expected);
+  await expect(content).toContainText(committed);
+
+  await page.keyboard.press("ControlOrMeta+a");
+  const copy = await page.evaluate(() => {
+    const view = globalThis.__folioPlayground
+      ?.getEditorRef()
+      ?.getEditorRef()
+      ?.getView();
+    if (!view || document.activeElement !== view.dom) {
+      throw new TypeError("Expected the native editor to retain focus");
+    }
+    const clipboardData = new DataTransfer();
+    const event = new ClipboardEvent("copy", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData,
+    });
+    view.dom.dispatchEvent(event);
+    const { doc } = view.state;
+    return {
+      handled: event.defaultPrevented,
+      text: clipboardData.getData("text/plain"),
+      expected: doc.textBetween(0, doc.content.size, "\n\n"),
+    };
+  });
+  expect(copy.handled).toBe(true);
+  expect(copy.text).toContain(committed);
+  expect(copy.text).toBe(copy.expected);
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect
+    .poll(async () => (await readEditState(page)).text)
+    .toBe(before.text);
+  await target.scrollIntoViewIfNeeded();
+  await expect(content).toHaveCount(1);
+  await expect(content).not.toContainText(committed);
   const stats = await readLayoutMeasurementStats(page);
   expect(stats.layoutErrors).toEqual([]);
   expect(stats.measureBlockErrors).toEqual([]);
@@ -586,14 +728,23 @@ async function waitForTypedEditSettled({
 async function typeBurstOnPausedClock(
   browserPage: Page,
   text: string,
+  initialLength: number,
 ): Promise<void> {
   const pageNow = await browserPage.evaluate(() => Date.now());
   await browserPage.clock.pauseAt(pageNow + CLOCK_PAUSE_LEAD_MS);
   // The jump to the pause point fires pending timers; their work is not the burst's.
-  await resetLayoutMeasurementStats(browserPage);
-  await browserPage.keyboard.type(text);
-  await browserPage.clock.runFor(BURST_SETTLE_MS);
-  await browserPage.clock.resume();
+  try {
+    await resetLayoutMeasurementStats(browserPage);
+    let expectedLength = initialLength;
+    for (const key of text) {
+      await browserPage.keyboard.type(key);
+      expectedLength += key.length;
+      expect(await readLiveDocTextLength(browserPage)).toBe(expectedLength);
+    }
+    await browserPage.clock.runFor(BURST_SETTLE_MS);
+  } finally {
+    await browserPage.clock.resume();
+  }
 }
 
 async function flushAnimationFrames(browserPage: Page): Promise<void> {
@@ -622,6 +773,23 @@ async function readLayoutMeasurementStats(
 async function resetLayoutMeasurementStats(browserPage: Page): Promise<void> {
   await browserPage.evaluate(() => {
     globalThis.__resetFolioEditingGateStats?.();
+  });
+}
+
+async function readEditState(browserPage: Page) {
+  return browserPage.evaluate(() => {
+    const view = globalThis.__folioPlayground
+      ?.getEditorRef()
+      ?.getEditorRef()
+      ?.getView();
+    if (!view) throw new TypeError("Expected an editor for history checks");
+    const { doc, selection } = view.state;
+    return {
+      text: doc.textContent,
+      offset: doc.textBetween(0, selection.head, "").length,
+      anchor: selection.anchor,
+      head: selection.head,
+    };
   });
 }
 

@@ -5,6 +5,7 @@ import { toFlowBlocks } from "../../layout-bridge/convert/toFlowBlocks";
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
@@ -16,6 +17,7 @@ import type {
   TableRow,
 } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { renderTableFragment } from "../../layout-painter/renderTable";
 import { schema } from "../../prosemirror/schema";
 import type { DisplayPrimitive, DisplayRect } from "../types";
@@ -81,6 +83,7 @@ const paint = (tableNode: PMNode) => {
     const measures = measureBlocks(
       [block],
       pageSize.w - margins.left - margins.right,
+      NO_FIELD_VALUES,
     );
     const measure = measures.at(0);
     if (measure?.kind !== "table") throw new Error("Expected a table measure");
@@ -102,7 +105,7 @@ const paint = (tableNode: PMNode) => {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
     painted = {

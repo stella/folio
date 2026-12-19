@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { layoutDocument } from "./index";
 import { withFakeTextMeasure } from "./measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "./measure/measureBlocks";
+import { NO_FIELD_VALUES } from "./measure/measureParagraph";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -120,20 +121,26 @@ const anchorOffsets = ({
     : [lead, table, anchor];
   const measures =
     measurement === "real"
-      ? measureBlocks(blocks, secondColumn ? 100 : 220, options.margins.top, {
-          pageWidth: options.pageSize.w,
-          pageHeight: options.pageSize.h,
-          marginLeft: options.margins.left,
-          marginRight: options.margins.right,
-          marginBottom: options.margins.bottom,
-          ...(secondColumn
-            ? {
-                columnIndex: [0, 0, 1, 1],
-                columnCount: 2,
-                contentLeft: [40, 40, 160, 160],
-              }
-            : {}),
-        })
+      ? measureBlocks(
+          blocks,
+          secondColumn ? 100 : 220,
+          NO_FIELD_VALUES,
+          options.margins.top,
+          {
+            pageWidth: options.pageSize.w,
+            pageHeight: options.pageSize.h,
+            marginLeft: options.margins.left,
+            marginRight: options.margins.right,
+            marginBottom: options.margins.bottom,
+            ...(secondColumn
+              ? {
+                  columnIndex: [0, 0, 1, 1],
+                  columnCount: 2,
+                  contentLeft: [40, 40, 160, 160],
+                }
+              : {}),
+          },
+        )
       : [paragraphMeasure, tableMeasure, paragraphMeasure];
   const layout = layoutDocument(
     blocks,

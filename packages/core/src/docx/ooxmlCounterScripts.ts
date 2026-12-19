@@ -66,7 +66,7 @@ const repeatedLetter = (
     return " ";
   }
   const letter = letters[(position - 1) % letters.length] ?? "";
-  return letter.repeat(Math.floor((position - 1) / letters.length) + 1);
+  return letter.repeat(Math.ceil(position / letters.length));
 };
 
 // ---------------------------------------------------------------------------

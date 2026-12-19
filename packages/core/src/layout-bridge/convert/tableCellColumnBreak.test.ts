@@ -6,6 +6,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureTableBlock } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import { toFlowBlocks } from "./toFlowBlocks";
 
@@ -29,7 +30,7 @@ test.each([
     }
     withFakeTextMeasure(
       () => {
-        const measure = measureTableBlock(table, 500);
+        const measure = measureTableBlock(table, 500, NO_FIELD_VALUES);
         const paragraph = measure.rows.at(0)?.cells.at(0)?.blocks.at(0);
         expect(
           paragraph?.kind === "paragraph" ? paragraph.lines : [],

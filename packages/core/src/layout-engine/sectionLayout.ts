@@ -8,6 +8,10 @@ import { panic } from "better-result";
 
 import type { SectionStart } from "@stll/docx-core/model";
 
+import {
+  lineBorderAdvance,
+  paragraphBorderAdvances,
+} from "../utils/paragraphGrouping";
 import { measuredLineAdvance } from "./lineFlow";
 import { createPaginator, SECTION_START_PLACEMENT } from "./paginator";
 import type { PageState } from "./paginator";
@@ -127,11 +131,13 @@ export function balancedParagraphSectionHeight({
       before: getParagraphSpacingBefore(block),
       after: trailingSpacing,
     });
+    const borders = paragraphBorderAdvances(blocks, index);
     if (measure.lines.length === 0) {
-      if (leadingSpacing > 0) {
-        lineUnits.push(leadingSpacing);
-        totalHeight += leadingSpacing;
-        tallestUnit = Math.max(tallestUnit, leadingSpacing);
+      const emptyHeight = leadingSpacing + borders.top + borders.bottom;
+      if (emptyHeight > 0) {
+        lineUnits.push(emptyHeight);
+        totalHeight += emptyHeight;
+        tallestUnit = Math.max(tallestUnit, emptyHeight);
       }
     }
     for (let lineIndex = 0; lineIndex < measure.lines.length; lineIndex++) {
@@ -139,7 +145,9 @@ export function balancedParagraphSectionHeight({
       if (!line) {
         continue;
       }
-      const lineHeight = measuredLineAdvance(line);
+      const lineHeight =
+        measuredLineAdvance(line) +
+        lineBorderAdvance(borders, lineIndex, measure.lines.length);
       const unitHeight = lineHeight + (lineIndex === 0 ? leadingSpacing : 0);
       lineUnits.push(unitHeight);
       totalHeight += unitHeight;

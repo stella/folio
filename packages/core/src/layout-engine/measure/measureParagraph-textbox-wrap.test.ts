@@ -16,7 +16,7 @@ import {
   type FloatingExclusionRect,
   rectsToFloatingZones,
 } from "./floatingZones";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const fakeMeasure = { charWidth: fixedCharWidth(5) };
 
@@ -56,7 +56,7 @@ describe("body text wraps around floating text box", () => {
           attrs: { defaultFontSize: 11, defaultFontFamily: "Calibri" },
         },
         contentWidth,
-        { floatingZones: zones },
+        { fieldValues: NO_FIELD_VALUES, floatingZones: zones },
       );
 
       const firstLine = measure.lines.at(0);
@@ -82,7 +82,7 @@ describe("body text wraps around floating text box", () => {
           attrs: { defaultFontSize: 11, defaultFontFamily: "Calibri" },
         },
         contentWidth,
-        { floatingZones: [] },
+        { fieldValues: NO_FIELD_VALUES, floatingZones: [] },
       );
 
       const firstLine = measure.lines.at(0);

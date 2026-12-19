@@ -7,14 +7,17 @@ export type CanonicalTyping = {
   text: string;
 };
 
-const typingByBatch = new WeakMap<object, CanonicalTyping>();
+type PublishedTyping = { typing: CanonicalTyping; baseVersion: number };
+
+const published = new WeakMap<object, PublishedTyping>();
 
 export const recordCanonicalTyping = (
   batch: object,
-  typing: CanonicalTyping,
+  transaction: object,
+  input: PublishedTyping,
 ): void => {
-  typingByBatch.set(batch, typing);
+  published.set(batch, input);
+  published.set(transaction, input);
 };
 
-export const canonicalTypingOf = (batch: object): CanonicalTyping | undefined =>
-  typingByBatch.get(batch);
+export const canonicalTypingOf = (owner: object) => published.get(owner);

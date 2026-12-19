@@ -98,75 +98,42 @@ const hostStyle: CSSProperties = { padding: "12px 16px", minHeight: 72 };
 const NoteStoryEditorComponent = forwardRef<
   NoteStoryEditorRef,
   NoteStoryEditorProps
->(function NoteStoryEditor(
-  {
-    document,
-    getCanonicalApi,
-    readCanonicalDocument,
-    onSessionRefusal,
-    onActiveChange,
-    onDocumentChange,
-    onStoryChange,
-    styles,
-  },
-  ref,
-) {
+>(function NoteStoryEditor(props, ref) {
   const t = useTranslations("folio");
   const hostRef = useRef<HTMLDivElement>(null);
-  const canonicalApiRef = useRef(getCanonicalApi);
-  const readCanonicalDocumentRef = useRef(readCanonicalDocument);
-  const refusalRef = useRef(onSessionRefusal);
-  const stylesRef = useRef(styles);
-  const onDocumentChangeRef = useRef(onDocumentChange);
-  const onActiveChangeRef = useRef(onActiveChange);
-  const onStoryChangeRef = useRef(onStoryChange);
+  const committed = useRef(props);
   const [active, setActive] = useState<NoteStoryKey | null>(null);
   const managerRef = useRef<NoteEditorManager | null>(null);
 
   useEffect(() => {
-    canonicalApiRef.current = getCanonicalApi;
-    readCanonicalDocumentRef.current = readCanonicalDocument;
-    refusalRef.current = onSessionRefusal;
-    stylesRef.current = styles;
-    onDocumentChangeRef.current = onDocumentChange;
-    onActiveChangeRef.current = onActiveChange;
-    onStoryChangeRef.current = onStoryChange;
-    if (managerRef.current === null) {
-      managerRef.current = createNoteEditorManager({
+    // A host document replacement must resync even when the session reader is stable.
+    committed.current = props;
+    const manager =
+      managerRef.current ??
+      createNoteEditorManager({
         getHost: () => hostRef.current,
-        getStyles: () => stylesRef.current,
-        getCanonicalApi: () => canonicalApiRef.current?.() ?? null,
-        readCanonicalDocument: () => readCanonicalDocumentRef.current(),
+        getStyles: () => committed.current.styles,
+        getCanonicalApi: () => committed.current.getCanonicalApi?.() ?? null,
+        readCanonicalDocument: () => committed.current.readCanonicalDocument(),
         onSessionRefusal: (reason, ground, error) =>
-          refusalRef.current?.(reason, ground, error),
+          committed.current.onSessionRefusal?.(reason, ground, error),
         onTransaction: ({ docChanged, selectionChanged, view }) => {
           if (docChanged) {
             // The session's own document, never a copy; the host's copy is
             // made once the edit settles.
-            const model = readCanonicalDocumentRef.current();
-            if (model) onDocumentChangeRef.current(model);
+            const model = committed.current.readCanonicalDocument();
+            if (model) committed.current.onDocumentChange(model);
           }
-          onStoryChangeRef.current(view, docChanged, selectionChanged);
+          committed.current.onStoryChange(view, docChanged, selectionChanged);
         },
       });
-    }
-    const manager = managerRef.current;
+    managerRef.current = manager;
     manager.sync();
-    if (active && !manager?.getActive()) {
+    if (active && !manager.getActive()) {
       setActive(null);
-      onActiveChangeRef.current(null);
+      committed.current.onActiveChange(null);
     }
-  }, [
-    active,
-    document,
-    getCanonicalApi,
-    readCanonicalDocument,
-    onActiveChange,
-    onDocumentChange,
-    onSessionRefusal,
-    onStoryChange,
-    styles,
-  ]);
+  }, [active, props]);
 
   useEffect(
     () => () => {
@@ -178,7 +145,7 @@ const NoteStoryEditorComponent = forwardRef<
   const closeEditor = (): void => {
     managerRef.current?.activate(null);
     setActive(null);
-    onActiveChangeRef.current(null);
+    committed.current.onActiveChange(null);
   };
 
   useImperativeHandle(ref, () => ({
@@ -191,7 +158,7 @@ const NoteStoryEditorComponent = forwardRef<
       const view = managerRef.current?.activate(story);
       if (!view) return;
       setActive(story);
-      onActiveChangeRef.current(story);
+      committed.current.onActiveChange(story);
       requestAnimationFrame(() => view.focus());
     },
     sync: () => managerRef.current?.sync(),

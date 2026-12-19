@@ -13,7 +13,7 @@ jobs:
     if: github.repository == 'stella/folio'
     permissions:
       contents: read
-    uses: stella/.github/.github/workflows/quarantine-prune.yml@7d719a3632282d73b7b66d7e684abd3328879f87
+    uses: stella/.github/.github/workflows/quarantine-prune.yml@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
     with:
       bun-roots: plugins/vscode
     secrets:

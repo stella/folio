@@ -167,7 +167,8 @@ try {
         "node_modules",
         "@stll",
         "docx-core",
-        "dist",
+        "src",
+        "generated",
         "docx_kernel_bg.wasm",
       ),
     );

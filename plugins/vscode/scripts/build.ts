@@ -17,7 +17,6 @@
 // resolve from there.
 
 import { $ } from "bun";
-import { build, type Plugin } from "esbuild";
 import {
   copyFile,
   cp,
@@ -47,7 +46,7 @@ const SHAPER_DEFAULT_SOURCE =
  * The generated shaper glue fetches its `.wasm` by URL, and Node.js cannot
  * fetch a `file:` URL. The bundled CLI reads the file beside it instead.
  */
-const shaperFromDisk: Plugin = {
+const shaperFromDisk: Bun.BunPlugin = {
   name: "folio-shaper-from-disk",
   setup: (builder) => {
     builder.onLoad(
@@ -79,7 +78,7 @@ const FONTS_ROOT_SOURCE =
  * `@stll/folio-fonts/node` finds its files one level above its module. Bundled
  * into `dist/cli/folio.mjs`, the module and the copied files sit side by side.
  */
-const fontsBesideCli: Plugin = {
+const fontsBesideCli: Bun.BunPlugin = {
   name: "folio-fonts-beside-cli",
   setup: (builder) => {
     builder.onLoad(
@@ -149,33 +148,26 @@ const copyEditor = async (): Promise<void> => {
 await rm(dist, { recursive: true, force: true });
 
 await Promise.all([
-  build({
-    entryPoints: [path.join(extensionRoot, "src", "extension.ts")],
-    outfile: path.join(dist, "extension.js"),
-    bundle: true,
-    platform: "node",
+  Bun.build({
+    entrypoints: [path.join(extensionRoot, "src", "extension.ts")],
+    outdir: dist,
+    target: "node",
     format: "cjs",
-    target: "node18",
     external: ["vscode"],
-    logLevel: "warning",
   }),
-  build({
-    entryPoints: [path.join(cliRoot, "src", "bin.ts")],
-    outfile: path.join(cliDist, "folio.mjs"),
-    bundle: true,
-    platform: "node",
+  Bun.build({
+    entrypoints: [path.join(cliRoot, "src", "bin.ts")],
+    outdir: cliDist,
+    naming: "folio.mjs",
+    target: "node",
     format: "esm",
-    target: "node18",
     // PNG output only: an optional peer the CLI imports on demand.
     external: ["playwright-core"],
-    // CommonJS dependencies call `require` for Node.js built-ins.
-    banner: {
-      // Electron 27 exposes Web Crypto through node:crypto, without the global
-      // used by the browser-native document model. Initialize only this CLI process.
-      js: "import { createRequire as __folioCreateRequire } from 'node:module'; import { webcrypto as __folioWebCrypto } from 'node:crypto'; const require = __folioCreateRequire(import.meta.url); globalThis.crypto ??= __folioWebCrypto;",
-    },
+    // Electron 27 exposes Web Crypto through node:crypto, without the global
+    // used by the browser-native document model. Initialize only this CLI process.
+    banner:
+      "import { webcrypto as __folioWebCrypto } from 'node:crypto'; globalThis.crypto ??= __folioWebCrypto;",
     plugins: [shaperFromDisk, fuzzyFromDisk, fontsBesideCli],
-    logLevel: "warning",
   }),
 ]);
 

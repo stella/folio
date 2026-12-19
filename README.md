@@ -164,6 +164,13 @@ bun run lint
 bun run validate-dist
 ```
 
+`bun run lint` checks all lint roots, then runs Bun’s type-aware rules and type
+checker together on package source. Existing typed findings are keyed by file,
+rule and trimmed source line. Identical findings on identical lines in one file
+share a count. After fixing a finding, run `bun run lint:typed --write-baseline`
+to shrink the baseline. This command rejects new findings. Both Vue projects
+also run `vue-tsc` to resolve single-file components.
+
 Published-package source changes require a [Changeset](https://github.com/changesets/changesets).
 
 ### Cloud setup

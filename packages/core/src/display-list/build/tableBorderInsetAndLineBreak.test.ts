@@ -4,10 +4,14 @@ import { toFlowBlocks } from "../../layout-bridge/convert/toFlowBlocks";
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
-import { measureParagraph } from "../../layout-engine/measure/measureParagraph";
+import {
+  measureParagraph,
+  NO_FIELD_VALUES,
+} from "../../layout-engine/measure/measureParagraph";
 import { resolveTableSideBorderAlignment } from "../../layout-engine/tableIndentCompatibility";
 import type { ParagraphBlock, TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { renderTableFragment } from "../../layout-painter/renderTable";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import type { Document, Table } from "../../types/document";
@@ -29,6 +33,7 @@ const paintTableBlock = (block: TableBlock) => {
     const measures = measureBlocks(
       [block],
       pageSize.w - margins.left - margins.right,
+      NO_FIELD_VALUES,
     );
     const measure = measures.at(0);
     if (measure?.kind !== "table") {
@@ -56,7 +61,7 @@ const paintTableBlock = (block: TableBlock) => {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
     output = { lines, texts, dom, fragmentX: fragment.x };
@@ -340,8 +345,12 @@ describe("w:br line height and descent on lines sized by text or inline pictures
     };
 
     withFakeTextMeasure(() => {
-      const mOnly = measureParagraph(imageOnly, 300);
-      const mBreak = measureParagraph(imageWithBreak, 300);
+      const mOnly = measureParagraph(imageOnly, 300, {
+        fieldValues: NO_FIELD_VALUES,
+      });
+      const mBreak = measureParagraph(imageWithBreak, 300, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       expect(mOnly.lines[0]?.lineHeight).toBe(60);
       expect(mOnly.lines[0]?.descent).toBe(0);
       expect(mBreak.lines[0]?.lineHeight).toBe(60);
@@ -369,8 +378,12 @@ describe("w:br line height and descent on lines sized by text or inline pictures
     };
 
     withFakeTextMeasure(() => {
-      const mOnly = measureParagraph(textOnly, 300);
-      const mBreak = measureParagraph(textWithBreak, 300);
+      const mOnly = measureParagraph(textOnly, 300, {
+        fieldValues: NO_FIELD_VALUES,
+      });
+      const mBreak = measureParagraph(textWithBreak, 300, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       expect(mBreak.lines[0]?.lineHeight).toBeCloseTo(
         mOnly.lines[0]!.lineHeight,
         5,

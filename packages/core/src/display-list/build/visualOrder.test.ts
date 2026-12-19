@@ -7,6 +7,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type { ParagraphBlock, Run } from "../../layout-engine/types";
 import { BIDI_DIRECTION, getShaper, type Shaper } from "../../shaping/shaper";
 import type { DisplayGlyphRun, DisplayList } from "../types";
@@ -40,7 +41,11 @@ const buildParagraph = (
         runs: [...runs],
         attrs,
       };
-      const measures = measureBlocks([block], CONTENT_WIDTH_PX);
+      const measures = measureBlocks(
+        [block],
+        CONTENT_WIDTH_PX,
+        NO_FIELD_VALUES,
+      );
       const [measure] = measures;
       built.push(
         buildDisplayList({

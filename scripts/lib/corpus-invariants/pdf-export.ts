@@ -46,12 +46,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import { inflateSync } from "node:zlib";
 
-import {
-  fieldContextForPage,
-  type PageFieldContext,
-  selectForPage,
-} from "@stll/folio-core/display-list/build/furniture";
-import { resolveFieldText } from "@stll/folio-core/display-list/build/paragraphPrimitives";
+import { selectForPage } from "@stll/folio-core/display-list/build/furniture";
 import { PREVIEW_BACKGROUND } from "@stll/folio-core/display-list/build/previewPrimitives";
 import type {
   DisplayColor,
@@ -73,12 +68,27 @@ import {
   writeDisplayListPdf,
   type WriteDisplayListPdfResult,
 } from "@stll/folio-core/export-pdf";
+import {
+  DEFAULT_FIELD_LOCALE,
+  DEFAULT_FIELD_TIME_ZONE,
+} from "@stll/folio-core/fields/fieldClock";
+import {
+  layoutPageFieldContext,
+  type LineFieldText,
+  lineFieldText,
+  type PageFieldContext,
+  paintedFieldText,
+} from "@stll/folio-core/fields/paintedFieldText";
+import { buildSectionPageCounts } from "@stll/folio-core/fields/sectionPageCounts";
 import { installHeadlessMeasureProvider } from "@stll/folio-core/fonts/headlessMeasure";
 import {
   type HeadlessDisplayList,
   layoutHeadlessDisplayList,
 } from "@stll/folio-core/headless-display-list";
-import type { HeadlessLayoutResult } from "@stll/folio-core/headless-layout";
+import {
+  HEADLESS_LAYOUT_GAPS,
+  type HeadlessLayoutResult,
+} from "@stll/folio-core/headless-layout";
 import {
   footnoteBlockExtents,
   footnoteWindowShows,
@@ -95,6 +105,8 @@ import {
   type FootnoteWindow,
   type HeaderFooterContent,
   isFloatingImageRun,
+  type Measure,
+  type MeasuredFieldText,
   type MeasuredLine,
   type ParagraphBlock,
   type Run,
@@ -138,10 +150,17 @@ export const AUDIT_GAPS = {
   missingBlock: "missing-block",
   unenumeratedContent: "unenumerated-content",
   excusedStory: "excused-story",
+  unplacedField: "unplaced-field",
 } as const;
 
 export type AuditGap =
   | { readonly kind: typeof AUDIT_GAPS.noPages }
+  | {
+      /** The layout found no page for a field, so the audit cannot say which it paints. */
+      readonly kind: typeof AUDIT_GAPS.unplacedField;
+      readonly pmStart: number;
+      readonly detail: string;
+    }
   | {
       readonly kind: typeof AUDIT_GAPS.missingBlock;
       readonly pageIndex: number;
@@ -158,6 +177,8 @@ export const describeAuditGap = (gap: AuditGap): string => {
   switch (gap.kind) {
     case AUDIT_GAPS.noPages:
       return "the layout has no pages";
+    case AUDIT_GAPS.unplacedField:
+      return `the field at ${String(gap.pmStart)} has no page: ${gap.detail}`;
     case AUDIT_GAPS.missingBlock:
       return `page ${String(gap.pageIndex + 1)} places block ${gap.blockId}, which the block lookup lacks`;
     case AUDIT_GAPS.unenumeratedContent:
@@ -322,13 +343,19 @@ type PlacedItem = ItemPlace &
     | { readonly kind: typeof PDF_ITEM_KINDS.shape; readonly shape: ShapeItem }
   );
 
-/** What a field reads of each page, by page index, as the builder gives it. */
-type FieldPages = ReadonlyMap<number, PageFieldContext>;
+/**
+ * What the builder paints a field with: each page's field context, by page
+ * index, and each field run's text as the line holding it was measured.
+ */
+type FieldReads = {
+  readonly pages: ReadonlyMap<number, PageFieldContext>;
+  readonly texts: LineFieldText;
+};
 
 type BlockVisit = {
   readonly pages: ReadonlySet<number>;
   readonly story: DisplayStoryRef;
-  readonly fieldPages: FieldPages;
+  readonly fields: FieldReads;
   /** The namespace its paint is owned under: see {@link ownerOf}. */
   readonly owner: string;
   /** Names the story in an item's description; empty in the body flow. */
@@ -397,20 +424,21 @@ const sharedCodePoints = (
   });
 };
 
-type FieldStory = Pick<BlockVisit, "story" | "fieldPages">;
+type FieldSource = Pick<BlockVisit, "fields">;
 
 /** What a field draws on one page, through the builder's own field text. */
 const fieldCodePointsOn = (
   run: FieldRun,
-  { story, fieldPages }: FieldStory,
+  { fields }: FieldSource,
   pageIndex: number,
 ): string[] =>
   comparableCodePoints(
-    resolveFieldText(run, {
-      ...(fieldPages.get(pageIndex) ??
-        panic(`page ${String(pageIndex)} is not in the layout`)),
-      story,
-    }),
+    paintedFieldText(
+      run,
+      fields.texts,
+      fields.pages.get(pageIndex) ??
+        panic(`page ${String(pageIndex)} is not in the layout`),
+    ),
   );
 
 /**
@@ -420,7 +448,7 @@ const fieldCodePointsOn = (
  */
 const fieldCodePoints = (
   run: FieldRun,
-  { pages, ...place }: FieldStory & Pick<BlockVisit, "pages">,
+  { pages, ...place }: FieldSource & Pick<BlockVisit, "pages">,
 ): string[] => {
   let shared: string[] | undefined;
   for (const pageIndex of pages) {
@@ -487,7 +515,7 @@ const rowShownOn = (
 
 const visitBlock = (
   block: FlowBlock,
-  { pages, story, fieldPages, owner, label, enclosing, into }: BlockVisit,
+  { pages, story, fields, owner, label, enclosing, into }: BlockVisit,
   shown: Shown = WHOLE,
 ): void => {
   const blockId = String(block.id);
@@ -526,11 +554,7 @@ const visitBlock = (
           continue;
         }
         if (run.kind === "field") {
-          const codePoints = fieldCodePoints(run, {
-            pages,
-            story,
-            fieldPages,
-          });
+          const codePoints = fieldCodePoints(run, { pages, fields });
           if (codePoints.length > 0) {
             into.push({
               ...place,
@@ -600,7 +624,7 @@ const visitBlock = (
             visitBlock(child, {
               pages: shownOn,
               story,
-              fieldPages,
+              fields,
               owner,
               label,
               enclosing: scopes,
@@ -639,7 +663,7 @@ const visitBlock = (
         visitBlock(child, {
           pages,
           story,
-          fieldPages,
+          fields,
           owner,
           label,
           enclosing: scopes,
@@ -659,8 +683,8 @@ const visitBlock = (
   }
 };
 
-/** The story and page whose content is asked about. */
-type ContentPage = FieldStory & { readonly pageIndex: number };
+/** The page whose content is asked about, and what its fields read. */
+type ContentPage = FieldSource & { readonly pageIndex: number };
 
 /**
  * Whether a run paints anything on a page. Mirrors {@link visitBlock}, but
@@ -904,6 +928,92 @@ const windowParts = (
   });
 };
 
+/**
+ * Records each field run's text as the line holding it was measured, pairing
+ * a cell's or text box's blocks with their measures by index, as the builder
+ * pairs them.
+ */
+const collectFieldTexts = (
+  block: FlowBlock,
+  measure: Measure | undefined,
+  into: Map<FieldRun, MeasuredFieldText>,
+): void => {
+  switch (block.kind) {
+    case "paragraph":
+      if (measure?.kind === "paragraph") {
+        for (const line of measure.lines) {
+          for (const [run, text] of lineFieldText(block, line)) {
+            into.set(run, text);
+          }
+        }
+      }
+      return;
+    case "table":
+      if (measure?.kind === "table") {
+        for (const [rowIndex, row] of block.rows.entries()) {
+          const rowMeasure = measure.rows.at(rowIndex);
+          for (const [cellIndex, cell] of row.cells.entries()) {
+            const cellMeasures = rowMeasure?.cells.at(cellIndex)?.blocks;
+            for (const [childIndex, child] of cell.blocks.entries()) {
+              collectFieldTexts(child, cellMeasures?.at(childIndex), into);
+            }
+          }
+        }
+      }
+      return;
+    case "textBox":
+      if (measure?.kind === "textBox") {
+        for (const [childIndex, child] of block.content.entries()) {
+          collectFieldTexts(child, measure.innerMeasures.at(childIndex), into);
+        }
+      }
+      return;
+    case "image":
+    case "sectionBreak":
+    case "pageBreak":
+    case "columnBreak":
+      return;
+    default: {
+      const unreachable: never = block;
+      panic(`unhandled flow block: ${JSON.stringify(unreachable)}`);
+    }
+  }
+};
+
+const collectContentFieldTexts = (
+  { blocks, measures }: Pick<HeaderFooterContent, "blocks" | "measures">,
+  into: Map<FieldRun, MeasuredFieldText>,
+): void => {
+  for (const [index, block] of blocks.entries()) {
+    collectFieldTexts(block, measures.at(index), into);
+  }
+};
+
+/** Every field run's measured text, across the body and the furniture. */
+const measuredFieldTexts = (
+  laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup" | "furniture">,
+): LineFieldText => {
+  const texts = new Map<FieldRun, MeasuredFieldText>();
+  for (const { block, measure } of laidOut.blockLookup.values()) {
+    collectFieldTexts(block, measure, texts);
+  }
+  for (const page of laidOut.layout.pages) {
+    const { headerContent, footerContent } = selectForPage(
+      page,
+      laidOut.furniture,
+    );
+    for (const content of [headerContent, footerContent]) {
+      if (content !== undefined) {
+        collectContentFieldTexts(content, texts);
+      }
+    }
+  }
+  for (const content of laidOut.furniture.footnoteContentById?.values() ?? []) {
+    collectContentFieldTexts(content, texts);
+  }
+  return texts;
+};
+
 /** The furniture stories one page paints, by the builder's own selection. */
 const pageStories = (
   page: HeadlessLayoutResult["layout"]["pages"][number],
@@ -948,18 +1058,40 @@ const pageStories = (
  * page shows, so their items are collected per page.
  */
 export const layoutInventory = (
-  laidOut: Pick<HeadlessLayoutResult, "layout" | "blockLookup" | "furniture">,
+  laidOut: Pick<
+    HeadlessLayoutResult,
+    "layout" | "blockLookup" | "furniture" | "unsupported"
+  >,
 ): LayoutInventory => {
   const gaps: AuditGap[] = [];
   if (laidOut.layout.pages.length === 0) {
     gaps.push({ kind: AUDIT_GAPS.noPages });
   }
-  const fieldPages = new Map(
-    laidOut.layout.pages.map((page, pageIndex) => [
-      pageIndex,
-      fieldContextForPage(page, laidOut.layout.pages.length, laidOut.furniture),
-    ]),
-  );
+  for (const gap of laidOut.unsupported) {
+    if (gap.kind === HEADLESS_LAYOUT_GAPS.unplacedField) {
+      gaps.push({
+        kind: AUDIT_GAPS.unplacedField,
+        pmStart: gap.pmStart,
+        detail: gap.detail,
+      });
+    }
+  }
+  const totalPages = laidOut.layout.pages.length;
+  const sectionPageCounts = buildSectionPageCounts(laidOut.layout.pages);
+  const fields = {
+    pages: new Map(
+      laidOut.layout.pages.map((page, pageIndex) => [
+        pageIndex,
+        layoutPageFieldContext({
+          page,
+          totalPages,
+          sectionPageCounts,
+          runningStyleReferences: laidOut.furniture.runningStyleReferences,
+        }),
+      ]),
+    ),
+    texts: measuredFieldTexts(laidOut),
+  };
   const blocks = new Map<string, PlacedBlock>();
   /** Each page's flow stories that hold content, by page and story. */
   const flowContent = new Map<
@@ -985,13 +1117,7 @@ export const layoutInventory = (
         pages: new Set<number>(),
         rowPages: new Map<number, Set<number>>(),
       };
-      if (
-        holdsContent(
-          entry.block,
-          { story: placed.story, fieldPages, pageIndex },
-          rows,
-        )
-      ) {
+      if (holdsContent(entry.block, { fields, pageIndex }, rows)) {
         flowContent.set(pageStoryKey(pageIndex, placed.story), {
           pageIndex,
           story: placed.story,
@@ -1013,7 +1139,7 @@ export const layoutInventory = (
       {
         pages,
         story,
-        fieldPages,
+        fields,
         owner: FLOW_OWNER,
         label: "",
         enclosing: [],
@@ -1041,7 +1167,7 @@ export const layoutInventory = (
       const visit: BlockVisit = {
         pages: new Set([pageIndex]),
         story,
-        fieldPages,
+        fields,
         owner: ownerOf(story, pageIndex),
         label: `${storyKey(story)}: `,
         enclosing: [],
@@ -1053,9 +1179,7 @@ export const layoutInventory = (
       }
       if (
         items.length === before &&
-        parts.some((part) =>
-          shownHoldsContent(part, { story, fieldPages, pageIndex }),
-        )
+        parts.some((part) => shownHoldsContent(part, { fields, pageIndex }))
       ) {
         gaps.push({ kind: AUDIT_GAPS.unenumeratedContent, pageIndex, story });
       }
@@ -1863,6 +1987,16 @@ class PdfExportFailedError extends TaggedError("PdfExportFailedError")<{
   message: string;
 }> {}
 
+/**
+ * The clock `exportDocxToPdf` reads fields with for a `timestamp` of
+ * {@link FIXED_TIMESTAMP} and no zone or locale.
+ */
+const AUDIT_CLOCK = {
+  instant: new Date(FIXED_TIMESTAMP),
+  timeZone: DEFAULT_FIELD_TIME_ZONE,
+  locale: DEFAULT_FIELD_LOCALE,
+};
+
 /** What an export produced, kept so both hops can be audited against it. */
 export type AuditableExport = {
   readonly laidOut: HeadlessLayoutResult;
@@ -1888,7 +2022,10 @@ export const exportForAudit = async (
   try {
     const built = await timeStage(timings, "layout", () =>
       // As `exportDocxToPdf`, which builds its list for print.
-      layoutHeadlessDisplayList(input, { cellTextMode: "print" }),
+      layoutHeadlessDisplayList(input, {
+        cellTextMode: "print",
+        clock: AUDIT_CLOCK,
+      }),
     );
     if (built.isErr()) {
       return Result.err(

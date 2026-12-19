@@ -804,11 +804,9 @@ const replayReporter =
       lines.push(
         `${identity.site?.file ?? "This file"} is added or changed by this change, so its generated cases fail the run instead of reporting.`,
       );
-    if (
-      pinned === undefined &&
-      identity.key !== undefined &&
-      pinPath !== null
-    ) {
+    const suggestPin =
+      pinned === undefined && identity.key !== undefined && pinPath !== null;
+    if (suggestPin) {
       lines.push(
         `Pin: add ${JSON.stringify(entry)} (with a note and date) under ${JSON.stringify(identity.id)} in ${registryFile}`,
       );
@@ -823,6 +821,14 @@ const replayReporter =
           failure: details.errorInstance,
           counterexample: details.counterexample,
         }),
+        // The generated value stays on the Pin line. Only its coordinates
+        // travel with the marker, alongside the unmodified replay path.
+        ...(suggestPin &&
+        entry.path !== undefined &&
+        entry.digest !== undefined &&
+        entry.counterexample !== undefined
+          ? { pin: { path: entry.path, digest: entry.digest } }
+          : {}),
         ...(reportOnly ? { exploration: true as const } : {}),
       };
       logFailureMarker(marker);

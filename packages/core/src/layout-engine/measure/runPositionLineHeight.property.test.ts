@@ -8,7 +8,7 @@ import {
 import { measuredLineBaseline } from "../lineFlow";
 import type { ParagraphBlock, ParagraphSpacing } from "../types";
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const PT_TO_PX = 96 / 72;
 
@@ -77,10 +77,12 @@ test(
           const plain = measureParagraph(
             block(markerSize, bodySize, undefined, spacing),
             600,
+            { fieldValues: NO_FIELD_VALUES },
           ).lines[0]!;
           const shifted = measureParagraph(
             block(markerSize, bodySize, shift, spacing),
             600,
+            { fieldValues: NO_FIELD_VALUES },
           ).lines[0]!;
           const growth = shifted.lineHeight - plain.lineHeight;
           const baselineMove =
@@ -95,10 +97,10 @@ test(
           expect(growth).toBeLessThanOrEqual(Math.abs(shift) + 1e-6);
           expect(baselineMove).toBeGreaterThanOrEqual(-1e-6);
           expect(baselineMove).toBeLessThanOrEqual(Math.max(0, shift) + 1e-6);
-          const singleSpaced =
-            spacing === undefined ||
-            (spacing.lineRule === "auto" && spacing.line === 1);
-          if (singleSpaced && markerSize === bodySize) {
+          if (
+            markerSize === bodySize &&
+            (spacing === undefined || spacing.lineRule === "auto")
+          ) {
             expect(growth).toBeCloseTo(Math.abs(shift), 6);
             expect(baselineMove).toBeCloseTo(Math.max(0, shift), 6);
           }
@@ -107,6 +109,45 @@ test(
       {
         numRuns: 200,
         id: "a positioned run grows its line by the overhang of the shift",
+      },
+    );
+  },
+  propertyTestTimeout(15_000),
+);
+
+test(
+  "fractional leading leaves the positioned text box unchanged",
+  async () => {
+    await assertProperty(
+      fc.property(
+        runCase,
+        fc.integer({ min: 241, max: 720 }),
+        ({ markerSize, bodySize, shiftPt }, units) => {
+          withFakeTextMeasure(() => {
+            const measure = (line: number) =>
+              measureParagraph(
+                block(markerSize, bodySize, shiftPt * PT_TO_PX, {
+                  line,
+                  lineRule: "auto",
+                  lineUnit: "multiplier",
+                }),
+                600,
+                { fieldValues: NO_FIELD_VALUES },
+              ).lines[0]!;
+            const single = measure(1);
+            const expanded = measure(units / 240);
+            expect(expanded.lineHeight).toBeGreaterThan(single.lineHeight);
+            expect(expanded.textHeight).toBeCloseTo(single.lineHeight, 6);
+            expect(measuredLineBaseline(expanded)).toBeCloseTo(
+              measuredLineBaseline(single),
+              6,
+            );
+          });
+        },
+      ),
+      {
+        numRuns: 200,
+        id: "automatic leading preserves the positioned text box",
       },
     );
   },

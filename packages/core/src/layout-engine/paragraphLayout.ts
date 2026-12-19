@@ -3,6 +3,10 @@
  * control, rendered-break reconciliation, and per-line footnote reservation.
  */
 
+import {
+  lineBorderAdvance,
+  type paragraphBorderAdvances,
+} from "../utils/paragraphGrouping";
 import { hasKeepLines } from "./keep-together";
 import {
   projectedFootnoteReserveGrowth,
@@ -17,10 +21,19 @@ import {
   getParagraphSpacingBefore,
 } from "./paragraphSpacing";
 import type {
+  MeasuredLine,
   ParagraphBlock,
   ParagraphFragment,
   ParagraphMeasure,
 } from "./types";
+
+// Automatic spacing advances the next baseline. At a column boundary
+// only the text box has to fit. Keep full advances for lines reserving notes.
+function trailingLeading(line: MeasuredLine, noteHeight: number): number {
+  return noteHeight === 0 && line.textHeight !== undefined
+    ? Math.max(0, line.lineHeight - line.textHeight)
+    : 0;
+}
 
 function hasWidowControl(block: ParagraphBlock): boolean {
   return block.attrs?.widowControl !== false;
@@ -75,6 +88,7 @@ function getLineFootnoteRefs(
  * room for both body and note content.
  */
 type LayoutParagraphOptions = {
+  borders: ReturnType<typeof paragraphBorderAdvances>;
   block: ParagraphBlock;
   measure: ParagraphMeasure;
   paginator: ReturnType<typeof createPaginator>;
@@ -116,6 +130,7 @@ function lineFootnoteHeadDemand(
 }
 
 export function layoutParagraph({
+  borders,
   block,
   measure,
   paginator,
@@ -137,6 +152,7 @@ export function layoutParagraph({
     // Create minimal fragment
     const fragment: ParagraphFragment = {
       kind: "paragraph",
+      ...(borders.group ? { borderGroup: borders.group } : {}),
       ...(block.attrs?.suppressEmptyParagraphHeight === true
         ? { paginationRole: "empty-carrier" as const }
         : {}),
@@ -152,7 +168,13 @@ export function layoutParagraph({
       ...(block.sdtGroups ? { sdtGroups: block.sdtGroups } : {}),
     };
 
-    paginator.addFragment(fragment, 0, spaceBefore, spaceAfter);
+    fragment.y =
+      paginator.addFragment(
+        fragment,
+        borders.top + borders.bottom,
+        spaceBefore,
+        spaceAfter,
+      ).y + borders.top;
     return;
   }
 
@@ -176,7 +198,11 @@ export function layoutParagraph({
       ).height;
     }
     keepLinesDemand = {
-      linesHeight: measuredLineRangeHeight(lines, 0, lines.length),
+      linesHeight:
+        borders.top +
+        borders.bottom +
+        measuredLineRangeHeight(lines, 0, lines.length) -
+        trailingLeading(lines.at(-1)!, footnoteHeight), // SAFETY: at least two lines
       footnoteHeight,
     };
   }
@@ -211,9 +237,8 @@ export function layoutParagraph({
       continue;
     }
 
-    // If the paragraph cannot begin on this page solely because its leading
-    // spacing collapses with the previous block's trailing spacing — spacing
-    // the next page sheds — advance first so the whole paragraph re-fits there.
+    // Refit on a fresh page when collapsed spacing or the first border
+    // pushes the opening line out of the remaining space.
     // Otherwise the `fittingLines === 0` fallback below strands its first line
     // here and `addFragment` carries it to the next page alone, splitting a
     // paragraph that fits whole into an artificial intra-page continuation
@@ -226,8 +251,11 @@ export function layoutParagraph({
     // would loop forever — fall through and let the fallback place the line.
     if (
       currentLineIndex === 0 &&
-      state.trailingSpacing > 0 &&
-      state.cursorY !== state.topMargin
+      (state.trailingSpacing > 0 ||
+        borders.top > 0 ||
+        (lines.length === 1 && borders.bottom > 0)) &&
+      state.cursorY !== state.topMargin &&
+      !paginator.isAtFreshColumnRegion()
     ) {
       const firstLine = lines[0]!; // SAFETY: lines.length > 0 in while guard
       const firstLineRefs = getLineFootnoteRefs(
@@ -246,7 +274,9 @@ export function layoutParagraph({
               footnoteHeadHeightById,
             );
       const firstLineHeight =
-        measuredLineAdvance(firstLine) +
+        lineBorderAdvance(borders, 0, lines.length) +
+        measuredLineAdvance(firstLine) -
+        trailingLeading(firstLine, firstLineRefs.height) +
         projectedFootnoteReserveGrowth(
           state,
           firstLineDemand,
@@ -366,7 +396,8 @@ export function layoutParagraph({
         line.toRun,
         footnoteHeightById,
       );
-      const totalWithLine = linesHeight + lineAdvance;
+      const totalWithLine =
+        linesHeight + lineAdvance + lineBorderAdvance(borders, j, lines.length);
       const footnoteGrowth = projectedFootnoteReserveGrowth(
         state,
         linesFnHeight + lineRefs.height,
@@ -374,6 +405,19 @@ export function layoutParagraph({
       );
       const withSpacing =
         totalWithLine + firstFragmentSpaceBefore + footnoteGrowth;
+
+      if (
+        withSpacing > availableHeight &&
+        footnoteGrowth === 0 &&
+        lineRefs.ids.length === 0 &&
+        withSpacing - trailingLeading(line, linesFnHeight + lineRefs.height) <=
+          availableHeight
+      ) {
+        // Consume the remainder so no subsequent line can use the leading.
+        linesHeight = availableHeight - firstFragmentSpaceBefore;
+        fittingLines++;
+        break;
+      }
 
       // A reference line keeps its page while the first lines of its
       // note fit below it; the rest of the note continues on the next page.
@@ -463,7 +507,9 @@ export function layoutParagraph({
           j++
         ) {
           const line = lines[j]!; // SAFETY: j is within adjusted fitting range
-          linesHeight += measuredLineAdvance(line);
+          linesHeight +=
+            measuredLineAdvance(line) +
+            lineBorderAdvance(borders, j, lines.length);
           const lineRefs = getLineFootnoteRefs(
             block,
             line.fromRun,
@@ -493,6 +539,7 @@ export function layoutParagraph({
 
     const fragment: ParagraphFragment = {
       kind: "paragraph",
+      ...(borders.group ? { borderGroup: borders.group } : {}),
       ...(block.attrs?.suppressEmptyParagraphHeight === true
         ? { paginationRole: "empty-carrier" as const }
         : {}),
@@ -500,7 +547,11 @@ export function layoutParagraph({
       x: paginator.getColumnX(state.columnIndex),
       y: 0, // Will be set by addFragment
       width: contentWidth,
-      height: linesHeight,
+      // Borders paint outside the text fragment but consume column space.
+      height:
+        linesHeight -
+        (isFirstFragment ? borders.top : 0) -
+        (isLastFragment ? borders.bottom : 0),
       fromLine: currentLineIndex,
       toLine: currentLineIndex + fittingLines,
       ...(pmRange.pmStart !== undefined ? { pmStart: pmRange.pmStart } : {}),
@@ -543,7 +594,7 @@ export function layoutParagraph({
       effectiveSpaceBefore,
       effectiveSpaceAfter,
     );
-    fragment.y = result.y;
+    fragment.y = result.y + (isFirstFragment ? borders.top : 0);
 
     // Now that the lines have committed to this page, grow the page's
     // footnote reservation for any fn refs they carry, and record the
@@ -584,7 +635,9 @@ export function layoutParagraph({
         paginator.forceColumnBreak();
       } else {
         paginator.ensureFits({
-          requiredHeight: measuredLineAdvance(lines[currentLineIndex]!), // SAFETY: guarded by length check
+          requiredHeight:
+            lineBorderAdvance(borders, currentLineIndex, lines.length) +
+            measuredLineAdvance(lines[currentLineIndex]!), // SAFETY: guarded by length check
         });
       }
     }

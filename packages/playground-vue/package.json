@@ -14,12 +14,11 @@
   },
   "dependencies": {
     "@stll/folio-vue": "workspace:*",
-    "@stll/utf8-boundaries": "workspace:*",
     "vue": "^3.5.47"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.1.1",
-    "vite": "8.4.1",
+    "vite": "8.4.3",
     "vue-tsc": "^3.4.1"
   }
 }

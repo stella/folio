@@ -19,7 +19,9 @@
  * `exportDocxToPdf(bytes, options)` is a pure function of its arguments.
  * `options.timestamp` is required rather than defaulted, the same contract
  * `compareDocx` uses, so a caller cannot get nondeterministic output by
- * omission.
+ * omission. It is also the instant `DATE` and `TIME` fields are read at, in
+ * `options.timeZone` and `options.locale`, whose defaults are fixed values
+ * rather than the process's.
  */
 
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
@@ -36,6 +38,12 @@ import {
   type PdfExportDiagnostics,
   type PdfExportFidelityReport,
 } from "./export-pdf-fidelity";
+import {
+  createFieldClock,
+  DEFAULT_FIELD_LOCALE,
+  DEFAULT_FIELD_TIME_ZONE,
+  type FieldClock,
+} from "./fields/fieldClock";
 import { installHeadlessMeasureProvider } from "./fonts/headlessMeasure";
 import type {
   HeadlessFontRequest,
@@ -69,6 +77,16 @@ export type ExportDocxToPdfOptions = {
    * epoch.
    */
   readonly timestamp: string;
+  /**
+   * IANA time zone `DATE` and `TIME` fields read `timestamp` in. Defaults to
+   * `UTC`, never to the process's zone.
+   */
+  readonly timeZone?: string;
+  /**
+   * BCP 47 locale a `DATE` or `TIME` field without a `\@` picture is written
+   * in. Defaults to `en-US`, never to the process's locale.
+   */
+  readonly locale?: string;
   readonly metadata?: DisplayMetadata;
   readonly producer?: string;
   /**
@@ -127,6 +145,8 @@ const runExclusively = <T>(run: () => Promise<T>): Promise<T> => {
 export type BuildDocxDisplayListOptions = {
   /** Supplies face binaries for measurement. */
   readonly fonts: HeadlessFontSource;
+  /** The instant, zone and locale `DATE` and `TIME` fields are read with. */
+  readonly clock: FieldClock;
   readonly metadata?: DisplayMetadata;
 };
 
@@ -171,10 +191,24 @@ export const exportDocxToPdf = async (
   input: DocxInput,
   options: ExportDocxToPdfOptions,
 ): Promise<Result<ExportDocxToPdfResult, ExportPdfError>> => {
+  const clock = createFieldClock({
+    instant: new Date(Date.parse(options.timestamp)),
+    timeZone: options.timeZone ?? DEFAULT_FIELD_TIME_ZONE,
+    locale: options.locale ?? DEFAULT_FIELD_LOCALE,
+  });
+  if (clock.isErr()) {
+    return Result.err(
+      new ExportPdfError({
+        message: `timestamp, timeZone or locale is invalid: ${clock.error.message}`,
+        cause: clock.error,
+      }),
+    );
+  }
   const built = await buildForTarget(
     input,
     {
       fonts: options.fonts,
+      clock: clock.value,
       ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
     },
     "print",
@@ -258,6 +292,7 @@ const buildWithHeadlessProvider = async (
 
   const built = await layoutHeadlessDisplayList(input, {
     cellTextMode,
+    clock: options.clock,
     ...(options.metadata === undefined ? {} : { metadata: options.metadata }),
   });
   if (built.isErr()) {

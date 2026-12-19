@@ -11,6 +11,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
+import { recordTextBoxAnchorBlockId } from "./measure/textBoxAnchor";
 import type {
   FlowBlock,
   ImageBlock,
@@ -261,19 +262,25 @@ describe("topAndBottom band text box layout", () => {
     expect(boxes?.map(({ x }) => x)).toEqual([176, 600]);
   });
 
-  test("paragraph-owned text box positions from its host paragraph", () => {
-    const host = para("host");
-    const anchored = verticalBanner({
-      relativeTo: "paragraph",
-      posOffset: EMU_PER_INCH,
-    });
-    Reflect.set(anchored, Symbol.for("stll.textBoxAnchorBlockId"), host.id);
-    const frags = textBoxFragments([host, anchored], [paraMeasure, boxMeasure]);
-    const box = frags.find((fragment) => fragment.kind === "textBox");
-    const paragraph = frags.find((fragment) => fragment.kind === "paragraph");
+  test.each(["host", 0, 42])(
+    "paragraph-owned text box positions from its host paragraph (%s)",
+    (hostId) => {
+      const host = { ...para("host"), id: hostId };
+      const anchored = verticalBanner({
+        relativeTo: "paragraph",
+        posOffset: EMU_PER_INCH,
+      });
+      recordTextBoxAnchorBlockId(anchored, host.id);
+      const frags = textBoxFragments(
+        [host, anchored],
+        [paraMeasure, boxMeasure],
+      );
+      const box = frags.find((fragment) => fragment.kind === "textBox");
+      const paragraph = frags.find((fragment) => fragment.kind === "paragraph");
 
-    expect(box?.y).toBe((paragraph?.y ?? 0) + 96);
-  });
+      expect(box?.y).toBe((paragraph?.y ?? 0) + 96);
+    },
+  );
 
   test("does not reuse paragraph ownership for a line-relative text box", () => {
     const host = para("host");

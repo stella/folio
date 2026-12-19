@@ -201,6 +201,31 @@ const propertiesOf = (saved: string): string =>
   );
 
 describe("a run property set survives a rebuild", () => {
+  test("text and comments leave every owner's property and capture decisions unchanged", () => {
+    for (const children of [
+      "",
+      ...DECLARED.map((name) => SAMPLES[name]),
+      ...UNREAD_CHILDREN,
+      '<x:b xmlns:x="urn:example:vendor"/>',
+      '<w:sz w:val="24"/><w:sz w:val="26"/>',
+    ]) {
+      const compact = parseOne(`<w:rPr xmlns:w="${W}">${children}</w:rPr>`);
+      const padded: XmlElement = {
+        ...compact,
+        elements: [
+          { type: "text", text: "\n" },
+          ...(compact.elements ?? []),
+          { type: "comment", comment: "end" },
+        ],
+      };
+      for (const owner of Object.values(RUN_PROPERTY_OWNERS)) {
+        expect(parseRunProperties(padded, null, owner)).toEqual(
+          parseRunProperties(compact, null, owner),
+        );
+      }
+    }
+  });
+
   test("language attributes must use the WordprocessingML namespace", () => {
     const formatting = parseRunProperties(
       parseOne(

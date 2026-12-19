@@ -2,6 +2,7 @@ import type {
   DiagonalHatchPattern,
   StrokeDashCycle,
 } from "../../display-list/types";
+import { paintedStrokeWidth, paintsCssBorder } from "../../utils/borderCss";
 import { parseColorString } from "../../utils/colorResolver";
 import { pointsToPixels } from "../../utils/units";
 import type { CellBorderSpec } from "../types";
@@ -170,14 +171,36 @@ export function tableCellBorderHatch(border: CellBorderSpec | undefined) {
   return { widthPx: HATCH_BAND_PX, hatch: TABLE_BORDER_HATCH };
 }
 
-export function tableCellBorderWidth(
+/** A compound, beveled, hatched or dashed edge's fixed band. */
+const patternedEdgeWidth = (border: CellBorderSpec): number | undefined =>
+  tableCellBorderBands(border)?.widthPx ??
+  tableCellBorderHatch(border)?.widthPx ??
+  tableCellBorderDash(border)?.widthPx;
+
+/**
+ * The width a painter strokes a cell edge at; `0` for an edge that paints
+ * nothing. Content placement reads `tableCellEdgeInset`, never this.
+ */
+export function tableCellEdgeStrokeWidth(
   border: CellBorderSpec | undefined,
 ): number {
-  if (border?.authoredStyle === "dashDotStroked") return HATCH_BAND_PX;
-  const compound = compoundEdge(border);
-  if (compound) return compound.widthPx;
-  const edge = beveledEdge(border);
-  return edge ? edge.width + edge.shoulder * 2 : (border?.width ?? 0);
+  if (border === undefined || !paintsCssBorder(border.style)) return 0;
+  return patternedEdgeWidth(border) ?? paintedStrokeWidth(border.width);
+}
+
+/**
+ * The band a cell edge takes inside the cell box. Layout reserves it and
+ * every reader places content by it, so the two cannot disagree. A plain
+ * styled edge with no positive width (`w:sz="0"`) paints a hairline over
+ * the box edge and takes no band.
+ */
+export function tableCellEdgeInset(border: CellBorderSpec | undefined): number {
+  if (border === undefined || !paintsCssBorder(border.style)) return 0;
+  const patterned = patternedEdgeWidth(border);
+  if (patterned !== undefined) return patterned;
+  return border.width !== undefined && border.width > 0
+    ? paintedStrokeWidth(border.width)
+    : 0;
 }
 
 type Tone = { r: number; g: number; b: number; a: 1 };

@@ -1,4 +1,5 @@
 import type { NumberFormat } from "../types/document";
+import type { FieldClock } from "./fieldClock";
 import type { RunningStyleContext } from "./runningStyleReferences";
 
 /**
@@ -27,5 +28,5 @@ export type FieldContext = {
   /** Body text indexed by physical page for header/footer STYLEREF. */
   runningStyle?: RunningStyleContext;
   /** Clock for DATE/TIME-family fields; passed in so evaluation stays pure. */
-  now: Date;
+  clock: FieldClock;
 };

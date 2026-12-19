@@ -129,7 +129,7 @@ export const RENDER_HELP: string = [
   "  --scale <n>               PNG pixels per CSS pixel (default 2)",
   "  --overwrite               Replace existing output files",
   "  --expect-version <sha>    Refuse unless the document has this fileVersion",
-  "  --date <iso>              PDF creation date (default: now)",
+  "  --date <iso>              PDF creation date and the instant DATE and TIME fields show, in UTC (default: now)",
   "  --output <json|text>      Envelope format",
   "",
 ].join("\n");
@@ -296,6 +296,7 @@ const render = async ({
         file: file.value,
         pages: perPage ? pages.value : (pages.value ?? [1]),
         scale: scale.value ?? 2,
+        timestamp: date.value,
       });
       if (png.isErr()) return Result.err(png.error);
       pageCount = png.value.length;
@@ -307,7 +308,7 @@ const render = async ({
       break;
     }
     case "html": {
-      const list = await buildDisplayList(file.value);
+      const list = await buildDisplayList(file.value, date.value);
       const selected = list.isOk() ? checkPages(list.value, pages.value) : list;
       if (selected.isErr()) return Result.err(selected.error);
       pageCount = selected.value.pages.length;

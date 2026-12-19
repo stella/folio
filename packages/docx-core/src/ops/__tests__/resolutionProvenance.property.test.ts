@@ -1268,7 +1268,8 @@ test("generated replacements preserve input affinity around zero-width leaves", 
           if (text !== "")
             content.push({ type: "run", content: [{ type: "text", text }] });
         };
-        addText("a".repeat(markerAt));
+        const originalText = "a".repeat(width);
+        addText(originalText.slice(0, markerAt));
         if (kind === "pageBreak")
           content.push({
             type: "run",
@@ -1279,7 +1280,7 @@ test("generated replacements preserve input affinity around zero-width leaves", 
             { type: "bookmarkStart", id: 7, name: "range" },
             { type: "bookmarkEnd", id: 7 },
           );
-        addText("a".repeat(width - markerAt));
+        addText(originalText.slice(markerAt));
         const blockId = paragraphNumber === 1 ? "00000001" : "00000002";
         const paragraphs = [
           { type: "paragraph", paraId: "00000001", content: [] },
@@ -1353,9 +1354,9 @@ test("generated replacements preserve input affinity around zero-width leaves", 
           }
         }
         const expected = [
-          ..."a".repeat(from),
+          ...originalText.slice(0, from),
           ..."edited",
-          ..."a".repeat(width - to),
+          ...originalText.slice(to),
         ];
         if (kind === "bookmark" || markerAt <= from || markerAt >= to) {
           // The new text takes the place of the selected text, after what the
@@ -1508,6 +1509,7 @@ test("generated replacement retains prior removed revisions and visible inserted
       fc.nat(20),
       fc.constantFrom("deletion", "moveFrom"),
       (width, anchor, head, kind) => {
+        const originalText = "a".repeat(width);
         const original = normalizeForOps({
           package: {
             document: {
@@ -1522,7 +1524,7 @@ test("generated replacement retains prior removed revisions and visible inserted
                       content: [
                         {
                           type: "run",
-                          content: [{ type: "text", text: "a".repeat(width) }],
+                          content: [{ type: "text", text: originalText }],
                         },
                         { type: "bookmarkEnd", id: 7 },
                       ],
@@ -1588,7 +1590,7 @@ test("generated replacement retains prior removed revisions and visible inserted
         // The selected text is already struck and stays; the new text follows
         // it, as it follows any struck text it replaces.
         expect(paragraphLogicalText(paragraph)).toBe(
-          "a".repeat(to) + "edited" + "a".repeat(width - to),
+          originalText.slice(0, to) + "edited" + originalText.slice(to),
         );
       },
     ),

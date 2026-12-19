@@ -1,7 +1,10 @@
+import { panic } from "better-result";
+
 import { paintsCssBorder } from "../../utils/borderCss";
 import type { CellBorderSpec, TableBlock, TableCell, TableRow } from "../types";
 import { resolveTableCellPadding } from "../types";
-import { tableCellBorderWidth } from "./tableBorderBands";
+import type { TableRowAbove } from "./measureTypes";
+import { tableCellEdgeInset } from "./tableBorderBands";
 
 export type TableCellGrid = {
   occupiedColumnsByRow: ReadonlyMap<number, ReadonlySet<number>>;
@@ -287,6 +290,52 @@ export const effectiveCellBottomBorder = (
 ): CellBorderSpec | undefined =>
   cell?.rowBorders?.at(-1)?.bottom ?? cell?.borders?.bottom;
 
+type TableCellTopEdgeOptions = {
+  /** `w:tblCellSpacing` separates the cells, so no edge is shared. */
+  readonly bordersSeparated: boolean;
+  /** The cell's row is the first its fragment paints. */
+  readonly opensFragment: boolean;
+  readonly aboveCell: TableCell | undefined;
+};
+
+/**
+ * Whether a cell paints its own top edge: a shared edge belongs to the cell
+ * above, which paints it when it has a visible bottom border.
+ */
+export const tableCellPaintsTopEdge = ({
+  bordersSeparated,
+  opensFragment,
+  aboveCell,
+}: TableCellTopEdgeOptions): boolean => {
+  const aboveBottom = effectiveCellBottomBorder(aboveCell);
+  return (
+    bordersSeparated ||
+    opensFragment ||
+    aboveBottom === undefined ||
+    !paintsCssBorder(aboveBottom.style)
+  );
+};
+
+/** The {@link tableCellPaintsTopEdge} neighbour of a cell in `column`. */
+export const tableCellNeighbourAbove = (
+  grid: TableCellGrid,
+  rowAbove: TableRowAbove,
+  column: number,
+): Pick<TableCellTopEdgeOptions, "opensFragment" | "aboveCell"> => {
+  switch (rowAbove.kind) {
+    case "opensFragment":
+      return { opensFragment: true, aboveCell: undefined };
+    case "row":
+      return {
+        opensFragment: false,
+        aboveCell: getSourceCellAt(grid, rowAbove.rowIndex, column),
+      };
+    default:
+      rowAbove satisfies never;
+      return panic(`unknown table row neighbour ${String(rowAbove)}`);
+  }
+};
+
 /**
  * Effective left or right border of a cell alongside `rowIndex`. For a
  * vertically merged cell (`w:vMerge`), each spanned row contributes its own
@@ -394,84 +443,120 @@ export const buildTableCellSideSegments = ({
   return segments;
 };
 
-export const getTableCellVerticalBorderHeight = (
-  grid: TableCellGrid,
-  cell: TableCell | undefined,
-  rowIndex: number,
-  separated = false,
-): number => {
-  const topBorder = effectiveCellTopBorder(cell);
-  const bottomBorder = effectiveCellBottomBorder(cell);
-  if (separated) {
-    // Spaced cells share no edge: each paints both of its own.
-    return tableCellBorderWidth(topBorder) + tableCellBorderWidth(bottomBorder);
-  }
+/**
+ * The border bands layout reserves inside a cell box, above and below its
+ * content. Their sum is the row-height reservation; the content box
+ * (`tableCellContentBox.ts`) reads each band, so the two cannot disagree.
+ */
+export type TableCellBorderInsets = {
+  readonly top: number;
+  readonly bottom: number;
+};
+
+type TableCellBorderInsetsOptions = {
+  readonly grid: TableCellGrid;
+  readonly cell: TableCell | undefined;
+  /**
+   * The row above as the cell's page shows it: a fragment's reader passes
+   * its own, measurement the unbroken table's (`tableRowsAboveInFlow`).
+   */
+  readonly rowAbove: TableRowAbove;
+  readonly bordersSeparated: boolean;
+};
+
+export const getTableCellBorderInsets = ({
+  grid,
+  cell,
+  rowAbove,
+  bordersSeparated,
+}: TableCellBorderInsetsOptions): TableCellBorderInsets => {
   const sourceColumn = cell ? getSourceCellColumn(grid, cell) : undefined;
-  const aboveCell =
-    sourceColumn === undefined
-      ? undefined
-      : getSourceCellAt(grid, rowIndex - 1, sourceColumn);
-  const aboveBottom = effectiveCellBottomBorder(aboveCell);
-  const aboveOwnsEdge =
-    aboveBottom !== undefined && paintsCssBorder(aboveBottom.style);
-  const top =
-    rowIndex === 0 || !aboveOwnsEdge ? tableCellBorderWidth(topBorder) : 0;
-  const bottom = tableCellBorderWidth(bottomBorder);
-  return top + bottom;
+  // A cell the grid does not hold is a copy of the table's own (one spacing
+  // resolution made, say): its neighbour above would be lost, and with it
+  // who owns the shared edge.
+  if (cell && sourceColumn === undefined) {
+    return panic("table cell border insets: the cell is not in the grid");
+  }
+  const paintsTop = tableCellPaintsTopEdge({
+    bordersSeparated,
+    ...(sourceColumn === undefined
+      ? {
+          opensFragment: rowAbove.kind === "opensFragment",
+          aboveCell: undefined,
+        }
+      : tableCellNeighbourAbove(grid, rowAbove, sourceColumn)),
+  });
+  return {
+    top: paintsTop ? tableCellEdgeInset(effectiveCellTopBorder(cell)) : 0,
+    bottom: tableCellEdgeInset(effectiveCellBottomBorder(cell)),
+  };
 };
 
 /**
- * Height reduction when an exact-height row (`w:trHeight w:hRule="exact"`)
- * opens a continued table fragment on a new page. Without its own top border
- * or `w:insideH`, the band reserved for the previous row's bottom border is
- * dropped (callers clamp the resulting row height to `>= 0`).
+ * Each row's row above in the table laid out on one page: the nearest row
+ * shown above it, since a hidden row paints no edge to share.
  */
-export const continuedExactRowBorderDrop = (
-  block: TableBlock,
-  rowIndex: number,
-  grid?: TableCellGrid,
-): number => {
-  if (rowIndex <= 0 || (block.cellSpacing ?? 0) > 0) {
-    return 0;
-  }
-  const row = block.rows[rowIndex];
-  if (!row || row.hidden || row.heightRule !== "exact") {
-    return 0;
-  }
-  if (
-    row.cells.some((cell) => {
-      const top = effectiveCellTopBorder(cell);
-      return top !== undefined && paintsCssBorder(top.style);
-    })
-  ) {
-    return 0;
-  }
-  let prevRowIndex = rowIndex - 1;
-  while (prevRowIndex >= 0 && block.rows[prevRowIndex]?.hidden) {
-    prevRowIndex -= 1;
-  }
-  if (prevRowIndex < 0) {
-    return 0;
-  }
-  const resolvedGrid =
-    grid ?? buildTableCellGrid(block.rows, getTableGridColumnCount(block));
-  const prevRowCells = resolvedGrid.sourceCellsByRow.get(prevRowIndex);
-  if (!prevRowCells) {
-    return 0;
-  }
-  let maxBottomWidth = 0;
-  const seen = new Set<TableCell>();
-  for (const cell of prevRowCells.values()) {
-    if (seen.has(cell)) {
-      continue;
+export const tableRowsAboveInFlow = (
+  rows: readonly TableRow[],
+): TableRowAbove[] => {
+  let shownRow: number | undefined;
+  return rows.map((row, rowIndex): TableRowAbove => {
+    const above: TableRowAbove =
+      shownRow === undefined
+        ? { kind: "opensFragment" }
+        : { kind: "row", rowIndex: shownRow };
+    if (!row.hidden) {
+      shownRow = rowIndex;
     }
-    seen.add(cell);
-    const bottom = effectiveCellBottomBorder(cell);
-    if (bottom !== undefined && paintsCssBorder(bottom.style)) {
-      maxBottomWidth = Math.max(maxBottomWidth, tableCellBorderWidth(bottom));
-    }
-  }
-  return maxBottomWidth;
+    return above;
+  });
+};
+
+/**
+ * The band each edge a cell shows paints inside its box, whichever element
+ * paints it: the cell itself, a separate bottom rule, a merged cell's per-row
+ * side segment (its first row stands for the cell) or a side rule centred on
+ * the grid line. Content placement reads them, so it cannot depend on how a
+ * painter draws an edge.
+ */
+export type TableCellEdgeBands = {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+};
+
+type TableCellEdgeBandsOptions = {
+  readonly cell: TableCell;
+  /** The top and bottom bands, as the cell's page reserves them. */
+  readonly insets: TableCellBorderInsets;
+  /** No neighbour on the left owns the shared edge, so the cell shows its own. */
+  readonly drawLeft: boolean;
+  readonly sideSegments: readonly TableCellSideSegment[] | undefined;
+};
+
+export const getTableCellEdgeBands = ({
+  cell,
+  insets,
+  drawLeft,
+  sideSegments,
+}: TableCellEdgeBandsOptions): TableCellEdgeBands => {
+  const first = sideSegments?.at(0);
+  const sides = first
+    ? {
+        left: first.drawLeft ? tableCellEdgeInset(first.left) : 0,
+        right: tableCellEdgeInset(first.right),
+      }
+    : {
+        left: drawLeft ? tableCellEdgeInset(cell.borders?.left) : 0,
+        right: tableCellEdgeInset(cell.borders?.right),
+      };
+  return {
+    top: insets.top,
+    bottom: insets.bottom,
+    left: sides.left,
+    right: sides.right,
+  };
 };
 
 type CollapsedInteriorLeftInsetOptions = {
@@ -498,7 +583,7 @@ export const collapsedInteriorLeftBorderInset = ({
     return 0;
   }
   return ownLeftBorder !== undefined && paintsCssBorder(ownLeftBorder.style)
-    ? tableCellBorderWidth(ownLeftBorder)
+    ? tableCellEdgeInset(ownLeftBorder)
     : 0;
 };
 

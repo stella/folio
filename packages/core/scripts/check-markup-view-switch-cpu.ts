@@ -17,6 +17,7 @@ import {
 } from "../src/layout-engine/measure/__tests__/fakeTextMeasure";
 import { clearAllCaches } from "../src/layout-engine/measure/cache";
 import { measureBlocks } from "../src/layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../src/layout-engine/measure/measureParagraph";
 import type { DisplayMode } from "../src/managers/EditorModeManager";
 import {
   ProjectionBlockCache,
@@ -152,10 +153,14 @@ const layoutView = (projection: MarkupViewProjection) => {
     toFlowBlocks(projection.doc),
     projection,
   );
-  return layoutDocument(blocks, measureBlocks(blocks, CONTENT_WIDTH), {
-    pageSize: PAGE_SIZE,
-    margins: MARGINS,
-  });
+  return layoutDocument(
+    blocks,
+    measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES),
+    {
+      pageSize: PAGE_SIZE,
+      margins: MARGINS,
+    },
+  );
 };
 
 const sampleSwitch = ({

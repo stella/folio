@@ -273,6 +273,15 @@ describe("bidi paragraph interaction geometry", () => {
     expect(selection[0]?.x).toBe(150);
   });
 
+  test("a page-limited selection keeps the original page offsets", () => {
+    const { block, layout, measures } = makeFixture("right", true);
+    const repeated = { ...layout, pages: [...layout.pages, ...layout.pages] };
+    const all = selectionToRects(repeated, [block], measures, 1, 5);
+    const second = selectionToRects(repeated, [block], measures, 1, 5, [1]);
+    expect(second.length).toBeGreaterThan(0);
+    expect(second).toEqual(all.filter((box) => box.pageIndex === 1));
+  });
+
   test("keeps click, caret, and selection on the mirrored physical left", () => {
     const { block, fragment, layout, measure, measures } = makeFixture(
       "right",

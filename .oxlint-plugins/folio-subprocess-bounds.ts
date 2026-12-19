@@ -9,7 +9,7 @@
 // runner's 5 s default reports a hung child as a generic test timeout.
 //
 // In a test file that starts a child (through `Bun.spawn`, `Bun.spawnSync`,
-// `spawn`, `spawnSync`, `execFile`, `execFileSync`, `Bun.$` or `runChild`):
+// `spawn`, `spawnSync`, `execFile`, `execFileSync`, `Bun.$` `runChild` or `runLintFixtures`):
 //
 // Flagged:
 //   setDefaultTimeout(30_000)                       (a bare default)
@@ -48,6 +48,7 @@ const SUBPROCESS_METHODS: ReadonlySet<string> = new Set([
   "execFile",
   "execFileSync",
   "runChild",
+  "runLintFixtures",
   "spawn",
   "spawnSync",
 ]);

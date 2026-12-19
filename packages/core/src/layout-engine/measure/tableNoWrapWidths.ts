@@ -119,12 +119,19 @@ export const expandAutoFitColumns = ({
   const constraints = new Map<number, CellWidthConstraint>();
   const pinnedColumns = new Set<number>();
   let requiresGrowth = false;
+  const widthKind = readTableWidthKind(table.widthType);
+  const remainingWidth = availableWidth - (prefixWidths.at(-1) ?? 0);
+  // A full-width percentage sets the table extent. A uniform grid with
+  // no preferred cell widths leaves the division of that extent to AutoFit.
+  const fullWidthGrid =
+    widthKind === "percentage" &&
+    resolveTableWidthPx(table.width, table.widthType, 1) === 1 &&
+    Math.abs(remainingWidth) <= 1 &&
+    columnCount > 1 &&
+    columnWidths.every((width) => width === columnWidths[0]);
   let canUseIntrinsicAutoFit =
-    // As with explicit widths, tolerate one pixel of grid rounding.
-    // Reflow only when the imported grid leaves room for growth.
-    availableWidth - (prefixWidths.at(-1) ?? 0) > 1 &&
-    columnWidths.every((width) => width > 0) &&
-    readTableWidthKind(table.widthType) === "automatic";
+    (fullWidthGrid || (widthKind === "automatic" && remainingWidth > 1)) &&
+    columnWidths.every((width) => width > 0);
   let partition: CellWidthConstraint[] | undefined;
 
   for (const row of table.rows) {
@@ -151,7 +158,9 @@ export const expandAutoFitColumns = ({
       const insets = cellSpacing + left + right;
       const autoNoWrap = isAutoWidthNoWrapCell(cell);
       const statedWidth = cell.preferredWidth;
-      const isAutoCell = readTableWidthKind(statedWidth?.type) === "automatic";
+      const isAutoCell =
+        readTableWidthKind(statedWidth?.type) === "automatic" ||
+        (fullWidthGrid && statedWidth === undefined && !cell.noWrap);
 
       if (canUseIntrinsicAutoFit) {
         const expected = partition?.[partitionIndex];

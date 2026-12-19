@@ -1,0 +1,12 @@
+{
+  "suggested list edits accept to the direct batch's kinds": [
+    {
+      "seed": 772072970,
+      "path": "35:0:4:11:9:9:9:14:15:15:15",
+      "digest": "1876577d",
+      "counterexample": "[{\"earlier\":[[{\"type\":\"delete\",\"at\":11}]],\"batch\":[{\"type\":\"merge\",\"at\":10,\"properties\":{\"styleId\":\"Heading2\",\"numbering\":\"none\"}},{\"type\":\"insertBefore\",\"at\":10,\"numbering\":\"none\",\"styleId\":undefined},{\"type\":\"split\",\"at\":0,\"offset\":1}]}]",
+      "note": "#4621: a paragraph put before a merge following a whole deletion copies the merged heading",
+      "date": "2026-12-19"
+    }
+  ]
+}

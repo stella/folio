@@ -24,6 +24,7 @@ import {
   withFakeTextMeasure,
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -414,6 +415,7 @@ describe("determinism", () => {
         const measures = measureBlocks(
           blocks,
           PAGE_SIZE.w - MARGINS.left - MARGINS.right,
+          NO_FIELD_VALUES,
         );
         const blockLookup: BlockLookup = new Map(
           blocks.flatMap((block, index) => {

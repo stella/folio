@@ -1,6 +1,6 @@
 {
   "name": "@stll/docx-core",
-  "version": "0.56.0",
+  "version": "0.57.0",
   "description": "Typed OOXML/DOCX model, validation, serialization, legal-source compilation, and browser-native package projection.",
   "keywords": [
     "document-model",
@@ -30,6 +30,9 @@
   ],
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#generated/docx_kernel.js": "./src/generated/docx_kernel.js"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./model": "./src/model/document.ts",
@@ -47,10 +50,10 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "rm -rf dist && tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts browser",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.build.json",
     "wasm:check": "bun ../../scripts/build-docx-kernel-wasm.ts --check",
     "wasm:generate": "bun ../../scripts/build-docx-kernel-wasm.ts --write",
     "prepack": "bun run build"
@@ -58,10 +61,9 @@
   "dependencies": {
     "@stll/utf8-boundaries": "workspace:*",
     "better-result": "3.0.1",
-    "marked": "^18.4.0"
+    "marked": "^18.4.1"
   },
   "devDependencies": {
-    "bun-types": "1.4.4",
-    "tsdown": "0.23.8"
+    "bun-types": "1.5.0"
   }
 }

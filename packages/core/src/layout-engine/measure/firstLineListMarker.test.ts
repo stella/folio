@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ParagraphBlock } from "../types";
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 // First-line-indent list paragraphs (`<w:ind w:left="0" w:firstLine="N"/>`,
 // no hanging) put the marker inline at the start of the first line. The
@@ -47,7 +47,7 @@ describe("measureParagraph — first-line list marker reservation", () => {
         pmEnd: 28,
       };
 
-      const m = measureParagraph(para, 200);
+      const m = measureParagraph(para, 200, { fieldValues: NO_FIELD_VALUES });
       expect(m.kind).toBe("paragraph");
 
       // Without fix the first line would claim 150 px and fit 30
@@ -84,7 +84,7 @@ describe("measureParagraph — first-line list marker reservation", () => {
         pmEnd: 11,
       };
 
-      const m = measureParagraph(para, 200);
+      const m = measureParagraph(para, 200, { fieldValues: NO_FIELD_VALUES });
       expect(m.kind).toBe("paragraph");
       // Hanging case: the first line's measured *text* width should
       // match the full content width (200 in this fake), not be

@@ -171,7 +171,7 @@ describe("shared toolchain CI selection", () => {
     }
   });
 
-  test("ordinary typecheck commands use Bun and preserve Vue SFC checkers", () => {
+  test("ordinary typecheck commands use incremental Bun checks and preserve Vue SFC checkers", () => {
     const rootManifest = JSON.parse(
       readFileSync(path.join(repo, "package.json"), "utf8"),
     );
@@ -193,14 +193,14 @@ describe("shared toolchain CI selection", () => {
         retained.add(file);
         continue;
       }
-      expect(command).toMatch(/^bun check --no-pretty --all --project=\S+$/);
+      expect(command).toMatch(/^bun check -i --no-pretty --all --project=\S+$/);
     }
     expect([...retained].toSorted()).toEqual([...vueProjects].toSorted());
     for (const [, name] of rootManifest.scripts.typecheck.matchAll(
       /bun run (\S+)/g,
     )) {
       expect(rootManifest.scripts[name]).toMatch(
-        /^bun check --no-pretty --all --project=\S+$/,
+        /^bun check -i --no-pretty --all --project=\S+$/,
       );
     }
   });
@@ -672,17 +672,9 @@ describe("published Node minimum", () => {
           path.join(directory, "package.json"),
           JSON.stringify({
             private: true,
-            packageManager:
-              "bun@" +
-              JSON.parse(
-                readFileSync(
-                  path.join(
-                    repo,
-                    "node_modules/@stll/oxlint-config/toolchain.json",
-                  ),
-                  "utf8",
-                ),
-              ).bun,
+            packageManager: JSON.parse(
+              readFileSync(path.join(repo, "package.json"), "utf8"),
+            ).packageManager,
             workspaces: ["packages/*"],
           }),
         );

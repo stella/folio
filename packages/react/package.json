@@ -1,6 +1,6 @@
 {
   "name": "@stll/folio-react",
-  "version": "0.45.2",
+  "version": "0.46.0",
   "description": "React editor for .docx documents: paginated editing, tracked changes, comments and collaboration in the browser, on the @stll/folio-core engine.",
   "keywords": [
     "document-editor",
@@ -58,18 +58,16 @@
     "build:css": "bun scripts/build-css.ts",
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.build.json",
     "test": "bun test src"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
     "@stll/folio-core": "workspace:^",
     "@stll/folio-fonts": "workspace:^",
-    "@stll/utf8-boundaries": "workspace:*",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "better-result": "3.0.1",
-    "react-compiler-runtime": "^1.0.0"
+    "better-result": "3.0.1"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",
@@ -77,7 +75,7 @@
     "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-view": "^1.44.1",
+    "prosemirror-view": "^1.44.3",
     "tailwindcss": "4.3.5",
     "yjs": "^13.6.33"
   },

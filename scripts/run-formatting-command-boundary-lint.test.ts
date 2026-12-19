@@ -1,31 +1,16 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
 
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 
-const ROOT = path.resolve(import.meta.dir, "..");
 const MARKER = "folio-editor-commands(run-formatting-lock-boundary)";
 const lintFixture = (kind: "invalid" | "valid") => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        path.join(
-          "test/__fixtures__/run-formatting-command-boundary",
-          kind,
-          "packages/core/src/prosemirror/extensions/marks/BoldExtension.ts",
-        ),
-      ],
-      { cwd: ROOT },
+  const result = runLintFixtures(
+    path.join(
+      "test/__fixtures__/run-formatting-command-boundary",
+      kind,
+      "packages/core/src/prosemirror/extensions/marks/BoldExtension.ts",
     ),
   );
   const output = `${result.stdout}${result.stderr}`;

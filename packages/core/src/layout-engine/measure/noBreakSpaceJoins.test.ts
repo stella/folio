@@ -5,7 +5,7 @@ import {
   fixedCharWidth,
   withFakeTextMeasure,
 } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 type RunSpec = string | { readonly field: string };
 
@@ -34,7 +34,9 @@ function lineTexts(specs: RunSpec[], width: number, joins = true): string[] {
           ? { attrs: { lineBreakRules: { noBreakSpaceJoinsSpaces: true } } }
           : {}),
       };
-      lines = measureParagraph(block, width).lines.map((line) => {
+      lines = measureParagraph(block, width, {
+        fieldValues: NO_FIELD_VALUES,
+      }).lines.map((line) => {
         let text = "";
         for (let runIndex = line.fromRun; runIndex <= line.toRun; runIndex++) {
           const spec = specs[runIndex] ?? "";

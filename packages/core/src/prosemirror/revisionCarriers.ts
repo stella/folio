@@ -1,6 +1,7 @@
 import type { Node as PMNode } from "prosemirror-model";
 
 import {
+  isDeferredParagraphJoin,
   PARAGRAPH_MARK_CHANGE_KINDS,
   type ParagraphMarkChange,
   type ParagraphMarkChangeKind,
@@ -437,13 +438,12 @@ export const getFolioNodeRevisionCarriers = (
   if (node.type.name === "paragraph") {
     const paragraphText = getInlineDisplayText(node);
     const paragraphMark = node.attrs["pPrMark"];
-    const paragraphMarkKind =
-      isObjectRecord(paragraphMark) &&
-      isParagraphMarkChangeKind(paragraphMark["kind"])
-        ? PARAGRAPH_MARK_KIND_CARRIERS[paragraphMark["kind"]]
-        : undefined;
-    if (paragraphMarkKind !== undefined && isObjectRecord(paragraphMark)) {
-      const metadata = propertyRevisionMetadata(paragraphMark["info"]);
+    if (isPPrMarkAttr(paragraphMark)) {
+      const paragraphMarkKind =
+        PARAGRAPH_MARK_KIND_CARRIERS[paragraphMark.kind];
+      const metadata = isDeferredParagraphJoin(paragraphMark)
+        ? null
+        : propertyRevisionMetadata(paragraphMark.info);
       if (metadata) {
         carriers.push({
           ...metadata,

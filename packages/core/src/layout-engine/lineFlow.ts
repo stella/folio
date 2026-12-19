@@ -3,12 +3,13 @@ import type { MeasuredLine } from "./types";
 export function measuredLineBaseline(
   {
     lineHeight,
+    textHeight = lineHeight,
     ascent,
     descent,
-  }: Pick<MeasuredLine, "lineHeight" | "ascent" | "descent">,
+  }: Pick<MeasuredLine, "lineHeight" | "textHeight" | "ascent" | "descent">,
   lineTop = 0,
 ): number {
-  return lineTop + (lineHeight - (ascent + descent)) / 2 + ascent;
+  return lineTop + (textHeight - (ascent + descent)) / 2 + ascent;
 }
 
 export function measuredLineAdvance(line: MeasuredLine): number {

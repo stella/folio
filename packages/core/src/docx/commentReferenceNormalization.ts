@@ -491,9 +491,8 @@ const textBetween = (
     if (piece === undefined || piece.order > end.order) break;
     const breaks =
       piece.paragraphOrdinal - (previousParagraph ?? piece.paragraphOrdinal);
-    text += "\n".repeat(
-      Math.min(breaks, DROPPED_RANGE_TEXT_LIMIT - text.length),
-    );
+    const remaining = DROPPED_RANGE_TEXT_LIMIT - text.length;
+    text += "\n".repeat(Math.min(breaks, remaining));
     text += piece.text;
     if (text.length >= DROPPED_RANGE_TEXT_LIMIT) break;
     previousParagraph = piece.paragraphOrdinal;

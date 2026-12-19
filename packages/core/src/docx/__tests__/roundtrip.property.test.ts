@@ -379,6 +379,70 @@ describe("DOCX round-trip property tests", () => {
   );
 
   test(
+    "multilingual runs retain text and formatting boundaries through repeated saves",
+    () => {
+      const phrase = fc.constantFrom(
+        "nájemní smlouva",
+        "cafe\u0301",
+        "عقد الإيجار",
+        "契約書",
+        "שכירות",
+        "अनुबंध",
+        "📄",
+        "§\u00a012",
+      );
+      const separator = fc.constantFrom(" & ", " < ", " > ", " &amp; ");
+      const bold = requireMarkType(schema, "bold");
+      const paragraph = requireNodeType(schema, "paragraph");
+      const document = requireNodeType(schema, "doc");
+
+      // XML producers may split a styled run. Compare its UTF-16 coverage
+      // rather than requiring identical run boundaries after serialization.
+      const boldOffsets = (doc: PMNode) => {
+        const offsets: number[] = [];
+        doc.descendants((node, pos) => {
+          if (node.isText && bold.isInSet(node.marks)) {
+            for (let index = 0; index < node.nodeSize; index++) {
+              offsets.push(pos + index);
+            }
+          }
+        });
+        return offsets;
+      };
+
+      assertProperty(
+        fc.property(
+          fc.array(fc.tuple(phrase, separator, phrase), {
+            minLength: 1,
+            maxLength: 4,
+          }),
+          (rows) => {
+            const original = document.create(
+              null,
+              rows.map(([left, middle, right]) =>
+                paragraph.create(null, [
+                  schema.text(left),
+                  schema.text(middle + right, [bold.create()]),
+                  schema.text(left),
+                ]),
+              ),
+            );
+            const saved = roundTrip(original);
+            for (const result of [saved, roundTrip(saved)]) {
+              expect(result.textBetween(0, result.content.size, "\n")).toBe(
+                original.textBetween(0, original.content.size, "\n"),
+              );
+              expect(boldOffsets(result)).toEqual(boldOffsets(original));
+            }
+          },
+        ),
+        { id: "multilingual text and bold offsets across saves", numRuns: 100 },
+      );
+    },
+    propertyTestTimeout(15_000),
+  );
+
+  test(
     "round-trip preserves bold marks",
     () => {
       // Targeted test: paragraphs with bold text

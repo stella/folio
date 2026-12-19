@@ -13,6 +13,8 @@ import { getTableCellFloatingImages } from "./tableCellFloating";
 import {
   createTableCellFlowState,
   finishTableCellFlow,
+  NO_CELL_FLOW_GAPS,
+  NO_TABLE_CELL_GAPS,
   placeTableCellBlock,
 } from "./tableCellFlow";
 
@@ -79,7 +81,7 @@ const textBoxMeasure: TextBoxMeasure = {
 
 describe("table cell block flow", () => {
   test("collapses adjacent paragraph spacing to the larger side", () => {
-    const state = createTableCellFlowState();
+    const state = createTableCellFlowState(NO_CELL_FLOW_GAPS);
     placeTableCellBlock(
       state,
       paragraph("first", "first", { after: 8 }),
@@ -127,7 +129,7 @@ describe("table cell block flow", () => {
 
     const images = getTableCellFloatingImages(
       cell,
-      cellMeasure,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
       100,
       (_run, paragraphY) => {
         pageResolverCalled = true;
@@ -162,7 +164,7 @@ describe("table cell block flow", () => {
 
     const images = getTableCellFloatingImages(
       cell,
-      cellMeasure,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
       100,
       (_run, paragraphY) => ({
         side: "right",
@@ -198,7 +200,11 @@ describe("table cell block flow", () => {
     // Callers without page geometry (row-break measurement, selection rects)
     // must agree with the painter: an anchor that escapes the cell cannot be
     // approximated as cell-scoped, so it drops out of this cell's geometry.
-    const images = getTableCellFloatingImages(cell, cellMeasure, 100);
+    const images = getTableCellFloatingImages(
+      cell,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
+      100,
+    );
 
     expect(images).toHaveLength(0);
   });
@@ -227,17 +233,22 @@ describe("table cell block flow", () => {
     };
     let pageResolverCalled = false;
 
-    const images = getTableCellFloatingImages(cell, cellMeasure, 100, () => {
-      pageResolverCalled = true;
-      return { side: "left", x: -96, y: 0 };
-    });
+    const images = getTableCellFloatingImages(
+      cell,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
+      100,
+      () => {
+        pageResolverCalled = true;
+        return { side: "left", x: -96, y: 0 };
+      },
+    );
 
     expect(pageResolverCalled).toBe(false);
     expect(images.at(0)).toMatchObject({ x: -96, y: 0, side: "left" });
   });
 
   test("keeps consecutive authored empty paragraphs as independent spacers", () => {
-    const state = createTableCellFlowState();
+    const state = createTableCellFlowState(NO_CELL_FLOW_GAPS);
     placeTableCellBlock(
       state,
       paragraph("body", "body", { after: 8 }),
@@ -259,7 +270,7 @@ describe("table cell block flow", () => {
   });
 
   test("includes final authored paragraph spacing in the cell height", () => {
-    const state = createTableCellFlowState();
+    const state = createTableCellFlowState(NO_CELL_FLOW_GAPS);
     placeTableCellBlock(
       state,
       paragraph("body", "body", { after: 8 }),
@@ -271,7 +282,7 @@ describe("table cell block flow", () => {
   });
 
   test("suppresses automatic paragraph spacing at table-cell boundaries", () => {
-    const state = createTableCellFlowState();
+    const state = createTableCellFlowState(NO_CELL_FLOW_GAPS);
     const block = paragraph("body", "body", { before: 14, after: 14 });
     block.attrs = {
       ...block.attrs,
@@ -295,8 +306,8 @@ describe("table cell block flow", () => {
         listNumbering: { numId: 4, ilvl: 0 },
       },
     };
-    const plainFlow = createTableCellFlowState();
-    const numberedFlow = createTableCellFlowState();
+    const plainFlow = createTableCellFlowState(NO_CELL_FLOW_GAPS);
+    const numberedFlow = createTableCellFlowState(NO_CELL_FLOW_GAPS);
 
     placeTableCellBlock(plainFlow, plain, measure(10, 14));
     placeTableCellBlock(numberedFlow, numbered, measure(10, 14));
@@ -306,7 +317,7 @@ describe("table cell block flow", () => {
   });
 
   test("preserves automatic paragraph spacing inside a table cell", () => {
-    const state = createTableCellFlowState();
+    const state = createTableCellFlowState(NO_CELL_FLOW_GAPS);
     const first = paragraph("first", "first", { after: 14 });
     first.attrs = { ...first.attrs, automaticSpacing: { after: true } };
     const second = paragraph("second", "second", { before: 14 });
@@ -320,7 +331,7 @@ describe("table cell block flow", () => {
   });
 
   test("keeps a floating text box outside cell flow and preserves the leading boundary", () => {
-    const state = createTableCellFlowState();
+    const state = createTableCellFlowState(NO_CELL_FLOW_GAPS);
     const automatic = paragraph("body", "body", { before: 14 });
     automatic.attrs = {
       ...automatic.attrs,
@@ -344,7 +355,7 @@ describe("table cell block flow", () => {
   });
 
   test("an in-flow text box consumes the cell boundary", () => {
-    const state = createTableCellFlowState();
+    const state = createTableCellFlowState(NO_CELL_FLOW_GAPS);
     const automatic = paragraph("body", "body", { before: 14 });
     automatic.attrs = {
       ...automatic.attrs,
@@ -368,7 +379,7 @@ describe("table cell block flow", () => {
   });
 
   test("keeps a suppressed empty paragraph at zero height", () => {
-    const state = createTableCellFlowState();
+    const state = createTableCellFlowState(NO_CELL_FLOW_GAPS);
     const block = paragraph("marker", "", { before: 8, after: 8 });
     block.attrs = { ...block.attrs, suppressEmptyParagraphHeight: true };
 
@@ -379,7 +390,7 @@ describe("table cell block flow", () => {
   });
 
   test("collapses surrounding spacing across a suppressed empty paragraph", () => {
-    const state = createTableCellFlowState();
+    const state = createTableCellFlowState(NO_CELL_FLOW_GAPS);
     placeTableCellBlock(
       state,
       paragraph("first", "first", { after: 8 }),

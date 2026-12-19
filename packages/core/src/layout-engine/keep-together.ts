@@ -5,6 +5,7 @@
  * (keep all lines together) properties that affect pagination.
  */
 
+import { paragraphBorderAdvances } from "../utils/paragraphGrouping";
 import { measuredLineRangeHeight } from "./lineFlow";
 import {
   collapseParagraphSpacing,
@@ -307,13 +308,19 @@ export function planKeepNextGroup({
       });
     }
     const lineCount = measure.lines.length;
-    const whole = measuredLineRangeHeight(measure.lines, 0, lineCount);
+    const edges = paragraphBorderAdvances(blocks, index);
+    const whole =
+      edges.top +
+      edges.bottom +
+      measuredLineRangeHeight(measure.lines, 0, lineCount);
     const openingLines = minimumOpeningLineCount(block, measure);
     const splittable = openingLines < lineCount;
     if (splittable && total + whole > room) {
       // It splits where the room ends: its last lines go on with the next.
       return plan(
-        total + measuredLineRangeHeight(measure.lines, 0, openingLines),
+        total +
+          edges.top +
+          measuredLineRangeHeight(measure.lines, 0, openingLines),
       );
     }
     if (fitsSoFar && total + whole <= room) {
@@ -354,13 +361,13 @@ export function planKeepNextGroup({
     before: getParagraphSpacingBefore(anchorBlock),
     after: trailingSpacing,
   });
+  const opening = minimumOpeningLineCount(anchorBlock, anchorMeasure);
+  const edges = paragraphBorderAdvances(blocks, chain.anchorIndex);
   return plan(
     total +
-      measuredLineRangeHeight(
-        anchorMeasure.lines,
-        0,
-        minimumOpeningLineCount(anchorBlock, anchorMeasure),
-      ),
+      edges.top +
+      (opening === anchorMeasure.lines.length ? edges.bottom : 0) +
+      measuredLineRangeHeight(anchorMeasure.lines, 0, opening),
   );
 }
 

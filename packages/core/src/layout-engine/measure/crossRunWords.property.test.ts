@@ -9,14 +9,38 @@ import type { ParagraphBlock } from "../types";
 import {
   collectCrossRunWord,
   computeFollowingTextLeads,
+  computeProtectedCrossRunGlueWidths,
+  computeTrailingGlueWidths,
 } from "./crossRunWords";
 import { MAX_HYPHENATION_WORD_LENGTH } from "./lineBreakProvider";
+import { NO_FIELD_VALUES } from "./measureParagraph";
 import { getMeasureProvider, setMeasureProvider } from "./measureProvider";
 
 const paragraph = (texts: string[]): ParagraphBlock => ({
   kind: "paragraph",
   id: "00000001",
   runs: texts.map((text) => ({ kind: "text", text })),
+});
+
+test("a lone run shares immutable boundary results regardless of its text", () => {
+  const empty = paragraph([]);
+  expect(computeTrailingGlueWidths(empty, NO_FIELD_VALUES)).toEqual([]);
+  expect(computeProtectedCrossRunGlueWidths(empty)).toEqual([]);
+  expect(computeFollowingTextLeads(empty, NO_FIELD_VALUES)).toEqual([]);
+
+  const single = paragraph([""]);
+  const widths = computeTrailingGlueWidths(single, NO_FIELD_VALUES);
+  const leads = computeFollowingTextLeads(single, NO_FIELD_VALUES);
+  expect(widths).toEqual([0]);
+  expect(leads).toEqual([undefined]);
+  expect(Object.isFrozen(widths)).toBe(true);
+  expect(Object.isFrozen(leads)).toBe(true);
+  for (const text of ["A", "𝔸", "v ", "a\u00a0 b"]) {
+    const block = paragraph([text]);
+    expect(computeTrailingGlueWidths(block, NO_FIELD_VALUES)).toBe(widths);
+    expect(computeProtectedCrossRunGlueWidths(block)).toBe(widths);
+    expect(computeFollowingTextLeads(block, NO_FIELD_VALUES)).toBe(leads);
+  }
 });
 
 test(
@@ -28,7 +52,7 @@ test(
         expect(
           computeFollowingTextLeads(
             paragraph(["a", "", `${character}tail`]),
-            undefined,
+            NO_FIELD_VALUES,
           ),
         ).toEqual([character, character, undefined]);
       }),
@@ -51,9 +75,10 @@ test(
     await assertProperty(
       fc.property(fc.integer({ min: 0x1d400, max: 0x1d419 }), (point) => {
         const character = String.fromCodePoint(point);
+        const prefix = "a".repeat(MAX_HYPHENATION_WORD_LENGTH);
         const block = paragraph([
-          "a",
-          `${"a".repeat(MAX_HYPHENATION_WORD_LENGTH - 1)}${character}tail`,
+          prefix.slice(0, 1),
+          `${prefix.slice(1)}${character}tail`,
         ]);
         expect(
           collectCrossRunWord({ block, startRunIndex: 0, startChar: 0 }),

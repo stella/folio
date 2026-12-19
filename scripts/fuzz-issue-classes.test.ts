@@ -8,7 +8,12 @@ import {
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import { type Evidence, uncoveredFingerprints } from "./fuzz-closure-check";
 import { failureClass, upgradeClassKey } from "./fuzz-failure-class";
-import { type Context, type Finding, RUN_TRIGGER } from "./fuzz-failure-issues";
+import {
+  type Context,
+  type Finding,
+  parseFailureRecord,
+  RUN_TRIGGER,
+} from "./fuzz-failure-issues";
 import {
   type Ancestry,
   AWAITING_TITLE,
@@ -156,6 +161,29 @@ const legacy = (closedAt: string | null = null): Issue => {
 };
 
 describe("class issue filing", () => {
+  test("pin coordinates reach the issue without replacing the replay path or adding raw values", async () => {
+    const fake = fakeStore();
+    const sample = finding(7);
+    const read = (pin: unknown) =>
+      parseFailureRecord({
+        ...sample.record,
+        marker: { ...sample.record.marker, path: "21:7", pin },
+      });
+    const pin = { path: "0:7", digest: "a32d6ff4" };
+    const record = read({ ...pin, counterexample: "extra sample" });
+    expect(read({ ...pin, path: "invalid" })?.marker.pin).toBeUndefined();
+    expect(read({ ...pin, digest: "invalid" })?.marker.pin).toBeUndefined();
+    if (!record) throw new Error("Missing property record");
+    expect(record.marker.pin).toEqual(pin);
+    await report(fake, [{ ...sample, record, records: [record] }]);
+    const body = bodyOf(fake, 1);
+    const seed = stateOfIssue({ number: 1, body })?.seeds.at(0);
+    expect(seed?.path).toBe("21:7");
+    expect(seed?.evidence).toContain(
+      'Pin metadata: {"seed":7,"path":"0:7","digest":"a32d6ff4"}',
+    );
+    expect(body).not.toContain("extra sample");
+  });
   test("renamed legacy class keys upgrade through the migration table", () => {
     expect(upgradeClassKey(["consumer-flow", "listLevel mismatch"])).toBe(
       '["consumer-invariant","numberingLevel"]',
