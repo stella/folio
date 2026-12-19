@@ -16,6 +16,7 @@ import type { EditorView } from "prosemirror-view";
 import type {
   DocumentOp,
   FormattingPatch,
+  HeaderFooterStory,
   OpStory,
   TextPosition,
 } from "@stll/docx-core/ops";
@@ -274,7 +275,10 @@ export type HiddenEditorApi = {
    * Insert a field in place of the selection: one undo step, a tracked
    * insertion when suggesting. False when nothing was inserted.
    */
-  insertField: (field: FolioFieldInsertion) => boolean;
+  insertField: (
+    field: FolioFieldInsertion,
+    target?: { story: HeaderFooterStory; view: EditorView },
+  ) => boolean;
   getAnonymizationHighlights: () => AnonymizationHighlightsView;
   /** The inline autocomplete suggestion. */
   autocomplete: HiddenEditorAutocomplete;
@@ -294,7 +298,7 @@ export type HiddenEditorApiDeps = {
     position: TextPosition,
   ) => number | null | undefined;
   getAnonymizationHighlights?: () => AnonymizationHighlightsView;
-  insertField?: (field: FolioFieldInsertion) => boolean;
+  insertField?: HiddenEditorApi["insertField"];
   autocomplete?: HiddenEditorAutocomplete;
   captureCanonicalSave?: HiddenEditorApi["captureCanonicalSave"];
   isCanonicalSaveCurrent?: HiddenEditorApi["isCanonicalSaveCurrent"];
@@ -413,7 +417,7 @@ export const createHiddenEditorApi = (
     getAnonymizationHighlights: () =>
       deps.getAnonymizationHighlights?.() ?? NO_ANONYMIZATION_HIGHLIGHTS,
 
-    insertField: (field) => deps.insertField?.(field) ?? false,
+    insertField: (field, target) => deps.insertField?.(field, target) ?? false,
 
     autocomplete: deps.autocomplete ?? NO_AUTOCOMPLETE,
 

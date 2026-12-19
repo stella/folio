@@ -143,7 +143,7 @@ import {
   readModel,
   type ReadonlyDocument,
 } from "../types/documentModel";
-import type { FolioDerivedFields, FolioFieldInsertion } from "../types/fields";
+import type { FolioDerivedFields } from "../types/fields";
 import type { RemoteSelection } from "../types/remote-selection";
 import { INTERNAL_CLIPBOARD_TYPE } from "../utils/clipboardFiles";
 import {
@@ -751,7 +751,7 @@ export const createHiddenEditorManager = (
     publishCanonical(prepared.value, refuse);
   };
   /** Insert a field in place of the selection. */
-  const insertField = (field: FolioFieldInsertion): boolean => {
+  const insertField: HiddenEditorApi["insertField"] = (field, target) => {
     if (
       !view ||
       isDestroying ||
@@ -759,7 +759,7 @@ export const createHiddenEditorManager = (
       editorSession.type !== "canonical"
     )
       return false;
-    const { state } = view;
+    const { state } = target?.view ?? view;
     const { session } = editorSession;
     if (state.selection instanceof CellSelection) {
       refuse("A field goes in at a text selection, not over cells.", {
@@ -767,13 +767,18 @@ export const createHiddenEditorManager = (
       });
       return false;
     }
+    const projection = session.projectStory(target?.story ?? OP_STORIES.MAIN);
+    if (projection.isErr()) {
+      refuse(projection.error.message, projection.error.ground);
+      return false;
+    }
     const range = canonicalSelectionRange(state);
-    const from = session.projection.addressAt(range.from);
+    const from = projection.value.addressAt(range.from);
     if (from.isErr()) {
       refuse(from.error.message, from.error.ground);
       return false;
     }
-    const to = session.projection.addressAt(range.to);
+    const to = projection.value.addressAt(range.to);
     if (to.isErr()) {
       refuse(to.error.message, to.error.ground);
       return false;
@@ -796,7 +801,9 @@ export const createHiddenEditorManager = (
       refuse(prepared.error.message, prepared.error.ground);
       return false;
     }
-    return publishCommit(prepared.value);
+    return target
+      ? publishStoryCommit(target.view, prepared.value)
+      : publishCommit(prepared.value);
   };
   /**
    * Show a peer's edit the room sequenced: the same publication as a local

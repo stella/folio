@@ -544,6 +544,7 @@ export type UseDocxEditorReturn = {
   setDocument: (doc: Document) => void;
   /** Resolve a persistent header/footer EditorView by relationship id. */
   getHeaderFooterView: (rId: string) => EditorView | null;
+  insertHeaderFooterPageField: HeaderFooterEditorManager["insertPageField"];
   /** Synchronize persistent header/footer views after a document-model change. */
   syncHeaderFooterViews: () => void;
   /** Open an existing footnote or endnote story. */
@@ -1570,6 +1571,7 @@ export function useDocxEditor(
     readDocument,
     setDocument,
     getHeaderFooterView,
+    insertHeaderFooterPageField: headerFooterManager.insertPageField,
     syncHeaderFooterViews,
     openNoteStory,
     closeNoteStory,

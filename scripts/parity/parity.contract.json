@@ -197,6 +197,7 @@
       "readDocumentModel",
       "getEditor",
       "getHfView",
+      "insertHeaderFooterPageField",
       "getLayout",
       "getBlockRect",
       "getBlockRects",

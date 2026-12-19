@@ -88,32 +88,91 @@ const hasTrackedInsertion = (value: unknown, author: string): boolean => {
   );
 };
 
+const openStories = async (page: Page, port: number) => {
+  const sourceDocument = createEmptyDocument({ initialText: "Body seed" });
+  const withHeader = createEmptyHeaderFooter(sourceDocument, "header", false);
+  if (!withHeader) throw new TypeError("Could not create header fixture.");
+  const document = createEmptyHeaderFooter(withHeader, "footer", false);
+  if (!document) throw new TypeError("Could not create footer fixture.");
+  const headerRId = setHeaderFooterText({
+    document,
+    position: "header",
+    text: "Header seed",
+  });
+  const footerRId = setHeaderFooterText({
+    document,
+    position: "footer",
+    text: "Footer seed",
+  });
+  const bytes = [...new Uint8Array(await createDocx(document))];
+
+  await page.goto(`http://localhost:${port}/?session=canonical`);
+  await page.waitForSelector(".layout-page");
+  expect(await evaluateCanonicalLoad(page, bytes)).toBe(true);
+  return { headerRId, footerRId, initial: await canonicalSnapshot(page) };
+};
+
 for (const adapter of adapters) {
+  test(`page field menus edit the active story in ${adapter.name}`, async ({
+    page,
+  }) => {
+    const { headerRId, footerRId, initial } = await openStories(
+      page,
+      adapter.port,
+    );
+    for (const [part, rId, label] of [
+      ["header", headerRId, "Insert current page number"],
+      ["footer", footerRId, "Insert total page count"],
+    ] as const) {
+      const slot = page
+        .locator(`.layout-page-${part}[data-rid="${rId}"]`)
+        .first();
+      await slot.dblclick();
+      const menu = page.locator(".hf-inline-editor");
+      await expect(menu).toBeVisible();
+      await page.keyboard.press("End");
+      const version = await canonicalVersion(page);
+      const options = menu.getByRole("button", { name: "Options" });
+      await options.click();
+      await menu.getByRole("button", { name: label }).click();
+      expect(await canonicalVersion(page)).toBeGreaterThan(version);
+      await expect(slot).toContainText("1");
+      await options.click();
+      await menu.getByRole("button", { name: `Close ${part} editing` }).click();
+    }
+    const current = await canonicalSnapshot(page);
+    expect(current.document.package.document.content).toEqual(
+      initial.document.package.document.content,
+    );
+    const saved = await page.evaluate(() =>
+      globalThis.__folioCanonical?.save(),
+    );
+    if (!saved) throw new TypeError("Canonical save unavailable.");
+    const reopened = await parseDocx(new Uint8Array(saved).buffer, {
+      preloadFonts: false,
+      detectVariables: false,
+    });
+    for (const [story, fieldType] of [
+      [reopened.package.headers?.get(headerRId), "PAGE"],
+      [reopened.package.footers?.get(footerRId), "NUMPAGES"],
+    ] as const) {
+      const paragraph = story?.content.at(0);
+      expect(
+        paragraph?.type === "paragraph" && paragraph.content,
+      ).toContainEqual(
+        expect.objectContaining({ type: "simpleField", fieldType }),
+      );
+    }
+  });
+
   test(`canonical track changes control edits body, header and footer in ${adapter.name}`, async ({
     page,
   }) => {
     test.setTimeout(90_000);
-    const sourceDocument = createEmptyDocument({ initialText: "Body seed" });
-    const withHeader = createEmptyHeaderFooter(sourceDocument, "header", false);
-    if (!withHeader) throw new TypeError("Could not create header fixture.");
-    const document = createEmptyHeaderFooter(withHeader, "footer", false);
-    if (!document) throw new TypeError("Could not create footer fixture.");
-    const headerRId = setHeaderFooterText({
-      document,
-      position: "header",
-      text: "Header seed",
-    });
-    const footerRId = setHeaderFooterText({
-      document,
-      position: "footer",
-      text: "Footer seed",
-    });
-    const bytes = [...new Uint8Array(await createDocx(document))];
-
-    await page.goto(`http://localhost:${adapter.port}/?session=canonical`);
-    await page.waitForSelector(".layout-page");
-    expect(await evaluateCanonicalLoad(page, bytes)).toBe(true);
-    const initial = await canonicalSnapshot(page);
+    const { headerRId, footerRId, initial } = await openStories(
+      page,
+      adapter.port,
+    );
 
     const trackChanges = page.getByRole("button", {
       name: "Toggle Track Changes",
