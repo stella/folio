@@ -1,0 +1,2681 @@
+{
+  "packages/agents/src/bridges/editor-ref.ts": {
+    "typescript(no-unnecessary-condition) 351bb48a4b7d1adc": 1,
+    "typescript(no-unnecessary-condition) 3ab4945adb8487f7": 1,
+    "typescript(no-unnecessary-condition) bbc83825d34fa5f9": 1,
+    "typescript(no-unnecessary-condition) cd7b0da27f583ae4": 1,
+    "typescript(no-unnecessary-condition) e2980011d3ea445b": 1,
+    "typescript(unbound-method) 5f60fd51d27e2650": 1,
+    "typescript(unbound-method) 9a06fe678397b495": 1,
+    "typescript(unbound-method) ad4e8b4decb9c170": 1,
+    "typescript(unbound-method) b69c84982b2af41c": 2,
+    "typescript(unbound-method) db7f95ca5e93d971": 1
+  },
+  "packages/agents/src/compare.ts": {
+    "typescript(strict-boolean-expressions) 5a16001f603f529e": 1
+  },
+  "packages/agents/src/execute.ts": {
+    "typescript(no-unnecessary-condition) 44003f95757934ae": 1,
+    "typescript(no-unnecessary-condition) e254033c7213c9f6": 1,
+    "typescript(unbound-method) 79c10ab4df725e8d": 1
+  },
+  "packages/agents/src/parse.ts": {
+    "typescript(no-unsafe-assignment) aa39355fbac34026": 1
+  },
+  "packages/agents/src/suggest-changes-options.ts": {
+    "typescript(no-unnecessary-condition) 123b331077b72dd8": 1,
+    "typescript(no-unsafe-assignment) 92e5bf5efb5b81ad": 1
+  },
+  "packages/cli/src/batch-operations.ts": {
+    "typescript(no-unsafe-assignment) 92385d9178ff1fce": 1
+  },
+  "packages/cli/src/editor-lease.ts": {
+    "typescript(no-unnecessary-condition) 9b888cc04e1c8fac": 1
+  },
+  "packages/cli/src/execute-read.ts": {
+    "typescript(no-unnecessary-condition) 17fda0503cbb75d0": 1
+  },
+  "packages/cli/src/execute-write.ts": {
+    "typescript(no-unnecessary-condition) e254033c7213c9f6": 1
+  },
+  "packages/cli/src/file-system.ts": {
+    "typescript(no-unnecessary-condition) d624f66212fb19af": 1
+  },
+  "packages/cli/src/fill-image.ts": {
+    "typescript(no-misused-spread) 2dec494f473e9ddd": 1
+  },
+  "packages/cli/src/fill-template.ts": {
+    "typescript(no-unnecessary-boolean-literal-compare) 38c304a07df51f3b": 1,
+    "typescript(no-unnecessary-condition) f04b2c3c20dad19b": 1
+  },
+  "packages/cli/src/mcp-kit/surface.ts": {
+    "typescript(no-base-to-string) ae66a528c45883f3": 1
+  },
+  "packages/cli/src/mcp.ts": {
+    "typescript(no-base-to-string) de4fb23452af69e4": 1,
+    "typescript(no-deprecated) 8ec3a7c605eb8d91": 1,
+    "typescript(no-deprecated) ccaffe221488b1d7": 1,
+    "typescript(no-unsafe-return) 499bff75ed230fdd": 1
+  },
+  "packages/cli/src/proofing-language.ts": {
+    "typescript(no-unnecessary-condition) 361381212b5318b9": 1
+  },
+  "packages/cli/src/sanitize.ts": {
+    "typescript(prefer-string-starts-ends-with) dd4a4cf0f5352418": 1
+  },
+  "packages/cli/src/serve.ts": {
+    "typescript(no-unnecessary-type-conversion) 907f6c4bf03b6f27": 1
+  },
+  "packages/core/src/ai-edits/batch-claims.ts": {
+    "typescript(consistent-return) 9b212c0001548b89": 1
+  },
+  "packages/core/src/ai-edits/clean-text.ts": {
+    "typescript(no-unsafe-assignment) 3a25d1de2c16a1b5": 1,
+    "typescript(no-unsafe-assignment) b6caade9b4f63d4c": 1
+  },
+  "packages/core/src/ai-edits/comment-lifecycle.ts": {
+    "typescript(no-unnecessary-condition) cf2bd90456ea0ef5": 2,
+    "typescript(no-unsafe-assignment) 50f533b876d60e20": 2
+  },
+  "packages/core/src/ai-edits/existingRevisions.ts": {
+    "typescript(consistent-return) f6c46b44c3d811ff": 1
+  },
+  "packages/core/src/ai-edits/headless.ts": {
+    "typescript(no-unnecessary-condition) 351bb48a4b7d1adc": 1,
+    "typescript(no-unnecessary-condition) 832fe19333d2e7a0": 1,
+    "typescript(no-unnecessary-condition) cab3d91dd3a91b8a": 1,
+    "typescript(no-unnecessary-condition) cd7b0da27f583ae4": 1,
+    "typescript(no-unnecessary-type-assertion) 3c2c8837ebdbc124": 1,
+    "typescript(no-unsafe-argument) 8aa5c7890492cd41": 1,
+    "typescript(no-unsafe-assignment) 63418cf4fd2dde77": 1,
+    "typescript(no-unsafe-member-access) 18131bc7579819d3": 1,
+    "typescript(no-unsafe-member-access) 8aa5c7890492cd41": 1
+  },
+  "packages/core/src/ai-edits/newListNumbering.ts": {
+    "typescript(no-unnecessary-condition) 0b0d2a7ea8ba9347": 1
+  },
+  "packages/core/src/ai-edits/pending-suggestions.ts": {
+    "typescript(no-unsafe-assignment) 9df6877ac6d11361": 1
+  },
+  "packages/core/src/ai-edits/read.ts": {
+    "typescript(no-unsafe-assignment) 20dd0597df9c3b72": 1,
+    "typescript(no-unsafe-assignment) 2668d450e0bea4f3": 1,
+    "typescript(no-unsafe-assignment) 2a808cf87b9567a6": 1,
+    "typescript(no-unsafe-assignment) 2ea5d7c26fe0e96d": 1,
+    "typescript(no-unsafe-assignment) 5632b42e42ad19e9": 1,
+    "typescript(no-unsafe-assignment) 92ef63d3a0943c4a": 1,
+    "typescript(no-unsafe-assignment) 95cf87ff0b633989": 1,
+    "typescript(no-unsafe-assignment) 97346d4e764641f3": 1,
+    "typescript(no-unsafe-assignment) 98928d24a6da86c1": 1,
+    "typescript(no-unsafe-assignment) a4ed81ae830d0322": 2,
+    "typescript(no-unsafe-assignment) b80c09dab20f397d": 1,
+    "typescript(no-unsafe-assignment) c168e9915a3e267a": 1,
+    "typescript(no-unsafe-member-access) 078bee8a5c71112f": 1,
+    "typescript(no-unsafe-member-access) 1455c0a267868334": 1,
+    "typescript(no-unsafe-member-access) 1755502f786121b1": 1,
+    "typescript(no-unsafe-member-access) 2668d450e0bea4f3": 1,
+    "typescript(no-unsafe-member-access) 2a808cf87b9567a6": 2,
+    "typescript(no-unsafe-member-access) 3615d5ee15e503d4": 1,
+    "typescript(no-unsafe-member-access) 530a0a6c10afb36a": 1,
+    "typescript(no-unsafe-member-access) 5632b42e42ad19e9": 1,
+    "typescript(no-unsafe-member-access) 5e001bfe4e009402": 1,
+    "typescript(no-unsafe-member-access) 6de289762d5ecdf5": 1,
+    "typescript(no-unsafe-member-access) 71e3097877e05069": 1,
+    "typescript(no-unsafe-member-access) 85e2a1f647ec7ecd": 1,
+    "typescript(no-unsafe-member-access) 92ef63d3a0943c4a": 1,
+    "typescript(no-unsafe-member-access) 97346d4e764641f3": 2,
+    "typescript(no-unsafe-member-access) c168e9915a3e267a": 1,
+    "typescript(no-unsafe-member-access) c3b7717cdd0f39b9": 1,
+    "typescript(switch-exhaustiveness-check) aa8a5c20b9e43c2a": 1
+  },
+  "packages/core/src/ai-edits/retired-comment-receipts.ts": {
+    "typescript(no-unnecessary-condition) c22da467ac002a78": 1
+  },
+  "packages/core/src/ai-edits/reviewerOptions.ts": {
+    "typescript(no-unsafe-assignment) 9092f1a70ba1cad9": 1
+  },
+  "packages/core/src/ai-edits/snapshot.ts": {
+    "typescript(no-unnecessary-condition) 0b26083919672d57": 1,
+    "typescript(no-unnecessary-condition) 594ee7aa9fcf1b44": 1,
+    "typescript(no-unnecessary-condition) 7121d930ced223d3": 1,
+    "typescript(no-unnecessary-condition) 90844a39960b5a30": 1,
+    "typescript(no-unnecessary-condition) d8d625e0c62f8550": 1,
+    "typescript(no-unnecessary-condition) d9bd9da270918d33": 1,
+    "typescript(no-unsafe-argument) 62d816559d15f46f": 1,
+    "typescript(no-unsafe-assignment) 16e6ebad19075727": 2,
+    "typescript(no-unsafe-assignment) 21742a929d447571": 1,
+    "typescript(no-unsafe-assignment) 222b403044736490": 1,
+    "typescript(no-unsafe-assignment) 63418cf4fd2dde77": 1,
+    "typescript(no-unsafe-assignment) b2b496949e20bfec": 1,
+    "typescript(no-unsafe-assignment) cb8cdde6e1d7d1d2": 1,
+    "typescript(no-unsafe-member-access) 1700b7786531b34e": 1,
+    "typescript(no-unsafe-member-access) 21742a929d447571": 1,
+    "typescript(no-unsafe-member-access) 5e3581e00dead134": 1,
+    "typescript(no-unsafe-member-access) 62d816559d15f46f": 1,
+    "typescript(no-unsafe-return) e281f9ca004eacde": 1,
+    "typescript(strict-boolean-expressions) 9eb5e53790036d60": 1
+  },
+  "packages/core/src/ai-edits/snapshotBatchFacts.ts": {
+    "typescript(consistent-return) 4881a79d2091634d": 1
+  },
+  "packages/core/src/ai-edits/table-cell-mutations.ts": {
+    "typescript(no-unsafe-argument) c5dc3e38253db4fa": 1,
+    "typescript(strict-boolean-expressions) f5528f24cc7ef859": 1,
+    "typescript(strict-boolean-expressions) fd580e401b0330cf": 1
+  },
+  "packages/core/src/ai-edits/table-geometry.ts": {
+    "typescript(no-unnecessary-condition) 2506cc109ec5ba83": 1,
+    "typescript(no-unsafe-assignment) 12769ffae0d37977": 1,
+    "typescript(no-unsafe-assignment) 8da1c95b6d8770fd": 1
+  },
+  "packages/core/src/ai-edits/table-row-column-mutations.ts": {
+    "typescript(no-unnecessary-condition) 7746f7bb8dd3cdc4": 1,
+    "typescript(no-unsafe-assignment) 3465975c7a6202e8": 1,
+    "typescript(no-unsafe-assignment) c25b8817cd2ba595": 1,
+    "typescript(strict-boolean-expressions) f6687217d261e937": 1
+  },
+  "packages/core/src/ai-edits/table-targets.ts": {
+    "typescript(no-unsafe-assignment) f814a542d1ff8d3c": 1
+  },
+  "packages/core/src/ai-edits/table-template.ts": {
+    "typescript(no-unsafe-assignment) d5fa5093f212b54d": 1
+  },
+  "packages/core/src/ai-edits/tracked-batch-fidelity.ts": {
+    "typescript(switch-exhaustiveness-check) 4a1b1d660ea8e635": 1
+  },
+  "packages/core/src/ai-edits/types.ts": {
+    "typescript(no-unnecessary-type-arguments) 92e6e86c72899f58": 1
+  },
+  "packages/core/src/ai-edits/word-diff.ts": {
+    "typescript(no-misused-spread) ac970d71b019a87d": 1
+  },
+  "packages/core/src/canonical/canonicalComments.ts": {
+    "typescript(no-unnecessary-condition) 5ed4a6a8db49532a": 1,
+    "typescript(no-unnecessary-type-arguments) 6497e4b3d7bed169": 1
+  },
+  "packages/core/src/canonical/canonicalInlineProjection.ts": {
+    "typescript(no-unnecessary-condition) 8825762e212bca3b": 1,
+    "typescript(no-unnecessary-condition) a841cba799e21c81": 1,
+    "typescript(strict-boolean-expressions) a841cba799e21c81": 1
+  },
+  "packages/core/src/canonical/canonicalJoinedReceipts.ts": {
+    "typescript(strict-boolean-expressions) 8f673f2f2692db10": 1
+  },
+  "packages/core/src/canonical/canonicalLockGuard.ts": {
+    "typescript(no-unsafe-return) 77da9e76e726643b": 1
+  },
+  "packages/core/src/canonical/canonicalPublicOperations.ts": {
+    "typescript(no-unnecessary-condition) 563fbc32dc60a75a": 1,
+    "typescript(no-unnecessary-condition) 5ec4b5fa43adbfeb": 1,
+    "typescript(no-unnecessary-condition) 7c6e34ff1946a02b": 1,
+    "typescript(no-unnecessary-condition) 7d14b1e075f3f187": 1,
+    "typescript(no-unnecessary-condition) 81d342d655ff537f": 1,
+    "typescript(no-unnecessary-condition) d2b22f101fd5417b": 1,
+    "typescript(no-unnecessary-condition) f33c76323344cb55": 1,
+    "typescript(no-unnecessary-type-assertion) d4ae54bd61c9d1c1": 1,
+    "typescript(no-unnecessary-type-assertion) e7dee60fbd11b835": 2,
+    "typescript(prefer-includes) a13a2392b81ad0c6": 1,
+    "typescript(prefer-includes) ecda9fc78922ad58": 1,
+    "typescript(restrict-template-expressions) 2bcd67dc6aebbd6f": 1,
+    "typescript(restrict-template-expressions) 50c4684b1b51a47d": 1,
+    "typescript(restrict-template-expressions) a1489405bb2c776b": 1,
+    "typescript(unbound-method) 104d22a590ac475d": 1
+  },
+  "packages/core/src/canonical/canonicalSeedContent.ts": {
+    "typescript(no-unnecessary-condition) a93bebb5aff53d5d": 1
+  },
+  "packages/core/src/canonical/canonicalSelection.ts": {
+    "typescript(restrict-template-expressions) 05e7fe981ed4114c": 1,
+    "typescript(restrict-template-expressions) becf0366ff207c07": 1
+  },
+  "packages/core/src/canonical/canonicalSession.ts": {
+    "typescript(no-unnecessary-condition) 31ff992d6491fc6d": 1,
+    "typescript(no-unnecessary-condition) c9fa9d273c35e4f9": 1,
+    "typescript(no-unnecessary-type-arguments) 6497e4b3d7bed169": 1,
+    "typescript(no-unsafe-assignment) 47e518daa83ce776": 1,
+    "typescript(no-unsafe-assignment) 9df6877ac6d11361": 2,
+    "typescript(no-unsafe-assignment) e3973c6f779ee9f0": 1,
+    "typescript(no-unsafe-return) 09926918c65c73a8": 1,
+    "typescript(prefer-nullish-coalescing) 0cbbf6720dcb2d98": 1,
+    "typescript(restrict-template-expressions) 48557bd08c897a1d": 1,
+    "typescript(restrict-template-expressions) 6549dc6c4976052e": 1
+  },
+  "packages/core/src/canonical/canonicalSourceNormalization.ts": {
+    "typescript(no-unnecessary-condition) f48c14876affef56": 1,
+    "typescript(no-unnecessary-type-assertion) 119644a0f953bd82": 1
+  },
+  "packages/core/src/canonical/canonicalTocSelection.ts": {
+    "typescript(no-unnecessary-condition) b085964c6be91c19": 1
+  },
+  "packages/core/src/canonical/derivedFields.ts": {
+    "typescript(no-unnecessary-condition) ff2c8bf8db212443": 1
+  },
+  "packages/core/src/compare/compare.ts": {
+    "typescript(no-unnecessary-condition) 15bc4927490d1114": 1,
+    "typescript(no-unnecessary-condition) 1fa35fc87c1c2f68": 1,
+    "typescript(no-unnecessary-condition) b02410bb23699b36": 1,
+    "typescript(no-unnecessary-condition) c9af13496eb3654f": 1,
+    "typescript(no-unsafe-assignment) 21742a929d447571": 1,
+    "typescript(no-unsafe-assignment) 60062958601f7e4a": 1,
+    "typescript(no-unsafe-assignment) b2b496949e20bfec": 1,
+    "typescript(no-unsafe-member-access) 21742a929d447571": 1,
+    "typescript(no-unsafe-member-access) 84c48c11f150dbb1": 1
+  },
+  "packages/core/src/compare/content.ts": {
+    "typescript(no-unnecessary-condition) 0e820488d5d46219": 1,
+    "typescript(no-unnecessary-condition) e697d058f8bb613d": 1,
+    "typescript(no-unsafe-argument) 2d524c7e3b39c772": 1,
+    "typescript(no-unsafe-argument) 30c01fa5f9c6b5e6": 1,
+    "typescript(no-unsafe-argument) 3a72780266615e86": 1,
+    "typescript(no-unsafe-argument) 48401231e8cf94a5": 1,
+    "typescript(no-unsafe-argument) 493401796fa158f8": 1,
+    "typescript(no-unsafe-argument) 669a64d5ca1656fb": 2,
+    "typescript(no-unsafe-argument) 7d6cb7590f7ed704": 1,
+    "typescript(no-unsafe-argument) c496fc669fcd9a9a": 1,
+    "typescript(no-unsafe-assignment) 0c8a9987ce052109": 1,
+    "typescript(no-unsafe-assignment) 2bea69c7b72dcb06": 1,
+    "typescript(no-unsafe-assignment) 3a9669d8c04513e9": 1,
+    "typescript(no-unsafe-assignment) 5c26a82ab75b81eb": 1,
+    "typescript(no-unsafe-assignment) 5dfe543819437e59": 1,
+    "typescript(no-unsafe-assignment) 5ecebbd0a106a01e": 1,
+    "typescript(no-unsafe-assignment) 8f08fee673d6e4cf": 1,
+    "typescript(no-unsafe-assignment) 91e5142a2171c663": 1,
+    "typescript(no-unsafe-assignment) 9b6d55c52820fbfb": 1,
+    "typescript(no-unsafe-assignment) 9ef87bd980a74920": 1,
+    "typescript(no-unsafe-assignment) a8fe0e2d10fb6a99": 1,
+    "typescript(no-unsafe-assignment) af9fdf0f4fce6fc7": 1,
+    "typescript(no-unsafe-assignment) c72054d63cd59fb0": 1,
+    "typescript(no-unsafe-assignment) f9ce24c099467225": 1,
+    "typescript(no-unsafe-call) 6591d994ea53ce1a": 1,
+    "typescript(no-unsafe-call) 8f4b30ff1abd7e83": 1,
+    "typescript(no-unsafe-call) ccdd80cacd2b5f98": 1,
+    "typescript(no-unsafe-member-access) 074fe107a78943ed": 1,
+    "typescript(no-unsafe-member-access) 0c8a9987ce052109": 2,
+    "typescript(no-unsafe-member-access) 0dd129e07657737b": 1,
+    "typescript(no-unsafe-member-access) 15a6f68df36783c4": 1,
+    "typescript(no-unsafe-member-access) 1eefcfbe9de329f6": 1,
+    "typescript(no-unsafe-member-access) 26399b379405311a": 1,
+    "typescript(no-unsafe-member-access) 2a9208db106c9bcd": 1,
+    "typescript(no-unsafe-member-access) 2bea69c7b72dcb06": 1,
+    "typescript(no-unsafe-member-access) 2ecfc3ac1b17a004": 1,
+    "typescript(no-unsafe-member-access) 30c01fa5f9c6b5e6": 1,
+    "typescript(no-unsafe-member-access) 338a8165124f3060": 2,
+    "typescript(no-unsafe-member-access) 3701450adf0e983b": 1,
+    "typescript(no-unsafe-member-access) 3a9669d8c04513e9": 2,
+    "typescript(no-unsafe-member-access) 3c70811d20d7ffce": 1,
+    "typescript(no-unsafe-member-access) 48401231e8cf94a5": 1,
+    "typescript(no-unsafe-member-access) 517fb78ff1646442": 1,
+    "typescript(no-unsafe-member-access) 5bce111829e31181": 1,
+    "typescript(no-unsafe-member-access) 5c26a82ab75b81eb": 1,
+    "typescript(no-unsafe-member-access) 5dfe543819437e59": 1,
+    "typescript(no-unsafe-member-access) 5ecebbd0a106a01e": 1,
+    "typescript(no-unsafe-member-access) 607ce0d760bdfc3a": 2,
+    "typescript(no-unsafe-member-access) 616d967fe1ddd591": 1,
+    "typescript(no-unsafe-member-access) 6591d994ea53ce1a": 2,
+    "typescript(no-unsafe-member-access) 669a64d5ca1656fb": 2,
+    "typescript(no-unsafe-member-access) 6b4940b6f9b19f87": 1,
+    "typescript(no-unsafe-member-access) 6cd9476705b57210": 1,
+    "typescript(no-unsafe-member-access) 6d9b4ddc1cbf4e06": 1,
+    "typescript(no-unsafe-member-access) 72be0597406fe636": 2,
+    "typescript(no-unsafe-member-access) 741736970cfbdd5a": 1,
+    "typescript(no-unsafe-member-access) 7ca3ff303ae62883": 1,
+    "typescript(no-unsafe-member-access) 7d6cb7590f7ed704": 1,
+    "typescript(no-unsafe-member-access) 804518178658afde": 1,
+    "typescript(no-unsafe-member-access) 81b3e229a70f02d0": 1,
+    "typescript(no-unsafe-member-access) 8ab3e20ebd5a3f80": 2,
+    "typescript(no-unsafe-member-access) 8ce2a42237a26185": 1,
+    "typescript(no-unsafe-member-access) 8e696cd1c2d08422": 1,
+    "typescript(no-unsafe-member-access) 8f08fee673d6e4cf": 1,
+    "typescript(no-unsafe-member-access) 8f4b30ff1abd7e83": 1,
+    "typescript(no-unsafe-member-access) 91e5142a2171c663": 1,
+    "typescript(no-unsafe-member-access) 94902e6e25a9d861": 1,
+    "typescript(no-unsafe-member-access) 95cab780924ee212": 1,
+    "typescript(no-unsafe-member-access) 98bfd69392af991e": 1,
+    "typescript(no-unsafe-member-access) 9b6d55c52820fbfb": 1,
+    "typescript(no-unsafe-member-access) 9ef87bd980a74920": 1,
+    "typescript(no-unsafe-member-access) a8fe0e2d10fb6a99": 1,
+    "typescript(no-unsafe-member-access) aea5b6d2f5a4bdb4": 1,
+    "typescript(no-unsafe-member-access) af9fdf0f4fce6fc7": 1,
+    "typescript(no-unsafe-member-access) b676384e5b5f4d06": 1,
+    "typescript(no-unsafe-member-access) bb6ff01da8d762fe": 1,
+    "typescript(no-unsafe-member-access) c72054d63cd59fb0": 1,
+    "typescript(no-unsafe-member-access) cb53537b68f13753": 1,
+    "typescript(no-unsafe-member-access) ccdd80cacd2b5f98": 1,
+    "typescript(no-unsafe-member-access) dd4221b3b6fdf184": 1,
+    "typescript(no-unsafe-member-access) e0cdef0ae5038b24": 1,
+    "typescript(no-unsafe-member-access) e48fdcaa0e47ae45": 1,
+    "typescript(no-unsafe-member-access) e4cf914abefa1a97": 1,
+    "typescript(no-unsafe-member-access) f7ceb40619638c47": 1,
+    "typescript(no-unsafe-member-access) f9ce24c099467225": 1,
+    "typescript(no-unsafe-member-access) fa0cdc4e0ed5bb47": 2,
+    "typescript(no-unsafe-member-access) fad825fcd9aceb1f": 1,
+    "typescript(no-unsafe-member-access) fd13d0ed5dd2d732": 1,
+    "typescript(strict-boolean-expressions) 0e820488d5d46219": 1,
+    "typescript(strict-boolean-expressions) 6591d994ea53ce1a": 1
+  },
+  "packages/core/src/compare/headerFooterPresence.ts": {
+    "typescript(no-unnecessary-condition) d0afc9168924a6b0": 1
+  },
+  "packages/core/src/compare/inline-atoms.ts": {
+    "typescript(no-unsafe-assignment) 8574e6c57915ffe0": 1
+  },
+  "packages/core/src/compare/inline-provenance.ts": {
+    "typescript(no-unnecessary-condition) c9c70b7426113ed0": 1
+  },
+  "packages/core/src/compare/plan.ts": {
+    "typescript(strict-boolean-expressions) 237b9988259514e9": 1
+  },
+  "packages/core/src/compare/section-boundary-properties.ts": {
+    "typescript(no-unnecessary-condition) 8412421501c1ce4c": 1
+  },
+  "packages/core/src/compare/style-resources.ts": {
+    "typescript(strict-boolean-expressions) 2a308e4b1a969b1d": 1,
+    "typescript(strict-boolean-expressions) a08698422470412d": 1,
+    "typescript(strict-boolean-expressions) a12433dce5bb5d11": 1,
+    "typescript(strict-boolean-expressions) b0e6c5a1a9bdfe3b": 1,
+    "typescript(strict-boolean-expressions) d22d616000bc39a4": 1,
+    "typescript(strict-boolean-expressions) dc05ecf146b043fe": 1
+  },
+  "packages/core/src/controller/autocompleteSuggestion.ts": {
+    "typescript(consistent-return) 9a1e4dff2336c75d": 1,
+    "typescript(no-misused-spread) ae4e5811e30789f9": 1,
+    "typescript(no-unnecessary-condition) 4b889e8c27c44cb7": 1
+  },
+  "packages/core/src/controller/canonicalClipboard.ts": {
+    "typescript(no-unnecessary-condition) 177cedda6b9b19d3": 1,
+    "typescript(no-unnecessary-condition) 414d33f6e2fb6cd2": 1,
+    "typescript(no-unnecessary-condition) 8994558a35dac7f8": 2,
+    "typescript(no-unnecessary-condition) 9a758127ae74d3cf": 1,
+    "typescript(no-unnecessary-condition) 9b6dcdd60d3ae3f4": 1,
+    "typescript(no-unnecessary-condition) 9cb056ac408ab74b": 1
+  },
+  "packages/core/src/controller/canonicalClipboardResources.ts": {
+    "typescript(no-unnecessary-condition) 933ffa4c2bb3fdb2": 1,
+    "typescript(no-unsafe-assignment) 36a1163543279715": 1,
+    "typescript(no-unsafe-assignment) 446df622ff52c727": 1,
+    "typescript(no-unsafe-assignment) 5d64076602e9b36d": 1,
+    "typescript(no-unsafe-assignment) 6e257351ed9d86fb": 1,
+    "typescript(no-unsafe-assignment) b287216babb7b876": 1,
+    "typescript(no-unsafe-assignment) d97d12457811dbb5": 1
+  },
+  "packages/core/src/controller/canonicalCollaboration.ts": {
+    "typescript(no-unnecessary-condition) 1ff4774f39a6b291": 1
+  },
+  "packages/core/src/controller/canonicalComposition.ts": {
+    "typescript(no-unnecessary-condition) aaee9307357688e7": 2,
+    "typescript(no-unnecessary-condition) c11d565547ef0a9c": 1
+  },
+  "packages/core/src/controller/canonicalIndexedDbJournal.ts": {
+    "typescript(no-unsafe-assignment) 0446d65b6e563168": 1,
+    "typescript(prefer-promise-reject-errors) 1b98c41a68a200c8": 1,
+    "typescript(prefer-promise-reject-errors) 59c17f09c4a70f5e": 1,
+    "typescript(prefer-promise-reject-errors) 944b567adc06065c": 1,
+    "typescript(prefer-promise-reject-errors) d55ec0837bfd3690": 1
+  },
+  "packages/core/src/controller/canonicalInput.ts": {
+    "typescript(no-deprecated) 10aa707fd9c123b2": 1,
+    "typescript(no-deprecated) 29b34e42b0698d03": 1,
+    "typescript(no-deprecated) 91b4e7d6e656b50f": 1,
+    "typescript(no-unnecessary-condition) 2b42cd153e3b743e": 1,
+    "typescript(no-unnecessary-condition) 2c92bcff091bf54e": 1,
+    "typescript(no-unnecessary-condition) 3a8a591189d9f7e5": 1,
+    "typescript(no-unnecessary-condition) 81daf8e80ba1655d": 1
+  },
+  "packages/core/src/controller/canonicalRoomClient.ts": {
+    "typescript(unbound-method) 01e27cabf3469310": 1,
+    "typescript(unbound-method) aca8466ab90c8d25": 1
+  },
+  "packages/core/src/controller/canonicalRoomHost.ts": {
+    "typescript(consistent-return) 119bc47e9d74499f": 1,
+    "typescript(no-unnecessary-condition) 2b62c1822f1abc6c": 1,
+    "typescript(no-unnecessary-condition) 348491f6a239927d": 1,
+    "typescript(no-unnecessary-condition) 3ca2e94b15dd6fcc": 1,
+    "typescript(no-unnecessary-condition) 91f09bd488d1d5cb": 1,
+    "typescript(no-unsafe-assignment) 26be93c2acc35a6d": 1,
+    "typescript(no-unsafe-assignment) 717647104bcd82f6": 1,
+    "typescript(no-unsafe-assignment) 9142a316715d256e": 1,
+    "typescript(no-unsafe-assignment) 98a5eb0685dc7995": 1,
+    "typescript(no-unsafe-assignment) 9fe32cde53943000": 1,
+    "typescript(no-unsafe-assignment) ba1e14e7a25a1247": 1,
+    "typescript(no-unsafe-assignment) c8b05213d7825af0": 1,
+    "typescript(no-unsafe-assignment) dce87f3acc305019": 1,
+    "typescript(unbound-method) d625e519776dbaa1": 1
+  },
+  "packages/core/src/controller/canonicalSocketTransport.ts": {
+    "typescript(unbound-method) 5624e474e1119d7e": 1,
+    "typescript(unbound-method) 5a1a6615e8c43d18": 1,
+    "typescript(unbound-method) 80d5823b4c8ab6f6": 1,
+    "typescript(unbound-method) b92a7c8a564f775f": 1,
+    "typescript(unbound-method) c63d603f2759ed3e": 1
+  },
+  "packages/core/src/controller/canonicalStructure.ts": {
+    "typescript(no-unnecessary-condition) 2074a6cf0a1e0e85": 1,
+    "typescript(no-unnecessary-condition) 2557aa34629e9b65": 1,
+    "typescript(no-unnecessary-condition) 2c7b0b590bd4e1cd": 1,
+    "typescript(no-unnecessary-condition) 5b98bc577ecaef12": 2,
+    "typescript(no-unnecessary-condition) 6aa0f46525f6bdbb": 1,
+    "typescript(no-unnecessary-condition) 6bb4a2b49f819395": 1,
+    "typescript(no-unnecessary-condition) 6bf408f7acadc6a2": 1,
+    "typescript(no-unnecessary-condition) 71f60f098c3f07aa": 1,
+    "typescript(no-unnecessary-condition) 984d2a7f4e4d3a99": 1,
+    "typescript(no-unnecessary-condition) bfe6a5873f718b26": 1,
+    "typescript(no-unnecessary-condition) c901939d1e277d6e": 1,
+    "typescript(no-unnecessary-condition) ed4e6257a7d88328": 1,
+    "typescript(no-unsafe-return) 1786a841a587dc0b": 1
+  },
+  "packages/core/src/controller/canonicalTabRoom.ts": {
+    "typescript(no-unnecessary-condition) 4e50b130965739fc": 1,
+    "typescript(unbound-method) 5624e474e1119d7e": 1,
+    "typescript(unbound-method) 5a1a6615e8c43d18": 1,
+    "typescript(unbound-method) 80d5823b4c8ab6f6": 1,
+    "typescript(unbound-method) b92a7c8a564f775f": 1,
+    "typescript(unbound-method) c63d603f2759ed3e": 1
+  },
+  "packages/core/src/controller/committedLinePaint.ts": {
+    "typescript(consistent-return) 5227688410824987": 1,
+    "typescript(strict-boolean-expressions) 5846701b8a9933a8": 1
+  },
+  "packages/core/src/controller/contentControlWidgetController.ts": {
+    "typescript(no-unsafe-call) 530947426561180a": 1
+  },
+  "packages/core/src/controller/fontReadiness.ts": {
+    "typescript(strict-boolean-expressions) a71116b4a7046c15": 1
+  },
+  "packages/core/src/controller/headerFooterEditorManager.ts": {
+    "typescript(no-unnecessary-condition) 445f775880e0536a": 1,
+    "typescript(no-unnecessary-condition) e91434d53ffc9f93": 1
+  },
+  "packages/core/src/controller/hiddenEditorManager.ts": {
+    "typescript(consistent-return) c6622a89420412c1": 1,
+    "typescript(no-unnecessary-condition) 4d368bde0f8871ef": 1,
+    "typescript(no-unnecessary-condition) 702e63451689e19d": 2,
+    "typescript(no-unnecessary-condition) 794495b78dafb9fc": 1,
+    "typescript(no-unnecessary-condition) 98e2a3eb38fc4b19": 1,
+    "typescript(no-unnecessary-condition) e88350144b2fc61f": 1,
+    "typescript(no-unsafe-argument) f7039abb0fdeb13d": 2
+  },
+  "packages/core/src/controller/legacyTextAddress.ts": {
+    "typescript(no-unnecessary-condition) ea917507a4c3ac78": 1
+  },
+  "packages/core/src/controller/noteEditorManager.ts": {
+    "typescript(no-unnecessary-condition) 445f775880e0536a": 1,
+    "typescript(no-unnecessary-condition) e91434d53ffc9f93": 1
+  },
+  "packages/core/src/controller/readOnlySelection.ts": {
+    "typescript(no-unsafe-argument) 982ddbee9ce59f1c": 1
+  },
+  "packages/core/src/display-list/build/buildContext.ts": {
+    "typescript(no-unnecessary-type-assertion) a14cfdde58d06a68": 1
+  },
+  "packages/core/src/display-list/build/fontTable.ts": {
+    "typescript(no-unnecessary-condition) 244503a7a48e2b94": 1,
+    "typescript(no-unnecessary-condition) abdf16af766787fd": 1
+  },
+  "packages/core/src/display-list/build/imagePrimitives.ts": {
+    "typescript(no-confusing-void-expression) 00a06a11a1a6f60d": 1,
+    "typescript(no-confusing-void-expression) 0ab1fb7e83ba2173": 1,
+    "typescript(no-confusing-void-expression) 3ef0be2783d88850": 1,
+    "typescript(no-confusing-void-expression) 503ded398ba4dd31": 1,
+    "typescript(no-confusing-void-expression) 5a22e3ac64a4d904": 1,
+    "typescript(no-confusing-void-expression) 79cc686c4c8b8db6": 1,
+    "typescript(no-confusing-void-expression) 7df20b4a9f776d5b": 1,
+    "typescript(no-confusing-void-expression) 9809230c181a40ea": 1,
+    "typescript(no-confusing-void-expression) bec730fe87ea79a3": 1
+  },
+  "packages/core/src/display-list/build/paragraphPrimitives.ts": {
+    "typescript(consistent-return) 8e612d7f2f341be4": 1,
+    "typescript(no-misused-spread) 404feebb89c4865c": 1,
+    "typescript(no-unnecessary-condition) 39648bb66bfcb5f2": 1,
+    "typescript(prefer-nullish-coalescing) b3c770263e5066ee": 1,
+    "typescript(prefer-nullish-coalescing) e55b615b2f88cf92": 1,
+    "typescript(strict-boolean-expressions) efdc0123c1b3ea43": 1,
+    "typescript(strict-boolean-expressions) fbc9b488321c56aa": 1
+  },
+  "packages/core/src/display-list/build/tablePrimitives.ts": {
+    "typescript(strict-boolean-expressions) 5959c28f7df3930a": 1
+  },
+  "packages/core/src/display-list/build/vectorPicture.ts": {
+    "typescript(no-misused-spread) 01fbccb3ca42d0b7": 1,
+    "typescript(no-unsafe-return) 3aa106654e1297e8": 1
+  },
+  "packages/core/src/display-list/build/visualOrder.ts": {
+    "typescript(consistent-return) 4a33e835acdeb04c": 1,
+    "typescript(no-misused-spread) 75717eb58d44aed6": 1
+  },
+  "packages/core/src/display-list/dom/renderDisplayListToDom.ts": {
+    "typescript(consistent-return) a893be2a0589641b": 1,
+    "typescript(consistent-return) cee988121dc00553": 1,
+    "typescript(no-misused-spread) 16fc5951df98b927": 1,
+    "typescript(no-misused-spread) e6123fbff33a6e2a": 1
+  },
+  "packages/core/src/display-list/primitives.ts": {
+    "typescript(consistent-return) f40db597bb59b503": 1
+  },
+  "packages/core/src/document-operations.ts": {
+    "typescript(consistent-return) 2d3bf7723706a841": 1,
+    "typescript(consistent-return) 9a1e4dff2336c75d": 1,
+    "typescript(no-unnecessary-condition) 0d22ffbb94c81816": 1,
+    "typescript(no-unnecessary-condition) 75045477116dae22": 1,
+    "typescript(no-unnecessary-condition) 9f62a40a7a9187e1": 1
+  },
+  "packages/core/src/docx/bookmarkIds.ts": {
+    "typescript(no-unsafe-argument) d81ed29e5b2418e5": 1,
+    "typescript(no-unsafe-member-access) 2d63035256471856": 1,
+    "typescript(no-unsafe-member-access) d81ed29e5b2418e5": 1
+  },
+  "packages/core/src/docx/boundControlValues.ts": {
+    "typescript(consistent-return) 090241cb1714914b": 1,
+    "typescript(consistent-return) a6e93fcb660aaa83": 1,
+    "typescript(consistent-return) fc4c1868f34cfb51": 1,
+    "typescript(strict-boolean-expressions) 8346125735b848a1": 1,
+    "typescript(strict-boolean-expressions) e03dbb8f06ba7124": 1
+  },
+  "packages/core/src/docx/builtInStyles.ts": {
+    "typescript(no-duplicate-type-constituents) 041ea8f5badae8a8": 1,
+    "typescript(no-unnecessary-condition) 2279d9bdb2104d90": 1
+  },
+  "packages/core/src/docx/canonicalSessionInput.ts": {
+    "typescript(no-unnecessary-type-arguments) 43af5861c4035e2b": 1,
+    "typescript(no-unnecessary-type-arguments) b761d4745bcf2dbb": 1
+  },
+  "packages/core/src/docx/chartPreview.ts": {
+    "typescript(strict-boolean-expressions) e3ddb5c378553fc2": 1,
+    "typescript(strict-boolean-expressions) fe4709fbca87691e": 2
+  },
+  "packages/core/src/docx/commentAnchorIndex.ts": {
+    "typescript(consistent-return) 14a33fb5249c9805": 1,
+    "typescript(consistent-return) 7c553ed2eedd6523": 1,
+    "typescript(consistent-return) 97ea253dcc4685e7": 1,
+    "typescript(consistent-return) a4055f438b8da986": 1,
+    "typescript(consistent-return) f387068dbb2857e2": 1,
+    "typescript(no-unnecessary-condition) 196a1dc9464137b6": 1
+  },
+  "packages/core/src/docx/commentParser.ts": {
+    "typescript(no-unnecessary-type-conversion) 0c1c807ff5bcb7f9": 1,
+    "typescript(no-unnecessary-type-conversion) 263d4b0855454a91": 1,
+    "typescript(no-unnecessary-type-conversion) 7b0cf027d5256844": 1,
+    "typescript(no-unnecessary-type-conversion) bfb13563859eabbc": 1,
+    "typescript(strict-boolean-expressions) 066f32bcf5d538a7": 1
+  },
+  "packages/core/src/docx/commentReplyMarkers.ts": {
+    "typescript(no-unnecessary-condition) 01dd6895a97d837c": 1,
+    "typescript(no-unnecessary-condition) 1c10cc89339ca12d": 1,
+    "typescript(no-unnecessary-condition) 351bb48a4b7d1adc": 1,
+    "typescript(no-unnecessary-condition) 383cf6e611dea78f": 1,
+    "typescript(no-unnecessary-condition) 3934dca7e220eb91": 1,
+    "typescript(no-unnecessary-condition) 5e60174174bbadeb": 1,
+    "typescript(no-unnecessary-condition) 5f4e765357c236f9": 1,
+    "typescript(no-unnecessary-condition) 8b2f03acdf120d8e": 1,
+    "typescript(no-unnecessary-condition) 970e372f8076cc2d": 1,
+    "typescript(no-unnecessary-condition) 9c44386784017ec7": 1,
+    "typescript(no-unnecessary-condition) 9eac366e19ce7f9b": 1,
+    "typescript(no-unnecessary-condition) b107d7c977e02f42": 1
+  },
+  "packages/core/src/docx/copiedPackageParts.ts": {
+    "typescript(consistent-return) 1095003dd550d42d": 1,
+    "typescript(no-unnecessary-condition) 7f551393dc6383dd": 1
+  },
+  "packages/core/src/docx/drawingIdNormalization.ts": {
+    "typescript(no-unnecessary-condition) 98196c2868bcba8e": 1
+  },
+  "packages/core/src/docx/drawingRelationships.ts": {
+    "typescript(no-unnecessary-condition) 12a4b5bce8b39e27": 1
+  },
+  "packages/core/src/docx/drawingUtils.ts": {
+    "typescript(strict-boolean-expressions) 95752f98fae90460": 1
+  },
+  "packages/core/src/docx/encryption/agileDecryption.ts": {
+    "typescript(no-unnecessary-condition) 475ab313f0b9a338": 1,
+    "typescript(no-unnecessary-condition) 8aeb96ff4b14a884": 1,
+    "typescript(strict-boolean-expressions) 8aeb96ff4b14a884": 1,
+    "typescript(strict-boolean-expressions) 98995efcde1ef430": 1
+  },
+  "packages/core/src/docx/encryption/compoundFile.ts": {
+    "typescript(no-unnecessary-condition) d139591797ffa4f7": 1,
+    "typescript(strict-boolean-expressions) d139591797ffa4f7": 1
+  },
+  "packages/core/src/docx/fieldParser.ts": {
+    "typescript(no-misused-spread) 39095073c74dbe9a": 1,
+    "typescript(no-misused-spread) 5881b06c17bdfe5f": 1
+  },
+  "packages/core/src/docx/fieldWrapperCaptures.ts": {
+    "typescript(no-unnecessary-condition) 95a84f0ff03fb1a8": 1,
+    "typescript(no-unnecessary-condition) 96c7787999de2f2d": 1,
+    "typescript(no-unnecessary-condition) d04567b0c2b55583": 1
+  },
+  "packages/core/src/docx/foldedListNumberFields.ts": {
+    "typescript(no-unnecessary-condition) 95a84f0ff03fb1a8": 1
+  },
+  "packages/core/src/docx/fontTableParser.ts": {
+    "typescript(no-unnecessary-condition) 2c6d833178ecaa90": 1,
+    "typescript(no-unnecessary-condition) 9b751cfde1ca53d8": 1
+  },
+  "packages/core/src/docx/headerFooterVerbatim.ts": {
+    "typescript(no-unsafe-argument) 9cc6779c6302d035": 1
+  },
+  "packages/core/src/docx/hyperlinkParser.ts": {
+    "typescript(consistent-return) eedb68f51faeefb0": 1
+  },
+  "packages/core/src/docx/listModelNormalization.ts": {
+    "typescript(no-unnecessary-condition) 07d2abd4fe94939e": 1,
+    "typescript(no-unnecessary-condition) 3139ef51bff24ad6": 1,
+    "typescript(no-unnecessary-condition) a13d85cfb53dfb33": 1,
+    "typescript(no-unnecessary-condition) ecda6b20b16f6bab": 1
+  },
+  "packages/core/src/docx/mathToMathml.ts": {
+    "typescript(no-misused-spread) 38d81417b7cce8b0": 1,
+    "typescript(no-unnecessary-condition) 8b82c753f5d6a8bf": 2,
+    "typescript(switch-exhaustiveness-check) 79adc83c3dc604ca": 1
+  },
+  "packages/core/src/docx/metafileSvg.ts": {
+    "typescript(strict-boolean-expressions) 9d48a2024ab024ce": 1
+  },
+  "packages/core/src/docx/numberingParser.ts": {
+    "typescript(strict-boolean-expressions) c61244e18b4adcb9": 1
+  },
+  "packages/core/src/docx/ooxmlCounterFormatter.ts": {
+    "typescript(no-misused-spread) 34820664de5334dd": 1,
+    "typescript(no-misused-spread) a499c73c9e82acc9": 1,
+    "typescript(no-misused-spread) aecf4f5271311f2f": 1
+  },
+  "packages/core/src/docx/ooxmlCounterScripts.ts": {
+    "typescript(no-misused-spread) 2e843a82ec510b6d": 1,
+    "typescript(no-misused-spread) 6fc1480b842b7f85": 1,
+    "typescript(no-misused-spread) c7d008d9535fc35a": 1
+  },
+  "packages/core/src/docx/packageParts.ts": {
+    "typescript(no-unnecessary-condition) 723bbb5a1cec95b1": 1,
+    "typescript(no-unnecessary-condition) 909e965cb3577b74": 1
+  },
+  "packages/core/src/docx/paragraphParser.ts": {
+    "typescript(no-unnecessary-condition) 921f52e4226c8796": 1,
+    "typescript(no-unnecessary-type-assertion) 150da12c93a651e6": 1,
+    "typescript(prefer-nullish-coalescing) 7d1aa1c08639cab0": 1
+  },
+  "packages/core/src/docx/paragraphPropertySource.ts": {
+    "typescript(no-unsafe-assignment) 0602253c6a8b464e": 1,
+    "typescript(no-unsafe-assignment) 51094ab4252c0bb3": 1,
+    "typescript(no-unsafe-assignment) 5170373ca84f27c0": 1,
+    "typescript(no-unsafe-assignment) 54f07dc0fe8ffc91": 1,
+    "typescript(no-unsafe-assignment) 567b5a3f8de21643": 1,
+    "typescript(no-unsafe-assignment) 716f4eaddebf4cff": 1,
+    "typescript(no-unsafe-assignment) a318c1d7782eda84": 1,
+    "typescript(no-unsafe-assignment) b4863b3d6f9087f5": 1,
+    "typescript(no-unsafe-assignment) d8212d1fc7e92cca": 1,
+    "typescript(no-unsafe-assignment) e83c895fa98acae6": 2,
+    "typescript(no-unsafe-return) b4863b3d6f9087f5": 1
+  },
+  "packages/core/src/docx/paragraphTextBoxEnrichment.ts": {
+    "typescript(no-unnecessary-condition) a23fa924fa48428a": 1
+  },
+  "packages/core/src/docx/paragraphTraversal.ts": {
+    "typescript(no-unnecessary-condition) 3c3a486b5032a8f2": 1,
+    "typescript(no-unnecessary-condition) d40761e9bc6c930a": 1
+  },
+  "packages/core/src/docx/parser.ts": {
+    "typescript(no-unsafe-argument) 6f6ef8ddfefc1830": 1,
+    "typescript(no-unsafe-argument) a50118c23cbe0c9e": 2,
+    "typescript(no-unsafe-argument) e2ea124b24022c04": 1,
+    "typescript(no-unsafe-assignment) 9578637063a4c43a": 1,
+    "typescript(no-unsafe-assignment) ab318a8a7f07b6c4": 3,
+    "typescript(no-unsafe-assignment) b78694d306e026b0": 1,
+    "typescript(no-unsafe-member-access) 237c6bb3fcae528d": 2,
+    "typescript(no-unsafe-member-access) 31582915ec4cc140": 2,
+    "typescript(no-unsafe-member-access) 60142ac05f028efc": 2,
+    "typescript(no-unsafe-member-access) 6d0d51a9d54ce258": 1,
+    "typescript(no-unsafe-member-access) 6f6ef8ddfefc1830": 1,
+    "typescript(no-unsafe-member-access) 9578637063a4c43a": 1,
+    "typescript(no-unsafe-member-access) 9e4d5c20b1dced9f": 1,
+    "typescript(no-unsafe-member-access) a50118c23cbe0c9e": 2,
+    "typescript(no-unsafe-member-access) d822a20d0520fdd0": 1,
+    "typescript(no-unsafe-member-access) e2ea124b24022c04": 1,
+    "typescript(strict-boolean-expressions) 237c6bb3fcae528d": 1,
+    "typescript(strict-boolean-expressions) 31582915ec4cc140": 1,
+    "typescript(strict-boolean-expressions) 60142ac05f028efc": 2
+  },
+  "packages/core/src/docx/replyToComment.ts": {
+    "typescript(no-unnecessary-condition) 23a919fb25dbd376": 1
+  },
+  "packages/core/src/docx/reviewResolutionProvenance.ts": {
+    "typescript(no-unnecessary-condition) 066b028d012bc5f9": 1,
+    "typescript(no-unnecessary-condition) 0a5668c226df1d36": 1,
+    "typescript(no-unsafe-assignment) 8f65945794b912f6": 1,
+    "typescript(prefer-nullish-coalescing) c6a727ae60960a95": 1
+  },
+  "packages/core/src/docx/rezip.ts": {
+    "typescript(no-unnecessary-condition) c89e0c8d8d932bae": 1,
+    "typescript(no-unnecessary-template-expression) 5c2153be55c0df3b": 1,
+    "typescript(strict-boolean-expressions) ac1eee7b8c4c94cc": 2
+  },
+  "packages/core/src/docx/runParser.ts": {
+    "typescript(strict-boolean-expressions) 7140314a6e340796": 1
+  },
+  "packages/core/src/docx/runPropertyPresence.ts": {
+    "typescript(strict-boolean-expressions) 805567a5ebedfac4": 1
+  },
+  "packages/core/src/docx/sdtProperties.ts": {
+    "typescript(no-duplicate-type-constituents) 2af0c77be295ef5b": 1
+  },
+  "packages/core/src/docx/sectionParser.ts": {
+    "typescript(prefer-nullish-coalescing) 4c2fdfcd93ddbf61": 1,
+    "typescript(prefer-nullish-coalescing) 50003e78c62450ac": 1,
+    "typescript(prefer-nullish-coalescing) ad1cf69764d62e17": 1,
+    "typescript(prefer-nullish-coalescing) b1e358029480cde6": 1
+  },
+  "packages/core/src/docx/selectiveXmlPatch.ts": {
+    "typescript(no-unnecessary-condition) 7a2a4ad55892e8e4": 1,
+    "typescript(strict-boolean-expressions) 2e28840ce8a01b76": 1
+  },
+  "packages/core/src/docx/serializer/borderSerializer.ts": {
+    "typescript(strict-boolean-expressions) 4fb4114ae7ae6451": 1
+  },
+  "packages/core/src/docx/serializer/commentSerializer.ts": {
+    "typescript(no-unnecessary-condition) 351bb48a4b7d1adc": 1,
+    "typescript(no-unnecessary-condition) 553c6b45bc4a9e79": 1,
+    "typescript(no-unnecessary-condition) 92ee9901570d1c63": 2,
+    "typescript(no-unnecessary-condition) cd7b0da27f583ae4": 1,
+    "typescript(no-unnecessary-condition) e0d94ed218a81271": 1
+  },
+  "packages/core/src/docx/serializer/fontTableSerializer.ts": {
+    "typescript(no-unnecessary-condition) a6eae57c73a2a826": 1
+  },
+  "packages/core/src/docx/serializer/groupTextBoxWriteBack.ts": {
+    "typescript(no-unnecessary-type-assertion) ed04d685da6bde93": 1,
+    "typescript(no-unnecessary-type-assertion) fb03fb589085914c": 1
+  },
+  "packages/core/src/docx/serializer/runSerializer.ts": {
+    "typescript(consistent-return) 87b958944538f54a": 1,
+    "typescript(strict-boolean-expressions) 03211166e467df3b": 1,
+    "typescript(strict-boolean-expressions) 0b1fd1c5873f4302": 1,
+    "typescript(strict-boolean-expressions) 8a70de0ecd609a99": 1,
+    "typescript(strict-boolean-expressions) b0b84935d4abd9cc": 1,
+    "typescript(strict-boolean-expressions) d076151b0cfa6ddc": 1,
+    "typescript(strict-boolean-expressions) e1a161692bb8c9ad": 1
+  },
+  "packages/core/src/docx/serializer/sdtPropertiesSerializer.ts": {
+    "typescript(no-unnecessary-condition) 72dfecfb5857d3aa": 1
+  },
+  "packages/core/src/docx/serializer/sectionPropertiesSerializer.ts": {
+    "typescript(strict-boolean-expressions) 50e59b9acef34c04": 1
+  },
+  "packages/core/src/docx/serializer/tableSerializer.ts": {
+    "typescript(strict-boolean-expressions) 089b179792751f73": 1,
+    "typescript(strict-boolean-expressions) 6854dd03de5d7759": 1,
+    "typescript(strict-boolean-expressions) 890789e29c0765bd": 1,
+    "typescript(strict-boolean-expressions) 91bb36f14576f6e8": 1,
+    "typescript(strict-boolean-expressions) ad53cfad89746fbc": 1
+  },
+  "packages/core/src/docx/serializer/textFormattingSerializer.ts": {
+    "typescript(strict-boolean-expressions) 4fb4114ae7ae6451": 4
+  },
+  "packages/core/src/docx/server/applyDocxXmlPatchProposal.ts": {
+    "typescript(no-unnecessary-condition) fee00c044acbad0e": 1
+  },
+  "packages/core/src/docx/server/boundedArchive.ts": {
+    "typescript(consistent-return) b4d17960b2f4019f": 1
+  },
+  "packages/core/src/docx/server/changeListFormat.ts": {
+    "typescript(no-unnecessary-condition) bd16ba6bb0db28ba": 1
+  },
+  "packages/core/src/docx/server/createBilingualDocument.ts": {
+    "typescript(no-unnecessary-condition) 717eba6a2ebfc486": 1,
+    "typescript(strict-boolean-expressions) e5fa62058ef9c3ac": 1
+  },
+  "packages/core/src/docx/server/evaluateDocxXmlPatchProposal.ts": {
+    "typescript(no-unsafe-assignment) 805c82d5b6b207c6": 1
+  },
+  "packages/core/src/docx/server/inspectDocxPackage.ts": {
+    "typescript(no-unnecessary-condition) a6959e92df12e814": 1
+  },
+  "packages/core/src/docx/server/templatePlan/apply.ts": {
+    "typescript(no-unnecessary-condition) 306e6844cc8bb4a5": 1,
+    "typescript(no-unnecessary-condition) 97234125ead001a2": 2,
+    "typescript(no-unsafe-argument) b5a0663569e695da": 1
+  },
+  "packages/core/src/docx/server/templatePlan/emit.ts": {
+    "typescript(no-unnecessary-condition) dd80af471b4341d0": 1
+  },
+  "packages/core/src/docx/server/templatePlan/tableStyle.ts": {
+    "typescript(no-unnecessary-condition) 30f1ebc701b628b1": 1
+  },
+  "packages/core/src/docx/server/templatePlan/verify.ts": {
+    "typescript(no-unnecessary-condition) ad64587271e2bfe0": 1
+  },
+  "packages/core/src/docx/settingsParser.ts": {
+    "typescript(no-unnecessary-type-assertion) 741e0665651fb497": 1
+  },
+  "packages/core/src/docx/shapeParser.ts": {
+    "typescript(no-unnecessary-condition) d937d1a30c76c573": 1,
+    "typescript(strict-boolean-expressions) d937d1a30c76c573": 1
+  },
+  "packages/core/src/docx/storyBlockReplay.ts": {
+    "typescript(no-unnecessary-condition) 3916f754459a6c28": 1
+  },
+  "packages/core/src/docx/styleParser.ts": {
+    "typescript(strict-boolean-expressions) d087c1e538d4ac53": 2
+  },
+  "packages/core/src/docx/tableParser.ts": {
+    "typescript(prefer-string-starts-ends-with) 1f0621c425701faf": 1,
+    "typescript(strict-boolean-expressions) 8a783d0d3b6145c8": 1,
+    "typescript(strict-boolean-expressions) adc852085d7b72fc": 1
+  },
+  "packages/core/src/docx/tableRowPropertyPresence.ts": {
+    "typescript(strict-boolean-expressions) 96af2fb8239a6fbd": 1
+  },
+  "packages/core/src/docx/textBoxParser.ts": {
+    "typescript(no-unnecessary-condition) d937d1a30c76c573": 1,
+    "typescript(strict-boolean-expressions) 211fe10ce6c7112e": 1,
+    "typescript(strict-boolean-expressions) d937d1a30c76c573": 1
+  },
+  "packages/core/src/docx/trackedMoveRangeNormalization.ts": {
+    "typescript(no-unnecessary-condition) 3ec8664d110843a1": 1
+  },
+  "packages/core/src/docx/unzip.ts": {
+    "typescript(consistent-return) 23f068a75b935821": 1
+  },
+  "packages/core/src/docx/vmlPreview.ts": {
+    "typescript(no-unsafe-assignment) e23bc3f032a3596f": 1
+  },
+  "packages/core/src/docx/xmlParser.ts": {
+    "typescript(prefer-nullish-coalescing) 25712907b59d2e26": 1
+  },
+  "packages/core/src/fields/paintedFieldText.ts": {
+    "typescript(consistent-return) 0f95814560b27c77": 1
+  },
+  "packages/core/src/fields/resolveFieldValues.ts": {
+    "typescript(consistent-return) 89be5779d430e674": 1
+  },
+  "packages/core/src/fonts/documentFontFacts.ts": {
+    "typescript(strict-boolean-expressions) 1df30ad41f8dd712": 1
+  },
+  "packages/core/src/fonts/headlessMeasure.ts": {
+    "typescript(no-misused-spread) 50ab8f945880c6c8": 1,
+    "typescript(no-misused-spread) d9638a458081f7b9": 1,
+    "typescript(no-misused-spread) f653b14386750969": 1
+  },
+  "packages/core/src/headless-layout.ts": {
+    "typescript(no-unnecessary-condition) b3b55323afa60d69": 1
+  },
+  "packages/core/src/i18n/loadMessages.ts": {
+    "typescript(use-unknown-in-catch-callback-variable) c01fd2788e5aa15c": 1
+  },
+  "packages/core/src/internal/compare/inline-presentation.ts": {
+    "typescript(no-duplicate-type-constituents) ac4b996022228b7d": 3,
+    "typescript(no-redundant-type-constituents) 4f35e62560b148ca": 1,
+    "typescript(no-redundant-type-constituents) 9b929079a8666585": 1,
+    "typescript(no-redundant-type-constituents) ac4b996022228b7d": 1,
+    "typescript(no-redundant-type-constituents) f5116fbe7db9dd1f": 1
+  },
+  "packages/core/src/internal/prosemirrorAttrBoundary.ts": {
+    "typescript(consistent-return) afa68dc1f730976e": 1
+  },
+  "packages/core/src/layout-bridge/convert/endnoteLayout.ts": {
+    "typescript(strict-boolean-expressions) 0f02684a8ef6aa76": 1
+  },
+  "packages/core/src/layout-bridge/convert/flowBlockPostprocessing.ts": {
+    "typescript(no-unnecessary-type-assertion) 9d2e00e0040b164c": 1,
+    "typescript(no-unnecessary-type-assertion) da65bf0bee5c8d6a": 1,
+    "typescript(no-unnecessary-type-assertion) f6584a93fc3a7878": 1
+  },
+  "packages/core/src/layout-bridge/convert/footnoteLayout.ts": {
+    "typescript(no-unnecessary-condition) 262864af8eac9684": 1,
+    "typescript(no-unnecessary-condition) a109fc8938f7a421": 1,
+    "typescript(no-unnecessary-condition) a13d85cfb53dfb33": 1,
+    "typescript(no-unnecessary-condition) b0c0841dece893f9": 1,
+    "typescript(no-unnecessary-condition) f26bf8440bdfaa78": 1,
+    "typescript(prefer-nullish-coalescing) 3102ed45061148e0": 1,
+    "typescript(strict-boolean-expressions) 3102ed45061148e0": 1,
+    "typescript(strict-boolean-expressions) 5505a493ecf0c19b": 1
+  },
+  "packages/core/src/layout-bridge/convert/imageConversion.ts": {
+    "typescript(strict-boolean-expressions) 1e736f2874dc7538": 1
+  },
+  "packages/core/src/layout-bridge/convert/listMarkers.ts": {
+    "typescript(no-unnecessary-condition) 10e065199349ce3b": 1,
+    "typescript(no-unnecessary-condition) 729a779fa30a8f61": 1,
+    "typescript(no-unnecessary-condition) c59e23089cd11886": 1
+  },
+  "packages/core/src/layout-bridge/convert/paragraphAttrs.ts": {
+    "typescript(no-unnecessary-condition) 0b6128f747cf94ac": 1,
+    "typescript(no-unnecessary-condition) 20446d8af8e7884a": 1,
+    "typescript(no-unnecessary-condition) 2694cf2c8ce20a85": 1,
+    "typescript(no-unnecessary-condition) 383e24dbee443983": 1,
+    "typescript(no-unnecessary-condition) 9bf3c9a81e39fea6": 1,
+    "typescript(no-unnecessary-condition) bed184a2ce4c8760": 1,
+    "typescript(no-unnecessary-condition) f102c39f034a7e8e": 1,
+    "typescript(no-unnecessary-type-assertion) 895bbcb9a6f4e794": 1
+  },
+  "packages/core/src/layout-bridge/convert/paragraphConversion.ts": {
+    "typescript(no-unnecessary-condition) 717017b68769050a": 1,
+    "typescript(no-unnecessary-condition) cf7e587ab16245a6": 1,
+    "typescript(no-unnecessary-condition) df6e625fe7643ccb": 1,
+    "typescript(strict-boolean-expressions) df6e625fe7643ccb": 1
+  },
+  "packages/core/src/layout-bridge/convert/paragraphRuns.ts": {
+    "typescript(no-unnecessary-condition) 39ee2e95aaad6f1d": 1,
+    "typescript(no-unnecessary-condition) 6ce5f4415e3111ff": 1,
+    "typescript(strict-boolean-expressions) 24d788fc2f85bd28": 1
+  },
+  "packages/core/src/layout-bridge/convert/runMarkFormatting.ts": {
+    "typescript(prefer-nullish-coalescing) dca2a6d181136476": 1
+  },
+  "packages/core/src/layout-bridge/convert/tableConversion.ts": {
+    "typescript(no-unnecessary-condition) ecfcc3379d342d36": 1,
+    "typescript(no-unnecessary-type-assertion) 68636ac569933683": 1,
+    "typescript(strict-boolean-expressions) 3d06a1b05ea750e9": 1,
+    "typescript(strict-boolean-expressions) c06c90fb943080ab": 1,
+    "typescript(strict-boolean-expressions) faf4587cbb9390d4": 1
+  },
+  "packages/core/src/layout-bridge/convert/textFormattingConversion.ts": {
+    "typescript(strict-boolean-expressions) 4e94c098650aeb10": 1
+  },
+  "packages/core/src/layout-bridge/convert/toFlowBlocks.ts": {
+    "typescript(no-unnecessary-condition) 19167342433169fc": 1,
+    "typescript(no-unnecessary-condition) 69b987b301cdcd67": 1,
+    "typescript(no-unnecessary-condition) 77b408a8f3886728": 1,
+    "typescript(no-unnecessary-condition) bc385483b70464d6": 1,
+    "typescript(no-unnecessary-condition) f57683274372c88b": 1,
+    "typescript(strict-boolean-expressions) a25925927415b1de": 2,
+    "typescript(strict-boolean-expressions) f57683274372c88b": 1
+  },
+  "packages/core/src/layout-bridge/dom/clickToPositionDom.ts": {
+    "typescript(no-deprecated) 06da2fba4242847a": 1,
+    "typescript(no-deprecated) 38d5f45e9128ad47": 1,
+    "typescript(prefer-nullish-coalescing) 361ab406789435cc": 1,
+    "typescript(prefer-nullish-coalescing) 6d40d9b0944da1c0": 1,
+    "typescript(prefer-nullish-coalescing) 78e06cb471c6b4a0": 1,
+    "typescript(prefer-nullish-coalescing) e2f8f48c09385baa": 1,
+    "typescript(strict-boolean-expressions) 361ab406789435cc": 1,
+    "typescript(strict-boolean-expressions) 6d40d9b0944da1c0": 1,
+    "typescript(strict-boolean-expressions) 78e06cb471c6b4a0": 1
+  },
+  "packages/core/src/layout-bridge/dom/findHfPmSpans.ts": {
+    "typescript(no-unnecessary-type-assertion) 6985d83586fb1bea": 2
+  },
+  "packages/core/src/layout-bridge/engine/clickToPosition.ts": {
+    "typescript(no-unnecessary-condition) 7eaea8e47b9639c9": 2,
+    "typescript(no-unnecessary-condition) b4ecea8f418215ec": 1,
+    "typescript(no-unnecessary-condition) d455ebb5477909d2": 2,
+    "typescript(no-unnecessary-type-assertion) 07acb03a8dbe9de7": 1,
+    "typescript(no-unnecessary-type-assertion) 0f7ca10cec5c4eaa": 1,
+    "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 1
+  },
+  "packages/core/src/layout-bridge/engine/hitTest.ts": {
+    "typescript(no-unnecessary-type-assertion) 33ed6aa2d9a7d541": 1,
+    "typescript(no-unnecessary-type-assertion) 7c91476945b71076": 1,
+    "typescript(no-unnecessary-type-assertion) 98f44fb06794cdf7": 1
+  },
+  "packages/core/src/layout-bridge/engine/selectionRects.ts": {
+    "typescript(no-unnecessary-condition) 246a552bd00f8b36": 1,
+    "typescript(no-unnecessary-condition) 4df5092ef9b6c491": 8,
+    "typescript(no-unnecessary-type-assertion) 07acb03a8dbe9de7": 2,
+    "typescript(no-unnecessary-type-assertion) 0f7ca10cec5c4eaa": 2,
+    "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 2
+  },
+  "packages/core/src/layout-bridge/headerFooterLayout.ts": {
+    "typescript(no-unnecessary-condition) 76b7acdf0c81784c": 1,
+    "typescript(strict-boolean-expressions) 76b7acdf0c81784c": 1
+  },
+  "packages/core/src/layout-bridge/tableInsertHover.ts": {
+    "typescript(prefer-nullish-coalescing) 3c694c4cf7581d83": 1,
+    "typescript(strict-boolean-expressions) 3c694c4cf7581d83": 1
+  },
+  "packages/core/src/layout-engine/footnoteColumnReflow.ts": {
+    "typescript(no-unnecessary-condition) 4cd4916b9c03c55b": 1,
+    "typescript(strict-boolean-expressions) 9f31e72a98994fc2": 1
+  },
+  "packages/core/src/layout-engine/index.ts": {
+    "typescript(no-unnecessary-type-assertion) ac28deadabb2ccb9": 1,
+    "typescript(no-unnecessary-type-assertion) c49bce6e16586456": 1
+  },
+  "packages/core/src/layout-engine/measure/advanceComposition.ts": {
+    "typescript(no-misused-spread) 13167bc3568f4568": 1,
+    "typescript(no-misused-spread) 9a5d490d1f04aea4": 1,
+    "typescript(strict-boolean-expressions) 36e2c1cf0f66549e": 1
+  },
+  "packages/core/src/layout-engine/measure/crossRunWords.ts": {
+    "typescript(no-unnecessary-condition) 0cc076d5beafcc37": 1,
+    "typescript(no-unnecessary-condition) faa0111306646420": 1
+  },
+  "packages/core/src/layout-engine/measure/floatingZones.ts": {
+    "typescript(strict-boolean-expressions) 2d4ec466ebf7e06d": 1,
+    "typescript(strict-boolean-expressions) c4309a57ade91c60": 1
+  },
+  "packages/core/src/layout-engine/measure/lineBreakProvider.ts": {
+    "typescript(no-misused-spread) 9a5d490d1f04aea4": 1,
+    "typescript(no-misused-spread) ad228bae60efbf59": 1
+  },
+  "packages/core/src/layout-engine/measure/measureBlocks.ts": {
+    "typescript(no-unnecessary-condition) e876262c687e95ba": 1,
+    "typescript(no-unnecessary-type-assertion) 2e47c6507b40007a": 1,
+    "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 1,
+    "typescript(no-unnecessary-type-assertion) a3aab2ffd358afd5": 1,
+    "typescript(no-unnecessary-type-assertion) a6e25cda777c42fa": 1,
+    "typescript(no-unnecessary-type-assertion) bf081b0486371b20": 1,
+    "typescript(no-unnecessary-type-assertion) c24d2ff8f9c0fa6d": 1,
+    "typescript(no-unnecessary-type-assertion) cabcf731da997e56": 1,
+    "typescript(no-unnecessary-type-assertion) e1d46ae69861ee9c": 1,
+    "typescript(no-unnecessary-type-assertion) fcd9efa3b1aec488": 2,
+    "typescript(prefer-nullish-coalescing) e3e667a22b109b6d": 1,
+    "typescript(strict-boolean-expressions) 0a9d8c9d5b0f4d12": 1,
+    "typescript(strict-boolean-expressions) 2bdd4b265855497d": 1,
+    "typescript(strict-boolean-expressions) 868e77f1895d811d": 1,
+    "typescript(strict-boolean-expressions) 9e9ba6bb2b957d52": 1,
+    "typescript(strict-boolean-expressions) c75f69ffa522996f": 1,
+    "typescript(strict-boolean-expressions) cafcba3d1ca281bf": 1,
+    "typescript(strict-boolean-expressions) e3e667a22b109b6d": 1
+  },
+  "packages/core/src/layout-engine/measure/measureContainer.ts": {
+    "typescript(strict-boolean-expressions) 1d15148d12c51064": 1,
+    "typescript(strict-boolean-expressions) 20b5f487335a9c57": 1,
+    "typescript(strict-boolean-expressions) 2c665dffc8c2c260": 1,
+    "typescript(strict-boolean-expressions) 3a66894a3ff4b274": 1
+  },
+  "packages/core/src/layout-engine/measure/measureParagraph.ts": {
+    "typescript(no-unnecessary-condition) b0d827c3334eff22": 1,
+    "typescript(no-unnecessary-condition) cb8b546d00d526df": 1,
+    "typescript(no-unnecessary-type-assertion) 48c6667c446862a2": 1,
+    "typescript(strict-boolean-expressions) 09ae0e48684b41cc": 1,
+    "typescript(strict-boolean-expressions) 2fc757785afb9cee": 3,
+    "typescript(strict-boolean-expressions) 479a685c6d8e9236": 1,
+    "typescript(strict-boolean-expressions) d7f631fa0ac20a92": 3,
+    "typescript(strict-boolean-expressions) db71ba97ee919b9d": 1
+  },
+  "packages/core/src/layout-engine/measure/measureWorker.ts": {
+    "typescript(no-unnecessary-type-assertion) 41786c4d9cff7a40": 1
+  },
+  "packages/core/src/layout-engine/measure/noBreakSpaceJoins.ts": {
+    "typescript(no-unnecessary-condition) dc95efede4282911": 1
+  },
+  "packages/core/src/layout-engine/measure/paragraphKeyMemo.ts": {
+    "typescript(no-unnecessary-type-assertion) 5cdf8d26bd6e15cc": 1,
+    "typescript(no-unnecessary-type-assertion) c8cc29285738a228": 1
+  },
+  "packages/core/src/layout-engine/paginator.ts": {
+    "typescript(prefer-nullish-coalescing) 8bd63b805fcdbc2d": 1,
+    "typescript(strict-boolean-expressions) 54bcabe0dcc648fc": 1
+  },
+  "packages/core/src/layout-engine/paragraphFragmentRange.ts": {
+    "typescript(prefer-nullish-coalescing) 295e0cc119d85044": 1,
+    "typescript(prefer-nullish-coalescing) 55189b81c248c868": 1
+  },
+  "packages/core/src/layout-engine/paragraphSpacing.ts": {
+    "typescript(no-unnecessary-condition) 05612958cc532244": 1,
+    "typescript(no-unnecessary-condition) 45a2fb5a67cd98f5": 1,
+    "typescript(no-unnecessary-condition) f125e77d977dc933": 3,
+    "typescript(strict-boolean-expressions) 3e18cb8fee6eacd7": 1,
+    "typescript(strict-boolean-expressions) 943f96206d074af4": 1,
+    "typescript(strict-boolean-expressions) d0b4a83a7df9d38f": 1
+  },
+  "packages/core/src/layout-engine/renderedBreakReconciliation.ts": {
+    "typescript(no-unnecessary-condition) 00c7ddde029d9f36": 1,
+    "typescript(no-unnecessary-condition) 1c8b393d1eae096e": 1,
+    "typescript(no-unnecessary-condition) 2f045a6f69bdd553": 1,
+    "typescript(no-unnecessary-condition) be4bc72d1bab8b13": 1
+  },
+  "packages/core/src/layout-engine/section-breaks.ts": {
+    "typescript(consistent-return) fc1cccd411ba434c": 1
+  },
+  "packages/core/src/layout-engine/sectionLayout.ts": {
+    "typescript(no-unnecessary-type-assertion) 3bbe79019bd03645": 1
+  },
+  "packages/core/src/layout-engine/sectionVerticalAlignment.ts": {
+    "typescript(no-unnecessary-condition) 9e252e91d6d33530": 1
+  },
+  "packages/core/src/layout-engine/tableRowBreak.ts": {
+    "typescript(consistent-return) 2a2f4b903394b955": 2
+  },
+  "packages/core/src/layout-painter/registry/registry.ts": {
+    "typescript(no-unnecessary-type-assertion) 56fe3df627d8ac60": 1
+  },
+  "packages/core/src/layout-painter/renderImage.ts": {
+    "typescript(prefer-nullish-coalescing) de33f8e9dd4e39e8": 3,
+    "typescript(strict-boolean-expressions) de33f8e9dd4e39e8": 3
+  },
+  "packages/core/src/layout-painter/renderPage.ts": {
+    "typescript(consistent-return) 811b13204f429a10": 1,
+    "typescript(no-unnecessary-type-assertion) 001ee58df12dab4c": 1,
+    "typescript(no-unnecessary-type-assertion) 0e508a2bf67388b2": 1,
+    "typescript(no-unnecessary-type-assertion) 202a6499cf3dc30b": 1,
+    "typescript(no-unnecessary-type-assertion) 3830a33a00838e57": 2,
+    "typescript(no-unnecessary-type-assertion) 389f58e13c38a2be": 1,
+    "typescript(no-unnecessary-type-assertion) 3a29c204e11c8a80": 1,
+    "typescript(no-unnecessary-type-assertion) 3bffba0019a5d741": 1,
+    "typescript(no-unnecessary-type-assertion) 3dd8ee72ae84ec01": 1,
+    "typescript(no-unnecessary-type-assertion) 3ff95fb9dc9856a5": 1,
+    "typescript(no-unnecessary-type-assertion) 5addc62707049a0e": 1,
+    "typescript(no-unnecessary-type-assertion) 8a7956bd433659ca": 1,
+    "typescript(no-unnecessary-type-assertion) 9960ff890164b3c1": 1,
+    "typescript(no-unnecessary-type-assertion) baef46802d40bbf8": 2,
+    "typescript(no-unnecessary-type-assertion) c30af19ed0687ec5": 1,
+    "typescript(no-unnecessary-type-assertion) c5e1dab1e0301db9": 1,
+    "typescript(no-unnecessary-type-assertion) e1d46ae69861ee9c": 1,
+    "typescript(strict-boolean-expressions) 192a4ea623a2c7d0": 1,
+    "typescript(strict-boolean-expressions) 87e7ed3021e25835": 1,
+    "typescript(strict-boolean-expressions) c70e8717369ba673": 1,
+    "typescript(strict-boolean-expressions) d18c804afaab3efd": 1,
+    "typescript(strict-boolean-expressions) e9c756345e0e8d19": 1,
+    "typescript(strict-boolean-expressions) eb081663093b45b6": 1
+  },
+  "packages/core/src/layout-painter/renderParagraph.ts": {
+    "typescript(no-misused-spread) 60805c7535701e54": 1,
+    "typescript(no-unnecessary-condition) d5bab90813ab3d42": 1,
+    "typescript(no-unnecessary-type-assertion) 9ea573bd3ad63161": 1,
+    "typescript(prefer-nullish-coalescing) 0bc0300c12128910": 1,
+    "typescript(prefer-nullish-coalescing) 42208a1775d340f0": 1,
+    "typescript(prefer-nullish-coalescing) 4d704a6468139b46": 1,
+    "typescript(prefer-nullish-coalescing) 5838eccbae884325": 1,
+    "typescript(prefer-nullish-coalescing) 877c8e86f32515f6": 1,
+    "typescript(prefer-nullish-coalescing) a8226f978764ff9c": 2,
+    "typescript(prefer-nullish-coalescing) d92fc236c5e0e023": 1,
+    "typescript(prefer-nullish-coalescing) e4f0d9da4cf83d2b": 1,
+    "typescript(strict-boolean-expressions) 0aa17cbcdd1ac43b": 1,
+    "typescript(strict-boolean-expressions) 187a1b5ee35e5929": 1,
+    "typescript(strict-boolean-expressions) 2106a30d212fff7c": 1,
+    "typescript(strict-boolean-expressions) 26b19099d27ce501": 1,
+    "typescript(strict-boolean-expressions) 2c665dffc8c2c260": 1,
+    "typescript(strict-boolean-expressions) 42208a1775d340f0": 1,
+    "typescript(strict-boolean-expressions) 449289fc4f26232c": 1,
+    "typescript(strict-boolean-expressions) 504498f58c1d11b5": 1,
+    "typescript(strict-boolean-expressions) 5cb85c09c5fa735e": 3,
+    "typescript(strict-boolean-expressions) 6af02c50985ce35e": 1,
+    "typescript(strict-boolean-expressions) 6f998cf16137e65a": 1,
+    "typescript(strict-boolean-expressions) 73a98f2dea13a5db": 3,
+    "typescript(strict-boolean-expressions) 877c8e86f32515f6": 1,
+    "typescript(strict-boolean-expressions) 87e7ed3021e25835": 1,
+    "typescript(strict-boolean-expressions) 913319ab8182e82b": 1,
+    "typescript(strict-boolean-expressions) 95ec5f4feb5671bf": 1,
+    "typescript(strict-boolean-expressions) 9c03ac331584c202": 1,
+    "typescript(strict-boolean-expressions) 9ff3a8b60dddf973": 1,
+    "typescript(strict-boolean-expressions) a8226f978764ff9c": 2,
+    "typescript(strict-boolean-expressions) d1782363ecfae444": 1,
+    "typescript(strict-boolean-expressions) d6e25398e361fdfe": 1,
+    "typescript(strict-boolean-expressions) e0903a4b09cb8bb6": 1,
+    "typescript(strict-boolean-expressions) e1e5f8600a42016b": 1,
+    "typescript(strict-boolean-expressions) e4191fc922f6f39c": 1,
+    "typescript(strict-boolean-expressions) e4f0d9da4cf83d2b": 1,
+    "typescript(strict-boolean-expressions) f54b7cfd19c9f0c0": 1
+  },
+  "packages/core/src/layout-painter/renderTable.ts": {
+    "typescript(no-unnecessary-type-assertion) 081fb3a88a78e80d": 1,
+    "typescript(no-unnecessary-type-assertion) 278ef7ca1e0fd17a": 1,
+    "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 1,
+    "typescript(no-unnecessary-type-assertion) 781e79b2b1ca1ddb": 1,
+    "typescript(no-unnecessary-type-assertion) c24d2ff8f9c0fa6d": 1,
+    "typescript(no-unnecessary-type-assertion) d3949fb517605253": 1,
+    "typescript(strict-boolean-expressions) 9afdf120dcbed0b2": 1
+  },
+  "packages/core/src/layout-painter/renderTextBox.ts": {
+    "typescript(strict-boolean-expressions) 6aae58ee85992e69": 1
+  },
+  "packages/core/src/managers/autoSaveCodec.ts": {
+    "typescript(no-unnecessary-condition) ed83db6646dbfdc3": 1,
+    "typescript(no-unsafe-assignment) 2709888e5939dfb8": 1,
+    "typescript(strict-boolean-expressions) ed83db6646dbfdc3": 1
+  },
+  "packages/core/src/markdown/internals.ts": {
+    "typescript(no-duplicate-type-constituents) 698dee6df13097b0": 1,
+    "typescript(no-duplicate-type-constituents) e7e6be5026ad966a": 1
+  },
+  "packages/core/src/markdown/renderBlock.ts": {
+    "typescript(consistent-return) 18715ecc5357bdba": 1
+  },
+  "packages/core/src/paged-layout/bodyPageGeometry.ts": {
+    "typescript(no-unnecessary-condition) 3f6e16b6d0086408": 1,
+    "typescript(no-unnecessary-condition) 9e252e91d6d33530": 1
+  },
+  "packages/core/src/paged-layout/controlReasonHint.ts": {
+    "typescript(strict-boolean-expressions) 452c80aa3481d47a": 1,
+    "typescript(strict-boolean-expressions) bde4877a98546167": 1
+  },
+  "packages/core/src/paged-layout/paragraphFlash.ts": {
+    "typescript(no-unnecessary-condition) 6bee2588dd27ce39": 1
+  },
+  "packages/core/src/paged-layout/sectionBlockWidths.ts": {
+    "typescript(no-unnecessary-condition) c6daf37b145c3cff": 1
+  },
+  "packages/core/src/pdf/fonts.ts": {
+    "typescript(no-misused-spread) 50ab8f945880c6c8": 1,
+    "typescript(no-misused-spread) 7632a0d001d14a2c": 1
+  },
+  "packages/core/src/pdf/images.ts": {
+    "typescript(no-unnecessary-condition) 12f93c98b4bdeebb": 1,
+    "typescript(no-unnecessary-condition) 51cb7ef298e6eec1": 1,
+    "typescript(no-unnecessary-condition) feafc1a554f7d8e7": 1
+  },
+  "packages/core/src/pdf/paint.ts": {
+    "typescript(no-misused-spread) 3c5d12568b12e3f2": 1,
+    "typescript(no-misused-spread) 7421a22903098a00": 1,
+    "typescript(no-misused-spread) bca6cfdaf8ff0ba7": 1,
+    "typescript(no-unnecessary-condition) 7948cdc91ae25d6d": 1
+  },
+  "packages/core/src/prosemirror/addTrackedDeletionMark.ts": {
+    "typescript(strict-boolean-expressions) 69e919466f5548d8": 1
+  },
+  "packages/core/src/prosemirror/alternateContentAttrs.ts": {
+    "typescript(no-unsafe-assignment) 50f4aae50e96ad5a": 1
+  },
+  "packages/core/src/prosemirror/attrs/index.ts": {
+    "typescript(no-unnecessary-type-arguments) 8f6360ca5ee63e2a": 2,
+    "typescript(no-unsafe-member-access) 035fbad2bd473498": 1,
+    "typescript(no-unsafe-member-access) 2c68c51da58e61aa": 2,
+    "typescript(no-unsafe-member-access) 5076ae26026bc287": 1,
+    "typescript(no-unsafe-member-access) 63adf1ecb10055f0": 2,
+    "typescript(no-unsafe-member-access) 811e833833fc9ed1": 1,
+    "typescript(no-unsafe-member-access) 9c951b46401f79ef": 1,
+    "typescript(no-unsafe-member-access) ef3a8a7f4e11d23f": 1,
+    "typescript(strict-boolean-expressions) be7a5543e84ea3f2": 1
+  },
+  "packages/core/src/prosemirror/bookmarkBoundaryAttrs.ts": {
+    "typescript(no-unsafe-assignment) 2bb5dd6ba8c71a0e": 1,
+    "typescript(no-unsafe-assignment) 337b006d98be19b8": 1,
+    "typescript(no-unsafe-assignment) 4ca682fd6a2ee499": 1,
+    "typescript(no-unsafe-assignment) 64f8f3f4e47da227": 1,
+    "typescript(no-unsafe-assignment) b57ff497210521df": 1,
+    "typescript(no-unsafe-assignment) d7e78159cffc5944": 1,
+    "typescript(no-unsafe-assignment) f56d99819a3e0ea6": 1,
+    "typescript(no-unsafe-assignment) fee1683f0941524b": 1
+  },
+  "packages/core/src/prosemirror/canonicalTableCommands.ts": {
+    "typescript(consistent-return) 0054d028e62136b6": 1,
+    "typescript(no-unnecessary-condition) 09ae84867607208d": 1
+  },
+  "packages/core/src/prosemirror/commands/contentControls.ts": {
+    "typescript(no-unsafe-argument) 498d72b3d4738449": 1,
+    "typescript(no-unsafe-argument) 5a2fceed13925ff0": 1,
+    "typescript(no-unsafe-assignment) 4f87cc16fab110fb": 1,
+    "typescript(no-unsafe-assignment) 500e3bd613d5b66f": 1,
+    "typescript(no-unsafe-assignment) 99d4d7ae0ba86110": 2,
+    "typescript(no-unsafe-assignment) e7e90ee66c27b6bc": 1,
+    "typescript(strict-boolean-expressions) 695329f74b710628": 1,
+    "typescript(strict-boolean-expressions) c8b5807245a96e28": 1
+  },
+  "packages/core/src/prosemirror/commands/formatPainter.ts": {
+    "typescript(no-unnecessary-condition) 4ca5d0b35364d14e": 1,
+    "typescript(no-unnecessary-condition) 4d766d480963a86c": 1,
+    "typescript(no-unnecessary-condition) 8b2767a6c970b9e3": 1,
+    "typescript(no-unnecessary-condition) ca66e5a167480b84": 1
+  },
+  "packages/core/src/prosemirror/commands/hyperlink.ts": {
+    "typescript(no-unnecessary-condition) 8ebb934e1a792c1e": 1,
+    "typescript(strict-boolean-expressions) 8ebb934e1a792c1e": 1
+  },
+  "packages/core/src/prosemirror/commands/pastePlainText.ts": {
+    "typescript(no-unnecessary-condition) ab63977b4c185796": 2,
+    "typescript(strict-boolean-expressions) ab63977b4c185796": 1
+  },
+  "packages/core/src/prosemirror/commands/resolveParagraphProperties.ts": {
+    "typescript(no-unnecessary-condition) 44bcd5843f091dcd": 1,
+    "typescript(no-unnecessary-condition) b53e62c4cd0bfcf7": 1,
+    "typescript(no-unnecessary-condition) c903e623783733f1": 1,
+    "typescript(strict-boolean-expressions) b53e62c4cd0bfcf7": 1,
+    "typescript(strict-boolean-expressions) c903e623783733f1": 1
+  },
+  "packages/core/src/prosemirror/commands/rulerParagraph.ts": {
+    "typescript(consistent-return) 02de6574c53ab405": 1
+  },
+  "packages/core/src/prosemirror/commands/sectionBreak.ts": {
+    "typescript(no-unnecessary-condition) 39b224e7d608f179": 1,
+    "typescript(no-unnecessary-condition) a7c2b1a371a08580": 1
+  },
+  "packages/core/src/prosemirror/commentOps.ts": {
+    "typescript(no-unnecessary-condition) 8d554a53e2d9caf0": 1
+  },
+  "packages/core/src/prosemirror/commentRecords.ts": {
+    "typescript(no-unsafe-assignment) 1490a1464822f726": 1,
+    "typescript(restrict-template-expressions) 4a1b929c0ef5305b": 1
+  },
+  "packages/core/src/prosemirror/commentReferenceAttrs.ts": {
+    "typescript(no-unsafe-assignment) e76095131f297977": 1
+  },
+  "packages/core/src/prosemirror/commentReferenceIntegrity.ts": {
+    "typescript(no-unsafe-assignment) 50f533b876d60e20": 1
+  },
+  "packages/core/src/prosemirror/containerFinalParagraph.ts": {
+    "typescript(no-unnecessary-condition) 0e059c6747a91f82": 1
+  },
+  "packages/core/src/prosemirror/conversion/effectiveTableCellFormatting.ts": {
+    "typescript(strict-boolean-expressions) cf021ff6f13600ea": 1
+  },
+  "packages/core/src/prosemirror/conversion/fromProseDoc.ts": {
+    "typescript(consistent-return) c6e0924f2700816f": 1,
+    "typescript(no-unnecessary-boolean-literal-compare) 705aff241d0d8898": 1,
+    "typescript(no-unnecessary-boolean-literal-compare) e573489c0ab0552a": 1,
+    "typescript(no-unnecessary-condition) 1e02c870c77c8d41": 1,
+    "typescript(no-unnecessary-condition) 5890a138751edb43": 1,
+    "typescript(no-unnecessary-condition) 594ee7aa9fcf1b44": 1,
+    "typescript(no-unnecessary-condition) cc617569fbc2d971": 1,
+    "typescript(no-unnecessary-condition) e887b4614e62390f": 1,
+    "typescript(no-unnecessary-condition) fc89d5003c92b575": 1,
+    "typescript(no-unnecessary-type-assertion) 18fe12e66614c9a3": 1,
+    "typescript(no-unnecessary-type-assertion) dbb8290361ddb60a": 1,
+    "typescript(no-unsafe-assignment) 57fbebf5d205c81d": 1,
+    "typescript(no-unsafe-assignment) 82ec420e881d6ddc": 1,
+    "typescript(prefer-nullish-coalescing) 206c69d8a206958b": 1,
+    "typescript(prefer-nullish-coalescing) 5838eccbae884325": 1,
+    "typescript(prefer-nullish-coalescing) 704843e51f92e125": 1,
+    "typescript(prefer-nullish-coalescing) 74af40fb74b2fbb4": 1,
+    "typescript(prefer-nullish-coalescing) 8f4b62c03f4a4787": 1,
+    "typescript(prefer-nullish-coalescing) 90262dc903c8c2eb": 1,
+    "typescript(prefer-nullish-coalescing) 96978d619cd400bd": 1,
+    "typescript(prefer-nullish-coalescing) 99b38fb65015eca1": 1,
+    "typescript(prefer-nullish-coalescing) f151668dde9bcf7c": 1,
+    "typescript(strict-boolean-expressions) 045195f853894967": 1,
+    "typescript(strict-boolean-expressions) 206c69d8a206958b": 1,
+    "typescript(strict-boolean-expressions) 3bcbd0b8a04c8337": 1,
+    "typescript(strict-boolean-expressions) 3d06a1b05ea750e9": 2,
+    "typescript(strict-boolean-expressions) 513c9c1224259c05": 1,
+    "typescript(strict-boolean-expressions) 5ac290597cea567d": 1,
+    "typescript(strict-boolean-expressions) 6e1843dfb18509af": 1,
+    "typescript(strict-boolean-expressions) 704843e51f92e125": 1,
+    "typescript(strict-boolean-expressions) 8392443c33120fd4": 1,
+    "typescript(strict-boolean-expressions) 848f1ca1183a80e1": 1,
+    "typescript(strict-boolean-expressions) 8f8aa5943b5fdf82": 1,
+    "typescript(strict-boolean-expressions) a3a2b83356fb80ec": 4,
+    "typescript(strict-boolean-expressions) c201f5b9ed164dac": 1,
+    "typescript(strict-boolean-expressions) d0f787c57fb8cb99": 1,
+    "typescript(strict-boolean-expressions) d317e3f95d4dc4c0": 1,
+    "typescript(strict-boolean-expressions) d857c8ad63ed36ba": 1,
+    "typescript(strict-boolean-expressions) e08b41b36f48bad7": 2,
+    "typescript(strict-boolean-expressions) eb8be65c39faae93": 2,
+    "typescript(strict-boolean-expressions) f151668dde9bcf7c": 1,
+    "typescript(strict-boolean-expressions) fb7bfb4fb9c6153e": 1
+  },
+  "packages/core/src/prosemirror/conversion/runShadingMark.ts": {
+    "typescript(strict-boolean-expressions) 9412067c811367cc": 1,
+    "typescript(strict-boolean-expressions) bf9ea115907d65f0": 1
+  },
+  "packages/core/src/prosemirror/conversion/sdtAttrs.ts": {
+    "typescript(no-unsafe-assignment) 80e6645236a850e8": 2,
+    "typescript(no-unsafe-member-access) 027dca46eadcf677": 1,
+    "typescript(no-unsafe-member-access) 80e6645236a850e8": 2,
+    "typescript(no-unsafe-member-access) fd8e43b5824b141c": 1,
+    "typescript(strict-boolean-expressions) 1b87ca2f02f3bb8d": 1
+  },
+  "packages/core/src/prosemirror/conversion/toProseDoc.ts": {
+    "typescript(consistent-return) 1595b96aaa9f1bbe": 1,
+    "typescript(no-unnecessary-condition) 157c4b12ee88e6de": 1,
+    "typescript(no-unnecessary-condition) 2c459851decaac86": 2,
+    "typescript(no-unnecessary-condition) 4d427ebf113e88ec": 1,
+    "typescript(no-unnecessary-condition) 7bbbef13a747d5d8": 1,
+    "typescript(no-unnecessary-condition) a86d9aef53634583": 1,
+    "typescript(no-unnecessary-condition) b9a0d3b5a2fbf8a1": 1,
+    "typescript(no-unnecessary-condition) e49c593b5c5a0f8e": 2,
+    "typescript(no-unsafe-argument) 3e42f99cea3f9b82": 1,
+    "typescript(no-unsafe-assignment) 09cd593edbd49e79": 1,
+    "typescript(no-unsafe-assignment) cbc5b87654eaa3f7": 1,
+    "typescript(prefer-nullish-coalescing) 32c0fb45f5d0300f": 1,
+    "typescript(prefer-nullish-coalescing) 3a77066616e7921e": 1,
+    "typescript(prefer-nullish-coalescing) e74731edc63778df": 1,
+    "typescript(strict-boolean-expressions) 003c5fc73dbeba67": 1,
+    "typescript(strict-boolean-expressions) 123eef9eb5a85d1c": 1,
+    "typescript(strict-boolean-expressions) 24eb7dd33efd578f": 1,
+    "typescript(strict-boolean-expressions) 3a77066616e7921e": 1,
+    "typescript(strict-boolean-expressions) 3ff4646636bb3222": 1,
+    "typescript(strict-boolean-expressions) 5314c9e25eb7aab9": 1,
+    "typescript(strict-boolean-expressions) 596a4938a788d548": 1,
+    "typescript(strict-boolean-expressions) 5997bf88a4c44ae9": 1,
+    "typescript(strict-boolean-expressions) 6b3d08a35f85355d": 1,
+    "typescript(strict-boolean-expressions) 87ba43eca23c9f99": 1,
+    "typescript(strict-boolean-expressions) 90cc4e9669958e74": 2,
+    "typescript(strict-boolean-expressions) b12e2f75a88b339e": 1,
+    "typescript(strict-boolean-expressions) b87eb6d10e1ad739": 1,
+    "typescript(strict-boolean-expressions) bc62dbd11fb04d14": 1,
+    "typescript(strict-boolean-expressions) d46c50567e23d3a8": 1,
+    "typescript(strict-boolean-expressions) f032961ea95d0096": 1
+  },
+  "packages/core/src/prosemirror/copyOriginResolution.ts": {
+    "typescript(no-unsafe-assignment) 62d64f95985bde8a": 1
+  },
+  "packages/core/src/prosemirror/emptyFieldResultRuns.ts": {
+    "typescript(no-unnecessary-condition) 36e1bfd269d1b497": 1,
+    "typescript(strict-boolean-expressions) 39b6772ea234f5d0": 1,
+    "typescript(strict-boolean-expressions) eac2d5f434286b19": 1
+  },
+  "packages/core/src/prosemirror/emptyRangeAnchor.ts": {
+    "typescript(consistent-return) 23dbaf38b5dca91b": 1
+  },
+  "packages/core/src/prosemirror/extensions/core/DocExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/core/ParagraphExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(no-unsafe-argument) dfa52b8fc54d0baa": 1,
+    "typescript(no-unsafe-assignment) 390de5c5bc5aae1f": 1,
+    "typescript(no-unsafe-assignment) 8407eba9f5187c39": 1,
+    "typescript(no-unsafe-return) 6b65e49e6e442eed": 1,
+    "typescript(no-unsafe-return) d9e4aaf952421474": 1,
+    "typescript(strict-boolean-expressions) 22ec3db9975f469a": 1,
+    "typescript(strict-boolean-expressions) 31fe55da5f34bd53": 1,
+    "typescript(strict-boolean-expressions) 6b65e49e6e442eed": 1,
+    "typescript(strict-boolean-expressions) d9e4aaf952421474": 1
+  },
+  "packages/core/src/prosemirror/extensions/core/TextExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/AutoBidiDetectionExtension.ts": {
+    "typescript(consistent-return) dabbdf16b8204c2b": 1,
+    "typescript(no-duplicate-type-constituents) ceee8dd14f1698a2": 1,
+    "typescript(no-unsafe-argument) a979ad04b0a46b08": 1,
+    "typescript(no-unsafe-assignment) 6a351e06715422ed": 1,
+    "typescript(no-unsafe-member-access) dd556eeec61f03bd": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/BaseKeymapExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(no-unnecessary-condition) 201608ac76287ca3": 1,
+    "typescript(no-unnecessary-condition) 6ac1cbc669cae84c": 1,
+    "typescript(no-unnecessary-condition) c711b24044a336dc": 1,
+    "typescript(no-unsafe-assignment) 62d5bc015c7335a3": 1,
+    "typescript(prefer-nullish-coalescing) 9e7d9e20ed84493c": 1,
+    "typescript(strict-boolean-expressions) d4877479985d3115": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/BidiShortcutExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/ContentControlWidgetsExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/DropCursorExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/EmptyParagraphFormatExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/GapCursorExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/ImageDragExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(no-unnecessary-type-assertion) 3c5cbda34fd725c7": 2,
+    "typescript(strict-boolean-expressions) 0aff9757d0178eca": 1,
+    "typescript(strict-boolean-expressions) 1962540399cd6283": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/ImagePasteExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/JoinedRunStyleExtension.ts": {
+    "typescript(no-duplicate-type-constituents) ceee8dd14f1698a2": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/ListExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(no-unnecessary-condition) c52f61bddf3e3f82": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/PasteCleanupExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 99721cfa74d7ea8f": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/pastedCellSections.ts": {
+    "typescript(no-unnecessary-condition) 7a1a267d77c1da2b": 1,
+    "typescript(no-unsafe-assignment) 3465975c7a6202e8": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/pastedHeadingStyles.ts": {
+    "typescript(no-unnecessary-condition) 5adaa67d2eb16d12": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/pastedHtmlLists.ts": {
+    "typescript(no-unnecessary-condition) 594ee7aa9fcf1b44": 1,
+    "typescript(no-unnecessary-condition) 7a207219a5343c89": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/PasteStyleInlinerExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/features/SelectionTrackerExtension.ts": {
+    "typescript(no-duplicate-type-constituents) f3f9cae0ead060f4": 1
+  },
+  "packages/core/src/prosemirror/extensions/markRegistry.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 33
+  },
+  "packages/core/src/prosemirror/extensions/marks/AllCapsExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/BoldExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/CharacterSpacingExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/CharacterStyleExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/CommentExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/FontFamilyExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/FontSizeExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/FootnoteRefExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(no-unsafe-argument) 3344ebfe80192e39": 1,
+    "typescript(no-unsafe-argument) a66abe50dd76063d": 1,
+    "typescript(no-unsafe-assignment) a09acdab1fe17de7": 2,
+    "typescript(no-unsafe-assignment) c6841cd9c02e5620": 2
+  },
+  "packages/core/src/prosemirror/extensions/marks/HiddenTextExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/HighlightExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/HyperlinkExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/HyphenElementExtension.ts": {
+    "typescript(no-duplicate-type-constituents) ee3da82d921e431f": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/InlineWrapperExtension.ts": {
+    "typescript(consistent-return) d11dda475ac911bb": 1,
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/ItalicExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/LanguageExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/markUtils.ts": {
+    "typescript(no-unsafe-argument) d164ef4ad32485e5": 1,
+    "typescript(no-unsafe-assignment) 514ab3cc7d68741e": 1,
+    "typescript(no-unsafe-assignment) 651b4ba56f35048e": 1,
+    "typescript(no-unsafe-assignment) 9ec14f8acf439880": 1,
+    "typescript(no-unsafe-assignment) ae87478bb2b8dcdd": 1,
+    "typescript(strict-boolean-expressions) 840ccbe74ae70d0c": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/noteReferenceDeletion.ts": {
+    "typescript(no-unnecessary-condition) ae6f026a802126ef": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/RtlExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/RunFormattingOverrideExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/RunIdentityExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/RunShadingExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/SmallCapsExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/StrikeExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/SubscriptExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/SuperscriptExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/TextColorExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(no-unnecessary-type-assertion) 07bfdddf80cda2d9": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/TextEffectExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/TextEffectsExtensions.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 5
+  },
+  "packages/core/src/prosemirror/extensions/marks/TrackedChangeExtensions.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 3,
+    "typescript(no-unsafe-assignment) 8fddc879f341cd95": 1
+  },
+  "packages/core/src/prosemirror/extensions/marks/UnderlineExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/BlockBookmarkBoundaryExtension.ts": {
+    "typescript(no-duplicate-type-constituents) a97e8b13fe9860fe": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/BlockCustomXmlExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/BlockMoveRangeBoundaryExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 1a477554985b3e97": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/BlockSdtExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(strict-boolean-expressions) 0ff1e2daff9ed24b": 1,
+    "typescript(strict-boolean-expressions) 695329f74b710628": 1,
+    "typescript(strict-boolean-expressions) bf8c79a99482ae0e": 1,
+    "typescript(strict-boolean-expressions) c8b5807245a96e28": 1,
+    "typescript(strict-boolean-expressions) db2846bdacc7642c": 1,
+    "typescript(strict-boolean-expressions) dd9c2a544d19a2e2": 1,
+    "typescript(strict-boolean-expressions) e4f0965f04b758c5": 1,
+    "typescript(strict-boolean-expressions) efa66a764890fe70": 1,
+    "typescript(strict-boolean-expressions) f45868d0e45951da": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/BookmarkBoundaryExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 2d12256508b16934": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/CommentRangeBoundaryExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 3133f5b66192f380": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/CommentReferenceExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 1db958cd22456b60": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/FieldExtension.ts": {
+    "typescript(no-duplicate-type-constituents) ad16178ef3c50af0": 2,
+    "typescript(no-unnecessary-condition) e1750325d80dd17a": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/HardBreakExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/HorizontalRuleExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/ImageExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(strict-boolean-expressions) 3d06a1b05ea750e9": 1,
+    "typescript(strict-boolean-expressions) 8984d9b68a40d6f6": 2,
+    "typescript(strict-boolean-expressions) 9cf65507372293e5": 1,
+    "typescript(strict-boolean-expressions) d857c8ad63ed36ba": 1,
+    "typescript(strict-boolean-expressions) faf4587cbb9390d4": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/MathExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/MoveRangeBoundaryExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 1925389cda3bb9ed": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/NoteMarkerExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/PageBreakExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/PageBreakRunExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/PreservedBlockExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/PreservedXmlExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/RangeAnchorExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 97088dd05126263b": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/RenderedPageBreakExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/SdtExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(no-unnecessary-condition) 933ffa4c2bb3fdb2": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/ShapeExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(no-unnecessary-type-assertion) 30ba48e00e8f5590": 1,
+    "typescript(no-unnecessary-type-assertion) 36ef7d10cc9e357e": 1,
+    "typescript(strict-boolean-expressions) 908c5aca5bf7fba3": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/SymbolExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/TabExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/TableExtension.ts": {
+    "typescript(consistent-return) 0c1a78a6569247b8": 2,
+    "typescript(consistent-return) 1461aebb53830e1a": 1,
+    "typescript(consistent-return) 55ba95ee41439455": 1,
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 5,
+    "typescript(no-unnecessary-condition) 4128ac1249154581": 1,
+    "typescript(no-unnecessary-condition) 95e239249c09c357": 1,
+    "typescript(no-unnecessary-condition) bc24149038e7ab2b": 1,
+    "typescript(no-unnecessary-condition) cf6c11e4ddff2829": 1,
+    "typescript(no-unsafe-assignment) 0a8fbdc0afc138f1": 1,
+    "typescript(no-unsafe-assignment) ca1708f71811f167": 1,
+    "typescript(strict-boolean-expressions) 4128ac1249154581": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/TextBoxAnchorExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 6024969890473778": 1
+  },
+  "packages/core/src/prosemirror/extensions/nodes/TextBoxExtension.ts": {
+    "typescript(no-duplicate-type-constituents) 9ad0dd8d1d39214d": 1,
+    "typescript(no-unnecessary-type-assertion) 86eb2eef7fbf5d8d": 1,
+    "typescript(no-unsafe-assignment) 224155bd268d6de3": 1,
+    "typescript(no-unsafe-assignment) 3f2f6e187989645e": 1,
+    "typescript(no-unsafe-assignment) 43b2c79eb100f342": 1,
+    "typescript(no-unsafe-assignment) 7a0fb4a0ac77e81a": 1,
+    "typescript(no-unsafe-assignment) e057359896facc34": 1,
+    "typescript(strict-boolean-expressions) 3d06a1b05ea750e9": 2,
+    "typescript(strict-boolean-expressions) 908c5aca5bf7fba3": 1,
+    "typescript(strict-boolean-expressions) 9e613995759db6ca": 1,
+    "typescript(strict-boolean-expressions) faf4587cbb9390d4": 2
+  },
+  "packages/core/src/prosemirror/findReplaceSelection.ts": {
+    "typescript(strict-boolean-expressions) d13fd5259ce57582": 1
+  },
+  "packages/core/src/prosemirror/inlineWrapperStack.ts": {
+    "typescript(consistent-return) 91f11be446b49c2c": 1
+  },
+  "packages/core/src/prosemirror/keptRangeBoundaries.ts": {
+    "typescript(no-unnecessary-condition) 5b33900893e5d9c1": 1
+  },
+  "packages/core/src/prosemirror/listLabels.ts": {
+    "typescript(no-unnecessary-condition) 4dc4b2669df39d8f": 1,
+    "typescript(no-unnecessary-condition) 84ef6ceac5003a23": 2,
+    "typescript(strict-boolean-expressions) 7ddbe5e86774f04a": 1,
+    "typescript(strict-boolean-expressions) efd218e83875be7c": 2
+  },
+  "packages/core/src/prosemirror/listNumbering.ts": {
+    "typescript(dot-notation) 20a0498388f15129": 1,
+    "typescript(dot-notation) 771055093732a321": 1,
+    "typescript(dot-notation) ae51ec244be28e1a": 1,
+    "typescript(no-unnecessary-condition) 665199f6c82fcc3b": 1
+  },
+  "packages/core/src/prosemirror/listRenderingAttrs.ts": {
+    "typescript(no-unnecessary-condition) 6c8dd36131a5d948": 1,
+    "typescript(prefer-nullish-coalescing) 07f69de7e8e83df2": 1,
+    "typescript(prefer-nullish-coalescing) 4428d78ac7cf56e3": 1,
+    "typescript(prefer-nullish-coalescing) b20c4243e121fa2d": 1,
+    "typescript(strict-boolean-expressions) c5fdbb841fd9488d": 1
+  },
+  "packages/core/src/prosemirror/markupViewNotes.ts": {
+    "typescript(no-unnecessary-condition) ee606cfd7c95881f": 1
+  },
+  "packages/core/src/prosemirror/markupViewPositionMap.ts": {
+    "typescript(no-unsafe-assignment) 2b0b3d10c8910ae8": 1,
+    "typescript(no-unsafe-assignment) afdf27224f110c98": 1
+  },
+  "packages/core/src/prosemirror/numberedRefFields.ts": {
+    "typescript(no-unnecessary-condition) d7006a85086f857e": 1
+  },
+  "packages/core/src/prosemirror/pageBreakRunProjection.ts": {
+    "typescript(no-unnecessary-condition) eba779be883e13b0": 1
+  },
+  "packages/core/src/prosemirror/paragraphChangeTrackerMeta.ts": {
+    "typescript(no-unsafe-assignment) 9fb30c9f3a7a8056": 1
+  },
+  "packages/core/src/prosemirror/paragraphIndentation.ts": {
+    "typescript(no-redundant-type-constituents) 29cade825678ee09": 1
+  },
+  "packages/core/src/prosemirror/paragraphMarkJoin.ts": {
+    "typescript(no-unsafe-assignment) 0e563de0fb3ffb78": 1,
+    "typescript(no-unsafe-assignment) fec2456a9a1c8363": 1,
+    "typescript(no-unsafe-return) 00d2e357ba3e32b7": 1,
+    "typescript(no-unsafe-return) 4c584a007ef52b7f": 1,
+    "typescript(no-unsafe-return) 55721a8cbbd8bd67": 1,
+    "typescript(no-unsafe-return) 67c39e9bdac00c24": 1
+  },
+  "packages/core/src/prosemirror/paragraphPropertyCarry.ts": {
+    "typescript(no-unnecessary-condition) efd582088781c036": 1,
+    "typescript(no-unnecessary-type-assertion) 86c6f6aa9430d7e7": 1,
+    "typescript(no-unsafe-assignment) d0c5c47ef0933db8": 1,
+    "typescript(strict-boolean-expressions) efd582088781c036": 1
+  },
+  "packages/core/src/prosemirror/paraIds.ts": {
+    "typescript(no-unnecessary-condition) 2f4ed06e2a943ece": 1,
+    "typescript(no-unsafe-assignment) ada6a67e51dbef5c": 1,
+    "typescript(no-unsafe-assignment) c57d4a4fc8c4ed7c": 1,
+    "typescript(no-unsafe-assignment) e3973c6f779ee9f0": 1
+  },
+  "packages/core/src/prosemirror/pluginKeyOwner.ts": {
+    "typescript(no-unsafe-argument) 7bfac1f04d9fae1d": 1
+  },
+  "packages/core/src/prosemirror/plugins/contentControlWidgets.ts": {
+    "typescript(no-unnecessary-type-arguments) 60caafa54710bc69": 1,
+    "typescript(no-unsafe-assignment) 373d0272fb528d9d": 1,
+    "typescript(no-unsafe-assignment) 496605ac72e50828": 1,
+    "typescript(no-unsafe-assignment) 7322a9f2efec4e74": 1,
+    "typescript(no-unsafe-assignment) 9192ef169828c68e": 1,
+    "typescript(no-unsafe-call) a4839973e0a8a102": 1
+  },
+  "packages/core/src/prosemirror/plugins/documentNumbering.ts": {
+    "typescript(no-unnecessary-condition) 09e140a011058a1e": 1,
+    "typescript(no-unnecessary-condition) 7c1b091191c6f3a8": 1
+  },
+  "packages/core/src/prosemirror/plugins/paragraphStyleResolution.ts": {
+    "typescript(no-unnecessary-condition) bf77718b4be09da1": 1
+  },
+  "packages/core/src/prosemirror/plugins/selectionTracker.ts": {
+    "typescript(prefer-nullish-coalescing) 09fb3663622f57f1": 1,
+    "typescript(prefer-nullish-coalescing) d9d84d429bfe646a": 1
+  },
+  "packages/core/src/prosemirror/plugins/templateSlashMenu.ts": {
+    "typescript(no-deprecated) 7f7489f9de39ebd6": 1,
+    "typescript(no-unnecessary-boolean-literal-compare) 6363717be4990652": 1
+  },
+  "packages/core/src/prosemirror/projectionReview.ts": {
+    "typescript(consistent-return) 4fb378f2ec556a21": 1,
+    "typescript(consistent-return) 8beaabe25ab7e0a8": 2,
+    "typescript(consistent-return) dabbdf16b8204c2b": 1,
+    "typescript(dot-notation) 5dc2b02650f7a073": 1,
+    "typescript(no-unsafe-assignment) 5aefe12fc6efb05a": 1
+  },
+  "packages/core/src/prosemirror/rebaseParagraphRuns.ts": {
+    "typescript(no-unnecessary-condition) 594ee7aa9fcf1b44": 1
+  },
+  "packages/core/src/prosemirror/replacedAnnotations.ts": {
+    "typescript(no-unnecessary-condition) ec9d6c6344d0b6b1": 1,
+    "typescript(no-unsafe-argument) 3d1ce978b6fa8a73": 2,
+    "typescript(no-unsafe-argument) da1f0e1fd9df33a4": 1,
+    "typescript(no-unsafe-assignment) b6caade9b4f63d4c": 1
+  },
+  "packages/core/src/prosemirror/revisionCarriers.ts": {
+    "typescript(dot-notation) 4fff0213ccdfa6b7": 1,
+    "typescript(dot-notation) 6b6111dda9eb8aad": 1,
+    "typescript(no-unsafe-assignment) 4202df822e5645a9": 1,
+    "typescript(no-unsafe-assignment) 4b070c776a6a0c66": 1
+  },
+  "packages/core/src/prosemirror/revisionRangeQueries.ts": {
+    "typescript(consistent-return) 8beaabe25ab7e0a8": 1,
+    "typescript(no-unsafe-assignment) 20dd0597df9c3b72": 1,
+    "typescript(no-unsafe-assignment) 2ea5d7c26fe0e96d": 1,
+    "typescript(no-unsafe-assignment) b80c09dab20f397d": 1
+  },
+  "packages/core/src/prosemirror/runFormattingFromMarks.ts": {
+    "typescript(no-unnecessary-condition) 5429f1c054c78cd0": 1,
+    "typescript(prefer-nullish-coalescing) 8837451d414702c1": 2,
+    "typescript(strict-boolean-expressions) 2e87585b68a85aa9": 1,
+    "typescript(strict-boolean-expressions) 840ccbe74ae70d0c": 1,
+    "typescript(strict-boolean-expressions) 8837451d414702c1": 2
+  },
+  "packages/core/src/prosemirror/runFormattingInlineCarriers.ts": {
+    "typescript(consistent-return) 47962a2105502ed2": 1,
+    "typescript(no-unnecessary-condition) 4fb687ed6e3e670a": 1,
+    "typescript(no-unnecessary-condition) 64847665f5ad427d": 1
+  },
+  "packages/core/src/prosemirror/runFormattingProvenance.ts": {
+    "typescript(no-unnecessary-condition) 06a06366334bb6fc": 2,
+    "typescript(no-unnecessary-condition) 31d990448de32738": 1,
+    "typescript(no-unnecessary-condition) 7c42b54c7ed1113e": 1
+  },
+  "packages/core/src/prosemirror/runIdentityAcrossRevisions.ts": {
+    "typescript(no-unnecessary-condition) 052b6b44f5aded29": 1
+  },
+  "packages/core/src/prosemirror/selectionState.ts": {
+    "typescript(prefer-nullish-coalescing) 46eeb0937355149e": 1
+  },
+  "packages/core/src/prosemirror/shapeGeometryAdjustments.ts": {
+    "typescript(no-unsafe-assignment) cd242f638bab0035": 2,
+    "typescript(no-unsafe-member-access) 02f1e83ff535c81f": 1,
+    "typescript(no-unsafe-member-access) 4b2d2359cc4915f3": 1,
+    "typescript(no-unsafe-member-access) 624da3658e00a6db": 1,
+    "typescript(no-unsafe-member-access) 7aac36f0699f7c86": 1,
+    "typescript(no-unsafe-member-access) afc456059363bf22": 1,
+    "typescript(no-unsafe-member-access) cd242f638bab0035": 2,
+    "typescript(no-unsafe-member-access) fb569b23a2892842": 1
+  },
+  "packages/core/src/prosemirror/styles/resolvedStyleAttrs.ts": {
+    "typescript(no-unnecessary-condition) 5890a138751edb43": 1
+  },
+  "packages/core/src/prosemirror/suggestionQueries.ts": {
+    "typescript(no-unsafe-assignment) 67d8d8dfda5d1213": 1,
+    "typescript(no-unsafe-assignment) 8fddc879f341cd95": 2,
+    "typescript(no-unsafe-assignment) d9e7a2eeb6244630": 1,
+    "typescript(no-unsafe-assignment) f8159ec5873cfcb3": 1
+  },
+  "packages/core/src/prosemirror/tableCellPaste.ts": {
+    "typescript(no-unnecessary-condition) 7a1a267d77c1da2b": 1,
+    "typescript(no-unnecessary-condition) f525f1467b72e352": 1,
+    "typescript(no-unsafe-assignment) 3465975c7a6202e8": 1,
+    "typescript(no-unsafe-assignment) 7229028c64b099ec": 1,
+    "typescript(no-unsafe-assignment) c14508b1eaf370f0": 1,
+    "typescript(strict-boolean-expressions) 14a6453da08d0c25": 1
+  },
+  "packages/core/src/prosemirror/tableGridMutation.ts": {
+    "typescript(no-unnecessary-condition) 21d9decb39f5d740": 1
+  },
+  "packages/core/src/prosemirror/tableResize.ts": {
+    "typescript(no-unnecessary-condition) 7cd82ccef20b3f2b": 1,
+    "typescript(strict-boolean-expressions) 211f8d39409b30da": 1
+  },
+  "packages/core/src/prosemirror/tableRunIn.ts": {
+    "typescript(no-unnecessary-condition) 0136ac200ff2344d": 1,
+    "typescript(no-unnecessary-condition) 0a55198db7806a04": 1
+  },
+  "packages/core/src/prosemirror/textBoxAnchorAttrs.ts": {
+    "typescript(no-unnecessary-type-assertion) 0f17737c3f0c86a6": 1,
+    "typescript(no-unsafe-assignment) 2deb6a35751dd49c": 1
+  },
+  "packages/core/src/prosemirror/textBoxHostCollapse.ts": {
+    "typescript(no-unnecessary-condition) 9787c0efad16abbd": 1,
+    "typescript(no-unsafe-assignment) 1c4498c92413e1da": 1
+  },
+  "packages/core/src/prosemirror/textInput.ts": {
+    "typescript(no-unnecessary-condition) 054fad16160f5b3c": 1,
+    "typescript(no-unnecessary-condition) add8e8fa54a8fa4e": 1,
+    "typescript(no-unsafe-argument) ac39b09277d450b0": 1,
+    "typescript(no-unsafe-assignment) 568e3298f209a327": 1,
+    "typescript(strict-boolean-expressions) a1656b71617ab4be": 1
+  },
+  "packages/core/src/prosemirror/utils/extractTrackedChanges.ts": {
+    "typescript(no-unnecessary-condition) 5d8102c10a610fb2": 1,
+    "typescript(no-unnecessary-condition) 5dbe3d6830793a16": 1,
+    "typescript(no-unnecessary-condition) 7b2f838bf719be3f": 1,
+    "typescript(no-unsafe-assignment) b80c09dab20f397d": 1,
+    "typescript(strict-boolean-expressions) f39737eb8db2b38f": 1
+  },
+  "packages/core/src/prosemirror/utils/findParagraphByParaId.ts": {
+    "typescript(no-unsafe-assignment) 1073e7f9adc6de57": 1
+  },
+  "packages/core/src/prosemirror/utils/visualLineNavigation.ts": {
+    "typescript(no-unnecessary-condition) c23c574a354928ba": 1,
+    "typescript(no-unnecessary-condition) f8c99289d40b1385": 2,
+    "typescript(strict-boolean-expressions) f8c99289d40b1385": 2
+  },
+  "packages/core/src/prosemirror/validation.ts": {
+    "typescript(no-unnecessary-condition) e6552b02ffd92833": 1
+  },
+  "packages/core/src/render-dom/HeaderFooterSelectionOverlay.ts": {
+    "typescript(strict-boolean-expressions) bad625d9b0adbcde": 1
+  },
+  "packages/core/src/render-dom/resolveSidebarItemPositions.ts": {
+    "typescript(prefer-nullish-coalescing) 41cd0512827236e9": 1
+  },
+  "packages/core/src/style-sets/styleSetNormalization.ts": {
+    "typescript(no-unnecessary-condition) a3516c9d4835be7f": 1
+  },
+  "packages/core/src/utils/canonicalJson.ts": {
+    "typescript(no-unnecessary-condition) e254033c7213c9f6": 1
+  },
+  "packages/core/src/utils/clipboard.ts": {
+    "typescript(no-deprecated) 127791613b32dede": 1,
+    "typescript(no-unsafe-assignment) 7b12c2af025eaf40": 1,
+    "typescript(no-unsafe-assignment) c77069d95512edf0": 1
+  },
+  "packages/core/src/utils/colorResolver.ts": {
+    "typescript(strict-boolean-expressions) 36df28ca046a77a5": 1,
+    "typescript(strict-boolean-expressions) 95752f98fae90460": 1
+  },
+  "packages/core/src/utils/createDocument.ts": {
+    "typescript(no-unnecessary-condition) 7500146936cc252b": 1,
+    "typescript(restrict-template-expressions) 69f559be4aecd03b": 1
+  },
+  "packages/core/src/utils/findMatchView.ts": {
+    "typescript(no-unnecessary-condition) 2c0549220302105b": 2,
+    "typescript(no-unnecessary-condition) 6321bc9460e689b8": 2
+  },
+  "packages/core/src/utils/findReplace.ts": {
+    "typescript(consistent-return) 42c731e75316ae6c": 1
+  },
+  "packages/core/src/utils/fontFamilyMerge.ts": {
+    "typescript(no-unnecessary-type-assertion) 97c9276e8fa94de6": 1
+  },
+  "packages/core/src/utils/fontResolver.ts": {
+    "typescript(consistent-return) 4d4c4c2e940b12b0": 1
+  },
+  "packages/core/src/utils/formatToStyle.ts": {
+    "typescript(strict-boolean-expressions) 6aac1325b0765446": 1
+  },
+  "packages/core/src/utils/headingCollector.ts": {
+    "typescript(no-unsafe-assignment) 9df6877ac6d11361": 1
+  },
+  "packages/core/src/utils/paragraphInlineLayout.ts": {
+    "typescript(no-unnecessary-condition) 56af9959470246a1": 1
+  },
+  "packages/core/src/utils/runtimeJsonAsset.ts": {
+    "typescript(no-unsafe-argument) 16623fd12d5f18e4": 1,
+    "typescript(no-unsafe-call) 16623fd12d5f18e4": 1,
+    "typescript(no-unsafe-call) 20871244b34b714d": 1
+  },
+  "packages/core/src/utils/textFormattingMerge.ts": {
+    "typescript(no-unnecessary-type-assertion) 5fd4db20c8a0a498": 1,
+    "typescript(no-unnecessary-type-assertion) 8e1ca96a56a6af17": 1,
+    "typescript(no-unnecessary-type-assertion) c5acdedfe3dc46a3": 1
+  },
+  "packages/core/src/utils/tiffConverter.ts": {
+    "typescript(no-deprecated) 22d97aa5d87dcaa8": 1
+  },
+  "packages/core/src/utils/tiffDecode.ts": {
+    "typescript(no-unsafe-assignment) 05f38fd575e9c350": 1,
+    "typescript(strict-boolean-expressions) 4656f2cc76bddbac": 2
+  },
+  "packages/docx-core/src/markdown/lexer.ts": {
+    "typescript(no-floating-promises) a188959e815d9b23": 1,
+    "typescript(prefer-string-starts-ends-with) 51311bb3d5f8799c": 1
+  },
+  "packages/docx-core/src/model/nestedTableRevisionHandoffs.ts": {
+    "typescript(no-unnecessary-condition) c7a57c4a65a4b29e": 1,
+    "typescript(no-unsafe-argument) 9adce728485491ae": 1,
+    "typescript(no-unsafe-argument) 9fbfe72bb58e4799": 1,
+    "typescript(no-unsafe-assignment) 8f65945794b912f6": 1,
+    "typescript(no-unsafe-assignment) b9d39c46f51a3b0e": 1,
+    "typescript(no-unsafe-return) 0a640c72b4e572c1": 1,
+    "typescript(no-unsafe-return) 2b6c0eda6ada7e26": 1,
+    "typescript(no-unsafe-return) 4785513201be0ab2": 1,
+    "typescript(no-unsafe-return) 62e8d4400d62d2e3": 1
+  },
+  "packages/docx-core/src/model/paragraphNumbering.ts": {
+    "typescript(restrict-template-expressions) 97ac36af5dcb8838": 1
+  },
+  "packages/docx-core/src/ops/apply.ts": {
+    "typescript(no-unnecessary-condition) 436039d1883d6d39": 1,
+    "typescript(no-unnecessary-condition) 4ad0a3988d575f11": 1,
+    "typescript(no-unnecessary-condition) 583b312649302913": 1,
+    "typescript(no-unnecessary-condition) 654b65cbf879efa3": 1,
+    "typescript(no-unnecessary-condition) e3a63f9867869393": 1
+  },
+  "packages/docx-core/src/ops/blockDeletion.ts": {
+    "typescript(consistent-return) 34d316047b07549d": 1,
+    "typescript(strict-boolean-expressions) 3b541c886e74c223": 1,
+    "typescript(strict-boolean-expressions) c0200709c9211b56": 1
+  },
+  "packages/docx-core/src/ops/blockInsertion.ts": {
+    "typescript(no-unnecessary-condition) 73cdc56425be8373": 1
+  },
+  "packages/docx-core/src/ops/commentBoundaries.ts": {
+    "typescript(no-unnecessary-condition) 3139ef51bff24ad6": 1,
+    "typescript(no-unnecessary-condition) d6e182a6abefd2f4": 1
+  },
+  "packages/docx-core/src/ops/comments.ts": {
+    "typescript(no-unnecessary-condition) 196d8b7e52cfe128": 1,
+    "typescript(no-unnecessary-condition) 2425fb813f9042bc": 1,
+    "typescript(no-unnecessary-condition) 4ea168df1ecf42d2": 1,
+    "typescript(no-unnecessary-condition) 765cfb7b519cfe9b": 1,
+    "typescript(no-unnecessary-condition) 90d3c333469f38f5": 1,
+    "typescript(no-unnecessary-condition) a5c39a627a8170a3": 1,
+    "typescript(no-unnecessary-condition) ae1cbe875f269aca": 1,
+    "typescript(no-unnecessary-condition) cf4054d3aae58459": 1,
+    "typescript(no-unnecessary-condition) ed4102e870bd9462": 1,
+    "typescript(no-unsafe-argument) 877588f9866db103": 2,
+    "typescript(no-unsafe-argument) 89e8c1d95d9525ab": 1,
+    "typescript(no-unsafe-assignment) d3c2df02f6964e18": 1,
+    "typescript(strict-boolean-expressions) 2425fb813f9042bc": 1,
+    "typescript(strict-boolean-expressions) 4ea168df1ecf42d2": 1,
+    "typescript(strict-boolean-expressions) 765cfb7b519cfe9b": 1,
+    "typescript(strict-boolean-expressions) a5c39a627a8170a3": 1,
+    "typescript(strict-boolean-expressions) ed4102e870bd9462": 1
+  },
+  "packages/docx-core/src/ops/contentControls.ts": {
+    "typescript(no-unnecessary-condition) 4273a58b58fd7091": 1,
+    "typescript(no-unnecessary-condition) a13d85cfb53dfb33": 1
+  },
+  "packages/docx-core/src/ops/contract.ts": {
+    "typescript(no-unnecessary-condition) 7db16e0bd6e1a33f": 1
+  },
+  "packages/docx-core/src/ops/customXmlMarkup.ts": {
+    "typescript(no-unnecessary-condition) f677b4c47fe44b1e": 1,
+    "typescript(prefer-nullish-coalescing) b421304d1e39683e": 1
+  },
+  "packages/docx-core/src/ops/editorIntent.ts": {
+    "typescript(no-unnecessary-condition) 2feae5bb23ba6601": 2,
+    "typescript(no-unnecessary-condition) 6f8434ea349ee36e": 1,
+    "typescript(no-unnecessary-condition) 72232e21752bda04": 1,
+    "typescript(no-unnecessary-condition) 7c875b1e9a2cbc78": 1,
+    "typescript(no-unnecessary-condition) 8fbb2a45bc3cf5bd": 1,
+    "typescript(no-unnecessary-condition) c4645b7abe30fca8": 1,
+    "typescript(no-unnecessary-condition) c7dd07da390cd5fd": 1,
+    "typescript(no-unnecessary-condition) d589532824b8165a": 3,
+    "typescript(no-unnecessary-condition) f06ed8642f281c2c": 1,
+    "typescript(no-unsafe-assignment) cb756236617d46f0": 1,
+    "typescript(no-unsafe-assignment) cde8dad6f8f14b73": 1,
+    "typescript(no-unsafe-assignment) e1b4ac768aa862ec": 1
+  },
+  "packages/docx-core/src/ops/identity.ts": {
+    "typescript(no-unnecessary-condition) 44a19602b64edcfb": 1,
+    "typescript(no-unnecessary-condition) fbe412292333056b": 1,
+    "typescript(no-unsafe-member-access) 35b0424e5f03041c": 1
+  },
+  "packages/docx-core/src/ops/ids.ts": {
+    "typescript(no-unsafe-argument) 15fcd3f89ef57502": 2,
+    "typescript(no-unsafe-argument) acb9b803614d01c7": 1,
+    "typescript(no-unsafe-assignment) e5864b53edc33385": 2,
+    "typescript(no-unsafe-assignment) fc8ea38300e5f213": 1,
+    "typescript(no-unsafe-member-access) 16c9400a0856a536": 1,
+    "typescript(no-unsafe-member-access) dc2a616c228239c2": 1,
+    "typescript(no-unsafe-member-access) e5864b53edc33385": 2,
+    "typescript(no-unsafe-member-access) e727e6764ef51565": 1
+  },
+  "packages/docx-core/src/ops/inline.ts": {
+    "typescript(no-unnecessary-condition) 88ce6335d68fb268": 1
+  },
+  "packages/docx-core/src/ops/keptCut.ts": {
+    "typescript(no-unsafe-assignment) 5e9fa32177e15c8e": 1
+  },
+  "packages/docx-core/src/ops/numberingSections.ts": {
+    "typescript(no-unnecessary-type-arguments) 6497e4b3d7bed169": 1
+  },
+  "packages/docx-core/src/ops/paragraphCopies.ts": {
+    "typescript(no-unnecessary-condition) 3139ef51bff24ad6": 1,
+    "typescript(no-unnecessary-condition) a13d85cfb53dfb33": 1,
+    "typescript(no-unnecessary-condition) cc419a57196ee4f4": 1
+  },
+  "packages/docx-core/src/ops/pastedMoveRanges.ts": {
+    "typescript(no-unnecessary-condition) 325679e07a3a2c1b": 1
+  },
+  "packages/docx-core/src/ops/pendingJoins.ts": {
+    "typescript(no-unsafe-assignment) cde8dad6f8f14b73": 1
+  },
+  "packages/docx-core/src/ops/plan.ts": {
+    "typescript(no-unnecessary-condition) 0dd395e283689b03": 2,
+    "typescript(no-unnecessary-condition) 39eaa0a01a6d3f27": 1,
+    "typescript(no-unsafe-assignment) cde8dad6f8f14b73": 1,
+    "typescript(strict-boolean-expressions) 274b5b4e1328533c": 1
+  },
+  "packages/docx-core/src/ops/positionedMarkers.ts": {
+    "typescript(no-unnecessary-condition) 12da9d6e8fdf121e": 1,
+    "typescript(no-unnecessary-condition) 36d8f94094426144": 1
+  },
+  "packages/docx-core/src/ops/resolutionMaterialization.ts": {
+    "typescript(no-unnecessary-condition) 274e3a56200fc702": 1
+  },
+  "packages/docx-core/src/ops/resolve.ts": {
+    "typescript(no-unnecessary-condition) 088a9e42f897fe9f": 1,
+    "typescript(no-unnecessary-condition) 1913393520dc9232": 1,
+    "typescript(no-unnecessary-condition) 39ffb4ba1e43fd9c": 1,
+    "typescript(no-unnecessary-condition) 4533de87fd6bd970": 1,
+    "typescript(no-unnecessary-condition) 50647964847c1259": 1,
+    "typescript(no-unnecessary-condition) 541f0e231d0e363b": 1,
+    "typescript(no-unnecessary-condition) 87f7cc5bf3fc1ebe": 1,
+    "typescript(no-unnecessary-condition) c3d50098ccb7edf1": 1,
+    "typescript(no-unnecessary-condition) e8e128492a782ea4": 1,
+    "typescript(no-unsafe-argument) 1ff78b711096393e": 1,
+    "typescript(no-unsafe-argument) c4952bc9c9a3fa32": 1,
+    "typescript(no-unsafe-argument) f0f0b75095e63330": 1,
+    "typescript(no-unsafe-assignment) a88fc1d69d521b20": 1,
+    "typescript(no-unsafe-call) 423dda6617356e66": 1,
+    "typescript(no-unsafe-call) 63c6a349caa980f1": 1,
+    "typescript(no-unsafe-member-access) 09a3602eee0d249d": 1,
+    "typescript(no-unsafe-member-access) 314861c24ec80f8a": 1,
+    "typescript(no-unsafe-member-access) 388088e6f56b53bd": 1,
+    "typescript(no-unsafe-member-access) 423dda6617356e66": 1,
+    "typescript(no-unsafe-member-access) 63c6a349caa980f1": 1,
+    "typescript(no-unsafe-member-access) 6a0f43d00f045584": 1,
+    "typescript(no-unsafe-member-access) 75e105cd701806c8": 1,
+    "typescript(no-unsafe-member-access) a62dbcfe79cc762b": 2,
+    "typescript(no-unsafe-member-access) c4952bc9c9a3fa32": 2,
+    "typescript(no-unsafe-member-access) e235295f730482d7": 1,
+    "typescript(strict-boolean-expressions) 423dda6617356e66": 1,
+    "typescript(strict-boolean-expressions) 63c6a349caa980f1": 1
+  },
+  "packages/docx-core/src/ops/resolvedView.ts": {
+    "typescript(no-unnecessary-condition) 33fa9ad5f42c3b41": 1
+  },
+  "packages/docx-core/src/ops/resolveTableRows.ts": {
+    "typescript(no-unnecessary-condition) 1a617661d8f26ac8": 1,
+    "typescript(no-unnecessary-condition) 67d278c3c60d19e1": 1,
+    "typescript(no-unsafe-argument) 299c0d7511ff71c6": 2,
+    "typescript(no-unsafe-argument) 3150caec6b120787": 1,
+    "typescript(no-unsafe-argument) 355d45e5d0bf5d02": 2,
+    "typescript(no-unsafe-argument) 620918f050d88930": 1,
+    "typescript(no-unsafe-argument) 692072d30b14f031": 2,
+    "typescript(no-unsafe-argument) 947143192fa84fae": 1,
+    "typescript(no-unsafe-argument) c4f9c037f21202ce": 1,
+    "typescript(no-unsafe-assignment) 0f49ac3b620eb382": 1,
+    "typescript(no-unsafe-assignment) 3150caec6b120787": 1,
+    "typescript(no-unsafe-assignment) 3489d964a47d9561": 1,
+    "typescript(no-unsafe-assignment) 8c1cb1bfa86a8605": 1,
+    "typescript(no-unsafe-call) 8c1cb1bfa86a8605": 1,
+    "typescript(no-unsafe-member-access) 0f49ac3b620eb382": 1,
+    "typescript(no-unsafe-member-access) 8c1cb1bfa86a8605": 1,
+    "typescript(no-unsafe-member-access) ff1018dab4fb7e70": 1,
+    "typescript(no-unsafe-return) 1e974cc46d257c69": 1
+  },
+  "packages/docx-core/src/ops/review.ts": {
+    "typescript(no-unnecessary-condition) 731c90d406f39a5b": 1,
+    "typescript(no-unnecessary-type-assertion) 679e160cf30c1b04": 1
+  },
+  "packages/docx-core/src/ops/sequencing/inlineTransform.ts": {
+    "typescript(no-unnecessary-condition) b123e58d378e98bb": 1
+  },
+  "packages/docx-core/src/ops/sequencing/restoreTransform.ts": {
+    "typescript(consistent-return) 3431cdd55472c4b6": 1
+  },
+  "packages/docx-core/src/ops/sequencing/scope.ts": {
+    "typescript(no-unsafe-argument) 57f6ea018dbe41c1": 1,
+    "typescript(no-unsafe-member-access) 57f6ea018dbe41c1": 1,
+    "typescript(no-unsafe-member-access) d69a36c6453ffa92": 1
+  },
+  "packages/docx-core/src/ops/sequencing/trackedTransform.ts": {
+    "typescript(no-unnecessary-condition) 23f22988fcb940aa": 1
+  },
+  "packages/docx-core/src/ops/sequencing/transform.ts": {
+    "typescript(no-unnecessary-condition) 3ca9862515244642": 1,
+    "typescript(no-unnecessary-condition) 902020aceef923b7": 1,
+    "typescript(no-unnecessary-condition) 93ceaa9708deec96": 1,
+    "typescript(no-unnecessary-condition) cd447e86bf959b80": 1
+  },
+  "packages/docx-core/src/ops/stories.ts": {
+    "typescript(no-unnecessary-condition) 788aee83b4396653": 1
+  },
+  "packages/docx-core/src/ops/storyLifecycle.ts": {
+    "typescript(no-unnecessary-condition) 2e2c24700c0a033d": 1
+  },
+  "packages/docx-core/src/ops/suggestions.ts": {
+    "typescript(no-unnecessary-condition) f93c96af1e71c55a": 1
+  },
+  "packages/docx-core/src/ops/tableCellMove.ts": {
+    "typescript(no-unnecessary-condition) 564466e472634f68": 1,
+    "typescript(no-unnecessary-condition) b70ef2770a4c99c5": 1,
+    "typescript(strict-boolean-expressions) 9ab0b083b4433120": 1
+  },
+  "packages/docx-core/src/ops/tableCellReplacement.ts": {
+    "typescript(no-unnecessary-condition) 5bd4d126027696ad": 1,
+    "typescript(no-unnecessary-condition) c41bce872ff6871e": 1,
+    "typescript(no-unnecessary-condition) cfbd1c18f271083b": 1,
+    "typescript(no-unsafe-argument) 6383407f2c9bf598": 1,
+    "typescript(no-unsafe-argument) 6eb26cbb420f1352": 1,
+    "typescript(no-unsafe-argument) 867e5776b4ce3664": 1,
+    "typescript(no-unsafe-argument) c4a749493c7bcff5": 1,
+    "typescript(strict-boolean-expressions) 348172645099eff7": 1,
+    "typescript(strict-boolean-expressions) d8aa987104b161f7": 1
+  },
+  "packages/docx-core/src/ops/tableEdits.ts": {
+    "typescript(no-duplicate-type-constituents) 3aec0a1f62337f9a": 1,
+    "typescript(no-unnecessary-condition) 16984890131dbf1b": 1
+  },
+  "packages/docx-core/src/ops/tablePictureMove.ts": {
+    "typescript(no-unnecessary-condition) 9c791dc2b5f12f94": 1
+  },
+  "packages/docx-core/src/ops/tableRowRemoval.ts": {
+    "typescript(no-unnecessary-condition) 26e3710cb4cd9db1": 1
+  },
+  "packages/docx-core/src/ops/tables.ts": {
+    "typescript(no-unnecessary-condition) 1f0238579acbd749": 1
+  },
+  "packages/docx-core/src/ops/tableTracking.ts": {
+    "typescript(no-unnecessary-condition) 601e2b536cc346fb": 1
+  },
+  "packages/docx-core/src/ops/textBoxRouting.ts": {
+    "typescript(no-unnecessary-condition) 196a1dc9464137b6": 1,
+    "typescript(no-unnecessary-condition) 35113dc713f3f897": 1
+  },
+  "packages/docx-core/src/ops/wire.ts": {
+    "typescript(no-unnecessary-condition) 4b3ecc4d013feee3": 1,
+    "typescript(no-unsafe-argument) 46a85428c6045896": 1,
+    "typescript(no-unsafe-argument) 66ec0dc26af83c44": 1,
+    "typescript(no-unsafe-argument) 9175a17d38ff1082": 1,
+    "typescript(no-unsafe-assignment) 086cb1b8a71cf4c9": 1,
+    "typescript(no-unsafe-assignment) 36267850b868b4b8": 1,
+    "typescript(no-unsafe-assignment) 7029d24c0a325717": 1
+  },
+  "packages/docx-core/src/validate/docx.ts": {
+    "typescript(consistent-return) 73c1db37f3114b7a": 1,
+    "typescript(no-unnecessary-condition) cbc5c6dc03feab58": 1
+  },
+  "packages/docx-core/src/zip/codec.ts": {
+    "typescript(no-unsafe-call) 30ba7969a43d7734": 1,
+    "typescript(no-unsafe-call) 5865a424af4e079f": 2,
+    "typescript(no-unsafe-return) 5865a424af4e079f": 2
+  },
+  "packages/docx-core/src/zip/stream.ts": {
+    "typescript(no-unsafe-assignment) ae3a845209e033a0": 1
+  },
+  "packages/editor-web/src/vscode.tsx": {
+    "typescript(consistent-return) 9a1e4dff2336c75d": 1
+  },
+  "packages/nuxt/src/module.ts": {
+    "typescript(no-unsafe-assignment) 4c1c191ebbfc7693": 1,
+    "typescript(no-unsafe-assignment) 63729b96654851d3": 1,
+    "typescript(no-unsafe-member-access) 2db310140c1b18b9": 1,
+    "typescript(no-unsafe-member-access) 63729b96654851d3": 1
+  },
+  "packages/playground-vue/src/main.ts": {
+    "typescript(no-unsafe-argument) e5b77680b8f84517": 1,
+    "typescript(TS2307) a55167f93a1f33a0": 1
+  },
+  "packages/playground-vue/src/parityBridge.ts": {
+    "typescript(no-unnecessary-condition) 255fd376dedfe9fa": 2,
+    "typescript(no-unsafe-assignment) 5cba06a142f18a22": 1,
+    "typescript(no-unsafe-assignment) 6b9a14cf94297798": 1,
+    "typescript(no-unsafe-assignment) 8c57de0b74388427": 1,
+    "typescript(no-unsafe-assignment) a3f1553f5d0832ee": 1,
+    "typescript(no-unsafe-assignment) b4373e1b297b5d4e": 1,
+    "typescript(no-unsafe-member-access) 271e963a1c17628e": 1,
+    "typescript(no-unsafe-member-access) e5f95abd4111d1ae": 1,
+    "typescript(strict-boolean-expressions) 255fd376dedfe9fa": 2
+  },
+  "packages/playground/src/App.tsx": {
+    "typescript(consistent-return) 119bc47e9d74499f": 1,
+    "typescript(no-unnecessary-condition) 255fd376dedfe9fa": 2,
+    "typescript(no-unsafe-assignment) 5cba06a142f18a22": 1,
+    "typescript(no-unsafe-assignment) 6b9a14cf94297798": 1,
+    "typescript(no-unsafe-assignment) 8c57de0b74388427": 1,
+    "typescript(no-unsafe-assignment) a3f1553f5d0832ee": 1,
+    "typescript(no-unsafe-assignment) b4373e1b297b5d4e": 1,
+    "typescript(no-unsafe-member-access) 271e963a1c17628e": 1,
+    "typescript(no-unsafe-member-access) e5f95abd4111d1ae": 1,
+    "typescript(strict-boolean-expressions) 255fd376dedfe9fa": 2
+  },
+  "packages/react/src/compat/eigenpal.tsx": {
+    "typescript(consistent-return) cf8a2e35f5b5b72b": 1
+  },
+  "packages/react/src/components/CommentsSidebar.tsx": {
+    "typescript(consistent-return) 5dfd5ef7feb052f2": 1,
+    "typescript(consistent-return) cf8a2e35f5b5b72b": 4,
+    "typescript(no-deprecated) 88e2e44391ef7eec": 1,
+    "typescript(prefer-nullish-coalescing) b3a750d91b6a8be2": 1,
+    "typescript(prefer-nullish-coalescing) e0e247b61736351e": 4,
+    "typescript(strict-boolean-expressions) b3a750d91b6a8be2": 1,
+    "typescript(strict-boolean-expressions) e0e247b61736351e": 4
+  },
+  "packages/react/src/components/dialogs/FindReplaceDialog.tsx": {
+    "typescript(consistent-return) 8fd154d26a2cc89f": 1,
+    "typescript(strict-boolean-expressions) fefde188f9157436": 1
+  },
+  "packages/react/src/components/dialogs/InsertImageDialog.tsx": {
+    "typescript(strict-boolean-expressions) 2e3634753eae3cc4": 1,
+    "typescript(strict-boolean-expressions) c5a84c3db04f3b9c": 1
+  },
+  "packages/react/src/components/dialogs/PageSetupDialog.tsx": {
+    "typescript(prefer-nullish-coalescing) 1573360359f74a05": 1,
+    "typescript(prefer-nullish-coalescing) bea01f5c829aec9d": 1,
+    "typescript(strict-boolean-expressions) 1573360359f74a05": 1,
+    "typescript(strict-boolean-expressions) bea01f5c829aec9d": 1
+  },
+  "packages/react/src/components/dialogs/useFindReplace.ts": {
+    "typescript(prefer-nullish-coalescing) e3c592c70367be2c": 1
+  },
+  "packages/react/src/components/dialogs/WatermarkDialog.tsx": {
+    "typescript(no-unnecessary-condition) f017d83e84839ca0": 1
+  },
+  "packages/react/src/components/DocxEditor.tsx": {
+    "typescript(consistent-return) 0901cba5ceb439a3": 1,
+    "typescript(consistent-return) 119bc47e9d74499f": 1,
+    "typescript(consistent-return) 13878ef27d5525a5": 1,
+    "typescript(consistent-return) 65a2b75eb6ef6f66": 1,
+    "typescript(consistent-return) cf8a2e35f5b5b72b": 2,
+    "typescript(consistent-return) e5b38929bb99c853": 1,
+    "typescript(no-deprecated) e590946cb912cfcb": 1,
+    "typescript(no-unnecessary-condition) 11d396be01bbba91": 1,
+    "typescript(no-unnecessary-condition) 161a63943e3e6933": 1,
+    "typescript(no-unnecessary-condition) 4ce3716e6beac72c": 1,
+    "typescript(no-unnecessary-condition) 91ae6b40039fd647": 1,
+    "typescript(no-unnecessary-condition) fbfd7ab863ded155": 1,
+    "typescript(no-unnecessary-condition) ffb7505b630e26e6": 2,
+    "typescript(no-unnecessary-type-assertion) 372cfd5e2f9376e7": 6,
+    "typescript(no-unnecessary-type-assertion) a527e6955da0ae25": 1,
+    "typescript(prefer-nullish-coalescing) 38b900795a87f22c": 1,
+    "typescript(prefer-nullish-coalescing) e555d134f934d761": 4,
+    "typescript(strict-boolean-expressions) 17a4fa047008ea86": 2,
+    "typescript(strict-boolean-expressions) 38958dd1d566d92c": 1,
+    "typescript(strict-boolean-expressions) 829d1059968d2c5d": 1,
+    "typescript(strict-boolean-expressions) 8ceb83cc81684156": 2,
+    "typescript(strict-boolean-expressions) c294f66df24b2036": 1,
+    "typescript(strict-boolean-expressions) f1f1229591155ebd": 1
+  },
+  "packages/react/src/components/ErrorBoundary.tsx": {
+    "typescript(strict-boolean-expressions) 1fbed8ebc9c20f37": 1
+  },
+  "packages/react/src/components/FormattingBar.tsx": {
+    "typescript(consistent-return) 993e600b6e209001": 1,
+    "typescript(prefer-nullish-coalescing) 49ff9974fa010866": 1,
+    "typescript(strict-boolean-expressions) 0c19e01b4e7c5250": 1
+  },
+  "packages/react/src/components/hooks/useFindReplace.ts": {
+    "typescript(consistent-return) 5fa3148f751d5f19": 1
+  },
+  "packages/react/src/components/hooks/useKeyboardShortcuts.ts": {
+    "typescript(consistent-return) cf8a2e35f5b5b72b": 1
+  },
+  "packages/react/src/components/hooks/useZoomAndPageInfo.ts": {
+    "typescript(consistent-return) cf8a2e35f5b5b72b": 1
+  },
+  "packages/react/src/components/InlineHeaderFooterEditor.tsx": {
+    "typescript(consistent-return) 790edf5f7ea18488": 1,
+    "typescript(prefer-nullish-coalescing) b0cb745f53a468ab": 1
+  },
+  "packages/react/src/components/selectionDetection.ts": {
+    "typescript(no-unsafe-assignment) 1aaaac937fe6201e": 2,
+    "typescript(no-unsafe-assignment) d46bd13dd96f3ad8": 1
+  },
+  "packages/react/src/components/TextContextMenu.tsx": {
+    "typescript(consistent-return) 089578c442109107": 2,
+    "typescript(consistent-return) 3c278e35465b7ef9": 1,
+    "typescript(consistent-return) a146d1fabf9f9217": 1,
+    "typescript(consistent-return) a3ff2d0ceef0e905": 1,
+    "typescript(consistent-return) cf8a2e35f5b5b72b": 1,
+    "typescript(no-deprecated) 20222c4d0ced460a": 1,
+    "typescript(no-deprecated) 33412c651b4befa9": 1,
+    "typescript(no-deprecated) 7464a2b12a40588a": 1,
+    "typescript(no-deprecated) 76374b2e67951f36": 1,
+    "typescript(no-deprecated) c3d3ab0d520fa87f": 2,
+    "typescript(no-deprecated) f45965b57d377b38": 1,
+    "typescript(switch-exhaustiveness-check) c8103cf5e142d350": 1
+  },
+  "packages/react/src/components/ui/HorizontalRuler.tsx": {
+    "typescript(no-unnecessary-condition) 723a3b5ea5c7ddf0": 1,
+    "typescript(unbound-method) cb5e8eb497167b3e": 1,
+    "typescript(unbound-method) cba9c80117d19348": 1,
+    "typescript(unbound-method) db6b3e79d17e1d9b": 1
+  },
+  "packages/react/src/components/ui/HyperlinkPopup.tsx": {
+    "typescript(consistent-return) 7ec285cdd3d393fc": 1,
+    "typescript(consistent-return) dc670bea5f6c63a8": 1,
+    "typescript(no-unnecessary-condition) 148d707b5eadf13f": 3,
+    "typescript(strict-boolean-expressions) 148d707b5eadf13f": 3
+  },
+  "packages/react/src/components/ui/StylePicker.tsx": {
+    "typescript(strict-boolean-expressions) 7e664ff3d13c6c4e": 1
+  },
+  "packages/react/src/components/ui/VerticalRuler.tsx": {
+    "typescript(no-unnecessary-condition) cdf701f8cf1d829a": 1,
+    "typescript(unbound-method) cb5e8eb497167b3e": 1
+  },
+  "packages/react/src/components/useFolioComments.ts": {
+    "typescript(consistent-return) 9a1e4dff2336c75d": 1,
+    "typescript(consistent-return) b2ee394b7700d138": 1,
+    "typescript(no-unnecessary-type-assertion) b5cb2ab1d1c9a04b": 1
+  },
+  "packages/react/src/hooks/useHistory.ts": {
+    "typescript(consistent-return) cf8a2e35f5b5b72b": 1,
+    "typescript(prefer-nullish-coalescing) 1f2dc9b1c6ba6633": 1
+  },
+  "packages/react/src/hooks/useWheelZoom.ts": {
+    "typescript(consistent-return) cf8a2e35f5b5b72b": 2
+  },
+  "packages/react/src/paged-editor/AnonymizationRectsOverlay.tsx": {
+    "typescript(consistent-return) 9c410d67651cab17": 1
+  },
+  "packages/react/src/paged-editor/HiddenProseMirror.tsx": {
+    "typescript(prefer-nullish-coalescing) b24a000070ba2f93": 1
+  },
+  "packages/react/src/paged-editor/ImageSelectionOverlay.tsx": {
+    "typescript(consistent-return) cf8a2e35f5b5b72b": 1,
+    "typescript(strict-boolean-expressions) a4a91f4b5b34e464": 2
+  },
+  "packages/react/src/paged-editor/PagedEditor.tsx": {
+    "typescript(consistent-return) 1cb72d561b4d4e52": 1,
+    "typescript(consistent-return) 21637b040997b3cd": 1,
+    "typescript(consistent-return) cf8a2e35f5b5b72b": 3,
+    "typescript(no-unnecessary-condition) a34ef95f0fe50653": 1,
+    "typescript(no-unnecessary-type-assertion) 4ca6c12324fa5924": 1,
+    "typescript(no-unnecessary-type-assertion) 9dcf32258230d123": 1,
+    "typescript(no-unnecessary-type-assertion) d6f38a28c87bd3db": 1,
+    "typescript(prefer-nullish-coalescing) 0f92ada581d954e3": 1,
+    "typescript(prefer-nullish-coalescing) 3c694c4cf7581d83": 1,
+    "typescript(prefer-nullish-coalescing) d46596a4ae21a7f6": 1,
+    "typescript(strict-boolean-expressions) 077ccf56856aad14": 1,
+    "typescript(strict-boolean-expressions) 236a4c8b96fc9989": 1,
+    "typescript(strict-boolean-expressions) 3c694c4cf7581d83": 1,
+    "typescript(strict-boolean-expressions) e68ca9ceeb9f05e8": 1
+  },
+  "packages/react/src/renderAsync.tsx": {
+    "typescript(dot-notation) 2f06b31dda96354a": 1,
+    "typescript(dot-notation) 9f84e7681ab78016": 1,
+    "typescript(prefer-promise-reject-errors) 1ecfa7623a890562": 1,
+    "typescript(unbound-method) 90fad80b28bc0a33": 1,
+    "typescript(unbound-method) b7ccac0f1088846d": 1
+  },
+  "packages/vue/src/components/dialogs/index.ts": {
+    "typescript(TS2307) 0b9d4a9aaa03360e": 1,
+    "typescript(TS2307) 0bb6eae1f7d63168": 1,
+    "typescript(TS2307) 0e30c6180ee07c84": 1,
+    "typescript(TS2307) 2f044d8a7799ad11": 1,
+    "typescript(TS2307) 4e4a94ef0a5bbaac": 1,
+    "typescript(TS2307) 5dce1ab20de4b19e": 1,
+    "typescript(TS2307) 81c37bab92a2fcbd": 1,
+    "typescript(TS2307) 8d7b857767f038e9": 1,
+    "typescript(TS2307) c0452d8a7fa77f96": 1,
+    "typescript(TS2307) c7859f664b88ebf0": 1,
+    "typescript(TS2307) d6c296b9b3db32ef": 1,
+    "typescript(TS2307) eb54d5e197c39496": 1,
+    "typescript(TS2307) fdac15c834163c70": 1
+  },
+  "packages/vue/src/components/tableStylePresets.ts": {
+    "typescript(strict-boolean-expressions) 619904cdad973cd9": 1
+  },
+  "packages/vue/src/components/ui/colorSwatch.ts": {
+    "typescript(consistent-return) 3205b9709c24fa5c": 1
+  },
+  "packages/vue/src/composables/useClipboard.ts": {
+    "typescript(no-unnecessary-condition) 9196c924e81bbd59": 2,
+    "typescript(strict-boolean-expressions) 9196c924e81bbd59": 2
+  },
+  "packages/vue/src/composables/useContextMenus.ts": {
+    "typescript(no-deprecated) 20222c4d0ced460a": 1,
+    "typescript(no-deprecated) 76374b2e67951f36": 1
+  },
+  "packages/vue/src/composables/useControllableBoolean.ts": {
+    "typescript(prefer-nullish-coalescing) be51dce77df31db1": 1,
+    "typescript(prefer-nullish-coalescing) ec5b7048120e31d0": 1
+  },
+  "packages/vue/src/composables/useFormattingActions.ts": {
+    "typescript(no-unnecessary-condition) 706055665ee61271": 1,
+    "typescript(no-unnecessary-condition) b0a69dd31f3f703c": 2
+  },
+  "packages/vue/src/composables/useOutlineDrawerFocus.ts": {
+    "typescript(no-unnecessary-condition) 7a48310700258818": 1
+  },
+  "packages/vue/src/composables/usePageSetupControls.ts": {
+    "typescript(no-unnecessary-condition) 227aaf92bf8957bb": 1
+  },
+  "packages/vue/src/composables/usePagesPointer.ts": {
+    "typescript(no-unnecessary-condition) 676656545988d1fb": 1,
+    "typescript(no-unnecessary-condition) 6bb5f00e47475dcf": 1,
+    "typescript(prefer-nullish-coalescing) 66681599b8b3e940": 1,
+    "typescript(prefer-nullish-coalescing) a9a5d598d3d481ea": 1,
+    "typescript(prefer-nullish-coalescing) c49df3e87b063e27": 1,
+    "typescript(restrict-plus-operands) 25adce8b3af8fcf5": 1
+  },
+  "packages/vue/src/composables/usePortalClass.ts": {
+    "typescript(no-unnecessary-type-conversion) a5d4a07050b1d5f8": 1
+  },
+  "packages/vue/src/composables/useSelectionHighlight.ts": {
+    "typescript(strict-boolean-expressions) 98140c5d8ed86694": 1
+  },
+  "packages/vue/src/composables/useToolbarFontSize.ts": {
+    "typescript(prefer-nullish-coalescing) 980886dd78aea9bc": 1,
+    "typescript(prefer-nullish-coalescing) dee5506d24a9d68f": 1,
+    "typescript(strict-boolean-expressions) 980886dd78aea9bc": 1,
+    "typescript(strict-boolean-expressions) dee5506d24a9d68f": 1
+  },
+  "packages/vue/src/i18n/index.ts": {
+    "typescript(consistent-return) e669b0eb54a35c38": 1
+  },
+  "packages/vue/src/index.ts": {
+    "typescript(TS2307) 01335e5e5e2356e7": 1,
+    "typescript(TS2307) a2cd9a7e39e91ed0": 1,
+    "typescript(TS2307) c1291e3838a6ccf8": 1,
+    "typescript(TS2307) d424e2247420308c": 1
+  },
+  "packages/vue/src/renderAsync.ts": {
+    "typescript(no-unsafe-argument) 819bab158cd57577": 1,
+    "typescript(TS2307) ec4771615ad0d67d": 1
+  },
+  "packages/vue/src/ui.ts": {
+    "typescript(TS2307) 0888d36ccd3d95ef": 1,
+    "typescript(TS2307) 09bbeabc7b8e21dc": 1,
+    "typescript(TS2307) 0c657a3d879a178b": 1,
+    "typescript(TS2307) 16c00811e9bf972a": 1,
+    "typescript(TS2307) 19ad460548d0c71b": 1,
+    "typescript(TS2307) 27442dd3b3e6e067": 1,
+    "typescript(TS2307) 2aaea29eea6bce09": 1,
+    "typescript(TS2307) 2c7ede97f9c4996c": 1,
+    "typescript(TS2307) 32e7f80907b781c3": 1,
+    "typescript(TS2307) 393b3f3d307be7fa": 1,
+    "typescript(TS2307) 4053ea0429e18f81": 1,
+    "typescript(TS2307) 4480b1d48a0dcc3c": 1,
+    "typescript(TS2307) 49186f08d471133a": 1,
+    "typescript(TS2307) 55d5f1467d1cc41f": 1,
+    "typescript(TS2307) 58c963590cf6cb1f": 1,
+    "typescript(TS2307) 5adb622b91d6bfd7": 1,
+    "typescript(TS2307) 63e1132331cfa59a": 1,
+    "typescript(TS2307) 65bc2d704d8c4d5c": 1,
+    "typescript(TS2307) 6877d7b7754520fc": 1,
+    "typescript(TS2307) 6d2a1ca101f2266d": 1,
+    "typescript(TS2307) 6e473482d02cbd77": 1,
+    "typescript(TS2307) 75a99c6649280355": 1,
+    "typescript(TS2307) 7791d6550d9687b4": 1,
+    "typescript(TS2307) 7a745694301af6e0": 1,
+    "typescript(TS2307) 7ba902d919a7b2a0": 1,
+    "typescript(TS2307) 8758dac5204a2b13": 1,
+    "typescript(TS2307) 87811dc27c3ff1ee": 1,
+    "typescript(TS2307) 87a681d1e6e93ef3": 1,
+    "typescript(TS2307) 8813263b74349088": 1,
+    "typescript(TS2307) 8a69463e74c82a35": 1,
+    "typescript(TS2307) 8b91e756c575e5c1": 1,
+    "typescript(TS2307) 947fefd62fa1792d": 1,
+    "typescript(TS2307) 94acb224a144311f": 1,
+    "typescript(TS2307) 974178494d86eba7": 1,
+    "typescript(TS2307) 983dc1e920b5d916": 1,
+    "typescript(TS2307) a006ce6c60c69fff": 1,
+    "typescript(TS2307) a03434539806ceb1": 1,
+    "typescript(TS2307) a4d3ea62669cf9d5": 1,
+    "typescript(TS2307) ab797dbf08b5204a": 1,
+    "typescript(TS2307) ada4465d04b9ac55": 1,
+    "typescript(TS2307) b5840117c0cba14a": 1,
+    "typescript(TS2307) b596a14a6a8d0174": 1,
+    "typescript(TS2307) c2e397cbfe0c99d5": 1,
+    "typescript(TS2307) c387bb50ddafe0b2": 1,
+    "typescript(TS2307) c5cad3f98a338b73": 1,
+    "typescript(TS2307) c7c6d8a452b683c5": 1,
+    "typescript(TS2307) c915e0d22c5b34ef": 1,
+    "typescript(TS2307) cc462b08b4b72e82": 1,
+    "typescript(TS2307) d9ae34bfb7c3ac53": 1,
+    "typescript(TS2307) dd2fda29be0d01de": 1,
+    "typescript(TS2307) dddd9d104743606e": 1,
+    "typescript(TS2307) dfd49caa26ef82ad": 1,
+    "typescript(TS2307) e3563645d711a368": 1,
+    "typescript(TS2307) e4f946c9711f397a": 1,
+    "typescript(TS2307) e6e229466248fd3e": 1,
+    "typescript(TS2307) e745c0c390d2ab6d": 1,
+    "typescript(TS2307) ec91abaf1feafc96": 1,
+    "typescript(TS2307) fa3fb128963c00b9": 1
+  },
+  "packages/vue/src/ui/folio-ui.ts": {
+    "typescript(no-unsafe-assignment) 20796b830502dcdf": 1,
+    "typescript(no-unsafe-assignment) 4930cb43c8d47cf3": 1,
+    "typescript(no-unsafe-assignment) 723d27e88ff06b15": 1,
+    "typescript(no-unsafe-assignment) 7944b6fc2e966655": 1,
+    "typescript(no-unsafe-assignment) 8ec6f7ebcd59c375": 1,
+    "typescript(no-unsafe-assignment) 9f754276f5dd4ae5": 1,
+    "typescript(no-unsafe-assignment) bb9409768e3e0997": 1,
+    "typescript(no-unsafe-assignment) bc8f0b18cbd02bff": 1,
+    "typescript(no-unsafe-assignment) dad59c584dc93ad9": 1,
+    "typescript(no-unsafe-assignment) f364ac9804c20e78": 1,
+    "typescript(TS2307) 0f3c93841b3b0fb7": 1,
+    "typescript(TS2307) 3aa4e0f42d928ee5": 1,
+    "typescript(TS2307) 5fe30b5c42f882ef": 1,
+    "typescript(TS2307) 79479129524740f4": 1,
+    "typescript(TS2307) 8e17650667281fb2": 1,
+    "typescript(TS2307) a2b7b469a9faaaf1": 1,
+    "typescript(TS2307) acb1f29109777d40": 1,
+    "typescript(TS2307) b159796fb25211b2": 1,
+    "typescript(TS2307) bd7fb28780d1a10c": 1,
+    "typescript(TS2307) d39811061f1325a6": 1
+  },
+  "packages/vue/src/utils/comments.ts": {
+    "typescript(strict-boolean-expressions) f16a919ff8652f1e": 1
+  },
+  "packages/vue/src/utils/domQueries.ts": {
+    "typescript(no-unnecessary-condition) 4e7ffe5aae8d31fe": 1,
+    "typescript(prefer-nullish-coalescing) a5abc616275df41f": 1,
+    "typescript(strict-boolean-expressions) a5abc616275df41f": 1
+  },
+  "packages/vue/src/utils/fontOptions.ts": {
+    "typescript(no-unnecessary-condition) 2ee013380c5b81ef": 1
+  },
+  "packages/vue/src/utils/imageClipboard.ts": {
+    "typescript(no-deprecated) 76374b2e67951f36": 1,
+    "typescript(no-unnecessary-condition) f0dc8c1ca0125cc9": 1,
+    "typescript(no-unsafe-assignment) 4f0c1cbdd0a3f82c": 1
+  },
+  "packages/vue/src/utils/rawDocument.ts": {
+    "typescript(no-unnecessary-condition) ed62d0f7d0bd8ac9": 1,
+    "typescript(no-unsafe-assignment) c9afb61ac21c950e": 1,
+    "typescript(no-unsafe-assignment) f6679221ddd06466": 1,
+    "typescript(no-unsafe-return) ed62d0f7d0bd8ac9": 1
+  },
+  "packages/vue/src/utils/selectionHighlight.ts": {
+    "typescript(strict-boolean-expressions) 36644dbcea0fedb4": 1
+  },
+  "packages/vue/src/utils/stylePreview.ts": {
+    "typescript(strict-boolean-expressions) 4318d438a89ce342": 1,
+    "typescript(strict-boolean-expressions) 73ff707a8e86637e": 1
+  }
+}

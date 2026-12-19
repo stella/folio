@@ -45,7 +45,7 @@
     "build": "rm -rf dist && bun ../../scripts/build-esm.ts node",
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.build.json",
     "test": "bun test src",
     "test:tear": "tear test src/__tests__/lock.tear.ts --seed 20260901 --runs 100"
   },

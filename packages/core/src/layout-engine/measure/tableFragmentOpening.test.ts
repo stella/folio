@@ -13,7 +13,7 @@ import {
 import { measureBlocks } from "./measureBlocks";
 import { NO_FIELD_VALUES } from "./measureParagraph";
 import { buildTableCellGrid } from "./tableCellGrid";
-import { tableFragmentOpening } from "./tableRowHeight";
+import { exactTableRowHeight, tableFragmentOpening } from "./tableRowHeight";
 
 const TOP_BAND = 4;
 const solid = (width: number): CellBorderSpec => ({
@@ -71,6 +71,21 @@ const table: TableBlock = {
 };
 
 describe("table fragment opening", () => {
+  test("only nonzero numeric heights fix the size of an exact row", () => {
+    const row = { id: "row", cells: [], heightRule: "exact" as const };
+    expect(exactTableRowHeight(undefined)).toBeUndefined();
+    expect(exactTableRowHeight(row)).toBeUndefined();
+    for (const height of [0, -0, Number.NaN]) {
+      expect(exactTableRowHeight({ ...row, height })).toBeUndefined();
+    }
+    for (const height of [-1, 0.5, 12]) {
+      expect(exactTableRowHeight({ ...row, height })).toBe(height);
+      expect(
+        exactTableRowHeight({ ...row, height, heightRule: "atLeast" }),
+      ).toBeUndefined();
+    }
+  });
+
   test("merged cells starting at the opening row grow the rows they span once", () => {
     withFakeTextMeasure(
       () => {

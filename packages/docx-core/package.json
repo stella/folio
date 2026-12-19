@@ -53,7 +53,7 @@
     "build": "rm -rf dist && bun ../../scripts/build-esm.ts browser",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.build.json",
     "wasm:check": "bun ../../scripts/build-docx-kernel-wasm.ts --check",
     "wasm:generate": "bun ../../scripts/build-docx-kernel-wasm.ts --write",
     "prepack": "bun run build"

@@ -50,7 +50,7 @@
   "scripts": {
     "build": "rm -rf dist && bun ../../scripts/build-esm.ts node",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.build.json",
     "prepack": "bun run build"
   },
   "devDependencies": {

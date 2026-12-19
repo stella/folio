@@ -18,13 +18,7 @@ import {
 
 export const INSTALL_SCOPES = {
   "ci-plan": {
-    roots: [
-      "@stll/oxlint-config",
-      "better-result",
-      "oxc-parser",
-      "oxlint",
-      "oxlint-tsgolint",
-    ],
+    roots: ["@stll/oxlint-config", "better-result", "oxc-parser"],
     workspaces: "none",
   },
   "browser-discovery": {

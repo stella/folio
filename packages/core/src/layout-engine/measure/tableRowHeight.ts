@@ -25,6 +25,12 @@ import {
   type TableCellGrid,
 } from "./tableCellGrid";
 
+const statedHeight = (height: number | undefined) =>
+  height === 0 || Number.isNaN(height) ? undefined : height;
+
+export const exactTableRowHeight = (row: TableRow | undefined) =>
+  row?.heightRule === "exact" ? statedHeight(row.height) : undefined;
+
 type TableRowBaseHeightOptions = {
   readonly row: TableRow | undefined;
   /** The row's measured cells; each height is content plus padding. */
@@ -67,8 +73,8 @@ export const tableRowBaseHeight = ({
       padTop + padBottom + bands.top + bands.bottom,
     );
   }
-  const stated = row?.height;
-  if (!stated) {
+  const stated = statedHeight(row?.height);
+  if (stated === undefined) {
     return { height: tallest, source: "content" };
   }
   const minimum = stated + widestInsets;
@@ -166,7 +172,7 @@ export const tableFragmentOpening = ({
       rowAbove,
       bordersSeparated: false,
     });
-  if (row.heightRule === "exact" && row.height) {
+  if (exactTableRowHeight(row) !== undefined) {
     const drop =
       rowAbove.kind === "opensFragment"
         ? exactRowBorderDrop(block, rowIndex, grid)
@@ -201,8 +207,7 @@ export const tableFragmentOpening = ({
         .slice(rowIndex, spanEnd)
         .findLastIndex(
           (spanned) =>
-            !spanned.hidden &&
-            !(spanned.heightRule === "exact" && spanned.height),
+            !spanned.hidden && exactTableRowHeight(spanned) === undefined,
         );
       return target < 0
         ? []

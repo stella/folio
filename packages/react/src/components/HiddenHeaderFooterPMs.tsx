@@ -98,68 +98,44 @@ export const HiddenHeaderFooterPMs: NamedExoticComponent<
   HiddenHeaderFooterPMsProps & RefAttributes<HiddenHeaderFooterPMsRef>
 > = memo(
   forwardRef<HiddenHeaderFooterPMsRef, HiddenHeaderFooterPMsProps>(
-    function HiddenHeaderFooterPMs(
-      {
-        document,
-        readOnly,
-        styles,
-        onTransaction,
-        getCanonicalApi,
-        readCanonicalDocument,
-        onSessionRefusal,
-      },
-      ref,
-    ) {
+    function HiddenHeaderFooterPMs(props, ref) {
       const hostRef = useRef<HTMLDivElement>(null);
-      const readOnlyRef = useRef(readOnly);
-      const stylesRef = useRef(styles);
-      const onTransactionRef = useRef(onTransaction);
-      const canonicalApiRef = useRef(getCanonicalApi);
-      const readCanonicalDocumentRef = useRef(readCanonicalDocument);
-      const refusalRef = useRef(onSessionRefusal);
-
+      const committed = useRef(props);
       const managerRef = useRef<HeaderFooterEditorManager | null>(null);
       useLayoutEffect(() => {
-        readOnlyRef.current = readOnly;
-        stylesRef.current = styles;
-        onTransactionRef.current = onTransaction;
-        canonicalApiRef.current = getCanonicalApi;
-        readCanonicalDocumentRef.current = readCanonicalDocument;
-        refusalRef.current = onSessionRefusal;
-        managerRef.current ??= createHeaderFooterEditorManager({
-          getHost: () => hostRef.current,
-          getReadOnly: () => readOnlyRef.current ?? false,
-          getStyles: () => stylesRef.current,
-          getCanonicalApi: () => canonicalApiRef.current?.() ?? null,
-          readCanonicalDocument: () => readCanonicalDocumentRef.current(),
-          onSessionRefusal: (reason, ground, error) =>
-            refusalRef.current?.(reason, ground, error),
-          onTransaction: ({
-            rId,
-            kind,
-            view,
-            docChanged,
-            selectionChanged,
-          }) => {
-            onTransactionRef.current?.(
+        // A host document replacement must resync even when the session reader is stable.
+        committed.current = props;
+        const manager =
+          managerRef.current ??
+          createHeaderFooterEditorManager({
+            getHost: () => hostRef.current,
+            getReadOnly: () => committed.current.readOnly ?? false,
+            getStyles: () => committed.current.styles,
+            getCanonicalApi: () =>
+              committed.current.getCanonicalApi?.() ?? null,
+            readCanonicalDocument: () =>
+              committed.current.readCanonicalDocument(),
+            onSessionRefusal: (reason, ground, error) =>
+              committed.current.onSessionRefusal?.(reason, ground, error),
+            onTransaction: ({
               rId,
               kind,
               view,
               docChanged,
               selectionChanged,
-            );
-          },
-        });
-        managerRef.current.sync();
-      }, [
-        document,
-        readOnly,
-        styles,
-        onTransaction,
-        getCanonicalApi,
-        readCanonicalDocument,
-        onSessionRefusal,
-      ]);
+            }) => {
+              committed.current.onTransaction?.(
+                rId,
+                kind,
+                view,
+                docChanged,
+                selectionChanged,
+              );
+            },
+          });
+        managerRef.current = manager;
+        manager.sync();
+      }, [props]);
 
       useEffect(
         () => () => {

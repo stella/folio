@@ -49,7 +49,7 @@
   "scripts": {
     "build": "nuxt-module-build build",
     "prepack": "bun run build",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json"
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json"
   },
   "dependencies": {
     "@nuxt/kit": "^4.7.1",

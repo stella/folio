@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import oxlintConfig from "../oxlint.config.ts";
+import oxlintConfig from "../oxlint.config";
 import {
   expectExited,
   runChild,
@@ -48,6 +48,7 @@ const SUBPROCESS_METHODS = new Set([
   "execFile",
   "execFileSync",
   "runChild",
+  "runLintFixtures",
   "spawn",
   "spawnSync",
 ]);
@@ -174,7 +175,7 @@ type LintOverride = {
 /** Why the repository lint config does not apply the subprocess bounds rule to these files. */
 const subprocessRuleGaps = (
   config: {
-    readonly jsPlugins?: readonly string[];
+    readonly jsPlugins?: typeof oxlintConfig.jsPlugins;
     readonly ignorePatterns?: readonly string[];
     readonly overrides?: readonly LintOverride[];
   },
@@ -209,13 +210,13 @@ const subprocessRuleGaps = (
   return gaps;
 };
 
-/** The paths `bun run lint` hands to oxlint. */
+/** The paths `bun run lint` hands to Bun. */
 const lintRoots = (): string[] => {
   const manifest = JSON.parse(
     readSource(path.join(REPO_ROOT, "package.json")) ?? "{}",
   ) as { scripts?: Record<string, string> };
   const [, roots = ""] =
-    /oxlint -c oxlint\.config\.ts (.*)$/u.exec(
+    /bun lint --no-script -c oxlint\.config\.ts ([^&]+) && bun run lint:typed$/u.exec(
       manifest.scripts?.["lint"] ?? "",
     ) ?? [];
   return roots.split(/\s+/u).filter((root) => root !== "");
@@ -265,7 +266,15 @@ test(
       );
       const lint = expectExited(
         runChild(
-          ["bun", "--bun", "oxlint", "-c", config, "--no-ignore", ...unlinted],
+          [
+            "bun",
+            "lint",
+            "--no-script",
+            "-c",
+            config,
+            "--no-ignore",
+            ...unlinted,
+          ],
           { cwd: REPO_ROOT },
         ),
       );

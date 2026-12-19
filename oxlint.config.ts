@@ -1,4 +1,10 @@
-import { library, libraryRules } from "@stll/oxlint-config";
+import {
+  library,
+  type LibraryOptions,
+  libraryRules,
+} from "@stll/oxlint-config";
+
+import { baselineRules } from "./scripts/lib/lint-baseline";
 
 // Vue composables use hook-like names but follow Vue's lifecycle, not React's.
 // The package census in scripts/react-lint-scope.test.ts keeps this scope exact.
@@ -25,7 +31,28 @@ export const nonReactPackageOverride = {
   },
 };
 
-// Standalone oxlint config for @stll/folio.
+// Bun selects the Oxlint parser by the exact filename oxlint.config.ts.
+// Keep all profiles here so root-relative overrides apply to fixtures too.
+const profile = process.env["FOLIO_LINT_PROFILE"];
+const baselineOverrides = (): NonNullable<LibraryOptions["overrides"]> => {
+  if (profile !== "identity-attributes" && profile !== "reserved-values")
+    return [];
+  const rule = baselineRules[profile];
+  return [
+    { files: ["packages/*/src/**/*.{ts,tsx}"], rules: { [rule]: "error" } },
+    {
+      files: [
+        "packages/*/src/**/*.test.{ts,tsx}",
+        "packages/*/src/**/*.property.test.{ts,tsx}",
+        "packages/*/src/**/__tests__/**/*.{ts,tsx}",
+        "packages/*/src/**/__fixtures__/**/*.{ts,tsx}",
+      ],
+      rules: { [rule]: "off" },
+    },
+  ];
+};
+
+// Standalone Bun lint config for @stll/folio.
 //
 // `library()` (from @stll/oxlint-config) is the shared base for publishable
 // @stll library packages: it wires the stella-lowercase + no-raw-colors
@@ -52,14 +79,9 @@ export default library({
     // and stay aligned with upstream) rather than mass-editing source, and turn
     // off the unused-directive check, which is not coherent against the subset.
     reportUnusedDisableDirectives: "off",
-    // Type-aware (tsgolint) lint rules are intentionally off here. In the
-    // monorepo folio's tsconfig extends a workspace config the type-aware pass
-    // never resolved, so those rules were effectively dormant over folio and
-    // its source was never held to them. Running them against the inlined
-    // standalone tsconfig would surface hundreds of never-enforced findings.
-    // Type *safety* is fully covered by `bun run typecheck` (bun check);
-    // lint here enforces folio's architecture boundaries (the layer-boundary
-    // plugin below) plus the AST-level hygiene rules folio already conforms to.
+    // Tests have separate tsconfig.test.json files with Bun globals. The
+    // typed pass targets package source, while bun check covers the test
+    // projects and the syntax pass covers every lint root.
     typeAware: false,
   },
   rules: {
@@ -69,9 +91,7 @@ export default library({
     "folio-canonical-load/evaluation-owner": "error",
     "folio-deletion-marks/preserve-pending-deletions": "error",
     "folio-held-block-ids/reread-after-resolution": "error",
-    // AST rules that oxlint delegates to the (dormant) type-aware pass in the
-    // monorepo, so folio's source was never held to them. Folio's fork style
-    // uses non-null assertions; keep parity with the rule set it conforms to.
+    // The fork permits non-null assertions and reassignment of locals.
     "typescript/no-non-null-assertion": "off",
     "no-useless-assignment": "off",
     // Correctness rules the shared preset enables; folio's source still has
@@ -156,7 +176,7 @@ export default library({
   ],
   ignorePatterns: [
     // Module-augmentation files must use `interface` for declaration merging;
-    // oxlint's --fix would rewrite it to `type` and break the augmentation.
+    // bun lint --fix would rewrite it to `type` and break the augmentation.
     "packages/react/types/**/*.d.ts",
     // Machine-generated typed-message catalog (scripts/i18n-typegen.ts). Its
     // shape mirrors en.json byte-for-byte so `i18n-typegen --check` can diff it;
@@ -168,8 +188,8 @@ export default library({
     "packages/core/src/generated/**",
     // Lint-rule fixtures contain deliberate violations; the repo-wide run must
     // skip them. scripts/no-untranslated-jsx-literal.test.ts lints them
-    // explicitly through oxlint.fixtures.config.ts to assert the rule's behaviour.
-    "test/__fixtures__/**",
+    // explicitly with the fixtures profile to assert the rule's behaviour.
+    ...(profile === "fixtures" ? [] : ["test/__fixtures__/**"]),
   ],
   overrides: [
     {
@@ -868,7 +888,7 @@ export default library({
     {
       // An OOXML reserved value read a second time is how the sentinel gets
       // handled in one place and missed in the next. Over published source the
-      // rule runs from `oxlint.reserved-values.config.ts` against a shrink-only
+      // rule runs in the reserved-values profile against a shrink-only
       // baseline (`bun run check:reserved-values`), because the repository
       // predates the registry; here it covers only the fixtures its wiring test
       // lints. See `.oxlint-plugins/folio-reserved-values.ts` and the matching
@@ -908,7 +928,7 @@ export default library({
     {
       // An identity-bearing attribute resolved by prefix reads a foreign
       // attribute with the same local name as the real one. Over published
-      // source the rule runs from `oxlint.identity-attributes.config.ts`
+      // source the rule runs in the identity-attributes profile
       // against a shrink-only baseline (`bun run check:identity-attributes`),
       // because the repository predates the derived set; here it covers only
       // the fixtures its wiring test lints. See
@@ -987,6 +1007,7 @@ export default library({
         "folio-subprocess-bounds/bounded-child-tests": "error",
       },
     },
+    ...baselineOverrides(),
     nonReactPackageOverride,
   ],
 });

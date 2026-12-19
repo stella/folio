@@ -95,7 +95,7 @@ import {
   type MeasureCellContentWidthOptions,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
-import { tableRowBaseHeight } from "./tableRowHeight";
+import { exactTableRowHeight, tableRowBaseHeight } from "./tableRowHeight";
 import { readTextBoxAnchorBlockId } from "./textBoxAnchor";
 import {
   markTextBoxClearancePageStart,
@@ -494,8 +494,6 @@ export function measureTableBlock(
     };
   });
 
-  const exactHeight = (row: TableBlock["rows"][number] | undefined) =>
-    row?.heightRule === "exact" && row.height ? row.height : undefined;
   const cellSpan = (span: number | undefined) => Math.trunc(span ?? 1);
   const exactRowBottomMargins = getExactTableRowBottomMargins(tableBlock.rows);
   // Calculate cell heights, respecting explicit row height rules
@@ -539,7 +537,7 @@ export function measureTableBlock(
       rowCount,
     );
     const spacingHeight = spacing.top + spacing.bottom;
-    const fixedHeight = exactHeight(sourceRow);
+    const fixedHeight = exactTableRowHeight(sourceRow);
     if (fixedHeight !== undefined) {
       const exactBoxHeight = bordersSeparated
         ? Math.max(0, fixedHeight - (cellSpacing ?? 0))
@@ -598,7 +596,7 @@ export function measureTableBlock(
       if (!lastExpandableRow) {
         let lastExpandable = -1;
         lastExpandableRow = tableBlock.rows.map((row, idx) => {
-          if (!row.hidden && exactHeight(row) === undefined) {
+          if (!row.hidden && exactTableRowHeight(row) === undefined) {
             lastExpandable = idx;
           }
           return lastExpandable;
