@@ -1267,16 +1267,30 @@ describe("header/footer layout conversion", () => {
     expect(bounds).toEqual({ top: 0, bottom: 24 });
   });
 
-  test("keeps a paintless empty story out of body margin clearance", () => {
-    const bounds = calculateHeaderFooterMarginPushBounds(
-      [emptyParagraph({ id: "empty-story" })],
-      [{ kind: "paragraph", lines: [], totalHeight: 12 }],
-      12,
-      metrics,
-    );
+  for (const section of ["header", "footer"] as const) {
+    test.each([
+      { heights: [], bottom: 0 },
+      { heights: [12], bottom: 0 },
+      { heights: [12, 16], bottom: 28 },
+      { heights: [10, 12, 14], bottom: 36 },
+    ])(
+      `reserves authored blank lines in a ${section} with heights $heights`,
+      ({ heights, bottom }) => {
+        const bounds = calculateHeaderFooterMarginPushBounds(
+          heights.map((_, index) => emptyParagraph({ id: String(index) })),
+          heights.map((totalHeight) => ({
+            kind: "paragraph",
+            lines: [],
+            totalHeight,
+          })),
+          heights.reduce((sum, height) => sum + height, 0),
+          { ...metrics, section },
+        );
 
-    expect(bounds).toEqual({ top: 0, bottom: 0 });
-  });
+        expect(bounds).toEqual({ top: 0, bottom });
+      },
+    );
+  }
 
   test("keeps a styled watermark host line in body margin clearance", () => {
     const bounds = calculateHeaderFooterMarginPushBounds(
