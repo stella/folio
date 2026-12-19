@@ -58,6 +58,84 @@ export const trackedBrowserConfigs = ({
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+type ConfigResolver = new (
+  location: { resolvedConfigFile: string; configDir: string },
+  config: Record<string, unknown>,
+  overrides: Record<string, never>,
+) => unknown;
+const isConfigResolver = (value: unknown): value is ConfigResolver =>
+  typeof value === "function";
+type FileMatcher = (file: string) => boolean;
+type FileMatcherFactory = (patterns: unknown) => FileMatcher;
+const isFileMatcherFactory = (value: unknown): value is FileMatcherFactory =>
+  typeof value === "function";
+
+type PlaywrightCollectsOptions = { config: string; repoRoot?: string };
+/**
+ * Whether any project of a Playwright config collects a repository file, as
+ * `playwright test` decides: Playwright's own config resolution (project
+ * testDir, testMatch and testIgnore, with their inherited defaults) and file
+ * matcher. Playwright also requires a script extension, which every Bun test
+ * file name already has.
+ */
+export const playwrightConfigCollects = async ({
+  config,
+  repoRoot = REPO_ROOT,
+}: PlaywrightCollectsOptions): Promise<FileMatcher> => {
+  const root = path.resolve(repoRoot);
+  const fromTest = createRequire(path.join(root, "package.json")).resolve(
+    "@playwright/test",
+  );
+  const fromRunner = createRequire(
+    createRequire(fromTest).resolve("playwright"),
+  );
+  const common: unknown = fromRunner("playwright/lib/common");
+  const util: unknown = fromRunner("playwright/lib/util");
+  const resolver = isRecord(common) ? common["FullConfigInternal"] : undefined;
+  const matcher = isRecord(util) ? util["createFileMatcher"] : undefined;
+  if (!isConfigResolver(resolver) || !isFileMatcherFactory(matcher))
+    throw new TypeError("Playwright's config resolution has an unknown shape");
+  const configFile = path.join(root, config);
+  const loaded: unknown = await import(configFile);
+  const userConfig = isRecord(loaded) ? loaded["default"] : undefined;
+  if (!isRecord(userConfig))
+    throw new TypeError(`${config} has no default Playwright config`);
+  const resolved = new resolver(
+    { resolvedConfigFile: configFile, configDir: path.dirname(configFile) },
+    userConfig,
+    {},
+  );
+  const projects =
+    isRecord(resolved) && Array.isArray(resolved["projects"])
+      ? resolved["projects"]
+      : [];
+  const collectors = projects.map((entry: unknown) => {
+    const project = isRecord(entry) ? entry["project"] : undefined;
+    if (!isRecord(project) || typeof project["testDir"] !== "string")
+      throw new TypeError(`${config} resolved a project without a testDir`);
+    return {
+      testDir: project["testDir"],
+      testMatch: matcher(project["testMatch"]),
+      testIgnore: matcher(project["testIgnore"]),
+    };
+  });
+  if (collectors.length === 0)
+    throw new TypeError(`${config} resolved no Playwright projects`);
+  return (file) => {
+    const absolute = path.resolve(root, file);
+    return collectors.some(({ testDir, testMatch, testIgnore }) => {
+      const segments = path.relative(testDir, absolute).split(path.sep);
+      // Playwright never descends into node_modules below its testDir.
+      return (
+        segments.at(0) !== ".." &&
+        !segments.includes("node_modules") &&
+        !testIgnore(absolute) &&
+        testMatch(absolute)
+      );
+    });
+  };
+};
+
 const suiteTestCount = (suites: unknown[]): number => {
   let count = 0;
   for (const suite of suites) {

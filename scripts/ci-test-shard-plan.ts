@@ -12,6 +12,32 @@ import timings from "./ci-test-timings.json";
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const TEST_FILE = /(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]sx?)$/u;
 
+/** Whether `bun test` collects a file by its name: never a dependency's own test. */
+export const isBunTestFile = (file: string) =>
+  TEST_FILE.test(file) && !file.split("/").includes("node_modules");
+
+type BunTestFilterOptions = { cwd: string; filters: readonly string[] };
+/**
+ * Whether `bun test <filters>` run in `cwd` collects a repository file. Bun
+ * reads a filter starting with `./` as a path and any other filter as a
+ * substring of the path relative to `cwd`.
+ */
+export const bunTestFilterSelects =
+  ({ cwd, filters }: BunTestFilterOptions) =>
+  (file: string) => {
+    const relative = path.posix.relative(cwd, file);
+    if (relative.startsWith("../") || !isBunTestFile(relative)) return false;
+    return (
+      filters.length === 0 ||
+      filters.some((filter) => {
+        if (!filter.startsWith("./")) return relative.includes(filter);
+        const target = path.posix.normalize(filter).replace(/\/+$/u, "");
+        if (target === "." || target === "") return true;
+        return relative === target || relative.startsWith(`${target}/`);
+      })
+    );
+  };
+
 /**
  * Planned measured time per shard. Measured file times leave out process
  * start, preloads and runner variance, so a shard's job runs longer than its
@@ -35,7 +61,7 @@ const median = (values: number[]) => {
 /**
  * The root `bun test` command: its roots and the globs it leaves to another
  * runner. The root `test` script is built from this, and the CI coverage
- * guard names the runner for every ignored glob.
+ * guard requires another runner's own discovery to collect each ignored file.
  */
 export const ROOT_TEST_COMMAND = {
   roots: ["scripts", "benchmarks", "parity", "test", "tests"],
@@ -68,9 +94,7 @@ export const discoverTestSuites = (repoRoot = REPO_ROOT): TestSuite[] => {
         cwd: path.join(repoRoot, cwd),
         onlyFiles: true,
       })) {
-        // As `bun test` does, never collect a dependency's own tests.
-        if (!TEST_FILE.test(file) || file.split("/").includes("node_modules"))
-          continue;
+        if (!isBunTestFile(file)) continue;
         if (ignoredGlobs.some((glob) => glob.match(file))) continue;
         files.add(path.posix.join(cwd, file));
       }

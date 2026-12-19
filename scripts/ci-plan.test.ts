@@ -16,9 +16,6 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import editorWebPlaywright from "../packages/editor-web/playwright.config";
-import playwright from "../playwright.config";
-import smokePlaywright from "../playwright.smoke.config";
 import {
   expectExited,
   runChild,
@@ -35,10 +32,16 @@ import {
   apiRequiredForPaths,
   publishedPackagePaths as discoverPublishedPackagePaths,
 } from "./ci-api-plan";
+import {
+  playwrightConfigCollects,
+  trackedBrowserConfigs,
+} from "./ci-browser-discovery";
 import { changedTypecheckPaths, typecheckPlanForPaths } from "./ci-plan";
 import runContract from "./ci-run-contract.json";
 import {
+  bunTestFilterSelects,
   discoverTestSuites,
+  isBunTestFile,
   plannedTestFiles,
   planTestShards,
   ROOT_TEST_COMMAND,
@@ -51,39 +54,14 @@ import {
   selectFullTestSuites,
 } from "./ci-test-shards";
 import type { ModuleGraph } from "./ci-test-shards";
-import { isConsumerScenarioFile } from "./consumer-scenario-args";
+import {
+  CONSUMER_SCENARIO_DIRECTORY,
+  isConsumerScenarioFile,
+} from "./consumer-scenario-args";
 
 setDefaultTimeout(subprocessTestTimeout(14));
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
-// Keep broad Bun exclusions separate from what the browser projects select.
-const browserOwner = (config: typeof playwright, base = ".") => {
-  const projects = config.projects ?? [config];
-  return (file: string) =>
-    projects.some((project) => {
-      const dir = path.posix.join(
-        base,
-        project.testDir ?? config.testDir ?? ".",
-      );
-      const match =
-        project.testMatch ??
-        config.testMatch ??
-        /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
-      const ignore = project.testIgnore ?? config.testIgnore;
-      if (
-        !(match instanceof RegExp) ||
-        (ignore !== undefined && !(ignore instanceof RegExp))
-      )
-        throw new TypeError("Expected regular expression Playwright selectors");
-      const absolute = path.resolve(REPO_ROOT, file);
-      return (
-        file.startsWith(dir + "/") &&
-        match.test(absolute) &&
-        !ignore?.test(absolute)
-      );
-    });
-};
-
 const PLAN_JOB = "ci-plan";
 // The changeset gate runs beside the plan: it has its own pull-request-only
 // condition and nothing to scope. Lint, the dependency audit and the dated
@@ -167,6 +145,88 @@ const readJobs = (): Record<string, Job> => {
   }
   return jobs;
 };
+
+type TestRunner = { runner: string; collects: (file: string) => boolean };
+
+const BUN_RUN_SCRIPT = /^bun run ([\w:.-]+)$/u;
+const BUN_TEST_FILTER = /^(?:\.\/)?\w[\w./-]*$/u;
+
+type BunTestCommand = { command: string; cwd: string };
+/** A step's `bun test` filters, following `bun run` into package scripts. */
+const bunTestFilters = ({ command, cwd }: BunTestCommand): string[] | null => {
+  const script = BUN_RUN_SCRIPT.exec(command)?.at(1);
+  if (script !== undefined) {
+    const manifest: unknown = JSON.parse(
+      readFileSync(path.join(REPO_ROOT, cwd, "package.json"), "utf8"),
+    );
+    const scripts = isRecord(manifest) ? manifest["scripts"] : undefined;
+    const resolved = isRecord(scripts) ? scripts[script] : undefined;
+    if (typeof resolved !== "string")
+      throw new Error(`${cwd} has no ${script} script`);
+    return bunTestFilters({ command: resolved.trim(), cwd });
+  }
+  if (command !== "bun test" && !command.startsWith("bun test ")) return null;
+  // Later lines would read as filters: a multi-line test step needs its own parser.
+  if (/[\r\n]/u.test(command))
+    throw new Error(`Unsupported multi-line bun test step in ${cwd}`);
+  const filters = command.slice("bun test".length).trim().split(/ +/u);
+  const nonEmpty = filters.filter((filter) => filter !== "");
+  for (const filter of nonEmpty)
+    if (!BUN_TEST_FILTER.test(filter))
+      throw new Error(`Unsupported bun test argument in ${cwd}: ${filter}`);
+  return nonEmpty;
+};
+
+/** Every `bun test` step of the extension workflow, as that step runs it. */
+const vscodeWorkflowRunners = (): TestRunner[] => {
+  const file = "vscode-extension.yml";
+  const workflow = readWorkflow(file);
+  if (!isRecord(workflow["jobs"])) throw new Error(`${file} has no jobs`);
+  return Object.entries(workflow["jobs"]).flatMap(([id, job]) => {
+    if (!isRecord(job) || !Array.isArray(job["steps"]))
+      throw new Error(`${file} job ${id} has no steps`);
+    return job["steps"].flatMap((step: unknown) => {
+      if (!isRecord(step) || typeof step["run"] !== "string") return [];
+      const directory = step["working-directory"];
+      const cwd = typeof directory === "string" ? directory : ".";
+      const filters = bunTestFilters({ command: step["run"].trim(), cwd });
+      if (filters === null) return [];
+      return [
+        {
+          runner: `${file}: ${step["run"].trim()} in ${cwd}`,
+          collects: bunTestFilterSelects({ cwd, filters }),
+        },
+      ];
+    });
+  });
+};
+
+/** Each CI test runner with the discovery it really uses. */
+const ciTestRunners = async (): Promise<TestRunner[]> => {
+  const shardFiles = new Set(plannedTestFiles());
+  const playwright = await Promise.all(
+    trackedBrowserConfigs().map(async (config) => ({
+      runner: `Playwright: ${config}`,
+      collects: await playwrightConfigCollects({ config }),
+    })),
+  );
+  return [
+    { runner: "Bun test shards", collects: (file) => shardFiles.has(file) },
+    ...playwright,
+    {
+      runner: "Node test runner: scripts/consumer-scenarios.ts",
+      collects: (file) =>
+        file.startsWith(`${CONSUMER_SCENARIO_DIRECTORY}/`) &&
+        isConsumerScenarioFile(
+          file.slice(CONSUMER_SCENARIO_DIRECTORY.length + 1),
+        ),
+    },
+    ...vscodeWorkflowRunners(),
+  ];
+};
+
+const runnersOf = (runners: readonly TestRunner[], file: string) =>
+  runners.filter(({ collects }) => collects(file)).map(({ runner }) => runner);
 
 const readPolicy = () => {
   const policy: unknown = JSON.parse(
@@ -319,84 +379,58 @@ describe("CI plan", () => {
     }
   });
 
-  test("every committed Bun-pattern test file has exactly one CI runner", () => {
+  test("every committed Bun-pattern test file has exactly one CI runner", async () => {
     const tracked = expectExited(
       runChild(["git", "ls-files"], { cwd: REPO_ROOT }),
     );
     expect(tracked.exitCode).toBe(0);
-    const testDir = editorWebPlaywright.testDir;
-    if (typeof testDir !== "string")
-      throw new Error("Editor web Playwright directory is missing");
-    const scenarioDir = "test/consumer-scenarios/scenarios/";
-    // Files the Bun shards leave to another runner, with the runner named.
-    const otherRunners = [
-      {
-        glob: `${path.posix.join("packages/editor-web", testDir)}/**`,
-        selects: browserOwner(editorWebPlaywright, "packages/editor-web"),
-        runner: "Playwright: packages/editor-web/playwright.config.ts",
-      },
-      {
-        glob: "tests/**/*.spec.ts",
-        selects: browserOwner(playwright),
-        runner: "Playwright: playwright.config.ts",
-      },
-      {
-        glob: "test/packaged-consumer/smoke.spec.ts",
-        selects: browserOwner(smokePlaywright),
-        runner: "Playwright: playwright.smoke.config.ts",
-      },
-      {
-        glob: scenarioDir + "**",
-        selects: (file: string) =>
-          isConsumerScenarioFile(file.slice(scenarioDir.length)),
-        runner: "Node test runner: scripts/consumer-scenarios.ts",
-      },
-      {
-        glob: "plugins/vscode/{src/**,test/portable-fuzzy.test.ts}",
-        runner: "vscode-extension.yml: bun run test",
-      },
-      {
-        glob: "plugins/vscode/test/package.test.ts",
-        runner: "vscode-extension.yml: after packaging",
-      },
-    ];
-    const bunPattern =
-      /(?:\.test|\.spec|_test|_spec)\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/u;
     const testFiles = tracked.stdout
       .toString()
       .trim()
       .split("\n")
-      .filter((file) => bunPattern.test(file));
-    const shardFiles = new Set(plannedTestFiles());
-    const runners = (file: string) => [
-      ...(shardFiles.has(file) ? ["Bun test shards"] : []),
-      ...otherRunners
-        .filter(
-          ({ glob, selects }) =>
-            new Bun.Glob(glob).match(file) && (selects?.(file) ?? true),
-        )
-        .map(({ runner }) => runner),
-    ];
+      .filter((file) => isBunTestFile(file));
+    const runners = await ciTestRunners();
     expect(
       testFiles
-        .map((file) => ({ file, runners: runners(file) }))
+        .map((file) => ({ file, runners: runnersOf(runners, file) }))
         .filter(({ runners: owners }) => owners.length !== 1),
     ).toEqual([]);
-    for (const file of [
-      scenarioDir + "new.spec.ts",
-      scenarioDir + "nested/new.test.ts",
-      "tests/visual/new.spec.ts",
-      "tests/other/new.interactions.spec.ts",
-    ])
-      expect(runners(file)).toEqual([]);
-    for (const { glob, runner } of otherRunners)
+    // An ignore glob that matches no committed file is stale.
+    for (const glob of ROOT_TEST_COMMAND.ignored)
       expect([
         glob,
-        testFiles.some((file) => runners(file).includes(runner)),
+        testFiles.some((file) => new Bun.Glob(glob).match(file)),
       ]).toEqual([glob, true]);
-    const otherGlobs = new Set(otherRunners.map(({ glob }) => glob));
-    for (const glob of ROOT_TEST_COMMAND.ignored)
-      expect(otherGlobs.has(glob), glob).toBe(true);
+  });
+
+  test("a test file outside every runner's discovery has no owner", async () => {
+    const runners = await ciTestRunners();
+    const unrun = [
+      // The scenario runner selects only immediate *.test.ts entries.
+      `${CONSUMER_SCENARIO_DIRECTORY}/new.spec.ts`,
+      `${CONSUMER_SCENARIO_DIRECTORY}/nested/new.test.ts`,
+      // No browser project's testMatch admits a plain spec name, and none
+      // looks outside its testDir.
+      "tests/visual/new.spec.ts",
+      "tests/other/new.interactions.spec.ts",
+    ];
+    // Bun's root command leaves each to other runners: none joins a shard.
+    for (const file of unrun)
+      expect([
+        file,
+        ROOT_TEST_COMMAND.ignored.some((glob) =>
+          new Bun.Glob(glob).match(file),
+        ),
+      ]).toEqual([file, true]);
+    expect(
+      unrun.map((file) => ({ file, runners: runnersOf(runners, file) })),
+    ).toEqual(unrun.map((file) => ({ file, runners: [] })));
+    expect(
+      runnersOf(runners, `${CONSUMER_SCENARIO_DIRECTORY}/new.test.ts`),
+    ).toEqual(["Node test runner: scripts/consumer-scenarios.ts"]);
+    expect(runnersOf(runners, "tests/visual/new.interactions.spec.ts")).toEqual(
+      ["Playwright: playwright.config.ts"],
+    );
   });
 
   test("each split job retains its complete command list and step depth guards", () => {
