@@ -2511,7 +2511,6 @@ export class FolioDocxReviewer {
     stagedIds: number[];
     heldSuggestionIds: Set<string>;
   } {
-    const unlistedByStory = new Map<OpStory, number[]>();
     const stories = this.listStoryHandlesInternal()
       // Notes resolve before body references can remove their stories.
       .toSorted(
@@ -2523,15 +2522,18 @@ export class FolioDocxReviewer {
         if (!state) return [];
         const story = canonicalOpStory(handle);
         const listed = listedRevisionGroups(state.doc);
-        if (listed.length === 0) return [];
+        const records = storyRevisionIds(this.baseDocument, story);
+        if (listed.length === 0 && records.size === 0) return [];
         const owners = suggestionOwnersInStory(this.baseDocument, story);
         // Records with nothing to show list as no change; resolving every
         // change resolves them too, in the same commit, as a reader of the
         // resolved document reads them, unless a lock holds them.
         const listedIds = new Set(listed.flatMap(({ groupIds }) => groupIds));
-        const unlisted = [...storyRevisionIds(this.baseDocument, story)].filter(
+        const unlisted = [...records].filter(
           (id) => !listedIds.has(id) && !owners.has(id),
         );
+        if (listed.length === 0 && unlisted.length === 0) return [];
+        const freeUnlisted: number[] = [];
         if (unlisted.length > 0) {
           const unlistedLocks = canonicalRevisionLocks({
             document: this.baseDocument,
@@ -2543,10 +2545,8 @@ export class FolioDocxReviewer {
           const heldUnlisted = new Set(
             unlistedLocks.held.flatMap(({ ids }) => ids),
           );
-          unlistedByStory.set(
-            story,
-            unlisted.filter((id) => !heldUnlisted.has(id)),
-          );
+          for (const id of unlisted)
+            if (!heldUnlisted.has(id)) freeUnlisted.push(id);
         }
         // Bulk acceptance leaves pending proposals staged.
         const changes = listed.flatMap(({ id, groupIds }) => {
@@ -2570,7 +2570,7 @@ export class FolioDocxReviewer {
         const carried = revisionIdsCarriedByResolution(state.doc, resolution);
         return [
           {
-            source: { story },
+            source: { story, freeUnlisted, listedCount: listed.length },
             changes: changes.map(({ id, suggestionId, groupIds }) => {
               const { carries, moves } = carriedByGroup(id, groupIds, carried);
               return {
@@ -2594,7 +2594,7 @@ export class FolioDocxReviewer {
     const stagedIds: number[] = [];
     let count = 0;
     for (const {
-      source: { story },
+      source: { story, freeUnlisted, listedCount },
       changes,
     } of classified.stories) {
       const revisionIds = new Set<number>();
@@ -2620,8 +2620,9 @@ export class FolioDocxReviewer {
           }
         }
       }
-      if (revisionIds.size > 0)
-        for (const id of unlistedByStory.get(story) ?? []) revisionIds.add(id);
+      // Keep a story whose entire review list is held or staged untouched.
+      if (listedCount === 0 || revisionIds.size > 0)
+        for (const id of freeUnlisted) revisionIds.add(id);
       if (revisionIds.size > 0)
         ops.push({
           type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
@@ -4076,9 +4077,9 @@ export class FolioDocxReviewer {
               !stories.heldSuggestionIds.has(suggestionId),
           )
         : [];
-    // Headers, footers and notes resolve in the same commit as the body.
+    // A story can have work even when its visible change count is zero.
     if (
-      stories.count === 0 &&
+      stories.ops.length === 0 &&
       proposedComments.length === 0 &&
       section === null
     )

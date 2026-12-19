@@ -3268,7 +3268,11 @@ describe("tracked operations and their resolution", () => {
             )
               waiting.add(pPrMark.info.id);
           }
-          for (const id of ids) expect(remaining.has(id)).toBe(waiting.has(id));
+          for (const id of ids) {
+            if (waiting.has(id))
+              expect(decision).toBe(REVISION_DECISIONS.ACCEPT);
+            expect(remaining.has(id)).toBe(waiting.has(id));
+          }
           for (const retry of Object.values(REVISION_DECISIONS)) {
             const twice = applyDocumentOp(
               once.value.document,
