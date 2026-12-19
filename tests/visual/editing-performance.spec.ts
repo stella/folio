@@ -325,16 +325,38 @@ test("virtualized long documents render later pages on scroll", async ({
   );
   await expect(targetPage.locator(".layout-page-content")).toHaveCount(0);
 
-  await targetPage.scrollIntoViewIfNeeded();
+  const firstFrame = await targetPage.evaluate(async (shell) => {
+    const root = globalThis.__folioPlayground?.getEditorRef()?.getScrollRoot();
+    if (!root) {
+      throw new Error("Missing editor scroll root");
+    }
+    const before = root.scrollTop;
+    const scrolled = new Promise<void>((resolve) => {
+      root.addEventListener("scroll", () => resolve(), { once: true });
+    });
+    shell.scrollIntoView({ block: "center", behavior: "instant" });
+    if (root.scrollTop === before) {
+      throw new Error("Expected a jump to an unpainted page");
+    }
+    await scrolled;
+    // Inspect the destination during scroll delivery, before the intersection
+    // observer can populate a blank shell on a later frame.
+    const viewport = root.getBoundingClientRect();
+    const runs = shell.querySelectorAll(
+      ".layout-page-content .layout-run-text",
+    );
+    return Array.from(runs).some((run) => {
+      const rect = run.getBoundingClientRect();
+      return (
+        rect.width > 0 &&
+        rect.bottom > viewport.top &&
+        rect.top < viewport.bottom &&
+        !!run.textContent?.trim()
+      );
+    });
+  });
+  expect(firstFrame).toBe(true);
   await expect(targetPage.locator(".layout-page-content")).toHaveCount(1);
-  await expect(targetPage.locator(".layout-page-content")).not.toHaveText("");
-
-  const scrollTop = await page.evaluate(
-    () =>
-      globalThis.__folioPlayground?.getEditorRef()?.getScrollRoot()
-        ?.scrollTop ?? 0,
-  );
-  expect(scrollTop).toBeGreaterThan(0);
 
   const stats = await readLayoutMeasurementStats(page);
   expect(stats.layoutErrors).toEqual([]);
