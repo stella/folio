@@ -75,7 +75,10 @@ try {
       // Core exercises the complete surface, including its Yjs room. Every
       // other package must install and type-check without the room peers.
       if (pkg.name !== "@stll/folio-core")
-        await assertStandaloneInstall(consumer);
+        await assertStandaloneInstall({
+          consumerDir: consumer,
+          packageName: pkg.name,
+        });
       // Keep package resolution isolated even if Bun's global config chooses hoisting.
       // No repository tool/runtime packages are added to the consumer.
       const entries = publicEntries({
