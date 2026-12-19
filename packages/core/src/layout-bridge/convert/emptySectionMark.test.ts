@@ -23,6 +23,7 @@ import type {
   PageMargins,
 } from "../../layout-engine/types";
 import { schema } from "../../prosemirror/schema";
+import { ParagraphBlockCache } from "./paragraphBlockCache";
 import { toFlowBlocks } from "./toFlowBlocks";
 
 const PAGE_SIZE = { w: 816, h: 1056 };
@@ -288,5 +289,103 @@ describe("an empty section mark that paints or makes up its section", () => {
     ]);
 
     expect(placementOf(layOut(doc), "two")?.pageIndex).toBe(1);
+  });
+});
+
+describe("paragraph spacing across a section boundary", () => {
+  for (const ending of ["empty", "visible"] as const) {
+    test(`charges only the remaining gap when the section-ending paragraph is ${ending}`, () => {
+      for (const after of [0, 60, 120, 240, 480]) {
+        const closing =
+          ending === "empty"
+            ? sectionMark({ spaceAfter: after })
+            : text("prior", { _sectionProperties: {}, spaceAfter: after });
+        for (const attrs of [
+          { spacingExplicit: { before: true } },
+          {
+            spacingFromImplicitDefaultStyle: { before: true },
+            renderedPageBreakBefore: true,
+          },
+        ]) {
+          const opening = text("opening", { ...attrs, spaceBefore: 240 });
+          const doc = schema.node("doc", null, [
+            text("body"),
+            closing,
+            opening,
+          ]);
+          const laidOut = layOut(doc);
+          expect(placementOf(laidOut, "opening")).toEqual({
+            pageIndex: 1,
+            y: MARGINS.top + Math.max(0, 240 - after) / 15,
+          });
+          expect(opening.attrs["spaceBefore"]).toBe(240);
+        }
+      }
+    });
+  }
+
+  test("keeps the normal flow gap when the incoming section is continuous", () => {
+    const doc = schema.node("doc", { _finalSectionStart: "continuous" }, [
+      text("prior", {
+        _sectionProperties: { sectionStart: "nextPage" },
+        spaceAfter: 120,
+      }),
+      text("opening", { spaceBefore: 240 }),
+    ]);
+    const opening = toFlowBlocks(doc).at(-1);
+    expect(opening).toMatchObject({
+      kind: "paragraph",
+      attrs: { spacing: { before: 16 } },
+    });
+  });
+
+  test("recomputes the gap from the same opening node after edits", () => {
+    const paragraphBlocks = new ParagraphBlockCache();
+    const opening = text("opening", { spaceBefore: 240 });
+    const body = text("body");
+    for (const after of [120, 0, 240, 120]) {
+      const doc = schema.node("doc", null, [
+        body,
+        sectionMark({ spaceAfter: after }),
+        opening,
+      ]);
+      const converted = toFlowBlocks(doc, { paragraphBlocks }).at(-1);
+      expect(converted).toMatchObject({
+        kind: "paragraph",
+        attrs: { spacing: { before: (240 - after) / 15 } },
+      });
+    }
+  });
+
+  test("preserves the opening frame through both section adjustments", () => {
+    const doc = schema.node("doc", null, [
+      text("prior"),
+      sectionMark({ spaceAfter: 120 }),
+      text("framed", {
+        spaceBefore: 240,
+        _originalFormatting: { frame: { width: 720 } },
+      }),
+    ]);
+    for (const options of [
+      {},
+      { finalSectionDocumentGridLinePitchTwips: 360 },
+    ]) {
+      const blocks = toFlowBlocks(doc, options);
+      expect(blocks.at(-1)?.kind).toBe("textBox");
+    }
+  });
+
+  test("the section mark honors automatic spacing and its compatibility override", () => {
+    const doc = schema.node("doc", null, [
+      text("prior"),
+      sectionMark({ spaceAfter: 120, _autospacingBase: { after: 120 } }),
+      text("opening", { spaceBefore: 240 }),
+    ]);
+    expect(toFlowBlocks(doc).at(-1)).toMatchObject({
+      attrs: { spacing: { before: 0 } },
+    });
+    expect(
+      toFlowBlocks(doc, { doNotUseHTMLParagraphAutoSpacing: true }).at(-1),
+    ).toMatchObject({ attrs: { spacing: { before: 8 } } });
   });
 });

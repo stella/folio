@@ -70,7 +70,10 @@ import {
   type ParagraphBreakProjection,
   splitParagraphAtBreaks,
 } from "./pageBreakSplitting";
-import type { ParagraphListMarker } from "./paragraphAttrs";
+import {
+  type ParagraphListMarker,
+  sectionMarkSpaceAfter,
+} from "./paragraphAttrs";
 import {
   convertParagraph,
   convertParagraphWithListMarker,
@@ -85,6 +88,7 @@ import {
   coalesceTrailingPageBreakBeforeContinuousSection,
   getLastMapKey,
   readFinalSectionStart,
+  type SectionMark,
 } from "./sectionBoundaries";
 import { convertTable, convertTextBoxNode } from "./tableConversion";
 import {
@@ -261,8 +265,7 @@ export function toFlowBlocks(
 
   /** Blocks emitted before the current section's first block. */
   let sectionStartBlockCount = 0;
-  /** Section breaks whose empty w:sectPr paragraph projected no block. */
-  const sectionBreaksWithoutMarker = new Set<SectionBreakBlock["id"]>();
+  const sectionMarks = new Map<SectionBreakBlock["id"], SectionMark>();
   /**
    * The page break a text box anchored in an earlier part of its paragraph
    * must be laid out before, keyed by `_docxAnchorId`.
@@ -712,9 +715,13 @@ export function toFlowBlocks(
 
           trackedPush(sectionBreak);
           sectionStartBlockCount = blocks.length;
-          if (markerDropped) {
-            sectionBreaksWithoutMarker.add(sectionBreak.id);
-          }
+          sectionMarks.set(sectionBreak.id, {
+            projection: markerDropped ? "omitted" : "visible",
+            after: sectionMarkSpaceAfter(
+              pmAttrs,
+              options.doNotUseHTMLParagraphAutoSpacing === true,
+            ),
+          });
         }
         break;
       }
@@ -1010,11 +1017,12 @@ export function toFlowBlocks(
   const boundaryBlocks = applySectionStartsToBoundaries(
     griddedBlocks,
     readFinalSectionStart(doc),
+    sectionMarks,
   );
   const reconciledBlocks = coalesceTrailingPageBreakBeforeContinuousSection(
     boundaryBlocks,
     options.splitPageBreakAndParagraphMark === true,
-    sectionBreaksWithoutMarker,
+    sectionMarks,
   );
   const result = groupParagraphFrames(reconciledBlocks);
   if (recording && freezesKeptBlocks()) {
