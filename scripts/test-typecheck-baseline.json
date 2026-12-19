@@ -1609,9 +1609,6 @@
   "packages/core/src/prosemirror/extensions/nodes/RangeAnchorExtension.test.ts": {
     "TS1294": 1
   },
-  "packages/core/src/prosemirror/extensions/nodes/ShapeExtension-line.test.ts": {
-    "TS2339": 9
-  },
   "packages/core/src/prosemirror/extensions/nodes/TableExtension.test.ts": {
     "TS2345": 1
   },
