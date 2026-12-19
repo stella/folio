@@ -151,17 +151,26 @@ describe("line typography font-box baseline placement", () => {
         const text = measure([{ kind: "text", text: "7", fontSize: 12 }]);
         expect(text).toBeDefined();
         expect(measure([field])).toBe(text);
+        // Without a fallback, only the given value can make the line text.
+        const unresolved = { ...field, fallback: "" };
+        expect(measure([unresolved])).toBeUndefined();
         expect(
-          measure([field], new Map([[1, { type: "fixed", text: "8" }]])),
+          measure([unresolved], new Map([[1, { type: "fixed", text: "8" }]])),
         ).toBe(text);
         expect(
           measure(
-            [field],
+            [unresolved],
             new Map([[1, { type: "perPage", measureText: "88" }]]),
           ),
         ).toBe(text);
         expect(
           measure([field], new Map([[1, { type: "fixed", text: "" }]])),
+        ).toBeUndefined();
+        expect(
+          measure(
+            [field],
+            new Map([[1, { type: "perPage", measureText: "" }]]),
+          ),
         ).toBeUndefined();
         expect(
           measure([{ ...field, resultShape: "checkbox" }]),
