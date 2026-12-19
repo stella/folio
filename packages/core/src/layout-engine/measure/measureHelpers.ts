@@ -242,13 +242,6 @@ export function isLayoutFontFamily(family: string): boolean {
   return layoutFontFamilies.has(normalizeFontFamilyName(family));
 }
 
-/**
- * Get the CSS fallback string for a font family, with caching.
- */
-function getResolvedFallback(fontFamily: string, style: FontStyle): string {
-  return getResolvedData(fontFamily, style).cssFallback;
-}
-
 /** Clear cached resolution after a browser font-set or font-policy change. */
 export function clearFontResolvedCache(): void {
   fontResolvedCache.clear();
@@ -270,29 +263,13 @@ export function clearFontResolvedCache(): void {
  * // Returns: "700 16px Arial, Arimo, Helvetica, sans-serif" (12pt = 16px)
  */
 export function buildFontString(style: FontStyle): string {
-  const parts: string[] = [];
-
-  if (style.italic) {
-    parts.push("italic");
-  }
-  // `style.fontVariant` never reaches the font string: a canvas or DOM
-  // backend's own `small-caps` synthesis scales at its own, uncontrollable
-  // ratio (see smallCapsCasing.ts), so measurement and painting compute the
-  // shrunken-capital size themselves instead of asking the platform for it.
-  if (style.bold) {
-    parts.push(DOCX_BOLD_FONT_WEIGHT);
-  }
-
-  // Convert points to pixels for canvas measurement
-  const fontSizePt = style.fontSize ?? DEFAULT_FONT_SIZE;
-  const fontSizePx = ptToPx(fontSizePt);
-  parts.push(`${fontSizePx}px`);
-
-  // Use the font resolver for category-appropriate fallback stacks
-  const fontFamily = style.fontFamily ?? DEFAULT_FONT_FAMILY;
-  parts.push(getResolvedFallback(fontFamily, style));
-
-  return parts.join(" ");
+  // Keep small caps out of the shorthand. Measurement and painting scale
+  // capitals themselves so both use the same ratio (see smallCapsCasing.ts).
+  const italic = style.italic ? "italic " : "";
+  const weight = style.bold ? `${DOCX_BOLD_FONT_WEIGHT} ` : "";
+  const size = ptToPx(style.fontSize ?? DEFAULT_FONT_SIZE);
+  const family = style.fontFamily ?? DEFAULT_FONT_FAMILY;
+  return `${italic}${weight}${size}px ${getResolvedData(family, style).cssFallback}`;
 }
 
 /**
