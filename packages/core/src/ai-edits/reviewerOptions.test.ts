@@ -7,6 +7,8 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { MAX_REVISION_ID } from "@stll/docx-core/model";
+
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   InvalidFolioDocumentOperationBatchError,
@@ -98,6 +100,7 @@ const ENTRY_CASES: readonly EntryCase[] = [
     samples: () => ({
       author: ["Reviewer"],
       password: ["secret"],
+      reservedRevisionIds: [[1, 3]],
       session: ["canonical"],
     }),
     call: async (_reviewer, options) =>
@@ -571,3 +574,63 @@ describe("FolioDocxReviewer.deleteComments", () => {
     }
   });
 });
+
+test("revision reservations must fit the OOXML id space", async () => {
+  const buffer = await openBytes();
+  for (const id of [
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    MAX_REVISION_ID + 1,
+  ]) {
+    const refusal = await refusalOf(() =>
+      FolioDocxReviewer.fromBuffer(buffer, { reservedRevisionIds: [id] }),
+    );
+    expect(refusal.path).toBe("$.reservedRevisionIds");
+  }
+});
+
+for (const reserved of [[], [5], [1, 3, MAX_REVISION_ID]]) {
+  test(`automatic revision ids survive decisions, forks and host reopen with ${JSON.stringify(reserved)}`, async () => {
+    const seen = new Set(reserved);
+    let reviewer = await FolioDocxReviewer.fromBuffer(await openBytes(), {
+      reservedRevisionIds: reserved,
+    });
+    for (const phase of ["original", "same", "fork", "reopen"]) {
+      if (phase === "fork") reviewer = reviewer.fork();
+      if (phase === "reopen")
+        reviewer = await FolioDocxReviewer.fromBuffer(
+          await reviewer.toBuffer(),
+          {
+            reservedRevisionIds: [...seen],
+          },
+        );
+      const batch = { ...batchFor(reviewer), mode: "tracked-changes" as const };
+      const fresh = reviewer
+        .fork()
+        .applyDocumentOperations(batch, { undefinedReferences: "refuse" });
+      const preview = reviewer.applyDocumentOperations(
+        { ...batch, dryRun: true },
+        { undefinedReferences: "refuse" },
+      );
+      const result = reviewer.applyDocumentOperations(batch, {
+        undefinedReferences: "refuse",
+      });
+      expect(result.status).toBe("committed");
+      expect(preview.status).toBe("previewed");
+      expect(result.applied).toEqual(fresh.applied);
+      for (const id of seen) expect(reviewer.acceptChange(id)).toBe(false);
+      const changes = reviewer.getChanges();
+      expect(changes).toHaveLength(2);
+      for (const { id } of changes) {
+        expect(seen.has(id)).toBe(false);
+        seen.add(id);
+      }
+      reviewer.rejectAll();
+      expect(reviewer.getChanges()).toEqual([]);
+      for (const change of changes)
+        expect(reviewer.acceptChange(change)).toBe(false);
+    }
+  });
+}

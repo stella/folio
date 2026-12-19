@@ -5,6 +5,8 @@
  * compile.
  */
 
+import { MAX_REVISION_ID } from "@stll/docx-core/model";
+
 import type { FolioDocumentOperationBatch } from "../document-operations";
 import {
   BOOLEAN_OPTION_RULE,
@@ -227,6 +229,17 @@ export const REVIEWER_OPTIONS: FolioOptionsSpec = {
   fields: {
     author: optionalOption(STRING_OPTION_RULE),
     password: optionalOption(STRING_OPTION_RULE),
+    reservedRevisionIds: optionalOption(
+      valueRule(
+        "an array of revision ids",
+        (value) =>
+          Array.isArray(value) &&
+          [...value].every(
+            (id) =>
+              isNonNegativeSafeInteger(id) && Number(id) <= MAX_REVISION_ID,
+          ),
+      ),
+    ),
     session: optionalOption(memberRule(REVIEWER_SESSIONS)),
   } as const satisfies FolioOptionFields<FolioDocxReviewerOptions>,
 };

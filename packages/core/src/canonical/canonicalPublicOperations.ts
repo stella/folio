@@ -5578,6 +5578,11 @@ type ResolveBlockDeletionOptions = {
 };
 
 type CanonicalPublicOperationsOptions = {
+  /** A reviewer retains issued revision ids across decisions and undo. */
+  revisionHistory?: {
+    readonly next: number;
+    readonly ids: ReadonlySet<number>;
+  };
   session: CanonicalSession;
   getState: (story: OpStory) => EditorState | null;
   publish: (commit: CanonicalCommit) => boolean;
@@ -6847,7 +6852,9 @@ export class CanonicalPublicOperations {
     };
     let mintList = createBatchListMinter(() => readModel(session.document));
     const { diff } = wordDiffSessionFromOptions(options.wordDiff);
-    let nextRevisionId = options.revisionStamp?.idSeed ?? 1;
+    const { revisionHistory } = this.options;
+    let nextRevisionId =
+      options.revisionStamp?.idSeed ?? revisionHistory?.next ?? 1;
     let batchLease = session.idLease;
     if (!session.isComposing && options.revisionStamp === undefined) {
       // The package's physical wrappers may be distinct ids that the
@@ -6869,8 +6876,11 @@ export class CanonicalPublicOperations {
       if (
         batchLease === undefined &&
         MAX_REVISION_ID + 1 - nextRevisionId < REVISION_ID_WRAP_HEADROOM
-      )
+      ) {
+        // Only a wrap needs the full history. The cursor covers it otherwise.
+        for (const id of revisionHistory?.ids ?? []) taken.add(id);
         batchLease = wrappedRevisionLease(taken);
+      }
     }
     const skip = (
       id: string,
