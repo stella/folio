@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import type { Paragraph } from "@stll/docx-core/model";
@@ -12,11 +12,6 @@ import { installFixedWidthProvider } from "../../layout-engine/measure/__tests__
 import { headerFooterSpaceBefore } from "../../layout-engine/measure/headerFooterPlacement";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
-import {
-  getMeasureProvider,
-  type MeasureProvider,
-  setMeasureProvider,
-} from "../../layout-engine/measure/measureProvider";
 import { noteSpaceBefore } from "../../layout-engine/measure/storyParagraphSpacing";
 import {
   type Measure,
@@ -106,14 +101,7 @@ const spaceAboveLines = (
   return twipsToPixels(total);
 };
 
-let previousProvider: MeasureProvider | null = null;
-beforeAll(() => {
-  previousProvider = getMeasureProvider();
-  installFixedWidthProvider();
-});
-afterAll(() => {
-  if (previousProvider) setMeasureProvider(previousProvider);
-});
+beforeEach(installFixedWidthProvider);
 
 const metrics = {
   pageSize: { w: 800, h: 4000 },

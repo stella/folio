@@ -34,7 +34,7 @@
         "babel-plugin-react-compiler": "^1.0.0",
         "better-result": "3.0.1",
         "binaryen": "132.0.0",
-        "bun-types": "1.4.4",
+        "bun-types": "1.5.0",
         "dependency-cruiser": "18.9.0",
         "fast-check": "4.11.0",
         "happy-dom": "^21.0.4",
@@ -183,7 +183,7 @@
         "marked": "^18.4.0",
       },
       "devDependencies": {
-        "bun-types": "1.4.4",
+        "bun-types": "1.5.0",
         "tsdown": "0.23.8",
       },
     },
@@ -226,7 +226,7 @@
         "@fontsource/source-sans-3": "5.3.2",
         "@fontsource/tinos": "5.3.1",
         "@types/node": "^26.6.11",
-        "bun-types": "1.4.4",
+        "bun-types": "1.5.0",
         "tsdown": "0.23.8",
       },
     },
@@ -346,7 +346,7 @@
       },
       "devDependencies": {
         "@oxlint/plugins": "1.93.0",
-        "bun-types": "1.4.4",
+        "bun-types": "1.5.0",
         "tsdown": "0.23.8",
       },
       "peerDependencies": {
@@ -1297,7 +1297,7 @@
 
     "buffer-image-size": ["buffer-image-size@0.6.4", "", { "dependencies": { "@types/node": "*" } }, "sha512-nEh+kZOPY1w+gcCMobZ6ETUp9WfibndnosbpwB1iJk/8Gt5ZF2bhS6+B6bPYz424KtwsR6Rflc3tCz1/ghX2dQ=="],
 
-    "bun-types": ["bun-types@1.4.4", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-yjrJh5oGX7mMPKGd19YXyIjmEuj4G4zNC30bs7PM9Az7NQ3ndF3j6hbeRdvJTRQEhJ/FYQwW0a2moweEi2hMxQ=="],
+    "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "bundle-name": ["bundle-name@4.1.0", "", { "dependencies": { "run-applescript": "^7.0.0" } }, "sha512-tjwM5exMg6BGRI+kNmTntNsvdZS1X8BFYS6tnJ2hdH0kVxM6/eVZ2xy+FqStSWvYmtfFMDLIxurorHwDKfDz5Q=="],
 

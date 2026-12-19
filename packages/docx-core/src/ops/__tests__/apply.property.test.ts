@@ -463,7 +463,10 @@ type Unit = {
 /** The run properties and revision state of every unit, in offset order. */
 const unitsOf = (paragraph: Paragraph): Unit[] => {
   const out: Unit[] = [];
-  const walk = (items: Paragraph["content"], removed: boolean): void => {
+  const walk = (
+    items: Readonly<Paragraph["content"]>,
+    removed: boolean,
+  ): void => {
     for (const item of items) {
       if (item.type === "run") {
         for (const content of item.content) {

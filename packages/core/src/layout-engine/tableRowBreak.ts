@@ -24,6 +24,7 @@ import { minOf } from "../utils/extremes";
 import { collectFieldRuns } from "./fieldRuns";
 import { measuredLineAdvance, measuredLineBaseline } from "./lineFlow";
 import { measuredFieldValues, measureParagraph } from "./measure";
+import { tableCellContentBox } from "./measure/tableCellContentBox";
 import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
@@ -33,11 +34,13 @@ import {
   createTableCellFlowState,
   placeTableCellBlock,
 } from "./measure/tableCellFlow";
-import { getTableCellSpacingInsetsY } from "./measure/tableCellGrid";
 import {
-  tableCellAlignmentOffset,
-  tableRowsHeight,
-} from "./measure/tableFragmentRows";
+  buildTableCellGrid,
+  getTableCellBorderInsets,
+  getTableCellSpacingInsetsY,
+  type TableCellGrid,
+} from "./measure/tableCellGrid";
+import { tableRowsHeight } from "./measure/tableFragmentRows";
 import {
   isTextOutsideBand,
   type VisibleBand,
@@ -49,7 +52,6 @@ import {
   type Measure,
   type ParagraphBlock,
   type ParagraphMeasure,
-  resolveTableCellPadding,
   type TableBlock,
   type TableCell,
   type TableCellMeasure,
@@ -171,16 +173,31 @@ type RowCellVisit = {
   readonly cellIndex: number;
   readonly cell: TableCell | undefined;
   readonly measure: TableCellMeasure;
-  /** Where the cell's own coordinates start, from the row top. */
+  /** Where the cell's content box starts, from the row top. */
   readonly offset: number;
   /** The rows the cell spans, from the row top. */
   readonly slotHeight: number;
 };
 
-/** Visits each measured cell of one table row, with its offset in the row. */
-function forEachRowCell(
+/** A table's source, its measure and the grid its cells sit on. */
+export type TableGeometrySource = {
+  readonly block: TableBlock;
+  readonly measure: TableMeasure;
+  readonly grid: TableCellGrid;
+};
+
+export const tableGeometrySource = (
   block: TableBlock,
   measure: TableMeasure,
+): TableGeometrySource => ({
+  block,
+  measure,
+  grid: buildTableCellGrid(block.rows, measure.columnWidths.length),
+});
+
+/** Visits each measured cell of one table row, with its offset in the row. */
+function forEachRowCell(
+  { block, measure, grid }: TableGeometrySource,
   rowIndex: number,
   visit: (cell: RowCellVisit) => void,
 ): void {
@@ -197,30 +214,34 @@ function forEachRowCell(
       rowSpan,
       block.rows.length,
     );
+    const { contentTop } = tableCellContentBox({
+      cell: sourceCell,
+      measuredHeight: measuredCell.height,
+      boxHeight: Math.max(0, rowHeight - spacing.top - spacing.bottom),
+      insets: getTableCellBorderInsets({
+        grid,
+        cell: sourceCell,
+        rowIndex,
+        bordersSeparated: (block.cellSpacing ?? 0) > 0,
+      }),
+    });
     visit({
       cellIndex,
       cell: sourceCell,
       measure: measuredCell,
       slotHeight: rowHeight,
-      offset:
-        spacing.top +
-        tableCellAlignmentOffset(
-          sourceCell,
-          measuredCell.height,
-          Math.max(0, rowHeight - spacing.top - spacing.bottom),
-        ),
+      offset: spacing.top + contentTop,
     });
   }
 }
 
 /** Each measured cell's geometry in one table row, relative to the row top. */
 function rowCellGeometries(
-  block: TableBlock,
-  measure: TableMeasure,
+  table: TableGeometrySource,
   rowIndex: number,
 ): CellBreakGeometry[] {
   const geometries: CellBreakGeometry[] = [];
-  forEachRowCell(block, measure, rowIndex, (row) => {
+  forEachRowCell(table, rowIndex, (row) => {
     geometries.push(
       shiftCellGeometry(cellBreakGeometry(row.cell, row.measure), row.offset),
     );
@@ -259,8 +280,7 @@ export function tableRowBandEnds(block: TableBlock): number[] {
  * relative to the band top.
  */
 function bandCellGeometries(
-  block: TableBlock,
-  measure: TableMeasure,
+  table: TableGeometrySource,
   fromRow: number,
   toRow: number,
 ): CellBreakGeometry[][] {
@@ -269,11 +289,11 @@ function bandCellGeometries(
   for (let r = fromRow; r < toRow; r++) {
     const top = rowTop;
     rows.push(
-      rowCellGeometries(block, measure, r).map((geometry) =>
+      rowCellGeometries(table, r).map((geometry) =>
         shiftCellGeometry(geometry, top),
       ),
     );
-    rowTop += measure.rows[r]?.height ?? 0;
+    rowTop += table.measure.rows[r]?.height ?? 0;
   }
   return rows;
 }
@@ -339,6 +359,7 @@ function nestedTableBreakGeometry(
     keepTogetherRanges: [],
     suppressibleLeadingRanges: [],
   };
+  const table = tableGeometrySource(block, measure);
   let rowTop = 0;
   for (let r = 0; r < measure.rows.length; r++) {
     const rowHeight = measure.rows[r]?.height ?? 0;
@@ -355,7 +376,7 @@ function nestedTableBreakGeometry(
       if (fixedBox) {
         nested.unsafeRanges.push(rowBand);
       }
-      const cells = fixedBox ? [] : rowCellGeometries(block, measure, r);
+      const cells = fixedBox ? [] : rowCellGeometries(table, r);
       for (const cell of cells) {
         const geometry = shiftCellGeometry(cell, rowTop);
         appendAll(nested.bottoms, geometry.bottoms);
@@ -369,7 +390,7 @@ function nestedTableBreakGeometry(
   return nested;
 }
 
-/** A block of a cell where the cell flow places it, from the top of the cell. */
+/** A block of a cell where the cell flow places it, from its content top. */
 type PlacedCellBlock =
   | {
       readonly kind: "paragraph";
@@ -401,7 +422,6 @@ function forEachPlacedCellBlock(
   visit: (placed: PlacedCellBlock) => void,
 ): void {
   const cellBlocks = cell?.blocks;
-  const { top: padTop } = resolveTableCellPadding(cell);
   const contentWidth = getTableCellContentWidth(cell, measure);
   const floatingImages =
     cell !== undefined
@@ -433,10 +453,10 @@ function forEachPlacedCellBlock(
         kind: "paragraph",
         block,
         measure: blockMeasure,
-        top: padTop + placement.top,
-        contentTop: padTop + placement.contentTop,
+        top: placement.top,
+        contentTop: placement.contentTop,
         leadingSpacing: placement.leadingSpacing,
-        flowBottom: padTop + flowState.height,
+        flowBottom: flowState.height,
       });
     } else if (block) {
       const placement = placeTableCellBlock(flowState, block, measured);
@@ -444,14 +464,14 @@ function forEachPlacedCellBlock(
         kind: "box",
         block,
         measure: measured,
-        contentTop: padTop + placement.contentTop,
+        contentTop: placement.contentTop,
         contentHeight: placement.contentHeight,
       });
     }
   }
 }
 
-/** Cumulative break geometry within a single cell's content. */
+/** Cumulative break geometry within a single cell, relative to its content top. */
 function cellBreakGeometry(
   cell: TableCell | undefined,
   measure: TableCellMeasure,
@@ -550,13 +570,12 @@ export type TableRowFieldLine =
  * through a box.
  */
 export function tableRowFieldLines(
-  block: TableBlock,
-  measure: TableMeasure,
+  table: TableGeometrySource,
   rowIndex: number,
 ): ReadonlyMap<FieldRun, TableRowFieldLine> {
   const lines = new Map<FieldRun, TableRowFieldLine>();
-  const fixedHeight = block.rows[rowIndex]?.heightRule === "exact";
-  forEachRowCell(block, measure, rowIndex, (row) => {
+  const fixedHeight = table.block.rows[rowIndex]?.heightRule === "exact";
+  forEachRowCell(table, rowIndex, (row) => {
     collectCellFieldLines(row.cell, row.measure, (run, cellText) => {
       // A run's first line holds it, as a top-level paragraph places one.
       if (lines.has(run)) {
@@ -621,10 +640,11 @@ function collectCellFieldLines(
           }
           return;
         }
+        const nestedTable = tableGeometrySource(block, nested);
         let rowTop = contentTop;
         for (const [r, nestedRow] of nested.rows.entries()) {
           const top = rowTop;
-          forEachRowCell(block, nested, r, (row) => {
+          forEachRowCell(nestedTable, r, (row) => {
             collectCellFieldLines(row.cell, row.measure, (run, text) =>
               into(run, shiftBand(text, top + row.offset)),
             );
@@ -812,6 +832,7 @@ export function buildTableRowBreakInfo(
   }
   rowTops.push(acc);
   const bandEnds = tableRowBandEnds(block);
+  const table = tableGeometrySource(block, measure);
 
   const breakOffsets: number[][] = [];
   const oversizedBreakOffsets: number[][] = [];
@@ -829,12 +850,7 @@ export function buildTableRowBreakInfo(
       continue;
     }
     const bandHeight = (rowTops[bandEnd] ?? 0) - (rowTops[r] ?? 0);
-    const cellGeometries = bandCellGeometries(
-      block,
-      measure,
-      r,
-      bandEnd,
-    ).flat();
+    const cellGeometries = bandCellGeometries(table, r, bandEnd).flat();
     const geometries = [
       ...cellGeometries,
       bandRowGeometry(block, measure, r, bandEnd),
@@ -912,12 +928,11 @@ export type LineBand = { top: number; bottom: number };
  * row then cell, relative to the band top.
  */
 export function bandCellLineBands(
-  block: TableBlock,
-  measure: TableMeasure,
+  table: TableGeometrySource,
   fromRow: number,
   toRow = fromRow + 1,
 ): LineBand[][][] {
-  return bandCellGeometries(block, measure, fromRow, toRow).map((cells) =>
+  return bandCellGeometries(table, fromRow, toRow).map((cells) =>
     cells.map((geometry) => mergeBreakRanges(geometry.unsafeRanges)),
   );
 }

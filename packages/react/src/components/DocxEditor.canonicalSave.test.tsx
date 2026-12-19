@@ -23,7 +23,6 @@ import type { SaveDiagnostic } from "@stll/folio-core/docx/saveDiagnostics";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { toProseDoc } from "@stll/folio-core/prosemirror/conversion/toProseDoc";
 import { paragraphChangeTrackerKey } from "@stll/folio-core/prosemirror/paragraphChangeTrackerMeta";
-import type { CanonicalCommentResult } from "@stll/folio-core/types/canonicalComments";
 import type { Comment } from "@stll/folio-core/types/content";
 import type { Document } from "@stll/folio-core/types/document";
 import type { FolioDocxSerializationPath } from "@stll/folio-core/types/docxSerialization";
@@ -254,6 +253,12 @@ test("canonical edits save and reopen the canonical text and paragraph identity"
   }
 });
 
+/** A replacement comment paragraph keeps the paragraph id of the one it replaces. */
+const paraIdOf = (block: Comment["content"][number] | undefined) =>
+  block?.type === "paragraph" && block.paraId !== undefined
+    ? { paraId: block.paraId }
+    : {};
+
 const collectCommentChanges =
   (changes: Comment[][], onChange: (next: Comment[]) => void) =>
   (next: Comment[]) => {
@@ -303,16 +308,15 @@ test.each(["immediate", "deferred"] as const)(
       await act(async () => editor.current?.loadDocumentBuffer(bytes));
       await act(async () => editor.current?.ensureEditorView({ focus: false }));
 
-      let created: CanonicalCommentResult | null = null;
-      await act(async () => {
-        created =
+      const created = await act(
+        async () =>
           editor.current?.getEditor()?.applyCanonicalComment({
             type: "create",
             text: "Review this",
             author: "Reviewer",
             anchor: { kind: "selection", from: 1, to: 8, story: "main" },
-          }) ?? null;
-      });
+          }) ?? null,
+      );
       expect(created?.status).toBe("applied");
       if (created?.status !== "applied" || created.commentId === undefined) {
         panic("Expected canonical comment creation");
@@ -341,10 +345,7 @@ test.each(["immediate", "deferred"] as const)(
       const revisedContent: Comment["content"] = [
         {
           type: "paragraph",
-          paraId:
-            created.comments[0]?.content[0]?.type === "paragraph"
-              ? created.comments[0].content[0].paraId
-              : undefined,
+          ...paraIdOf(created.comments[0]?.content[0]),
           formatting: {},
           content: [
             {
@@ -466,15 +467,14 @@ test.each(["resolution", "content"] as const)(
       await act(async () => editor.current?.ensureEditorView({ focus: false }));
       const api =
         editor.current?.getEditor() ?? panic("Expected canonical editor");
-      let created: CanonicalCommentResult | null = null;
-      await act(async () => {
-        created = api.applyCanonicalComment({
+      const created = await act(async () =>
+        api.applyCanonicalComment({
           type: "create",
           text: "Review this",
           author: "Reviewer",
           anchor: { kind: "selection", from: 1, to: 8, story: "main" },
-        });
-      });
+        }),
+      );
       if (created?.status !== "applied" || created.commentId === undefined)
         panic("Expected canonical comment creation");
       const commentId = created.commentId;
@@ -504,10 +504,7 @@ test.each(["resolution", "content"] as const)(
         changed.content = [
           {
             type: "paragraph",
-            paraId:
-              changed.content[0]?.type === "paragraph"
-                ? changed.content[0].paraId
-                : undefined,
+            ...paraIdOf(changed.content[0]),
             formatting: {},
             content: [
               {
@@ -1352,10 +1349,9 @@ test.each(CANONICAL_SAVE_SEEDS)(
               panic("Expected canonical save capture"),
           );
           expect(changedIds.has(untouchedId)).toBe(false);
-          let saved: ArrayBuffer | null = null;
-          await act(async () => {
-            saved = await adapter.save({ selective: index % 2 === 0 });
-          });
+          const saved = await act(async () =>
+            adapter.save({ selective: index % 2 === 0 }),
+          );
           if (!saved) panic("Expected generated canonical save");
           const reopened = await parseDocx(saved, {
             preloadFonts: false,
@@ -1527,15 +1523,14 @@ test.each(SERIALIZATION_PATH_CASES)(
       const paths: FolioDocxSerializationPath[] = [];
       const declines: SelectiveSaveDecline[] = [];
       const diagnostics: SaveDiagnostic[] = [];
-      let saved: ArrayBuffer | null = null;
-      await act(async () => {
-        saved = await adapter.save({
+      const saved = await act(async () =>
+        adapter.save({
           selective: scenario.mode !== "full",
           onSerializationPath: (path) => paths.push(path),
           onSelectiveDecline: (decline) => declines.push(decline),
           onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
-        });
-      });
+        }),
+      );
       if (!saved) panic("Expected saved React package");
       expect(paths).toEqual([scenario.expectedPath]);
       expect(declines).toEqual(scenario.expectedDeclines);
@@ -1598,10 +1593,7 @@ test(`a fresh model saves without a source package`, async () => {
         }),
       );
     });
-    let saved: ArrayBuffer | null = null;
-    await act(async () => {
-      saved = await adapter.save();
-    });
+    const saved = await act(async () => adapter.save());
     if (!saved) panic("Expected a saved package from the fresh model");
     const reopened = await parseDocx(saved, { preloadFonts: false });
     expect(toProseDoc(reopened).textContent).toBe("F!resh");

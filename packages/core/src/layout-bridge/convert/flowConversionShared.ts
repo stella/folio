@@ -130,6 +130,8 @@ export type ToFlowBlocksOptions = {
    * longer the document's last and keeps its height.
    */
   trailingEndnoteIds?: ReadonlySet<number>;
+  /** Header and footer measurement own their terminal table paragraph. */
+  terminalTableParagraph?: "collapse" | "deferToStory";
   /**
    * Paragraph blocks kept from earlier conversions of the same editor's
    * document. Conversion gives the same blocks with or without it.

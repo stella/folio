@@ -17,12 +17,8 @@ import {
 import { pointsToPixels } from "../utils/units";
 import { fieldCell, fieldTable } from "./__tests__/tableFieldRows";
 import { layoutDocument } from "./index";
-import { clearAllCaches } from "./measure";
 import { measureBlocks } from "./measure/measureBlocks";
-import {
-  installCanvasMeasureProvider,
-  resetCanvasContext,
-} from "./measure/measureContainer";
+import { resetCanvasContext } from "./measure/measureContainer";
 import { NO_FIELD_VALUES } from "./measure/measureParagraph";
 import {
   bandCellLineBands,
@@ -31,6 +27,7 @@ import {
   getRowContinuationSkip,
   perCellRowCut,
   snapRowBreak,
+  tableGeometrySource,
   tableRowFieldLines,
 } from "./tableRowBreak";
 import type {
@@ -49,7 +46,6 @@ const LINE = 20;
 const originalDocument = globalThis.document;
 
 beforeEach(() => {
-  installCanvasMeasureProvider();
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     value: {
@@ -70,7 +66,6 @@ beforeEach(() => {
       },
     },
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 
@@ -79,7 +74,6 @@ afterEach(() => {
     configurable: true,
     value: originalDocument,
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 
@@ -1307,6 +1301,39 @@ describe("RTL table placement", () => {
 });
 
 describe("floating table placement", () => {
+  test.each([
+    { offset: 0, lines: 3, page: 1, y: 140 },
+    { offset: 1, lines: 3, page: 2, y: 41 },
+    { offset: 20, lines: 5, page: 2, y: 60 },
+    { offset: 10, lines: 5, page: 2, y: 50, firstTop: 60 },
+  ])(
+    "keeps a $lines-line text float with offset $offset on page $page",
+    ({ offset, lines, page, y, firstTop = OPTIONS.margins.top }) => {
+      const { block, measure } = tallTable(lines);
+      block.floating = { vertAnchor: "text", tblpY: offset };
+      const lead: ParagraphBlock = {
+        kind: "paragraph",
+        id: "lead",
+        runs: [{ kind: "text", text: "x" }],
+      };
+
+      const layout = layoutDocument([lead, block], [paraMeasure(5), measure], {
+        ...OPTIONS,
+        firstPageMargins: { ...OPTIONS.margins, top: firstTop },
+      });
+      const tables = layout.pages.flatMap(({ number, fragments }) =>
+        fragments
+          .filter(({ kind }) => kind === "table")
+          .map((fragment) => ({
+            page: number,
+            y: fragment.y,
+            height: fragment.height,
+          })),
+      );
+      expect(tables).toEqual([{ page, y, height: lines * LINE }]);
+    },
+  );
+
   test("positions a text-anchored table from the active column", () => {
     const { block, measure } = tallTable(1);
     block.floating = { horzAnchor: "text", tblpXSpec: "center" };
@@ -1519,7 +1546,7 @@ describe("a row whose cells share no line boundary within a page", () => {
         (fragment): fragment is TableFragment => fragment.kind === "table",
       );
     expect(fragments.length).toBeGreaterThan(1);
-    const lines = bandCellLineBands(block, measure, 0)[0]!;
+    const lines = bandCellLineBands(tableGeometrySource(block, measure), 0)[0]!;
     const shownTimes = lines.map((cell) => cell.map(() => 0));
     for (const fragment of fragments) {
       expect(fragment.height).toBeLessThanOrEqual(pageHeight);
@@ -1575,7 +1602,11 @@ function expectBandShownOnce(
   }
   const contentHeight =
     OPTIONS.pageSize.h - OPTIONS.margins.top - OPTIONS.margins.bottom;
-  const lines = bandCellLineBands(block, measure, fromRow, toRow);
+  const lines = bandCellLineBands(
+    tableGeometrySource(block, measure),
+    fromRow,
+    toRow,
+  );
   const shownTimes = lines.map((row) => row.map((cell) => cell.map(() => 0)));
   let shownThrough = 0;
   for (const fragment of fragments) {
@@ -3381,7 +3412,7 @@ describe("tableRowFieldLines", () => {
           exactHeight,
         },
       ]);
-      const lines = tableRowFieldLines(block, measure, 0);
+      const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
       expect(
         [...lines].map(([{ pmStart }, line]) =>
           line.kind === "line"
@@ -3399,7 +3430,7 @@ describe("tableRowFieldLines", () => {
         exactHeight: 50,
       },
     ]);
-    const lines = tableRowFieldLines(block, measure, 0);
+    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
     expect(
       [...lines].map(([run, line]) =>
         line.kind === "line"
@@ -3423,7 +3454,7 @@ describe("tableRowFieldLines", () => {
         ],
       },
     ]);
-    const lines = tableRowFieldLines(block, measure, 0);
+    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
     expect(
       [...lines].map(([run, line]) =>
         line.kind === "line"
@@ -3445,7 +3476,7 @@ describe("tableRowFieldLines", () => {
     const { block, measure } = fieldTable("outer", [
       { cells: [fieldCell({ id: "a", pmStarts: [1, 2], after: nested })] },
     ]);
-    const lines = tableRowFieldLines(block, measure, 0);
+    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
     expect(
       [...lines].map(([run, line]) =>
         line.kind === "line"

@@ -1072,18 +1072,20 @@ describe("bulk revision lifecycle", () => {
       const roundTripped = toProseDoc(
         await parseDocx(saved, { detectVariables: false, preloadFonts: false }),
       );
-      let inlineSdt: PMNode | null = null;
-      let structuredField: PMNode | null = null;
+      const inlineSdts: PMNode[] = [];
+      const structuredFields: PMNode[] = [];
       const bookmarkBoundaries: PMNode[] = [];
       roundTripped.descendants((node) => {
         if (node.type.name === "sdt") {
-          inlineSdt = node;
+          inlineSdts.push(node);
         } else if (node.type.name === "structuredField") {
-          structuredField = node;
+          structuredFields.push(node);
         } else if (node.type.name === "bookmarkBoundary") {
           bookmarkBoundaries.push(node);
         }
       });
+      const inlineSdt = inlineSdts.at(-1);
+      const structuredField = structuredFields.at(-1);
 
       expect(actual?.changes).toEqual([]);
       expect(actual?.text).toBe(expected?.text);

@@ -16,6 +16,14 @@ import type { FloatingTablePosition, FlowBlock, TableBlock } from "../types";
 import { largestSideMargins } from "./floatingZones";
 import { resolveLegacyTableLeadingCellInset } from "./tableInlinePlacement";
 
+export const hasRaisedTableWrap = (block: FlowBlock): boolean => {
+  if (block.kind !== "table" || block.floating?.vertAnchor !== "text") {
+    return false;
+  }
+  const { tblpY, tblpYSpec, topFromText } = block.floating;
+  return (tblpYSpec === undefined ? (tblpY ?? 0) : 0) < (topFromText ?? 0);
+};
+
 export type FacingTableOffsets = ReadonlyMap<FlowBlock["id"], number>;
 
 export const isFacingTable = (block: FlowBlock): boolean =>

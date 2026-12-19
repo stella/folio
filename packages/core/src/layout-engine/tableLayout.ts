@@ -10,6 +10,7 @@ import {
   RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
 } from "./layoutFlowShared";
 import {
+  hasRaisedTableWrap,
   resolveFloatingTablePageX,
   resolveFloatingTableY,
 } from "./measure/floatingTablePosition";
@@ -30,6 +31,7 @@ import {
   snapRowBreak,
   tableBandHeight,
   tableBandRows,
+  tableGeometrySource,
 } from "./tableRowBreak";
 import type {
   FlowBlock,
@@ -159,6 +161,7 @@ export function layoutTable({
   // places it whole or splits it between whole lines (`tableRowBreak.ts`), and
   // every index below that starts a placement is a band's first row.
   const breakInfo = buildTableRowBreakInfo(block, measure);
+  const geometrySource = tableGeometrySource(block, measure);
   const bandEnd = (rowIndex: number): number =>
     breakInfo.bandEnds[rowIndex] ?? rowIndex + 1;
   const bandHeight = (rowIndex: number): number =>
@@ -326,7 +329,7 @@ export function layoutTable({
 
   // Each cell's lines in a band, flattened across its rows.
   const bandCellLines = (rowIndex: number) =>
-    bandCellLineBands(block, measure, rowIndex, bandEnd(rowIndex)).flat();
+    bandCellLineBands(geometrySource, rowIndex, bandEnd(rowIndex)).flat();
 
   const canSplitRow = (
     rowIndex: number,
@@ -396,7 +399,7 @@ export function layoutTable({
     rowIndex: number,
     band: { shownThrough: number; cut: number },
   ) =>
-    bandCellLineBands(block, measure, rowIndex, bandEnd(rowIndex)).map(
+    bandCellLineBands(geometrySource, rowIndex, bandEnd(rowIndex)).map(
       (cells) => cells.map((lines) => cellBandFromLines(lines, band)),
     );
 
@@ -1061,7 +1064,25 @@ export function layoutFloatingTable(
     marginTop: anchorState.page.margins.top,
     marginBottom: anchorState.page.margins.bottom,
   });
-  const state = vertical ? anchorState : paginator.ensureFits(tableHeight);
+  let state = anchorState;
+  if (!vertical) {
+    state = paginator.ensureFits(tableHeight);
+  } else if (
+    floating?.vertAnchor === "text" &&
+    vertical.frame === "anchor" &&
+    vertical.top >= 0 &&
+    !hasRaisedTableWrap(block)
+  ) {
+    // A float can occupy the bottom margin. Move its anchor only if the
+    // physical page would clip it and a fresh text area can hold it whole.
+    const extent = vertical.top + tableHeight;
+    if (
+      anchorState.cursorY + extent > anchorState.page.size.h &&
+      extent <= paginator.getContentHeight()
+    ) {
+      state = paginator.ensureFits(extent);
+    }
+  }
   const { page } = state;
   const { margins } = page;
   let x = paginator.getColumnX(state.columnIndex);

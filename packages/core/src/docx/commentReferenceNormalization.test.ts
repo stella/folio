@@ -160,10 +160,12 @@ describe("comment reference normalization", () => {
     expect(
       comments[0]?.content[0]?.content.map((content) => content.type),
     ).toEqual(["run"]);
+    const headerBlock = headers.get("rIdHeader")?.content.at(0);
+    expect(headerBlock?.type).toBe("paragraph");
     expect(
-      headers
-        .get("rIdHeader")
-        ?.content[0]?.content.map((content) => content.type),
+      headerBlock?.type === "paragraph"
+        ? headerBlock.content.map((content) => content.type)
+        : undefined,
     ).toEqual([]);
   });
 

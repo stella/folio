@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { type Command, EditorState, type Transaction } from "prosemirror-state";
+import { type Command, EditorState } from "prosemirror-state";
 import { Step } from "prosemirror-transform";
 
+import { runCommand } from "../../../../../test/commandTransaction";
 import {
   acceptAllChanges,
   acceptChange,
@@ -16,8 +17,8 @@ const boundary = (type: "start" | "end", id: number) =>
   });
 
 const resolve = (state: EditorState, command: Command) => {
-  let transaction: Transaction | null = null;
-  expect(command(state, (dispatched) => (transaction = dispatched))).toBe(true);
+  const { applied, transaction } = runCommand(command, state);
+  expect(applied).toBe(true);
   if (!transaction)
     throw new Error("Expected a paragraph-mark resolution transaction");
   return { doc: state.apply(transaction).doc, mapping: transaction.mapping };
@@ -85,10 +86,7 @@ test("whole-story resolution preserves positions through a bookmark-spanning joi
   expect(bulk.mapping.map(sourceBoundary)).toBe(finalBoundary);
   expect(bulk.mapping.map(sourceSecondText)).toBe(finalBoundary + 2);
 
-  let transaction: Transaction | null = null;
-  acceptAllChanges()(state, (dispatched) => {
-    transaction = dispatched;
-  });
+  const { transaction } = runCommand(acceptAllChanges(), state);
   if (!transaction)
     throw new Error("Expected a whole-story resolution transaction");
   const step = transaction.steps.at(0);

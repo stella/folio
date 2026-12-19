@@ -3417,6 +3417,37 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // Event Handlers
     // =========================================================================
 
+    const paintCommittedCaret = useCallback(
+      (node: Text, offset: number) => {
+        const overlay = selectionOverlayRef.current;
+        const page = node.parentElement?.closest(".layout-page");
+        if (
+          !overlay ||
+          !page ||
+          !hiddenPMRef.current?.isFocused() ||
+          !(zoom > 0)
+        )
+          return false;
+        // The run still carries the previous layout's position range. Measure
+        // the committed text boundary directly, including insertions at its end.
+        const range = node.ownerDocument.createRange();
+        range.setStart(node, offset);
+        range.collapse(true);
+        const rect = range.getBoundingClientRect();
+        if (!rect.height) return false;
+        const base = overlay.getBoundingClientRect();
+        suppressSelectionOverlayRef.current = false;
+        setCaretPosition({
+          x: (rect.left - base.left) / zoom,
+          y: (rect.top - base.top) / zoom,
+          height: rect.height / zoom,
+          pageIndex: Number(page.getAttribute("data-page-number") || 1) - 1,
+        });
+        return true;
+      },
+      [setCaretPosition, zoom],
+    );
+
     /**
      * Handle PM transaction - re-layout on content/selection change.
      */
@@ -3511,7 +3542,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
           layoutScheduler.schedule(
             current
-              ? () => paintCommittedLine(pagesContainerRef.current, update)
+              ? () =>
+                  paintCommittedLine(
+                    pagesContainerRef.current,
+                    update,
+                    paintCommittedCaret,
+                  )
               : undefined,
           );
 
@@ -3535,6 +3571,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         scheduleLayout,
         scheduleDocumentChangeNotification,
         hideSelectionOverlayDuringInput,
+        paintCommittedCaret,
         setPassageHighlightRects,
         updateSelectionOverlay,
         updateDirectivesOverlay,

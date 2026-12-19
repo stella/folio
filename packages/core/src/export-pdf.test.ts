@@ -7,7 +7,7 @@
  * an export's output, so nothing else in the suite would notice them breaking.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 import { encodeUtf8 } from "@stll/utf8-boundaries";
@@ -24,7 +24,6 @@ import {
   TEST_FONTS_INSTALLED,
   TEST_FONTS_SKIP_REASON,
 } from "./fonts/sfnt/__tests__/testFonts";
-import { canvasMeasureProvider } from "./layout-engine/measure/measureContainer";
 import {
   getMeasureProvider,
   setMeasureProvider,
@@ -41,14 +40,6 @@ const COMMENTS_FIXTURE = new URL(
 );
 
 const NO_FONTS: HeadlessFontSource = { load: () => [] };
-
-beforeEach(() => {
-  expect(getMeasureProvider()).toBe(canvasMeasureProvider);
-});
-
-afterEach(() => {
-  setMeasureProvider(canvasMeasureProvider);
-});
 
 /** A provider that is recognisable by identity and never actually measures. */
 const markerProvider = (): MeasureProvider => ({

@@ -2765,7 +2765,7 @@ export function renderLine(
 
   // Apply line height
   lineEl.style.height = `${line.lineHeight}px`;
-  lineEl.style.lineHeight = `${line.lineHeight}px`;
+  lineEl.style.lineHeight = `${line.textHeight ?? line.lineHeight}px`;
 
   // The width the measurer decided this line would be, stamped next to what the
   // painter actually drew. Folio measures with canvas and paints with the

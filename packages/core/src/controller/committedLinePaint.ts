@@ -15,6 +15,7 @@ export const clearCommittedLine = (pages: HTMLElement | null): void => {
 export const paintCommittedLine = (
   pages: HTMLElement | null,
   { transactions, newState }: HiddenEditorTransactionUpdate,
+  paintCaret?: (node: Text, offset: number) => boolean,
 ): (() => void) | undefined => {
   const transaction = transactions.at(0);
   if (
@@ -26,9 +27,11 @@ export const paintCommittedLine = (
     transaction.doc !== newState.doc
   )
     return;
-  const typing = canonicalTypingOf(transaction);
-  if (!typing || typing.at.story !== "main" || !/^[!-~]$/u.test(typing.text))
-    return;
+  const input = canonicalTypingOf(transaction);
+  // Hosts without a matching caret projection only preview the cold edit.
+  if (!input || (input.baseVersion !== 0 && !paintCaret)) return;
+  const { typing } = input;
+  if (typing.at.story !== "main" || !/^[!-~]$/u.test(typing.text)) return;
   const { $from, empty } = newState.selection;
   const paragraph = $from.parent;
   if (
@@ -96,7 +99,7 @@ export const paintCommittedLine = (
   )
     return;
   // Leave two ems for the added glyph and kerning. Read only the painter's
-  // dimensions so the input handler never forces browser layout.
+  // dimensions to decide eligibility before measuring the accepted caret.
   const width = Number.parseFloat(box.style.width);
   const size = Number.parseFloat(run.style.fontSize);
   if (
@@ -119,5 +122,9 @@ export const paintCommittedLine = (
   };
   active.set(pages, clear);
   node.data = after;
+  if (paintCaret && !paintCaret(node, index + 1)) {
+    clear();
+    return;
+  }
   return clear;
 };

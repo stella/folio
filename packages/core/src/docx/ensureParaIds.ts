@@ -269,6 +269,7 @@ type PartSpelling = {
   rootNameEnd: number;
   ignorable: AttributeSpan | undefined;
   paragraphs: ParagraphOpenTag[];
+  mintElements: XmlElement[] | undefined;
   w14Prefix: string;
   mcPrefix: string;
 };
@@ -279,12 +280,23 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
   let rootNameEnd = 0;
   let ignorable: AttributeSpan | undefined;
   const paragraphs: ParagraphOpenTag[] = [];
+  // Only cells can add implied slots beyond the explicit paragraph tags.
+  // Leave their ordinal accounting to storyParagraphSlots.
+  const mintElements: XmlElement[] | undefined = CELL_OPEN.test(xml)
+    ? undefined
+    : [];
   const fallbacks = new WeakSet<XmlElement>();
   const alternateContents = new WeakMap<XmlElement, XmlElement>();
   const bindings = new Map<string, Set<string>>();
   const scanned = scanStreamingXmlElements(
     xml,
-    ({ element, attributeValueSpans: spans, nameEnd, parent }) => {
+    ({
+      element,
+      attributeValueSpans: spans,
+      nameEnd,
+      parent,
+      trackSourceRange,
+    }) => {
       const elementName = element.name ?? "";
       const unboundElement =
         elementName.includes(":") && getNamespaceUri(element) === undefined;
@@ -357,10 +369,11 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
         }
         if (localName === "textId") textId = { ...span, value };
       }
-      if (
-        getLocalName(element.name ?? "") === "p" &&
-        WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(element) ?? "")
-      )
+      if (isWordprocessingElement(element, "p")) {
+        if (mintElements && !inFallback) {
+          trackSourceRange();
+          mintElements.push(element);
+        }
         paragraphs.push({
           nameEnd,
           declarationsEnd,
@@ -370,6 +383,7 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
           paraId,
           textId,
         });
+      }
     },
   );
   const malformedPart = () =>
@@ -416,6 +430,7 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
     rootNameEnd,
     ignorable,
     paragraphs,
+    mintElements,
     w14Prefix: prefixFor(W14_NAMESPACE_URI, MC_IGNORABLE_W14),
     mcPrefix: prefixFor(MC_NAMESPACE_URI, "mc"),
   };
@@ -630,11 +645,22 @@ export const paragraphMintKeys = (
 ): readonly string[] | undefined => {
   const parsed = parseStreamingXmlWithSourceRanges(xml);
   if (parsed.status !== "parsed") return undefined;
-  const repeats = new Map<string, number>();
-  const keys: string[] = [];
+  const paragraphs: XmlElement[] = [];
   for (const slot of storyParagraphSlots(parsed.value)) {
     if (slot.type !== "paragraph") return undefined;
-    const range = getXmlSourceRange(slot.element);
+    paragraphs.push(slot.element);
+  }
+  return mintKeysFromElements(xml, paragraphs);
+};
+
+const mintKeysFromElements = (
+  xml: string,
+  paragraphs: readonly XmlElement[],
+): readonly string[] | undefined => {
+  const repeats = new Map<string, number>();
+  const keys: string[] = [];
+  for (const paragraph of paragraphs) {
+    const range = getXmlSourceRange(paragraph);
     if (range === undefined) return undefined;
     const markup = xml.slice(range.start, range.end);
     const repeat = repeats.get(markup) ?? 0;
@@ -706,7 +732,11 @@ const scanPart = ({
   // Read once, at the first paragraph that takes a fresh id.
   let keys: readonly string[] | undefined | null = null;
   const mint = (ordinal: number): string => {
-    keys ??= paragraphMintKeys(spelling.xml);
+    if (keys === null) {
+      keys = spelling.mintElements
+        ? mintKeysFromElements(spelling.xml, spelling.mintElements)
+        : paragraphMintKeys(spelling.xml);
+    }
     return mintParaId(context, partPath, ordinal, keys);
   };
   let assigned = 0;

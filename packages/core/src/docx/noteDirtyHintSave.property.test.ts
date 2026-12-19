@@ -89,7 +89,7 @@ describe("note dirty hints preserve semantic edits and unchanged parts", () => {
           ).buffer;
           await fc.assert(
             fc.asyncProperty(
-              fc.subarray(NOTE_PARA_IDS),
+              fc.subarray([...NOTE_PARA_IDS]),
               fc.boolean(),
               fc.boolean(),
               fc.boolean(),

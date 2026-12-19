@@ -5,26 +5,15 @@
  */
 
 import { panic } from "better-result";
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { buildRawPackage, WORD_STYLES } from "./__tests__/documentShapes";
 import { layoutDocxHeadless } from "./headless-layout";
 import { installFixedWidthProvider } from "./layout-engine/measure/__tests__/fixedWidthProvider";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "./layout-engine/measure/measureProvider";
 import type { Fragment, Page } from "./layout-engine/types";
 
-let installedProvider = getMeasureProvider();
-
 beforeEach(() => {
-  installedProvider = getMeasureProvider();
   installFixedWidthProvider();
-});
-
-afterEach(() => {
-  setMeasureProvider(installedProvider);
 });
 
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";

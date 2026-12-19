@@ -8,8 +8,8 @@ import {
   getFirstAvailableColumn,
   getSourceCellAt,
   getSourceCellColumn,
+  getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
-  getTableCellVerticalBorderHeight,
 } from "./tableCellGrid";
 
 const cell = (id: number, options: Partial<TableCell> = {}): TableCell => ({
@@ -80,7 +80,14 @@ describe("table cell grid", () => {
     });
     const grid = buildTableCellGrid([row(10, [above]), row(11, [below])], 1);
 
-    expect(getTableCellVerticalBorderHeight(grid, below, 1)).toBe(4);
+    expect(
+      getTableCellBorderInsets({
+        grid,
+        cell: below,
+        rowIndex: 1,
+        bordersSeparated: false,
+      }),
+    ).toEqual({ top: 0, bottom: 4 });
   });
 
   test("retains the lower cell edge when the border above is paintless", () => {
@@ -93,7 +100,14 @@ describe("table cell grid", () => {
     });
     const grid = buildTableCellGrid([row(10, [above]), row(11, [below])], 1);
 
-    expect(getTableCellVerticalBorderHeight(grid, below, 1)).toBe(7);
+    expect(
+      getTableCellBorderInsets({
+        grid,
+        cell: below,
+        rowIndex: 1,
+        bordersSeparated: false,
+      }),
+    ).toEqual({ top: 3, bottom: 4 });
   });
 
   test("lets a styled zero-width hairline own a shared edge without adding height", () => {
@@ -108,7 +122,14 @@ describe("table cell grid", () => {
     });
     const grid = buildTableCellGrid([row(10, [above]), row(11, [below])], 1);
 
-    expect(getTableCellVerticalBorderHeight(grid, below, 1)).toBe(4);
+    expect(
+      getTableCellBorderInsets({
+        grid,
+        cell: below,
+        rowIndex: 1,
+        bordersSeparated: false,
+      }),
+    ).toEqual({ top: 0, bottom: 4 });
   });
 });
 
@@ -206,7 +227,21 @@ describe("w:tblCellSpacing cell boxes", () => {
     });
     const grid = buildTableCellGrid([row(10, [above]), row(11, [below])], 1);
 
-    expect(getTableCellVerticalBorderHeight(grid, below, 1)).toBe(4);
-    expect(getTableCellVerticalBorderHeight(grid, below, 1, true)).toBe(7);
+    expect(
+      getTableCellBorderInsets({
+        grid,
+        cell: below,
+        rowIndex: 1,
+        bordersSeparated: false,
+      }),
+    ).toEqual({ top: 0, bottom: 4 });
+    expect(
+      getTableCellBorderInsets({
+        grid,
+        cell: below,
+        rowIndex: 1,
+        bordersSeparated: true,
+      }),
+    ).toEqual({ top: 3, bottom: 4 });
   });
 });

@@ -82,9 +82,9 @@ import {
   buildTableCellGrid,
   getExactTableRowBottomMargins,
   getFirstAvailableColumn,
+  getTableCellBorderInsets,
   getTableCellSpacingInsetsX,
   getTableCellSpacingInsetsY,
-  getTableCellVerticalBorderHeight,
   getTableGridColumnCount,
 } from "./tableCellGrid";
 import { resolveTableInlineAvailableWidth } from "./tableInlinePlacement";
@@ -538,12 +538,13 @@ export function measureTableBlock(
       if (cellSpan(sourceCell?.rowSpan) > 1) {
         continue;
       }
-      const borderHeight = getTableCellVerticalBorderHeight(
-        cellGrid,
-        sourceCell,
-        rowIdx,
+      const insets = getTableCellBorderInsets({
+        grid: cellGrid,
+        cell: sourceCell,
+        rowIndex: rowIdx,
         bordersSeparated,
-      );
+      });
+      const borderHeight = insets.top + insets.bottom;
       maxCellHeightWithBorders = Math.max(
         maxCellHeightWithBorders,
         cell.height + borderHeight,
@@ -636,14 +637,16 @@ export function measureTableBlock(
         rowSpan,
         rowCount,
       );
+      const insets = getTableCellBorderInsets({
+        grid: cellGrid,
+        cell: sourceCell,
+        rowIndex: rowIdx,
+        bordersSeparated,
+      });
       const requiredHeight =
         measuredCell.height +
-        getTableCellVerticalBorderHeight(
-          cellGrid,
-          sourceCell,
-          rowIdx,
-          bordersSeparated,
-        ) +
+        insets.top +
+        insets.bottom +
         spanSpacing.top +
         spanSpacing.bottom;
       constraintsByTargetRow ??= rows.map(() => undefined);

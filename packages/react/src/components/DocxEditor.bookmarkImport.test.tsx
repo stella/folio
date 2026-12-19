@@ -10,10 +10,6 @@ import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { resetCanvasContext } from "@stll/folio-core/layout-engine/measure/measureContainer";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "@stll/folio-core/layout-engine/measure/measureProvider";
 
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
@@ -44,7 +40,6 @@ test("read-only import repairs duplicate bookmarks and renders their first refer
   const editor = createRef<DocxEditorRef>();
   const errors: Error[] = [];
   const onError = createErrorRecorder(errors);
-  const installedProvider = getMeasureProvider();
   const installedInstrumentation = globalThis.__folioLayoutInstrumentation;
   const layoutErrors: string[] = [];
   globalThis.__folioLayoutInstrumentation = {
@@ -116,7 +111,6 @@ test("read-only import repairs duplicate bookmarks and renders their first refer
   } finally {
     await act(async () => root.unmount());
     container.remove();
-    setMeasureProvider(installedProvider);
     if (canvasDescriptor)
       Object.defineProperty(
         HTMLCanvasElement.prototype,

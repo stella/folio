@@ -97,10 +97,10 @@ test(
           expect(growth).toBeLessThanOrEqual(Math.abs(shift) + 1e-6);
           expect(baselineMove).toBeGreaterThanOrEqual(-1e-6);
           expect(baselineMove).toBeLessThanOrEqual(Math.max(0, shift) + 1e-6);
-          const singleSpaced =
-            spacing === undefined ||
-            (spacing.lineRule === "auto" && spacing.line === 1);
-          if (singleSpaced && markerSize === bodySize) {
+          if (
+            markerSize === bodySize &&
+            (spacing === undefined || spacing.lineRule === "auto")
+          ) {
             expect(growth).toBeCloseTo(Math.abs(shift), 6);
             expect(baselineMove).toBeCloseTo(Math.max(0, shift), 6);
           }

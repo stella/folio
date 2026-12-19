@@ -69,7 +69,7 @@ export const classifyAutocompleteEdit = (
 ): AutocompleteEdit => {
   if (batch.origin === "remote") return { type: "moved", ops: batch.ops };
   if (batch.origin !== "input") return { type: "other" };
-  const typing = canonicalTypingOf(batch);
+  const typing = canonicalTypingOf(batch)?.typing;
   return typing === undefined
     ? { type: "other" }
     : { type: "typed", ...typing };

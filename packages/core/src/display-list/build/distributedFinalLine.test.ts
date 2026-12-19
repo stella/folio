@@ -4,15 +4,12 @@
  * start edge. The display list and the DOM painter read the same rule.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { buildRawPackage } from "../../__tests__/documentShapes";
 import { layoutDocxHeadless } from "../../headless-layout";
 import { ptToPx } from "../../layout-engine/measure/measureHelpers";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../../layout-engine/measure/measureProvider";
+import { setMeasureProvider } from "../../layout-engine/measure/measureProvider";
 import type {
   ParagraphBlock,
   ParagraphFragment,
@@ -67,15 +64,8 @@ const installFixedWidthProvider = (): void => {
   });
 };
 
-let installedProvider = getMeasureProvider();
-
 beforeEach(() => {
-  installedProvider = getMeasureProvider();
   installFixedWidthProvider();
-});
-
-afterEach(() => {
-  setMeasureProvider(installedProvider);
 });
 
 const SECTION =

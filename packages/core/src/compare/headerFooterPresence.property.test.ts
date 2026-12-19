@@ -8,7 +8,7 @@
  * alike: the same pages, body fragments and cleared margins, and the same ink
  * in every page's header and footer.
  */
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { beforeAll, beforeEach, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { coverageSample } from "../../../../test/property-coverage";
@@ -20,10 +20,6 @@ import { createDocx } from "../docx/rezip";
 import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import { installHeadlessMeasureProvider } from "../fonts/headlessMeasure";
 import { layoutDocxHeadless } from "../headless-layout";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../layout-engine/measure/measureProvider";
 import type { HeaderFooterContent, Page } from "../layout-engine/types";
 import { selectSectionHeaderFooterRIds } from "../layout-painter/renderPage";
 import type {
@@ -47,13 +43,13 @@ const ARIMO = new URL(
 const EMPTY = "rId_empty";
 const EARLIER = "rId_earlier";
 
-let restore = getMeasureProvider();
+let face = new Uint8Array();
 beforeAll(async () => {
-  restore = getMeasureProvider();
-  const face = new Uint8Array(await Bun.file(ARIMO).arrayBuffer());
+  face = new Uint8Array(await Bun.file(ARIMO).arrayBuffer());
+});
+beforeEach(() => {
   installHeadlessMeasureProvider({ load: () => [face] });
 });
-afterAll(() => setMeasureProvider(restore));
 
 type Configuration = {
   kind: HeaderFooterKind;

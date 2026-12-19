@@ -15,6 +15,8 @@ import {
 } from "../layout-engine/measure/tableFragmentRows";
 import { isTextOutsideBand } from "../layout-engine/measure/tableVisibleBand";
 import {
+  type TableGeometrySource,
+  tableGeometrySource,
   type TableRowFieldLine,
   tableRowFieldLines,
 } from "../layout-engine/tableRowBreak";
@@ -141,6 +143,7 @@ export function resolveFieldValues({
     string,
     ReadonlyMap<FieldRun, TableRowFieldLine>
   >();
+  const geometrySources = new Map<BlockId, TableGeometrySource>();
   const tableRowFieldLine = (
     tableId: BlockId,
     rowIndex: number,
@@ -151,10 +154,16 @@ export function resolveFieldValues({
     if (lines === undefined) {
       const table = tableById.get(tableId);
       const measure = measureById.get(tableId);
-      lines =
-        table && measure?.kind === "table"
-          ? tableRowFieldLines(table, measure, rowIndex)
-          : new Map();
+      if (table && measure?.kind === "table") {
+        let source = geometrySources.get(tableId);
+        if (source === undefined) {
+          source = tableGeometrySource(table, measure);
+          geometrySources.set(tableId, source);
+        }
+        lines = tableRowFieldLines(source, rowIndex);
+      } else {
+        lines = new Map();
+      }
       rowFieldLines.set(key, lines);
     }
     return lines.get(run);

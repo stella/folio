@@ -172,7 +172,7 @@ test("centrally captured inverses restore exact authored snapshots after JSON wi
   if (op.type !== DOCUMENT_OP_TYPES.REPLACE_BLOCKS)
     throw new TypeError("Expected replacement fixture.");
   const document = {
-    package: { document: { content: structuredClone(op.expected) } },
+    package: { document: { content: structuredClone([...op.expected]) } },
   } satisfies Document;
   const before = structuredClone(document);
   const applied = applyDocumentOpEnvelope(
@@ -242,7 +242,9 @@ test.each(invalidPaths)(
     if (original.type !== DOCUMENT_OP_TYPES.REPLACE_BLOCKS)
       throw new TypeError("Expected replacement fixture.");
     const document = {
-      package: { document: { content: structuredClone(original.expected) } },
+      package: {
+        document: { content: structuredClone([...original.expected]) },
+      },
     } satisfies Document;
     const op = { ...jsonTransport(original), undefinedFields: paths };
     const before = structuredClone(document);

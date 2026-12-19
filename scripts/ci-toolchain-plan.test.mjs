@@ -672,17 +672,9 @@ describe("published Node minimum", () => {
           path.join(directory, "package.json"),
           JSON.stringify({
             private: true,
-            packageManager:
-              "bun@" +
-              JSON.parse(
-                readFileSync(
-                  path.join(
-                    repo,
-                    "node_modules/@stll/oxlint-config/toolchain.json",
-                  ),
-                  "utf8",
-                ),
-              ).bun,
+            packageManager: JSON.parse(
+              readFileSync(path.join(repo, "package.json"), "utf8"),
+            ).packageManager,
             workspaces: ["packages/*"],
           }),
         );
