@@ -291,6 +291,17 @@ describe("scoped CI environments", () => {
         JSON.stringify(manifest),
       );
       expect(() => scopeInstall("browser-discovery", fixture)).toThrow(
+        "check-lockfile-trust.ts --write",
+      );
+      writeFileSync(
+        path.join(fixture, "bun.lock"),
+        JSON.stringify({
+          workspaces: { "": { name: "fixture" } },
+          packages: {},
+          trustedDependencies: manifest.trustedDependencies,
+        }),
+      );
+      expect(() => scopeInstall("browser-discovery", fixture)).toThrow(
         "Unknown workspace",
       );
     } finally {
