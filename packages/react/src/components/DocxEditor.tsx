@@ -4164,6 +4164,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         insertField: (field) =>
           getActiveEditorStory().type === "body" &&
           (pagedEditorRef.current?.getEditor()?.insertField(field) ?? false),
+        updateFields: () =>
+          pagedEditorRef.current?.getEditor().updateFields() ??
+          Promise.resolve(false),
         getBlockRect: (blockId) =>
           pagedEditorRef.current?.getBlockRect(blockId) ?? null,
         getBlockRects: (blockIds) =>

@@ -1022,6 +1022,7 @@ export function useDocxEditor(
     },
     getDocumentIdentity: () => String(loadSequence),
     getDocumentContext: () => docModel.value,
+    getLayout: () => layout.value,
     onTransaction: handleTransaction,
     onCanonicalCompositionLayout: layoutCanonicalComposition,
     getEmbeddedFontFamilyMap: () => session.embeddedFontFamilyMap,

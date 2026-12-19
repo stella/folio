@@ -75,6 +75,7 @@ const createFakeApi = (): { api: HiddenEditorApi; calls: Call[] } => {
       return sentinelDocument;
     },
     getCanonicalComments: () => null,
+    getCanonicalCommittedVersion: () => null,
     getCanonicalDocument: () => null,
     captureCanonicalSave: () => null,
     isCanonicalSaveCurrent: () => false,
@@ -82,12 +83,15 @@ const createFakeApi = (): { api: HiddenEditorApi; calls: Call[] } => {
     hasCanonicalPendingChanges: () => null,
     setCanonicalMode: () => false,
     resolveCanonicalRevisions: () => false,
+    resolveCanonicalSuggestion: () => false,
     updateCanonicalInputLifecycle: (action) => {
       calls.push({ method: "updateCanonicalInputLifecycle", args: [action] });
       return action === "beginComposition";
     },
     applyCanonicalStoryHistory: () => false,
     applyCanonicalOperations: () => false,
+    applyCanonicalDocumentOperations: () => null,
+    undoCanonicalDocumentOperations: () => null,
     applyCanonicalComment: () => null,
     applyCanonicalSectionProperties: () => null,
     getCanonicalStorySelection: () => null,
@@ -131,6 +135,14 @@ const createFakeApi = (): { api: HiddenEditorApi; calls: Call[] } => {
     scrollToSelection: record("scrollToSelection"),
     editorPositionAt: () => null,
     getAnonymizationHighlights: () => NO_ANONYMIZATION_HIGHLIGHTS,
+    insertField: (field) => {
+      calls.push({ method: "insertField", args: [field] });
+      return true;
+    },
+    updateFields: () => {
+      calls.push({ method: "updateFields", args: [] });
+      return Promise.resolve(true);
+    },
     autocomplete: NO_AUTOCOMPLETE,
   };
   return { api, calls };
@@ -192,7 +204,7 @@ describe("createFolioEditor", () => {
     });
   });
 
-  test("reads the editor api fresh on every call", () => {
+  test("reads the editor api fresh on every call", async () => {
     let current: HiddenEditorApi | null = null;
     const runLayout = mock<(s: EditorState, o: LayoutRunOptions) => void>();
     const editor = createFolioEditor({
@@ -203,6 +215,9 @@ describe("createFolioEditor", () => {
       emitter: createFolioEditorEmitter(),
     });
 
+    const field = { instruction: "DATE", displayText: "cached" };
+    expect(editor.insertField(field)).toBe(false);
+    expect(await editor.updateFields()).toBe(false);
     expect(editor.getState()).toBeNull();
     expect(editor.updateCanonicalInputLifecycle("beginComposition")).toBe(
       false,
@@ -215,8 +230,14 @@ describe("createFolioEditor", () => {
       },
     );
 
-    const { api } = createFakeApi();
+    const { api, calls } = createFakeApi();
     current = api;
+    expect(editor.insertField(field)).toBe(true);
+    expect(await editor.updateFields()).toBe(true);
+    expect(calls).toEqual([
+      { method: "insertField", args: [field] },
+      { method: "updateFields", args: [] },
+    ]);
     expect(editor.getState()).toBe(sentinelState);
     expect(
       editor.applyCanonicalSectionProperties({ marginLeft: 900 }),

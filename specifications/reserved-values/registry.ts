@@ -128,6 +128,7 @@ import type {
   ReservedValueMap,
 } from "./disposition.ts";
 import {
+  DOCUMENT_PROTECTION_RESERVED,
   DOCUMENT_RESERVED,
   DOCUMENT_SETTINGS_RESERVED,
   DOCX_PACKAGE_PROPERTIES_RESERVED,
@@ -211,6 +212,7 @@ export const RESERVED_VALUE_REGISTRY: Readonly<
   DocumentBackgroundDrawing: DOCUMENT_BACKGROUND_DRAWING_RESERVED,
   DocumentBody: DOCUMENT_BODY_RESERVED,
   DocumentSettings: DOCUMENT_SETTINGS_RESERVED,
+  "DocumentSettings.documentProtection": DOCUMENT_PROTECTION_RESERVED,
   "DocumentSettings.lineBreakRules": LINE_BREAK_RULES_RESERVED,
   "DocumentSettings.lineBreakRules.noLineBreaksBefore":
     LINE_BREAK_RULE_RESERVED,

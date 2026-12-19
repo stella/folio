@@ -21,6 +21,16 @@ import {
 import { CellSelection } from "prosemirror-tables";
 import type { DirectEditorProps, MarkViewConstructor } from "prosemirror-view";
 import { EditorView } from "prosemirror-view";
+
+import {
+  type CreateCommentOp,
+  documentStories,
+  freshCommentId,
+  OP_STORIES,
+  type OpStory,
+  sameStory,
+  type TextPosition,
+} from "@stll/docx-core/ops";
 /**
  * Hidden-editor view lifecycle manager
  *
@@ -32,16 +42,6 @@ import { EditorView } from "prosemirror-view";
  * (`HiddenProseMirror`) keeps the input refs and its effects (which decide
  * *when* to act) and drives this manager through the methods below.
  */
-
-import {
-  type CreateCommentOp,
-  documentStories,
-  freshCommentId,
-  OP_STORIES,
-  type OpStory,
-  sameStory,
-  type TextPosition,
-} from "@stll/docx-core/ops";
 
 import {
   canonicalCommentBody,
@@ -68,6 +68,7 @@ import {
 } from "../canonical/derivedFields";
 import { takeOwnedDocument } from "../docx/canonicalSessionInput";
 import { parseDocx } from "../docx/parser";
+import { environmentFieldClock, type FieldClock } from "../fields/fieldClock";
 import { clipboardTransformPlugin } from "../internal/clipboardTransformPlugin";
 import {
   type EditingFontContext,
@@ -79,6 +80,7 @@ import {
   recordHiddenEditorPhase,
   recordHiddenEditorStateCreate,
 } from "../layout-engine/layoutInstrumentation";
+import type { Layout } from "../layout-engine/types";
 import type { EditorMode } from "../managers/EditorModeManager";
 import { suppressHiddenEditorScrollToSelection } from "../paged-layout/hiddenEditorScroll";
 import {
@@ -409,6 +411,10 @@ export type HiddenEditorManagerDeps = {
   getDocumentIdentity: () => string;
   /** Document context for the API's `getDocument` (PM state -> Document). */
   getDocumentContext: () => ReadonlyDocument | null;
+  /** Latest paginated layout for page-dependent field updates (PAGEREF, PAGE, STYLEREF). */
+  getLayout?: () => Layout | null;
+  /** Clock for DATE/TIME field updates; defaults to the environment. */
+  getFieldClock?: () => FieldClock;
   onTransaction: (update: HiddenEditorTransactionUpdate) => void;
   /**
    * A canonical composition changed what the view shows without a document
@@ -561,17 +567,14 @@ export const createHiddenEditorManager = (
   let editorSession: ActiveEditorSession = { type: "unopened" };
   let canonicalSessionEpoch = 0;
   let modeOverride: CanonicalSessionMode | null = null;
+  const canonicalMode = (): CanonicalSessionMode =>
+    modeOverride ??
+    (deps.getEditingMode?.() === "suggesting"
+      ? { type: "suggesting", author: deps.getSuggestionAuthor?.() ?? "User" }
+      : { type: "editing" });
   const syncCanonicalMode = (): void => {
     if (editorSession.type !== "canonical") return;
-    editorSession.session.setMode(
-      modeOverride ??
-        (deps.getEditingMode?.() === "suggesting"
-          ? {
-              type: "suggesting",
-              author: deps.getSuggestionAuthor?.() ?? "User",
-            }
-          : { type: "editing" }),
-    );
+    editorSession.session.setMode(canonicalMode());
   };
   const refuse = (reason: string, ground: CanonicalRefusalGround): void => {
     const message = reason;
@@ -804,6 +807,84 @@ export const createHiddenEditorManager = (
     return target
       ? publishStoryCommit(target.view, prepared.value)
       : publishCommit(prepared.value);
+  };
+  /** Load the field evaluator only for an explicit update. */
+  const updateFields = async (): Promise<boolean> => {
+    if (!view || isDestroying || editorSession.type !== "canonical") {
+      return false;
+    }
+    if (deps.getReadOnly()) {
+      deps.onReadOnlyEditAttempt();
+      return false;
+    }
+    const opened = editorSession;
+    const { session } = opened;
+    const version = session.version;
+    const active = view;
+    const loaded = await Result.tryPromise(
+      () => import("../canonical/updateFields"),
+    );
+    if (active.isDestroyed || view !== active || editorSession !== opened)
+      return false;
+    if (loaded.isErr()) {
+      refuse("The field evaluator could not be loaded.", {
+        condition: CANONICAL_CONDITION.notReady,
+      });
+      return false;
+    }
+    if (session.version !== version) {
+      refuse("The document changed while loading the field evaluator.", {
+        condition: CANONICAL_CONDITION.stale,
+      });
+      return false;
+    }
+    if (deps.getReadOnly()) {
+      deps.onReadOnlyEditAttempt();
+      return false;
+    }
+    const { isFieldUpdateBlocked, updateFieldOps } = loaded.value;
+    const document = readModel(session.document);
+    if (isFieldUpdateBlocked(document)) {
+      refuse("Document protection prevents updating fields.", {
+        condition: CANONICAL_CONDITION.invalidRequest,
+      });
+      return false;
+    }
+    const mode = canonicalMode();
+    const ops = updateFieldOps({
+      document,
+      lease: session.idLease,
+      layout: deps.getLayout?.() ?? null,
+      getParagraphPmStart: (paraId) =>
+        session.projection.paragraph(paraId)?.start,
+      clock: deps.getFieldClock?.() ?? environmentFieldClock(),
+      editingMode: mode.type,
+      author:
+        mode.type === "suggesting"
+          ? mode.author
+          : (deps.getSuggestionAuthor?.() ?? "User"),
+    });
+    if (ops === undefined) {
+      refuse("Not enough revision IDs for the field update.", {
+        condition: CANONICAL_CONDITION.idSpace,
+      });
+      return false;
+    }
+    if (ops.length === 0) return false;
+    syncCanonicalMode();
+    const selection = session.projection.selectionAt(view.state);
+    if (selection.isErr()) {
+      refuse(selection.error.message, selection.error.ground);
+      return false;
+    }
+    const prepared = session.prepareOps(view.state, ops, selection.value);
+    if (prepared.isErr()) {
+      if (prepared.error.reason !== "noChange") {
+        refuse(prepared.error.message, prepared.error.ground);
+      }
+      return false;
+    }
+    return publishCommit(prepared.value);
   };
   /**
    * Show a peer's edit the room sequenced: the same publication as a local
@@ -1441,6 +1522,14 @@ export const createHiddenEditorManager = (
       );
     },
     cut: (pmView, event) => cutCanonical(pmView, event, OP_STORIES.MAIN),
+    updateFields: () => {
+      void updateFields().catch((error: unknown) => {
+        refuse(
+          error instanceof Error ? error.message : "The field update failed.",
+          { condition: CANONICAL_CONDITION.invalidRequest },
+        );
+      });
+    },
     ...canonicalInputLifecycle,
     ...canonicalStructuralInput,
     replace: (intent) => {
@@ -2177,6 +2266,7 @@ export const createHiddenEditorManager = (
         : null,
     autocomplete: autocompleteApi,
     insertField,
+    updateFields,
     getAnonymizationHighlights: () =>
       anonymization.read(
         deps.getAnonymizationTerms?.() ?? NO_ANONYMIZATION_TERMS,
