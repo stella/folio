@@ -259,6 +259,68 @@ describe("initial layout font loading", () => {
     expect(families).not.toContain("Bar");
   });
 
+  test.each([
+    { marker: "", header: "", extended: false },
+    { marker: "ř", header: "", extended: true },
+    { marker: "", header: "ř", extended: true },
+  ])(
+    "shares directly formatted letters only when reused by another story or marker ($marker, $header)",
+    async ({ marker, header, extended }) => {
+      const document = createEmptyDocument();
+      document.package.styles?.styles.push({
+        styleId: "Emphasis",
+        type: "character",
+        rPr: {
+          italic: true,
+          fontFamily: { ascii: "Calibri", hAnsi: "Calibri" },
+        },
+      });
+      document.package.headers = new Map([
+        [
+          "rIdHeader",
+          {
+            type: "header",
+            hdrFtrType: "default",
+            content: createEmptyDocument({ initialText: header }).package
+              .document.content,
+          },
+        ],
+      ]);
+      const pmDoc = schema.node("doc", null, [
+        schema.node("paragraph", { listMarker: marker }, [
+          schema.text("řΩ", [
+            schema.mark("fontFamily", { ascii: "Calibri", hAnsi: "Calibri" }),
+            schema.mark("runFormattingOverride", {
+              directFontProperties: ["fontFamily"],
+            }),
+          ]),
+        ]),
+      ]);
+      const fontSet = new ScriptedFontSet();
+      const settled = waitForInitialLayoutFonts(document, pmDoc, fontSet);
+      for (const face of fontSet.pending()) fontSet.complete(face);
+      expect(await settled).toBe(true);
+      const loaded = (family: string) =>
+        fontSet.faces
+          .filter((face) => face.family === family && face.status === "loaded")
+          .map((face) => face.subset);
+      expect(
+        fontSet.faces
+          .filter(
+            (face) =>
+              face.family === "Carlito" &&
+              face.status === "loaded" &&
+              face.subset === "latin-ext",
+          )
+          .map((face) => face.style)
+          .toSorted(),
+      ).toEqual(["italic", "normal"]);
+      expect(loaded("Tinos")).toContain("latin");
+      expect(loaded("Tinos")).toContain("greek");
+      expect(loaded("Tinos").includes("latin-ext")).toBe(extended);
+    },
+  );
+
   // A bundled face is a set of `unicode-range` subsets and `FontFaceSet.load`
   // fetches only those covering the text it is given: loading without the
   // document's characters fetched the Latin subset alone, so the first layout
