@@ -260,11 +260,13 @@ const declaredOver = ({
 
 // Keep the whole failing batch for coverage counts, but classify tracked
 // refusals against the first remote operation to make the transform fail.
-const refusalContext = (
-  batch: DocumentBatch,
-  tail: readonly SequencedBatch[],
-  kernel: SequencingKernel,
-) => {
+type RefusalContextOptions = {
+  batch: DocumentBatch;
+  tail: readonly SequencedBatch[];
+  kernel: SequencingKernel;
+};
+
+const refusalContext = ({ batch, tail, kernel }: RefusalContextOptions) => {
   let local = batch.ops;
   for (const [index, remote] of tail.entries()) {
     const preceding = tail.slice(0, index);
@@ -765,10 +767,9 @@ const commutes = ({
   return equalForStaleness(document, result);
 };
 
-const simulate = (
-  peers: number,
-  steps: readonly Step[],
-  harness: Harness = HONEST,
+const simulateUnder = (
+  harness: Harness,
+  [peers, steps]: readonly [number, readonly Step[]],
 ): Outcome => {
   const { kernel } = harness;
   const base = canonicalBase();
@@ -885,7 +886,11 @@ const simulate = (
         local,
         remote: refusing,
         tracked,
-      } = refusalContext(batch, tail, kernel);
+      } = refusalContext({
+        batch,
+        tail,
+        kernel,
+      });
       const atRefusal = restoredOps(local);
       const remoteOps = restoredOps(refusing);
       if (notBySpan(result.reason.message) && namesRestorePair(result.reason))
@@ -1258,6 +1263,9 @@ const simulate = (
   };
 };
 
+const simulate = (peers: number, steps: readonly Step[]): Outcome =>
+  simulateUnder(HONEST, [peers, steps]);
+
 const stepArbitrary = (
   peers: number,
   seeds: fc.Arbitrary<EditSeed> = editSeedArbitrary,
@@ -1416,7 +1424,7 @@ const convergenceOver =
     acceptAll = false,
   ) =>
     fc.asyncProperty(scenarios, async ([peers, steps]) => {
-      const outcome = simulate(peers, steps, harness);
+      const outcome = simulateUnder(harness, [peers, steps]);
       counts.rebased += outcome.rebased;
       counts.proven += outcome.proven;
       counts.scopedRebased += outcome.scopedRebased;
@@ -2549,10 +2557,10 @@ describe("canonical sequencing", () => {
             )
           : PAIR_RULES.transformRestorePair(op, over),
     });
-    const outcome = simulate(...commentUndoOverPasteSplit, {
-      ...HONEST,
-      kernel,
-    });
+    const outcome = simulateUnder(
+      { ...HONEST, kernel },
+      commentUndoOverPasteSplit,
+    );
     expect(
       outcome.restoreRefusals.some((pair) =>
         pair.includes("restoreCommentState and insertContent"),
