@@ -3,6 +3,7 @@
  * control, rendered-break reconciliation, and per-line footnote reservation.
  */
 
+import type { paragraphBorderAdvances } from "../utils/paragraphGrouping";
 import { hasKeepLines } from "./keep-together";
 import {
   projectedFootnoteReserveGrowth,
@@ -84,6 +85,7 @@ function getLineFootnoteRefs(
  * room for both body and note content.
  */
 type LayoutParagraphOptions = {
+  borders: ReturnType<typeof paragraphBorderAdvances>;
   block: ParagraphBlock;
   measure: ParagraphMeasure;
   paginator: ReturnType<typeof createPaginator>;
@@ -125,6 +127,7 @@ function lineFootnoteHeadDemand(
 }
 
 export function layoutParagraph({
+  borders,
   block,
   measure,
   paginator,
@@ -135,6 +138,12 @@ export function layoutParagraph({
   suppressSpaceBefore,
 }: LayoutParagraphOptions): void {
   const lines = measure.lines;
+  function borderAdvance(index: number) {
+    return (
+      (index === 0 ? borders.top : 0) +
+      (index === lines.length - 1 ? borders.bottom : 0)
+    );
+  }
   if (lines.length === 0) {
     // Empty paragraph - still takes up space based on spacing
     const spaceBefore = suppressSpaceBefore
@@ -146,6 +155,7 @@ export function layoutParagraph({
     // Create minimal fragment
     const fragment: ParagraphFragment = {
       kind: "paragraph",
+      ...(borders.group ? { borderGroup: borders.group } : {}),
       ...(block.attrs?.suppressEmptyParagraphHeight === true
         ? { paginationRole: "empty-carrier" as const }
         : {}),
@@ -161,7 +171,13 @@ export function layoutParagraph({
       ...(block.sdtGroups ? { sdtGroups: block.sdtGroups } : {}),
     };
 
-    paginator.addFragment(fragment, 0, spaceBefore, spaceAfter);
+    fragment.y =
+      paginator.addFragment(
+        fragment,
+        borders.top + borders.bottom,
+        spaceBefore,
+        spaceAfter,
+      ).y + borders.top;
     return;
   }
 
@@ -186,6 +202,8 @@ export function layoutParagraph({
     }
     keepLinesDemand = {
       linesHeight:
+        borders.top +
+        borders.bottom +
         measuredLineRangeHeight(lines, 0, lines.length) -
         trailingLeading(lines.at(-1)!, footnoteHeight), // SAFETY: at least two lines
       footnoteHeight,
@@ -257,6 +275,7 @@ export function layoutParagraph({
               footnoteHeadHeightById,
             );
       const firstLineHeight =
+        borderAdvance(0) +
         measuredLineAdvance(firstLine) -
         trailingLeading(firstLine, firstLineRefs.height) +
         projectedFootnoteReserveGrowth(
@@ -378,7 +397,7 @@ export function layoutParagraph({
         line.toRun,
         footnoteHeightById,
       );
-      const totalWithLine = linesHeight + lineAdvance;
+      const totalWithLine = linesHeight + lineAdvance + borderAdvance(j);
       const footnoteGrowth = projectedFootnoteReserveGrowth(
         state,
         linesFnHeight + lineRefs.height,
@@ -488,7 +507,7 @@ export function layoutParagraph({
           j++
         ) {
           const line = lines[j]!; // SAFETY: j is within adjusted fitting range
-          linesHeight += measuredLineAdvance(line);
+          linesHeight += measuredLineAdvance(line) + borderAdvance(j);
           const lineRefs = getLineFootnoteRefs(
             block,
             line.fromRun,
@@ -518,6 +537,7 @@ export function layoutParagraph({
 
     const fragment: ParagraphFragment = {
       kind: "paragraph",
+      ...(borders.group ? { borderGroup: borders.group } : {}),
       ...(block.attrs?.suppressEmptyParagraphHeight === true
         ? { paginationRole: "empty-carrier" as const }
         : {}),
@@ -525,7 +545,11 @@ export function layoutParagraph({
       x: paginator.getColumnX(state.columnIndex),
       y: 0, // Will be set by addFragment
       width: contentWidth,
-      height: linesHeight,
+      // Borders paint outside the text fragment but consume column space.
+      height:
+        linesHeight -
+        (isFirstFragment ? borders.top : 0) -
+        (isLastFragment ? borders.bottom : 0),
       fromLine: currentLineIndex,
       toLine: currentLineIndex + fittingLines,
       ...(pmRange.pmStart !== undefined ? { pmStart: pmRange.pmStart } : {}),
@@ -568,7 +592,7 @@ export function layoutParagraph({
       effectiveSpaceBefore,
       effectiveSpaceAfter,
     );
-    fragment.y = result.y;
+    fragment.y = result.y + (isFirstFragment ? borders.top : 0);
 
     // Now that the lines have committed to this page, grow the page's
     // footnote reservation for any fn refs they carry, and record the
@@ -609,7 +633,9 @@ export function layoutParagraph({
         paginator.forceColumnBreak();
       } else {
         paginator.ensureFits({
-          requiredHeight: measuredLineAdvance(lines[currentLineIndex]!), // SAFETY: guarded by length check
+          requiredHeight:
+            borderAdvance(currentLineIndex) +
+            measuredLineAdvance(lines[currentLineIndex]!), // SAFETY: guarded by length check
         });
       }
     }

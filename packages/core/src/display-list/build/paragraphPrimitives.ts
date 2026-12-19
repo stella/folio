@@ -74,14 +74,6 @@ import type {
 import { resolveParagraphBorderHorizontalOutsets } from "../../layout-painter/borderStroke";
 import { getAutomaticTextColorForBackground } from "../../layout-painter/documentColors";
 import {
-  bordersFormGroup,
-  type ParagraphGroupNeighbor,
-  paragraphsFormBorderGroup,
-  resolveParagraphBorderVerticalOffsets,
-  resolveParagraphBoxEdges,
-  resolveParagraphShadingGapTopPx,
-} from "../../layout-painter/paragraphGrouping";
-import {
   getLeaderChar,
   getRenderableListMarkerColor,
   getRenderableTextColor,
@@ -97,6 +89,15 @@ import {
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
 import { resolvedShaper } from "../../shaping/shaper";
 import { getParagraphFrame } from "../../utils/paragraphFrame";
+import {
+  bordersFormGroup,
+  fragmentBorderEdges,
+  type ParagraphGroupNeighbor,
+  paragraphsFormBorderGroup,
+  resolveParagraphBorderVerticalOffsets,
+  resolveParagraphBoxEdges,
+  resolveParagraphShadingGapTopPx,
+} from "../../utils/paragraphGrouping";
 import {
   hangingPunctuationOverflow,
   inlinePictureVisibleBounds,
@@ -357,17 +358,18 @@ const paintParagraphChrome = ({
     });
   }
 
-  const borders = block.attrs?.borders;
-  if (!borders) {
+  const allBorders = block.attrs?.borders;
+  if (!allBorders) {
     return primitives;
   }
 
   const groupedWithPrev = prevParagraph
     ? paragraphsFormBorderGroup(prevParagraph.block, block)
-    : bordersFormGroup(prevBorders, borders);
+    : bordersFormGroup(prevBorders, allBorders);
   const groupedWithNext = nextParagraph
     ? paragraphsFormBorderGroup(block, nextParagraph.block)
-    : bordersFormGroup(borders, nextBorders);
+    : bordersFormGroup(allBorders, nextBorders);
+  const borders = fragmentBorderEdges(fragment, allBorders);
   const topBorder = groupedWithPrev ? borders.between : borders.top;
   const bottomBorder = groupedWithNext ? undefined : borders.bottom;
   const outsets = resolveParagraphBorderHorizontalOutsets(

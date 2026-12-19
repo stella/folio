@@ -6,8 +6,8 @@ import type {
   ParagraphBorders,
   ParagraphFragment,
 } from "../layout-engine/types";
-import { resolvePhysicalParagraphInlineLayout } from "../utils/paragraphInlineLayout";
-import { pixelsToTwips } from "../utils/units";
+import { resolvePhysicalParagraphInlineLayout } from "./paragraphInlineLayout";
+import { pixelsToTwips } from "./units";
 
 export type ParagraphGroupNeighbor = {
   readonly block: ParagraphBlock;
@@ -105,6 +105,70 @@ export const paragraphsFormBorderGroup = (
   );
 };
 
+function borderExtent(border: BorderStyle | undefined): number {
+  return (border?.space ?? 0) + (border?.width ?? 0);
+}
+
+type BorderAdvances = {
+  readonly top: number;
+  readonly bottom: number;
+  readonly group: ParagraphFragment["borderGroup"];
+};
+const NO_EDGES: BorderAdvances = { top: 0, bottom: 0, group: undefined };
+
+// Only the outer edges of a logical group displace text. Interior rules
+// paint in the existing gap between the two paragraphs.
+export function paragraphBorderAdvances(
+  blocks: readonly FlowBlock[],
+  index: number,
+): BorderAdvances {
+  const block = blocks[index];
+  if (block?.kind !== "paragraph" || !block.attrs?.borders) return NO_EDGES;
+  const { top, bottom } = block.attrs.borders;
+  const prev = blocks[index - 1];
+  const next = blocks[index + 1];
+  const joinsPrev =
+    prev?.kind === "paragraph" &&
+    !block.attrs.pageBreakBefore &&
+    paragraphsFormBorderGroup(prev, block);
+  const joinsNext =
+    next?.kind === "paragraph" &&
+    !next.attrs?.pageBreakBefore &&
+    paragraphsFormBorderGroup(block, next);
+  let group: ParagraphFragment["borderGroup"];
+  if (joinsPrev) group = joinsNext ? "interior" : "last";
+  else if (joinsNext) group = "first";
+  return {
+    top: joinsPrev ? 0 : borderExtent(top),
+    bottom: joinsNext ? 0 : borderExtent(bottom),
+    group,
+  };
+}
+
+// A fragment at the edge of a page has no page-local neighbor. Keep its
+// side borders, but never invent an outer edge at a continuation.
+export function fragmentBorderEdges(
+  fragment: Pick<
+    ParagraphFragment,
+    "borderGroup" | "continuesFromPrev" | "continuesOnNext"
+  >,
+  borders: ParagraphBorders,
+) {
+  const hideTop =
+    fragment.continuesFromPrev ||
+    fragment.borderGroup === "interior" ||
+    fragment.borderGroup === "last";
+  const hideBottom =
+    fragment.continuesOnNext ||
+    fragment.borderGroup === "interior" ||
+    fragment.borderGroup === "first";
+  if (!hideTop && !hideBottom) return borders;
+  const edges = { ...borders };
+  if (hideTop) delete edges.top;
+  if (hideBottom) delete edges.bottom;
+  return edges;
+}
+
 const normalizeShadingKey = (shading?: string): string | undefined => {
   if (!shading) {
     return undefined;
@@ -197,7 +261,7 @@ export const resolveParagraphBorderVerticalOffsets = ({
         })
       : 0;
   } else {
-    topOffsetPx = -(borders.top?.space ?? 0) - (borders.top?.width ?? 0);
+    topOffsetPx = -borderExtent(borders.top);
   }
 
   let bottomExtendPx: number;
@@ -222,8 +286,7 @@ export const resolveParagraphBorderVerticalOffsets = ({
       bottomExtendPx = 0;
     }
   } else {
-    bottomExtendPx =
-      (borders.bottom?.space ?? 0) + (borders.bottom?.width ?? 0);
+    bottomExtendPx = borderExtent(borders.bottom);
   }
 
   return { topOffsetPx, bottomExtendPx };

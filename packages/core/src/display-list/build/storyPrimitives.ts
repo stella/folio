@@ -33,8 +33,8 @@ import type {
   ParagraphBlock,
 } from "../../layout-engine/types";
 import { resolveAnchoredImagePosition } from "../../layout-painter/anchoredImagePosition";
-import type { ParagraphGroupNeighbor } from "../../layout-painter/paragraphGrouping";
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
+import type { ParagraphGroupNeighbor } from "../../utils/paragraphGrouping";
 import { HIT_REGION_KINDS } from "../primitives";
 import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";

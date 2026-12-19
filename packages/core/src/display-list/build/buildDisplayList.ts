@@ -31,7 +31,7 @@ import {
   PAGE_LAYERS_UNDER_BODY,
   type PagePaintLayer,
 } from "../../layout-painter/pagePaintLayers";
-import { adjacentParagraphNeighbor } from "../../layout-painter/paragraphGrouping";
+import { adjacentParagraphNeighbor } from "../../utils/paragraphGrouping";
 import {
   pageHorizontalColumns,
   paragraphInlinePictureViewport,
