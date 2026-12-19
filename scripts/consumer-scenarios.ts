@@ -90,6 +90,7 @@ import {
 } from "../test/consumer-scenarios/support/relation-ledger";
 import { installCleanRoomDependencies } from "./clean-room-install";
 import {
+  CONSUMER_SCENARIO_DIRECTORY,
   consumerScenarioInputs,
   isConsumerScenarioFile,
   parseConsumerArgs,
@@ -97,7 +98,10 @@ import {
 import { CONSUMER_DEPENDENCIES } from "./consumer-scenario-dependencies";
 import { buildAndPack, repoRoot } from "./packaged-consumer-lib";
 
-const scenarioSrc = path.join(repoRoot, "test", "consumer-scenarios");
+const scenarioSrc = path.join(
+  repoRoot,
+  path.posix.dirname(CONSUMER_SCENARIO_DIRECTORY),
+);
 
 /** The packages a scenario may import, in dependency order. */
 const PACKAGES = [

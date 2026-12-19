@@ -9,8 +9,15 @@ export {
   consumerScenarioReplayInputs,
 } from "../test/consumer-scenarios/support/replay-inputs";
 
-export const isConsumerScenarioFile = (file: string) =>
-  !file.includes("/") && file.endsWith(".test.ts");
+/** The directory scripts/consumer-scenarios.ts stages its scenarios from. */
+export const CONSUMER_SCENARIO_DIRECTORY = "test/consumer-scenarios/scenarios";
+
+/**
+ * Whether a full run selects an entry of the scenario directory: an
+ * immediate `*.test.ts` file, not a nested or differently named one.
+ */
+export const isConsumerScenarioFile = (entry: string) =>
+  !entry.includes("/") && entry.endsWith(".test.ts");
 
 const optionForFlag = (flag: `--${string}`): string =>
   flag
