@@ -15,6 +15,8 @@ import {
 
 export const DOCUMENT_SETTINGS_RESERVED = {
   enforcedReview: toggle("w:documentProtection@enforcement"),
+  documentProtection: NO_RESERVED_VALUE,
+  docVars: NO_RESERVED_VALUE,
   compatibilityMode: NO_RESERVED_VALUE,
   defaultTabStop: NO_RESERVED_VALUE,
   noColumnBalance: NO_RESERVED_VALUE,
@@ -42,6 +44,19 @@ export const DOCUMENT_SETTINGS_RESERVED = {
 export type ExhaustiveDocumentSettingsReserved = ExhaustiveFields<
   DocumentSettings,
   keyof typeof DOCUMENT_SETTINGS_RESERVED
+>;
+
+export const DOCUMENT_PROTECTION_RESERVED = {
+  edit: NO_RESERVED_VALUE,
+  enforcement: toggle("w:documentProtection@enforcement"),
+} satisfies Record<
+  RecordField<NonNullable<DocumentSettings["documentProtection"]>>,
+  ReservedValueDisposition
+>;
+
+export type ExhaustiveDocumentProtectionReserved = ExhaustiveFields<
+  NonNullable<DocumentSettings["documentProtection"]>,
+  keyof typeof DOCUMENT_PROTECTION_RESERVED
 >;
 
 export const THEME_FONT_LANG_RESERVED = {
@@ -124,6 +139,11 @@ export const DOCX_PACKAGE_PROPERTIES_RESERVED = {
   keywords: NO_RESERVED_VALUE,
   description: NO_RESERVED_VALUE,
   lastModifiedBy: NO_RESERVED_VALUE,
+  category: NO_RESERVED_VALUE,
+  company: NO_RESERVED_VALUE,
+  manager: NO_RESERVED_VALUE,
+  template: NO_RESERVED_VALUE,
+  custom: NO_RESERVED_VALUE,
   revision: NO_RESERVED_VALUE,
   created: NO_RESERVED_VALUE,
   modified: NO_RESERVED_VALUE,

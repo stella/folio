@@ -259,6 +259,50 @@ describe("Update Fields command (F9)", () => {
     }
   });
 
+  test("addresses merged and omitted table columns in both directional and A1 formulas", async () => {
+    const table: Table = {
+      type: "table",
+      rows: [
+        {
+          type: "tableRow",
+          cells: [
+            {
+              type: "tableCell",
+              formatting: { gridSpan: 2 },
+              content: [para("10000010", [run("5")])],
+            },
+            { type: "tableCell", content: [para("10000011", [run("8")])] },
+          ],
+        },
+        {
+          type: "tableRow",
+          formatting: { gridBefore: 2 },
+          cells: [
+            {
+              type: "tableCell",
+              content: [
+                para("10000012", [
+                  simpleField("=SUM(ABOVE)", "?"),
+                  simpleField("=SUM(A1:C1)", "?"),
+                ]),
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const editor = mount({
+      document: { package: { document: { content: [table] } } },
+    });
+    try {
+      expect(await editor.api.updateFields()).toBe(true);
+      expect(editor.fieldTexts()).toEqual(["8", "13"]);
+      expect(await editor.api.updateFields()).toBe(false);
+    } finally {
+      editor.destroy();
+    }
+  });
+
   test("recomputes PAGEREF \\p localized by field language and after target moves to another page", async () => {
     const docSamePage: Document = {
       package: {

@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 
-import { MAX_TABLE_GRID_COLUMNS } from "@stll/docx-core/model";
+import {
+  MAX_TABLE_GRID_COLUMNS,
+  numberingLevelHasMarkerSlot,
+} from "@stll/docx-core/model";
 import {
   DOCUMENT_OP_TYPES,
   freshLeasedIds,
@@ -31,6 +34,7 @@ import {
 } from "../fields/expressionEvaluator";
 import { type FieldClock, localeDate, localeTime } from "../fields/fieldClock";
 import { formatRelativePosition } from "../fields/relativePositionLabels";
+import { sectionStartAdvanceOf } from "../layout-engine/section-breaks";
 import type { Layout } from "../layout-engine/types";
 import type {
   BlockContent,
@@ -359,7 +363,10 @@ function collectParagraphLocations(
     }
     if (paragraph.sectionProperties !== undefined) {
       sectionIndex += 1;
-      if (paragraph.sectionProperties.sectionStart !== "continuous") {
+      if (
+        sectionStartAdvanceOf(paragraph.sectionProperties.sectionStart) ===
+        "page"
+      ) {
         fallbackPage += 1;
       }
     }
@@ -459,7 +466,10 @@ function listNumberOf({ listRendering }: Paragraph): string | undefined {
     !listRendering?.marker ||
     listRendering.markerHidden ||
     listRendering.isBullet ||
-    listRendering.numFmt === "none"
+    !numberingLevelHasMarkerSlot(
+      { numFmt: listRendering.numFmt ?? "decimal" },
+      listRendering.isLegal,
+    )
   )
     return undefined;
   const marker = listRendering.marker.trim();
