@@ -344,13 +344,31 @@ const layOutTable = (spec: TableSpec) => {
 };
 
 /**
- * Whether the table hides a row. The row below a hidden row takes it as the
- * row above, which paints no edge to share, so neither paints their edge.
- * Excluded from the edge law until the row above skips hidden rows; the
- * fixed case below marks the gap with `test.failing`.
+ * Whether a hidden row starts a merged cell that covers a shown row. Such a
+ * cell paints nothing, yet the shown row it covers stands between the rows
+ * around it, so the row below still paints its top under the bottom of the
+ * row shown above. Excluded from the edge law until the row
+ * above is found per column; the fixed case below marks the gap with
+ * `test.failing`.
  */
-const hidesRow = ({ rows }: TableSpec): boolean =>
-  rows.some(({ hidden }) => hidden);
+const hiddenRowStartsMerge = ({ columns, rows }: TableSpec): boolean => {
+  const coveredUntil = Array.from({ length: columns }, () => 0);
+  return rows.some((spec, rowIndex) =>
+    spec.cells.some((cell, columnIndex) => {
+      if ((coveredUntil[columnIndex] ?? 0) > rowIndex) {
+        return false;
+      }
+      const rowSpan = Math.min(cell.rowSpan, rows.length - rowIndex);
+      coveredUntil[columnIndex] = rowIndex + rowSpan;
+      return (
+        spec.hidden &&
+        rows
+          .slice(rowIndex + 1, rowIndex + rowSpan)
+          .some((covered) => !covered.hidden)
+      );
+    }),
+  );
+};
 
 /**
  * Whether a later slice of a split band starts at an inner row's top. The
@@ -365,7 +383,7 @@ const slicesAtInnerRow = (spec: TableSpec): boolean => {
   let slices = false;
   withFakeTextMeasure(
     () => {
-      const { measure, layout } = layOutTable(spec);
+      const { placedTable, measure, layout } = layOutTable(spec);
       slices = layout.pages.some(({ fragments }) =>
         fragments.some((fragment) => {
           const topClip = fragment.kind === "table" ? fragment.topClip : 0;
@@ -376,7 +394,11 @@ const slicesAtInnerRow = (spec: TableSpec): boolean => {
           ) {
             return false;
           }
-          const { rows } = tableFragmentMeasure(fragment, measure);
+          const { rows } = tableFragmentMeasure({
+            fragment,
+            block: placedTable,
+            measure,
+          });
           let rowTop = 0;
           for (
             let rowIndex = fragment.fromRow;
@@ -677,6 +699,29 @@ const INNER_BAND_SLICE_AT_PAGE_TOP: TableSpec = {
   ),
 };
 
+const HIDDEN_ROW_STARTS_MERGE: TableSpec = {
+  columns: 1,
+  header: false,
+  rows: [
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [plain(1, { top: "none", bottom: 1 })],
+    },
+    {
+      hidden: true,
+      cantSplit: false,
+      cells: [plain(1, { rowSpan: 2, top: "none", bottom: "none" })],
+    },
+    { hidden: false, cantSplit: false, cells: [plain(1)] },
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [plain(1, { bottom: "none" })],
+    },
+  ],
+};
+
 const HIDDEN_ROW_BETWEEN: TableSpec = {
   columns: 1,
   header: false,
@@ -830,7 +875,7 @@ describe("table opening edge", () => {
       await assertProperty(
         fc.property(
           tableArbitrary.filter(
-            (spec) => !hidesRow(spec) && !slicesAtInnerRow(spec),
+            (spec) => !hiddenRowStartsMerge(spec) && !slicesAtInnerRow(spec),
           ),
           checkEdgeLaw,
         ),
@@ -865,17 +910,19 @@ describe("table opening edge", () => {
     }).not.toThrow();
   });
 
-  test("the edge law excludes the hidden row the failing case holds", () => {
-    expect(hidesRow(HIDDEN_ROW_BETWEEN)).toBe(true);
+  test("a row below a hidden row shares its edge with the row shown above", () => {
+    checkEdgeLaw(HIDDEN_ROW_BETWEEN);
   });
 
-  // Fails until the row above skips hidden rows; see `hidesRow`.
-  test.failing(
-    "a row below a hidden row shares its edge with the row shown above",
-    () => {
-      checkEdgeLaw(HIDDEN_ROW_BETWEEN);
-    },
-  );
+  test("the edge law excludes the merge the failing case starts", () => {
+    expect(hiddenRowStartsMerge(HIDDEN_ROW_STARTS_MERGE)).toBe(true);
+  });
+
+  // Fails until the row above is found per column; see
+  // `hiddenRowStartsMerge`.
+  test.failing("a merged cell a hidden row starts leaves one edge", () => {
+    checkEdgeLaw(HIDDEN_ROW_STARTS_MERGE);
+  });
 
   const SLICES_AT_INNER_ROW = {
     "a merged band's slice under repeated header rows shares their edge":

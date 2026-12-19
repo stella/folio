@@ -11,7 +11,7 @@
 //
 // Flagged outside the owners:
 //   tableFragmentOpening({ ... })
-//   tableRowAboveInFlow(rowIndex)
+//   tableRowsAboveInFlow(rows)
 
 type AstNode = Record<string, unknown> & { type: string };
 
@@ -27,7 +27,7 @@ const OWNERS = {
     messageId: "openingOutsidePagination",
     files: ["packages/core/src/layout-engine/tableLayout.ts"],
   },
-  tableRowAboveInFlow: {
+  tableRowsAboveInFlow: {
     messageId: "inFlowRowAbove",
     files: [
       "packages/core/src/layout-engine/measure/measureBlocks.ts",
@@ -54,7 +54,7 @@ const ownedCallee = (
     return undefined;
   }
   const name = callee["name"];
-  return name === "tableFragmentOpening" || name === "tableRowAboveInFlow"
+  return name === "tableFragmentOpening" || name === "tableRowsAboveInFlow"
     ? OWNERS[name]
     : undefined;
 };
@@ -71,11 +71,11 @@ export default {
         messages: {
           openingOutsidePagination:
             "Only pagination (layout-engine/tableLayout.ts) sizes a continuation's opening row; " +
-            "read it from the fragment through tableFragmentMeasure(fragment, measure).",
+            "read it from the fragment through tableFragmentMeasure({ fragment, block, measure }).",
           inFlowRowAbove:
             "A table fragment reader takes the row above from " +
-            "tablePlacedRowAbove(tableFragmentMeasure(fragment, measure), rowIndex), " +
-            "not the unbroken table's tableRowAboveInFlow(rowIndex).",
+            "tablePlacedRowAbove(tableFragmentMeasure({ fragment, block, measure }), rowIndex), " +
+            "not the unbroken table's tableRowsAboveInFlow(rows).",
         },
       },
       create(context: RuleContext) {

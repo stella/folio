@@ -394,7 +394,11 @@ export function hitTestTableCell(
     }
 
     const tableBlock = block;
-    const tableMeasure = tableFragmentMeasure(tableFragment, measure);
+    const tableMeasure = tableFragmentMeasure({
+      fragment: tableFragment,
+      block: tableBlock,
+      measure,
+    });
 
     // Calculate local position within table
     const localX = pagePoint.x - tableFragment.x;
