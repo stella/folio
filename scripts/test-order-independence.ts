@@ -38,6 +38,13 @@ const decodeXml = (value: string): string =>
 const attribute = (tag: string, name: string): string =>
   decodeXml(new RegExp(`\\s${name}="([^"]*)"`, "u").exec(tag)?.[1] ?? "");
 
+const outcomeOf = (body: string): Outcome => {
+  if (body.includes("<failure") || body.includes("<error"))
+    return OUTCOMES.FAIL;
+  if (body.includes("<skipped")) return OUTCOMES.SKIP;
+  return OUTCOMES.PASS;
+};
+
 /** Each test of a `bun test` JUnit report, by file, line and title, with how it ended. */
 export const junitOutcomes = (xml: string): Map<string, Outcome> => {
   const outcomes = new Map<string, Outcome>();
@@ -45,7 +52,6 @@ export const junitOutcomes = (xml: string): Map<string, Outcome> => {
     /<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/gu,
   )) {
     const tag = match[1] ?? "";
-    const body = match[3] ?? "";
     const key = [
       `${attribute(tag, "file")}:${attribute(tag, "line")}`,
       attribute(tag, "classname"),
@@ -53,14 +59,7 @@ export const junitOutcomes = (xml: string): Map<string, Outcome> => {
     ]
       .filter((part) => part !== "")
       .join(" > ");
-    outcomes.set(
-      key,
-      body.includes("<failure") || body.includes("<error")
-        ? OUTCOMES.FAIL
-        : body.includes("<skipped")
-          ? OUTCOMES.SKIP
-          : OUTCOMES.PASS,
-    );
+    outcomes.set(key, outcomeOf(match[3] ?? ""));
   }
   return outcomes;
 };
