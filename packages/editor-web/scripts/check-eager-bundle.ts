@@ -188,6 +188,23 @@ const measure = async (adapter: Adapter): Promise<Metrics> => {
   });
   const eager = eagerOutputs(buildResult.metafile);
   checkCatalogs(buildResult.metafile, eager);
+  // A normal ZIP needs only the container signature. The readers must
+  // still ship in the consumer graph for password-protected documents.
+  for (const reader of [
+    "compoundFile",
+    "openEncryptedDocx",
+    "agileDecryption",
+  ]) {
+    const source = `packages/core/src/docx/encryption/${reader}.ts`;
+    let shipped = false;
+    for (const [file, output] of Object.entries(buildResult.metafile.outputs)) {
+      if ((output.inputs[source]?.bytesInOutput ?? 0) === 0) continue;
+      if (eager.has(file))
+        throw new Error(`${packageName} loaded ${source} eagerly`);
+      shipped = true;
+    }
+    if (!shipped) throw new Error(`${packageName} did not ship ${source}`);
+  }
   const bytes = new Map(
     buildResult.outputFiles.map((file) => [
       path.relative(root, file.path).split(path.sep).join("/"),
@@ -211,14 +228,6 @@ const measure = async (adapter: Adapter): Promise<Metrics> => {
           `${packageName} loaded the package attribute schema eagerly`,
         );
       }
-      // Ordinary ZIP documents need only the container signature check.
-      if (
-        (source === "packages/core/src/docx/encryption/compoundFile.ts" ||
-          source === "packages/core/src/docx/encryption/openEncryptedDocx.ts" ||
-          source === "packages/core/src/docx/encryption/agileDecryption.ts") &&
-        input.bytesInOutput > 0
-      )
-        throw new Error(`${packageName} loaded ${source} eagerly`);
       // Only the clipboard paste sanitizer uses DOMPurify; opening a
       // document must not load it.
       if (source.includes("node_modules/dompurify/") && input.bytesInOutput > 0)
