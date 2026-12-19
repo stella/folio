@@ -30,6 +30,9 @@
   ],
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#generated/docx_kernel.js": "./src/generated/docx_kernel.js"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./model": "./src/model/document.ts",

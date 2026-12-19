@@ -538,6 +538,21 @@ try {
 `
     : "";
 
+// Node cannot fetch file URLs. The browser smoke exercises the default URL.
+const projectionBytesRuntimeCheck =
+  target === "docx-core"
+    ? `
+const { readFileSync } = await import("node:fs");
+const kernel = await import("@stll/docx-core/projection");
+const wasm = readFileSync(new URL("./node_modules/@stll/docx-core/src/generated/docx_kernel_bg.wasm", import.meta.url));
+await kernel.initializeDocxProjection({ wasm });
+if (!(await kernel.docxProjectionSchemaVersion() > 0)) {
+  failed = true;
+  console.error("projection returned an invalid schema version");
+}
+`
+    : "";
+
 // Every hyphenation dictionary must load from the installed package's data
 // files, and from the parsed file handed over instead.
 const hyphenationRuntimeCheck =
@@ -648,6 +663,7 @@ for (const [spec, names] of Object.entries(expect)) {
 }
 ${messagesRuntimeCheck}
 ${shaperBytesRuntimeCheck}
+${projectionBytesRuntimeCheck}
 ${hyphenationRuntimeCheck}
 ${localeCatalogRuntimeCheck}
 ${fontsRuntimeCheck}
@@ -665,6 +681,40 @@ record(
     ? "all subpaths load with expected exports"
     : runtime.stderr.toString().trim() || "non-zero exit",
 );
+
+if (target === "core" || target === "docx-core") {
+  const files = await readdir(installedDir, { recursive: true });
+  const binaries = files.filter((file) => file.endsWith(".wasm"));
+  record(
+    "wasm: one binary shared by source and dist",
+    binaries.length === 1,
+    binaries.join(", "),
+  );
+  const entry =
+    target === "core"
+      ? "@stll/folio-core/text-shaping"
+      : "@stll/docx-core/projection";
+  const aotFile = path.join(consumerDir, "aot-wasm.mjs");
+  await writeFile(
+    aotFile,
+    `
+let failed = !import.meta.resolve("${entry}").endsWith(".ts");
+if (failed) console.error("AOT did not select the TypeScript entry");
+${shaperBytesRuntimeCheck}
+${projectionBytesRuntimeCheck}
+process.exit(failed ? 1 : 0);
+`,
+  );
+  const result = await $`bun --conditions=aot ${aotFile}`
+    .cwd(consumerDir)
+    .nothrow()
+    .quiet();
+  record(
+    "wasm: Bun AOT initializes the packed runtime",
+    result.exitCode === 0,
+    result.stderr.toString().trim(),
+  );
+}
 
 // --- Check 1b (cli only): the packed executable runs -----------------------
 if (target === "cli") {
@@ -1285,22 +1335,6 @@ record(
 );
 
 if (target === "docx-core") {
-  // Do not call the default initializer in this Node process: wasm-bindgen's
-  // browser target resolves a package-relative file URL and loads it with
-  // `fetch`, while Node does not fetch `file:` URLs. The packed-consumer browser
-  // smoke invokes `projectCompressedDocx` without an override, covering the
-  // real default URL, bundler, server, MIME fallback, and execution path.
-  const wasmPath = path.join(installedDist, "docx_kernel_bg.wasm");
-  const wasmBytes = existsSync(wasmPath) ? await readFile(wasmPath) : null;
-  const validWasm = wasmBytes !== null && WebAssembly.validate(wasmBytes);
-  record(
-    "wasm: projection runtime ships as valid WebAssembly",
-    validWasm,
-    validWasm
-      ? `${wasmBytes.byteLength} byte artifact present`
-      : "missing or invalid artifact",
-  );
-
   const missingAttribution = ["LICENSE", "NOTICE.md"].filter(
     (file) => !existsSync(path.join(installedDir, file)),
   );

@@ -29,10 +29,9 @@ const entry = [
 
 const shared = {
   entry,
-  // The generated shaper travels as it is: the glue keeps the relative import
-  // the boundary module makes, and resolves the artifact against its own URL.
-  // Copied rather than compiled, because a generated module is not source.
+  // The generated module resolves its Wasm sibling against its own URL.
   copy: [
+    { from: "src/generated/text_shaper.d.ts", to: "dist/generated" },
     { from: "src/generated/text_shaper.js", to: "dist/generated" },
     { from: "src/generated/text_shaper_bg.wasm", to: "dist/generated" },
   ],
@@ -48,6 +47,7 @@ const shared = {
   unbundle: true,
   deps: {
     neverBundle: [
+      "#generated/text_shaper.js",
       "#hyphen",
       /^prosemirror-[a-z-]+(?:$|\/)/u,
       /^yjs(?:$|\/)/u,
