@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "title": "#4619: insertions after a commented join receiver and its emptied source share the same gap",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "tracked-changes",
+  "seed": 1117110551,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3324747246,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "accept one",
+      "seed": 3764759325
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 3542180889,
+      "operations": [
+        {
+          "type": "commentOnRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "483CD5EB",
+            "startOffset": 0,
+            "endOffset": 1,
+            "selectedTextHash": "hwzmmgd"
+          },
+          "comment": {
+            "text": "Schedule"
+          }
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2493534432,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Goods"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "483CD5EB",
+          "text": "Supplier",
+          "numbering": {
+            "kind": "newList",
+            "format": "numbered"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "shrunk from insert of 0701f2de186138d3"
+}
