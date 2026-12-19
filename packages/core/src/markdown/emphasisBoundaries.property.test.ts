@@ -210,6 +210,21 @@ describe("markdown emphasis boundaries (properties)", () => {
     );
   });
 
+  test("all pairs of adjacent struck letters keep their emphasis", () => {
+    const styles = [false, true].flatMap((bold) =>
+      [false, true].map((italic) => ({ bold, italic, strike: true })),
+    );
+    for (const left of styles) {
+      for (const right of styles) {
+        const { markdown, before, after } = roundTrip([
+          { text: "a", ...left },
+          { text: "b", ...right },
+        ]);
+        expect({ markdown, after }).toEqual({ markdown, after: before });
+      }
+    }
+  });
+
   test("text split between runs of one formatting renders as one run", () => {
     const marks = { bold: true, italic: false, strike: true };
     const split = documentOf([

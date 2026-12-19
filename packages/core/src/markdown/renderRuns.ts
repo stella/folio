@@ -85,9 +85,8 @@ function marksFor(run: Run): MarkKey[] {
     return [];
   }
   const out: MarkKey[] = [];
-  // Innermost first. Strikethrough goes inside emphasis: an emphasis
-  // delimiter beside a tilde opens and closes wherever it stands, where the
-  // other way round (`~~*`) needs a blank or punctuation outside.
+  // Innermost first. Outer tildes beside an asterisk need a blank or
+  // punctuation outside the pair.
   if (f.strike) {
     out.push("strike");
   }
@@ -157,10 +156,8 @@ const isBlank = (ch: Neighbor): boolean =>
 type EmphasisKey = Exclude<MarkKey, "code">;
 
 /**
- * Which mark wraps a stretch of runs first, outermost first. Strikethrough
- * goes inside emphasis: an emphasis delimiter beside a tilde opens and closes
- * wherever it stands, where the other way round (`~~*`) needs a blank or
- * punctuation outside.
+ * Prefer strikethrough inside emphasis: the other way round (`~~*`)
+ * needs a blank or punctuation outside.
  */
 const GROUPING_ORDER: readonly EmphasisKey[] = ["italic", "bold", "strike"];
 
@@ -170,12 +167,19 @@ const GROUPING_ORDERS: readonly (readonly EmphasisKey[])[] = [
   ["bold", "italic", "strike"],
 ];
 
+// GFM can close outer emphasis across tildes when a nested mark ends at
+// the same letter. Keep those tildes outside the asterisks on a retry.
+const STRUCK_GROUPING_ORDERS: readonly (readonly EmphasisKey[])[] = [
+  ...GROUPING_ORDERS,
+  ["strike", "italic", "bold"],
+  ["strike", "bold", "italic"],
+];
+
 /**
  * CommonMark punctuation (Unicode P and S categories) as a delimiter of
  * `mark` meets it. Beside an emphasis delimiter, an asterisk is another
- * delimiter that runs together with it, and a tilde does not let it close
- * (the GFM reader's rule): both count as letters. (Words carry them escaped,
- * as a two-character unit.)
+ * delimiter that runs together with it. Treat tildes like letters here
+ * and let the reader check the resulting nesting.
  */
 const punctuationFor =
   (mark: EmphasisKey) =>
@@ -611,11 +615,14 @@ function renderRuns(
   if (!pieces.some(({ marks }) => marks.size > 0)) {
     return plain;
   }
+  const orders = pieces.some(({ marks }) => marks.has("strike"))
+    ? STRUCK_GROUPING_ORDERS
+    : GROUPING_ORDERS;
   let fallback: string | undefined;
   // Emphasis spanning a space can nest past what the reader matches; the
   // last tries close it at each space instead, leaving the spaces plain.
   for (const split of [pieces, splitAtBlanks(pieces)]) {
-    for (const order of GROUPING_ORDERS) {
+    for (const order of orders) {
       for (const neighbors of [edges, UNKNOWN_NEIGHBORS]) {
         const rendered = renderPieces(split, new Set(), neighbors, order);
         const read = readBack(rendered, pieces, edges);
