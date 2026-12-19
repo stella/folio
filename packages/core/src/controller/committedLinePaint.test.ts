@@ -11,7 +11,7 @@ import { clearCommittedLine, paintCommittedLine } from "./committedLinePaint";
 
 const source = "Plain text";
 
-const stage = (text: string, from = 3) => {
+const stage = (text: string, from = 3, initial = source) => {
   const session = createCanonicalSession({
     package: {
       document: {
@@ -20,7 +20,7 @@ const stage = (text: string, from = 3) => {
             type: "paragraph",
             paraId: "00000001",
             content: [
-              { type: "run", content: [{ type: "text", text: source }] },
+              { type: "run", content: [{ type: "text", text: initial }] },
             ],
           },
         ],
@@ -34,7 +34,7 @@ const stage = (text: string, from = 3) => {
   return { state, session, commit };
 };
 
-const page = () => {
+const page = (initial = source) => {
   const pages = document.createElement("div");
   const body = document.createElement("div");
   body.className = "layout-page-content";
@@ -42,15 +42,15 @@ const page = () => {
   box.className = "layout-paragraph";
   box.style.textAlign = "left";
   box.style.width = "400px";
-  writePaintedRange(box, 0, source.length + 2);
+  writePaintedRange(box, 0, initial.length + 2);
   const line = document.createElement("div");
   line.className = "layout-line";
   line.dataset["measuredWidth"] = "120";
   const run = document.createElement("span");
   run.className = "layout-run-text";
   run.style.fontSize = "14px";
-  run.textContent = source;
-  writePaintedRange(run, 1, 1 + source.length);
+  run.textContent = initial;
+  writePaintedRange(run, 1, 1 + initial.length);
   pages.append(body);
   body.append(box);
   box.append(line);
@@ -58,31 +58,79 @@ const page = () => {
   return { pages, box, run, line };
 };
 
-test("early paint agrees with the published caret at every run boundary", () => {
+test.each([source, "§ 1 „Příliš“", "L’accord — été", "Łódź – Straße"])(
+  "early paint agrees with the published caret at every run boundary in %s",
+  (initial) => {
+    const release = acquireHarnessDom();
+    try {
+      for (let offset = 0; offset <= initial.length; offset++) {
+        const { pages, run } = page(initial);
+        const before = pages.innerHTML;
+        const node = run.firstChild;
+        const published = publishCanonicalProjection(
+          stage("W", 1 + offset, initial),
+        ).unwrap();
+        const clear = paintCommittedLine(pages, {
+          transactions: published.transactions,
+          newState: published.state,
+          docChanged: true,
+        });
+        expect(clear).toBeDefined();
+        const expected = initial.slice(0, offset) + "W" + initial.slice(offset);
+        expect(run.firstChild).toBe(node);
+        expect(run.textContent).toBe(expected);
+        expect(published.state.doc.textContent).toBe(expected);
+        expect(published.state.selection.empty).toBe(true);
+        expect(published.state.selection.$head.parentOffset).toBe(offset + 1);
+        clear?.();
+        expect(pages.innerHTML).toBe(before);
+      }
+    } finally {
+      release();
+    }
+  },
+);
+
+test.each(["Cafe\u0301", "abc אב", "日本語", "a👩‍⚖️b", "a\u200fb"])(
+  "complex runs wait for normal painting in %s",
+  (initial) => {
+    const release = acquireHarnessDom();
+    try {
+      const published = publishCanonicalProjection(
+        stage("x", 1, initial),
+      ).unwrap();
+      const { pages, run } = page(initial);
+      expect(
+        paintCommittedLine(pages, {
+          transactions: published.transactions,
+          newState: published.state,
+          docChanged: true,
+        }),
+      ).toBeUndefined();
+      expect(run.textContent).toBe(initial);
+    } finally {
+      release();
+    }
+  },
+);
+
+test("case expansion waits for the full painter", () => {
   const release = acquireHarnessDom();
   try {
-    for (let offset = 0; offset <= source.length; offset++) {
-      const { pages, run } = page();
-      const before = pages.innerHTML;
-      const node = run.firstChild;
-      const published = publishCanonicalProjection(
-        stage("W", 1 + offset),
-      ).unwrap();
-      const clear = paintCommittedLine(pages, {
+    const initial = "Straße";
+    const published = publishCanonicalProjection(
+      stage("x", 5, initial),
+    ).unwrap();
+    const { pages, run } = page(initial);
+    run.style.textTransform = "uppercase";
+    expect(
+      paintCommittedLine(pages, {
         transactions: published.transactions,
         newState: published.state,
         docChanged: true,
-      });
-      expect(clear).toBeDefined();
-      const expected = source.slice(0, offset) + "W" + source.slice(offset);
-      expect(run.firstChild).toBe(node);
-      expect(run.textContent).toBe(expected);
-      expect(published.state.doc.textContent).toBe(expected);
-      expect(published.state.selection.empty).toBe(true);
-      expect(published.state.selection.$head.parentOffset).toBe(offset + 1);
-      clear?.();
-      expect(pages.innerHTML).toBe(before);
-    }
+      }),
+    ).toBeUndefined();
+    expect(run.textContent).toBe(initial);
   } finally {
     release();
   }
