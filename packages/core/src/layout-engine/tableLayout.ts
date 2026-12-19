@@ -236,6 +236,33 @@ export function layoutTable({
     lastHeaderRow < 0
       ? { kind: "opensFragment" }
       : { kind: "row", rowIndex: lastHeaderRow };
+  // The height of the band at `rowIndex` where `opening` places it.
+  const openedBandHeight = (
+    rowIndex: number,
+    opening: TableFragmentOpening | undefined,
+  ): number =>
+    (opening?.rows ?? [])
+      .filter(
+        (row) => row.rowIndex >= rowIndex && row.rowIndex < bandEnd(rowIndex),
+      )
+      .reduce(
+        (height, row) =>
+          height + row.height - (rows[row.rowIndex]?.height ?? 0),
+        bandHeight(rowIndex),
+      );
+  // An exact-height row an opening places with nothing above may give up the
+  // band it kept for the previous row's bottom edge, but only where the
+  // fragment still shows some of the band; otherwise it keeps the band.
+  const withExactBand = <Heights>({
+    size,
+    shown,
+  }: {
+    readonly size: (exactBand: "drops" | "keeps") => Heights;
+    readonly shown: (heights: Heights) => number;
+  }): Heights => {
+    const dropped = size("drops");
+    return shown(dropped) > BREAK_OFFSET_EPSILON ? dropped : size("keeps");
+  };
   // A continuation starting at `rowIndex` opens, under `rowAbove`, at the
   // first row it shows: a hidden row paints nothing. The table's first row
   // opens the table itself, as measured.
@@ -256,34 +283,27 @@ export function layoutTable({
         panic("table opening: the cell is not in the grid"),
       rowAbove,
     }));
-    return {
+    const placed = (heights: TableFragmentOpening["rows"]) => ({
       cells,
       cellsAbove: [],
       gaps: [],
-      rows: tableFragmentOpening({
-        block,
-        measure: openedTableMeasure({ block, measure, opening: undefined }),
-        grid: geometrySource.grid,
-        rowIndex: shownRow,
-        cells,
-        exactBand: "drops",
+      rows: heights,
+    });
+    return placed(
+      withExactBand({
+        size: (exactBand) =>
+          tableFragmentOpening({
+            block,
+            measure: openedTableMeasure({ block, measure, opening: undefined }),
+            grid: geometrySource.grid,
+            rowIndex: shownRow,
+            cells,
+            exactBand,
+          }),
+        shown: (heights) => openedBandHeight(shownRow, placed(heights)),
       }),
-    };
+    );
   };
-  // The height of the band at `rowIndex` where `opening` places it.
-  const openedBandHeight = (
-    rowIndex: number,
-    opening: TableFragmentOpening | undefined,
-  ): number =>
-    (opening?.rows ?? [])
-      .filter(
-        (row) => row.rowIndex >= rowIndex && row.rowIndex < bandEnd(rowIndex),
-      )
-      .reduce(
-        (height, row) =>
-          height + row.height - (rows[row.rowIndex]?.height ?? 0),
-        bandHeight(rowIndex),
-      );
   const bandBreakInfo = (opening: TableFragmentOpening | undefined) =>
     opening === undefined
       ? breakInfo
@@ -396,28 +416,31 @@ export function layoutTable({
       return growth;
     };
     const bandBottom = band.rows.at(-1)?.bottom ?? 0;
-    // An exact-height row gives up the band above it only where no cell
-    // crossing the cut loses that space and the slice still shows something.
-    const dropped = sized(crossing.length === 0 ? "drops" : "keeps");
-    const heights =
-      bandBottom + growthIn(dropped, bandStart, bandRowEnd) - nextTop >
-      BREAK_OFFSET_EPSILON
-        ? dropped
-        : sized("keeps");
+    // Not where a cell crossing the cut would lose that space too.
+    const heights = withExactBand({
+      size: (exactBand) => sized(crossing.length === 0 ? exactBand : "keeps"),
+      shown: (placed) =>
+        bandBottom + growthIn(placed, bandStart, bandRowEnd) - nextTop,
+    });
     // A cell crossing the cut grows with the rows it spans: its content the
     // cut left unshown moves down by that much, what it showed stays.
     const gaps = crossing.flatMap(({ rowIndex, cellIndex, top, spanEnd }) => {
       const by = growthIn(heights, rowIndex, spanEnd);
-      const anchor =
-        by > BREAK_OFFSET_EPSILON
-          ? tableCellGapAnchor({
-              table: band.source,
+      return by > BREAK_OFFSET_EPSILON
+        ? [
+            {
               rowIndex,
               cellIndex,
-              from: shownThrough - top,
-            })
-          : undefined;
-      return anchor === undefined ? [] : [{ rowIndex, cellIndex, anchor, by }];
+              anchor: tableCellGapAnchor({
+                table: band.source,
+                rowIndex,
+                cellIndex,
+                from: shownThrough - top,
+              }),
+              by,
+            },
+          ]
+        : [];
     });
     return {
       cells: opened,

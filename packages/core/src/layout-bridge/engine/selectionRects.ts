@@ -10,10 +10,6 @@
 
 import { getHeaderRowsHeight } from "../../layout-engine/index";
 import { measuredLineContentOffset } from "../../layout-engine/lineFlow";
-import {
-  measuredFieldValues,
-  measureParagraph,
-} from "../../layout-engine/measure";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import { measureMathRun } from "../../layout-engine/measure/mathRunMetrics";
 import {
@@ -31,6 +27,7 @@ import {
 import {
   createTableCellFlowState,
   placeTableCellBlock,
+  reflowTableCellParagraph,
 } from "../../layout-engine/measure/tableCellFlow";
 import {
   buildTableCellGrid,
@@ -628,7 +625,7 @@ export function selectionToRects(
             // the cell flow collapses moves no selection line.
             const flowState = createTableCellFlowState({
               blocks: cell.blocks,
-              gaps: cellMeasure.blockGaps,
+              gaps: cellMeasure.gaps,
             });
             for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
               const cellBlock = cell.blocks[blockIdx];
@@ -649,23 +646,12 @@ export function selectionToRects(
               if (floatingZones.length > 0) {
                 // Wrap around the floats where the block lands, then place
                 // it with the measure it wraps to.
-                const preview = placeTableCellBlock(
-                  { ...flowState },
-                  paragraphBlock,
-                  paragraphMeasure,
-                );
-                paragraphMeasure = measureParagraph(
-                  paragraphBlock,
-                  contentWidth,
-                  {
-                    fieldValues: measuredFieldValues(
-                      paragraphBlock,
-                      paragraphMeasure,
-                    ),
-                    floatingZones,
-                    paragraphYOffset: preview.contentTop,
-                  },
-                );
+                paragraphMeasure = reflowTableCellParagraph(flowState, {
+                  block: paragraphBlock,
+                  measure: paragraphMeasure,
+                  width: contentWidth,
+                  floatingZones,
+                });
               }
               const blockY = placeTableCellBlock(
                 flowState,

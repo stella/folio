@@ -858,50 +858,40 @@ function tableRowPlacement(
     return { kind: "page", place: first.place };
   }
   // Only a band split between lines shows in parts; each part cuts the band
-  // in the geometry of its own opening.
-  const line = tableRowFieldLine({
-    tableId: field.blockId,
-    rowIndex: field.rowIndex,
-    run: field.run,
-    opening: first.opening,
-  });
-  if (line === undefined) {
+  // in the geometry of its own opening, which may clip the line or not.
+  const parts = showings.parts.map((part) => ({
+    part,
+    line: tableRowFieldLine({
+      tableId: field.blockId,
+      rowIndex: field.rowIndex,
+      run: field.run,
+      opening: part.opening,
+    }),
+  }));
+  const shown = parts.find(
+    ({ part, line }) => line?.kind === "line" && showsLine(part, line),
+  );
+  if (shown !== undefined) {
+    return { kind: "page", place: shown.part.place };
+  }
+  const where = `row ${String(field.rowIndex)} of table ${String(field.blockId)}`;
+  if (parts.every(({ line }) => line === undefined)) {
     return {
       kind: "unplaced",
       place: first.place,
-      detail: `row ${String(field.rowIndex)} of table ${String(field.blockId)} lays out no line for the field`,
+      detail: `${where} lays out no line for the field`,
     };
   }
-  switch (line.kind) {
-    case "clippedAway":
-      // Painted on no page: it takes the row's first, as a field in a block
-      // no page places reads page 1.
-      return { kind: "page", place: first.place };
-    case "line": {
-      const shown = showings.parts.find((part) => {
-        const partLine =
-          part.opening === first.opening
-            ? line
-            : tableRowFieldLine({
-                tableId: field.blockId,
-                rowIndex: field.rowIndex,
-                run: field.run,
-                opening: part.opening,
-              });
-        return partLine?.kind === "line" && showsLine(part, partLine);
-      });
-      return shown === undefined
-        ? {
-            kind: "unplaced",
-            place: first.place,
-            detail: `no part of row ${String(field.rowIndex)} of table ${String(field.blockId)} paints the field's line, ${String(line.text.top)} to ${String(line.text.bottom)}px into the row`,
-          }
-        : { kind: "page", place: shown.place };
-    }
-    default:
-      line satisfies never;
-      return panic("unhandled table row field line");
+  // Painted on no page: it takes the row's first, as a field in a block no
+  // page places reads page 1.
+  if (parts.every(({ line }) => line?.kind === "clippedAway")) {
+    return { kind: "page", place: first.place };
   }
+  return {
+    kind: "unplaced",
+    place: first.place,
+    detail: `no part of ${where} paints the field's line`,
+  };
 }
 
 function collectFieldAnchors(block: FlowBlock, out: FieldAnchor[]): void {

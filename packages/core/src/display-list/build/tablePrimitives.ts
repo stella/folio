@@ -23,10 +23,6 @@ import {
   type TextDirectionFlow,
 } from "@stll/docx-core/model";
 
-import {
-  measuredFieldValues,
-  measureParagraph,
-} from "../../layout-engine/measure/measureParagraph";
 import type { TableRowAbove } from "../../layout-engine/measure/measureTypes";
 import {
   type TableBorderSide,
@@ -48,6 +44,7 @@ import {
   createTableCellFlowState,
   finishTableCellFlow,
   placeTableCellBlock,
+  reflowTableCellParagraph,
 } from "../../layout-engine/measure/tableCellFlow";
 import {
   buildTableCellGrid,
@@ -159,9 +156,9 @@ const cellTextDirectionMode = (
 const measureCellContentHeight = (
   blocks: readonly FlowBlock[],
   measures: readonly (Measure | undefined)[],
-  blockGaps: TableCellMeasure["blockGaps"],
+  gaps: TableCellMeasure["gaps"],
 ): number => {
-  const flowState = createTableCellFlowState({ blocks, gaps: blockGaps });
+  const flowState = createTableCellFlowState({ blocks, gaps });
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index];
     const measure = measures[index];
@@ -171,6 +168,42 @@ const measureCellContentHeight = (
     placeTableCellBlock(flowState, block, measure);
   }
   return finishTableCellFlow(flowState);
+};
+
+type RotatedCellMeasuresOptions = {
+  readonly cell: TableCell;
+  readonly cellMeasure: TableCellMeasure;
+  /** The cell's height less its padding, which turned lines run along. */
+  readonly width: number;
+};
+
+/** A turned cell's blocks, its paragraphs wrapped to the turned width. */
+const rotatedCellMeasures = ({
+  cell,
+  cellMeasure,
+  width,
+}: RotatedCellMeasuresOptions): (Measure | undefined)[] => {
+  const flowState = createTableCellFlowState({
+    blocks: cell.blocks,
+    gaps: cellMeasure.gaps,
+  });
+  return cell.blocks.map((block, index) => {
+    const measured = cellMeasure.blocks[index];
+    if (measured === undefined) {
+      return undefined;
+    }
+    const measure =
+      block.kind === "paragraph" && measured.kind === "paragraph"
+        ? reflowTableCellParagraph(flowState, {
+            block,
+            measure: measured,
+            width,
+            floatingZones: [],
+          })
+        : measured;
+    placeTableCellBlock(flowState, block, measure);
+    return measure;
+  });
 };
 
 type CellBox = {
@@ -479,16 +512,8 @@ const paintCell = ({
   const contentWidthPx = isRotated
     ? Math.max(1, box.heightPx - padding.top - padding.bottom)
     : Math.max(0, cellMeasure.width - padding.left - padding.right);
-  const blockMeasures: readonly (Measure | undefined)[] = isRotated
-    ? cell.blocks.map((block, index) => {
-        const measure = cellMeasure.blocks[index];
-        if (block.kind === "paragraph" && measure?.kind === "paragraph") {
-          return measureParagraph(block, contentWidthPx, {
-            fieldValues: measuredFieldValues(block, measure),
-          });
-        }
-        return measure;
-      })
+  const blockMeasures = isRotated
+    ? rotatedCellMeasures({ cell, cellMeasure, width: contentWidthPx })
     : cellMeasure.blocks;
   const turnCentre = tableCellTurnCentre({
     boxWidth: box.widthPx,
@@ -502,11 +527,7 @@ const paintCell = ({
     : box.xPx + edgeBands.left + collapsedLeftInsetPx + padding.left;
   // A turned cell's content height runs across the cell's width.
   const contentHeightPx = isRotated
-    ? measureCellContentHeight(
-        cell.blocks,
-        blockMeasures,
-        cellMeasure.blockGaps,
-      )
+    ? measureCellContentHeight(cell.blocks, blockMeasures, cellMeasure.gaps)
     : cellMeasure.height;
   // The content box applies `w:vAlign`'s spare height, as the editor's caret
   // and the page painter place it.
@@ -626,7 +647,7 @@ const paintCell = ({
     context,
     paintTextBox,
     visibleBand: isRotated ? undefined : horizontalBand,
-    blockGaps: cellMeasure.blockGaps,
+    gaps: cellMeasure.gaps,
   });
   // The page painter clips a cell's content across to the cell's box too, so
   // a line its indents carry past a side needs the clip a fitting row skips.
@@ -727,7 +748,7 @@ type PaintCellBlocksOptions = {
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
-  readonly blockGaps: TableCellMeasure["blockGaps"];
+  readonly gaps: TableCellMeasure["gaps"];
 };
 
 type PaintTextBox = (options: {
@@ -755,9 +776,9 @@ const paintCellBlocks = ({
   context,
   paintTextBox,
   visibleBand,
-  blockGaps,
+  gaps,
 }: PaintCellBlocksOptions): void => {
-  const flowState = createTableCellFlowState({ blocks, gaps: blockGaps });
+  const flowState = createTableCellFlowState({ blocks, gaps });
 
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index];

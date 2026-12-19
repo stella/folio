@@ -18,10 +18,6 @@ import {
 
 import { CSS_BORDER_STROKE_PATTERNS } from "../display-list/build/strokes";
 import { STROKE_DASH_FACTORS } from "../display-list/primitives";
-import {
-  measuredFieldValues,
-  measureParagraph,
-} from "../layout-engine/measure";
 import type { TableRowAbove } from "../layout-engine/measure/measureTypes";
 import {
   type TableBorderSide,
@@ -44,6 +40,7 @@ import {
   createTableCellFlowState,
   finishTableCellFlow,
   placeTableCellBlock,
+  reflowTableCellParagraph,
 } from "../layout-engine/measure/tableCellFlow";
 import {
   buildTableCellGrid,
@@ -412,7 +409,7 @@ function renderCellContent({
 
   const flowState = createTableCellFlowState({
     blocks: cell.blocks,
-    gaps: cellMeasure.blockGaps,
+    gaps: cellMeasure.gaps,
   });
   let floatingTextBoxesLayer: HTMLElement | undefined;
   for (let i = 0; i < cell.blocks.length; i++) {
@@ -425,16 +422,11 @@ function renderCellContent({
 
       // Re-measure when wrapping width changes or floating exclusions apply.
       if (floatingZones.length > 0 || contentWidthOverride !== undefined) {
-        const previewState = { ...flowState };
-        const preview = placeTableCellBlock(
-          previewState,
-          paragraphBlock,
-          paragraphMeasure,
-        );
-        paragraphMeasure = measureParagraph(paragraphBlock, contentWidth, {
-          fieldValues: measuredFieldValues(paragraphBlock, paragraphMeasure),
+        paragraphMeasure = reflowTableCellParagraph(flowState, {
+          block: paragraphBlock,
+          measure: paragraphMeasure,
+          width: contentWidth,
           floatingZones,
-          paragraphYOffset: preview.contentTop,
         });
       }
       const placement = placeTableCellBlock(
@@ -584,6 +576,7 @@ function renderCellContent({
         textBoxEl.style.top = `${origin.y}px`;
         textBoxEl.style.pointerEvents = "auto";
         floatingTextBoxesLayer.append(textBoxEl);
+        placeTableCellBlock(flowState, textBoxBlock, textBoxMeasure);
         continue;
       }
 

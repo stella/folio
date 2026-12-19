@@ -162,6 +162,11 @@ export type MeasureParagraphOptions = {
   floatingZones?: FloatingImageZone[];
   /** Y offset of this paragraph relative to the exclusion zones (default: 0) */
   paragraphYOffset?: number;
+  /**
+   * Space inserted before lines after the first, by line index: each such
+   * line starts that much lower and wraps around the floats there.
+   */
+  lineGaps?: ReadonlyMap<number, number>;
   /** Field run `pmStart` -> its evaluated text, so a field measures at its
    *  painted width. A field it does not name measures at its cached result;
    *  a re-measure passes {@link measuredFieldValues} of the measure it
@@ -263,6 +268,8 @@ function measureParagraphLines(
   // Floating image support
   const floatingZones = options.floatingZones;
   const paragraphYOffset = options.paragraphYOffset ?? 0;
+  const lineGapBefore = (line: number): number =>
+    options.lineGaps?.get(line) ?? 0;
 
   const {
     indentLeft,
@@ -737,7 +744,10 @@ function measureParagraphLines(
     }
 
     const lineTypography = calculateLineTypography(currentLine);
-    let nextCumulativeHeight = cumulativeHeight + lineTypography.lineHeight;
+    let nextCumulativeHeight =
+      cumulativeHeight +
+      lineTypography.lineHeight +
+      lineGapBefore(lines.length + 1);
     const estimatedLineHeight =
       ptToPx(DEFAULT_FONT_SIZE) * DEFAULT_LINE_HEIGHT_MULTIPLIER;
     const absoluteY = paragraphYOffset + nextCumulativeHeight;
@@ -824,6 +834,9 @@ function measureParagraphLines(
    */
   const startNewLine = (runIndex: number, charIndex: number): void => {
     finalizeLine();
+    const gap = lineGapBefore(lines.length);
+    cumulativeHeight += gap;
+    pendingFloatSkip += gap;
 
     // Calculate available width for new line based on floating zones
     // Estimate the new line's height for overlap calculation

@@ -2690,6 +2690,9 @@ function computePageFingerprintInternal(
             case "block":
               fp += `,gb:${rowIndex}.${cellIndex}:${anchor.block}+${by}`;
               break;
+            case "end":
+              fp += `,ge:${rowIndex}.${cellIndex}+${by}`;
+              break;
             default:
               anchor satisfies never;
               return panic("unhandled table gap anchor");

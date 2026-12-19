@@ -130,7 +130,7 @@ const gappedParagraph = (
   line: number,
   by: number,
 ): Measure =>
-  measure.kind === "paragraph"
+  measure.kind === "paragraph" && line > 0
     ? {
         ...measure,
         lines: measure.lines.map((measured, index) =>
@@ -143,12 +143,13 @@ const gappedParagraph = (
         ),
         totalHeight: measure.totalHeight + by,
       }
-    : panic("a line gap sits before a line of a paragraph");
+    : panic("a line gap sits before a paragraph's line after its first");
 
 /**
  * A cell's measure with the gaps a placement inserted: before a paragraph's
- * line, the line's leading skip; before another block, the cell flow's
- * leading spacing for it. Either way only the content from the gap on moves.
+ * line, the line's leading skip; before a block, the cell flow's leading
+ * spacing for it; after all of it, only its height, so an aligned cell's
+ * content keeps its place. Either way only the content from the gap on moves.
  */
 const gappedCell = (
   cell: TableCellMeasure,
@@ -158,27 +159,39 @@ const gappedCell = (
     return cell;
   }
   let blocks = cell.blocks;
-  const blockGaps = new Map(cell.blockGaps ?? []);
+  const blockGaps = new Map(cell.gaps?.blocks ?? []);
+  const lineGaps = new Map(cell.gaps?.lines ?? []);
   let height = cell.height;
   for (const { anchor, by } of gaps) {
     height += by;
     switch (anchor.kind) {
-      case "line":
+      case "line": {
         blocks = blocks.map((measure, index) =>
           index === anchor.block
             ? gappedParagraph(measure, anchor.line, by)
             : measure,
         );
+        const lines = new Map(lineGaps.get(anchor.block) ?? []);
+        lines.set(anchor.line, (lines.get(anchor.line) ?? 0) + by);
+        lineGaps.set(anchor.block, lines);
         break;
+      }
       case "block":
         blockGaps.set(anchor.block, (blockGaps.get(anchor.block) ?? 0) + by);
+        break;
+      case "end":
         break;
       default:
         anchor satisfies never;
         return panic("unhandled table gap anchor");
     }
   }
-  return { ...cell, blocks, height, blockGaps };
+  return {
+    ...cell,
+    blocks,
+    height,
+    gaps: { blocks: blockGaps, lines: lineGaps },
+  };
 };
 
 type TableFragmentMeasureOptions = {

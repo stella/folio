@@ -193,7 +193,7 @@ function wrapTableCellParagraphsAroundFloats(
   }
   const flowState = createTableCellFlowState({
     blocks: cell.blocks,
-    gaps: cellMeasure.blockGaps,
+    gaps: cellMeasure.gaps,
   });
   for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
     const block = cell.blocks[blockIdx];
@@ -524,7 +524,7 @@ export function measureTableBlock(
       const sourceCell = sourceRowCells?.[cellIdx];
       const flowState = createTableCellFlowState({
         blocks: sourceCell?.blocks,
-        gaps: cell.blockGaps,
+        gaps: cell.gaps,
       });
       for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
         const sourceBlock = sourceCell?.blocks[blockIdx];

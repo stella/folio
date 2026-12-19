@@ -23,7 +23,6 @@ import { panic } from "better-result";
 import { minOf } from "../utils/extremes";
 import { collectFieldRuns } from "./fieldRuns";
 import { measuredLineAdvance, measuredLineBaseline } from "./lineFlow";
-import { measuredFieldValues, measureParagraph } from "./measure";
 import type {
   TableFragmentOpening,
   TableGapAnchor,
@@ -37,6 +36,7 @@ import {
 import {
   createTableCellFlowState,
   placeTableCellBlock,
+  reflowTableCellParagraph,
 } from "./measure/tableCellFlow";
 import {
   buildTableCellGrid,
@@ -58,6 +58,7 @@ import { isEmptyParagraph } from "./paragraphSpacing";
 import {
   type FieldRun,
   type FlowBlock,
+  isFloatingTextBoxBlock,
   type Measure,
   type ParagraphBlock,
   type ParagraphMeasure,
@@ -461,7 +462,7 @@ function forEachPlacedCellBlock(
   );
   const flowState = createTableCellFlowState({
     blocks: cellBlocks,
-    gaps: measure.blockGaps,
+    gaps: measure.gaps,
   });
   for (const [i, measured] of measure.blocks.entries()) {
     const block = cellBlocks?.[i];
@@ -469,16 +470,15 @@ function forEachPlacedCellBlock(
       if (block?.kind !== "paragraph") {
         continue;
       }
-      let blockMeasure = measured;
-      if (floatingZones.length > 0) {
-        const previewState = { ...flowState };
-        const preview = placeTableCellBlock(previewState, block, blockMeasure);
-        blockMeasure = measureParagraph(block, contentWidth, {
-          fieldValues: measuredFieldValues(block, blockMeasure),
-          floatingZones,
-          paragraphYOffset: preview.contentTop,
-        });
-      }
+      const blockMeasure =
+        floatingZones.length > 0
+          ? reflowTableCellParagraph(flowState, {
+              block,
+              measure: measured,
+              width: contentWidth,
+              floatingZones,
+            })
+          : measured;
       const placement = placeTableCellBlock(flowState, block, blockMeasure);
       visit({
         kind: "paragraph",
@@ -505,9 +505,12 @@ function forEachPlacedCellBlock(
 }
 
 /**
- * Where a cell's content at or below `from` (from its row's top) starts: the
- * first paragraph line or other block there, for a gap that moves it and
- * everything after it. Undefined when the cell holds nothing there.
+ * Where the content of a cell that a cut at `from` (from its row's top) left
+ * unshown starts: the first paragraph line or block ending below the cut,
+ * for a gap that moves it and everything after it. A paragraph's first line
+ * anchors at the paragraph, so the gap sits in its leading spacing; a
+ * floating text box paints outside the flow and anchors nothing. When the
+ * cut left nothing unshown, the gap sits after all of it.
  */
 export function tableCellGapAnchor({
   table,
@@ -519,7 +522,7 @@ export function tableCellGapAnchor({
   readonly rowIndex: number;
   readonly cellIndex: number;
   readonly from: number;
-}): TableGapAnchor | undefined {
+}): TableGapAnchor {
   let anchor: TableGapAnchor | undefined;
   forEachRowCell(table, rowIndex, (row) => {
     if (row.cellIndex !== cellIndex) {
@@ -531,21 +534,28 @@ export function tableCellGapAnchor({
       }
       switch (placed.kind) {
         case "paragraph": {
-          let y = row.offset + placed.contentTop;
+          let bottom = row.offset + placed.contentTop;
           for (const [line, measured] of placed.measure.lines.entries()) {
-            if (
-              y + (measured.floatSkipBefore ?? 0) + BREAK_OFFSET_EPSILON >=
-              from
-            ) {
-              anchor = { kind: "line", block: placed.index, line };
+            bottom += measuredLineAdvance(measured);
+            if (bottom > from + BREAK_OFFSET_EPSILON) {
+              anchor =
+                line === 0
+                  ? { kind: "block", block: placed.index }
+                  : { kind: "line", block: placed.index, line };
               return;
             }
-            y += measuredLineAdvance(measured);
           }
           return;
         }
         case "box":
-          if (row.offset + placed.contentTop + BREAK_OFFSET_EPSILON >= from) {
+          if (
+            !(
+              placed.block.kind === "textBox" &&
+              isFloatingTextBoxBlock(placed.block)
+            ) &&
+            row.offset + placed.contentTop + placed.contentHeight >
+              from + BREAK_OFFSET_EPSILON
+          ) {
             anchor = { kind: "block", block: placed.index };
           }
           return;
@@ -555,7 +565,7 @@ export function tableCellGapAnchor({
       }
     });
   });
-  return anchor;
+  return anchor ?? { kind: "end" };
 }
 
 /** Cumulative break geometry within a single cell, relative to its content top. */

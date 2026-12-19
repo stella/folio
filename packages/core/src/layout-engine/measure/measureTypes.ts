@@ -131,12 +131,14 @@ export type TableCellOpening = {
 };
 
 /**
- * Where an inserted gap sits in a cell's content: before a paragraph's line,
- * or before a block that holds no lines of its own.
+ * Where an inserted gap sits in a cell's content: before a paragraph's line
+ * after its first, before a block, or after all of it when the cell showed
+ * everything it holds.
  */
 export type TableGapAnchor =
   | { readonly kind: "line"; readonly block: number; readonly line: number }
-  | { readonly kind: "block"; readonly block: number };
+  | { readonly kind: "block"; readonly block: number }
+  | { readonly kind: "end" };
 
 /**
  * Space an opening inserts into a cell crossing a slice's cut: the content

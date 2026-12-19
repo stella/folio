@@ -156,7 +156,7 @@ export function getTableCellFloatingImages(
   const result: TableCellFloatingImage[] = [];
   const flowState = createTableCellFlowState({
     blocks: cell.blocks,
-    gaps: cellMeasure.blockGaps,
+    gaps: cellMeasure.gaps,
   });
 
   for (let blockIndex = 0; blockIndex < cell.blocks.length; blockIndex++) {
