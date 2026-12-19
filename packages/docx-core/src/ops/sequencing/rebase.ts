@@ -238,6 +238,12 @@ const rejoinedOverFormat = ({
   ]);
 };
 
+const editRevision = (op: DocumentOp) =>
+  "revision" in op ? op.revision : undefined;
+
+const allocatedRevisions = (op: DocumentOp) =>
+  ("newIds" in op ? op.newIds : undefined)?.revision;
+
 /**
  * A revision decision over a concurrent direct positional edit, including a
  * comment anchor: it decides the same revisions after the edit, unless the
@@ -329,17 +335,13 @@ const decisionOverEdit = ({
   }
   // A tracked edit records revisions of its own, which may continue a
   // decided one: decided in one order and not in the other.
-  if ("revision" in over && over.revision !== undefined)
+  if (editRevision(over) !== undefined)
     return refusal(
       op,
       over,
       "A concurrent tracked edit may continue a revision this decision resolves.",
     );
-  if (
-    "newIds" in over &&
-    over.newIds?.revision !== undefined &&
-    over.newIds.revision.length > 0
-  )
+  if ((allocatedRevisions(over)?.length ?? 0) > 0)
     return refusal(
       op,
       over,
@@ -854,15 +856,13 @@ const passesInlineDecision = ({
   effect,
   rules: { heldRevisionIds },
 }: InlineDecisionPair): boolean => {
+  const revision = editRevision(edit);
   if (
     decision.type !== DOCUMENT_OP_TYPES.RESOLVE_REVISION ||
     effect?.type !== "touchedBlocks" ||
     effect.blockIds.length === 0 ||
-    ("revision" in edit &&
-      edit.revision !== undefined &&
-      decision.revisionIds.includes(edit.revision.id)) ||
-    ("newIds" in edit &&
-      edit.newIds?.revision?.some((id) => decision.revisionIds.includes(id)))
+    (revision !== undefined && decision.revisionIds.includes(revision.id)) ||
+    allocatedRevisions(edit)?.some((id) => decision.revisionIds.includes(id))
   )
     return false;
   switch (edit.type) {
