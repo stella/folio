@@ -23,6 +23,10 @@ import {
   runToFontStyle,
 } from "./paragraphMeasureShared";
 
+// A single run has no following boundary, independent of style or language.
+const NO_GLUE = Object.freeze([0]);
+const NO_FOLLOWING_TEXT = Object.freeze([undefined]);
+
 /**
  * Width of the unbreakable text glued to the end of each run.
  * A run boundary is not itself a wrap opportunity: adjacent note markers,
@@ -34,10 +38,11 @@ export function computeTrailingGlueWidths(
   block: ParagraphBlock,
   fieldValues: FieldTextValues,
   joins?: NoBreakSpaceJoins,
-): number[] {
+): readonly number[] {
   const runs = block.runs;
+  if (runs.length === 1) return NO_GLUE;
   const widths = Array.from({ length: runs.length }, () => 0);
-  for (let index = runs.length - 1; index >= 0; index--) {
+  for (let index = runs.length - 2; index >= 0; index--) {
     const nextRun = runs[index + 1];
     if (nextRun !== undefined && isFieldRun(nextRun)) {
       const text = fieldMeasureText(nextRun, fieldValues);
@@ -105,29 +110,31 @@ const inlineTextOf = (
 export function computeFollowingTextLeads(
   block: ParagraphBlock,
   fieldValues: FieldTextValues,
-): (string | undefined)[] {
+): readonly (string | undefined)[] {
+  if (block.runs.length === 1) return NO_FOLLOWING_TEXT;
   const leads: (string | undefined)[] = Array.from(
     { length: block.runs.length },
     () => undefined,
   );
   let lead: string | undefined;
-  for (let index = block.runs.length - 1; index >= 0; index--) {
-    leads[index] = lead;
+  for (let index = block.runs.length - 1; index > 0; index--) {
     const text = inlineTextOf(block.runs[index], fieldValues);
     if (text === undefined) {
       lead = undefined;
     } else if (text) {
       lead = sliceText({ text, units: "codePoints", end: 1 });
     }
+    leads[index - 1] = lead;
   }
   return leads;
 }
 
 export function computeProtectedCrossRunGlueWidths(
   block: ParagraphBlock,
-): number[] {
+): readonly number[] {
+  if (block.runs.length === 1) return NO_GLUE;
   const widths = Array.from({ length: block.runs.length }, () => 0);
-  for (let index = 0; index < block.runs.length; index++) {
+  for (let index = 0; index + 1 < block.runs.length; index++) {
     const run = block.runs[index];
     if (!run || !isTextRun(run)) {
       continue;
