@@ -914,6 +914,74 @@ describe("table opening edge", () => {
     checkEdgeLaw(HIDDEN_ROW_BETWEEN);
   });
 
+  test("a band below a page's hidden rows opens the page", () => {
+    checkEdgeLaw({
+      columns: 2,
+      header: true,
+      rows: [
+        {
+          hidden: false,
+          cantSplit: false,
+          cells: [
+            plain(16, { top: "none", bottom: "none" }),
+            plain(1, { top: "none" }),
+          ],
+        },
+        {
+          hidden: true,
+          cantSplit: false,
+          cells: [
+            plain(1, { top: "none", bottom: "none" }),
+            plain(1, { top: "none", bottom: "none" }),
+          ],
+        },
+        {
+          hidden: false,
+          cantSplit: false,
+          cells: [
+            plain(1, { top: "none", bottom: "none" }),
+            plain(16, { bottom: "none" }),
+          ],
+        },
+      ],
+    });
+  });
+
+  test("a band below hidden rows under repeated header rows opens under them", () => {
+    checkEdgeLaw({
+      columns: 1,
+      header: true,
+      rows: [
+        {
+          hidden: false,
+          cantSplit: false,
+          cells: [plain(6, { top: "none", bottom: "none" })],
+        },
+        { hidden: false, cantSplit: true, cells: [plain(10, { top: "none" })] },
+        {
+          hidden: true,
+          cantSplit: false,
+          cells: [plain(1, { top: "none", bottom: "none" })],
+        },
+        {
+          hidden: false,
+          cantSplit: false,
+          cells: [plain(10, { top: 3, bottom: "none" })],
+        },
+        {
+          hidden: true,
+          cantSplit: false,
+          cells: [plain(1, { top: "none", bottom: "none" })],
+        },
+        {
+          hidden: true,
+          cantSplit: false,
+          cells: [plain(1, { top: "none", bottom: "none" })],
+        },
+      ],
+    });
+  });
+
   test("the edge law excludes the merge the failing case starts", () => {
     expect(hiddenRowStartsMerge(HIDDEN_ROW_STARTS_MERGE)).toBe(true);
   });

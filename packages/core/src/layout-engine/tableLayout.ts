@@ -160,6 +160,12 @@ type LayoutTableOptions = {
  */
 type TablePlacementStart = "inFlow" | "opens" | "opensUnderHeaders";
 
+/**
+ * What of a table its page shows directly above a placement: the table's
+ * rows, only header rows a fragment of hidden rows repeats, or nothing.
+ */
+type PriorTableRows = "rows" | "headers" | "none";
+
 type PlacementStartOptions = {
   readonly rowIndex: number;
   readonly state: PageState;
@@ -362,22 +368,43 @@ export function layoutTable({
     );
   };
 
-  const hasAdjacentPriorTableRows = (
+  // What of the table this page shows directly above `rowIndex`: its rows,
+  // only the header rows a fragment of hidden rows repeats, or nothing. A
+  // fragment of hidden rows alone shows no row, so what is above it counts.
+  const priorTableRowsOf = (
     rowIndex: number,
     state = paginator.getCurrentState(),
-  ): boolean => {
-    const previous = state.page.fragments.at(-1);
-    return (
-      previous?.kind === "table" &&
-      previous.blockId === block.id &&
-      previous.toRow === rowIndex &&
-      previous.x ===
-        computeTableX({
-          columnIndex: state.columnIndex,
-          rowIndex: previous.fromRow,
-        }) &&
-      previous.y + previous.height === state.cursorY
-    );
+  ): PriorTableRows => {
+    let nextRow = rowIndex;
+    let nextTop = state.cursorY;
+    for (const previous of state.page.fragments.toReversed()) {
+      if (
+        previous.kind !== "table" ||
+        previous.blockId !== block.id ||
+        previous.toRow !== nextRow ||
+        previous.x !==
+          computeTableX({
+            columnIndex: state.columnIndex,
+            rowIndex: previous.fromRow,
+          }) ||
+        previous.y + previous.height !== nextTop
+      ) {
+        return "none";
+      }
+      if (
+        block.rows
+          .slice(previous.fromRow, previous.toRow)
+          .some((row) => !row.hidden)
+      ) {
+        return "rows";
+      }
+      if ((previous.headerRowCount ?? 0) > 0) {
+        return "headers";
+      }
+      nextRow = previous.fromRow;
+      nextTop = previous.y;
+    }
+    return "none";
   };
 
   const shouldRepeatHeaderRows = (
@@ -386,7 +413,7 @@ export function layoutTable({
     state = paginator.getCurrentState(),
   ): boolean =>
     canRepeatHeaders(rowIndex, state) &&
-    !(consumed === 0 && hasAdjacentPriorTableRows(rowIndex, state));
+    !(consumed === 0 && priorTableRowsOf(rowIndex, state) !== "none");
   // How a placement starting at `rowIndex` in `state` meets what is above
   // it: directly below the table's previous rows on the same page it
   // continues their grid, so the shared edge keeps one owner; otherwise it
@@ -396,13 +423,21 @@ export function layoutTable({
     state,
     repeatsHeaders,
   }: PlacementStartOptions): TablePlacementStart => {
-    if (!hasAdjacentPriorTableRows(rowIndex, state)) {
-      return repeatsHeaders ? "opensUnderHeaders" : "opens";
-    }
-    if (repeatsHeaders) {
+    const prior = priorTableRowsOf(rowIndex, state);
+    if (prior !== "none" && repeatsHeaders) {
       return panic("header rows repeat only where a table placement opens");
     }
-    return "inFlow";
+    switch (prior) {
+      case "none":
+        return repeatsHeaders ? "opensUnderHeaders" : "opens";
+      case "headers":
+        return "opensUnderHeaders";
+      case "rows":
+        return "inFlow";
+      default:
+        prior satisfies never;
+        return panic("unhandled prior table rows");
+    }
   };
   const placementOpening = (
     rowIndex: number,
