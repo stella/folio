@@ -246,6 +246,14 @@ test.describe("selection", () => {
           .count(),
       )
       .toBeGreaterThan(0);
+    await expect(
+      page.locator('[data-folio-selection-rect][data-page-index="0"]'),
+    ).toHaveCount(0);
+    expect(
+      await page.evaluate(() =>
+        globalThis.__folioPlayground?.getEditorRef()?.getSelectionText().trim(),
+      ),
+    ).toBe(selection.selected);
   });
 });
 
