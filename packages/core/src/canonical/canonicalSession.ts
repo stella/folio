@@ -4906,10 +4906,10 @@ class CanonicalSession {
           origin,
         };
         if (typing !== undefined) {
-          recordCanonicalTyping(committed, typing);
-          // Only the first edit pays for cold indexes. Later edits can
-          // update the line and caret together in the usual layout frame.
-          if (baseVersion === 0) recordCanonicalTyping(transaction, typing);
+          recordCanonicalTyping(committed, transaction, {
+            typing,
+            baseVersion,
+          });
         }
         for (const listener of this.committedListeners) listener(committed);
         return Result.ok(undefined);

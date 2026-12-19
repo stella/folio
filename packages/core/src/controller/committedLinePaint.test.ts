@@ -122,7 +122,6 @@ test("a staged insertion paints only after publication and restores the measured
     later?.();
     expect(pages.innerHTML).toBe(before);
 
-    // A warm edit keeps line and selection on the same layout frame.
     run.textContent = published.state.doc.textContent;
     writePaintedRange(run, 1, 1 + run.textContent.length);
     const commit = input.session
@@ -138,13 +137,23 @@ test("a staged insertion paints only after publication and restores the measured
       session: input.session,
       commit,
     }).unwrap();
-    expect(
-      paintCommittedLine(pages, {
-        transactions: warm.transactions,
-        newState: warm.state,
-        docChanged: true,
-      }),
-    ).toBeUndefined();
+    const resumed = {
+      transactions: warm.transactions,
+      newState: warm.state,
+      docChanged: true,
+    };
+    expect(paintCommittedLine(pages, resumed)).toBeUndefined();
+    expect(paintCommittedLine(pages, resumed, () => false)).toBeUndefined();
+    expect(run.textContent).toBe("Plxain text");
+    const restore = paintCommittedLine(pages, resumed, (text, offset) => {
+      expect(run.firstChild).toBe(text);
+      expect(text.data.slice(0, offset)).toBe("Plxy");
+      return true;
+    });
+    expect(restore).toBeDefined();
+    expect(run.textContent).toBe("Plxyain text");
+    restore?.();
+    expect(run.textContent).toBe("Plxain text");
   } finally {
     release();
   }
