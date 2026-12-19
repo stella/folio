@@ -22,6 +22,7 @@
  * accepted without commuting.
  */
 import type { Document } from "../../model/document";
+import { compareGapsWithoutParagraph, namesZeroWidthLeaf } from "../gaps";
 import { leafSpans } from "../leaves";
 import { paragraphLength } from "../offsets";
 import { findStoryParagraph } from "../paragraphLocator";
@@ -33,11 +34,7 @@ import {
   type DocumentOp,
   type TextPosition,
 } from "../types";
-import {
-  compareGapsAtOffset,
-  isInlineInsertion,
-  sameParagraph,
-} from "./points";
+import { isInlineInsertion, sameParagraph } from "./points";
 
 /**
  * A direct erasure can remove an earlier newly tracked fragment, shifting
@@ -123,8 +120,7 @@ export const zeroWidthSpanOverlap = (
 ): boolean => {
   if (
     over.type !== DOCUMENT_OP_TYPES.DELETE_RANGE ||
-    ((over.from.zeroWidthBefore ?? 0) === 0 &&
-      (over.to.zeroWidthBefore ?? 0) === 0)
+    (!namesZeroWidthLeaf(over.from) && !namesZeroWidthLeaf(over.to))
   )
     return false;
   return mappedPositions(op).some(
@@ -340,7 +336,7 @@ const formatsAtTrackedSplit = (
   [format.from, format.to].some(
     (edge) =>
       edge.offset === split.at.offset &&
-      compareGapsAtOffset(split.at, edge) === 0,
+      compareGapsWithoutParagraph(split.at, edge) === 0,
   );
 
 /** A direct join can move the edge of a tracked deletion into a paragraph. */

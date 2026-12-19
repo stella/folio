@@ -154,6 +154,37 @@ export const gapBeforeAll = ({
 });
 
 /**
+ * Whether a position names a gap past some zero-width leaf at its offset.
+ * It reads only what the position names: an unnamed one names none.
+ */
+export const namesZeroWidthLeaf = ({ zeroWidthBefore }: GapPosition): boolean =>
+  zeroWidthBefore !== undefined && zeroWidthBefore > 0;
+
+/**
+ * How two gaps at one offset compare without their paragraph, as sequencing
+ * transforms compare them: by their zero-width leaves when both name them;
+ * an unnamed gap is the one before every zero-width leaf, but only against
+ * a gap that names none either. Undefined when that cannot be told.
+ *
+ * This reading ignores the default an unnamed gap resolves by
+ * ({@link ZERO_WIDTH_DEFAULTS}): an unnamed insertion at an offset holding
+ * a closing marker, or an unnamed text insertion at one holding any leaf,
+ * stands past a leaf, where a named gap before them all does not. Only the
+ * paragraph tells those apart.
+ */
+export const compareGapsWithoutParagraph = (
+  left: GapPosition,
+  right: GapPosition,
+): -1 | 0 | 1 | undefined => {
+  if (left.zeroWidthBefore === undefined || right.zeroWidthBefore === undefined)
+    return namesZeroWidthLeaf(left) || namesZeroWidthLeaf(right)
+      ? undefined
+      : 0;
+  if (left.zeroWidthBefore === right.zeroWidthBefore) return 0;
+  return left.zeroWidthBefore < right.zeroWidthBefore ? -1 : 1;
+};
+
+/**
  * The gap two ends of a selection in one paragraph stand at when they select
  * nothing, or `undefined` when they select something. An end that names no
  * gap stands where a deletion takes it, a start after the zero-width leaves at

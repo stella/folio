@@ -8,6 +8,7 @@ import type {
 } from "../../model/document";
 import { applyDocumentOps, inspectDocumentOps } from "../apply";
 import { type ParagraphLocation, storyBody, storyParagraphs } from "../blocks";
+import { gapBeforeAll } from "../gaps";
 import { IDENTITY_SPACES, identityKeysIn, idKey, slotKey } from "../ids";
 import { compareGaps, type Gap, leafSpans, spanningRecords } from "../leaves";
 import { itemBefore } from "../listItems";
@@ -97,10 +98,9 @@ const cutRecords = (
   const original = formatParagraph(before, op);
   const formatted = formatParagraph(after, op);
   if (original === undefined || formatted === undefined) return undefined;
-  const gaps = [op.from, op.to].map(({ offset, zeroWidthBefore }): Gap => ({
-    offset,
-    zeroWidthBefore: zeroWidthBefore ?? 0,
-  }));
+  // Read as `rejoinedOverFormat` in `rebase.ts` reads the range, without
+  // its paragraph: an unnamed end stands before the zero-width leaves.
+  const gaps = [op.from, op.to].map(gapBeforeAll);
   // Formatting cuts records from the innermost out and never one around
   // the runs, so the records still spanning the range lead the chain.
   const cut = spanningRecords(original.content, gaps, 0, 2).slice(
@@ -151,13 +151,11 @@ const keptMark = (document: Document, op: DeleteRangeOp): Gap | undefined => {
       idKey(candidate.paraId) === idKey(op.from.blockId),
   )?.paragraph;
   if (paragraph === undefined) return undefined;
-  const [from, to] = [op.from, op.to].map(
-    ({ offset, zeroWidthBefore }): Gap => ({
-      offset,
-      zeroWidthBefore: zeroWidthBefore ?? 0,
-    }),
-  );
-  if (from === undefined || to === undefined) return undefined;
+  // Read as `mapPoint` reads the deletion, without its paragraph: an
+  // unnamed start before the zero-width leaves, so a mark there counts as
+  // kept and a point the deletion closes up lands past it.
+  const from = gapBeforeAll(op.from);
+  const to = gapBeforeAll(op.to);
   return leafSpans(paragraph.content).find(
     ({ node, before, after }) =>
       node.type === "noteMarker" &&

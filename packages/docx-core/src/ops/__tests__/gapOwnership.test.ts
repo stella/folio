@@ -4,9 +4,8 @@
  * position agrees on which side of the zero-width leaves there it stands.
  * Outside the owner, no module falls back on its own value for a missing
  * `zeroWidthBefore`, nor imports the insertion default to build one.
- *
- * `sequencing/` is out of scope: it rebases one operation's positions over
- * another's and reads no paragraph content to resolve a gap in.
+ * That holds in `sequencing/` too, which compares gaps without their
+ * paragraph through the owner's `compareGapsWithoutParagraph`.
  */
 import { Glob } from "bun";
 import { expect, test } from "bun:test";
@@ -20,7 +19,7 @@ import {
 } from "../../../../../scripts/lib/oxc-ast";
 
 const OWNER = "gaps.ts";
-const OWNER_MODULE = "./gaps";
+const OWNER_MODULE = /^(\.\.?\/)+gaps$/u;
 const FIELD = "zeroWidthBefore";
 const INSERTION_DEFAULT = "defaultInsertionGap";
 
@@ -115,12 +114,12 @@ const bypasses = (fileName: string, source: string): string[] => {
         break;
       case "ImportDeclaration":
         if (
-          node.source.value === OWNER_MODULE &&
+          OWNER_MODULE.test(node.source.value) &&
           node.specifiers.some(
             ({ type }) => type === "ImportNamespaceSpecifier",
           )
         )
-          report(node, `imports ${OWNER_MODULE} whole`);
+          report(node, `imports ${node.source.value} whole`);
         break;
       default:
         break;
@@ -139,6 +138,7 @@ test("the gap ownership guard sees each way around the owner", () => {
     'import { defaultInsertionGap } from "./gaps";',
     'import { defaultInsertionGap as own } from "./gaps";',
     'import * as gaps from "./gaps";',
+    'import * as gaps from "../gaps";',
     "at.zeroWidthBefore ??= 0;",
     "const { zeroWidthBefore = 0 } = at;",
     "const { zeroWidthBefore: named = 0 } = at;",
@@ -163,12 +163,12 @@ test("every unnamed gap in the operations resolves through its owner", () => {
   ].filter(
     (file) =>
       file !== OWNER &&
-      !file.startsWith("sequencing/") &&
       !file.includes("__tests__/") &&
       !file.endsWith(".test.ts"),
   );
   expect(files).toContain("editorIntent.ts");
   expect(files).toContain("apply.ts");
+  expect(files).toContain("sequencing/points.ts");
   expect(
     files.flatMap((file) =>
       bypasses(file, readFileSync(path.join(directory, file), "utf8")),

@@ -1,7 +1,8 @@
 import { panic, Result } from "better-result";
 
+import { gapBeforeAll } from "../gaps";
 import { idKey } from "../ids";
-import { compareGaps, type Gap } from "../leaves";
+import { compareGaps } from "../leaves";
 import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -160,10 +161,6 @@ type PairOptions = {
   order: "before" | "after";
   rules: PairRules;
 };
-const gapOf = ({ offset, zeroWidthBefore }: TextPosition): Gap => ({
-  offset,
-  zeroWidthBefore: zeroWidthBefore ?? 0,
-});
 
 /**
  * A direct deletion over a concurrent direct format lying inside it: in the
@@ -194,15 +191,15 @@ const rejoinedOverFormat = ({
     !sameParagraph(over.from, over.to)
   )
     return undefined;
-  const from = gapOf(op.from);
-  const to = gapOf(op.to);
+  const from = gapBeforeAll(op.from);
+  const to = gapBeforeAll(op.to);
   if (
-    compareGaps(gapOf(over.from), from) < 0 ||
-    compareGaps(to, gapOf(over.to)) < 0
+    compareGaps(gapBeforeAll(over.from), from) < 0 ||
+    compareGaps(to, gapBeforeAll(over.to)) < 0
   )
     return undefined;
-  const formatFrom = gapOf(over.from);
-  const formatTo = gapOf(over.to);
+  const formatFrom = gapBeforeAll(over.from);
+  const formatTo = gapBeforeAll(over.to);
   let depth = 0;
   // The pieces meet after the note's own mark when the mark the deletion
   // keeps stood before the format: it ends the first piece.

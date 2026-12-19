@@ -121,7 +121,9 @@ of its paragraph by its width. At its own offset the zero-width gaps decide;
 at the same gap the batch sequenced later goes after the one sequenced
 earlier, so typing at one point keeps the sequence order whichever peer
 applies first. A gap whose count one side leaves absent and the other names
-as nonzero cannot be compared and refuses with `unsupportedPair`.
+as nonzero cannot be compared and refuses with `unsupportedPair`; an absent
+count against a named 0 compares as the same gap (`compareGapsWithoutParagraph`
+in `gaps.ts`, which owns every reading of an absent count).
 
 `insertText` puts its text exactly at its gap: after the zero-width leaves
 `zeroWidthBefore` counts and before the rest, in the run holding the leaf
