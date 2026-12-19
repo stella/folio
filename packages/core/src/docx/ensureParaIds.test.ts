@@ -471,6 +471,21 @@ describe("ensureParaIds", () => {
     expect(await getPart(result.docx, "word/comments.xml")).toBe(commentsXml);
   });
 
+  test("observes namespace rebindings on wrappers that receive no edits", async () => {
+    const path = "word/document.xml";
+    const wrapper = '<w:customXml xmlns:w14="urn:other" w14:flag="1">';
+    const body = `${wrapper}<w:p><w:r><w:t xml:space="preserve"> A </w:t></w:r></w:p></w:customXml>`;
+    const result = await ensureParaIds(
+      await buildDocx({ [path]: documentXml(body, ID_NS) }),
+    );
+    expect(result.assigned).toBe(1);
+    const xml = await getPart(result.docx, path);
+    expect(xml).toContain(wrapper);
+    expect(xml).not.toContain(" w14:paraId=");
+    expect(xml).toContain(":paraId=");
+    expect((await ensureParaIds(result.docx)).alreadyComplete).toBe(true);
+  });
+
   test("uses fresh prefixes when conventional extension prefixes bind foreign URIs", async () => {
     const conflictingRoots = [
       ' xmlns:w14="urn:wrong"',
@@ -565,6 +580,7 @@ describe("ensureParaIds", () => {
   test("refuses undeclared extension prefixes with a typed namespace error", async () => {
     for (const body of [
       PARA("Body", ' w14:paraId="12345678"'),
+      '<w:p><w:r missing:flag="1"/></w:p>',
       "<mc:Fallback><w:p/></mc:Fallback>",
     ]) {
       const input = await buildDocx({ "word/document.xml": documentXml(body) });
