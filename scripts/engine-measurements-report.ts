@@ -20,6 +20,7 @@ type Measurement = {
   runner: { cpu: string; cores: number };
   open: {
     blockingMs?: number | null;
+    longestTaskMs?: number | null;
     firstPageMs: number | null;
     laidOutMs: number | null;
     pages: number;
@@ -64,9 +65,8 @@ const numbers = (values: readonly (number | null)[]): number[] =>
   values.filter((value): value is number => value !== null);
 
 const summarize = (measurement: Measurement) => {
-  const paths = (samples: readonly SaveSample[]) => [
-    ...new Set(samples.map((sample) => sample.path)),
-  ];
+  const paths = (samples: readonly SaveSample[]) =>
+    samples.map((sample) => sample.path);
   return {
     typing: {
       keys: measurement.typing.keys,
@@ -79,16 +79,17 @@ const summarize = (measurement: Measurement) => {
       blockingMs: median(
         numbers(measurement.open.map((sample) => sample.blockingMs ?? null)),
       ),
+      longestTaskMs: median(
+        numbers(measurement.open.map((sample) => sample.longestTaskMs ?? null)),
+      ),
       firstPageMs: median(
         numbers(measurement.open.map((sample) => sample.firstPageMs)),
       ),
       laidOutMs: median(
         numbers(measurement.open.map((sample) => sample.laidOutMs)),
       ),
-      pages:
-        measurement.open.at(-1)?.pageElements ??
-        measurement.open.at(-1)?.pages ??
-        null,
+      pages: measurement.open.at(-1)?.pages ?? null,
+      pageElements: measurement.open.at(-1)?.pageElements ?? null,
     },
     save: {
       textMs: median(measurement.save.text.map((sample) => sample.ms)),
@@ -201,22 +202,26 @@ for (const host of hosts) {
     "",
     "### Document opening (median of 3 opens)",
     "",
-    "First page and layout times start when the editor receives the bytes. Blocking sums the portion of each main-thread task above 50 ms through the layout quiet window.",
+    "First page and layout times start when the editor receives the bytes. Blocking sums the portion of each main-thread task above 50 ms through the layout quiet window. The longest task counts only its overlap with this window. Zero means no long task was observed, and n/a means the browser did not report this metric.",
     "",
     table(
       [
         "Document",
         "Pages",
+        "Mounted pages",
         "Canonical first page",
         "Canonical laid out",
         "Canonical blocking",
+        "Longest observed long task",
       ],
       hostRows.map(({ document, engines: { canonical } }) => [
         document.label,
         String(canonical?.open.pages ?? "n/a"),
+        String(canonical?.open.pageElements ?? "n/a"),
         ms(canonical?.open.firstPageMs),
         ms(canonical?.open.laidOutMs),
         ms(canonical?.open.blockingMs),
+        ms(canonical?.open.longestTaskMs),
       ]),
     ),
     "",
@@ -237,7 +242,7 @@ for (const host of hosts) {
           const cell = (
             value: number | null | undefined,
             path: readonly string[] | undefined,
-          ) => `${ms(value)} (${path?.join(", ") ?? "n/a"})`;
+          ) => (path?.length ? `${ms(value)} (${path.join(", ")})` : ms(value));
           return [
             document.label,
             engine,

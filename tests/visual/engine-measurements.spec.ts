@@ -15,9 +15,8 @@ import { type Page, test } from "@playwright/test";
  *
  * Each test writes one JSON file into `FOLIO_MEASURE_OUT` (default
  * `.cache/engine-measurements`); `scripts/engine-measurements-report.ts` turns
- * the files into tables. It asserts no number: the numbers depend on the
- * machine. A test fails only when a step cannot run at all, after it has
- * written what it measured. Run it with
+ * the files into tables. Timings depend on the machine. The runner verifies
+ * completed opens, inserted text, frame counts and nonempty saves. Run it with
  * `bunx playwright test --project=engine-measurements --workers=1`.
  *
  * - `FOLIO_MEASURE_KEYS`: measured keys per document (default 300).
@@ -48,6 +47,8 @@ import {
 
 const WARM_KEYS = 5;
 const MEASURED_KEYS = Number(process.env["FOLIO_MEASURE_KEYS"] ?? 300);
+if (!Number.isSafeInteger(MEASURED_KEYS) || MEASURED_KEYS <= 0)
+  throw new TypeError("FOLIO_MEASURE_KEYS must be a positive integer.");
 const PROFILED_KEYS = 40;
 const PAUSE_MS = 150;
 const OPEN_SAMPLES = 3;
@@ -195,6 +196,7 @@ const waitForQuiet = (page: Page, quietMs: number) =>
 
 type OpenSample = {
   blockingMs: number | null;
+  longestTaskMs: number | null;
   firstPageMs: number | null;
   laidOutMs: number | null;
   loadResolvedMs: number;
@@ -211,10 +213,14 @@ type OpenSample = {
 const openOnce = (page: Page, base64: string) =>
   page.evaluate(
     async ({ data, quietMs, timeoutMs }): Promise<OpenSample> => {
-      const ref = globalThis.__folioPlayground?.getEditorRef();
+      // React replaces the imperative handle when pagination changes.
+      const currentEditor = () => {
+        const ref = globalThis.__folioPlayground?.getEditorRef();
+        if (!ref) throw new TypeError("The playground editor is not ready.");
+        return ref;
+      };
       const recorder = globalThis.__engineMeasure;
-      if (!ref || !recorder)
-        throw new TypeError("The playground editor is not ready.");
+      if (!recorder) throw new TypeError("No recorder.");
       const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
       const firstPageText = () =>
         document.querySelector(".layout-page-content")?.textContent?.trim() ??
@@ -235,10 +241,9 @@ const openOnce = (page: Page, base64: string) =>
         };
         requestAnimationFrame(frame);
       });
-      await ref.loadDocumentBuffer(bytes);
+      await currentEditor().loadDocumentBuffer(bytes);
       const loadResolvedAt = performance.now();
-      // The default engine creates its editor view on first use.
-      ref.ensureEditorView();
+      currentEditor().ensureEditorView();
       const firstPageAt = await firstPage;
       const laidOutAt = await new Promise<number | null>((resolve) => {
         const check = () => {
@@ -255,23 +260,34 @@ const openOnce = (page: Page, base64: string) =>
       });
       // Count only the part of a task beyond 50 ms inside this open.
       const end = performance.now();
-      const blockingMs = recorder.readLongTasks()?.reduce((total, task) => {
-        const blockingStart = Math.max(start, task.startTime + 50);
-        const blockingEnd = Math.min(end, task.startTime + task.duration);
-        return total + Math.max(0, blockingEnd - blockingStart);
-      }, 0);
+      const tasks = recorder.readLongTasks();
+      let blockingMs = 0;
+      let longestTaskMs = 0;
+      for (const task of tasks ?? []) {
+        const taskEnd = Math.min(end, task.startTime + task.duration);
+        const overlap = taskEnd - Math.max(start, task.startTime);
+        longestTaskMs = Math.max(longestTaskMs, overlap);
+        blockingMs += Math.max(
+          0,
+          taskEnd - Math.max(start, task.startTime + 50),
+        );
+      }
       return {
-        blockingMs: blockingMs ?? null,
+        blockingMs: tasks === null ? null : blockingMs,
+        longestTaskMs: tasks === null ? null : longestTaskMs,
         firstPageMs: firstPageAt === null ? null : firstPageAt - start,
         laidOutMs: laidOutAt === null ? null : laidOutAt - start,
         loadResolvedMs: loadResolvedAt - start,
         layouts: recorder.layoutCompletes - completesBefore,
-        pages: ref.getTotalPages(),
+        pages: currentEditor().getTotalPages(),
         pageElements: document.querySelectorAll(".layout-page").length,
       };
     },
     { data: base64, quietMs: QUIET_MS, timeoutMs: STEP_TIMEOUT_MS },
   );
+
+const incompleteOpen = (sample: OpenSample) =>
+  sample.firstPageMs === null || sample.laidOutMs === null || sample.pages <= 0;
 
 /** A fresh page on the playground's own small document, laid out. */
 const freshPage = async (page: Page, url: string) => {
@@ -328,7 +344,20 @@ const readRecorder = (page: Page) =>
   page.evaluate(() => {
     const recorder = globalThis.__engineMeasure;
     if (!recorder) throw new TypeError("No recorder.");
+    const view = globalThis.__folioPlayground
+      ?.getEditorRef()
+      ?.getEditor()
+      ?.getView();
+    if (!view || !view.state.selection.empty)
+      throw new TypeError("No typing caret.");
+    const { $from } = view.state.selection;
     return {
+      paragraphStart: $from.start(),
+      prefix: $from.parent.textBetween(0, $from.parentOffset),
+      suffix: $from.parent.textBetween(
+        $from.parentOffset,
+        $from.parent.content.size,
+      ),
       frames: recorder.frames.length,
       layouts: recorder.layoutCompletes,
       measuredBlocks: recorder.measuredBlocks,
@@ -358,6 +387,15 @@ const measureTyping = async (page: Page) => {
     (from) => globalThis.__engineMeasure?.frames.slice(from) ?? [],
     before.frames,
   );
+  if (
+    frames.length !== MEASURED_KEYS ||
+    after.paragraphStart !== before.paragraphStart ||
+    after.prefix !== before.prefix + "x".repeat(MEASURED_KEYS) ||
+    after.suffix !== before.suffix
+  )
+    throw new TypeError(
+      "Measured key frames and inserted text must match the requested typing burst.",
+    );
   return {
     ...caret,
     keys: frames.length,
@@ -531,29 +569,18 @@ for (const host of HOSTS) {
               openOnce(page, base64),
             );
           });
+        if (result.open.some(incompleteOpen))
+          errors.push("An open did not finish.");
+        for (const [kind, samples] of Object.entries(result.save)) {
+          if (samples.some(({ bytes }) => bytes === null || bytes === 0))
+            errors.push(`${kind}: a save returned no bytes.`);
+        }
         mkdirSync(OUT_DIRECTORY, { recursive: true });
         writeFileSync(
           join(OUT_DIRECTORY, `${name}.json`),
           `${JSON.stringify(result, null, 2)}\n`,
         );
-        const missing = [
-          ...result.open.flatMap((sample) =>
-            sample.firstPageMs === null || sample.laidOutMs === null
-              ? ["an open did not finish"]
-              : [],
-          ),
-          ...[
-            ...result.save.text,
-            ...result.save.structural,
-            ...result.save.textAfterStructural,
-          ].flatMap((sample) =>
-            sample.bytes === null ? ["a save returned null"] : [],
-          ),
-        ];
-        if (errors.length > 0 || missing.length > 0)
-          throw new Error(
-            `${name}: ${[...errors, ...new Set(missing)].join("; ")}`,
-          );
+        if (errors.length > 0) throw new Error(`${name}: ${errors.join("; ")}`);
       });
     }
   }
@@ -601,6 +628,8 @@ if (hostFilter === null || hostFilter.has("react"))
           page,
           Buffer.from(bytes).toString("base64"),
         );
+        if (incompleteOpen(open))
+          throw new TypeError("Term document did not open.");
         let skipped: string | null = null;
         if (terms === "on") {
           if (await highlightTerms(page)) await waitForQuiet(page, QUIET_MS);
