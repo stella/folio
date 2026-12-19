@@ -98,6 +98,28 @@ describe("hyphenation dictionaries", () => {
     expect(hyphenationDictionaryFor(undefined)).toBeUndefined();
   });
 
+  test("explicit Latin scripts preserve each dictionary's word breaks", async () => {
+    for (const id of HYPHENATION_DICTIONARY_IDS) {
+      const locale = DICTIONARY_LOCALES[id];
+      const latin = locale.replace("-", "-Latn-");
+      expect(hyphenationDictionaryFor(latin)).toBe(id);
+      expect(hyphenationDictionaryFor(`${latin}-x-private`)).toBe(id);
+      expect(
+        hyphenationDictionaryFor(locale.replace("-", "-Cyrl-")),
+      ).toBeUndefined();
+      expect(hyphenationDictionaryFor(`${locale}-x-cyrl`)).toBe(id);
+      expect((await preloadHyphenationDictionaries([latin])).isOk()).toBe(true);
+      const breaks = findHyphenationBreaks(WORDS[id], { locale });
+      expect(breaks.length).toBeGreaterThan(0);
+      expect(findHyphenationBreaks(WORDS[id], { locale: latin })).toEqual(
+        breaks,
+      );
+    }
+    for (const locale of ["en-Latn", "en-Latn-AU", "en-x-us"]) {
+      expect(hyphenationDictionaryFor(locale)).toBeUndefined();
+    }
+  });
+
   test("a paragraph without automatic hyphenation never requests a dictionary", () => {
     const lines = measureAtNarrowWidth(paragraphs());
 
