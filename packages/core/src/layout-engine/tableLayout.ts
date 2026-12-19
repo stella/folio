@@ -195,30 +195,40 @@ export function layoutTable({
       : { kind: "row", rowIndex: lastHeaderRow };
   const rowAboveOpening = (repeatsHeaders: boolean): TableRowAbove =>
     repeatsHeaders ? repeatedHeaderRowAbove : { kind: "opensFragment" };
-  // A continuation's opening under `rowAbove`. The table's first row opens
-  // the table itself, as measured.
+  // A continuation starting at `rowIndex` opens, under `rowAbove`, at the
+  // first row it shows: a hidden row paints nothing. The table's first row
+  // opens the table itself, as measured.
   const openingOf = (
     rowIndex: number,
     rowAbove: TableRowAbove,
-  ): TableFragmentOpening | undefined =>
-    rowIndex === 0
+  ): TableFragmentOpening | undefined => {
+    const shownRow = block.rows.findIndex(
+      (row, index) => index >= rowIndex && !row.hidden,
+    );
+    return rowIndex === 0 || shownRow < 0
       ? undefined
       : tableFragmentOpening({
           block,
           measure,
           grid: geometrySource.grid,
-          rowIndex,
+          rowIndex: shownRow,
           rowAbove,
         });
-  // The band's height where `opening` places it.
+  };
+  // The height of the band at `rowIndex` where `opening` places it.
   const openedBandHeight = (
     rowIndex: number,
     opening: TableFragmentOpening | undefined,
   ): number =>
-    (opening?.rows ?? []).reduce(
-      (height, row) => height + row.height - (rows[row.rowIndex]?.height ?? 0),
-      bandHeight(rowIndex),
-    );
+    (opening?.rows ?? [])
+      .filter(
+        (row) => row.rowIndex >= rowIndex && row.rowIndex < bandEnd(rowIndex),
+      )
+      .reduce(
+        (height, row) =>
+          height + row.height - (rows[row.rowIndex]?.height ?? 0),
+        bandHeight(rowIndex),
+      );
   const bandBreakInfo = (opening: TableFragmentOpening | undefined) =>
     opening === undefined
       ? breakInfo
@@ -954,8 +964,7 @@ export function layoutTable({
         break;
       }
       const bandRowCount = bandEnd(j) - j;
-      const rowHeight =
-        j === currentRowIndex ? openedBandHeight(j, openingRow) : bandHeight(j);
+      const rowHeight = openedBandHeight(j, openingRow);
       const currentRowFootnoteIds = bandFootnoteIds(j);
       const fragmentFootnoteCountBeforeRow = fragmentFootnoteIds.length;
       let rowFootnoteHeight = 0;

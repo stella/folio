@@ -832,8 +832,8 @@ export function buildTableRowBreakInfo(
 }
 
 /**
- * Break geometry of the band a continuation opens with, its rows sized and
- * its cells' top edges owned as `opening` places them. The table's other
+ * Break geometry of the band holding the row a continuation opens at, its
+ * rows sized and its cells' top edges owned as `opening` places them. The table's other
  * bands get none: a continuation lays them out as the unbroken table does.
  */
 export function openingBandBreakInfo(
@@ -843,13 +843,14 @@ export function openingBandBreakInfo(
 ): TableRowBreakInfo {
   return breakInfoOf(
     tableGeometrySource(block, measure, opening),
-    (rowIndex) => rowIndex === opening.rowIndex,
+    (fromRow, toRow) => fromRow <= opening.rowIndex && opening.rowIndex < toRow,
   );
 }
 
 function breakInfoOf(
   table: TableGeometrySource,
-  buildsBand: (rowIndex: number) => boolean,
+  /** Whether to build the band `[fromRow, toRow)`. */
+  buildsBand: (fromRow: number, toRow: number) => boolean,
 ): TableRowBreakInfo {
   const { block, measure } = table;
   const rowCount = measure.rows.length;
@@ -869,7 +870,7 @@ function breakInfoOf(
   for (let r = 0; r < rowCount; r++) {
     const bandEnd = Math.min(rowCount, bandEnds[r] ?? r + 1);
     bandEnds[r] = bandEnd;
-    if ((r > 0 && bandEnds[r - 1] === bandEnd) || !buildsBand(r)) {
+    if ((r > 0 && bandEnds[r - 1] === bandEnd) || !buildsBand(r, bandEnd)) {
       // An inner row of a band, whose first row holds its geometry, or a
       // band this build leaves out.
       breakOffsets.push([]);

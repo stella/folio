@@ -63,15 +63,15 @@ import {
   tableCellPaintsTopEdge,
   type TableCellPlacements,
   type TableCellSideSegment,
-  tableRowAbove,
 } from "../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragmentBorderGeometry";
 import {
+  nestedTableMeasure,
+  nestedTableRowAbove,
   tableFragmentMeasure,
   tableFragmentRowClips,
   type TablePlacedMeasure,
   tablePlacedRowAbove,
-  unbrokenTableMeasure,
 } from "../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../layout-engine/measure/tableGapFill";
 import {
@@ -677,7 +677,7 @@ export function renderNestedTable(
   // Render all rows
   const keepCellUnwrapped = (cell: TableCell) =>
     tableCellKeepsNoWrap(block, cell);
-  const placed = unbrokenTableMeasure(measure);
+  const placed = nestedTableMeasure(measure);
   const cellGrid = buildTableCellGrid(block.rows, measure.columnWidths.length);
   const cellPlacements = buildTableCellPlacements({
     grid: cellGrid,
@@ -716,10 +716,9 @@ export function renderNestedTable(
       context,
       doc,
       rowYPositions,
-      rowAbove: tableRowAbove({
+      rowAbove: nestedTableRowAbove({
+        measure: placed,
         rowIndex,
-        fromRow: 0,
-        repeatedHeaderRow: undefined,
         firstShown: !paintedRow,
         rowTop: y,
         visibleBand,
@@ -1725,7 +1724,6 @@ export function renderTableFragment(
   // and offset only the content row stack by topClip.
   const headerRowCount = fragment.headerRowCount ?? 0;
   let y = 0;
-  let repeatedHeaderRow: number | undefined;
   if (headerRowCount > 0 && fragment.continuesFromPrev) {
     for (let hdrIdx = 0; hdrIdx < headerRowCount; hdrIdx++) {
       const hdrRow = block.rows[hdrIdx];
@@ -1748,14 +1746,7 @@ export function renderTableFragment(
         context,
         doc,
         rowYPositions,
-        rowAbove: tableRowAbove({
-          rowIndex: hdrIdx,
-          fromRow: 0,
-          repeatedHeaderRow: undefined,
-          firstShown: repeatedHeaderRow === undefined,
-          rowTop: y,
-          visibleBand: undefined,
-        }),
+        rowAbove: tablePlacedRowAbove(measure, hdrIdx),
         reservedAbove: tablePlacedRowAbove(measure, hdrIdx),
         bidi: block.bidi === true,
         centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
@@ -1774,18 +1765,11 @@ export function renderTableFragment(
       });
       rowEl.dataset["repeatedHeader"] = "true";
       tableEl.append(rowEl);
-      repeatedHeaderRow = hdrIdx;
       y += hdrRowMeasure.height;
     }
   }
 
   const topClip = fragment.topClip ?? 0;
-  const bodyTop = y;
-  const clipsBody =
-    (fragment.topClip !== undefined || fragment.bottomClip !== undefined) &&
-    !hasFloatingCellContent;
-  // What of the body rows the page shows, in the coordinates `y` takes below.
-  let bodyBand: VisibleBand | undefined;
   let contentParent: HTMLElement = tableEl;
   if (headerRowCount > 0 && fragment.continuesFromPrev && topClip > 0) {
     const contentClipEl = doc.createElement("div");
@@ -1798,19 +1782,12 @@ export function renderTableFragment(
     tableEl.append(contentClipEl);
     contentParent = contentClipEl;
     y = -topClip;
-    bodyBand = clipsBody
-      ? { top: 0, bottom: fragment.height - bodyTop }
-      : undefined;
   } else {
     y -= topClip;
-    bodyBand = clipsBody
-      ? { top: bodyTop, bottom: fragment.height }
-      : undefined;
   }
 
   // Render content rows from fragment.fromRow to fragment.toRow
   const rowClips = tableFragmentRowClips(fragment, measure);
-  let shownBodyRow = false;
   for (let rowIndex = fragment.fromRow; rowIndex < fragment.toRow; rowIndex++) {
     const row = block.rows[rowIndex];
     const rowMeasure = measure.rows[rowIndex];
@@ -1823,21 +1800,9 @@ export function renderTableFragment(
       continue;
     }
 
-    const rowAbove = tableRowAbove({
-      rowIndex,
-      fromRow: fragment.fromRow,
-      repeatedHeaderRow,
-      firstShown: !shownBodyRow,
-      rowTop: y,
-      visibleBand: bodyBand,
-    });
-    shownBodyRow ||= !isOutsideBand(
-      bodyBand,
-      y,
-      y +
-        tableRowPaintBottom(row, rowIndex, rowYPositions) -
-        (rowYPositions[rowIndex] ?? 0),
-    );
+    // A page-placed table paints the rows above that its placement
+    // reserves for.
+    const rowAbove = tablePlacedRowAbove(measure, rowIndex);
     const rowClip = rowClips?.[rowIndex - fragment.fromRow];
     const contentClip = rowClip
       ? { top: rowClip.top, bottom: rowClip.bottom }
