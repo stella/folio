@@ -232,6 +232,131 @@ const insertionOracle = (table: Table, column: number, firstId: number) => {
 };
 
 describe("independent table forward oracles", () => {
+  test(
+    "absolute columns keep positive twips and conserve the available width",
+    () => {
+      const twips = fc.integer({ min: 1, max: 6000 });
+      assertProperty(
+        fc.property(
+          fc.array(twips, { minLength: 1, maxLength: 8 }),
+          twips,
+          fc.integer({ min: 1, max: 3 }),
+          fc.nat(),
+          (columnWidths, width, count, seed) => {
+            const total = columnWidths.reduce((sum, w) => sum + w, 0);
+            const target = Math.max(total, columnWidths.length + count);
+            const table: Table = {
+              type: "table",
+              columnWidths,
+              formatting: { width: { type: "dxa", value: target } },
+              rows: [
+                {
+                  type: "tableRow",
+                  cells: columnWidths.map((_, i) => cell(10 + i)),
+                },
+              ],
+            };
+            const result = applied(documentOf(table), {
+              ...address(targetOf(table)),
+              type: DOCUMENT_OP_TYPES.INSERT_COLUMN,
+              column: seed % (columnWidths.length + 1),
+              width,
+              count,
+              newBlockIds: Array.from({ length: count }, (_, i) => id(100 + i)),
+            });
+            const fitted = tableOf(result.document).columnWidths ?? [];
+            expect(fitted).toHaveLength(columnWidths.length + count);
+            expect(fitted.every((w) => Number.isSafeInteger(w) && w > 0)).toBe(
+              true,
+            );
+            expect(fitted.reduce((sum, w) => sum + w, 0)).toBe(target);
+          },
+        ),
+        {
+          numRuns: NUM_RUNS,
+          id: "absolute columns keep positive twips and conserve the available width",
+        },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test("inserted columns share the absolute grid across spans and omitted cells", () => {
+    const borders = { top: { style: "single", size: 8 } } as const;
+    const table: Table = {
+      type: "table",
+      formatting: { width: { type: "dxa", value: 3001 } },
+      columnWidths: [1000, 1000, 1001],
+      rows: [
+        {
+          type: "tableRow",
+          cells: [
+            {
+              ...cell(10),
+              formatting: { width: { type: "dxa", value: 1000 } },
+            },
+            {
+              ...cell(11),
+              formatting: { borders, width: { type: "dxa", value: 1000 } },
+            },
+            {
+              ...cell(12),
+              formatting: { width: { type: "pct", value: 1500 } },
+            },
+          ],
+        },
+        {
+          type: "tableRow",
+          cells: [
+            {
+              ...cell(20),
+              formatting: { gridSpan: 2, width: { type: "dxa", value: 2000 } },
+            },
+            cell(21),
+          ],
+        },
+        {
+          type: "tableRow",
+          formatting: {
+            gridBefore: 1,
+            widthBefore: { type: "dxa", value: 1000 },
+          },
+          cells: [
+            {
+              ...cell(30),
+              formatting: { width: { type: "dxa", value: 1000 } },
+            },
+            cell(31),
+          ],
+        },
+      ],
+    };
+    const result = applied(documentOf(table), {
+      ...address(targetOf(table)),
+      type: DOCUMENT_OP_TYPES.INSERT_COLUMN,
+      column: 1,
+      width: 1000,
+      newBlockIds: [id(100), id(101)],
+    });
+    const updated = tableOf(result.document);
+    expect(updated.columnWidths).toEqual([750, 750, 750, 751]);
+    const [top, spanning, omitted] = updated.rows;
+    expect(top?.cells.at(0)?.formatting?.width?.value).toBe(750);
+    expect(top?.cells.at(1)?.formatting).toEqual({ borders });
+    expect(top?.cells.at(2)?.formatting?.width?.value).toBe(750);
+    expect(top?.cells.at(3)?.formatting?.width).toEqual({
+      type: "pct",
+      value: 1500,
+    });
+    expect(spanning?.cells.at(0)?.formatting).toMatchObject({
+      gridSpan: 3,
+      width: { type: "dxa", value: 2250 },
+    });
+    expect(omitted?.formatting?.widthBefore?.value).toBe(750);
+    expect(omitted?.cells.at(0)?.formatting?.borders).toBeUndefined();
+    expect(omitted?.cells.at(1)?.formatting?.width?.value).toBe(750);
+  });
+
   test.each(["accept", "reject"] as const)(
     "a geometry group ignores a revision on another table (%s)",
     (decision) => {
