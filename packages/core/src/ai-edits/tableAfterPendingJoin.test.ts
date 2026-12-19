@@ -35,11 +35,12 @@ const source = async (): Promise<ArrayBuffer> => {
 const apply = (
   reviewer: FolioDocxReviewer,
   operations: FolioDocumentOperation[],
+  mode: "direct" | "tracked-changes" = "tracked-changes",
 ) =>
   reviewer.applyDocumentOperations(
     {
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-      mode: "tracked-changes",
+      mode,
       operations,
     },
     { undefinedReferences: "refuse" },
@@ -146,3 +147,53 @@ test("an atomic tracked merge keeps its separator out of the inserted table", as
     "Clause two",
   ]);
 });
+
+for (const mode of ["direct", "tracked-changes"] as const) {
+  test(`an empty paragraph between tables stays empty after a pending join (${mode})`, async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(await source(), {
+      author: "Reviewer",
+      session: "canonical",
+    });
+    expect(
+      apply(reviewer, [
+        { id: "prior", type: "deleteBlock", blockId: "0000000B" },
+      ]).skipped,
+    ).toEqual([]);
+    const edits: FolioDocumentOperation[] = [
+      {
+        id: "right",
+        type: "insertTable",
+        blockId: "0000000C",
+        rows: [["Term", "Value"]],
+      },
+      {
+        id: "left",
+        type: "insertTable",
+        blockId: "0000000A",
+        rows: [["Left", "Table"]],
+      },
+      { id: "delete", type: "deleteBlock", blockId: "0000000C" },
+      {
+        id: "merge",
+        type: "mergeBlockWithNext",
+        blockId: "0000000B",
+        separator: " ",
+      },
+    ];
+    for (const edit of edits) {
+      expect(apply(reviewer, [edit], mode).applied.map(({ id }) => id)).toEqual(
+        [edit.id],
+      );
+    }
+    reviewer.acceptAll();
+    expect(reviewer.getContent().map(({ text }) => text)).toEqual([
+      "Terms",
+      "Left",
+      "Table",
+      "",
+      "Term",
+      "Value",
+      "Clause two",
+    ]);
+  });
+}
