@@ -69,6 +69,7 @@ import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragme
 import {
   nestedTableMeasure,
   nestedTableRowAbove,
+  pageTableRowAbove,
   tableFragmentMeasure,
   tableFragmentRowClips,
   type TablePlacedMeasure,
@@ -1770,6 +1771,12 @@ export function renderTableFragment(
   }
 
   const topClip = fragment.topClip ?? 0;
+  const bodyTop = y;
+  const clipsBody =
+    (fragment.topClip !== undefined || fragment.bottomClip !== undefined) &&
+    !hasFloatingCellContent;
+  // What of the body rows the page shows, in the coordinates `y` takes below.
+  let bodyBand: VisibleBand | undefined;
   let contentParent: HTMLElement = tableEl;
   if (headerRowCount > 0 && fragment.continuesFromPrev && topClip > 0) {
     const contentClipEl = doc.createElement("div");
@@ -1782,12 +1789,19 @@ export function renderTableFragment(
     tableEl.append(contentClipEl);
     contentParent = contentClipEl;
     y = -topClip;
+    bodyBand = clipsBody
+      ? { top: 0, bottom: fragment.height - bodyTop }
+      : undefined;
   } else {
     y -= topClip;
+    bodyBand = clipsBody
+      ? { top: bodyTop, bottom: fragment.height }
+      : undefined;
   }
 
   // Render content rows from fragment.fromRow to fragment.toRow
   const rowClips = tableFragmentRowClips(fragment, placed);
+  let shownBodyRow = false;
   for (let rowIndex = fragment.fromRow; rowIndex < fragment.toRow; rowIndex++) {
     const row = block.rows[rowIndex];
     const rowMeasure = placed.rows[rowIndex];
@@ -1800,9 +1814,24 @@ export function renderTableFragment(
       continue;
     }
 
-    // A page-placed table paints the rows above that its placement
-    // reserves for.
-    const rowAbove = tablePlacedRowAbove(placed, rowIndex);
+    const rowAbove = pageTableRowAbove({
+      block,
+      measure: placed,
+      rowIndex,
+      fromRow: fragment.fromRow,
+      topClip,
+      headerRowCount: fragment.continuesFromPrev ? headerRowCount : 0,
+      firstShown: !shownBodyRow,
+      rowTop: y,
+      visibleBand: bodyBand,
+    });
+    shownBodyRow ||= !isOutsideBand(
+      bodyBand,
+      y,
+      y +
+        tableRowPaintBottom(row, rowIndex, rowYPositions) -
+        (rowYPositions[rowIndex] ?? 0),
+    );
     const rowClip = rowClips?.[rowIndex - fragment.fromRow];
     const contentClip = rowClip
       ? { top: rowClip.top, bottom: rowClip.bottom }

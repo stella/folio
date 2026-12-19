@@ -70,6 +70,7 @@ import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFra
 import {
   nestedTableMeasure,
   nestedTableRowAbove,
+  pageTableRowAbove,
   tableFragmentMeasure,
   type TableFragmentRowClip,
   tableFragmentRowClips,
@@ -929,6 +930,10 @@ type PaintTableBodyOptions = {
   readonly fromRow: number;
   readonly toRow: number;
   readonly headerRowCount: number;
+  /** Header rows the page repeats above the body this call paints. */
+  readonly headerRowsAbove: number;
+  /** What the body's slice cuts away above it (`TableFragment.topClip`). */
+  readonly topClip: number;
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   /** What of this table the page shows, in page coordinates. */
@@ -959,6 +964,8 @@ const paintTableBody = ({
   fromRow,
   toRow,
   headerRowCount,
+  headerRowsAbove,
+  topClip,
   context,
   paintTextBox,
   visibleBand,
@@ -999,7 +1006,17 @@ const paintTableBody = ({
     const rowAbove = (() => {
       switch (measure.placement) {
         case "page":
-          return tablePlacedRowAbove(measure, rowIndex);
+          return pageTableRowAbove({
+            block,
+            measure,
+            rowIndex,
+            fromRow,
+            topClip,
+            headerRowCount: headerRowsAbove,
+            firstShown: !shownRow,
+            rowTop: rowYPx,
+            visibleBand,
+          });
         case "nested":
           return nestedTableRowAbove({
             measure,
@@ -1319,6 +1336,8 @@ export const paintTableBlock = ({
     fromRow: 0,
     toRow: block.rows.length,
     headerRowCount: 0,
+    headerRowsAbove: 0,
+    topClip: 0,
     context,
     paintTextBox,
     visibleBand,
@@ -1385,6 +1404,8 @@ export const paintTableFragment = ({
       fromRow: 0,
       toRow: 0,
       headerRowCount,
+      headerRowsAbove: 0,
+      topClip: 0,
       context,
       paintTextBox,
       visibleBand: undefined,
@@ -1408,6 +1429,8 @@ export const paintTableFragment = ({
       fromRow: fragment.fromRow,
       toRow: fragment.toRow,
       headerRowCount: 0,
+      headerRowsAbove: headerRowCount,
+      topClip: topClipPx,
       context,
       paintTextBox,
       visibleBand,
