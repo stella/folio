@@ -3,8 +3,8 @@ import { panic } from "better-result";
 import { paintsCssBorder } from "../../utils/borderCss";
 import type { CellBorderSpec, TableBlock, TableCell, TableRow } from "../types";
 import { resolveTableCellPadding } from "../types";
-import { tableCellBorderWidth, tableCellEdgeInset } from "./tableBorderBands";
-import { startsInBand, type VisibleBand } from "./tableVisibleBand";
+import type { TableRowAbove } from "./measureTypes";
+import { tableCellEdgeInset } from "./tableBorderBands";
 
 export type TableCellGrid = {
   occupiedColumnsByRow: ReadonlyMap<number, ReadonlySet<number>>;
@@ -316,55 +316,6 @@ export const tableCellPaintsTopEdge = ({
   );
 };
 
-/**
- * What a fragment paints directly above a row on its page: nothing, when the
- * row opens the fragment, or the row whose cells share its top edge.
- */
-export type TableRowAbove =
-  | { readonly kind: "opensFragment" }
-  | { readonly kind: "row"; readonly rowIndex: number };
-
-type TableRowAboveOptions = {
-  readonly rowIndex: number;
-  /** The first body row of the fragment. */
-  readonly fromRow: number;
-  /** The last header row a continuation shows above its body. */
-  readonly repeatedHeaderRow: number | undefined;
-  /** No earlier body row of the fragment shows on the page. */
-  readonly firstShown: boolean;
-  /** The row's top, in the coordinates of `visibleBand`. */
-  readonly rowTop: number;
-  /** What of the fragment the page shows; `undefined` for all of it. */
-  readonly visibleBand: VisibleBand | undefined;
-};
-
-/**
- * The row above `rowIndex` on its page. A fragment opens at its first body
- * row, or at the first row it shows whole below rows its band cuts away; a
- * continuation's repeated header rows sit directly above that row and own
- * the shared edge.
- */
-export const tableRowAbove = ({
-  rowIndex,
-  fromRow,
-  repeatedHeaderRow,
-  firstShown,
-  rowTop,
-  visibleBand,
-}: TableRowAboveOptions): TableRowAbove => {
-  const opens =
-    rowIndex === fromRow ||
-    (visibleBand !== undefined &&
-      firstShown &&
-      startsInBand(visibleBand, rowTop));
-  if (!opens) {
-    return { kind: "row", rowIndex: rowIndex - 1 };
-  }
-  return repeatedHeaderRow === undefined
-    ? { kind: "opensFragment" }
-    : { kind: "row", rowIndex: repeatedHeaderRow };
-};
-
 /** The {@link tableCellPaintsTopEdge} neighbour of a cell in `column`. */
 export const tableCellNeighbourAbove = (
   grid: TableCellGrid,
@@ -505,30 +456,47 @@ export type TableCellBorderInsets = {
 type TableCellBorderInsetsOptions = {
   readonly grid: TableCellGrid;
   readonly cell: TableCell | undefined;
-  readonly rowIndex: number;
+  /**
+   * The row above as the cell's page shows it: a fragment's reader passes
+   * its own, measurement the unbroken table's (`tableRowAboveInFlow`).
+   */
+  readonly rowAbove: TableRowAbove;
   readonly bordersSeparated: boolean;
 };
 
 export const getTableCellBorderInsets = ({
   grid,
   cell,
-  rowIndex,
+  rowAbove,
   bordersSeparated,
 }: TableCellBorderInsetsOptions): TableCellBorderInsets => {
   const sourceColumn = cell ? getSourceCellColumn(grid, cell) : undefined;
+  // A cell the grid does not hold is a copy of the table's own (one spacing
+  // resolution made, say): its neighbour above would be lost, and with it
+  // who owns the shared edge.
+  if (cell && sourceColumn === undefined) {
+    return panic("table cell border insets: the cell is not in the grid");
+  }
   const paintsTop = tableCellPaintsTopEdge({
     bordersSeparated,
-    opensFragment: rowIndex === 0,
-    aboveCell:
-      sourceColumn === undefined
-        ? undefined
-        : getSourceCellAt(grid, rowIndex - 1, sourceColumn),
+    ...(sourceColumn === undefined
+      ? {
+          opensFragment: rowAbove.kind === "opensFragment",
+          aboveCell: undefined,
+        }
+      : tableCellNeighbourAbove(grid, rowAbove, sourceColumn)),
   });
   return {
-    top: paintsTop ? tableCellBorderWidth(effectiveCellTopBorder(cell)) : 0,
-    bottom: tableCellBorderWidth(effectiveCellBottomBorder(cell)),
+    top: paintsTop ? tableCellEdgeInset(effectiveCellTopBorder(cell)) : 0,
+    bottom: tableCellEdgeInset(effectiveCellBottomBorder(cell)),
   };
 };
+
+/** The row above `rowIndex` in the table laid out on one page. */
+export const tableRowAboveInFlow = (rowIndex: number): TableRowAbove =>
+  rowIndex === 0
+    ? { kind: "opensFragment" }
+    : { kind: "row", rowIndex: rowIndex - 1 };
 
 /**
  * The band each edge a cell shows paints inside its box, whichever element
@@ -546,8 +514,8 @@ export type TableCellEdgeBands = {
 
 type TableCellEdgeBandsOptions = {
   readonly cell: TableCell;
-  /** The cell shows its own top edge: no row above on its fragment owns it. */
-  readonly drawTop: boolean;
+  /** The top and bottom bands, as the cell's page reserves them. */
+  readonly insets: TableCellBorderInsets;
   /** No neighbour on the left owns the shared edge, so the cell shows its own. */
   readonly drawLeft: boolean;
   readonly sideSegments: readonly TableCellSideSegment[] | undefined;
@@ -555,7 +523,7 @@ type TableCellEdgeBandsOptions = {
 
 export const getTableCellEdgeBands = ({
   cell,
-  drawTop,
+  insets,
   drawLeft,
   sideSegments,
 }: TableCellEdgeBandsOptions): TableCellEdgeBands => {
@@ -570,65 +538,11 @@ export const getTableCellEdgeBands = ({
         right: tableCellEdgeInset(cell.borders?.right),
       };
   return {
-    top: drawTop ? tableCellEdgeInset(effectiveCellTopBorder(cell)) : 0,
-    bottom: tableCellEdgeInset(effectiveCellBottomBorder(cell)),
+    top: insets.top,
+    bottom: insets.bottom,
     left: sides.left,
     right: sides.right,
   };
-};
-
-/**
- * Height reduction when an exact-height row (`w:trHeight w:hRule="exact"`)
- * opens a continued table fragment on a new page. Without its own top border
- * or `w:insideH`, the band reserved for the previous row's bottom border is
- * dropped (callers clamp the resulting row height to `>= 0`).
- */
-export const continuedExactRowBorderDrop = (
-  block: TableBlock,
-  rowIndex: number,
-  grid?: TableCellGrid,
-): number => {
-  if (rowIndex <= 0 || (block.cellSpacing ?? 0) > 0) {
-    return 0;
-  }
-  const row = block.rows[rowIndex];
-  if (!row || row.hidden || row.heightRule !== "exact") {
-    return 0;
-  }
-  if (
-    row.cells.some((cell) => {
-      const top = effectiveCellTopBorder(cell);
-      return top !== undefined && paintsCssBorder(top.style);
-    })
-  ) {
-    return 0;
-  }
-  let prevRowIndex = rowIndex - 1;
-  while (prevRowIndex >= 0 && block.rows[prevRowIndex]?.hidden) {
-    prevRowIndex -= 1;
-  }
-  if (prevRowIndex < 0) {
-    return 0;
-  }
-  const resolvedGrid =
-    grid ?? buildTableCellGrid(block.rows, getTableGridColumnCount(block));
-  const prevRowCells = resolvedGrid.sourceCellsByRow.get(prevRowIndex);
-  if (!prevRowCells) {
-    return 0;
-  }
-  let maxBottomWidth = 0;
-  const seen = new Set<TableCell>();
-  for (const cell of prevRowCells.values()) {
-    if (seen.has(cell)) {
-      continue;
-    }
-    seen.add(cell);
-    const bottom = effectiveCellBottomBorder(cell);
-    if (bottom !== undefined && paintsCssBorder(bottom.style)) {
-      maxBottomWidth = Math.max(maxBottomWidth, tableCellBorderWidth(bottom));
-    }
-  }
-  return maxBottomWidth;
 };
 
 type CollapsedInteriorLeftInsetOptions = {
@@ -655,7 +569,7 @@ export const collapsedInteriorLeftBorderInset = ({
     return 0;
   }
   return ownLeftBorder !== undefined && paintsCssBorder(ownLeftBorder.style)
-    ? tableCellBorderWidth(ownLeftBorder)
+    ? tableCellEdgeInset(ownLeftBorder)
     : 0;
 };
 

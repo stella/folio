@@ -30,6 +30,10 @@ import {
   getTableCellFloatingImages,
 } from "../../layout-engine/measure/tableCellFloating";
 import {
+  createTableCellFlowState,
+  placeTableCellBlock,
+} from "../../layout-engine/measure/tableCellFlow";
+import {
   buildTableCellGrid,
   buildTableCellPlacements,
   getTableCellBorderInsets,
@@ -38,7 +42,9 @@ import {
   type TableCellPlacements,
 } from "../../layout-engine/measure/tableCellGrid";
 import {
+  tableFragmentMeasure,
   tableFragmentRowClips,
+  tablePlacedRowAbove,
   tableRowsHeight,
 } from "../../layout-engine/measure/tableFragmentRows";
 import { resolveTableCellPadding } from "../../layout-engine/types";
@@ -52,8 +58,6 @@ import type {
   ParagraphMeasure,
   TableBlock,
   TableCell,
-  TableFragment,
-  TableMeasure,
   TabRun,
   TextRun,
 } from "../../layout-engine/types";
@@ -121,19 +125,6 @@ function runToFontStyle(run: TextRun | TabRun): FontStyle {
 
 function getCellContentOffsetX(cell: TableCell): number {
   return resolveTableCellPadding(cell).left;
-}
-
-function getMeasuredBlockHeight(measure: Measure | undefined): number {
-  if (!measure) {
-    return 0;
-  }
-  if ("totalHeight" in measure) {
-    return measure.totalHeight;
-  }
-  if ("height" in measure) {
-    return measure.height;
-  }
-  return 0;
 }
 
 /** Clamp a projected PM position to the run's own end position. */
@@ -528,9 +519,9 @@ export function selectionToRects(
           continue;
         }
 
-        const tableBlock = block as TableBlock;
-        const tableMeasure = measure as TableMeasure;
-        const tableFragment = fragment as TableFragment;
+        const tableBlock = block;
+        const tableFragment = fragment;
+        const tableMeasure = tableFragmentMeasure(tableFragment, measure);
         let cellGrid = tableCellGrids.get(tableBlock);
         if (!cellGrid) {
           const grid = buildTableCellGrid(
@@ -618,7 +609,7 @@ export function selectionToRects(
                 insets: getTableCellBorderInsets({
                   grid: cellGrid.grid,
                   cell,
-                  rowIndex,
+                  rowAbove: tablePlacedRowAbove(tableMeasure, rowIndex),
                   bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
                 }),
               }).contentTop;
@@ -633,24 +624,33 @@ export function selectionToRects(
               continue;
             }
 
-            // Check each paragraph in the cell
-            let blockY = 0;
+            // Stack the cell's blocks as every other reader does, so spacing
+            // the cell flow collapses moves no selection line.
+            const flowState = createTableCellFlowState();
             for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
               const cellBlock = cell.blocks[blockIdx];
               const cellBlockMeasure = cellMeasure.blocks[blockIdx];
-
-              if (!cellBlock || cellBlock.kind !== "paragraph") {
-                blockY += getMeasuredBlockHeight(cellBlockMeasure);
+              if (!cellBlock || !cellBlockMeasure) {
                 continue;
               }
-              if (!cellBlockMeasure || cellBlockMeasure.kind !== "paragraph") {
-                blockY += getMeasuredBlockHeight(cellBlockMeasure);
+              if (
+                cellBlock.kind !== "paragraph" ||
+                cellBlockMeasure.kind !== "paragraph"
+              ) {
+                placeTableCellBlock(flowState, cellBlock, cellBlockMeasure);
                 continue;
               }
 
-              const paragraphBlock = cellBlock as ParagraphBlock;
-              let paragraphMeasure = cellBlockMeasure as ParagraphMeasure;
+              const paragraphBlock = cellBlock;
+              let paragraphMeasure = cellBlockMeasure;
               if (floatingZones.length > 0) {
+                // Wrap around the floats where the block lands, then place
+                // it with the measure it wraps to.
+                const preview = placeTableCellBlock(
+                  { ...flowState },
+                  paragraphBlock,
+                  paragraphMeasure,
+                );
                 paragraphMeasure = measureParagraph(
                   paragraphBlock,
                   contentWidth,
@@ -660,10 +660,15 @@ export function selectionToRects(
                       paragraphMeasure,
                     ),
                     floatingZones,
-                    paragraphYOffset: blockY,
+                    paragraphYOffset: preview.contentTop,
                   },
                 );
               }
+              const blockY = placeTableCellBlock(
+                flowState,
+                paragraphBlock,
+                paragraphMeasure,
+              ).contentTop;
               const { indentLeft, indentRight } =
                 resolvePhysicalParagraphInlineLayout(paragraphBlock);
               const availableWidth = Math.max(
@@ -762,8 +767,6 @@ export function selectionToRects(
                   pageIndex,
                 });
               }
-
-              blockY += paragraphMeasure.totalHeight;
             }
           }
 

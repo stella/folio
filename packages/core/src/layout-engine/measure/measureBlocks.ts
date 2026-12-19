@@ -86,6 +86,7 @@ import {
   getTableCellSpacingInsetsX,
   getTableCellSpacingInsetsY,
   getTableGridColumnCount,
+  tableRowAboveInFlow,
 } from "./tableCellGrid";
 import { resolveTableInlineAvailableWidth } from "./tableInlinePlacement";
 import { recordTableMeasure, takenTableMeasure } from "./tableMeasureMemo";
@@ -94,6 +95,7 @@ import {
   type MeasureCellContentWidthOptions,
   tableCellKeepsNoWrap,
 } from "./tableNoWrapWidths";
+import { tableRowBaseHeight } from "./tableRowHeight";
 import { readTextBoxAnchorBlockId } from "./textBoxAnchor";
 import {
   markTextBoxClearancePageStart,
@@ -510,18 +512,9 @@ export function measureTableBlock(
       continue;
     }
     const sourceRowCells = spacingRows[rowIdx]?.cells;
-    // Take the max over per-cell totals (content + padding + vertical borders),
-    // not the sum of an independent content-max and border-max: those two maxes
-    // can come from different cells, which over-allocates the row when the
-    // tallest-content cell is not also the tallest-border cell. `cell.height`
-    // stays content + padding (the painter lays cell content out within it); the
-    // border only contributes to the row total here.
-    let maxCellHeightWithBorders = 0;
-    let maxCellInsets = 0;
     for (let cellIdx = 0; cellIdx < row.cells.length; cellIdx++) {
       const cell = row.cells[cellIdx]!; // SAFETY: cellIdx < row.cells.length
       const sourceCell = sourceRowCells?.[cellIdx];
-      cell.height = 0;
       const flowState = createTableCellFlowState();
       for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
         const sourceBlock = sourceCell?.blocks[blockIdx];
@@ -531,33 +524,10 @@ export function measureTableBlock(
         }
         placeTableCellBlock(flowState, sourceBlock, blockMeasure);
       }
-      cell.height = finishTableCellFlow(flowState);
       const { top: padTop, bottom: padBottom } =
         resolveTableCellPadding(sourceCell);
-      cell.height += padTop + padBottom;
-      if (cellSpan(sourceCell?.rowSpan) > 1) {
-        continue;
-      }
-      const insets = getTableCellBorderInsets({
-        grid: cellGrid,
-        cell: sourceCell,
-        rowIndex: rowIdx,
-        bordersSeparated,
-      });
-      const borderHeight = insets.top + insets.bottom;
-      maxCellHeightWithBorders = Math.max(
-        maxCellHeightWithBorders,
-        cell.height + borderHeight,
-      );
-      maxCellInsets = Math.max(
-        maxCellInsets,
-        padTop + padBottom + borderHeight,
-      );
+      cell.height = finishTableCellFlow(flowState) + padTop + padBottom;
     }
-
-    // Apply heightRule from the source row
-    const explicitHeight = sourceRow?.height;
-    const fixedHeight = exactHeight(sourceRow);
 
     // Cell spacing sits outside the cell boxes, so it adds to the row's pitch.
     // An exact height is the one exception: it already spends one spacing
@@ -569,24 +539,32 @@ export function measureTableBlock(
       rowCount,
     );
     const spacingHeight = spacing.top + spacing.bottom;
+    const fixedHeight = exactHeight(sourceRow);
     if (fixedHeight !== undefined) {
       const exactBoxHeight = bordersSeparated
         ? Math.max(0, fixedHeight - (cellSpacing ?? 0))
         : fixedHeight;
       row.height =
         exactBoxHeight + (exactRowBottomMargins[rowIdx] ?? 0) + spacingHeight;
-    } else if (explicitHeight) {
-      // Compatibility layouts treat both 'atLeast' and auto-with-val as a
-      // content floor; cell padding and horizontal borders remain outside it.
-      const minimumHeight = explicitHeight + maxCellInsets;
-      row.height =
-        Math.max(maxCellHeightWithBorders, minimumHeight) + spacingHeight;
-      if (explicitHeight > 0 && minimumHeight > maxCellHeightWithBorders) {
-        row.heightSource = "minimum";
-      }
-    } else {
-      // No explicit height — use content height directly.
-      row.height = maxCellHeightWithBorders + spacingHeight;
+      continue;
+    }
+    // The grid knows the table's own cells, not the copies spacing resolution
+    // makes, so bands are looked up by the table's cells.
+    const base = tableRowBaseHeight({
+      row: sourceRow,
+      cells: row.cells,
+      sourceCells: sourceRow?.cells ?? [],
+      insets: (cell) =>
+        getTableCellBorderInsets({
+          grid: cellGrid,
+          cell,
+          rowAbove: tableRowAboveInFlow(rowIdx),
+          bordersSeparated,
+        }),
+    });
+    row.height = base.height + spacingHeight;
+    if (base.source === "minimum") {
+      row.heightSource = "minimum";
     }
   }
 
@@ -640,7 +618,7 @@ export function measureTableBlock(
       const insets = getTableCellBorderInsets({
         grid: cellGrid,
         cell: sourceCell,
-        rowIndex: rowIdx,
+        rowAbove: tableRowAboveInFlow(rowIdx),
         bordersSeparated,
       });
       const requiredHeight =

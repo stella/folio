@@ -1145,6 +1145,7 @@ export type TableFragment = FragmentBase & {
     continuesFromPrev?: boolean;
     continuesOnNext?: boolean;
     headerRowCount?: number;
+    opening?: TableFragmentOpening;
     topClip?: number;
     bottomClip?: number;
     cellLineBand?: {

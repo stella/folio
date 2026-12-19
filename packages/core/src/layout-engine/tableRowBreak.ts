@@ -24,6 +24,7 @@ import { minOf } from "../utils/extremes";
 import { collectFieldRuns } from "./fieldRuns";
 import { measuredLineAdvance, measuredLineBaseline } from "./lineFlow";
 import { measuredFieldValues, measureParagraph } from "./measure";
+import type { TableFragmentOpening } from "./measure/measureTypes";
 import { tableCellContentBox } from "./measure/tableCellContentBox";
 import {
   buildTableCellFloatingZones,
@@ -40,7 +41,12 @@ import {
   getTableCellSpacingInsetsY,
   type TableCellGrid,
 } from "./measure/tableCellGrid";
-import { tableRowsHeight } from "./measure/tableFragmentRows";
+import {
+  openedTableMeasure,
+  type TablePlacedMeasure,
+  tablePlacedRowAbove,
+  tableRowsHeight,
+} from "./measure/tableFragmentRows";
 import {
   isTextOutsideBand,
   type VisibleBand,
@@ -179,19 +185,23 @@ type RowCellVisit = {
   readonly clip: VisibleBand;
 };
 
-/** A table's source, its measure and the grid its cells sit on. */
+/**
+ * A table's source, its rows as one placement lays them out (a continuation's
+ * opening, or the table unbroken) and the grid its cells sit on.
+ */
 export type TableGeometrySource = {
   readonly block: TableBlock;
-  readonly measure: TableMeasure;
+  readonly measure: TablePlacedMeasure;
   readonly grid: TableCellGrid;
 };
 
 export const tableGeometrySource = (
   block: TableBlock,
   measure: TableMeasure,
+  opening?: TableFragmentOpening,
 ): TableGeometrySource => ({
   block,
-  measure,
+  measure: openedTableMeasure(measure, opening),
   grid: buildTableCellGrid(block.rows, measure.columnWidths.length),
 });
 
@@ -221,7 +231,7 @@ function forEachRowCell(
       insets: getTableCellBorderInsets({
         grid,
         cell: sourceCell,
-        rowIndex,
+        rowAbove: tablePlacedRowAbove(measure, rowIndex),
         bordersSeparated: (block.cellSpacing ?? 0) > 0,
       }),
     });
@@ -818,6 +828,31 @@ export function buildTableRowBreakInfo(
   block: TableBlock,
   measure: TableMeasure,
 ): TableRowBreakInfo {
+  return breakInfoOf(tableGeometrySource(block, measure), () => true);
+}
+
+/**
+ * Break geometry of the band holding the row a continuation opens at, its
+ * rows sized and its cells' top edges owned as `opening` places them. The table's other
+ * bands get none: a continuation lays them out as the unbroken table does.
+ */
+export function openingBandBreakInfo(
+  block: TableBlock,
+  measure: TableMeasure,
+  opening: TableFragmentOpening,
+): TableRowBreakInfo {
+  return breakInfoOf(
+    tableGeometrySource(block, measure, opening),
+    (fromRow, toRow) => fromRow <= opening.rowIndex && opening.rowIndex < toRow,
+  );
+}
+
+function breakInfoOf(
+  table: TableGeometrySource,
+  /** Whether to build the band `[fromRow, toRow)`. */
+  buildsBand: (fromRow: number, toRow: number) => boolean,
+): TableRowBreakInfo {
+  const { block, measure } = table;
   const rowCount = measure.rows.length;
   const rowTops: number[] = [];
   let acc = 0;
@@ -827,7 +862,6 @@ export function buildTableRowBreakInfo(
   }
   rowTops.push(acc);
   const bandEnds = tableRowBandEnds(block);
-  const table = tableGeometrySource(block, measure);
 
   const breakOffsets: number[][] = [];
   const oversizedBreakOffsets: number[][] = [];
@@ -836,8 +870,9 @@ export function buildTableRowBreakInfo(
   for (let r = 0; r < rowCount; r++) {
     const bandEnd = Math.min(rowCount, bandEnds[r] ?? r + 1);
     bandEnds[r] = bandEnd;
-    if (r > 0 && bandEnds[r - 1] === bandEnd) {
-      // An inner row of a band: the band's first row holds its geometry.
+    if ((r > 0 && bandEnds[r - 1] === bandEnd) || !buildsBand(r, bandEnd)) {
+      // An inner row of a band, whose first row holds its geometry, or a
+      // band this build leaves out.
       breakOffsets.push([]);
       oversizedBreakOffsets.push([]);
       renderedBreakHints.push([]);

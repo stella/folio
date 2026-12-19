@@ -127,6 +127,7 @@ export default library({
     "./.oxlint-plugins/folio-held-block-ids.ts",
     "./.oxlint-plugins/folio-run-record.ts",
     "./.oxlint-plugins/folio-fragment-ownership.ts",
+    "./.oxlint-plugins/folio-table-rows.ts",
     "./.oxlint-plugins/folio-find-navigation.ts",
     "./.oxlint-plugins/folio-control-reason.ts",
     "./.oxlint-plugins/folio-identity-attributes.ts",
@@ -354,6 +355,18 @@ export default library({
       ],
       rules: {
         "folio-fragment-ownership/no-direct-page-fragment-push": "error",
+      },
+    },
+    {
+      // Pagination sizes a continuation's opening row once and fragment
+      // readers take it, with the row above, from the fragment. The fixtures
+      // verify this custom rule; repo-wide lint ignores their violations.
+      files: [
+        "packages/core/src/**/*.{ts,tsx}",
+        "test/__fixtures__/table-row-owners.*.ts",
+      ],
+      rules: {
+        "folio-table-rows/row-height-owners": "error",
       },
     },
     {

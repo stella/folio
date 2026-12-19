@@ -15,7 +15,11 @@ import {
   getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
 } from "../../layout-engine/measure/tableCellGrid";
-import { tableRowsHeight } from "../../layout-engine/measure/tableFragmentRows";
+import {
+  tableFragmentMeasure,
+  tablePlacedRowAbove,
+  tableRowsHeight,
+} from "../../layout-engine/measure/tableFragmentRows";
 import { resolveTableCellPadding } from "../../layout-engine/types";
 import type {
   FlowBlock,
@@ -389,8 +393,8 @@ export function hitTestTableCell(
       continue;
     }
 
-    const tableBlock = block as TableBlock;
-    const tableMeasure = measure as TableMeasure;
+    const tableBlock = block;
+    const tableMeasure = tableFragmentMeasure(tableFragment, measure);
 
     // Calculate local position within table
     const localX = pagePoint.x - tableFragment.x;
@@ -564,7 +568,7 @@ export function hitTestTableCell(
       insets: getTableCellBorderInsets({
         grid: cellGrid,
         cell,
-        rowIndex,
+        rowAbove: tablePlacedRowAbove(tableMeasure, rowIndex),
         bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
       }),
     });

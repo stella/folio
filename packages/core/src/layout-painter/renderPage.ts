@@ -2662,6 +2662,23 @@ function computePageFingerprintInternal(
       if (frag.headerRowCount !== undefined) {
         fp += `,hr:${frag.headerRowCount}`;
       }
+      if (frag.opening !== undefined) {
+        const { rowIndex, rowAbove, rows } = frag.opening;
+        switch (rowAbove.kind) {
+          case "row":
+            fp += `,op:${rowIndex}:${rowAbove.rowIndex}`;
+            break;
+          case "opensFragment":
+            fp += `,op:${rowIndex}:${rowAbove.kind}`;
+            break;
+          default:
+            rowAbove satisfies never;
+            return panic("unhandled table row above");
+        }
+        for (const row of rows) {
+          fp += `:${row.rowIndex}=${row.height}`;
+        }
+      }
       if (frag.topClip !== undefined) {
         fp += `,tc:${frag.topClip}`;
       }

@@ -31,7 +31,10 @@ import { readTableWidthKind } from "../types/tableWidthKind";
 import { isFloatingWrapType, isWrapNone } from "../types/wrap";
 import type { CssBorderStyle } from "../utils/borderCss";
 import { MAX_PAGE_DIMENSION_TWIPS, twipsToPixels } from "../utils/units";
-import type { AutomaticTextSpacingPolicy } from "./measure/measureTypes";
+import type {
+  AutomaticTextSpacingPolicy,
+  TableFragmentOpening,
+} from "./measure/measureTypes";
 
 /**
  * Unique identifier for a block in the document.
@@ -1446,6 +1449,11 @@ export type TableFragment = FragmentBase & {
   continuesOnNext?: boolean;
   /** Number of header rows prepended to this continuation fragment (0 or undefined for first fragment). */
   headerRowCount?: number;
+  /**
+   * Set on a continuation that opens with a whole row; every reader takes
+   * the fragment's rows through `tableFragmentMeasure`.
+   */
+  opening?: TableFragmentOpening;
   /**
    * Mid-content break: a row, or the rows a vertical merge ties into one
    * band, split across pages between whole text lines. Such a fragment holds

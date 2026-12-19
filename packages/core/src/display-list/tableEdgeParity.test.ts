@@ -26,7 +26,6 @@ import {
   getMeasureProvider,
   setMeasureProvider,
 } from "../layout-engine/measure/measureProvider";
-import { tableCellEdgeInset } from "../layout-engine/measure/tableBorderBands";
 import {
   type CellBorders,
   type CellBorderSpec,
@@ -914,10 +913,19 @@ describe("non-painting table edges on both painters", () => {
 
 /**
  * An edge a property case gives a cell: absent (`0`), solid of a width, a
- * solid hairline with no stated width, or one styled `none` that states a
- * width but paints nothing.
+ * solid hairline of width `0` (`w:sz="0"`) or one with no stated width, or
+ * one styled `none` that states a width but paints nothing.
  */
-const CELL_EDGES = [0, 0.5, 1, 2, 6, "hairline", "unpainted"] as const;
+const CELL_EDGES = [
+  0,
+  0.5,
+  1,
+  2,
+  6,
+  "zeroHairline",
+  "unsizedHairline",
+  "unpainted",
+] as const;
 
 type CellEdge = (typeof CELL_EDGES)[number];
 
@@ -950,7 +958,10 @@ const cellPlacementArbitrary = fc.record({
 }) satisfies fc.Arbitrary<CellPlacementScenario>;
 
 const cellEdgeSpec = (edge: Exclude<CellEdge, 0>): CellBorderSpec => {
-  if (edge === "hairline") return { style: "solid", color: "#000000" };
+  if (edge === "zeroHairline") {
+    return { style: "solid", width: 0, color: "#000000" };
+  }
+  if (edge === "unsizedHairline") return { style: "solid", color: "#000000" };
   if (edge === "unpainted") {
     return {
       style: "none",
@@ -962,9 +973,21 @@ const cellEdgeSpec = (edge: Exclude<CellEdge, 0>): CellBorderSpec => {
   return { style: "solid", width: edge, color: "#000000" };
 };
 
-/** The band an edge paints in, `0` for an absent edge. */
-const cellEdgeBand = (edge: CellEdge): number =>
-  edge === 0 ? 0 : tableCellEdgeInset(cellEdgeSpec(edge));
+/**
+ * The band an edge takes in the cell box. A solid edge takes its width. A
+ * hairline with no positive width paints a 1 px stroke over the box edge and
+ * takes no band; an edge styled `none` takes none whatever width it states.
+ */
+const cellEdgeBand = (edge: CellEdge): number => {
+  switch (edge) {
+    case "zeroHairline":
+    case "unsizedHairline":
+    case "unpainted":
+      return 0;
+    default:
+      return edge;
+  }
+};
 
 /** The given edges; an absent one is left out. */
 const cellEdges = (edges: Partial<Record<EdgeSide, CellEdge>>): CellBorders => {
