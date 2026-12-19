@@ -1,0 +1,11 @@
+{
+  "table split row hit regions": [
+    {
+      "seed": -1535323947,
+      "path": "0:0:1:1:1:2:2:2:2:2:2:2:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3",
+      "digest": "b6d6f683",
+      "note": "A merge a hidden row starts shows its lines in the row it is shown from.",
+      "date": "2026-12-19"
+    }
+  ]
+}

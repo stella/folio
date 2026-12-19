@@ -425,12 +425,12 @@ export function clickToPositionInParagraph(
 export function clickToPositionInTableCell(
   tableCellHit: TableCellHit,
 ): number | null {
-  const { cellBlock, cellMeasure, cellLocalX, cellLocalY, cellContentWidth } =
-    tableCellHit;
+  const { paragraph, cellLocalX, cellContentWidth } = tableCellHit;
 
-  if (!cellBlock || !cellMeasure) {
+  if (!paragraph) {
     return null;
   }
+  const { block: cellBlock, measure: cellMeasure, localY } = paragraph;
   if (cellBlock.fixedPosition !== undefined) {
     return cellBlock.fixedPosition;
   }
@@ -451,7 +451,7 @@ export function clickToPositionInTableCell(
     measure: cellMeasure,
     pageIndex: tableCellHit.pageIndex,
     localX: cellLocalX,
-    localY: cellLocalY,
+    localY,
   };
 
   const result = clickToPositionInParagraph(syntheticHit);

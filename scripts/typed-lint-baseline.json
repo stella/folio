@@ -995,9 +995,7 @@
     "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 1
   },
   "packages/core/src/layout-bridge/engine/hitTest.ts": {
-    "typescript(no-unnecessary-type-assertion) 33ed6aa2d9a7d541": 1,
-    "typescript(no-unnecessary-type-assertion) 7c91476945b71076": 1,
-    "typescript(no-unnecessary-type-assertion) 98f44fb06794cdf7": 1
+    "typescript(no-unnecessary-type-assertion) 7c91476945b71076": 1
   },
   "packages/core/src/layout-bridge/engine/selectionRects.ts": {
     "typescript(no-unnecessary-condition) 246a552bd00f8b36": 1,
