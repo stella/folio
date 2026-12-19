@@ -348,3 +348,42 @@ describe("paragraph split with spaceBefore", () => {
     expect(layout.pages.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("automatic spacing at a column boundary", () => {
+  for (const count of [1, 2, 3]) {
+    for (const textHeight of [20, 30]) {
+      const prefix = makePara(0, "prefix", { after: 5 }, 1, 10);
+      const paragraph = makePara(1, "body", {}, count, 30);
+      const measure = {
+        ...paragraph.measure,
+        lines: paragraph.measure.lines.map((line) => ({
+          ...line,
+          ascent: textHeight * 0.8,
+          descent: textHeight * 0.2,
+          textHeight,
+        })),
+      };
+      const minimum = 10 + 5 + (count - 1) * 30 + textHeight;
+      for (const delta of [-1, 0, 1]) {
+        const height = minimum + delta;
+        test(`${count} lines with ${textHeight}px text on a ${height}px page`, () => {
+          const layout = layoutDocument(
+            [prefix.block, paragraph.block],
+            [prefix.measure, measure],
+            { pageSize: { w: 600, h: height }, margins: MARGINS, pageGap: 0 },
+          );
+          expect(layout.pages).toHaveLength(delta < 0 ? 2 : 1);
+          if (delta >= 0) {
+            expect(layout.pages[0]?.fragments.at(-1)).toMatchObject({
+              blockId: 1,
+              fromLine: 0,
+              toLine: count,
+              y: 15,
+              height: Math.min(count * 30, height - 15),
+            });
+          }
+        });
+      }
+    }
+  }
+});
