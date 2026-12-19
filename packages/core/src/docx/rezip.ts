@@ -154,12 +154,15 @@ import {
 } from "./paragraphTraversal";
 import { normalizeParaIdRangeInXmlParts } from "./paraIdRangeNormalization";
 import {
+  EMPTY_RELS_XML,
+  relationshipAppender,
   withoutPartRelationship,
   withPartRelationship,
 } from "./partRelationships";
 import {
   parseRelationships,
   RELATIONSHIP_TYPES,
+  relationshipsFromRoot,
   resolveRelativePath,
 } from "./relsParser";
 import { removeResolvedHeaderFooterParts } from "./removeHeaderFooterParts";
@@ -227,7 +230,6 @@ import {
   OFFICE_RELATIONSHIP_NAMESPACE_URIS,
   OOXML_NAMESPACE_SCOPE,
   parseXml,
-  parseXmlDocument,
   resolveAttributeNamespaceUri,
   WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
@@ -279,20 +281,18 @@ export class DocxDuplicateSectionCarrierError extends DocxPackageFidelityError {
   }
 }
 
-/**
- * Find the highest rId number in a relationships XML string.
- */
-function findMaxRId(relsXml: string): number {
-  let maxId = 0;
-  for (const match of relsXml.matchAll(/Id="rId(?<id>\d+)"/gu)) {
-    // SAFETY: named group `id` always present when regex matches
-    const id = Number.parseInt(match.groups!["id"]!, 10);
-    if (id > maxId) {
-      maxId = id;
-    }
-  }
-  return maxId;
-}
+const relationshipsForSave = (
+  xml: string,
+  partPath: string,
+  reservedIds?: Iterable<string>,
+) => {
+  const writer = relationshipAppender(xml, reservedIds);
+  if (!writer)
+    throw new DocxPackageFidelityError(
+      `Cannot append relationships in ${partPath}`,
+    );
+  return writer;
+};
 
 const hasParsedHeaderFooterPart = (
   doc: Document,
@@ -684,12 +684,6 @@ type DocxPart = {
   relationships?: ReadonlyMap<string, Relationship>;
 };
 
-const PACKAGE_RELATIONSHIPS_NAMESPACE_URI =
-  "http://schemas.openxmlformats.org/package/2006/relationships";
-const EMPTY_RELS_XML =
-  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
-  `<Relationships xmlns="${PACKAGE_RELATIONSHIPS_NAMESPACE_URI}"></Relationships>`;
-
 function headerFooterFilename(target: string): string {
   return target.startsWith("/") ? target.slice(1) : `word/${target}`;
 }
@@ -791,11 +785,7 @@ export async function readRelsOrStub(
   relsPath: string,
 ): Promise<string> {
   const file = zip.entry(relsPath);
-  const xml = file ? await file.text() : EMPTY_RELS_XML;
-  return xml.replace(
-    /<Relationships(?<attrs>[^>]*)\/>/u,
-    "<Relationships$<attrs>></Relationships>",
-  );
+  return file ? await file.text() : EMPTY_RELS_XML;
 }
 
 function findMaxImageNum(zip: ZipArchive): number {
@@ -948,10 +938,10 @@ async function processNewImages(
       continue;
     }
 
-    // oxlint-disable-next-line no-await-in-loop -- each part's rels feed shared maxImageNum/maxId counters that must advance sequentially
+    // oxlint-disable-next-line no-await-in-loop -- image filenames advance sequentially across parts
     const relsXml = await readRelsOrStub(zip, relsPath);
-    let maxId = findMaxRId(relsXml);
-    const relEntries: string[] = [];
+    const writer = relationshipsForSave(relsXml, relsPath);
+    const relEntries: Relationship[] = [];
     // The part owning these rels (e.g. word/headers/header1.xml). Relationship
     // targets are resolved relative to it, so a subdirectory header needs
     // `../media/...` rather than `media/...`.
@@ -965,18 +955,19 @@ async function processNewImages(
       const { data, extension } = decodeDataUrl(image.src);
 
       maxImageNum++;
-      maxId++;
       const mediaFilename = `image${maxImageNum}.${extension}`;
       const mediaPath = `word/media/${mediaFilename}`;
-      const newRId = mintRelationshipId(maxId);
+      const newRId = writer.nextId();
 
       // Add binary to ZIP
       zip.set(mediaPath, new Uint8Array(data), { level: compressionLevel });
 
       // Build relationship entry (target relative to the owning part).
-      relEntries.push(
-        `<Relationship Id="${newRId}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(relativeTarget(partPath, mediaPath))}"/>`,
-      );
+      relEntries.push({
+        id: newRId,
+        type: RELATIONSHIP_TYPES.image,
+        target: relativeTarget(partPath, mediaPath),
+      });
 
       extensionsAdded.add(extension);
 
@@ -994,10 +985,7 @@ async function processNewImages(
     }
 
     if (relEntries.length > 0) {
-      const updatedRelsXml = relsXml.replace(
-        "</Relationships>",
-        `${relEntries.join("")}</Relationships>`,
-      );
+      const updatedRelsXml = writer.withEntries(relEntries);
       zip.set(relsPath, updatedRelsXml, { level: compressionLevel });
     }
   }
@@ -1164,10 +1152,10 @@ export const publishCanonicalImageResources = async ({
     });
     if (images.length === 0) continue;
     // oxlint-disable-next-line no-await-in-loop -- each story owns an independent relationship table
-    let xml = await readRelsOrStub(zip, relsPath);
+    const xml = await readRelsOrStub(zip, relsPath);
     const local = parseRelationships(xml);
     const partPath = relsPath.replace("/_rels/", "/").replace(/\.rels$/u, "");
-    let changed = false;
+    const additions: Relationship[] = [];
     // Each copied picture id this part rebinds, to the part's own fresh id.
     const rebound = new Map<
       NonNullable<Image["rId"]>,
@@ -1327,37 +1315,38 @@ export const publishCanonicalImageResources = async ({
         );
       }
       if (source) continue;
-      const root = parseXmlDocument(xml);
-      const strict =
-        root !== null &&
-        getChildElements(root).some((element) =>
-          getAttribute(element, null, "Type")?.startsWith(
-            "http://purl.oclc.org/ooxml/officeDocument/relationships/",
-          ),
-        );
-      const type = strict
-        ? "http://purl.oclc.org/ooxml/officeDocument/relationships/image"
-        : RELATIONSHIP_TYPES.image;
       const target =
         absolute === undefined
           ? desired.target
           : relativeTarget(partPath, absolute);
-      xml = appendCanonicalRelationship({
-        xml,
-        partPath: relsPath,
-        relationshipXml: `<Relationship Id="${escapeXmlAttribute(id)}" Type="${type}" Target="${escapeXmlAttribute(target)}"${desired.targetMode === "External" ? ' TargetMode="External"' : ""}/>`,
-      });
-      local.set(id, {
+      const entry: Relationship = {
         id,
         type: RELATIONSHIP_TYPES.image,
         target,
         ...(desired.targetMode === "External"
           ? { targetMode: "External" }
           : {}),
-      });
-      changed = true;
+      };
+      additions.push(entry);
+      local.set(id, entry);
     }
-    if (changed) zip.set(relsPath, xml, { level: compressionLevel });
+    if (additions.length > 0) {
+      const writer = relationshipsForSave(xml, relsPath);
+      const strict = getChildElements(writer.root).some((element) =>
+        getAttribute(element, null, "Type")?.startsWith(
+          "http://purl.oclc.org/ooxml/officeDocument/relationships/",
+        ),
+      );
+      if (strict) {
+        for (const entry of additions) {
+          entry.type =
+            "http://purl.oclc.org/ooxml/officeDocument/relationships/image";
+        }
+      }
+      zip.set(relsPath, writer.withEntries(additions), {
+        level: compressionLevel,
+      });
+    }
   }
   return rebindingParts;
 };
@@ -1517,20 +1506,11 @@ async function processNewHyperlinks(
     if (resources.length === 0) continue;
     // oxlint-disable-next-line no-await-in-loop -- rels parts are read and rewritten one at a time so each part's rId counter stays consistent
     const relsXml = await readRelsOrStub(zip, relsPath);
-    const relationships = parseRelationships(relsXml);
-    const root = parseXmlDocument(relsXml);
-    if (
-      root?.name === undefined ||
-      getLocalName(root.name) !== "Relationships" ||
-      getNamespaceUri(root) !== PACKAGE_RELATIONSHIPS_NAMESPACE_URI
-    ) {
-      throw new DocxPackageFidelityError(
-        "Cannot materialize hyperlinks into an invalid relationship part.",
-      );
-    }
+    const writer = relationshipsForSave(relsXml, relsPath);
+    const relationships = relationshipsFromRoot(writer.root);
     const strictRelationshipNamespace =
       "http://purl.oclc.org/ooxml/officeDocument/relationships";
-    const relationshipType = getChildElements(root).some((child) =>
+    const relationshipType = getChildElements(writer.root).some((child) =>
       getAttribute(child, null, "Type")?.startsWith(
         `${strictRelationshipNamespace}/`,
       ),
@@ -1547,8 +1527,7 @@ async function processNewHyperlinks(
         byTarget.set(relation.target, relation.id);
       }
     }
-    let maxId = findMaxRId(relsXml);
-    const relEntries: XmlElement[] = [];
+    const relEntries: Relationship[] = [];
     for (const resource of resources) {
       const { id, href } = externalHyperlinkTarget(resource);
       if (
@@ -1562,8 +1541,7 @@ async function processNewHyperlinks(
         if (id !== undefined && !relationships.has(id)) nextId = id;
         else {
           do {
-            maxId += 1;
-            nextId = `rId${maxId}`;
+            nextId = writer.nextId();
           } while (relationships.has(nextId));
         }
         relationships.set(nextId, {
@@ -1574,14 +1552,10 @@ async function processNewHyperlinks(
         });
         byTarget.set(href, nextId);
         relEntries.push({
-          type: "element",
-          name: `${root.name.slice(0, -"Relationships".length)}Relationship`,
-          attributes: {
-            Id: nextId,
-            Type: relationshipType,
-            Target: href,
-            TargetMode: "External",
-          },
+          id: nextId,
+          type: relationshipType,
+          target: href,
+          targetMode: "External",
         });
       }
       switch (resource.type) {
@@ -1614,8 +1588,9 @@ async function processNewHyperlinks(
       }
     }
     if (relEntries.length > 0) {
-      (root.elements ??= []).push(...relEntries);
-      zip.set(relsPath, captureVerbatimXml(root), { level: compressionLevel });
+      zip.set(relsPath, writer.withEntries(relEntries), {
+        level: compressionLevel,
+      });
     }
   }
 }
@@ -2501,20 +2476,9 @@ export async function addRelationship(
   const relsPath = "word/_rels/document.xml.rels";
   const relsXml = await readRelsOrStub(zip, relsPath);
 
-  // Generate new rId
-  const newRId = `rId${findMaxRId(relsXml) + 1}`;
-
-  // Build new relationship element
-  const targetModeAttr =
-    relationship.targetMode === "External" ? ' TargetMode="External"' : "";
-
-  const newRelElement = `<Relationship Id="${newRId}" Type="${relationship.type}" Target="${escapeXmlAttribute(relationship.target)}"${targetModeAttr}/>`;
-
-  // Insert before closing tag
-  const updatedRelsXml = relsXml.replace(
-    "</Relationships>",
-    `${newRelElement}</Relationships>`,
-  );
+  const writer = relationshipsForSave(relsXml, relsPath);
+  const newRId = writer.nextId();
+  const updatedRelsXml = writer.withEntries([{ ...relationship, id: newRId }]);
 
   // Update the ZIP
   zip.set(relsPath, updatedRelsXml);
@@ -2688,7 +2652,7 @@ async function materializeNewHeaderFooterParts(
   const rels =
     doc.package.relationships ?? panic("The export owns its relationship map.");
 
-  const relEntries: string[] = [];
+  const relEntries: Relationship[] = [];
   const contentTypeParts: { partName: string; contentType: string }[] = [];
   let maxHeaderNum = findMaxHeaderFooterNum(zip, "header");
   let maxFooterNum = findMaxHeaderFooterNum(zip, "footer");
@@ -2697,32 +2661,14 @@ async function materializeNewHeaderFooterParts(
   // so they count as taken ids too.
   const relsPath = "word/_rels/document.xml.rels";
   const relsXml = await readRelsOrStub(zip, relsPath);
-  const zipRels = parseRelationships(relsXml);
-  // Seed the rId counter above every numeric id already in use — in the
-  // relationship map, the zip rels, AND as a header/footer map key — so a
-  // freshly minted id can never collide with another (possibly
-  // not-yet-materialized) part.
-  let maxRId = findMaxRId(relsXml);
-  const considerNumericRId = (id: string): void => {
-    const match = /^rId(?<num>\d+)$/u.exec(id);
-    if (match) {
-      // SAFETY: named group `num` always present when the regex matches.
-      const n = Number.parseInt(match.groups!["num"]!, 10);
-      if (n > maxRId) {
-        maxRId = n;
-      }
-    }
-  };
-  for (const id of rels.keys()) {
-    considerNumericRId(id);
-  }
-  for (const id of doc.package.headers?.keys() ?? []) {
-    considerNumericRId(id);
-  }
-  for (const id of doc.package.footers?.keys() ?? []) {
-    considerNumericRId(id);
-  }
+  // Reserve ids held by the model even before their parts materialize.
+  const writer = relationshipsForSave(relsXml, relsPath, [
+    ...rels.keys(),
+    ...(doc.package.headers?.keys() ?? []),
+    ...(doc.package.footers?.keys() ?? []),
+  ]);
 
+  const zipRels = relationshipsFromRoot(writer.root);
   const remapRefs = (
     refs: { rId: string }[] | undefined,
     oldRId: string,
@@ -2753,9 +2699,7 @@ async function materializeNewHeaderFooterParts(
         const path = resolveRelativePath(relsPath, existing.target);
         contentTypeParts.push({ partName: `/${path}`, contentType });
         if (!registered)
-          relEntries.push(
-            `<Relationship Id="${escapeXmlAttribute(rId)}" Type="${relType}" Target="${escapeXmlAttribute(existing.target)}"/>`,
-          );
+          relEntries.push({ id: rId, type: relType, target: existing.target });
         continue;
       }
       // When the id is already taken by an unrelated relationship, mint a fresh
@@ -2763,7 +2707,7 @@ async function materializeNewHeaderFooterParts(
       // id or resolve the header reference to the wrong (non-header) target.
       let effectiveRId = rId;
       if (existing) {
-        effectiveRId = `rId${++maxRId}`;
+        effectiveRId = writer.nextId();
         const headerFooter = map.get(rId);
         if (headerFooter) {
           map.delete(rId);
@@ -2814,9 +2758,7 @@ async function materializeNewHeaderFooterParts(
         type: relType,
         target: filename,
       });
-      relEntries.push(
-        `<Relationship Id="${escapeXmlAttribute(effectiveRId)}" Type="${relType}" Target="${filename}"/>`,
-      );
+      relEntries.push({ id: effectiveRId, type: relType, target: filename });
       contentTypeParts.push({ partName: `/word/${filename}`, contentType });
     }
   };
@@ -2838,14 +2780,7 @@ async function materializeNewHeaderFooterParts(
 
   const compressionOptions = { level: compressionLevel };
   if (relEntries.length > 0)
-    zip.set(
-      relsPath,
-      relsXml.replace(
-        "</Relationships>",
-        `${relEntries.join("")}</Relationships>`,
-      ),
-      compressionOptions,
-    );
+    zip.set(relsPath, writer.withEntries(relEntries), compressionOptions);
 
   const ctFile = zip.entry("[Content_Types].xml");
   if (ctFile) {
@@ -2887,58 +2822,6 @@ export function hasModelDrivenPictureWatermark(doc: Document): boolean {
  * media target, or mint a new one. Media bytes are materialized before this step. Raw watermark XML
  * changes only when its image relationship must be rebound.
  */
-type AppendCanonicalRelationshipOptions = {
-  xml: string;
-  relationshipXml: string;
-  partPath: string;
-};
-const appendCanonicalRelationship = ({
-  xml,
-  relationshipXml,
-  partPath,
-}: AppendCanonicalRelationshipOptions): string => {
-  const parsed = parseStreamingXmlWithSourceRanges(xml);
-  if (parsed.status !== "parsed")
-    throw new DocxPackageFidelityError(
-      `Cannot read canonical relationships in ${partPath}`,
-    );
-  const root = getChildElements(parsed.value).find(
-    (element) =>
-      getLocalName(element.name ?? "") === "Relationships" &&
-      getNamespaceUri(element) === PACKAGE_RELATIONSHIPS_NAMESPACE_URI,
-  );
-  const range = root ? getXmlSourceRange(root) : undefined;
-  if (!root?.name || !range)
-    throw new DocxPackageFidelityError(
-      `Cannot find canonical relationship root in ${partPath}`,
-    );
-  const sourceRoot = xml.slice(range.start, range.end);
-  const bound = relationshipXml.replace(
-    "<Relationship ",
-    `<Relationship xmlns="${PACKAGE_RELATIONSHIPS_NAMESPACE_URI}" `,
-  );
-  const selfClosing = sourceRoot.endsWith("/>");
-  const close = xml.lastIndexOf("</", range.end);
-  if (!selfClosing && close < range.start)
-    throw new DocxPackageFidelityError(
-      `Cannot extend canonical relationships in ${partPath}`,
-    );
-  const result = spliceXml(xml, [
-    selfClosing
-      ? {
-          start: range.end - 2,
-          end: range.end,
-          newXml: ">" + bound + `</${root.name}>`,
-        }
-      : { start: close, end: close, newXml: bound },
-  ]);
-  if (result === null)
-    throw new DocxPackageFidelityError(
-      `Cannot splice canonical relationships in ${partPath}`,
-    );
-  return result;
-};
-
 type RebindWatermarkRelIdsOptions = {
   document: Document;
   zip: ZipArchive;
@@ -3110,24 +2993,31 @@ async function rebindWatermarkRelIds({
       continue;
     }
 
+    const addImage = (requestedId?: string) => {
+      const writer = relationshipsForSave(relsXml, relsPath);
+      const id = requestedId ?? writer.nextId();
+      const type = RELATIONSHIP_TYPES.image;
+      relsXmlByPath.set(
+        relsPath,
+        writer.withEntries([
+          canonical.mode === "external"
+            ? { id, type, target: canonical.url, targetMode: "External" }
+            : {
+                id,
+                type,
+                target: relativeTarget(partPath, canonical.absolute),
+              },
+        ]),
+      );
+      changedPaths.add(relsPath);
+      return id;
+    };
     if (bodyAuthority === "canonical") {
       if (localRels.has(watermark.imageRId))
         throw new DocxPackageFidelityError(
           `A canonical picture watermark relationship ${watermark.imageRId} has a conflicting target`,
         );
-      const relXml =
-        canonical.mode === "external"
-          ? `<Relationship Id="${escapeXmlAttribute(watermark.imageRId)}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(canonical.url)}" TargetMode="External"/>`
-          : `<Relationship Id="${escapeXmlAttribute(watermark.imageRId)}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(relativeTarget(partPath, canonical.absolute))}"/>`;
-      relsXmlByPath.set(
-        relsPath,
-        appendCanonicalRelationship({
-          xml: relsXml,
-          relationshipXml: relXml,
-          partPath: relsPath,
-        }),
-      );
-      changedPaths.add(relsPath);
+      addImage(watermark.imageRId);
       continue;
     }
 
@@ -3142,16 +3032,7 @@ async function rebindWatermarkRelIds({
       }
     }
     if (!resolvedRId) {
-      resolvedRId = `rId${findMaxRId(relsXml) + 1}`;
-      const relXml =
-        canonical.mode === "external"
-          ? `<Relationship Id="${resolvedRId}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(canonical.url)}" TargetMode="External"/>`
-          : `<Relationship Id="${resolvedRId}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(relativeTarget(partPath, canonical.absolute))}"/>`;
-      relsXmlByPath.set(
-        relsPath,
-        relsXml.replace("</Relationships>", `${relXml}</Relationships>`),
-      );
-      changedPaths.add(relsPath);
+      resolvedRId = addImage();
     }
     if (header.rawWatermarkXml && watermark.imageRId !== resolvedRId) {
       header.rawWatermarkXml =
@@ -3484,16 +3365,15 @@ async function materializeNewNotePart({
   }
 
   const relationshipsXml = await readRelsOrStub(newZip, relationshipsPath);
-  if (!relationshipsXml.includes(relationshipType)) {
-    const relationshipId = `rId${findMaxRId(relationshipsXml) + 1}`;
+  const writer = relationshipsForSave(relationshipsXml, relationshipsPath);
+  const existing = relationshipsFromRoot(writer.root);
+  if (![...existing.values()].some(({ type }) => type === relationshipType)) {
     const target = partPath.slice("word/".length);
     newZip.set(
       relationshipsPath,
-      relationshipsXml.replace(
-        "</Relationships>",
-        () =>
-          `<Relationship Id="${relationshipId}" Type="${relationshipType}" Target="${target}"/></Relationships>`,
-      ),
+      writer.withEntries([
+        { id: writer.nextId(), type: relationshipType, target },
+      ]),
       compressionOptions,
     );
   }
