@@ -2,6 +2,7 @@ import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 import {
   DOMParser as PMDOMParser,
   DOMSerializer,
+  type Mark,
   type ResolvedPos,
   Slice,
 } from "prosemirror-model";
@@ -142,7 +143,7 @@ import {
   readModel,
   type ReadonlyDocument,
 } from "../types/documentModel";
-import type { FolioDerivedFields, FolioFieldInsertion } from "../types/fields";
+import type { FolioDerivedFields } from "../types/fields";
 import type { RemoteSelection } from "../types/remote-selection";
 import { INTERNAL_CLIPBOARD_TYPE } from "../utils/clipboardFiles";
 import {
@@ -534,9 +535,13 @@ export const createHiddenEditorManager = (
   let view: EditorView | null = null;
   /** The font context the view's font runs resolve with; see `refreshFonts`. */
   let editingFonts: EditingFontContext = {};
+  // Adjacent runs often share font slots across paragraph boundaries. Keep
+  // only the resolved stack, never a DOM node a composition might mutate.
+  let lastFont: { mark: Mark; family: string | null } | undefined;
   const editingMarkViews = (
     document: ReadonlyDocument | null,
   ): Record<string, MarkViewConstructor> => {
+    lastFont = undefined;
     editingFonts = editingFontContextOf(
       document,
       deps.getEmbeddedFontFamilyMap(),
@@ -544,8 +549,10 @@ export const createHiddenEditorManager = (
     return {
       fontFamily: (mark, editorView) => {
         const dom = editorView.dom.ownerDocument.createElement("span");
-        const fontFamily = editingFontFamily(mark, editingFonts);
-        if (fontFamily !== null) dom.style.fontFamily = fontFamily;
+        if (!lastFont || !lastFont.mark.eq(mark)) {
+          lastFont = { mark, family: editingFontFamily(mark, editingFonts) };
+        }
+        if (lastFont.family !== null) dom.style.fontFamily = lastFont.family;
         return { dom };
       },
     };
@@ -744,7 +751,7 @@ export const createHiddenEditorManager = (
     publishCanonical(prepared.value, refuse);
   };
   /** Insert a field in place of the selection. */
-  const insertField = (field: FolioFieldInsertion): boolean => {
+  const insertField: HiddenEditorApi["insertField"] = (field, target) => {
     if (
       !view ||
       isDestroying ||
@@ -752,7 +759,7 @@ export const createHiddenEditorManager = (
       editorSession.type !== "canonical"
     )
       return false;
-    const { state } = view;
+    const { state } = target?.view ?? view;
     const { session } = editorSession;
     if (state.selection instanceof CellSelection) {
       refuse("A field goes in at a text selection, not over cells.", {
@@ -760,13 +767,18 @@ export const createHiddenEditorManager = (
       });
       return false;
     }
+    const projection = session.projectStory(target?.story ?? OP_STORIES.MAIN);
+    if (projection.isErr()) {
+      refuse(projection.error.message, projection.error.ground);
+      return false;
+    }
     const range = canonicalSelectionRange(state);
-    const from = session.projection.addressAt(range.from);
+    const from = projection.value.addressAt(range.from);
     if (from.isErr()) {
       refuse(from.error.message, from.error.ground);
       return false;
     }
-    const to = session.projection.addressAt(range.to);
+    const to = projection.value.addressAt(range.to);
     if (to.isErr()) {
       refuse(to.error.message, to.error.ground);
       return false;
@@ -789,7 +801,9 @@ export const createHiddenEditorManager = (
       refuse(prepared.error.message, prepared.error.ground);
       return false;
     }
-    return publishCommit(prepared.value);
+    return target
+      ? publishStoryCommit(target.view, prepared.value)
+      : publishCommit(prepared.value);
   };
   /**
    * Show a peer's edit the room sequenced: the same publication as a local
@@ -1857,6 +1871,7 @@ export const createHiddenEditorManager = (
       releaseCommandOwner = undefined;
       view.destroy();
       view = null;
+      lastFont = undefined;
       input.reset();
       isDestroying = false;
     }

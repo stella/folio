@@ -9,7 +9,7 @@ import { CJK_FALLBACK_FONT_FAMILY } from "../../utils/fontResolver";
 import type { ParagraphAttrs, ParagraphBlock } from "../types";
 import { installFixedWidthProvider } from "./__tests__/fixedWidthProvider";
 import { ptToPx } from "./measureHelpers";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import { getMeasureProvider, setMeasureProvider } from "./measureProvider";
 
 const RATIOS = { Low: 1, Text: 1.15, Tall: 1.225, Tallest: 1.7 } as const;
@@ -59,7 +59,9 @@ const itemOf = (
 });
 
 const lineHeightsOf = (block: ParagraphBlock): number[] =>
-  measureParagraph(block, 300).lines.map(({ lineHeight }) => lineHeight);
+  measureParagraph(block, 300, { fieldValues: NO_FIELD_VALUES }).lines.map(
+    ({ lineHeight }) => lineHeight,
+  );
 
 const TEXT = "several words that take up more than one line ".repeat(6).trim();
 

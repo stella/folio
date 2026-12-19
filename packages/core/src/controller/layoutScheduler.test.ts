@@ -247,6 +247,32 @@ describe("layoutScheduler", () => {
     },
   );
 
+  test("only the leading edit after each idle interval paints early", () => {
+    const rig = makeRig({ leadingFrame: true });
+    const paints: number[] = [];
+    const clears: number[] = [];
+    const edit = (id: number) => {
+      rig.edit(id, () => {
+        paints.push(id);
+        return () => {
+          clears.push(id);
+        };
+      });
+    };
+    for (const id of [1, 3, 5]) {
+      edit(id);
+      rig.fake.fireFrames();
+      rig.fake.fireFrames();
+      edit(id + 1);
+      rig.fake.fireTimers();
+      rig.fake.fireFrames();
+      rig.fake.advance(96);
+    }
+    expect(paints).toEqual([1, 3, 5]);
+    expect(clears).toEqual(paints);
+    expect(rig.ids()).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
   test("a declined paint keeps the first frame and a burst skips previews", () => {
     const rig = makeRig({ leadingFrame: true });
     let attempts = 0;

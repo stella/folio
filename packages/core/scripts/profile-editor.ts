@@ -5,7 +5,6 @@ import {
   type Page,
 } from "@playwright/test";
 import { TaggedError } from "better-result";
-import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { arch, cpus, loadavg, platform, release } from "node:os";
 import { dirname, resolve as resolvePath } from "node:path";
@@ -242,8 +241,19 @@ declare global {
     | undefined;
 }
 
+// Stdout is reserved for the JSON report.
+const startPlayground = (...args: string[]) =>
+  Bun.spawn([process.execPath, "--filter", "@stll/playground", ...args], {
+    cwd: rootDir(),
+    stdin: "ignore",
+    stdout: Bun.stderr,
+    stderr: "inherit",
+  });
+
+type PlaygroundProcess = ReturnType<typeof startPlayground>;
+
 async function main(): Promise<void> {
-  let previewProcess: ReturnType<typeof spawn> | null = null;
+  let previewProcess: PlaygroundProcess | undefined;
   let browser: Browser | null = null;
   const startedAt = new Date().toISOString();
   const loadAverageBefore = loadavg().map(round);
@@ -252,32 +262,21 @@ async function main(): Promise<void> {
     if (!process.env["FOLIO_PERF_URL"]) {
       if (!skipBuild) {
         process.stderr.write("Building the production playground...\n");
-        await runCommand({
-          args: ["--filter", "@stll/playground", "build"],
-          command: "bun",
-          cwd: rootDir(),
-        });
+        const code = await startPlayground("build").exited;
+        if (code !== 0)
+          throw new FolioPerfError({
+            message: `Playground build exited with ${code}`,
+          });
       }
 
-      previewProcess = spawn(
-        "bun",
-        [
-          "--filter",
-          "@stll/playground",
-          "preview",
-          "--host",
-          HOST,
-          "--port",
-          String(port),
-        ],
-        {
-          cwd: rootDir(),
-          stdio: ["ignore", "pipe", "pipe"],
-        },
+      previewProcess = startPlayground(
+        "preview",
+        "--host",
+        HOST,
+        "--port",
+        String(port),
       );
-      previewProcess.stdout?.pipe(process.stderr);
-      previewProcess.stderr?.pipe(process.stderr);
-      await waitForServer(baseUrl);
+      await waitForServer(baseUrl, previewProcess);
     }
 
     browser = await chromium.launch({ headless: true });
@@ -288,11 +287,7 @@ async function main(): Promise<void> {
         browser: "chromium",
         browserVersion: browser.version(),
         bunVersion: process.versions.bun ?? "unavailable",
-        commit: await readCommandOutput({
-          args: ["rev-parse", "HEAD"],
-          command: "git",
-          cwd: rootDir(),
-        }),
+        commit: await readCommit(),
         cpu: cpus().at(0)?.model ?? "unknown",
         deviceScaleFactor: DEVICE_SCALE_FACTOR,
         instrumentation,
@@ -332,78 +327,38 @@ function rootDir(): string {
   return dir;
 }
 
-type CommandOptions = {
-  args: string[];
-  command: string;
-  cwd: string;
-};
-
-async function runCommand({
-  command,
-  args,
-  cwd,
-}: CommandOptions): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    child.stdout?.pipe(process.stderr);
-    child.stderr?.pipe(process.stderr);
-    child.on("error", reject);
-    child.on("exit", (code) => {
-      if (code === 0) {
-        resolve();
-        return;
-      }
-      reject(
-        new FolioPerfError({
-          message: `${command} ${args.join(" ")} exited with ${code}`,
-        }),
-      );
-    });
+async function readCommit(): Promise<string> {
+  const child = Bun.spawn(["git", "rev-parse", "HEAD"], {
+    cwd: rootDir(),
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
   });
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  if (code !== 0)
+    throw new FolioPerfError({
+      message: `git rev-parse HEAD exited with ${code}: ${stderr.trim()}`,
+    });
+  return stdout.trim();
 }
 
-function readCommandOutput({
-  command,
-  args,
-  cwd,
-}: CommandOptions): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const child = spawn(command, args, {
-      cwd,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString();
-    });
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    child.on("error", reject);
-    child.on("exit", (code) => {
-      if (code === 0) {
-        resolve(stdout.trim());
-        return;
-      }
-      reject(
-        new FolioPerfError({
-          message: `${command} ${args.join(" ")} exited with ${code}: ${stderr.trim()}`,
-        }),
-      );
-    });
-  });
-}
-
-async function waitForServer(url: string): Promise<void> {
+async function waitForServer(
+  url: string,
+  preview: PlaygroundProcess,
+): Promise<void> {
   const startedAt = performance.now();
   while (performance.now() - startedAt < 20_000) {
+    if (preview.exitCode !== null)
+      throw new FolioPerfError({
+        message: `Playground preview exited with ${preview.exitCode}`,
+      });
     try {
       // oxlint-disable-next-line no-await-in-loop -- readiness probes must be sequential
-      const response = await fetch(url);
+      const response = await fetch(url, { signal: AbortSignal.timeout(2000) });
       if (response.ok) {
         return;
       }

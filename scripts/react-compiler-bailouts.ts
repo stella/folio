@@ -62,9 +62,7 @@ for (const file of files) {
       code: false,
       ast: false,
       parserOpts: { plugins: ["typescript", "jsx"] },
-      plugins: [
-        [reactCompiler, { target: "18", panicThreshold: "none", logger }],
-      ],
+      plugins: [[reactCompiler, { panicThreshold: "none", logger }]],
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);

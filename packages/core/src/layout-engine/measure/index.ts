@@ -52,7 +52,8 @@ export {
 
 export {
   measureParagraph,
-  measureParagraphs,
+  measuredFieldValues,
+  NO_FIELD_VALUES,
   getRunCharWidths,
   clampFloatingWrapMargins,
   type FloatingImageZone,

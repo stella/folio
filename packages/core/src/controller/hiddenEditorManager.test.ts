@@ -1334,6 +1334,48 @@ test.each(["body", "story"] as const)(
   },
 );
 
+test("native font runs keep independent spans across repeated and changing font slots", () => {
+  const releaseDom = acquireHarnessDom();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const source = createEmptyDocument();
+  const faces = ["Calibri", "Calibri", "Arial", "Calibri"];
+  source.package.document.content = faces.map((ascii, index) => ({
+    type: "paragraph",
+    paraId: String(10000000 + index),
+    content: [
+      {
+        type: "run",
+        content: [{ type: "text", text: String(index) }],
+        formatting: { fontFamily: { ascii } },
+      },
+    ],
+  }));
+  const { deps } = makeDeps({
+    getHost: () => host,
+    getDocument: () => source,
+    getDocumentContext: () => source,
+  });
+  const manager = createHiddenEditorManager(deps);
+  try {
+    manager.ensureView();
+    const view = manager.getView() ?? panic("Expected canonical view");
+    const spans = view.dom.querySelectorAll<HTMLElement>(
+      "span[style*='font-family']",
+    );
+    expect(spans).toHaveLength(faces.length);
+    for (const [index, face] of faces.entries()) {
+      const span = spans.item(index) ?? panic("Expected a font span");
+      expect(span.textContent).toBe(String(index));
+      expect(span.style.fontFamily).toContain(face);
+    }
+  } finally {
+    manager.destroyView();
+    host.remove();
+    releaseDom();
+  }
+});
+
 test("canonical composition lays out its provisional text with the painter's fonts and reports no change until it commits", async () => {
   const releaseDom = acquireHarnessDom();
   const host = document.createElement("div");

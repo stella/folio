@@ -212,7 +212,8 @@ describe("writing", () => {
   });
 
   test("text is written as UTF-8 in one piece", async () => {
-    const text = `${"a".repeat(16 * 1024 - 1)}\u{1F600}end`;
+    const prefixBytes = 16 * 1024 - 1;
+    const text = `${"a".repeat(prefixBytes)}\u{1F600}end`;
     const archive = new ZipArchive();
     archive.set("word/document.xml", text);
     const reread = await ZipArchive.read(await archive.generate());

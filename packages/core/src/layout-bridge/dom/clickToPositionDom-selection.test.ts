@@ -203,6 +203,47 @@ afterEach(() => {
 });
 
 describe("getSelectionRectsFromDom", () => {
+  test("a full range queries only the pages exposed by scrolling", () => {
+    const { container } = buildNestedRun();
+    let top = 0;
+    const queried: number[] = [];
+    const shells = Array.from({ length: 200 }, (_, index) => {
+      const page = new FakeHTMLElement(["layout-page"], {
+        top: index * 100,
+        bottom: (index + 1) * 100,
+        right: 100,
+      });
+      page.dataset["pageNumber"] = String(index + 1);
+      const run = new FakeHTMLElement(["layout-run-text"]);
+      run.dataset["pmStart"] = String(index);
+      run.dataset["pmEnd"] = String(index + 1);
+      run.append(new FakeText("A"));
+      page.append(run);
+      const query = page.querySelectorAll.bind(page);
+      page.querySelectorAll = (selector) => {
+        queried.push(index);
+        return query(selector);
+      };
+      return page;
+    });
+    Object.assign(container, {
+      closest: () => container,
+      getBoundingClientRect: () => rect({ top, bottom: top + 150, right: 100 }),
+      getElementsByClassName: () => ({
+        length: shells.length,
+        item: (index: number) => shells.at(index),
+      }),
+    });
+
+    for (const index of [0, 100, 198, 50]) {
+      top = index * 100 + 50;
+      queried.length = 0;
+      const selection = getSelectionRectsFromDom(container, 0, 200, rect({}));
+      expect(queried).toEqual([index, index + 1]);
+      expect(selection.map((box) => box.pageIndex)).toEqual(queried);
+    }
+  });
+
   test("paints a run whose text is split into nested spacing fragments", () => {
     const { container, first, last } = buildNestedRun();
 

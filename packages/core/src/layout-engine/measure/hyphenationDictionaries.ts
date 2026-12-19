@@ -180,17 +180,35 @@ let dictionaryMisses = 0;
 /** Compare before and after a measurement to tell whether it lacked a dictionary. */
 export const getHyphenationDictionaryMisses = (): number => dictionaryMisses;
 
+let lastLocale: string | undefined;
+let lastDictionary: HyphenationDictionaryId | undefined;
+
+const resolveDictionary = (
+  locale: string,
+): HyphenationDictionaryId | undefined => {
+  const normalized = locale.trim().replaceAll("_", "-").toLowerCase();
+  // Only the subtag directly after the language can name a script here.
+  // Leave extension and private-use subtags alone.
+  const script = /^[a-z]{2,3}-([a-z]{4})(?:-|$)/u.exec(normalized)?.at(1);
+  if (script && script !== "latn") return undefined;
+  const tag = script ? normalized.replace("-latn", "") : normalized;
+  for (const id of HYPHENATION_DICTIONARY_IDS) {
+    if (tag === id || (tag[id.length] === "-" && tag.startsWith(id))) return id;
+  }
+  return undefined;
+};
+
 /** The dictionary that hyphenates text in `locale`, if one is bundled. */
 export const hyphenationDictionaryFor = (
   locale: string | undefined,
 ): HyphenationDictionaryId | undefined => {
-  const normalized = locale?.trim().replaceAll("_", "-").toLowerCase();
-  if (!normalized) {
-    return undefined;
+  if (!locale) return undefined;
+  // Measurement asks once per word, including for unsupported languages.
+  if (locale !== lastLocale) {
+    lastDictionary = resolveDictionary(locale);
+    lastLocale = locale;
   }
-  return HYPHENATION_DICTIONARY_IDS.find(
-    (id) => normalized === id || normalized.startsWith(`${id}-`),
-  );
+  return lastDictionary;
 };
 
 /** Changes whenever a dictionary finishes loading, so measurement caches cannot go stale. */
@@ -218,12 +236,13 @@ const importDictionary = (
 const startLoad = (
   dictionary: HyphenationDictionaryId,
 ): Promise<SettledHyphenationDictionary> => {
+  const states = dictionaryStates;
   const promise = importDictionary(dictionary).then((settled) => {
-    // A reset (tests) while the import was in flight owns the state now.
-    if (dictionaryStates[dictionary].status !== "loading") {
+    // A superseded load settles only for its original callers.
+    if (states !== dictionaryStates) {
       return settled;
     }
-    dictionaryStates[dictionary] = settled;
+    states[dictionary] = settled;
     switch (settled.status) {
       case "failed":
         recordHyphenationDictionaryError(dictionary, settled.error);
@@ -236,7 +255,7 @@ const startLoad = (
         return settled;
     }
   });
-  dictionaryStates[dictionary] = { status: "loading", promise };
+  states[dictionary] = { status: "loading", promise };
   return promise;
 };
 
@@ -302,18 +321,21 @@ export const collectRequestedHyphenationDictionaries = <T>(
 
 /**
  * Set where hyphenation dictionaries come from; each call replaces the
- * previous options. Call it before opening documents. A dictionary that failed
- * to load is tried again under the new options; loaded ones are kept.
+ * previous options. Call it before opening documents. Loaded dictionaries are kept.
+ * Requests for pending or failed dictionaries start fresh with the new options.
  */
 export const configureHyphenationAssets = (
   options: HyphenationAssetOptions,
 ): void => {
   assetOptions = options;
+  const next = createInitialStates();
   for (const dictionary of HYPHENATION_DICTIONARY_IDS) {
-    if (dictionaryStates[dictionary].status === "failed") {
-      dictionaryStates[dictionary] = { status: "unloaded" };
+    const state = dictionaryStates[dictionary];
+    if (state.status === "loaded") {
+      next[dictionary] = state;
     }
   }
+  dictionaryStates = next;
 };
 
 /**

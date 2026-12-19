@@ -8,7 +8,9 @@
 import type { Node as PMNode } from "prosemirror-model";
 
 import { resolveDocumentGridLinePitch } from "../../docx/documentGrid";
+import { isPositionedHeaderFooterTextBoxBlock } from "../../layout-engine/measure/headerFooterPlacement";
 import { noteTableOrigin } from "../../layout-engine/measure/tableMeasureMemo";
+import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import type {
   ColumnBreakBlock,
   FlowBlock,
@@ -38,6 +40,7 @@ import {
 import { resolveNumberedRefFields } from "../../prosemirror/numberedRefFields";
 import { paragraphHoldsOnlySectionMark } from "../../prosemirror/sectionCarrier";
 import { expectTextBoxAnchorAttrs } from "../../prosemirror/textBoxAnchorAttrs";
+import { textBoxHostParagraph } from "../../prosemirror/textBoxHostParagraph";
 import { assertValidProseMirrorDocument } from "../../prosemirror/validation";
 import { createStyleEngine } from "../../style-engine";
 import { getColumns } from "../sectionColumns";
@@ -69,6 +72,7 @@ import {
 } from "./pageBreakSplitting";
 import type { ParagraphListMarker } from "./paragraphAttrs";
 import {
+  convertParagraph,
   convertParagraphWithListMarker,
   drawsParagraphBorder,
   paragraphListMarker,
@@ -314,9 +318,38 @@ export function toFlowBlocks(
     });
   };
 
+  // Only the first lifted box carries the host. Its siblings share the
+  // same line and paragraph-relative origin, regardless of box height.
+  const hostByGroup =
+    options.storyKind === "headerFooter"
+      ? new Map<string, ParagraphBlock["id"]>()
+      : undefined;
   const pushTextBox = (node: PMNode, pos: number): void => {
     const textBox = convertTextBoxNode(node, pos, opts);
-    const anchorId = expectTextBoxAttrs(node)._docxAnchorId;
+    const {
+      _docxAnchorId: anchorId,
+      _docxGroupId: group,
+      _docxPlacement: placement,
+    } = expectTextBoxAttrs(node);
+    if (
+      hostByGroup &&
+      placement === "standalone" &&
+      isPositionedHeaderFooterTextBoxBlock(textBox)
+    ) {
+      const host = textBoxHostParagraph(node);
+      if (host) {
+        const line = convertParagraph(host, pos, opts);
+        // This line exists only in layout. The box owns the editor range.
+        delete line.pmStart;
+        delete line.pmEnd;
+        trackedPush(line);
+        if (group !== undefined) hostByGroup.set(group, line.id);
+        recordTextBoxAnchorBlockId(textBox, line.id);
+      } else if (group !== undefined) {
+        const id = hostByGroup.get(group);
+        if (id !== undefined) recordTextBoxAnchorBlockId(textBox, id);
+      }
+    }
     const pageBreak =
       anchorId === undefined
         ? undefined
@@ -962,7 +995,9 @@ export function toFlowBlocks(
       trailingEndnoteIds.has(noteId),
     );
   if (!endsInEndnoteArea) {
-    suppressFinalEmptyParagraphAfterTable(blocks);
+    if (options.storyKind !== "headerFooter") {
+      suppressFinalEmptyParagraphAfterTable(blocks);
+    }
     suppressFinalParagraphInRepeatedEmptySuffix(blocks);
   }
   const mergedBlocks = mergeRunInParagraphs(blocks);

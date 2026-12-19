@@ -69,7 +69,7 @@ const UNPLANNED_JOBS = new Set([
 const AREA_OUTPUT =
   /^\$\{\{ steps\.reuse\.outputs\.reused_run == '' && \(github\.event_name == 'merge_group' \|\| github\.event_name == 'workflow_dispatch' \|\| steps\.toolchain\.outputs\.changed == 'true' \|\| (?:steps\.api-plan\.outputs\.packaged_consumer_required == 'true' \|\| )?fromJSON\(steps\.plan\.outputs\.areas\)\.([a-z][a-z0-9_]*)\) \}\}$/u;
 const GATE =
-  /^needs\.ci-plan\.outputs\.([a-z][a-z0-9_]*_required) == '(true|false)'(?: && needs\.ci-plan\.outputs\.suite_depth == 'full')?$/u;
+  /^needs\.ci-plan\.outputs\.([a-z][a-z0-9_]*_required) == '(true|false)'(?: && needs\.ci-plan\.outputs\.suite_depth == '(?:full|fast)')?$/u;
 const PR_SCOPED_JOBS = new Set(["browser-discovery"]);
 // Jobs that read another job's results wait for it as well as the plan.
 const JOB_PREDECESSORS: Readonly<Record<string, readonly string[]>> = {
@@ -1563,8 +1563,8 @@ describe("CI plan", () => {
       if (typeof condition !== "string")
         throw new TypeError(`Missing job gate ${id}`);
       const suffix =
-        scope["depth"] === "full"
-          ? " && needs.ci-plan.outputs.suite_depth == 'full'"
+        typeof scope["depth"] === "string"
+          ? ` && needs.ci-plan.outputs.suite_depth == '${scope["depth"]}'`
           : "";
       const areaGate = `needs.ci-plan.outputs.${scope["area"]} == '${scope["value"] ?? "true"}'${suffix}`;
       expect(condition.endsWith(areaGate)).toBe(true);
@@ -1649,7 +1649,11 @@ describe("CI plan", () => {
     }
     // No area is planned for nothing.
     expect([...gated].toSorted()).toEqual(
-      [...areas.map((area) => `${area}_required`), "api_required"].toSorted(),
+      [
+        ...areas.map((area) => `${area}_required`),
+        "api_required",
+        "interactions_selected_required",
+      ].toSorted(),
     );
   });
 });

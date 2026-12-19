@@ -3266,5 +3266,15 @@
       "note": "Every decision on the run recorded for: #4530: rejecting text leaves the joins of insertions made after other content beside it",
       "date": "2026-12-15"
     }
+  ],
+  "resolving the same revisions again changes nothing": [
+    {
+      "seed": 2121936542,
+      "path": "689:0:0:0:0:0:0:0:0:2:1:2:3:2:2:2:3:2:2:2:2:6:6:6:6:6:6:6:6:6:6:6:6:6:6:4:4:6:7:4:6:4:4:4:7:4:4:5:4:4:4:4:5:6:5:4:4:4:4:4:4:6:8",
+      "digest": "b2010609",
+      "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"blockSdt\",\"properties\":{\"sdtType\":\"group\",\"id\":1},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"propertyChanges\":[{\"type\":\"paragraphPropertyChange\",\"info\":{\"id\":1,\"author\":\"A\"},\"previousFormatting\":{\"alignment\":\"end\"}}],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":2,\"author\":\"A\"}},\"paraId\":\"00000002\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"moveFrom\",\"info\":{\"id\":3,\"author\":\"A\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]}]}],\"paraId\":\"00000003\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"blockSdt\",\"properties\":{\"sdtType\":\"group\",\"id\":1},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"propertyChanges\":[{\"type\":\"paragraphPropertyChange\",\"info\":{\"id\":1,\"author\":\"A\"},\"previousFormatting\":{\"alignment\":\"end\"}}],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":2,\"author\":\"A\"}},\"paraId\":\"00000002\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"moveFrom\",\"info\":{\"id\":3,\"author\":\"A\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]}]}],\"paraId\":\"00000003\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]},[false,true,false],\"accept\"]",
+      "note": "An accepted paragraph mark waiting on a follower keeps its identity without accepting another decision (#4661).",
+      "date": "2026-12-19"
+    }
   ]
 }

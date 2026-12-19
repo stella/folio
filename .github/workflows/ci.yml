@@ -136,6 +136,10 @@ jobs:
       container_contract_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || fromJSON(steps.plan.outputs.areas).container_contract) }}
       docx_kernel_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || fromJSON(steps.plan.outputs.areas).docx_kernel) }}
       interactions_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || fromJSON(steps.plan.outputs.areas).interactions) }}
+      # Full depth runs every spec in the interactions job; a pull request runs
+      # the specs its changed paths select (scripts/interaction-spec-owners.ts).
+      interactions_selected_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || (fromJSON(steps.plan.outputs.areas).interactions && steps.interaction-specs.outputs.specs != '')) }}
+      interaction_specs: ${{ steps.interaction-specs.outputs.specs }}
       differential_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || fromJSON(steps.plan.outputs.areas).differential) }}
       test_shards: ${{ steps.test-shards.outputs.test_shards }}
       packaged_consumer_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || steps.api-plan.outputs.packaged_consumer_required == 'true' || fromJSON(steps.plan.outputs.areas).packaged_consumer) }}
@@ -232,6 +236,12 @@ jobs:
         uses: stella/.github/.github/actions/ci-plan@37bfa04a893d1ae2b9d28379cf68e8360781c8bc # v1.8.0
         with:
           policy-file: .github/ci-plan.json
+      - name: Select interaction specs
+        id: interaction-specs
+        if: github.event_name == 'pull_request' && fromJSON(steps.plan.outputs.areas).interactions
+        env:
+          INTERACTION_BASE: ${{ steps.toolchain-base.outputs.base }}
+        run: bun scripts/interaction-spec-owners.ts --base "$INTERACTION_BASE" >> "$GITHUB_OUTPUT"
 
   warm-main-caches:
     name: Warm main dependency caches
@@ -1090,6 +1100,48 @@ jobs:
           path: test-results/
           retention-days: 7
 
+  interactions-selected:
+    name: Selected interaction e2e (playground)
+    needs: ci-plan
+    if: needs.ci-plan.outputs.interactions_selected_required == 'true' && needs.ci-plan.outputs.suite_depth == 'fast'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/bun
+        with:
+          package-json: "package.json"
+          install-cache: actions
+
+      - run: bun install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        uses: ./.github/actions/playwright-deps
+
+      # One playground build serves every selected spec.
+      - name: Run the selected interaction specs
+        env:
+          INTERACTION_SPECS: ${{ needs.ci-plan.outputs.interaction_specs }}
+        run: |
+          read -ra specs <<< "$INTERACTION_SPECS"
+          # No arguments would run every spec.
+          if (( ${#specs[@]} == 0 )); then
+            echo "::error::The plan selected this job without naming a spec."
+            exit 1
+          fi
+          bun run test:interactions "${specs[@]}"
+
+      - name: Upload failed interaction artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-selected-interactions-failure
+          path: test-results/
+          retention-days: 7
+
   differential:
     name: Generated compare fixture schema checks
     needs: ci-plan
@@ -1354,6 +1406,7 @@ jobs:
       - browser-input-pinned
       - canonical-evaluation-regressions
       - interactions
+      - interactions-selected
       - differential
       - consumer-tarballs
       - consumer-scenarios
@@ -1390,6 +1443,7 @@ jobs:
             "browser-input-pinned":{"area":"interactions_required"},
             "canonical-evaluation-regressions":{"area":"interactions_required"},
             "interactions":{"area":"interactions_required","depth":"full"},
+            "interactions-selected":{"area":"interactions_selected_required","depth":"fast"},
             "differential":{"area":"differential_required","depth":"full"},
             "consumer-tarballs":{"area":"packaged_consumer_required"},
             "consumer-scenarios":{"area":"packaged_consumer_required"},

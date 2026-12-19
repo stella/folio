@@ -111,7 +111,7 @@ const noChunkedTextCodec: Rule = {
         ) {
           if (loopDepth === 0 && streamDepth === 0) return;
           const args = raw["arguments"];
-          const options = Array.isArray(args) ? args[1] : undefined;
+          const options: unknown = Array.isArray(args) ? args[1] : undefined;
           if (!enablesStreaming(options))
             context.report({ node: raw, messageId: "decode" });
         }
@@ -136,7 +136,9 @@ const noChunkedTextCodec: Rule = {
         if (!isNode(raw)) return;
         const callee = raw["callee"];
         const args = raw["arguments"];
-        const streamOptions = Array.isArray(args) ? args[0] : undefined;
+        const streamOptions: unknown = Array.isArray(args)
+          ? args[0]
+          : undefined;
         const streamProperties = isNode(streamOptions)
           ? streamOptions["properties"]
           : undefined;

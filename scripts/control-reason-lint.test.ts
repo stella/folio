@@ -1,5 +1,5 @@
 /**
- * Wiring test for the `folio-control-reason` oxlint plugin: a gated control
+ * Wiring test for the `folio-control-reason` lint plugin: a gated control
  * carries its reason in `disabledReason` or a `ControlReasonHint`, never in
  * `title`. Runs the real repo config over two committed fixtures (excluded
  * from the repo-wide lint by `ignorePatterns`; the fixture config removes
@@ -8,34 +8,16 @@
  */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import path from "node:path";
 
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 
 setDefaultTimeout(subprocessTestTimeout());
 
-const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const RULE_MARKER = "folio-control-reason(reason-not-in-title)";
 
 const lintFixture = (fixture: string) => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        `test/__fixtures__/${fixture}`,
-      ],
-      { cwd: REPO_ROOT },
-    ),
-  );
+  const result = runLintFixtures(`test/__fixtures__/${fixture}`);
   return {
     exitCode: result.exitCode,
     output: `${result.stdout}${result.stderr}`,

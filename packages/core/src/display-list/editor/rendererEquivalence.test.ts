@@ -18,6 +18,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { layoutPageFieldContext } from "../../fields/paintedFieldText";
 import { layoutDocxHeadless } from "../../headless-layout";
 import { ptToPx } from "../../layout-engine/measure/measureHelpers";
 import { setMeasureProvider } from "../../layout-engine/measure/measureProvider";
@@ -112,8 +113,12 @@ const boxOf = (element: HTMLElement) => ({
 });
 
 const contextFor = (page: Page, totalPages: number): RenderContext => ({
-  pageNumber: page.logicalNumber,
-  totalPages,
+  ...layoutPageFieldContext({
+    page,
+    totalPages,
+    sectionPageCounts: new Map(),
+    runningStyleReferences: undefined,
+  }),
   section: "body",
 });
 

@@ -198,6 +198,9 @@ export type FieldRun = RunFormatting & {
 };
 
 // @public
+export type FieldTextValues = ReadonlyMap<number, MeasuredFieldText>;
+
+// @public
 export function findPageIndexContainingPmPos(layout: Layout, pmPos: number): number | null;
 
 // @public
@@ -560,6 +563,15 @@ export type MathRun = RunFormatting & {
 export type Measure = ParagraphMeasure | ImageMeasure | TableMeasure | TextBoxMeasure | SectionBreakMeasure | PageBreakMeasure | ColumnBreakMeasure;
 
 // @public
+export type MeasuredFieldText = {
+    readonly type: "fixed";
+    readonly text: string;
+} | {
+    readonly type: "perPage";
+    readonly measureText: string;
+};
+
+// @public
 export type MeasuredLine = {
     fromRun: number;
     fromChar: number;
@@ -570,6 +582,7 @@ export type MeasuredLine = {
     ascent: number;
     descent: number;
     lineHeight: number;
+    textHeight?: number;
     characterFillBand?: {
         topPx: number;
         heightPx: number;
@@ -585,6 +598,7 @@ export type MeasuredLine = {
         runIndex: number;
     };
     renderedPageBreakBefore?: boolean;
+    fieldText?: ReadonlyMap<number, MeasuredFieldText>;
 };
 
 // @public
@@ -1131,6 +1145,7 @@ export type TableFragment = FragmentBase & {
     continuesFromPrev?: boolean;
     continuesOnNext?: boolean;
     headerRowCount?: number;
+    opening?: TableFragmentOpening;
     topClip?: number;
     bottomClip?: number;
     cellLineBand?: {

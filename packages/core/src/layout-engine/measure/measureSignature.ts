@@ -38,6 +38,7 @@ const LINE_FIELD_READERS: {
   ascent: (line) => line.ascent,
   descent: (line) => line.descent,
   lineHeight: (line) => line.lineHeight,
+  textHeight: (line) => line.textHeight,
   characterFillBand: (line) =>
     line.characterFillBand &&
     `${line.characterFillBand.topPx}/${line.characterFillBand.heightPx}`,
@@ -49,6 +50,15 @@ const LINE_FIELD_READERS: {
   floatSkipBefore: (line) => line.floatSkipBefore,
   discretionaryHyphen: (line) => line.discretionaryHyphen?.runIndex,
   renderedPageBreakBefore: (line) => line.renderedPageBreakBefore,
+  fieldText: (line) =>
+    line.fieldText &&
+    JSON.stringify(
+      [...line.fieldText].map(([runIndex, text]) => [
+        runIndex,
+        text.type,
+        text.type === "fixed" ? text.text : text.measureText,
+      ]),
+    ),
 };
 
 const LINE_READERS = Object.values(LINE_FIELD_READERS);

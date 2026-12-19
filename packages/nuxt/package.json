@@ -1,6 +1,6 @@
 {
   "name": "@stll/folio-nuxt",
-  "version": "0.5.11",
+  "version": "0.5.12",
   "description": "Nuxt 3 & 4 module for folio: auto-imports an SSR-safe <DocxEditor> for .docx documents, built on @stll/folio-vue.",
   "keywords": [
     "docx",
@@ -49,13 +49,12 @@
   "scripts": {
     "build": "nuxt-module-build build",
     "prepack": "bun run build",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json"
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json"
   },
   "dependencies": {
     "@nuxt/kit": "^4.7.1",
     "@nuxt/schema": "^4.7.1",
-    "@stll/folio-vue": "workspace:^",
-    "@stll/utf8-boundaries": "workspace:*"
+    "@stll/folio-vue": "workspace:^"
   },
   "devDependencies": {
     "@nuxt/module-builder": "^1.0.4",
@@ -65,7 +64,7 @@
     "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-view": "^1.44.1",
+    "prosemirror-view": "^1.44.3",
     "vue": "^3.5.47"
   },
   "peerDependencies": {

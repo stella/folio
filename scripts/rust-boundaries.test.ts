@@ -74,7 +74,7 @@ const RUST_BOUNDARIES = [
   {
     label: "DOCX projection",
     module: "packages/docx-core/src/projection.ts",
-    imports: ["better-result", "./generated/docx_kernel.js"],
+    imports: ["better-result", "#generated/docx_kernel.js"],
     // A second OOXML or archive reader here would be a second answer to the
     // question the kernel exists to answer.
     forbidden: ["zip/archive", "fast-xml-parser", "DOMParser"],
@@ -82,7 +82,7 @@ const RUST_BOUNDARIES = [
   {
     label: "text shaping",
     module: "packages/core/src/shaping/shaper.ts",
-    imports: ["better-result", "../generated/text_shaper.js"],
+    imports: ["better-result", "#generated/text_shaper.js"],
     // Shaping in TypeScript beside the boundary is how the measurer and the
     // painter would come to disagree about which glyphs a word is.
     forbidden: ["harfbuzz", "opentype", "fontkit"],

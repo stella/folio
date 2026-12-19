@@ -7,13 +7,19 @@
 
 import { getHeaderRowsHeight } from "../../layout-engine/index";
 import { measuredLineRangeHeight } from "../../layout-engine/lineFlow";
+import { tableCellContentBox } from "../../layout-engine/measure/tableCellContentBox";
 import { getTableCellContentWidth } from "../../layout-engine/measure/tableCellFloating";
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
+  getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
 } from "../../layout-engine/measure/tableCellGrid";
-import { tableRowsHeight } from "../../layout-engine/measure/tableFragmentRows";
+import {
+  tableFragmentMeasure,
+  tablePlacedRowAbove,
+  tableRowsHeight,
+} from "../../layout-engine/measure/tableFragmentRows";
 import { resolveTableCellPadding } from "../../layout-engine/types";
 import type {
   FlowBlock,
@@ -387,8 +393,12 @@ export function hitTestTableCell(
       continue;
     }
 
-    const tableBlock = block as TableBlock;
-    const tableMeasure = measure as TableMeasure;
+    const tableBlock = block;
+    const tableMeasure = tableFragmentMeasure({
+      fragment: tableFragment,
+      block: tableBlock,
+      measure,
+    });
 
     // Calculate local position within table
     const localX = pagePoint.x - tableFragment.x;
@@ -544,13 +554,30 @@ export function hitTestTableCell(
     const cellLocalX = localX - cellLeft - padLeft;
     const cellContentWidth = getTableCellContentWidth(cell, cellMeasure);
     const clipOffset = isClickOnHeader ? 0 : (tableFragment.topClip ?? 0);
-    const cellSpacingTop = getTableCellSpacingInsetsY(
+    const cellSpacing = getTableCellSpacingInsetsY(
       tableBlock.cellSpacing,
       rowIndex,
       cell.rowSpan ?? 1,
       tableBlock.rows.length,
-    ).top;
-    const cellLocalY = localY - rowTop + clipOffset - cellSpacingTop;
+    );
+    const slotHeight = tableRowsHeight(
+      tableMeasure,
+      rowIndex,
+      rowIndex + Math.max(1, cell.rowSpan ?? 1),
+    );
+    const { contentTop } = tableCellContentBox({
+      cell,
+      measuredHeight: cellMeasure.height,
+      boxHeight: Math.max(0, slotHeight - cellSpacing.top - cellSpacing.bottom),
+      insets: getTableCellBorderInsets({
+        grid: cellGrid,
+        cell,
+        rowAbove: tablePlacedRowAbove(tableMeasure, rowIndex),
+        bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
+      }),
+    });
+    const cellLocalY =
+      localY - rowTop + clipOffset - cellSpacing.top - contentTop;
 
     return {
       fragment: tableFragment,

@@ -11,7 +11,7 @@
  *     instead of dozens of scattered per-line diffs.
  *
  * No XML library is used: a .docx is a zip, so parts are read via the
- * system `unzip` binary (macOS ships it) and `word/document.xml` is scanned
+ * Bun archive reader and `word/document.xml` is scanned
  * with a linear regex-based tokenizer. This keeps the tool dependency-free
  * and is resilient to attribute order, which a real OOXML producer never
  * guarantees.
@@ -521,82 +521,57 @@ export const scanDocumentXml = (
   return { paragraphs, bodyFeatures: computeBodyFeatures(xml) };
 };
 
-// ---------------------------------------------------------------------------
-// zip access (no dependency: shells out to the system `unzip`)
-// ---------------------------------------------------------------------------
-
-const runUnzip = (args: string[]): { stdout: string; exitCode: number } => {
-  const proc = Bun.spawnSync(["unzip", ...args]);
-  return { stdout: proc.stdout.toString("utf8"), exitCode: proc.exitCode };
-};
-
-const readZipPart = (
-  docxPath: string,
-  partName: string,
-): string | undefined => {
-  const { stdout, exitCode } = runUnzip(["-p", docxPath, partName]);
-  return exitCode === 0 ? stdout : undefined;
-};
-
-/** Parses `unzip -l` table output into part names. Header/footer rows and
- * the trailing totals line do not match the `<size> <date> <time> <name>`
- * row shape and are skipped naturally. */
-const listZipParts = (docxPath: string): string[] => {
-  const { stdout, exitCode } = runUnzip(["-l", docxPath]);
-  if (exitCode !== 0) return [];
-  const names: string[] = [];
-  for (const line of stdout.split("\n")) {
-    const match = /^\s*\d+\s+\S+\s+\S+\s+(.+?)\s*$/.exec(line);
-    if (match?.[1]) names.push(match[1]);
-  }
-  return names;
-};
-
 const hasRealNote = (xml: string): boolean =>
   Array.from(xml.matchAll(/w:id="(-?\d+)"/g)).some(
     (m) => Number.parseInt(m[1] ?? "", 10) >= 1,
   );
 
-// The extraction itself is fully synchronous (Bun.spawnSync); the exported
-// signature is a Promise so future extractors (or a real XML parser) can go
-// async without breaking callers. Not marked `async` since the body never
-// awaits (a bare `async` with no `await` trips `require-await`); the final
-// value is wrapped in `Promise.resolve` instead, and a synchronous throw
-// here is still caught by an `await`ing caller's try/catch.
-export const extractDocFeatures = (
-  docxPath: string,
+export const extractDocFeatures = async (
+  source: Blob,
   options: FeatureScanOptions = {},
-): Promise<DocFeatures> => {
-  const documentXml = readZipPart(docxPath, "word/document.xml");
+) => {
+  // Skip media and embedded fonts. Only the XML parts drive attribution.
+  const parts = await new Bun.Archive(source).files([
+    "word/document.xml",
+    "word/styles.xml",
+    "word/header*.xml",
+    "word/footer*.xml",
+    "word/footnotes.xml",
+    "word/endnotes.xml",
+    "word/fontTable.xml",
+  ]);
+  const documentXml = await parts.get("word/document.xml")?.text();
   if (documentXml === undefined) {
     throw new FeatureExtractError(
-      `cannot read word/document.xml from ${docxPath} (missing or not a valid .docx zip)`,
+      "cannot read word/document.xml from the DOCX archive",
     );
   }
 
   const { paragraphs, bodyFeatures } = scanDocumentXml(documentXml, options);
   const docFeatures = new Set(bodyFeatures);
 
-  const partNames = listZipParts(docxPath);
+  const partNames = Array.from(parts.keys());
   if (partNames.some((name) => /^word\/header\d*\.xml$/.test(name)))
     docFeatures.add("headers");
   if (partNames.some((name) => /^word\/footer\d*\.xml$/.test(name)))
     docFeatures.add("footers");
 
-  if (partNames.includes("word/footnotes.xml")) {
-    const footnotesXml = readZipPart(docxPath, "word/footnotes.xml");
-    if (footnotesXml && hasRealNote(footnotesXml)) docFeatures.add("footnotes");
-  }
-  if (partNames.includes("word/endnotes.xml")) {
-    const endnotesXml = readZipPart(docxPath, "word/endnotes.xml");
-    if (endnotesXml && hasRealNote(endnotesXml)) docFeatures.add("endnotes");
-  }
-  if (partNames.includes("word/fontTable.xml")) {
-    const fontTableXml = readZipPart(docxPath, "word/fontTable.xml");
-    if (fontTableXml?.includes("w:embed")) docFeatures.add("embedded-fonts");
-  }
-
-  return Promise.resolve({ paragraphs, docFeatures: Array.from(docFeatures) });
+  const [footnotes, endnotes, fontTable, styles] = await Promise.all([
+    parts.get("word/footnotes.xml")?.text(),
+    parts.get("word/endnotes.xml")?.text(),
+    parts.get("word/fontTable.xml")?.text(),
+    parts.get("word/styles.xml")?.text(),
+  ]);
+  if (footnotes && hasRealNote(footnotes)) docFeatures.add("footnotes");
+  if (endnotes && hasRealNote(endnotes)) docFeatures.add("endnotes");
+  if (fontTable?.includes("w:embed")) docFeatures.add("embedded-fonts");
+  return {
+    features: {
+      paragraphs,
+      docFeatures: Array.from(docFeatures),
+    } satisfies DocFeatures,
+    requestedFonts: collectRequestedFonts(documentXml, styles ?? ""),
+  };
 };
 
 // ---------------------------------------------------------------------------
@@ -831,13 +806,14 @@ const RFONTS_ASCII_RE = /<w:rFonts\b[^>]*\bw:(?:ascii|hAnsi)="([^"]+)"/g;
  * (they cover all text that names no explicit font). Deliberately NOT the
  * whole of `styles.xml`: it routinely declares dozens of unused styles whose
  * fonts never render, which would drown the signal in false positives. */
-const collectRequestedFonts = (docxPath: string): string[] => {
+const collectRequestedFonts = (
+  documentXml: string,
+  stylesXml: string,
+): string[] => {
   const fonts: string[] = [];
-  const documentXml = readZipPart(docxPath, "word/document.xml") ?? "";
   for (const match of documentXml.matchAll(RFONTS_ASCII_RE)) {
     if (match[1] !== undefined) fonts.push(match[1]);
   }
-  const stylesXml = readZipPart(docxPath, "word/styles.xml") ?? "";
   const docDefaults =
     /<w:docDefaults>[\s\S]*?<\/w:docDefaults>/.exec(stylesXml)?.[0] ?? "";
   for (const match of docDefaults.matchAll(RFONTS_ASCII_RE)) {
@@ -845,25 +821,6 @@ const collectRequestedFonts = (docxPath: string): string[] => {
   }
   return fonts;
 };
-
-/**
- * Detects when the reference renderer used substituted fonts (the rendering
- * environment lacks a font the document requests, e.g. a
- * web font like "Inter"). Divergences in such documents may reflect font
- * availability rather than folio layout bugs, so the report must carry the
- * warning. Returned tags (e.g. "font-substituted:inter") are meant to be
- * appended to `DocFeatures.docFeatures` before attribution.
- */
-export const detectFontEnvironment = (
-  docxPath: string,
-  referenceGeom: DocGeom,
-  folioGeom: DocGeom,
-): FontEnvironmentAssessment =>
-  assessFontEnvironment(
-    collectRequestedFonts(docxPath),
-    referenceGeom,
-    folioGeom,
-  );
 
 // ---------------------------------------------------------------------------
 // divergence -> paragraph attribution

@@ -9,6 +9,7 @@
  * enabling binary search to find exact character positions.
  */
 
+import { getEditorScrollRoot } from "../../paged-layout/editorScrollRoot";
 import {
   closestHtmlElement,
   findHtmlElement,
@@ -481,11 +482,42 @@ export type DomSelectionRect = {
   pageIndex: number;
 };
 
+/** Page shells survive virtualization. Search their vertical order before
+ * touching any text, including when a large selection starts off screen. */
+export function visibleSelectionPages(container: HTMLElement) {
+  const root = getEditorScrollRoot(container);
+  if (!root) return undefined;
+  const viewport = root.getBoundingClientRect();
+  const pages = container.getElementsByClassName("layout-page");
+  let low = 0;
+  let high = pages.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    const page = pages.item(mid);
+    if (!page) break;
+    if (page.getBoundingClientRect().bottom <= viewport.top) low = mid + 1;
+    else high = mid;
+  }
+
+  const visible = new Map<number, HTMLElement>();
+  for (let index = low; index < pages.length; index++) {
+    const page = pages.item(index);
+    if (!(page instanceof HTMLElement)) continue;
+    const rect = page.getBoundingClientRect();
+    if (rect.top >= viewport.bottom) break;
+    if (rect.right > viewport.left && rect.left < viewport.right) {
+      visible.set(index, page);
+    }
+  }
+  return visible;
+}
+
 export function getSelectionRectsFromDom(
   container: HTMLElement,
   from: number,
   to: number,
   overlayRect: DOMRect,
+  pages = visibleSelectionPages(container),
 ): DomSelectionRect[] {
   const rects: DomSelectionRect[] = [];
 
@@ -495,10 +527,10 @@ export function getSelectionRectsFromDom(
   // HF span can carry the same `data-pm-start` as a body run — without the
   // scope, body selections paint phantom rects on HF text and clicks in
   // body coords could resolve to HF positions.
-  const spans = htmlQueryAll(
-    container,
-    `.layout-page-content span${PAINTED_RANGE_SELECTOR}`,
-  );
+  const selector = `.layout-page-content span${PAINTED_RANGE_SELECTOR}`;
+  const spans = pages
+    ? Array.from(pages.values()).flatMap((page) => htmlQueryAll(page, selector))
+    : htmlQueryAll(container, selector);
 
   for (const spanEl of spans) {
     const measurement = measurePaintedSpanRange(spanEl, from, to);

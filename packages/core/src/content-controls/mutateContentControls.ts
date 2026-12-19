@@ -10,7 +10,6 @@
 
 import { sanitizeXmlCharacters } from "@stll/docx-core";
 
-import { formatDate } from "../docx/fieldParser";
 import { cloneParagraphWithPropertySource } from "../docx/paragraphPropertySource";
 import {
   preservedSdtChild,
@@ -38,88 +37,7 @@ import {
   ContentControlTypeError,
 } from "./errors";
 import type { ContentControlFilter } from "./findContentControls";
-
-/**
- * Format an ISO 8601 date string using the SDT's modeled `dateFormat`. The
- * w:dateFormat tokens (yyyy/MM/dd/MMMM/HH/mm/ss/AM/PM, etc.) match what
- * `formatDate` already implements for the fields engine; reusing it keeps
- * both surfaces consistent.
- *
- * Returns the ISO input unchanged if the input does not parse as a date or
- * the format is missing — degrading gracefully is better than corrupting
- * the body.
- */
-function formatDateForSdtBody(
-  isoDate: string,
-  dateFormat: string | undefined,
-): string {
-  if (!dateFormat) {
-    return isoDate;
-  }
-  const parsed = parseSdtDate(isoDate);
-  if (!parsed) {
-    return isoDate;
-  }
-  return formatDate(parsed, dateFormat);
-}
-
-/**
- * Parse an OOXML SDT date string. `new Date(iso)` parses the input as UTC
- * (a Pacific user would see the previous calendar day via local
- * accessors), so we instead read the ISO components into a local-midnight
- * Date so `formatDate`'s local-time accessors return the same calendar
- * date / wall-clock time in every timezone.
- *
- * Supports date-only (`YYYY-MM-DD`) and date+time (`YYYY-MM-DDTHH:mm[:ss]`)
- * inputs. The trailing `Z` / offset is intentionally ignored — for a date
- * SDT, what the user picked is the displayed wall time, not a moment in
- * UTC.
- */
-// Anchor at end so a malformed input that starts with a valid prefix
-// (e.g. `2026-06-02abc`, `2026-06-02T`) does not silently succeed on the
-// prefix — that would let `formatDate` render a body that disagrees
-// with the bound `dateValueISO`. The optional fractional-seconds group
-// is critical: `new Date(iso).toISOString()` always emits `.SSS`, so a
-// caller round-tripping through Date would otherwise miss the
-// timezone-safe component path and the body would shift a day in
-// non-UTC zones. The trailing group accepts `Z` / a numeric TZ offset
-// — the actual moment-in-time is ignored downstream, but the input has
-// to parse cleanly to be considered a date at all.
-const SDT_DATE_RE =
-  // oxlint-disable-next-line sonarjs/regex-complexity -- ISO 8601 shape; see comment block above
-  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(?:[Tt](?<hours>\d{2}):(?<minutes>\d{2})(?::(?<seconds>\d{2})(?:\.\d+)?)?)?(?:[Zz]|[+-]\d{2}:?\d{2})?$/u;
-
-function parseSdtDate(iso: string): Date | null {
-  const match = SDT_DATE_RE.exec(iso);
-  if (match?.groups) {
-    const groups = match.groups;
-    const year = Number(groups["year"]);
-    const month = Number(groups["month"]);
-    const day = Number(groups["day"]);
-    const hours = groups["hours"] ? Number(groups["hours"]) : 0;
-    const minutes = groups["minutes"] ? Number(groups["minutes"]) : 0;
-    const seconds = groups["seconds"] ? Number(groups["seconds"]) : 0;
-    const candidate = new Date(year, month - 1, day, hours, minutes, seconds);
-    // Round-trip the captured components against what `Date` actually
-    // stored. JS silently normalizes overflow ("2026-99-99" becomes a
-    // distant real date), which would let `formatDate` render a
-    // misleading body for malformed inputs. Reject the parse when the
-    // normalized Date does not agree with what the caller asked for.
-    if (
-      candidate.getFullYear() !== year ||
-      candidate.getMonth() !== month - 1 ||
-      candidate.getDate() !== day ||
-      candidate.getHours() !== hours ||
-      candidate.getMinutes() !== minutes ||
-      candidate.getSeconds() !== seconds
-    ) {
-      return null;
-    }
-    return candidate;
-  }
-  const parsed = new Date(iso);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
+import { formatSdtDateBody } from "./sdtDate";
 
 type ForceOption = { force?: boolean };
 
@@ -1364,7 +1282,7 @@ export function setContentControlValue(
     // Keep the ISO value on the model and write the format-aware display
     // string into the body so the on-screen text and the OOXML
     // `w:fullDate` round-trip independently.
-    const display = formatDateForSdtBody(
+    const display = formatSdtDateBody(
       input.date,
       control.properties.dateFormat,
     );

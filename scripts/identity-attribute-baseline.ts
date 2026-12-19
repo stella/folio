@@ -18,15 +18,10 @@
  *   ... --check --files <path>...                               only these files
  */
 
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { lintBaselineCounts } from "./lib/lint-baseline";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const BASELINE_PATH = path.join(
@@ -34,77 +29,8 @@ const BASELINE_PATH = path.join(
   "scripts/identity-attribute-baseline.json",
 );
 const BASELINE_RELATIVE_PATH = "scripts/identity-attribute-baseline.json";
-const LINT_CONFIG = "oxlint.identity-attributes.config.ts";
-const RULE_CODE = "folio-identity-attributes(no-prefix-resolved-identity-read)";
 const WRITE_COMMAND =
   "bun scripts/identity-attribute-baseline.ts --write-baseline";
-
-type Diagnostic = { code?: unknown; filename?: unknown };
-
-/**
- * oxlint's JSON report goes to a file, not a pipe: a piped stdout truncates
- * around 768 KiB and the report is bigger than that when other rules fire.
- */
-const lintReport = (targets: readonly string[]): string => {
-  const directory = mkdtempSync(
-    path.join(tmpdir(), "folio-identity-attributes-"),
-  );
-  const reportPath = path.join(directory, "report.json");
-  try {
-    const result = Bun.spawnSync(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        LINT_CONFIG,
-        "--format",
-        "json",
-        ...targets,
-      ],
-      { cwd: REPO_ROOT, stdout: Bun.file(reportPath), stderr: "pipe" },
-    );
-    const report = readFileSync(reportPath, "utf8");
-    if (report.trim() === "") {
-      throw new Error(`oxlint produced no report: ${result.stderr.toString()}`);
-    }
-    return report;
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-};
-
-const diagnosticsOf = (parsed: unknown): Diagnostic[] => {
-  if (
-    typeof parsed !== "object" ||
-    parsed === null ||
-    !("diagnostics" in parsed)
-  ) {
-    return [];
-  }
-  const { diagnostics } = parsed;
-  return Array.isArray(diagnostics) ? (diagnostics as Diagnostic[]) : [];
-};
-
-const countsByFile = (report: string): Record<string, number> => {
-  const diagnostics = diagnosticsOf(JSON.parse(report));
-  const counts = new Map<string, number>();
-  for (const { code, filename } of diagnostics) {
-    if (typeof code !== "string" || !code.includes(RULE_CODE)) {
-      continue;
-    }
-    if (typeof filename !== "string") {
-      continue;
-    }
-    const file = path
-      .relative(REPO_ROOT, path.resolve(REPO_ROOT, filename))
-      .replaceAll("\\", "/");
-    counts.set(file, (counts.get(file) ?? 0) + 1);
-  }
-  return Object.fromEntries(
-    [...counts.entries()].toSorted(([a], [b]) => a.localeCompare(b)),
-  );
-};
 
 const total = (counts: Record<string, number>): number =>
   Object.values(counts).reduce((sum, count) => sum + count, 0);
@@ -153,7 +79,9 @@ const lintTargets =
       );
 
 const current =
-  lintTargets.length === 0 ? {} : countsByFile(lintReport(lintTargets));
+  lintTargets.length === 0
+    ? {}
+    : lintBaselineCounts("identity-attributes", lintTargets);
 
 if (mode === "write") {
   writeFileSync(BASELINE_PATH, `${JSON.stringify(current, null, 2)}\n`);

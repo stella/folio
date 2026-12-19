@@ -104,3 +104,29 @@ export type RunMeasurement = {
   charWidths: number[]; // Width of each character for click positioning
   metrics: FontMetrics;
 };
+
+/**
+ * What a table fragment paints directly above a row on its page: nothing,
+ * when the row opens the fragment, or the row whose cells share its top edge.
+ */
+export type TableRowAbove =
+  | { readonly kind: "opensFragment" }
+  | { readonly kind: "row"; readonly rowIndex: number };
+
+/** A row height a placement gives a row instead of its measured one. */
+export type TableRowPlacedHeight = {
+  readonly rowIndex: number;
+  readonly height: number;
+};
+
+/**
+ * The whole row a table continuation opens with: what its page shows above
+ * it, and the rows of its band whose height that changes (`tableFragmentOpening`):
+ * the row itself, as its top edge bands do, and the row a merged cell starting
+ * there grows, as measurement grows it.
+ */
+export type TableFragmentOpening = {
+  readonly rowIndex: number;
+  readonly rowAbove: TableRowAbove;
+  readonly rows: readonly TableRowPlacedHeight[];
+};

@@ -12,6 +12,7 @@ import type {
   ImageMeasure,
 } from "../../../layout-engine/types";
 import { IMAGE_CLASS_NAMES } from "../../../render-dom/imageClassNames";
+import { testPageFields } from "../../__tests__/testPageFields";
 import type { RenderContext } from "../../renderUtils";
 import { imageModule } from "./image";
 
@@ -46,8 +47,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const ctx: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 

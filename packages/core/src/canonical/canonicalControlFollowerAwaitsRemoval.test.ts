@@ -165,20 +165,46 @@ describe("a deleted mark ending a content control before content pending removal
         );
       });
 
-  test("an accepted mark waiting on the removal lists as a change of its author", async () => {
+  test("only the pending removal remains actionable after accepting the mark", async () => {
     const reviewer = await open(await original("deletedWords"));
     for (const change of reviewer.getChanges())
       if (change.author === "Marker") reviewer.acceptChange(change);
-    expect(
-      reviewer
-        .getChanges()
-        .map(({ author }) => author)
-        .toSorted(),
-    ).toEqual(["Remover", "Remover"]);
-    reviewer.acceptAll();
-    expect(reviewer.getChanges()).toEqual([]);
-    expect(read(reviewer)).toEqual(["0000000A", "[0000000B]"]);
+    const reopened = await open(await reviewer.toBuffer());
+    for (const current of [reviewer, reopened]) {
+      const pending = current.getChanges();
+      expect(pending).toHaveLength(1);
+      expect(pending.at(0)?.author).toBe("Remover");
+      expect(pending.at(0)?.type).not.toBe("paragraphMarkDeleted");
+      current.acceptAll();
+      expect(current.getChanges()).toEqual([]);
+      expect(read(current)).toEqual(["0000000A", "[0000000B]"]);
+    }
   });
+
+  for (const decision of ["accept", "reject"] as const)
+    test(`bulk ${decision} settles the join even when no visible changes remain`, async () => {
+      const reviewer = await open(await original("emptyMoveSource"));
+      for (const change of reviewer.getChanges()) reviewer.acceptChange(change);
+      const reopened = await open(await reviewer.toBuffer());
+      for (const current of [reviewer, reopened]) {
+        expect(current.getChanges()).toEqual([]);
+        const result =
+          decision === "accept" ? current.acceptAll() : current.rejectAll();
+        expect(result.resolved).toBe(0);
+        expect(result.skipped).toEqual([]);
+        expect(read(current)).toEqual(
+          decision === "accept"
+            ? ["0000000A", "[0000000B]"]
+            : ["0000000A", "[0000000B]", "0000000C"],
+        );
+        const control = current.toDocument().package.document.content.at(1);
+        const clause =
+          control?.type === "blockSdt" ? control.content.at(0) : undefined;
+        expect(clause?.type).toBe("paragraph");
+        if (clause?.type === "paragraph")
+          expect(clause.pPrMark).toBeUndefined();
+      }
+    });
 
   test("Accept All resolves a removal with nothing to show along with the mark", async () => {
     const reviewer = await open(await original("emptyMoveSource"));

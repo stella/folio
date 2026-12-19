@@ -1,27 +1,12 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
 
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 
-const ROOT = path.resolve(import.meta.dir, "..");
 const lintFixture = (kind: "invalid" | "valid") => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        path.join("test/__fixtures__/held-block-ids", `${kind}.ts`),
-      ],
-      { cwd: ROOT },
-    ),
+  const result = runLintFixtures(
+    path.join("test/__fixtures__/held-block-ids", `${kind}.ts`),
   );
   const output = `${result.stdout}${result.stderr}`;
   expect(output).not.toContain("Failed to load");

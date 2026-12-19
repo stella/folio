@@ -1,7 +1,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import agentsConfigs from "../../packages/agents/tsdown.config";
 import coreConfigs from "../../packages/core/tsdown.config";
 import {
   propertyConfig,
@@ -118,8 +117,8 @@ describe("stableRelativeImportOrder", () => {
     );
   });
 
-  test("source-mirrored JavaScript and declaration builds install the canonicalizer", () => {
-    for (const config of [...coreConfigs, ...agentsConfigs]) {
+  test("core JavaScript and declaration builds install the canonicalizer", () => {
+    for (const config of coreConfigs) {
       expect(config?.plugins).toEqual(
         expect.arrayContaining([
           expect.objectContaining({

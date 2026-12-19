@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { MeasuredLine, ParagraphBlock, Run } from "../layout-engine/types";
+import { testPageFields } from "./__tests__/testPageFields";
 import { renderLine } from "./renderParagraph";
 
 class FakeElement {
@@ -69,7 +70,7 @@ const renderSingleRun = (run: Run): FakeElement => {
 
   const lineElement = renderLine(block, line, undefined, fakeDocument, {
     availableWidth: 360,
-    context: { pageNumber: 1, totalPages: 1, section: "body" },
+    context: { ...testPageFields(), section: "body" },
   }) as unknown as FakeElement;
   const runElement = lineElement.children.at(0);
   if (!runElement) {

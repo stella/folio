@@ -2,11 +2,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 
 import baseline from "../.oxlint-plugins/folio-test-dom.baseline.json";
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 import { checkTestDomBaseline } from "./lib/test-dom-baseline";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -17,20 +14,9 @@ setDefaultTimeout(subprocessTestTimeout(5));
 type LintOptions = { files: string[]; allowRules?: string[] };
 
 const lint = ({ files, allowRules = [] }: LintOptions) => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        ...allowRules.flatMap((rule) => ["--allow", rule]),
-        ...files,
-      ],
-      { cwd: REPO_ROOT },
-    ),
+  const result = runLintFixtures(
+    ...allowRules.flatMap((rule) => ["--allow", rule]),
+    ...files,
   );
   const output = `${result.stdout}${result.stderr}`;
   return { exitCode: result.exitCode, output };

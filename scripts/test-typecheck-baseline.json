@@ -30,10 +30,6 @@
   "packages/agents/src/reader-consistency.test.ts": {
     "TS2379": 1
   },
-  "packages/agents/tsdown.config.ts": {
-    "TS2769": 2,
-    "TS5097": 1
-  },
   "packages/cli/src/execute-write.test.ts": {
     "TS2769": 1
   },
@@ -51,10 +47,6 @@
   },
   "packages/cli/src/zipEntryNames.property.test.ts": {
     "TS2740": 3
-  },
-  "packages/cli/tsdown.config.ts": {
-    "TS2769": 2,
-    "TS5097": 2
   },
   "packages/core/scripts/differential/projection.ts": {
     "TS2322": 1
@@ -1300,8 +1292,7 @@
     "TS2352": 1
   },
   "packages/core/src/layout-painter/renderParagraph-inline-image.test.ts": {
-    "TS2339": 2,
-    "TS2741": 1
+    "TS2339": 2
   },
   "packages/core/src/layout-painter/renderParagraph-list-hanging-indent.test.ts": {
     "TS2339": 1,
@@ -1609,9 +1600,6 @@
   "packages/core/src/prosemirror/extensions/nodes/RangeAnchorExtension.test.ts": {
     "TS1294": 1
   },
-  "packages/core/src/prosemirror/extensions/nodes/ShapeExtension-line.test.ts": {
-    "TS2339": 9
-  },
   "packages/core/src/prosemirror/extensions/nodes/TableExtension.test.ts": {
     "TS2345": 1
   },
@@ -1637,9 +1625,6 @@
   },
   "packages/core/src/prosemirror/plugins/documentStyles.test.ts": {
     "TS2345": 1
-  },
-  "packages/core/src/prosemirror/plugins/imeComposition.test.ts": {
-    "TS2722": 28
   },
   "packages/core/src/prosemirror/plugins/selectionTracker.test.ts": {
     "TS2769": 1

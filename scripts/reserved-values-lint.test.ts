@@ -12,11 +12,8 @@ import {
   RESERVED_VALUE_REGISTRY,
   reservedValueEntries,
 } from "../specifications/reserved-values/registry";
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 import baseline from "./reserved-value-baseline.json";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -25,20 +22,7 @@ const RULE_MARKER = "folio-reserved-values(no-bare-reserved-compare)";
 setDefaultTimeout(subprocessTestTimeout());
 
 const lintFixture = (fixture: string): number => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        path.join("test", "__fixtures__", fixture),
-      ],
-      { cwd: REPO_ROOT },
-    ),
-  );
+  const result = runLintFixtures(path.join("test", "__fixtures__", fixture));
   const output = `${result.stdout}${result.stderr}`;
   return output.split(RULE_MARKER).length - 1;
 };

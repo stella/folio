@@ -6,6 +6,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type {
   ParagraphFragment,
   TextBoxFragment,
@@ -72,7 +73,7 @@ const buildDoc = (content: BlockContent[]): Document => ({
 const layoutDoc = (content: BlockContent[]) => {
   const pmDoc = toProseDoc(buildDoc(content));
   const blocks = toFlowBlocks(pmDoc);
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   const layout = layoutDocument(blocks, measures, {
     pageSize: PAGE_SIZE,
     margins: PAGE_MARGINS,

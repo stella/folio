@@ -7,6 +7,7 @@ import {
   withFakeTextMeasure,
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import type {
   FlowBlock,
   ParagraphBlock,
@@ -362,24 +363,30 @@ describe("section block measurement inputs", () => {
         bodyConfig: outgoingConfig,
         finalConfig: incomingConfig,
       });
-      const measures = measureBlocks(blocks, inputs.widths, inputs.marginTops, {
-        pageWidth: inputs.pageWidths,
-        pageHeight: inputs.pageHeights,
-        marginLeft: inputs.marginLefts,
-        marginRight: inputs.marginRights,
-        marginBottom: inputs.marginBottoms,
-        contentLeft: inputs.contentLefts,
-        physicalPage: {
-          pageWidth: inputs.physicalPageGeometry.pageWidths,
-          pageHeight: inputs.physicalPageGeometry.pageHeights,
-          marginTop: inputs.physicalPageGeometry.marginTops,
-          marginLeft: inputs.physicalPageGeometry.marginLefts,
-          marginRight: inputs.physicalPageGeometry.marginRights,
-          marginBottom: inputs.physicalPageGeometry.marginBottoms,
+      const measures = measureBlocks(
+        blocks,
+        inputs.widths,
+        NO_FIELD_VALUES,
+        inputs.marginTops,
+        {
+          pageWidth: inputs.pageWidths,
+          pageHeight: inputs.pageHeights,
+          marginLeft: inputs.marginLefts,
+          marginRight: inputs.marginRights,
+          marginBottom: inputs.marginBottoms,
+          contentLeft: inputs.contentLefts,
+          physicalPage: {
+            pageWidth: inputs.physicalPageGeometry.pageWidths,
+            pageHeight: inputs.physicalPageGeometry.pageHeights,
+            marginTop: inputs.physicalPageGeometry.marginTops,
+            marginLeft: inputs.physicalPageGeometry.marginLefts,
+            marginRight: inputs.physicalPageGeometry.marginRights,
+            marginBottom: inputs.physicalPageGeometry.marginBottoms,
+          },
+          columnIndex: inputs.columnIndices,
+          columnCount: inputs.columnCounts,
         },
-        columnIndex: inputs.columnIndices,
-        columnCount: inputs.columnCounts,
-      });
+      );
       const layout = layoutDocument(blocks, measures, {
         pageSize: outgoingConfig.pageSize,
         margins: outgoingConfig.margins,
@@ -447,24 +454,30 @@ describe("section block measurement inputs", () => {
         bodyConfig: outgoingConfig,
         finalConfig: incomingConfig,
       });
-      const measures = measureBlocks(blocks, inputs.widths, inputs.marginTops, {
-        pageWidth: inputs.pageWidths,
-        pageHeight: inputs.pageHeights,
-        marginLeft: inputs.marginLefts,
-        marginRight: inputs.marginRights,
-        marginBottom: inputs.marginBottoms,
-        contentLeft: inputs.contentLefts,
-        physicalPage: {
-          pageWidth: inputs.physicalPageGeometry.pageWidths,
-          pageHeight: inputs.physicalPageGeometry.pageHeights,
-          marginTop: inputs.physicalPageGeometry.marginTops,
-          marginLeft: inputs.physicalPageGeometry.marginLefts,
-          marginRight: inputs.physicalPageGeometry.marginRights,
-          marginBottom: inputs.physicalPageGeometry.marginBottoms,
+      const measures = measureBlocks(
+        blocks,
+        inputs.widths,
+        NO_FIELD_VALUES,
+        inputs.marginTops,
+        {
+          pageWidth: inputs.pageWidths,
+          pageHeight: inputs.pageHeights,
+          marginLeft: inputs.marginLefts,
+          marginRight: inputs.marginRights,
+          marginBottom: inputs.marginBottoms,
+          contentLeft: inputs.contentLefts,
+          physicalPage: {
+            pageWidth: inputs.physicalPageGeometry.pageWidths,
+            pageHeight: inputs.physicalPageGeometry.pageHeights,
+            marginTop: inputs.physicalPageGeometry.marginTops,
+            marginLeft: inputs.physicalPageGeometry.marginLefts,
+            marginRight: inputs.physicalPageGeometry.marginRights,
+            marginBottom: inputs.physicalPageGeometry.marginBottoms,
+          },
+          columnIndex: inputs.columnIndices,
+          columnCount: inputs.columnCounts,
         },
-        columnIndex: inputs.columnIndices,
-        columnCount: inputs.columnCounts,
-      });
+      );
       const layout = layoutDocument(blocks, measures, {
         pageSize: outgoingConfig.pageSize,
         margins: outgoingConfig.margins,

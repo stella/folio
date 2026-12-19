@@ -39,7 +39,22 @@ export type PageComposer = {
   readonly region: (descriptor: RegionDescriptor, paint: () => void) => void;
   readonly primitives: () => readonly DisplayPrimitive[];
   readonly regions: () => readonly DisplayHitRegion[];
+  /**
+   * Append what `painted` composed as if it had been painted here: its
+   * primitives after this one's, its regions under the open region.
+   */
+  readonly adopt: (painted: PageComposer) => void;
 };
+
+const shiftedRegion = (
+  region: DisplayHitRegion,
+  offset: number,
+): DisplayHitRegion => ({
+  ...region,
+  from: region.from + offset,
+  to: region.to + offset,
+  children: region.children.map((child) => shiftedRegion(child, offset)),
+});
 
 type OpenRegion = {
   readonly descriptor: RegionDescriptor;
@@ -81,11 +96,20 @@ export const createPageComposer = (): PageComposer => {
     (open.at(-1)?.children ?? roots).push(closed);
   };
 
+  const adopt = (painted: PageComposer): void => {
+    const offset = primitives.length;
+    for (const primitive of painted.primitives()) primitives.push(primitive);
+    (open.at(-1)?.children ?? roots).push(
+      ...painted.regions().map((adopted) => shiftedRegion(adopted, offset)),
+    );
+  };
+
   return {
     push,
     region,
     primitives: () => primitives,
     regions: () => roots,
+    adopt,
   };
 };
 

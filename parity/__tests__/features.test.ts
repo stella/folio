@@ -7,6 +7,7 @@ import {
   attributeDivergences,
   clusterCorpus,
   computeFontSubstitutionTags,
+  extractDocFeatures,
   fontFamiliesMatch,
   scanDocumentXml,
 } from "../features";
@@ -20,6 +21,33 @@ import type {
 
 const wrapBody = (body: string): string =>
   `<?xml version="1.0"?><w:document><w:body>${body}</w:body></w:document>`;
+
+test("DOCX extraction reads feature and font parts from one ZIP", async () => {
+  const zip = new Bun.Archive(
+    {
+      "word/document.xml": wrapBody(
+        '<w:p><w:r><w:rPr><w:rFonts w:ascii="Inter"/></w:rPr><w:t>Body</w:t></w:r></w:p>',
+      ),
+      "word/styles.xml":
+        '<w:docDefaults><w:rFonts w:hAnsi="Aptos"/></w:docDefaults>',
+      "word/header1.xml": "<w:hdr/>",
+      "word/footer2.xml": "<w:ftr/>",
+      "word/footnotes.xml": '<w:footnote w:id="1"/>',
+      "word/endnotes.xml": '<w:endnote w:id="-1"/>',
+      "word/fontTable.xml": "<w:embedRegular/>",
+    },
+    { format: "zip" },
+  );
+  const { features, requestedFonts } = await extractDocFeatures(
+    new Blob([await zip.bytes()]),
+  );
+  expect(features.docFeatures).toContain("headers");
+  expect(features.docFeatures).toContain("footers");
+  expect(features.docFeatures).toContain("footnotes");
+  expect(features.docFeatures).not.toContain("endnotes");
+  expect(features.docFeatures).toContain("embedded-fonts");
+  expect(requestedFonts).toEqual(["Inter", "Aptos"]);
+});
 
 describe("scanDocumentXml: paragraph scanning + feature tagging", () => {
   test("plain paragraph carries no feature tags", () => {

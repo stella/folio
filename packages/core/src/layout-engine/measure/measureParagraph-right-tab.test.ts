@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import { calculateTabWidth } from "./tabCalculator";
 import type { TabContext } from "./tabCalculator";
 
@@ -26,6 +26,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         150,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(2);
@@ -50,6 +51,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         150,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -72,6 +74,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         150,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(2);
@@ -98,6 +101,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
             },
           },
           150,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -124,6 +128,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         150,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines.length).toBeGreaterThan(1);
@@ -154,6 +159,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         340,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -180,6 +186,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         350,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -201,7 +208,9 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
         },
       };
 
-      const measure = measureParagraph(block, 400);
+      const measure = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const line = measure.lines.at(0);
       expect(line).toBeDefined();
 
@@ -242,6 +251,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         400,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -266,6 +276,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         400,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -308,6 +319,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
             },
           },
           400,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         // The stop sits at 380 px, past the 350 px right-indent edge but inside
@@ -336,6 +348,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         400,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -359,7 +372,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         400,
-        { allowEndTabOverflow: true },
+        { fieldValues: NO_FIELD_VALUES, allowEndTabOverflow: true },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -387,6 +400,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
             },
           },
           624,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(1);
@@ -414,6 +428,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
             },
           },
           624,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(1);
@@ -442,6 +457,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
             },
           },
           624,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines.every(({ width }) => width <= 624)).toBe(true);
@@ -470,6 +486,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
           624,
           {
+            fieldValues: NO_FIELD_VALUES,
             floatingZones: [
               { leftMargin: 0, rightMargin: 300, topY: 0, bottomY: 100 },
             ],
@@ -506,6 +523,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
           624,
           {
+            fieldValues: NO_FIELD_VALUES,
             floatingZones: [
               { leftMargin: 300, rightMargin: 0, topY: 0, bottomY: 100 },
             ],
@@ -540,7 +558,9 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
         },
       };
 
-      const measure = measureParagraph(block, 400);
+      const measure = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const line = measure.lines.at(0);
       expect(line).toBeDefined();
 
@@ -581,6 +601,7 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
             attrs: { defaultTabStopTwips: 720 },
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -603,6 +624,7 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
             attrs: { defaultTabStopTwips: 720 },
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -631,6 +653,7 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
             attrs: { defaultTabStopTwips: 720, indent: { right: 20 } },
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -666,6 +689,7 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
             },
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -704,6 +728,7 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
             },
           },
           300,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -720,10 +745,10 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
   test("only consumes the tab when the padding spans its stop and repeating it would wrap", () => {
     withFakeTextMeasure(
       () => {
-        for (const [spaces, letters, firstRun] of [
-          [10, 2, 1],
-          [1, 35, 1],
-          [10, 26, 2],
+        for (const [remainingSpaces, letters, firstRun] of [
+          [9, 2, 1],
+          [0, 35, 1],
+          [9, 26, 2],
         ] as const) {
           const measure = measureParagraph(
             {
@@ -735,12 +760,13 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
                 { kind: "text", text: " " },
                 {
                   kind: "text",
-                  text: " ".repeat(spaces - 1) + "b".repeat(letters),
+                  text: " ".repeat(remainingSpaces) + "b".repeat(letters),
                 },
               ],
               attrs: { defaultTabStopTwips: 720 },
             },
             200,
+            { fieldValues: NO_FIELD_VALUES },
           );
           expect(measure.lines[1]?.fromRun).toBe(firstRun);
         }
@@ -767,6 +793,7 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
             },
           },
           400,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(1);

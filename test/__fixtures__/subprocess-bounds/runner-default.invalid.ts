@@ -1,6 +1,7 @@
-// Four children under the runner's default.
+// Five children under the runner's default.
 import { beforeAll, test } from "bun:test";
 
+import { runLintFixtures } from "../../lint-fixtures";
 import { runChild } from "../../subprocess";
 
 const check = () => runChild(["bun", "--version"]);
@@ -13,3 +14,5 @@ test("direct", () => Bun.spawnSync(["node", "-e", "0"]));
 test("through helpers", () => checkTwice());
 
 test("shell", () => Bun.$`bun --version`.quiet());
+
+test("lint", () => runLintFixtures("example.ts"));

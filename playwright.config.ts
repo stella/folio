@@ -3,6 +3,10 @@ import { defineConfig } from "@playwright/test";
 import { PLAYGROUND_HOSTS } from "./tests/parity/playgroundHosts";
 import { withBoundedProtocolCapture } from "./tests/support/playwrightProtocolCapture";
 import { PINNED_BROWSER_INPUT_TAG } from "./tests/visual/browserInputRegressions";
+import {
+  INTERACTION_SPEC_IGNORE,
+  INTERACTION_SPEC_MATCH,
+} from "./tests/visual/interactionProject";
 
 const vuePlaygroundPort = new URL(PLAYGROUND_HOSTS.vue).port;
 
@@ -42,9 +46,8 @@ const managedConfig = defineConfig({
     {
       name: "interactions",
       use: { trace: "retain-on-failure", screenshot: "only-on-failure" },
-      testMatch: /(?:interactions|editing-flows)\.spec\.ts/u,
-      testIgnore:
-        /(?:(?:canonical-)?browser-input|ai-human-interleaving)-fuzz\.interactions\.spec\.ts/u,
+      testMatch: INTERACTION_SPEC_MATCH,
+      testIgnore: INTERACTION_SPEC_IGNORE,
     },
     {
       name: "browser-input-pinned",

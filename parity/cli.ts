@@ -26,10 +26,10 @@ import path from "node:path";
 import { compareGeoms } from "./compare";
 import { CACHE_DIR, DEFAULT_CORPUS_DIRS } from "./config";
 import {
+  assessFontEnvironment,
   attributeDivergences,
   clusterCorpus,
   collectFontPairs,
-  detectFontEnvironment,
   extractDocFeatures,
 } from "./features";
 import type { ParagraphFeatures } from "./features";
@@ -263,18 +263,24 @@ type ReferenceFontExtraction = {
 const extractInReferenceFontEnvironment = async ({
   extractor,
   doc,
+  requestedFonts,
   pageLimit,
   referenceGeom,
   loadReferenceFontFaces,
 }: {
   extractor: FolioExtractor;
   doc: string;
+  requestedFonts: string[];
   pageLimit: Parameters<FolioExtractor["extract"]>[1];
   referenceGeom: DocGeom;
   loadReferenceFontFaces: () => Promise<FontFaceRecord[]>;
 }): Promise<ReferenceFontExtraction> => {
   const folio = await extractor.extract(doc, pageLimit);
-  const fontEnvironment = detectFontEnvironment(doc, referenceGeom, folio.geom);
+  const fontEnvironment = assessFontEnvironment(
+    requestedFonts,
+    referenceGeom,
+    folio.geom,
+  );
   if (fontEnvironment.status !== "mismatch") return { folio, fontEnvironment };
 
   const plan = planFontAliases(
@@ -290,7 +296,7 @@ const extractInReferenceFontEnvironment = async ({
   return {
     folio: aliased,
     fontEnvironment: {
-      ...detectFontEnvironment(doc, referenceGeom, aliased.geom),
+      ...assessFontEnvironment(requestedFonts, referenceGeom, aliased.geom),
       aliases: plan.aliases,
     },
   };
@@ -334,9 +340,10 @@ export const runPipeline = async (
 
           try {
             // oxlint-disable-next-line no-await-in-loop -- paragraph text follows the active review view
-            const extractedFeatures = await extractDocFeatures(doc, {
-              reviewView,
-            });
+            const { features: extractedFeatures, requestedFonts } =
+              await extractDocFeatures(Bun.file(doc), {
+                reviewView,
+              });
 
             // oxlint-disable-next-line no-await-in-loop -- references are rendered sequentially for deterministic app automation
             const referenceGeom = limitGeomPages(
@@ -366,6 +373,7 @@ export const runPipeline = async (
               await extractInReferenceFontEnvironment({
                 extractor,
                 doc,
+                requestedFonts,
                 pageLimit,
                 referenceGeom,
                 loadReferenceFontFaces,

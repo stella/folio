@@ -3,8 +3,10 @@
  * Extracted to break import cycles between renderPage, renderParagraph, renderTable, etc.
  */
 
-import type { RunningStyleContext } from "../fields/runningStyleReferences";
-import type { NumberFormat } from "../types/document";
+import type {
+  LineFieldText,
+  PageFieldContext,
+} from "../fields/paintedFieldText";
 import type { HorizontalClipViewport } from "../utils/paragraphInlineLayout";
 import { resolveImageLineAlign } from "../utils/paragraphInlineLayout";
 
@@ -31,24 +33,11 @@ export { resolveImageLineAlign };
 /**
  * Context passed to fragment renderers
  */
-export type RenderContext = {
-  /** Current page number (1-indexed) */
-  pageNumber: number;
-  /** OOXML section-level format for the current logical page number. */
-  pageNumberFormat?: NumberFormat;
-  /** Total number of pages */
-  totalPages: number;
+export type RenderContext = PageFieldContext & {
   /** Which section is being rendered */
   section: "body" | "header" | "footer";
-  /** Bookmark name -> 1-indexed page, for resolving PAGEREF fields. */
-  bookmarkPages?: ReadonlyMap<string, number>;
-  /** Bookmark name -> paragraph text, for resolving REF fields. */
-  bookmarkText?: ReadonlyMap<string, string>;
-  /** Field run `pmStart` -> precomputed SEQ value, for resolving SEQ fields. */
-  seqValues?: ReadonlyMap<number, number>;
-  runningStyle?: RunningStyleContext;
-  /** Pages in this page's section, for resolving SECTIONPAGES fields. */
-  sectionPages?: number;
+  /** The line being painted's field runs, as it was measured. */
+  lineFields?: LineFieldText;
   /** Content width in pixels (page width minus margins) - used for justify */
   contentWidth?: number;
   /** When true, floating images render in-flow instead of being skipped (for table cells) */

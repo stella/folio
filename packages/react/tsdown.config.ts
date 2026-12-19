@@ -27,11 +27,8 @@ const stripCssImports = (): Rolldown.Plugin => ({
 
 const compileReact = () =>
   babel({
-    // Folio publishes TSX and supports React 18 consumers. Parse the original
-    // source before tsdown transforms it, then emit against the standalone
-    // React 18 compiler runtime rather than React 19's built-in runtime.
     parserOpts: { plugins: ["typescript", "jsx"] },
-    presets: [reactCompilerPreset({ target: "18" })],
+    presets: [reactCompilerPreset()],
   });
 
 const entry = {

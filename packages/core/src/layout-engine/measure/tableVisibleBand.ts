@@ -6,11 +6,7 @@
  */
 
 import type { TableBlock, TableCell, TableRow } from "../types";
-import {
-  isFloatingImageRun,
-  isFloatingTextBoxBlock,
-  resolveTableCellPadding,
-} from "../types";
+import { isFloatingImageRun, isFloatingTextBoxBlock } from "../types";
 
 /** A vertical span in the coordinates of whatever is being painted. */
 export type VisibleBand = {
@@ -27,11 +23,51 @@ export const bandFromOrigin = (
   bottom: band.bottom - origin,
 });
 
+/** The part of `band` that `clip` leaves, empty at `clip`'s nearer edge. */
+export const intersectBands = (
+  band: VisibleBand,
+  clip: VisibleBand,
+): VisibleBand => {
+  const top = Math.max(band.top, clip.top);
+  return { top, bottom: Math.max(top, Math.min(band.bottom, clip.bottom)) };
+};
+
+/**
+ * Both painters sum row heights and line heights to their edges, from
+ * different origins, so an edge that lies on a band edge can land a rounding
+ * error to either side of it. Every comparison with a band edge allows that
+ * much, so the painters, row breaking and field placement agree on what a
+ * band holds.
+ */
+const BAND_EDGE_TOLERANCE_PX = 1e-4;
+
 export const isOutsideBand = (
   band: VisibleBand | undefined,
   top: number,
   bottom: number,
-): boolean => band !== undefined && (bottom <= band.top || top >= band.bottom);
+): boolean =>
+  band !== undefined &&
+  (bottom <= band.top + BAND_EDGE_TOLERANCE_PX ||
+    top >= band.bottom - BAND_EDGE_TOLERANCE_PX);
+
+/** Whether something starting at `top` starts inside `band`. */
+export const startsInBand = (band: VisibleBand, top: number): boolean =>
+  top >= band.top - BAND_EDGE_TOLERANCE_PX &&
+  top < band.bottom - BAND_EDGE_TOLERANCE_PX;
+
+/**
+ * Whether text spanning `[top, bottom)` paints nothing in `band`: the band is
+ * empty, or the text lies wholly above or below it. The display list skips
+ * text by this test, and field placement finds the page a line paints on by
+ * it, so the two agree on every slice of a split row.
+ */
+export const isTextOutsideBand = (
+  band: VisibleBand,
+  top: number,
+  bottom: number,
+): boolean =>
+  band.bottom <= band.top + BAND_EDGE_TOLERANCE_PX ||
+  isOutsideBand(band, top, bottom);
 
 /**
  * Where a row's paint ends: a merged cell belongs to the row that opens it and
@@ -74,43 +110,4 @@ export function tableHasFloatingCellContent(block: TableBlock): boolean {
         ),
     ),
   );
-}
-
-/** What a cell's box clips of content that overflows it. */
-export const TABLE_CELL_CLIP: {
-  readonly cellBox: "cellBox";
-  readonly flowContent: "flowContent";
-} = {
-  /** All of it, at the cell's box. */
-  cellBox: "cellBox",
-  /**
-   * Its flow content, at the content box inside the padding: the cell floats
-   * content of its own, which paints unclipped above it. Content floating in
-   * a nested table stays inside the nested table's own clip and this one.
-   */
-  flowContent: "flowContent",
-} as const;
-export type TableCellClipKind =
-  (typeof TABLE_CELL_CLIP)[keyof typeof TABLE_CELL_CLIP];
-
-/** The part of a cell's box, from its top, that shows its flow content. */
-export type TableCellClip = VisibleBand & { readonly kind: TableCellClipKind };
-
-/**
- * How a cell's box clips its content, for both painters: the page painter's
- * `overflow: hidden` and the display list's clip group.
- */
-export function tableCellClip(
-  cell: TableCell | undefined,
-  boxHeight: number,
-): TableCellClip {
-  const cellBox = { kind: TABLE_CELL_CLIP.cellBox, top: 0, bottom: boxHeight };
-  if (cell === undefined || !cellFloatsOwnContent(cell)) return cellBox;
-  const padding = resolveTableCellPadding(cell);
-  const top = Math.min(padding.top, boxHeight);
-  return {
-    kind: TABLE_CELL_CLIP.flowContent,
-    top,
-    bottom: Math.max(top, boxHeight - padding.bottom),
-  };
 }
