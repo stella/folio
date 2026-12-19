@@ -2076,6 +2076,7 @@ const { exposed } = useDocxEditorRefApi({
   },
   closeNoteStory,
   getHeaderFooterView,
+  insertHeaderFooterPageField,
   setZoom,
   search: documentSearch,
   openFindReplace: () => {

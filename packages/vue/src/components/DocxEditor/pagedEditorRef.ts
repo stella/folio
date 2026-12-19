@@ -2,6 +2,7 @@ import type { EditorState, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import type { FolioEditor } from "@stll/folio-core/controller/folioEditor";
+import type { HeaderFooterEditorManager } from "@stll/folio-core/controller/headerFooterEditorManager";
 import type { Layout } from "@stll/folio-core/layout-engine";
 import type { BlockRect } from "@stll/folio-core/paged-layout/blockGeometry";
 import type { ScrollToParaIdOptions } from "@stll/folio-core/paged-layout/paragraphFlash";
@@ -47,6 +48,7 @@ export type PagedEditorRef = {
    * slot isn't mounted (no HF for that rId, or the hidden host hasn't mounted).
    */
   getHfView: (rId: string) => EditorView | null;
+  insertHeaderFooterPageField: HeaderFooterEditorManager["insertPageField"];
   /**
    * Force-create the hidden editor view if it has been deferred. Use from
    * surfaces that need a live view before any user interaction.
