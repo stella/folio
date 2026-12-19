@@ -11,6 +11,7 @@ import {
   OP_STORIES,
 } from "@stll/docx-core/ops";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -35,6 +36,7 @@ import { CommentReferenceExtension } from "../prosemirror/extensions/nodes/Comme
 import { expectRangeAnchorAttrs } from "../prosemirror/rangeAnchorAttrs";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph, ParagraphContent } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 const run = (text: string) =>
   ({
@@ -247,7 +249,7 @@ test(
       { type: "commentRangeEnd", id: 103 },
     ]);
     expect(
-      fromProseDoc(state.doc, session.document, {
+      fromProseDoc(state.doc, readModel(session.document), {
         stylesheetSource: { type: "package" },
       }).package.document.content,
     ).toEqual(session.document.package.document.content);
@@ -370,9 +372,11 @@ test("collapsed reply clusters remain atomic through DOM copy, native deletion a
   expect(expectRangeAnchorAttrs(copied.child(0).child(0)).markers).toEqual(
     interleaved,
   );
-  const plugin =
-    CommentReferenceExtension().onSchemaReady({ schema }).plugins?.at(0) ??
-    panic("Missing reference integrity plugin.");
+  const plugin = itemAt(
+    CommentReferenceExtension().onSchemaReady({ schema }).plugins ??
+      panic("Missing reference integrity plugins."),
+    0,
+  );
   const state = EditorState.create({ doc, plugins: [plugin] });
   const at = 2;
   const typed = state.applyTransaction(state.tr.insertText("typed", at)).state;
@@ -435,8 +439,7 @@ test(
           const ids = [3];
           for (const [index, choice] of parents.entries()) {
             const id = 103 + index;
-            const parentId =
-              ids.at(choice % ids.length) ?? panic("Missing reply parent.");
+            const parentId = itemAt(ids, choice % ids.length);
             const op = {
               type: "createComment",
               anchor: { kind: "reply", parentId },
@@ -452,13 +455,16 @@ test(
                 ],
               },
             } as const satisfies Parameters<typeof applyDocumentOp>[1];
-            const applied = applyDocumentOp(session.document, op).unwrap();
+            const applied = applyDocumentOp(
+              readModel(session.document),
+              op,
+            ).unwrap();
             expect(
               applyDocumentOps(
                 applied.document,
                 JSON.parse(JSON.stringify(applied.inverse)),
               ).unwrap().document,
-            ).toEqual(session.document);
+            ).toEqual(readModel(session.document));
             state = publishCanonicalProjection({
               state,
               session,
@@ -467,17 +473,17 @@ test(
             expect(session.document).toEqual(applied.document);
             expect(
               bodyParagraph(
-                fromProseDoc(state.doc, session.document, {
+                fromProseDoc(state.doc, readModel(session.document), {
                   stylesheetSource: { type: "package" },
                 }),
               ).content,
-            ).toEqual(bodyParagraph(session.document).content);
+            ).toEqual(bodyParagraph(readModel(session.document)).content);
             expect(
               [...commentIdsNamedIn(state.doc)].sort((a, b) => a - b),
             ).toEqual([...ids, id]);
             ids.push(id);
           }
-          const final = session.document;
+          const final = readModel(session.document);
           const saved = await serializeCanonicalSave({
             snapshot: session.captureSaveSnapshot(),
             featureFlags: { selectiveSave: true },

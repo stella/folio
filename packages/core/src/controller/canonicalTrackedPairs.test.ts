@@ -22,6 +22,7 @@ import {
   type TextPosition,
 } from "@stll/docx-core/ops";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   type CanonicalHistoryDrop,
   type CanonicalSelection,
@@ -32,6 +33,7 @@ import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
 import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import type { Document } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 /*
  * Concurrent tracked changes of one paragraph whose two orders record other
@@ -183,8 +185,9 @@ const OVERLAPS = {
 describe("overlapping tracked deletions", () => {
   for (const [name, [first, second]] of Object.entries(OVERLAPS))
     test(`${name}: the deletion sequenced first holds the shared content, and every decision saves and reopens`, async () => {
-      const base = createCanonicalSession(await open(await seed())).unwrap()
-        .document;
+      const base = readModel(
+        createCanonicalSession(await open(await seed())).unwrap().document,
+      );
       const blockId = firstParagraph(base).paraId ?? panic("Identified.");
       const room = createSequencer(base);
       const actors = ["first", "second", "watcher"];
@@ -211,7 +214,7 @@ describe("overlapping tracked deletions", () => {
         // Neither is refused: the later one wraps only what is not deleted.
         expect(answer).toMatchObject({ type: "ack" });
         if (answer.type === "ack") client.receiveAck(answer);
-        broadcasts.push(room.broadcasts.at(-1) ?? panic("Sequenced."));
+        broadcasts.push(itemAt(room.broadcasts, -1));
       }
       for (const client of clients)
         for (const sequenced of broadcasts)
@@ -276,8 +279,9 @@ describe("overlapping tracked deletions", () => {
             await serializeDocumentToDocx(decided),
           )
         ).unwrap();
-        const reopened = createCanonicalSession(await open(saved)).unwrap()
-          .document;
+        const reopened = readModel(
+          createCanonicalSession(await open(saved)).unwrap().document,
+        );
         expect(acceptedText(reopened, left)).toBe(without(expected));
       }
     });
@@ -286,7 +290,9 @@ describe("overlapping tracked deletions", () => {
 describe("a replaced change in a session", () => {
   test("drops the local history through the history drop signal and maps the selection", async () => {
     const bytes = await seed();
-    const parsed = createCanonicalSession(await open(bytes)).unwrap().document;
+    const parsed = readModel(
+      createCanonicalSession(await open(bytes)).unwrap().document,
+    );
     const room = createSequencer(parsed);
     const sessions = await Promise.all(
       ["local", "remote"].map(async (actor) =>
@@ -299,7 +305,7 @@ describe("a replaced change in a session", () => {
     if (local === undefined || remote === undefined)
       return panic("Two sessions.");
     const blockId =
-      firstParagraph(local.document).paraId ?? panic("Identified.");
+      firstParagraph(readModel(local.document)).paraId ?? panic("Identified.");
     const state = (session: typeof local, offset: number) => {
       const doc = session.projection.doc;
       return EditorState.create({
@@ -317,7 +323,7 @@ describe("a replaced change in a session", () => {
     });
     const drops: CanonicalHistoryDrop[] = [];
     local.onHistoryDrop((drop) => drops.push(drop));
-    const localClient = createClient(local.document);
+    const localClient = createClient(readModel(local.document));
     const leaseOf = (actor: string) => room.grantIdLease(actor).unwrap();
 
     // The local peer suggests deleting 4..5 and keeps its caret at 16; the
@@ -358,11 +364,11 @@ describe("a replaced change in a session", () => {
     ];
     const answer = room.submit(batch("remote", "remote-0", 0, remoteOps));
     expect(answer).toMatchObject({ type: "ack" });
-    const sequenced = room.broadcasts.at(-1) ?? panic("Sequenced.");
+    const sequenced = itemAt(room.broadcasts, -1);
 
     const changes = localClient.receiveBroadcast(sequenced).unwrap();
     expect(changes.map(({ type }) => type)).toEqual(["replaced"]);
-    const change: ClientDocumentChange = changes.at(0) ?? panic("One change.");
+    const change: ClientDocumentChange = itemAt(changes, 0);
     // Only the cuts differ: positions follow the rebased change.
     expect(change.type === "replaced" && change.moves !== undefined).toBe(true);
 
@@ -388,9 +394,7 @@ describe("a replaced change in a session", () => {
     const localAnswer = room.submit(submitted);
     expect(localAnswer).toMatchObject({ type: "ack" });
     if (localAnswer.type === "ack") localClient.receiveAck(localAnswer);
-    localClient
-      .receiveBroadcast(room.broadcasts.at(-1) ?? panic("Sequenced."))
-      .unwrap();
+    localClient.receiveBroadcast(itemAt(room.broadcasts, -1)).unwrap();
     expect(localClient.pending).toHaveLength(0);
     expect(localClient.document).toEqual(room.document);
   });

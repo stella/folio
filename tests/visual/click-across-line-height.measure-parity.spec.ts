@@ -106,3 +106,46 @@ for (const renderer of ["legacy", "display-list"]) {
     expect(misses).toEqual([]);
   });
 }
+
+test("a neighboring run overhanging a line cannot take its clicks", async ({
+  page,
+}) => {
+  await page.goto(
+    "/?session=canonical&file=sample.docx&pageRenderer=display-list",
+  );
+  await page.waitForSelector(".layout-page");
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
+  await ensureLiveView(page);
+  const point = await page.evaluate(() => {
+    const [upper, lower] = document.querySelectorAll(
+      ".layout-page-content .layout-line",
+    );
+    const title = upper?.querySelector("span.layout-run-text");
+    const next = lower?.querySelector<HTMLElement>("span.layout-run-text");
+    if (!upper || !title || !next)
+      throw new Error("Expected adjacent text lines");
+    const a = title.getBoundingClientRect();
+    const b = next.getBoundingClientRect();
+    const left = Math.max(a.left, b.left);
+    const right = Math.min(a.right, b.right);
+    if (left >= right)
+      throw new Error("Expected overlapping horizontal ranges");
+    const x = (left + right) / 2;
+    const y = upper.getBoundingClientRect().bottom - 2;
+    // Simulate a font with ascent extending beyond its line box.
+    next.style.translate = `0 ${y - b.top - 2}px`;
+    const hits = document.elementsFromPoint(Math.floor(x), Math.floor(y));
+    return {
+      x,
+      y,
+      middle: a.top + a.height / 2,
+      overlap: hits.includes(next) && hits.includes(upper),
+    };
+  });
+  expect(point.overlap).toBe(true);
+  const expected = await clickAt(page, point.x, point.middle);
+  expect(expected).not.toBeNull();
+  expect(await clickAt(page, point.x, point.y)).toBe(expected);
+});

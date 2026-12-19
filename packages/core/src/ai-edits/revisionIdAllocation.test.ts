@@ -3,8 +3,12 @@ import { describe, expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState, type Transaction } from "prosemirror-state";
 
-import { paragraphNumberingReferenceId } from "@stll/docx-core/model";
+import {
+  paragraphNumberingReference,
+  paragraphNumberingReferenceId,
+} from "@stll/docx-core/model";
 
+import { itemAt } from "../../../../test/itemAt";
 import { applyFolioAIEditOperations } from "../__tests__/reference-editor/apply";
 import {
   acceptAIEditRevision,
@@ -178,7 +182,7 @@ const SAME_ANCHOR_RESOLUTION_DECISIONS = [
 
 const EMPTY_CARRIER_FORMATTING = {
   styleId: "Heading2",
-  numPr: { kind: "reference", numId: 1, ilvl: 1 },
+  numPr: paragraphNumberingReference({ numId: 1, ilvl: 1 }),
   alignment: "both",
 } as const satisfies ParagraphFormatting;
 
@@ -1216,8 +1220,7 @@ describe("revision ids sized to what an operation writes", () => {
         mode: "tracked-changes",
       });
       const firstIds = batchRevisionIds(first);
-      const firstStart =
-        firstIds.at(0) ?? panic("expected the first batch's ids");
+      const firstStart = itemAt(firstIds, 0);
       expect(firstIds).toEqual(contiguousFrom(firstStart, firstIds.length));
       expect(first.nextRevisionId).toBe(firstStart + firstIds.length);
 

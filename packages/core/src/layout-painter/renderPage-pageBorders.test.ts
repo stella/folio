@@ -13,6 +13,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { Page } from "../layout-engine/types";
 import { eighthsToPixels, pointsToPixels } from "../utils/units";
+import { testPageFields } from "./__tests__/testPageFields";
 import { renderPage } from "./renderPage";
 import type { RenderPageOptions } from "./renderPage";
 
@@ -153,7 +154,10 @@ const renderWithBorders = (
 ): FakeElement =>
   renderPage(
     page,
-    { pageNumber: page.number, totalPages: 1, section: "body" },
+    {
+      ...testPageFields({ pageNumber: page.number }),
+      section: "body",
+    },
     {
       document: fakeDocument,
       pageBorders,

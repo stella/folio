@@ -38,7 +38,7 @@ import initializeRuntime, {
   projectCompressedDocxWithReviewFacts as projectCompressedDocxWithReviewFactsInWasm,
   projectMainDocumentXml as projectMainDocumentXmlInWasm,
   projectParagraphFragment as projectParagraphFragmentInWasm,
-} from "./generated/docx_kernel.js";
+} from "#generated/docx_kernel.js";
 
 export type {
   DocxAttributedComment,

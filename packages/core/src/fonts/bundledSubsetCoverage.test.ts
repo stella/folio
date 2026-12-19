@@ -18,17 +18,13 @@
  * import from `scripts/`, which is excluded from the build.
  */
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { buildDisplayList } from "../display-list/build/buildDisplayList";
 import type { DisplayFontFace, DisplayPrimitive } from "../display-list/types";
 import { layoutDocxHeadless } from "../headless-layout";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../layout-engine/measure/measureProvider";
 import { FONT_MAPPING } from "../utils/fontLoader";
 import { FONTSOURCE_PACKAGES } from "./bundledFonts";
 import type {
@@ -189,11 +185,6 @@ const describeWhenBundled = existsSync(FONTSOURCE_DIR)
   : describe.skip;
 
 describeWhenBundled("bundled subsets cover the diacritics fixture", () => {
-  const installed = getMeasureProvider();
-  afterAll(() => {
-    setMeasureProvider(installed);
-  });
-
   test("every painted code point resolves to a glyph in some served subset", async () => {
     const headless = installHeadlessMeasureProvider(bundledSource);
     const laidOut = await layoutDocxHeadless(

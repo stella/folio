@@ -5,7 +5,10 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { hashParagraphBlock } from "../../layout-engine/measure/cache";
-import { measureParagraph } from "../../layout-engine/measure/measureParagraph";
+import {
+  measureParagraph,
+  NO_FIELD_VALUES,
+} from "../../layout-engine/measure/measureParagraph";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import type { Document } from "../../types/document";
 import { toFlowBlocks } from "./toFlowBlocks";
@@ -47,9 +50,9 @@ test("document-default East Asian face reaches punctuation layout without mutati
         }).at(0);
         if (block?.kind !== "paragraph") throw new Error("Expected paragraph");
         expect(block.attrs?.defaultEastAsiaFontFamily).toBe(eastAsia);
-        expect(measureParagraph(block, 20).lines).toHaveLength(
-          eastAsia === "MS Mincho" ? 1 : 2,
-        );
+        expect(
+          measureParagraph(block, 20, { fieldValues: NO_FIELD_VALUES }).lines,
+        ).toHaveLength(eastAsia === "MS Mincho" ? 1 : 2);
         expect(JSON.stringify(document)).toBe(original);
         keys.add(hashParagraphBlock(block));
       }

@@ -5,10 +5,14 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { drawable } from "./__tests__/drawableSvg";
 import { MAX_METAFILE_BITMAP_BYTES } from "./metafileBitmap";
-import { renderEmfSvg } from "./metafileSvg";
+import { renderEmfSvg as produceEmfSvg } from "./metafileSvg";
 import { metafileNumberText } from "./metafileSvgShared";
-import { renderWmfSvg } from "./wmfSvg";
+import { renderWmfSvg as produceWmfSvg } from "./wmfSvg";
+
+const renderEmfSvg = drawable(produceEmfSvg);
+const renderWmfSvg = drawable(produceWmfSvg);
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
@@ -1152,5 +1156,96 @@ describe("EMF paths, clips and outlines", () => {
     const drawing = [...SCALED, ...RED_BRUSH, ...SQUARE, FILL_PATH];
     expect(renderEmfSvg(emfFile(drawing))).not.toBeNull();
     expect(renderEmfSvg(emfFile([...drawing, ...records]))).toBeNull();
+  });
+});
+
+describe("EMF+ artwork without a plain drawing", () => {
+  const record = (type: number, flags: number, ...parts: Uint8Array[]) => {
+    const data = concat(parts);
+    return concat([
+      int16Bytes([type, flags]),
+      int32Bytes([12 + data.length, data.length]),
+      data,
+    ]);
+  };
+  const comment = (...records: Uint8Array[]) => {
+    const data = concat([EMF_PLUS, ...records]);
+    return emfRecord(70, int32Bytes([data.length]), data);
+  };
+  const header = (flags: number) =>
+    record(0x4001, flags, int32Bytes([0xdbc0_1002, 1, 96, 96]));
+  const end = record(0x4002, 0);
+  const color = 0xff12_3456;
+  const boxes = [10, 20, 30, 40, 50, 60, 10, 20];
+  const ellipse = record(
+    0x400e,
+    0x8000,
+    int32Bytes([color]),
+    ...[10, 20, 30, 40].map(float32Bytes),
+  );
+  const rects = record(
+    0x400a,
+    0xc000,
+    int32Bytes([color, 2]),
+    int16Bytes(boxes),
+  );
+
+  test("record grouping, header mode and coordinate encoding preserve the drawing", () => {
+    const origin = { x: 5, y: 7 };
+    const svg = renderEmfSvg(
+      emfFile([comment(header(0), rects, ellipse, end)], origin),
+    );
+    expect(svg).toContain(
+      '<rect x="5" y="13" width="30" height="40" fill="#123456"/>',
+    );
+    expect(svg).toContain(
+      '<rect x="45" y="53" width="10" height="20" fill="#123456"/>',
+    );
+    expect(svg).toContain(
+      '<ellipse cx="20" cy="33" rx="15" ry="20" fill="#123456"/>',
+    );
+    const floats = record(
+      0x400a,
+      0x8000,
+      int32Bytes([color, 2]),
+      ...boxes.map(float32Bytes),
+    );
+    const compact = record(
+      0x400e,
+      0xc000,
+      int32Bytes([color]),
+      int16Bytes([10, 20, 30, 40]),
+    );
+    for (const flags of [0, 1])
+      expect(
+        renderEmfSvg(
+          emfFile(
+            [comment(header(flags)), comment(floats, compact), comment(end)],
+            origin,
+          ),
+        ),
+      ).toBe(svg);
+  });
+
+  test("a prefix of a drawing never stands in for the whole picture", () => {
+    for (const tail of [
+      [],
+      [end, ellipse],
+      [record(0x402a, 0), end],
+      [record(0x400e, 0x4000, int32Bytes([1]), int16Bytes([1, 2, 3, 4])), end],
+      [record(0x400a, 0xc000, int32Bytes([color, 3]), int16Bytes(boxes)), end],
+      [
+        record(
+          0x400e,
+          0x8000,
+          int32Bytes([color]),
+          ...[0, 0, Number.NaN, 4].map(float32Bytes),
+        ),
+        end,
+      ],
+    ])
+      expect(
+        renderEmfSvg(emfFile([comment(header(0), rects, ...tail)])),
+      ).toBeNull();
   });
 });

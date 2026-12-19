@@ -16,6 +16,7 @@ import { EditorState } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { itemAt } from "../../../../test/itemAt";
 import { expectParagraphBlock } from "../../../../test/paragraphBlock";
 import { createReferenceEditorRuntime } from "../__tests__/createReferenceEditorKit";
 import { projectReferenceDocument } from "../__tests__/reference-editor/projectReferenceDocument";
@@ -379,7 +380,7 @@ const buildTextBoxVerticalMergeDocument = async (): Promise<ArrayBuffer> => {
   if (table?.type !== "table") {
     throw new Error("expected a text-box table");
   }
-  const firstRow = table.rows.at(0);
+  const firstRow = itemAt(table.rows, 0);
   const origin = firstRow?.cells.at(0);
   if (!origin) {
     throw new Error("expected a text-box table cell");
@@ -509,7 +510,7 @@ const paragraphContaining = (documentXml: string, needle: string): string => {
 
 const blockText = (block: FolioAIBlock): string => block.text;
 
-const findBlock = (blocks: FolioAIBlock[], needle: string) => {
+const findBlock = (blocks: readonly FolioAIBlock[], needle: string) => {
   const block = blocks.find((b) => b.text.includes(needle));
   if (!block) {
     throw new Error(`no block containing ${JSON.stringify(needle)}`);

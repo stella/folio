@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { parseFieldInstruction } from "../docx/fieldParser";
 import { evaluateField, evaluateFieldInstruction } from "./evaluateField";
+import { environmentFieldClock, UTC_TIME_ZONE } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
 
 const baseContext = (overrides: Partial<FieldContext> = {}): FieldContext => ({
@@ -12,7 +13,11 @@ const baseContext = (overrides: Partial<FieldContext> = {}): FieldContext => ({
   bookmarkText: new Map(),
   seqValues: new Map(),
   // Fixed clock so DATE/TIME assertions are deterministic.
-  now: new Date(2026, 5, 8, 14, 30, 0), // 2026-06-08 14:30
+  clock: {
+    instant: new Date("2026-06-08T14:30:00Z"),
+    timeZone: UTC_TIME_ZONE,
+    locale: "en-US",
+  },
   ...overrides,
 });
 
@@ -25,6 +30,35 @@ const evalInstr = (
     fallback: "FB",
     ...(instanceId === undefined ? {} : { instanceId }),
   });
+
+test("only calendar fields resolve the environment, once per layout clock", () => {
+  const english = new Intl.DateTimeFormat("en-US", { timeZone: "UTC" });
+  const czech = new Intl.DateTimeFormat("cs-CZ", { timeZone: "Europe/Prague" });
+  const utc = english.resolvedOptions();
+  const prague = czech.resolvedOptions();
+  const resolved = spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+    .mockReturnValueOnce(utc)
+    .mockReturnValue(prague);
+  try {
+    const first = baseContext({ clock: environmentFieldClock() });
+    expect(evalInstr("PAGE", first)).toBe("3");
+    expect(resolved).toHaveBeenCalledTimes(0);
+
+    expect(evalInstr("DATE", first)).toBe(english.format(first.clock.instant));
+    expect(evalInstr("TIME", first)).toBe(
+      first.clock.instant.toLocaleTimeString(utc.locale, {
+        timeZone: utc.timeZone,
+      }),
+    );
+    expect(resolved).toHaveBeenCalledTimes(1);
+
+    const second = baseContext({ clock: environmentFieldClock() });
+    expect(evalInstr("DATE", second)).toBe(czech.format(second.clock.instant));
+    expect(resolved).toHaveBeenCalledTimes(2);
+  } finally {
+    resolved.mockRestore();
+  }
+});
 
 describe("evaluateField page-number family", () => {
   test("PAGE / NUMPAGES / SECTIONPAGES read their context counts", () => {
@@ -167,9 +201,33 @@ describe("evaluateField dates and unsupported types", () => {
     const ctx = baseContext();
     // \* is a general format switch, not a date picture: must fall back to the
     // locale date instead of formatting the literal "MERGEFORMAT".
-    expect(evalInstr("DATE \\* MERGEFORMAT", ctx)).toBe(
-      ctx.now.toLocaleDateString(),
+    expect(evalInstr("DATE \\* MERGEFORMAT", ctx)).toBe("6/8/2026");
+  });
+
+  test("DATE and TIME read the instant in the clock's zone, not the process's", () => {
+    // 14:30 UTC is 04:30 the next day at UTC+14.
+    const ctx = baseContext({
+      clock: {
+        instant: new Date("2026-06-08T14:30:00Z"),
+        timeZone: "Pacific/Kiritimati",
+        locale: "en-US",
+      },
+    });
+    expect(evalInstr('DATE \\@ "dddd yyyy-MM-dd HH:mm"', ctx)).toBe(
+      "Tuesday 2026-06-09 04:30",
     );
+  });
+
+  test("DATE and TIME without a picture are written in the clock's locale", () => {
+    const ctx = baseContext({
+      clock: {
+        instant: new Date("2026-06-08T14:30:00Z"),
+        timeZone: UTC_TIME_ZONE,
+        locale: "cs-CZ",
+      },
+    });
+    expect(evalInstr("DATE", ctx)).toBe("8. 6. 2026");
+    expect(evalInstr("TIME", ctx)).toBe("14:30:00");
   });
 
   test("document metadata date fields preserve cached fallback values", () => {

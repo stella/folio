@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import coreManifest from "../packages/core/package.json";
 import manifest from "../packages/react/package.json";
 import {
+  assertStandaloneInstall,
   hostPeerInstallArgs,
   REACT_PEER_FLOOR,
   reactPeerFloor,
@@ -15,6 +19,59 @@ test("the packed host explicitly installs every core singleton peer", () => {
       .map(([name, range]) => `${name}@${range}`)
       .toSorted(),
   );
+});
+
+test("the standalone host omits only optional peers", () => {
+  const optional = new Set(
+    Object.entries(coreManifest.peerDependenciesMeta)
+      .filter(([, meta]) => meta.optional)
+      .map(([name]) => name),
+  );
+  expect(hostPeerInstallArgs("standalone").toSorted()).toEqual(
+    Object.entries(coreManifest.peerDependencies)
+      .filter(([name]) => !optional.has(name))
+      .map(([name, range]) => `${name}@${range}`)
+      .toSorted(),
+  );
+});
+
+test("standalone React checks the packed root and every resolved package", async () => {
+  const consumerDir = await mkdtemp(path.join(tmpdir(), "folio-standalone-"));
+  const packageName = manifest.name;
+  const check = async (packages: Record<string, string[]>) => {
+    await writeFile(
+      path.join(consumerDir, "bun.lock"),
+      JSON.stringify({ packages }),
+    );
+    await assertStandaloneInstall({ consumerDir, packageName });
+  };
+  try {
+    await expect(check({})).rejects.toThrow(`missing ${packageName}`);
+    const host = {
+      [packageName]: [`${packageName}@file:react.tgz`],
+      "@types/hyphen": ["@types/hyphen@1.14.0"],
+      "lucide-react-native": ["lucide-react-native@1.0.0"],
+    };
+    await check(host);
+    for (const name of [
+      "lucide-react",
+      "react-compiler-runtime",
+      "hyphen",
+      "yjs",
+      "y-protocols",
+      "lib0",
+      "isomorphic.js",
+    ]) {
+      const resolution = `${name}@1.0.0`;
+      for (const key of [name, `wrapper/${name}`, "alias"]) {
+        await expect(check({ ...host, [key]: [resolution] })).rejects.toThrow(
+          `installed ${resolution} at ${key}`,
+        );
+      }
+    }
+  } finally {
+    await rm(consumerDir, { recursive: true, force: true });
+  }
 });
 
 test("clean-room consumers install the declared React and React DOM peer floor", () => {

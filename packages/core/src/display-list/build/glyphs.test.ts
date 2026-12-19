@@ -5,12 +5,9 @@
  * from the text, and would paint the run at the glyphs' own width instead.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../../layout-engine/measure/measureProvider";
+import { setMeasureProvider } from "../../layout-engine/measure/measureProvider";
 import type {
   FontMetrics,
   FontStyle,
@@ -57,16 +54,6 @@ const sum = (values: readonly number[]): number =>
 const PLAIN: FontStyle = { fontSize: 12 };
 
 describe("buildGlyphs", () => {
-  let restore: ReturnType<typeof getMeasureProvider>;
-
-  beforeEach(() => {
-    restore = getMeasureProvider();
-  });
-
-  afterEach(() => {
-    setMeasureProvider(restore);
-  });
-
   test("a run with nothing added to it names no adjustments", () => {
     install();
 

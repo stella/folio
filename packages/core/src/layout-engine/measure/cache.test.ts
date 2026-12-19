@@ -15,12 +15,14 @@ import {
   getParagraphCacheSize,
   getTextCacheSize,
   hashParagraphBlock,
+  restoreDefaultCacheSizes,
   serializeParagraphBlock,
   setCachedParagraphMeasure,
   setCachedTextWidth,
   setTextCacheSize,
 } from "./cache";
 import { measureBlock } from "./measureBlocks";
+import { NO_FIELD_VALUES } from "./measureParagraph";
 
 test("paragraph cache evicts by retained bytes before reaching its entry limit", () => {
   clearParagraphMeasureCache();
@@ -117,7 +119,7 @@ test("replacing and clearing paragraph entries releases their accounted bytes", 
 });
 
 const measureParagraphBlock = (block: ParagraphBlock, width: number) => {
-  const measure = measureBlock(block, width);
+  const measure = measureBlock(block, width, NO_FIELD_VALUES);
   if (measure.kind !== "paragraph") {
     throw new Error("expected paragraph measure");
   }
@@ -144,10 +146,45 @@ const expectCachedMeasurementsMatchFreshInBothOrders = (
   expect(measureParagraphBlock(first, width)).toEqual(freshFirst);
 };
 
-test("text width cache retains frequently reused entries when it evicts", () => {
+test("widths stay separate across text boundaries, fonts and spacing", () => {
+  clearTextWidthCache();
+  for (const text of ["x", "🌍", "a|b:c"]) {
+    setCachedTextWidth(text, "11px A|12px B", 0, 10);
+    setCachedTextWidth(`${text}|11px A`, "12px B", 0, 20);
+    setCachedTextWidth(text, "11px A|12px B", 0.5, 30);
+    expect(getCachedTextWidth(text, "11px A|12px B", 0)).toBe(10);
+    expect(getCachedTextWidth(`${text}|11px A`, "12px B", 0)).toBe(20);
+    expect(getCachedTextWidth(text, "11px A|12px B", 0.5)).toBe(30);
+  }
+  clearTextWidthCache();
+  expect(getCachedTextWidth("a|b:c", "11px A|12px B", 0.5)).toBeUndefined();
+});
+
+test("replacing a width preserves its place in the shared eviction order", () => {
+  clearTextWidthCache();
+  setTextCacheSize(2);
   try {
-    setTextCacheSize(2);
+    setCachedTextWidth("a", "first", 0, 1);
+    setCachedTextWidth("b", "second", 0, 2);
+    setCachedTextWidth("a", "first", 0, 3);
+    expect(getTextCacheSize()).toBe(2);
+    expect(getCachedTextWidth("a", "first", 0)).toBe(3);
+    setTextCacheSize(1);
+    expect(getCachedTextWidth("a", "first", 0)).toBeUndefined();
+    expect(getCachedTextWidth("b", "second", 0)).toBe(2);
+    setCachedTextWidth("a", "first", 0, 4);
+    expect(getCachedTextWidth("a", "first", 0)).toBe(4);
+    expect(getCachedTextWidth("b", "second", 0)).toBeUndefined();
+  } finally {
+    restoreDefaultCacheSizes();
     clearTextWidthCache();
+  }
+});
+
+test("text width cache retains frequently reused entries when it evicts", () => {
+  clearTextWidthCache();
+  setTextCacheSize(2);
+  try {
     setCachedTextWidth("hot", "16px Arial", 0, 1);
     setCachedTextWidth("cold", "16px Arial", 0, 2);
 
@@ -161,7 +198,7 @@ test("text width cache retains frequently reused entries when it evicts", () => 
     expect(getCachedTextWidth("new", "16px Arial", 0)).toBe(3);
     expect(getTextCacheSize()).toBe(2);
   } finally {
-    setTextCacheSize(20_000);
+    restoreDefaultCacheSizes();
     clearTextWidthCache();
   }
 });
@@ -353,6 +390,7 @@ test("paragraph cache is order-independent across distinct tab stops", () => {
             attrs: { tabs: [{ val: "start", pos: position }] },
           },
           400,
+          NO_FIELD_VALUES,
         );
         if (measure.kind !== "paragraph") {
           throw new Error("expected paragraph measure");
@@ -395,6 +433,7 @@ test("paragraph cache is order-independent across list paragraph mark sizes", ()
             },
           },
           60,
+          NO_FIELD_VALUES,
         );
         if (measure.kind !== "paragraph") {
           throw new Error("expected paragraph measure");

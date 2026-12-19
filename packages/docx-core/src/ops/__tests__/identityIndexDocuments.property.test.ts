@@ -6,7 +6,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
-import type { Document } from "../../model/document";
+import type { Document, DocxPackage } from "../../model/document";
 import { applyDocumentOp } from "../apply";
 import { packageIdOccupancy } from "../editorIntentCensus";
 import {
@@ -19,6 +19,7 @@ import {
   IDENTITY_SPACES,
   packageIdentityKeyIndex,
   packageIdentityKeys,
+  packageParagraphIdIndex,
   packageParagraphIds,
   packageReservedIdentityKeys,
   packageReservedKeyIndex,
@@ -141,6 +142,33 @@ test("lease differences retain the full census for stacked row identities", () =
   checkIntroduced(added, held);
 });
 
+test("the first collision check reuses paragraph identities read on open", async () => {
+  const ids = await freshIds();
+  let reads = 0;
+  const pkg: DocxPackage = {
+    document: {
+      content: [
+        {
+          type: "paragraph",
+          get paraId() {
+            reads += 1;
+            return "000000ab";
+          },
+          content: [],
+        },
+        { type: "paragraph", paraId: "000000AB", content: [] },
+      ],
+    },
+  };
+  expect(ids.packageParagraphIds(pkg)).toEqual(["000000ab", "000000AB"]);
+  expect(reads).toBeGreaterThan(0);
+  reads = 0;
+  const index = ids.packageParagraphIdIndex(pkg);
+  expect(index.count("000000AB")).toBe(2);
+  expect(index.repeated()).toBe(1);
+  expect(reads).toBe(0);
+});
+
 describe("identity counts across documents", () => {
   test("equal a fresh count through interleaved edits of several documents", async () => {
     // A fresh evaluation holds caches of its own.
@@ -178,16 +206,20 @@ describe("identity counts across documents", () => {
               sorted(countKeys(packageReservedIdentityKeys(document.package))),
             ).toEqual(sorted(fresh.countKeys(reserved)));
             const all = [...identities, ...reserved];
+            const paragraphKeys = fresh
+              .packageParagraphIds(document.package)
+              .map(fresh.idKey);
             const expected = {
               revisions: idsIn(all, IDENTITY_SPACES.REVISION),
               controls: idsIn(all, IDENTITY_SPACES.CONTROL),
-              paragraphs: new Set(
-                fresh.packageParagraphIds(document.package).map(fresh.idKey),
-              ),
+              paragraphs: new Set(paragraphKeys),
             };
             expectOccupancyOf(packageIdOccupancy(document.package), expected);
+            expect(
+              sorted(packageParagraphIdIndex(document.package).counts()),
+            ).toEqual(sorted(fresh.countKeys(paragraphKeys)));
             expect(packageParagraphIds(document.package).length).toBe(
-              fresh.packageParagraphIds(document.package).length,
+              paragraphKeys.length,
             );
             counts.checked += 1;
           };

@@ -18,6 +18,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { requireMarkType } from "../../../../test/schemaTypes";
 import {
   createCanonicalSession,
   publishCanonicalProjection,
@@ -247,7 +248,7 @@ describe("canonical clipboard", () => {
               kind === "comment"
                 ? schema.node("commentReference", { commentId: 7 })
                 : schema.text("7", [
-                    schema.marks["footnoteRef"].create({
+                    requireMarkType(schema, "footnoteRef").create({
                       occurrenceId: "03f2b59c-bca8-4830-b10e-c5ce004a3d9d",
                       id: "7",
                       noteType: kind,
@@ -348,7 +349,7 @@ describe("canonical clipboard", () => {
           "paragraph",
           null,
           schema.text("7", [
-            schema.marks["footnoteRef"].create({
+            requireMarkType(schema, "footnoteRef").create({
               occurrenceId: "03f2b59c-bca8-4830-b10e-c5ce004a3d9d",
               id: "7",
               noteType: "footnote",
@@ -434,7 +435,7 @@ describe("canonical clipboard", () => {
           "paragraph",
           null,
           schema.text("7", [
-            schema.marks["footnoteRef"].create({
+            requireMarkType(schema, "footnoteRef").create({
               occurrenceId: "03f2b59c-bca8-4830-b10e-c5ce004a3d9d",
               id: "7",
               noteType: "footnote",
@@ -1268,7 +1269,7 @@ describe("canonical clipboard", () => {
             const node =
               kind === "text"
                 ? schema.text("foreign link", [
-                    schema.marks["hyperlink"].create({
+                    requireMarkType(schema, "hyperlink").create({
                       href:
                         sourceKind === "modeled"
                           ? "https://foreign.example.test"
@@ -1315,7 +1316,7 @@ describe("canonical clipboard", () => {
                 state,
                 commit: prepared.unwrap(),
               }).unwrap().state;
-              const after = session.document;
+              const after = readModel(session.document);
               const foreignRelations = [
                 ...(after.package.relationships?.values() ?? []),
               ].filter(
@@ -1484,7 +1485,9 @@ describe("canonical clipboard", () => {
         schema.node(
           "paragraph",
           { styleId: "Foreign", alignment: "right" },
-          schema.text("unowned style", [schema.marks["bold"].create()]),
+          schema.text("unowned style", [
+            requireMarkType(schema, "bold").create(),
+          ]),
         ),
       ),
       0,
@@ -1495,7 +1498,7 @@ describe("canonical clipboard", () => {
       state,
       commit: prepareCanonicalPaste({ session, state, slice }).unwrap(),
     }).unwrap().state;
-    const pasted = session.document.package.document.content.find(
+    const pasted = readModel(session.document).package.document.content.find(
       (paragraph) =>
         paragraph.type === "paragraph" &&
         paragraphLogicalText(paragraph).includes("unowned style"),
@@ -1566,7 +1569,9 @@ describe("canonical clipboard", () => {
           state,
           commit: prepareCanonicalPaste({ session, state, slice }).unwrap(),
         }).unwrap().state;
-        const pasted = session.document.package.document.content.find(
+        const pasted = readModel(
+          session.document,
+        ).package.document.content.find(
           (paragraph) =>
             paragraph.type === "paragraph" &&
             paragraphLogicalText(paragraph).includes("foreign list"),
@@ -1683,7 +1688,9 @@ describe("canonical clipboard", () => {
         schema.node(
           "paragraph",
           { styleId: "Shared" },
-          schema.text("foreign styled", [schema.marks["bold"].create()]),
+          schema.text("foreign styled", [
+            requireMarkType(schema, "bold").create(),
+          ]),
         ),
       ),
       0,
@@ -1699,7 +1706,7 @@ describe("canonical clipboard", () => {
         sourceDocument,
       }).unwrap(),
     }).unwrap().state;
-    const pasted = session.document.package.document.content.find(
+    const pasted = readModel(session.document).package.document.content.find(
       (paragraph) =>
         paragraph.type === "paragraph" &&
         paragraphLogicalText(paragraph).includes("foreign styled"),
@@ -1731,9 +1738,12 @@ describe("canonical clipboard", () => {
     if (rendered?.kind !== "paragraph")
       throw new TypeError("Imported style layout paragraph disappeared.");
     expect(rendered.attrs?.listMarker).toBe("VIII)");
-    const reopened = await parseDocx(await createDocx(session.document), {
-      preloadFonts: false,
-    });
+    const reopened = await parseDocx(
+      await createDocx(readModel(session.document)),
+      {
+        preloadFonts: false,
+      },
+    );
     const parsed = reopened.package.document.content.find(
       (paragraph) =>
         paragraph.type === "paragraph" && paragraph.paraId === pasted.paraId,
@@ -1862,7 +1872,7 @@ describe("canonical clipboard", () => {
                           "paragraph",
                           { paraId: index === 0 ? "12345678" : "87654321" },
                           schema.text(`paste${token}`, [
-                            schema.marks[step.mark].create(),
+                            requireMarkType(schema, step.mark).create(),
                           ]),
                         ),
                       ),
@@ -2043,7 +2053,7 @@ describe("canonical clipboard", () => {
                       ),
                     ),
                   );
-                  const marks = [schema.marks["bold"].create()];
+                  const marks = [requireMarkType(schema, "bold").create()];
                   const importedIds = tokens.map(
                     (_, index) => `4AFE000${index + 1}`,
                   );
@@ -2224,7 +2234,7 @@ describe("canonical clipboard", () => {
               null,
               linked
                 ? [
-                    schema.marks["hyperlink"].create({
+                    requireMarkType(schema, "hyperlink").create({
                       href: "https://example.test/image",
                     }),
                   ]
@@ -2240,7 +2250,7 @@ describe("canonical clipboard", () => {
         state,
         commit: prepareCanonicalPaste({ session, state, slice }).unwrap(),
       }).unwrap().state;
-      const after = session.document;
+      const after = readModel(session.document);
       expect(modelTexts(after).at(0)).toContain("image\uFFFC");
       const media = [...(after.package.media?.values() ?? [])];
       expect(media).toHaveLength(1);
@@ -2403,7 +2413,7 @@ describe("canonical clipboard", () => {
             moveSource: { from, to },
           }).unwrap(),
         }).unwrap().state;
-        const after = session.document;
+        const after = readModel(session.document);
         const tables = after.package.document.content.filter(
           (block) => block.type === "table",
         );
@@ -2546,9 +2556,9 @@ describe("canonical clipboard", () => {
           state,
           commit: commit.value,
         }).unwrap().state;
-        const tables = session.document.package.document.content.filter(
-          (block) => block.type === "table",
-        );
+        const tables = readModel(
+          session.document,
+        ).package.document.content.filter((block) => block.type === "table");
         // The pasted table goes in after "lead", ahead of the source table.
         expect(tables).toHaveLength(2);
         const first = tables.at(0);

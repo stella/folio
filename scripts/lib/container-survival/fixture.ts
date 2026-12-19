@@ -235,7 +235,8 @@ const renderChildren = (
       ({ order }) => order === particle.order,
     ).length;
     const wanted = requiredInstances(particle.minOccurs);
-    if (present >= wanted) {
+    const missing = wanted - present;
+    if (missing <= 0) {
       continue;
     }
     const compositor = particle.compositorId ?? "";
@@ -261,7 +262,7 @@ const renderChildren = (
     if (rendered !== undefined) {
       pieces.push({
         order: particle.order,
-        xml: rendered.repeat(wanted - present),
+        xml: rendered.repeat(missing),
       });
       filled += 1;
     }

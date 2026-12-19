@@ -19,6 +19,7 @@ import type {
   TextRun,
 } from "../layout-engine/types";
 import { parseFontFamilyList } from "../utils/fontResolver";
+import { testPageFields } from "./__tests__/testPageFields";
 import { renderParagraphFragment } from "./renderParagraph";
 
 function createFakeStyle(): Record<string, string> {
@@ -126,7 +127,7 @@ function render(
     fragment,
     block,
     measure,
-    { pageNumber: 1, totalPages: 1, section: "body" },
+    { ...testPageFields(), section: "body" },
     { document: fakeDocument },
   );
 }
@@ -178,7 +179,7 @@ describe("Issue #719 — RTL base direction detection", () => {
     ]) as unknown as FakeElement;
 
     const hasRomanFallback = findAllByTag(paragraph, "span").some((span) => {
-      const families = parseFontFamilyList(span.style.fontFamily ?? "");
+      const families = parseFontFamilyList(span.style["fontFamily"] ?? "");
       const timesNewRomanIndex = families.indexOf("Times New Roman");
       const timesIndex = families.indexOf("Times");
       const serifIndex = families.indexOf("serif");

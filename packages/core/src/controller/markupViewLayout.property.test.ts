@@ -37,13 +37,14 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { redo, undo } from "prosemirror-history";
 import { EditorState } from "prosemirror-state";
-import type { Command, Transaction } from "prosemirror-state";
 
+import { runCommand } from "../../../../test/commandTransaction";
 import {
   assertProperty,
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { requireNodeType } from "../../../../test/schemaTypes";
 import {
   buildRawPackage,
   SECTION,
@@ -505,18 +506,6 @@ const clearTextblockEventKind = defineFreshRenderEventKind<
     }),
 });
 
-/** A command's transaction, or null when it does not apply. */
-const commandTransaction = (
-  command: Command,
-  state: EditorState,
-): Transaction | null => {
-  let tr: Transaction | null = null;
-  command(state, (dispatched) => {
-    tr = dispatched;
-  });
-  return tr;
-};
-
 /** Accept All, Reject All, Undo or Redo from the review toolbar. */
 const commandEventKind = defineFreshRenderEventKind<
   "accept-all" | "reject-all" | "undo" | "redo",
@@ -530,16 +519,17 @@ const commandEventKind = defineFreshRenderEventKind<
     "redo" as const,
   ),
   apply: (rig, command) =>
-    rig.edit((state) =>
-      commandTransaction(
-        {
-          "accept-all": acceptAllChanges(),
-          "reject-all": rejectAllChanges(),
-          undo,
-          redo,
-        }[command],
-        state,
-      ),
+    rig.edit(
+      (state) =>
+        runCommand(
+          {
+            "accept-all": acceptAllChanges(),
+            "reject-all": rejectAllChanges(),
+            undo,
+            redo,
+          }[command],
+          state,
+        ).transaction ?? null,
     ),
 });
 
@@ -1065,8 +1055,8 @@ const expectSettled = (verdict: MarkupViewVerdict): void => {
 
 describe("markup views lay out the text they show", () => {
   test("addressing oracle rejects a text run whose editor span is too short", () => {
-    const doc = schema.nodes.doc.create(null, [
-      schema.nodes.paragraph.create(null, schema.text("abc")),
+    const doc = requireNodeType(schema, "doc").create(null, [
+      requireNodeType(schema, "paragraph").create(null, schema.text("abc")),
     ]);
     const state = EditorState.create({ doc });
     const blocks = [

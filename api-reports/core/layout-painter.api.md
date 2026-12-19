@@ -106,6 +106,9 @@ export const IMAGE_CLASS_NAMES: {
 };
 
 // @public
+export const layoutPageFieldContext: (input: LayoutPageFieldContextOptions) => PageFieldContext;
+
+// @public
 export class LayoutPainter {
     constructor(options?: PainterOptions);
     getPageCount(): number;
@@ -121,6 +124,16 @@ export class LayoutPainter {
 export type MeasureFor<TKind extends Fragment["kind"]> = TKind extends "paragraph" ? ParagraphMeasure : TKind extends "table" ? TableMeasure : TKind extends "image" ? ImageMeasure : TKind extends "textBox" ? TextBoxMeasure : Measure;
 
 // @public
+export type PageFieldContext = {
+    readonly [LAID_OUT_PAGE]: true;
+    readonly pageNumber: number;
+    readonly pageNumberFormat?: import__stll_docx_core_model.NumberFormat;
+    readonly totalPages: number;
+    readonly sectionPages?: number;
+    readonly runningStyle?: RunningStyleContext;
+};
+
+// @public
 export type PainterOptions = {
     document?: Document;
     pageGap?: number;
@@ -134,16 +147,9 @@ export type PainterOptions = {
 export const releaseDisplayPageResources: (root: Element) => void;
 
 // @public
-export type RenderContext = {
-    pageNumber: number;
-    pageNumberFormat?: import__stll_docx_core_model.NumberFormat;
-    totalPages: number;
+export type RenderContext = PageFieldContext & {
     section: "body" | "header" | "footer";
-    bookmarkPages?: ReadonlyMap<string, number>;
-    bookmarkText?: ReadonlyMap<string, string>;
-    seqValues?: ReadonlyMap<number, number>;
-    runningStyle?: RunningStyleContext;
-    sectionPages?: number;
+    lineFields?: LineFieldText;
     contentWidth?: number;
     insideTableCell?: boolean;
     inlinePictureSizing?: "authoredExtent" | "textColumnFit";
@@ -159,7 +165,7 @@ export function renderFragment(fragment: Fragment, context: RenderContext, optio
 export function renderImageFragment(fragment: ImageFragment, block: ImageBlock, _measure: ImageMeasure, _context: RenderContext, options?: RenderImageFragmentOptions): HTMLElement;
 
 // @public
-export function renderLine(block: ParagraphBlock, line: MeasuredLine, alignment: "left" | "center" | "right" | "justify" | undefined, doc: Document, options?: RenderLineOptions): HTMLElement;
+export function renderLine(block: ParagraphBlock, line: MeasuredLine, alignment: "left" | "center" | "right" | "justify" | undefined, doc: Document, lineOptions?: RenderLineOptions): HTMLElement;
 
 // @public
 export function renderPage(page: Page, context: RenderContext, options?: RenderPageOptions): HTMLElement;
@@ -178,6 +184,9 @@ export function renderTableFragment(fragment: TableFragment, block: TableBlock, 
 
 // @public
 export function renderTextBoxFragment(fragment: TextBoxFragment, block: TextBoxBlock, measure: TextBoxMeasure, context: RenderContext, options?: RenderTextBoxFragmentOptions): HTMLElement;
+
+// @public
+export type RunningStyleReferences = ReadonlyMap<string, readonly StyleReferencePage[]>;
 
 // @public
 export function sliceRunsForLine(block: ParagraphBlock, line: MeasuredLine): Run[];

@@ -13,6 +13,7 @@
  * `appendTransaction` runs exactly as it would in the browser).
  */
 
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { Schema } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
@@ -90,7 +91,13 @@ function deletionText(state: EditorState): string[] {
   return out;
 }
 
-type DomEvents = Record<string, (view: unknown, event?: unknown) => boolean>;
+type DomEventHandler = (view: unknown, event?: unknown) => boolean;
+
+/** The composition handlers the plugin registers; a missing one fails the test. */
+type DomEvents = {
+  compositionstart: DomEventHandler;
+  compositionend: DomEventHandler;
+};
 
 /** Build an active suggestion-mode editor with the cursor at the end of `text`. */
 function setup(text: string): {
@@ -116,7 +123,7 @@ function setup(text: string): {
   );
   // SAFETY: handleDOMEvents and handleTextInput are present on this plugin.
   const props = plugin.props as {
-    handleDOMEvents: DomEvents;
+    handleDOMEvents: Partial<Record<keyof DomEvents, DomEventHandler>>;
     handleKeyDown: (v: unknown, event: unknown) => boolean;
     handleTextInput: (
       v: unknown,
@@ -127,7 +134,14 @@ function setup(text: string): {
   };
   return {
     view,
-    domEvents: props.handleDOMEvents,
+    domEvents: {
+      compositionstart:
+        props.handleDOMEvents.compositionstart ??
+        panic("The plugin handles compositionstart."),
+      compositionend:
+        props.handleDOMEvents.compositionend ??
+        panic("The plugin handles compositionend."),
+    },
     handleKeyDown: props.handleKeyDown,
     handleTextInput: props.handleTextInput,
   };

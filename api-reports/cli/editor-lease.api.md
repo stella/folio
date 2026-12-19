@@ -30,15 +30,15 @@ export type FlushOutcome =
 /** The lease was free, stale, or held by a holder that does not flush; no one was asked. */
     {
     type: "notAsked";
-} |
+}
 /** The holder released within the wait; `versionBefore` is the file's version when asked. */
-    {
+| {
     type: "flushed";
     holder: PublicLockHolder;
     versionBefore: string | null;
-} |
+}
 /** The holder never released; the lease was taken by the ordinary rules (stale, or `force`). */
-    {
+| {
     type: "timedOut";
     holder: PublicLockHolder;
 };

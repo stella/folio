@@ -89,6 +89,7 @@ import { isKeptCut, remapKeptCutHolders } from "./keptCut";
 import {
   alikeDepth,
   asParagraphContent,
+  caretGapOf,
   childNodes,
   compareGaps,
   defaultInsertionGap,
@@ -1583,22 +1584,31 @@ const placeAnchoredBlocks = (
   ) {
     // A caret names one gap: two endpoints at one offset may still hold the
     // markers between their gaps, which the clear must take.
-    const collapsed =
-      idKey(intent.from.blockId) === idKey(intent.to.blockId) &&
-      intent.from.offset === intent.to.offset &&
-      (intent.from.zeroWidthBefore ?? 0) === (intent.to.zeroWidthBefore ?? 0);
-    const cleared = collapsed
-      ? Result.ok({ ops: [], selection: intent.from })
-      : compileEditorIntent(document, {
-          intent: {
-            type: "replaceText",
-            from: intent.from,
-            to: intent.to,
-            text: "",
-          },
-          mode,
-          ...(firstBlockId === undefined ? {} : { firstBlockId }),
-        });
+    const source = paragraphAt(document, intent.from);
+    const caretAt =
+      source !== undefined &&
+      idKey(intent.from.blockId) === idKey(intent.to.blockId)
+        ? caretGapOf(source.content, intent.from, intent.to)
+        : undefined;
+    const cleared =
+      caretAt !== undefined
+        ? Result.ok({
+            ops: [],
+            selection: {
+              ...intent.from,
+              zeroWidthBefore: caretAt.zeroWidthBefore,
+            },
+          })
+        : compileEditorIntent(document, {
+            intent: {
+              type: "replaceText",
+              from: intent.from,
+              to: intent.to,
+              text: "",
+            },
+            mode,
+            ...(firstBlockId === undefined ? {} : { firstBlockId }),
+          });
     if (cleared.isErr()) return Result.err(cleared.error);
     const applied = applyDocumentOps(document, cleared.value.ops);
     if (applied.isErr()) return Result.err(applied.error);
@@ -4373,7 +4383,75 @@ export const beginTrackedInsertionCompilation = ({
   };
 };
 
+const directTextInsertion = (
+  at: TextPosition,
+  slice: InlineSlice,
+  newIds: NewIds | undefined,
+): InsertContentOp => ({
+  type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+  at,
+  slice,
+  ...(newIds === undefined ? {} : { newIds }),
+});
+
+// A plain caret cannot cut a wrapper, select a marker or replace a range.
+// Skip those walks but share the operation, application and inverse with
+// range replacements. An explicit block allocator still needs validation.
 const compileInStory = (
+  document: Document,
+  input: CompileEditorIntentOptions,
+): Result<CompiledEditorIntent, DocumentOpRefusal> => {
+  const { intent, mode } = input;
+  if (
+    mode.type === "editing" &&
+    intent.type === "replaceText" &&
+    input.firstBlockId === undefined &&
+    intent.formattingSources === undefined &&
+    intent.text.length > 0 &&
+    intent.from.story === OP_STORIES.MAIN &&
+    intent.to.story === OP_STORIES.MAIN &&
+    intent.from.blockId === intent.to.blockId &&
+    intent.from.offset === intent.to.offset &&
+    (intent.from.zeroWidthBefore ?? 0) === 0 &&
+    (intent.to.zeroWidthBefore ?? 0) === 0
+  ) {
+    const items = paragraphAt(document, intent.from)?.content;
+    const run = items?.at(0);
+    const leaf = run?.type === "run" ? run.content.at(0) : undefined;
+    if (
+      items?.length === 1 &&
+      run?.type === "run" &&
+      run.content.length === 1 &&
+      leaf?.type === "text" &&
+      leaf.text.length > 0
+    ) {
+      const replacement = replacementContent(
+        document,
+        intent,
+        input.typedFormatting ?? TYPED_TEXT_FORMATTING.CARET,
+      );
+      if (replacement.isErr()) return Result.err(replacement.error);
+      const at = { ...intent.from, zeroWidthBefore: 0 };
+      return finishInStory({
+        document,
+        intent,
+        mode,
+        ops: [
+          directTextInsertion(
+            at,
+            { openStart: 0, openEnd: 0, content: replacement.value },
+            mode.newIds,
+          ),
+        ],
+        selection: replacementCaret(at, intent.text),
+        editedSeams: [],
+      });
+    }
+  }
+  return compileGeneralIntent(document, input);
+};
+
+const compileGeneralIntent = (
   document: Document,
   {
     intent,
@@ -4408,8 +4486,7 @@ const compileInStory = (
   let selection: TextPosition;
   // The application of the ops a branch compiled, kept only while `ops`
   // still holds exactly the ops it applied.
-  let handedBack:
-    { ops: readonly DocumentOp[]; result: AppliedDocumentOp } | undefined;
+  let handedBack: FinishInStoryOptions["handedBack"];
   const editedSeams: TextPosition[] = [];
   switch (intent.type) {
     case "generateTOC": {
@@ -5709,6 +5786,15 @@ const compileInStory = (
           }),
         );
       }
+      // Ends that select nothing name one gap: both name it from here on.
+      const named =
+        idKey(from.blockId) === idKey(to.blockId)
+          ? caretGapOf(paragraph.content, from, to)
+          : undefined;
+      if (named !== undefined) {
+        from = { ...from, zeroWidthBefore: named.zeroWidthBefore };
+        to = { ...to, zeroWidthBefore: named.zeroWidthBefore };
+      }
       if (idKey(from.blockId) === idKey(to.blockId)) {
         const fromGap = {
           offset: from.offset,
@@ -5762,33 +5848,33 @@ const compileInStory = (
       );
       if (replacement.isErr()) return Result.err(replacement.error);
       const content = replacement.value;
-      const insertionOnly =
-        idKey(from.blockId) === idKey(to.blockId) &&
-        from.offset === to.offset &&
-        (from.zeroWidthBefore ?? 0) === (to.zeroWidthBefore ?? 0);
-      const continued =
-        insertionOnly && text !== ""
-          ? continuation(paragraph.content, from, to, {
-              ...(intent.inside === undefined ? {} : { inside: intent.inside }),
-            })
+      const caretAt =
+        idKey(from.blockId) === idKey(to.blockId)
+          ? caretGapOf(paragraph.content, from, to)
           : undefined;
-      const continuing =
-        continued === undefined
+      const typed =
+        caretAt === undefined || text === ""
           ? undefined
-          : continuedSlice(continued, content);
-      if (mode.type === "suggesting" && continued !== undefined) {
+          : {
+              at: { ...from, zeroWidthBefore: caretAt.zeroWidthBefore },
+              continued: continuation(paragraph.content, from, to, {
+                ...(intent.inside === undefined
+                  ? {}
+                  : { inside: intent.inside }),
+              }),
+            };
+      const continuing =
+        typed === undefined
+          ? undefined
+          : continuedSlice(typed.continued, content);
+      if (mode.type === "suggesting" && typed !== undefined) {
         // Typed beside the author's own pending insertion: the text goes
         // into it, so consecutive typing reads as one change.
-        const at = {
-          ...from,
-          zeroWidthBefore:
-            from.zeroWidthBefore ??
-            defaultInsertionGap(paragraph.content, from.offset).zeroWidthBefore,
-        };
+        const { at } = typed;
         const slice = ownInsertionSlice({
           items: paragraph.content,
           gap: { offset: at.offset, zeroWidthBefore: at.zeroWidthBefore },
-          continued: continued.containers,
+          continued: typed.continued.containers,
           author: mode.revision.author,
           content,
         });
@@ -5831,15 +5917,14 @@ const compileInStory = (
           break;
         }
       }
-      if (mode.type === "suggesting" && continuing !== undefined) {
+      if (
+        mode.type === "suggesting" &&
+        typed !== undefined &&
+        continuing !== undefined
+      ) {
         // Typed inside a hyperlink, content control or wrapper: the tracked
         // insertion goes inside it too, rather than cutting it in two.
-        const at = {
-          ...from,
-          zeroWidthBefore:
-            from.zeroWidthBefore ??
-            defaultInsertionGap(paragraph.content, from.offset).zeroWidthBefore,
-        };
+        const { at } = typed;
         ops = [
           {
             type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
@@ -6157,11 +6242,7 @@ const compileInStory = (
         blockId: string;
         formatting: ParagraphFormatting | undefined;
       }[] = [];
-      const deletes =
-        from.blockId !== to.blockId ||
-        from.offset !== to.offset ||
-        (from.zeroWidthBefore ?? 0) !== (to.zeroWidthBefore ?? 0);
-      if (deletes) {
+      if (caretAt === undefined) {
         const partitioned = selectedParagraphRuns(document, from, to);
         if (partitioned.isErr()) return Result.err(partitioned.error);
         survivorId =
@@ -6248,16 +6329,10 @@ const compileInStory = (
           }
         }
       }
-      // A replacement goes after what the deletion keeps in the range, where
-      // accepting the tracked replacement puts it. A caret insertion resolves
-      // its affinity in the input.
-      let at: TextPosition = {
-        ...from,
-        blockId: survivorId,
-        zeroWidthBefore:
-          from.zeroWidthBefore ??
-          defaultInsertionGap(paragraph.content, from.offset).zeroWidthBefore,
-      };
+      // A caret's ends already name its gap. A replacement goes after what
+      // the deletion keeps in the range, where accepting the tracked
+      // replacement puts it (`at` is set below).
+      let at: TextPosition = { ...from, blockId: survivorId };
       const inside = intent.inside;
       const resumed =
         text !== "" && idKey(from.blockId) === idKey(to.blockId)
@@ -6275,7 +6350,7 @@ const compileInStory = (
               openEnd: 0,
               content,
             });
-      if (deletes) {
+      if (caretAt === undefined) {
         const deleted = applyDocumentOps(document, ops);
         if (deleted.isErr()) return Result.err(deleted.error);
         let afterDeletion = deleted.value.document;
@@ -6375,12 +6450,7 @@ const compileInStory = (
         }
       }
       if (insertion !== undefined)
-        ops.push({
-          type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
-          at,
-          slice: insertion,
-          ...allocationFields,
-        });
+        ops.push(directTextInsertion(at, insertion, mode.newIds));
       selection = replacementCaret(at, text);
       break;
     }
@@ -6573,6 +6643,37 @@ const compileInStory = (
       return unreachable;
     }
   }
+  return finishInStory({
+    document,
+    intent,
+    mode,
+    ops,
+    selection,
+    editedSeams,
+    handedBack,
+  });
+};
+
+type FinishInStoryOptions = {
+  document: Document;
+  intent: EditorIntent;
+  mode: EditorIntentMode;
+  ops: DocumentOp[];
+  selection: TextPosition;
+  editedSeams: TextPosition[];
+  handedBack?:
+    { ops: readonly DocumentOp[]; result: AppliedDocumentOp } | undefined;
+};
+
+const finishInStory = ({
+  document,
+  intent,
+  mode,
+  ops,
+  selection,
+  editedSeams,
+  handedBack,
+}: FinishInStoryOptions): Result<CompiledEditorIntent, DocumentOpRefusal> => {
   // Simulate direct pieces in order: each consumes its own pool, and later
   // pieces must not reuse identities created by an earlier piece.
   if (mode.type === "editing") {
@@ -7292,15 +7393,16 @@ const continuation = (
   const spans = leafSpans(items);
   // A range starts where its deletion does: after the markers at its start
   // unless it names its gap. A caret names one gap for both of its ends.
-  const caret =
-    from.offset === to.offset && from.zeroWidthBefore === to.zeroWidthBefore;
-  const start = {
+  const caret = caretGapOf(items, from, to);
+  const start = caret ?? {
     offset: from.offset,
     zeroWidthBefore:
-      from.zeroWidthBefore ??
-      (caret ? 0 : zeroWidthLeavesAt(items, from.offset).length),
+      from.zeroWidthBefore ?? zeroWidthLeavesAt(items, from.offset).length,
   };
-  const end = { offset: to.offset, zeroWidthBefore: to.zeroWidthBefore ?? 0 };
+  const end = caret ?? {
+    offset: to.offset,
+    zeroWidthBefore: to.zeroWidthBefore ?? 0,
+  };
   // A leaf the range falls inside stands on both of its sides. A caret just
   // inside a container's edge stands with the leaf inside it.
   const outerLeft = spans.findLast(
@@ -7335,9 +7437,10 @@ const continuation = (
   // the link, which meets none. Tracked, the text continues the pieces of
   // the link either side of it, the struck one included: a tracked record
   // cannot stand inside a link, so the insertion records that it joins them.
-  const link = caret
-    ? left?.ancestors[containers.length]
-    : last?.ancestors[containers.length];
+  const link =
+    caret !== undefined
+      ? left?.ancestors[containers.length]
+      : last?.ancestors[containers.length];
   let copiesLink = false;
   if (link?.type === "hyperlink") {
     const ofLink = ({ ancestors }: (typeof spans)[number]) =>
@@ -7350,9 +7453,10 @@ const continuation = (
     // outside it: the deletion keeps it standing where it was.
     const marker = ({ node }: (typeof spans)[number]) =>
       isParagraphContent(node) && isRangeBoundary(node);
-    const keepsLink = caret
-      ? right !== undefined && ofLink(right)
-      : spans.filter(inRange).every((span) => ofLink(span) || marker(span));
+    const keepsLink =
+      caret !== undefined
+        ? right !== undefined && ofLink(right)
+        : spans.filter(inRange).every((span) => ofLink(span) || marker(span));
     if (keepsLink) {
       containers.push(link);
       copiesLink = spans.filter(ofLink).every(covered);
@@ -7375,7 +7479,7 @@ const continuation = (
   // start meets the last of them, or the leaf before the range where none
   // stood in it.
   const kept =
-    struck || caret
+    struck || caret !== undefined
       ? undefined
       : leavesKeptByDirectDeletion({
           story: from.story,
@@ -7392,7 +7496,9 @@ const continuation = (
   // comment goes with the words a direct edit took, and with it the link
   // piece holding only its start (`linksEmptiedByRetirement`).
   const passedEnd =
-    caret || containers.length === 0 ? end : pastEndedComments(items, end);
+    caret !== undefined || containers.length === 0
+      ? end
+      : pastEndedComments(items, end);
   const passed =
     compareGaps(passedEnd, end) === 0
       ? undefined

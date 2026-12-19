@@ -102,7 +102,6 @@ import {
 } from "./vmlImageParser";
 import {
   cloneWithXmlnsDeclarations,
-  findAllDeep,
   findChild,
   findChildren,
   getAttribute,
@@ -279,9 +278,13 @@ const OWNED_BY_A_SIBLING_RECORD = {
 >;
 
 /** The last statement of each declared property in `rPr`, by local name. */
-const lastOccurrences = (rPr: XmlElement): ReadonlyMap<string, XmlElement> => {
+const lastOccurrences = (
+  rPr: XmlElement,
+): ReadonlyMap<string, XmlElement> | undefined => {
+  if (!rPr.elements || rPr.elements.length < 2) return undefined;
   const winner = new Map<string, XmlElement>();
-  for (const child of getChildElements(rPr)) {
+  for (const child of rPr.elements) {
+    if (child.type !== "element") continue;
     const namespace = getNamespaceUri(child);
     // A child from another namespace never reaches a declared handler, so
     // counting it as an occurrence would let `m:r` beat `w:r`.
@@ -300,7 +303,7 @@ const lastOccurrences = (rPr: XmlElement): ReadonlyMap<string, XmlElement> => {
 type RunPropertyReadContext = {
   formatting: TextFormatting;
   theme: DeepReadonly<Theme> | null;
-  winner: ReadonlyMap<string, XmlElement>;
+  winner: ReturnType<typeof lastOccurrences>;
 };
 
 type RunPropertyReader = ChildReader<RunPropertyReadContext>;
@@ -332,6 +335,7 @@ type RunPropertyReader = ChildReader<RunPropertyReadContext>;
 const readLastOccurrenceOnly =
   (read: RunPropertyReader): RunPropertyReader =>
   (child, context) =>
+    context.winner === undefined ||
     context.winner.get(getLocalName(child.name)) === child
       ? read(child, context)
       : undefined;
@@ -741,21 +745,24 @@ export function parseRunProperties(
 
   // A carrier created for paragraph-owned metadata does not also state
   // empty formatting. Keep an actually empty rPr, and any formatting payload.
-  const children = getChildElements(rPr);
   if (
     owner !== RUN_PROPERTY_OWNERS.standalone &&
-    Object.keys(formatting).length === 0 &&
-    children.length > 0 &&
-    children.every(
-      (child) =>
-        WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(child) ?? "") &&
-        Object.hasOwn(
-          OWNED_BY_A_SIBLING_RECORD[owner],
-          getLocalName(child.name),
-        ),
-    )
+    Object.keys(formatting).length === 0
   ) {
-    return undefined;
+    const children = getChildElements(rPr);
+    if (
+      children.length > 0 &&
+      children.every(
+        (child) =>
+          WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(child) ?? "") &&
+          Object.hasOwn(
+            OWNED_BY_A_SIBLING_RECORD[owner],
+            getLocalName(child.name),
+          ),
+      )
+    ) {
+      return undefined;
+    }
   }
 
   // No empty-record guard, the decision `w:tblPrEx`, `w:trPr` and `w:tcPr`
@@ -1316,7 +1323,7 @@ function parseRunContents(
           ? getChildElements(choiceEl).find(
               (element) =>
                 getLocalName(element.name) === "drawing" &&
-                findAllDeep(element, "wpg", "wgp").length > 0,
+                isGroupDrawing(element),
             )
           : undefined;
         if (groupedChoiceDrawing) {
@@ -1343,11 +1350,14 @@ function parseRunContents(
           }
         }
 
-        const fallbackDrawing = fallbackEl
-          ? getChildElements(fallbackEl).find(
-              (el) => getLocalName(el.name) === "drawing",
-            )
-          : undefined;
+        // A text box in the Choice is rebuilt as an editable shape that
+        // writes the whole block back, its Fallback included.
+        const fallbackDrawing =
+          fallbackEl && !choiceTextBoxDrawing
+            ? getChildElements(fallbackEl).find(
+                (el) => getLocalName(el.name) === "drawing",
+              )
+            : undefined;
         const fallbackImage = fallbackDrawing
           ? parseImage(fallbackDrawing, rels ?? undefined, media ?? undefined)
           : null;

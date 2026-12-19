@@ -35,6 +35,7 @@ import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import { paragraph } from "../docx/server/build";
 import { getSuggestions } from "../prosemirror/commands/comments";
+import { readModel } from "../types/documentModel";
 import { createEmptyDocument } from "../utils/createDocument";
 
 const FIRST_ID = "10000001";
@@ -162,7 +163,9 @@ const canonicalHost = async (bytes: ArrayBuffer) => {
       ),
     undo: () => publish(session.prepareUndo(state).unwrap()),
     save: async () =>
-      createDocx(withoutPendingSuggestions(session.document).unwrap()),
+      createDocx(
+        withoutPendingSuggestions(readModel(session.document)).unwrap(),
+      ),
   };
 };
 
@@ -307,7 +310,7 @@ describe("an edit's attached comment covers the same text in both engines", () =
         expect(
           await readSaved(
             await createDocx(
-              withoutPendingSuggestions(session.document).unwrap(),
+              withoutPendingSuggestions(readModel(session.document)).unwrap(),
             ),
           ),
         ).toEqual(expected);

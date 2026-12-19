@@ -25,7 +25,12 @@
 import { COMMENT_PART_RELATIONSHIPS } from "@stll/docx-core/model";
 
 import type { Relationship, RelationshipMap, RelationshipType } from "../types";
-import { getAttribute, getChildElements, parseXmlDocument } from "./xmlParser";
+import {
+  getAttribute,
+  getChildElements,
+  parseXmlDocument,
+  type XmlElement,
+} from "./xmlParser";
 
 /**
  * Relationship type constants for common types
@@ -124,17 +129,13 @@ const normalizeRelationshipType = (type: string): string => {
  * @returns Map of relationship ID to Relationship object
  */
 export function parseRelationships(relsXml: string): RelationshipMap {
+  const root = relsXml && relsXml.trim() ? parseXmlDocument(relsXml) : null;
+  return root ? relationshipsFromRoot(root) : new Map();
+}
+
+/** Read the bindings of a part already parsed for editing. */
+export function relationshipsFromRoot(root: XmlElement): RelationshipMap {
   const map: RelationshipMap = new Map();
-
-  if (!relsXml || relsXml.trim().length === 0) {
-    return map;
-  }
-
-  const root = parseXmlDocument(relsXml);
-  if (!root) {
-    return map;
-  }
-
   // Get all Relationship elements
   const children = getChildElements(root);
 

@@ -44,8 +44,8 @@ describe("table bidiVisual style cascade", () => {
   test("resolves RTL from the table style without copying it into direct formatting", () => {
     const attrs = tableAttrs(tableDocument({ styleId: "RtlTable" }));
 
-    expect(attrs?._resolvedBidi).toBe(true);
-    expect(attrs?._originalFormatting).toEqual({ styleId: "RtlTable" });
+    expect(attrs?.["_resolvedBidi"]).toBe(true);
+    expect(attrs?.["_originalFormatting"]).toEqual({ styleId: "RtlTable" });
     expect(tableBidi(tableDocument({ styleId: "RtlTable" }))).toBe(true);
   });
 
@@ -54,8 +54,8 @@ describe("table bidiVisual style cascade", () => {
       tableDocument({ styleId: "RtlTable", bidi: false }),
     );
 
-    expect(attrs?._resolvedBidi).toBe(false);
-    expect(attrs?._originalFormatting).toEqual({
+    expect(attrs?.["_resolvedBidi"]).toBe(false);
+    expect(attrs?.["_originalFormatting"]).toEqual({
       styleId: "RtlTable",
       bidi: false,
     });

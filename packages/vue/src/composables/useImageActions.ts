@@ -10,7 +10,6 @@
  * `useContextMenus`.
  */
 
-import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import {
   computed,
@@ -22,20 +21,16 @@ import {
 } from "vue";
 
 import {
-  captureInlinePositionEmu,
-  toolbarValueToLayoutTarget,
-} from "@stll/folio-core/layout-painter/imageLayout";
-import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
+  applyImageTransform,
+  applyImageWrapType,
+  type ImageTransformAction,
+} from "@stll/folio-core/prosemirror/commands/image";
 
 import type { ImageSelectionInfo } from "../components/imageSelectionTypes";
 
-type CommandFactory = (...args: readonly unknown[]) => Command;
-
 export type UseImageActionsOptions = {
   editorView: Ref<EditorView | null>;
-  zoom: Ref<number>;
   stateTick: Ref<number>;
-  getCommands: () => Record<string, CommandFactory>;
 };
 
 export type ImageToolbarContext = {
@@ -49,9 +44,7 @@ export type UseImageActionsReturn = {
   imageInteracting: Ref<boolean>;
   imageToolbarContext: ComputedRef<ImageToolbarContext | null>;
   handleToolbarImageWrap: (value: string) => void;
-  handleImageTransform: (
-    action: "rotateCW" | "rotateCCW" | "flipH" | "flipV",
-  ) => void;
+  handleImageTransform: (action: ImageTransformAction) => void;
 };
 
 export function useImageActions(
@@ -87,69 +80,20 @@ export function useImageActions(
     };
   });
 
-  // Toolbar wrap dropdown → core PM command. Translates the legacy
-  // toolbar vocabulary via `toolbarValueToLayoutTarget` so this path
-  // shares `setImageWrapType` with the right-click menu.
+  // Both run the core image commands React runs, which refuse a drawing whose
+  // raw XML says more than the model.
   function handleToolbarImageWrap(value: string) {
     const view = opts.editorView.value;
     const sel = selectedImage.value;
     if (!view || !sel) return;
-    const target = toolbarValueToLayoutTarget(value);
-    if (!target) return;
-    const node = view.state.doc.nodeAt(sel.pmPos);
-    const currentWrap: unknown = node?.attrs["wrapType"];
-    const optsArg =
-      currentWrap === "inline" && target !== "inline"
-        ? {
-            initialPositionEmu: captureInlinePositionEmu(
-              sel.element,
-              opts.zoom.value,
-            ),
-          }
-        : undefined;
-    const factory = opts.getCommands()["setImageWrapType"];
-    if (!factory) return;
-    executeEditorCommand(view, factory(sel.pmPos, target, optsArg));
-    view.focus();
+    if (applyImageWrapType(view, sel.pmPos, value)) view.focus();
   }
 
-  // Toolbar transform dropdown → mutate the selected image's
-  // `transform` attribute. Rotate is folded mod 360, flip toggles bit
-  // flags, then the parts are joined back into a CSS transform string.
-  function handleImageTransform(
-    action: "rotateCW" | "rotateCCW" | "flipH" | "flipV",
-  ) {
+  function handleImageTransform(action: ImageTransformAction) {
     const view = opts.editorView.value;
     const sel = selectedImage.value;
     if (!view || !sel) return;
-    const node = view.state.doc.nodeAt(sel.pmPos);
-    if (!node || node.type.name !== "image") return;
-
-    const transformRaw: unknown = node.attrs["transform"];
-    const current = typeof transformRaw === "string" ? transformRaw : "";
-    const degMatch = /rotate\((?<deg>-?\d+(?:\.\d+)?)deg\)/u.exec(current)
-      ?.groups?.["deg"];
-    let rotation = degMatch ? Number.parseFloat(degMatch) : 0;
-    let flipH = /scaleX\(-1\)/u.test(current);
-    let flipV = /scaleY\(-1\)/u.test(current);
-
-    if (action === "rotateCW") rotation = (rotation + 90) % 360;
-    else if (action === "rotateCCW") rotation = (rotation - 90 + 360) % 360;
-    else if (action === "flipH") flipH = !flipH;
-    else if (action === "flipV") flipV = !flipV;
-
-    const parts: string[] = [];
-    if (rotation !== 0) parts.push(`rotate(${rotation}deg)`);
-    if (flipH) parts.push("scaleX(-1)");
-    if (flipV) parts.push("scaleY(-1)");
-    const next = parts.length > 0 ? parts.join(" ") : null;
-
-    const tr = view.state.tr.setNodeMarkup(sel.pmPos, undefined, {
-      ...node.attrs,
-      transform: next,
-    });
-    view.dispatch(tr.scrollIntoView());
-    view.focus();
+    if (applyImageTransform(view, sel.pmPos, action)) view.focus();
   }
 
   return {

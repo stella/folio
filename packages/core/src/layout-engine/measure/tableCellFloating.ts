@@ -3,13 +3,19 @@ import { emuToPixels } from "../../utils/units";
 import {
   type ImageRun,
   isFloatingImageRun,
+  type ParagraphBlock,
   resolveTableCellPadding,
   type TableCell,
   type TableCellMeasure,
+  type TextBoxBlock,
 } from "../types";
 import { clampFloatingWrapMargins } from "./clampFloatingWrapMargins";
 import type { FloatingImageZone } from "./floatingZones";
-import { createTableCellFlowState, placeTableCellBlock } from "./tableCellFlow";
+import {
+  createTableCellFlowState,
+  type PlacedTableCellMeasure,
+  placeTableCellBlock,
+} from "./tableCellFlow";
 
 export type TableCellFloatingImage = {
   src: string;
@@ -37,6 +43,43 @@ export type TableCellFloatingImage = {
   wrapType?: ImageRun["wrapType"];
   pmStart?: number;
   pmEnd?: number;
+  /** The paragraph and run the picture is anchored in, which name it in a report. */
+  anchor: { readonly block: ParagraphBlock; readonly run: ImageRun };
+};
+
+type TableCellFloatingTextBoxOriginOptions = {
+  readonly block: TextBoxBlock;
+  /** `TableCellFlowState.floatAnchorTop` when the box is reached. */
+  readonly anchorTop: number;
+  readonly contentWidth: number;
+};
+
+/**
+ * Where a text box floating in a cell sits, from the cell's content origin:
+ * at its offset from the column and from its paragraph's top. Both painters
+ * place the box here.
+ */
+export const tableCellFloatingTextBoxOrigin = ({
+  block,
+  anchorTop,
+  contentWidth,
+}: TableCellFloatingTextBoxOriginOptions): { x: number; y: number } => {
+  const horizontal = block.position?.horizontal;
+  const vertical = block.position?.vertical;
+  let x = 0;
+  if (horizontal?.posOffset !== undefined) {
+    x = emuToPixels(horizontal.posOffset);
+  } else if (horizontal?.align === "center") {
+    x = (contentWidth - block.width) / 2;
+  } else if (horizontal?.align === "right" || horizontal?.align === "outside") {
+    x = contentWidth - block.width;
+  }
+  return {
+    x,
+    y:
+      anchorTop +
+      (vertical?.posOffset === undefined ? 0 : emuToPixels(vertical.posOffset)),
+  };
 };
 
 type TableCellFloatingPosition = Pick<
@@ -110,12 +153,15 @@ export function getTableCellContentWidth(
 
 export function getTableCellFloatingImages(
   cell: TableCell,
-  cellMeasure: TableCellMeasure,
+  cellMeasure: PlacedTableCellMeasure,
   contentWidth: number,
   resolvePosition?: ResolveTableCellFloatingPosition,
 ): TableCellFloatingImage[] {
   const result: TableCellFloatingImage[] = [];
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({
+    blocks: cell.blocks,
+    gaps: cellMeasure.gaps,
+  });
 
   for (let blockIndex = 0; blockIndex < cell.blocks.length; blockIndex++) {
     const block = cell.blocks[blockIndex];
@@ -192,6 +238,7 @@ export function getTableCellFloatingImages(
         ...(run.wrapType !== undefined ? { wrapType: run.wrapType } : {}),
         ...(run.pmStart !== undefined ? { pmStart: run.pmStart } : {}),
         ...(run.pmEnd !== undefined ? { pmEnd: run.pmEnd } : {}),
+        anchor: { block, run },
       });
     }
   }

@@ -239,6 +239,7 @@ export const DRAWING_CONTENT_RESERVED = {
   rawXml: NO_RESERVED_VALUE,
   rawImageFingerprint: NO_RESERVED_VALUE,
   rawXmlMode: NO_RESERVED_VALUE,
+  liftedTextBoxes: NO_RESERVED_VALUE,
 } satisfies Record<UnionFields<DrawingContent>, ReservedValueDisposition>;
 
 export const SHAPE_CONTENT_RESERVED = {
@@ -569,7 +570,7 @@ export type ExhaustiveNonVisualDrawingNamesReserved = ExhaustiveFields<
 // Folio's own bookkeeping: an element path and two fingerprints, no OOXML slot.
 export const DRAWING_GROUP_CHILD_RESERVED = {
   path: NO_RESERVED_VALUE,
-  group: NO_RESERVED_VALUE,
+  text: NO_RESERVED_VALUE,
   content: NO_RESERVED_VALUE,
 } satisfies Record<RecordField<DrawingGroupChild>, ReservedValueDisposition>;
 

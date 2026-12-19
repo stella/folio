@@ -22,6 +22,16 @@ import React, {
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
+import { useTranslations } from "use-intl";
+
+import { isFocusInInputLike } from "@stll/folio-core/managers/editorShortcuts";
+import { refuseReadOnlyKey } from "@stll/folio-core/paged-layout/readOnlyEditAttempt";
+import type { ParagraphAlignment } from "@stll/folio-core/types/document";
+
+import { cn } from "../lib/utils";
+import { useFolioUI } from "../ui/folio-ui";
+import type { ColorPreset } from "../ui/folio-ui";
+import { containedHandler } from "../utils/contained-handler";
 import {
   BaselineIcon,
   BoldIcon,
@@ -39,17 +49,7 @@ import {
   TableOfContentsIcon,
   UnderlineIcon,
   Undo2Icon,
-} from "lucide-react";
-import { useTranslations } from "use-intl";
-
-import { isFocusInInputLike } from "@stll/folio-core/managers/editorShortcuts";
-import { refuseReadOnlyKey } from "@stll/folio-core/paged-layout/readOnlyEditAttempt";
-import type { ParagraphAlignment } from "@stll/folio-core/types/document";
-
-import { cn } from "../lib/utils";
-import { useFolioUI } from "../ui/folio-ui";
-import type { ColorPreset } from "../ui/folio-ui";
-import { containedHandler } from "../utils/contained-handler";
+} from "./editorIcons";
 import { shouldClaimRightAlignmentShortcut } from "./formattingShortcutPolicy";
 import {
   KeepFocusAcrossSwap,

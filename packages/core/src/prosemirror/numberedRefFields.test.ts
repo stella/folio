@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import type {
   ComplexField,
@@ -47,11 +49,10 @@ function numberedParagraph(options: {
   return {
     type: "paragraph",
     formatting: {
-      numPr: {
-        kind: "reference",
+      numPr: paragraphNumberingReference({
         numId: options.numId ?? 5,
         ilvl: options.level,
-      },
+      }),
     },
     content: bookmarkContent,
     listRendering: {

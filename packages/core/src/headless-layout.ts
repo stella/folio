@@ -40,11 +40,28 @@ import { resolveDocumentGridLinePitch } from "./docx/documentGrid";
 import { createParseWarningCollector } from "./docx/parseContext";
 import { parseDocx } from "./docx/parser";
 import { formatParseWarnings } from "./docx/parseWarningMessage";
-import { buildHeaderFooterFieldValues } from "./fields/resolveFieldValues";
+import { buildBookmarkPageMap } from "./fields/bookmarkPages";
+import { buildBookmarkText } from "./fields/bookmarkText";
+import { DEFAULT_FIELD_CLOCK, type FieldClock } from "./fields/fieldClock";
+import {
+  buildNotePlaces,
+  buildStoryFieldValues,
+  fieldValuesEqual,
+  type NoteFieldInputs,
+  noteFieldsSettled,
+  type NoteStoryFields,
+  resolveFieldValues,
+  resolveNoteFieldValues,
+  type SharedFieldInputs,
+  type StoryFieldInputs,
+  unplacedNoteFieldInputs,
+} from "./fields/resolveFieldValues";
 import {
   collectRunningStyleReferences,
   type RunningStyleReferences,
 } from "./fields/runningStyleReferences";
+import { buildSectionPageCounts } from "./fields/sectionPageCounts";
+import { buildSeqValues } from "./fields/seqValues";
 import { buildDocumentFontFacts } from "./fonts/documentFontFacts";
 import { type EmbeddedFont, extractEmbeddedFonts } from "./fonts/embeddedFonts";
 import { buildFontAlternates } from "./fonts/fontAlternates";
@@ -78,26 +95,19 @@ import {
 } from "./layout-engine/footnoteContinuation";
 import { resolveSectionHeaderFooterRefs } from "./layout-engine/headerFooterRefs";
 import { layoutDocument } from "./layout-engine/index";
-import { keepNextOverflowForCompatibility } from "./layout-engine/keepNextCompatibility";
-import { resolveLineBreakRules } from "./layout-engine/lineBreakRulesCompatibility";
 import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure/hyphenationDictionaries";
 import { preloadHyphenationDictionaries } from "./layout-engine/measure/hyphenationPreload";
 import { measureBlocks } from "./layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "./layout-engine/measure/measureParagraph";
 import { getMeasureProvider } from "./layout-engine/measure/measureProvider";
 import { settleBodyFloatingWrap } from "./layout-engine/measure/raisedTableWrap";
-import { columnBalancingForCompatibility } from "./layout-engine/noColumnBalanceCompatibility";
 import {
   resolveBodyTableLeadingSpacing,
   resolveEffectiveParagraphSpacingTree,
 } from "./layout-engine/paragraphSpacing";
-import { paragraphStartBreakSpacingForCompatibility } from "./layout-engine/paragraphStartBreakCompatibility";
-import { tableHeaderGroupStartForCompatibility } from "./layout-engine/tableHeaderCompatibility";
-import {
-  resolveTableIndentCompatibility,
-  resolveTableSideBorderAlignment,
-} from "./layout-engine/tableIndentCompatibility";
 import { FOOTNOTE_ENTRY_MARGIN_BOTTOM } from "./layout-engine/types";
 import type {
+  FieldTextValues,
   FlowBlock,
   FootnoteContent,
   HeaderFooterContent,
@@ -110,6 +120,10 @@ import {
   attachAuthoredMarginsToLayoutPages,
   resolveBodyPageGeometry,
 } from "./paged-layout/bodyPageGeometry";
+import {
+  type DocumentLayoutSettings,
+  resolveDocumentLayoutSettings,
+} from "./paged-layout/documentLayoutSettings";
 import {
   getMargins,
   getPageNumbering,
@@ -125,6 +139,7 @@ import type {
   NumberFormat,
   Watermark,
 } from "./types/document";
+import type { NoteStoryKey } from "./types/editor-story";
 import { type DocxInput, toArrayBuffer } from "./utils/docxInput";
 import { ordersRightToLeft } from "./utils/scriptSegments";
 import { getDocumentWatermark } from "./watermark/index";
@@ -144,10 +159,40 @@ export type DocumentPaintFeatures = DocumentFeatures;
  * Every story is laid out now, so `story` admits none; a story that stops
  * being laid out widens it again, and {@link UNPAGINATED_STORIES} must name it.
  */
-export type HeadlessLayoutGap = {
-  readonly story: never;
-  readonly detail: string;
-};
+export const HEADLESS_LAYOUT_GAPS: {
+  readonly unpaginatedStory: "unpaginatedStory";
+  readonly unsettledFields: "unsettledFields";
+  readonly unplacedField: "unplacedField";
+} = {
+  unpaginatedStory: "unpaginatedStory",
+  unsettledFields: "unsettledFields",
+  unplacedField: "unplacedField",
+} as const;
+
+export type HeadlessLayoutGap =
+  | {
+      readonly kind: typeof HEADLESS_LAYOUT_GAPS.unpaginatedStory;
+      readonly story: never;
+      readonly detail: string;
+    }
+  | {
+      /**
+       * The layouts ran out before fields and header and footer heights
+       * stopped moving. Every field still paints the text it was measured at.
+       */
+      readonly kind: typeof HEADLESS_LAYOUT_GAPS.unsettledFields;
+      readonly layouts: number;
+      readonly detail: string;
+    }
+  | {
+      /**
+       * A field in a table row split over pages whose line no part of the row
+       * holds. It paints its value for the row's first page.
+       */
+      readonly kind: typeof HEADLESS_LAYOUT_GAPS.unplacedField;
+      readonly pmStart: number;
+      readonly detail: string;
+    };
 
 const HeadlessLayoutErrorBase: TaggedErrorClass<"HeadlessLayoutError"> =
   TaggedError("HeadlessLayoutError");
@@ -161,11 +206,12 @@ export type HeadlessLayoutOptions = {
   /** Gap between pages. Only a viewer cares; export passes 0. */
   readonly pageGap?: number;
   /**
-   * The instant `DATE` and `TIME` fields in a header or footer are measured
-   * with. Defaults to the wall clock; pass a fixed instant when two runs over
-   * one package must produce byte-identical output.
+   * The instant, time zone and locale every `DATE` and `TIME` field, in any
+   * story, is evaluated with. Defaults to {@link DEFAULT_FIELD_CLOCK}, never
+   * to the process's clock, zone or locale, so a layout depends only on its
+   * arguments.
    */
-  readonly now?: Date;
+  readonly clock?: FieldClock;
 };
 
 export type HeadlessLayoutResult = {
@@ -212,7 +258,10 @@ export type HeadlessLayoutResult = {
  * None is left: endnotes, the last, paginate with the body.
  */
 const UNPAGINATED_STORIES = {} as const satisfies Record<
-  HeadlessLayoutGap["story"],
+  Extract<
+    HeadlessLayoutGap,
+    { kind: typeof HEADLESS_LAYOUT_GAPS.unpaginatedStory }
+  >["story"],
   HeadlessLayoutGap
 >;
 
@@ -225,13 +274,20 @@ const readPaintFeatures = (document: Document): DocumentPaintFeatures => ({
   watermark: getDocumentWatermark(document) !== undefined,
 });
 
-const buildFlowOptions = (
-  document: Document,
-  pageContentHeight: number,
-): ToFlowBlocksOptions => {
-  const settings = document.package.settings;
+type BuildFlowOptionsArgs = {
+  readonly document: Document;
+  readonly pageContentHeight: number;
+  readonly bodyFlowSettings: DocumentLayoutSettings["bodyFlowOptions"];
+};
+
+const buildFlowOptions = ({
+  document,
+  pageContentHeight,
+  bodyFlowSettings,
+}: BuildFlowOptionsArgs): ToFlowBlocksOptions => {
   const documentFontFacts = buildDocumentFontFacts(document.package.fontTable);
   const options: ToFlowBlocksOptions = {
+    ...bodyFlowSettings,
     pageContentHeight,
     mathPresentation: "plain-text",
     defaultSize: WORD_UNSPECIFIED_FONT_SIZE,
@@ -242,45 +298,6 @@ const buildFlowOptions = (
   const theme = document.package.theme;
   if (theme) {
     options.theme = theme;
-  }
-  if (settings?.defaultTabStop !== undefined) {
-    options.defaultTabStopTwips = settings.defaultTabStop;
-  }
-  const lineBreakRules = resolveLineBreakRules(settings);
-  if (lineBreakRules) {
-    options.lineBreakRules = lineBreakRules;
-  }
-  const tableIndentCompatibility = resolveTableIndentCompatibility(
-    settings?.compatibilityMode,
-  );
-  if (tableIndentCompatibility) {
-    options.tableIndentCompatibility = tableIndentCompatibility;
-  }
-  const tableSideBorderAlignment = resolveTableSideBorderAlignment(
-    settings?.compatibilityMode,
-  );
-  if (tableSideBorderAlignment) {
-    options.tableSideBorderAlignment = tableSideBorderAlignment;
-  }
-  if (settings?.doNotUseHTMLParagraphAutoSpacing === true) {
-    options.doNotUseHTMLParagraphAutoSpacing = true;
-  }
-  if (settings?.gutterAtTop === true) {
-    options.gutterAtTop = true;
-  }
-  if (settings?.autoHyphenation === true) {
-    options.automaticHyphenation = {
-      enabled: true,
-      ...(settings.doNotHyphenateCaps === undefined
-        ? {}
-        : { doNotHyphenateCaps: settings.doNotHyphenateCaps }),
-      ...(settings.consecutiveHyphenLimit === undefined
-        ? {}
-        : { consecutiveLineLimit: settings.consecutiveHyphenLimit }),
-      ...(settings.hyphenationZoneTwips === undefined
-        ? {}
-        : { hyphenationZoneTwips: settings.hyphenationZoneTwips }),
-    };
   }
   const finalSectionDocumentGridLinePitchTwips = resolveDocumentGridLinePitch(
     document.package.document.sections?.at(-1)?.properties.docGrid,
@@ -317,7 +334,11 @@ const buildBlockLookup = (
  */
 type StoryOptions = Omit<ConvertFootnoteOptions, "measureBlocks">;
 
-const buildStoryOptions = (flowOptions: ToFlowBlocksOptions): StoryOptions => ({
+const buildStoryOptions = (
+  flowOptions: ToFlowBlocksOptions,
+  storyFlowSettings: DocumentLayoutSettings["storyFlowOptions"],
+): StoryOptions => ({
+  ...storyFlowSettings,
   ...(flowOptions.mathPresentation === undefined
     ? {}
     : { mathPresentation: flowOptions.mathPresentation }),
@@ -335,40 +356,34 @@ const buildStoryOptions = (flowOptions: ToFlowBlocksOptions): StoryOptions => ({
   ...(flowOptions.fontAlternates === undefined
     ? {}
     : { fontAlternates: flowOptions.fontAlternates }),
-  ...(flowOptions.defaultTabStopTwips === undefined
-    ? {}
-    : { defaultTabStopTwips: flowOptions.defaultTabStopTwips }),
-  ...(flowOptions.lineBreakRules === undefined
-    ? {}
-    : { lineBreakRules: flowOptions.lineBreakRules }),
-  ...(flowOptions.doNotUseHTMLParagraphAutoSpacing === undefined
-    ? {}
-    : { doNotUseHTMLParagraphAutoSpacing: true as const }),
-  ...(flowOptions.automaticHyphenation === undefined
-    ? {}
-    : { automaticHyphenation: flowOptions.automaticHyphenation }),
 });
 
-type ConvertStoriesOptions = {
-  readonly parts: ReadonlyMap<string, HeaderFooter> | undefined;
-  readonly contentWidth: number;
-  readonly metrics: HeaderFooterMetrics;
-  readonly storyOptions: StoryOptions;
+/** Most layout passes a document takes while its stories and fields settle. */
+const MAX_LAYOUT_PASSES = 3;
+
+/** How a pass measures the fields of every story. */
+type StoryFields = {
   /**
    * The page count page-number fields are measured at. A header is measured
    * once and painted on every page, so `PAGE` reserves the width of the largest
    * number rather than of the page it happens to be measured for.
    */
   readonly pageCount: number;
-  readonly now: Date;
-  /** Absent until the body is laid out: there are no pages to read. */
-  readonly getRunningStyleReferences?: () => RunningStyleReferences;
+  readonly clock: FieldClock;
+  /** What the stories' fields read off the laid-out body; absent until then. */
+  readonly inputs?: StoryFieldInputs;
+  /** The body's fields as the previous pass evaluated them; absent at first. */
+  readonly bodyFields?: FieldTextValues;
+  /** What the notes' fields read off the previous pass; absent at first. */
+  readonly notes?: NoteFieldInputs;
 };
 
-type StoryFields = Pick<
-  ConvertStoriesOptions,
-  "pageCount" | "now" | "getRunningStyleReferences"
->;
+type ConvertStoriesOptions = Omit<StoryFields, "bodyFields" | "notes"> & {
+  readonly parts: ReadonlyMap<string, HeaderFooter> | undefined;
+  readonly contentWidth: number;
+  readonly metrics: HeaderFooterMetrics;
+  readonly storyOptions: StoryOptions;
+};
 
 type HeadlessStories = {
   readonly headerContentByRId: ReadonlyMap<string, HeaderFooterContent>;
@@ -392,29 +407,24 @@ const convertStories = ({
   metrics,
   storyOptions,
   pageCount,
-  now,
-  getRunningStyleReferences,
+  clock,
+  inputs,
 }: ConvertStoriesOptions): ReadonlyMap<string, HeaderFooterContent> => {
   const contentByRId = new Map<string, HeaderFooterContent>();
   for (const [rId, part] of parts ?? []) {
     const content = convertHeaderFooterToContent(part, contentWidth, metrics, {
       ...storyOptions,
-      measureBlocks: (blocks, width) =>
-        measureBlocks(
+      resolveFields: (blocks) =>
+        buildStoryFieldValues({
           blocks,
-          width,
-          undefined,
-          undefined,
-          buildHeaderFooterFieldValues(
-            blocks,
-            pageCount,
-            now,
-            getRunningStyleReferences === undefined
-              ? {}
-              : { getRunningStyleReferences },
-          ),
-          { allowEndTabOverflow: true },
-        ),
+          pageCount,
+          clock,
+          ...(inputs === undefined ? {} : { inputs }),
+        }),
+      measureBlocks: (blocks, width, fieldValues) =>
+        measureBlocks(blocks, width, fieldValues, undefined, undefined, {
+          allowEndTabOverflow: true,
+        }),
       rId,
     });
     if (content) {
@@ -678,7 +688,14 @@ export const layoutDocxHeadless = async (
     document.package.settings?.endnotePr?.position,
     finalSection,
   );
-  const flowOptions = buildFlowOptions(document, pageContentHeight);
+  const documentLayoutSettings = resolveDocumentLayoutSettings(
+    document.package.settings,
+  );
+  const flowOptions = buildFlowOptions({
+    document,
+    pageContentHeight,
+    bodyFlowSettings: documentLayoutSettings.bodyFlowOptions,
+  });
   const bodyTrailingEndnoteIds = trailingEndnoteIds(
     document.package.endnotes,
     endnotePosition,
@@ -686,7 +703,12 @@ export const layoutDocxHeadless = async (
   if (bodyTrailingEndnoteIds.size > 0) {
     flowOptions.trailingEndnoteIds = bodyTrailingEndnoteIds;
   }
-  const storyOptions = buildStoryOptions(flowOptions);
+  const storyOptions: StoryOptions = {
+    ...buildStoryOptions(flowOptions, documentLayoutSettings.storyFlowOptions),
+    ...(document.package.numbering === undefined
+      ? {}
+      : { numbering: document.package.numbering }),
+  };
 
   const convertHeadersAndFooters = (fields: StoryFields): HeadlessStories => {
     const shared = { contentWidth, storyOptions, ...fields } as const;
@@ -707,6 +729,28 @@ export const layoutDocxHeadless = async (
   // One synchronous pass over every story: the body, its notes, then headers
   // and footers.
   const layOutOnce = (estimate: StoryFields) => {
+    // A note's fields are evaluated for the page the previous pass put it on,
+    // which only the laid-out body confirms: kept to check against it.
+    const noteStories: NoteStoryFields[] = [];
+    const noteInputs =
+      estimate.notes ??
+      unplacedNoteFieldInputs(estimate.pageCount, estimate.clock);
+    const noteOptions = {
+      ...storyOptions,
+      measureBlocks: (
+        blocks: FlowBlock[],
+        width: number,
+        fieldValues: FieldTextValues,
+      ) => measureBlocks(blocks, width, fieldValues),
+      resolveFields: (
+        blocks: readonly FlowBlock[],
+        note: NoteStoryKey | undefined,
+      ) => {
+        const values = resolveNoteFieldValues(blocks, note, noteInputs);
+        noteStories.push({ blocks, note, values });
+        return values;
+      },
+    };
     const laidOut = Result.try(() => {
       const authored = toFlowBlocks(projected.value, flowOptions);
 
@@ -753,23 +797,25 @@ export const layoutDocxHeadless = async (
           : undefined,
         ...estimatedStories,
       });
-      const measures = pageGeometry.measure(pageGeometry.blocks);
+      const measures = pageGeometry.measure(
+        pageGeometry.blocks,
+        estimate.bodyFields ?? NO_FIELD_VALUES,
+      );
       const blocks = resolveEffectiveParagraphSpacingTree(pageGeometry.blocks);
 
       const footnoteContentById =
         footnoteRefs.length === 0
           ? undefined
-          : buildFootnoteContentMap(footnotes, footnoteRefs, contentWidth, {
-              ...storyOptions,
-              measureBlocks,
-            });
+          : buildFootnoteContentMap(
+              footnotes,
+              footnoteRefs,
+              contentWidth,
+              noteOptions,
+            );
       const measureSeparator = (story: Footnote | undefined) =>
         footnoteContentById === undefined
           ? undefined
-          : measureFootnoteSeparatorBand(story, contentWidth, {
-              ...storyOptions,
-              measureBlocks,
-            });
+          : measureFootnoteSeparatorBand(story, contentWidth, noteOptions);
       const footnoteSeparator = measureSeparator(
         document.package.footnoteSeparator,
       );
@@ -800,10 +846,11 @@ export const layoutDocxHeadless = async (
           separator: document.package.endnoteSeparator,
           continuationSeparator: document.package.endnoteContinuationSeparator,
         },
-        options: { ...storyOptions, measureBlocks },
+        options: noteOptions,
       });
       const layoutOptions: LayoutOptions = {
         ...pageGeometry.layoutOptions,
+        ...documentLayoutSettings.layoutOptions,
         sectionVerticalAlignments: sections.map(
           ({ properties }) => properties.verticalAlign,
         ),
@@ -812,19 +859,6 @@ export const layoutDocxHeadless = async (
         evenAndOddHeaders:
           document.package.settings?.evenAndOddHeaders === true,
         mirrorMargins: readsMirrorMargins(document.package.settings),
-        columnBalancing: columnBalancingForCompatibility(
-          document.package.settings?.noColumnBalance,
-          document.package.settings?.compatibilityMode,
-        ),
-        tableHeaderGroupStart: tableHeaderGroupStartForCompatibility(
-          document.package.settings?.compatibilityMode,
-        ),
-        keepNextOverflow: keepNextOverflowForCompatibility(
-          document.package.settings?.compatibilityMode,
-        ),
-        paragraphStartBreakSpacing: paragraphStartBreakSpacingForCompatibility(
-          document.package.settings?.compatibilityMode,
-        ),
         // A note that does not fit below its reference continues on the next
         // page, as in the editor.
         ...(footnoteHeightById.size === 0 || footnoteContentById === undefined
@@ -849,7 +883,12 @@ export const layoutDocxHeadless = async (
           const flow = spliceEndnoteAreas(blocks, bodyMeasures, endnoteAreas);
           return layoutDocument(flow.blocks, flow.measures, layoutOptions);
         },
-        measure: (inputs) => pageGeometry.measure(blocks, undefined, inputs),
+        measure: (inputs) =>
+          pageGeometry.measure(
+            blocks,
+            estimate.bodyFields ?? NO_FIELD_VALUES,
+            inputs,
+          ),
       });
       const flow = spliceEndnoteAreas(blocks, settled.measures, endnoteAreas);
       const paginated =
@@ -896,6 +935,7 @@ export const layoutDocxHeadless = async (
         blockLookup,
         footnoteContentById,
         blocks,
+        bodyMeasures: settled.measures,
         estimatedStories,
       };
     });
@@ -913,14 +953,16 @@ export const layoutDocxHeadless = async (
       blockLookup,
       footnoteContentById,
       blocks,
+      bodyMeasures,
       estimatedStories,
     } = laidOut.value;
 
     // Converted again now that a page-number field has the final page count to
-    // measure against.
+    // measure against, and the body's fields evaluated against the pages they
+    // landed on.
     const stories = Result.try(() => {
       const pageCount = layout.pages.length;
-      const now = options.now ?? new Date();
+      const { clock } = estimate;
       const styleReferences: { value?: RunningStyleReferences } = {};
       const getRunningStyleReferences = () =>
         (styleReferences.value ??= collectRunningStyleReferences({
@@ -928,12 +970,49 @@ export const layoutDocxHeadless = async (
           blocks,
           styles: document.package.styles,
         }));
-      const fields = { pageCount, now, getRunningStyleReferences };
+      const seqValues = buildSeqValues(blocks);
+      const inputs: StoryFieldInputs = {
+        bookmarkPages: buildBookmarkPageMap(layout.pages, blocks),
+        bookmarkText: buildBookmarkText(
+          blocks,
+          estimate.bodyFields === undefined
+            ? { seqValues }
+            : { fieldValues: estimate.bodyFields, seqValues },
+        ),
+        seqValues,
+        sectionPageCounts: buildSectionPageCounts(layout.pages),
+        getRunningStyleReferences,
+      };
+      const shared: SharedFieldInputs = {
+        ...inputs,
+        totalPages: pageCount,
+        clock,
+      };
+      const body = resolveFieldValues({
+        blocks,
+        measures: bodyMeasures,
+        pages: layout.pages,
+        shared,
+      });
+      const notes: NoteFieldInputs = {
+        places: buildNotePlaces(
+          layout.pages,
+          (blockId) => blockLookup.get(String(blockId))?.noteStory,
+        ),
+        shared,
+      };
+      const fields: StoryFields = {
+        pageCount,
+        clock,
+        inputs,
+        bodyFields: body.values,
+        notes,
+      };
       const { headerContentByRId, footerContentByRId } =
         convertHeadersAndFooters(fields);
       return {
         fields,
-        bodyStays:
+        settled:
           storiesPushBodyAlike(
             estimatedStories.headerContentByRId,
             headerContentByRId,
@@ -941,10 +1020,15 @@ export const layoutDocxHeadless = async (
           storiesPushBodyAlike(
             estimatedStories.footerContentByRId,
             footerContentByRId,
-          ),
+          ) &&
+          (estimate.bodyFields === undefined
+            ? !body.changed
+            : fieldValuesEqual(estimate.bodyFields, body.values)) &&
+          noteFieldsSettled(noteStories, notes),
         headerContentByRId,
         footerContentByRId,
         runningStyleReferences: styleReferences.value,
+        unplacedFields: body.unplaced,
       };
     });
     if (stories.isErr()) {
@@ -964,16 +1048,31 @@ export const layoutDocxHeadless = async (
   };
 
   // A header's height moves the body, while its page count and style references
-  // are read off the laid-out body. When they change the room a story takes,
-  // the body is laid out once more around the story as it will be drawn.
+  // are read off the laid-out body; a body or note field's value is read off the
+  // page it lands on, and its width can move what follows. While a pass changes
+  // either, the body is laid out again around the stories and fields as they
+  // will be drawn. Page numbers depend on the layout they help produce, so the
+  // layouts are capped. A body or note field paints the text it was measured
+  // at, and a header or footer is measured against the layout's own pages, so
+  // the last layout paints what it measured even when it has not settled. That
+  // is reported: a page number in it may name the page of the layout before.
   const layOut = () => {
-    const first = layOutOnce({
+    let laidOut = layOutOnce({
       pageCount: 1,
-      now: options.now ?? new Date(),
+      clock: options.clock ?? DEFAULT_FIELD_CLOCK,
     });
-    return first.isErr() || first.value.bodyStays
-      ? first
-      : layOutOnce(first.value.fields);
+    let layouts = 1;
+    while (
+      layouts < MAX_LAYOUT_PASSES &&
+      laidOut.isOk() &&
+      !laidOut.value.settled
+    ) {
+      laidOut = layOutOnce(laidOut.value.fields);
+      layouts += 1;
+    }
+    return laidOut.isErr()
+      ? Result.err(laidOut.error)
+      : Result.ok({ ...laidOut.value, layouts });
   };
 
   // Measurement hyphenates synchronously and cannot wait for a dictionary, so
@@ -1004,7 +1103,26 @@ export const layoutDocxHeadless = async (
     runningStyleReferences,
     headerContentByRId,
     footerContentByRId,
+    settled,
+    layouts,
+    unplacedFields,
   } = pass.result.value;
+  const unsettled: HeadlessLayoutGap[] = settled
+    ? []
+    : [
+        {
+          kind: HEADLESS_LAYOUT_GAPS.unsettledFields,
+          layouts,
+          detail: `fields or header and footer heights still moved after ${String(layouts)} layouts, so a page number may name the page it was on in the layout before`,
+        },
+      ];
+  const unplaced: HeadlessLayoutGap[] = unplacedFields.map(
+    ({ pmStart, detail }) => ({
+      kind: HEADLESS_LAYOUT_GAPS.unplacedField,
+      pmStart,
+      detail,
+    }),
+  );
 
   const embeddedFonts = declaresEmbeddedFonts(document)
     ? await Result.tryPromise({
@@ -1077,6 +1195,10 @@ export const layoutDocxHeadless = async (
           }),
     },
     embeddedFonts: embeddedFonts.value,
-    unsupported: Object.values<HeadlessLayoutGap>(UNPAGINATED_STORIES),
+    unsupported: [
+      ...Object.values<HeadlessLayoutGap>(UNPAGINATED_STORIES),
+      ...unsettled,
+      ...unplaced,
+    ],
   });
 };

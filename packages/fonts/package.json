@@ -1,6 +1,6 @@
 {
   "name": "@stll/folio-fonts",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "The document fonts folio measures and paints with: metric-compatible open-licence faces, their @font-face stylesheet, and a Node reader for headless layout.",
   "keywords": [
     "docx",
@@ -48,9 +48,9 @@
     "provenance": true
   },
   "scripts": {
-    "build": "rm -rf dist && tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts node",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.build.json",
     "prepack": "bun run build"
   },
   "devDependencies": {
@@ -60,13 +60,13 @@
     "@fontsource/carlito": "5.3.1",
     "@fontsource/cousine": "5.3.1",
     "@fontsource/lato": "5.3.1",
+    "@fontsource/montserrat": "5.3.1",
     "@fontsource/noto-sans-arabic": "5.3.1",
     "@fontsource/noto-sans-math": "5.3.1",
     "@fontsource/noto-sans-symbols-2": "5.3.1",
     "@fontsource/source-sans-3": "5.3.2",
     "@fontsource/tinos": "5.3.1",
-    "@types/node": "^26.6.11",
-    "bun-types": "1.4.4",
-    "tsdown": "0.23.8"
+    "@types/node": "^26.6.12",
+    "bun-types": "1.5.0"
   }
 }

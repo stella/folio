@@ -4,7 +4,7 @@ import { sliceText } from "../../utils/sliceText";
  * the segments of a word collected across several runs.
  */
 import { splitTrailingToken } from "../../utils/trailingText";
-import type { ParagraphBlock, Run, TextRun } from "../types";
+import type { FieldTextValues, ParagraphBlock, Run, TextRun } from "../types";
 import { automaticRunGap } from "./automaticTextSpacing";
 import { resolveEffectiveLineBreakPolicy } from "./effectiveLineBreakPolicy";
 import { MAX_HYPHENATION_WORD_LENGTH } from "./lineBreakProvider";
@@ -23,7 +23,9 @@ import {
   runToFontStyle,
 } from "./paragraphMeasureShared";
 
-type FieldValues = ReadonlyMap<number, string> | undefined;
+// A single run has no following boundary, independent of style or language.
+const NO_GLUE = Object.freeze([0]);
+const NO_FOLLOWING_TEXT = Object.freeze([undefined]);
 
 /**
  * Width of the unbreakable text glued to the end of each run.
@@ -34,12 +36,13 @@ type FieldValues = ReadonlyMap<number, string> | undefined;
  */
 export function computeTrailingGlueWidths(
   block: ParagraphBlock,
-  fieldValues: FieldValues,
+  fieldValues: FieldTextValues,
   joins?: NoBreakSpaceJoins,
-): number[] {
+): readonly number[] {
   const runs = block.runs;
+  if (runs.length === 1) return NO_GLUE;
   const widths = Array.from({ length: runs.length }, () => 0);
-  for (let index = runs.length - 1; index >= 0; index--) {
+  for (let index = runs.length - 2; index >= 0; index--) {
     const nextRun = runs[index + 1];
     if (nextRun !== undefined && isFieldRun(nextRun)) {
       const text = fieldMeasureText(nextRun, fieldValues);
@@ -91,7 +94,7 @@ export function computeTrailingGlueWidths(
 /** The text a run shows inline: a field shows its result. */
 const inlineTextOf = (
   run: Run | undefined,
-  fieldValues: FieldValues,
+  fieldValues: FieldTextValues,
 ): string | undefined => {
   if (run === undefined) return undefined;
   if (isTextRun(run)) return run.text;
@@ -106,30 +109,32 @@ const inlineTextOf = (
  */
 export function computeFollowingTextLeads(
   block: ParagraphBlock,
-  fieldValues: FieldValues,
-): (string | undefined)[] {
+  fieldValues: FieldTextValues,
+): readonly (string | undefined)[] {
+  if (block.runs.length === 1) return NO_FOLLOWING_TEXT;
   const leads: (string | undefined)[] = Array.from(
     { length: block.runs.length },
     () => undefined,
   );
   let lead: string | undefined;
-  for (let index = block.runs.length - 1; index >= 0; index--) {
-    leads[index] = lead;
+  for (let index = block.runs.length - 1; index > 0; index--) {
     const text = inlineTextOf(block.runs[index], fieldValues);
     if (text === undefined) {
       lead = undefined;
     } else if (text) {
       lead = sliceText({ text, units: "codePoints", end: 1 });
     }
+    leads[index - 1] = lead;
   }
   return leads;
 }
 
 export function computeProtectedCrossRunGlueWidths(
   block: ParagraphBlock,
-): number[] {
+): readonly number[] {
+  if (block.runs.length === 1) return NO_GLUE;
   const widths = Array.from({ length: block.runs.length }, () => 0);
-  for (let index = 0; index < block.runs.length; index++) {
+  for (let index = 0; index + 1 < block.runs.length; index++) {
     const run = block.runs[index];
     if (!run || !isTextRun(run)) {
       continue;

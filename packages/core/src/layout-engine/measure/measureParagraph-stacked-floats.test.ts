@@ -4,7 +4,7 @@ import {
   fixedCharWidth,
   withFakeTextMeasure,
 } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const fakeMeasure = { charWidth: fixedCharWidth(5) };
 
@@ -21,6 +21,7 @@ describe("measureParagraph skips lines past obstructing floats", () => {
           },
           500,
           {
+            fieldValues: NO_FIELD_VALUES,
             floatingZones: [
               { leftMargin: 0, rightMargin: 485, topY: 0, bottomY: 120 },
             ],
@@ -53,6 +54,7 @@ describe("measureParagraph skips lines past obstructing floats", () => {
         },
         500,
         {
+          fieldValues: NO_FIELD_VALUES,
           floatingZones: [
             {
               leftMargin: 0,
@@ -93,6 +95,7 @@ describe("measureParagraph skips lines past obstructing floats", () => {
         },
         500,
         {
+          fieldValues: NO_FIELD_VALUES,
           floatingZones: [
             // Top float on the right — leaves ~10px on the left.
             {
@@ -133,6 +136,7 @@ describe("measureParagraph skips lines past obstructing floats", () => {
         },
         500,
         {
+          fieldValues: NO_FIELD_VALUES,
           floatingZones: [
             {
               leftMargin: 200,

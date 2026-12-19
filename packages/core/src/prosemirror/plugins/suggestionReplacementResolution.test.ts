@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { Fragment, Slice } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { itemAt } from "../../../../../test/itemAt";
 import { DOCUMENT_SHAPES } from "../../__tests__/documentShapes";
 import {
   createHarnessState,
@@ -147,10 +148,8 @@ test.each(["mixed-lists", "image", "notes"])(
         view.paste(new Slice(Fragment.from(schema.text("alpha")), 0, 0));
       } else {
         const blocks = textblocks(view.state.doc);
-        const first =
-          blocks.at(1) ?? panic("Missing first replacement paragraph");
-        const last =
-          blocks.at(2) ?? panic("Missing last replacement paragraph");
+        const first = itemAt(blocks, 1);
+        const last = itemAt(blocks, 2);
         view.dispatch(
           view.state.tr.setSelection(
             TextSelection.create(view.state.doc, first.pos + 1, last.pos + 2),
@@ -176,8 +175,8 @@ test.each(["mixed-lists", "image", "notes"])(
       }
       outputs.push(await saveHarnessState(view.state, base));
     }
-    const edited = outputs.at(0) ?? panic("Missing direct output");
-    const suggested = outputs.at(1) ?? panic("Missing tracked output");
+    const edited = itemAt(outputs, 0);
+    const suggested = itemAt(outputs, 1);
     const accepted = await FolioDocxReviewer.fromBuffer(
       suggested.bytes.slice().buffer,
     );
@@ -215,8 +214,8 @@ test("plain paste followed by backward and forward deletion preserves bookmark r
     saved.push(await saveHarnessState(view.state, base));
   }
 
-  const edited = saved.at(0) ?? panic("Missing direct output");
-  const suggested = saved.at(1) ?? panic("Missing tracked output");
+  const edited = itemAt(saved, 0);
+  const suggested = itemAt(saved, 1);
   const accepted = await FolioDocxReviewer.fromBuffer(
     suggested.bytes.slice().buffer,
   );
@@ -371,8 +370,8 @@ test.each(["followed", "final"])(
           }
           view.paste(new Slice(Fragment.from(table), 0, 0));
         }
-        const edited = views.at(0) ?? panic("Missing edited state");
-        const suggested = views.at(1) ?? panic("Missing suggested state");
+        const edited = itemAt(views, 0);
+        const suggested = itemAt(views, 1);
         let accepted = suggested.state;
         acceptAllChanges()(accepted, (tr) => {
           accepted = accepted.apply(tr);

@@ -1,5 +1,5 @@
 import { writeFileSync } from "node:fs";
-import { deflateSync } from "node:zlib";
+import { crc32, deflateSync } from "node:zlib";
 
 /**
  * Generate src/docx/__fixtures__/header-vml-emf.docx — a clean-room fixture for the
@@ -24,19 +24,10 @@ import { ZipArchive } from "@stll/docx-core/zip";
 // ---------------------------------------------------------------------------
 // 1. Build a tiny PNG (96×80 solid teal) without external assets.
 // ---------------------------------------------------------------------------
-function crc32(buf) {
-  let c;
-  const table = [];
-  for (let n = 0; n < 256; n++) {
-    c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    table[n] = c >>> 0;
-  }
-  let crc = 0xffffffff;
-  for (let i = 0; i < buf.length; i++)
-    crc = table[(crc ^ buf[i]) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
+/**
+ * @param {string} type
+ * @param {Buffer} data
+ */
 function chunk(type, data) {
   const len = Buffer.alloc(4);
   len.writeUInt32BE(data.length);
@@ -45,6 +36,11 @@ function chunk(type, data) {
   crc.writeUInt32BE(crc32(Buffer.concat([t, data])));
   return Buffer.concat([len, t, data, crc]);
 }
+/**
+ * @param {number} w
+ * @param {number} h
+ * @param {readonly [number, number, number]} rgb
+ */
 function makePng(w, h, [r, g, b]) {
   const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const ihdr = Buffer.alloc(13);
@@ -75,6 +71,7 @@ function makePng(w, h, [r, g, b]) {
 // ---------------------------------------------------------------------------
 // 2. Wrap the PNG in a minimal EMF: EMR_HEADER + PNG payload + EMR_EOF.
 // ---------------------------------------------------------------------------
+/** @param {Buffer} png */
 function wrapAsEmf(png) {
   const header = Buffer.alloc(88);
   header.writeUInt32LE(1, 0); // EMR_HEADER

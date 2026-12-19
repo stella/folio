@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 
 import { preloadHyphenationDictionaries } from "./hyphenationPreload";
 import {
+  dictionaryWordBreaks,
   getLineBreakProvider,
   resetLineBreakProvider,
   setLineBreakProvider,
@@ -50,6 +51,27 @@ describe("findWordBreaks", () => {
     expect(findWordBreaks("ภาษาไทยภาษาไทย", { locale: "th" })).toEqual([
       4, 7, 11,
     ]);
+  });
+
+  test("dictionary breaks stay within adjacent words across separators", () => {
+    const phrase = "ภาษาไทย";
+    for (const separator of [" ", "—", "🐘", "\r\n", " / "]) {
+      const prefix = phrase + separator;
+      expect(dictionaryWordBreaks(prefix + phrase, "th")).toEqual([
+        4,
+        prefix.length + 4,
+      ]);
+    }
+    expect(dictionaryWordBreaks("東京都の条例", "ja")).toEqual([]);
+  });
+
+  test("mixed line break sources return unique, increasing UTF-16 offsets", () => {
+    for (const part of ["ภาษาไทย", "東京都", "نص", "a\u0301", "🐘"]) {
+      const text = `${part}- ${part}\u200b${part} `;
+      const breaks = findWordBreaks(text);
+      expect(breaks).toContain(part.length + 1);
+      expect(breaks).toEqual([...new Set(breaks)].sort((a, b) => a - b));
+    }
   });
 
   test("falls back safely for malformed DOCX language tags", () => {

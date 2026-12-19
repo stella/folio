@@ -14,6 +14,7 @@ import {
 } from "@stll/docx-core/ops";
 
 import { assertExactModel } from "../../../../test/exactModel";
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -31,6 +32,7 @@ import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 
 setDefaultTimeout(propertyTestTimeout(240_000));
 
@@ -214,8 +216,11 @@ test("generated tracked secondary replacements preserve shared history and saved
               selections.push(trackedState.selection.toJSON());
             }
             tracked.setMode({ type: "suggesting", author: input.author });
-            const before = tracked.document;
-            const current = storyBody(tracked.document, story).content.at(0);
+            const before = readModel(tracked.document);
+            const current = storyBody(
+              readModel(tracked.document),
+              story,
+            ).content.at(0);
             if (current?.type !== "paragraph")
               panic("The story generator lost its paragraph.");
             const gaps = [0];
@@ -225,12 +230,11 @@ test("generated tracked secondary replacements preserve shared history and saved
               gaps.push(offset);
             }
             const index = input.index % gaps.length;
-            const from =
-              gaps.at(index) ??
-              panic("The story generator lost its start gap.");
-            const to =
-              gaps.at(Math.min(index + input.count, gaps.length - 1)) ??
-              panic("The story generator lost its end gap.");
+            const from = itemAt(gaps, index);
+            const to = itemAt(
+              gaps,
+              Math.min(index + input.count, gaps.length - 1),
+            );
             if (from === to && input.text === "") continue;
             const directPrepared = direct.prepareReplace(directState, {
               from: direct
@@ -297,12 +301,12 @@ test("generated tracked secondary replacements preserve shared history and saved
               (candidate) => candidate !== story,
             )) {
               assertExactModel(
-                storyBody(tracked.document, other).content,
+                storyBody(readModel(tracked.document), other).content,
                 storyBody(before, other).content,
               );
             }
           }
-          const pending = tracked.document;
+          const pending = readModel(tracked.document);
           const reopenedPending = await assertSavedStories(pending);
           const revisionIds = storyRevisionIds(asMainStory(pending, story));
           const pendingParagraph = storyBody(pending, story).content.at(0);
@@ -324,7 +328,9 @@ test("generated tracked secondary replacements preserve shared history and saved
                 decision,
               },
             ]).unwrap();
-            const expected = decision === "accept" ? direct.document : baseline;
+            const expected = readModel(
+              decision === "accept" ? direct.document : baseline,
+            );
             expect(
               canonicalReviewBlocks(
                 storyBody(resolved.document, story).content,

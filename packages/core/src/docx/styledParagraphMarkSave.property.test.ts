@@ -11,6 +11,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -58,7 +59,7 @@ const caseArbitrary = fc.record({
   runHasStyle: fc.boolean(),
   edit: fc.constantFrom("direct", "tracked-reject", "tracked-accept", "typed"),
 });
-type Case = fc.RecordValue<typeof caseArbitrary>;
+type Case = ArbitraryValue<typeof caseArbitrary>;
 
 const documentOf = async (example: Case): Promise<ArrayBuffer> => {
   const runProperties = rPrOf(

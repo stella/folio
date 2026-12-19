@@ -207,7 +207,6 @@ test("selection geometry follows collapsed, range, and cleared inputs without st
     }
   } finally {
     await act(async () => root.unmount());
-    setMeasureProvider(installedProvider);
   }
 });
 

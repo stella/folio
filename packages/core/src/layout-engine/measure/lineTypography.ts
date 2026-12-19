@@ -109,11 +109,12 @@ export function calculateTypographyMetrics(
   spacing?: ParagraphSpacing,
   metrics?: FontMetrics | null,
 ): LineTypography {
-  // Use provided metrics or calculate from font size
-  // When calculating from fontSize (points), convert to pixels first
+  // Use font-box metrics (hhea / fontBoundingBox) rather than glyph ink bounds:
+  // CSS line boxes and the display-list/PDF painters position baselines
+  // against the font's own ascent/descent box, not the ink extent of "H"/"g".
   const fontSizePx = ptToPx(fontSize);
-  const ascent = metrics?.ascent ?? fontSizePx * 0.8;
-  const descent = metrics?.descent ?? fontSizePx * 0.2;
+  const ascent = metrics?.fontBoxAscent ?? fontSizePx * 0.8;
+  const descent = metrics?.fontBoxDescent ?? fontSizePx * 0.2;
 
   // Apply line spacing rules
   //
@@ -153,6 +154,39 @@ export function calculateTypographyMetrics(
   }
 
   return { ascent, descent, lineHeight };
+}
+
+type AutomaticExtraLineSpacingOptions = {
+  fontSize: number;
+  spacing: ParagraphSpacing | undefined;
+  metrics?: FontMetrics | null;
+};
+
+/**
+ * Extra vertical spacing added by automatic (`auto`/multiplier) line spacing
+ * beyond single-line height (`1.0x`), in pixels.
+ *
+ * Fixed spacing rules (`exact`, `atLeast`, pixel `lineUnit`), unspecified
+ * spacing, and multipliers at or below single spacing contribute `0`.
+ */
+export function automaticExtraLineSpacing({
+  fontSize,
+  spacing,
+  metrics,
+}: AutomaticExtraLineSpacingOptions): number {
+  if (
+    spacing?.line === undefined ||
+    !Number.isFinite(spacing.line) ||
+    spacing.lineUnit !== "multiplier" ||
+    spacing.lineRule === "exact" ||
+    spacing.lineRule === "atLeast" ||
+    spacing.line <= DEFAULT_LINE_HEIGHT_MULTIPLIER
+  ) {
+    return 0;
+  }
+  const ratio = metrics?.singleLineRatio ?? DEFAULT_SINGLE_LINE_RATIO;
+  const singleLineBase = ptToPx(fontSize) * ratio;
+  return singleLineBase * (spacing.line - DEFAULT_LINE_HEIGHT_MULTIPLIER);
 }
 
 /**

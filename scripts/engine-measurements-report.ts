@@ -1,8 +1,8 @@
 /**
  * Turns the engine measurements (one JSON file per host, document and engine,
  * written by tests/visual/engine-measurements.spec.ts) into one JSON summary
- * and markdown tables: per-key typing latency, open time and save time, the
- * default engine against the canonical session. Report-only: no number fails.
+ * and tables of typing latency, document opening, blocking and save time.
+ * The report applies no timing thresholds.
  *
  * Usage: bun scripts/engine-measurements-report.ts <measurements dir>
  * Writes <dir>/report.json and <dir>/report.md.
@@ -14,11 +14,13 @@ import process from "node:process";
 type SaveSample = { ms: number; path: string; bytes: number | null };
 type Measurement = {
   host: string;
-  engine: "legacy" | "canonical";
+  engine: "canonical";
   document: { id: string; label: string; bytes: number };
   mode: string;
   runner: { cpu: string; cores: number };
   open: {
+    blockingMs?: number | null;
+    longestTaskMs?: number | null;
     firstPageMs: number | null;
     laidOutMs: number | null;
     pages: number;
@@ -63,9 +65,8 @@ const numbers = (values: readonly (number | null)[]): number[] =>
   values.filter((value): value is number => value !== null);
 
 const summarize = (measurement: Measurement) => {
-  const paths = (samples: readonly SaveSample[]) => [
-    ...new Set(samples.map((sample) => sample.path)),
-  ];
+  const paths = (samples: readonly SaveSample[]) =>
+    samples.map((sample) => sample.path);
   return {
     typing: {
       keys: measurement.typing.keys,
@@ -75,16 +76,20 @@ const summarize = (measurement: Measurement) => {
       measuredBlocksPerKey: measurement.typing.measuredBlocksPerKey,
     },
     open: {
+      blockingMs: median(
+        numbers(measurement.open.map((sample) => sample.blockingMs ?? null)),
+      ),
+      longestTaskMs: median(
+        numbers(measurement.open.map((sample) => sample.longestTaskMs ?? null)),
+      ),
       firstPageMs: median(
         numbers(measurement.open.map((sample) => sample.firstPageMs)),
       ),
       laidOutMs: median(
         numbers(measurement.open.map((sample) => sample.laidOutMs)),
       ),
-      pages:
-        measurement.open.at(-1)?.pageElements ??
-        measurement.open.at(-1)?.pages ??
-        null,
+      pages: measurement.open.at(-1)?.pages ?? null,
+      pageElements: measurement.open.at(-1)?.pageElements ?? null,
     },
     save: {
       textMs: median(measurement.save.text.map((sample) => sample.ms)),
@@ -148,29 +153,35 @@ const rows = hosts.flatMap((host) =>
 const ms = (value: number | null | undefined) =>
   value === null || value === undefined ? "n/a" : `${Math.round(value)} ms`;
 const ratio = (
-  canonical: number | null | undefined,
-  legacy: number | null | undefined,
+  numerator: number | null | undefined,
+  denominator: number | null | undefined,
 ) =>
-  canonical === null ||
-  canonical === undefined ||
-  legacy === null ||
-  legacy === undefined ||
-  legacy === 0
+  numerator === null ||
+  numerator === undefined ||
+  denominator === null ||
+  denominator === undefined ||
+  denominator === 0
     ? "n/a"
-    : `${(canonical / legacy).toFixed(2)}x`;
+    : `${(numerator / denominator).toFixed(2)}x`;
 
-const table = (header: readonly string[], body: readonly string[][]) =>
-  [
+const table = (header: readonly string[], body: readonly string[][]) => {
+  if (body.some((row) => row.length !== header.length)) {
+    throw new TypeError(
+      `Measurement row does not match columns ${header.join(", ")}`,
+    );
+  }
+  return [
     `| ${header.join(" | ")} |`,
     `|${header.map((_, index) => (index === 0 ? "---" : "---:")).join("|")}|`,
     ...body.map((row) => `| ${row.join(" | ")} |`),
   ].join("\n");
+};
 
 const first = measurements[0];
 const lines = [
   "# Engine measurements",
   "",
-  `Runner: ${first?.runner.cpu ?? "unknown"}, ${String(first?.runner.cores ?? 0)} cores. Mode: ${first?.mode ?? "unknown"}. Ratio = canonical / legacy (above 1.00x: canonical is slower).`,
+  `Runner: ${first?.runner.cpu ?? "unknown"}, ${String(first?.runner.cores ?? 0)} cores. Mode: ${first?.mode ?? "unknown"}.`,
   "",
 ];
 for (const host of hosts) {
@@ -181,48 +192,36 @@ for (const host of hosts) {
     "### Typing: per-key latency (keydown to the next frame)",
     "",
     table(
-      [
-        "Document",
-        "Legacy median",
-        "Legacy p95",
-        "Canonical median",
-        "Canonical p95",
-        "Ratio median",
-        "Ratio p95",
-      ],
-      hostRows.map(({ document, engines: { legacy, canonical } }) => [
+      ["Document", "Canonical median", "Canonical p95"],
+      hostRows.map(({ document, engines: { canonical } }) => [
         document.label,
-        ms(legacy?.typing.medianMs),
-        ms(legacy?.typing.p95Ms),
         ms(canonical?.typing.medianMs),
         ms(canonical?.typing.p95Ms),
-        ratio(canonical?.typing.medianMs, legacy?.typing.medianMs),
-        ratio(canonical?.typing.p95Ms, legacy?.typing.p95Ms),
       ]),
     ),
     "",
-    "### Open: bytes in to first page painted and to fully laid out (median of 3 opens)",
+    "### Document opening (median of 3 opens)",
+    "",
+    "First page and layout times start when the editor receives the bytes. Blocking sums the portion of each main-thread task above 50 ms through the layout quiet window. The longest task counts only its overlap with this window. Zero means no long task was observed, and n/a means the browser did not report this metric.",
     "",
     table(
       [
         "Document",
         "Pages",
-        "Legacy first page",
+        "Mounted pages",
         "Canonical first page",
-        "Ratio",
-        "Legacy laid out",
         "Canonical laid out",
-        "Ratio",
+        "Canonical blocking",
+        "Longest observed long task",
       ],
-      hostRows.map(({ document, engines: { legacy, canonical } }) => [
+      hostRows.map(({ document, engines: { canonical } }) => [
         document.label,
-        `${String(legacy?.open.pages ?? "n/a")} / ${String(canonical?.open.pages ?? "n/a")}`,
-        ms(legacy?.open.firstPageMs),
+        String(canonical?.open.pages ?? "n/a"),
+        String(canonical?.open.pageElements ?? "n/a"),
         ms(canonical?.open.firstPageMs),
-        ratio(canonical?.open.firstPageMs, legacy?.open.firstPageMs),
-        ms(legacy?.open.laidOutMs),
         ms(canonical?.open.laidOutMs),
-        ratio(canonical?.open.laidOutMs, legacy?.open.laidOutMs),
+        ms(canonical?.open.blockingMs),
+        ms(canonical?.open.longestTaskMs),
       ]),
     ),
     "",
@@ -243,7 +242,7 @@ for (const host of hosts) {
           const cell = (
             value: number | null | undefined,
             path: readonly string[] | undefined,
-          ) => `${ms(value)} (${path?.join(", ") ?? "n/a"})`;
+          ) => (path?.length ? `${ms(value)} (${path.join(", ")})` : ms(value));
           return [
             document.label,
             engine,
@@ -254,21 +253,6 @@ for (const host of hosts) {
           ];
         }),
       ),
-    ),
-    "",
-    "### Save ratios (canonical / legacy, medians)",
-    "",
-    table(
-      ["Document", "Text edit", "Enter", "Text edit after Enter"],
-      hostRows.map(({ document, engines: { legacy, canonical } }) => [
-        document.label,
-        ratio(canonical?.save.textMs, legacy?.save.textMs),
-        ratio(canonical?.save.structuralMs, legacy?.save.structuralMs),
-        ratio(
-          canonical?.save.textAfterStructuralMs,
-          legacy?.save.textAfterStructuralMs,
-        ),
-      ]),
     ),
     "",
   );

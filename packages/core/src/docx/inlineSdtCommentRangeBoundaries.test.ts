@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { requireMarkType } from "../../../../test/schemaTypes";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { schema } from "../prosemirror/schema";
@@ -279,7 +280,7 @@ describe("comment range boundaries in inline content controls", () => {
     const source = documentWithCommentParagraph(
       commentParagraph(`<w:r><w:t>before</w:t></w:r>`),
     );
-    const comment = schema.marks.comment.create({ commentId: 9 });
+    const comment = requireMarkType(schema, "comment").create({ commentId: 9 });
     const editor = schema.node("doc", null, [
       schema.node("paragraph", null, [
         schema.text("before", [comment]),

@@ -4,12 +4,6 @@
 
 import type { MouseEvent, ReactNode } from "react";
 
-import {
-  IndentDecreaseIcon,
-  IndentIncreaseIcon,
-  ListIcon,
-  ListOrderedIcon,
-} from "lucide-react";
 import type { JSX } from "react/jsx-runtime";
 import { useTranslations } from "use-intl";
 
@@ -21,6 +15,12 @@ import {
 
 import { cn } from "../../lib/utils";
 import { ControlReasonHint } from "../../ui/control-reason-hint";
+import {
+  IndentDecreaseIcon,
+  IndentIncreaseIcon,
+  ListIcon,
+  ListOrderedIcon,
+} from "../editorIcons";
 import {
   INERT_CONTROL_CLASS,
   readOnlyButtonProps,

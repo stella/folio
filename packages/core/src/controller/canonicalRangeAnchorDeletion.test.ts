@@ -20,6 +20,7 @@ import {
   publishCanonicalProjection,
 } from "../canonical/canonicalSession";
 import type { Document, Paragraph, Run } from "../types/document";
+import { type DeepReadonly, readModel } from "../types/documentModel";
 
 setDefaultTimeout(propertyTestTimeout(60000));
 
@@ -84,12 +85,12 @@ test("grapheme deletion retains source range anchors in both directions through 
             commit,
           }).unwrap().state;
           expect(state.doc.eq(session.projection.doc)).toBe(true);
-          expect(visibleText(session.document)).toBe("LR");
+          expect(visibleText(readModel(session.document))).toBe("LR");
           const suggested = session.document;
           const paragraph = suggested.package.document.content.at(0);
           if (paragraph?.type !== "paragraph")
             panic("Grapheme deletion lost its paragraph");
-          const markers = (source: Paragraph) =>
+          const markers = (source: DeepReadonly<Paragraph>) =>
             source.content.filter(
               (item) => item.type === start.type || item.type === end.type,
             );
@@ -109,7 +110,7 @@ test("grapheme deletion retains source range anchors in both directions through 
               state: before,
               commit: resolutionCommit,
             }).unwrap();
-            expect(visibleText(resolved.document)).toBe(
+            expect(visibleText(readModel(resolved.document))).toBe(
               resolution === "accept" ? "LR" : `L${base}${combining}R`,
             );
             const resolvedParagraph =
@@ -179,7 +180,11 @@ test.each([
       doc,
       selection: TextSelection.create(doc, measured.to),
     });
-    const range = measuredDeletionRange(state, measured).unwrap();
+    const range = measuredDeletionRange({
+      state,
+      measured,
+      direction: "backward",
+    }).unwrap();
     if (range === null) panic("The measured word covers no character");
     expect(doc.textBetween(range.from, range.to)).toBe("text");
     expect(range.from).toBeGreaterThan(measured.from);
@@ -188,7 +193,7 @@ test.each([
       .prepareReplace(state, { ...range, text: "", semantic: "deleteBackward" })
       .unwrap();
     publishCanonicalProjection({ session, state, commit }).unwrap();
-    expect(visibleText(session.document)).toBe(
+    expect(visibleText(readModel(session.document))).toBe(
       visibleText(document).replace("text", ""),
     );
     const paragraph = session.document.package.document.content.at(0);

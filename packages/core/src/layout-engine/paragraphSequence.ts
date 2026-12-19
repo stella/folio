@@ -1,9 +1,10 @@
 import type { FlowBlock } from "./types";
 
-/** Whether `current` continues `previous`'s list: same effective `w:numId` and level. */
+/** Automatic gaps follow the list across levels. Cached breaks follow one level. */
 export const continuesNumberedSequence = (
   previous: FlowBlock | undefined,
   current: FlowBlock,
+  scope: "list" | "level",
 ): boolean => {
   if (previous?.kind !== "paragraph" || current.kind !== "paragraph") {
     return false;
@@ -14,7 +15,7 @@ export const continuesNumberedSequence = (
     previousNumbering !== undefined &&
     currentNumbering !== undefined &&
     previousNumbering.numId === currentNumbering.numId &&
-    previousNumbering.ilvl === currentNumbering.ilvl
+    (scope === "list" || previousNumbering.ilvl === currentNumbering.ilvl)
   );
 };
 

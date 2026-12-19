@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { EditorState, type Transaction } from "prosemirror-state";
 
@@ -1137,7 +1138,8 @@ describe("tracked run formatting", () => {
         replacementResult.nextRevisionId,
       ]);
       expect(followupResult.nextRevisionId).toBe(
-        replacementResult.nextRevisionId + 1,
+        (replacementResult.nextRevisionId ??
+          panic("The replacement reports the next revision id.")) + 1,
       );
       const followedUp = await reopened.toBuffer();
       expect(formattingOwnerRun(await documentXml(followedUp))).toBe(ownerRun);

@@ -16,20 +16,21 @@ import type {
   ParagraphFragment,
   ParagraphMeasure,
 } from "../layout-engine/types";
-import { twipsToPixels } from "../utils/units";
-import {
-  collectByClass,
-  fakeDocument,
-  type FakeElement,
-} from "./__tests__/fakeDom";
-import type { BlockLookup } from "./index";
 import {
   paragraphBoxEdgesMatch,
   paragraphsFormBorderGroup,
   resolveBetweenBorderTopOffsetPx,
   resolveParagraphBoxEdges,
   resolveParagraphShadingGapTopPx,
-} from "./paragraphGrouping";
+} from "../utils/paragraphGrouping";
+import { twipsToPixels } from "../utils/units";
+import {
+  collectByClass,
+  fakeDocument,
+  type FakeElement,
+} from "./__tests__/fakeDom";
+import { testPageFields } from "./__tests__/testPageFields";
+import type { BlockLookup } from "./index";
 import { renderParagraphFragment } from "./renderParagraph";
 
 const BOX_BORDERS: ParagraphBorders = {
@@ -164,8 +165,7 @@ describe("paragraph box-edge grouping (ECMA-376 §17.3.1.24)", () => {
       spacing: { before: 24 },
     });
     const renderContext = {
-      pageNumber: 1,
-      totalPages: 1,
+      ...testPageFields(),
       section: "body" as const,
       contentWidth: 400,
     };
@@ -252,8 +252,7 @@ describe("paragraph box-edge grouping (ECMA-376 §17.3.1.24)", () => {
     ).toBe(0);
 
     const renderContext = {
-      pageNumber: 1,
-      totalPages: 1,
+      ...testPageFields(),
       section: "body" as const,
       contentWidth: 400,
     };

@@ -27,7 +27,14 @@
 //   <button title={t("bold")} />                    // nothing gates it
 //   <button {...(gate ? gatedProps : { title })} /> // typed per branch
 
-import type { Rule } from "@oxlint/plugins";
+import type { JSXOpeningElement } from "oxc-parser";
+
+type RuleContext = {
+  report: (descriptor: {
+    node: JSXOpeningElement["name"];
+    messageId: "reasonNotInTitle";
+  }) => void;
+};
 
 export type ControlAttribute = { name: string; value: unknown };
 
@@ -164,9 +171,9 @@ const reasonNotInTitle = {
         "A gated control must not carry its reason in `title`: it is no accessible description and shows no tooltip on focus. Pass the reason as `disabledReason` (injected Button, ToolbarButton) or render a `ControlReasonHint` inside a native button, and name the control with `aria-label`.",
     },
   },
-  create(context) {
+  create(context: RuleContext) {
     return {
-      JSXOpeningElement(node) {
+      JSXOpeningElement(node: JSXOpeningElement) {
         let branches: ControlAttribute[][] = [[]];
         for (const candidate of node.attributes) {
           const attribute = jsxAttribute(candidate);
@@ -192,7 +199,7 @@ const reasonNotInTitle = {
       },
     };
   },
-} satisfies Rule;
+};
 
 export default {
   meta: { name: "folio-control-reason" },

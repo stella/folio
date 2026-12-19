@@ -32,6 +32,7 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type { Document, Image, ImageWrap, Shape } from "../../types/document";
 import { emuToPixels, emuToStrokePixels, pixelsToEmu } from "../../utils/units";
 import { fromProseDoc } from "./fromProseDoc";
@@ -150,7 +151,7 @@ const buildImage = ({
   insets: i,
 }: AuthoredGeometry): Image => ({
   type: "image",
-  rId: "rIdGeometry",
+  rId: fixtureRelationshipId("rIdGeometry"),
   size: { width, height },
   wrap: wrapOf(i),
   ...(outlineWidth === undefined

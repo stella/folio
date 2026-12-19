@@ -172,7 +172,7 @@ describe("field result run metadata round-trip", () => {
       },
     ] satisfies FieldContent[]) {
       const projected = projectField(field);
-      expect(projected.type).toBe(schema.nodes.structuredField);
+      expect(projected.type).toBe(schema.nodes["structuredField"]);
       expect(canonicalFieldNode(projected)).toBe(projected);
     }
   });
@@ -185,7 +185,7 @@ describe("field result run metadata round-trip", () => {
       content: [{ type: "run", content: [{ type: "text", text: "1" }] }],
     } satisfies Extract<ParagraphContent, { type: "simpleField" }>;
 
-    expect(projectField(source).type).toBe(schema.nodes.field);
+    expect(projectField(source).type).toBe(schema.nodes["field"]);
   });
 
   test("retains native note carriers inside both field representations", () => {
@@ -210,8 +210,8 @@ describe("field result run metadata round-trip", () => {
         fieldResult: [run],
       } satisfies FieldContent;
 
-      expect(projectField(simple).type).toBe(schema.nodes.structuredField);
-      expect(projectField(complex).type).toBe(schema.nodes.structuredField);
+      expect(projectField(simple).type).toBe(schema.nodes["structuredField"]);
+      expect(projectField(complex).type).toBe(schema.nodes["structuredField"]);
       expect(roundTrip(simple)).toMatchObject({ content: [run] });
       expect(roundTrip(complex)).toMatchObject({ fieldResult: [run] });
     }
@@ -233,7 +233,7 @@ describe("field result run metadata round-trip", () => {
     } satisfies ComplexField;
 
     const projectedSimple = projectField(simpleSource);
-    expect(projectedSimple.type).toBe(schema.nodes.structuredField);
+    expect(projectedSimple.type).toBe(schema.nodes["structuredField"]);
     expect(canonicalFieldNode(projectedSimple)).toBe(projectedSimple);
     expect(roundTrip(simpleSource)).toMatchObject({
       type: "simpleField",
@@ -241,7 +241,7 @@ describe("field result run metadata round-trip", () => {
     });
 
     const projectedComplex = projectField(complexSource);
-    expect(projectedComplex.type).toBe(schema.nodes.structuredField);
+    expect(projectedComplex.type).toBe(schema.nodes["structuredField"]);
     expect(canonicalFieldNode(projectedComplex)).toBe(projectedComplex);
     expect(roundTrip(complexSource)).toMatchObject({
       type: "complexField",

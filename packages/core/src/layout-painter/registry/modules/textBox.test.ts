@@ -10,6 +10,7 @@ import type {
   TextBoxFragment,
   TextBoxMeasure,
 } from "../../../layout-engine/types";
+import { testPageFields } from "../../__tests__/testPageFields";
 import { AUTHORED_TEXT_COLOR_VAR } from "../../documentColors";
 import {
   cssLinearGradientAngle,
@@ -64,8 +65,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const ctx: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 

@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { nestedTableMeasure } from "../layout-engine/measure/tableFragmentRows";
 import type {
   TableBlock,
   TableFragment,
   TableMeasure,
 } from "../layout-engine/types";
+import { testPageFields } from "./__tests__/testPageFields";
 import {
   renderNestedTable,
   renderTableFragment,
@@ -55,8 +57,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const renderContext: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 
@@ -284,7 +285,11 @@ describe("renderNestedTable RTL placement", () => {
 
       const tableEl = renderNestedTable(
         block,
-        measure,
+        nestedTableMeasure({
+          block: block,
+          measure: measure,
+          opening: undefined,
+        }),
         renderContext,
         fakeDocument,
       ) as unknown as FakeElement;
@@ -300,7 +305,11 @@ describe("renderNestedTable RTL placement", () => {
 
     const tableEl = renderNestedTable(
       block,
-      measure,
+      nestedTableMeasure({
+        block: block,
+        measure: measure,
+        opening: undefined,
+      }),
       renderContext,
       fakeDocument,
     ) as unknown as FakeElement;
@@ -313,7 +322,11 @@ describe("renderNestedTable RTL placement", () => {
     const absent = buildTwoColumnTable(true);
     const absentEl = renderNestedTable(
       absent.block,
-      absent.measure,
+      nestedTableMeasure({
+        block: absent.block,
+        measure: absent.measure,
+        opening: undefined,
+      }),
       renderContext,
       fakeDocument,
     ) as unknown as FakeElement;
@@ -322,7 +335,11 @@ describe("renderNestedTable RTL placement", () => {
     zero.block.indent = 0;
     const zeroEl = renderNestedTable(
       zero.block,
-      zero.measure,
+      nestedTableMeasure({
+        block: zero.block,
+        measure: zero.measure,
+        opening: undefined,
+      }),
       renderContext,
       fakeDocument,
     ) as unknown as FakeElement;
@@ -343,7 +360,11 @@ describe("renderNestedTable RTL placement", () => {
 
     const tableEl = renderNestedTable(
       block,
-      measure,
+      nestedTableMeasure({
+        block: block,
+        measure: measure,
+        opening: undefined,
+      }),
       renderContext,
       fakeDocument,
     ) as unknown as FakeElement;
@@ -357,7 +378,11 @@ describe("renderNestedTable LTR placement", () => {
     const absent = buildTwoColumnTable(false);
     const absentEl = renderNestedTable(
       absent.block,
-      absent.measure,
+      nestedTableMeasure({
+        block: absent.block,
+        measure: absent.measure,
+        opening: undefined,
+      }),
       renderContext,
       fakeDocument,
     ) as unknown as FakeElement;
@@ -366,7 +391,11 @@ describe("renderNestedTable LTR placement", () => {
     zero.block.indent = 0;
     const zeroEl = renderNestedTable(
       zero.block,
-      zero.measure,
+      nestedTableMeasure({
+        block: zero.block,
+        measure: zero.measure,
+        opening: undefined,
+      }),
       renderContext,
       fakeDocument,
     ) as unknown as FakeElement;
@@ -387,7 +416,11 @@ describe("renderNestedTable LTR placement", () => {
 
     const tableEl = renderNestedTable(
       block,
-      measure,
+      nestedTableMeasure({
+        block: block,
+        measure: measure,
+        opening: undefined,
+      }),
       renderContext,
       fakeDocument,
     ) as unknown as FakeElement;
@@ -415,7 +448,11 @@ describe("renderNestedTable row justification", () => {
 
       const tableEl = renderNestedTable(
         block,
-        measure,
+        nestedTableMeasure({
+          block: block,
+          measure: measure,
+          opening: undefined,
+        }),
         renderContext,
         fakeDocument,
         400,

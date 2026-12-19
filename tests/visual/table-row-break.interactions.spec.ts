@@ -2,6 +2,8 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { readCellClipRect } from "../support/cellClipInset";
+
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
@@ -52,55 +54,132 @@ const documentWith = async (rows: string): Promise<Buffer> => {
 
 type Seen = { text: string; page: number; whole: boolean; visible: boolean };
 
-/** Every line text, on the page it is painted on, and how much of it shows. */
-const paintedLines = (page: Page): Promise<Seen[]> =>
+/** An element between a line and its page, as the browser lays it out. */
+type Owner = {
+  readonly clipPath: string;
+  readonly overflowY: string;
+  /** Its border box, exact to the sub-pixel. */
+  readonly top: number;
+  readonly bottom: number;
+  readonly width: number;
+  readonly height: number;
+  /** Whether it or any element above it, up to the root, is transformed or zoomed. */
+  readonly transformed: boolean;
+};
+
+type PaintedLine = {
+  readonly text: string;
+  readonly page: number;
+  readonly top: number;
+  readonly bottom: number;
+  readonly height: number;
+  readonly pageTop: number;
+  readonly pageBottom: number;
+  /** Nearest first. The scroller outside the page only hides what is out of view. */
+  readonly owners: readonly Owner[];
+};
+
+/** Every line text, on the page it is painted on, with what may clip it. */
+const paintedLineBoxes = (page: Page): Promise<PaintedLine[]> =>
   page.evaluate(() => {
-    const seen: Seen[] = [];
+    const found: PaintedLine[] = [];
     const pages = [...document.querySelectorAll<HTMLElement>(".layout-page")];
+    const flat = (element: Element): boolean => {
+      const style = getComputedStyle(element);
+      return (
+        style.transform === "none" &&
+        style.scale === "none" &&
+        style.rotate === "none" &&
+        style.translate === "none" &&
+        style.zoom === "1"
+      );
+    };
     for (const [index, pageElement] of pages.entries()) {
       const walker = document.createTreeWalker(
         pageElement,
         NodeFilter.SHOW_TEXT,
       );
+      const pageBox = pageElement.getBoundingClientRect();
+      // The editor zooms by scaling a wrapper above the page.
+      const pageAndAbove: Element[] = [];
+      for (
+        let element: Element | null = pageElement;
+        element;
+        element = element.parentElement
+      ) {
+        pageAndAbove.push(element);
+      }
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         const text = (node.textContent ?? "").trim();
         if (!/^(?:A|B\d?)\d{3}$/u.test(text)) continue;
         const range = document.createRange();
         range.selectNodeContents(node);
         const box = range.getBoundingClientRect();
-        const pageBox = pageElement.getBoundingClientRect();
-        let top = Math.max(box.top, pageBox.top);
-        let bottom = Math.min(box.bottom, pageBox.bottom);
-        // What clips a line within its page. The scroller outside the page
-        // only hides what is out of view.
+        const chain: HTMLElement[] = [];
         for (
           let owner = node.parentElement;
           owner && owner !== pageElement;
           owner = owner.parentElement
         ) {
-          const style = getComputedStyle(owner);
-          const clip = owner.getBoundingClientRect();
-          const inset = /^inset\(([^)]*)\)/u.exec(style.clipPath)?.[1];
-          if (inset) {
-            const [above = "0", , below = above] = inset.split(" ");
-            top = Math.max(top, clip.top + Number.parseFloat(above));
-            bottom = Math.min(bottom, clip.bottom - Number.parseFloat(below));
-          }
-          if (style.overflowY !== "visible") {
-            top = Math.max(top, clip.top);
-            bottom = Math.min(bottom, clip.bottom);
-          }
+          chain.push(owner);
         }
-        const shown = bottom - top;
-        seen.push({
+        const owners = chain.map((owner, at): Owner => {
+          const style = getComputedStyle(owner);
+          const rect = owner.getBoundingClientRect();
+          return {
+            clipPath: style.clipPath,
+            overflowY: style.overflowY,
+            top: rect.top,
+            bottom: rect.bottom,
+            width: rect.width,
+            height: rect.height,
+            transformed: ![...chain.slice(at), ...pageAndAbove].every(flat),
+          };
+        });
+        found.push({
           text,
           page: index,
-          visible: shown > 0.5,
-          whole: shown >= box.height - 0.5,
+          top: box.top,
+          bottom: box.bottom,
+          height: box.height,
+          pageTop: pageBox.top,
+          pageBottom: pageBox.bottom,
+          owners,
         });
       }
     }
-    return seen;
+    return found;
+  });
+
+/** Every line text, on the page it is painted on, and how much of it shows. */
+const paintedLines = async (page: Page): Promise<Seen[]> =>
+  (await paintedLineBoxes(page)).map((line) => {
+    let top = Math.max(line.top, line.pageTop);
+    let bottom = Math.min(line.bottom, line.pageBottom);
+    for (const owner of line.owners) {
+      if (owner.clipPath !== "none") {
+        // An inset reads the element's own box; a transform would move it.
+        if (owner.transformed) {
+          throw new TypeError(
+            `A clipped element above ${line.text} is transformed or zoomed`,
+          );
+        }
+        const kept = readCellClipRect(owner.clipPath, owner);
+        top = Math.max(top, owner.top + kept.top);
+        bottom = Math.min(bottom, owner.top + kept.bottom);
+      }
+      if (owner.overflowY !== "visible") {
+        top = Math.max(top, owner.top);
+        bottom = Math.min(bottom, owner.bottom);
+      }
+    }
+    const shown = bottom - top;
+    return {
+      text: line.text,
+      page: line.page,
+      visible: shown > 0.5,
+      whole: shown >= line.height - 0.5,
+    };
   });
 
 for (const [painter, url] of [
@@ -183,7 +262,7 @@ for (const [painter, url] of [
         { length: merged },
         (_, index) => `A${String(index).padStart(3, "0")}`,
       ),
-      ...Array.from({ length: 4 }, (_, row) =>
+      ...Array.from({ length: 4 }, (_value, row) =>
         Array.from(
           { length: side },
           (_, index) => `B${String(row)}${String(index).padStart(3, "0")}`,

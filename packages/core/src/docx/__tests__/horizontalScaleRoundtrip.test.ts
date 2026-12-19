@@ -8,7 +8,7 @@ const parseScale = (value: string) => {
   const parsed = parseXml(
     `<w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:w w:val="${value}"/></w:rPr>`,
   );
-  const runProperties = parsed.elements.at(0);
+  const runProperties = parsed.elements?.at(0);
   if (!runProperties || runProperties.type !== "element") {
     throw new Error("Expected run properties element");
   }

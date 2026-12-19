@@ -13,25 +13,21 @@ import type {
   ParagraphMeasure,
   TableBlock,
 } from "../types";
-import { clearAllCaches } from "./cache";
 import { measureTableBlock } from "./measureBlocks";
-import {
-  installCanvasMeasureProvider,
-  resetCanvasContext,
-} from "./measureContainer";
-import { measureParagraph } from "./measureParagraph";
+import { resetCanvasContext } from "./measureContainer";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
   getTableCellFloatingImages,
 } from "./tableCellFloating";
+import { NO_TABLE_CELL_GAPS } from "./tableCellFlow";
 
 const CELL_WIDTH = 200;
 const PICTURE_HEIGHT = 80;
 const originalDocument = globalThis.document;
 
 beforeEach(() => {
-  installCanvasMeasureProvider();
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     value: {
@@ -52,7 +48,6 @@ beforeEach(() => {
       },
     },
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 
@@ -61,7 +56,6 @@ afterEach(() => {
     configurable: true,
     value: originalDocument,
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 
@@ -112,16 +106,21 @@ function cellTable(run: ImageRun): TableBlock {
 
 function laidOutCell(run: ImageRun) {
   const block = cellTable(run);
-  const measure = measureTableBlock(block, CELL_WIDTH);
+  const measure = measureTableBlock(block, CELL_WIDTH, NO_FIELD_VALUES);
   const cell = block.rows[0]!.cells[0]!;
   const cellMeasure = measure.rows[0]!.cells[0]!;
   const contentWidth = getTableCellContentWidth(cell, cellMeasure);
   const zones = buildTableCellFloatingZones(
-    getTableCellFloatingImages(cell, cellMeasure, contentWidth),
+    getTableCellFloatingImages(
+      cell,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
+      contentWidth,
+    ),
     contentWidth,
   );
   const paragraph = cell.blocks[0] as ParagraphBlock;
   const wrapped = measureParagraph(paragraph, contentWidth, {
+    fieldValues: NO_FIELD_VALUES,
     floatingZones: zones,
   });
   return { measure, cellMeasure, zones, wrapped };
@@ -152,7 +151,7 @@ test.each(["margin", "page", "paragraph"] as const)(
       runs: [{ kind: "text", text: "A preceding line" }],
     });
 
-    const cellMeasure = measureTableBlock(block, CELL_WIDTH)
+    const cellMeasure = measureTableBlock(block, CELL_WIDTH, NO_FIELD_VALUES)
       .rows.at(0)
       ?.cells.at(0);
     const preceding = cellMeasure?.blocks.at(0);
@@ -162,7 +161,7 @@ test.each(["margin", "page", "paragraph"] as const)(
     const { y } =
       getTableCellFloatingImages(
         cell,
-        cellMeasure,
+        { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
         getTableCellContentWidth(cell, cellMeasure),
       ).at(0) ?? {};
     const frameY = relativeTo === "paragraph" ? preceding.totalHeight : 0;

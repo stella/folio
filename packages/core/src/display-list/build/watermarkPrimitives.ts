@@ -79,11 +79,11 @@ const paintTextWatermark = ({
       : `#${watermark.color}`;
   const color = parseDisplayColor(authored);
   if (!color) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.unresolvedColor,
-      context.pageIndex,
-      `watermark colour ${authored}`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+      pageIndex: context.pageIndex,
+      detail: `watermark colour ${authored}`,
+    });
     return [];
   }
 
@@ -125,6 +125,7 @@ const paintTextWatermark = ({
           ],
         },
       ],
+      regions: [],
     },
   ];
 };
@@ -178,11 +179,11 @@ const paintPictureWatermark = (
   context: BuildContext,
 ): readonly DisplayPrimitive[] => {
   if (imageSrc === undefined) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.watermark,
-      context.pageIndex,
-      `picture watermark ${watermark.imageRId} has no resolved image source: the relationship id resolves in the package layer, not in the builder`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.watermark,
+      pageIndex: context.pageIndex,
+      detail: `picture watermark ${watermark.imageRId} has no resolved image source: the relationship id resolves in the package layer, not in the builder`,
+    });
     return [];
   }
 
@@ -190,13 +191,13 @@ const paintPictureWatermark = (
   if (ref === undefined) {
     const reason =
       context.images.failureFor(imageSrc) ?? "image could not be decoded";
-    context.unsupported.report(
-      reason.includes("not PNG or JPEG")
+    context.unsupported.report({
+      construct: context.images.isFormatFailure(imageSrc)
         ? UNSUPPORTED_CONSTRUCT.imageFormat
         : UNSUPPORTED_CONSTRUCT.imageSource,
-      context.pageIndex,
-      `picture watermark: ${reason}`,
-    );
+      pageIndex: context.pageIndex,
+      detail: `picture watermark: ${reason}`,
+    });
     return [];
   }
 

@@ -25,9 +25,7 @@
 //   if (op.action === "clear") { ... }                // not a model field
 //   if (widthType === "dxa") { ... }                  // not a reserved value
 
-// Explicit `.ts`: plain `bunx oxlint` loads this plugin through Node, whose ESM
-// resolver refuses an extensionless specifier. See
-// `scripts/oxlint-config-loaders.test.ts`.
+// Node consumers resolve the full specifier as well as Bun.
 import { reservedValueEntries } from "../specifications/reserved-values/registry.ts";
 
 type AstNode = Record<string, unknown> & { type: string };
@@ -135,7 +133,7 @@ const isAstNode = (value: unknown): value is AstNode =>
   typeof value === "object" &&
   value !== null &&
   "type" in value &&
-  typeof (value as { type: unknown }).type === "string";
+  typeof value.type === "string";
 
 const forEachChild = (node: AstNode, visit: (child: AstNode) => void): void => {
   for (const [key, value] of Object.entries(node)) {

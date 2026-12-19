@@ -84,7 +84,7 @@ type EditTarget = { blockId: string; find: string };
  * `find` anchor. Block ids are deterministic across parses, so a target picked
  * from one `fromBuffer` resolves against a fresh `fromBuffer` of the same bytes.
  */
-const editTargets = (blocks: FolioAIBlock[]): EditTarget[] => {
+const editTargets = (blocks: readonly FolioAIBlock[]): EditTarget[] => {
   const targets: EditTarget[] = [];
   for (const block of blocks) {
     const word = /[A-Za-z]{3,}/u.exec(block.text);

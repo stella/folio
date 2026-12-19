@@ -5,9 +5,11 @@ import {
   DOCX_CONFORMANCE_CLASSES,
   DRAWING_RAW_XML_MODES,
 } from "@stll/docx-core/model";
+import type { RelationshipId } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { base64ToBytes } from "@stll/utf8-boundaries";
 
+import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document, DrawingContent, ShapeContent } from "../types/document";
@@ -249,7 +251,7 @@ type CreateDocumentOptions = {
   paraId?: string;
   rawXml?: string;
   /** `null` models a drawing with no blip at all, so there is no id to record. */
-  rId?: string | null;
+  rId?: RelationshipId | null;
   /** A fingerprint that no longer matches the image makes the raw XML stale. */
   staleFingerprint?: boolean;
 };
@@ -258,7 +260,7 @@ const createDocument = ({
   imageSrc,
   paraId,
   rawXml,
-  rId = "rId1",
+  rId = fixtureRelationshipId("rId1"),
   staleFingerprint = false,
 }: CreateDocumentOptions = {}): Document => ({
   package: {
@@ -753,7 +755,7 @@ describe("DOCX compatibility inspection", () => {
     // its own would classify a stale group as opaque. Bind one so the verdict
     // can only come from the preview-only mode: whether the rasterizer ever
     // resolves a child blip must not decide whether a group is saveable.
-    drawing.image.rId = "rIdGroupChild";
+    drawing.image.rId = fixtureRelationshipId("rIdGroupChild");
 
     expect(classifyDrawingSafety(drawing)).toBe("opaque");
   });

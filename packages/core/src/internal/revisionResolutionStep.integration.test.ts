@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
-import { EditorState, type Transaction } from "prosemirror-state";
+import { EditorState } from "prosemirror-state";
 import { Step } from "prosemirror-transform";
 
+import { runCommand } from "../../../../test/commandTransaction";
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { requireMarkType } from "../../../../test/schemaTypes";
 import { createHarnessState } from "../__tests__/editorHarness";
 import {
   acceptAllChanges,
@@ -126,7 +128,9 @@ const paragraph = (
   // the paragraph marks either side of it join with nothing between them.
   if (inline === "ins-only" || inline === "del-only") {
     const type =
-      inline === "ins-only" ? schema.marks.insertion : schema.marks.deletion;
+      inline === "ins-only"
+        ? requireMarkType(schema, "insertion")
+        : requireMarkType(schema, "deletion");
     return paragraphNode(index, mark, [
       schema.text(`change${index}`, [type.create(revision(index * 10 + 1))]),
     ]);
@@ -134,7 +138,9 @@ const paragraph = (
   const content = [schema.text(`start${index}`)];
   if (inline === "ins" || inline === "del") {
     const type =
-      inline === "ins" ? schema.marks.insertion : schema.marks.deletion;
+      inline === "ins"
+        ? requireMarkType(schema, "insertion")
+        : requireMarkType(schema, "deletion");
     content.push(
       schema.text(`change${index}`, [type.create(revision(index * 10 + 1))]),
     );
@@ -142,8 +148,8 @@ const paragraph = (
   if (inline === "format") {
     content.push(
       schema.text(`format${index}`, [
-        schema.marks.bold.create(),
-        schema.marks.runPropertyChange.create({
+        requireMarkType(schema, "bold").create(),
+        requireMarkType(schema, "runPropertyChange").create({
           changes: [
             {
               type: "runPropertyChange",
@@ -269,14 +275,10 @@ test(
           const doc = schema.node("doc", null, blocks);
           const state = EditorState.create({ schema, doc });
           for (const mode of ["accept", "reject"] as const) {
-            let transaction: Transaction | null = null;
             const command =
               mode === "accept" ? acceptAllChanges() : rejectAllChanges();
-            expect(
-              command(state, (dispatched) => {
-                transaction = dispatched;
-              }),
-            ).toBe(true);
+            const { applied, transaction } = runCommand(command, state);
+            expect(applied).toBe(true);
             if (!transaction) {
               continue;
             }
@@ -355,12 +357,8 @@ test("a paragraph join after whole-table deletion has a valid replay map", () =>
     paragraph(2, "none", "plain"),
   ]);
   const state = EditorState.create({ schema, doc });
-  let transaction: Transaction | null = null;
-  expect(
-    acceptAllChanges()(state, (dispatched) => {
-      transaction = dispatched;
-    }),
-  ).toBe(true);
+  const { applied, transaction } = runCommand(acceptAllChanges(), state);
+  expect(applied).toBe(true);
   if (!transaction) throw new Error("Missing bulk revision transaction");
   const step = transaction.steps.at(0);
   expect(step).toBeInstanceOf(RevisionResolutionStep);
@@ -375,12 +373,12 @@ test("comment point resolution has replayable maps and exact inverses", () => {
   for (const count of [1, 2, 3]) {
     for (const prefix of ["", "Keep "]) {
       const marks = Array.from({ length: count }, (_, commentId) =>
-        schema.marks.comment.create({ commentId }),
+        requireMarkType(schema, "comment").create({ commentId }),
       );
       const first = paragraphNode(1, "none", [
         ...(prefix ? [schema.text(prefix)] : []),
         schema.text("Removed", [
-          schema.marks.deletion.create(revision(1)),
+          requireMarkType(schema, "deletion").create(revision(1)),
           ...marks,
         ]),
         ...Array.from({ length: count }, (_, commentId) =>
@@ -392,12 +390,8 @@ test("comment point resolution has replayable maps and exact inverses", () => {
         paragraph(2, "none", "plain"),
       ]);
       const state = EditorState.create({ schema, doc });
-      let transaction: Transaction | null = null;
-      expect(
-        acceptAllChanges()(state, (tr) => {
-          transaction = tr;
-        }),
-      ).toBe(true);
+      const { applied, transaction } = runCommand(acceptAllChanges(), state);
+      expect(applied).toBe(true);
       if (!transaction) throw new Error("Missing resolution transaction");
       const pointIds: number[] = [];
       transaction.doc.descendants((node) => {

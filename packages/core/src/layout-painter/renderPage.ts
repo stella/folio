@@ -10,6 +10,10 @@ import { panic } from "better-result";
 import { statesNoBorder } from "@stll/docx-core/model";
 
 import { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
+import {
+  layoutPageFieldContext,
+  pageFieldsOf,
+} from "../fields/paintedFieldText";
 import type { RunningStyleReferences } from "../fields/runningStyleReferences";
 import {
   type DocumentFontFacts,
@@ -17,6 +21,7 @@ import {
 } from "../fonts/documentFontFacts";
 import { embeddedFontFingerprint } from "../fonts/embeddedFontFingerprint";
 import {
+  measuredFieldValues,
   measureParagraph,
   rectsToFloatingZones,
 } from "../layout-engine/measure";
@@ -24,6 +29,7 @@ import type {
   FloatingExclusionRect,
   FloatingImageZone,
 } from "../layout-engine/measure";
+import { resolveFloatingTableWrapMargins } from "../layout-engine/measure/floatingTablePosition";
 import {
   type HeaderFooterLayoutInfo,
   headerFooterSpaceBefore,
@@ -40,7 +46,9 @@ import {
   fragmentMeasureSignature,
   measureSignature,
 } from "../layout-engine/measure/measureSignature";
+import type { TableFragmentOpening } from "../layout-engine/measure/measureTypes";
 import { hasSettledRaisedTableWrap } from "../layout-engine/measure/raisedTableWrap";
+import { noteSpaceBefore } from "../layout-engine/measure/storyParagraphSpacing";
 import { resolveTableInlineOffset } from "../layout-engine/measure/tableInlinePlacement";
 import { tableCellKeepsNoWrap } from "../layout-engine/measure/tableNoWrapWidths";
 import {
@@ -81,6 +89,7 @@ import type {
   TextBoxMeasure,
 } from "../layout-engine/types";
 import { getEditorScrollRoot } from "../paged-layout/editorScrollRoot";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import type {
   BorderSpec,
   PreviewDescriptor,
@@ -97,6 +106,10 @@ import {
   writePaintedRange,
 } from "../utils/paintedPositions";
 import {
+  adjacentParagraphNeighbor,
+  type ParagraphGroupNeighbor,
+} from "../utils/paragraphGrouping";
+import {
   pageHorizontalColumns,
   paragraphInlinePictureViewport,
 } from "../utils/paragraphInlineLayout";
@@ -110,10 +123,6 @@ import {
 import type { BlockLookup } from "./index";
 import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
 import { applyPageShellStyles } from "./pageShellStyles";
-import {
-  adjacentParagraphNeighbor,
-  type ParagraphGroupNeighbor,
-} from "./paragraphGrouping";
 import { paintedImageSource } from "./previewSvg";
 import { reconcileRenderedContent } from "./reconcileRenderedContent";
 import { renderFragment } from "./renderFragment";
@@ -122,7 +131,10 @@ import {
   hasImageVisualAttrs,
   renderImageFragment,
 } from "./renderImage";
-import { renderParagraphFragment } from "./renderParagraph";
+import {
+  PARAGRAPH_CLASS_NAMES,
+  renderParagraphFragment,
+} from "./renderParagraph";
 import { renderNestedTable, renderTableFragment } from "./renderTable";
 import { renderTextBoxFragment } from "./renderTextBox";
 import {
@@ -275,12 +287,6 @@ export type RenderPageOptions = {
   documentFontFacts?: DocumentFontFacts;
   /** Document to create elements in (default: window.document) */
   document?: Document;
-  /** Bookmark name -> 1-indexed page, for resolving PAGEREF fields at paint. */
-  bookmarkPages?: ReadonlyMap<string, number>;
-  /** Bookmark name -> paragraph text, for resolving REF fields at paint. */
-  bookmarkText?: ReadonlyMap<string, string>;
-  /** Field run `pmStart` -> precomputed SEQ value, for resolving SEQ fields. */
-  seqValues?: ReadonlyMap<number, number>;
   runningStyleReferences?: RunningStyleReferences;
   /** Section index -> page count in that section, for SECTIONPAGES fields. */
   sectionPageCounts?: ReadonlyMap<number, number>;
@@ -841,7 +847,7 @@ export function renderFloatingImagesLayer(
 
   for (const floatImg of floatingImages) {
     const container = doc.createElement("div");
-    container.className = "layout-page-floating-image";
+    container.className = LAYOUT_IMAGE_CLASSES.pageFloatingImage;
     container.style.position = "absolute";
     container.style.pointerEvents = "auto"; // Make images clickable
     container.style.top = `${floatImg.y}px`;
@@ -1162,7 +1168,7 @@ function renderHeaderFooterContent(
     // image rendered here would fall through to the generic HF text-click
     // branch and no NodeSelection could be created on the HF view
     // (Codex #487 P2 follow-up: 20:52 review).
-    img.classList.add("layout-run", "layout-run-image");
+    img.classList.add(PARAGRAPH_CLASS_NAMES.run, PARAGRAPH_CLASS_NAMES.image);
     writePaintedRange(img, floatImg.pmStart, floatImg.pmEnd);
 
     img.style.position = "absolute";
@@ -1270,7 +1276,7 @@ export function renderFootnoteArea(
   footnotes: FootnoteRenderItem[],
   contentWidth: number,
   doc: Document,
-  context?: RenderContext,
+  context: RenderContext,
   windows?: readonly FootnoteWindow[],
   separatorBand: FootnoteSeparatorBand = DEFAULT_FOOTNOTE_SEPARATOR_BAND,
 ): HTMLElement {
@@ -1335,7 +1341,7 @@ function renderFootnoteContent(
   footnote: FootnoteRenderItem,
   contentWidth: number,
   doc: Document,
-  context?: RenderContext,
+  context: RenderContext,
   noteWindow?: FootnoteWindow,
 ): HTMLElement {
   const content = footnote.content;
@@ -1361,12 +1367,8 @@ function renderFootnoteContent(
   }
 
   const renderContext: RenderContext = {
-    pageNumber: context?.pageNumber ?? 0,
-    ...(context?.pageNumberFormat === undefined
-      ? {}
-      : { pageNumberFormat: context.pageNumberFormat }),
-    totalPages: context?.totalPages ?? 0,
-    section: context?.section ?? "body",
+    ...pageFieldsOf(context),
+    section: context.section,
     contentWidth,
     inlinePictureSizing: "textColumnFit",
     inlinePictureViewport: { left: 0, right: contentWidth },
@@ -1382,13 +1384,14 @@ function renderFootnoteContent(
     }
     const prevBlock = content.blocks[index - 1];
     const nextBlock = content.blocks[index + 1];
+    const nextMeasure = content.measures[index + 1];
     const prevParagraph: ParagraphGroupNeighbor | undefined =
       prevBlock?.kind === "paragraph"
-        ? { block: prevBlock, gapPx: 0 }
+        ? { block: prevBlock, gapPx: noteSpaceBefore(block, measure) }
         : undefined;
     const nextParagraph: ParagraphGroupNeighbor | undefined =
-      nextBlock?.kind === "paragraph"
-        ? { block: nextBlock, gapPx: 0 }
+      nextBlock?.kind === "paragraph" && nextMeasure
+        ? { block: nextBlock, gapPx: noteSpaceBefore(nextBlock, nextMeasure) }
         : undefined;
 
     const blockEl = renderFootnoteBlock(
@@ -1424,13 +1427,16 @@ function renderFootnoteBlock(
   const renderBlock = stripFlowBlockPmAnchors(block);
 
   if (renderBlock.kind === "paragraph" && measure.kind === "paragraph") {
+    const spaceBefore = noteSpaceBefore(renderBlock, measure);
+    const top = y + spaceBefore;
+    const height = measure.totalHeight - spaceBefore;
     const fragment: ParagraphFragment = {
       kind: "paragraph",
       blockId: renderBlock.id,
       x: 0,
-      y,
+      y: top,
       width: contentWidth,
-      height: measure.totalHeight,
+      height,
       fromLine: 0,
       toLine: measure.lines.length,
     };
@@ -1445,7 +1451,7 @@ function renderFootnoteBlock(
         ...(nextParagraph !== undefined ? { nextParagraph } : {}),
       },
     );
-    positionFootnoteBlock(element, y, contentWidth, measure.totalHeight);
+    positionFootnoteBlock(element, top, contentWidth, height);
     return element;
   }
 
@@ -1653,6 +1659,7 @@ export function renderPage(
     });
   }
 
+  let firstTableExclusion = Number.POSITIVE_INFINITY;
   // Collect floating table exclusion rectangles
   if (options.blockLookup) {
     for (
@@ -1682,10 +1689,16 @@ export function renderPage(
       const distLeft = floating.leftFromText ?? 12;
       const distRight = floating.rightFromText ?? 12;
 
-      const side = contentX < contentWidth / 2 ? "left" : "right";
+      const { rightMargin: tableRightMargin } = resolveFloatingTableWrapMargins(
+        {
+          exclusionLeft: contentX - distLeft,
+          exclusionRight: contentX + fragment.width + distRight,
+          frameWidth: contentWidth,
+        },
+      );
 
       const rect: FloatingExclusionRect = {
-        side,
+        side: tableRightMargin > 0 ? "right" : "left",
         x: contentX,
         y: contentY,
         width: fragment.width,
@@ -1706,6 +1719,10 @@ export function renderPage(
       ) {
         rect.wrapType = "topAndBottom";
       }
+      firstTableExclusion = Math.min(
+        firstTableExclusion,
+        floating.vertAnchor === "text" ? fragmentIndex : 0,
+      );
       if (floating.vertAnchor === "text") {
         scopedFloatingRects.push({
           startsAtFragmentIndex: fragmentIndex,
@@ -1907,9 +1924,15 @@ export function renderPage(
         );
         if (
           fragmentFloatingZones.length > 0 &&
+          // The table zones above use the whole body frame. In a column,
+          // keep the offsets and line breaks measured in that column.
+          (i < firstTableExclusion ||
+            (fragment.width === contentWidth &&
+              fragment.x === page.margins.left)) &&
           !hasSettledRaisedTableWrap(paragraphMeasure)
         ) {
           paragraphMeasure = measureParagraph(paragraphBlock, contentWidth, {
+            fieldValues: measuredFieldValues(paragraphBlock, paragraphMeasure),
             floatingZones: fragmentFloatingZones,
             paragraphYOffset: fragmentContentY,
           });
@@ -2437,18 +2460,8 @@ export function applySectionHeaderFooterOptions(
   return true;
 }
 
-/** SECTIONPAGES context fragment for `page`: the page count of its section, or
- *  nothing when section counts were not supplied (field then falls back). */
-function sectionPagesContext(
-  page: Page,
-  counts: ReadonlyMap<number, number> | undefined,
-): { sectionPages?: number } {
-  if (!counts) {
-    return {};
-  }
-  const value = counts.get(page.sectionIndex ?? 0);
-  return value === undefined ? {} : { sectionPages: value };
-}
+/** Without section page counts, a SECTIONPAGES field paints its cached result. */
+const NO_SECTION_PAGE_COUNTS: ReadonlyMap<number, number> = new Map();
 
 /**
  * Build a RenderContext and resolved page options (with footnotes) for a page.
@@ -2460,24 +2473,13 @@ function buildPageRenderArgs(
   options: FullPageOptions,
 ): { context: RenderContext; pageOptions: RenderPageOptions } {
   const context: RenderContext = {
-    pageNumber: page.logicalNumber,
-    ...(page.logicalNumberFormat === undefined
-      ? {}
-      : { pageNumberFormat: page.logicalNumberFormat }),
-    totalPages,
+    ...layoutPageFieldContext({
+      page,
+      totalPages,
+      sectionPageCounts: options.sectionPageCounts ?? NO_SECTION_PAGE_COUNTS,
+      runningStyleReferences: options.runningStyleReferences,
+    }),
     section: "body",
-    ...(options.bookmarkPages ? { bookmarkPages: options.bookmarkPages } : {}),
-    ...(options.bookmarkText ? { bookmarkText: options.bookmarkText } : {}),
-    ...(options.seqValues ? { seqValues: options.seqValues } : {}),
-    ...(options.runningStyleReferences === undefined
-      ? {}
-      : {
-          runningStyle: {
-            page: page.number,
-            references: options.runningStyleReferences,
-          },
-        }),
-    ...sectionPagesContext(page, options.sectionPageCounts),
   };
   const pageOptions: RenderPageOptions = { ...options };
   const hasSectionHeaderFooter = applySectionHeaderFooterOptions(
@@ -2548,6 +2550,7 @@ type PageContainerState = {
 type PageObservers = {
   populate: IntersectionObserver;
   retain: IntersectionObserver;
+  detachJumpListener: (() => void) | undefined;
 };
 
 /**
@@ -2660,6 +2663,9 @@ function computePageFingerprintInternal(
       if (frag.headerRowCount !== undefined) {
         fp += `,hr:${frag.headerRowCount}`;
       }
+      if (frag.opening !== undefined) {
+        fp += tableOpeningFingerprint(frag.opening);
+      }
       if (frag.topClip !== undefined) {
         fp += `,tc:${frag.topClip}`;
       }
@@ -2700,6 +2706,58 @@ function computePageFingerprintInternal(
   }
 
   return parts.join("|");
+}
+
+/** A table fragment's opening, with the openings of the tables nested in it. */
+function tableOpeningFingerprint({
+  cells,
+  cellsAbove,
+  gaps,
+  rows,
+  nested,
+}: TableFragmentOpening): string {
+  let fp = "";
+  for (const [tag, list] of [
+    ["op", cells],
+    ["oa", cellsAbove],
+  ] as const) {
+    for (const { rowIndex, column, rowAbove } of list) {
+      switch (rowAbove.kind) {
+        case "row":
+          fp += `,${tag}:${rowIndex}.${column}:${rowAbove.rowIndex}`;
+          break;
+        case "opensFragment":
+          fp += `,${tag}:${rowIndex}.${column}:${rowAbove.kind}`;
+          break;
+        default:
+          rowAbove satisfies never;
+          return panic("unhandled table row above");
+      }
+    }
+  }
+  for (const { rowIndex, cellIndex, anchor, by } of gaps) {
+    switch (anchor.kind) {
+      case "line":
+        fp += `,gl:${rowIndex}.${cellIndex}:${anchor.block}.${anchor.line}+${by}`;
+        break;
+      case "block":
+        fp += `,gb:${rowIndex}.${cellIndex}:${anchor.block}+${by}`;
+        break;
+      case "end":
+        fp += `,ge:${rowIndex}.${cellIndex}+${by}`;
+        break;
+      default:
+        anchor satisfies never;
+        return panic("unhandled table gap anchor");
+    }
+  }
+  for (const row of rows) {
+    fp += `:${row.rowIndex}=${row.height}`;
+  }
+  for (const [blockId, opening] of nested) {
+    fp += `,nt:${blockId}{${tableOpeningFingerprint(opening)}}`;
+  }
+  return fp;
 }
 
 function computeAnnotationFingerprint(
@@ -3135,9 +3193,6 @@ function sortedMapFingerprint<K, V>(
 
 function computeFieldContextHash(options: RenderPageOptions): string {
   const parts: string[] = [];
-  parts.push(...sortedMapFingerprint("bm-page", options.bookmarkPages));
-  parts.push(...sortedMapFingerprint("bm-text", options.bookmarkText));
-  parts.push(...sortedMapFingerprint("seq", options.seqValues));
   parts.push(
     ...sortedMapFingerprint("section-pages", options.sectionPageCounts),
   );
@@ -3388,6 +3443,7 @@ export function renderPages(
   // Disconnect any previous observer
   const prevObservers = pc.__pageObservers;
   if (prevObservers) {
+    prevObservers.detachJumpListener?.();
     prevObservers.populate.disconnect();
     prevObservers.retain.disconnect();
     delete pc.__pageObservers;
@@ -3534,7 +3590,11 @@ export function renderPages(
 
   // Store observers and render state on the container BEFORE eager rendering,
   // so the populatePageShell calls below can find state if needed.
-  pc.__pageObservers = { populate, retain };
+  pc.__pageObservers = {
+    populate,
+    retain,
+    detachJumpListener: watchPageJumps(pc, observerRoot),
+  };
   pc.__pageRenderState = {
     retainedShells: new Set(),
     pageStates: pageShells.map((el) => ({
@@ -3642,6 +3702,47 @@ function populatePageShell(
   if (container instanceof HTMLElement) {
     emitPainterPainted(container);
   }
+}
+
+// IntersectionObserver runs after the first frame of a jump beyond its
+// margin. Only those jumps need a synchronous search through the shells.
+// Their actual bounds account for mixed paper sizes, zoom and page gaps.
+function watchPageJumps(container: PageContainer, root: HTMLElement | null) {
+  if (!root) {
+    return undefined;
+  }
+  let previousTop = 0;
+  const onScroll = () => {
+    if (!root.contains(container)) {
+      root.removeEventListener("scroll", onScroll);
+      return;
+    }
+    const top = root.scrollTop;
+    const distance = Math.abs(top - previousTop);
+    previousTop = top;
+    const state = container.__pageRenderState;
+    if (distance < VIRTUALIZATION_ROOT_MARGIN_PX || !state) {
+      return;
+    }
+    const bounds = root.getBoundingClientRect();
+    const center = (bounds.top + bounds.bottom) / 2;
+    let low = 0;
+    let high = state.pageStates.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      const shell = state.pageStates[middle]!.element; // SAFETY: low <= middle < high
+      if (shell.getBoundingClientRect().bottom < center) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    if (low < state.pageStates.length) {
+      populatePageRange(state, low);
+    }
+  };
+  root.addEventListener("scroll", onScroll, { passive: true });
+  return () => root.removeEventListener("scroll", onScroll);
 }
 
 /** Paint the page at `index` and its buffer neighbours. */

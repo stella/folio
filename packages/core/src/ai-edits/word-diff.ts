@@ -1476,18 +1476,19 @@ const mergeAdjacentSegments = (
  * sentence's full stop, not `" New sentence."` after it. The redline then
  * marks a stop the author never touched and leaves the new sentence's own
  * unmarked. Sliding moves only where a change's edges fall, so both strings
- * still reconstruct.
+ * still reconstruct. This pass owns the fresh segments from `toSegments`.
  */
 const slideChangesToReadableBoundaries = (
-  segments: readonly WordDiffSegment[],
+  segments: WordDiffSegment[],
 ): WordDiffSegment[] => {
   // Empty equalities at both ends give a change at either edge somewhere to
   // hand the text it slides past.
   const slid: WordDiffSegment[] = [
     { type: "equal", text: "" },
-    ...segments.map((segment) => ({ ...segment })),
+    ...segments,
     { type: "equal", text: "" },
   ];
+  let moved = false;
   for (let index = 1; index < slid.length - 1; index++) {
     const change = slid[index];
     const previous = slid[index - 1];
@@ -1522,12 +1523,16 @@ const slideChangesToReadableBoundaries = (
         change.type,
       ),
     });
+    if (start === previous.text.length) {
+      continue;
+    }
+    moved = true;
     const end = start + change.text.length;
     previous.text = text.slice(0, start);
     change.text = text.slice(start, end);
     next.text = text.slice(end);
   }
-  return mergeAdjacentSegments(slid);
+  return moved ? mergeAdjacentSegments(slid) : segments;
 };
 
 const wholeStringReplacement = (

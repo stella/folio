@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type {
   FlowBlock,
   Layout,
@@ -25,7 +26,7 @@ const CONTENT_WIDTH = PAGE_SIZE.w - MARGINS.left - MARGINS.right;
 const LAYOUT_OPTIONS: LayoutOptions = { pageSize: PAGE_SIZE, margins: MARGINS };
 
 const buildFrom = (blocks: FlowBlock[]): DisplayList => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   const blockLookup: BlockLookup = new Map();
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];

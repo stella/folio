@@ -2,7 +2,9 @@ import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { assertExactModel } from "../../../../../test/exactModel";
+import { itemAt } from "../../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -59,7 +61,7 @@ const shapeArbitrary = fc.record({
   priorReview: fc.boolean(),
 });
 
-type Shape = fc.ArbitraryValue<typeof shapeArbitrary>;
+type Shape = ArbitraryValue<typeof shapeArbitrary>;
 
 const fixture = ({
   token,
@@ -191,7 +193,7 @@ const expectInverse = (
 
 type ResolveOptions = {
   document: Document;
-  revisionIds: number[];
+  revisionIds: readonly number[];
   decision: "accept" | "reject";
 };
 const resolve = ({
@@ -290,10 +292,7 @@ test("generated same-author insertion bursts preserve exact authored seams", () 
         const revisions: number[] = [];
         const journal: AppliedDocumentOp[] = [];
         for (const [index, step] of steps.entries()) {
-          const target =
-            index === 1
-              ? (steps.at(0) ?? panic("A burst has a first step."))
-              : step;
+          const target = index === 1 ? itemAt(steps, 0) : step;
           const blockId = target.paragraph === 1 ? "00000001" : "00000002";
           const width = lengthOf(direct, blockId);
           // Include adjacent atoms inside a run, then arbitrary authored boundaries.
@@ -310,8 +309,7 @@ test("generated same-author insertion bursts preserve exact authored seams", () 
           const offset =
             index < 2
               ? Math.min(initialGap + index, width)
-              : (gaps.at(step.at % gaps.length) ??
-                panic("A generated gap must exist."));
+              : itemAt(gaps, step.at % gaps.length);
           const at = position({ offset, blockId });
           const intent: EditorIntent = step.atom
             ? { type: "insertAtom", from: at, to: at, atom: { type: "tab" } }
@@ -1012,12 +1010,11 @@ test("generated nested replacements preserve reviewed source seams in every reso
         const upper = lower + 1 + (end % (gaps.length - lower - 1));
         const from = position({
           blockId,
-          offset:
-            gaps.at(lower) ?? panic("The source start is a generated gap."),
+          offset: itemAt(gaps, lower),
         });
         const to = position({
           blockId,
-          offset: gaps.at(upper) ?? panic("The source end is a generated gap."),
+          offset: itemAt(gaps, upper),
         });
         const intent = {
           type: "replaceText",
@@ -1271,7 +1268,8 @@ test("generated replacements preserve input affinity around zero-width leaves", 
           if (text !== "")
             content.push({ type: "run", content: [{ type: "text", text }] });
         };
-        addText("a".repeat(markerAt));
+        const originalText = "a".repeat(width);
+        addText(originalText.slice(0, markerAt));
         if (kind === "pageBreak")
           content.push({
             type: "run",
@@ -1282,7 +1280,7 @@ test("generated replacements preserve input affinity around zero-width leaves", 
             { type: "bookmarkStart", id: 7, name: "range" },
             { type: "bookmarkEnd", id: 7 },
           );
-        addText("a".repeat(width - markerAt));
+        addText(originalText.slice(markerAt));
         const blockId = paragraphNumber === 1 ? "00000001" : "00000002";
         const paragraphs = [
           { type: "paragraph", paraId: "00000001", content: [] },
@@ -1356,9 +1354,9 @@ test("generated replacements preserve input affinity around zero-width leaves", 
           }
         }
         const expected = [
-          ..."a".repeat(from),
+          ...originalText.slice(0, from),
           ..."edited",
-          ..."a".repeat(width - to),
+          ...originalText.slice(to),
         ];
         if (kind === "bookmark" || markerAt <= from || markerAt >= to) {
           // The new text takes the place of the selected text, after what the
@@ -1511,6 +1509,7 @@ test("generated replacement retains prior removed revisions and visible inserted
       fc.nat(20),
       fc.constantFrom("deletion", "moveFrom"),
       (width, anchor, head, kind) => {
+        const originalText = "a".repeat(width);
         const original = normalizeForOps({
           package: {
             document: {
@@ -1525,7 +1524,7 @@ test("generated replacement retains prior removed revisions and visible inserted
                       content: [
                         {
                           type: "run",
-                          content: [{ type: "text", text: "a".repeat(width) }],
+                          content: [{ type: "text", text: originalText }],
                         },
                         { type: "bookmarkEnd", id: 7 },
                       ],
@@ -1591,7 +1590,7 @@ test("generated replacement retains prior removed revisions and visible inserted
         // The selected text is already struck and stays; the new text follows
         // it, as it follows any struck text it replaces.
         expect(paragraphLogicalText(paragraph)).toBe(
-          "a".repeat(to) + "edited" + "a".repeat(width - to),
+          originalText.slice(0, to) + "edited" + originalText.slice(to),
         );
       },
     ),
@@ -1754,7 +1753,7 @@ test("generated paragraph cut depths preserve authored wrappers and deferred spl
           original,
         );
         let current = split.document;
-        const blockers: number[][] = [];
+        const blockers: (readonly number[])[] = [];
         for (let index = 0; index < count; index += 1) {
           const inserted = compile({
             document: current,
@@ -1819,10 +1818,8 @@ test("generated paragraph cut depths preserve authored wrappers and deferred spl
         // Accepting any intervening insertion breaks only its deferred source
         // seam; rejecting the others must preserve that accepted authored payload.
         if (blockers.length === 2) {
-          const acceptIds =
-            blockers.at(0) ?? panic("Two blockers contain a first group.");
-          const rejectIds =
-            blockers.at(1) ?? panic("Two blockers contain a second group.");
+          const acceptIds = itemAt(blockers, 0);
+          const rejectIds = itemAt(blockers, 1);
           let left = resolve({
             document: current,
             revisionIds: split.revisions,

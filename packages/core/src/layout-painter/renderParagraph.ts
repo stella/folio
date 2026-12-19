@@ -9,8 +9,7 @@ import { panic } from "better-result";
 
 import { ommlToMathml } from "../docx/mathToMathml";
 import { parseXmlDocument } from "../docx/xmlParser";
-import { evaluateFieldInstruction } from "../fields/evaluateField";
-import type { FieldContext } from "../fields/fieldContext";
+import { lineFieldText, paintedFieldText } from "../fields/paintedFieldText";
 import { measuredLineBaseline } from "../layout-engine/measure";
 import {
   automaticRunGap,
@@ -44,6 +43,7 @@ import {
   measureFieldWidth,
   runToFontStyle,
 } from "../layout-engine/measure/paragraphMeasureShared";
+import { defaultTabStopPastLineEnd } from "../layout-engine/measure/paragraphTabs";
 import {
   SMALL_CAPS_SCALE,
   smallCapsSegments,
@@ -80,6 +80,7 @@ import type {
   TextRun,
 } from "../layout-engine/types";
 import { writeCommentAnchorIds } from "../render-dom/commentAnchorAttributes";
+import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import { AUTHOR_COLORS, getAuthorColorIdx } from "../utils/authorColors";
 import { resolveFontFamily } from "../utils/fontResolver";
 import { DOCX_BOLD_FONT_WEIGHT } from "../utils/fontWeights";
@@ -88,6 +89,15 @@ import { getHorizontalScaleFactor } from "../utils/horizontalScale";
 import { itemBefore } from "../utils/listItems";
 import { writePaintedRange } from "../utils/paintedPositions";
 import { getParagraphFrame } from "../utils/paragraphFrame";
+import {
+  bordersFormGroup,
+  fragmentBorderEdges,
+  type ParagraphGroupNeighbor,
+  paragraphsFormBorderGroup,
+  resolveParagraphBorderVerticalOffsets,
+  resolveParagraphBoxEdges,
+  resolveParagraphShadingGapTopPx,
+} from "../utils/paragraphGrouping";
 import {
   hangingPunctuationOverflow,
   inlinePictureClipInsets,
@@ -101,7 +111,7 @@ import {
   parseRotationDegrees,
   rotatedBoundingBox,
 } from "../utils/rotationBoundingBox";
-import { sanitizeImageSrc } from "../utils/sanitizeImageSrc";
+import { applySanitizedImageSrc } from "../utils/sanitizeImageSrc";
 import {
   eastAsiaHintApplies,
   hasComplexScript,
@@ -126,14 +136,6 @@ import {
   setAuthoredBackgroundColor,
   setAuthoredTextColor,
 } from "./documentColors";
-import {
-  bordersFormGroup,
-  type ParagraphGroupNeighbor,
-  paragraphsFormBorderGroup,
-  resolveParagraphBorderVerticalOffsets,
-  resolveParagraphBoxEdges,
-  resolveParagraphShadingGapTopPx,
-} from "./paragraphGrouping";
 import { paintedImageSource } from "./previewSvg";
 import {
   applyImageBorder,
@@ -156,19 +158,16 @@ export const PARAGRAPH_CLASS_NAMES = {
   run: "layout-run",
   text: "layout-run-text",
   tab: "layout-run-tab",
-  image: "layout-run-image",
+  image: LAYOUT_IMAGE_CLASSES.runImage,
   lineBreak: "layout-run-linebreak",
 };
 
 const applyImageRunSource = (img: HTMLImageElement, src: string): void => {
-  const safeSrc = sanitizeImageSrc(src);
-  if (safeSrc === undefined) {
+  if (!applySanitizedImageSrc(img, src)) {
     // Keep an authored image's layout box without showing the browser's broken
-    // image icon when its package format cannot be painted.
+    // image icon when its source is one the painter refuses to load.
     img.style.visibility = "hidden";
-    return;
   }
-  img.src = safeSrc;
 };
 
 const LEFT_TO_RIGHT_DIRECTION = "ltr";
@@ -1312,7 +1311,7 @@ function renderInlineImageRun({
  */
 function renderBlockImage(run: ImageRun, doc: Document): HTMLElement {
   const container = doc.createElement("div");
-  container.className = "layout-block-image";
+  container.className = LAYOUT_IMAGE_CLASSES.blockImage;
   container.style.display = "block";
   container.style.textAlign = "center";
   container.style.marginTop = `${run.distTop ?? 6}px`;
@@ -1492,7 +1491,7 @@ function isStyleableHTMLElement(
 }
 
 function getImageRevisionStyleTarget(el: HTMLElement): HTMLElement {
-  if (!el.className.split(/\s+/u).includes("layout-block-image")) {
+  if (!el.className.split(/\s+/u).includes(LAYOUT_IMAGE_CLASSES.blockImage)) {
     return el;
   }
 
@@ -1547,58 +1546,18 @@ function renderLineBreakRun(run: LineBreakRun, doc: Document): HTMLElement {
 }
 
 /**
- * Render a field run (PAGE, NUMPAGES, etc.)
- * Substitutes the field with actual values from context.
- */
-const EMPTY_BOOKMARK_PAGES: ReadonlyMap<string, number> = new Map();
-const EMPTY_BOOKMARK_TEXT: ReadonlyMap<string, string> = new Map();
-const EMPTY_SEQ_VALUES: ReadonlyMap<number, number> = new Map();
-
-/**
- * Resolve a field run to its display text against the painted page. Used by the
- * painter and by the tab-anchor width/text helpers so the width reserved for a
- * field after a tab and the text actually painted always agree. The instruction
- * drives evaluation; `fieldType` is the fallback when a node carries none.
- * Returns the cached fallback when no render context is available.
+ * A field run's text: the text its line was measured at. Used by the painter
+ * and by the tab-anchor width/text helpers, so the width reserved for a field
+ * after a tab and the text painted always agree. Without a render context the
+ * field paints its cached result.
  */
 function resolveFieldText(
   run: FieldRun,
   context: RenderContext | undefined,
 ): string {
-  const fallback = run.fallback ?? "";
-  if (run.fieldType === "OTHER" && run.pmStart === undefined) {
-    return fallback;
-  }
-  if (!context) {
-    return fallback;
-  }
-  const fieldContext: FieldContext = {
-    pageNumber: context.pageNumber,
-    ...(context.pageNumberFormat === undefined
-      ? {}
-      : { pageNumberFormat: context.pageNumberFormat }),
-    totalPages: context.totalPages,
-    bookmarkPages: context.bookmarkPages ?? EMPTY_BOOKMARK_PAGES,
-    bookmarkText: context.bookmarkText ?? EMPTY_BOOKMARK_TEXT,
-    seqValues: context.seqValues ?? EMPTY_SEQ_VALUES,
-    ...(context.section === "body" || context.runningStyle === undefined
-      ? {}
-      : { runningStyle: context.runningStyle }),
-    now: new Date(),
-    ...(context.sectionPages === undefined
-      ? {}
-      : { sectionPages: context.sectionPages }),
-  };
-  return evaluateFieldInstruction(
-    run.instruction || run.fieldType,
-    fieldContext,
-    {
-      fallback,
-      ...(run.pmStart === undefined ? {} : { instanceId: run.pmStart }),
-      ...(run.fldLock ? { locked: true } : {}),
-      ...(run.formula === undefined ? {} : { formula: run.formula }),
-    },
-  );
+  return context === undefined
+    ? (run.fallback ?? "")
+    : paintedFieldText(run, context.lineFields, context);
 }
 
 type RenderFieldRunOptions = {
@@ -2242,7 +2201,11 @@ export const startsAfterSoftWrap = (
   }
 
   const previousRun = itemBefore(block.runs, line.fromRun);
-  return previousRun !== undefined && !isLineBreakRun(previousRun);
+  return (
+    previousRun !== undefined &&
+    !isLineBreakRun(previousRun) &&
+    !isTabRun(previousRun)
+  );
 };
 
 /**
@@ -2785,15 +2748,25 @@ export function renderLine(
   line: MeasuredLine,
   alignment: "left" | "center" | "right" | "justify" | undefined,
   doc: Document,
-  options?: RenderLineOptions,
+  lineOptions?: RenderLineOptions,
 ): HTMLElement {
+  const options: RenderLineOptions | undefined =
+    lineOptions?.context === undefined
+      ? lineOptions
+      : {
+          ...lineOptions,
+          context: {
+            ...lineOptions.context,
+            lineFields: lineFieldText(block, line),
+          },
+        };
   const lineEl = doc.createElement("div");
   lineEl.className = PARAGRAPH_CLASS_NAMES.line;
   lineEl.style.boxSizing = "content-box";
 
   // Apply line height
   lineEl.style.height = `${line.lineHeight}px`;
-  lineEl.style.lineHeight = `${line.lineHeight}px`;
+  lineEl.style.lineHeight = `${line.textHeight ?? line.lineHeight}px`;
 
   // The width the measurer decided this line would be, stamped next to what the
   // painter actually drew. Folio measures with canvas and paints with the
@@ -2942,7 +2915,13 @@ export function renderLine(
   }
   if (onlyRun && isImageRun(onlyRun)) {
     lineEl.style.display = "flex";
-    lineEl.style.alignItems = "center";
+    // When the image defines the ascent, the descent belongs below it.
+    const footprint =
+      inlineImageBoundingBox(onlyRun).height +
+      (onlyRun.distTop ?? 0) +
+      (onlyRun.distBottom ?? 0);
+    lineEl.style.alignItems =
+      line.descent > 0 && line.ascent === footprint ? "flex-start" : "center";
     // Flex defaults to flex-start regardless of the parent's text-align, so
     // an image-only line in a centred / right-aligned paragraph would
     // left-align after the flex switch. An ANCHORED image is positioned by its
@@ -3458,6 +3437,20 @@ export function renderLine(
       if (
         !preservesAuthoredStop &&
         !landsOnLeftIndent &&
+        i > 0 &&
+        i === runsForLine.length - 1 &&
+        options?.isLastLine !== true &&
+        lineRightEdgeX !== undefined &&
+        defaultTabStopPastLineEnd(
+          tabResult,
+          currentX + tabWidth,
+          lineRightEdgeX,
+        )
+      ) {
+        tabWidth = 0;
+      } else if (
+        !preservesAuthoredStop &&
+        !landsOnLeftIndent &&
         lineRightEdgeX !== undefined &&
         canClampTabToRightEdge(
           tabResult.alignment,
@@ -3795,8 +3788,8 @@ export function renderParagraphFragment(
   // was removed to avoid conflicts with the explicit per-line pixel heights.
 
   // Apply borders
-  const borders = block.attrs?.borders;
-  if (borders) {
+  const allBorders = block.attrs?.borders;
+  if (allBorders) {
     // Ensure box-sizing is set for proper border calculations
     fragmentEl.style.boxSizing = "border-box";
 
@@ -3811,14 +3804,15 @@ export function renderParagraphFragment(
     // edges in whole twips form a single group.
     const groupedWithPrev = options.prevParagraph
       ? paragraphsFormBorderGroup(options.prevParagraph.block, block)
-      : bordersFormGroup(options.prevBorders, borders);
+      : bordersFormGroup(options.prevBorders, allBorders);
     const groupedWithNext = options.nextParagraph
       ? paragraphsFormBorderGroup(block, options.nextParagraph.block)
-      : bordersFormGroup(borders, options.nextBorders);
+      : bordersFormGroup(allBorders, options.nextBorders);
 
     // Paragraph borders paint on an absolutely positioned overlay so they
     // follow the text extents and indents rather than stretching across the
     // full paragraph fragment width.
+    const borders = fragmentBorderEdges(fragment, allBorders);
     const renderedTopBorder = groupedWithPrev ? borders.between : borders.top;
     const renderedBottomBorder = !groupedWithNext ? borders.bottom : undefined;
 

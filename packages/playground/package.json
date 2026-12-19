@@ -10,15 +10,14 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "bun test src",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.json"
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.json"
   },
   "dependencies": {
     "@stll/folio-core": "workspace:*",
     "@stll/folio-react": "workspace:*",
-    "@stll/utf8-boundaries": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "use-intl": "^4.15.1"
+    "use-intl": "^4.16.2"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
@@ -26,6 +25,6 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "tailwindcss": "4.3.5",
-    "vite": "8.4.1"
+    "vite": "8.4.3"
   }
 }

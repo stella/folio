@@ -45,8 +45,8 @@ service_run() (
   done
   exec runuser -u stll-cloud -- "$@"
 )
-BUN_VERSION='1.4.4'
-NODE_VERSION='26.12.1'
+BUN_VERSION='1.5.0'
+NODE_VERSION='26.15.1'
 NODE_DIR="/opt/stll-cloud/node/$NODE_VERSION"
 BUN_DIR="/opt/stll-cloud/bun/$BUN_VERSION"
 export PATH="$NODE_DIR/bin:$BUN_DIR:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -56,8 +56,8 @@ BUN_CACHE="/var/cache/stll-cloud/bun/$OUTPUT_UID"
 [[ "$(awk 'NF { if (++count > 1 || NF != 1) exit 1; value=$1 } END { if (count != 1) exit 1; print value }' "$REPO_ROOT/.node-version")" == "$NODE_VERSION" ]] || fail 'Node selector changed; regenerate cloud-setup.sh'
 cd -- "$REPO_ROOT"
 case "$(uname -m)" in
-  x86_64) ARCH=amd64; NODE_ARCH=x64; BUN_ARCH=x64; NODE_SHA256='6170b2d474e1c626f43cff3adc118df9fe3b573258a4fc3d850c8dbc6b079bbd'; BUN_SHA256='bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c' ;;
-  aarch64|arm64) ARCH=arm64; NODE_ARCH=arm64; BUN_ARCH=aarch64; NODE_SHA256='42aa04922591ee5d4dbc7740d452621acf28508239daa512f5ee8c47ee224fdb'; BUN_SHA256='baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e' ;;
+  x86_64) ARCH=amd64; NODE_ARCH=x64; BUN_ARCH=x64; NODE_SHA256='382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae'; BUN_SHA256='a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e' ;;
+  aarch64|arm64) ARCH=arm64; NODE_ARCH=arm64; BUN_ARCH=aarch64; NODE_SHA256='47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420'; BUN_SHA256='24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159' ;;
   *) fail 'Only amd64 and arm64 are supported' ;;
 esac
 
@@ -251,12 +251,14 @@ dependency_install() {
   install -d -m 700 -o "$OUTPUT_UID" -g "$OUTPUT_GID" "$BUN_CACHE"
   # Report hostnames only: lockfile/config URLs may contain credentials.
   # These are known install hosts; lifecycle scripts can contact other hosts.
-  download_hosts="$(HOME="$OUTPUT_HOME" "$NODE_DIR/bin/node" -e '
+  # Inspect configuration as data before install, outside project and user preloads.
+  download_hosts="$(cd / && runuser -u "$OUTPUT_USER" -- env HOME=/ XDG_CONFIG_HOME=/ REPO="$REPO_ROOT" USER_HOME="$OUTPUT_HOME" CONFIG_HOME="${XDG_CONFIG_HOME:-$OUTPUT_HOME}" "$BUN_DIR/bun" --no-env-file -e '
 const fs = require("node:fs");
 const path = require("node:path");
+process.chdir(process.env.REPO);
 const hosts = new Set(["registry.npmjs.org"]);
 const inputs = [process.env.BUN_CONFIG_REGISTRY ?? "", process.env.NPM_CONFIG_REGISTRY ?? "", process.env.npm_config_registry ?? ""];
-for (const file of ["bun.lock", ".npmrc", "bunfig.toml", path.join(process.env.HOME, ".npmrc"), path.join(process.env.HOME, ".bunfig.toml"), path.join(process.env.XDG_CONFIG_HOME ?? process.env.HOME, ".bunfig.toml")]) {
+for (const file of ["bun.lock", ".npmrc", "bunfig.toml", path.join(process.env.USER_HOME, ".npmrc"), path.join(process.env.USER_HOME, ".bunfig.toml"), path.join(process.env.CONFIG_HOME, ".bunfig.toml")]) {
   if (fs.existsSync(file)) inputs.push(fs.readFileSync(file, "utf8"));
 }
 for (const input of inputs) {
@@ -504,7 +506,7 @@ while :; do
   esac
   [ "$_stll_cloud_more" = yes ] || break
 done
-export PATH='/opt/stll-cloud/node/26.12.1/bin:/opt/stll-cloud/bun/1.4.4:/usr/local/bin'"${_stll_cloud_separator:+:}$_stll_cloud_result"
+export PATH='/opt/stll-cloud/node/26.15.1/bin:/opt/stll-cloud/bun/1.5.0:/usr/local/bin'"${_stll_cloud_separator:+:}$_stll_cloud_result"
 unset _stll_cloud_remaining _stll_cloud_result _stll_cloud_separator _stll_cloud_part _stll_cloud_more
 export RUSTUP_HOME=/opt/stll-cloud/rustup
 export CARGO_HOME=/opt/stll-cloud/cargo
@@ -545,7 +547,7 @@ done
 )
 verify_shell_environment() {
   [[ -f '/etc/profile.d/stll-cloud.sh' && ! -L '/etc/profile.d/stll-cloud.sh' && "$(stat -c '%h:%u' '/etc/profile.d/stll-cloud.sh')" == 1:0 ]] || fail 'Managed shell environment is unavailable; run install'
-  [[ "$(sha256sum -- '/etc/profile.d/stll-cloud.sh' | cut -d ' ' -f1)" == 'e16a56d66ad377ef5e1c6a55ed0fa3043a899ad76194207f1d86b6bce1cd2096' ]] || fail 'Managed shell environment differs; run install'
+  [[ "$(sha256sum -- '/etc/profile.d/stll-cloud.sh' | cut -d ' ' -f1)" == 'fc570ca177096ec90df0fb6711fd8f695bc4e3b6815b20d0bab9a1b4ac9d7194' ]] || fail 'Managed shell environment differs; run install'
 }
 
 

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import type { Paragraph } from "../model/content";
+import { paragraphNumberingReference } from "../model/paragraphNumbering";
 import { ZipArchive } from "../zip/archive";
 import {
   compileLegalSourceToDocument,
@@ -330,8 +332,8 @@ describe("Stella Legal Source", () => {
 
     expect(clause?.formatting?.numPr).toBeUndefined();
     expect(listItems.map((paragraph) => paragraph.formatting?.numPr)).toEqual([
-      { kind: "reference", numId: 3, ilvl: 0 },
-      { kind: "reference", numId: 3, ilvl: 0 },
+      paragraphNumberingReference({ numId: 3, ilvl: 0 }),
+      paragraphNumberingReference({ numId: 3, ilvl: 0 }),
     ]);
     expect(result.document.package.numbering?.abstractNums).toEqual([
       expect.objectContaining({
@@ -384,18 +386,10 @@ const bodyParagraphs = (
       )
     : [];
 
-const runsOf = (paragraph: { content: { type: string }[] }) =>
+const runsOf = (paragraph: Paragraph) =>
   paragraph.content.flatMap((node) => {
-    if (node.type === "run" && "formatting" in node && "content" in node) {
-      return [node];
-    }
-    if (
-      node.type === "hyperlink" &&
-      "children" in node &&
-      Array.isArray(node.children)
-    ) {
-      return node.children;
-    }
+    if (node.type === "run" && "formatting" in node) return [node];
+    if (node.type === "hyperlink") return node.children;
     return [];
   });
 

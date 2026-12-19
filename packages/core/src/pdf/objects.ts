@@ -12,21 +12,13 @@ import { panic } from "better-result";
  */
 import { deflateSync } from "node:zlib";
 
+import { pdfQuantized } from "../display-list/primitives";
 import {
   bytesToHex,
   encodeBinaryString,
   encodeUtf8,
   encodeUtf16BE,
 } from "../utils/textEncoding";
-
-/**
- * PDF reals carry roughly five significant digits; four decimals on a
- * coordinate in points is a third of a micron, far below anything a
- * rasterizer resolves. Fixing the precision here is what makes two runs that
- * computed the same coordinate by different arithmetic routes emit the same
- * bytes.
- */
-const NUMBER_DECIMALS = 4;
 
 /**
  * No page coordinate, font metric or matrix entry folio produces comes near
@@ -36,6 +28,15 @@ const NUMBER_DECIMALS = 4;
  */
 const MAX_ABS_NUMBER = 1e10;
 
+/** Below this, four decimals keep fewer than two of a coefficient's digits. */
+const SMALL_COEFFICIENT = 0.01;
+const COEFFICIENT_DIGITS = 3;
+/**
+ * Below this a coefficient moves no coordinate a page reaches by a hundredth
+ * of a pixel; it is the rounding left by a quarter turn's cosine.
+ */
+const MIN_COEFFICIENT = 1e-9;
+
 /** The one number formatter. Every number in the file is emitted through it. */
 export const formatNumber = (value: number): string => {
   if (!Number.isFinite(value)) {
@@ -44,13 +45,27 @@ export const formatNumber = (value: number): string => {
   if (Math.abs(value) > MAX_ABS_NUMBER) {
     panic(`PDF number out of range: ${String(value)}`);
   }
+  // Below 1e21 a number prints without an exponent, and a quantized one
+  // with at most its four decimals.
+  return String(pdfQuantized(value));
+};
+
+/**
+ * A matrix coefficient multiplies every coordinate after it, so a small one
+ * keeps its leading digits where `formatNumber` would round it to zero.
+ */
+export const formatCoefficient = (value: number): string => {
+  const magnitude = Math.abs(value);
+  // NaN fails both tests and goes on to `formatNumber`, which refuses it.
+  if (!(magnitude >= MIN_COEFFICIENT && magnitude < SMALL_COEFFICIENT)) {
+    return formatNumber(value);
+  }
+  const decimals = Math.ceil(-Math.log10(magnitude)) + COEFFICIENT_DIGITS;
   const trimmed = value
-    .toFixed(NUMBER_DECIMALS)
+    .toFixed(decimals)
     .replace(/0+$/u, "")
     .replace(/\.$/u, "");
-  // A signed zero, or any value that rounds to zero from below, collapses to
-  // "0": "-0" and "0" are the same point but different bytes.
-  return trimmed === "" || trimmed === "-" || trimmed === "-0" ? "0" : trimmed;
+  return trimmed === "-0" ? "0" : trimmed;
 };
 
 export type PdfRef = { readonly kind: "ref"; readonly id: number };

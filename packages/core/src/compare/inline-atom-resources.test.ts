@@ -130,8 +130,8 @@ describe("prepareTargetInlineAtom image resources", () => {
       target.package.media?.get("word/media/target.png")?.dataUrl,
     ).toStartWith("data:");
     const targetImage = firstImageNode(toProseDoc(target));
-    expect(targetImage.attrs.src).toStartWith("data:");
-    expect(targetImage.attrs._docxRawXml).toContain('r:embed="rIdTarget"');
+    expect(targetImage.attrs["src"]).toStartWith("data:");
+    expect(targetImage.attrs["_docxRawXml"]).toContain('r:embed="rIdTarget"');
     const prepared = prepareTargetInlineAtom(targetImage);
     if (!prepared) {
       throw new Error("Expected supported target image atom");
@@ -163,7 +163,7 @@ describe("prepareTargetInlineAtom image resources", () => {
     expect(xml).toContain('cstate="print"');
     expect(xml).not.toContain('r:embed="rIdTarget"');
     const docPrIds = [...xml.matchAll(/<wp:docPr id="(?<id>\d+)"/gu)].map(
-      (match) => match.groups?.id,
+      (match) => match.groups?.["id"],
     );
     expect(docPrIds).toContain("9");
     expect(docPrIds).toContain("100000");
@@ -176,12 +176,12 @@ describe("prepareTargetInlineAtom image resources", () => {
       ),
     ];
     const imported = imageRelationships.find(
-      (relationship) => relationship.groups?.id !== "rId1",
+      (relationship) => relationship.groups?.["id"] !== "rId1",
     );
-    expect(imported?.groups?.id).toBeDefined();
-    expect(imported?.groups?.file).toBeDefined();
+    expect(imported?.groups?.["id"]).toBeDefined();
+    expect(imported?.groups?.["file"]).toBeDefined();
     const importedBytes = await zip
-      .entry(`word/media/${imported?.groups?.file}`)!
+      .entry(`word/media/${imported?.groups?.["file"]}`)!
       .bytes();
     expect(importedBytes).toEqual(TARGET_IMAGE_BYTES);
     expect(await zip.entry("word/media/image1.png")!.bytes()).toEqual(

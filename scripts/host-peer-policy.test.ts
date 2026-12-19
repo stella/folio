@@ -75,6 +75,42 @@ test("singleton peers cannot be optional even without a source import", () => {
     "must be a required peer",
   );
 });
+test("only the room subpath can reference optional collaboration peers as types", () => {
+  const { directory } = fixture();
+  const controller = path.join(directory, "src", "controller");
+  mkdirSync(controller);
+  const room = path.join(controller, "canonicalYjsRoom.ts");
+  const peers = {
+    name: "@stll/folio-core",
+    peerDependencies: { yjs: "^13.6.33", "y-protocols": "^1.0.6" },
+    peerDependenciesMeta: {
+      yjs: { optional: true },
+      "y-protocols": { optional: true },
+    },
+  };
+  writeManifest(directory, peers);
+  const types =
+    'import type * as Y from "yjs"; import type { Awareness } from "y-protocols/awareness";';
+  writeFileSync(room, types);
+  assertHostPeerManifest(directory);
+  for (const runtime of [
+    'import * as Yjs from "yjs";',
+    'export { Awareness } from "y-protocols/awareness";',
+    'import("yjs");',
+    'require("y-protocols/awareness");',
+  ]) {
+    writeFileSync(room, runtime);
+    expect(() => assertHostPeerManifest(directory)).toThrow(
+      "must be a required peer",
+    );
+  }
+  writeFileSync(room, types);
+  writeFileSync(path.join(controller, "other.ts"), types);
+  expect(() => assertHostPeerManifest(directory)).toThrow(
+    "must be a required peer",
+  );
+});
+
 test("new source imports require peers, including type imports and Vue scripts", () => {
   const { directory } = fixture();
   writeFileSync(

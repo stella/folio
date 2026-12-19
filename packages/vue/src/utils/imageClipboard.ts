@@ -14,6 +14,8 @@
  */
 import type { EditorView } from "prosemirror-view";
 
+import { replaceImageFromFile } from "@stll/folio-core/prosemirror/commands/image";
+import { editableImageAt } from "@stll/folio-core/prosemirror/imageCommit";
 import { encodeUtf8, readBlobText } from "@stll/folio-core/utils/textEncoding";
 
 export function copyImageToClipboard(view: EditorView, pmPos: number): void {
@@ -149,41 +151,24 @@ export async function pasteFromClipboard(view: EditorView): Promise<void> {
   }
 }
 
-export function triggerReplaceImage(view: EditorView, pmPos: number): void {
-  const node = view.state.doc.nodeAt(pmPos);
-  if (!node || node.type.name !== "image") return;
+export function triggerReplaceImage(
+  view: EditorView,
+  pmPos: number,
+  onError: (error: Error) => void,
+): void {
+  // The core replacement refuses this image too; asking first offers no file
+  // picker for an edit that cannot apply.
+  if (!editableImageAt(view, pmPos)) return;
 
   const input = document.createElement("input");
   input.type = "file";
   input.accept = "image/*";
-  input.onchange = async () => {
+  input.onchange = () => {
     const file = input.files?.[0];
     if (!file) return;
-    const dataUrl = await blobToDataUrl(file);
-    const dims = await loadImageDimensions(dataUrl);
-
-    // Keep existing dimensions unless the aspect ratio is wildly different;
-    // scale the new image to fit within the old bounding box.
-    const oldWRaw = node.attrs["width"];
-    const oldHRaw = node.attrs["height"];
-    const oldW = typeof oldWRaw === "number" ? oldWRaw : dims.width;
-    const oldH = typeof oldHRaw === "number" ? oldHRaw : dims.height;
-    const scale = Math.min(oldW / dims.width, oldH / dims.height);
-    const newW = Math.round(dims.width * scale);
-    const newH = Math.round(dims.height * scale);
-
-    try {
-      const tr = view.state.tr.setNodeMarkup(pmPos, undefined, {
-        ...node.attrs,
-        src: dataUrl,
-        width: newW,
-        height: newH,
-        rId: `rId_img_${Date.now()}`,
-      });
-      view.dispatch(tr);
-    } catch {
-      // Position may have changed between picker open and file selection.
-    }
+    void replaceImageFromFile(view, pmPos, file).then((replaced) =>
+      replaced.tapError(onError),
+    );
   };
   input.click();
 }

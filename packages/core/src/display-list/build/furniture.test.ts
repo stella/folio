@@ -10,18 +10,25 @@
 import { describe, expect, test } from "bun:test";
 
 import type { EmbeddedFont } from "../../fonts/embeddedFonts";
+import {
+  footnoteHeadHeights,
+  settleFootnoteContinuation,
+} from "../../layout-engine/footnoteContinuation";
 import { layoutDocument } from "../../layout-engine/index";
 import {
   fixedCharWidth,
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import type {
+  FieldTextValues,
   FlowBlock,
   FootnoteContent,
   HeaderFooterContent,
   ImageBlock,
+  ImageRun,
   Layout,
   LayoutOptions,
   PageMargins,
@@ -30,6 +37,7 @@ import type {
   TextBoxBlock,
 } from "../../layout-engine/types";
 import type { BlockLookup } from "../../layout-painter/index";
+import { HIT_REGION_KINDS } from "../primitives";
 import type {
   DisplayGlyphRun,
   DisplayHitRegion,
@@ -72,8 +80,9 @@ type Built = { layout: Layout; blockLookup: BlockLookup };
 const buildLayout = (
   blocks: FlowBlock[],
   options: Partial<LayoutOptions> = {},
+  fieldValues: FieldTextValues = NO_FIELD_VALUES,
 ): Built => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, fieldValues);
   const blockLookup: BlockLookup = new Map();
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];
@@ -94,7 +103,7 @@ const buildLayout = (
 
 const storyContent = (id: string, text: string): HeaderFooterContent => {
   const blocks = [para(id, text)];
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   const measure = measures.at(0);
   return {
     blocks,
@@ -104,7 +113,7 @@ const storyContent = (id: string, text: string): HeaderFooterContent => {
 };
 
 const storyBlocks = (blocks: FlowBlock[]): HeaderFooterContent => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   let height = 0;
   for (const measure of measures) {
     switch (measure.kind) {
@@ -133,7 +142,7 @@ const storyBlocks = (blocks: FlowBlock[]): HeaderFooterContent => {
 
 const footnoteContent = (id: number, text: string): FootnoteContent => {
   const blocks = [para(`fn-${String(id)}`, text)];
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   const measure = measures.at(0);
   return {
     id,
@@ -395,6 +404,46 @@ describe("footnote bodies", () => {
     }, fakeMeasure);
   });
 
+  test("shading runs through the space between two shaded paragraphs", () => {
+    withFakeTextMeasure(() => {
+      const SPACE = 12;
+      const shading = "ABCDEF";
+      const shadingFill = { r: 0xab, g: 0xcd, b: 0xef, a: 1 };
+      const blocks = ["First", "Second"].map((text) =>
+        para(text, text, { shading, spacing: { before: SPACE } }),
+      );
+      const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+      const height = measures.reduce(
+        (total, measure) =>
+          total + (measure.kind === "paragraph" ? measure.totalHeight : 0),
+        0,
+      );
+      const list = buildDisplayList({
+        ...footnoteBearingLayout(),
+        footnoteContentById: new Map([
+          [
+            FOOTNOTE_ID,
+            { id: FOOTNOTE_ID, displayNumber: 1, blocks, measures, height },
+          ],
+        ]),
+      });
+      const primitives = flatten(list.pages.at(0)?.primitives ?? []);
+      const shaded = primitives.flatMap((primitive) =>
+        primitive.kind === "rect" &&
+        JSON.stringify(primitive.fill) === JSON.stringify(shadingFill)
+          ? [primitive.rect]
+          : [],
+      );
+      const top = Math.min(...shaded.map(({ yPx }) => yPx));
+      const bottom = Math.max(
+        ...shaded.map(({ yPx, heightPx }) => yPx + heightPx),
+      );
+      const covered = shaded.reduce((sum, { heightPx }) => sum + heightPx, 0);
+      expect(bottom - top).toBeCloseTo(height - SPACE, 3);
+      expect(covered).toBeCloseTo(bottom - top, 3);
+    }, fakeMeasure);
+  });
+
   test("a page whose bodies were withheld reports them and paints only the rule", () => {
     withFakeTextMeasure(() => {
       const list = buildDisplayList(footnoteBearingLayout());
@@ -403,6 +452,47 @@ describe("footnote bodies", () => {
       );
       expect(list.unsupported.at(-1)?.detail).toContain(String(FOOTNOTE_ID));
       expect(glyphRuns(list).map((run) => run.text)).toEqual(["Body", "1"]);
+    }, fakeMeasure);
+  });
+
+  test("a note block whose measure is of another kind is reported unpainted by its story and block", () => {
+    withFakeTextMeasure(() => {
+      const picture: ImageBlock = {
+        kind: "image",
+        id: "fn-picture",
+        src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        width: 20,
+        height: 10,
+      };
+      const note = footnoteContent(FOOTNOTE_ID, "Note text");
+      const list = buildDisplayList({
+        ...footnoteBearingLayout(),
+        documentFeatures: { pageBorders: false, watermark: false },
+        footnoteContentById: new Map([
+          [
+            FOOTNOTE_ID,
+            {
+              ...note,
+              measures: measureBlocks(
+                [picture],
+                CONTENT_WIDTH,
+                NO_FIELD_VALUES,
+              ),
+            },
+          ],
+        ]),
+      });
+      expect(
+        list.unsupported.map(({ construct, item }) => [construct, item]),
+      ).toEqual([
+        [
+          UNSUPPORTED_CONSTRUCT.measureMismatch,
+          {
+            story: { kind: "footnote", id: FOOTNOTE_ID },
+            blockId: `fn-${String(FOOTNOTE_ID)}`,
+          },
+        ],
+      ]);
     }, fakeMeasure);
   });
 
@@ -417,6 +507,336 @@ describe("footnote bodies", () => {
       expect(
         glyphRuns(list).find((run) => run.text === "Note text")?.pmRange,
       ).toBeUndefined();
+    }, fakeMeasure);
+  });
+
+  const footnoteClipGroups = (list: DisplayList, pageIndex: number) =>
+    (list.pages.at(pageIndex)?.primitives ?? []).filter(
+      (primitive) => primitive.kind === "clipGroup",
+    );
+
+  const clipGlyphRuns = (
+    primitives: readonly DisplayPrimitive[],
+  ): DisplayGlyphRun[] =>
+    flatten(primitives).filter(
+      (primitive): primitive is DisplayGlyphRun =>
+        primitive.kind === "glyphRun",
+    );
+
+  test("omits wholly clipped lines across split footnote pages without duplicating glyph runs when splitFootnoteText is visible", () => {
+    withFakeTextMeasure(() => {
+      const shortPage = { w: 400, h: 240 };
+      const shortMargins: PageMargins = {
+        top: 40,
+        right: 40,
+        bottom: 40,
+        left: 40,
+      };
+      const shortContentWidth =
+        shortPage.w - shortMargins.left - shortMargins.right;
+      const spacing = {
+        line: 24,
+        lineUnit: "px" as const,
+        lineRule: "exact" as const,
+      };
+      const restLines = Array.from(
+        { length: 9 },
+        (_, index) => `Note ${String(index + 2).padStart(2, "0")}`,
+      );
+      const tailLines = ["Tail 01", "Tail 02"];
+      const noteBlocks: FlowBlock[] = [
+        {
+          kind: "paragraph",
+          id: "fn-split-body",
+          attrs: { spacing },
+          runs: [
+            { kind: "text", text: "1", superscript: true },
+            { kind: "text", text: " Note 01" },
+            ...restLines.flatMap((text) => [
+              { kind: "lineBreak" as const },
+              { kind: "text" as const, text },
+            ]),
+          ],
+        },
+        {
+          kind: "paragraph",
+          id: "fn-split-tail",
+          attrs: { spacing },
+          runs: [
+            { kind: "text", text: "Tail 01" },
+            { kind: "lineBreak" },
+            { kind: "text", text: "Tail 02" },
+          ],
+        },
+      ];
+      const noteMeasures = measureBlocks(
+        noteBlocks,
+        shortContentWidth,
+        NO_FIELD_VALUES,
+      );
+      const noteHeight = noteMeasures.reduce(
+        (sum, measure) =>
+          sum + (measure.kind === "paragraph" ? measure.totalHeight : 0),
+        0,
+      );
+      const note: FootnoteContent = {
+        id: FOOTNOTE_ID,
+        displayNumber: 1,
+        blocks: noteBlocks,
+        measures: noteMeasures,
+        height: noteHeight,
+      };
+      const contentById = new Map([[FOOTNOTE_ID, note]]);
+      const heightById = new Map([[FOOTNOTE_ID, note.height]]);
+      const headHeightById = footnoteHeadHeights(contentById, heightById);
+      const bodyBlocks: FlowBlock[] = [
+        {
+          kind: "paragraph",
+          id: "body-split-fn-ref",
+          runs: [
+            { kind: "text", text: "Body" },
+            {
+              kind: "text",
+              text: "1",
+              footnoteRefId: FOOTNOTE_ID,
+              superscript: true,
+            },
+          ],
+        },
+      ];
+      const bodyMeasures = measureBlocks(
+        bodyBlocks,
+        shortContentWidth,
+        NO_FIELD_VALUES,
+      );
+      const blockLookup: BlockLookup = new Map();
+      for (const [index, block] of bodyBlocks.entries()) {
+        const measure = bodyMeasures[index];
+        if (measure) {
+          blockLookup.set(String(block.id), { block, measure });
+        }
+      }
+      const runLayout = (
+        carriedHeights: Map<number, number> | undefined,
+        trailingPages: number,
+      ) =>
+        layoutDocument(bodyBlocks, bodyMeasures, {
+          pageSize: shortPage,
+          margins: shortMargins,
+          footnoteHeightById: heightById,
+          footnoteHeadHeightById: headHeightById,
+          footnoteContinuation: { trailingPages },
+          ...(carriedHeights ? { footnoteCarriedHeights: carriedHeights } : {}),
+        });
+      const { layout } = settleFootnoteContinuation({
+        layout: runLayout(undefined, 0),
+        contentById,
+        used: { carriedHeights: undefined, trailingPages: 0 },
+        relayout: runLayout,
+      });
+
+      const expectedText = ["1", " Note 01", ...restLines, ...tailLines].join(
+        "",
+      );
+      const visibleList = buildDisplayList({
+        layout,
+        blockLookup,
+        footnoteContentById: contentById,
+        splitFootnoteText: "visible",
+      });
+      expect(visibleList.pages.length).toBeGreaterThanOrEqual(2);
+
+      const perPageTexts: string[][] = [];
+      for (
+        let pageIndex = 0;
+        pageIndex < visibleList.pages.length;
+        pageIndex += 1
+      ) {
+        const clips = footnoteClipGroups(visibleList, pageIndex);
+        expect(clips).toHaveLength(1);
+        const clip = clips.at(0);
+        if (!clip) {
+          throw new TypeError("Expected a footnote clipGroup on each page");
+        }
+        const runs = clipGlyphRuns(clip.children);
+        expect(runs.length).toBeGreaterThan(0);
+        for (const run of runs) {
+          expect(run.baselineYPx).toBeGreaterThanOrEqual(clip.rect.yPx);
+          expect(run.baselineYPx).toBeLessThanOrEqual(
+            clip.rect.yPx + clip.rect.heightPx,
+          );
+        }
+        perPageTexts.push(runs.map((run) => run.text));
+      }
+      expect(perPageTexts.flat().join("")).toBe(expectedText);
+
+      // Interactive path (default "complete") retains the full footnote in every clipGroup.
+      const completeList = buildDisplayList({
+        layout,
+        blockLookup,
+        footnoteContentById: contentById,
+      });
+      for (
+        let pageIndex = 0;
+        pageIndex < completeList.pages.length;
+        pageIndex += 1
+      ) {
+        const clip = footnoteClipGroups(completeList, pageIndex).at(0);
+        if (!clip) {
+          throw new TypeError("Expected a footnote clipGroup on each page");
+        }
+        expect(
+          clipGlyphRuns(clip.children)
+            .map((run) => run.text)
+            .join(""),
+        ).toBe(expectedText);
+      }
+    }, fakeMeasure);
+  });
+
+  test("keeps partial lines and overhanging inline pictures inside a split footnote clip band", () => {
+    withFakeTextMeasure(() => {
+      const image: ImageRun = {
+        kind: "image",
+        src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        width: 16,
+        height: 16,
+        baselineOffsetPx: 20,
+      };
+      const noteBlocks: FlowBlock[] = [
+        {
+          kind: "paragraph",
+          id: "fn-partial-band",
+          attrs: {
+            spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+          },
+          runs: [
+            { kind: "text", text: "Above" },
+            { kind: "lineBreak" },
+            { kind: "text", text: "Partial" },
+            { kind: "lineBreak" },
+            { kind: "text", text: "Below" },
+            image,
+            { kind: "lineBreak" },
+            { kind: "text", text: "Clipped" },
+          ],
+        },
+      ];
+      const noteMeasures = measureBlocks(
+        noteBlocks,
+        CONTENT_WIDTH,
+        NO_FIELD_VALUES,
+      );
+      const noteMeasure = noteMeasures.at(0);
+      const note: FootnoteContent = {
+        id: FOOTNOTE_ID,
+        displayNumber: 1,
+        blocks: noteBlocks,
+        measures: noteMeasures,
+        height: noteMeasure?.kind === "paragraph" ? noteMeasure.totalHeight : 0,
+      };
+      const built = footnoteBearingLayout();
+      const page = built.layout.pages.at(0);
+      if (!page) {
+        throw new TypeError("Expected a page");
+      }
+      page.footnoteWindows = [{ noteId: FOOTNOTE_ID, from: 25, to: 35 }];
+
+      const list = buildDisplayList({
+        ...built,
+        footnoteContentById: new Map([[FOOTNOTE_ID, note]]),
+        splitFootnoteText: "visible",
+      });
+      const clip = footnoteClipGroups(list, 0).at(0);
+      if (!clip) {
+        throw new TypeError("Expected a footnote clipGroup");
+      }
+      expect(clipGlyphRuns(clip.children).map((run) => run.text)).toEqual([
+        "Partial",
+      ]);
+      const picture = flatten(clip.children).find(
+        (primitive) => primitive.kind === "image",
+      );
+      if (picture?.kind !== "image") {
+        throw new TypeError("Expected clipped inline image");
+      }
+      expect(picture.rect.yPx).toBeLessThan(clip.rect.yPx + clip.rect.heightPx);
+      expect(picture.rect.yPx + picture.rect.heightPx).toBeGreaterThan(
+        clip.rect.yPx,
+      );
+    }, fakeMeasure);
+  });
+
+  test("keeps just the visible line of a split footnote table cell", () => {
+    withFakeTextMeasure(() => {
+      const spacing = {
+        line: 24,
+        lineUnit: "px" as const,
+        lineRule: "exact" as const,
+      };
+      const table: TableBlock = {
+        kind: "table",
+        id: "fn-split-table",
+        columnWidths: [CONTENT_WIDTH],
+        rows: [
+          {
+            id: "row",
+            cells: [
+              {
+                id: "cell",
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                blocks: [
+                  {
+                    kind: "paragraph",
+                    id: "cell-lines",
+                    attrs: { spacing },
+                    runs: [
+                      { kind: "text", text: "First" },
+                      { kind: "lineBreak" },
+                      { kind: "text", text: "Middle" },
+                      { kind: "lineBreak" },
+                      { kind: "text", text: "Last" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      const noteBlocks: FlowBlock[] = [table];
+      const noteMeasures = measureBlocks(
+        noteBlocks,
+        CONTENT_WIDTH,
+        NO_FIELD_VALUES,
+      );
+      const noteMeasure = noteMeasures.at(0);
+      const note: FootnoteContent = {
+        id: FOOTNOTE_ID,
+        displayNumber: 1,
+        blocks: noteBlocks,
+        measures: noteMeasures,
+        height: noteMeasure?.kind === "table" ? noteMeasure.totalHeight : 0,
+      };
+      const built = footnoteBearingLayout();
+      const page = built.layout.pages.at(0);
+      if (!page) {
+        throw new TypeError("Expected a page");
+      }
+      page.footnoteWindows = [{ noteId: FOOTNOTE_ID, from: 24, to: 48 }];
+
+      const list = buildDisplayList({
+        ...built,
+        footnoteContentById: new Map([[FOOTNOTE_ID, note]]),
+        splitFootnoteText: "visible",
+      });
+      const clip = footnoteClipGroups(list, 0).at(0);
+      if (!clip) {
+        throw new TypeError("Expected a footnote clipGroup");
+      }
+      expect(clipGlyphRuns(clip.children).map((run) => run.text)).toEqual([
+        "Middle",
+      ]);
     }, fakeMeasure);
   });
 });
@@ -946,6 +1366,30 @@ describe("header and footer stories", () => {
       }, fakeMeasure);
     });
 
+    test("names its story on the regions of what it paints behind its text, without model positions", () => {
+      withFakeTextMeasure(() => {
+        const anchoring = anchoringStory("anchor", "Anchor", "behind").blocks;
+        const { list } = placedStory(section, [
+          ...anchoring,
+          positionedBox(
+            {
+              horizontal: { relativeTo: "page", posOffset: 0 },
+              vertical: { relativeTo: "page", posOffset: 0 },
+            },
+            "behind",
+          ),
+        ]);
+        const storyOf = (kind: DisplayHitRegion["kind"], blockId: string) =>
+          flattenRegions(list.pages.at(0)?.regions ?? []).find(
+            (region) =>
+              region.kind === kind && region.model?.blockId === blockId,
+          )?.model?.story;
+        const story = { kind: section, rId: null };
+        expect(storyOf(HIT_REGION_KINDS.textBox, "box")).toEqual(story);
+        expect(storyOf(HIT_REGION_KINDS.image, "anchor")).toEqual(story);
+      }, fakeMeasure);
+    });
+
     test.each([
       {
         name: "offsets",
@@ -1333,7 +1777,16 @@ describe("model ranges", () => {
           },
         ],
       };
-      const runs = glyphRuns(buildDisplayList(buildLayout([block])));
+      // A page formula paints its own page's value, whatever it measured at.
+      const runs = glyphRuns(
+        buildDisplayList(
+          buildLayout(
+            [block],
+            {},
+            new Map([[2, { type: "perPage", measureText: "99" }]]),
+          ),
+        ),
+      );
       expect(runs.at(0)?.text).toBe("2");
     }, fakeMeasure);
   });
@@ -1353,7 +1806,15 @@ describe("model ranges", () => {
           },
         ],
       };
-      const runs = glyphRuns(buildDisplayList(buildLayout([block])));
+      const runs = glyphRuns(
+        buildDisplayList(
+          buildLayout(
+            [block],
+            {},
+            new Map([[2, { type: "perPage", measureText: "9" }]]),
+          ),
+        ),
+      );
       expect(runs.at(0)?.text).toBe("1");
       expect(runs.at(0)?.pmRange).toBeUndefined();
       expect(runs.at(0)?.decorationRange).toBeUndefined();

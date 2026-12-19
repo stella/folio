@@ -14,6 +14,7 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { OP_STORIES, type OpStory } from "@stll/docx-core/ops";
 
 import {
@@ -45,7 +46,7 @@ const paragraphs = (items: readonly Item[]): Paragraph[] =>
     type: "paragraph",
     formatting: {
       ...(numbering === "direct"
-        ? { numPr: { kind: "reference", numId: 1, ilvl } }
+        ? { numPr: paragraphNumberingReference({ numId: 1, ilvl }) }
         : { styleId: "ListStyle" }),
       ...(indentLeft === null ? {} : { indentLeft }),
     },
@@ -100,7 +101,7 @@ const listsInEveryStory = (items: readonly Item[]): Document => {
           {
             styleId: "ListStyle",
             type: "paragraph",
-            pPr: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+            pPr: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
           },
         ],
       },

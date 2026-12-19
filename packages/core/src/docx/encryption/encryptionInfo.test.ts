@@ -1,3 +1,5 @@
+import { describe, expect, test } from "bun:test";
+
 import { parseAgileEncryptionInfo } from "./encryptionInfo";
 import { DOCX_ENCRYPTION_ERROR_CODES, DocxEncryptionError } from "./errors";
 

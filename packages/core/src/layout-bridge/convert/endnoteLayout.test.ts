@@ -6,7 +6,7 @@
  * through the same package path an opened document does.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import {
   buildRawPackage,
@@ -24,10 +24,7 @@ import {
   layoutDocxHeadless,
 } from "../../headless-layout";
 import { ptToPx } from "../../layout-engine/measure/measureHelpers";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../../layout-engine/measure/measureProvider";
+import { setMeasureProvider } from "../../layout-engine/measure/measureProvider";
 import {
   NOTE_SEPARATOR_RULE_THICKNESS,
   NOTE_SEPARATOR_WIDTH_FRACTION,
@@ -42,15 +39,8 @@ import type {
 } from "../../types/document";
 import { createEmptyDocument } from "../../utils/createDocument";
 
-let installedProvider = getMeasureProvider();
-
 beforeEach(() => {
-  installedProvider = getMeasureProvider();
   installFixedWidthProvider();
-});
-
-afterEach(() => {
-  setMeasureProvider(installedProvider);
 });
 
 const FIXED_ADVANCE_RATIO = 0.5;

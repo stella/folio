@@ -19,6 +19,7 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
+import { itemAt } from "../../../../../test/itemAt";
 import type { Document, Paragraph } from "../../model/document";
 import { applyDocumentOpEnvelope } from "../apply";
 import { paragraphLogicalText } from "../offsets";
@@ -454,8 +455,7 @@ test("clipboard package resources remain pinned in the schema-10 wire contract",
 test("schema15 table boundaries, schema17 list starts and empty replacements roundtrip while schema14 envelopes remain refused", async () => {
   const cases = tableBoundaryWireCases();
   expect(cases).toHaveLength(6);
-  const first =
-    cases.at(0) ?? panic("The boundary fixture needs its first real producer.");
+  const first = itemAt(cases, 0);
   const seen = new Set<string>();
   for (const { before, op, edit } of cases) {
     seen.add(

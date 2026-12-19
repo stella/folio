@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type { Document, Image } from "../../types/document";
 import { toProseDoc } from "./toProseDoc";
 
@@ -20,7 +21,7 @@ const docWithImage = (image: Image): Document => ({
 
 const floatingImage = (wrap: Image["wrap"]): Image => ({
   type: "image",
-  rId: "rId1",
+  rId: fixtureRelationshipId("rId1"),
   src: "data:image/png;base64,AA==",
   size: { width: EMUS_PER_INCH, height: EMUS_PER_INCH },
   wrap,

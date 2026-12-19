@@ -1,3 +1,10 @@
+import { svgPreviewDataUrl } from "../docx/previewBudget";
+import {
+  isMetafileMimeType,
+  isTiffMimeType,
+  PICTURE_PLACEHOLDER_SVG,
+} from "./unpaintableImages";
+
 /**
  * Keep painted image sources local to bytes the host already owns.
  *
@@ -27,8 +34,19 @@ export function sanitizeImageSrc(
   return undefined;
 }
 
+const PLACEHOLDER_SRC = svgPreviewDataUrl(PICTURE_PLACEHOLDER_SVG);
+
+/** What a browser paints for a source: the placeholder for a format it cannot draw. */
+export const paintedImageSrc = (safeSrc: string): string => {
+  const mimeType = /^data:(image\/[^;,]+)/iu.exec(safeSrc)?.at(1) ?? "";
+  return isTiffMimeType(mimeType) || isMetafileMimeType(mimeType)
+    ? PLACEHOLDER_SRC
+    : safeSrc;
+};
+
 /**
- * Assign a sanitized source to an `<img>` element. When the source is rejected
+ * Assign a sanitized source to a painted `<img>` element, or the placeholder of
+ * a format no browser draws. False when the source is rejected, where
  * the `src` attribute is left unset: assigning `""` makes some browsers resolve
  * it against the page URL and fire a spurious request for the current page.
  *
@@ -38,9 +56,11 @@ export function sanitizeImageSrc(
 export function applySanitizedImageSrc(
   imgEl: Pick<HTMLImageElement, "src">,
   src: string | null | undefined,
-): void {
+): boolean {
   const safeSrc = sanitizeImageSrc(src);
-  if (safeSrc !== undefined) {
-    imgEl.src = safeSrc;
+  if (safeSrc === undefined) {
+    return false;
   }
+  imgEl.src = paintedImageSrc(safeSrc);
+  return true;
 }

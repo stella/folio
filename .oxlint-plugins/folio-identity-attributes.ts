@@ -26,9 +26,7 @@
 //   getAttribute(cols, "w", "space")       // column spacing, not xml:space
 //   getAttribute(element, "w", "val")      // describes its own element
 
-// Explicit `.ts`: plain `bunx oxlint` loads this plugin through Node, whose ESM
-// resolver refuses an extensionless specifier. See
-// `scripts/oxlint-config-loaders.test.ts`.
+// Node consumers resolve the full specifier as well as Bun.
 import { IDENTITY_ATTRIBUTES } from "../specifications/generated/identity-attributes.gen.ts";
 
 type AstNode = Record<string, unknown> & { type: string };
@@ -71,7 +69,7 @@ const isAstNode = (value: unknown): value is AstNode =>
   typeof value === "object" &&
   value !== null &&
   "type" in value &&
-  typeof (value as { type: unknown }).type === "string";
+  typeof value.type === "string";
 
 const forEachChild = (node: AstNode, visit: (child: AstNode) => void): void => {
   for (const [key, value] of Object.entries(node)) {

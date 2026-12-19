@@ -16,6 +16,7 @@ import { panic, Result } from "better-result";
 import {
   HELD_PARAGRAPH_JOINS,
   INSERTION_SEAM_POLICIES,
+  isDeferredParagraphJoin,
 } from "../model/content";
 import { MAX_REVISION_ID } from "../model/document";
 import type {
@@ -3316,11 +3317,10 @@ const withRemovedPiecesMet = (
   resolution: Resolution,
 ): readonly InlineNode[] => {
   if (resolution.decision !== REVISION_DECISIONS.REJECT) return nodes;
-  const removedPiece = (node: InlineNode | undefined): node is TrackedWrapper =>
+  const plainPiece = (node: InlineNode | undefined): node is TrackedWrapper =>
     node !== undefined &&
     isTrackedWrapper(node) &&
     isAddedRevision(node) &&
-    resolution.ids.has(node.info.id) &&
     node.resolutionJoins !== undefined &&
     node.resolutionJoins.remove === 0 &&
     Object.keys(node.resolutionJoins).every((key) =>
@@ -3328,6 +3328,8 @@ const withRemovedPiecesMet = (
     ) &&
     // Positions inside it stay as recorded: it holds no other change.
     trackedWithin(node.content).length === 0;
+  const removedPiece = (node: InlineNode | undefined): node is TrackedWrapper =>
+    plainPiece(node) && resolution.ids.has(node.info.id);
   let out: InlineNode[] | undefined;
   let index = 0;
   const source = (): readonly InlineNode[] => out ?? nodes;
@@ -3350,12 +3352,81 @@ const withRemovedPiecesMet = (
       : 0;
   while (index < source().length) {
     const first = source()[index];
-    if (!removedPiece(first)) {
+    const next = source()[index + 1];
+    if (
+      first === undefined ||
+      !isAddedRevision(first) ||
+      (!resolution.ids.has(first.info.id) &&
+        (next === undefined ||
+          !isAddedRevision(next) ||
+          !resolution.ids.has(next.info.id))) ||
+      !plainPiece(first)
+    ) {
       index += 1;
       continue;
     }
     const across = source()[index + 2];
-    const cut = emptyCutInside(source()[index + 1], first);
+    const cut = emptyCutInside(next, first);
+    // A later insertion can split the cut itself. If the middle record has
+    // already been accepted, the two halves of the cut disappear around it.
+    // Hand the surviving record's join to the outer pieces as if the halves
+    // had been rejected before accepting the record.
+    if (cut > 1) {
+      let center = index + 2;
+      while (emptyCutInside(source()[center], first) === cut) center += 1;
+      const middle = source()[center];
+      let right = center + 1;
+      let at = center - 1;
+      while (at > index) {
+        const before = source()[at];
+        const after = source()[right];
+        if (
+          before === undefined ||
+          after === undefined ||
+          !isTrackedWrapper(before) ||
+          !isTrackedWrapper(after) ||
+          !sameStamp(before, after) ||
+          emptyCutInside(after, first) !== cut
+        )
+          break;
+        at -= 1;
+        right += 1;
+      }
+      const last = source()[right];
+      if (
+        at === index &&
+        middle !== undefined &&
+        !isTrackedWrapper(middle) &&
+        plainPiece(last) &&
+        sameStamp(first, last) &&
+        alikeDepth(first.content.at(-1), middle) >= cut - 1 &&
+        alikeDepth(middle, last.content.at(0)) >= cut - 1 &&
+        trackedWithin([middle]).length === 0
+      ) {
+        const before = handJoin({
+          node: first,
+          side: "after",
+          depth: cut,
+          origin: "later",
+        }).node;
+        const after = handJoin({
+          node: last,
+          side: "before",
+          depth: cut,
+          origin: "later",
+        }).node;
+        carryResolutionState(resolution, first, before);
+        carryResolutionState(resolution, last, after);
+        out ??= [...nodes];
+        out.splice(index, right - index + 1, before, middle, after);
+        index += 2;
+        continue;
+      }
+    }
+    if (!resolution.ids.has(first.info.id)) {
+      index += 1;
+      continue;
+    }
     if (cut > 0 && removedPiece(across) && sameStamp(first, across)) {
       const content =
         mergeLists(first.content, across.content, cut - 1, {
@@ -6086,7 +6157,7 @@ const resolveList = ({
       ? effective - 1
       : effective;
   };
-  let changed = false;
+  let changed = nodes !== listed;
   const enclosing: EnclosingHandoff[] = [];
   /** Kept markers already placed inside the content accepted before them. */
   const placedInside = new Set<number>();
@@ -12119,18 +12190,28 @@ const settleTwoRecordMarks = (
 };
 
 /**
- * The op with every paragraph property change that belongs to a revision it
- * resolves (`resolvesWith`): a tracked join's property change is decided with
- * the join's paragraph-mark deletion, so rejecting the join does not leave
- * the properties it gave pending.
+ * Select decisions before expanding their dependent property changes. A
+ * deferred join still owns its id for save and undo, but only the outstanding
+ * table or follower deletion can now determine whether the break goes.
  */
-const withBelongingPropertyChanges = (
+const selectParagraphRevisions = (
   document: Document,
   op: ResolveRevisionOp,
 ): ResolveRevisionOp => {
+  const paragraphs = storyParagraphs(storyBody(document, op.story));
   const ids = new Set(op.revisionIds);
-  const belonging: number[] = [];
-  for (const { paragraph } of storyParagraphs(storyBody(document, op.story)))
+  let changed = false;
+  for (const {
+    paragraph: { pPrMark },
+  } of paragraphs) {
+    if (
+      pPrMark &&
+      isDeferredParagraphJoin(pPrMark) &&
+      ids.delete(pPrMark.info.id)
+    )
+      changed = true;
+  }
+  for (const { paragraph } of paragraphs)
     for (const { resolvesWith, info } of paragraph.propertyChanges ?? [])
       if (
         resolvesWith !== undefined &&
@@ -12138,11 +12219,9 @@ const withBelongingPropertyChanges = (
         !ids.has(info.id)
       ) {
         ids.add(info.id);
-        belonging.push(info.id);
+        changed = true;
       }
-  return belonging.length === 0
-    ? op
-    : { ...op, revisionIds: [...op.revisionIds, ...belonging] };
+  return changed ? { ...op, revisionIds: [...ids] } : op;
 };
 
 /**
@@ -12186,7 +12265,7 @@ const planRevisionResolutionSteps = (
   const { document, applyOps } = options;
   const grouped = withBelongingTableGeometry(
     document,
-    withBelongingPropertyChanges(document, options.op),
+    selectParagraphRevisions(document, options.op),
   );
   if (grouped.isErr()) return Result.err(grouped.error);
   const { op, nativeMoves, sharedRangeEdits } = grouped.value;
@@ -12787,7 +12866,11 @@ const planSingleRecordResolution = (
   /** Marks whose cut lost a piece to this acceptance: the side it stood on. */
   const emptiedCutPieces = new Map<string, "before" | "after">();
   const body = storyBody(document, op.story);
-  type FollowingCuts = { leadingCut: number; chainCut: number };
+  type FollowingCuts = {
+    leadingCut: number;
+    chainCut: number;
+    source: readonly InlineNode[];
+  };
   const followingCutsByList = new WeakMap<
     readonly BlockContent[],
     Map<number, FollowingCuts>
@@ -12801,8 +12884,13 @@ const planSingleRecordResolution = (
       known = new Map();
       followingCutsByList.set(list, known);
     }
-    const visited: { index: number; cuts: FollowingCuts }[] = [];
-    let suffix: FollowingCuts = { leadingCut: 0, chainCut: 0 };
+    const visited: {
+      index: number;
+      leadingCut: number;
+      chainCut: number;
+      source: readonly InlineNode[] | undefined;
+    }[] = [];
+    let suffix: FollowingCuts = { leadingCut: 0, chainCut: 0, source: [] };
     for (let index = start; index < list.length; index += 1) {
       const cached = known.get(index);
       if (cached !== undefined) {
@@ -12819,28 +12907,39 @@ const planSingleRecordResolution = (
         mark === undefined ||
         !markWasAdded(mark.kind)
       ) {
-        suffix = { leadingCut: firstCut, chainCut: 0 };
+        suffix = {
+          leadingCut: firstCut,
+          chainCut: 0,
+          source: candidate.content,
+        };
         known.set(index, suffix);
         break;
       }
       // An inserted paragraph left empty, or with only the boundaries a
       // rejection keeps (they hold no piece of the cut), can carry part of a
       // cut to a later join.
-      const chainCut =
-        op.decision === REVISION_DECISIONS.REJECT && ids.has(mark.info.id)
-          ? (mark.resolutionJoin ?? 0)
-          : 0;
+      const removed =
+        op.decision === REVISION_DECISIONS.REJECT && ids.has(mark.info.id);
+      const chainCut = removed ? (mark.resolutionJoin ?? 0) : 0;
       visited.push({
         index,
-        cuts: { leadingCut: Math.max(firstCut, chainCut), chainCut },
+        leadingCut: Math.max(firstCut, chainCut),
+        chainCut,
+        // Rejecting an empty split exposes the next source piece. A paragraph
+        // emptied by this resolution still contributes its original cut.
+        source:
+          removed && candidate.content.length === 0
+            ? undefined
+            : candidate.content,
       });
     }
-    for (const { index, cuts } of visited.reverse()) {
+    for (const cuts of visited.reverse()) {
       suffix = {
         leadingCut: Math.max(cuts.leadingCut, suffix.leadingCut),
         chainCut: Math.max(cuts.chainCut, suffix.chainCut),
+        source: cuts.source ?? suffix.source,
       };
-      known.set(index, suffix);
+      known.set(cuts.index, suffix);
     }
     return suffix;
   };
@@ -12870,8 +12969,11 @@ const planSingleRecordResolution = (
             resolution,
           })
         : undefined;
-    const { leadingCut, chainCut } = cutsFollowing(list, location.index + 1);
-    const nextContent = next?.type === "paragraph" ? next.content : [];
+    const {
+      leadingCut,
+      chainCut,
+      source: nextContent,
+    } = cutsFollowing(list, location.index + 1);
     // Rejoining the split reaches only the levels its source pieces still hold.
     const retiredWithin = (levels: number): number =>
       retiredCutLevels({
@@ -13018,8 +13120,7 @@ const planSingleRecordResolution = (
     const keepsBreak =
       awaited?.kind === "retired" || (markResolved && added === accepting);
     const awaitsAcceptance =
-      mark?.joinsPastTables === "awaitingTables" ||
-      mark?.awaitsFollower === true;
+      mark !== undefined && isDeferredParagraphJoin(mark);
     const waits =
       markResolved && !keepsBreak && accepting && awaited?.kind === "pending";
     const joinsNow =

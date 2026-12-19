@@ -75,9 +75,7 @@ updates:
           - version-update:semver-minor
           - version-update:semver-patch
   - package-ecosystem: cargo
-    directories:
-      - /
-      - /benchmarks/cross-language/rust
+    directory: /
     schedule:
       interval: weekly
       day: saturday

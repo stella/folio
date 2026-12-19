@@ -16,14 +16,12 @@
  * a page, a paragraph or a word going missing.
  */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 
+import { layoutPageFieldContext } from "../../fields/paintedFieldText";
 import { layoutDocxHeadless } from "../../headless-layout";
 import { ptToPx } from "../../layout-engine/measure/measureHelpers";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../../layout-engine/measure/measureProvider";
+import { setMeasureProvider } from "../../layout-engine/measure/measureProvider";
 import type { Page } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
 import { renderPage } from "../../layout-painter/renderPage";
@@ -115,18 +113,16 @@ const boxOf = (element: HTMLElement) => ({
 });
 
 const contextFor = (page: Page, totalPages: number): RenderContext => ({
-  pageNumber: page.logicalNumber,
-  totalPages,
+  ...layoutPageFieldContext({
+    page,
+    totalPages,
+    sectionPageCounts: new Map(),
+    runningStyleReferences: undefined,
+  }),
   section: "body",
 });
 
 describe("the two page renderers paint the same pages", () => {
-  const installed = getMeasureProvider();
-
-  afterEach(() => {
-    setMeasureProvider(installed);
-  });
-
   for (const fixture of FIXTURES) {
     test(`${fixture.name} paints the same page count, boxes and text either way`, async () => {
       installFixedWidthProvider();

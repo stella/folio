@@ -254,6 +254,20 @@ describe("prefetchMeasurement (batching + dedup)", () => {
     expect(transport.posted[0]?.entries).toHaveLength(1);
   });
 
+  test("separates text and font names containing delimiters", () => {
+    const transport = makeFakeTransport();
+    __setMeasureWorkerTransport(() => transport);
+
+    prefetchForTest("x|11px A", "12px B", 0, 1);
+    prefetchForTest("x", "11px A|12px B", 0, 1);
+    __flushMeasureQueueForTests();
+
+    expect(transport.posted[0]?.entries.map(({ text }) => text)).toEqual([
+      "x|11px A",
+      "x",
+    ]);
+  });
+
   test("does not dedupe entries that differ only by font or letterSpacing", () => {
     const transport = makeFakeTransport();
     __setMeasureWorkerTransport(() => transport);
@@ -432,6 +446,45 @@ describe("integration with measureTextWidth", () => {
     expect(transport.posted).toHaveLength(0);
     expect(measuredTexts).toEqual(["hello", "hello"]);
   });
+
+  test.each([
+    { bold: true },
+    { italic: true },
+    { fontSize: 14 },
+    { fontFamily: "Calibri" },
+    { embeddedFontFamilyMap: new Map([["Verdana", "embedded-verdana"]]) },
+    { horizontalScale: 125 },
+    { kerning: true },
+    { letterSpacing: 1 },
+  ])(
+    "separates adjacent width probes when formatting changes (%j)",
+    (change) => {
+      installFakeDocument();
+      setFolioMeasurementFlags({ workerFontMetrics: true });
+      const transport = makeFakeTransport();
+      __setMeasureWorkerTransport(() => transport);
+
+      const base = { fontFamily: "Verdana", fontSize: 12 };
+      const changed = { ...base, ...change };
+      const before = measureTextWidth("AV", base);
+      const after = measureTextWidth("AV", changed);
+      expect(measureTextWidth("AV", { ...changed })).toBe(after);
+      expect(measureTextWidth("AV", base)).toBe(before);
+      __flushMeasureQueueForTests();
+
+      const entries = transport.posted.flatMap((message) => message.entries);
+      expect(entries).toHaveLength(2);
+      expect(
+        entries.map((entry) =>
+          getCachedTextWidth(
+            entry.text,
+            entry.fontCacheKey,
+            entry.letterSpacing,
+          ),
+        ),
+      ).toEqual([before, after]);
+    },
+  );
 
   test("measureTextWidth pre-warms the worker on cache miss when the flag is ON", () => {
     installFakeDocument();

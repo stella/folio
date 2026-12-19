@@ -5,6 +5,7 @@ import type {
   ParagraphNumberingOverride,
   Table,
 } from "../model/document";
+import { paragraphNumberingReference } from "../model/paragraphNumbering";
 import { ZipArchive } from "../zip/archive";
 import { serializeDocumentToDocx } from "./docx";
 import { InvalidOoxmlNumericIdError } from "./numericIds";
@@ -266,7 +267,7 @@ describe("DOCX numbering serialization states only what the paragraph carries", 
   test("an absent ilvl writes no w:ilvl at all", async () => {
     const xml = await readDocumentXml(
       await serializeDocumentToDocx(
-        docWithNumbering({ kind: "reference", numId: 7 }),
+        docWithNumbering(paragraphNumberingReference({ numId: 7 })),
       ),
     );
     expect(xml).toContain('<w:numPr><w:numId w:val="7"/></w:numPr>');
@@ -276,7 +277,7 @@ describe("DOCX numbering serialization states only what the paragraph carries", 
   test("a stated ilvl is written", async () => {
     const xml = await readDocumentXml(
       await serializeDocumentToDocx(
-        docWithNumbering({ kind: "reference", numId: 7, ilvl: 2 }),
+        docWithNumbering(paragraphNumberingReference({ numId: 7, ilvl: 2 })),
       ),
     );
     expect(xml).toContain(

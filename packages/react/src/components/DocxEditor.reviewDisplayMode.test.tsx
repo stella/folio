@@ -20,12 +20,9 @@ import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { sizeProportionalCharWidth } from "@stll/folio-core/layout-engine/measure/__tests__/fakeTextMeasure";
 import { clearAllCaches } from "@stll/folio-core/layout-engine/measure/cache";
 import { resetCanvasContext } from "@stll/folio-core/layout-engine/measure/measureContainer";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "@stll/folio-core/layout-engine/measure/measureProvider";
 import type { EditorReadOnlyReason } from "@stll/folio-core/managers/EditorModeManager";
 
+import { itemAt } from "../../../../test/itemAt";
 import { DocxEditor } from "./DocxEditor";
 import type { DocxEditorRef } from "./DocxEditor.props";
 
@@ -138,7 +135,6 @@ test("host review display modes change visible layout without changing saved DOC
   const commentIdsByMode: string[][] = [];
   const savedByMode: Uint8Array[] = [];
   let initialDoc: PMNode | null = null;
-  const previousMeasureProvider = getMeasureProvider();
   const originalGetContext =
     Object.getOwnPropertyDescriptor(
       HTMLCanvasElement.prototype,
@@ -295,8 +291,7 @@ test("host review display modes change visible layout without changing saved DOC
     expect(commentIdsByMode.at(4)).toContain("7");
     expect(allMarkupWithoutComments).toBe(allMarkup);
     expect(allMarkupAfterSwitches).toBe(allMarkup);
-    const firstSaved =
-      savedByMode.at(0) ?? panic("Expected the initial mode save");
+    const firstSaved = itemAt(savedByMode, 0);
     for (const saved of savedByMode.slice(1)) {
       expect(saved.length).toBe(firstSaved.length);
       expect(saved.every((byte, index) => byte === firstSaved.at(index))).toBe(
@@ -310,9 +305,7 @@ test("host review display modes change visible layout without changing saved DOC
       "getContext",
       originalGetContext,
     );
-    setMeasureProvider(previousMeasureProvider);
     resetCanvasContext();
-    clearAllCaches();
     container.remove();
   }
 });

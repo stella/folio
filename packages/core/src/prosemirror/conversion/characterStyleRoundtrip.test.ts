@@ -192,12 +192,13 @@ const paragraphAt = (document: Document, index: number): Paragraph => {
 };
 
 const selectText = (state: EditorState, text: string): EditorState => {
-  let range: { from: number; to: number } | null = null;
+  const ranges: { from: number; to: number }[] = [];
   state.doc.descendants((node, position) => {
-    if (!range && node.isText && node.text === text) {
-      range = { from: position, to: position + node.nodeSize };
+    if (node.isText && node.text === text) {
+      ranges.push({ from: position, to: position + node.nodeSize });
     }
   });
+  const range = ranges.at(0);
   if (!range) {
     throw new Error(`Expected PM text node ${text}`);
   }
@@ -1399,12 +1400,11 @@ describe("character style round-trip", () => {
       }),
     ).toBe(true);
 
-    let targetMarks;
+    const targets: PMNode[] = [];
     state.doc.descendants((node) => {
-      if (node.isText && node.text === "To") {
-        targetMarks = node.marks;
-      }
+      if (node.isText && node.text === "To") targets.push(node);
     });
+    const targetMarks = targets.at(-1)?.marks;
     expect(targetMarks).toBeDefined();
     expect(
       targetMarks?.find((mark) => mark.type.name === "runFormattingOverride")

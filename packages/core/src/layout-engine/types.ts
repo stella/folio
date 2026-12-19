@@ -31,7 +31,10 @@ import { readTableWidthKind } from "../types/tableWidthKind";
 import { isFloatingWrapType, isWrapNone } from "../types/wrap";
 import type { CssBorderStyle } from "../utils/borderCss";
 import { MAX_PAGE_DIMENSION_TWIPS, twipsToPixels } from "../utils/units";
-import type { AutomaticTextSpacingPolicy } from "./measure/measureTypes";
+import type {
+  AutomaticTextSpacingPolicy,
+  TableFragmentOpening,
+} from "./measure/measureTypes";
 
 /**
  * Unique identifier for a block in the document.
@@ -1231,6 +1234,8 @@ export type MeasuredLine = {
   descent: number;
   /** Total line height in pixels. */
   lineHeight: number;
+  /** Text box height when automatic spacing trails the baseline, in pixels. */
+  textHeight?: number;
   /** Line-relative band shared by character highlight and shading, in pixels. */
   characterFillBand?: { topPx: number; heightPx: number };
   /** Paint adjustment admitted by measurement for this line. */
@@ -1249,7 +1254,27 @@ export type MeasuredLine = {
   discretionaryHyphen?: { runIndex: number };
   /** A cached pagination boundary occurs immediately before this line. */
   renderedPageBreakBefore?: boolean;
+  /**
+   * Run index -> the text each field run on the line was measured at. Every
+   * painter paints a field from here, so it draws exactly what was measured.
+   * Measurement sets it on every line that holds a field run.
+   */
+  fieldText?: ReadonlyMap<number, MeasuredFieldText>;
 };
+
+/**
+ * A field's text, evaluated once when its story is measured. A `fixed` field
+ * paints exactly that text: every body and note field, evaluated for the page
+ * its line lands on. A `perPage` field is a header or footer page number, page
+ * formula or running style reference, painted on many pages: it paints its own
+ * page's value and is measured at `measureText`, the widest any page shows.
+ */
+export type MeasuredFieldText =
+  | { readonly type: "fixed"; readonly text: string }
+  | { readonly type: "perPage"; readonly measureText: string };
+
+/** Field run `pmStart` -> its text, as one story's measurement is given it. */
+export type FieldTextValues = ReadonlyMap<number, MeasuredFieldText>;
 
 /**
  * Measurement result for a paragraph block.
@@ -1292,6 +1317,8 @@ export type TableCellMeasure = {
 export type TableRowMeasure = {
   cells: TableCellMeasure[];
   height: number;
+  /** The explicit floor determines the base height before spanning cells expand the band. */
+  heightSource?: "minimum";
 };
 
 /**
@@ -1390,6 +1417,8 @@ export type ParagraphFragment = FragmentBase & {
   inlinePictureViewport?: { left: number; right: number };
   /** Structural PM carrier that must not make an otherwise blank page visible. */
   paginationRole?: "empty-carrier";
+  /** Logical group position survives a column or page boundary with no visible neighbor. */
+  borderGroup?: "first" | "interior" | "last";
   /** First line index (inclusive) from the measure. */
   fromLine: number;
   /** Last line index (exclusive) from the measure. */
@@ -1422,6 +1451,11 @@ export type TableFragment = FragmentBase & {
   continuesOnNext?: boolean;
   /** Number of header rows prepended to this continuation fragment (0 or undefined for first fragment). */
   headerRowCount?: number;
+  /**
+   * Set on a continuation that opens with a whole row; every reader takes
+   * the fragment's rows through `tableFragmentMeasure`.
+   */
+  opening?: TableFragmentOpening;
   /**
    * Mid-content break: a row, or the rows a vertical merge ties into one
    * band, split across pages between whole text lines. Such a fragment holds

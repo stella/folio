@@ -18,12 +18,6 @@ import React, {
 } from "react";
 import type { ChangeEvent, CSSProperties, KeyboardEvent } from "react";
 
-import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  SearchIcon,
-  XIcon,
-} from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { replaceEligibility } from "@stll/folio-core/utils/findReplace";
@@ -31,6 +25,12 @@ import type { ReplaceAllSummary } from "@stll/folio-core/utils/findReplace";
 import { createFindQueryKey } from "@stll/folio-core/utils/findSearchKey";
 
 import { useFolioUI } from "../../ui/folio-ui";
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  SearchIcon,
+  XIcon,
+} from "../editorIcons";
 import { getFindReplaceOverlayStyle } from "./findReplaceDialogLayout";
 import { getFindEnterAction } from "./findReplaceInteraction";
 import type { FindMatch, FindOptions, FindResult } from "./findReplaceUtils";

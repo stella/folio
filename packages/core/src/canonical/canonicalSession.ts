@@ -62,7 +62,6 @@ import {
   type TextPosition,
   type TouchedBlocks,
   validateOpsDocument,
-  withParagraphCopies,
 } from "@stll/docx-core/ops";
 
 import {
@@ -106,6 +105,11 @@ import {
   type CanonicalTyping,
   recordCanonicalTyping,
 } from "../internal/canonicalTyping";
+import {
+  backwardRangeAcrossGroupDrawings,
+  outsideGroupDrawing,
+  rangeAcrossGroupDrawings,
+} from "../prosemirror/anchoredTextBoxes";
 import {
   canonicalCellSelectionRanges,
   canonicalContentPosition,
@@ -179,7 +183,6 @@ import {
 import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
 import {
   type CanonicalSeedIssue,
-  changedWindow,
   unsupportedEditReason,
   unsupportedSeedReason,
 } from "./canonicalSeedContent";
@@ -193,7 +196,7 @@ import {
 import { mapTocSelection } from "./canonicalTocSelection";
 import { controlEdgesAt } from "./controlEdges";
 import {
-  ownedSourceCopies,
+  preserveOwnedSources,
   preservePropertySources,
   preservePropertySourcesWholeStories,
 } from "./propertySourcePreservation";
@@ -792,6 +795,9 @@ class CanonicalProjection {
       )
         destination = paragraph.start + start + node.nodeSize;
     });
+    // Nothing goes between a group drawing and its text boxes, and a range
+    // ending on the drawing takes them with it.
+    destination = outsideGroupDrawing(this.doc, destination);
     return destination === position
       ? address
       : this.addressAt(destination, edge);
@@ -890,10 +896,13 @@ class CanonicalProjection {
       );
     const anchor = this.addressAt(anchorPosition);
     if (anchor.isErr()) return anchor;
-    const head = this.addressAt(headPosition);
+    const collapsed = anchorPosition === headPosition;
+    const head = collapsed ? anchor : this.addressAt(headPosition);
     if (head.isErr()) return head;
     const anchorSeam = this.seamOf(anchorPosition, anchor.value);
-    const headSeam = this.seamOf(headPosition, head.value);
+    const headSeam = collapsed
+      ? anchorSeam
+      : this.seamOf(headPosition, head.value);
     return Result.ok({
       type,
       anchor: anchor.value,
@@ -3217,9 +3226,13 @@ class CanonicalSession {
       }
       return this.prepareIntents(state, { intents, semantic });
     }
-    const range = canonicalSelectionRange(state);
-    const inputFrom = replacesStructuralSelection ? range.from : from;
-    const inputTo = replacesStructuralSelection ? range.to : to;
+    // A group drawing's picture and text box anchors go together.
+    const { from: inputFrom, to: inputTo } = rangeAcrossGroupDrawings(
+      state.doc,
+      replacesStructuralSelection
+        ? canonicalSelectionRange(state)
+        : { from, to },
+    );
     const edges =
       inputFrom === inputTo
         ? { start: "caret" as const, end: "caret" as const }
@@ -3234,8 +3247,8 @@ class CanonicalSession {
         : projection.inputAddressAt(inputFrom, edges.start);
     if (start.isErr()) return start;
     const end =
-      inputFrom === inputTo && editCaret !== undefined
-        ? Result.ok(editCaret)
+      inputFrom === inputTo
+        ? start
         : projection.inputAddressAt(inputTo, edges.end);
     if (end.isErr()) return end;
     const preSelection = projection.selectionAt(state);
@@ -3798,7 +3811,10 @@ class CanonicalSession {
     const projection = projected.value;
     const from = projection.inputAddressAt(state.selection.from);
     if (from.isErr()) return from;
-    const to = projection.inputAddressAt(state.selection.to);
+    const to =
+      state.selection.from === state.selection.to
+        ? from
+        : projection.inputAddressAt(state.selection.to);
     if (to.isErr()) return to;
     const source = projection.paragraph(from.value.blockId);
     const styles = Object.hasOwn(this.currentDocument.package, "styles")
@@ -4638,23 +4654,12 @@ class CanonicalSession {
         target: applied.value.document,
         source: propertySourceDocument,
       });
-    // Every main-story paragraph the session holds is its id's owner, so
-    // only the blocks this edit put in place can take an owner's sources.
-    applied.value.document = withParagraphCopies({
-      document: applied.value.document,
-      story: OP_STORIES.MAIN,
-      copies: ownedSourceCopies(
-        this.sourceOwners,
-        changedWindow(
-          this.currentDocument.package.document.content,
-          applied.value.document.package.document.content,
-        ).added,
-      ),
+    const { document: ownedDocument, remembered } = preserveOwnedSources({
+      owners: this.sourceOwners,
+      previous: this.currentDocument,
+      target: applied.value.document,
     });
-    const remembered = changedWindow(
-      this.currentDocument.package.document.content,
-      applied.value.document.package.document.content,
-    ).added;
+    applied.value.document = ownedDocument;
     const projectedStory = findStoryBody(applied.value.document, story)
       ? story
       : OP_STORIES.MAIN;
@@ -4900,7 +4905,12 @@ class CanonicalSession {
           version: this.currentVersion,
           origin,
         };
-        if (typing !== undefined) recordCanonicalTyping(committed, typing);
+        if (typing !== undefined) {
+          recordCanonicalTyping(committed, transaction, {
+            typing,
+            baseVersion,
+          });
+        }
         for (const listener of this.committedListeners) listener(committed);
         return Result.ok(undefined);
       },
@@ -5063,6 +5073,12 @@ const visibleDeletionContext = (state: EditorState) => {
       const value = cell.type === "text" ? cell.text : "\uFFFC";
       const from = containerStart + paragraphOffset + 1 + cell.from;
       const to = containerStart + paragraphOffset + 1 + cell.to;
+      if (cell.type !== "text" && outsideGroupDrawing(state.doc, from) !== from)
+        continue;
+      // A group drawing's picture shows the text box anchors after it: they
+      // are one character, which ends past the last of them.
+      const end =
+        cell.type === "text" ? to : outsideGroupDrawing(state.doc, to);
       if (
         cell.type !== "text" &&
         selection.from > from &&
@@ -5079,7 +5095,7 @@ const visibleDeletionContext = (state: EditorState) => {
         const position = from + (cell.type === "text" ? unit : 0);
         physicalStarts.push(position);
         text += value.charAt(unit);
-        physicalEnds.push(cell.type === "text" ? position + 1 : to);
+        physicalEnds.push(cell.type === "text" ? position + 1 : end);
         if (position < selection.from) visibleOffset += 1;
       }
     }
@@ -5172,28 +5188,49 @@ export const deletionRange = (
   return Result.ok({ from, to });
 };
 
+type MeasuredDeletionRangeOptions = {
+  state: EditorState;
+  measured: { from: number; to: number };
+  direction: "backward" | "forward";
+};
+
 /**
  * The deletion a browser measured (by word or by line) as the visible
  * characters its range covers whole, in the caret's paragraph: from the first
  * such character's start to the last one's end. Zero-width anchors at the
  * range's edges stay, as they do beside a plain character deletion; an inline
  * atom only partly covered stays; `null` when the range covers no visible
- * character.
+ * character. A group drawing's text box anchors, which the browser does not
+ * show, belong to its picture: a deletion reaching back into them from the
+ * caret takes the picture, and one forward from them, or over a selection
+ * starting among them, starts past them.
  */
-export const measuredDeletionRange = (
-  state: EditorState,
-  measured: { from: number; to: number },
-): Result<{ from: number; to: number } | null, CanonicalSessionError> => {
+export const measuredDeletionRange = ({
+  state,
+  measured,
+  direction,
+}: MeasuredDeletionRangeOptions): Result<
+  { from: number; to: number } | null,
+  CanonicalSessionError
+> => {
   const context = visibleDeletionContext(state);
   if (context.isErr()) return context;
   const { physicalStarts, physicalEnds } = context.value;
+  const { selection } = state;
+  // Only a deletion reaching back from a caret takes the picture before the
+  // anchors it starts among; one over a selection takes what it covers.
+  const covered =
+    direction === "backward" &&
+    (selection.empty || measured.from < selection.from)
+      ? backwardRangeAcrossGroupDrawings(state.doc, measured)
+      : rangeAcrossGroupDrawings(state.doc, measured);
   let from: number | undefined;
   let to: number | undefined;
   for (const [unit, start] of physicalStarts.entries()) {
     const end = physicalEnds.at(unit);
     if (end === undefined)
       panic("Canonical deletion lost a visible character's end.");
-    if (start < measured.from || end > measured.to) continue;
+    if (start < covered.from || end > covered.to) continue;
     from ??= start;
     to = end;
   }

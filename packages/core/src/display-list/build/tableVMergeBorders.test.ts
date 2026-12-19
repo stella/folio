@@ -4,7 +4,9 @@ import { toFlowBlocks } from "../../layout-bridge/convert/toFlowBlocks";
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { renderTableFragment } from "../../layout-painter/renderTable";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import type {
@@ -87,6 +89,7 @@ const paintDocTable = (table: Table) => {
     const measures = measureBlocks(
       [block],
       pageSize.w - margins.left - margins.right,
+      NO_FIELD_VALUES,
     );
     const measure = measures.at(0);
     if (measure?.kind !== "table") {
@@ -114,7 +117,7 @@ const paintDocTable = (table: Table) => {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
     const rowTops = [fragment.y];

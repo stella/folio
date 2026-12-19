@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { applySanitizedImageSrc, sanitizeImageSrc } from "./sanitizeImageSrc";
+import { PICTURE_PLACEHOLDER_SVG } from "./unpaintableImages";
 
 describe("sanitizeImageSrc", () => {
   test("allows data:image and blob URLs", () => {
@@ -40,9 +41,30 @@ describe("applySanitizedImageSrc", () => {
     expect(img.src).toBe("blob:https://example.com/uuid");
   });
 
+  test.each([
+    "image/tiff",
+    "image/tif",
+    "image/x-emf",
+    "image/emf",
+    "image/x-wmf",
+    "IMAGE/WMF",
+  ])(
+    "paints the placeholder for %s and leaves the source alone",
+    (mimeType) => {
+      const src = `data:${mimeType};base64,AQAAAA==`;
+      const img = { src: "" };
+
+      expect(sanitizeImageSrc(src)).toBe(src);
+      expect(applySanitizedImageSrc(img, src)).toBe(true);
+      expect(decodeURIComponent(img.src)).toEndWith(PICTURE_PLACEHOLDER_SVG);
+    },
+  );
+
   test("leaves src untouched for rejected sources", () => {
     const img = { src: "" };
-    applySanitizedImageSrc(img, "https://evil.example/a.png");
+    expect(applySanitizedImageSrc(img, "https://evil.example/a.png")).toBe(
+      false,
+    );
     expect(img.src).toBe("");
     applySanitizedImageSrc(img, undefined);
     expect(img.src).toBe("");

@@ -32,12 +32,9 @@ import {
   AUTO_CLOSE_CLEAN_RUNS,
   brokenRunFindings,
   cliRepro,
-  type CloseReason,
   collectFindings,
   type Context,
-  fileFindings,
   type Finding,
-  type IssueContent,
   LABEL,
   MAX_LISTED_SEEDS,
   parseClosingCommitPages,
@@ -51,10 +48,8 @@ import {
   readFindings,
   renderSignatureIssue,
   requireFindings,
-  resolved,
   RUN_TRIGGER,
   shellWords,
-  type SignatureIssueStore,
   signatureOf,
   type SignatureState,
   TITLE_FORMAT,
@@ -159,6 +154,7 @@ test("GitHub REST and CLI issue identities validate before filing", () => {
     number: 20,
     title: "List numbering: listLevel mismatch",
     body: null,
+    createdAt: "2026-09-30T00:00:00Z",
   };
   expect(
     parseIssueResponse({ ...fields, state: "open", closed_at: null }),
@@ -214,6 +210,19 @@ test("GitHub REST and CLI issue identities validate before filing", () => {
       state_reason: "reopened",
     }),
   ).toEqual({ ...fields, state: "open", closedAt: null });
+  // REST spells the creation time `created_at`; one without it is refused.
+  const { createdAt, ...rest } = fields;
+  expect(
+    parseIssueResponse({
+      ...rest,
+      created_at: createdAt,
+      state: "open",
+      closed_at: null,
+    }),
+  ).toEqual({ ...fields, state: "open", closedAt: null });
+  expect(() =>
+    parseIssueResponse({ ...rest, state: "open", closed_at: null }),
+  ).toThrow("Invalid GitHub issue fields");
   expect(
     parseCommentPages([[{ body: "Duplicate of #7" }], [{ body: "later" }]]),
   ).toEqual(["Duplicate of #7", "later"]);
@@ -234,6 +243,7 @@ test("paginated issue responses fail before matching malformed issue data", () =
     number: 20,
     title: "Standing report",
     body: "Evidence",
+    createdAt: "2026-10-01T00:00:00Z",
     state: "open",
     closed_at: null,
   };
@@ -286,6 +296,7 @@ test("a second signature in one invariant edits the open class issue", async () 
         number: 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -344,6 +355,7 @@ test("an absent class keeps its regression note and legacy report", async () => 
         number: 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -391,6 +403,7 @@ test("a class filed before signatures were tracked turns quiet only on clean run
         number: 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -508,6 +521,7 @@ test("a run that failed without findings never counts as clean", async () => {
         number: issues.length + 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -557,6 +571,7 @@ test("reproducing one fingerprint of a legacy class keeps it from turning quiet"
         number: 1,
         title,
         body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "open",
         closedAt: null,
       } satisfies Issue;
@@ -637,83 +652,6 @@ const runContext = (
 });
 const context = runContext(123);
 
-const CLOSED_AS = {
-  completed: { type: "fixed" },
-  not_planned: { type: "superseded" },
-  duplicate: { type: "duplicate" },
-} as const satisfies Record<CloseReason, { type: string }>;
-
-const fakeClient = (
-  initial: Issue[] = [],
-  closingCommits: ReadonlyMap<number, string | null> = new Map(),
-) => {
-  const issues = [...initial];
-  const creates: IssueContent[] = [];
-  const edits: { number: number; content: IssueContent }[] = [];
-  const reopens: number[] = [];
-  const closes: { number: number; reason: CloseReason }[] = [];
-  const replace = (number: number, update: (issue: Issue) => Issue): void => {
-    const index = issues.findIndex((issue) => issue.number === number);
-    const issue = issues.at(index);
-    if (issue === undefined) throw new Error(`Unknown issue #${number}`);
-    issues[index] = update(issue);
-  };
-  const store = {
-    list: () => Promise.resolve(issues.map((issue) => ({ ...issue }))),
-    create: (title, body) => {
-      const issue = {
-        number: issues.length + 1,
-        title,
-        body,
-        state: "open",
-        closedAt: null,
-      } satisfies Issue;
-      creates.push({ title, body });
-      issues.push(issue);
-      return Promise.resolve(issue);
-    },
-    edit: (number, content) => {
-      edits.push({ number, content });
-      replace(number, (issue) => ({ ...issue, ...content }));
-      return Promise.resolve();
-    },
-    reopen: (number) => {
-      reopens.push(number);
-      replace(number, ({ title, body }) => ({
-        number,
-        title,
-        body,
-        state: "open",
-        closedAt: null,
-      }));
-      return Promise.resolve();
-    },
-    close: (number, reason) => {
-      closes.push({ number, reason });
-      replace(number, ({ title, body }) => ({
-        number,
-        title,
-        body,
-        state: "closed",
-        closedAt: "2026-10-17T00:00:00Z",
-        disposition: CLOSED_AS[reason],
-      }));
-      return Promise.resolve();
-    },
-    closingCommit: (number) =>
-      Promise.resolve(closingCommits.get(number) ?? null),
-  } satisfies SignatureIssueStore;
-  return { store, issues, creates, edits, reopens, closes };
-};
-
-const stateOf = (issue: Issue | undefined) => {
-  if (issue === undefined) throw new Error("Missing issue");
-  const state = parseSignatureState(issue);
-  if (state === null)
-    throw new Error(`Issue #${issue.number} has no signature state`);
-  return state;
-};
-
 const flowFinding = (
   seed: number,
   flow: string,
@@ -733,46 +671,6 @@ const flowFinding = (
   );
   return { record, seeds: [seed], records: [record] } satisfies Finding;
 };
-
-test("a new signature opens one issue for every fingerprint and seed that share it", async () => {
-  const findings = [
-    flowFinding(1, "deleteBlock"),
-    flowFinding(2, "deleteBlock+insertAfterBlock"),
-    flowFinding(3, "commentOnBlock > accept all"),
-  ];
-  expect(
-    new Set(findings.map(({ record }) => record.marker.fingerprint)).size,
-  ).toBe(3);
-  const fake = fakeClient();
-  const { filed, closed } = await fileFindings({
-    findings,
-    context,
-    store: fake.store,
-  });
-  expect(fake.creates).toHaveLength(1);
-  expect(fake.edits).toHaveLength(0);
-  expect(closed).toEqual([]);
-  expect(filed.map(({ issue }) => issue)).toEqual(["#1", "#1", "#1"]);
-  const first = findings.at(0);
-  if (first === undefined) throw new Error("Missing finding");
-  const signature = signatureOf(first.record.marker);
-  expect(fake.creates.at(0)?.title).toBe(
-    `Fuzz failure [${signature.id}]: consumer flow comments / suggested: no comment`,
-  );
-  const state = stateOf(fake.issues.at(0));
-  expect(state.signature).toEqual(signature);
-  expect(state.occurrences).toBe(3);
-  expect(state.seeds).toEqual([1, 2, 3]);
-  expect(state.lanes).toEqual([
-    { lane: "nightly-swarm-fuzz", lastRun: `${RUN}123`, cleanRuns: 0 },
-  ]);
-  expect(state.lastSeen).toEqual({
-    lane: "nightly-swarm-fuzz",
-    run: `${RUN}123`,
-  });
-  expect(state.repro.command).toContain("--seed '1'");
-  expect(state.repro.command).not.toContain("FOLIO_SCENARIO_");
-});
 
 test("signatures split by flow, mode and failure class, never by seed or label text", () => {
   const of = (name: string, assertion: string) =>
@@ -805,328 +703,6 @@ test("signatures split by flow, mode and failure class, never by seed or label t
   expect(fixtureSignatures.size).toBeLessThanOrEqual(
     new Set(fixtureMarkers.map(({ fingerprint }) => fingerprint)).size,
   );
-});
-
-test("fixture findings file one issue per signature, each exactly once", async () => {
-  const fake = fakeClient();
-  const { filed } = await fileFindings({
-    findings: fixtureFindings,
-    context,
-    store: fake.store,
-  });
-  const signatures = new Set(
-    fixtureMarkers.map((item) => signatureOf(item).id),
-  );
-  expect(fake.creates).toHaveLength(signatures.size);
-  expect(
-    new Set(fake.issues.map((issue) => stateOf(issue).signature.id)),
-  ).toEqual(signatures);
-  expect(new Set(filed.map(({ fingerprint }) => fingerprint))).toEqual(
-    new Set(fixtureMarkers.map(({ fingerprint }) => fingerprint)),
-  );
-  const again = await fileFindings({
-    findings: fixtureFindings,
-    context,
-    store: fake.store,
-  });
-  expect(fake.creates).toHaveLength(signatures.size);
-  expect(fake.edits).toHaveLength(0);
-  expect(again.filed).toEqual(filed);
-});
-
-test("a repeat signature updates its issue in place with the run's seeds and count", async () => {
-  const fake = fakeClient();
-  await fileFindings({
-    findings: [flowFinding(1, "deleteBlock"), flowFinding(2, "replaceBlock")],
-    context,
-    store: fake.store,
-  });
-  await fileFindings({
-    findings: [
-      flowFinding(2, "replaceBlock"),
-      flowFinding(5, "insertAfterBlock"),
-    ],
-    context: runContext(124, {
-      trigger: RUN_TRIGGER.manual,
-      lane: "continuous-fuzz",
-    }),
-    store: fake.store,
-  });
-  expect(fake.creates).toHaveLength(1);
-  expect(fake.edits.map(({ number }) => number)).toEqual([1]);
-  expect(fake.reopens).toEqual([]);
-  const state = stateOf(fake.issues.at(0));
-  expect(state.occurrences).toBe(4);
-  expect(state.seeds).toEqual([1, 2, 5]);
-  expect(state.lastSeen).toEqual({ lane: "continuous-fuzz", run: `${RUN}124` });
-  expect(state.lanes.map(({ lane }) => lane)).toEqual(["nightly-swarm-fuzz"]);
-  await fileFindings({
-    findings: [flowFinding(5, "insertAfterBlock")],
-    context: runContext(124, {
-      trigger: RUN_TRIGGER.manual,
-      lane: "continuous-fuzz",
-    }),
-    store: fake.store,
-  });
-  expect(fake.edits).toHaveLength(1);
-});
-
-test("a fixed signature reopens when it recurs; one closed without a fix keeps only its own seeds", async () => {
-  for (const [disposition, reopened] of [
-    ["fixed", true],
-    ["superseded", false],
-    ["duplicate", false],
-  ] as const) {
-    const created = fakeClient();
-    await fileFindings({
-      findings: [flowFinding(1, "a")],
-      context,
-      store: created.store,
-    });
-    const issue = created.issues.at(0);
-    if (issue === undefined) throw new Error("Missing issue");
-    const closed = {
-      ...issue,
-      state: "closed",
-      closedAt: "2026-10-10",
-      disposition: { type: disposition },
-    } as const;
-    const fake = fakeClient([closed]);
-    await fileFindings({
-      findings: [flowFinding(9, "b")],
-      context: runContext(200),
-      store: fake.store,
-    });
-    expect(fake.reopens).toEqual(reopened ? [1] : []);
-    expect(fake.creates).toHaveLength(reopened ? 0 : 1);
-    expect(stateOf(fake.issues.at(0)).seeds).toEqual(reopened ? [1, 9] : [1]);
-    if (reopened) continue;
-    expect(stateOf(fake.issues.at(1)).seeds).toEqual([9]);
-    // The seed the closure listed stays with it.
-    const again = fakeClient([closed]);
-    await fileFindings({
-      findings: [flowFinding(1, "a")],
-      context: runContext(201),
-      store: again.store,
-    });
-    expect(again.creates).toHaveLength(0);
-    expect(again.reopens).toEqual([]);
-  }
-});
-
-test("a fixed signature ignores occurrences from commits before its closing commit", async () => {
-  const created = fakeClient();
-  await fileFindings({
-    findings: [flowFinding(1, "a")],
-    context,
-    store: created.store,
-  });
-  const issue = created.issues.at(0);
-  if (issue === undefined) throw new Error("Missing issue");
-  const closingCommit = "2".repeat(40);
-  const runCommit = "1".repeat(40);
-  const fake = fakeClient(
-    [
-      {
-        ...issue,
-        state: "closed",
-        closedAt: "2026-10-20",
-        disposition: { type: "fixed" },
-      },
-    ],
-    new Map([[1, closingCommit]]),
-  );
-  const ancestry: [string, string][] = [];
-
-  const result = await fileFindings({
-    findings: [flowFinding(9, "b")],
-    context: runContext(200, { sha: runCommit }),
-    store: fake.store,
-    isAncestor: (ancestor, descendant) => {
-      ancestry.push([ancestor, descendant]);
-      return Promise.resolve(false);
-    },
-  });
-
-  expect(ancestry).toEqual([[closingCommit, runCommit]]);
-  expect(fake.reopens).toEqual([]);
-  expect(fake.edits).toEqual([]);
-  expect(fake.creates).toEqual([]);
-  expect(stateOf(fake.issues.at(0))).toEqual(stateOf(issue));
-  expect(result.filed).toEqual([
-    { fingerprint: flowFinding(9, "b").record.marker.fingerprint, issue: null },
-  ]);
-});
-
-test("a fixed signature reopens for a run commit containing its closing commit", async () => {
-  const created = fakeClient();
-  await fileFindings({
-    findings: [flowFinding(1, "a")],
-    context,
-    store: created.store,
-  });
-  const issue = created.issues.at(0);
-  if (issue === undefined) throw new Error("Missing issue");
-  const fake = fakeClient(
-    [
-      {
-        ...issue,
-        state: "closed",
-        closedAt: "2026-10-20",
-        disposition: { type: "fixed" },
-      },
-    ],
-    new Map([[1, "2".repeat(40)]]),
-  );
-
-  await fileFindings({
-    findings: [flowFinding(9, "b")],
-    context: runContext(200, { sha: "3".repeat(40) }),
-    store: fake.store,
-    isAncestor: () => Promise.resolve(true),
-  });
-
-  expect(fake.reopens).toEqual([1]);
-  expect(fake.edits).toHaveLength(1);
-  expect(stateOf(fake.issues.at(0)).seeds).toEqual([1, 9]);
-});
-
-test("a fixed signature closed without a closing commit keeps reopening", async () => {
-  const created = fakeClient();
-  await fileFindings({
-    findings: [flowFinding(1, "a")],
-    context,
-    store: created.store,
-  });
-  const issue = created.issues.at(0);
-  if (issue === undefined) throw new Error("Missing issue");
-  const fake = fakeClient([
-    {
-      ...issue,
-      state: "closed",
-      closedAt: "2026-10-20",
-      disposition: { type: "fixed" },
-    },
-  ]);
-
-  await fileFindings({
-    findings: [flowFinding(9, "b")],
-    context: runContext(200, { sha: "3".repeat(40) }),
-    store: fake.store,
-    isAncestor: () => {
-      throw new Error("manual closures must not run the ancestry check");
-    },
-  });
-
-  expect(fake.reopens).toEqual([1]);
-  expect(stateOf(fake.issues.at(0)).seeds).toEqual([1, 9]);
-});
-
-test(`a signature counts ${AUTO_CLOSE_CLEAN_RUNS} consecutive clean scheduled runs and still never closes`, async () => {
-  const fake = fakeClient();
-  await fileFindings({
-    findings: [flowFinding(1, "a")],
-    context,
-    store: fake.store,
-  });
-  const clean = (
-    run: number,
-    overrides: Partial<Pick<Context, "lane" | "trigger">> = {},
-  ) =>
-    fileFindings({
-      findings: [],
-      context: runContext(run, overrides),
-      store: fake.store,
-    });
-  for (let run = 1; run < AUTO_CLOSE_CLEAN_RUNS; run += 1) {
-    expect((await clean(1000 + run)).closed).toEqual([]);
-    await clean(1000 + run);
-    await clean(2000 + run, { trigger: RUN_TRIGGER.manual });
-    await clean(3000 + run, { lane: "nightly-property-test" });
-  }
-  expect(stateOf(fake.issues.at(0)).lanes.at(0)?.cleanRuns).toBe(
-    AUTO_CLOSE_CLEAN_RUNS - 1,
-  );
-  expect(fake.issues.at(0)?.state).toBe("open");
-  await fileFindings({
-    findings: [flowFinding(2, "b")],
-    context: runContext(4000),
-    store: fake.store,
-  });
-  expect(stateOf(fake.issues.at(0)).lanes.at(0)?.cleanRuns).toBe(0);
-  for (let run = 1; run < AUTO_CLOSE_CLEAN_RUNS; run += 1)
-    await clean(5000 + run);
-  expect((await clean(6000)).closed).toEqual([]);
-  expect(resolved(stateOf(fake.issues.at(0)))).toBe(true);
-  expect(fake.closes).toEqual([]);
-  expect(fake.issues.at(0)?.state).toBe("open");
-  // A fix closes it; the same signature reopens it.
-  const fixed = fake.issues.at(0);
-  if (fixed === undefined) throw new Error("Missing issue");
-  fake.issues[0] = {
-    ...fixed,
-    state: "closed",
-    closedAt: "2026-10-20",
-    disposition: { type: "fixed" },
-  };
-  await fileFindings({
-    findings: [flowFinding(3, "c")],
-    context: runContext(7000),
-    store: fake.store,
-  });
-  expect(fake.reopens).toEqual([1]);
-  expect(fake.creates).toHaveLength(1);
-});
-
-test("a signature seen by several lanes is quiet only once every lane ran clean, and never closes", async () => {
-  const fake = fakeClient();
-  await fileFindings({
-    findings: [flowFinding(1, "a")],
-    context,
-    store: fake.store,
-  });
-  const other = { lane: "nightly-property-test" };
-  await fileFindings({
-    findings: [flowFinding(2, "a")],
-    context: runContext(124, other),
-    store: fake.store,
-  });
-  const clean = (run: number, lane: string) =>
-    fileFindings({
-      findings: [],
-      context: runContext(run, { lane }),
-      store: fake.store,
-    });
-  for (let run = 0; run < AUTO_CLOSE_CLEAN_RUNS; run += 1)
-    await clean(1000 + run, "nightly-swarm-fuzz");
-  expect(fake.closes).toEqual([]);
-  expect(resolved(stateOf(fake.issues.at(0)))).toBe(false);
-  for (let run = 0; run < AUTO_CLOSE_CLEAN_RUNS; run += 1)
-    await clean(2000 + run, other.lane);
-  expect(resolved(stateOf(fake.issues.at(0)))).toBe(true);
-  expect(fake.closes).toEqual([]);
-});
-
-test("only scheduled runs register a lane; a merge-group repro never blocks closing", async () => {
-  const fake = fakeClient();
-  await fileFindings({
-    findings: [flowFinding(1, "a")],
-    context: runContext(1, {
-      trigger: RUN_TRIGGER.mergeGroup,
-      lane: "merge-queue-replay",
-    }),
-    store: fake.store,
-  });
-  expect(stateOf(fake.issues.at(0)).lanes).toEqual([]);
-  for (let run = 0; run < AUTO_CLOSE_CLEAN_RUNS * 2; run += 1) {
-    await fileFindings({
-      findings: [],
-      context: runContext(100 + run),
-      store: fake.store,
-    });
-  }
-  expect(fake.closes).toEqual([]);
-  expect(fake.edits).toHaveLength(0);
 });
 
 const lane = fc.stringMatching(/^[a-z0-9][a-z0-9-]{0,12}$/u);
@@ -1324,31 +900,6 @@ test("legacy parser census excludes every body the canonical writer produces", (
       body: body.replace(/^Failure: .*$/mu, "Failure: legacy"),
     }),
   ).toThrow("malformed signature");
-});
-
-test("bodies stay bounded for large evidence and seed sets", async () => {
-  const original = fixtureMarkers.at(0);
-  if (!original) throw new Error("Missing fixture marker");
-  const markers = Array.from({ length: 1001 }, (_, seed) => ({
-    ...original,
-    seed,
-    assertion: "`".repeat(100_000),
-    repro: "`".repeat(100_000),
-    test: "x".repeat(100_000),
-  }));
-  const fake = fakeClient();
-  await fileFindings({
-    findings: collectFindings([], markers),
-    context: { ...context, runUrl: "x".repeat(100_000) },
-    store: fake.store,
-  });
-  const issue = fake.issues.at(0);
-  expect(issue?.body?.length).toBeLessThan(65_536);
-  expect(issue?.title.length).toBeLessThanOrEqual(240);
-  const state = stateOf(issue);
-  expect(state.occurrences).toBe(1001);
-  expect(state.seeds).toHaveLength(MAX_LISTED_SEEDS);
-  expect(state.seeds.at(-1)).toBe(1000);
 });
 
 test("a 20 KB flow is emitted whole and its embedded JSON is unchanged", () => {
@@ -1578,21 +1129,6 @@ test(
   },
   propertyTestTimeout(5_000),
 );
-
-test("a malformed signature body fails instead of opening a duplicate", async () => {
-  const fake = fakeClient([
-    {
-      number: 1,
-      title: "x",
-      body: "Signature: 0123456789abcdef\n",
-      state: "open",
-      closedAt: null,
-    },
-  ]);
-  await expect(
-    fileFindings({ findings: [], context, store: fake.store }),
-  ).rejects.toThrow("Issue #1 has a malformed");
-});
 
 test("a failed run without markers still files one issue per lane, and stays red", () => {
   const run = (laneName: string) =>

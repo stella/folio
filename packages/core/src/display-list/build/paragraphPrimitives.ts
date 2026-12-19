@@ -17,9 +17,7 @@
  * put a right-aligned line's tabs on the wrong stops.
  */
 
-import { parseFieldInstruction } from "../../docx/fieldParser";
-import { evaluateFieldFormula } from "../../fields/formulaField";
-import { resolveRunningStyleReference } from "../../fields/runningStyleReferences";
+import { lineFieldText, paintedFieldText } from "../../fields/paintedFieldText";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import {
   getListMarkerInlineWidth,
@@ -39,6 +37,7 @@ import {
 } from "../../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../../layout-engine/measure/measureTypes";
 import { measureFieldWidth } from "../../layout-engine/measure/paragraphMeasureShared";
+import { defaultTabStopPastLineEnd } from "../../layout-engine/measure/paragraphTabs";
 import {
   SMALL_CAPS_SCALE,
   smallCapsSegments,
@@ -50,6 +49,10 @@ import {
   type TabStop as TabCalcStop,
   type TabWidthResult,
 } from "../../layout-engine/measure/tabCalculator";
+import {
+  isTextOutsideBand,
+  type VisibleBand,
+} from "../../layout-engine/measure/tableVisibleBand";
 import {
   countCompressibleSpaces,
   toPaintedText,
@@ -71,14 +74,6 @@ import type {
 import { resolveParagraphBorderHorizontalOutsets } from "../../layout-painter/borderStroke";
 import { getAutomaticTextColorForBackground } from "../../layout-painter/documentColors";
 import {
-  bordersFormGroup,
-  type ParagraphGroupNeighbor,
-  paragraphsFormBorderGroup,
-  resolveParagraphBorderVerticalOffsets,
-  resolveParagraphBoxEdges,
-  resolveParagraphShadingGapTopPx,
-} from "../../layout-painter/paragraphGrouping";
-import {
   getLeaderChar,
   getRenderableListMarkerColor,
   getRenderableTextColor,
@@ -93,8 +88,16 @@ import {
 } from "../../layout-painter/renderParagraph";
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
 import { resolvedShaper } from "../../shaping/shaper";
-import { getHorizontalScaleFactor } from "../../utils/horizontalScale";
 import { getParagraphFrame } from "../../utils/paragraphFrame";
+import {
+  bordersFormGroup,
+  fragmentBorderEdges,
+  type ParagraphGroupNeighbor,
+  paragraphsFormBorderGroup,
+  resolveParagraphBorderVerticalOffsets,
+  resolveParagraphBoxEdges,
+  resolveParagraphShadingGapTopPx,
+} from "../../utils/paragraphGrouping";
 import {
   hangingPunctuationOverflow,
   inlinePictureVisibleBounds,
@@ -148,6 +151,7 @@ import {
   underlineCenterYPx,
   underlineThicknessPx,
 } from "./textDecorations";
+import { unsupportedRunItem } from "./unsupported";
 import {
   directionOfLevel,
   type LevelPiece,
@@ -244,43 +248,9 @@ const runFontStyle = (run: PaintableRun | TabRun): FontStyle =>
       }
     : buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
 
-/**
- * Resolve fields whose inputs are available in the layout. Clock-dependent
- * fields and other unresolved instructions keep their cached results.
- */
-const resolveFieldText = (run: FieldRun, context: BuildContext): string => {
-  if (run.formula !== undefined) {
-    return (
-      evaluateFieldFormula(run.formula, {
-        pageNumber: context.pageNumber,
-        totalPages: context.totalPages,
-      }) ??
-      run.fallback ??
-      ""
-    );
-  }
-  if (run.fieldType === "PAGE") {
-    return String(context.pageNumber);
-  }
-  if (run.fieldType === "NUMPAGES") {
-    return String(context.totalPages);
-  }
-  if (
-    !run.fldLock &&
-    run.instruction !== undefined &&
-    context.runningStyle !== undefined &&
-    (context.story.kind === "header" || context.story.kind === "footer")
-  ) {
-    const text = resolveRunningStyleReference(
-      parseFieldInstruction(run.instruction),
-      context.runningStyle,
-    );
-    if (text !== undefined) {
-      return text;
-    }
-  }
-  return run.fallback ?? "";
-};
+/** A field paints the text its line was measured at. */
+const resolveFieldText = (run: FieldRun, context: BuildContext): string =>
+  paintedFieldText(run, context.lineFields, context);
 
 const paintableText = (run: PaintableRun, context: BuildContext): string => {
   switch (run.kind) {
@@ -300,6 +270,7 @@ const convertTabStop = (stop: TabStop): TabCalcStop => ({
 });
 
 type LineSink = {
+  readonly visibleBand: VisibleBand | undefined;
   readonly backgrounds: DisplayPrimitive[];
   readonly glyphs: DisplayPrimitive[];
   readonly decorations: DisplayPrimitive[];
@@ -327,6 +298,8 @@ export type ParagraphPaintOptions = {
   readonly measure: ParagraphMeasure;
   readonly context: BuildContext;
   readonly inlinePictureViewport?: HorizontalClipViewport;
+  /** Vertical slice shown by an enclosing split-row clip, in page coordinates. */
+  readonly visibleBand?: VisibleBand;
   /** Borders of the adjacent paragraphs, for ECMA-376 §17.3.1.24 border grouping. */
   readonly prevBorders?: ParagraphBorders;
   readonly nextBorders?: ParagraphBorders;
@@ -366,11 +339,11 @@ const paintParagraphChrome = ({
         fill,
       });
     } else {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `paragraph shading ${shading}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `paragraph shading ${shading}`,
+      });
     }
   }
 
@@ -385,17 +358,18 @@ const paintParagraphChrome = ({
     });
   }
 
-  const borders = block.attrs?.borders;
-  if (!borders) {
+  const allBorders = block.attrs?.borders;
+  if (!allBorders) {
     return primitives;
   }
 
   const groupedWithPrev = prevParagraph
     ? paragraphsFormBorderGroup(prevParagraph.block, block)
-    : bordersFormGroup(prevBorders, borders);
+    : bordersFormGroup(prevBorders, allBorders);
   const groupedWithNext = nextParagraph
     ? paragraphsFormBorderGroup(block, nextParagraph.block)
-    : bordersFormGroup(borders, nextBorders);
+    : bordersFormGroup(allBorders, nextBorders);
+  const borders = fragmentBorderEdges(fragment, allBorders);
   const topBorder = groupedWithPrev ? borders.between : borders.top;
   const bottomBorder = groupedWithNext ? undefined : borders.bottom;
   const outsets = resolveParagraphBorderHorizontalOutsets(
@@ -428,11 +402,11 @@ const paintParagraphChrome = ({
     }
     const { stroke, unresolvedColor } = resolveBorderStroke(border);
     if (unresolvedColor !== undefined) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `paragraph border colour ${unresolvedColor}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `paragraph border colour ${unresolvedColor}`,
+      });
     }
     if (stroke) {
       primitives.push(line(stroke));
@@ -623,11 +597,12 @@ const unresolvedDirection = (
     : undefined) ?? (paragraphIsRtl ? "rtl" : "ltr");
 
 const reportUnresolvedOrder = (context: BuildContext): void => {
-  context.unsupported.report(
-    UNSUPPORTED_CONSTRUCT.bidiReordering,
-    context.pageIndex,
-    "a right-to-left line is placed in logical order; the text shaper is not loaded",
-  );
+  context.unsupported.report({
+    construct: UNSUPPORTED_CONSTRUCT.bidiReordering,
+    pageIndex: context.pageIndex,
+    detail:
+      "a right-to-left line is placed in logical order; the text shaper is not loaded",
+  });
 };
 
 /**
@@ -726,6 +701,20 @@ const emitGlyphRun = ({
     runBaselineYPx += fontSizePx * SUBSCRIPT_DROP_RATIO;
   }
 
+  // Clipping alone leaves invisible text available to PDF search and copy.
+  // An overhanging picture can be visible even when its adjacent text is not.
+  if (sink.visibleBand) {
+    const metrics = getFontMetrics(style);
+    if (
+      isTextOutsideBand(
+        sink.visibleBand,
+        runBaselineYPx - metrics.fontBoxAscent,
+        runBaselineYPx + metrics.fontBoxDescent,
+      )
+    )
+      return;
+  }
+
   const commentIds = run.commentIds ?? [];
   const background = run.highlight ?? run.shading;
   if (commentIds.length > 0 && glyphs.widthPx > 0) {
@@ -776,11 +765,11 @@ const emitGlyphRun = ({
         fill,
       });
     } else {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `run background ${background}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `run background ${background}`,
+      });
     }
   }
 
@@ -1072,33 +1061,26 @@ const emitDecorations = ({
  */
 const reportRunEffects = (run: TextRun, context: BuildContext): void => {
   const { unsupported, pageIndex } = context;
-  if (getHorizontalScaleFactor(run.horizontalScale) !== 1) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.horizontalScale,
-      pageIndex,
-      `w:w ${String(run.horizontalScale)}% is carried on the run and painted by the DOM backend; the PDF backend paints unnarrowed glyphs at the measured advances`,
-    );
-  }
   if (run.textEffect) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.textEffect,
+    unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.textEffect,
       pageIndex,
-      `w:effect ${run.textEffect}`,
-    );
+      detail: `w:effect ${run.textEffect}`,
+    });
   }
   if (run.emphasisMark) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.emphasisMark,
+    unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.emphasisMark,
       pageIndex,
-      `w:em ${run.emphasisMark}`,
-    );
+      detail: `w:em ${run.emphasisMark}`,
+    });
   }
   if (run.emboss || run.imprint || run.textShadow) {
-    unsupported.report(
-      UNSUPPORTED_CONSTRUCT.textShadowEffect,
+    unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.textShadowEffect,
       pageIndex,
-      "w:emboss / w:imprint / w:shadow paint as plain glyphs",
-    );
+      detail: "w:emboss / w:imprint / w:shadow paint as plain glyphs",
+    });
   }
 };
 
@@ -1114,6 +1096,8 @@ const resolveLinkTarget = (
 };
 
 type PaintLineOptions = {
+  readonly visibleBand: VisibleBand | undefined;
+  readonly slicedRuns: ReturnType<typeof sliceRunsForLine>;
   readonly block: ParagraphBlock;
   readonly line: MeasuredLine;
   readonly geometry: ParagraphLineGeometry;
@@ -1146,10 +1130,12 @@ type PaintedLine = {
 };
 
 const paintLine = ({
+  visibleBand,
+  slicedRuns,
   block,
   line,
   geometry,
-  context,
+  context: storyContext,
   alignment,
   isRtl,
   isFirstLine,
@@ -1158,7 +1144,16 @@ const paintLine = ({
   markerInlineWidthPx,
   inlinePictureViewport,
 }: PaintLineOptions): PaintedLine => {
-  const sink: LineSink = { backgrounds: [], glyphs: [], decorations: [] };
+  const context: BuildContext = {
+    ...storyContext,
+    lineFields: lineFieldText(block, line),
+  };
+  const sink: LineSink = {
+    visibleBand,
+    backgrounds: [],
+    glyphs: [],
+    decorations: [],
+  };
   const tabRegions: RegionDescriptor[] = [];
   // The painter's own splitter decides which line-edge spaces collapse, and it
   // splits a part-word part-space run so the collapsed span is a whole run.
@@ -1169,7 +1164,7 @@ const paintLine = ({
     collapsedLeadingRuns,
     collapsedTrailingRuns,
   } = splitCollapsibleLineEdgeSpaces(
-    splitTextRunsByEastAsia(sliceRunsForLine(block, line)),
+    splitTextRunsByEastAsia(slicedRuns),
     startsAfterSoftWrap(block, line),
   );
   // The painter's own plan, too, decides which spaces take a justified line's
@@ -1301,11 +1296,12 @@ const paintLine = ({
     switch (run.kind) {
       case "text": {
         if (run.hidden) {
-          context.unsupported.report(
-            UNSUPPORTED_CONSTRUCT.hiddenRun,
-            context.pageIndex,
-            "w:vanish text is suppressed, as Word's print view suppresses it",
-          );
+          context.unsupported.report({
+            construct: UNSUPPORTED_CONSTRUCT.hiddenRun,
+            pageIndex: context.pageIndex,
+            detail:
+              "w:vanish text is suppressed, as Word's print view suppresses it",
+          });
           break;
         }
         const pieces = directionPiecesOf(index, 0, run.text.length);
@@ -1438,11 +1434,12 @@ const paintLine = ({
             direction: "ltr",
           });
         });
-        context.unsupported.report(
-          UNSUPPORTED_CONSTRUCT.mathRun,
-          context.pageIndex,
-          "OMML painted as renderMathFallback's plain text, not as typeset math",
-        );
+        context.unsupported.report({
+          construct: UNSUPPORTED_CONSTRUCT.mathRun,
+          pageIndex: context.pageIndex,
+          detail:
+            "OMML painted as renderMathFallback's plain text, not as typeset math",
+        });
         break;
       }
       case "tab": {
@@ -1453,6 +1450,7 @@ const paintLine = ({
           tabContext,
           layoutXPx,
           layoutRightEdgeXPx: geometry.layoutRightEdgeXPx,
+          isLastLine,
         });
         place(levelOf(index), tab.widthPx, (paintXPx) => {
           paintTabLeader({
@@ -1514,6 +1512,7 @@ const paintLine = ({
             rect: imageRect,
             context,
             label: "inline image",
+            item: unsupportedRunItem(context, block, run),
           });
           if (
             inlinePictureViewport === undefined ||
@@ -1750,6 +1749,7 @@ type ResolveTabOptions = {
   readonly tabContext: TabContext;
   readonly layoutXPx: number;
   readonly layoutRightEdgeXPx: number;
+  readonly isLastLine: boolean;
 };
 
 type ResolvedTab = {
@@ -1773,6 +1773,7 @@ const resolveTab = ({
   tabContext,
   layoutXPx,
   layoutRightEdgeXPx,
+  isLastLine,
 }: ResolveTabOptions): ResolvedTab => {
   let followingWidthPx = 0;
   let followingText = "";
@@ -1820,6 +1821,13 @@ const resolveTab = ({
 
   let widthPx = result.width;
   if (
+    !isLastLine &&
+    index > 0 &&
+    index === runs.length - 1 &&
+    defaultTabStopPastLineEnd(result, layoutXPx + widthPx, layoutRightEdgeXPx)
+  ) {
+    widthPx = 0;
+  } else if (
     result.alignment === "end" &&
     layoutXPx + widthPx + followingWidthPx >
       layoutRightEdgeXPx + WIDTH_EPSILON_PX
@@ -1936,6 +1944,9 @@ export const paintParagraphFragment = (
   options: ParagraphPaintOptions,
 ): void => {
   const { fragment, block, measure, context, composer } = options;
+  // Filter glyphs at their final page position. Skipping entire note blocks
+  // would also hide floating pictures that extend into the visible window.
+  const visibleBand = options.visibleBand ?? context.footnoteTextBand;
   const paragraphFrame = getParagraphFrame(block);
   const inlinePictureViewport =
     paragraphFrame === undefined
@@ -1971,6 +1982,29 @@ export const paintParagraphFragment = (
       isFirstLine,
     });
 
+    cursorYPx += line.lineHeight;
+    // A row border can leave only leading in the next fragment. Skip plain
+    // lines there, but let pictures and raised text paint their overhangs.
+    if (
+      visibleBand &&
+      isTextOutsideBand(
+        visibleBand,
+        geometry.baselineYPx - line.ascent,
+        geometry.baselineYPx + line.descent,
+      ) &&
+      !block.attrs?.listMarker &&
+      line.characterFillBand === undefined &&
+      lineRuns.every(
+        (run) =>
+          run.kind === "lineBreak" ||
+          (run.kind === "text" &&
+            !run.positionPx &&
+            !run.superscript &&
+            !run.subscript),
+      )
+    )
+      continue;
+
     // The line's own runs, from the same slice the painting below uses.
     // The line's own box spans the fragment's width, not the glyphs': a click
     // to the right of the last word is still on that line, and that is where
@@ -1988,6 +2022,8 @@ export const paintParagraphFragment = (
       },
       () => {
         const painted = paintLine({
+          visibleBand,
+          slicedRuns: lineRuns,
           block,
           line,
           geometry,
@@ -2008,8 +2044,6 @@ export const paintParagraphFragment = (
         }
       },
     );
-
-    cursorYPx += line.lineHeight;
   }
 };
 

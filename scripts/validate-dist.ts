@@ -81,6 +81,7 @@ import { scanDistUrlTargets } from "./dist-url-targets";
 import { createLiteralChecklist } from "./lib/literal-checklist";
 import { PUBLISHED_PACKAGES } from "./lib/published-packages";
 import {
+  assertStandaloneInstall,
   buildAndPack,
   hostPeerInstallArgs,
   REACT_PEER_FLOOR,
@@ -264,7 +265,7 @@ await writeFile(
 
 const installArgs: string[] = [tarball];
 if (!isLeafTarget) {
-  installArgs.push(...hostPeerInstallArgs());
+  installArgs.push(...hostPeerInstallArgs("standalone"));
 }
 if (fontsTarball && target !== "fonts") {
   installArgs.push(fontsTarball);
@@ -313,6 +314,8 @@ if (target === "nuxt") {
   installArgs.push(coreTarball, vueTarball, "vue@^3");
 }
 await installCleanRoomDependencies({ consumerDir, dependencies: installArgs });
+if (!isLeafTarget)
+  await assertStandaloneInstall({ consumerDir, packageName: pkgName });
 
 const installedDir = path.join(
   consumerDir,
@@ -320,6 +323,14 @@ const installedDir = path.join(
   ...pkgName.split("/"),
 );
 const installedDist = path.join(installedDir, "dist");
+
+if (target === "core") {
+  record(
+    "hyphenation: licence ships alongside the dictionaries",
+    existsSync(path.join(installedDir, "assets/hyphenation/LICENSE")),
+    "assets/hyphenation/LICENSE",
+  );
+}
 
 // --- runtime expectations ---------------------------------------------------
 const runtimeExpect: Record<string, Record<string, string[]>> = {
@@ -517,6 +528,21 @@ try {
 `
     : "";
 
+// Node cannot fetch file URLs. The browser smoke exercises the default URL.
+const projectionBytesRuntimeCheck =
+  target === "docx-core"
+    ? `
+const { readFileSync } = await import("node:fs");
+const kernel = await import("@stll/docx-core/projection");
+const wasm = readFileSync(new URL("./node_modules/@stll/docx-core/src/generated/docx_kernel_bg.wasm", import.meta.url));
+await kernel.initializeDocxProjection({ wasm });
+if (!(await kernel.docxProjectionSchemaVersion() > 0)) {
+  failed = true;
+  console.error("projection returned an invalid schema version");
+}
+`
+    : "";
+
 // Every hyphenation dictionary must load from the installed package's data
 // files, and from the parsed file handed over instead.
 const hyphenationRuntimeCheck =
@@ -542,22 +568,42 @@ try {
 
 // A translated catalog must load as UTF-8 data from the installed package,
 // not from JavaScript carried by the editor bundle.
-const localeCatalogRuntimeCheck =
+const localeCatalogRuntimeCheck = (extension: ".js" | ".ts") =>
   target === "core"
     ? `
 try {
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
-  const messages = await import("@stll/folio-core/i18n/messages");
-  const czech = await messages.loadFolioMessages("cs-CZ");
-  if (czech.folio.bold !== "Tučné") {
+  const messagesEntry = "@stll/folio-core/i18n/messages";
+  const messages = await import(messagesEntry);
+  if (!import.meta.resolve(messagesEntry).endsWith("${extension}") ||
+      messages.getFolioMessages("en").folio.bold !== "Bold") {
+    failed = true;
+    console.error("unexpected messages entry or English fallback");
+  }
+  const { isDeepStrictEqual } = await import("node:util");
+  for (const locale of messages.FOLIO_LOCALES) {
+    const loaded = await messages.loadFolioMessages(locale);
+    const specifier = "@stll/folio-core/i18n/messages/" + locale;
+    if (!import.meta.resolve(specifier).endsWith("${extension}")) {
+      failed = true;
+      console.error("unexpected locale entry format for " + locale);
+    }
+    const entry = await import(specifier);
+    if (!isDeepStrictEqual(loaded, entry.messages)) {
+      failed = true;
+      console.error("locale entry and loaded messages differ for " + locale);
+    }
+    if (locale === "en") continue;
+    const file = fileURLToPath(import.meta.resolve("@stll/folio-core/i18n/" + locale + ".json"));
+    if (!isDeepStrictEqual(JSON.parse(readFileSync(file, "utf8")), loaded)) {
+      failed = true;
+      console.error("the exported locale asset differs for " + locale);
+    }
+  }
+  if ((await messages.loadFolioMessages("cs-CZ")).folio.bold !== "Tučné") {
     failed = true;
     console.error("the Czech locale data returned an unexpected bold label");
-  }
-  const file = fileURLToPath(import.meta.resolve("@stll/folio-core/i18n/cs.json"));
-  if (JSON.parse(readFileSync(file, "utf8")).folio.bold !== "Tučné") {
-    failed = true;
-    console.error("the exported Czech locale asset is not the catalog data");
   }
 } catch (err) { failed = true; console.error("locale catalog threw: " + (err?.message ?? err)); }
 `
@@ -627,8 +673,9 @@ for (const [spec, names] of Object.entries(expect)) {
 }
 ${messagesRuntimeCheck}
 ${shaperBytesRuntimeCheck}
+${projectionBytesRuntimeCheck}
 ${hyphenationRuntimeCheck}
-${localeCatalogRuntimeCheck}
+${localeCatalogRuntimeCheck(".js")}
 ${fontsRuntimeCheck}
 ${nuxtRuntimeCheck}
 process.exit(failed ? 1 : 0);
@@ -644,6 +691,53 @@ record(
     ? "all subpaths load with expected exports"
     : runtime.stderr.toString().trim() || "non-zero exit",
 );
+
+if (target === "core" || target === "docx-core") {
+  const files = await readdir(installedDir, { recursive: true });
+  if (target === "core") {
+    const inputs = files.filter(
+      (file) =>
+        file.startsWith(`src${path.sep}i18n${path.sep}`) &&
+        (file.endsWith(".json") || file.endsWith(".md")),
+    );
+    record(
+      "i18n: only runtime catalogs are packed",
+      inputs.length === 0,
+      inputs.join(", "),
+    );
+  }
+  const binaries = files.filter((file) => file.endsWith(".wasm"));
+  record(
+    "wasm: one binary shared by source and dist",
+    binaries.length === 1,
+    binaries.join(", "),
+  );
+  const entry =
+    target === "core"
+      ? "@stll/folio-core/text-shaping"
+      : "@stll/docx-core/projection";
+  const aotFile = path.join(consumerDir, "aot-runtime.mjs");
+  await writeFile(
+    aotFile,
+    `
+let failed = !import.meta.resolve("${entry}").endsWith(".ts");
+if (failed) console.error("AOT did not select the TypeScript entry");
+${shaperBytesRuntimeCheck}
+${projectionBytesRuntimeCheck}
+${localeCatalogRuntimeCheck(".ts")}
+process.exit(failed ? 1 : 0);
+`,
+  );
+  const result = await $`bun --conditions=aot ${aotFile}`
+    .cwd(consumerDir)
+    .nothrow()
+    .quiet();
+  record(
+    "Bun AOT initializes the packed runtime",
+    result.exitCode === 0,
+    result.stderr.toString().trim(),
+  );
+}
 
 // --- Check 1b (cli only): the packed executable runs -----------------------
 if (target === "cli") {
@@ -845,7 +939,7 @@ const tsconfigs: Record<string, { module: string; moduleResolution: string }> =
 // `bundler` (what Vite/Nuxt consumers use) but not under node16/nodenext ESM,
 // which requires explicit `.js` specifiers. Vue/Nuxt consumers use bundler
 // resolution, so check that here; node16-clean declarations are a pre-existing
-// vue build gap tracked separately. core/react/agents (tsdown) stay checked in both.
+// vue build gap tracked separately. core/react/agents stay checked in both.
 const typeCheckModes =
   target === "vue"
     ? Object.entries(tsconfigs).filter(([mode]) => mode === "bundler")
@@ -1094,7 +1188,7 @@ const externalsByTarget: Record<string, string[]> = {
     "react",
     "react-dom",
     "react/jsx-runtime",
-    "react-compiler-runtime",
+    "react/compiler-runtime",
     "@stll/folio-core",
   ],
   agents: ["@stll/folio-core"],
@@ -1264,22 +1358,6 @@ record(
 );
 
 if (target === "docx-core") {
-  // Do not call the default initializer in this Node process: wasm-bindgen's
-  // browser target resolves a package-relative file URL and loads it with
-  // `fetch`, while Node does not fetch `file:` URLs. The packed-consumer browser
-  // smoke invokes `projectCompressedDocx` without an override, covering the
-  // real default URL, bundler, server, MIME fallback, and execution path.
-  const wasmPath = path.join(installedDist, "docx_kernel_bg.wasm");
-  const wasmBytes = existsSync(wasmPath) ? await readFile(wasmPath) : null;
-  const validWasm = wasmBytes !== null && WebAssembly.validate(wasmBytes);
-  record(
-    "wasm: projection runtime ships as valid WebAssembly",
-    validWasm,
-    validWasm
-      ? `${wasmBytes.byteLength} byte artifact present`
-      : "missing or invalid artifact",
-  );
-
   const missingAttribution = ["LICENSE", "NOTICE.md"].filter(
     (file) => !existsSync(path.join(installedDir, file)),
   );

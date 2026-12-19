@@ -145,7 +145,7 @@ test("generated source order preserves deterministic style identities and transi
         expect(paragraph?.formatting?.styleId).toBe("Foo_clipboard2");
         expect(paragraph?.formatting?.keepNext).toBe(true);
         expect(
-          paragraph?.propertyChanges?.at(0)?.previousFormatting.styleId,
+          paragraph?.propertyChanges?.at(0)?.previousFormatting?.styleId,
         ).toBe("Foo_clipboard1");
         expect(paragraph).not.toBe(paragraphs.at(0));
         assertExactModel(

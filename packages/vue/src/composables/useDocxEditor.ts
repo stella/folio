@@ -38,6 +38,7 @@ import {
 } from "@stll/folio-core/controller/anonymizationHighlights";
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
+import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import {
@@ -543,6 +544,7 @@ export type UseDocxEditorReturn = {
   setDocument: (doc: Document) => void;
   /** Resolve a persistent header/footer EditorView by relationship id. */
   getHeaderFooterView: (rId: string) => EditorView | null;
+  insertHeaderFooterPageField: HeaderFooterEditorManager["insertPageField"];
   /** Synchronize persistent header/footer views after a document-model change. */
   syncHeaderFooterViews: () => void;
   /** Open an existing footnote or endnote story. */
@@ -1062,10 +1064,8 @@ export function useDocxEditor(
     { immediate: true },
   );
 
-  function handleTransaction({
-    newState,
-    docChanged,
-  }: HiddenEditorTransactionUpdate): void {
+  function handleTransaction(update: HiddenEditorTransactionUpdate): void {
+    const { newState, docChanged } = update;
     editorState.value = newState;
     if (docChanged) {
       // The model only reads the session's document, so it takes it without
@@ -1076,8 +1076,13 @@ export function useDocxEditor(
         syncSecondaryStoryEditors();
       }
       isDirty.value = true;
+      const current = syncCoordinator.isSafeToRender();
       syncCoordinator.incrementStateSeq();
-      scheduler.schedule();
+      scheduler.schedule(
+        current
+          ? () => paintCommittedLine(pagesContainer.value, update)
+          : undefined,
+      );
       scheduleDocumentChangeNotification();
     }
     syncCoordinator.requestRender();
@@ -1288,7 +1293,8 @@ export function useDocxEditor(
   let loadGeneration = 0;
 
   async function loadBuffer(buffer: DocxInput): Promise<void> {
-    loadGeneration += 1;
+    if (destroyed) return;
+    const generation = (loadGeneration += 1);
     parseError.value = null;
     isReady.value = false;
     try {
@@ -1296,11 +1302,11 @@ export function useDocxEditor(
       const opened = await openOwnedCanonicalDocx(buffer, {
         password: toValue(password),
       });
+      if (generation !== loadGeneration) return;
       if (opened.isErr()) throw opened.error;
-      const doc = opened.value.document;
-      docModel.value = doc;
-      remountForNewDocument();
+      commitLoadedDocument(opened.value.document);
     } catch (err) {
+      if (generation !== loadGeneration) return;
       const error = err instanceof Error ? err : new Error(String(err));
       parseError.value = error.message;
       onError?.(error);
@@ -1308,6 +1314,7 @@ export function useDocxEditor(
   }
 
   function loadDocument(doc: Document): void {
+    if (destroyed) return;
     const generation = (loadGeneration += 1);
     parseError.value = null;
     // A host's document may hold reactive proxies; the model is its raw
@@ -1503,6 +1510,7 @@ export function useDocxEditor(
 
   function destroy(): void {
     destroyed = true;
+    loadGeneration += 1;
     if (pagesContainer.value) {
       releaseDisplayPageResources(pagesContainer.value);
     }
@@ -1563,6 +1571,7 @@ export function useDocxEditor(
     readDocument,
     setDocument,
     getHeaderFooterView,
+    insertHeaderFooterPageField: headerFooterManager.insertPageField,
     syncHeaderFooterViews,
     openNoteStory,
     closeNoteStory,

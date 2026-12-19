@@ -12,12 +12,14 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import type { Document, Paragraph } from "../../model/document";
+import { paragraphNumberingReference } from "../../model/paragraphNumbering";
 import { storyParagraphs } from "../blocks";
 import {
   contractViolation,
@@ -38,7 +40,7 @@ const renderingArbitrary = fc.record({
   fromStyle: fc.boolean(),
   dropFormatting: fc.boolean(),
 });
-type Rendering = fc.RecordValue<typeof renderingArbitrary>;
+type Rendering = ArbitraryValue<typeof renderingArbitrary>;
 
 /** `paragraph` with its list rendering and the fields it derives normalized anew. */
 const renderedOf = (paragraph: Paragraph, rendering: Rendering): Paragraph => {
@@ -50,7 +52,10 @@ const renderedOf = (paragraph: Paragraph, rendering: Rendering): Paragraph => {
     formatting.indentFirstLine = -360;
   }
   if (rendering.fromStyle)
-    formatting.numPrFromStyle = { kind: "reference", numId: 7, ilvl: 0 };
+    formatting.numPrFromStyle = paragraphNumberingReference({
+      numId: 7,
+      ilvl: 0,
+    });
   else delete formatting.numPrFromStyle;
   const rendered: Paragraph = {
     ...paragraph,

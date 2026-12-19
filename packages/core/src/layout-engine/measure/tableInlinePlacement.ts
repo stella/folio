@@ -55,6 +55,33 @@ export const resolveTableInlinePlacement = (
   };
 };
 
+type InlineAvailableWidthTable = LeadingEdgeTable &
+  Pick<TableBlock, "floating">;
+
+/**
+ * Horizontal width remaining between an inline table's leading border and the
+ * trailing edge of its containing frame. Positive leading indents narrow the
+ * budget; negative offsets and floating, centered, or trailing-aligned tables
+ * keep the full frame width.
+ */
+export const resolveTableInlineAvailableWidth = (
+  table: InlineAvailableWidthTable,
+  frameWidth: number,
+): number => {
+  if (table.floating !== undefined) {
+    return frameWidth;
+  }
+  const placement = resolveTableInlinePlacement(table);
+  if (
+    placement.alignment === "center" ||
+    !Number.isFinite(placement.offset) ||
+    placement.offset <= 0
+  ) {
+    return frameWidth;
+  }
+  return Math.max(0, frameWidth - placement.offset);
+};
+
 type ResolveTableInlineOffsetOptions = {
   table: LeadingEdgeTable;
   rowJustification?: TableBlock["justification"];

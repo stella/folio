@@ -11,7 +11,8 @@ import type {
   ImageFragment,
   ImageMeasure,
 } from "../../../layout-engine/types";
-import { IMAGE_CLASS_NAMES } from "../../renderImage";
+import { IMAGE_CLASS_NAMES } from "../../../render-dom/imageClassNames";
+import { testPageFields } from "../../__tests__/testPageFields";
 import type { RenderContext } from "../../renderUtils";
 import { imageModule } from "./image";
 
@@ -46,8 +47,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const ctx: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 
@@ -58,7 +58,7 @@ describe("imageModule", () => {
     expect(imageModule.kind).toBe("image");
   });
 
-  test("renders an inline image fragment with the layout-image class", () => {
+  test("renders an inline image fragment with the image class", () => {
     const fragment: ImageFragment = {
       kind: "image",
       blockId: "b1",

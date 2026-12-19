@@ -67,6 +67,42 @@ export const canonicalizeRelativeImportOrder = (
   return result + code.slice(cursor);
 };
 
+export const canonicalizeModuleImports = (
+  code: string,
+  statements: readonly {
+    type: string;
+    start: number;
+    end: number;
+    source?: { value: unknown } | null;
+  }[],
+): string => {
+  const imports: RelativeImport[] = [];
+  let group = 0;
+  let previousWasRelative = false;
+  for (const statement of statements) {
+    if (
+      statement.type === "ImportDeclaration" &&
+      typeof statement.source?.value === "string" &&
+      statement.source.value.startsWith(".")
+    ) {
+      if (!previousWasRelative) {
+        group += 1;
+      }
+      imports.push({
+        start: statement.start,
+        end: statement.end,
+        source: statement.source.value,
+        group,
+      });
+      previousWasRelative = true;
+      continue;
+    }
+    previousWasRelative = false;
+  }
+
+  return canonicalizeRelativeImportOrder(code, imports);
+};
+
 export const stableRelativeImportOrder = (): TsdownPlugin => ({
   name: STABLE_RELATIVE_IMPORT_ORDER_PLUGIN,
   renderChunk(code, chunk, options) {
@@ -76,35 +112,11 @@ export const stableRelativeImportOrder = (): TsdownPlugin => ({
       );
     }
 
-    const imports: RelativeImport[] = [];
-    let group = 0;
-    let previousWasRelative = false;
-    // Declaration chunks hold TypeScript syntax; JavaScript chunks parse as is.
     const declaration = /\.d\.[cm]?ts$/u.test(chunk.fileName);
-    for (const statement of this.parse(
+    const canonical = canonicalizeModuleImports(
       code,
-      declaration ? { lang: "dts" } : undefined,
-    ).body) {
-      if (
-        statement.type === "ImportDeclaration" &&
-        statement.source.value.startsWith(".")
-      ) {
-        if (!previousWasRelative) {
-          group += 1;
-        }
-        imports.push({
-          start: statement.start,
-          end: statement.end,
-          source: statement.source.value,
-          group,
-        });
-        previousWasRelative = true;
-        continue;
-      }
-      previousWasRelative = false;
-    }
-
-    const canonical = canonicalizeRelativeImportOrder(code, imports);
+      this.parse(code, declaration ? { lang: "dts" } : undefined).body,
+    );
     if (canonical === code) {
       return null;
     }

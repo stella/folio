@@ -9,6 +9,7 @@ import type { ParagraphBlock, Run } from "../types";
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
 import { clearAllCaches } from "./cache";
 import { measureBlock } from "./measureBlocks";
+import { NO_FIELD_VALUES } from "./measureParagraph";
 import { noteParagraphOrigin } from "./paragraphKeyMemo";
 
 type RunSpec =
@@ -118,7 +119,7 @@ const blockAt = (specs: RunSpec[], start: number): ParagraphBlock => {
 };
 
 const measureOf = (block: ParagraphBlock, width: number) =>
-  measureBlock(block, width);
+  measureBlock(block, width, NO_FIELD_VALUES);
 
 test(
   "a cached paragraph measure equals a fresh one across edits and moves",
