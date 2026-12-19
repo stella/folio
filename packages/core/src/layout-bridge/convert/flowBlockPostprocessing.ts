@@ -6,34 +6,39 @@
 
 import { headingLevelOf } from "@stll/docx-core/model";
 
+import {
+  readTextBoxAnchorBlockId,
+  recordTextBoxAnchorBlockId,
+} from "../../layout-engine/measure/textBoxAnchor";
+import {
+  getTextBoxGroupId,
+  setTextBoxGroupId,
+} from "../../layout-engine/textBoxGroup";
 import type {
   FlowBlock,
   ParagraphAttrs,
   ParagraphBlock,
   SdtGroup,
+  TextBoxBlock,
 } from "../../layout-engine/types";
 import {
   getParagraphFrame,
   setParagraphFrame,
 } from "../../utils/paragraphFrame";
+import { hasVisibleParagraphPayload } from "./paragraphConversion";
 
-/**
- * `block` with `attrs` added, as a new block in its place: the list's blocks
- * may be kept from an earlier conversion, so they are never written.
- */
-function replaceParagraphAttrs(
-  blocks: FlowBlock[],
-  index: number,
+/** Copy layout attributes without mutating a cached block or losing its frame. */
+export function withParagraphAttrs(
   block: ParagraphBlock,
   attrs: ParagraphAttrs,
-): void {
+): ParagraphBlock {
   const replaced: ParagraphBlock = {
     ...block,
     attrs: { ...block.attrs, ...attrs },
   };
   const frame = getParagraphFrame(block);
   if (frame !== undefined) setParagraphFrame(replaced, frame);
-  blocks[index] = replaced;
+  return replaced;
 }
 
 /**
@@ -90,7 +95,7 @@ export function suppressFinalEmptyParagraphAfterTable(
 
   const finalBlock = blocks.at(-1);
   if (isPaintlessTerminalParagraph(finalBlock)) {
-    replaceParagraphAttrs(blocks, blocks.length - 1, finalBlock, {
+    blocks[blocks.length - 1] = withParagraphAttrs(finalBlock, {
       suppressEmptyParagraphHeight: true,
     });
   }
@@ -117,9 +122,77 @@ export function suppressFinalParagraphInRepeatedEmptySuffix(
 
   const finalBlock = blocks.at(-1);
   if (isPaintlessTerminalParagraph(finalBlock)) {
-    replaceParagraphAttrs(blocks, blocks.length - 1, finalBlock, {
+    blocks[blocks.length - 1] = withParagraphAttrs(finalBlock, {
       suppressEmptyParagraphHeight: true,
     });
+  }
+}
+
+/**
+ * A bookmark can keep the editable paragraph around an inline box. The box
+ * occupies the paragraph's line. Keep the anchor and its before spacing,
+ * placing the trailing spacing after the box. Leave mixed anchors alone.
+ */
+export function suppressEmptyInlineTextBoxHosts(blocks: FlowBlock[]): void {
+  const anchors = new Map<ParagraphBlock["id"], number>();
+  for (const block of blocks) {
+    if (block.kind !== "textBox") continue;
+    const id = readTextBoxAnchorBlockId(block);
+    if (id !== undefined) {
+      anchors.set(id, (anchors.get(id) ?? 0) + 1);
+    }
+  }
+  if (!anchors.size) return;
+
+  for (const [index, host] of blocks.entries()) {
+    if (
+      host.kind !== "paragraph" ||
+      host.runs.length ||
+      anchors.get(host.id) !== 1
+    )
+      continue;
+    const box = blocks[index + 1];
+    if (
+      box?.kind !== "textBox" ||
+      readTextBoxAnchorBlockId(box) !== host.id ||
+      box.position !== undefined ||
+      (box.wrapType ?? "inline") !== "inline" ||
+      (box.displayMode ?? "inline") !== "inline" ||
+      box.hostParagraph !== undefined ||
+      getParagraphFrame(host) !== undefined
+    )
+      continue;
+    const attrs = host.attrs ?? {};
+    if (
+      attrs.suppressEmptyParagraphHeight !== undefined ||
+      hasVisibleParagraphPayload(attrs) ||
+      attrs.pageBreakBefore ||
+      attrs.renderedPageBreakBefore
+    )
+      continue;
+
+    const { spacing, alignment, indent } = attrs;
+    blocks[index] = withParagraphAttrs(host, {
+      suppressEmptyParagraphHeight: true,
+      ...(spacing && { spacing: { ...spacing, after: 0 } }),
+      ...(spacing?.before !== undefined && {
+        spacingExplicit: { ...attrs.spacingExplicit, before: true },
+      }),
+    });
+    const replaced: TextBoxBlock = {
+      ...box,
+      hostParagraph: {
+        ...(alignment !== undefined && { alignment }),
+        ...(indent !== undefined && { indent }),
+        ...(spacing?.after !== undefined && {
+          spacing: { after: spacing.after },
+        }),
+      },
+    };
+    const group = getTextBoxGroupId(box);
+    if (group !== undefined) setTextBoxGroupId(replaced, group);
+    recordTextBoxAnchorBlockId(replaced, host.id);
+    blocks[index + 1] = replaced;
   }
 }
 
@@ -128,12 +201,13 @@ export function reserveLeadingEmptyOutlineHeight(blocks: FlowBlock[]): void {
   if (
     firstBlock?.kind !== "paragraph" ||
     firstBlock.runs.length !== 0 ||
+    firstBlock.attrs?.suppressEmptyParagraphHeight === true ||
     headingLevelOf(firstBlock.attrs?.outlineLevel) !== 0
   ) {
     return;
   }
 
-  replaceParagraphAttrs(blocks, 0, firstBlock, {
+  blocks[0] = withParagraphAttrs(firstBlock, {
     reserveEmptyOutlineHeight: true,
   });
 }

@@ -1,9 +1,9 @@
-import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { MAX_REVISION_ID } from "@stll/docx-core/model";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -94,9 +94,7 @@ describe("headless comment IDs", () => {
               const reviewer = await FolioDocxReviewer.fromBuffer(buffer, {
                 session,
               });
-              const block =
-                reviewer.snapshot().blocks.at(0) ??
-                panic("Expected a reviewable block");
+              const block = itemAt(reviewer.snapshot().blocks, 0);
               for (let batchIndex = 0; batchIndex < 2; batchIndex += 1) {
                 const result = reviewer.applyOperations(
                   [
@@ -131,7 +129,7 @@ describe("headless comment IDs", () => {
                   issuedRevisions.add(id);
                 }
               }
-              const parentId = ids.at(0) ?? panic("Expected a loaded comment");
+              const parentId = itemAt(ids, 0);
               for (let replyIndex = 0; replyIndex < 2; replyIndex += 1) {
                 expect(
                   reviewer.replyTo(parentId, { text: "Reply note" }),

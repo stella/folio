@@ -15,8 +15,16 @@ import { readFileSync } from "node:fs";
 import { closeHistory } from "prosemirror-history";
 import { TextSelection } from "prosemirror-state";
 
-const { createApp, defineComponent, h, ref, shallowRef, nextTick, toRaw } =
-  await import("vue");
+const {
+  createApp,
+  defineComponent,
+  effectScope,
+  h,
+  ref,
+  shallowRef,
+  nextTick,
+  toRaw,
+} = await import("vue");
 
 import { CanonicalSessionError } from "@stll/folio-core/canonical/canonicalSession";
 import {
@@ -53,6 +61,7 @@ import {
   canonicalSaveParagraphXml,
   canonicalSaveSequence,
 } from "../../../../test/canonicalSaveSequence";
+import { itemAt } from "../../../../test/itemAt";
 import { reviewDifferences } from "../../../../test/reviewDifferences";
 import { canonicalReviewBlocks } from "../../../../test/reviewProjection";
 import {
@@ -68,6 +77,65 @@ const { useKeyboardShortcuts } = await import("./useKeyboardShortcuts");
 // The save oracle exercises the composable's real hidden manager and serialization,
 // rather than rebuilding the expected document from its PM projection.
 afterAll(() => GlobalRegistrator.unregister());
+
+test.each(["buffer", "model", "dispose"] as const)(
+  "a pending byte load cannot publish a document or error after %s",
+  async (next) => {
+    const scope = effectScope();
+    const errors: Error[] = [];
+    const editor =
+      scope.run(() =>
+        useDocxEditor({
+          hiddenContainer: shallowRef(null),
+          pagesContainer: shallowRef(null),
+          onError: (error) => errors.push(error),
+        }),
+      ) ?? panic("Expected active editor scope");
+    const start = () => {
+      const input = new Blob();
+      const bytes = Promise.withResolvers<ArrayBuffer>();
+      input.arrayBuffer = () => bytes.promise;
+      return { bytes, done: editor.loadBuffer(input) };
+    };
+    try {
+      const old = start();
+      const invalid = start();
+      const fresh = await createDocx(
+        createEmptyDocument({ initialText: "Current" }),
+      );
+      if (next === "dispose") {
+        scope.stop();
+      } else if (next === "model") {
+        const opened = await openCanonicalDocx(fresh);
+        if (opened.isErr()) throw opened.error;
+        editor.loadDocument(opened.value.document);
+      } else {
+        await editor.loadBuffer(fresh);
+      }
+      const current = editor.modelDocument.value;
+      if (next === "dispose") expect(current).toBeNull();
+      else expect(current).not.toBeNull();
+
+      invalid.bytes.resolve(new ArrayBuffer(4));
+      await invalid.done;
+      old.bytes.resolve(
+        await createDocx(createEmptyDocument({ initialText: "Older" })),
+      );
+      await old.done;
+      if (next === "dispose") {
+        await editor.loadBuffer(fresh);
+        editor.loadDocument(
+          createEmptyDocument({ initialText: "After disposal" }),
+        );
+      }
+      expect(editor.modelDocument.value).toBe(current);
+      expect(editor.parseError.value).toBeNull();
+      expect(errors).toEqual([]);
+    } finally {
+      scope.stop();
+    }
+  },
+);
 
 test.each([
   {
@@ -688,9 +756,7 @@ test.each([
           "header",
           false,
         ) ?? panic("Expected document with header");
-      const rId =
-        [...(source.package.headers?.keys() ?? [])].at(0) ??
-        panic("Expected header identity");
+      const rId = itemAt([...(source.package.headers?.keys() ?? [])], 0);
       await adapter.loadBuffer(await createDocx(source));
       editorMode.value = "suggesting";
       await nextTick();

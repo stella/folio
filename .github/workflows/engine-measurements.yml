@@ -1,11 +1,7 @@
 name: Engine measurements
 
-# Report-only: per-key typing latency, open time and save time on both editing
-# engines (the default one and the canonical session), for the React and the
-# Vue host, on one commit. No number fails a run; a job fails only when a
-# measurement could not run at all. Optionally renders the screenshot baselines
-# on both engines, and counts which documents of the checked-in fixtures and
-# the pinned public corpus a structural selective save could splice.
+# Measure the canonical editor in React and Vue. Incomplete measurements
+# fail the run. Timings are reported without performance thresholds.
 
 on:
   workflow_dispatch:
@@ -28,7 +24,7 @@ on:
         type: boolean
         default: true
       rendering:
-        description: Render the screenshot baselines on both engines
+        description: Render the screenshot baselines on the canonical editor
         type: boolean
         default: false
       census:
@@ -46,10 +42,8 @@ permissions: {}
 
 jobs:
   measure:
-    name: Measure both engines
+    name: Measure React and Vue
     if: inputs.measurements
-    # One job on one runner: both engines of each document run back to back,
-    # so a slower stretch of the runner hits both, and the ratio holds.
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:
@@ -62,7 +56,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
+      - uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           bun-version-file: "package.json"
 
@@ -71,7 +65,7 @@ jobs:
       - name: Install Playwright Chromium
         uses: ./.github/actions/playwright-deps
 
-      - name: Measure both engines on both hosts
+      - name: Measure the canonical editor on both hosts
         env:
           FOLIO_MEASURE_KEYS: ${{ inputs.keys }}
           FOLIO_MEASURE_MODE: ${{ inputs.mode }}
@@ -104,7 +98,7 @@ jobs:
           retention-days: 30
 
   rendering:
-    name: Rendering baselines on both engines
+    name: Rendering baselines on the canonical editor
     if: inputs.rendering
     # The checked-in baselines are macOS renders.
     runs-on: macos-latest
@@ -117,7 +111,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
+      - uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           bun-version-file: "package.json"
 
@@ -151,7 +145,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
+      - uses: stella/.github/actions/setup-bun-cached@1213d3f5eba28aa3c223dfc67b94fbd28b90d83b
         with:
           bun-version-file: "package.json"
 

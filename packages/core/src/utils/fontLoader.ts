@@ -7,7 +7,11 @@
  * when fonts become available.
  */
 
-import { FONTSOURCE_PACKAGES } from "../fonts/bundledFonts";
+import {
+  type BundledFamily,
+  type BundledGeneric,
+  FONTSOURCE_PACKAGES,
+} from "../fonts/bundledFonts";
 
 // Track loaded fonts to avoid duplicate work
 const loadedFonts = new Set<string>();
@@ -18,11 +22,28 @@ const loadingFonts = new Map<string, Promise<boolean>>();
 // Callbacks to notify when fonts are loaded
 const loadCallbacks = new Set<(fonts: string[]) => void>();
 
-// Track overall loading state
-let isLoadingAny = false;
+const SYSTEM_FONT_TIMEOUT_MS = 1000;
+const EMBEDDED_FONT_TIMEOUT_MS = 3000;
+
+async function waitForFont(
+  fonts: FontFaceSet,
+  check: string,
+  timeoutMs: number,
+) {
+  const request = fonts.load(check);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+  });
+  try {
+    await Promise.race([request, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
- * Mapping from common Office/system fonts to bundled Croscore equivalents.
+ * Mapping from authored faces to local substitutes and generic families.
  * The resolver supplies the visual fallback stack; this map is used for
  * font availability checks and preloading.
  */
@@ -34,16 +55,15 @@ export const FONT_MAPPING: Record<string, string> = {
   Arial: "Arimo",
   "Times New Roman": "Tinos",
   "Courier New": "Cousine",
-  // Additional common document fonts → system fallbacks
   Garamond: "serif",
   Georgia: "serif",
-  Verdana: "sans-serif",
+  Verdana: "Montserrat",
   Tahoma: "sans-serif",
   "Trebuchet MS": "sans-serif",
-  "Segoe UI": "sans-serif",
+  "Segoe UI": "Source Sans 3",
   Consolas: "monospace",
   "Lucida Console": "monospace",
-};
+} satisfies Record<string, BundledFamily | BundledGeneric>;
 
 /** Bundled font families (available without network requests). */
 const BUNDLED_FONTS: ReadonlySet<string> = new Set(
@@ -78,33 +98,24 @@ export function loadFont(fontFamily: string): Promise<boolean> {
     return Promise.resolve(true);
   }
 
-  // For non-bundled fonts, check if the system has it
-  const loadPromise = (async (): Promise<boolean> => {
-    isLoadingAny = true;
-    try {
-      if ("fonts" in document) {
-        const check = `400 16px "${normalized}"`;
-        await Promise.race([
-          document.fonts.load(check),
-          new Promise<void>((resolve) => {
-            setTimeout(resolve, 1000);
-          }),
-        ]);
-        const available = document.fonts.check(check);
-        if (available) {
-          loadedFonts.add(normalized);
-          notifyCallbacks([normalized]);
-        }
-        return available;
+  if (!("fonts" in document)) {
+    return Promise.resolve(false);
+  }
+
+  const fonts = document.fonts;
+  const check = `400 16px "${normalized}"`;
+  const loadPromise = waitForFont(fonts, check, SYSTEM_FONT_TIMEOUT_MS)
+    .then(() => {
+      const available = fonts.check(check);
+      if (available) {
+        loadedFonts.add(normalized);
+        notifyCallbacks([normalized]);
       }
-      return false;
-    } finally {
+      return available;
+    })
+    .finally(() => {
       loadingFonts.delete(normalized);
-      if (loadingFonts.size === 0) {
-        isLoadingAny = false;
-      }
-    }
-  })();
+    });
 
   loadingFonts.set(normalized, loadPromise);
   return loadPromise;
@@ -139,7 +150,7 @@ export function isFontLoaded(fontFamily: string): boolean {
 }
 
 export function isLoading(): boolean {
-  return isLoadingAny;
+  return loadingFonts.size > 0;
 }
 
 export function getLoadedFonts(): string[] {
@@ -220,12 +231,7 @@ export async function loadFontFromBuffer(
 
     if ("fonts" in document) {
       const check = `${options?.weight ?? 400} 16px "${normalized}"`;
-      await Promise.race([
-        document.fonts.load(check),
-        new Promise<void>((resolve) => {
-          setTimeout(resolve, 3000);
-        }),
-      ]);
+      await waitForFont(document.fonts, check, EMBEDDED_FONT_TIMEOUT_MS);
     }
 
     loadedFonts.add(normalized);

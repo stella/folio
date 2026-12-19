@@ -45,6 +45,7 @@ import { describe, expect, mock, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertExactModel } from "../../../../../test/exactModel";
+import { itemAt } from "../../../../../test/itemAt";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import { namedProperty } from "../../../../../test/property-symptoms";
 import {
@@ -2798,8 +2799,7 @@ describe("tracked operations and their resolution", () => {
     ] as const satisfies readonly DocumentOp[];
     let tracked = initial;
     for (const [index, op] of ops.entries()) {
-      const revision =
-        revisions.at(index) ?? panic("Each fixture operation has a revision.");
+      const revision = itemAt(revisions, index);
       const result = applyDocumentOp(tracked, {
         ...op,
         revision,
@@ -2895,8 +2895,7 @@ describe("tracked operations and their resolution", () => {
     ] as const satisfies readonly DocumentOp[];
     let tracked = initial;
     for (const [index, op] of ops.entries()) {
-      const revision =
-        revisions.at(index) ?? panic("Each fixture operation has a revision.");
+      const revision = itemAt(revisions, index);
       const result = applyDocumentOp(tracked, {
         ...op,
         revision,
@@ -3258,14 +3257,31 @@ describe("tracked operations and their resolution", () => {
           }
           count(tally, "resolved");
           const remaining = storyRevisionIds(once.value.document);
-          for (const id of ids) expect(remaining.has(id)).toBe(false);
-          const twice = applyDocumentOp(
-            once.value.document,
-            resolveOp(ids, decision),
-          );
-          if (twice.isErr()) throw twice.error;
-          expect(twice.value.document).toBe(once.value.document);
-          expect(twice.value.inverse).toEqual([]);
+          // A deferred join retains a physical id, never a second decision.
+          const waiting = new Set<number>();
+          for (const {
+            paragraph: { pPrMark },
+          } of storyParagraphs(once.value.document.package.document)) {
+            if (
+              pPrMark?.awaitsFollower ||
+              pPrMark?.joinsPastTables === "awaitingTables"
+            )
+              waiting.add(pPrMark.info.id);
+          }
+          for (const id of ids) {
+            if (waiting.has(id))
+              expect(decision).toBe(REVISION_DECISIONS.ACCEPT);
+            expect(remaining.has(id)).toBe(waiting.has(id));
+          }
+          for (const retry of Object.values(REVISION_DECISIONS)) {
+            const twice = applyDocumentOp(
+              once.value.document,
+              resolveOp(ids, retry),
+            );
+            if (twice.isErr()) throw twice.error;
+            expect(twice.value.document).toBe(once.value.document);
+            expect(twice.value.inverse).toEqual([]);
+          }
         },
       );
     assertProperty(law(new Map()), {

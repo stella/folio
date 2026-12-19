@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../../test/itemAt";
 import type { ThemeColorScheme } from "../../types/document";
 import {
   generateThemeTintShadeMatrix,
@@ -35,21 +36,21 @@ describe("generateThemeTintShadeMatrix", () => {
 
   test("row 0 contains base theme colors", () => {
     const matrix = generateThemeTintShadeMatrix(OFFICE_2016_DEFAULTS);
-    const baseRow = matrix[0];
+    const baseRow = itemAt(matrix, 0);
     // Column order: background1, text1, background2, text2, accent1-6. The slot
     // is the `w:themeColor` token the swatch writes, not the DrawingML slot it
     // paints with.
-    expect(baseRow[0].hex).toBe("FFFFFF"); // lt1
-    expect(baseRow[0].themeSlot).toBe("background1");
-    expect(baseRow[1].hex).toBe("000000"); // dk1
-    expect(baseRow[1].themeSlot).toBe("text1");
-    expect(baseRow[4].hex).toBe("4472C4"); // accent1
-    expect(baseRow[4].themeSlot).toBe("accent1");
+    expect(itemAt(baseRow, 0).hex).toBe("FFFFFF"); // lt1
+    expect(itemAt(baseRow, 0).themeSlot).toBe("background1");
+    expect(itemAt(baseRow, 1).hex).toBe("000000"); // dk1
+    expect(itemAt(baseRow, 1).themeSlot).toBe("text1");
+    expect(itemAt(baseRow, 4).hex).toBe("4472C4"); // accent1
+    expect(itemAt(baseRow, 4).themeSlot).toBe("accent1");
   });
 
   test("base row cells have no tint/shade", () => {
     const matrix = generateThemeTintShadeMatrix(OFFICE_2016_DEFAULTS);
-    for (const cell of matrix[0]) {
+    for (const cell of itemAt(matrix, 0)) {
       expect(cell.tint).toBeUndefined();
       expect(cell.shade).toBeUndefined();
     }
@@ -57,26 +58,32 @@ describe("generateThemeTintShadeMatrix", () => {
 
   test("tint rows (1-3) have tint values", () => {
     const matrix = generateThemeTintShadeMatrix(OFFICE_2016_DEFAULTS);
-    expect(matrix[1][4].tint).toBe("CC"); // 80% tint
-    expect(matrix[2][4].tint).toBe("99"); // 60% tint
-    expect(matrix[3][4].tint).toBe("66"); // 40% tint
+    expect(itemAt(itemAt(matrix, 1), 4).tint).toBe("CC"); // 80% tint
+    expect(itemAt(itemAt(matrix, 2), 4).tint).toBe("99"); // 60% tint
+    expect(itemAt(itemAt(matrix, 3), 4).tint).toBe("66"); // 40% tint
     // No shade on tint rows
-    expect(matrix[1][4].shade).toBeUndefined();
+    expect(itemAt(itemAt(matrix, 1), 4).shade).toBeUndefined();
   });
 
   test("shade rows (4-5) have shade values", () => {
     const matrix = generateThemeTintShadeMatrix(OFFICE_2016_DEFAULTS);
-    expect(matrix[4][4].shade).toBe("BF"); // 25% darker
-    expect(matrix[5][4].shade).toBe("80"); // 50% darker
+    expect(itemAt(itemAt(matrix, 4), 4).shade).toBe("BF"); // 25% darker
+    expect(itemAt(itemAt(matrix, 5), 4).shade).toBe("80"); // 50% darker
     // No tint on shade rows
-    expect(matrix[4][4].tint).toBeUndefined();
+    expect(itemAt(itemAt(matrix, 4), 4).tint).toBeUndefined();
   });
 
   test("tinted colors are lighter than base", () => {
     const matrix = generateThemeTintShadeMatrix(OFFICE_2016_DEFAULTS);
     // accent1 base = 4472C4
-    const baseHex = Number.parseInt(matrix[0][4].hex.slice(0, 2), 16);
-    const tintedHex = Number.parseInt(matrix[1][4].hex.slice(0, 2), 16);
+    const baseHex = Number.parseInt(
+      itemAt(itemAt(matrix, 0), 4).hex.slice(0, 2),
+      16,
+    );
+    const tintedHex = Number.parseInt(
+      itemAt(itemAt(matrix, 1), 4).hex.slice(0, 2),
+      16,
+    );
     // Tinted red channel should be higher (lighter)
     expect(tintedHex).toBeGreaterThan(baseHex);
   });
@@ -84,38 +91,47 @@ describe("generateThemeTintShadeMatrix", () => {
   test("shaded colors are darker than base", () => {
     const matrix = generateThemeTintShadeMatrix(OFFICE_2016_DEFAULTS);
     // accent1 base = 4472C4, blue channel
-    const baseBlue = Number.parseInt(matrix[0][4].hex.slice(4, 6), 16);
-    const shadedBlue = Number.parseInt(matrix[4][4].hex.slice(4, 6), 16);
+    const baseBlue = Number.parseInt(
+      itemAt(itemAt(matrix, 0), 4).hex.slice(4, 6),
+      16,
+    );
+    const shadedBlue = Number.parseInt(
+      itemAt(itemAt(matrix, 4), 4).hex.slice(4, 6),
+      16,
+    );
     expect(shadedBlue).toBeLessThan(baseBlue);
   });
 
   test("labels include color name and variant", () => {
     const matrix = generateThemeTintShadeMatrix(OFFICE_2016_DEFAULTS);
-    expect(matrix[0][4].label).toBe("Accent 1");
-    expect(matrix[1][4].label).toBe("Accent 1, Lighter 80%");
-    expect(matrix[4][4].label).toBe("Accent 1, Darker 25%");
+    expect(itemAt(itemAt(matrix, 0), 4).label).toBe("Accent 1");
+    expect(itemAt(itemAt(matrix, 1), 4).label).toBe("Accent 1, Lighter 80%");
+    expect(itemAt(itemAt(matrix, 4), 4).label).toBe("Accent 1, Darker 25%");
   });
 
   test("falls back to Office 2016 defaults when no scheme provided", () => {
     const matrix = generateThemeTintShadeMatrix(null);
-    expect(matrix[0][4].hex).toBe("4472C4"); // accent1 default
-    expect(matrix[0][0].hex).toBe("FFFFFF"); // lt1 default
+    expect(itemAt(itemAt(matrix, 0), 4).hex).toBe("4472C4"); // accent1 default
+    expect(itemAt(itemAt(matrix, 0), 0).hex).toBe("FFFFFF"); // lt1 default
   });
 
   test("handles white theme color tints/shades", () => {
     const matrix = generateThemeTintShadeMatrix(OFFICE_2016_DEFAULTS);
     // lt1 = FFFFFF (white) - tinting white stays white
-    expect(matrix[0][0].hex).toBe("FFFFFF");
-    expect(matrix[1][0].hex).toBe("FFFFFF"); // tint of white = white
+    expect(itemAt(itemAt(matrix, 0), 0).hex).toBe("FFFFFF");
+    expect(itemAt(itemAt(matrix, 1), 0).hex).toBe("FFFFFF"); // tint of white = white
   });
 
   test("handles black theme color tints/shades", () => {
     const matrix = generateThemeTintShadeMatrix(OFFICE_2016_DEFAULTS);
     // dk1 = 000000 (black) - shading black stays black
-    expect(matrix[4][1].hex).toBe("000000"); // shade of black
-    expect(matrix[5][1].hex).toBe("000000");
+    expect(itemAt(itemAt(matrix, 4), 1).hex).toBe("000000"); // shade of black
+    expect(itemAt(itemAt(matrix, 5), 1).hex).toBe("000000");
     // Tinting black produces grays
-    const tint80 = Number.parseInt(matrix[1][1].hex.slice(0, 2), 16);
+    const tint80 = Number.parseInt(
+      itemAt(itemAt(matrix, 1), 1).hex.slice(0, 2),
+      16,
+    );
     expect(tint80).toBeGreaterThan(0);
   });
 });

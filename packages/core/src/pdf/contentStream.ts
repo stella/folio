@@ -13,8 +13,12 @@
 
 import { panic } from "better-result";
 
-import type { DisplayColor } from "../display-list/types";
-import { formatNumber } from "./objects";
+import type {
+  DisplayColor,
+  DisplayVectorPath,
+  DisplayVectorStroke,
+} from "../display-list/types";
+import { formatCoefficient, formatNumber } from "./objects";
 import type { PdfMatrix } from "./pageSpace";
 
 export type PdfResourceUse =
@@ -56,6 +60,18 @@ const glyphHex = (glyphId: number): string => {
   return glyphId.toString(16).padStart(4, "0").toUpperCase();
 };
 
+type PdfPoint = { readonly xPx: number; readonly yPx: number };
+type PathRule = DisplayVectorPath["rule"];
+
+const LINE_CAP = { butt: 0, round: 1, square: 2 } as const satisfies Record<
+  DisplayVectorStroke["cap"],
+  number
+>;
+const LINE_JOIN = { miter: 0, round: 1, bevel: 2 } as const satisfies Record<
+  DisplayVectorStroke["join"],
+  number
+>;
+
 export type ContentStream = {
   readonly save: () => void;
   readonly restore: () => void;
@@ -74,9 +90,18 @@ export type ContentStream = {
   ) => void;
   readonly moveTo: (xPx: number, yPx: number) => void;
   readonly lineTo: (xPx: number, yPx: number) => void;
-  readonly fill: () => void;
+  readonly curveTo: (
+    control1: PdfPoint,
+    control2: PdfPoint,
+    end: PdfPoint,
+  ) => void;
+  readonly closePath: () => void;
+  readonly setLineCap: (cap: keyof typeof LINE_CAP) => void;
+  readonly setLineJoin: (join: keyof typeof LINE_JOIN) => void;
+  readonly setMiterLimit: (limit: number) => void;
+  readonly fill: (rule?: PathRule) => void;
   readonly stroke: () => void;
-  readonly clipToCurrentPath: () => void;
+  readonly clipToCurrentPath: (rule?: PathRule) => void;
   readonly beginText: () => void;
   readonly endText: () => void;
   readonly setFont: (resourceIndex: number, sizePx: number) => void;
@@ -101,7 +126,10 @@ export const createContentStream = (): ContentStream => {
   return {
     save: () => line("q"),
     restore: () => line("Q"),
-    concat: (matrix) => line(`${matrix.map(formatNumber).join(" ")} cm`),
+    concat: ([a, b, c, d, e, f]) =>
+      line(
+        `${[a, b, c, d].map(formatCoefficient).join(" ")} ${formatNumber(e)} ${formatNumber(f)} cm`,
+      ),
     setFillColor: (color) => line(`${colorComponents(color)} rg`),
     setStrokeColor: (color) => line(`${colorComponents(color)} RG`),
     setLineWidth: (widthPx) => line(`${formatNumber(widthPx)} w`),
@@ -116,9 +144,18 @@ export const createContentStream = (): ContentStream => {
       ),
     moveTo: (xPx, yPx) => line(`${formatNumber(xPx)} ${formatNumber(yPx)} m`),
     lineTo: (xPx, yPx) => line(`${formatNumber(xPx)} ${formatNumber(yPx)} l`),
-    fill: () => line("f"),
+    curveTo: (control1, control2, end) =>
+      line(
+        `${[control1, control2, end].map(({ xPx, yPx }) => `${formatNumber(xPx)} ${formatNumber(yPx)}`).join(" ")} c`,
+      ),
+    closePath: () => line("h"),
+    setLineCap: (cap) => line(`${String(LINE_CAP[cap])} J`),
+    setLineJoin: (join) => line(`${String(LINE_JOIN[join])} j`),
+    setMiterLimit: (limit) => line(`${formatNumber(limit)} M`),
+    fill: (rule = "nonzero") => line(rule === "evenodd" ? "f*" : "f"),
     stroke: () => line("S"),
-    clipToCurrentPath: () => line("W n"),
+    clipToCurrentPath: (rule = "nonzero") =>
+      line(rule === "evenodd" ? "W* n" : "W n"),
     beginText: () => line("BT"),
     endText: () => line("ET"),
     setFont: (resourceIndex, sizePx) =>

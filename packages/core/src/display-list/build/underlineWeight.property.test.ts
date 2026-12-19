@@ -20,6 +20,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -54,7 +55,7 @@ const underlined = (style: UnderlineStyle): ParagraphBlock => ({
 });
 
 const pagePrimitives = (blocks: FlowBlock[]): readonly DisplayPrimitive[] => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   const blockLookup: BlockLookup = new Map();
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];

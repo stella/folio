@@ -4,10 +4,10 @@
 
 ```ts
 
-import { Readable } from 'node:stream';
+import type { Readable } from 'node:stream';
 import { Result } from 'better-result';
 import { TaggedErrorClass } from 'better-result';
-import { Writable } from 'node:stream';
+import type { Writable } from 'node:stream';
 
 // @public
 export const EDITOR_SAVE_STRATEGIES: readonly ["selective", "full-repack", "unspecified"];

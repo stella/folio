@@ -4,7 +4,9 @@
  * Order per cell is fixed here rather than left to a backend: background,
  * borders, content, diagonals. `renderTable.ts` gets that order from CSS
  * (a background paints under its own border, a `z-index: 1` diagonal over the
- * content); nothing in a display list would reproduce it by accident.
+ * content); nothing in a display list would reproduce it by accident. What
+ * floats out of a cell paints after every cell of its table, above them all,
+ * as the painter's `z-index: 10` floating layers do.
  *
  * One deliberate divergence from the painter: `renderCellDiagonalBorder`
  * (`renderTable.ts:533`) emulates a diagonal with a rotated bar whose dash
@@ -13,42 +15,80 @@
  * engineering a gradient.
  */
 
+import { panic } from "better-result";
+
+import {
+  TEXT_DIRECTION_FLOW_BY_TOKEN,
+  type TextDirection,
+  type TextDirectionFlow,
+} from "@stll/docx-core/model";
+
+import type { FloatingImageZone } from "../../layout-engine/measure/floatingZones";
+import type { TableRowAbove } from "../../layout-engine/measure/measureTypes";
 import {
   type TableBorderSide,
   tableCellBorderBands,
   tableCellBorderDash,
   tableCellBorderHatch,
+  tableCellEdgeStrokeWidth,
 } from "../../layout-engine/measure/tableBorderBands";
 import {
+  tableCellContentBox,
+  tableCellTurnCentre,
+} from "../../layout-engine/measure/tableCellContentBox";
+import {
+  buildTableCellFloatingZones,
+  getTableCellFloatingImages,
+  type ResolveTableCellFloatingPosition,
+  tableCellFloatingTextBoxOrigin,
+} from "../../layout-engine/measure/tableCellFloating";
+import {
   createTableCellFlowState,
+  finishTableCellFlow,
+  type PlacedTableCellMeasure,
   placeTableCellBlock,
+  reflowTableCellParagraph,
+  type TableCellGaps,
 } from "../../layout-engine/measure/tableCellFlow";
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
   buildTableCellSideSegments,
   collapsedInteriorLeftBorderInset,
-  continuedExactRowBorderDrop,
   effectiveCellBottomBorder,
   effectiveCellSideBorderAt,
   effectiveCellTopBorder,
   getSourceCellAt,
+  getTableCellBorderInsets,
+  getTableCellEdgeBands,
   getTableCellSpacingInsetsY,
+  type TableCellBorderInsets,
+  tableCellNeighbourAbove,
+  tableCellPaintsTopEdge,
   type TableCellSideSegment,
 } from "../../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFragmentBorderGeometry";
 import {
+  nestedTableMeasure,
+  nestedTableRowAbove,
+  tableFragmentMeasure,
   type TableFragmentRowClip,
   tableFragmentRowClips,
+  tablePlacedCellAbove,
+  type TablePlacedMeasure,
 } from "../../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../../layout-engine/measure/tableGapFill";
 import {
+  intersectBands,
   isOutsideBand,
   tableHasFloatingCellContent,
   tableRowPaintBottom,
   type VisibleBand,
 } from "../../layout-engine/measure/tableVisibleBand";
-import { resolveTableCellPadding } from "../../layout-engine/types";
+import {
+  isFloatingTextBoxBlock,
+  resolveTableCellPadding,
+} from "../../layout-engine/types";
 import type {
   CellBorderSpec,
   FlowBlock,
@@ -62,6 +102,10 @@ import type {
   TextBoxFragment,
   TextBoxMeasure,
 } from "../../layout-engine/types";
+import {
+  type PageGeometry,
+  resolveAnchoredImagePosition,
+} from "../../layout-painter/anchoredImagePosition";
 import { cellTextRotationDegrees } from "../../layout-painter/renderTable";
 import { paintsCssBorder } from "../../utils/borderCss";
 import { intersectHorizontalClipViewports } from "../../utils/paragraphInlineLayout";
@@ -71,27 +115,105 @@ import type { DisplayPrimitive, DisplayRect, DisplayStroke } from "../types";
 import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { parseDisplayColor } from "./colors";
-import { paintImageFragment } from "./imagePrimitives";
+import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
+import { primitivesBounds } from "./primitiveBounds";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { resolveBorderStroke } from "./strokes";
+import { unsupportedItem, unsupportedRunItem } from "./unsupported";
 
 /** A cell edge is "visible" for collapse purposes on style alone, as the painter decides it. */
 const hasVisibleBorder = (border: CellBorderSpec | undefined): boolean =>
   border !== undefined && paintsCssBorder(border.style);
+
+/**
+ * How each `ST_TextDirection` flow paints in the display list.
+ *
+ * `lr` (`btLr`) and `rl` (`tbRl`) rotate cell content by a quarter turn inside
+ * a `rotateGroup`, matching `renderTable.ts`. The upright vertical flows
+ * (`rlV`/`tbRlV`, `lrV`/`tbLrV`) still paint horizontally and remain reported
+ * as unsupported until vertical glyph layout exists.
+ */
+const CELL_TEXT_DIRECTION_MODE = {
+  tb: "horizontal",
+  tbV: "horizontal",
+  lr: "rotated",
+  rl: "rotated",
+  rlV: "unsupported",
+  lrV: "unsupported",
+} as const satisfies Record<
+  TextDirectionFlow,
+  "horizontal" | "rotated" | "unsupported"
+>;
+
+type CellTextDirectionMode =
+  (typeof CELL_TEXT_DIRECTION_MODE)[TextDirectionFlow];
+
+const cellTextDirectionMode = (
+  direction: TextDirection | undefined,
+): CellTextDirectionMode =>
+  direction === undefined
+    ? "horizontal"
+    : CELL_TEXT_DIRECTION_MODE[TEXT_DIRECTION_FLOW_BY_TOKEN[direction]];
+
+const measureCellContentHeight = (
+  blocks: readonly FlowBlock[],
+  measures: readonly (Measure | undefined)[],
+  gaps: TableCellGaps,
+): number => {
+  const flowState = createTableCellFlowState({ blocks, gaps });
+  for (let index = 0; index < blocks.length; index += 1) {
+    const block = blocks[index];
+    const measure = measures[index];
+    if (!block || !measure) {
+      continue;
+    }
+    placeTableCellBlock(flowState, block, measure);
+  }
+  return finishTableCellFlow(flowState);
+};
+
+type RotatedCellMeasuresOptions = {
+  readonly cell: TableCell;
+  readonly cellMeasure: PlacedTableCellMeasure;
+  /** The cell's height less its padding, which turned lines run along. */
+  readonly width: number;
+};
+
+/** A turned cell's blocks, its paragraphs wrapped to the turned width. */
+const rotatedCellMeasures = ({
+  cell,
+  cellMeasure,
+  width,
+}: RotatedCellMeasuresOptions): (Measure | undefined)[] => {
+  const flowState = createTableCellFlowState({
+    blocks: cell.blocks,
+    gaps: cellMeasure.gaps,
+  });
+  return cell.blocks.map((block, index) => {
+    const measured = cellMeasure.blocks[index];
+    if (measured === undefined) {
+      return undefined;
+    }
+    const measure =
+      block.kind === "paragraph" && measured.kind === "paragraph"
+        ? reflowTableCellParagraph(flowState, {
+            block,
+            measure: measured,
+            width,
+            floatingZones: [],
+          })
+        : measured;
+    placeTableCellBlock(flowState, block, measure);
+    return measure;
+  });
+};
 
 type CellBox = {
   readonly xPx: number;
   readonly yPx: number;
   readonly widthPx: number;
   readonly heightPx: number;
-};
-
-type BorderWidths = {
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-  readonly left: number;
 };
 
 const strokeFor = (
@@ -104,11 +226,11 @@ const strokeFor = (
   }
   const { stroke, unresolvedColor } = resolveBorderStroke(border);
   if (unresolvedColor !== undefined) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.unresolvedColor,
-      context.pageIndex,
-      `${label} colour ${unresolvedColor}`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+      pageIndex: context.pageIndex,
+      detail: `${label} colour ${unresolvedColor}`,
+    });
   }
   return stroke;
 };
@@ -132,13 +254,13 @@ function paintBorderEdge(
     label = `table cell ${side} border`,
     centerSideOnGrid = false,
   }: PaintBorderEdgeOptions,
-): number {
+): void {
+  const width = tableCellEdgeStrokeWidth(border);
+  if (width <= 0) return;
   const strokeBand = tableCellBorderBands(border);
   const hatch = tableCellBorderHatch(border);
   const bands = [];
-  let width: number;
   if (strokeBand) {
-    width = strokeBand.widthPx;
     for (const { offsetPx, widthPx, color } of strokeBand.bands) {
       bands.push({
         offsetPx,
@@ -147,7 +269,7 @@ function paintBorderEdge(
     }
   } else {
     let stroke = strokeFor(border, context, label);
-    if (!stroke) return 0;
+    if (!stroke) return;
     const dash = tableCellBorderDash(border);
     if (hatch) {
       stroke = {
@@ -163,7 +285,6 @@ function paintBorderEdge(
         dashArrayPx: dash.dashArrayPx,
       };
     }
-    width = stroke.thicknessPx;
     bands.push({ offsetPx: 0, stroke });
   }
   const across = side === "top" || side === "bottom";
@@ -197,19 +318,44 @@ function paintBorderEdge(
       ...(hatch === undefined ? {} : { hatch: hatch.hatch }),
     });
   }
-  return width;
 }
+
+/** Content within this of its box still fits: measurement rounding, not overflow. */
+const CELL_OVERFLOW_EPSILON_PX = 0.5;
+
+/**
+ * Paints of content floating out of table cells, held back until the table's
+ * cells, rows and diagonals are painted: floating content paints above all of
+ * them, as an in-front-of-text object sits over the text and the page
+ * painter's floating layers sit above later cells.
+ */
+type FloatingLayer = ((composer: PageComposer) => void)[];
+
+const paintFloatingLayer = (
+  layer: FloatingLayer,
+  composer: PageComposer,
+): void => {
+  for (const paint of layer) {
+    paint(composer);
+  }
+};
 
 type PaintCellOptions = {
   readonly composer: PageComposer;
+  /** Where the cell's own floating content paints, above the cell's clip. */
+  readonly floatingLayer: FloatingLayer;
+  /** Resolves pictures anchored to the page rather than the cell. */
+  readonly pageGeometry: PageGeometry | undefined;
   readonly cell: TableCell;
-  readonly cellMeasure: { blocks: Measure[]; width: number; height: number };
+  readonly cellMeasure: PlacedTableCellMeasure;
   readonly box: CellBox;
+  /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
+  readonly borderInsets: TableCellBorderInsets;
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
   /** The band of this cell's content a line-by-line row cut shows, on the page. */
-  readonly contentBandPx?: { readonly top: number; readonly bottom: number };
+  readonly contentBandPx?: VisibleBand;
   readonly sides: {
     readonly top: boolean;
     readonly bottom: boolean;
@@ -221,15 +367,32 @@ type PaintCellOptions = {
   readonly centerSideOnGrid?: boolean;
 };
 
+/** A band of a cell's box, from the box's top, on the page. */
+const bandFrom = (box: CellBox, band: VisibleBand): VisibleBand => ({
+  top: box.yPx + band.top,
+  bottom: box.yPx + band.bottom,
+});
+
+/** The cell's width across a page band. */
+const bandRect = (box: CellBox, band: VisibleBand): DisplayRect => ({
+  xPx: box.xPx,
+  yPx: band.top,
+  widthPx: box.widthPx,
+  heightPx: Math.max(0, band.bottom - band.top),
+});
+
 const paintCell = ({
   composer,
+  floatingLayer,
+  pageGeometry,
   cell,
   cellMeasure,
   box,
+  borderInsets,
   context,
   paintTextBox,
   visibleBand,
-  contentBandPx,
+  contentBandPx: lineBandPx,
   sides,
   sideSegments,
   collapsedLeftInsetPx = 0,
@@ -251,31 +414,29 @@ const paintCell = ({
         fill,
       });
     } else {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `table cell background ${cell.background}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `table cell background ${cell.background}`,
+      });
     }
   }
 
   const borders = cell.borders;
   const topBorder = effectiveCellTopBorder(cell);
   const bottomBorder = effectiveCellBottomBorder(cell);
-  const topWidth = paintBorderEdge(primitives, {
+  paintBorderEdge(primitives, {
     side: "top",
     border: sides.top ? topBorder : undefined,
     box,
     context,
   });
-  const bottomWidth = paintBorderEdge(primitives, {
+  paintBorderEdge(primitives, {
     side: "bottom",
     border: sides.bottom ? bottomBorder : undefined,
     box,
     context,
   });
-  let leftWidth = 0;
-  let rightWidth = 0;
   if (sideSegments && sideSegments.length > 0) {
     for (const segment of sideSegments) {
       const segBox: CellBox = {
@@ -284,34 +445,30 @@ const paintCell = ({
         widthPx: box.widthPx,
         heightPx: segment.height,
       };
-      const segLeft = paintBorderEdge(primitives, {
+      paintBorderEdge(primitives, {
         side: "left",
         border: segment.drawLeft ? segment.left : undefined,
         box: segBox,
         context,
         centerSideOnGrid,
       });
-      const segRight = paintBorderEdge(primitives, {
+      paintBorderEdge(primitives, {
         side: "right",
         border: segment.right,
         box: segBox,
         context,
         centerSideOnGrid,
       });
-      if (segment === sideSegments[0]) {
-        leftWidth = segLeft;
-        rightWidth = segRight;
-      }
     }
   } else {
-    leftWidth = paintBorderEdge(primitives, {
+    paintBorderEdge(primitives, {
       side: "left",
       border: sides.left ? borders?.left : undefined,
       box,
       context,
       centerSideOnGrid,
     });
-    rightWidth = paintBorderEdge(primitives, {
+    paintBorderEdge(primitives, {
       side: "right",
       border: borders?.right,
       box,
@@ -319,73 +476,247 @@ const paintCell = ({
       centerSideOnGrid,
     });
   }
-  const widths: BorderWidths = {
-    top: topWidth,
-    bottom: bottomWidth,
-    left: leftWidth,
-    right: rightWidth,
-  };
+  const edgeBands = getTableCellEdgeBands({
+    cell,
+    insets: borderInsets,
+    drawLeft: sides.left,
+    sideSegments,
+  });
 
   const padding = resolveTableCellPadding(cell);
-  const contentXPx =
-    box.xPx + widths.left + collapsedLeftInsetPx + padding.left;
-  const contentYPx = box.yPx + widths.top + padding.top;
-  // Measurement used `cellWidth - padLeft - padRight`, so paint must too:
-  // subtracting the border widths as well would wrap text the engine did not.
-  const contentWidthPx = Math.max(
-    0,
-    cellMeasure.width - padding.left - padding.right,
-  );
-  const cellPictureViewport = intersectHorizontalClipViewports(
-    context.inlinePictureViewport,
-    cell.textDirection === "btLr"
-      ? { left: contentXPx, right: contentXPx + contentWidthPx }
-      : { left: box.xPx, right: box.xPx + box.widthPx },
-  );
-
-  // Every direction the painter turns, not the two that were spelled here: a
-  // vertical flow this builder paints horizontally is the same report whichever
-  // of `ST_TextDirection`'s spellings the cell used.
-  if (cellTextRotationDegrees(cell.textDirection) !== 0) {
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.verticalCellText,
-      context.pageIndex,
-      `w:textDirection ${cell.textDirection} paints horizontally`,
+  const directionMode = cellTextDirectionMode(cell.textDirection);
+  // A rotateGroup carries its children's regions in its unturned space, but
+  // links and comment rectangles are collected in page space, so only a print
+  // cell of plain text runs rotates; any other paints horizontally, reported.
+  const isRotated =
+    directionMode === "rotated" &&
+    context.cellTextMode === "print" &&
+    cell.blocks.every(
+      (block) =>
+        block.kind === "paragraph" &&
+        block.runs.every(
+          (run) =>
+            run.kind === "text" && !run.hyperlink && !run.commentIds?.length,
+        ),
     );
+  if (!isRotated && directionMode !== "horizontal") {
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.verticalCellText,
+      pageIndex: context.pageIndex,
+      detail: `w:textDirection ${cell.textDirection} paints horizontally`,
+    });
   }
+  const rotationDegrees = cellTextRotationDegrees(cell.textDirection);
+
+  // Measurement used `cellWidth - padLeft - padRight`, so horizontal paint must
+  // too: subtracting the border widths as well would wrap text the engine did
+  // not. Rotated cells swap axes (`renderTable.ts`): text wraps along the
+  // cell's vertical span and the content box centres on the cell before turning.
+  const contentWidthPx = isRotated
+    ? Math.max(1, box.heightPx - padding.top - padding.bottom)
+    : Math.max(0, cellMeasure.width - padding.left - padding.right);
+  const blockMeasures = isRotated
+    ? rotatedCellMeasures({ cell, cellMeasure, width: contentWidthPx })
+    : cellMeasure.blocks;
+  const turnCentre = tableCellTurnCentre({
+    boxWidth: box.widthPx,
+    boxHeight: box.heightPx,
+    bands: edgeBands,
+  });
+  const originXPx = box.xPx + turnCentre.x;
+  const originYPx = box.yPx + turnCentre.y;
+  const contentXPx = isRotated
+    ? originXPx - contentWidthPx / 2
+    : box.xPx + edgeBands.left + collapsedLeftInsetPx + padding.left;
+  // A turned cell's content height runs across the cell's width.
+  const contentHeightPx = isRotated
+    ? measureCellContentHeight(cell.blocks, blockMeasures, cellMeasure.gaps)
+    : cellMeasure.height;
+  // The content box applies `w:vAlign`'s spare height, as the editor's caret
+  // and the page painter place it.
+  const contentBox = tableCellContentBox({
+    cell,
+    measuredHeight: cellMeasure.height,
+    boxHeight: box.heightPx,
+    insets: borderInsets,
+  });
+  const contentYPx = isRotated
+    ? originYPx - contentHeightPx / 2
+    : box.yPx + contentBox.contentTop;
+  const cellPictureViewport = isRotated
+    ? { left: contentXPx, right: contentXPx + contentWidthPx }
+    : intersectHorizontalClipViewports(context.inlinePictureViewport, {
+        left: box.xPx,
+        right: box.xPx + box.widthPx,
+      });
 
   // The cell's own chrome first, then its content through the composer so the
   // blocks inside it open their regions here, then anything drawn over them.
   composer.push(primitives);
   primitives.length = 0;
-  const contentComposer = contentBandPx ? createPageComposer() : composer;
+  // The cell clips its content to the band its content box gives, as the
+  // page painter does: a fixed row (§17.4.81) cuts off what it cannot hold.
+  // Content inside the band needs no clip group.
+  const cellClipPx = bandFrom(box, contentBox.clip);
+  const contentExtent = isRotated
+    ? {
+        left: originXPx - contentHeightPx / 2,
+        right: originXPx + contentHeightPx / 2,
+        top: originYPx - contentWidthPx / 2,
+        bottom: originYPx + contentWidthPx / 2,
+      }
+    : {
+        left: box.xPx,
+        right: box.xPx + box.widthPx,
+        top: contentYPx,
+        bottom:
+          contentYPx +
+          Math.max(0, cellMeasure.height - padding.top - padding.bottom),
+      };
+  const overflows =
+    contentExtent.left < box.xPx - CELL_OVERFLOW_EPSILON_PX ||
+    contentExtent.right > box.xPx + box.widthPx + CELL_OVERFLOW_EPSILON_PX ||
+    contentExtent.top < cellClipPx.top - CELL_OVERFLOW_EPSILON_PX ||
+    contentExtent.bottom > cellClipPx.bottom + CELL_OVERFLOW_EPSILON_PX;
+  let contentBandPx: VisibleBand | undefined;
+  if (lineBandPx) {
+    contentBandPx = intersectBands(lineBandPx, cellClipPx);
+  } else if (overflows) {
+    contentBandPx = cellClipPx;
+  }
+  // Content floating in a nested table stays inside this cell's clip;
+  // content floating out of the cell's own flow escapes it and paints over
+  // the nested content, pictures under text boxes, in the painter's order.
+  const contentLayer: FloatingLayer = [];
+  const ownLayer: FloatingLayer = [];
+  const resolvePageAnchored: ResolveTableCellFloatingPosition | undefined =
+    pageGeometry &&
+    ((run, paragraphY) => {
+      const position = resolveAnchoredImagePosition(
+        run,
+        contentYPx - pageGeometry.marginTop + paragraphY,
+        pageGeometry,
+      );
+      return {
+        x: pageGeometry.marginLeft + position.x - contentXPx,
+        y: pageGeometry.marginTop + position.y - contentYPx,
+        side: position.side,
+      };
+    });
+  const floatingImages = getTableCellFloatingImages(
+    cell,
+    cellMeasure,
+    contentWidthPx,
+    resolvePageAnchored,
+  );
+  for (const image of floatingImages) {
+    ownLayer.push((target) => {
+      target.push(
+        paintImage({
+          source: image,
+          rect: {
+            xPx: contentXPx + image.x,
+            yPx: contentYPx + image.y,
+            widthPx: image.width,
+            heightPx: image.height,
+          },
+          context,
+          label: "table cell floating image",
+          item: unsupportedRunItem(
+            context,
+            image.anchor.block,
+            image.anchor.run,
+          ),
+        }),
+      );
+    });
+  }
+  const contentComposer = createPageComposer();
+  let contentVisibleBand = visibleBand ?? contentBandPx;
+  if (contentVisibleBand && contentBandPx) {
+    contentVisibleBand = intersectBands(contentVisibleBand, contentBandPx);
+  }
+  const horizontalBand =
+    context.splitRowText === "visible" ? contentVisibleBand : visibleBand;
   paintCellBlocks({
     composer: contentComposer,
+    floatingLayer: ownLayer,
+    contentLayer,
     blocks: cell.blocks,
-    measures: cellMeasure.blocks,
+    measures: blockMeasures,
     xPx: contentXPx,
     yPx: contentYPx,
     widthPx: contentWidthPx,
     inlinePictureViewport: cellPictureViewport,
     context,
     paintTextBox,
-    visibleBand,
+    visibleBand: isRotated ? undefined : horizontalBand,
+    gaps: cellMeasure.gaps,
+    floatingZones: isRotated
+      ? []
+      : buildTableCellFloatingZones(floatingImages, contentWidthPx),
   });
-  if (contentBandPx) {
-    composer.push([
-      {
-        kind: "clipGroup",
-        rect: {
-          xPx: box.xPx,
-          yPx: contentBandPx.top,
-          widthPx: box.widthPx,
-          heightPx: Math.max(0, contentBandPx.bottom - contentBandPx.top),
-        },
-        children: [...contentComposer.primitives()],
-        regions: [...contentComposer.regions()],
-      },
-    ]);
+  // The page painter clips a cell's content across to the cell's box too, so
+  // a line its indents carry past a side needs the clip a fitting row skips.
+  const contentBounds =
+    isRotated || contentBandPx
+      ? undefined
+      : primitivesBounds(contentComposer.primitives());
+  if (
+    contentBounds &&
+    (contentBounds.left < box.xPx - CELL_OVERFLOW_EPSILON_PX ||
+      contentBounds.right > box.xPx + box.widthPx + CELL_OVERFLOW_EPSILON_PX)
+  ) {
+    contentBandPx = cellClipPx;
   }
+  if (isRotated || contentBandPx) {
+    const children = [...contentComposer.primitives()];
+    const painted: DisplayPrimitive[] =
+      isRotated && children.length
+        ? [
+            {
+              kind: "rotateGroup",
+              degrees: rotationDegrees,
+              originXPx,
+              originYPx,
+              children,
+              regions: [...contentComposer.regions()],
+            },
+          ]
+        : children;
+    if (contentBandPx) {
+      composer.push([
+        {
+          kind: "clipGroup",
+          rect: bandRect(box, contentBandPx),
+          children: painted,
+          regions: isRotated ? [] : [...contentComposer.regions()],
+        },
+      ]);
+    } else {
+      composer.push(painted);
+    }
+  } else {
+    composer.adopt(contentComposer);
+  }
+  if (contentLayer.length > 0) {
+    // The painter's cell box clips what floats in its nested tables whether
+    // or not the cell's own flow fits it.
+    const nestedClip = contentBandPx ?? cellClipPx;
+    floatingLayer.push((target) => {
+      const clipped = createPageComposer();
+      paintFloatingLayer(contentLayer, clipped);
+      target.push([
+        {
+          kind: "clipGroup",
+          rect: bandRect(box, nestedClip),
+          children: [...clipped.primitives()],
+          regions: [...clipped.regions()],
+        },
+      ]);
+    });
+  }
+  floatingLayer.push(...ownLayer);
 
   const diagonals = [
     { border: borders?.topLeftToBottomRight, from: "topLeft" as const },
@@ -411,8 +742,12 @@ const paintCell = ({
 
 type PaintCellBlocksOptions = {
   readonly composer: PageComposer;
+  /** Where content floating out of the cell's own flow paints. */
+  readonly floatingLayer: FloatingLayer;
+  /** Where content floating in the cell's nested tables paints. */
+  readonly contentLayer: FloatingLayer;
   readonly blocks: readonly FlowBlock[];
-  readonly measures: readonly Measure[];
+  readonly measures: readonly (Measure | undefined)[];
   readonly xPx: number;
   readonly yPx: number;
   readonly widthPx: number;
@@ -420,6 +755,9 @@ type PaintCellBlocksOptions = {
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
+  readonly gaps: TableCellGaps;
+  /** The cell's floats its paragraphs wrap around; none for turned text. */
+  readonly floatingZones: FloatingImageZone[];
 };
 
 type PaintTextBox = (options: {
@@ -436,6 +774,8 @@ type PaintTextBox = (options: {
  */
 const paintCellBlocks = ({
   composer,
+  floatingLayer,
+  contentLayer,
   blocks,
   measures,
   xPx,
@@ -445,22 +785,41 @@ const paintCellBlocks = ({
   context,
   paintTextBox,
   visibleBand,
+  gaps,
+  floatingZones,
 }: PaintCellBlocksOptions): void => {
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({ blocks, gaps });
 
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index];
-    const measure = measures[index];
-    if (!block || !measure) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.missingBlock,
-        context.pageIndex,
-        block === undefined
-          ? `table cell content at index ${String(index)} has no block`
-          : `table cell block ${String(block.id)} has no measure`,
-      );
+    const measured = measures[index];
+    if (!block || !measured) {
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.missingBlock,
+        pageIndex: context.pageIndex,
+        detail:
+          block === undefined
+            ? `table cell content at index ${String(index)} has no block`
+            : `table cell block ${String(block.id)} has no measure`,
+        ...(block === undefined
+          ? {}
+          : { item: unsupportedItem(context, block.id) }),
+      });
       continue;
     }
+    // Wrapped around the cell's floats where the flow places it now, as
+    // every other reader wraps it.
+    const measure =
+      block.kind === "paragraph" &&
+      measured.kind === "paragraph" &&
+      floatingZones.length > 0
+        ? reflowTableCellParagraph(flowState, {
+            block,
+            measure: measured,
+            width: widthPx,
+            floatingZones,
+          })
+        : measured;
     const placement = placeTableCellBlock(flowState, block, measure);
     if (
       block.kind === "table" &&
@@ -496,6 +855,9 @@ const paintCellBlocks = ({
             measure,
             context,
             inlinePictureViewport,
+            ...(context.splitRowText === "visible" && visibleBand
+              ? { visibleBand }
+              : {}),
             ...(previous?.kind === "paragraph"
               ? {
                   prevParagraph: {
@@ -536,6 +898,7 @@ const paintCellBlocks = ({
             },
             paintTextBox,
             visibleBand,
+            floatingLayer: contentLayer,
           });
         },
       );
@@ -561,35 +924,59 @@ const paintCellBlocks = ({
     }
 
     if (block.kind === "textBox" && measure.kind === "textBox") {
+      const floating = isFloatingTextBoxBlock(block);
+      const origin = floating
+        ? tableCellFloatingTextBoxOrigin({
+            block,
+            anchorTop: flowState.floatAnchorTop,
+            contentWidth: widthPx,
+          })
+        : { x: 0, y: placement.contentTop };
       const fragment = {
         kind: "textBox",
         blockId: block.id,
-        x: xPx,
-        y: yPx + placement.contentTop,
+        x: xPx + origin.x,
+        y: yPx + origin.y,
         width: measure.width,
         height: measure.height,
       } as const;
-      composer.region(
-        blockRegion({ fragment, kind: HIT_REGION_KINDS.textBox, context }),
-        () => {
-          paintTextBox({ composer, fragment, block, measure, context });
-        },
-      );
+      const paint = (target: PageComposer): void => {
+        target.region(
+          blockRegion({ fragment, kind: HIT_REGION_KINDS.textBox, context }),
+          () => {
+            paintTextBox({
+              composer: target,
+              fragment,
+              block,
+              measure,
+              context,
+            });
+          },
+        );
+      };
+      if (floating) {
+        floatingLayer.push(paint);
+      } else {
+        paint(composer);
+      }
       continue;
     }
 
-    context.unsupported.report(
-      UNSUPPORTED_CONSTRUCT.fragmentKind,
-      context.pageIndex,
-      `table cell content of kind ${block.kind} is not painted`,
-    );
+    context.unsupported.report({
+      construct: UNSUPPORTED_CONSTRUCT.fragmentKind,
+      pageIndex: context.pageIndex,
+      detail: `table cell content of kind ${block.kind} is not painted`,
+      item: unsupportedItem(context, block.id),
+    });
   }
 };
 
 type PaintTableBodyOptions = {
   readonly composer: PageComposer;
+  readonly floatingLayer: FloatingLayer;
+  readonly pageGeometry: PageGeometry | undefined;
   readonly block: TableBlock;
-  readonly measure: TableMeasure;
+  readonly measure: TablePlacedMeasure;
   readonly xPx: number;
   readonly yPx: number;
   readonly fromRow: number;
@@ -601,8 +988,15 @@ type PaintTableBodyOptions = {
   readonly visibleBand: VisibleBand | undefined;
   /** What a split fragment shows of each body row (`tableFragmentRows.ts`). */
   readonly rowClips?: readonly TableFragmentRowClip[] | undefined;
-  /** Dropped previous-row bottom-border band on a continued exact-height row. */
-  readonly openingExactRowDrop?: number;
+};
+
+type PaintRowCellsOptions = {
+  readonly row: TableRow;
+  readonly rowMeasure: TablePlacedMeasure["rows"][number];
+  readonly rowIndex: number;
+  readonly rowYPx: number;
+  /** What the page paints above the row's cell in `column`. */
+  readonly paintedAbove: (column: number) => TableRowAbove;
 };
 
 const rowIsPainted = (row: TableRow | undefined): row is TableRow =>
@@ -610,6 +1004,8 @@ const rowIsPainted = (row: TableRow | undefined): row is TableRow =>
 
 const paintTableBody = ({
   composer,
+  floatingLayer,
+  pageGeometry,
   block,
   measure,
   xPx,
@@ -621,7 +1017,6 @@ const paintTableBody = ({
   paintTextBox,
   visibleBand,
   rowClips,
-  openingExactRowDrop = 0,
 }: PaintTableBodyOptions): void => {
   const grid = buildTableCellGrid(block.rows, measure.columnWidths.length);
   const placements = buildTableCellPlacements({
@@ -631,33 +1026,20 @@ const paintTableBody = ({
     cellSpacing: block.cellSpacing,
   });
   const bordersSeparated = (block.cellSpacing ?? 0) > 0;
-  const effectiveRowHeight = (rowIndex: number): number => {
-    const baseHeight = measure.rows[rowIndex]?.height ?? 0;
-    return rowIndex === fromRow && openingExactRowDrop > 0
-      ? Math.max(0, baseHeight - openingExactRowDrop)
-      : baseHeight;
-  };
-
   // A rowSpan cell is as tall as the rows it covers, measured over the whole
   // table (not the fragment), matching `rowYPositions` in the painter.
   const rowTops: number[] = [0];
   for (let rowIndex = 0; rowIndex < measure.rows.length; rowIndex += 1) {
-    rowTops.push((rowTops.at(-1) ?? 0) + effectiveRowHeight(rowIndex));
+    rowTops.push((rowTops.at(-1) ?? 0) + (measure.rows[rowIndex]?.height ?? 0));
   }
 
-  // The first row a continuation shows whole has no painted row above it.
-  let firstShownRow: number | undefined;
+  let shownRow = false;
   const paintRow = (rowIndex: number, rowYPx: number): void => {
     const row = block.rows[rowIndex];
-    const baseRowMeasure = measure.rows[rowIndex];
-    if (!rowIsPainted(row) || !baseRowMeasure) {
+    const rowMeasure = measure.rows[rowIndex];
+    if (!rowIsPainted(row) || !rowMeasure) {
       return;
     }
-    const adjustedHeight = effectiveRowHeight(rowIndex);
-    const rowMeasure =
-      adjustedHeight === baseRowMeasure.height
-        ? baseRowMeasure
-        : { ...baseRowMeasure, height: adjustedHeight };
     const rowTop = rowTops[rowIndex] ?? 0;
     if (
       isOutsideBand(
@@ -668,7 +1050,26 @@ const paintTableBody = ({
     ) {
       return;
     }
-    firstShownRow ??= rowIndex;
+    const firstShown = !shownRow;
+    const paintedAbove = (column: number): TableRowAbove => {
+      switch (measure.placement) {
+        case "page":
+          return tablePlacedCellAbove({ measure, rowIndex, column });
+        case "nested":
+          return nestedTableRowAbove({
+            measure,
+            rowIndex,
+            column,
+            firstShown,
+            rowTop: rowYPx,
+            visibleBand,
+          });
+        default:
+          measure satisfies never;
+          return panic("unhandled table placement");
+      }
+    };
+    shownRow = true;
     composer.region(
       {
         kind: HIT_REGION_KINDS.tableRow,
@@ -685,7 +1086,7 @@ const paintTableBody = ({
       },
       () => {
         paintRowGaps(row, rowIndex, rowYPx);
-        paintRowCells(row, rowMeasure, rowIndex, rowYPx);
+        paintRowCells({ row, rowMeasure, rowIndex, rowYPx, paintedAbove });
       },
     );
   };
@@ -698,11 +1099,11 @@ const paintTableBody = ({
     }
     const fill = parseDisplayColor(row.gapFill);
     if (!fill) {
-      context.unsupported.report(
-        UNSUPPORTED_CONSTRUCT.unresolvedColor,
-        context.pageIndex,
-        `table cell spacing fill ${row.gapFill}`,
-      );
+      context.unsupported.report({
+        construct: UNSUPPORTED_CONSTRUCT.unresolvedColor,
+        pageIndex: context.pageIndex,
+        detail: `table cell spacing fill ${row.gapFill}`,
+      });
       return;
     }
     const rects = tableRowGapRects({
@@ -729,16 +1130,13 @@ const paintTableBody = ({
     );
   };
 
-  const paintRowCells = (
-    row: TableRow,
-    rowMeasure: TableMeasure["rows"][number],
-    rowIndex: number,
-    rowYPx: number,
-  ): void => {
-    const opensContinuation =
-      visibleBand !== undefined &&
-      rowIndex === firstShownRow &&
-      rowYPx >= visibleBand.top;
+  const paintRowCells = ({
+    row,
+    rowMeasure,
+    rowIndex,
+    rowYPx,
+    paintedAbove,
+  }: PaintRowCellsOptions): void => {
     const cellBands =
       rowIndex >= fromRow ? rowClips?.[rowIndex - fromRow]?.cells : undefined;
     for (let cellIndex = 0; cellIndex < row.cells.length; cellIndex += 1) {
@@ -752,6 +1150,11 @@ const paintTableBody = ({
       if (!placement) {
         continue;
       }
+      const placedCell = {
+        measure,
+        rowIndex,
+        column: placement.sourceColumn,
+      };
 
       const rowSpan = Math.max(1, Math.trunc(cell.rowSpan ?? 1));
       const spanEnd = Math.min(rowTops.length - 1, rowIndex + rowSpan);
@@ -773,11 +1176,6 @@ const paintTableBody = ({
         placement.sourceColumn + placement.columnSpan >=
         measure.columnWidths.length;
       const isFirstColumn = block.bidi === true ? atLogicalEnd : atLogicalStart;
-      const aboveCell = getSourceCellAt(
-        grid,
-        rowIndex - 1,
-        placement.sourceColumn,
-      );
       const leftNeighborColumn =
         block.bidi === true
           ? placement.sourceColumn + placement.columnSpan
@@ -832,9 +1230,17 @@ const paintTableBody = ({
         () => {
           paintCell({
             composer,
+            floatingLayer,
+            pageGeometry,
             cell,
             cellMeasure,
             box,
+            borderInsets: getTableCellBorderInsets({
+              grid,
+              cell,
+              rowAbove: tablePlacedCellAbove(placedCell),
+              bordersSeparated,
+            }),
             context,
             paintTextBox,
             visibleBand,
@@ -855,11 +1261,14 @@ const paintTableBody = ({
               // The shared edge belongs to the upper / leading cell; the other
               // side suppresses its own only when that owner actually draws one.
               // Spaced cells share no edge, so each one paints all four.
-              top:
-                bordersSeparated ||
-                rowIndex === fromRow ||
-                opensContinuation ||
-                !hasVisibleBorder(effectiveCellBottomBorder(aboveCell)),
+              top: tableCellPaintsTopEdge({
+                bordersSeparated,
+                ...tableCellNeighbourAbove(
+                  grid,
+                  paintedAbove(placement.sourceColumn),
+                  placement.sourceColumn,
+                ),
+              }),
               bottom: true,
               left: drawLeft,
               right: true,
@@ -886,7 +1295,7 @@ const paintTableBody = ({
       continue;
     }
     paintRow(rowIndex, cursorYPx);
-    cursorYPx += effectiveRowHeight(rowIndex);
+    cursorYPx += rowMeasure.height;
   }
 };
 
@@ -894,7 +1303,7 @@ type PaintFragmentBottomBordersOptions = {
   readonly composer: PageComposer;
   readonly fragment: TableFragment;
   readonly block: TableBlock;
-  readonly measure: TableMeasure;
+  readonly measure: TablePlacedMeasure;
   readonly context: BuildContext;
 };
 
@@ -932,6 +1341,11 @@ const paintFragmentBottomBorders = ({
 
 export type TableBlockPaintOptions = {
   readonly composer: PageComposer;
+  /**
+   * The enclosing table's floating layer, for a table nested in a cell; a
+   * table without one paints its floating content after its cells.
+   */
+  readonly floatingLayer?: FloatingLayer;
   readonly block: TableBlock;
   readonly measure: TableMeasure;
   readonly xPx: number;
@@ -944,6 +1358,7 @@ export type TableBlockPaintOptions = {
 /** A whole, unpaginated table: what a nested table inside a cell or box is. */
 export const paintTableBlock = ({
   composer,
+  floatingLayer,
   block,
   measure,
   xPx,
@@ -951,11 +1366,15 @@ export const paintTableBlock = ({
   context,
   paintTextBox,
   visibleBand,
-}: TableBlockPaintOptions): void =>
+}: TableBlockPaintOptions): void => {
+  const layer = floatingLayer ?? [];
   paintTableBody({
     composer,
+    floatingLayer: layer,
+    // The painter resolves page-anchored pictures in a top-level table only.
+    pageGeometry: undefined,
     block,
-    measure,
+    measure: nestedTableMeasure(block, measure),
     xPx,
     yPx,
     fromRow: 0,
@@ -965,14 +1384,26 @@ export const paintTableBlock = ({
     paintTextBox,
     visibleBand,
   });
+  if (floatingLayer === undefined) {
+    paintFloatingLayer(layer, composer);
+  }
+};
 
 export type TablePaintOptions = {
   readonly composer: PageComposer;
+  /** The page a body table is on; story tables resolve no page anchors. */
+  readonly pageGeometry: PageGeometry | undefined;
   readonly fragment: TableFragment;
   readonly block: TableBlock;
   readonly measure: TableMeasure;
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
+};
+
+type PaintFragmentBodyOptions = {
+  readonly into: PageComposer;
+  readonly floatingLayer: FloatingLayer;
+  readonly visibleBand?: VisibleBand | undefined;
 };
 
 /**
@@ -982,12 +1413,18 @@ export type TablePaintOptions = {
  */
 export const paintTableFragment = ({
   composer,
+  pageGeometry,
   fragment,
   block,
-  measure,
+  measure: tableMeasure,
   context,
   paintTextBox,
 }: TablePaintOptions): void => {
+  const measure = tableFragmentMeasure({
+    fragment,
+    block,
+    measure: tableMeasure,
+  });
   const headerRowCount =
     fragment.continuesFromPrev === true ? (fragment.headerRowCount ?? 0) : 0;
   let headerHeightPx = 0;
@@ -995,12 +1432,17 @@ export const paintTableFragment = ({
     headerHeightPx += measure.rows[rowIndex]?.height ?? 0;
   }
 
-  const paintHeaders = (into: PageComposer): void => {
+  const paintHeaders = (
+    into: PageComposer,
+    floatingLayer: FloatingLayer,
+  ): void => {
     if (headerRowCount === 0) {
       return;
     }
     paintTableBody({
       composer: into,
+      floatingLayer,
+      pageGeometry,
       block,
       measure,
       xPx: fragment.x,
@@ -1014,16 +1456,16 @@ export const paintTableFragment = ({
     });
   };
 
-  const openingExactRowDrop =
-    fragment.continuesFromPrev === true &&
-    headerRowCount === 0 &&
-    fragment.topClip === undefined
-      ? continuedExactRowBorderDrop(block, fragment.fromRow)
-      : 0;
   const topClipPx = fragment.topClip ?? 0;
-  const paintBody = (into: PageComposer, visibleBand?: VisibleBand): void => {
+  const paintBody = ({
+    into,
+    floatingLayer,
+    visibleBand,
+  }: PaintFragmentBodyOptions): void => {
     paintTableBody({
       composer: into,
+      floatingLayer,
+      pageGeometry,
       block,
       measure,
       xPx: fragment.x,
@@ -1035,13 +1477,14 @@ export const paintTableFragment = ({
       paintTextBox,
       visibleBand,
       rowClips: tableFragmentRowClips(fragment, measure),
-      openingExactRowDrop,
     });
   };
 
   if (fragment.topClip === undefined && fragment.bottomClip === undefined) {
-    paintHeaders(composer);
-    paintBody(composer);
+    const floatingLayer: FloatingLayer = [];
+    paintHeaders(composer, floatingLayer);
+    paintBody({ into: composer, floatingLayer });
+    paintFloatingLayer(floatingLayer, composer);
     return;
   }
 
@@ -1049,7 +1492,10 @@ export const paintTableFragment = ({
   // regions together inside the clip group. Both use page coordinates, so a
   // structured backend can preserve row, cell and text ancestry while paint
   // backends ignore the hit data.
-  paintHeaders(composer);
+  // The fragment clips its body rows and what floats out of them; repeated
+  // header rows sit outside that clip, and so does what floats out of them.
+  const headerLayer: FloatingLayer = [];
+  paintHeaders(composer, headerLayer);
   const clip: DisplayRect = {
     xPx: fragment.x,
     yPx: fragment.y + headerHeightPx,
@@ -1057,12 +1503,15 @@ export const paintTableFragment = ({
     heightPx: Math.max(0, fragment.height - headerHeightPx),
   };
   const clipped = createPageComposer();
-  paintBody(
-    clipped,
-    tableHasFloatingCellContent(block)
+  const bodyLayer: FloatingLayer = [];
+  paintBody({
+    into: clipped,
+    floatingLayer: bodyLayer,
+    visibleBand: tableHasFloatingCellContent(block)
       ? undefined
       : { top: clip.yPx, bottom: clip.yPx + clip.heightPx },
-  );
+  });
+  paintFloatingLayer(bodyLayer, clipped);
   composer.push([
     {
       kind: "clipGroup",
@@ -1071,5 +1520,6 @@ export const paintTableFragment = ({
       regions: [...clipped.regions()],
     },
   ]);
+  paintFloatingLayer(headerLayer, composer);
   paintFragmentBottomBorders({ composer, fragment, block, measure, context });
 };

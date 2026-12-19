@@ -10,6 +10,7 @@ import fc from "fast-check";
 import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -53,7 +54,7 @@ const typed = (state: EditorState, index: number, text: string) => {
     return true;
   });
   if (starts.length === 0) return state;
-  const position = starts.at(index % starts.length) ?? panic("No text block");
+  const position = itemAt(starts, index % starts.length);
   return state.apply(state.tr.insertText(text, position));
 };
 

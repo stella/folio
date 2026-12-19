@@ -90,7 +90,7 @@ const wordsOf = (text: string): string[] =>
 
 /** The operation a draw names over the blocks a reader of `reviewer` sees. */
 export const operationFor = (
-  reviewer: { getContent: () => FolioAIBlock[] },
+  reviewer: { getContent: () => readonly FolioAIBlock[] },
   draw: OperationDraw,
   { replaceIn = "everyBlock", among }: OperationForOptions = {},
 ): FolioDocumentOperation | null => {

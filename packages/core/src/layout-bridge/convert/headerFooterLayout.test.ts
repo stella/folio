@@ -9,7 +9,12 @@ import {
   makeStyleToggleDefinitions,
   makeStyleToggleParagraph,
 } from "../../__tests__/styleToggleFlowFixture";
-import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
+import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
+import { measureBlocks as measureFlow } from "../../layout-engine/measure/measureBlocks";
+import {
+  readTextBoxAnchorBlockId,
+  recordTextBoxAnchorBlockId,
+} from "../../layout-engine/measure/textBoxAnchor";
 import type {
   FlowBlock,
   HeaderFooterContent,
@@ -875,6 +880,68 @@ describe("header/footer layout conversion", () => {
     });
   });
 
+  test.each(["header", "footer"] as const)(
+    "floating drawings keep one authored host line in a %s",
+    (section) => {
+      withFakeTextMeasure(() => {
+        const host = {
+          _originalFormatting: { runProperties: { fontSize: 36 } },
+        };
+        const floating = {
+          width: 42,
+          height: 60,
+          displayMode: "float",
+          wrapType: "inFront",
+          position: { vertical: { relativeTo: "paragraph", posOffset: 0 } },
+        };
+        const empty = schema.node("paragraph", host);
+        const image = schema.node("image", {
+          ...floating,
+          src: "data:image/png;base64,",
+        });
+        const box = (index: number) =>
+          schema.node(
+            "textBox",
+            {
+              ...floating,
+              _docxPlacement: "standalone",
+              _docxGroupId: "group",
+              _docxAnchorId: `group:${index}`,
+              ...(index === 0 ? { _docxHostParagraph: host } : {}),
+            },
+            [schema.node("paragraph")],
+          );
+        const layout = (nodes: (typeof empty)[]) =>
+          convertHeaderFooterPmDocToContent(
+            schema.node("doc", null, nodes),
+            456,
+            { ...metrics, section },
+            { measureBlocks: measureFlow },
+          ) ?? panic("Missing story layout");
+        const reference = layout([empty]);
+        expect(reference.height).toBeGreaterThan(0);
+        const boxes = layout([box(0), box(1)]);
+        for (const story of [
+          layout([schema.node("paragraph", host, [image])]),
+          boxes,
+        ]) {
+          expect(story.height).toBe(reference.height);
+          expect(story.blocks.at(0)).toMatchObject({
+            kind: "paragraph",
+            attrs: { defaultFontSize: 18 },
+          });
+        }
+        expect(boxes.blocks).toHaveLength(3);
+        const line = boxes.blocks.at(0);
+        expect(line).not.toHaveProperty("pmStart");
+        for (const block of boxes.blocks.slice(1)) {
+          expect(block.kind).toBe("textBox");
+          expect(readTextBoxAnchorBlockId(block)).toBe(line?.id);
+        }
+      });
+    },
+  );
+
   test("derives flow height before margin push so floating text boxes do not seed the body push", () => {
     const pmDoc = schema.node("doc", null, [
       schema.node("paragraph", null, [schema.text("Header")]),
@@ -1265,16 +1332,30 @@ describe("header/footer layout conversion", () => {
     expect(bounds).toEqual({ top: 0, bottom: 24 });
   });
 
-  test("keeps a paintless empty story out of body margin clearance", () => {
-    const bounds = calculateHeaderFooterMarginPushBounds(
-      [emptyParagraph({ id: "empty-story" })],
-      [{ kind: "paragraph", lines: [], totalHeight: 12 }],
-      12,
-      metrics,
-    );
+  for (const section of ["header", "footer"] as const) {
+    test.each([
+      { heights: [], bottom: 0 },
+      { heights: [12], bottom: 0 },
+      { heights: [12, 16], bottom: 28 },
+      { heights: [10, 12, 14], bottom: 36 },
+    ])(
+      `reserves authored blank lines in a ${section} with heights $heights`,
+      ({ heights, bottom }) => {
+        const bounds = calculateHeaderFooterMarginPushBounds(
+          heights.map((_, index) => emptyParagraph({ id: String(index) })),
+          heights.map((totalHeight) => ({
+            kind: "paragraph",
+            lines: [],
+            totalHeight,
+          })),
+          heights.reduce((sum, height) => sum + height, 0),
+          { ...metrics, section },
+        );
 
-    expect(bounds).toEqual({ top: 0, bottom: 0 });
-  });
+        expect(bounds).toEqual({ top: 0, bottom });
+      },
+    );
+  }
 
   test("keeps a styled watermark host line in body margin clearance", () => {
     const bounds = calculateHeaderFooterMarginPushBounds(
@@ -1501,43 +1582,68 @@ describe("convertHeaderFooterPmDocToContent", () => {
     expect(fromPmDoc?.textSig).not.toBe(bare?.textSig);
   });
 
-  test("keeps detached watermark host clearance after a terminal table", () => {
-    const result = convertHeaderFooterToContent(
-      {
-        type: "header",
-        hdrFtrType: "default",
-        content: [
-          {
-            type: "table",
-            rows: [
-              {
-                type: "tableRow",
-                cells: [
-                  {
-                    type: "tableCell",
-                    content: [{ type: "paragraph", content: [] }],
-                  },
-                ],
-              },
-            ],
-          },
-          { type: "paragraph", content: [] },
-        ],
-        watermark: { kind: "text", text: "DRAFT" },
-        watermarkBlockIndex: 1,
-      },
-      456,
-      pmMetrics,
-      { measureBlocks },
-    );
-    const host = result?.blocks.at(-1);
-
-    expect(host?.kind).toBe("paragraph");
-    if (host?.kind !== "paragraph") {
-      return;
-    }
-    expect(host.attrs?.suppressEmptyParagraphHeight).toBe(false);
-  });
+  test.each(["structural", "styled", "watermark"])(
+    "measures the %s paragraph after a header table on both input paths",
+    (kind) => {
+      withFakeTextMeasure(() => {
+        const hf: HeaderFooter = {
+          type: "header",
+          hdrFtrType: "default",
+          content: [
+            {
+              type: "table",
+              rows: [
+                {
+                  type: "tableRow",
+                  cells: [
+                    {
+                      type: "tableCell",
+                      content: [{ type: "paragraph", content: [] }],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph",
+              content: [],
+              ...(kind === "styled"
+                ? { formatting: { styleId: "Header" } }
+                : {}),
+            },
+          ],
+          ...(kind === "watermark"
+            ? {
+                watermark: { kind: "text" as const, text: "DRAFT" },
+                watermarkBlockIndex: 1,
+              }
+            : {}),
+        };
+        const pmDoc = headerFooterToProseDocWithDetachedWatermarkHost(hf);
+        const options = { measureBlocks: measureFlow };
+        for (const result of [
+          convertHeaderFooterToContent(hf, 456, pmMetrics, options),
+          convertHeaderFooterPmDocToContent(pmDoc, 456, pmMetrics, options),
+        ]) {
+          const measuredTable = result?.measures.at(0);
+          const mark = result?.measures.at(1);
+          if (measuredTable?.kind !== "table" || mark?.kind !== "paragraph") {
+            return panic("Expected a table and its final paragraph");
+          }
+          if (kind === "structural") expect(mark.totalHeight).toBe(0);
+          else expect(mark.totalHeight).toBeGreaterThan(0);
+          expect(result?.marginPushBottom).toBeCloseTo(
+            measuredTable.totalHeight + mark.totalHeight,
+          );
+          if (kind === "watermark") {
+            expect(result?.blocks.at(1)).toMatchObject({
+              attrs: { suppressEmptyParagraphHeight: false },
+            });
+          }
+        }
+      });
+    },
+  );
 
   test("marks the indexed watermark host when another paragraph precedes it", () => {
     const pmDoc = headerFooterToProseDocWithDetachedWatermarkHost({
@@ -1715,5 +1821,114 @@ test("header/footer review projections match resolved stories and preserve autho
     }
     expect(doc.toJSON()).toEqual(authoredDoc);
     expect(JSON.stringify(headerFooter)).toBe(authoredModel);
+  }
+});
+
+test("header/footer conversion forwards tableSideBorderAlignment and forceAnchorLayoutInCell", () => {
+  const storyContent: BlockContent[] = [
+    {
+      type: "table",
+      columnWidths: [3600],
+      formatting: { width: { value: 3600, type: "dxa" } },
+      rows: [
+        {
+          type: "tableRow",
+          cells: [
+            {
+              type: "tableCell",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [
+                    {
+                      type: "run",
+                      content: [
+                        {
+                          type: "drawing",
+                          image: {
+                            type: "image",
+                            src: "data:image/png;base64,AA==",
+                            size: { width: 914_400, height: 457_200 },
+                            wrap: { type: "square" },
+                            position: {
+                              horizontal: { relativeTo: "page", posOffset: 0 },
+                              vertical: { relativeTo: "page", posOffset: 0 },
+                            },
+                            anchor: { layoutInCell: false },
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  const headerFooter: HeaderFooter = {
+    type: "header",
+    hdrFtrType: "default",
+    content: storyContent,
+  };
+  const pmDoc = headerFooterToProseDoc(storyContent);
+
+  const readCompatibility = (content: HeaderFooterContent | undefined) => {
+    const tableBlock = content?.blocks.find((block) => block.kind === "table");
+    expect(tableBlock?.kind).toBe("table");
+    if (tableBlock?.kind !== "table") {
+      panic("Expected a table block");
+    }
+    const cellParagraph = tableBlock.rows
+      .at(0)
+      ?.cells.at(0)
+      ?.blocks.find((block) => block.kind === "paragraph");
+    expect(cellParagraph?.kind).toBe("paragraph");
+    if (cellParagraph?.kind !== "paragraph") {
+      panic("Expected a paragraph block inside the table cell");
+    }
+    const imageRun = cellParagraph.runs.find((run) => run.kind === "image");
+    expect(imageRun?.kind).toBe("image");
+    if (imageRun?.kind !== "image") {
+      panic("Expected an image run inside the table cell");
+    }
+    return {
+      sideBorderAlignment: tableBlock.sideBorderAlignment,
+      layoutInCell: imageRun.layoutInCell,
+    };
+  };
+
+  for (const [options, expected] of [
+    [{}, { sideBorderAlignment: undefined, layoutInCell: false }],
+    [
+      { forceAnchorLayoutInCell: false },
+      { sideBorderAlignment: undefined, layoutInCell: false },
+    ],
+    [
+      {
+        tableSideBorderAlignment: "gridCenter",
+        forceAnchorLayoutInCell: true,
+      },
+      { sideBorderAlignment: "gridCenter", layoutInCell: true },
+    ],
+  ] as const) {
+    const fromContent = convertHeaderFooterToContent(
+      headerFooter,
+      456,
+      metrics,
+      {
+        ...options,
+        measureBlocks,
+      },
+    );
+    const fromPmDoc = convertHeaderFooterPmDocToContent(pmDoc, 456, metrics, {
+      ...options,
+      measureBlocks,
+    });
+
+    expect(readCompatibility(fromContent)).toEqual(expected);
+    expect(readCompatibility(fromPmDoc)).toEqual(expected);
   }
 });

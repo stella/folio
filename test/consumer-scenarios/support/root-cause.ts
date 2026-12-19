@@ -6,16 +6,18 @@ import { invariantOfFailure } from "./failure-invariants.js";
 /**
  * A failure's root-cause signature: what broke, not where it was seen.
  *
- * - `ops`: the minimized operation kinds, in order, consecutive repeats folded;
+ * - `ops`: the operation kinds of the failing step, distinct and sorted;
  * - `invariant`: the first broken invariant (a named symptom, a consumer
  *   invariant, a refusal code, a thrown error type, or the bare matcher);
  * - `delta`: the typed structural difference, values and positions left out;
  * - `subsystem`: the top engine frame, else the module under test.
  *
- * The test name, the fixture, the mode and the seed are not part of it: one
- * defect seen by two tests, fixtures or modes has one signature, and two
- * defects behind one bare `toEqual` have two. The exact case is identified
- * separately by `exactReproHash`.
+ * The test name, the fixture, the mode, the seed and the steps before the
+ * failing one are not part of it: one defect seen by two tests, fixtures,
+ * modes or setups has one signature. The delta counts only for a bare
+ * matcher, where it is all that tells two defects apart; a named invariant
+ * already says what broke, and its delta varies with the document. The
+ * exact case is identified separately by `exactReproHash`.
  */
 export type RootCause = {
   ops: string;
@@ -280,11 +282,18 @@ export const operationKinds = (counterexample: unknown): string[] => {
   return kinds;
 };
 
-/** Fold consecutive repeats and bound the length; `a > a > b` is `a > b`. */
-export const opsSequence = (kinds: readonly string[]): string => {
-  const folded = kinds.filter((kind, index) => kind !== kinds[index - 1]);
-  return folded.slice(0, MAX_OPS).join(" > ");
-};
+/** One step's operation kinds as `flowShape` writes a batch step: distinct, sorted, `+`-joined. */
+export const stepOps = (kinds: readonly string[]): string =>
+  [...new Set(kinds)].toSorted().slice(0, MAX_OPS).join("+");
+
+/**
+ * The failing step of a minimized flow (`flowShape`): its last, since a flow
+ * stops at its first failure and shrinking drops the steps after it.
+ */
+export const failingStep = (flow: string): string =>
+  flow.split(" > ").at(-1)?.trim() ?? "";
+
+const UNNAMED = /^unnamed:/u;
 
 /**
  * The root cause of a failure; `flow` is a consumer flow's `flowShape`.
@@ -307,13 +316,12 @@ export const rootCauseOf = ({
 }): RootCause => {
   const ops =
     flow !== undefined
-      ? opsSequence(flow.split(" > "))
-      : opsSequence(operationKinds(counterexample));
+      ? failingStep(flow)
+      : stepOps(operationKinds(counterexample));
   const invariant = invariantOf(failure);
   const delta = typedDelta(failure);
   const owner = topEngineFrame(failure) ?? moduleOfTest(test) ?? "unknown";
-  const unstructured =
-    /^unnamed:/u.test(invariant) && delta === "" && ops === "";
+  const unstructured = UNNAMED.test(invariant) && delta === "" && ops === "";
   // Without a property id (a consumer flow), the failure's own first line.
   const property =
     test.split("::").slice(1).join("::") ||
@@ -335,9 +343,9 @@ export const rootCauseOf = ({
 export const rootCauseSignature = (cause: RootCause): string =>
   hash(
     [
-      "root-cause/1",
+      "root-cause/2",
       cause.invariant,
-      cause.delta,
+      UNNAMED.test(cause.invariant) ? cause.delta : "",
       cause.ops,
       cause.subsystem,
     ].join("\0"),

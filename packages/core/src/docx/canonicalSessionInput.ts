@@ -226,15 +226,66 @@ export const openCanonicalDocx = (
   input: DocxInput,
   options: ParseOptions = {},
 ): Promise<Result<CanonicalDocx, CanonicalDocxInputFailure>> =>
-  openCanonical(input, options, "copy");
+  openCanonical(input, options, { sourceBody: "copy" });
+
+const EDITOR_OPEN_FRAME_BUDGET_MS = 16;
+// Bound the extra compressed bytes retained to let the browser run between
+// normalization and parsing. Larger borrowed inputs yield only after parsing.
+const MAX_OPEN_SNAPSHOT_BYTES = 1024 * 1024;
+
+type OpenScheduler = {
+  now: () => number;
+  yield: () => Promise<void>;
+};
+
+const browserOpenScheduler = (): OpenScheduler | undefined => {
+  const scheduler =
+    typeof window === "undefined" ? undefined : window.scheduler;
+  if (typeof scheduler?.yield !== "function") return undefined;
+  return { now: () => performance.now(), yield: () => scheduler.yield() };
+};
+
+const resumeOpen = (scheduler: OpenScheduler) =>
+  Result.tryPromise({
+    try: () => scheduler.yield(),
+    catch: (cause) =>
+      new CanonicalDocxInputError({
+        message: "Document opening was interrupted.",
+        cause,
+      }),
+  });
+
+type OpenMode = {
+  sourceBody: DocumentSourceBody;
+  scheduler?: OpenScheduler | undefined;
+};
 
 const openCanonical = async (
   input: DocxInput,
   options: ParseOptions,
-  sourceBody: DocumentSourceBody,
+  { sourceBody, scheduler }: OpenMode,
 ): Promise<Result<CanonicalDocx, CanonicalDocxInputFailure>> => {
+  let started = scheduler?.now() ?? 0;
   const bytes = await Result.tryPromise({
-    try: () => toArrayBuffer(input),
+    try: async () => {
+      const buffer = await toArrayBuffer(input);
+      const borrowed =
+        input === buffer ||
+        (input instanceof Uint8Array && input.buffer === buffer);
+      // A package with all its ids can pass through normalization unchanged.
+      // Never resume a read from storage the caller could have reused.
+      if (
+        borrowed &&
+        scheduler !== undefined &&
+        buffer.byteLength <= MAX_OPEN_SNAPSHOT_BYTES
+      ) {
+        return {
+          source: new Uint8Array(new Uint8Array(buffer)).buffer,
+          borrowed: false,
+        };
+      }
+      return { source: buffer, borrowed };
+    },
     catch: (cause) =>
       new CanonicalDocxInputError({
         message: "Cannot read canonical document bytes.",
@@ -242,8 +293,18 @@ const openCanonical = async (
       }),
   });
   if (bytes.isErr()) return Result.err(bytes.error);
-  const prepared = await prepareCanonicalDocxSource(bytes.value);
+  const { source, borrowed } = bytes.value;
+  const prepared = await prepareCanonicalDocxSource(source);
   if (prepared.isErr()) return Result.err(prepared.error);
+  if (
+    !borrowed &&
+    scheduler !== undefined &&
+    scheduler.now() - started >= EDITOR_OPEN_FRAME_BUDGET_MS
+  ) {
+    const resumed = await resumeOpen(scheduler);
+    if (resumed.isErr()) return Result.err(resumed.error);
+    started = scheduler.now();
+  }
   const document = await parseDocxWithPreviewBudget(
     prepared.value.docx,
     options,
@@ -263,10 +324,17 @@ const openCanonical = async (
       ? preparedOriginalParts.get(prepared.value.docx)
       : undefined;
   await keepNormalizedSourceParts({
-    source: bytes.value,
+    source,
     document,
     ...(originalParts === undefined ? {} : { originalParts }),
   });
+  if (
+    scheduler !== undefined &&
+    scheduler.now() - started >= EDITOR_OPEN_FRAME_BUDGET_MS
+  ) {
+    const resumed = await resumeOpen(scheduler);
+    if (resumed.isErr()) return Result.err(resumed.error);
+  }
   return Result.ok({ document, mintedParaIds: prepared.value.mintedParaIds });
 };
 
@@ -280,11 +348,16 @@ const ownedDocuments = new WeakSet<object>();
 export const openOwnedCanonicalDocx = async (
   input: DocxInput,
   options: ParseOptions = {},
+  scheduler = browserOpenScheduler(),
 ): Promise<Result<CanonicalDocx, CanonicalDocxInputFailure>> => {
   // No one writes the document in place, so the save compares against the
   // parsed body itself rather than a copy of it.
-  const opened = await openCanonical(input, options, "itself");
-  if (opened.isOk()) ownedDocuments.add(opened.value.document);
+  const opened = await openCanonical(input, options, {
+    sourceBody: "itself",
+    scheduler,
+  });
+  if (opened.isErr()) return opened;
+  ownedDocuments.add(opened.value.document);
   return opened;
 };
 

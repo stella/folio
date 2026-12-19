@@ -16,6 +16,7 @@ import type { EditorView } from "prosemirror-view";
 import type {
   DocumentOp,
   FormattingPatch,
+  HeaderFooterStory,
   OpStory,
   TextPosition,
 } from "@stll/docx-core/ops";
@@ -267,19 +268,22 @@ export type HiddenEditorApi = {
    */
   editorPositionAt: (position: TextPosition) => number | null;
   /**
-   * Where the host's anonymization terms occur in every story the editor
-   * shows, read from the current text; nothing before the editor exists.
-   */
-  /**
    * Insert a field in place of the selection: one undo step, a tracked
    * insertion when suggesting. False when nothing was inserted.
    */
-  insertField: (field: FolioFieldInsertion) => boolean;
+  insertField: (
+    field: FolioFieldInsertion,
+    target?: { story: HeaderFooterStory; view: EditorView },
+  ) => boolean;
   /**
    * Recompute dynamic fields across the document and write updated results as
    * one undo step, tracked when suggesting. False when blocked or nothing changed.
    */
   updateFields: () => boolean;
+  /**
+   * Where the host's anonymization terms occur in every story the editor
+   * shows, read from the current text; nothing before the editor exists.
+   */
   getAnonymizationHighlights: () => AnonymizationHighlightsView;
   /** The inline autocomplete suggestion. */
   autocomplete: HiddenEditorAutocomplete;
@@ -299,7 +303,7 @@ export type HiddenEditorApiDeps = {
     position: TextPosition,
   ) => number | null | undefined;
   getAnonymizationHighlights?: () => AnonymizationHighlightsView;
-  insertField?: (field: FolioFieldInsertion) => boolean;
+  insertField?: HiddenEditorApi["insertField"];
   updateFields?: () => boolean;
   autocomplete?: HiddenEditorAutocomplete;
   captureCanonicalSave?: HiddenEditorApi["captureCanonicalSave"];
@@ -419,7 +423,7 @@ export const createHiddenEditorApi = (
     getAnonymizationHighlights: () =>
       deps.getAnonymizationHighlights?.() ?? NO_ANONYMIZATION_HIGHLIGHTS,
 
-    insertField: (field) => deps.insertField?.(field) ?? false,
+    insertField: (field, target) => deps.insertField?.(field, target) ?? false,
     updateFields: () => deps.updateFields?.() ?? false,
 
     autocomplete: deps.autocomplete ?? NO_AUTOCOMPLETE,

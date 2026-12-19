@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -33,7 +34,7 @@ const shapes = fc.record({
   rowReview: fc.constantFrom("none", "insertion", "deletion"),
   markPlacement: fc.constantFrom("none", "nonfinal", "final"),
 });
-type Shape = typeof shapes extends fc.Arbitrary<infer Value> ? Value : never;
+type Shape = ArbitraryValue<typeof shapes>;
 const id = (value: number) => value.toString(16).toUpperCase().padStart(8, "0");
 const makeParagraph = (value: number, seed: number): Paragraph => ({
   type: "paragraph",

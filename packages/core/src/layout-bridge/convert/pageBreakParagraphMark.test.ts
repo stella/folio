@@ -14,6 +14,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type {
   FlowBlock,
   Layout,
@@ -54,7 +55,7 @@ const layout = (doc: PMNode): LaidOut => {
       laidOut = {
         result: layoutDocument(
           blocks,
-          measureBlocks(blocks, CONTENT_WIDTH),
+          measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES),
           LAYOUT_OPTIONS,
         ),
         lastBlock,
@@ -177,7 +178,7 @@ describe("a page break before all of a paragraph's content", () => {
           const blocks = toFlowBlocks(doc);
           const result = layoutDocument(
             blocks,
-            measureBlocks(blocks, CONTENT_WIDTH),
+            measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES),
             { ...LAYOUT_OPTIONS, paragraphStartBreakSpacing: spacing },
           );
           y = result.pages[1]?.fragments.find(

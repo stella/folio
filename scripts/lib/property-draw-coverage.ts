@@ -28,6 +28,7 @@ import {
   staticMemberName,
   walkAst,
 } from "./oxc-ast";
+import { PROPERTY_RUNNERS } from "./property-runners";
 
 /** Methods that write the collection they are called on. */
 const MUTATING_METHODS = new Set([
@@ -45,7 +46,7 @@ const MUTATING_METHODS = new Set([
 ]);
 
 const PROPERTY_BUILDERS = new Set(["property", "asyncProperty"]);
-const PROPERTY_RUNNERS = new Set(["assertProperty", "assertKnownProperty"]);
+
 /**
  * Runners that replay the same cases everywhere: only the seeds
  * test/property-seeds/ pins, or a fixed sample (test/property-coverage.ts).
@@ -120,6 +121,15 @@ const rootIdentifier = (
   )
     return rootIdentifier(target.callee);
   return undefined;
+};
+
+/** Whether an access such as `a.b().c` calls something on its way to its root. */
+const passesThroughCall = (node: Node): boolean => {
+  const target = unwrap(node);
+  if (target.type === "CallExpression") return true;
+  if (target.type === "MemberExpression")
+    return passesThroughCall(target.object);
+  return false;
 };
 
 /** Identifiers a binding pattern declares. */
@@ -316,6 +326,23 @@ export const drawCoverageAssertions = (
     }
     return undefined;
   };
+  const importedValues = new Set(
+    program.body.flatMap((statement) =>
+      statement.type === "ImportDeclaration" && statement.importKind !== "type"
+        ? statement.specifiers
+            .filter(
+              (specifier) =>
+                specifier.type !== "ImportSpecifier" ||
+                specifier.importKind !== "type",
+            )
+            .map((specifier) => specifier.local.name)
+        : [],
+    ),
+  );
+  /** Whether `identifier` names a value import of this module. */
+  const importedValue = (identifier: Node & { name: string }): boolean =>
+    importedValues.has(identifier.name) &&
+    resolve(identifier)?.scope === program;
   const scopeOfKey = new Map<string, Node>();
   const bindingKey = (binding: Binding): string => {
     const key = keyOf(binding);
@@ -486,6 +513,17 @@ export const drawCoverageAssertions = (
     if (visiting.has(scope)) return { writes, asserts };
     visiting.add(scope);
     const addWrite = (target: Node) => {
+      // A call on an imported value, such as
+      // `EditorState.create(...).tr.delete(...)`, writes what the call made,
+      // not the import; a direct write such as `importedSet.add(x)` still
+      // writes the import.
+      const identifier = rootIdentifier(target);
+      if (
+        identifier !== undefined &&
+        importedValue(identifier) &&
+        passesThroughCall(target)
+      )
+        return;
       const key = resolveKey(target);
       if (key !== undefined) writes.add(key);
     };

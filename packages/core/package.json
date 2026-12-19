@@ -1,6 +1,6 @@
 {
   "name": "@stll/folio-core",
-  "version": "0.95.0",
+  "version": "0.96.0",
   "description": "Headless DOCX engine: reads .docx into a typed OOXML model, applies every edit as a validated operation, paginates it, and writes .docx back with untouched parts byte for byte.",
   "keywords": [
     "document-model",
@@ -45,6 +45,10 @@
     "NOTICE.md"
   ],
   "type": "module",
+  "imports": {
+    "#generated/text_shaper.js": "./src/generated/text_shaper.js",
+    "#hyphen": "hyphen"
+  },
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
@@ -81,19 +85,23 @@
     "./*": "./src/*.ts"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "imports": {
+      "#generated/text_shaper.js": "./dist/generated/text_shaper.js",
+      "#hyphen": "./dist/internal/hyphen.js"
+    }
   },
   "scripts": {
     "build": "rm -rf dist && tsdown",
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
-    "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
+    "typecheck": "bun check -i --no-pretty --all --project=tsconfig.build.json",
     "test": "bun test src scripts",
     "test:tear": "tear test src/controller/__tests__/canonicalTabRoom.tear.ts src/controller/__tests__/canonicalRoomClient.tear.ts src/controller/__tests__/canonicalYjsRoom.tear.ts --seed 20260901 --runs 100",
     "test:conformance:full": "FOLIO_CONFORMANCE=full bun test src/__tests__/editorCommandConformance.test.ts",
     "wasm:check": "bun ../../scripts/build-shaper-wasm.ts --check",
     "wasm:generate": "bun ../../scripts/build-shaper-wasm.ts --write",
-    "test:property": "bun test $(grep -rlE 'fc\\.(assert|check)\\(|assertProperty\\(' src --include='*.test.ts')",
+    "test:property": "bun ../../scripts/property-areas.ts --current-package",
     "perf": "bun scripts/profile-editor.ts"
   },
   "dependencies": {
@@ -103,7 +111,6 @@
     "better-result": "3.0.1",
     "csstype": "^3.2.4",
     "dompurify": "^3.5.1",
-    "hyphen": "1.14.1",
     "utif2": "^4.1.0",
     "valibot": "1.6.0"
   },
@@ -112,6 +119,7 @@
     "@fontsource/noto-sans-devanagari": "^5.3.2",
     "@fontsource/noto-sans-hebrew": "^5.3.1",
     "@types/hyphen": "1.14.0",
+    "hyphen": "1.14.1",
     "prosemirror-commands": "^1.7.2",
     "prosemirror-dropcursor": "^1.8.4",
     "prosemirror-gapcursor": "^1.4.1",
@@ -120,8 +128,8 @@
     "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.4",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-transform": "^1.12.8",
-    "prosemirror-view": "^1.44.1",
+    "prosemirror-transform": "^1.13.0",
+    "prosemirror-view": "^1.44.3",
     "y-protocols": "^1.0.6",
     "yjs": "^13.6.33"
   },
@@ -138,5 +146,13 @@
     "prosemirror-view": "^1.42.6",
     "y-protocols": "^1.0.6",
     "yjs": "^13.6.33"
+  },
+  "peerDependenciesMeta": {
+    "y-protocols": {
+      "optional": true
+    },
+    "yjs": {
+      "optional": true
+    }
   }
 }

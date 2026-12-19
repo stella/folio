@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
   assertProperty,
@@ -36,8 +37,7 @@ const rowShape = fc.record({
   /** Whether the columns after the cells are stated or left to the grid. */
   ending: fc.constantFrom("stated" as const, "early" as const),
 });
-type RowShape =
-  typeof rowShape extends fc.Arbitrary<infer Value> ? Value : never;
+type RowShape = ArbitraryValue<typeof rowShape>;
 
 const tableDocument = (shapes: readonly RowShape[]): Document => {
   let next = 0x100;

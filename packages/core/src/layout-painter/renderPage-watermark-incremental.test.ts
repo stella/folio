@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { clearAllCaches } from "../layout-engine/measure/cache";
 import { measureTextBoxBlock } from "../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import type {
   FieldRun,
   HeaderFooterContent,
@@ -385,11 +386,12 @@ const fieldLine: MeasuredLine = {
   lineHeight: 12,
 };
 
-const fieldMeasure: ParagraphMeasure = {
+/** The field's line as measured with `text`, which every painter draws. */
+const fieldMeasureShowing = (text: string): ParagraphMeasure => ({
   kind: "paragraph",
-  lines: [fieldLine],
+  lines: [{ ...fieldLine, fieldText: new Map([[0, { type: "fixed", text }]]) }],
   totalHeight: 12,
-};
+});
 
 const fieldFragment: ParagraphFragment = {
   kind: "paragraph",
@@ -402,22 +404,20 @@ const fieldFragment: ParagraphFragment = {
   toLine: 1,
 };
 
-const fieldBlockLookup: BlockLookup = new Map([
-  [
-    "field-paragraph",
-    {
-      block: fieldParagraph,
-      measure: fieldMeasure,
-    },
-  ],
-]);
+const fieldBlockLookupShowing = (text: string): BlockLookup =>
+  new Map([
+    [
+      "field-paragraph",
+      { block: fieldParagraph, measure: fieldMeasureShowing(text) },
+    ],
+  ]);
 
-const fieldHeaderContent: HeaderFooterContent = {
+const fieldHeaderContentShowing = (text: string): HeaderFooterContent => ({
   blocks: [fieldParagraph],
-  measures: [fieldMeasure],
+  measures: [fieldMeasureShowing(text)],
   height: 24,
-  textSig: "field-header",
-};
+  textSig: `field-header-${text}`,
+});
 
 function makeFieldPages(): Page[] {
   return Array.from({ length: 8 }, (_unused, index) => ({
@@ -504,17 +504,14 @@ describe("renderPages watermark overlays", () => {
     );
   });
 
-  test("repaints rendered pages when field resolution maps change", () => {
+  test("repaints rendered pages when a line's measured field text changes", () => {
     const container = fakeDocument.createElement("div");
     const pages = makeFieldPages();
-    const options = {
-      blockLookup: fieldBlockLookup,
-      document: fakeDocument as unknown as Document,
-    };
+    const document = fakeDocument as unknown as Document;
 
     renderPages(pages, container as unknown as HTMLElement, {
-      ...options,
-      bookmarkPages: new Map([["_Target", 2]]),
+      blockLookup: fieldBlockLookupShowing("2"),
+      document,
     });
     const firstShell = container.children.at(0);
     if (!firstShell) {
@@ -523,39 +520,32 @@ describe("renderPages watermark overlays", () => {
     expect(firstShell.textContent).toBe("2");
 
     renderPages(pages, container as unknown as HTMLElement, {
-      ...options,
-      bookmarkPages: new Map([["_Target", 4]]),
+      blockLookup: fieldBlockLookupShowing("4"),
+      document,
     });
 
     expect(container.children.at(0)).toBe(firstShell);
     expect(firstShell.textContent).toBe("4");
   });
 
-  test("repaints rendered headers when field resolution maps change", () => {
+  test("repaints rendered headers when their measured field text changes", () => {
     const container = fakeDocument.createElement("div");
     const pages = makeEmptyPages();
-    const options = {
-      document: fakeDocument as unknown as Document,
-      headerContent: fieldHeaderContent,
-    };
+    const document = fakeDocument as unknown as Document;
 
     renderPages(pages, container as unknown as HTMLElement, {
-      ...options,
-      bookmarkPages: new Map([["_Target", 2]]),
+      document,
+      headerContent: fieldHeaderContentShowing("2"),
     });
-    const firstShell = container.children.at(0);
-    if (!firstShell) {
-      throw new TypeError("expected first page shell");
-    }
-    expect(firstShell.textContent).toBe("2");
+    expect(container.children.at(0)?.textContent).toBe("2");
 
+    // A header's content is part of every page, so new text rebuilds them.
     renderPages(pages, container as unknown as HTMLElement, {
-      ...options,
-      bookmarkPages: new Map([["_Target", 4]]),
+      document,
+      headerContent: fieldHeaderContentShowing("4"),
     });
 
-    expect(container.children.at(0)).toBe(firstShell);
-    expect(firstShell.textContent).toBe("4");
+    expect(container.children.at(0)?.textContent).toBe("4");
   });
 
   test("a full rebuild preserves a foreign overlay child and keeps it above the pages", () => {
@@ -629,10 +619,10 @@ function measureHeadingAcrossFontLoad(): {
     {};
   withFakeTextMeasure(
     () => {
-      measured.beforeLoad = measureTextBoxBlock(headingBox);
+      measured.beforeLoad = measureTextBoxBlock(headingBox, NO_FIELD_VALUES);
       faceLoaded = true;
       clearAllCaches();
-      measured.afterLoad = measureTextBoxBlock(headingBox);
+      measured.afterLoad = measureTextBoxBlock(headingBox, NO_FIELD_VALUES);
     },
     { charWidth: () => (faceLoaded ? 6 : 10) },
   );

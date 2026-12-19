@@ -16,7 +16,9 @@ import { EditorState } from "prosemirror-state";
 import {
   documentStories,
   findStoryBody,
+  OP_STORIES,
   type OpStory,
+  withParagraphCopies,
 } from "@stll/docx-core/ops";
 
 import { checkCoverageSample } from "../../../../test/property-coverage";
@@ -28,11 +30,13 @@ import { changedWindow } from "../canonical/canonicalSeedContent";
 import { createCanonicalSession } from "../canonical/canonicalSession";
 import {
   ownedSourceCopies,
+  preserveOwnedSources,
   preservePropertySources,
   preservePropertySourcesWholeStories,
 } from "../canonical/propertySourcePreservation";
 import { paragraphPropertySourceState } from "../docx/paragraphPropertySource";
 import type { BlockContent, Document, Paragraph } from "../types/document";
+import { readModel } from "../types/documentModel";
 import {
   applyEdit,
   editArbitrary,
@@ -128,9 +132,9 @@ describe("carrying paragraph source captures over an edit", () => {
             doc: session.projection.doc,
           });
           for (const edit of edits) {
-            const previous = session.document;
+            const previous = readModel(session.document);
             state = applyEdit(session, state, edit);
-            const next = session.document;
+            const next = readModel(session.document);
             if (next === previous) continue;
             const stories = changedStoriesOf(previous, next);
             const target = targetOf(previous, next);
@@ -178,6 +182,23 @@ describe("carrying paragraph source captures over an edit", () => {
                 ) as unknown,
               ]),
             );
+            const owned = preserveOwnedSources({ owners, previous, target });
+            const all = withParagraphCopies({
+              document: target,
+              story: OP_STORIES.MAIN,
+              copies: fromAll,
+            });
+            expect(outcomeOf(owned.document, target)).toEqual(
+              outcomeOf(all, target),
+            );
+            const expected = changedWindow(
+              previous.package.document.content,
+              owned.document.package.document.content,
+            ).added;
+            expect(owned.remembered).toHaveLength(expected.length);
+            for (const [index, block] of expected.entries()) {
+              expect(owned.remembered[index]).toBe(block);
+            }
             counts.compared += 1;
           }
         },

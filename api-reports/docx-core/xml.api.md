@@ -16,7 +16,8 @@ export class MalformedXmlReferenceError extends MalformedXmlReferenceErrorBase<{
     part: string;
     offset: number;
     reference: string;
-}> {}
+}> {
+}
 
 // @public
 export const malformedXmlReferenceError: (part: string, xml: string) => MalformedXmlReferenceError | null;
@@ -96,7 +97,8 @@ export type XmlNamespaceScope = {
 export class XmlReadError extends XmlReadErrorBase<{
     message: string;
     reason: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type XmlReadOptions = {
@@ -122,7 +124,9 @@ export type XmlReferenceHandling = "decode" | "raw";
 // @public
 export type XmlRefusal = {
     type: "markup";
-} | {
+}
+/** Nesting deeper than `FOLIO_XML_RESOURCE_LIMITS.maxDepth`. */
+| {
     type: "depth";
 } | {
     type: "malformedReference";

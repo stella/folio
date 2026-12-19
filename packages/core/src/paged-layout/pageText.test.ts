@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { Schema } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -133,10 +134,10 @@ test(
           fc.string({ maxLength: 40 }),
         ),
         (texts) => {
-          const kept = texts.at(0) ?? panic("Missing kept text");
-          const inserted = texts.at(1) ?? panic("Missing inserted text");
-          const deleted = texts.at(2) ?? panic("Missing deleted text");
-          const tail = texts.at(3) ?? panic("Missing tail text");
+          const kept = itemAt(texts, 0);
+          const inserted = itemAt(texts, 1);
+          const deleted = itemAt(texts, 2);
+          const tail = itemAt(texts, 3);
           const insertion = (
             reviewSchema.marks["insertion"] ?? panic("Missing insertion mark")
           ).create({ revisionId: 1 });
@@ -155,8 +156,7 @@ test(
             reviewSchema.node("paragraph", null, runs),
           ]);
           const state = EditorState.create({ doc: authored });
-          const fixturePage =
-            layout.pages.at(0) ?? panic("Missing fixture page");
+          const fixturePage = itemAt(layout.pages, 0);
           const projectedLayout = {
             pages: [
               {

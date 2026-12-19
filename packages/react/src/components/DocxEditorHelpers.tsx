@@ -2,9 +2,10 @@
  * DocxEditor helper components — loading, placeholder, error states.
  */
 
-import { AlertCircleIcon, FileIcon } from "lucide-react";
 import type { JSX } from "react/jsx-runtime";
 import { useTranslations } from "use-intl";
+
+import { AlertCircleIcon, FileIcon } from "./editorIcons";
 
 export function EditorLoadingIndicator({
   label,

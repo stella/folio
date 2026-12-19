@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyConfig,
@@ -252,8 +253,7 @@ const scenario = paragraphContent.chain((content) => {
   });
 });
 
-type Scenario =
-  typeof scenario extends fc.Arbitrary<infer Value> ? Value : never;
+type Scenario = ArbitraryValue<typeof scenario>;
 
 const EXAMPLES: [Scenario][] = [
   // After a run holding only a note's own mark: the text joins that run.

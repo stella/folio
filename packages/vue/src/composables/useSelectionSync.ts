@@ -7,6 +7,7 @@ import {
   syncImeCaretAnchor,
 } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
 import type { DisplayMode } from "@stll/folio-core/managers/EditorModeManager";
+import { getEditorScrollRoot } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import type { LayoutSelectionGate } from "@stll/folio-core/paged-layout/LayoutSelectionGate";
 import {
   projectMarkupView,
@@ -14,7 +15,11 @@ import {
 } from "@stll/folio-core/prosemirror/markupViewProjection";
 import { BodySelectionOverlay } from "@stll/folio-core/render-dom/BodySelectionOverlay";
 
-import type { ImageSelectionInfo } from "../components/imageSelectionTypes";
+import {
+  type ImageSelectionInfo,
+  imageSelectionInfo,
+  sameImageSelection,
+} from "../components/imageSelectionTypes";
 import { Z_INDEX } from "../styles/zIndex";
 
 export type UseSelectionSyncOptions = {
@@ -99,20 +104,11 @@ export const useSelectionSync = (
 
       if (result.type === "image") {
         const current = opts.selectedImage.value;
-        const width = result.element.offsetWidth;
-        const height = result.element.offsetHeight;
-        if (
-          current?.element !== result.element ||
-          current.pmPos !== result.pmPos ||
-          current.width !== width ||
-          current.height !== height
-        ) {
-          opts.selectedImage.value = {
-            element: result.element,
-            pmPos: result.pmPos,
-            width,
-            height,
-          };
+        const next = imageSelectionInfo(view, result);
+        // An edit can change whether the image takes direct edits while it
+        // stays selected, so the comparison covers every field.
+        if (current === null || !sameImageSelection(current, next)) {
+          opts.selectedImage.value = next;
         }
         return;
       }
@@ -128,6 +124,17 @@ export const useSelectionSync = (
   watch([opts.zoom, opts.editorView, opts.pagesRef], updateSelectionOverlay, {
     flush: "post",
   });
+  watch(
+    opts.pagesRef,
+    (pages, _previous, onCleanup) => {
+      const root = getEditorScrollRoot(pages);
+      if (!root) return;
+      const observer = new ResizeObserver(updateSelectionOverlay);
+      observer.observe(root);
+      onCleanup(() => observer.disconnect());
+    },
+    { immediate: true },
+  );
   watch(
     opts.hiddenContainer,
     (hiddenContainer, _previous, onCleanup) => {

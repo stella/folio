@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
+import { expectParagraphFlowBlock } from "../../../../test/paragraphBlock";
 import { withFakeTextMeasure } from "./measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "./measure/measureBlocks";
+import { NO_FIELD_VALUES } from "./measure/measureParagraph";
 import {
   collapseParagraphSpacing,
   resolveBodyTableLeadingSpacing,
@@ -82,7 +84,9 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
 
     expect(first.attrs?.spacing).toEqual({ before: 5, after: 13 });
     expect(second.attrs?.spacing).toEqual({ before: 5, after: 13 });
-    expect(resolved.map((block) => block.attrs?.spacing)).toEqual([
+    expect(
+      resolved.map((block) => expectParagraphFlowBlock(block).attrs?.spacing),
+    ).toEqual([
       { before: 5, after: 0 },
       { before: 0, after: 13 },
     ]);
@@ -115,7 +119,9 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
       boundary,
     ]);
 
-    expect(resolved.map((block) => block.attrs?.spacing)).toEqual([
+    expect(
+      resolved.map((block) => expectParagraphFlowBlock(block).attrs?.spacing),
+    ).toEqual([
       { before: 18, after: 0 },
       { before: 0, after: 18 },
       { before: 18, after: 18 },
@@ -345,7 +351,7 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
           throw new Error("Expected lead paragraph and table");
         }
         const cellStart = resolvedTable.rows.at(0)?.cells.at(0)?.blocks.at(0);
-        const measure = measureBlocks(blocks, 220).at(1);
+        const measure = measureBlocks(blocks, 220, NO_FIELD_VALUES).at(1);
         if (cellStart?.kind !== "paragraph" || measure?.kind !== "table") {
           throw new Error("Expected a measured table with a cell paragraph");
         }
@@ -442,7 +448,7 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
             { id: "outer-row", cells: [{ id: "outer-cell", blocks: [inner] }] },
           ],
         };
-        const measure = measureBlocks([outer], 220).at(0);
+        const measure = measureBlocks([outer], 220, NO_FIELD_VALUES).at(0);
         if (measure?.kind !== "table") {
           throw new Error("Expected a measured table");
         }
@@ -515,7 +521,7 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
       resolvedTable.rows
         .at(0)
         ?.cells.at(0)
-        ?.blocks.map((block) => block.attrs?.spacing),
+        ?.blocks.map((block) => expectParagraphFlowBlock(block).attrs?.spacing),
     ).toEqual([{ after: 0 }, { before: 0 }]);
     expect(
       resolvedTextBox.content.map((block) =>

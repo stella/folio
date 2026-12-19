@@ -4,6 +4,7 @@ import { Fragment, Slice } from "prosemirror-model";
 import type { Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -550,7 +551,7 @@ describe("structural save fallback boundaries", () => {
       panic("Expected numbered paragraph");
     first.formatting = {
       ...first.formatting,
-      numPr: { kind: "reference", numId: 1, ilvl: 0 },
+      numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }),
     };
     expect(validateFolioDocumentModel(model).valid).toBe(true);
     expect(

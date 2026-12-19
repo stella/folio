@@ -52,7 +52,7 @@ type ElementFrame = {
 type XmlSourceRange = { readonly start: number; readonly end: number };
 const sourceRanges = new WeakMap<XmlElement, XmlSourceRange>();
 
-/** Exact element source ranges, available only from the opt-in source-range reader. */
+/** Exact element source ranges, available after a ranged parse or an explicit scan request. */
 export const getXmlSourceRange = (
   element: XmlElement,
 ): XmlSourceRange | undefined => sourceRanges.get(element);
@@ -171,6 +171,8 @@ const refuseValue = ({ raw, start, reason }: ValueRefusalOptions): Rejected => {
 type AttributeNameOptions = { attributeName: string; elementName: string };
 
 type ElementScanOptions = {
+  /** Request a range readable via getXmlSourceRange after a successful scan. */
+  trackSourceRange: () => void;
   element: XmlElement;
   attributeValueSpans: ReadonlyMap<string, AttributeValueSpan>;
   nameEnd: number;
@@ -485,7 +487,12 @@ const parseStreamingXmlInternal = (
         }
       }
     }
+    let trackRange =
+      options.mode === "tree" && options.sourceRanges === "tracked";
     options.visitElement?.({
+      trackSourceRange: () => {
+        trackRange = true;
+      },
       element: parsedTag.element,
       attributeValueSpans: parsedTag.attributeValueSpans ?? new Map(),
       nameEnd: parsedTag.nameEnd,
@@ -525,11 +532,11 @@ const parseStreamingXmlInternal = (
       appendElement(parent ?? root, parsedTag.element);
     if (!parsedTag.selfClosing) {
       stack.push(
-        options.mode === "tree" && options.sourceRanges === "tracked"
+        trackRange
           ? { element: parsedTag.element, name: parsedTag.name, start: open }
           : { element: parsedTag.element, name: parsedTag.name },
       );
-    } else if (options.mode === "tree" && options.sourceRanges === "tracked") {
+    } else if (trackRange) {
       sourceRanges.set(parsedTag.element, { start: open, end: close + 1 });
     }
     cursor = close + 1;

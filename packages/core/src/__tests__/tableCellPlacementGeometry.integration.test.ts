@@ -2,11 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { hitTestTableCell } from "../layout-bridge/engine/hitTest";
 import { selectionToRects } from "../layout-bridge/engine/selectionRects";
-import { clearAllCaches } from "../layout-engine/measure";
-import {
-  installCanvasMeasureProvider,
-  resetCanvasContext,
-} from "../layout-engine/measure/measureContainer";
+import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
 import type {
   Layout,
   ParagraphBlock,
@@ -15,6 +11,7 @@ import type {
   TableFragment,
   TableMeasure,
 } from "../layout-engine/types";
+import { testPageFields } from "../layout-painter/__tests__/testPageFields";
 import {
   renderTableFragment,
   TABLE_CLASS_NAMES,
@@ -51,15 +48,13 @@ const fakeDocument = {
 } as unknown as Document;
 
 const renderContext: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 
 const originalDocument = globalThis.document;
 
 beforeEach(() => {
-  installCanvasMeasureProvider();
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     value: {
@@ -80,7 +75,6 @@ beforeEach(() => {
       },
     },
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 
@@ -89,7 +83,6 @@ afterEach(() => {
     configurable: true,
     value: originalDocument,
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 

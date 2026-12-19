@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { clearAllCaches } from "../../layout-engine/measure";
-import {
-  installCanvasMeasureProvider,
-  resetCanvasContext,
-} from "../../layout-engine/measure/measureContainer";
+import { resetCanvasContext } from "../../layout-engine/measure/measureContainer";
 import type {
   Layout,
   Measure,
@@ -25,7 +21,6 @@ import { getCaretPosition, selectionToRects } from "./selectionRects";
 const originalDocument = globalThis.document;
 
 beforeEach(() => {
-  installCanvasMeasureProvider();
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     value: {
@@ -46,7 +41,6 @@ beforeEach(() => {
       },
     },
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 
@@ -55,7 +49,6 @@ afterEach(() => {
     configurable: true,
     value: originalDocument,
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 
@@ -278,6 +271,15 @@ describe("bidi paragraph interaction geometry", () => {
     expect(click?.charOffset).toBe(1);
     expect(caret?.x).toBe(150);
     expect(selection[0]?.x).toBe(150);
+  });
+
+  test("a page-limited selection keeps the original page offsets", () => {
+    const { block, layout, measures } = makeFixture("right", true);
+    const repeated = { ...layout, pages: [...layout.pages, ...layout.pages] };
+    const all = selectionToRects(repeated, [block], measures, 1, 5);
+    const second = selectionToRects(repeated, [block], measures, 1, 5, [1]);
+    expect(second.length).toBeGreaterThan(0);
+    expect(second).toEqual(all.filter((box) => box.pageIndex === 1));
   });
 
   test("keeps click, caret, and selection on the mirrored physical left", () => {

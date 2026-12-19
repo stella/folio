@@ -376,6 +376,7 @@
               v-if="hfEdit"
               :edit="hfEdit"
               :get-view="getActiveHeaderFooterView"
+              :insert-page-field="insertHeaderFooterPageField"
               @close="handleHfSave"
               @remove="handleHfRemove"
             />
@@ -657,7 +658,6 @@ import InlineHeaderFooterEditor from "./InlineHeaderFooterEditor.vue";
 import PageIndicator from "./PageIndicator.vue";
 import PassageHighlightOverlay from "./PassageHighlightOverlay.vue";
 import type { TrackedChangeEntry } from "./sidebar/sidebarUtils";
-import TemplateDirectivesOverlay from "./TemplateDirectivesOverlay.vue";
 import HyperlinkPopup from "./ui/HyperlinkPopup.vue";
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
 
@@ -687,6 +687,9 @@ const DocumentOutline = defineAsyncComponent(
 );
 const ContentControlWidgetsOverlay = defineAsyncComponent(
   () => import("./ContentControlWidgetsOverlay.vue"),
+);
+const TemplateDirectivesOverlay = defineAsyncComponent(
+  () => import("./TemplateDirectivesOverlay.vue"),
 );
 const UnifiedSidebar = defineAsyncComponent(
   () => import("./UnifiedSidebar.vue"),
@@ -971,6 +974,7 @@ const {
   readDocument,
   readDocumentModel,
   getHeaderFooterView,
+  insertHeaderFooterPageField,
   syncHeaderFooterViews,
   openNoteStory,
   closeNoteStory,
@@ -1138,9 +1142,7 @@ const {
   handleImageTransform,
 } = useImageActions({
   editorView: activeEditorView,
-  zoom,
   stateTick,
-  getCommands,
 });
 const imageOverlayRequested = ref(false);
 watch(
@@ -1301,11 +1303,11 @@ const {
 } = useContextMenus({
   editorView: activeEditorView,
   selectedImage,
-  zoom,
   showImageProperties,
   showNumberingValue,
   getCommands,
   clearOverlay: selectionSync.clearOverlay,
+  reportError: reportEditorError,
   setPmSelection,
   resolvePos,
   // Host `custom:` entries perform edits, so drop them in read-only mode —
@@ -1633,7 +1635,9 @@ function handleInsertImageAction(): void {
   input.addEventListener("change", () => {
     const file = input.files?.[0];
     if (file) {
-      void insertImageFromFile(view, file, () => view.focus());
+      void insertImageFromFile(view, file, () => view.focus()).then(
+        (inserted) => inserted.tapError(reportEditorError),
+      );
     }
     // Some browsers (iOS Safari, restricted iframes) require the input to be
     // connected to the DOM for `.click()` to open the picker; mirror React's
@@ -2072,6 +2076,7 @@ const { exposed } = useDocxEditorRefApi({
   },
   closeNoteStory,
   getHeaderFooterView,
+  insertHeaderFooterPageField,
   setZoom,
   search: documentSearch,
   openFindReplace: () => {

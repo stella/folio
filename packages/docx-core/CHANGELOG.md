@@ -1,5 +1,33 @@
 # @stll/docx-core
 
+## 0.57.0
+
+### Minor Changes
+
+- [#4612](https://github.com/stella/folio/pull/4612) [`3c4c4b3`](https://github.com/stella/folio/commit/3c4c4b34e4aeb6008ee17f1a91e736376405b996) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the text boxes of a shape group inside it, once each, when the group is copied, cut, dragged, moved or split from the text after it; deleting the group deletes them, and a range starting past the group's picture leaves it whole. `DrawingGroupChild` replaces `group`, a fingerprint of the whole group, with `text`, a fingerprint of the text the group holds at the text box's path: a text box goes back only into the group drawing it stands behind, in that drawing's revision, where the group lifts a text box at its path that still holds that text, and is otherwise written as a text box of its own.
+
+### Patch Changes
+
+- [#4675](https://github.com/stella/folio/pull/4675) [`dcf42d5`](https://github.com/stella/folio/commit/dcf42d597ba96ef00216d6a1a3eeb237edb46e49) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read a text edit whose two ends stand at one offset and select nothing as one caret, however many of its ends name a gap among the markers there: an end that names none takes the gap the other end names, and with neither named the caret stands where an insertion defaults to. Typing there now gives the same document whichever way the gap is named.
+
+- [#4685](https://github.com/stella/folio/pull/4685) [`3067b3b`](https://github.com/stella/folio/commit/3067b3b6ee5a43df2e655c26fe295a56135156c8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Look up a single paragraph without building a complete story index. Reuse its position across edits that preserve the preceding blocks.
+
+- [#4756](https://github.com/stella/folio/pull/4756) [`9b49b35`](https://github.com/stella/folio/commit/9b49b3558d16f19d4c3780fdecc015c315489591) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep an accepted paragraph join bound to its remaining deletion across saves. Only the outstanding decision stays in the review list.
+
+- [#4679](https://github.com/stella/folio/pull/4679) [`c080593`](https://github.com/stella/folio/commit/c0805935efd895569b26bd909602fdca3914d918) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse paragraph identifiers collected at document open and defer reserved identifier checks until an edit needs them.
+
+- [#4603](https://github.com/stella/folio/pull/4603) [`9f92def`](https://github.com/stella/folio/commit/9f92def507cbb3cd5fe79f8df8167865e2a94ac4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the full markup of a picture or embedded object, with its effects, shape, links and extensions, when it is moved or copied within its document.
+
+- [#4681](https://github.com/stella/folio/pull/4681) [`33b199f`](https://github.com/stella/folio/commit/33b199fb87d6f5cb1f451b3d68e7184f814689f9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Skip per-paragraph location map construction and redundant page relinking when indexing plain top-level paragraphs.
+
+- [#4683](https://github.com/stella/folio/pull/4683) [`3915df5`](https://github.com/stella/folio/commit/3915df57c0bd2e81b777c6787e249710a53637af) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Plan typing into a single text run without walking selection boundaries and enclosing containers. Both planners share formatting, application and undo handling.
+
+- [#4708](https://github.com/stella/folio/pull/4708) [`7451832`](https://github.com/stella/folio/commit/745183242a4d328e07a5abe4166914247b4a1401) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Share the text shaper and DOCX projection WebAssembly assets between the compiled JavaScript and Bun AOT entries.
+
+- [#4709](https://github.com/stella/folio/pull/4709) [`b3a124a`](https://github.com/stella/folio/commit/b3a124a35bedff444a0bb0fa4a59274488e0e299) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse scanned XML ranges when assigning paragraph IDs in parts without table cells.
+
+- [#4766](https://github.com/stella/folio/pull/4766) [`37741c7`](https://github.com/stella/folio/commit/37741c7206b5b495a3a8340128b5ae3a4dafa7d5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Avoid allocating attribute entries while resolving XML namespaces during document opening.
+
 ## 0.56.0
 
 ### Minor Changes

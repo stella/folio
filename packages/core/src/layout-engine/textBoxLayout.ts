@@ -100,7 +100,7 @@ export function layoutTextBox(
     const vertical = block.position.vertical;
     const anchorBlockId = readTextBoxAnchorBlockId(block);
     const anchorParagraph =
-      vertical?.relativeTo === "paragraph" && typeof anchorBlockId === "string"
+      vertical?.relativeTo === "paragraph" && anchorBlockId !== undefined
         ? state.page.fragments.find(
             (fragment) =>
               fragment.kind === "paragraph" &&

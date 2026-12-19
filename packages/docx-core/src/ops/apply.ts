@@ -540,12 +540,18 @@ const withFreshIds = ({
   newIds,
   inserted,
 }: Omit<Commit, "story" | "at">): Result<Paragraph[], DocumentOpRefusal> => {
+  let reserved: KeyMembership | undefined;
   const freshened = freshenIdentities({
     before,
     after,
     newIds: newIds ?? {},
     usedElsewhere: () => identitiesOutside(document, before),
-    reserved: packageReservedKeyIndex(document.package),
+    reserved: {
+      has: (key) => {
+        reserved ??= packageReservedKeyIndex(document.package);
+        return reserved.has(key);
+      },
+    },
     ...(inserted === undefined ? {} : { inserted }),
   });
   switch (freshened.kind) {

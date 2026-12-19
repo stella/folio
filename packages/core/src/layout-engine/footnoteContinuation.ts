@@ -12,6 +12,7 @@
  */
 
 import { measuredLineAdvance } from "./lineFlow";
+import { noteSpaceBefore } from "./measure/storyParagraphSpacing";
 import type {
   FlowBlock,
   FootnoteContent,
@@ -64,45 +65,69 @@ const blockHeight = (measure: Measure): number => {
 const keepsTwoLines = (block: FlowBlock | undefined): boolean =>
   block?.kind === "paragraph" && block.attrs?.widowControl !== false;
 
+/** One block of a note, in the note's own heights. */
+export type NoteBlockExtent = {
+  /** Below each line of a paragraph or each row of a table; none otherwise. */
+  readonly partBottoms: readonly number[];
+  readonly bottom: number;
+};
+
+/**
+ * Where each of a note's blocks ends, and each of its lines or rows: the
+ * heights a window of the note is cut at.
+ */
+export const footnoteBlockExtents = (
+  content: NoteContent,
+): NoteBlockExtent[] => {
+  let top = 0;
+  return content.measures.map((measure, index) => {
+    const partBottoms: number[] = [];
+    let bottom = top + noteSpaceBefore(content.blocks?.[index], measure);
+    if (measure.kind === "paragraph") {
+      for (const line of measure.lines) {
+        bottom += measuredLineAdvance(line);
+        partBottoms.push(bottom);
+      }
+    } else if (measure.kind === "table") {
+      for (const row of measure.rows) {
+        bottom += row.height;
+        partBottoms.push(bottom);
+      }
+    }
+    top += blockHeight(measure);
+    return { partBottoms, bottom: top };
+  });
+};
+
 /** Where a block can be cut inside itself: below a line or below a row. */
 const inBlockBreakOffsets = (
-  measure: Measure,
-  top: number,
+  { partBottoms }: NoteBlockExtent,
   block: FlowBlock | undefined,
 ): number[] => {
-  const offsets: number[] = [];
-  let bottom = top;
-  if (measure.kind === "paragraph") {
-    // A note's lines start at its block's top; paragraph spacing trails them.
-    // Under widow/orphan control a cut leaves two lines on either side.
-    const minimum = keepsTwoLines(block) ? 2 : 1;
-    const count = measure.lines.length;
-    for (const [index, line] of measure.lines.slice(0, -1).entries()) {
-      bottom += measuredLineAdvance(line);
-      const above = index + 1;
-      if (above >= minimum && count - above >= minimum) offsets.push(bottom);
-    }
-  } else if (measure.kind === "table") {
-    for (const row of measure.rows.slice(0, -1)) {
-      bottom += row.height;
-      offsets.push(bottom);
-    }
-  }
-  return offsets;
+  // Under widow/orphan control a cut leaves two lines on either side.
+  const minimum = keepsTwoLines(block) ? 2 : 1;
+  return partBottoms.filter(
+    (_, index) =>
+      index + 1 >= minimum && partBottoms.length - (index + 1) >= minimum,
+  );
 };
 
 /** Every height a window of the note may end at, ascending, the note's end last. */
 export const footnoteBreakOffsets = (content: NoteContent): number[] => {
   const offsets: number[] = [];
-  let top = 0;
-  for (const [index, measure] of content.measures.entries()) {
-    offsets.push(...inBlockBreakOffsets(measure, top, content.blocks?.[index]));
-    top += blockHeight(measure);
-    offsets.push(top);
+  for (const [index, extent] of footnoteBlockExtents(content).entries()) {
+    offsets.push(...inBlockBreakOffsets(extent, content.blocks?.[index]));
+    offsets.push(extent.bottom);
   }
   offsets.push(content.height);
   return [...new Set(offsets)].toSorted((a, b) => a - b);
 };
+
+/** Whether a page's window of a note shows the line, row or block ending at `bottom`. */
+export const footnoteWindowShows = (
+  window: FootnoteWindow,
+  bottom: number,
+): boolean => bottom > window.from + EPSILON && bottom <= window.to + EPSILON;
 
 /**
  * The least of each note that must fit below its reference for the reference

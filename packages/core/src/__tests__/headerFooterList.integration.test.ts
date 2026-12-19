@@ -10,6 +10,8 @@
 import { describe, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import {
   convertHeaderFooterPmDocToContent,
   convertHeaderFooterToContent,
@@ -18,7 +20,13 @@ import type { HeaderFooterMetrics } from "../layout-bridge/convert/headerFooterL
 import { clearTextWidthCache } from "../layout-engine/measure/cache";
 import { measureBlocks as realMeasureBlocks } from "../layout-engine/measure/measureBlocks";
 import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
-import type { FlowBlock, Measure, Page } from "../layout-engine/types";
+import type {
+  FieldTextValues,
+  FlowBlock,
+  Measure,
+  Page,
+} from "../layout-engine/types";
+import { testPageFields } from "../layout-painter/__tests__/testPageFields";
 import { renderPage } from "../layout-painter/renderPage";
 import {
   toggleBulletList,
@@ -129,8 +137,11 @@ const page = {
   fragments: [],
 } as unknown as Page;
 
-const hfMeasureBlocks = (blocks: FlowBlock[], width: number): Measure[] =>
-  realMeasureBlocks(blocks, width);
+const hfMeasureBlocks = (
+  blocks: FlowBlock[],
+  width: number,
+  fieldValues: FieldTextValues,
+): Measure[] => realMeasureBlocks(blocks, width, fieldValues);
 
 function collectMarkers(root: FakeElement): FakeElement[] {
   const out: FakeElement[] = [];
@@ -218,11 +229,9 @@ describe("header/footer list toggling", () => {
     const doc = toggleListInHeader(toggleBulletList, "Header line");
     const para = doc.child(0);
     expect(para.type.name).toBe("paragraph");
-    expect(para.attrs["numPr"]).toEqual({
-      kind: "reference",
-      numId: 1,
-      ilvl: 0,
-    });
+    expect(para.attrs["numPr"]).toEqual(
+      paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    );
     expect(para.attrs["listIsBullet"]).toBe(true);
   });
 
@@ -245,7 +254,7 @@ describe("header/footer list toggling", () => {
 
         const pageEl = renderPage(
           page,
-          { pageNumber: 1, totalPages: 1, section: "body" },
+          { ...testPageFields(), section: "body" },
           { document: fakeDocument, headerContent },
         ) as unknown as FakeElement;
         const markers = collectMarkers(pageEl);
@@ -276,7 +285,7 @@ describe("header/footer list toggling", () => {
 
       const pageEl = renderPage(
         page,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument, headerContent },
       ) as unknown as FakeElement;
       const markers = collectMarkers(pageEl);
@@ -295,7 +304,7 @@ describe("header/footer list toggling", () => {
         savedParagraph?.type === "paragraph"
           ? savedParagraph.formatting?.numPr
           : null,
-      ).toEqual({ kind: "reference", numId: 1, ilvl: 0 });
+      ).toEqual(paragraphNumberingReference({ numId: 1, ilvl: 0 }));
 
       // Reload paints from HeaderFooter.content; the bullet marker is recomputed.
       const savedHf: HeaderFooter = {

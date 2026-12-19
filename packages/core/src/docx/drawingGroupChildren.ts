@@ -1,6 +1,10 @@
 /**
- * The text boxes of a DrawingML group (`wpg:wgp`), read as frames folio can lay
- * out, and written back into the group's authored XML.
+ * The text boxes of a DrawingML group (`wpg:wgp`) or drawing canvas
+ * (`wpc:wpc`), read as frames folio can lay out, and written back into the
+ * group's authored XML.
+ *
+ * A canvas states no transform: its children are placed in the drawing's own
+ * EMUs, and a group on it (`wpg:wgp`) nests as `wpg:grpSp` does in a group.
  *
  * A group states a child coordinate space (`a:chOff` / `a:chExt`) that its
  * own frame (`a:off` / `a:ext`) maps onto, and every child's `a:xfrm` is in
@@ -11,11 +15,14 @@
  * EMUs.
  */
 
+import type {
+  LiftedGroupTextBox,
+  LiftedGroupTextBoxes,
+} from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
   findChildByLocalName,
-  findDeep,
   getAttribute,
   getChildElements,
   getLocalName,
@@ -30,6 +37,34 @@ const ROTATION_UNITS_PER_DEGREE = 60_000;
 const MAX_GROUP_DEPTH = 16;
 const MAX_GROUP_TEXT_BOXES = 256;
 
+/** What a drawing's `a:graphicData` holds when it holds more than one shape. */
+const GROUP_ROOTS: ReadonlySet<string> = new Set(["wgp", "wpc"]);
+const NESTED_GROUPS: ReadonlySet<string> = new Set(["grpSp", "wgp"]);
+
+/**
+ * The first group or canvas captured drawing XML carries. Only an outermost
+ * `a:graphicData` decides: a shape's text can hold drawings of its own. One
+ * alternate-content branch can hold several drawings, so every one is asked.
+ */
+export const findDrawingGroup = (root: XmlElement): XmlElement | undefined => {
+  for (const child of getChildElements(root)) {
+    const group =
+      getLocalName(child.name ?? "") === "graphicData"
+        ? getChildElements(child).find((payload) =>
+            GROUP_ROOTS.has(getLocalName(payload.name ?? "")),
+          )
+        : findDrawingGroup(child);
+    if (group !== undefined) {
+      return group;
+    }
+  }
+  return undefined;
+};
+
+/** Whether an element inside a group or canvas is a group itself. */
+export const isNestedGroup = (element: XmlElement): boolean =>
+  NESTED_GROUPS.has(getLocalName(element.name ?? ""));
+
 /** Child coordinates to group EMUs, per axis: `emu = child * scale + offset`. */
 type AxisMap = {
   scaleX: number;
@@ -39,7 +74,7 @@ type AxisMap = {
 };
 
 export type GroupTextBoxFrame = {
-  /** Element indices from the `wpg:wgp` down to the `wps:wsp`. */
+  /** Element indices from the group or canvas down to the `wps:wsp`. */
   path: number[];
   wsp: XmlElement;
   /** EMUs from the group's top-left corner. */
@@ -170,7 +205,7 @@ export const collectGroupTextBoxes = (
         return;
       }
       const localName = getLocalName(child.name ?? "");
-      if (localName === "grpSp" && depth < MAX_GROUP_DEPTH) {
+      if (isNestedGroup(child) && depth < MAX_GROUP_DEPTH) {
         const transform = groupTransform(child);
         if (transform.rotation === 0 && !transform.flipH && !transform.flipV) {
           visit(child, nestedMap(map, transform), [...path, index], depth + 1);
@@ -219,9 +254,39 @@ const fingerprint = (text: string): string => {
   return `${(first >>> 0).toString(16).padStart(8, "0")}${(second >>> 0).toString(16).padStart(8, "0")}`;
 };
 
-/** Identity of a group drawing's authored XML. */
-export const groupXmlFingerprint = (rawXml: string): string =>
-  fingerprint(rawXml);
+/**
+ * Identity of the text a group's `w:txbxContent` holds, read from its markup
+ * alone: its text, tabs and breaks, and where each paragraph ends.
+ */
+const textBoxTextFingerprint = (content: XmlElement): string => {
+  let text = "";
+  const visit = (node: XmlElement, inText: boolean): void => {
+    if (node.type === "text" || node.type === "cdata") {
+      if (inText) text += String(node.text ?? node.cdata ?? "");
+      return;
+    }
+    const name = getLocalName(node.name ?? "");
+    if (name === "tab") text += "\t";
+    else if (name === "br" || name === "cr") text += "\n";
+    for (const child of node.elements ?? [])
+      visit(child, inText || name === "t" || name === "delText");
+    if (name === "p") text += "\u2029";
+  };
+  visit(content, false);
+  return fingerprint(text);
+};
+
+/**
+ * Identity of the text the group text box `wsp` holds. A text box lifted out
+ * of a group goes back only into a group holding this text at its path.
+ */
+export const groupTextBoxText = (wsp: XmlElement): string => {
+  const content = findChildByLocalName(
+    findChildByLocalName(wsp, "txbx"),
+    "txbxContent",
+  );
+  return content ? textBoxTextFingerprint(content) : "";
+};
 
 /** Identity of a text box's content, compared on save to tell an edit. */
 export const groupTextContentFingerprint = (content: unknown): string =>
@@ -236,10 +301,6 @@ export type GroupTextBoxEdit = {
   /** Serialized `w:txbxContent` children. */
   contentXml: string;
 };
-
-/** The group a captured drawing carries; a Fallback branch holds none. */
-const findGroup = (root: XmlElement): XmlElement | undefined =>
-  findDeep(root, "wpg", "wgp") ?? undefined;
 
 const childAtPath = (
   group: XmlElement,
@@ -270,6 +331,20 @@ const textBoxContentAt = (
   );
 };
 
+const copyLiftedTextBox = ({
+  path,
+  text,
+}: LiftedGroupTextBox): LiftedGroupTextBox => ({ path: [...path], text });
+
+/** A copy of the text boxes a group drawing lifted, sharing nothing with them. */
+export const copyLiftedTextBoxes = ([
+  first,
+  ...rest
+]: LiftedGroupTextBoxes): LiftedGroupTextBoxes => [
+  copyLiftedTextBox(first),
+  ...rest.map(copyLiftedTextBox),
+];
+
 /**
  * The captured group XML with each edited text box's content replaced, or
  * undefined when an edit names no text box in it.
@@ -283,7 +358,7 @@ export const replaceGroupTextBoxContent = (
   edits: readonly GroupTextBoxEdit[],
 ): string | undefined => {
   const root = parseXml(rawXml);
-  const group = findGroup(root);
+  const group = findDrawingGroup(root);
   if (!group) {
     return undefined;
   }

@@ -364,28 +364,31 @@ describe("toFlowBlocks run-level OOXML marks", () => {
     },
   );
 
-  test("preserves zero-width character scale", () => {
+  test("resolves an authored zero to normal text width", () => {
     const blocks = toFlowBlocks(
       buildSingleRunDoc("text", "characterSpacing", { scale: 0 }),
       {},
     );
 
-    expect(firstRun(blocks).horizontalScale).toBe(0);
+    expect(firstRun(blocks).horizontalScale).toBeUndefined();
   });
 
-  test("explicit 100% scale suppresses paragraph-default horizontal scale", () => {
-    const mark = schema.marks.characterSpacing?.create({ scale: 100 });
-    if (!mark) {
-      throw new Error("characterSpacing mark is unavailable");
-    }
-    const doc = schema.node("doc", null, [
-      schema.node("paragraph", { defaultTextFormatting: { scale: 150 } }, [
-        schema.text("Signature name", [mark]),
-      ]),
-    ]);
+  test.each([0, 100])(
+    "explicit scale %p overrides paragraph-default horizontal scale",
+    (scale) => {
+      const mark = schema.marks.characterSpacing?.create({ scale });
+      if (!mark) {
+        throw new Error("characterSpacing mark is unavailable");
+      }
+      const doc = schema.node("doc", null, [
+        schema.node("paragraph", { defaultTextFormatting: { scale: 150 } }, [
+          schema.text("Signature name", [mark]),
+        ]),
+      ]);
 
-    expect(firstRun(toFlowBlocks(doc, {})).horizontalScale).toBe(100);
-  });
+      expect(firstRun(toFlowBlocks(doc, {})).horizontalScale).toBe(100);
+    },
+  );
 
   test("explicit zero spacing suppresses paragraph-default character spacing", () => {
     const mark = schema.marks.characterSpacing?.create({ spacing: 0 });

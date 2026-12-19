@@ -23,6 +23,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { requireMarkType } from "../../../../test/schemaTypes";
 import { createSuggestionModePlugin } from "../__tests__/reference-editor/suggestionMode";
 import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import type { FolioDocumentOperationStory } from "../document-operations";
@@ -73,10 +74,8 @@ type Spy = { calls: number };
 
 type DepsOverrides = Partial<HiddenEditorManagerDeps>;
 
-const makeDeps = (
-  overrides: DepsOverrides = {},
-): { deps: HiddenEditorManagerDeps; spies: Record<string, Spy> } => {
-  const spies: Record<string, Spy> = {
+const makeDeps = (overrides: DepsOverrides = {}) => {
+  const spies = {
     onTransaction: { calls: 0 },
     onCanonicalCompositionLayout: { calls: 0 },
     onSelectionChange: { calls: 0 },
@@ -88,7 +87,7 @@ const makeDeps = (
     onEditorViewReady: { calls: 0 },
     onEditorViewDestroy: { calls: 0 },
     onRemoteSelectionsChange: { calls: 0 },
-  };
+  } satisfies Record<string, Spy>;
 
   const deps: HiddenEditorManagerDeps = {
     getHost: () => null,
@@ -1335,6 +1334,48 @@ test.each(["body", "story"] as const)(
   },
 );
 
+test("native font runs keep independent spans across repeated and changing font slots", () => {
+  const releaseDom = acquireHarnessDom();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const source = createEmptyDocument();
+  const faces = ["Calibri", "Calibri", "Arial", "Calibri"];
+  source.package.document.content = faces.map((ascii, index) => ({
+    type: "paragraph",
+    paraId: String(10000000 + index),
+    content: [
+      {
+        type: "run",
+        content: [{ type: "text", text: String(index) }],
+        formatting: { fontFamily: { ascii } },
+      },
+    ],
+  }));
+  const { deps } = makeDeps({
+    getHost: () => host,
+    getDocument: () => source,
+    getDocumentContext: () => source,
+  });
+  const manager = createHiddenEditorManager(deps);
+  try {
+    manager.ensureView();
+    const view = manager.getView() ?? panic("Expected canonical view");
+    const spans = view.dom.querySelectorAll<HTMLElement>(
+      "span[style*='font-family']",
+    );
+    expect(spans).toHaveLength(faces.length);
+    for (const [index, face] of faces.entries()) {
+      const span = spans.item(index) ?? panic("Expected a font span");
+      expect(span.textContent).toBe(String(index));
+      expect(span.style.fontFamily).toContain(face);
+    }
+  } finally {
+    manager.destroyView();
+    host.remove();
+    releaseDom();
+  }
+});
+
 test("canonical composition lays out its provisional text with the painter's fonts and reports no change until it commits", async () => {
   const releaseDom = acquireHarnessDom();
   const host = document.createElement("div");
@@ -1715,7 +1756,7 @@ test("canonical native paste and cut share one journal and clipboard failures ca
               "paragraph",
               null,
               view.state.schema.text("copiedX", [
-                view.state.schema.marks["bold"].create(),
+                requireMarkType(view.state.schema, "bold").create(),
               ]),
             ),
           ),
@@ -1746,7 +1787,7 @@ test("canonical native paste and cut share one journal and clipboard failures ca
           "paragraph",
           { paraId: "4AFE0001" },
           view.state.schema.text("X", [
-            view.state.schema.marks["bold"].create(),
+            requireMarkType(view.state.schema, "bold").create(),
           ]),
         ),
       ),

@@ -196,6 +196,7 @@ const compilerCommand = ({ config, compiler }: TestProject): string[] => {
   return [
     process.execPath,
     "check",
+    "-i",
     "--no-pretty",
     "--all",
     `--project=${config}`,

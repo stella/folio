@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
-import { BODY_TEXT_OUTLINE_LEVEL } from "@stll/docx-core/model";
+import {
+  BODY_TEXT_OUTLINE_LEVEL,
+  type TextDirection,
+} from "@stll/docx-core/model";
 
+import { selectionToRects } from "../../layout-bridge/engine/selectionRects";
 import { layoutDocument } from "../../layout-engine/index";
 import {
   fixedCharWidth,
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type {
   FlowBlock,
   ImageBlock,
@@ -20,6 +25,7 @@ import type {
   TextBoxBlock,
 } from "../../layout-engine/types";
 import type { BlockLookup } from "../../layout-painter/index";
+import { applyMatrix, transformMatrix } from "../../pdf/pageSpace";
 import { writePdf } from "../../pdf/writePdf";
 import type {
   DisplayGlyphRun,
@@ -27,7 +33,10 @@ import type {
   DisplayList,
   DisplayPrimitive,
 } from "../types";
-import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
+import {
+  UNSUPPORTED_CONSTRUCT,
+  UNSUPPORTED_ITEM_PARTS,
+} from "../unsupportedConstructs";
 import { buildDisplayList } from "./buildDisplayList";
 
 const CHAR_WIDTH_PX = 5;
@@ -42,7 +51,7 @@ const LAYOUT_OPTIONS: LayoutOptions = { pageSize: PAGE_SIZE, margins: MARGINS };
 type Built = { layout: Layout; blockLookup: BlockLookup };
 
 const buildLayout = (blocks: FlowBlock[]): Built => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH);
+  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   const blockLookup: BlockLookup = new Map();
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];
@@ -429,7 +438,11 @@ describe("buildDisplayList: paragraph geometry", () => {
       // in the line box, so half the leading sits above the ascent.
       const { layout } = buildLayout([para("p", "Hello")]);
       const fragment = layout.pages[0]?.fragments[0];
-      const line = measureBlocks([para("p", "Hello")], CONTENT_WIDTH)[0];
+      const line = measureBlocks(
+        [para("p", "Hello")],
+        CONTENT_WIDTH,
+        NO_FIELD_VALUES,
+      )[0];
       expect(fragment?.kind).toBe("paragraph");
       if (fragment?.kind === "paragraph" && line?.kind === "paragraph") {
         const measured = line.lines[0];
@@ -939,7 +952,11 @@ describe("buildDisplayList: paint order", () => {
             { kind: "text", text: "Right", fontSize: 16, shading: "#00FF00" },
           ],
         };
-        const naturalMeasure = measureBlocks([block], CONTENT_WIDTH).at(0);
+        const naturalMeasure = measureBlocks(
+          [block],
+          CONTENT_WIDTH,
+          NO_FIELD_VALUES,
+        ).at(0);
         const naturalLine =
           naturalMeasure?.kind === "paragraph"
             ? naturalMeasure.lines.at(0)
@@ -1147,6 +1164,306 @@ describe("buildDisplayList: paint order", () => {
     }, fakeMeasure);
   });
 
+  test.each(["center", "bottom"] as const)(
+    "paints a %s-aligned cell's line where the editor selects it",
+    (verticalAlign) => {
+      withFakeTextMeasure(() => {
+        const cellTable = (align: "top" | "center" | "bottom"): TableBlock => ({
+          kind: "table",
+          id: `aligned-${align}`,
+          columnWidths: [200],
+          rows: [
+            {
+              id: "r0",
+              height: 120,
+              heightRule: "exact",
+              cells: [
+                {
+                  id: "c0",
+                  verticalAlign: align,
+                  blocks: [
+                    {
+                      kind: "paragraph",
+                      id: "cp",
+                      pmStart: 2,
+                      pmEnd: 8,
+                      runs: [
+                        { kind: "text", text: "Middle", pmStart: 3, pmEnd: 9 },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        });
+        // How far the painted baseline sits below the top of the line's
+        // selection: the same wherever the cell's alignment puts the line.
+        const baselineBelowSelection = (table: TableBlock): number => {
+          const blocks: FlowBlock[] = [table];
+          const measures = measureBlocks(
+            blocks,
+            CONTENT_WIDTH,
+            NO_FIELD_VALUES,
+          );
+          const layout = layoutDocument(blocks, measures, LAYOUT_OPTIONS);
+          const blockLookup: BlockLookup = new Map();
+          const measure = measures[0];
+          if (measure)
+            blockLookup.set(String(table.id), { block: table, measure });
+          const selected = selectionToRects(layout, blocks, measures, 3, 9).at(
+            0,
+          );
+          const run = glyphRuns(
+            buildDisplayList({ layout, blockLookup }).pages.at(0)?.primitives ??
+              [],
+          ).find(({ text }) => text === "Middle");
+          if (selected === undefined || run === undefined) {
+            throw new Error("Expected a selected and a painted line");
+          }
+          return run.baselineYPx - selected.y;
+        };
+        expect(baselineBelowSelection(cellTable(verticalAlign))).toBeCloseTo(
+          baselineBelowSelection(cellTable("top")),
+          6,
+        );
+      }, fakeMeasure);
+    },
+  );
+
+  const rotatedCellTable = (
+    textDirection: TextDirection,
+    blocks: ParagraphBlock[],
+  ): TableBlock => {
+    const border = { width: 1, style: "solid", color: "#333333" } as const;
+    return {
+      kind: "table",
+      id: `rotated-${textDirection}`,
+      columnWidths: [40],
+      rows: [
+        {
+          id: "r0",
+          height: 120,
+          heightRule: "exact",
+          cells: [
+            {
+              id: "c0",
+              background: "#EEEEEE",
+              borders: {
+                top: border,
+                bottom: border,
+                left: border,
+                right: border,
+              },
+              padding: { top: 6, right: 4, bottom: 6, left: 4 },
+              textDirection,
+              blocks,
+            },
+          ],
+        },
+      ],
+    };
+  };
+
+  test.each([
+    ["btLr", -90],
+    ["lr", -90],
+    ["tbRl", 90],
+    ["rl", 90],
+  ] as const)(
+    "rotates %s table cell text in a rotateGroup while keeping background and borders fixed",
+    (textDirection, expectedDegrees) => {
+      withFakeTextMeasure(() => {
+        // A single unbreakable word widens the column to its minimum content
+        // width. Use breakable words so only a quarter turn fits one line.
+        const text = "Turn cell text";
+        const runWidthPx = text.length * CHAR_WIDTH_PX;
+        const list = buildDisplayList({
+          cellTextMode: "print",
+          ...buildLayout([rotatedCellTable(textDirection, [para("cp", text)])]),
+          documentFeatures: { pageBorders: false, watermark: false },
+        });
+        const primitives = list.pages.at(0)?.primitives.slice(1) ?? [];
+
+        const backgroundIndex = primitives.findIndex(
+          ({ kind }) => kind === "rect",
+        );
+        const firstBorderIndex = primitives.findIndex(
+          ({ kind }) => kind === "line",
+        );
+        const rotateIndex = primitives.findIndex(
+          ({ kind }) => kind === "rotateGroup",
+        );
+
+        expect(backgroundIndex).toBe(0);
+        expect(firstBorderIndex).toBeGreaterThan(backgroundIndex);
+        expect(rotateIndex).toBeGreaterThan(firstBorderIndex);
+        expect(primitives.filter(({ kind }) => kind === "line")).toHaveLength(
+          4,
+        );
+        expect(glyphRuns(primitives)).toHaveLength(0);
+        expect(list.unsupported).toEqual([]);
+
+        const background = primitives.at(backgroundIndex);
+        const rotated = primitives.at(rotateIndex);
+        if (background?.kind !== "rect" || rotated?.kind !== "rotateGroup") {
+          throw new Error("Expected unrotated cell chrome and a rotateGroup");
+        }
+
+        const cellRect = background.rect;
+        expect(cellRect).toMatchObject({
+          xPx: MARGINS.left,
+          yPx: MARGINS.top,
+        });
+        expect(cellRect.widthPx).toBeLessThan(runWidthPx);
+        expect(cellRect.heightPx - 12).toBeGreaterThan(runWidthPx);
+        expect(rotated.degrees).toBe(expectedDegrees);
+        expect(rotated.originXPx).toBeCloseTo(
+          cellRect.xPx + cellRect.widthPx / 2,
+          6,
+        );
+        expect(rotated.originYPx).toBeCloseTo(
+          cellRect.yPx + cellRect.heightPx / 2,
+          6,
+        );
+
+        const runs = glyphRuns(rotated.children);
+        expect(runs).toHaveLength(1);
+        const run = runs.at(0);
+        if (run === undefined) {
+          throw new Error("Expected rotated glyph run");
+        }
+        expect(run.text).toBe(text);
+
+        const matrix = transformMatrix(rotated);
+        const start = applyMatrix(matrix, run.xPx, run.baselineYPx);
+        const end = applyMatrix(matrix, run.xPx + runWidthPx, run.baselineYPx);
+
+        expect(start.x).toBeCloseTo(end.x, 6);
+        expect(start.x).toBeGreaterThan(cellRect.xPx);
+        expect(start.x).toBeLessThan(cellRect.xPx + cellRect.widthPx);
+        if (expectedDegrees === -90) {
+          expect(start.y).toBeCloseTo(cellRect.yPx + cellRect.heightPx - 6, 6);
+          expect(end.y).toBeCloseTo(start.y - runWidthPx, 6);
+        } else {
+          expect(start.y).toBeCloseTo(cellRect.yPx + 6, 6);
+          expect(end.y).toBeCloseTo(start.y + runWidthPx, 6);
+        }
+      }, fakeMeasure);
+    },
+  );
+
+  test("retains interactive glyphs when a cell requests a quarter turn", () => {
+    withFakeTextMeasure(() => {
+      const list = buildFrom([rotatedCellTable("btLr", [para("cp", "Cell")])]);
+      expect(glyphRuns(list.pages.at(0)?.primitives ?? []).at(0)?.text).toBe(
+        "Cell",
+      );
+      expect(
+        list.unsupported.some(
+          (entry) => entry.construct === UNSUPPORTED_CONSTRUCT.verticalCellText,
+        ),
+      ).toBe(true);
+    }, fakeMeasure);
+  });
+
+  test("advances rotated cell lines left-to-right for btLr and right-to-left for tbRl", () => {
+    withFakeTextMeasure(() => {
+      const lineXs = (textDirection: "btLr" | "tbRl"): readonly number[] => {
+        const list = buildDisplayList({
+          ...buildLayout([
+            rotatedCellTable(textDirection, [
+              para("p0", "First"),
+              para("p1", "Second"),
+            ]),
+          ]),
+          cellTextMode: "print",
+        });
+        const primitives = list.pages.at(0)?.primitives ?? [];
+        const rotated = primitives.find(({ kind }) => kind === "rotateGroup");
+        if (rotated?.kind !== "rotateGroup") {
+          throw new Error(`Expected rotateGroup for ${textDirection}`);
+        }
+        const matrix = transformMatrix(rotated);
+        return glyphRuns(rotated.children).map(
+          (run) => applyMatrix(matrix, run.xPx, run.baselineYPx).x,
+        );
+      };
+
+      const [btLrFirst, btLrSecond] = lineXs("btLr");
+      const [tbRlFirst, tbRlSecond] = lineXs("tbRl");
+      if (
+        btLrFirst === undefined ||
+        btLrSecond === undefined ||
+        tbRlFirst === undefined ||
+        tbRlSecond === undefined
+      ) {
+        throw new Error("Expected two lines in each rotated cell");
+      }
+
+      expect(btLrSecond).toBeGreaterThan(btLrFirst);
+      expect(tbRlSecond).toBeLessThan(tbRlFirst);
+    }, fakeMeasure);
+  });
+
+  test("clips turned cell lines that run past the cell's width", () => {
+    withFakeTextMeasure(() => {
+      const list = buildDisplayList({
+        ...buildLayout([
+          rotatedCellTable(
+            "btLr",
+            ["p0", "p1", "p2", "p3", "p4", "p5"].map((id) => para(id, "Line")),
+          ),
+        ]),
+        cellTextMode: "print",
+      });
+      // The first primitive is the page background.
+      const primitives = list.pages.at(0)?.primitives.slice(1) ?? [];
+      const background = primitives.find(({ kind }) => kind === "rect");
+      const clip = primitives.find(({ kind }) => kind === "clipGroup");
+      if (background?.kind !== "rect" || clip?.kind !== "clipGroup") {
+        throw new Error("Expected the cell background and a clipGroup");
+      }
+      // The clip spans the cell's width, inside its 1px top and bottom
+      // border bands.
+      expect(clip.rect).toEqual({
+        ...background.rect,
+        yPx: background.rect.yPx + 1,
+        heightPx: background.rect.heightPx - 2,
+      });
+      expect(clip.children.map(({ kind }) => kind)).toEqual(["rotateGroup"]);
+      expect(primitives.some(({ kind }) => kind === "rotateGroup")).toBe(false);
+    }, fakeMeasure);
+  });
+
+  test.each(["tbRlV", "rlV", "tbLrV", "lrV"] as const)(
+    "preserves unsupported verticalCellText reporting for %s",
+    (textDirection) => {
+      withFakeTextMeasure(() => {
+        const list = buildDisplayList({
+          cellTextMode: "print",
+          ...buildLayout([
+            rotatedCellTable(textDirection, [para("cp", "Cell")]),
+          ]),
+          documentFeatures: { pageBorders: false, watermark: false },
+        });
+        const primitives = list.pages.at(0)?.primitives.slice(1) ?? [];
+
+        expect(primitives.some(({ kind }) => kind === "rotateGroup")).toBe(
+          false,
+        );
+        expect(glyphRuns(primitives).at(0)?.text).toBe("Cell");
+        expect(list.unsupported).toEqual([
+          {
+            construct: UNSUPPORTED_CONSTRUCT.verticalCellText,
+            pageIndex: 0,
+            detail: `w:textDirection ${textDirection} paints horizontally`,
+          },
+        ]);
+      }, fakeMeasure);
+    },
+  );
+
   test.each([
     ["sysDash", "dashed"],
     ["lgDashDot", "dashed"],
@@ -1205,6 +1522,196 @@ describe("buildDisplayList: paint order", () => {
       );
     }, fakeMeasure);
   });
+
+  const buildAlignedTextBox = (
+    verticalAlign: TextBoxBlock["verticalAlign"],
+    options: {
+      readonly height: number;
+      readonly content: TextBoxBlock["content"];
+    },
+  ) => {
+    const textBox: TextBoxBlock = {
+      kind: "textBox",
+      id: `vertical-align-box-${verticalAlign ?? "default"}`,
+      width: 140,
+      height: options.height,
+      outlineWidth: 2,
+      outlineColor: "#000000",
+      margins: { top: 6, right: 7, bottom: 10, left: 7 },
+      ...(verticalAlign === undefined ? {} : { verticalAlign }),
+      content: options.content,
+    };
+    const list = buildDisplayList({
+      ...buildLayout([textBox]),
+      documentFeatures: { pageBorders: false, watermark: false },
+    });
+    const page = list.pages.at(0);
+    if (page === undefined) {
+      throw new Error("Expected a built page");
+    }
+    const run = glyphRuns(page.primitives).at(0);
+    const paragraphRegion = flattenRegions(page.regions).find(
+      (region) => region.kind === "paragraph",
+    );
+    if (run === undefined || paragraphRegion === undefined) {
+      throw new Error("Expected a painted paragraph inside the text box");
+    }
+    return { list, run, paragraphRegion };
+  };
+
+  test("aligns measured text-box content to top, middle, and bottom inside outline and margin insets", () => {
+    withFakeTextMeasure(() => {
+      const content = [
+        para("aligned-box-p", "Aligned", {
+          spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+        }),
+      ];
+      // Box height 120 minus 2px top+bottom outline (4px) and 6px+10px margins
+      // leaves 100px inner height; a 20px line leaves 80px vertical slack.
+      const top = buildAlignedTextBox("top", { height: 120, content });
+      const middle = buildAlignedTextBox("middle", { height: 120, content });
+      const bottom = buildAlignedTextBox("bottom", { height: 120, content });
+
+      const innerTopPx = MARGINS.top + 2 + 6;
+      expect(top.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(top.paragraphRegion.rect.heightPx).toBeCloseTo(20, 6);
+      expect(top.list.unsupported).toEqual([]);
+
+      expect(middle.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx + 40, 6);
+      expect(middle.run.baselineYPx).toBeCloseTo(top.run.baselineYPx + 40, 6);
+      expect(middle.list.unsupported).toEqual([]);
+
+      expect(bottom.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx + 80, 6);
+      expect(
+        bottom.paragraphRegion.rect.yPx + bottom.paragraphRegion.rect.heightPx,
+      ).toBeCloseTo(MARGINS.top + 120 - 2 - 10, 6);
+      expect(bottom.run.baselineYPx).toBeCloseTo(top.run.baselineYPx + 80, 6);
+      expect(bottom.list.unsupported).toEqual([]);
+    }, fakeMeasure);
+  });
+
+  test("clamps overflowing middle and bottom text boxes to the top inset without negative offset", () => {
+    withFakeTextMeasure(() => {
+      const content = [
+        para("overflow-box-p1", "First", {
+          spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+        }),
+        para("overflow-box-p2", "Second", {
+          spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+        }),
+      ];
+      // Inner height is 36 - 4 - 6 - 10 = 16px, smaller than 40px content.
+      const top = buildAlignedTextBox("top", { height: 36, content });
+      const middle = buildAlignedTextBox("middle", { height: 36, content });
+      const bottom = buildAlignedTextBox("bottom", { height: 36, content });
+
+      const innerTopPx = MARGINS.top + 2 + 6;
+      expect(top.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(middle.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(bottom.paragraphRegion.rect.yPx).toBeCloseTo(innerTopPx, 6);
+      expect(middle.run.baselineYPx).toBeCloseTo(top.run.baselineYPx, 6);
+      expect(bottom.run.baselineYPx).toBeCloseTo(top.run.baselineYPx, 6);
+      expect(middle.list.unsupported).toEqual([]);
+      expect(bottom.list.unsupported).toEqual([]);
+    }, fakeMeasure);
+  });
+
+  test.each(["distributed", "justified"] as const)(
+    "reports unsupported text-box vertical anchor %s and paints from the top",
+    (verticalAlign) => {
+      withFakeTextMeasure(() => {
+        const content = [
+          para("unsupported-anchor-p", "Anchored", {
+            spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+          }),
+        ];
+        const top = buildAlignedTextBox("top", { height: 120, content });
+        const unsupported = buildAlignedTextBox(verticalAlign, {
+          height: 120,
+          content,
+        });
+
+        expect(unsupported.paragraphRegion.rect.yPx).toBeCloseTo(
+          top.paragraphRegion.rect.yPx,
+          6,
+        );
+        expect(unsupported.run.baselineYPx).toBeCloseTo(top.run.baselineYPx, 6);
+        expect(unsupported.list.unsupported).toEqual([
+          {
+            construct: UNSUPPORTED_CONSTRUCT.textBoxVerticalAlign,
+            pageIndex: 0,
+            detail: `text box anchor ${verticalAlign} paints from the top`,
+          },
+        ]);
+      }, fakeMeasure);
+    },
+  );
+
+  test("names which of a text box's paints a colour report is about", () => {
+    withFakeTextMeasure(() => {
+      const textBox: TextBoxBlock = {
+        kind: "textBox",
+        id: "unresolved-box",
+        width: 120,
+        height: 40,
+        fillColor: "not-a-colour",
+        outlineWidth: 2,
+        outlineColor: "not-a-colour-either",
+        content: [para("unresolved-box-paragraph", "Boxed")],
+      };
+      expect(
+        buildDisplayList({
+          ...buildLayout([textBox]),
+          documentFeatures: { pageBorders: false, watermark: false },
+        }).unsupported.map(({ construct, item }) => [
+          construct,
+          item?.blockId,
+          item?.part,
+        ]),
+      ).toEqual([
+        [
+          UNSUPPORTED_CONSTRUCT.unresolvedColor,
+          "unresolved-box",
+          UNSUPPORTED_ITEM_PARTS.textBoxFill,
+        ],
+        [
+          UNSUPPORTED_CONSTRUCT.unresolvedColor,
+          "unresolved-box",
+          UNSUPPORTED_ITEM_PARTS.textBoxOutline,
+        ],
+      ]);
+    }, fakeMeasure);
+  });
+
+  test("a floating picture paints in an image region of its paragraph and run", () => {
+    withFakeTextMeasure(() => {
+      const picture: ImageRun = {
+        kind: "image",
+        src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        width: 40,
+        height: 30,
+        wrapType: "square",
+        pmStart: 3,
+        pmEnd: 4,
+      };
+      const block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "float-host",
+        runs: [{ kind: "text", text: "Beside" }, picture],
+      };
+      const page = buildFrom([block]).pages.at(0);
+      const image = page?.primitives.findIndex(({ kind }) => kind === "image");
+      const region = flattenRegions(page?.regions ?? []).find(
+        ({ kind }) => kind === "image",
+      );
+      expect(region?.model).toEqual({
+        blockId: "float-host",
+        pmRange: { start: 3, end: 4, story: { kind: "body" } },
+      });
+      expect(region?.from).toBe(image);
+      expect(region?.to).toBe((image ?? 0) + 1);
+    }, fakeMeasure);
+  });
 });
 
 describe("buildDisplayList: contract obligations", () => {
@@ -1228,7 +1735,7 @@ describe("buildDisplayList: contract obligations", () => {
       const page = list.pages[0];
       const annotation = page?.comments[0];
       const highlight = page?.primitives.find(
-        (primitive) => primitive.kind === "rect" && primitive.fill.a === 0.08,
+        (primitive) => primitive.kind === "rect" && primitive.fill?.a === 0.08,
       );
       const border = page?.primitives.find(
         (primitive) =>
@@ -1361,6 +1868,47 @@ describe("buildDisplayList: contract obligations", () => {
   });
 });
 
+describe("buildDisplayList: table cell floating pictures", () => {
+  test("names the paragraph and run of a cell's floating picture it cannot draw", () => {
+    withFakeTextMeasure(() => {
+      const anchor: ParagraphBlock = {
+        kind: "paragraph",
+        id: "cell-anchor",
+        pmStart: 3,
+        pmEnd: 6,
+        runs: [
+          {
+            kind: "image",
+            src: "missing-picture.png",
+            width: 40,
+            height: 20,
+            displayMode: "float",
+            wrapType: "inFront",
+            pmStart: 4,
+            pmEnd: 5,
+          },
+        ],
+      };
+      const table: TableBlock = {
+        kind: "table",
+        id: "floats",
+        columnWidths: [200],
+        rows: [{ id: "r0", cells: [{ id: "c0", blocks: [anchor] }] }],
+      };
+      const list = buildDisplayList(buildLayout([table]));
+      expect(
+        list.unsupported.find(({ detail }) =>
+          detail.startsWith("table cell floating image"),
+        )?.item,
+      ).toEqual({
+        story: { kind: "body" },
+        blockId: "cell-anchor",
+        run: { type: "range", pmStart: 4, pmEnd: 5 },
+      });
+    }, fakeMeasure);
+  });
+});
+
 describe("buildDisplayList: layout-invisible features", () => {
   const constructsOf = (list: DisplayList): string[] =>
     list.unsupported.map((entry) => entry.construct);
@@ -1450,5 +1998,231 @@ describe("buildDisplayList: outline", () => {
     // rather than read: one root, one child, and no third node.
     expect(pdf).toMatch(/\/Type \/Outlines[^>]*\/Count 2/u);
     expect(pdf.match(/\/Title </gu)).toHaveLength(2);
+  });
+});
+
+describe("buildDisplayList: split table row visibility", () => {
+  const collectGlyphRuns = (
+    primitives: readonly DisplayPrimitive[],
+  ): DisplayGlyphRun[] =>
+    primitives.flatMap((primitive) => {
+      if (primitive.kind === "glyphRun") {
+        return [primitive];
+      }
+      if (
+        primitive.kind === "clipGroup" ||
+        primitive.kind === "rotateGroup" ||
+        primitive.kind === "opacityGroup"
+      ) {
+        return collectGlyphRuns(primitive.children);
+      }
+      return [];
+    });
+
+  const buildShortPageLayout = (blocks: FlowBlock[]): Built => {
+    const shortPage = { w: 400, h: 240 };
+    const margins: PageMargins = { top: 40, right: 40, bottom: 40, left: 40 };
+    const contentWidth = shortPage.w - margins.left - margins.right;
+    const measures = measureBlocks(blocks, contentWidth, NO_FIELD_VALUES);
+    const blockLookup: BlockLookup = new Map();
+    for (const [index, block] of blocks.entries()) {
+      const measure = measures[index];
+      if (measure) {
+        blockLookup.set(String(block.id), { block, measure });
+      }
+    }
+    return {
+      layout: layoutDocument(blocks, measures, {
+        pageSize: shortPage,
+        margins,
+      }),
+      blockLookup,
+    };
+  };
+
+  const lineBreakRuns = (lines: readonly string[]): ParagraphBlock["runs"] =>
+    lines.flatMap((text, index) =>
+      index === 0
+        ? [{ kind: "text" as const, text }]
+        : [{ kind: "lineBreak" as const }, { kind: "text" as const, text }],
+    );
+
+  test("omits wholly clipped lines across split table row pages without duplicating glyph runs", () => {
+    withFakeTextMeasure(() => {
+      const bodyLines = Array.from(
+        { length: 10 },
+        (_, index) => `Line ${String(index + 1).padStart(2, "0")}`,
+      );
+      const tailLines = ["Tail 01", "Tail 02"];
+      const spacing = {
+        line: 24,
+        lineUnit: "px" as const,
+        lineRule: "exact" as const,
+      };
+      const table: TableBlock = {
+        kind: "table",
+        id: "split-row-table",
+        columnWidths: [320],
+        rows: [
+          {
+            id: "r0",
+            cells: [
+              {
+                id: "c0",
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                blocks: [
+                  {
+                    kind: "paragraph",
+                    id: "p-body",
+                    attrs: { spacing },
+                    runs: lineBreakRuns(bodyLines),
+                  },
+                  {
+                    kind: "paragraph",
+                    id: "p-tail",
+                    attrs: { spacing },
+                    runs: lineBreakRuns(tailLines),
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      const list = buildDisplayList({
+        ...buildShortPageLayout([table]),
+        splitRowText: "visible",
+      });
+      expect(list.pages.length).toBeGreaterThanOrEqual(2);
+
+      const perPageTexts = list.pages.map((page) =>
+        collectGlyphRuns(page.primitives).map((run) => run.text),
+      );
+      for (const texts of perPageTexts) {
+        expect(texts.length).toBeGreaterThan(0);
+      }
+      const allTexts = perPageTexts.flat();
+      expect(allTexts.join("")).toBe([...bodyLines, ...tailLines].join(""));
+    }, fakeMeasure);
+  });
+
+  test("keeps partial lines and overhanging inline pictures inside a split-row clip band", () => {
+    withFakeTextMeasure(() => {
+      const image: ImageRun = {
+        kind: "image",
+        src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        width: 16,
+        height: 16,
+        baselineOffsetPx: 20,
+      };
+      const table: TableBlock = {
+        kind: "table",
+        id: "partial-band-table",
+        columnWidths: [320],
+        rows: [
+          {
+            id: "r0",
+            cells: [
+              {
+                id: "c0",
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                blocks: [
+                  {
+                    kind: "paragraph",
+                    id: "p-overhang",
+                    attrs: {
+                      spacing: { line: 20, lineUnit: "px", lineRule: "exact" },
+                    },
+                    runs: [
+                      { kind: "text", text: "Above" },
+                      { kind: "lineBreak" },
+                      { kind: "text", text: "Partial" },
+                      { kind: "lineBreak" },
+                      { kind: "text", text: "Below" },
+                      image,
+                      { kind: "lineBreak" },
+                      { kind: "text", text: "Clipped" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      const built = buildLayout([table]);
+      const fragment = built.layout.pages[0]?.fragments[0];
+      if (fragment?.kind !== "table") {
+        throw new TypeError("Expected a table fragment");
+      }
+      fragment.topClip = 25;
+      fragment.bottomClip = 35;
+      fragment.height = 10;
+
+      const list = buildDisplayList({ ...built, splitRowText: "visible" });
+      const texts = collectGlyphRuns(list.pages[0]?.primitives ?? []).map(
+        (run) => run.text,
+      );
+      expect(texts).toEqual(["Partial"]);
+      const clip = list.pages
+        .at(0)
+        ?.primitives.find((item) => item.kind === "clipGroup");
+      const picture = clip?.children
+        .flatMap((item) => (item.kind === "clipGroup" ? item.children : [item]))
+        .find((item) => item.kind === "image");
+      if (!clip || !picture)
+        throw new TypeError("Expected clipped inline image");
+      expect(picture.rect.yPx).toBeLessThan(clip.rect.yPx + clip.rect.heightPx);
+      expect(picture.rect.yPx + picture.rect.heightPx).toBeGreaterThan(
+        clip.rect.yPx,
+      );
+    }, fakeMeasure);
+  });
+});
+
+describe("overflowing default tab before preserved leading spaces", () => {
+  test("starts the continuation line at the left indent with all leading spaces preserved", () => {
+    withFakeTextMeasure(() => {
+      const leftIndent = 20;
+      const rightIndent = 10;
+      const leadingSpaces = 106;
+      const continuationText = `${" ".repeat(leadingSpaces)}alpha beta`;
+      const block: ParagraphBlock = {
+        kind: "paragraph",
+        id: "overflowing-default-tab-spaces-paint",
+        runs: [
+          ...Array.from({ length: 13 }, () => ({ kind: "tab" as const })),
+          { kind: "text", text: continuationText },
+        ],
+        attrs: {
+          defaultTabStopTwips: 720,
+          indent: { left: leftIndent, right: rightIndent },
+        },
+      };
+
+      const list = buildFrom([block]);
+      const page = list.pages.at(0);
+      expect(page).toBeDefined();
+      const painted = glyphRuns(page?.primitives ?? []);
+      expect(painted).toHaveLength(1);
+      const continuationRun = painted.at(0);
+      expect(continuationRun?.text).toBe(continuationText);
+      expect(continuationRun?.xPx).toBe(MARGINS.left + leftIndent);
+      expect(continuationRun?.advancesPx.slice(0, leadingSpaces)).toEqual(
+        Array.from({ length: leadingSpaces }, () => CHAR_WIDTH_PX),
+      );
+      const tabRegions = flattenRegions(page?.regions ?? []).filter(
+        (region) => region.kind === "tab",
+      );
+      expect(tabRegions).toHaveLength(13);
+      expect(tabRegions.at(-1)?.rect.widthPx).toBe(0);
+      for (const region of tabRegions) {
+        expect(region.rect.xPx + region.rect.widthPx).toBeLessThanOrEqual(
+          MARGINS.left + CONTENT_WIDTH - rightIndent,
+        );
+      }
+    }, fakeMeasure);
   });
 });

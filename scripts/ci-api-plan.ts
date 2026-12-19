@@ -4,7 +4,13 @@ import { appendFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
+const ESM_BUILD_INPUTS = new Set([
+  "scripts/build-esm.ts",
+  "scripts/lib/stable-relative-import-order.ts",
+  "scripts/lib/oxc-ast.ts",
+]);
 const API_CONTROL_PATHS = new Set([
+  ...ESM_BUILD_INPUTS,
   "scripts/api-surface-budget.json",
   "scripts/api-surface-budget.ts",
   "scripts/api-reports.ts",
@@ -173,6 +179,7 @@ export const packagedConsumerRequiredForPaths = ({
     )
       return true;
     if (
+      ESM_BUILD_INPUTS.has(file) ||
       file === "bun.lock" ||
       file === "bunfig.toml" ||
       file === "package.json" ||

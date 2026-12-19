@@ -196,7 +196,9 @@ function paragraphContentHasMeaningfulContent(
   content: Paragraph["content"][number],
 ): boolean {
   if (content.type === "run") {
-    return content.content.length > 0;
+    return content.content.some(
+      (item) => item.type !== "text" || item.text.length > 0,
+    );
   }
   if (content.type === "hyperlink") {
     return content.children.some(paragraphContentHasMeaningfulContent);

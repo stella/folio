@@ -3,7 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
-import { measureParagraph } from "../layout-engine/measure/measureParagraph";
+import {
+  measureParagraph,
+  NO_FIELD_VALUES,
+} from "../layout-engine/measure/measureParagraph";
 import {
   ommlToMathml,
   projectMathLayout,
@@ -40,6 +43,7 @@ test("fits a stacked radical using its painted math font and visible tokens", ()
         ],
       },
       45,
+      { fieldValues: NO_FIELD_VALUES },
     );
 
   withFakeTextMeasure(

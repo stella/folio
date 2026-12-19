@@ -129,6 +129,7 @@ import {
   inDeletedTablePart,
   insertionAfterPendingBreak,
   joinedFromBefore,
+  joinRunsParagraphsInto,
   joinStopsAtTableAfter,
   markJoinsOnFromBefore,
   PENDING_BREAK_TABLE_REFUSAL,
@@ -848,6 +849,7 @@ type CanonicalBatchOrderOptions<
 > = {
   items: readonly T[];
   doc: PMNode;
+  readsIncomingJoin: (item: T) => boolean;
   mode: FolioDocumentOperationMode;
 };
 
@@ -886,6 +888,7 @@ const orderCanonicalBatch = <
 >({
   items,
   doc,
+  readsIncomingJoin,
   mode,
 }: CanonicalBatchOrderOptions<T>): {
   ordered: T[];
@@ -1142,14 +1145,18 @@ const orderCanonicalBatch = <
   const joinEndAt = (block: number): `join-end:${number}` =>
     `join-end:${block}`;
   /** The last paragraph of the pending join the one at `block` is part of. */
-  const pendingJoinEnd = (block: number): number | undefined => {
+  const pendingJoinEnd = (item: T): number | undefined => {
+    const { block } = item.plan;
     const paragraph = doc.nodeAt(block);
     if (paragraph?.type.name !== "paragraph") return undefined;
     const left = markGoesWhenAccepted(paragraph.attrs["pPrMark"])
       ? paragraphLeftAfter({ doc, paragraphPos: block })
       : null;
     if (left !== null) return left;
-    return joinedFromBefore(doc, block) === null ? undefined : block;
+    if (joinedFromBefore(doc, block) === null) return undefined;
+    // A whole deletion before this block leaves nothing joined to it. Its
+    // own merge must then run before an insertion copies its formatting.
+    return readsIncomingJoin(item) ? block : undefined;
   };
   const access = (
     item: T,
@@ -1180,7 +1187,7 @@ const orderCanonicalBatch = <
     const joinEnd =
       operation.type === "insertBeforeBlock" ||
       operation.type === "insertAfterBlock"
-        ? pendingJoinEnd(plan.block)
+        ? pendingJoinEnd(item)
         : undefined;
     if (
       operation.type === "insertBeforeBlock" &&
@@ -7632,6 +7639,15 @@ export class CanonicalPublicOperations {
     } = orderCanonicalBatch({
       items: resolved,
       doc: projected.value.doc,
+      readsIncomingJoin: ({ plan, operation }) =>
+        joinRunsParagraphsInto({
+          doc: projected.value.doc,
+          paragraphPos: plan.block,
+          noteReferences: (batchNoteReferences ??= collectNoteReferenceLabels(
+            state.doc,
+          )),
+          wordsWritten: besideDeletions.wordsWrittenEarlier(operation.id),
+        }),
       mode: batch.mode ?? "tracked-changes",
     });
     let document = readModel(session.document);
@@ -10266,22 +10282,25 @@ export class CanonicalPublicOperations {
         }
       };
       const follower = followed ? "paragraph" : "block";
+      const beforeId = idOf(before);
+      // A paragraph put into a pending join takes the incoming words. A
+      // later table in that gap now stands right before the deletion, even
+      // when the joining paragraph was never marked for whole deletion.
+      const joinStopped =
+        goneStop >= 0 ||
+        (typeof beforeId === "string" &&
+          besideDeletions.paragraphsAfter.has(beforeId));
+      // An inserted break still belongs to the tracked split: a table in
+      // that join does not make the split paragraph a permanent divider.
+      const readsThroughJoin =
+        after !== null &&
+        (!joinStopped || isInsertedPPrMark(paragraph.node.attrs["pPrMark"])) &&
+        before?.type.name === "paragraph" &&
+        isDeletedPPrMark(before.attrs["pPrMark"]) &&
+        paragraph.source.formatting === undefined;
       return deletedParagraphPlacement({
         beside: besideDeletions.placedBeside(blockId),
-        // A block placed at a pending join stops it and can stand right
-        // before this paragraph. An inserted break still belongs to the
-        // tracked split, so a table in that join does not make the split
-        // paragraph a permanent divider.
-        lastBefore: lastPutBefore(
-          after !== null &&
-            (goneStop < 0 ||
-              isInsertedPPrMark(paragraph.node.attrs["pPrMark"])) &&
-            before?.type.name === "paragraph" &&
-            isDeletedPPrMark(before.attrs["pPrMark"]) &&
-            paragraph.source.formatting === undefined
-            ? undefined
-            : idOf(before),
-        ),
+        lastBefore: lastPutBefore(readsThroughJoin ? undefined : beforeId),
         firstAfter: besideDeletions.firstBetween(blockId, idOf(after)),
         tableBefore: before?.type.name === "table",
         tableAfter: tableOrOneBefore(after),

@@ -19,6 +19,7 @@ import {
   type CanonicalRefusalGround,
 } from "../types/canonicalCapabilities";
 import type { Document, Paragraph, SectionProperties } from "../types/document";
+import { readModel } from "../types/documentModel";
 import {
   createHiddenEditorManager,
   type HiddenEditorManagerDeps,
@@ -158,7 +159,7 @@ test("generated final-section patches preserve earlier endpoints and exact note-
         const original = session.document;
         const originalText = state.doc.textContent;
         for (const [index, kind] of patches.entries()) {
-          const before = session.document;
+          const before = readModel(session.document);
           const op = createCanonicalSectionPropertiesOperation(
             before,
             notePatch(kind, 800 + index),
@@ -176,7 +177,8 @@ test("generated final-section patches preserve earlier endpoints and exact note-
           }).unwrap().state;
           assertNotePatch({
             before: before.package.document.finalSectionProperties,
-            after: session.document.package.document.finalSectionProperties,
+            after: readModel(session.document).package.document
+              .finalSectionProperties,
             kind,
           });
           expect(session.document.package.document.content).toStrictEqual(

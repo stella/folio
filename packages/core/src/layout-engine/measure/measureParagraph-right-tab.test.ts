@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import { calculateTabWidth } from "./tabCalculator";
 import type { TabContext } from "./tabCalculator";
 
@@ -26,6 +26,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         150,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(2);
@@ -50,6 +51,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         150,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -72,6 +74,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         150,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(2);
@@ -98,6 +101,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
             },
           },
           150,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -124,6 +128,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         150,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines.length).toBeGreaterThan(1);
@@ -154,6 +159,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         340,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -180,6 +186,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         350,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -201,7 +208,9 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
         },
       };
 
-      const measure = measureParagraph(block, 400);
+      const measure = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const line = measure.lines.at(0);
       expect(line).toBeDefined();
 
@@ -242,6 +251,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         400,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -266,6 +276,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         400,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -308,6 +319,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
             },
           },
           400,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         // The stop sits at 380 px, past the 350 px right-indent edge but inside
@@ -336,6 +348,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         400,
+        { fieldValues: NO_FIELD_VALUES },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -359,7 +372,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
         },
         400,
-        { allowEndTabOverflow: true },
+        { fieldValues: NO_FIELD_VALUES, allowEndTabOverflow: true },
       );
 
       expect(measure.lines).toHaveLength(1);
@@ -387,6 +400,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
             },
           },
           624,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(1);
@@ -414,6 +428,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
             },
           },
           624,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(1);
@@ -442,6 +457,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
             },
           },
           624,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines.every(({ width }) => width <= 624)).toBe(true);
@@ -470,6 +486,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
           624,
           {
+            fieldValues: NO_FIELD_VALUES,
             floatingZones: [
               { leftMargin: 0, rightMargin: 300, topY: 0, bottomY: 100 },
             ],
@@ -506,6 +523,7 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
           },
           624,
           {
+            fieldValues: NO_FIELD_VALUES,
             floatingZones: [
               { leftMargin: 300, rightMargin: 0, topY: 0, bottomY: 100 },
             ],
@@ -540,7 +558,9 @@ describe("measureParagraph — right/center tab stops (eigenpal #576)", () => {
         },
       };
 
-      const measure = measureParagraph(block, 400);
+      const measure = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const line = measure.lines.at(0);
       expect(line).toBeDefined();
 
@@ -581,6 +601,7 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
             attrs: { defaultTabStopTwips: 720 },
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -603,6 +624,7 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
             attrs: { defaultTabStopTwips: 720 },
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -631,6 +653,7 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
             attrs: { defaultTabStopTwips: 720, indent: { right: 20 } },
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
@@ -666,11 +689,115 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
             },
           },
           200,
+          { fieldValues: NO_FIELD_VALUES },
         );
 
         expect(measure.lines).toHaveLength(2);
         expect(measure.lines[1]?.fromRun).toBe(2);
         expect(measure.lines[1]?.width).toBe(105);
+      },
+      { charWidth: () => 5 },
+    );
+  });
+
+  test("closes the line on an overflowing default tab before preserved leading spaces without extra continuation advance", () => {
+    withFakeTextMeasure(
+      () => {
+        // Left indent 20 px leaves 280 px on the 300 px line. Six 48 px grid
+        // tabs reach 288 px; the seventh default stop (336 px) lies past the
+        // 300 px edge. Starting line 2 at the indent (no extra 28 px tab
+        // advance) fits 40 spaces (200 px) plus "alpha beta gam" (70 px) =
+        // 270 px on one continuation line instead of wrapping to a third line.
+        const measure = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "overflowing-default-tab-before-leading-spaces",
+            runs: [
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "tab" },
+              { kind: "text", text: `${" ".repeat(40)}alpha beta gam` },
+            ],
+            attrs: {
+              defaultTabStopTwips: 720,
+              indent: { left: 20 },
+            },
+          },
+          300,
+          { fieldValues: NO_FIELD_VALUES },
+        );
+
+        expect(measure.lines).toHaveLength(2);
+        expect(measure.lines[0]?.toRun).toBe(6);
+        expect(measure.lines[0]?.width).toBe(268);
+        expect(measure.lines[1]?.fromRun).toBe(7);
+        expect(measure.lines[1]?.fromChar).toBe(0);
+        expect(measure.lines[1]?.width).toBe(270);
+      },
+      { charWidth: () => 5 },
+    );
+  });
+
+  test("only consumes the tab when the padding spans its stop and repeating it would wrap", () => {
+    withFakeTextMeasure(
+      () => {
+        for (const [remainingSpaces, letters, firstRun] of [
+          [9, 2, 1],
+          [0, 35, 1],
+          [9, 26, 2],
+        ] as const) {
+          const measure = measureParagraph(
+            {
+              kind: "paragraph",
+              id: "split-padding",
+              runs: [
+                { kind: "text", text: "a".repeat(39) },
+                { kind: "tab" },
+                { kind: "text", text: " " },
+                {
+                  kind: "text",
+                  text: " ".repeat(remainingSpaces) + "b".repeat(letters),
+                },
+              ],
+              attrs: { defaultTabStopTwips: 720 },
+            },
+            200,
+            { fieldValues: NO_FIELD_VALUES },
+          );
+          expect(measure.lines[1]?.fromRun).toBe(firstRun);
+        }
+      },
+      { charWidth: () => 5 },
+    );
+  });
+
+  test("keeps an authored explicit stop before leading spaces", () => {
+    withFakeTextMeasure(
+      () => {
+        const measure = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "explicit-start-tab-before-leading-spaces",
+            runs: [
+              { kind: "text", text: "Title", fontSize: 11 },
+              { kind: "tab" },
+              { kind: "text", text: "  7", fontSize: 11 },
+            ],
+            attrs: {
+              indent: { right: 50 },
+              tabs: [{ val: "start", pos: 5700 }],
+            },
+          },
+          400,
+          { fieldValues: NO_FIELD_VALUES },
+        );
+
+        expect(measure.lines).toHaveLength(1);
+        expect(measure.lines[0]?.width).toBe(395);
       },
       { charWidth: () => 5 },
     );

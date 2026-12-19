@@ -1,32 +1,15 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 
-const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const RULE_MARKER = "folio-painted-text(no-direct-text-shape)";
 
 setDefaultTimeout(subprocessTestTimeout(2));
 
 const lintFixture = (fixture: string, marker = RULE_MARKER) => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        path.join("test", "__fixtures__", fixture),
-      ],
-      { cwd: REPO_ROOT },
-    ),
-  );
+  const result = runLintFixtures(path.join("test", "__fixtures__", fixture));
   const output = `${result.stdout}${result.stderr}`;
   return {
     status: result.exitCode,

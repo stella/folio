@@ -4,6 +4,6 @@
   "compilerOptions": {
     "types": ["bun-types", "node"]
   },
-  "include": ["src", "test", "typecheck", "tsdown.config.ts"],
+  "include": ["src", "test", "typecheck"],
   "exclude": ["node_modules", "dist"]
 }

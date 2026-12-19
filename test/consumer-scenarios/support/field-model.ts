@@ -5,21 +5,21 @@ import { isDeepStrictEqual } from "node:util";
 export const canonicalFieldModel = (
   field: Record<string, unknown>,
 ): Record<string, unknown> => {
-  if (field.type !== "simpleField" && field.type !== "complexField")
+  if (field["type"] !== "simpleField" && field["type"] !== "complexField")
     return field;
   assert.ok(
-    typeof field.instruction === "string",
+    typeof field["instruction"] === "string",
     "A field requires an instruction",
   );
   const result =
-    field.type === "simpleField" ? field.content : field.fieldResult;
+    field["type"] === "simpleField" ? field["content"] : field["fieldResult"];
   assert.ok(Array.isArray(result), "A field requires result content");
   const first = result.at(0);
   const resultFormatting =
     first && typeof first === "object" && "formatting" in first
       ? first.formatting
       : undefined;
-  const code = field.fieldCode;
+  const code = field["fieldCode"];
   let instruction = "";
   const plainInstruction =
     Array.isArray(code) &&
@@ -66,16 +66,16 @@ export const canonicalFieldModel = (
       ) &&
       !(
         key === "formatting" &&
-        isDeepStrictEqual(field.formatting, resultFormatting)
+        isDeepStrictEqual(field["formatting"], resultFormatting)
       ),
   );
   return Object.fromEntries([
     ...entries,
     ["type", "field"],
-    ["instruction", field.instruction.trim()],
+    ["instruction", field["instruction"].trim()],
     ["result", result],
     ...(code !== undefined &&
-    (!plainInstruction || instruction.trim() !== field.instruction.trim())
+    (!plainInstruction || instruction.trim() !== field["instruction"].trim())
       ? [["instructionParts", code]]
       : []),
   ]);

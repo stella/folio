@@ -5,7 +5,7 @@ import {
   fixedCharWidth,
   withFakeTextMeasure,
 } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const GLUE_CHARACTERS = ["\u00A0", "\u2007", "\u202F", "\u2060", "\uFEFF"];
 
@@ -61,7 +61,9 @@ function lineTexts(
         runs: specs.map(toRun),
         ...(alignment === undefined ? {} : { attrs: { alignment } }),
       };
-      lines = measureParagraph(block, width).lines.map((line) => {
+      lines = measureParagraph(block, width, {
+        fieldValues: NO_FIELD_VALUES,
+      }).lines.map((line) => {
         let text = "";
         for (let runIndex = line.fromRun; runIndex <= line.toRun; runIndex++) {
           const spec = specs[runIndex] ?? "";

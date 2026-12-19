@@ -12,7 +12,7 @@ const parseFormatting = (innerXml: string): TextFormatting => {
   const parsed = parseXml(
     `<w:rPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${innerXml}</w:rPr>`,
   );
-  const runProperties = parsed.elements.at(0);
+  const runProperties = parsed.elements?.at(0);
   if (!runProperties || runProperties.type !== "element") {
     throw new TypeError("Expected run properties element");
   }

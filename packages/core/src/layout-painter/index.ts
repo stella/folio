@@ -8,6 +8,8 @@
 import { panic } from "better-result";
 
 import { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
+import { layoutPageFieldContext } from "../fields/paintedFieldText";
+import { buildSectionPageCounts } from "../fields/sectionPageCounts";
 import type {
   FlowBlock,
   Fragment,
@@ -16,11 +18,12 @@ import type {
   Page,
 } from "../layout-engine/types";
 import { scrollEditorElementIntoView } from "../paged-layout/editorScrollRoot";
+import { IMAGE_CLASS_NAMES } from "../render-dom/imageClassNames";
 import type { NoteStoryKey } from "../types/editor-story";
 import { createDefaultRegistry } from "./registry/modules";
 import type { FeatureRegistry } from "./registry/registry";
 import { FRAGMENT_CLASS_NAMES, renderFragment } from "./renderFragment";
-import { IMAGE_CLASS_NAMES, renderImageFragment } from "./renderImage";
+import { renderImageFragment } from "./renderImage";
 import { renderPage, renderPages } from "./renderPage";
 import {
   renderLine,
@@ -50,6 +53,13 @@ export {
 };
 
 export { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
+// A render context is built from its page fields, which only this constructor
+// makes.
+export {
+  layoutPageFieldContext,
+  type PageFieldContext,
+} from "../fields/paintedFieldText";
+export type { RunningStyleReferences } from "../fields/runningStyleReferences";
 
 // Re-export feature-module registry surface
 export { createFeatureRegistry } from "./registry/registry";
@@ -196,14 +206,16 @@ export class LayoutPainter {
     this.container.innerHTML = "";
     this.pageStates = [];
 
+    const sectionPageCounts = buildSectionPageCounts(pages);
     for (const i_item of pages) {
       const page = i_item;
       const context: RenderContext = {
-        pageNumber: page.logicalNumber,
-        ...(page.logicalNumberFormat === undefined
-          ? {}
-          : { pageNumberFormat: page.logicalNumberFormat }),
-        totalPages: this.totalPages,
+        ...layoutPageFieldContext({
+          page,
+          totalPages: this.totalPages,
+          sectionPageCounts,
+          runningStyleReferences: undefined,
+        }),
         section: "body",
       };
 

@@ -1,3 +1,4 @@
+import { isSupportedVmlNamedColor } from "./vmlNamedColors";
 import {
   findChild,
   findDeep,
@@ -13,25 +14,6 @@ const MAX_VML_PREVIEW_PATH_POINTS = 20_000;
 const MAX_VML_PREVIEW_COORDINATE = 1_000_000;
 const MAX_VML_PREVIEW_DIMENSION_PX = 20_000;
 const MAX_VML_SVG_CHARACTERS = 1_000_000;
-const SAFE_VML_COLORS = new Set([
-  "black",
-  "white",
-  "red",
-  "green",
-  "blue",
-  "yellow",
-  "gray",
-  "grey",
-  "silver",
-  "maroon",
-  "purple",
-  "fuchsia",
-  "lime",
-  "olive",
-  "navy",
-  "teal",
-  "aqua",
-]);
 const PROTOTYPE_POLLUTION_KEYS = new Set([
   "__proto__",
   "constructor",
@@ -273,7 +255,7 @@ const safeColor = (raw: string | null, fallback: string): string => {
   if (normalized === "none") {
     return "none";
   }
-  if (SAFE_VML_COLORS.has(normalized)) {
+  if (isSupportedVmlNamedColor(normalized)) {
     return normalized;
   }
   if (/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/u.test(normalized)) {

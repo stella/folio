@@ -4,15 +4,12 @@
  * start edge. The display list and the DOM painter read the same rule.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { buildRawPackage } from "../../__tests__/documentShapes";
 import { layoutDocxHeadless } from "../../headless-layout";
 import { ptToPx } from "../../layout-engine/measure/measureHelpers";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../../layout-engine/measure/measureProvider";
+import { setMeasureProvider } from "../../layout-engine/measure/measureProvider";
 import type {
   ParagraphBlock,
   ParagraphFragment,
@@ -22,6 +19,7 @@ import {
   fakeDocument,
   type FakeElement,
 } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { renderParagraphFragment } from "../../layout-painter/renderParagraph";
 import type { DisplayGlyphRun, DisplayPrimitive } from "../types";
 import { buildDisplayList } from "./buildDisplayList";
@@ -66,15 +64,8 @@ const installFixedWidthProvider = (): void => {
   });
 };
 
-let installedProvider = getMeasureProvider();
-
 beforeEach(() => {
-  installedProvider = getMeasureProvider();
   installFixedWidthProvider();
-});
-
-afterEach(() => {
-  setMeasureProvider(installedProvider);
 });
 
 const SECTION =
@@ -224,7 +215,7 @@ describe("distributed alignment", () => {
         fragment,
         block,
         measure,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument },
       ) as unknown as FakeElement;
       const line = element.children.at(0);

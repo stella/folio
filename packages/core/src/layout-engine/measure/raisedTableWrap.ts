@@ -2,7 +2,9 @@ import { measuredLineRangeHeight } from "../lineFlow";
 import type { FlowBlock, Layout, Measure, ParagraphMeasure } from "../types";
 import {
   type FacingTableOffsets,
+  hasRaisedTableWrap,
   isFacingTable,
+  resolveFloatingTableWrapMargins,
 } from "./floatingTablePosition";
 import {
   isUndecoratedParagraphMark,
@@ -29,14 +31,6 @@ const settledParagraphs = new WeakSet<ParagraphMeasure>();
 
 export const hasSettledRaisedTableWrap = (measure: ParagraphMeasure): boolean =>
   settledParagraphs.has(measure);
-
-const hasRaisedTableWrap = (block: FlowBlock): boolean => {
-  if (block.kind !== "table" || block.floating?.vertAnchor !== "text") {
-    return false;
-  }
-  const { tblpY, tblpYSpec, topFromText } = block.floating;
-  return (tblpYSpec === undefined ? (tblpY ?? 0) : 0) < (topFromText ?? 0);
-};
 
 const collectInputs = (
   layout: Layout,
@@ -84,9 +78,11 @@ const collectInputs = (
         ) {
           continue;
         }
-        const wrapsOnLeft = left >= paragraph.x + paragraph.width / 2;
-        const leftMargin = wrapsOnLeft ? 0 : right - paragraph.x;
-        const rightMargin = wrapsOnLeft ? paragraphRight - left : 0;
+        const { leftMargin, rightMargin } = resolveFloatingTableWrapMargins({
+          exclusionLeft: left - paragraph.x,
+          exclusionRight: right - paragraph.x,
+          frameWidth: paragraph.width,
+        });
         if (
           paragraph.width - leftMargin - rightMargin <
           MIN_WRAP_SEGMENT_WIDTH

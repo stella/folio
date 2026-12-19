@@ -14,12 +14,16 @@ import {
   resolveFontFamily,
 } from "../../utils/fontResolver";
 import { DOCX_BOLD_FONT_WEIGHT } from "../../utils/fontWeights";
-import { normalizeHorizontalScalePercent } from "../../utils/horizontalScale";
+import {
+  getHorizontalScaleFactor,
+  normalizeHorizontalScalePercent,
+} from "../../utils/horizontalScale";
 import { eastAsiaHintApplies } from "../../utils/scriptSegments";
 import type { RunFormatting } from "../types";
 import type { FontStyle } from "./measureTypes";
 import {
   FONT_KERNING_MODE,
+  getFontKerningMode,
   getRunFontKerningMode,
 } from "./textMeasurementPolicy";
 
@@ -242,15 +246,9 @@ export function isLayoutFontFamily(family: string): boolean {
   return layoutFontFamilies.has(normalizeFontFamilyName(family));
 }
 
-/**
- * Get the CSS fallback string for a font family, with caching.
- */
-function getResolvedFallback(fontFamily: string, style: FontStyle): string {
-  return getResolvedData(fontFamily, style).cssFallback;
-}
-
 /** Clear cached resolution after a browser font-set or font-policy change. */
 export function clearFontResolvedCache(): void {
+  lastMeasurementFont = undefined;
   fontResolvedCache.clear();
   embeddedFontResolvedCaches = new WeakMap();
 }
@@ -270,29 +268,65 @@ export function clearFontResolvedCache(): void {
  * // Returns: "700 16px Arial, Arimo, Helvetica, sans-serif" (12pt = 16px)
  */
 export function buildFontString(style: FontStyle): string {
-  const parts: string[] = [];
+  return getMeasurementFont(style).font;
+}
 
-  if (style.italic) {
-    parts.push("italic");
+type MeasurementFont = Readonly<{
+  stack: string;
+  size: number;
+  bold: boolean;
+  italic: boolean;
+  horizontalScale: number;
+  fontKerning: ReturnType<typeof getFontKerningMode>;
+  font: string;
+  fontCacheKey: string;
+}>;
+
+// Successive line-break probes usually share one font. Keep only the last
+// resolved inputs, never a document's style object, font map or text.
+let lastMeasurementFont: MeasurementFont | undefined;
+
+export function getMeasurementFont(style: FontStyle): MeasurementFont {
+  const stack = getResolvedData(
+    style.fontFamily ?? DEFAULT_FONT_FAMILY,
+    style,
+  ).cssFallback;
+  const size = ptToPx(style.fontSize ?? DEFAULT_FONT_SIZE);
+  const bold = style.bold === true;
+  const italic = style.italic === true;
+  const horizontalScale = getHorizontalScaleFactor(style.horizontalScale);
+  const fontKerning = getFontKerningMode(style);
+  const previous = lastMeasurementFont;
+  if (
+    previous &&
+    previous.stack === stack &&
+    previous.size === size &&
+    previous.bold === bold &&
+    previous.italic === italic &&
+    previous.horizontalScale === horizontalScale &&
+    previous.fontKerning === fontKerning
+  ) {
+    return previous;
   }
-  // `style.fontVariant` never reaches the font string: a canvas or DOM
-  // backend's own `small-caps` synthesis scales at its own, uncontrollable
-  // ratio (see smallCapsCasing.ts), so measurement and painting compute the
-  // shrunken-capital size themselves instead of asking the platform for it.
-  if (style.bold) {
-    parts.push(DOCX_BOLD_FONT_WEIGHT);
-  }
 
-  // Convert points to pixels for canvas measurement
-  const fontSizePt = style.fontSize ?? DEFAULT_FONT_SIZE;
-  const fontSizePx = ptToPx(fontSizePt);
-  parts.push(`${fontSizePx}px`);
-
-  // Use the font resolver for category-appropriate fallback stacks
-  const fontFamily = style.fontFamily ?? DEFAULT_FONT_FAMILY;
-  parts.push(getResolvedFallback(fontFamily, style));
-
-  return parts.join(" ");
+  // Small caps are scaled separately by both measurement and painting.
+  const weight = bold ? `${DOCX_BOLD_FONT_WEIGHT} ` : "";
+  const font = `${italic ? "italic " : ""}${weight}${size}px ${stack}`;
+  const fontCacheKey =
+    fontKerning === FONT_KERNING_MODE.enabled
+      ? `${font}|kerning:normal|scale:${horizontalScale}`
+      : `${font}|scale:${horizontalScale}`;
+  lastMeasurementFont = {
+    stack,
+    size,
+    bold,
+    italic,
+    horizontalScale,
+    fontKerning,
+    font,
+    fontCacheKey,
+  };
+  return lastMeasurementFont;
 }
 
 /**

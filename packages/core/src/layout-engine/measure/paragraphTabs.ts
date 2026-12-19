@@ -4,7 +4,7 @@
  */
 
 import { inlineImageBoundingBox } from "../../utils/rotationBoundingBox";
-import type { Run } from "../types";
+import type { FieldTextValues, Run } from "../types";
 import { isFloatingImageRun } from "../types";
 import { automaticRunGap } from "./automaticTextSpacing";
 import { measureMathRun } from "./mathRunMetrics";
@@ -26,7 +26,7 @@ import {
 export function measureInlineWidthAfterTab(
   runs: Run[],
   tabIndex: number,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues: FieldTextValues,
 ): number {
   let width = 0;
   for (let i = tabIndex + 1; i < runs.length; i++) {
@@ -106,6 +106,22 @@ export function defaultTabStopPastLineEnd(
   );
 }
 
+/** Preserved padding can span multiple differently styled runs. */
+export function leadingSpaceWidthAfterTab(
+  runs: readonly Run[],
+  tabIndex: number,
+): number {
+  let width = 0;
+  for (let i = tabIndex + 1; i < runs.length; i++) {
+    const next = runs[i];
+    if (!next || !isTextRun(next)) break;
+    const spaces = next.text.match(/^ +/u)?.[0] ?? "";
+    if (spaces) width += measureTextWidth(spaces, runToFontStyle(next));
+    if (spaces.length !== next.text.length) break;
+  }
+  return width;
+}
+
 export function canClampTabToRightEdge(
   alignment: string,
   currentLineWidth: number,
@@ -134,7 +150,7 @@ export function canClampTabToRightEdge(
 export function measureDecimalPrefixWidthAfterTab(
   runs: Run[],
   tabIndex: number,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues: FieldTextValues,
 ): number | undefined {
   let width = 0;
   for (let i = tabIndex + 1; i < runs.length; i++) {

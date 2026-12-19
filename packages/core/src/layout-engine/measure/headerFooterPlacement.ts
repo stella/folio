@@ -347,7 +347,7 @@ export function resolveHeaderFooterTextBoxPosition({
   const anchorBlockId = readTextBoxAnchorBlockId(block);
   const paragraphY =
     block.position.vertical?.relativeTo === "paragraph" &&
-    typeof anchorBlockId === "string"
+    anchorBlockId !== undefined
       ? (paragraphTopById.get(anchorBlockId) ?? flowY)
       : flowY;
   return {

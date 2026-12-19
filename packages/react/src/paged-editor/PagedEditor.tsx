@@ -60,6 +60,7 @@ import {
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
 import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
+import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import { createFolioEditor } from "@stll/folio-core/controller/folioEditor";
@@ -73,6 +74,7 @@ import {
   waitForInitialLayoutFonts,
   watchLayoutFontLoads,
 } from "@stll/folio-core/controller/fontReadiness";
+import type { PageField } from "@stll/folio-core/controller/headerFooterEditorManager";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
 import type { HiddenEditorTransactionUpdate } from "@stll/folio-core/controller/hiddenEditorManager";
 import { createHyphenationReadiness } from "@stll/folio-core/controller/hyphenationReadiness";
@@ -91,7 +93,6 @@ import {
   type PageRendererName,
 } from "@stll/folio-core/display-list/editor/pageRenderer";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
-import { allowsDirectDrawingEdit } from "@stll/folio-core/docx/imageRawXml";
 import { getFootnoteText } from "@stll/folio-core/docx/storyPlainText";
 import { FontFaceLifecycle } from "@stll/folio-core/fonts/FontFaceLifecycle";
 import {
@@ -107,6 +108,7 @@ import {
   clickToPositionDom,
   getCaretPositionFromDom,
   getSelectionRectsFromDom,
+  visibleSelectionPages,
 } from "@stll/folio-core/layout-bridge/dom/clickToPositionDom";
 import { findBodyPmAnchor } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
 import {
@@ -155,6 +157,7 @@ import {
   LayoutPainter,
   releaseDisplayPageResources,
 } from "@stll/folio-core/layout-painter";
+import { findImageElement } from "@stll/folio-core/layout-painter/imageLayout";
 import { PAINTER_PAINTED_EVENT } from "@stll/folio-core/layout-painter/renderPage";
 import type {
   FootnoteRenderItem,
@@ -201,7 +204,6 @@ import {
 import { FOLIO_INPUT_HIDDEN_ATTRIBUTE } from "@stll/folio-core/paged-layout/selectionViewportRect";
 import { resizeColumnPair } from "@stll/folio-core/paged-layout/tableColumnResize";
 import { tableInsertButtonOffset } from "@stll/folio-core/paged-layout/tableInsertButtonGeometry";
-import { expectImageAttrs } from "@stll/folio-core/prosemirror/attrs";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "@stll/folio-core/prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/ExtensionManager";
@@ -209,6 +211,7 @@ import {
   commitImageFloatMove,
   commitImageInlineMove,
   commitImageResize,
+  editableImageAt,
   isFloatingImage,
 } from "@stll/folio-core/prosemirror/imageCommit";
 import {
@@ -258,7 +261,6 @@ import {
 } from "@stll/folio-core/utils/domGuards";
 import { resolveEffectiveSectionProperties } from "@stll/folio-core/utils/headerFooter";
 import {
-  hasPaintedStart,
   readPaintedStart,
   readPaintedTableStart,
 } from "@stll/folio-core/utils/paintedPositions";
@@ -557,6 +559,7 @@ export type PagedEditorRef = {
    * hidden host hasn't mounted yet).
    */
   getHfView: (rId: string) => EditorView | null;
+  insertHeaderFooterPageField: HiddenHeaderFooterPMsRef["insertPageField"];
   /**
    * Force-create the hidden editor view if it has been deferred.
    * Use from surfaces that need a live view before any user
@@ -1807,7 +1810,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * The initial font waits in flight, one token each: the pre-view wait and
      * the body view's wait can overlap, and ending one must not end the other.
      */
-    const pendingInitialFontWaitsRef = useRef(new Set<object>());
+    const pendingInitialFontWaitsRef = useRef(
+      new Set<{ doc: EditorState["doc"] }>(),
+    );
+    const viewLayoutIdentityRef = useRef<string | null>(null);
     /** A layout-input change arrived during the initial font wait. */
     const layoutInputDeferredByFontWaitRef = useRef(false);
     const [isFocused, setIsFocused] = useState(false);
@@ -1997,16 +2003,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         // The commit helpers refuse a drawing whose raw XML says more than the
         // model does. Resolve that here too, so the overlay never offers a
         // handle that would do nothing.
-        const node = hiddenPMRef.current?.getView()?.state.doc.nodeAt(pmPos);
+        const view = hiddenPMRef.current?.getView();
         return {
           element,
           pmPos,
           width: Math.round(rect.width / zoom),
           height: Math.round(rect.height / zoom),
-          allowsDirectEdit:
-            node?.type.name === "image"
-              ? allowsDirectDrawingEdit(expectImageAttrs(node)._docxRawXmlMode)
-              : true,
+          allowsDirectEdit: !!view && editableImageAt(view, pmPos) !== null,
         };
       },
       [zoom],
@@ -2755,6 +2758,85 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       });
     }, [getCaretFromDom, zoom, markupView]);
 
+    const paintRange = useCallback(
+      (state: EditorState, isCurrentRequest: () => boolean) => {
+        if (!layout || blocks.length === 0) return;
+        const { from, to } = state.selection;
+        // Range selection - show highlight rectangles using DOM-based approach
+        const overlay = pagesContainerRef.current?.parentElement?.querySelector(
+          '[data-testid="selection-overlay"]',
+        );
+
+        if (overlay && pagesContainerRef.current) {
+          const overlayRect = overlay.getBoundingClientRect();
+          const pages = visibleSelectionPages(pagesContainerRef.current);
+          const domRects = getSelectionRectsFromDom(
+            pagesContainerRef.current,
+            from,
+            to,
+            overlayRect,
+            pages,
+          ).map((rect) => ({
+            pageIndex: rect.pageIndex,
+            x: rect.x / zoom,
+            y: rect.y / zoom,
+            width: rect.width / zoom,
+            height: rect.height / zoom,
+          }));
+
+          if (domRects.length > 0 || pages?.size === 0) {
+            setSelectionRects(domRects);
+          } else {
+            // Fallback to layout-based calculation
+            const firstPage =
+              pagesContainerRef.current.querySelector(".layout-page");
+            if (firstPage) {
+              const pageRect = firstPage.getBoundingClientRect();
+              const pageOffsetX = (pageRect.left - overlayRect.left) / zoom;
+              const pageOffsetY = (pageRect.top - overlayRect.top) / zoom;
+              setSelectionRects([]);
+              void loadSelectionGeometry().then(
+                ({ selectionToRects }) => {
+                  if (!isCurrentRequest()) {
+                    return undefined;
+                  }
+
+                  const rects = selectionToRects(
+                    layout,
+                    blocks,
+                    measures,
+                    from,
+                    to,
+                    pages?.keys(),
+                  );
+                  const adjustedRects = rects.map((rect) => ({
+                    height: rect.height,
+                    pageIndex: rect.pageIndex,
+                    width: rect.width,
+                    x: rect.x + pageOffsetX,
+                    y: rect.y + pageOffsetY,
+                  }));
+                  setSelectionRects(adjustedRects);
+                  return undefined;
+                },
+                () => {
+                  if (isCurrentRequest()) {
+                    setSelectionRects([]);
+                  }
+                  return undefined;
+                },
+              );
+            } else {
+              setSelectionRects([]);
+            }
+          }
+        } else {
+          setSelectionRects([]);
+        }
+      },
+      [layout, blocks, measures, zoom, setSelectionRects],
+    );
+
     /**
      * Update selection overlay from PM selection.
      */
@@ -2950,75 +3032,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             editorView: hiddenPMRef.current?.getView(),
             visibleCaret: null,
           });
-          // Range selection - show highlight rectangles using DOM-based approach
-          const overlay =
-            pagesContainerRef.current?.parentElement?.querySelector(
-              '[data-testid="selection-overlay"]',
-            );
-
-          if (overlay && pagesContainerRef.current) {
-            const overlayRect = overlay.getBoundingClientRect();
-            const domRects = getSelectionRectsFromDom(
-              pagesContainerRef.current,
-              from,
-              to,
-              overlayRect,
-            ).map((rect) => ({
-              pageIndex: rect.pageIndex,
-              x: rect.x / zoom,
-              y: rect.y / zoom,
-              width: rect.width / zoom,
-              height: rect.height / zoom,
-            }));
-
-            if (domRects.length > 0) {
-              setSelectionRects(domRects);
-            } else {
-              // Fallback to layout-based calculation
-              const firstPage =
-                pagesContainerRef.current.querySelector(".layout-page");
-              if (firstPage) {
-                const pageRect = firstPage.getBoundingClientRect();
-                const pageOffsetX = (pageRect.left - overlayRect.left) / zoom;
-                const pageOffsetY = (pageRect.top - overlayRect.top) / zoom;
-                setSelectionRects([]);
-                void loadSelectionGeometry().then(
-                  ({ selectionToRects }) => {
-                    if (!isCurrentRequest()) {
-                      return undefined;
-                    }
-
-                    const rects = selectionToRects(
-                      layout,
-                      blocks,
-                      measures,
-                      from,
-                      to,
-                    );
-                    const adjustedRects = rects.map((rect) => ({
-                      height: rect.height,
-                      pageIndex: rect.pageIndex,
-                      width: rect.width,
-                      x: rect.x + pageOffsetX,
-                      y: rect.y + pageOffsetY,
-                    }));
-                    setSelectionRects(adjustedRects);
-                    return undefined;
-                  },
-                  () => {
-                    if (isCurrentRequest()) {
-                      setSelectionRects([]);
-                    }
-                    return undefined;
-                  },
-                );
-              } else {
-                setSelectionRects([]);
-              }
-            }
-          } else {
-            setSelectionRects([]);
-          }
+          paintRange(state, isCurrentRequest);
           setCaretPosition(null);
         }
       },
@@ -3027,6 +3041,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         blocks,
         measures,
         getCaretFromDom,
+        paintRange,
         selectionOverlayRequestGate,
         zoom,
         markupView,
@@ -3417,11 +3432,43 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // Event Handlers
     // =========================================================================
 
+    const paintCommittedCaret = useCallback(
+      (node: Text, offset: number) => {
+        const overlay = selectionOverlayRef.current;
+        const page = node.parentElement?.closest(".layout-page");
+        if (
+          !overlay ||
+          !page ||
+          !hiddenPMRef.current?.isFocused() ||
+          !(zoom > 0)
+        )
+          return false;
+        // The run still carries the previous layout's position range. Measure
+        // the committed text boundary directly, including insertions at its end.
+        const range = node.ownerDocument.createRange();
+        range.setStart(node, offset);
+        range.collapse(true);
+        const rect = range.getBoundingClientRect();
+        if (!rect.height) return false;
+        const base = overlay.getBoundingClientRect();
+        suppressSelectionOverlayRef.current = false;
+        setCaretPosition({
+          x: (rect.left - base.left) / zoom,
+          y: (rect.top - base.top) / zoom,
+          height: rect.height / zoom,
+          pageIndex: Number(page.getAttribute("data-page-number") || 1) - 1,
+        });
+        return true;
+      },
+      [setCaretPosition, zoom],
+    );
+
     /**
      * Handle PM transaction - re-layout on content/selection change.
      */
     const handleTransaction = useCallback(
-      ({ newState, docChanged }: HiddenEditorTransactionUpdate) => {
+      (update: HiddenEditorTransactionUpdate) => {
+        const { newState, docChanged } = update;
         const nextDirectives =
           templateDirectivesKey.getState(newState)?.ranges ?? [];
         if (nextDirectives !== directivesRef.current) {
@@ -3494,7 +3541,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         if (docChanged) {
-          // Increment state sequence to signal document changed
+          const current = syncCoordinator.isSafeToRender();
           syncCoordinator.incrementStateSeq();
 
           // A passage highlight is a pointer into the pre-edit document; once
@@ -3508,8 +3555,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
           hideSelectionOverlayDuringInput(newState);
 
-          // Content changed - schedule layout (coalesced via rAF)
-          scheduleLayout();
+          layoutScheduler.schedule(
+            current
+              ? () =>
+                  paintCommittedLine(
+                    pagesContainerRef.current,
+                    update,
+                    paintCommittedCaret,
+                  )
+              : undefined,
+          );
 
           // Convert back to the Folio document model off the keypress path.
           scheduleDocumentChangeNotification();
@@ -3527,9 +3582,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
       },
       [
+        layoutScheduler,
         scheduleLayout,
         scheduleDocumentChangeNotification,
         hideSelectionOverlayDuringInput,
+        paintCommittedCaret,
         setPassageHighlightRects,
         updateSelectionOverlay,
         updateDirectivesOverlay,
@@ -3872,44 +3929,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return findCellPosInDoc(view.state.doc, pmPos);
       },
       [findCellPosInDoc],
-    );
-
-    /**
-     * Find the closest image element from a click target.
-     * Returns the element with data-pm-start if it's an image, or null.
-     */
-    const findImageElement = useCallback(
-      (target: HTMLElement): HTMLElement | null => {
-        const IMAGE_CONTAINER_CLASSES = [
-          "layout-block-image",
-          "layout-image",
-          "layout-page-floating-image",
-        ];
-        const isImageContainer = (el: HTMLElement) =>
-          hasPaintedStart(el) &&
-          IMAGE_CONTAINER_CLASSES.some((c) => el.classList.contains(c));
-
-        // Inline images: <img class="layout-run layout-run-image" data-pm-start="X">
-        if (
-          target.tagName === "IMG" &&
-          target.classList.contains("layout-run-image")
-        ) {
-          return target;
-        }
-        // Click on <img> inside a container div, or directly on the container
-        if (
-          target.tagName === "IMG" &&
-          target.parentElement &&
-          isImageContainer(target.parentElement)
-        ) {
-          return target.parentElement;
-        }
-        if (isImageContainer(target)) {
-          return target;
-        }
-        return null;
-      },
-      [],
     );
 
     /** Scroll visible pages to a ProseMirror position. */
@@ -4495,7 +4514,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         startPointerTextSelection,
         queueHiddenEditorSelection,
         buildImageSelectionInfo,
-        findImageElement,
         findCellPosInDoc,
         setSelectionRects,
         setCaretPosition,
@@ -5887,19 +5905,29 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return undefined;
       }
 
-      // A view that already holds the document lays the pages out from its own
-      // state: the hidden editor creates it before this effect runs, as a
-      // seeded canonical session does. Only without one (a view not requested
-      // yet, or a refused seed) is the document converted for the pages here.
-      const initialState =
-        hiddenPMRef.current?.getView()?.state ?? readPrecomputedInitialState();
+      // A seeded view can receive its load identity after its first layout.
+      // During typing the view can also be ahead of the last laid-out state
+      // when the host echoes an edit. Neither transition is a new document.
+      const view = hiddenPMRef.current?.getView();
+      if (
+        view &&
+        (viewLayoutIdentityRef.current === documentIdentity ||
+          layoutSessionRef.current.lastPmDoc === view.state.doc ||
+          [...pendingInitialFontWaitsRef.current].some((wait) =>
+            wait.doc.eq(view.state.doc),
+          ))
+      ) {
+        viewLayoutIdentityRef.current = documentIdentity;
+        return undefined;
+      }
+      const initialState = view?.state ?? readPrecomputedInitialState();
       if (!initialState) return undefined;
       precomputedInitialDocumentRef.current = document;
       directivesRef.current =
         templateDirectivesKey.getState(initialState)?.ranges ?? [];
 
       let cancelled = false;
-      const fontWait = {};
+      const fontWait = { doc: initialState.doc };
       pendingInitialFontWaitsRef.current.add(fontWait);
       const fontWaitStartedAt = performance.now();
       const runAfterFontWait = () => {
@@ -5908,6 +5936,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         pendingInitialFontWaitsRef.current.delete(fontWait);
+        if (view) viewLayoutIdentityRef.current = documentIdentity;
         preHiddenInitialLayoutDoneRef.current = true;
         recordLayoutPhase(
           "initial",
@@ -5937,6 +5966,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       };
     }, [
       document,
+      documentIdentity,
       readPrecomputedInitialState,
       runLayoutPipeline,
       runLayoutInputDeferredByFontWait,
@@ -6024,14 +6054,19 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         const runInitialLayout = (currentView: EditorView) => {
-          runLayoutPipeline(currentView.state, { reason: "initial" });
+          // Read the latest committed inputs after the font wait. This pass
+          // includes any change the layout-input effect deferred meanwhile.
+          layoutInputDeferredByFontWaitRef.current = false;
+          runLayoutPipelineRef.current(currentView.state, {
+            reason: "initial",
+          });
           updateSelectionOverlay(currentView.state);
           updateAnonymizationOverlay();
           updateDirectivesOverlay();
           updateAISuggestionsOverlay();
         };
 
-        const fontWait = {};
+        const fontWait = { doc: view.state.doc };
         pendingInitialFontWaitsRef.current.add(fontWait);
         const fontWaitStartedAt = performance.now();
         const runAfterFontWait = () => {
@@ -6079,6 +6114,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const handleEditorViewDestroy = useCallback(() => {
+      viewLayoutIdentityRef.current = null;
       onEditorViewReadyRef.current?.(null);
     }, []);
 
@@ -6355,8 +6391,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       });
 
       observer.observe(container);
+      const root = getScrollContainer();
+      if (root && root !== container) observer.observe(root);
       return () => observer.disconnect();
-    }, [updateSelectionOverlay]);
+    }, [getScrollContainer, updateSelectionOverlay]);
 
     // Native IME UI follows the focused contenteditable in viewport space.
     // Focus and scrolling can move that anchor without a PM transaction.
@@ -6373,7 +6411,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
         animationFrame = requestAnimationFrame(() => {
           animationFrame = null;
-          refreshBodyImeCaretAnchor();
+          const state = hiddenPMRef.current?.getState();
+          if (
+            state &&
+            !state.selection.empty &&
+            !suppressSelectionOverlayRef.current
+          ) {
+            // Moving the viewport changes paint, not the host selection.
+            paintRange(state, selectionOverlayRequestGate.begin());
+          } else {
+            refreshBodyImeCaretAnchor();
+          }
         });
       };
       const refreshOnFocus = () => refreshBodyImeCaretAnchor();
@@ -6389,7 +6437,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         hiddenHost.removeEventListener("compositionend", scheduleRefresh);
         window.removeEventListener("scroll", scheduleRefresh, true);
       };
-    }, [refreshBodyImeCaretAnchor]);
+    }, [paintRange, refreshBodyImeCaretAnchor, selectionOverlayRequestGate]);
 
     // =========================================================================
     // Imperative Handle
@@ -6424,6 +6472,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         },
         closeNoteStory() {
           noteEditorRef.current?.close();
+        },
+        insertHeaderFooterPageField(rId: string, field: PageField) {
+          return hfPMsRef.current?.insertPageField(rId, field) ?? false;
         },
         getHfView(rId: string) {
           return hfPMsRef.current?.getView(rId) ?? null;

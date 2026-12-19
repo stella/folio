@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertReviewRoundTrip,
   canonicalReviewModel,
@@ -33,9 +34,7 @@ const operationArbitrary = fc.oneof(
   }),
 );
 
-type ColumnOperation = fc.ArbitraryValue<
-  typeof operationArbitrary
->["operation"];
+type ColumnOperation = ArbitraryValue<typeof operationArbitrary>["operation"];
 
 const partialReviewArbitrary = operationArbitrary.chain(
   ({ rows, columns, operation }) =>

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import type { Paragraph } from "@stll/docx-core/model";
@@ -7,20 +7,21 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
+import { footnoteBreakOffsets } from "../../layout-engine/footnoteContinuation";
 import { installFixedWidthProvider } from "../../layout-engine/measure/__tests__/fixedWidthProvider";
 import { headerFooterSpaceBefore } from "../../layout-engine/measure/headerFooterPlacement";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
-import {
-  getMeasureProvider,
-  type MeasureProvider,
-  setMeasureProvider,
-} from "../../layout-engine/measure/measureProvider";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { noteSpaceBefore } from "../../layout-engine/measure/storyParagraphSpacing";
 import {
   type Measure,
   NOTE_SEPARATOR_RULE_THICKNESS,
 } from "../../layout-engine/types";
 import { twipsToPixels } from "../../utils/units";
-import { measureFootnoteSeparatorBand } from "./footnoteLayout";
+import {
+  buildFootnoteContentMap,
+  measureFootnoteSeparatorBand,
+} from "./footnoteLayout";
 import { convertHeaderFooterToContent } from "./headerFooterLayout";
 
 const CONTENT_WIDTH = 600;
@@ -100,14 +101,7 @@ const spaceAboveLines = (
   return twipsToPixels(total);
 };
 
-let previousProvider: MeasureProvider | null = null;
-beforeAll(() => {
-  previousProvider = getMeasureProvider();
-  installFixedWidthProvider();
-});
-afterAll(() => {
-  if (previousProvider) setMeasureProvider(previousProvider);
-});
+beforeEach(installFixedWidthProvider);
 
 const metrics = {
   pageSize: { w: 800, h: 4000 },
@@ -120,14 +114,22 @@ const storyMeasures = {
       { type: "header", hdrFtrType: "default", content },
       CONTENT_WIDTH,
       { ...metrics, section: "header" },
-      { measureBlocks, styles },
+      {
+        measureBlocks: (blocks, width) =>
+          measureBlocks(blocks, width, NO_FIELD_VALUES),
+        styles,
+      },
     ),
   footer: (content: Paragraph[]) =>
     convertHeaderFooterToContent(
       { type: "footer", hdrFtrType: "default", content },
       CONTENT_WIDTH,
       { ...metrics, section: "footer" },
-      { measureBlocks, styles },
+      {
+        measureBlocks: (blocks, width) =>
+          measureBlocks(blocks, width, NO_FIELD_VALUES),
+        styles,
+      },
     ),
 };
 
@@ -152,7 +154,7 @@ const spacedParagraphs = fc
     ),
   );
 
-describe("paragraphs stacked in a header, a footer or a note separator", () => {
+describe("paragraphs stacked in a header, a footer, a footnote or a note separator", () => {
   test(
     "share the larger space between them in a header or footer",
     () => {
@@ -207,7 +209,7 @@ describe("paragraphs stacked in a header, a footer or a note separator", () => {
             {
               styles,
               measureBlocks: (blocks, width) => {
-                const measures = measureBlocks(blocks, width);
+                const measures = measureBlocks(blocks, width, NO_FIELD_VALUES);
                 lines = lineHeights(measures);
                 firstLine = lineHeights(measures.slice(0, 1));
                 return measures;
@@ -232,6 +234,82 @@ describe("paragraphs stacked in a header, a footer or a note separator", () => {
     },
     propertyTestTimeout(60_000),
   );
+
+  test(
+    "share the larger space between them in a footnote",
+    () => {
+      assertProperty(
+        fc.property(spacedParagraphs, (paragraphs) => {
+          const note = buildFootnoteContentMap(
+            [
+              {
+                type: "footnote",
+                id: 1,
+                noteType: "normal",
+                content: paragraphs.map(paragraphOf),
+              },
+            ],
+            [{ footnoteId: 1 }],
+            CONTENT_WIDTH,
+            {
+              styles,
+              measureBlocks: (blocks, width) =>
+                measureBlocks(blocks, width, NO_FIELD_VALUES),
+            },
+          ).get(1);
+          const measures = note?.measures ?? [];
+          expect(measures).toHaveLength(paragraphs.length);
+          expect(note?.height).toBeCloseTo(stackedHeight(measures), 3);
+          for (const [index, measure] of measures.entries()) {
+            const above = measures.slice(0, index);
+            expect(
+              stackedHeight(above) +
+                noteSpaceBefore(note?.blocks[index], measure) -
+                lineHeights(above),
+            ).toBeCloseTo(spaceAboveLines(paragraphs, index), 3);
+          }
+          expect(stackedHeight(measures) - lineHeights(measures)).toBeCloseTo(
+            spaceAboveLines(paragraphs, paragraphs.length),
+            3,
+          );
+        }),
+        { id: "paragraphs in a footnote share the larger space between them" },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
+
+  test("a footnote is cut below a line, not inside the space above it", () => {
+    const LINE_HEIGHT = 10;
+    const SPACE = 30;
+    const line = {
+      fromRun: 0,
+      fromChar: 0,
+      toRun: 0,
+      toChar: 0,
+      width: 0,
+      ascent: 8,
+      descent: 2,
+      lineHeight: LINE_HEIGHT,
+    };
+    const height = SPACE + 2 * LINE_HEIGHT;
+    expect(
+      footnoteBreakOffsets({
+        blocks: [
+          {
+            kind: "paragraph",
+            id: "note",
+            runs: [],
+            attrs: { spacing: { before: SPACE }, widowControl: false },
+          },
+        ],
+        measures: [
+          { kind: "paragraph", lines: [line, line], totalHeight: height },
+        ],
+        height,
+      }),
+    ).toEqual([SPACE + LINE_HEIGHT, height]);
+  });
 
   test("a blank paragraph measured to no height starts where it stands", () => {
     const spacer = {
@@ -279,7 +357,7 @@ describe("paragraphs stacked in a header, a footer or a note separator", () => {
       {
         styles,
         measureBlocks: (blocks, width) =>
-          measureBlocks(blocks, width).map((measure) =>
+          measureBlocks(blocks, width, NO_FIELD_VALUES).map((measure) =>
             measure.kind === "paragraph"
               ? {
                   kind: "paragraph",

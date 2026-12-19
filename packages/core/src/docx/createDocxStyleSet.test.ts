@@ -17,7 +17,7 @@ describe("createDocx definition parts", () => {
 
     expect(
       [...stylesXml.matchAll(/w:styleId="(?<id>[^"]+)"/gu)].map(
-        (match) => match.groups!.id,
+        (match) => match.groups!["id"],
       ),
     ).toEqual([
       "Normal",

@@ -27,7 +27,10 @@ import {
 } from "../layout-engine/measure/automaticTextSpacing";
 import { measureTableBlock } from "../layout-engine/measure/measureBlocks";
 import { buildRunFontStyle } from "../layout-engine/measure/measureHelpers";
-import { measureParagraph } from "../layout-engine/measure/measureParagraph";
+import {
+  measureParagraph,
+  NO_FIELD_VALUES,
+} from "../layout-engine/measure/measureParagraph";
 import {
   getMeasureProvider,
   measurePositionedRun,
@@ -99,7 +102,9 @@ test("unstyled geometry uses the same default em as paragraph measurement", () =
           },
         ],
       } satisfies ParagraphBlock;
-      const measured = measureParagraph(block, 1000);
+      const measured = measureParagraph(block, 1000, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const position = positionToX(block, measured, 3, 1000);
       expect(position).not.toBeNull();
       expect(canonicalLineWidth(position?.x ?? 0)).toBe(
@@ -229,7 +234,9 @@ test("glyph advances, engine caret, selection and hit testing own identical sour
         const block = toFlowBlocks(toProseDoc(document)).at(0);
         if (block?.kind !== "paragraph")
           throw new TypeError("Expected paragraph flow.");
-        const measured = measureParagraph(block, 1000);
+        const measured = measureParagraph(block, 1000, {
+          fieldValues: NO_FIELD_VALUES,
+        });
         const fragment = {
           kind: "paragraph",
           blockId: block.id,
@@ -308,10 +315,9 @@ test("formatting-only splits preserve unwrapped width and display advances", () 
             );
             expect(actual).toBeCloseTo(expected, 8);
             expect(
-              measureParagraph(paragraph(runs), 100000).lines.reduce(
-                (width, line) => width + line.width,
-                0,
-              ),
+              measureParagraph(paragraph(runs), 100000, {
+                fieldValues: NO_FIELD_VALUES,
+              }).lines.reduce((width, line) => width + line.width, 0),
             ).toBeCloseTo(visibleWidth, 8);
             const glyphWidth = runs.reduce(
               (width, run, index) =>
@@ -344,10 +350,14 @@ test("a boundary advance is kept on one line and discarded after wrapping", () =
     () => {
       for (const runs of [[literal("漢A")], [literal("漢"), literal("A")]]) {
         expect(
-          measureParagraph(paragraph(runs), 30).lines.map((line) => line.width),
+          measureParagraph(paragraph(runs), 30, {
+            fieldValues: NO_FIELD_VALUES,
+          }).lines.map((line) => line.width),
         ).toEqual([24]);
         expect(
-          measureParagraph(paragraph(runs), 20).lines.map((line) => line.width),
+          measureParagraph(paragraph(runs), 20, {
+            fieldValues: NO_FIELD_VALUES,
+          }).lines.map((line) => line.width),
         ).toEqual([10, 10]);
       }
     },
@@ -383,7 +393,7 @@ test("flow derives default and authored switches without changing the source mod
             numbers: enabled !== false,
           },
         });
-        measureParagraph(block, 100);
+        measureParagraph(block, 100, { fieldValues: NO_FIELD_VALUES });
         expect(JSON.stringify(document)).toBe(before);
         expect(serializeParagraph(first)).toBe(xmlBefore);
         expect(pmDoc.toJSON()).toEqual(pmBefore);
@@ -446,7 +456,7 @@ test("auto-width noWrap cells price unwrapped advances without changing the auth
               ],
             } satisfies TableBlock;
             const before = JSON.stringify(table);
-            const measured = measureTableBlock(table, 1);
+            const measured = measureTableBlock(table, 1, NO_FIELD_VALUES);
             const content = measured.rows.at(0)?.cells.at(0)?.blocks.at(0);
             expect(content?.kind).toBe("paragraph");
             if (content?.kind !== "paragraph")
@@ -458,7 +468,11 @@ test("auto-width noWrap cells price unwrapped advances without changing the auth
             expect(measured.columnWidths).toEqual(table.columnWidths);
             expect(JSON.stringify(table)).toBe(before);
             expect(
-              measureTableBlock({ ...table, layout: "fixed" }, 1).columnWidths,
+              measureTableBlock(
+                { ...table, layout: "fixed" },
+                1,
+                NO_FIELD_VALUES,
+              ).columnWidths,
             ).toEqual(table.columnWidths);
           },
         ),

@@ -1148,6 +1148,12 @@ const readTableRowAttrsUncached = (
     TABLE_ROW_HEIGHT_RULE_VALUES,
   );
   optionalBoolean(attrs, "isHeader", "tableRow.attrs.isHeader", issues);
+  optionalBoolean(
+    attrs,
+    "_resolvedHeader",
+    "tableRow.attrs._resolvedHeader",
+    issues,
+  );
   optionalBoolean(attrs, "hidden", "tableRow.attrs.hidden", issues);
   optionalOneOf(
     attrs,
@@ -1457,6 +1463,23 @@ export const readImageAttrs = (
     "image.attrs._docxRawImageFingerprint",
     issues,
   );
+  optionalLiftedGroupTextBoxes(
+    attrs,
+    "_docxLiftedTextBoxes",
+    "image.attrs._docxLiftedTextBoxes",
+    issues,
+  );
+  // Only a group the preview draws lifts text boxes out of its XML.
+  if (
+    attrs["_docxLiftedTextBoxes"] !== undefined &&
+    attrs["_docxLiftedTextBoxes"] !== null &&
+    attrs["_docxRawXmlMode"] !== DRAWING_RAW_XML_MODES.PREVIEW_ONLY
+  ) {
+    issues.push({
+      path: "image.attrs._docxLiftedTextBoxes",
+      message: "Only a preview-only drawing lifts text boxes.",
+    });
+  }
   const rawXml = attrs["_docxRawXml"];
   // Every mode classifies captured raw XML, so a classified drawing without it
   // is incoherent: the model union makes `rawXml` required on both branches.
@@ -3359,6 +3382,7 @@ const IMAGE_RESOURCE_ATTRS: ReadonlySet<string> = new Set([
   "_docxRawXml",
   "_docxRawXmlMode",
   "_docxRawImageFingerprint",
+  "_docxLiftedTextBoxes",
   "_docxObjectPreview",
 ]);
 
@@ -5720,6 +5744,26 @@ const optionalGradientFill = (
 };
 
 /** Where a text box sits inside a DrawingML group: its element path and two fingerprints. */
+/** The `path` and `text` of a text box read out of a group drawing. */
+const liftedGroupTextBoxIssues = (
+  value: Record<string, unknown>,
+  path: string,
+  issues: ProseMirrorAttrIssue[],
+): void => {
+  const childPath = value["path"];
+  if (
+    !Array.isArray(childPath) ||
+    childPath.length === 0 ||
+    !childPath.every((index) => Number.isInteger(index) && index >= 0)
+  ) {
+    issues.push({
+      path: `${path}.path`,
+      message: "Expected a non-empty array of indices.",
+    });
+  }
+  requiredString(value, "text", `${path}.text`, issues);
+};
+
 const optionalDrawingGroupChild = (
   attrs: Record<string, unknown>,
   key: string,
@@ -5734,19 +5778,30 @@ const optionalDrawingGroupChild = (
     issues.push({ path, message: "Expected an object." });
     return;
   }
-  const childPath = value["path"];
-  if (
-    !Array.isArray(childPath) ||
-    childPath.length === 0 ||
-    !childPath.every((index) => Number.isInteger(index) && index >= 0)
-  ) {
-    issues.push({
-      path: `${path}.path`,
-      message: "Expected a non-empty array of indices.",
-    });
-  }
-  requiredString(value, "group", `${path}.group`, issues);
+  liftedGroupTextBoxIssues(value, path, issues);
   requiredString(value, "content", `${path}.content`, issues);
+};
+
+const optionalLiftedGroupTextBoxes = (
+  attrs: Record<string, unknown>,
+  key: string,
+  path: string,
+  issues: ProseMirrorAttrIssue[],
+): void => {
+  const value = attrs[key];
+  if (value === undefined || value === null) {
+    return;
+  }
+  if (!Array.isArray(value) || value.length === 0) {
+    issues.push({ path, message: "Expected a non-empty array." });
+    return;
+  }
+  for (const [index, box] of value.entries()) {
+    if (isRecord(box))
+      liftedGroupTextBoxIssues(box, `${path}.${index}`, issues);
+    else
+      issues.push({ path: `${path}.${index}`, message: "Expected an object." });
+  }
 };
 
 /** `a:hlinkClick` as captured: its own bytes, plus the target it named. */

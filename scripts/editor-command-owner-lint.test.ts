@@ -1,29 +1,14 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 
 setDefaultTimeout(subprocessTestTimeout(5));
-const ROOT = path.resolve(import.meta.dir, "..");
 const MARKER = "folio-editor-commands(command-owner-boundary)";
 const lintFixture = (fixture: string, marker = MARKER) => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        path.join("test/__fixtures__/editor-commands", fixture),
-      ],
-      { cwd: ROOT },
-    ),
+  const result = runLintFixtures(
+    path.join("test/__fixtures__/editor-commands", fixture),
   );
   const output = `${result.stdout}${result.stderr}`;
   expect(output).not.toContain("Failed to load");
@@ -49,8 +34,8 @@ test("editor command owner lint covers adapter dispatch and owner registration",
   ).toBe(0);
 });
 
-test("table resize commits remain owned by core across adapters", () => {
-  const marker = "folio-editor-commands(table-resize-owner)";
+test("adapters change node attrs only through core owners", () => {
+  const marker = "folio-editor-commands(node-markup-owner)";
   expect(
     lintFixture(
       "invalid/packages/react/src/paged-editor/PagedEditor.tsx",
@@ -63,6 +48,12 @@ test("table resize commits remain owned by core across adapters", () => {
       marker,
     ),
   ).toBe(1);
+  expect(
+    lintFixture(
+      "invalid/packages/vue/src/composables/useImageActions.ts",
+      marker,
+    ),
+  ).toBe(2);
   expect(
     lintFixture(
       "valid/packages/react/src/paged-editor/PagedEditor.tsx",

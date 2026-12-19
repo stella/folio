@@ -22,8 +22,10 @@ import { ParagraphNumberingOverride } from '@stll/docx-core/model';
 import { ParseWarningCode } from '@stll/docx-core/model';
 import { Plugin as Plugin_2 } from 'prosemirror-state';
 import { PluginKey } from 'prosemirror-state';
+import { Result } from 'better-result';
 import { Schema } from 'prosemirror-model';
 import { SpacingExplicit } from '@stll/docx-core/model';
+import { TaggedErrorClass } from 'better-result';
 import { TextSelection } from 'prosemirror-state';
 import { Transaction } from 'prosemirror-state';
 
@@ -294,9 +296,19 @@ export type ImageAttrs = {
     _docxRawXml?: string;
     _docxRawXmlMode?: import__stll_docx_core_model.DrawingRawXmlMode;
     _docxRawImageFingerprint?: string;
+    _docxLiftedTextBoxes?: import__stll_docx_core_model.LiftedGroupTextBoxes;
     _docxObjectPreview?: boolean;
     _docxRunFormatting?: import__stll_docx_core_model.TextFormatting;
 };
+
+// @public
+export class ImageFileError extends ImageFileErrorBase<{
+    message: string;
+    cause?: unknown;
+}> {}
+
+// @public
+export type ImageFileOutcome = Result<boolean, ImageFileError>;
 
 // @public (undocumented)
 export function increaseIndent(amount?: number): Command;
@@ -308,7 +320,7 @@ export const increaseListLevel: Command;
 export function insertHyperlink(text: string, href: string, tooltip?: string): Command;
 
 // @public
-export const insertImageFromFile: (view: EditorView, file: File, onInserted: () => void) => Promise<void>;
+export const insertImageFromFile: (view: EditorView, file: File, onInserted: () => void) => Promise<ImageFileOutcome>;
 
 // @public
 export const insertPageBreak: Command;

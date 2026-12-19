@@ -5,6 +5,7 @@ import type {
   TableFragment,
   TableMeasure,
 } from "../layout-engine/types";
+import { testPageFields } from "./__tests__/testPageFields";
 import {
   renderNestedTable,
   renderTableFragment,
@@ -55,8 +56,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const renderContext: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 

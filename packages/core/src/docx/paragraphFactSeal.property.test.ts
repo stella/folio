@@ -16,11 +16,13 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { requireNodeType } from "../../../../test/schemaTypes";
 import { schema } from "../prosemirror/schema";
 import type { Document, Paragraph } from "../types/document";
 import {
@@ -68,7 +70,7 @@ const stepArbitrary = fc.record({
   indent: fc.option(fc.integer({ min: 0, max: 3 }), { nil: undefined }),
   inherited: fc.option(fc.integer({ min: 0, max: 3 }), { nil: undefined }),
 });
-type Step = fc.RecordValue<typeof stepArbitrary>;
+type Step = ArbitraryValue<typeof stepArbitrary>;
 
 const paragraphAt = (index: number, indent: number | undefined): Paragraph => ({
   type: "paragraph",
@@ -211,7 +213,7 @@ const run = (
       const from = nodes[step.source % Math.max(1, nodes.length)];
       if (from === undefined) return;
       transferProseParagraphPropertySource(
-        schema.nodes["paragraph"].create(),
+        requireNodeType(schema, "paragraph").create(),
         from,
         `T${String(step.indent ?? 0)}`,
       );

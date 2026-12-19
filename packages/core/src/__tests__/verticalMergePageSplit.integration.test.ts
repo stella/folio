@@ -5,7 +5,7 @@
  * past the page bottom, and none is lost or painted twice.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 
 import { buildDisplayList } from "../display-list/build/buildDisplayList";
 import type { DisplayPrimitive, DisplayRect } from "../display-list/types";
@@ -13,10 +13,7 @@ import { layoutDocxHeadless } from "../headless-layout";
 import { getPageTop, hitTestTableCell } from "../layout-bridge/engine/hitTest";
 import { selectionToRects } from "../layout-bridge/engine/selectionRects";
 import { ptToPx } from "../layout-engine/measure/measureHelpers";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "../layout-engine/measure/measureProvider";
+import { setMeasureProvider } from "../layout-engine/measure/measureProvider";
 import type { ParagraphBlock, TableFragment } from "../layout-engine/types";
 import { buildRawPackage } from "./documentShapes";
 
@@ -60,15 +57,8 @@ const installFixedWidthProvider = (): void => {
   });
 };
 
-let installedProvider = getMeasureProvider();
-
 beforeEach(() => {
-  installedProvider = getMeasureProvider();
   installFixedWidthProvider();
-});
-
-afterEach(() => {
-  setMeasureProvider(installedProvider);
 });
 
 const FILLER_PARAGRAPHS = 30;

@@ -13,6 +13,7 @@ import fc from "fast-check";
 import { Fragment, type Mark, type Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import { checkCoverageSample } from "../../../../test/property-coverage";
 import {
   assertProperty,
@@ -142,7 +143,7 @@ const editArbitrary = fc.record({
 const edited = (
   blocks: readonly PMNode[],
   pool: readonly PMNode[],
-  edit: fc.RecordValue<typeof editArbitrary>,
+  edit: ArbitraryValue<typeof editArbitrary>,
 ): PMNode[] => {
   const next = [...blocks];
   const at = edit.at % Math.max(1, next.length);

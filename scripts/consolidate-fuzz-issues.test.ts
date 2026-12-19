@@ -76,6 +76,7 @@ const open = (number: number, title: string, body: string): Issue => ({
   number,
   title,
   body,
+  createdAt: "2026-10-01T00:00:00Z",
   state: "open",
   closedAt: null,
 });
@@ -194,6 +195,7 @@ const fakeStore = (
         number,
         title: issue.title,
         body: issue.body,
+        createdAt: "2026-10-01T00:00:00Z",
         state: "closed",
         closedAt: "2026-10-17",
         disposition: { type: "duplicate" },

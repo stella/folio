@@ -17,7 +17,6 @@
 import type React from "react";
 import { type RefObject, useCallback, useMemo, useRef } from "react";
 
-import { PanelLeftOpenIcon, XIcon } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
@@ -26,6 +25,7 @@ import type { OutlineDepth } from "@stll/folio-core/utils/outlineDepth";
 
 import type { OutlineItem } from "../ui/folio-ui";
 import { FolioOutlineRail } from "../ui/folio-ui-context";
+import { PanelLeftOpenIcon, XIcon } from "./editorIcons";
 import { useDrawerFocus } from "./panelDrawer";
 
 /** Where the outline sits: a column, a tick rail, or an opened in-flow panel. */

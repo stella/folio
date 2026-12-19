@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { StringLiteral } from "oxc-parser";
 
+import { CATALOGS } from "../packages/core/src/i18n/messages/catalogs.gen";
 import { FOLIO_LOCALES } from "../packages/core/src/i18n/messages/locales";
 import { scanTestTimeout } from "../test/scan-timeout";
 import {
@@ -127,6 +128,23 @@ test("generated entry sets exactly cover the shipped catalogs and lightweight lo
       .map((file) => file.replace(/(?:\.gen)?\.ts$/u, ""))
       .sort();
     expect(entries).toEqual(expected);
+  }
+});
+
+test("the aggregate reuses every locale module without sharing mutable messages", async () => {
+  expect(Object.keys(CATALOGS)).toEqual([...FOLIO_LOCALES]);
+  const graph = runtimeGraph(
+    path.join(messagesDirectory("core"), "catalogs.gen.ts"),
+  );
+  for (const locale of FOLIO_LOCALES) {
+    const entry = path.join(
+      messagesDirectory("core"),
+      localeFilename("core", locale),
+    );
+    expect(graph.has(entry)).toBe(true);
+    const { messages } = await import(entry);
+    expect(CATALOGS[locale]).toEqual(messages);
+    expect(CATALOGS[locale].folio).not.toBe(messages.folio);
   }
 });
 

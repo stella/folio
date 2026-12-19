@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
+
 import { layoutDocument } from "./index";
 import type { LayoutOptions, ParagraphBlock, ParagraphMeasure } from "./types";
 
@@ -29,12 +31,14 @@ const paragraphMeasure: ParagraphMeasure = {
 type NumberedParagraphOptions = {
   id: string;
   numId: number;
+  ilvl?: number;
   automaticSpacing?: { before?: boolean; after?: boolean };
 };
 
 const numberedParagraph = ({
   id,
   numId,
+  ilvl = 0,
   automaticSpacing,
 }: NumberedParagraphOptions): ParagraphBlock => ({
   kind: "paragraph",
@@ -43,8 +47,8 @@ const numberedParagraph = ({
   attrs: {
     spacing: { before: 18, after: 18 },
     ...(automaticSpacing ? { automaticSpacing } : {}),
-    numPr: { kind: "reference", numId, ilvl: 0 },
-    listNumbering: { numId, ilvl: 0 },
+    numPr: paragraphNumberingReference({ numId, ilvl }),
+    listNumbering: { numId, ilvl },
   },
 });
 
@@ -128,6 +132,26 @@ describe("automatic numbered-list spacing", () => {
     expect(layout.pages.at(0)?.fragments.map(({ y }) => y)).toEqual([18, 36]);
     expect(first.attrs?.spacing).toEqual({ before: 18, after: 18 });
     expect(second.attrs?.spacing).toEqual({ before: 18, after: 18 });
+  });
+
+  test("automatic gaps stay outside a list through nesting and outdenting", () => {
+    const blocks = [0, 1, 2, 1, 0].map((ilvl, index) =>
+      numberedParagraph({
+        id: String(index),
+        numId: 4,
+        ilvl,
+        automaticSpacing: { before: index > 0, after: true },
+      }),
+    );
+    const layout = layoutDocument(
+      blocks,
+      blocks.map(() => paragraphMeasure),
+      layoutOptions,
+    );
+
+    expect(layout.pages.at(0)?.fragments.map(({ y }) => y)).toEqual([
+      18, 36, 54, 72, 90,
+    ]);
   });
 
   test("keeps automatic spacing at a sequence boundary", () => {

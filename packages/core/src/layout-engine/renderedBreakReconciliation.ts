@@ -100,7 +100,7 @@ export const reconcileBreakBeforeBlock = ({
     (state.type === "pageAdvance" && state.reason === "reflowBoundary") ||
     (state.type === "pageAdvance" && isPaginationEmptyParagraph(block)) ||
     (state.type === "pageAdvance" &&
-      (continuesNumberedSequence(previousBlock, block) ||
+      (continuesNumberedSequence(previousBlock, block, "level") ||
         continuesTabbedParagraphSequence(previousBlock, block)));
   // A keep-with-next paragraph carries the marker boundary into its linked
   // content. The keep-next pass measures and moves that whole chain after

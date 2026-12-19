@@ -11,8 +11,10 @@
 import fc from "fast-check";
 import { EditorState, TextSelection } from "prosemirror-state";
 
+import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { DOCUMENT_SHAPES } from "../../__tests__/documentShapes";
 import { type CanonicalSession } from "../../canonical/canonicalSession";
 import { prepareCanonicalDocxInput } from "../../docx/canonicalSessionInput";
@@ -22,6 +24,7 @@ import { carryParagraphPropertySource } from "../../docx/paragraphPropertySource
 import { parseDocx } from "../../docx/parser";
 import { createDocx } from "../../docx/rezip";
 import type { BlockContent, Document, Paragraph } from "../../types/document";
+import { readModel } from "../../types/documentModel";
 import { createEmptyDocument } from "../../utils/createDocument";
 import { prepareCanonicalCommands } from "../canonicalStructure";
 
@@ -139,7 +142,10 @@ const listLevelsPackage = async (): Promise<Uint8Array> => {
             };
             if (ilvl !== undefined)
               item.formatting = {
-                numPr: { kind: "reference", numId: minted.numId, ilvl },
+                numPr: paragraphNumberingReference({
+                  numId: minted.numId,
+                  ilvl,
+                }),
               };
             return item;
           }),
@@ -166,27 +172,40 @@ export const SOURCES = [
   { id: "text-boxes", bytes: textBoxPackage },
 ];
 
-export const editArbitrary = fc.record({
-  kind: fc.constantFrom(
-    "type",
-    "replace",
-    "delete",
-    "split",
-    "join",
-    "bullet",
-    "numbered",
-    "accept",
-    "reject",
-    "undo",
-    "redo",
-  ),
+const EDIT_KINDS = [
+  "type",
+  "replace",
+  "delete",
+  "split",
+  "join",
+  "bullet",
+  "numbered",
+  "accept",
+  "reject",
+  "undo",
+  "redo",
+] as const;
+
+/**
+ * One edit a run applies. The arbitrary draws `text` from a few strings;
+ * fixed runs also type the empty string, which `applyEdit` takes as any text.
+ */
+export type Edit = {
+  kind: (typeof EDIT_KINDS)[number];
+  from: number;
+  span: number;
+  text: string;
+  suggesting: boolean;
+};
+
+export const editArbitrary: fc.Arbitrary<Edit> = fc.record({
+  kind: fc.constantFrom(...EDIT_KINDS),
   from: fc.double({ min: 0, max: 1, noNaN: true }),
   // Wide enough to take markers, links and paragraph breaks with it.
   span: fc.double({ min: 0, max: 0.6, noNaN: true }),
   text: fc.constantFrom("x", "new words", " "),
   suggesting: fc.boolean(),
 });
-export type Edit = fc.RecordValue<typeof editArbitrary>;
 
 /** Every revision id the document's records carry. */
 const revisionIdsOf = (document: Document): number[] => [
@@ -242,7 +261,7 @@ export const applyEdit = (
       case "accept":
       case "reject":
         return session.prepareResolve(selected, {
-          revisionIds: revisionIdsOf(session.document),
+          revisionIds: revisionIdsOf(readModel(session.document)),
           resolution: edit.kind,
         });
       case "undo":
@@ -356,7 +375,7 @@ export const modelEditArbitrary = fc.record({
   to: fc.nat(),
   markers: fc.array(fc.nat({ max: MARKERS.length - 1 }), { maxLength: 3 }),
 });
-export type ModelEdit = fc.RecordValue<typeof modelEditArbitrary>;
+export type ModelEdit = ArbitraryValue<typeof modelEditArbitrary>;
 
 /**
  * A new version of the story sharing every block the edit leaves, as the

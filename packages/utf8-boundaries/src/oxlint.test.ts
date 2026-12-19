@@ -12,11 +12,6 @@ import {
 setDefaultTimeout(subprocessTestTimeout(2));
 
 const pluginPath = path.resolve(import.meta.dir, "oxlint.ts");
-const oxlintPath = path.resolve(
-  import.meta.dir,
-  "../../../node_modules/.bin/oxlint",
-);
-
 const lint = async (
   rule: string,
   source: string,
@@ -45,8 +40,8 @@ const lint = async (
       runChild(
         [
           process.execPath,
-          "--bun",
-          oxlintPath,
+          "lint",
+          "--no-script",
           "-c",
           configPath,
           "-f",
@@ -65,7 +60,7 @@ const lint = async (
       !("diagnostics" in report) ||
       !Array.isArray(report.diagnostics)
     ) {
-      throw new Error(`Unexpected oxlint report: ${stdout}`);
+      throw new Error(`Unexpected Bun lint report: ${stdout}`);
     }
     const ruleCode = `utf8-boundaries(${rule})`;
     const relevantDiagnostics = report.diagnostics.filter(

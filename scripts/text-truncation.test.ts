@@ -1027,7 +1027,7 @@ const violationsFor = (file: string, text: string): Violation[] => {
     )
       return findTruncations(
         text.slice(0, ascii.start) +
-          " ".repeat(ascii.end - ascii.start) +
+          " ".repeat(nodeText(text, ascii).length) +
           text.slice(ascii.end),
         file,
       );

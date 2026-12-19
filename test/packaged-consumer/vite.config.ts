@@ -25,7 +25,11 @@ const isBundledWorkspacePackage = (id: string): boolean =>
   );
 
 const isBundled = (id: string): boolean =>
-  id.startsWith(".") || id.startsWith("/") || isBundledWorkspacePackage(id);
+  // Private package imports resolve inside the package that declared them.
+  id.startsWith("#") ||
+  id.startsWith(".") ||
+  id.startsWith("/") ||
+  isBundledWorkspacePackage(id);
 
 export default defineConfig({
   build: {

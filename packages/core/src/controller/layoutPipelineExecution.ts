@@ -11,12 +11,22 @@ import {
 import { resolveDocumentGridLinePitch } from "../docx/documentGrid";
 import { buildBookmarkPageMap } from "../fields/bookmarkPages";
 import { buildBookmarkText } from "../fields/bookmarkText";
+import { environmentFieldClock } from "../fields/fieldClock";
 import {
-  buildHeaderFooterFieldValues,
+  buildNotePlaces,
+  buildStoryFieldValues,
   fieldValuesEqual,
+  noteFieldsSettled,
   resolveFieldValues,
+  resolveNoteFieldValues,
+  unplacedNoteFieldInputs,
 } from "../fields/resolveFieldValues";
-import type { HeaderFooterFieldInputs } from "../fields/resolveFieldValues";
+import type {
+  NoteFieldInputs,
+  NoteStoryFields,
+  StoryFieldInputs,
+  UnplacedField,
+} from "../fields/resolveFieldValues";
 import {
   collectRunningStyleReferences,
   type RunningStyleReferences,
@@ -57,22 +67,19 @@ import type { ToFlowBlocksOptions } from "../layout-bridge/convert/toFlowBlocks"
 import { WORD_UNSPECIFIED_FONT_SIZE } from "../layout-bridge/convert/wordFontSize";
 import { layoutDocument } from "../layout-engine";
 import type { ColumnLayout } from "../layout-engine";
-import { resolveAnchorLayoutInCellCompatibility } from "../layout-engine/anchorLayoutInCellCompatibility";
 import {
   footnoteHeadHeights,
   settleFootnoteContinuation,
 } from "../layout-engine/footnoteContinuation";
-import { resolveJustificationCompatibility } from "../layout-engine/justificationCompatibility";
-import { keepNextOverflowForCompatibility } from "../layout-engine/keepNextCompatibility";
 import {
   recordLayoutComplete,
   recordLayoutError,
   recordLayoutPhase,
   recordLayoutStart,
   recordMarkupViewIncomplete,
+  recordUnplacedField,
 } from "../layout-engine/layoutInstrumentation";
 import type { LayoutPhase } from "../layout-engine/layoutInstrumentation";
-import { resolveLineBreakRules } from "../layout-engine/lineBreakRulesCompatibility";
 import {
   labelMeasureCachesFontSet,
   syncMeasureCachesToFontSet,
@@ -86,23 +93,18 @@ import {
   installCanvasMeasureProvider,
   resetCanvasContext,
 } from "../layout-engine/measure/measureContainer";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import {
   type FloatingWrapInputs,
   settleBodyFloatingWrap,
 } from "../layout-engine/measure/raisedTableWrap";
 import { forgetTableMeasures } from "../layout-engine/measure/tableMeasureMemo";
-import { columnBalancingForCompatibility } from "../layout-engine/noColumnBalanceCompatibility";
 import {
   resolveBodyTableLeadingSpacing,
   resolveEffectiveParagraphSpacingTree,
 } from "../layout-engine/paragraphSpacing";
-import { paragraphStartBreakSpacingForCompatibility } from "../layout-engine/paragraphStartBreakCompatibility";
-import { tableHeaderGroupStartForCompatibility } from "../layout-engine/tableHeaderCompatibility";
-import {
-  resolveTableIndentCompatibility,
-  resolveTableSideBorderAlignment,
-} from "../layout-engine/tableIndentCompatibility";
 import type {
+  FieldTextValues,
   FlowBlock,
   FootnoteContent,
   FootnoteSeparatorBand,
@@ -123,6 +125,7 @@ import {
   attachAuthoredMarginsToLayoutPages,
   resolveBodyPageGeometry,
 } from "../paged-layout/bodyPageGeometry";
+import { resolveDocumentLayoutSettings } from "../paged-layout/documentLayoutSettings";
 import { tryBuildIncrementalMeasures } from "../paged-layout/incrementalMeasure";
 import type { DirtyRange } from "../paged-layout/incrementalMeasure";
 import type { LayoutSelectionGate } from "../paged-layout/LayoutSelectionGate";
@@ -152,6 +155,7 @@ import {
 } from "../types/documentModel";
 import { getDocumentWatermark } from "../watermark";
 import { diffAgainstCommittedLayout } from "./committedLayoutDiff";
+import { clearCommittedLine } from "./committedLinePaint";
 import type { HyphenationReadiness } from "./hyphenationReadiness";
 import { LAYOUT_MEASURE, type LayoutRunOptions } from "./layoutRunOptions";
 import type {
@@ -170,7 +174,7 @@ const sameMeasureInputs = (
     right.documentFontFactsCacheIdentity &&
   left.styles === right.styles &&
   left.theme === right.theme &&
-  left.defaultTabStop === right.defaultTabStop &&
+  left.bodyFlowSettingsKey === right.bodyFlowSettingsKey &&
   left.pageContentHeight === right.pageContentHeight &&
   left.fontSet === right.fontSet &&
   left.fontAlternates.size === right.fontAlternates.size &&
@@ -350,6 +354,7 @@ export function runLayoutPipelineWithPainter<THfPMs>(
   state: EditorState,
   options: LayoutRunOptions = {},
 ): LayoutOutcome {
+  clearCommittedLine(deps.pagesContainer);
   const { result, missing } = collectRequestedHyphenationDictionaries(() =>
     runLayoutPipelineMeasured(deps, state, options),
   );
@@ -410,6 +415,7 @@ function runLayoutPipelineMeasured<THfPMs>(
   let outcome: LayoutOutcome = {};
   let pendingArtifacts: LayoutArtifacts;
   let pendingTemplatePreview: LayoutTemplatePreview;
+  let pendingNoteFields: NoteFieldInputs | null = null;
   // Composition root for text measurement: install the canvas backend
   // before any layout/measure runs. Idempotent; the engine measures
   // through the pure provider seam, which throws until a backend is set.
@@ -434,6 +440,10 @@ function runLayoutPipelineMeasured<THfPMs>(
   syncCoordinator.onLayoutStart();
 
   try {
+    // The editor's environment, read once per layout run: every field the run
+    // measures and paints reads this one clock.
+    const fieldClock = environmentFieldClock();
+
     // Step 1: Convert PM doc to flow blocks
     let phaseStartedAt = performance.now();
     const pageContentHeight = pageSize.h - margins.top - margins.bottom;
@@ -448,13 +458,20 @@ function runLayoutPipelineMeasured<THfPMs>(
     const embeddedFontFamilies = session.embeddedFontFamilyMap
       ? { embeddedFontFamilyMap: session.embeddedFontFamilyMap }
       : {};
+    const documentSettings = document?.package.settings;
+    const resolvedDocumentSettings = resolveDocumentLayoutSettings(
+      documentSettings,
+      { defaultTabStopTwips: defaultTabStop },
+    );
     const measureInputs: LayoutMeasureInputs = {
       ...embeddedFontFamilies,
       documentFontFactsCacheIdentity:
         documentFontFactsCacheIdentity(documentFontFacts),
       styles,
       theme: _theme,
-      defaultTabStop,
+      bodyFlowSettingsKey: JSON.stringify(
+        resolvedDocumentSettings.bodyFlowOptions,
+      ),
       pageContentHeight,
       fontSet,
       fontAlternates,
@@ -470,6 +487,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     )
       forgetTableMeasures();
     const flowOpts: ToFlowBlocksOptions = {
+      ...resolvedDocumentSettings.bodyFlowOptions,
       showCommentHighlights: displayCommentHighlights,
       ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
       ...embeddedFontFamilies,
@@ -482,66 +500,6 @@ function runLayoutPipelineMeasured<THfPMs>(
     };
     if (_theme !== undefined) {
       flowOpts.theme = _theme;
-    }
-    // Stamp the document's `w:defaultTabStop` onto every paragraph so
-    // list-marker tab-stop math (renderParagraph + measureParagraph)
-    // uses the right grid. Absent settings.xml falls back to the
-    // OOXML default inside `getListMarkerInlineWidth`.
-    if (defaultTabStop !== undefined) {
-      flowOpts.defaultTabStopTwips = defaultTabStop;
-    }
-    if (document?.package.settings?.splitPageBreakAndParagraphMark === true) {
-      flowOpts.splitPageBreakAndParagraphMark = true;
-    }
-    const lineBreakRules = resolveLineBreakRules(document?.package.settings);
-    if (lineBreakRules) {
-      flowOpts.lineBreakRules = lineBreakRules;
-    }
-    if (document?.package.settings?.doNotUseHTMLParagraphAutoSpacing === true) {
-      flowOpts.doNotUseHTMLParagraphAutoSpacing = true;
-    }
-    const documentSettings = document?.package.settings;
-    const justificationCompatibility = resolveJustificationCompatibility(
-      documentSettings?.compatibilityMode,
-    );
-    if (justificationCompatibility) {
-      flowOpts.justificationCompatibility = justificationCompatibility;
-    }
-    const tableIndentCompatibility = resolveTableIndentCompatibility(
-      documentSettings?.compatibilityMode,
-    );
-    if (tableIndentCompatibility) {
-      flowOpts.tableIndentCompatibility = tableIndentCompatibility;
-    }
-    const tableSideBorderAlignment = resolveTableSideBorderAlignment(
-      documentSettings?.compatibilityMode,
-    );
-    if (tableSideBorderAlignment) {
-      flowOpts.tableSideBorderAlignment = tableSideBorderAlignment;
-    }
-    if (
-      resolveAnchorLayoutInCellCompatibility(
-        documentSettings?.compatibilityMode,
-      )
-    ) {
-      flowOpts.forceAnchorLayoutInCell = true;
-    }
-    if (documentSettings?.gutterAtTop === true) {
-      flowOpts.gutterAtTop = true;
-    }
-    if (documentSettings?.autoHyphenation === true) {
-      flowOpts.automaticHyphenation = {
-        enabled: true,
-        ...(documentSettings.doNotHyphenateCaps !== undefined
-          ? { doNotHyphenateCaps: documentSettings.doNotHyphenateCaps }
-          : {}),
-        ...(documentSettings.consecutiveHyphenLimit !== undefined
-          ? { consecutiveLineLimit: documentSettings.consecutiveHyphenLimit }
-          : {}),
-        ...(documentSettings.hyphenationZoneTwips !== undefined
-          ? { hyphenationZoneTwips: documentSettings.hyphenationZoneTwips }
-          : {}),
-      };
     }
     const finalSectionDocumentGridLinePitchTwips = resolveDocumentGridLinePitch(
       document?.package.document.sections?.at(-1)?.properties.docGrid,
@@ -682,26 +640,20 @@ function runLayoutPipelineMeasured<THfPMs>(
     // after body layout stabilizes so digit-boundary changes are reflected
     // before paint.
     const hfPageCountEstimate = layout?.pages.length ?? 1;
-    const hfClock = new Date();
     const buildHfOptions = (
       pageCount: number,
-      fieldInputs?: HeaderFooterFieldInputs,
+      fieldInputs?: StoryFieldInputs,
     ) => {
-      const hfMeasureBlocks: MeasureBlocksFn = (hfBlocks, hfWidth) =>
-        measureBlocks(
-          hfBlocks,
-          hfWidth,
-          undefined,
-          undefined,
-          buildHeaderFooterFieldValues(
-            hfBlocks,
-            pageCount,
-            hfClock,
-            fieldInputs,
-          ),
-          { allowEndTabOverflow: true },
-        );
+      const hfMeasureBlocks: MeasureBlocksFn = (
+        hfBlocks,
+        hfWidth,
+        fieldValues,
+      ) =>
+        measureBlocks(hfBlocks, hfWidth, fieldValues, undefined, undefined, {
+          allowEndTabOverflow: true,
+        });
       return {
+        ...resolvedDocumentSettings.storyFlowOptions,
         markupView,
         showCommentHighlights: displayCommentHighlights,
         ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
@@ -718,25 +670,14 @@ function runLayoutPipelineMeasured<THfPMs>(
         ...(flowOpts.documentFontFacts === undefined
           ? {}
           : { documentFontFacts: flowOpts.documentFontFacts }),
+        resolveFields: (hfBlocks: readonly FlowBlock[]) =>
+          buildStoryFieldValues({
+            blocks: hfBlocks,
+            pageCount,
+            clock: fieldClock,
+            ...(fieldInputs === undefined ? {} : { inputs: fieldInputs }),
+          }),
         measureBlocks: hfMeasureBlocks,
-        ...(defaultTabStop !== undefined
-          ? { defaultTabStopTwips: defaultTabStop }
-          : {}),
-        ...(flowOpts.lineBreakRules
-          ? { lineBreakRules: flowOpts.lineBreakRules }
-          : {}),
-        ...(flowOpts.doNotUseHTMLParagraphAutoSpacing
-          ? { doNotUseHTMLParagraphAutoSpacing: true as const }
-          : {}),
-        ...(flowOpts.justificationCompatibility
-          ? { justificationCompatibility: flowOpts.justificationCompatibility }
-          : {}),
-        ...(flowOpts.tableIndentCompatibility
-          ? { tableIndentCompatibility: flowOpts.tableIndentCompatibility }
-          : {}),
-        ...(flowOpts.automaticHyphenation
-          ? { automaticHyphenation: flowOpts.automaticHyphenation }
-          : {}),
       };
     };
     const hfOptions = buildHfOptions(hfPageCountEstimate);
@@ -813,9 +754,7 @@ function runLayoutPipelineMeasured<THfPMs>(
 
     phaseStartedAt = performance.now();
     const measureBody = (
-      inputs: FloatingWrapInputs & {
-        fieldValues?: ReadonlyMap<number, string> | undefined;
-      } = {},
+      inputs: FloatingWrapInputs & { fieldValues: FieldTextValues },
     ) => pageGeometry.measure(newBlocks, inputs.fieldValues, inputs);
     const previousArtifacts = session.artifacts;
     const dirtyRange =
@@ -836,10 +775,18 @@ function runLayoutPipelineMeasured<THfPMs>(
             nextBlocks: newBlocks,
             nextBlockWidths: blockWidths,
             dirtyRange,
-            measureBlock: measureSingleBlockWithoutFloatingZones,
+            measureBlock: (block, blockWidth, blockIndex) =>
+              measureSingleBlockWithoutFloatingZones({
+                block,
+                blockWidth,
+                blockIndex,
+                fieldValues: NO_FIELD_VALUES,
+              }),
           })
         : null;
-    let forwardMeasures = incrementalResult?.measures ?? measureBody();
+    let forwardMeasures =
+      incrementalResult?.measures ??
+      measureBody({ fieldValues: NO_FIELD_VALUES });
     let newMeasures = forwardMeasures;
     // Match the historical post-measure suppression timing while keeping the
     // authored flow tree immutable. Layout, painting, and cached artifacts all
@@ -854,6 +801,12 @@ function runLayoutPipelineMeasured<THfPMs>(
     outcome.measures = newMeasures;
     recordPhaseDuration("measure-blocks", phaseStartedAt);
 
+    // A note's fields are evaluated for the page it landed on in the last
+    // painted layout, and checked against this one once it settles.
+    let noteFields: NoteFieldInputs =
+      session.lastNoteFields ??
+      unplacedNoteFieldInputs(hfPageCountEstimate, fieldClock);
+    let noteStories: NoteStoryFields[] = [];
     // Note stories convert and measure through the same options as the body.
     const buildNoteOptions = (): Parameters<
       typeof buildFootnoteContentMap
@@ -863,7 +816,14 @@ function runLayoutPipelineMeasured<THfPMs>(
       const noteOptions: Parameters<typeof buildFootnoteContentMap>[3] & {
         measureBlocks: MeasureBlocksFn;
       } = {
-        measureBlocks,
+        ...resolvedDocumentSettings.storyFlowOptions,
+        measureBlocks: (blocks, width, fieldValues) =>
+          measureBlocks(blocks, width, fieldValues),
+        resolveFields: (blocks, note) => {
+          const values = resolveNoteFieldValues(blocks, note, noteFields);
+          noteStories.push({ blocks, note, values });
+          return values;
+        },
         showCommentHighlights: displayCommentHighlights,
         ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
         markupView,
@@ -887,48 +847,31 @@ function runLayoutPipelineMeasured<THfPMs>(
       if (flowOpts.documentFontFacts !== undefined) {
         noteOptions.documentFontFacts = flowOpts.documentFontFacts;
       }
-      if (defaultTabStop !== undefined) {
-        noteOptions.defaultTabStopTwips = defaultTabStop;
-      }
-      if (flowOpts.lineBreakRules) {
-        noteOptions.lineBreakRules = flowOpts.lineBreakRules;
-      }
-      if (flowOpts.doNotUseHTMLParagraphAutoSpacing) {
-        noteOptions.doNotUseHTMLParagraphAutoSpacing = true;
-      }
-      if (flowOpts.justificationCompatibility) {
-        noteOptions.justificationCompatibility =
-          flowOpts.justificationCompatibility;
-      }
-      if (flowOpts.tableIndentCompatibility) {
-        noteOptions.tableIndentCompatibility =
-          flowOpts.tableIndentCompatibility;
-      }
-      if (flowOpts.automaticHyphenation) {
-        noteOptions.automaticHyphenation = flowOpts.automaticHyphenation;
-      }
       return noteOptions;
     };
 
     // Endnotes paginate with the body, after its last block (or each
-    // section's, for `w:pos="sectEnd"`). Converted and measured once here;
-    // spliced into whichever body measures a layout pass uses.
-    const endnoteAreas: PreparedEndnoteAreas | undefined = documentEndnotes
-      ? prepareEndnoteAreas({
-          blocks: newBlocks,
-          endnotes: documentEndnotes,
-          ...endnoteNumbering,
-          position: endnotePosition,
-          sections: sectionPropertiesForMargins,
-          gutterSettings: documentSettings,
-          separatorStories: {
-            separator: document?.package.endnoteSeparator,
-            continuationSeparator:
-              document?.package.endnoteContinuationSeparator,
-          },
-          options: buildNoteOptions(),
-        })
-      : undefined;
+    // section's, for `w:pos="sectEnd"`). Converted and measured here, again
+    // only when a note field reads a different page; spliced into whichever
+    // body measures a layout pass uses.
+    const prepareEndnotes = (): PreparedEndnoteAreas | undefined =>
+      documentEndnotes
+        ? prepareEndnoteAreas({
+            blocks: newBlocks,
+            endnotes: documentEndnotes,
+            ...endnoteNumbering,
+            position: endnotePosition,
+            sections: sectionPropertiesForMargins,
+            gutterSettings: documentSettings,
+            separatorStories: {
+              separator: document?.package.endnoteSeparator,
+              continuationSeparator:
+                document?.package.endnoteContinuationSeparator,
+            },
+            options: buildNoteOptions(),
+          })
+        : undefined;
+    let endnoteAreas = prepareEndnotes();
     const paginateBody = (
       measures: Measure[],
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
@@ -942,7 +885,9 @@ function runLayoutPipelineMeasured<THfPMs>(
         noteAreas: endnoteAreas.noteAreas,
       });
     };
-    let stabilizedFieldValues: Map<number, string> | undefined;
+    let stabilizedFieldValues = NO_FIELD_VALUES;
+    // The misses of the resolution `stabilizedFieldValues` came from.
+    let unplacedFields: readonly UnplacedField[] = [];
     const layoutWithNoteAreas = (
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
     ): Layout => {
@@ -1009,21 +954,9 @@ function runLayoutPipelineMeasured<THfPMs>(
     const buildLayoutOpts = (): Parameters<typeof layoutDocument>[2] => {
       const nextLayoutOpts: Parameters<typeof layoutDocument>[2] = {
         ...pageGeometry.layoutOptions,
+        ...resolvedDocumentSettings.layoutOptions,
         pageGap,
         mirrorMargins,
-        columnBalancing: columnBalancingForCompatibility(
-          document?.package.settings?.noColumnBalance,
-          document?.package.settings?.compatibilityMode,
-        ),
-        tableHeaderGroupStart: tableHeaderGroupStartForCompatibility(
-          document?.package.settings?.compatibilityMode,
-        ),
-        keepNextOverflow: keepNextOverflowForCompatibility(
-          document?.package.settings?.compatibilityMode,
-        ),
-        paragraphStartBreakSpacing: paragraphStartBreakSpacingForCompatibility(
-          document?.package.settings?.compatibilityMode,
-        ),
       };
       if (document?.package.document.sections !== undefined) {
         nextLayoutOpts.sectionVerticalAlignments =
@@ -1053,14 +986,11 @@ function runLayoutPipelineMeasured<THfPMs>(
     // width stabilization pass re-lays-out below.
     let layoutOptsUsed: Parameters<typeof layoutDocument>[2] = layoutOpts;
 
-    if (hasFootnotes) {
-      // Build footnote content and measure heights up front. The
-      // per-fn height table feeds into the layout engine so each
-      // body line carrying an fn ref reserves space for that fn
-      // on its host page during placement. The engine retries only when
-      // a later column grows the shared footnote band past earlier content.
+    const prepareFootnotes = (
+      footnotes: Parameters<typeof buildFootnoteContentMap>[0],
+    ): void => {
       footnoteContentMap = buildFootnoteContentMap(
-        documentFootnotes,
+        footnotes,
         footnoteRefs,
         contentWidth,
         buildNoteOptions(),
@@ -1075,6 +1005,15 @@ function runLayoutPipelineMeasured<THfPMs>(
         contentWidth,
         buildNoteOptions(),
       );
+    };
+
+    if (hasFootnotes) {
+      // Build footnote content and measure heights up front. The
+      // per-fn height table feeds into the layout engine so each
+      // body line carrying an fn ref reserves space for that fn
+      // on its host page during placement. The engine retries only when
+      // a later column grows the shared footnote band past earlier content.
+      prepareFootnotes(documentFootnotes);
 
       layoutOptsUsed = withFootnoteHeights(layoutOpts);
       newLayout = layoutWithNoteAreas(layoutOptsUsed);
@@ -1121,26 +1060,28 @@ function runLayoutPipelineMeasured<THfPMs>(
         return;
       }
       const MAX_FIELD_STABILIZATION_PASSES = 3;
-      const fieldClock = new Date();
-      let previousFieldValues: Map<number, string> | null = null;
+      let previousFieldValues: FieldTextValues | null = null;
       for (let pass = 0; pass < MAX_FIELD_STABILIZATION_PASSES; pass++) {
         const seqValues = buildSeqValues(newBlocks);
         const bookmarkTextInputs =
           previousFieldValues === null
             ? { seqValues }
             : { fieldValues: previousFieldValues, seqValues };
-        const { values, changed } = resolveFieldValues(
-          newBlocks,
-          newLayout.pages,
-          {
+        const resolved = resolveFieldValues({
+          blocks: newBlocks,
+          measures: newMeasures,
+          pages: newLayout.pages,
+          shared: {
             totalPages: newLayout.pages.length,
             bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
             bookmarkText: buildBookmarkText(newBlocks, bookmarkTextInputs),
             seqValues,
             sectionPageCounts: buildSectionPageCounts(newLayout.pages),
-            now: fieldClock,
+            clock: fieldClock,
           },
-        );
+        });
+        const { values, changed } = resolved;
+        unplacedFields = resolved.unplaced;
         const settled =
           previousFieldValues === null
             ? !changed
@@ -1172,7 +1113,10 @@ function runLayoutPipelineMeasured<THfPMs>(
     // (typing) path to keep keystrokes cheap.
     stabilizeFieldWidths();
 
-    if (hasFootnotes) {
+    const settleFootnotes = (): void => {
+      if (!hasFootnotes) {
+        return;
+      }
       const settled = settleFootnoteContinuation({
         layout: newLayout,
         contentById: footnoteContentMap,
@@ -1203,6 +1147,61 @@ function runLayoutPipelineMeasured<THfPMs>(
         newLayout = settled.layout;
         rebuildFootnotePageMap();
       }
+    };
+    settleFootnotes();
+
+    const laidOutNoteFields = (): NoteFieldInputs => {
+      const seqValues = buildSeqValues(newBlocks);
+      return {
+        places: buildNotePlaces(newLayout.pages, (blockId) =>
+          endnoteAreas?.noteStoryByBlockId.get(String(blockId)),
+        ),
+        shared: {
+          totalPages: newLayout.pages.length,
+          bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
+          bookmarkText: buildBookmarkText(newBlocks, {
+            fieldValues: stabilizedFieldValues,
+            seqValues,
+          }),
+          seqValues,
+          sectionPageCounts: buildSectionPageCounts(newLayout.pages),
+          clock: fieldClock,
+        },
+      };
+    };
+    // Notes were measured for the pages of the last painted layout. When this
+    // layout moves a note or changes what its fields read, measure the notes
+    // again and lay the body out around them. Every note field paints the text
+    // it was measured at, so a capped run that has not settled still paints
+    // what it measured. Notes without fields skip the check.
+    const MAX_NOTE_FIELD_PASSES = 2;
+    for (
+      let pass = 0;
+      pass < MAX_NOTE_FIELD_PASSES &&
+      noteStories.some(({ values }) => values.size > 0);
+      pass++
+    ) {
+      const laidOut = laidOutNoteFields();
+      const settled = noteFieldsSettled(noteStories, laidOut);
+      noteFields = laidOut;
+      if (settled) {
+        break;
+      }
+      noteStories = [];
+      endnoteAreas = prepareEndnotes();
+      if (hasFootnotes) {
+        prepareFootnotes(documentFootnotes);
+      }
+      relayoutWithCurrentMeasures(layoutOpts);
+      stabilizeFieldWidths();
+      settleFootnotes();
+    }
+
+    pendingNoteFields = noteFields;
+    // Reported once the footnote and note-field relayouts are done: the
+    // pages paint the last resolution's values, so its misses are theirs.
+    for (const field of unplacedFields) {
+      recordUnplacedField(field);
     }
 
     newLayout = attachAuthoredMarginsToLayoutPages(newLayout, {
@@ -1221,11 +1220,11 @@ function runLayoutPipelineMeasured<THfPMs>(
       }));
     const rebuildHeaderFooterForLayout = (): void => {
       const seqValues = buildSeqValues(newBlocks);
-      const bookmarkTextInputs =
-        stabilizedFieldValues === undefined
-          ? { seqValues }
-          : { fieldValues: stabilizedFieldValues, seqValues };
-      const finalHfFieldInputs: HeaderFooterFieldInputs = {
+      const bookmarkTextInputs = {
+        fieldValues: stabilizedFieldValues,
+        seqValues,
+      };
+      const finalHfFieldInputs: StoryFieldInputs = {
         bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
         bookmarkText: buildBookmarkText(newBlocks, bookmarkTextInputs),
         seqValues,
@@ -1405,26 +1404,6 @@ function runLayoutPipelineMeasured<THfPMs>(
       if (footnotesByPage !== undefined && footnotesByPage.size > 0) {
         renderOpts.footnotesByPage = footnotesByPage;
       }
-      // Map bookmarks to the pages they land on so PAGEREF fields resolve
-      // to live page numbers at paint.
-      const bookmarkPages = buildBookmarkPageMap(newLayout.pages, newBlocks);
-      if (bookmarkPages.size > 0) {
-        renderOpts.bookmarkPages = bookmarkPages;
-      }
-      // Assign SEQ caption numbers in document order so SEQ fields resolve.
-      const seqValues = buildSeqValues(newBlocks);
-      if (seqValues.size > 0) {
-        renderOpts.seqValues = seqValues;
-      }
-      // Bookmark text for REF cross-references.
-      const bookmarkTextInputs =
-        stabilizedFieldValues === undefined
-          ? { seqValues }
-          : { fieldValues: stabilizedFieldValues, seqValues };
-      const bookmarkText = buildBookmarkText(newBlocks, bookmarkTextInputs);
-      if (bookmarkText.size > 0) {
-        renderOpts.bookmarkText = bookmarkText;
-      }
       // Per-section page counts so SECTIONPAGES fields resolve.
       renderOpts.sectionPageCounts = buildSectionPageCounts(newLayout.pages);
       if (runningStyleReferences !== undefined) {
@@ -1505,6 +1484,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     session.lastEditorState = state;
     session.lastPmDoc = state.doc;
     session.lastMeasureInputs = { ...measureInputs, fontSet: measuredFontSet };
+    session.lastNoteFields = pendingNoteFields;
     recordLayoutComplete(reason);
   } catch (error) {
     const invalidHighlights = describeInvalidHighlightMarks(state.doc);

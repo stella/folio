@@ -8,6 +8,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Document, Paragraph } from "../../model/document";
+import { paragraphNumberingReference } from "../../model/paragraphNumbering";
 import { applyDocumentOp } from "../apply";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "../refusal";
 import {
@@ -23,7 +24,7 @@ const pending = (suggestionId?: string): Paragraph => ({
   type: "paragraph",
   paraId: "00000002",
   content: [],
-  formatting: { numPr: { kind: "reference", numId: 1, ilvl: 0 } },
+  formatting: { numPr: paragraphNumberingReference({ numId: 1, ilvl: 0 }) },
   propertyChanges: [
     {
       type: "paragraphPropertyChange",

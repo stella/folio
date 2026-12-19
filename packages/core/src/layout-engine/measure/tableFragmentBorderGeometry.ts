@@ -1,17 +1,15 @@
 import { paintsCssBorder } from "../../utils/borderCss";
-import type {
-  CellBorderSpec,
-  TableBlock,
-  TableFragment,
-  TableMeasure,
-} from "../types";
+import type { CellBorderSpec, TableBlock, TableFragment } from "../types";
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
   effectiveCellBottomBorder,
   type TableCellPlacements,
 } from "./tableCellGrid";
-import { tableFragmentRowClips } from "./tableFragmentRows";
+import {
+  tableFragmentRowClips,
+  type TablePlacedMeasure,
+} from "./tableFragmentRows";
 
 type TableFragmentBottomBorder = {
   readonly left: number;
@@ -22,7 +20,7 @@ type TableFragmentBottomBorder = {
 type TableFragmentBottomBordersOptions = {
   readonly fragment: TableFragment;
   readonly block: TableBlock;
-  readonly measure: TableMeasure;
+  readonly measure: TablePlacedMeasure;
   readonly placements?: TableCellPlacements;
 };
 

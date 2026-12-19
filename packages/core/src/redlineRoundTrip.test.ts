@@ -678,19 +678,25 @@ describe("a redline of a long agreement resolves to each version", () => {
       );
     });
 
-    test("a symbol in an inserted paragraph or cell", async () => {
-      const symbol = '<w:r><w:sym w:font="Wingdings" w:char="F0A8"/></w:r>';
-      await expectElements(
-        { body: definitions([definition(1)]) },
-        {
-          body:
-            definitions([definition(1, `${symbol}${run(" option")}`)]) +
-            `<w:p>${run("Tick ")}${symbol}${run(" here.")}</w:p>` +
-            `<w:p><w:hyperlink w:anchor="box">${run("See ")}${symbol}${run(" box")}</w:hyperlink></w:p>`,
-        },
-        ["sym"],
-      );
-    });
+    test.each([
+      ["Wingdings", "F0A8"],
+      ["Wingdings 2", "F0A3"],
+    ])(
+      "preserves %s %s in an inserted paragraph or cell",
+      async (font, char) => {
+        const symbol = `<w:r><w:sym w:font="${font}" w:char="${char}"/></w:r>`;
+        await expectElements(
+          { body: definitions([definition(1)]) },
+          {
+            body:
+              definitions([definition(1, `${symbol}${run(" option")}`)]) +
+              `<w:p>${run("Tick ")}${symbol}${run(" here.")}</w:p>` +
+              `<w:p><w:hyperlink w:anchor="box">${run("See ")}${symbol}${run(" box")}</w:hyperlink></w:p>`,
+          },
+          ["sym"],
+        );
+      },
+    );
   });
 
   test("notes the revision adds keep its order in the notes part", async () => {

@@ -16,6 +16,10 @@ import {
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import {
+  requireMarkType,
+  requireNodeType,
+} from "../../../../../test/schemaTypes";
+import {
   acceptAllChanges,
   acceptChange,
   rejectAllChanges,
@@ -124,7 +128,7 @@ const revisionMark = (
   revisionId: number,
   moveKind?: "moveTo" | "moveFrom",
 ): Mark =>
-  schema.marks[type].create({
+  requireMarkType(schema, type).create({
     revisionId,
     author: AUTHOR,
     date: DATE,
@@ -151,7 +155,7 @@ const paragraphMark = (
 
 describe("generic bulk acceptance with suggestions", () => {
   test("refuses a mixed story without changing either revision", () => {
-    const suggested = schema.marks.insertion.create({
+    const suggested = requireMarkType(schema, "insertion").create({
       revisionId: 2,
       author: "AI",
       date: DATE,
@@ -195,10 +199,10 @@ const paragraph = (
   const insertionId = nextId();
   const deletionId = nextId();
   const runPropertyId = nextId();
-  const comment = schema.marks.comment.create({
+  const comment = requireMarkType(schema, "comment").create({
     commentId: seed * 100 + index,
   });
-  const runProperty = schema.marks.runPropertyChange.create({
+  const runProperty = requireMarkType(schema, "runPropertyChange").create({
     changes: [
       {
         type: "runPropertyChange",
@@ -208,7 +212,7 @@ const paragraph = (
       },
     ],
   });
-  const fieldHyperlink = schema.marks.hyperlink.create({
+  const fieldHyperlink = requireMarkType(schema, "hyperlink").create({
     href: `#field-${seed}`,
     anchor: `field-${seed}`,
     _docxHyperlinkIndex: seed,
@@ -223,7 +227,7 @@ const paragraph = (
     ]),
     ...(index === 0
       ? [
-          schema.nodes.bookmarkBoundary.create({
+          requireNodeType(schema, "bookmarkBoundary").create({
             type: "start",
             id: seed,
             name: `seed-${seed}`,
@@ -231,9 +235,16 @@ const paragraph = (
         ]
       : []),
     schema.text(` anchor-${index} `, [comment]),
-    schema.nodes.commentReference.create({ commentId: seed * 100 + index }),
+    requireNodeType(schema, "commentReference").create({
+      commentId: seed * 100 + index,
+    }),
     ...(index === 0
-      ? [schema.nodes.bookmarkBoundary.create({ type: "end", id: seed })]
+      ? [
+          requireNodeType(schema, "bookmarkBoundary").create({
+            type: "end",
+            id: seed,
+          }),
+        ]
       : []),
     schema.text(`new-${seed}-${index}`, [
       revisionMark(
@@ -242,8 +253,11 @@ const paragraph = (
         index % 5 === 0 ? "moveTo" : undefined,
       ),
     ]),
-    schema.text(` format-${index}`, [schema.marks.bold.create(), runProperty]),
-    schema.nodes.hardBreak.create(
+    schema.text(` format-${index}`, [
+      requireMarkType(schema, "bold").create(),
+      runProperty,
+    ]),
+    requireNodeType(schema, "hardBreak").create(
       { breakType: index % 2 === 0 ? "column" : null },
       null,
       [revisionMark(index % 2 === 0 ? "insertion" : "deletion", nextId())],
@@ -276,7 +290,7 @@ const paragraph = (
                     fieldHyperlink,
                     revisionMark("deletion", nextId()),
                   ]),
-                  schema.nodes.bookmarkBoundary.create(
+                  requireNodeType(schema, "bookmarkBoundary").create(
                     {
                       type: "start",
                       id: seed + 1000,
@@ -289,7 +303,7 @@ const paragraph = (
                     fieldHyperlink,
                     revisionMark("insertion", nextId()),
                   ]),
-                  schema.nodes.bookmarkBoundary.create(
+                  requireNodeType(schema, "bookmarkBoundary").create(
                     { type: "end", id: seed + 1000 },
                     null,
                     [fieldHyperlink],
@@ -339,7 +353,7 @@ const paragraph = (
 };
 
 const nestedTable = (seed: number, nextId: () => number): PMNode => {
-  const emptyRunProperty = schema.marks.runPropertyChange.create({
+  const emptyRunProperty = requireMarkType(schema, "runPropertyChange").create({
     changes: [],
   });
   const nested = schema.node("table", null, [
@@ -1058,18 +1072,20 @@ describe("bulk revision lifecycle", () => {
       const roundTripped = toProseDoc(
         await parseDocx(saved, { detectVariables: false, preloadFonts: false }),
       );
-      let inlineSdt: PMNode | null = null;
-      let structuredField: PMNode | null = null;
+      const inlineSdts: PMNode[] = [];
+      const structuredFields: PMNode[] = [];
       const bookmarkBoundaries: PMNode[] = [];
       roundTripped.descendants((node) => {
         if (node.type.name === "sdt") {
-          inlineSdt = node;
+          inlineSdts.push(node);
         } else if (node.type.name === "structuredField") {
-          structuredField = node;
+          structuredFields.push(node);
         } else if (node.type.name === "bookmarkBoundary") {
           bookmarkBoundaries.push(node);
         }
       });
+      const inlineSdt = inlineSdts.at(-1);
+      const structuredField = structuredFields.at(-1);
 
       expect(actual?.changes).toEqual([]);
       expect(actual?.text).toBe(expected?.text);

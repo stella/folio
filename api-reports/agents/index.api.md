@@ -4,40 +4,40 @@
 
 ```ts
 
-import { Comment as Comment_2 } from '@stll/folio-core/types/content';
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from '@stll/folio-core/server';
-import { FolioAIDiagnosticBlock } from '@stll/folio-core/server';
-import { FolioAIEditApplyMode } from '@stll/folio-core/server';
-import { FolioAIEditApplyResult } from '@stll/folio-core/server';
-import { FolioAIEditOperation } from '@stll/folio-core/server';
-import { FolioAIEditSnapshot } from '@stll/folio-core/server';
-import { FolioAIParagraphBlock } from '@stll/folio-core/server';
-import { FolioAITextRangeHandle } from '@stll/folio-core/server';
-import { FolioBlockDiff } from '@stll/folio-core/server';
-import { FolioCommentAnchor } from '@stll/folio-core/ai-edits/read';
-import { FolioCompareDocxVersionsOptions } from '@stll/folio-core/server';
-import { FolioDocumentNavigationTarget } from '@stll/folio-core/server';
-import { FolioDocumentOperationBatch } from '@stll/folio-core/server';
-import { FolioDocumentOperationBatchPrecondition } from '@stll/folio-core/server';
-import { FolioDocumentOperationIssue } from '@stll/folio-core/server';
-import { FolioDocumentOperationMode } from '@stll/folio-core/server';
-import { FolioDocumentOperationReceipt } from '@stll/folio-core/server';
-import { FolioDocumentOperationResult } from '@stll/folio-core/server';
-import { FolioDocumentOperationType } from '@stll/folio-core/server';
-import { FolioDocumentOperationUndoHandle } from '@stll/folio-core/server';
-import { FolioDocumentOperationUndoResult } from '@stll/folio-core/server';
-import { FolioDocumentOutlineEntry } from '@stll/folio-core/server';
-import { FolioDocumentSectionHandle } from '@stll/folio-core/server';
-import { FolioDocumentStory } from '@stll/folio-core/server';
-import { FolioDocumentStoryHandle } from '@stll/folio-core/server';
-import { FolioDocxReviewer } from '@stll/folio-core/server';
-import { FolioReviewChange } from '@stll/folio-core/server';
-import { FolioRevisionStamp } from '@stll/folio-core/server';
-import { FolioUndefinedReferencePolicy } from '@stll/folio-core/ai-edits/undefinedReferences';
-import { FolioVersionDiff } from '@stll/folio-core/server';
-import { FolioVersionDiffSegment } from '@stll/folio-core/server';
-import { GenerateRedlineDocxOptions } from '@stll/folio-core/server';
-import { GenerateRedlineDocxResult } from '@stll/folio-core/server';
+import type { Comment as Comment_2 } from '@stll/folio-core/types/content';
+import type { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from '@stll/folio-core/server';
+import type { FolioAIDiagnosticBlock } from '@stll/folio-core/server';
+import type { FolioAIEditApplyMode } from '@stll/folio-core/server';
+import type { FolioAIEditApplyResult } from '@stll/folio-core/server';
+import type { FolioAIEditOperation } from '@stll/folio-core/server';
+import type { FolioAIEditSnapshot } from '@stll/folio-core/server';
+import type { FolioAIParagraphBlock } from '@stll/folio-core/server';
+import type { FolioAITextRangeHandle } from '@stll/folio-core/server';
+import type { FolioBlockDiff } from '@stll/folio-core/server';
+import type { FolioCommentAnchor } from '@stll/folio-core/ai-edits/read';
+import type { FolioCompareDocxVersionsOptions } from '@stll/folio-core/server';
+import type { FolioDocumentNavigationTarget } from '@stll/folio-core/server';
+import type { FolioDocumentOperationBatch } from '@stll/folio-core/server';
+import type { FolioDocumentOperationBatchPrecondition } from '@stll/folio-core/server';
+import type { FolioDocumentOperationIssue } from '@stll/folio-core/server';
+import type { FolioDocumentOperationMode } from '@stll/folio-core/server';
+import type { FolioDocumentOperationReceipt } from '@stll/folio-core/server';
+import type { FolioDocumentOperationResult } from '@stll/folio-core/server';
+import type { FolioDocumentOperationType } from '@stll/folio-core/server';
+import type { FolioDocumentOperationUndoHandle } from '@stll/folio-core/server';
+import type { FolioDocumentOperationUndoResult } from '@stll/folio-core/server';
+import type { FolioDocumentOutlineEntry } from '@stll/folio-core/server';
+import type { FolioDocumentSectionHandle } from '@stll/folio-core/server';
+import type { FolioDocumentStory } from '@stll/folio-core/server';
+import type { FolioDocumentStoryHandle } from '@stll/folio-core/server';
+import type { FolioDocxReviewer } from '@stll/folio-core/server';
+import type { FolioReviewChange } from '@stll/folio-core/server';
+import type { FolioRevisionStamp } from '@stll/folio-core/server';
+import type { FolioUndefinedReferencePolicy } from '@stll/folio-core/ai-edits/undefinedReferences';
+import type { FolioVersionDiff } from '@stll/folio-core/server';
+import type { FolioVersionDiffSegment } from '@stll/folio-core/server';
+import type { GenerateRedlineDocxOptions } from '@stll/folio-core/server';
+import type { GenerateRedlineDocxResult } from '@stll/folio-core/server';
 import { TaggedErrorClass } from 'better-result';
 
 // @public
@@ -355,7 +355,8 @@ export const getFolioToolDefinitions: (options?: FolioAgentToolOptions) => Folio
 export class InvalidFolioSuggestChangesOptionsError extends InvalidFolioSuggestChangesOptionsErrorBase<{
     message: string;
     option: keyof FolioSuggestChangesOptions;
-}> {}
+}> {
+}
 
 // @public
 export type OpenAIToolDefinition = {

@@ -2,8 +2,9 @@ import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 import {
   DOMParser as PMDOMParser,
   DOMSerializer,
+  type Mark,
   type ResolvedPos,
-  type Slice,
+  Slice,
 } from "prosemirror-model";
 import type {
   Command,
@@ -147,7 +148,7 @@ import {
   readModel,
   type ReadonlyDocument,
 } from "../types/documentModel";
-import type { FolioDerivedFields, FolioFieldInsertion } from "../types/fields";
+import type { FolioDerivedFields } from "../types/fields";
 import type { RemoteSelection } from "../types/remote-selection";
 import { INTERNAL_CLIPBOARD_TYPE } from "../utils/clipboardFiles";
 import {
@@ -163,9 +164,14 @@ import {
   nextAutocompleteWord,
 } from "./autocompleteSuggestion";
 import {
+  type CanonicalCopy,
+  canonicalCopy,
+  canonicalCopyContent,
   type CanonicalPasteCommit,
   type CanonicalPasteError,
   type CanonicalPasteWarning,
+  draggedSelection,
+  prepareCanonicalDrop,
   prepareCanonicalPaste,
 } from "./canonicalClipboard";
 import {
@@ -538,9 +544,13 @@ export const createHiddenEditorManager = (
   let view: EditorView | null = null;
   /** The font context the view's font runs resolve with; see `refreshFonts`. */
   let editingFonts: EditingFontContext = {};
+  // Adjacent runs often share font slots across paragraph boundaries. Keep
+  // only the resolved stack, never a DOM node a composition might mutate.
+  let lastFont: { mark: Mark; family: string | null } | undefined;
   const editingMarkViews = (
     document: ReadonlyDocument | null,
   ): Record<string, MarkViewConstructor> => {
+    lastFont = undefined;
     editingFonts = editingFontContextOf(
       document,
       deps.getEmbeddedFontFamilyMap(),
@@ -548,8 +558,10 @@ export const createHiddenEditorManager = (
     return {
       fontFamily: (mark, editorView) => {
         const dom = editorView.dom.ownerDocument.createElement("span");
-        const fontFamily = editingFontFamily(mark, editingFonts);
-        if (fontFamily !== null) dom.style.fontFamily = fontFamily;
+        if (!lastFont || !lastFont.mark.eq(mark)) {
+          lastFont = { mark, family: editingFontFamily(mark, editingFonts) };
+        }
+        if (lastFont.family !== null) dom.style.fontFamily = lastFont.family;
         return { dom };
       },
     };
@@ -748,7 +760,7 @@ export const createHiddenEditorManager = (
     publishCanonical(prepared.value, refuse);
   };
   /** Insert a field in place of the selection. */
-  const insertField = (field: FolioFieldInsertion): boolean => {
+  const insertField: HiddenEditorApi["insertField"] = (field, target) => {
     if (
       !view ||
       isDestroying ||
@@ -756,7 +768,7 @@ export const createHiddenEditorManager = (
       editorSession.type !== "canonical"
     )
       return false;
-    const { state } = view;
+    const { state } = target?.view ?? view;
     const { session } = editorSession;
     if (state.selection instanceof CellSelection) {
       refuse("A field goes in at a text selection, not over cells.", {
@@ -764,13 +776,18 @@ export const createHiddenEditorManager = (
       });
       return false;
     }
+    const projection = session.projectStory(target?.story ?? OP_STORIES.MAIN);
+    if (projection.isErr()) {
+      refuse(projection.error.message, projection.error.ground);
+      return false;
+    }
     const range = canonicalSelectionRange(state);
-    const from = session.projection.addressAt(range.from);
+    const from = projection.value.addressAt(range.from);
     if (from.isErr()) {
       refuse(from.error.message, from.error.ground);
       return false;
     }
-    const to = session.projection.addressAt(range.to);
+    const to = projection.value.addressAt(range.to);
     if (to.isErr()) {
       refuse(to.error.message, to.error.ground);
       return false;
@@ -793,7 +810,9 @@ export const createHiddenEditorManager = (
       refuse(prepared.error.message, prepared.error.ground);
       return false;
     }
-    return publishCommit(prepared.value);
+    return target
+      ? publishStoryCommit(target.view, prepared.value)
+      : publishCommit(prepared.value);
   };
   /** Recompute unlocked fields across the document in one undoable edit. */
   const updateFields = (): boolean => {
@@ -1105,8 +1124,7 @@ export const createHiddenEditorManager = (
         type: "dragging";
         session: CanonicalSession;
         version: number;
-        from: number;
-        to: number;
+        selection: PMSelection;
       } = {
     type: "idle",
   };
@@ -1121,7 +1139,7 @@ export const createHiddenEditorManager = (
         type: "copied";
         document: Document;
         /** The copied content, with what its HTML does not carry. */
-        slice: Slice;
+        content: CanonicalCopy;
         /** The story the copy was taken from. */
         story: OpStory;
         html: string;
@@ -1132,28 +1150,31 @@ export const createHiddenEditorManager = (
         reading?: Promise<void>;
       };
   let clipboardCopy: ClipboardCopy = { type: "none" };
+  /** What a copy wrote to the clipboard, and the content it wrote. */
+  type WrittenCopy = { content: CanonicalCopy; html: string; token: string };
   /**
    * Keep what the editor wrote with the document it came from, and read the
    * package parts the copied markup names, so a paste into another package
    * can copy them.
    */
   const rememberCopy = (
-    pmView: EditorView,
     document: Document,
-    written: { html: string; token: string },
+    { content, html, token }: WrittenCopy,
     story: OpStory = OP_STORIES.MAIN,
   ) => {
-    const slice = pmView.state.selection.content();
+    // The text boxes the copy takes along name parts as its content does.
+    const held = new Slice(canonicalCopyContent(content), 0, 0);
     const copy: Extract<ClipboardCopy, { type: "copied" }> = {
       type: "copied",
       document,
-      slice,
+      content,
       story,
-      ...written,
+      html,
+      token,
     };
     clipboardCopy = copy;
-    const markup = sliceKeptMarkup(slice);
-    const annotationMarkup = sliceAnnotationMarkup(slice, document);
+    const markup = sliceKeptMarkup(held);
+    const annotationMarkup = sliceAnnotationMarkup(held, document);
     if (markup.length === 0 && annotationMarkup.size === 0) return;
     copy.reading = readClipboardPackageParts({
       document,
@@ -1178,16 +1199,18 @@ export const createHiddenEditorManager = (
    * Write the selection to the clipboard once, under a token minted for this
    * copy alone, and return what was written.
    */
-  const writeClipboard = (pmView: EditorView, data: DataTransfer) => {
-    const serialized = pmView.serializeForClipboard(
-      pmView.state.selection.content(),
-    );
+  const writeClipboard = (
+    pmView: EditorView,
+    data: DataTransfer,
+  ): WrittenCopy => {
+    const content = canonicalCopy(pmView.state);
+    const serialized = pmView.serializeForClipboard(content.slice);
     const html = serialized.dom.innerHTML;
     const token = crypto.randomUUID();
     data.setData("text/html", html);
     data.setData("text/plain", serialized.text);
     data.setData(INTERNAL_CLIPBOARD_TYPE, token);
-    return { html, token };
+    return { content, html, token };
   };
   /**
    * Cut the selection of the editor showing `story`: the clipboard takes it
@@ -1242,7 +1265,7 @@ export const createHiddenEditorManager = (
       refuse(copied.error.message, copied.error.ground);
       return true;
     }
-    rememberCopy(pmView, source, copied.value, story);
+    rememberCopy(source, copied.value, story);
     if (story === OP_STORIES.MAIN) publishCommit(prepared.value);
     else publishStoryCommit(pmView, prepared.value);
     return true;
@@ -1309,7 +1332,7 @@ export const createHiddenEditorManager = (
           ? {}
           : {
               sourceDocument: copy.document,
-              sourceSlice: copy.slice,
+              sourceCopy: copy.content,
               sourceStory: copy.story,
               ...(copy.parts === undefined ? {} : { sourceParts: copy.parts }),
             }),
@@ -1692,44 +1715,41 @@ export const createHiddenEditorManager = (
         }
         const captured = clipboardDrag;
         clipboardDrag = { type: "idle" };
-        if (
-          moved &&
-          (captured.type !== "dragging" ||
-            captured.session !== editorSession.session ||
-            captured.version !== editorSession.session.version)
-        ) {
+        // A drag this editor took from the document it still shows.
+        const own =
+          captured.type === "dragging" &&
+          captured.session === editorSession.session &&
+          captured.version === editorSession.session.version
+            ? draggedSelection(pmView.dragging, captured.selection)
+            : undefined;
+        if (moved && own === undefined) {
           refuse("The dragged content changed or has no captured source.", {
             condition: CANONICAL_CONDITION.stale,
           });
           return true;
         }
-        const source =
-          captured.type === "dragging"
-            ? { from: captured.from, to: captured.to }
-            : pmView.state.selection;
-        if (moved && target >= source.from && target <= source.to) return true;
-        // A drag that copies within the editor pastes its own document.
-        const copiesOwn =
-          captured.type === "dragging" &&
-          captured.session === editorSession.session &&
-          captured.version === editorSession.session.version;
         syncCanonicalMode();
-        const prepared = prepareCanonicalPaste({
+        const prepared = prepareCanonicalDrop({
           session: editorSession.session,
           state: pmView.state,
           slice,
-          ...(moved
-            ? {
-                moveTarget: target,
-                moveSource: { from: source.from, to: source.to },
-              }
+          target,
+          ...(own === undefined
+            ? {}
             : {
-                pasteTarget: target,
-                ...(copiesOwn
-                  ? {
-                      sourceDocument: readModel(editorSession.session.document),
-                    }
-                  : {}),
+                drag: {
+                  type: moved ? "move" : "copy",
+                  selection: own,
+                  transform: (dragged) => {
+                    // As the view did to the slice it dropped.
+                    let transformed =
+                      pmView.serializeForClipboard(dragged).slice;
+                    pmView.someProp("transformPasted", (transform) => {
+                      transformed = transform(transformed, pmView, false);
+                    });
+                    return transformed;
+                  },
+                },
               }),
         });
         publishPaste(prepared, publishCommit);
@@ -1772,7 +1792,7 @@ export const createHiddenEditorManager = (
             return createHiddenEditorClipboardHandlers(deps).copy();
           }
           event.preventDefault();
-          rememberCopy(pmView, source, written.value);
+          rememberCopy(source, written.value);
           deps.onCopy?.();
           return true;
         },
@@ -1821,8 +1841,7 @@ export const createHiddenEditorManager = (
               type: "dragging",
               session: editorSession.session,
               version: editorSession.session.version,
-              from: pmView.state.selection.from,
-              to: pmView.state.selection.to,
+              selection: pmView.state.selection,
             };
           return false;
         },
@@ -1906,6 +1925,7 @@ export const createHiddenEditorManager = (
       releaseCommandOwner = undefined;
       view.destroy();
       view = null;
+      lastFont = undefined;
       input.reset();
       isDestroying = false;
     }

@@ -139,16 +139,107 @@ export type DisplayFontRef = number;
 /** Index into {@link DisplayList.images}. */
 export type DisplayImageRef = number;
 
-/**
- * Raw image bytes plus the format they are already in. `png` and `jpeg`
- * pass through to PDF unchanged. SVG is retained for vector previews in the
- * DOM backend; PDF reports it as unsupported rather than silently rasterizing.
- */
-export type DisplayImageSource = {
-  readonly format: "png" | "jpeg" | "svg";
+type DisplayImageBytes = {
   readonly bytes: Uint8Array;
   readonly pixelWidth: number;
   readonly pixelHeight: number;
+};
+
+export type DisplayRasterSource = DisplayImageBytes & {
+  readonly format: "png" | "jpeg" | "bmp";
+};
+
+/**
+ * `vector` is the picture as drawing instructions, for a backend without an
+ * SVG renderer. Absent: the list was built for a backend that has one.
+ */
+export type DisplaySvgSource = DisplayImageBytes & {
+  readonly format: "svg";
+  readonly vector?:
+    | { readonly status: "drawn"; readonly picture: DisplayVectorPicture }
+    | { readonly status: "undrawable"; readonly reason: string };
+};
+
+/**
+ * Raw image bytes plus the format they are already in, each of which a browser
+ * draws. PDF writes the rasters as its own image objects and an SVG from its
+ * `vector`.
+ */
+export type DisplayImageSource = DisplayRasterSource | DisplaySvgSource;
+
+/** `[a, b, c, d, e, f]`: x' = ax + cy + e, y' = bx + dy + f. */
+export type DisplayMatrix = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+export type DisplayPathCommand =
+  | { readonly op: "M" | "L"; readonly xPx: number; readonly yPx: number }
+  | {
+      readonly op: "C";
+      readonly x1Px: number;
+      readonly y1Px: number;
+      readonly x2Px: number;
+      readonly y2Px: number;
+      readonly xPx: number;
+      readonly yPx: number;
+    }
+  | { readonly op: "Z" };
+
+export type DisplayVectorPath = {
+  readonly commands: readonly DisplayPathCommand[];
+  /** Which regions of a path that crosses itself are inside it. */
+  readonly rule: "nonzero" | "evenodd";
+};
+
+export type DisplayVectorStroke = {
+  readonly color: DisplayColor;
+  readonly widthPx: number;
+  readonly cap: "butt" | "round" | "square";
+  readonly join: "miter" | "round" | "bevel";
+  readonly miterLimit: number;
+};
+
+/** One thing a vector picture draws, inside every one of `clips`. */
+export type DisplayVectorMark =
+  | {
+      readonly kind: "path";
+      readonly path: DisplayVectorPath;
+      readonly fill?: DisplayColor;
+      readonly stroke?: DisplayVectorStroke;
+      /**
+       * The space `path` is written in, for an outline that is stretched more
+       * one way than the other. Absent: the picture's own.
+       */
+      readonly matrix?: DisplayMatrix;
+      readonly clips: readonly DisplayVectorPath[];
+    }
+  | {
+      readonly kind: "text";
+      /** A run starting at the origin, which `matrix` places and turns. */
+      readonly run: DisplayGlyphRun;
+      readonly matrix: DisplayMatrix;
+      readonly clips: readonly DisplayVectorPath[];
+    }
+  | {
+      readonly kind: "image";
+      readonly image: DisplayImageRef;
+      /** Where the unit square, y down, lands. */
+      readonly matrix: DisplayMatrix;
+      readonly clips: readonly DisplayVectorPath[];
+    };
+
+/** A picture in its own space, `widthPx` by `heightPx`, y down. */
+export type DisplayVectorPicture = {
+  readonly widthPx: number;
+  readonly heightPx: number;
+  readonly marks: readonly DisplayVectorMark[];
+  /** What the picture holds and `marks` does not, for a backend to report. */
+  readonly omissions: readonly string[];
 };
 
 /**
@@ -391,6 +482,11 @@ export type DisplayRotateGroup = {
   /** Optional vertical reflection about the transform origin. */
   readonly scaleY?: -1;
   readonly children: readonly DisplayPrimitive[];
+  /**
+   * Hit regions over `children`, in the coordinate space the transform
+   * applies to, so what a rotated story holds keeps its own blocks.
+   */
+  readonly regions: readonly DisplayHitRegion[];
 };
 
 /** Uniform alpha over a subtree, for watermark washout and image opacity. */
@@ -558,6 +654,33 @@ export type DisplayMetadata = {
 };
 
 /**
+ * Every construct a report can name. `UNSUPPORTED_CONSTRUCT` spells each one
+ * and is checked to hold exactly these.
+ */
+export type DisplayUnsupportedConstruct =
+  | "textEffect"
+  | "horizontalScale"
+  | "emphasisMark"
+  | "textShadowEffect"
+  | "hiddenRun"
+  | "mathRun"
+  | "imageFormat"
+  | "pictureOmission"
+  | "imageSource"
+  | "unresolvedColor"
+  | "bidiReordering"
+  | "verticalCellText"
+  | "pageBorders"
+  | "watermark"
+  | "footnoteContent"
+  | "headerFooterContent"
+  | "textBoxVerticalAlign"
+  | "textBoxGradientFill"
+  | "fragmentKind"
+  | "missingBlock"
+  | "measureMismatch";
+
+/**
  * One construct the producer could not turn into primitives.
  *
  * Reported rather than dropped, on the same principle as `compareDocx`'s
@@ -565,10 +688,39 @@ export type DisplayMetadata = {
  * cannot tell an empty region from an unimplemented one.
  */
 export type DisplayUnsupported = {
-  readonly construct: string;
+  /** A document-wide issue follows any nonempty selection to its first page. */
+  readonly scope?: "document";
+  readonly construct: DisplayUnsupportedConstruct;
   readonly pageIndex: number;
   readonly detail: string;
+  /** The placed item left unpainted, where the producer knows which one. */
+  readonly item?: DisplayUnsupportedItem;
 };
+
+/**
+ * A block of one story, and the run within it when the report is about one
+ * run. The story keeps a header block apart from a body block that happens to
+ * share its id.
+ */
+export type DisplayUnsupportedItem = {
+  readonly story: DisplayStoryRef;
+  readonly blockId: string;
+  readonly run?: DisplayUnsupportedRun;
+  /** Which of the block's own paints, for a block that paints more than one. */
+  readonly part?: DisplayUnsupportedItemPart;
+};
+
+/** A text box's fill and its outline, each painted and reported on its own. */
+export type DisplayUnsupportedItemPart = "textBoxFill" | "textBoxOutline";
+
+/**
+ * One run of the item's block: by its model range, or, in a story laid out
+ * without model positions (an endnote flowed with the body), by its index
+ * among the block's runs.
+ */
+export type DisplayUnsupportedRun =
+  | { readonly type: "range"; readonly pmStart: number; readonly pmEnd: number }
+  | { readonly type: "index"; readonly index: number };
 
 export type DisplayList = {
   readonly pages: readonly DisplayPage[];

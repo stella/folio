@@ -9,6 +9,7 @@ import {
   TextSelection,
 } from "prosemirror-state";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -25,6 +26,7 @@ import { insertPageBreak } from "../prosemirror/commands/pageBreak";
 import { schema, singletonManager } from "../prosemirror/schema";
 import { CANONICAL_RULE } from "../types/canonicalCapabilities";
 import type { Document, ParagraphContent } from "../types/document";
+import { readModel } from "../types/documentModel";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 
 setDefaultTimeout(propertyTestTimeout(120_000));
@@ -246,7 +248,7 @@ test("every range intent handles AllSelection and restores exact undo redo", () 
               state,
               commit: prepared,
             }).unwrap().state;
-            const after = session.document;
+            const after = readModel(session.document);
             const afterSelection = state.selection.toJSON();
             if (name === "insertHyperlink") {
               expect(state.doc.textContent).toBe("New😀");
@@ -308,9 +310,7 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
           const commands = Object.entries(factories);
           const exercised = new Set<string>();
           for (const [index, input] of inputs.entries()) {
-            const [name, factory] =
-              commands.at(index % commands.length) ??
-              panic("Missing hyperlink command factory.");
+            const [name, factory] = itemAt(commands, index % commands.length);
             exercised.add(name);
             const address =
               session.projection.paragraph("12345678") ??
@@ -322,12 +322,8 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
               offset += char.length;
               boundaries.push(offset);
             }
-            const left =
-              boundaries.at(input.left % boundaries.length) ??
-              panic("Missing range start.");
-            const right =
-              boundaries.at(input.right % boundaries.length) ??
-              panic("Missing range end.");
+            const left = itemAt(boundaries, input.left % boundaries.length);
+            const right = itemAt(boundaries, input.right % boundaries.length);
             const position = (logicalOffset: number) =>
               session.projection
                 .positionAt({
@@ -345,7 +341,7 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
                 ),
               ),
             );
-            const before = session.document;
+            const before = readModel(session.document);
             const version = session.version;
             const beforeSelection = state.selection.toJSON();
             const marks = state.storedMarks;
@@ -391,7 +387,7 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
               expect(state.selection.toJSON()).toEqual(beforeSelection);
             history.push({
               before,
-              after: session.document,
+              after: readModel(session.document),
               beforeSelection,
               afterSelection: state.selection.toJSON(),
             });
@@ -399,8 +395,10 @@ test("generated hyperlink command histories preserve targets, bookmarks, probes 
           expect(history.length).toBeGreaterThan(0);
           expect([...exercised].sort()).toEqual(Object.keys(factories).sort());
           expect(
-            authored(await parseDocx(await createDocx(session.document))),
-          ).toEqual(authored(session.document));
+            authored(
+              await parseDocx(await createDocx(readModel(session.document))),
+            ),
+          ).toEqual(authored(readModel(session.document)));
           for (const entry of history.toReversed()) {
             state = publishCanonicalProjection({
               session,
@@ -437,9 +435,7 @@ test("tracked input addresses skip rendered deletions after bookmark atoms", () 
       fc.constantFrom("a", "😀ab"),
       (bookmarks, prefix) => {
         const document = seed(bookmarks);
-        const paragraph =
-          document.package.document.content.at(0) ??
-          panic("Missing address fixture.");
+        const paragraph = itemAt(document.package.document.content, 0);
         if (paragraph.type !== "paragraph") panic("Missing paragraph.");
         const start = bookmarks
           ? [{ type: "bookmarkStart", id: 7, name: "anchor" } as const]
@@ -591,7 +587,9 @@ test("generated collapsed removal covers every formatting segment of exactly one
               },
             },
           } satisfies Document;
-          expect(authored(session.document)).toEqual(authored(expected));
+          expect(authored(readModel(session.document))).toEqual(
+            authored(expected),
+          );
           const after = session.document;
           state = publishCanonicalProjection({
             session,

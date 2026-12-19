@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../../test/arbitraryValue";
 import {
   propertyConfig,
   propertyTestTimeout,
@@ -91,7 +92,7 @@ const shapes = fc.record({
   bold: fc.boolean(),
 });
 
-type Shape = fc.ArbitraryValue<typeof shapes>;
+type Shape = ArbitraryValue<typeof shapes>;
 
 /** Prior delete/insert records and the replacement are all real compiler output. */
 const fixture = ({ prefix, suffix, mirror, bold }: Shape) => {
@@ -381,14 +382,11 @@ test(
         numRuns: 20,
         examples: [false, true].flatMap((mirror) =>
           Object.values(REVISION_DECISIONS).flatMap((decision) =>
-            [false, true].map(
-              (extra) =>
-                [
-                  { prefix: 3, suffix: 3, mirror, bold: true },
-                  decision,
-                  extra,
-                ] satisfies [Shape, RevisionDecision, boolean],
-            ),
+            [false, true].map((extra): [Shape, RevisionDecision, boolean] => [
+              { prefix: 3, suffix: 3, mirror, bold: true },
+              decision,
+              extra,
+            ]),
           ),
         ),
       }),

@@ -18,6 +18,7 @@ import type {
   TableFragment,
   TableMeasure,
 } from "../../layout-engine/types";
+import { testPageFields } from "../__tests__/testPageFields";
 import type { RenderContext } from "../renderUtils";
 import { createFeatureRegistry } from "./registry";
 import type { FeatureModule } from "./types";
@@ -53,8 +54,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const ctx: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 

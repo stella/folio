@@ -221,6 +221,7 @@ export type UseDocxEditorRefApiOptions = {
   getActiveCanonicalStory?: () => OpStory;
   closeNoteStory: () => void;
   getHeaderFooterView: (rId: string) => EditorView | null;
+  insertHeaderFooterPageField: PagedEditorRef["insertHeaderFooterPageField"];
   setZoom: (zoom: number) => void;
   /** Serialize and commit a host-facing save through useDocxEditor. */
   saveDocument: (options?: FolioSaveOptions) => Promise<Blob | null>;
@@ -384,6 +385,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
       getActiveView: opts.getActiveView,
       closeNoteStory: opts.closeNoteStory,
       getHfView: (rId) => opts.getHeaderFooterView(rId),
+      insertHeaderFooterPageField: opts.insertHeaderFooterPageField,
       // The fork's controller ensureView() takes no focus argument yet; the
       // { focus } option is accepted for React parity but ignored, matching
       // ensureEditorView above (PORT-BLOCKED).

@@ -21,7 +21,7 @@ import {
   SquareDashed as SquareDashedIcon,
   TextSelect as TextSelectIcon,
   Trash2 as Trash2Icon,
-} from "lucide-react";
+} from "./editorIcons";
 
 // ============================================================================
 // TYPES

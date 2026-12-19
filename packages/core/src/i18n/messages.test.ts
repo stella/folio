@@ -201,6 +201,60 @@ describe("loadFolioMessages", () => {
     }
   });
 
+  test("case and extensions share each shipped catalog and its in-flight read", async () => {
+    resetFolioMessageAssets();
+    await Promise.all(
+      FOLIO_LOCALES.map(async (locale) => {
+        const tag = `${locale.toLowerCase()}-u-nu-latn`;
+        const canonical = loadFolioMessages(locale);
+        if (locale !== "en") expect(loadFolioMessages(tag)).toBe(canonical);
+        const messages = await canonical;
+        expect(getLoadedFolioMessages(locale.toUpperCase())).toBe(messages);
+        expect(getFolioMessages(tag)).toBe(messages);
+        expect(isFolioLocale(tag)).toBe(false);
+      }),
+    );
+    expect(getFolioMessages("pt-PT-u-nu-latn")).toBe(getFolioMessages("en"));
+    expect(getFolioMessages("zh-Hans-CN")).toBe(getFolioMessages("zh-CN"));
+    expect(getFolioMessages("zh-Hant-CN")).toBe(getFolioMessages("en"));
+    expect(getFolioMessages("pt-Latn-BR")).toBe(getFolioMessages("pt-BR"));
+    expect(getFolioMessages("zh-TW")).toBe(getFolioMessages("en"));
+  });
+
+  test("changing assets drops loaded catalogs and ignores earlier completions", async () => {
+    const first = structuredClone(getFolioMessages("en"));
+    const second = structuredClone(first);
+    configureFolioMessageAssets({ catalogs: { de: first, cs: first } });
+    try {
+      expect(await loadFolioMessages("de")).toBe(first);
+      const previous = loadFolioMessages("cs");
+      configureFolioMessageAssets({ catalogs: { de: second, cs: second } });
+      expect(getLoadedFolioMessages("de")).toBeUndefined();
+      expect(await previous).toBe(first);
+      expect(getLoadedFolioMessages("cs")).toBeUndefined();
+      expect(await loadFolioMessages("cs")).toBe(second);
+      expect(await loadFolioMessages("de")).toBe(second);
+    } finally {
+      resetFolioMessageAssets();
+    }
+  });
+
+  test("a failed request from an earlier configuration cannot evict the replacement", async () => {
+    const replacement = structuredClone(getFolioMessages("en"));
+    configureFolioMessageAssets({
+      baseUrl: new URL("file:///folio-missing-catalogs/"),
+    });
+    try {
+      const previous = preloadFolioMessages(["de"]);
+      configureFolioMessageAssets({ catalogs: { de: replacement } });
+      expect(await loadFolioMessages("de")).toBe(replacement);
+      expect((await previous).isErr()).toBe(true);
+      expect(getLoadedFolioMessages("de")).toBe(replacement);
+    } finally {
+      resetFolioMessageAssets();
+    }
+  });
+
   test("accepts a host-supplied catalog without reading an asset", async () => {
     resetFolioMessageAssets();
     const german = JSON.parse(

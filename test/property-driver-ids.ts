@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  type CallExpression,
   type Identifier,
   isArrowFunction,
   isCallExpression,
@@ -29,6 +30,7 @@ import {
 import { API, type Checker } from "tsrs/async";
 
 import { parseSourceModule } from "../scripts/lib/oxc-ast";
+import { itemAt } from "./itemAt";
 
 const DRIVERS = [
   "assertProperty",
@@ -267,6 +269,13 @@ const bunTestImports = (source: SourceFile): Identifier[] =>
     );
   });
 
+/** A call that may invoke a driver: `driver(...)` or `namespace.driver(...)`. */
+type DriverCandidate = {
+  readonly node: CallExpression;
+  readonly binding: Identifier;
+  readonly member?: string;
+};
+
 /** Inspect imported assertion calls, including aliases, without matching source-string fixtures. */
 const callsFromSource = async ({
   source,
@@ -283,7 +292,7 @@ const callsFromSource = async ({
   }[] = [];
   const imports = bunTestImports(source);
   const testNames = new Set(imports.map(({ text }) => text));
-  const candidates = descendants(source).flatMap((node) => {
+  const candidates = descendants(source).flatMap((node): DriverCandidate[] => {
     if (!isCallExpression(node)) return [];
     const callee = node.expression;
     if (isIdentifier(callee)) return [{ node, binding: callee }];
@@ -507,8 +516,7 @@ export const propertyDriverAnalysis = async (
   text: string,
   file: string,
 ): Promise<PropertyDriverAnalysis> =>
-  (await propertyDriverAnalyses([{ text, file }])).at(0) ??
-  panic("No property driver analysis.");
+  itemAt(await propertyDriverAnalyses([{ text, file }]), 0);
 
 /** Close the compiler process the analyses share; call once after the last one. */
 export const closePropertyDriverAnalysis = async (): Promise<void> => {

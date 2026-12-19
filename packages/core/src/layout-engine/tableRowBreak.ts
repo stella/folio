@@ -18,9 +18,18 @@
  * geometry of a band is relative to the top of its first row.
  */
 
+import { panic } from "better-result";
+
+import { TEXT_DIRECTION_FLOW_BY_TOKEN } from "@stll/docx-core/model";
+
 import { minOf } from "../utils/extremes";
-import { measuredLineAdvance } from "./lineFlow";
-import { measureParagraph } from "./measure";
+import { collectFieldRuns } from "./fieldRuns";
+import { measuredLineAdvance, measuredLineBaseline } from "./lineFlow";
+import type {
+  TableFragmentOpening,
+  TableGapAnchor,
+} from "./measure/measureTypes";
+import { tableCellContentBox } from "./measure/tableCellContentBox";
 import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
@@ -28,19 +37,36 @@ import {
 } from "./measure/tableCellFloating";
 import {
   createTableCellFlowState,
+  type PlacedTableCellMeasure,
   placeTableCellBlock,
+  reflowTableCellParagraph,
 } from "./measure/tableCellFlow";
-import { getTableCellSpacingInsetsY } from "./measure/tableCellGrid";
 import {
-  tableCellAlignmentOffset,
+  buildTableCellGrid,
+  getTableCellBorderInsets,
+  getTableCellSpacingInsetsY,
+  type TableCellGrid,
+} from "./measure/tableCellGrid";
+import {
+  openedTableMeasure,
+  tablePlacedCellAbove,
+  type TablePlacedMeasure,
   tableRowsHeight,
 } from "./measure/tableFragmentRows";
+import {
+  isTextOutsideBand,
+  type VisibleBand,
+} from "./measure/tableVisibleBand";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
-  resolveTableCellPadding,
+  type FieldRun,
+  type FlowBlock,
+  isFloatingTextBoxBlock,
+  type Measure,
+  type ParagraphBlock,
+  type ParagraphMeasure,
   type TableBlock,
   type TableCell,
-  type TableCellMeasure,
   type TableMeasure,
   type TableRow,
 } from "./types";
@@ -155,21 +181,46 @@ function shiftCellGeometry(
   };
 }
 
-/** Each measured cell's geometry in one table row, relative to the row top. */
-function rowCellGeometries(
+type RowCellVisit = {
+  readonly cellIndex: number;
+  readonly cell: TableCell | undefined;
+  readonly measure: PlacedTableCellMeasure;
+  /** Where the cell's content box starts, from the row top. */
+  readonly offset: number;
+  /** What of the cell shows its content, as both painters clip it, from the row top. */
+  readonly clip: VisibleBand;
+};
+
+/**
+ * A table's source, its rows as one placement lays them out (a continuation's
+ * opening, or the table unbroken) and the grid its cells sit on.
+ */
+export type TableGeometrySource = {
+  readonly block: TableBlock;
+  readonly measure: TablePlacedMeasure;
+  readonly grid: TableCellGrid;
+};
+
+export const tableGeometrySource = (
   block: TableBlock,
   measure: TableMeasure,
+  opening?: TableFragmentOpening,
+): TableGeometrySource => ({
+  block,
+  measure: openedTableMeasure({ block, measure, opening }),
+  grid: buildTableCellGrid(block.rows, measure.columnWidths.length),
+});
+
+/** Visits each measured cell of one table row, with its offset in the row. */
+function forEachRowCell(
+  { block, measure, grid }: TableGeometrySource,
   rowIndex: number,
-): CellBreakGeometry[] {
+  visit: (cell: RowCellVisit) => void,
+): void {
   const sourceCells = block.rows[rowIndex]?.cells ?? [];
   const measuredCells = measure.rows[rowIndex]?.cells ?? [];
-  const geometries: CellBreakGeometry[] = [];
-  for (let c = 0; c < measuredCells.length; c++) {
-    const measuredCell = measuredCells[c];
-    if (!measuredCell) {
-      continue;
-    }
-    const sourceCell = sourceCells[c];
+  for (const [cellIndex, measuredCell] of measuredCells.entries()) {
+    const sourceCell = sourceCells[cellIndex];
     const rowSpan = sourceCell?.rowSpan ?? 1;
     // A merged cell aligns its content within every row it covers, as painted.
     const rowHeight = tableRowsHeight(measure, rowIndex, rowIndex + rowSpan);
@@ -179,18 +230,44 @@ function rowCellGeometries(
       rowSpan,
       block.rows.length,
     );
-    geometries.push(
-      shiftCellGeometry(
-        cellBreakGeometry(sourceCell, measuredCell),
-        spacing.top +
-          tableCellAlignmentOffset(
-            sourceCell,
-            measuredCell.height,
-            Math.max(0, rowHeight - spacing.top - spacing.bottom),
-          ),
-      ),
-    );
+    const column =
+      sourceCell === undefined
+        ? cellIndex
+        : (grid.sourceColumnsByCell.get(sourceCell) ??
+          panic("table geometry: the cell is not in the grid"));
+    const placedCell = { measure, rowIndex, column };
+    const { contentTop, clip } = tableCellContentBox({
+      cell: sourceCell,
+      measuredHeight: measuredCell.height,
+      boxHeight: Math.max(0, rowHeight - spacing.top - spacing.bottom),
+      insets: getTableCellBorderInsets({
+        grid,
+        cell: sourceCell,
+        rowAbove: tablePlacedCellAbove(placedCell),
+        bordersSeparated: (block.cellSpacing ?? 0) > 0,
+      }),
+    });
+    visit({
+      cellIndex,
+      cell: sourceCell,
+      measure: measuredCell,
+      clip: shiftBand(clip, spacing.top),
+      offset: spacing.top + contentTop,
+    });
   }
+}
+
+/** Each measured cell's geometry in one table row, relative to the row top. */
+function rowCellGeometries(
+  table: TableGeometrySource,
+  rowIndex: number,
+): CellBreakGeometry[] {
+  const geometries: CellBreakGeometry[] = [];
+  forEachRowCell(table, rowIndex, (row) => {
+    geometries.push(
+      shiftCellGeometry(cellBreakGeometry(row.cell, row.measure), row.offset),
+    );
+  });
   return geometries;
 }
 
@@ -225,21 +302,25 @@ export function tableRowBandEnds(block: TableBlock): number[] {
  * relative to the band top.
  */
 function bandCellGeometries(
-  block: TableBlock,
-  measure: TableMeasure,
+  table: TableGeometrySource,
   fromRow: number,
   toRow: number,
 ): CellBreakGeometry[][] {
   const rows: CellBreakGeometry[][] = [];
   let rowTop = 0;
   for (let r = fromRow; r < toRow; r++) {
+    const cells: CellBreakGeometry[] = [];
     const top = rowTop;
-    rows.push(
-      rowCellGeometries(block, measure, r).map((geometry) =>
-        shiftCellGeometry(geometry, top),
-      ),
-    );
-    rowTop += measure.rows[r]?.height ?? 0;
+    forEachRowCell(table, r, (cell) => {
+      cells.push(
+        shiftCellGeometry(
+          cellBreakGeometry(cell.cell, cell.measure),
+          top + cell.offset,
+        ),
+      );
+    });
+    rows.push(cells);
+    rowTop += table.measure.rows[r]?.height ?? 0;
   }
   return rows;
 }
@@ -305,6 +386,7 @@ function nestedTableBreakGeometry(
     keepTogetherRanges: [],
     suppressibleLeadingRanges: [],
   };
+  const table = tableGeometrySource(block, measure);
   let rowTop = 0;
   for (let r = 0; r < measure.rows.length; r++) {
     const rowHeight = measure.rows[r]?.height ?? 0;
@@ -321,7 +403,7 @@ function nestedTableBreakGeometry(
       if (fixedBox) {
         nested.unsafeRanges.push(rowBand);
       }
-      const cells = fixedBox ? [] : rowCellGeometries(block, measure, r);
+      const cells = fixedBox ? [] : rowCellGeometries(table, r);
       for (const cell of cells) {
         const geometry = shiftCellGeometry(cell, rowTop);
         appendAll(nested.bottoms, geometry.bottoms);
@@ -335,21 +417,42 @@ function nestedTableBreakGeometry(
   return nested;
 }
 
-/** Cumulative break geometry within a single cell's content. */
-function cellBreakGeometry(
+/** A block of a cell where the cell flow places it, from its content top. */
+type PlacedCellBlock =
+  | {
+      readonly kind: "paragraph";
+      /** The block's index in the cell. */
+      readonly index: number;
+      readonly block: ParagraphBlock;
+      /** Measured against the cell's floating content, as painted. */
+      readonly measure: ParagraphMeasure;
+      readonly top: number;
+      /** Below the resolved leading spacing: where its first line starts. */
+      readonly contentTop: number;
+      readonly leadingSpacing: number;
+      /** The bottom of the flow so far, after this paragraph's spacing. */
+      readonly flowBottom: number;
+    }
+  | {
+      readonly kind: "box";
+      /** The block's index in the cell. */
+      readonly index: number;
+      readonly block: FlowBlock;
+      readonly measure: Measure;
+      readonly contentTop: number;
+      readonly contentHeight: number;
+    };
+
+/**
+ * Visits a cell's blocks as the painter's shared cell flow places them, so
+ * row breaks and the lines they keep whole stay at the painted positions.
+ */
+function forEachPlacedCellBlock(
   cell: TableCell | undefined,
-  measure: TableCellMeasure,
-): CellBreakGeometry {
-  // Mirror the painter's shared cell-flow placement so clean row breaks stay
-  // aligned with both glyph boundaries and inter-paragraph whitespace.
-  const bottoms: number[] = [];
-  const renderedBreakHints: RenderedRowBreakHint[] = [];
-  const unsafeRanges: UnsafeBreakRange[] = [];
-  const keepTogetherRanges: UnsafeBreakRange[] = [];
-  const suppressibleLeadingRanges: UnsafeBreakRange[] = [];
+  measure: PlacedTableCellMeasure,
+  visit: (placed: PlacedCellBlock) => void,
+): void {
   const cellBlocks = cell?.blocks;
-  const blockMeasures = measure.blocks;
-  const { top: padTop } = resolveTableCellPadding(cell);
   const contentWidth = getTableCellContentWidth(cell, measure);
   const floatingImages =
     cell !== undefined
@@ -359,59 +462,171 @@ function cellBreakGeometry(
     floatingImages,
     contentWidth,
   );
-  const flowState = createTableCellFlowState();
-  for (let i = 0; i < blockMeasures.length; i++) {
-    let blockMeasure = blockMeasures[i];
-    if (blockMeasure?.kind === "paragraph") {
-      const block = cellBlocks?.[i];
+  const flowState = createTableCellFlowState({
+    blocks: cellBlocks,
+    gaps: measure.gaps,
+  });
+  for (const [i, measured] of measure.blocks.entries()) {
+    const block = cellBlocks?.[i];
+    if (measured.kind === "paragraph") {
       if (block?.kind !== "paragraph") {
         continue;
       }
-      if (floatingZones.length > 0) {
-        const previewState = { ...flowState };
-        const preview = placeTableCellBlock(previewState, block, blockMeasure);
-        blockMeasure = measureParagraph(block, contentWidth, {
-          floatingZones,
-          paragraphYOffset: preview.contentTop,
-        });
-      }
+      const blockMeasure =
+        floatingZones.length > 0
+          ? reflowTableCellParagraph(flowState, {
+              block,
+              measure: measured,
+              width: contentWidth,
+              floatingZones,
+            })
+          : measured;
       const placement = placeTableCellBlock(flowState, block, blockMeasure);
-      if (placement.leadingSpacing > 0 && isEmptyParagraph(block)) {
-        suppressibleLeadingRanges.push({
-          top: padTop + placement.top,
-          bottom: padTop + placement.contentTop,
-        });
+      visit({
+        kind: "paragraph",
+        index: i,
+        block,
+        measure: blockMeasure,
+        top: placement.top,
+        contentTop: placement.contentTop,
+        leadingSpacing: placement.leadingSpacing,
+        flowBottom: flowState.height,
+      });
+    } else if (block) {
+      const placement = placeTableCellBlock(flowState, block, measured);
+      visit({
+        kind: "box",
+        index: i,
+        block,
+        measure: measured,
+        contentTop: placement.contentTop,
+        contentHeight: placement.contentHeight,
+      });
+    }
+  }
+}
+
+/**
+ * Where the content of a cell that a cut at `from` (from its row's top) left
+ * unshown starts: the first paragraph line or block ending below the cut,
+ * for a gap that moves it and everything after it. A paragraph's first line
+ * anchors at the paragraph, so the gap sits in its leading spacing; a
+ * floating text box paints outside the flow and anchors nothing. When the
+ * cut left nothing unshown, or the cell's text is turned, the gap sits
+ * after all of it.
+ */
+export function tableCellGapAnchor({
+  table,
+  rowIndex,
+  cellIndex,
+  from,
+}: {
+  readonly table: TableGeometrySource;
+  readonly rowIndex: number;
+  readonly cellIndex: number;
+  readonly from: number;
+}): TableGapAnchor {
+  let anchor: TableGapAnchor | undefined;
+  forEachRowCell(table, rowIndex, (row) => {
+    if (row.cellIndex !== cellIndex) {
+      return;
+    }
+    // A turned cell's lines run across the cut, not along it: its content
+    // keeps its place, and only its height grows.
+    const direction = row.cell?.textDirection;
+    const flow =
+      direction === undefined ? "tb" : TEXT_DIRECTION_FLOW_BY_TOKEN[direction];
+    if (flow !== "tb" && flow !== "tbV") {
+      anchor = { kind: "end" };
+      return;
+    }
+    forEachPlacedCellBlock(row.cell, row.measure, (placed) => {
+      if (anchor !== undefined) {
+        return;
       }
-      // Paragraph lines paint after the resolved leading spacing, matching the
-      // paragraph fragment's top padding in the cell painter.
-      let y = padTop + placement.contentTop;
-      for (const line of blockMeasure.lines) {
-        y += line.floatSkipBefore ?? 0;
-        const top = y;
-        if (line.renderedPageBreakBefore === true) {
-          renderedBreakHints.push({
-            offset: top,
-            lineAdvance: measuredLineAdvance(line),
+      switch (placed.kind) {
+        case "paragraph": {
+          let bottom = row.offset + placed.contentTop;
+          for (const [line, measured] of placed.measure.lines.entries()) {
+            bottom += measuredLineAdvance(measured);
+            if (bottom > from + BREAK_OFFSET_EPSILON) {
+              anchor =
+                line === 0
+                  ? { kind: "block", block: placed.index }
+                  : { kind: "line", block: placed.index, line };
+              return;
+            }
+          }
+          return;
+        }
+        case "box":
+          if (
+            !(
+              placed.block.kind === "textBox" &&
+              isFloatingTextBoxBlock(placed.block)
+            ) &&
+            row.offset + placed.contentTop + placed.contentHeight >
+              from + BREAK_OFFSET_EPSILON
+          ) {
+            anchor = { kind: "block", block: placed.index };
+          }
+          return;
+        default:
+          placed satisfies never;
+          panic("unhandled placed cell block");
+      }
+    });
+  });
+  return anchor ?? { kind: "end" };
+}
+
+/** Cumulative break geometry within a single cell, relative to its content top. */
+function cellBreakGeometry(
+  cell: TableCell | undefined,
+  measure: PlacedTableCellMeasure,
+): CellBreakGeometry {
+  const bottoms: number[] = [];
+  const renderedBreakHints: RenderedRowBreakHint[] = [];
+  const unsafeRanges: UnsafeBreakRange[] = [];
+  const keepTogetherRanges: UnsafeBreakRange[] = [];
+  const suppressibleLeadingRanges: UnsafeBreakRange[] = [];
+  forEachPlacedCellBlock(cell, measure, (placed) => {
+    switch (placed.kind) {
+      case "paragraph": {
+        if (placed.leadingSpacing > 0 && isEmptyParagraph(placed.block)) {
+          suppressibleLeadingRanges.push({
+            top: placed.top,
+            bottom: placed.contentTop,
           });
         }
-        y += line.lineHeight;
-        unsafeRanges.push({ top, bottom: y });
-        bottoms.push(y);
+        // Paragraph lines paint after the resolved leading spacing, matching
+        // the paragraph fragment's top padding in the cell painter.
+        let y = placed.contentTop;
+        for (const line of placed.measure.lines) {
+          y += line.floatSkipBefore ?? 0;
+          const top = y;
+          if (line.renderedPageBreakBefore === true) {
+            renderedBreakHints.push({
+              offset: top,
+              lineAdvance: measuredLineAdvance(line),
+            });
+          }
+          y += line.lineHeight;
+          unsafeRanges.push({ top, bottom: y });
+          bottoms.push(y);
+        }
+        // Inter-paragraph spacing is also a safe break band. Recording the box
+        // boundary lets pagination use available whitespace instead of backing
+        // up to the preceding glyph line.
+        bottoms.push(placed.flowBottom);
+        return;
       }
-      // Inter-paragraph spacing is also a safe break band. Recording the box
-      // boundary lets pagination use available whitespace instead of backing
-      // up to the preceding glyph line.
-      bottoms.push(padTop + flowState.height);
-    } else if (blockMeasure) {
-      const block = cellBlocks?.[i];
-      if (!block) {
-        continue;
-      }
-      const placement = placeTableCellBlock(flowState, block, blockMeasure);
-      const blockHeight = placement.contentHeight;
-      if (blockHeight > 0) {
-        const top = padTop + placement.contentTop;
-        const y = top + blockHeight;
+      case "box": {
+        const { block, measure: blockMeasure, contentTop: top } = placed;
+        if (placed.contentHeight <= 0) {
+          return;
+        }
+        const y = top + placed.contentHeight;
         bottoms.push(y);
         if (block.kind === "table" && blockMeasure.kind === "table") {
           const nested = shiftCellGeometry(
@@ -425,9 +640,13 @@ function cellBreakGeometry(
         } else {
           unsafeRanges.push({ top, bottom: y });
         }
+        return;
       }
+      default:
+        placed satisfies never;
+        return panic("unhandled placed cell block");
     }
-  }
+  });
   return {
     bottoms,
     renderedBreakHints,
@@ -435,6 +654,114 @@ function cellBreakGeometry(
     keepTogetherRanges,
     suppressibleLeadingRanges,
   };
+}
+
+const shiftBand = ({ top, bottom }: VisibleBand, by: number): VisibleBand => ({
+  top: top + by,
+  bottom: bottom + by,
+});
+
+/** Where a field run of a table row is painted. */
+export type TableRowFieldLine =
+  | {
+      readonly kind: "line";
+      /** The row's cell the run is in, directly or in a table nested in it. */
+      readonly cellIndex: number;
+      /** Its text, from the row top, in the coordinates of the row's clips. */
+      readonly text: VisibleBand;
+    }
+  /** Its text lies outside the cell clip of a fixed-height row (§17.4.81). */
+  | { readonly kind: "clippedAway" };
+
+/**
+ * Where each field run in a row's cells is painted, through tables nested in
+ * them. A run in a text box takes the box's extent: a row never breaks
+ * through a box.
+ */
+export function tableRowFieldLines(
+  table: TableGeometrySource,
+  rowIndex: number,
+): ReadonlyMap<FieldRun, TableRowFieldLine> {
+  const lines = new Map<FieldRun, TableRowFieldLine>();
+  const fixedHeight = table.block.rows[rowIndex]?.heightRule === "exact";
+  forEachRowCell(table, rowIndex, (row) => {
+    collectCellFieldLines(row.cell, row.measure, (run, cellText) => {
+      // A run's first line holds it, as a top-level paragraph places one.
+      if (lines.has(run)) {
+        return;
+      }
+      const text = shiftBand(cellText, row.offset);
+      lines.set(
+        run,
+        fixedHeight && isTextOutsideBand(row.clip, text.top, text.bottom)
+          ? { kind: "clippedAway" }
+          : { kind: "line", cellIndex: row.cellIndex, text },
+      );
+    });
+  });
+  return lines;
+}
+
+function collectCellFieldLines(
+  cell: TableCell | undefined,
+  measure: PlacedTableCellMeasure,
+  /** Receives each run's text, which the painter tests against a slice's band. */
+  into: (run: FieldRun, text: VisibleBand) => void,
+): void {
+  forEachPlacedCellBlock(cell, measure, (placed) => {
+    switch (placed.kind) {
+      case "paragraph": {
+        const { runs } = placed.block;
+        let y = placed.contentTop;
+        for (const line of placed.measure.lines) {
+          const top = y + (line.floatSkipBefore ?? 0);
+          y = top + line.lineHeight;
+          const baseline = measuredLineBaseline(line, top);
+          const text = {
+            top: baseline - line.ascent,
+            bottom: baseline + line.descent,
+          };
+          for (let r = line.fromRun; r <= line.toRun; r++) {
+            const run = runs[r];
+            if (run?.kind === "field") {
+              into(run, text);
+            }
+          }
+        }
+        return;
+      }
+      case "box": {
+        const { block, measure: nested, contentTop } = placed;
+        if (block.kind !== "table" || nested.kind !== "table") {
+          const runs: FieldRun[] = [];
+          collectFieldRuns(block, runs);
+          const text = {
+            top: contentTop,
+            bottom: contentTop + placed.contentHeight,
+          };
+          for (const run of runs) {
+            into(run, text);
+          }
+          return;
+        }
+        const nestedTable = tableGeometrySource(block, nested);
+        let rowTop = contentTop;
+        for (const [r, nestedRow] of nested.rows.entries()) {
+          const top = rowTop;
+          forEachRowCell(nestedTable, r, (row) => {
+            collectCellFieldLines(row.cell, row.measure, (run, text) =>
+              into(run, shiftBand(text, top + row.offset)),
+            );
+          });
+          rowTop += nestedRow.height;
+        }
+        return;
+      }
+      default:
+        placed satisfies never;
+        return panic("unhandled placed cell block");
+    }
+  });
 }
 
 const mergeRenderedBreakHints = (
@@ -587,7 +914,11 @@ export function tableKeepNextOpeningHeight(
   // A multi-row band already keeps a `w:cantSplit` row whole in its offsets.
   const multiRow = (info.bandEnds[rowIndex] ?? rowIndex + 1) > rowIndex + 1;
   const mayBreak =
-    breakOffsets.length > 1 && (multiRow || sourceRow.cantSplit !== true);
+    breakOffsets.length > 1 &&
+    (multiRow ||
+      (sourceRow.cantSplit !== true &&
+        sourceRow.heightRule !== "exact" &&
+        row.heightSource !== "minimum"));
   return height + (mayBreak ? firstBreak : tableBandHeight(info, rowIndex));
 }
 
@@ -596,6 +927,38 @@ export function buildTableRowBreakInfo(
   block: TableBlock,
   measure: TableMeasure,
 ): TableRowBreakInfo {
+  return breakInfoOf(tableGeometrySource(block, measure), () => true);
+}
+
+/**
+ * Break geometry of the bands `opening` changes, their rows sized, their
+ * cells' top edges owned and their unshown lines moved as it places them.
+ * The table's other bands get none: a continuation lays them out as the
+ * unbroken table does.
+ */
+export function openingBandBreakInfo(
+  block: TableBlock,
+  measure: TableMeasure,
+  opening: TableFragmentOpening,
+): TableRowBreakInfo {
+  return breakInfoOf(
+    tableGeometrySource(block, measure, opening),
+    (fromRow, toRow) =>
+      [
+        ...opening.cells,
+        ...opening.cellsAbove,
+        ...opening.gaps,
+        ...opening.rows,
+      ].some(({ rowIndex }) => fromRow <= rowIndex && rowIndex < toRow),
+  );
+}
+
+function breakInfoOf(
+  table: TableGeometrySource,
+  /** Whether to build the band `[fromRow, toRow)`. */
+  buildsBand: (fromRow: number, toRow: number) => boolean,
+): TableRowBreakInfo {
+  const { block, measure } = table;
   const rowCount = measure.rows.length;
   const rowTops: number[] = [];
   let acc = 0;
@@ -613,8 +976,9 @@ export function buildTableRowBreakInfo(
   for (let r = 0; r < rowCount; r++) {
     const bandEnd = Math.min(rowCount, bandEnds[r] ?? r + 1);
     bandEnds[r] = bandEnd;
-    if (r > 0 && bandEnds[r - 1] === bandEnd) {
-      // An inner row of a band: the band's first row holds its geometry.
+    if ((r > 0 && bandEnds[r - 1] === bandEnd) || !buildsBand(r, bandEnd)) {
+      // An inner row of a band, whose first row holds its geometry, or a
+      // band this build leaves out.
       breakOffsets.push([]);
       oversizedBreakOffsets.push([]);
       renderedBreakHints.push([]);
@@ -622,12 +986,7 @@ export function buildTableRowBreakInfo(
       continue;
     }
     const bandHeight = (rowTops[bandEnd] ?? 0) - (rowTops[r] ?? 0);
-    const cellGeometries = bandCellGeometries(
-      block,
-      measure,
-      r,
-      bandEnd,
-    ).flat();
+    const cellGeometries = bandCellGeometries(table, r, bandEnd).flat();
     const geometries = [
       ...cellGeometries,
       bandRowGeometry(block, measure, r, bandEnd),
@@ -705,12 +1064,11 @@ export type LineBand = { top: number; bottom: number };
  * row then cell, relative to the band top.
  */
 export function bandCellLineBands(
-  block: TableBlock,
-  measure: TableMeasure,
+  table: TableGeometrySource,
   fromRow: number,
   toRow = fromRow + 1,
 ): LineBand[][][] {
-  return bandCellGeometries(block, measure, fromRow, toRow).map((cells) =>
+  return bandCellGeometries(table, fromRow, toRow).map((cells) =>
     cells.map((geometry) => mergeBreakRanges(geometry.unsafeRanges)),
   );
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ParagraphBlock } from "../types";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 // Issue #391/#394 (eigenpal): Word renders an empty paragraph as a single
 // readable line — its line height never collapses below 1.15 × font size,
@@ -33,6 +33,7 @@ describe("empty-paragraph 1.15× line-height floor (eigenpal #391/#394)", () => 
     const measure = measureParagraph(
       emptyPara({ line: 1, lineUnit: "multiplier", lineRule: "auto" }),
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
     const expected = ARIAL_PX * 1.15;
     expect(measure.lines).toHaveLength(1);
@@ -45,6 +46,7 @@ describe("empty-paragraph 1.15× line-height floor (eigenpal #391/#394)", () => 
     const measure = measureParagraph(
       emptyPara({ line: 8, lineUnit: "px", lineRule: "atLeast" }),
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
     const expected = ARIAL_PX * 1.15;
     expect(measure.lines[0]!.lineHeight).toBeGreaterThanOrEqual(
@@ -56,6 +58,7 @@ describe("empty-paragraph 1.15× line-height floor (eigenpal #391/#394)", () => 
     const measure = measureParagraph(
       emptyPara({ line: 8, lineUnit: "px", lineRule: "exact" }),
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
     expect(measure.lines[0]!.lineHeight).toBe(8);
   });
@@ -66,6 +69,7 @@ describe("empty-paragraph 1.15× line-height floor (eigenpal #391/#394)", () => 
     const measure = measureParagraph(
       emptyPara({ line: 2, lineUnit: "multiplier", lineRule: "auto" }),
       600,
+      { fieldValues: NO_FIELD_VALUES },
     );
     const floor = ARIAL_PX * 1.15;
     expect(measure.lines[0]!.lineHeight).toBeGreaterThan(floor + 5);

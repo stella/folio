@@ -20,7 +20,6 @@
 // Run `bun install` at the repository root first.
 
 import { $ } from "bun";
-import { build, type Plugin } from "esbuild";
 import { readdir, readFile, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -30,14 +29,10 @@ const reactRoot = path.dirname(
 );
 const outdir = path.join(packageRoot, "dist", "vscode");
 
-// esbuild matches plugin filters as Go regular expressions, which take no flags.
-// oxlint-disable-next-line require-unicode-regexp -- esbuild filter (Go syntax, no flags)
-const STYLESHEET_FILTER = /\.css$/;
-// oxlint-disable-next-line require-unicode-regexp -- esbuild filter (Go syntax, no flags)
-const ANY_PATH_FILTER = /.*/;
-// oxlint-disable-next-line require-unicode-regexp -- esbuild filter (Go syntax, no flags)
+const STYLESHEET_FILTER = /\.css$/u;
+const ANY_PATH_FILTER = /.*/u;
 const FOLIO_FONTS_STYLESHEET_FILTER =
-  /[\\/](?:fonts|folio-fonts)[\\/]fonts\.css$/;
+  /[\\/](?:fonts|folio-fonts)[\\/]fonts\.css$/u;
 
 /**
  * The React sources import stylesheets for their bundler; `standalone.css`
@@ -46,7 +41,7 @@ const FOLIO_FONTS_STYLESHEET_FILTER =
  */
 const DROPPED_NAMESPACE = "folio-dropped-stylesheet";
 
-const dropStylesheetImports: Plugin = {
+const dropStylesheetImports: Bun.BunPlugin = {
   name: "folio-drop-stylesheet-imports",
   setup: (builder) => {
     builder.onResolve(
@@ -73,9 +68,20 @@ const dropStylesheetImports: Plugin = {
  */
 const WOFF_FALLBACK = /,\s*url\([^)]*\.woff\)\s*format\(["']woff["']\)/gu;
 
-const woff2Only: Plugin = {
+const woff2Only: Bun.BunPlugin = {
   name: "folio-woff2-only",
   setup: (builder) => {
+    // Keep font subsets separate so Chromium loads only the scripts in use.
+    builder.onResolve(
+      { filter: /\.woff2$/u },
+      async ({ path: file, importer }) => {
+        const source = path.resolve(path.dirname(importer), file);
+        const bytes = await readFile(source);
+        const name = `${path.parse(source).name}-${Bun.hash(bytes).toString(16)}.woff2`;
+        await Bun.write(path.join(outdir, "fonts", name), bytes);
+        return { path: `./fonts/${name}`, external: true };
+      },
+    );
     builder.onLoad({ filter: FOLIO_FONTS_STYLESHEET_FILTER }, async (args) => {
       const source = await readFile(args.path, "utf8");
       const stripped = source.replace(WOFF_FALLBACK, "");
@@ -95,17 +101,16 @@ await $`bun scripts/build-css.ts`.cwd(reactRoot).quiet();
 
 await rm(outdir, { recursive: true, force: true });
 
+const stylesheet = path.join(packageRoot, "editor.css");
 await Promise.all([
-  build({
-    entryPoints: { editor: path.join(packageRoot, "src", "vscode.tsx") },
+  Bun.build({
+    entrypoints: [path.join(packageRoot, "src", "vscode.tsx")],
+    naming: "editor.js",
     outdir,
-    bundle: true,
     format: "iife",
-    platform: "browser",
-    target: "es2022",
+    target: "browser",
     minify: true,
     legalComments: "linked",
-    jsx: "automatic",
     define: {
       "process.env.NODE_ENV": JSON.stringify("production"),
       // The measure worker is addressed relative to `import.meta.url`, which an
@@ -114,25 +119,18 @@ await Promise.all([
       "import.meta.url": "undefined",
     },
     plugins: [dropStylesheetImports],
-    logLevel: "warning",
   }),
-  build({
-    stdin: {
-      contents: [
+  Bun.build({
+    entrypoints: [stylesheet],
+    files: {
+      [stylesheet]: [
         `@import ${JSON.stringify(path.join(reactRoot, "dist", "standalone.css"))};`,
         `@import "./src/vscode.css";`,
       ].join("\n"),
-      resolveDir: packageRoot,
-      sourcefile: "editor.css",
-      loader: "css",
     },
-    outfile: path.join(outdir, "editor.css"),
-    bundle: true,
+    outdir,
     minify: true,
-    loader: { ".woff2": "file" },
-    assetNames: "fonts/[name]-[hash]",
     plugins: [woff2Only],
-    logLevel: "warning",
   }),
 ]);
 
