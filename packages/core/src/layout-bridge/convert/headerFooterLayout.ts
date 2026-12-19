@@ -46,10 +46,7 @@ import type {
   Run,
   TableBlock,
 } from "../../layout-engine/types";
-import {
-  isFloatingImageRun,
-  isTextWrappingFloatingImageRun,
-} from "../../layout-engine/types";
+import { isTextWrappingFloatingImageRun } from "../../layout-engine/types";
 import type { DisplayMode } from "../../managers/EditorModeManager";
 import {
   headerFooterToProseDoc,
@@ -69,6 +66,7 @@ import { ALT_CHUNK_CONTENT } from "./flowConversionShared";
 import type { MeasureBlocksFn } from "./footnoteLayout";
 import { limitHeaderFooterStory } from "./headerFooterStoryLimit";
 import { remapMarkupViewBlocks } from "./markupViewFlow";
+import { isAnchoredImageRun } from "./paragraphConversion";
 import { toFlowBlocks } from "./toFlowBlocks";
 import type { ToFlowBlocksOptions } from "./toFlowBlocks";
 
@@ -132,22 +130,6 @@ export type HeaderFooterMetrics = {
 //    while not painting visible text. Empty paragraphs with authored `pBdr` or
 //    explicit spacing are NOT suppressed — they exist for their visual side
 //    effect, not just as a structural anchor.
-
-function isAnchoredImageRun(run: Run): boolean {
-  if (run.kind !== "image") {
-    return false;
-  }
-  // Match the renderer's classification: explicit `<wp:positionH>` /
-  // `<wp:positionV>` OR `wrapType` / `displayMode` that the body's
-  // `isFloatingImageRun` recognizes (square, tight, through, behind,
-  // inFront, or `displayMode: "float"`). Without the second arm,
-  // wrapped header images that omit explicit positioning would still
-  // be measured as in-flow, inflating header height.
-  if (run.position) {
-    return true;
-  }
-  return isFloatingImageRun(run);
-}
 
 function hasAuthoredVisualContent(block: FlowBlock): boolean {
   if (block.kind !== "paragraph") {
@@ -386,7 +368,7 @@ export function calculateHeaderFooterVisualBounds(
         // this, a wrap-type-only header image would be visible but
         // `visualBottom` would still equal the stripped paragraph height,
         // leaving prepared header/footer geometry inconsistent with paint.
-        if (!run.position && !isFloatingImageRun(run)) {
+        if (!isAnchoredImageRun(run)) {
           continue;
         }
         const runTop = resolveHeaderFooterFloatTop(
@@ -758,7 +740,7 @@ export function convertHeaderFooterPmDocToContent(
     return undefined;
   }
   const flowOptions: ToFlowBlocksOptions = {
-    terminalTableParagraph: "deferToStory",
+    storyKind: "headerFooter",
     // A header's height moves the body: a long chunk could leave no page for it.
     altChunkContent: ALT_CHUNK_CONTENT.markerOnly,
     showCommentHighlights:

@@ -11,7 +11,10 @@ import {
 } from "../../__tests__/styleToggleFlowFixture";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks as measureFlow } from "../../layout-engine/measure/measureBlocks";
-import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
+import {
+  readTextBoxAnchorBlockId,
+  recordTextBoxAnchorBlockId,
+} from "../../layout-engine/measure/textBoxAnchor";
 import type {
   FlowBlock,
   HeaderFooterContent,
@@ -876,6 +879,68 @@ describe("header/footer layout conversion", () => {
       },
     });
   });
+
+  test.each(["header", "footer"] as const)(
+    "floating drawings keep one authored host line in a %s",
+    (section) => {
+      withFakeTextMeasure(() => {
+        const host = {
+          _originalFormatting: { runProperties: { fontSize: 36 } },
+        };
+        const floating = {
+          width: 42,
+          height: 60,
+          displayMode: "float",
+          wrapType: "inFront",
+          position: { vertical: { relativeTo: "paragraph", posOffset: 0 } },
+        };
+        const empty = schema.node("paragraph", host);
+        const image = schema.node("image", {
+          ...floating,
+          src: "data:image/png;base64,",
+        });
+        const box = (index: number) =>
+          schema.node(
+            "textBox",
+            {
+              ...floating,
+              _docxPlacement: "standalone",
+              _docxGroupId: "group",
+              _docxAnchorId: `group:${index}`,
+              ...(index === 0 ? { _docxHostParagraph: host } : {}),
+            },
+            [schema.node("paragraph")],
+          );
+        const layout = (nodes: (typeof empty)[]) =>
+          convertHeaderFooterPmDocToContent(
+            schema.node("doc", null, nodes),
+            456,
+            { ...metrics, section },
+            { measureBlocks: measureFlow },
+          ) ?? panic("Missing story layout");
+        const reference = layout([empty]);
+        expect(reference.height).toBeGreaterThan(0);
+        const boxes = layout([box(0), box(1)]);
+        for (const story of [
+          layout([schema.node("paragraph", host, [image])]),
+          boxes,
+        ]) {
+          expect(story.height).toBe(reference.height);
+          expect(story.blocks.at(0)).toMatchObject({
+            kind: "paragraph",
+            attrs: { defaultFontSize: 18 },
+          });
+        }
+        expect(boxes.blocks).toHaveLength(3);
+        const line = boxes.blocks.at(0);
+        expect(line).not.toHaveProperty("pmStart");
+        for (const block of boxes.blocks.slice(1)) {
+          expect(block.kind).toBe("textBox");
+          expect(readTextBoxAnchorBlockId(block)).toBe(line?.id);
+        }
+      });
+    },
+  );
 
   test("derives flow height before margin push so floating text boxes do not seed the body push", () => {
     const pmDoc = schema.node("doc", null, [
