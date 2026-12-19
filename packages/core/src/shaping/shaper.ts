@@ -23,7 +23,7 @@ import { TaggedError, type TaggedErrorClass } from "better-result";
 import initializeShaper, {
   resolveBidi as resolveBidiInWasm,
   shapeRun as shapeRunInWasm,
-} from "../generated/text_shaper.js";
+} from "#generated/text_shaper.js";
 
 /** Which way a run advances. Resolved by the producer, never guessed here. */
 export const SHAPING_DIRECTION = {

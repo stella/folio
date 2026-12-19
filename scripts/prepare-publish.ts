@@ -188,6 +188,12 @@ pkg.types = root.types;
 pkg.files = [
   "dist",
   "src",
+  // Both entry points use the generated loaders and binaries in dist.
+  ...(Object.keys(pkg.publishConfig?.imports ?? {}).some((key) =>
+    key.startsWith("#generated/"),
+  )
+    ? ["!src/generated/**"]
+    : []),
   "!src/**/*.test.*",
   "!src/**/*.spec.*",
   "!src/**/__tests__/**",

@@ -30,6 +30,9 @@
   ],
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#generated/docx_kernel.js": "./src/generated/docx_kernel.js"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./model": "./src/model/document.ts",
@@ -43,7 +46,10 @@
     "./zip/stream": "./src/zip/stream.ts"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "imports": {
+      "#generated/docx_kernel.js": "./dist/docx_kernel.js"
+    }
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",

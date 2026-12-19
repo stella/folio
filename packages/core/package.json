@@ -46,6 +46,7 @@
   ],
   "type": "module",
   "imports": {
+    "#generated/text_shaper.js": "./src/generated/text_shaper.js",
     "#hyphen": "hyphen"
   },
   "sideEffects": false,
@@ -86,6 +87,7 @@
   "publishConfig": {
     "access": "public",
     "imports": {
+      "#generated/text_shaper.js": "./dist/generated/text_shaper.js",
       "#hyphen": "./dist/internal/hyphen.js"
     }
   },

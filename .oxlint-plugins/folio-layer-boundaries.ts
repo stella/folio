@@ -530,13 +530,13 @@ const RUST_BOUNDARIES = [
     boundarySuffix: "/packages/docx-core/src/projection.ts",
     /** Path fragment identifying the artifact's own files. */
     generated: "generated/docx_kernel",
-    allowedImports: new Set(["better-result", "./generated/docx_kernel.js"]),
+    allowedImports: new Set(["better-result", "#generated/docx_kernel.js"]),
   },
   {
     sourceSegment: "/packages/core/src/",
     boundarySuffix: "/packages/core/src/shaping/shaper.ts",
     generated: "generated/text_shaper",
-    allowedImports: new Set(["better-result", "../generated/text_shaper.js"]),
+    allowedImports: new Set(["better-result", "#generated/text_shaper.js"]),
   },
 ] as const;
 
