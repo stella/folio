@@ -18,12 +18,12 @@
     "prosemirror-state": "^1.4.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "use-intl": "^4.15.1"
+    "use-intl": "^4.16.2"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^21.0.4",
     "@stll/docx-core": "workspace:*",
-    "@playwright/test": "1.65.2",
+    "@playwright/test": "1.66.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "esbuild": "0.28.2"

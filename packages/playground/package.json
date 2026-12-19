@@ -17,7 +17,7 @@
     "@stll/folio-react": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "use-intl": "^4.15.1"
+    "use-intl": "^4.16.2"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
@@ -25,6 +25,6 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "tailwindcss": "4.3.5",
-    "vite": "8.4.1"
+    "vite": "8.4.3"
   }
 }
