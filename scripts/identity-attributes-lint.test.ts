@@ -4,6 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 
 import { IDENTITY_ATTRIBUTES } from "../specifications/generated/identity-attributes.gen";
+import { runLintFixtures } from "../test/lint-fixtures";
 import {
   expectExited,
   runChild,
@@ -18,20 +19,7 @@ const RULE_MARKER =
 setDefaultTimeout(subprocessTestTimeout());
 
 const lintFixture = (fixture: string): number => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        path.join("test", "__fixtures__", fixture),
-      ],
-      { cwd: REPO_ROOT },
-    ),
-  );
+  const result = runLintFixtures(path.join("test", "__fixtures__", fixture));
   const output = `${result.stdout}${result.stderr}`;
   return output.split(RULE_MARKER).length - 1;
 };

@@ -2,29 +2,13 @@ import { panic } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 
 setDefaultTimeout(subprocessTestTimeout());
 
 const lintFixture = (fixture: string) => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        path.join("test", "__fixtures__", fixture),
-      ],
-      { cwd: path.resolve(import.meta.dir, "..") },
-    ),
-  );
+  const result = runLintFixtures(path.join("test", "__fixtures__", fixture));
   const output = `${result.stdout}${result.stderr}`;
   const marker = "folio-layer-boundaries(agents-contract-import)";
   const violations = output.split(marker).length - 1;
@@ -32,7 +16,7 @@ const lintFixture = (fixture: string) => {
   const lintFailed = result.exitCode !== 0;
   if (lintFailed !== hasViolations) {
     panic(
-      `oxlint failed without the expected import-boundary diagnostic:\n${output}`,
+      `bun lint failed without the expected import-boundary diagnostic:\n${output}`,
     );
   }
   return violations;

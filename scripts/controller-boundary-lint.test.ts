@@ -1,15 +1,10 @@
 /** Wiring tests for controller, engine, and projection boundary lint rules. */
 
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import path from "node:path";
 
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 
-const REPOSITORY_ROOT = path.resolve(import.meta.dir, "..");
 const CONTROLLER_RULE_MARKER =
   "folio-layer-boundaries(controller-and-engine-seams)";
 const PROJECTION_RULE_MARKER =
@@ -18,27 +13,14 @@ const PROJECTION_RULE_MARKER =
 setDefaultTimeout(subprocessTestTimeout());
 
 const lintPath = (relativePath: string, marker: string): number => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        relativePath,
-      ],
-      { cwd: REPOSITORY_ROOT },
-    ),
-  );
+  const result = runLintFixtures(relativePath);
   const output = `${result.stdout}${result.stderr}`;
   const violationCount = output.split(marker).length - 1;
   const hasViolations = violationCount > 0;
   const lintFailed = result.exitCode !== 0;
   if (hasViolations !== lintFailed) {
     throw new Error(
-      `oxlint exited with ${result.exitCode} for ${violationCount} ${marker} violations:\n${output}`,
+      `bun lint exited with ${result.exitCode} for ${violationCount} ${marker} violations:\n${output}`,
     );
   }
   return violationCount;
@@ -51,7 +33,7 @@ describe("boundary lint fixture runner", () => {
         "test/__fixtures__/missing-boundary-fixture.ts",
         CONTROLLER_RULE_MARKER,
       ),
-    ).toThrow("oxlint exited with 1 for 0");
+    ).toThrow("bun lint exited with 1 for 0");
   });
 });
 

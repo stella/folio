@@ -2,29 +2,13 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { runLintFixtures } from "../test/lint-fixtures";
+import { subprocessTestTimeout } from "../test/subprocess";
 
 setDefaultTimeout(subprocessTestTimeout());
 
 const lint = (files: string[]) => {
-  const result = expectExited(
-    runChild(
-      [
-        "bun",
-        "--bun",
-        "oxlint",
-        "-c",
-        "oxlint.fixtures.config.ts",
-        "--no-ignore",
-        ...files,
-      ],
-      { cwd: path.resolve(import.meta.dir, "..") },
-    ),
-  );
+  const result = runLintFixtures(...files);
   const output = `${result.stdout}${result.stderr}`;
   return {
     exitCode: result.exitCode,

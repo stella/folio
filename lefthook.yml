@@ -19,7 +19,7 @@ pre-commit:
         - "benchmarks/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"
         - "parity/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"
         - "specifications/**/*.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"
-      run: bun --bun oxlint -c oxlint.config.ts --threads=2 --no-error-on-unmatched-pattern --fix {staged_files}
+      run: bun lint --no-script -c oxlint.config.ts --threads=2 --no-error-on-unmatched-pattern --fix {staged_files}
       stage_fixed: true
     format:
       run: bun fmt --staged
