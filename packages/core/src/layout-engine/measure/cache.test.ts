@@ -9,11 +9,13 @@ import {
 import {
   clearAllCaches,
   clearParagraphMeasureCache,
+  clearTextWidthCache,
   getCachedParagraphMeasure,
   getCachedTextWidth,
   getParagraphCacheSize,
   getTextCacheSize,
   hashParagraphBlock,
+  restoreDefaultCacheSizes,
   serializeParagraphBlock,
   setCachedParagraphMeasure,
   setCachedTextWidth,
@@ -143,20 +145,61 @@ const expectCachedMeasurementsMatchFreshInBothOrders = (
   expect(measureParagraphBlock(first, width)).toEqual(freshFirst);
 };
 
-test("text width cache retains frequently reused entries when it evicts", () => {
-  setTextCacheSize(2);
-  setCachedTextWidth("hot", "16px Arial", 0, 1);
-  setCachedTextWidth("cold", "16px Arial", 0, 2);
-
-  for (let hit = 0; hit < 32; hit += 1) {
-    expect(getCachedTextWidth("hot", "16px Arial", 0)).toBe(1);
+test("widths stay separate across text boundaries, fonts and spacing", () => {
+  clearTextWidthCache();
+  for (const text of ["x", "🌍", "a|b:c"]) {
+    setCachedTextWidth(text, "11px A|12px B", 0, 10);
+    setCachedTextWidth(`${text}|11px A`, "12px B", 0, 20);
+    setCachedTextWidth(text, "11px A|12px B", 0.5, 30);
+    expect(getCachedTextWidth(text, "11px A|12px B", 0)).toBe(10);
+    expect(getCachedTextWidth(`${text}|11px A`, "12px B", 0)).toBe(20);
+    expect(getCachedTextWidth(text, "11px A|12px B", 0.5)).toBe(30);
   }
-  setCachedTextWidth("new", "16px Arial", 0, 3);
+  clearTextWidthCache();
+  expect(getCachedTextWidth("a|b:c", "11px A|12px B", 0.5)).toBeUndefined();
+});
 
-  expect(getCachedTextWidth("hot", "16px Arial", 0)).toBe(1);
-  expect(getCachedTextWidth("cold", "16px Arial", 0)).toBeUndefined();
-  expect(getCachedTextWidth("new", "16px Arial", 0)).toBe(3);
-  expect(getTextCacheSize()).toBe(2);
+test("replacing a width preserves its place in the shared eviction order", () => {
+  clearTextWidthCache();
+  setTextCacheSize(2);
+  try {
+    setCachedTextWidth("a", "first", 0, 1);
+    setCachedTextWidth("b", "second", 0, 2);
+    setCachedTextWidth("a", "first", 0, 3);
+    expect(getTextCacheSize()).toBe(2);
+    expect(getCachedTextWidth("a", "first", 0)).toBe(3);
+    setTextCacheSize(1);
+    expect(getCachedTextWidth("a", "first", 0)).toBeUndefined();
+    expect(getCachedTextWidth("b", "second", 0)).toBe(2);
+    setCachedTextWidth("a", "first", 0, 4);
+    expect(getCachedTextWidth("a", "first", 0)).toBe(4);
+    expect(getCachedTextWidth("b", "second", 0)).toBeUndefined();
+  } finally {
+    restoreDefaultCacheSizes();
+    clearTextWidthCache();
+  }
+});
+
+test("text width cache retains frequently reused entries when it evicts", () => {
+  clearTextWidthCache();
+  setTextCacheSize(2);
+  try {
+    setCachedTextWidth("hot", "16px Arial", 0, 1);
+    setCachedTextWidth("cold", "16px Arial", 0, 2);
+
+    for (let hit = 0; hit < 32; hit += 1) {
+      expect(getCachedTextWidth("hot", "16px Arial", 0)).toBe(1);
+    }
+    setCachedTextWidth("new", "16px Arial", 0, 3);
+
+    expect(getCachedTextWidth("hot", "16px Arial", 0)).toBe(1);
+    expect(getCachedTextWidth("cold", "16px Arial", 0)).toBeUndefined();
+    expect(getCachedTextWidth("new", "16px Arial", 0)).toBe(3);
+    expect(getTextCacheSize()).toBe(2);
+  } finally {
+    restoreDefaultCacheSizes();
+    clearTextWidthCache();
+  }
 });
 
 test("paragraph cache keys include complex-script list marker formatting", () => {

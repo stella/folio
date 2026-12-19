@@ -29,10 +29,15 @@ import { forgetTableMeasures } from "./tableMeasureMemo";
 // TEXT WIDTH CACHE
 // =============================================================================
 
-/**
- * Cache entry for text width measurements
- */
+type TextWidthGroup = {
+  font: string;
+  letterSpacing: number;
+  entries: Map<string, TextWidthEntry>;
+};
+
 type TextWidthEntry = {
+  group: TextWidthGroup;
+  text: string;
   hitsSinceRefresh: number;
   width: number;
 };
@@ -53,34 +58,27 @@ const TEXT_CACHE_REFRESH_AFTER_HITS = 16;
  */
 let textCacheMaxSize = DEFAULT_TEXT_CACHE_SIZE;
 
-/**
- * LRU cache for text width measurements
- * Key format: "text|font|letterSpacing"
- */
-const textWidthCache = new Map<string, TextWidthEntry>();
+// A single eviction order bounds the whole cache even on mixed-font pages.
+const textWidthCache = new Set<TextWidthEntry>();
+const widthGroups = new Map<number, Map<string, TextWidthGroup>>();
 let textWidthCacheGeneration = 0;
 
-/**
- * Create a cache key for text width lookup
- */
-function makeTextKey(
-  text: string,
-  font: string,
-  letterSpacing: number,
-): string {
-  return `${text}|${font}|${letterSpacing || 0}`;
-}
-
-/**
- * Evict oldest entries if cache exceeds max size
- */
 function evictTextEntries(): void {
   while (textWidthCache.size > textCacheMaxSize) {
-    const oldestKey = textWidthCache.keys().next().value;
-    if (oldestKey === undefined) {
-      break;
+    const oldest = textWidthCache.values().next().value;
+    if (oldest === undefined) {
+      panic("A full text width cache must have an oldest entry.");
     }
-    textWidthCache.delete(oldestKey);
+    textWidthCache.delete(oldest);
+    const { group, text } = oldest;
+    group.entries.delete(text);
+    if (group.entries.size === 0) {
+      const fonts = widthGroups.get(group.letterSpacing);
+      if (!fonts || !fonts.delete(group.font)) {
+        panic("A retained text width must belong to a font group.");
+      }
+      if (fonts.size === 0) widthGroups.delete(group.letterSpacing);
+    }
   }
 }
 
@@ -92,15 +90,14 @@ export function getCachedTextWidth(
   font: string,
   letterSpacing: number = 0,
 ): number | undefined {
-  const key = makeTextKey(text, font, letterSpacing);
-  const entry = textWidthCache.get(key);
+  const entry = widthGroups.get(letterSpacing)?.get(font)?.entries.get(text);
 
   if (entry !== undefined) {
     entry.hitsSinceRefresh += 1;
     if (entry.hitsSinceRefresh >= TEXT_CACHE_REFRESH_AFTER_HITS) {
       entry.hitsSinceRefresh = 0;
-      textWidthCache.delete(key);
-      textWidthCache.set(key, entry);
+      textWidthCache.delete(entry);
+      textWidthCache.add(entry);
     }
     return entry.width;
   }
@@ -117,8 +114,25 @@ export function setCachedTextWidth(
   letterSpacing: number,
   width: number,
 ): void {
-  const key = makeTextKey(text, font, letterSpacing);
-  textWidthCache.set(key, { hitsSinceRefresh: 0, width });
+  let fonts = widthGroups.get(letterSpacing);
+  if (!fonts) {
+    fonts = new Map();
+    widthGroups.set(letterSpacing, fonts);
+  }
+  let group = fonts.get(font);
+  if (!group) {
+    group = { font, letterSpacing, entries: new Map() };
+    fonts.set(font, group);
+  }
+  const existing = group.entries.get(text);
+  if (existing) {
+    existing.width = width;
+    existing.hitsSinceRefresh = 0;
+    return;
+  }
+  const entry = { group, text, hitsSinceRefresh: 0, width };
+  group.entries.set(text, entry);
+  textWidthCache.add(entry);
   if (textWidthCache.size > textCacheMaxSize) {
     evictTextEntries();
   }
@@ -128,6 +142,7 @@ export function setCachedTextWidth(
  * Clear the text width cache
  */
 export function clearTextWidthCache(): void {
+  widthGroups.clear();
   textWidthCache.clear();
   textWidthCacheGeneration += 1;
 }
