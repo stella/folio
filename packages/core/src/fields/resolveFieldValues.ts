@@ -882,9 +882,9 @@ function tableRowPlacement(
       detail: `${where} lays out no line for the field`,
     };
   }
-  // Painted on no page: it takes the row's first, as a field in a block no
-  // page places reads page 1.
-  if (parts.every(({ line }) => line?.kind === "clippedAway")) {
+  // Clipped away where a part would show it, so painted on no page: it takes
+  // the row's first, as a field in a block no page places reads page 1.
+  if (parts.some(({ line }) => line?.kind === "clippedAway")) {
     return { kind: "page", place: first.place };
   }
   return {

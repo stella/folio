@@ -200,8 +200,10 @@ export const tableFragmentOpening = ({
       )
         ? exactRowBorderDrop(block, rowIndex, grid)
         : 0;
-    if (drop > 0) {
-      heights.set(rowIndex, Math.max(0, measured - drop));
+    // Only while the row keeps some height of its own: a row it would
+    // empty keeps the band, so a fragment never opens on nothing.
+    if (drop > 0 && measured - drop > 0) {
+      heights.set(rowIndex, measured - drop);
     }
   } else {
     // Against the row's height so far, which already holds the in-flow bands

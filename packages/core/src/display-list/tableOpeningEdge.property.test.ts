@@ -90,7 +90,13 @@ type CellSpec = {
    * lines after it wrap below.
    */
   readonly float?:
-    { readonly line: number; readonly height: number } | undefined;
+    | {
+        readonly line: number;
+        readonly height: number;
+        /** How far below its paragraph's top the picture sits. */
+        readonly offset: number;
+      }
+    | undefined;
   /** The first line that continues the paragraph before, after a break. */
   readonly joinedFrom?: number | undefined;
 };
@@ -132,6 +138,7 @@ const cellArbitrary: fc.Arbitrary<CellSpec> = fc.record({
     fc.record({
       line: fc.integer({ min: 0, max: 8 }),
       height: fc.integer({ min: 8, max: 60 }),
+      offset: fc.integer({ min: 0, max: 40 }),
     }),
     { nil: undefined, freq: 6 },
   ),
@@ -295,13 +302,18 @@ const lineSlot = (
     ? { block: joinedFrom - 1, line: line - joinedFrom + 1 }
     : { block: line, line: 0 };
 
+/** EMUs in a CSS pixel, the unit an anchor's offset is in. */
+const EMU_PER_PX = 9525;
+
 const floatingPicture = ({
   width,
   height,
+  offset,
   pmStart,
 }: {
   readonly width: number;
   readonly height: number;
+  readonly offset: number;
   readonly pmStart: number;
 }) =>
   ({
@@ -317,7 +329,7 @@ const floatingPicture = ({
     distRight: 0,
     position: {
       horizontal: { relativeTo: "column", posOffset: 0 },
-      vertical: { relativeTo: "paragraph", posOffset: 0 },
+      vertical: { relativeTo: "paragraph", posOffset: offset * EMU_PER_PX },
     },
     pmStart,
     pmEnd: pmStart + 1,
@@ -381,7 +393,12 @@ const lineBlocks = ({
       });
       if (float?.line === line) {
         runs.push(
-          floatingPicture({ width, height: float.height, pmStart: start + 3 }),
+          floatingPicture({
+            width,
+            height: float.height,
+            offset: float.offset,
+            pmStart: start + 3,
+          }),
         );
       }
     }
@@ -1206,6 +1223,7 @@ const checkGappedReaders = ([spec, pick]: readonly [TableSpec, GapPick]) => {
             ];
         const gapped: TableFragment = {
           ...fragment,
+          height: fragment.height + pick.by,
           opening: {
             cells: fragment.opening?.cells ?? [],
             cellsAbove: fragment.opening?.cellsAbove ?? [],
@@ -1421,6 +1439,40 @@ const openingKeys = (
  * exact-height. So the slices' shown heights sum to the band's base height
  * plus the growth, less the drops and the skips, plus the per-cell overlaps.
  */
+type RowsGrowthOptions = {
+  readonly before: Slice;
+  readonly after: Slice;
+  /** First row, inclusive. */
+  readonly from: number;
+  /** Last row, exclusive. */
+  readonly to: number;
+};
+
+/** What the rows `from` to `to` grew between two slices. */
+const rowsGrowth = ({ before, after, from, to }: RowsGrowthOptions): number => {
+  let grew = 0;
+  for (let r = from; r < to; r++) {
+    grew += (after.rowHeights.get(r) ?? 0) - (before.rowHeights.get(r) ?? 0);
+  }
+  return grew;
+};
+
+/** How far a cell's content moves as its height grows by `grew`. */
+const alignedShare = (align: CellSpec["align"], grew: number): number => {
+  switch (align) {
+    case undefined:
+    case "top":
+      return 0;
+    case "center":
+      return grew / 2;
+    case "bottom":
+      return grew;
+    default:
+      align satisfies never;
+      return panic("table spec: unknown cell alignment");
+  }
+};
+
 const checkSlices = (spec: TableSpec): void => {
   const shownCells = new Set<string>();
   const shownLines = new Set<string>();
@@ -1600,7 +1652,10 @@ const checkSlices = (spec: TableSpec): void => {
       }
       // Every line not yet shown of a cell crossing the cut moves down by
       // exactly what the rows down to its cell's bottom grew. A cell opening
-      // here places its lines under its own top band instead.
+      // here places its lines under its own top band instead. A float the
+      // cut leaves in place may hold a line below it already, absorbing some
+      // of the growth, but no line moves past it. A cell wholly below the cut
+      // moves with the rows above it, and its alignment's share of its own.
       if (previous) {
         const opens = new Set(
           (opening?.cells ?? []).map(({ rowIndex, column }) =>
@@ -1621,15 +1676,34 @@ const checkSlices = (spec: TableSpec): void => {
             first.toRow,
             cellRow + (specCell(spec, key)?.rowSpan ?? 1),
           );
-          let growth = 0;
-          for (let r = first.fromRow; r < cellEnd; r++) {
-            growth +=
-              (slice.rowHeights.get(r) ?? 0) -
-              (previous.rowHeights.get(r) ?? 0);
+          let cellTop = 0;
+          for (let r = first.fromRow; r < cellRow; r++) {
+            cellTop += previous.rowHeights.get(r) ?? 0;
           }
-          if (Math.abs(top - was.top - growth) > EPSILON) {
+          const grewAbove = rowsGrowth({
+            before: previous,
+            after: slice,
+            from: first.fromRow,
+            to: cellRow,
+          });
+          const grewOwn = rowsGrowth({
+            before: previous,
+            after: slice,
+            from: cellRow,
+            to: cellEnd,
+          });
+          const growth =
+            cellTop < (slice.fragment.topClip ?? 0) - EPSILON
+              ? grewAbove + grewOwn
+              : grewAbove + alignedShare(specCell(spec, key)?.align, grewOwn);
+          const moved = top - was.top;
+          if (
+            specCell(spec, key)?.float === undefined
+              ? Math.abs(moved - growth) > EPSILON
+              : moved < -EPSILON || moved > growth + EPSILON
+          ) {
             throw new Error(
-              `${at}: unshown line ${id} moves ${(top - was.top).toFixed(3)}, its rows grew ${growth.toFixed(3)}`,
+              `${at}: unshown line ${id} moves ${moved.toFixed(3)}, its rows grew ${growth.toFixed(3)}`,
             );
           }
         }
@@ -2113,6 +2187,7 @@ describe("table opening edge", () => {
       "floating picture crossing a cut",
       "footnote reserve",
       "headers on some pages only",
+      "line gap",
       "opened exact row",
       "per-cell cut",
       "rendered break hint",
@@ -2135,7 +2210,7 @@ describe("table opening edge", () => {
           cantSplit: false,
           cells: [
             plain(1, bare),
-            plain(5, { ...bare, float: { line: 0, height: 15 } }),
+            plain(5, { ...bare, float: { line: 0, height: 15, offset: 0 } }),
           ],
         },
         {
@@ -2145,7 +2220,7 @@ describe("table opening edge", () => {
             plain(18, {
               top: "none",
               bottom: 3,
-              float: { line: 0, height: 13 },
+              float: { line: 0, height: 13, offset: 0 },
             }),
             { ...plain(1, { ...bare, align: "center" }), rowSpan: 2 },
           ],

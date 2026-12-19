@@ -20,6 +20,8 @@
 
 import { panic } from "better-result";
 
+import { TEXT_DIRECTION_FLOW_BY_TOKEN } from "@stll/docx-core/model";
+
 import { minOf } from "../utils/extremes";
 import { collectFieldRuns } from "./fieldRuns";
 import { measuredLineAdvance, measuredLineBaseline } from "./lineFlow";
@@ -510,7 +512,8 @@ function forEachPlacedCellBlock(
  * for a gap that moves it and everything after it. A paragraph's first line
  * anchors at the paragraph, so the gap sits in its leading spacing; a
  * floating text box paints outside the flow and anchors nothing. When the
- * cut left nothing unshown, the gap sits after all of it.
+ * cut left nothing unshown, or the cell's text is turned, the gap sits
+ * after all of it.
  */
 export function tableCellGapAnchor({
   table,
@@ -526,6 +529,15 @@ export function tableCellGapAnchor({
   let anchor: TableGapAnchor | undefined;
   forEachRowCell(table, rowIndex, (row) => {
     if (row.cellIndex !== cellIndex) {
+      return;
+    }
+    // A turned cell's lines run across the cut, not along it: its content
+    // keeps its place, and only its height grows.
+    const direction = row.cell?.textDirection;
+    const flow =
+      direction === undefined ? "tb" : TEXT_DIRECTION_FLOW_BY_TOKEN[direction];
+    if (flow !== "tb" && flow !== "tbV") {
+      anchor = { kind: "end" };
       return;
     }
     forEachPlacedCellBlock(row.cell, row.measure, (placed) => {

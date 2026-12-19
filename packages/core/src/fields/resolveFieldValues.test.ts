@@ -778,6 +778,41 @@ describe("a field in a table row split over pages", () => {
     ]);
   });
 
+  test("a line one part leaves below its cut and the next clips away takes the row's first page", () => {
+    // 10px leading puts each line's glyphs 5px below its top. Page 2 opens
+    // the cell 25px lower from its second line on, so the second line's
+    // glyphs start at 50px, below the 45px clip.
+    const table = fieldTable("t", [
+      {
+        cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4], leading: 10 })],
+        exactHeight: 45,
+      },
+    ]);
+    const opening = {
+      cells: [],
+      cellsAbove: [],
+      gaps: [
+        {
+          rowIndex: 0,
+          cellIndex: 0,
+          anchor: { kind: "line" as const, block: 0, line: 1 },
+          by: 25,
+        },
+      ],
+      rows: [],
+    };
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 20 },
+      { fromRow: 0, toRow: 1, topClip: 20, bottomClip: 45, opening },
+    ]);
+    expect([...pages]).toEqual([
+      [1, "1"],
+      [2, "1"],
+      [3, "1"],
+      [4, "1"],
+    ]);
+  });
+
   test("a fixed-height row paints glyphs that overhang its bottom on its last slice", () => {
     // -10px leading lifts each line's glyphs 5px above its top: the fourth
     // line starts at the 60px clip, but its glyphs reach 5px above it.

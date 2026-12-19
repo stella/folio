@@ -23,6 +23,7 @@ import {
   type TextDirectionFlow,
 } from "@stll/docx-core/model";
 
+import type { FloatingImageZone } from "../../layout-engine/measure/floatingZones";
 import type { TableRowAbove } from "../../layout-engine/measure/measureTypes";
 import {
   type TableBorderSide,
@@ -36,6 +37,7 @@ import {
   tableCellTurnCentre,
 } from "../../layout-engine/measure/tableCellContentBox";
 import {
+  buildTableCellFloatingZones,
   getTableCellFloatingImages,
   type ResolveTableCellFloatingPosition,
   tableCellFloatingTextBoxOrigin,
@@ -600,12 +602,13 @@ const paintCell = ({
         side: position.side,
       };
     });
-  for (const image of getTableCellFloatingImages(
+  const floatingImages = getTableCellFloatingImages(
     cell,
     cellMeasure,
     contentWidthPx,
     resolvePageAnchored,
-  )) {
+  );
+  for (const image of floatingImages) {
     ownLayer.push((target) => {
       target.push(
         paintImage({
@@ -648,6 +651,9 @@ const paintCell = ({
     paintTextBox,
     visibleBand: isRotated ? undefined : horizontalBand,
     gaps: cellMeasure.gaps,
+    floatingZones: isRotated
+      ? []
+      : buildTableCellFloatingZones(floatingImages, contentWidthPx),
   });
   // The page painter clips a cell's content across to the cell's box too, so
   // a line its indents carry past a side needs the clip a fitting row skips.
@@ -749,6 +755,8 @@ type PaintCellBlocksOptions = {
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
   readonly gaps: TableCellMeasure["gaps"];
+  /** The cell's floats its paragraphs wrap around; none for turned text. */
+  readonly floatingZones: FloatingImageZone[];
 };
 
 type PaintTextBox = (options: {
@@ -777,13 +785,14 @@ const paintCellBlocks = ({
   paintTextBox,
   visibleBand,
   gaps,
+  floatingZones,
 }: PaintCellBlocksOptions): void => {
   const flowState = createTableCellFlowState({ blocks, gaps });
 
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index];
-    const measure = measures[index];
-    if (!block || !measure) {
+    const measured = measures[index];
+    if (!block || !measured) {
       context.unsupported.report({
         construct: UNSUPPORTED_CONSTRUCT.missingBlock,
         pageIndex: context.pageIndex,
@@ -797,6 +806,19 @@ const paintCellBlocks = ({
       });
       continue;
     }
+    // Wrapped around the cell's floats where the flow places it now, as
+    // every other reader wraps it.
+    const measure =
+      block.kind === "paragraph" &&
+      measured.kind === "paragraph" &&
+      floatingZones.length > 0
+        ? reflowTableCellParagraph(flowState, {
+            block,
+            measure: measured,
+            width: widthPx,
+            floatingZones,
+          })
+        : measured;
     const placement = placeTableCellBlock(flowState, block, measure);
     if (
       block.kind === "table" &&
