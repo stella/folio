@@ -486,8 +486,10 @@ export function calculateHeaderFooterMarginPushBounds(
   flowHeight: number,
   metrics: HeaderFooterMetrics,
 ): { top: number; bottom: number } {
+  // A single paragraph can be the empty story placeholder. Extra
+  // paragraph marks are authored lines even when none paints ink.
   const isPaintlessStory =
-    blocks.length > 0 &&
+    blocks.length === 1 &&
     blocks.every(
       (block) =>
         block.kind === "paragraph" &&
