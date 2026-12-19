@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import { FOOTNOTE_SEPARATOR_HEIGHT } from "./types";
 import type {
   ParagraphBlock,
@@ -81,7 +82,7 @@ const layOut = (pageHeight: number, leadLines: number) => {
     noteParagraph(),
   ];
   return layoutDocument(
-    parts.map(({ block }) => block),
+    resolveEffectiveParagraphSpacingTree(parts.map(({ block }) => block)),
     parts.map(({ measure }) => measure),
     {
       pageSize: { w: 600, h: pageHeight },

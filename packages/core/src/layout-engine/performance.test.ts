@@ -1,3 +1,4 @@
+import { beforeAll, describe, expect, test } from "bun:test";
 /**
  * Performance Benchmarks for Layout Engine
  *
@@ -8,10 +9,9 @@
  * Run with: bun test src/layout-engine/performance.bench.ts
  */
 
-import { beforeAll, describe, expect, test } from "bun:test";
-
 import { itemAt } from "../../../../test/itemAt";
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -282,7 +282,7 @@ describe("Layout Engine Performance", () => {
       const { stats } = benchmark(
         () =>
           layoutDocument(
-            tenPageDoc.blocks,
+            resolveEffectiveParagraphSpacingTree(tenPageDoc.blocks),
             tenPageDoc.measures,
             DEFAULT_OPTIONS,
           ),
@@ -302,7 +302,7 @@ describe("Layout Engine Performance", () => {
 
       // Verify layout produces expected output (around 10 pages, give or take due to spacing)
       const layout = layoutDocument(
-        tenPageDoc.blocks,
+        resolveEffectiveParagraphSpacingTree(tenPageDoc.blocks),
         tenPageDoc.measures,
         DEFAULT_OPTIONS,
       );
@@ -327,7 +327,11 @@ describe("Layout Engine Performance", () => {
         const { timings } = benchmark(
           () => {
             for (let i = 0; i < SCALING_SAMPLE_REPETITIONS; i++) {
-              layoutDocument(doc.blocks, doc.measures, DEFAULT_OPTIONS);
+              layoutDocument(
+                resolveEffectiveParagraphSpacingTree(doc.blocks),
+                doc.measures,
+                DEFAULT_OPTIONS,
+              );
             }
           },
           WARMUP_ITERATIONS,
@@ -365,7 +369,7 @@ describe("Layout Engine Performance", () => {
     test("single character edit repaint time", () => {
       // First, do initial layout
       const layout = layoutDocument(
-        tenPageDoc.blocks,
+        resolveEffectiveParagraphSpacingTree(tenPageDoc.blocks),
         tenPageDoc.measures,
         DEFAULT_OPTIONS,
       );
@@ -399,7 +403,11 @@ describe("Layout Engine Performance", () => {
       // Measure incremental layout time
       const { stats } = benchmark(
         () =>
-          layoutDocument(modifiedBlocks, tenPageDoc.measures, DEFAULT_OPTIONS),
+          layoutDocument(
+            resolveEffectiveParagraphSpacingTree(modifiedBlocks),
+            tenPageDoc.measures,
+            DEFAULT_OPTIONS,
+          ),
         WARMUP_ITERATIONS,
         MEASURE_ITERATIONS,
       );
@@ -414,7 +422,7 @@ describe("Layout Engine Performance", () => {
 
       // Verify layout still produces correct output
       const newLayout = layoutDocument(
-        modifiedBlocks,
+        resolveEffectiveParagraphSpacingTree(modifiedBlocks),
         tenPageDoc.measures,
         DEFAULT_OPTIONS,
       );
@@ -447,7 +455,12 @@ describe("Layout Engine Performance", () => {
       modifiedMeasures.splice(insertPos, 0, newMeasure);
 
       const { stats } = benchmark(
-        () => layoutDocument(modifiedBlocks, modifiedMeasures, DEFAULT_OPTIONS),
+        () =>
+          layoutDocument(
+            resolveEffectiveParagraphSpacingTree(modifiedBlocks),
+            modifiedMeasures,
+            DEFAULT_OPTIONS,
+          ),
         WARMUP_ITERATIONS,
         MEASURE_ITERATIONS,
       );
@@ -462,7 +475,7 @@ describe("Layout Engine Performance", () => {
 
       // Verify layout produces output
       const layout = layoutDocument(
-        modifiedBlocks,
+        resolveEffectiveParagraphSpacingTree(modifiedBlocks),
         modifiedMeasures,
         DEFAULT_OPTIONS,
       );
@@ -494,7 +507,12 @@ describe("Layout Engine Performance", () => {
       const measures = [makeParagraphMeasure([makeLine(0, 0, 0, 13, 104)])];
 
       const { stats } = benchmark(
-        () => layoutDocument(blocks, measures, DEFAULT_OPTIONS),
+        () =>
+          layoutDocument(
+            resolveEffectiveParagraphSpacingTree(blocks),
+            measures,
+            DEFAULT_OPTIONS,
+          ),
         WARMUP_ITERATIONS,
         MEASURE_ITERATIONS,
       );
@@ -537,7 +555,12 @@ describe("Layout Engine Performance", () => {
       }
 
       const { stats } = benchmark(
-        () => layoutDocument(blocks, measures, DEFAULT_OPTIONS),
+        () =>
+          layoutDocument(
+            resolveEffectiveParagraphSpacingTree(blocks),
+            measures,
+            DEFAULT_OPTIONS,
+          ),
         WARMUP_ITERATIONS,
         MEASURE_ITERATIONS,
       );
@@ -577,7 +600,12 @@ describe("Layout Engine Performance", () => {
       }
 
       const { stats } = benchmark(
-        () => layoutDocument(blocks, measures, DEFAULT_OPTIONS),
+        () =>
+          layoutDocument(
+            resolveEffectiveParagraphSpacingTree(blocks),
+            measures,
+            DEFAULT_OPTIONS,
+          ),
         WARMUP_ITERATIONS,
         MEASURE_ITERATIONS,
       );
@@ -586,7 +614,11 @@ describe("Layout Engine Performance", () => {
       console.log(`  Median: ${stats.median.toFixed(3)}ms`);
 
       // Verify page count
-      const layout = layoutDocument(blocks, measures, DEFAULT_OPTIONS);
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        DEFAULT_OPTIONS,
+      );
       expect(layout.pages.length).toBe(10);
 
       // Should be very fast with explicit breaks

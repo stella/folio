@@ -1045,7 +1045,6 @@
     "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 1,
     "typescript(no-unnecessary-type-assertion) a3aab2ffd358afd5": 1,
     "typescript(no-unnecessary-type-assertion) a6e25cda777c42fa": 1,
-    "typescript(no-unnecessary-type-assertion) bf081b0486371b20": 1,
     "typescript(no-unnecessary-type-assertion) c24d2ff8f9c0fa6d": 1,
     "typescript(no-unnecessary-type-assertion) cabcf731da997e56": 1,
     "typescript(no-unnecessary-type-assertion) e1d46ae69861ee9c": 1,
@@ -1096,7 +1095,7 @@
   "packages/core/src/layout-engine/paragraphSpacing.ts": {
     "typescript(no-unnecessary-condition) 05612958cc532244": 1,
     "typescript(no-unnecessary-condition) 45a2fb5a67cd98f5": 1,
-    "typescript(no-unnecessary-condition) f125e77d977dc933": 3,
+    "typescript(no-unnecessary-condition) f125e77d977dc933": 1,
     "typescript(strict-boolean-expressions) 3e18cb8fee6eacd7": 1,
     "typescript(strict-boolean-expressions) 943f96206d074af4": 1,
     "typescript(strict-boolean-expressions) d0b4a83a7df9d38f": 1

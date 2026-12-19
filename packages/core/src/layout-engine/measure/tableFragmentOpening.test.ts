@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { resolveEffectiveParagraphSpacingTree } from "../paragraphSpacing";
 import type {
   CellBorderSpec,
   ParagraphBlock,
@@ -111,7 +112,11 @@ describe("table fragment opening", () => {
       () => {
         for (const height of [TOP_BAND - 1, TOP_BAND, TOP_BAND + 10]) {
           const block = withExact(height);
-          const measure = measureBlocks([block], 200, NO_FIELD_VALUES).at(0);
+          const measure = measureBlocks(
+            resolveEffectiveParagraphSpacingTree([block]),
+            200,
+            NO_FIELD_VALUES,
+          ).at(0);
           if (measure?.kind !== "table") {
             throw new Error("Expected a table measure");
           }
@@ -142,7 +147,11 @@ describe("table fragment opening", () => {
   test("merged cells starting at the opening row grow the rows they span once", () => {
     withFakeTextMeasure(
       () => {
-        const measure = measureBlocks([table], 200, NO_FIELD_VALUES).at(0);
+        const measure = measureBlocks(
+          resolveEffectiveParagraphSpacingTree([table]),
+          200,
+          NO_FIELD_VALUES,
+        ).at(0);
         if (measure?.kind !== "table") {
           throw new Error("Expected a table measure");
         }

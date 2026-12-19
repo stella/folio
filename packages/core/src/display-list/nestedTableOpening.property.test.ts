@@ -498,7 +498,11 @@ const paintedPages = (
   withFakeTextMeasure(
     () => {
       const table = buildOuter(spec);
-      const measures = measureBlocks([table], CONTENT_WIDTH, NO_FIELD_VALUES);
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree([table]),
+        CONTENT_WIDTH,
+        NO_FIELD_VALUES,
+      );
       const blocks = resolveEffectiveParagraphSpacingTree([table]);
       const measure = measures.at(0);
       const placed = blocks.at(0);

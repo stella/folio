@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -74,7 +75,7 @@ describe("paragraph split with spaceBefore", () => {
     const second = makePara(1, "widowControlled", { before: 0 }, 4, 10);
 
     const layout = layoutDocument(
-      [first.block, second.block],
+      resolveEffectiveParagraphSpacingTree([first.block, second.block]),
       [first.measure, second.measure],
       layoutOptions,
     );
@@ -107,7 +108,7 @@ describe("paragraph split with spaceBefore", () => {
     );
 
     const layout = layoutDocument(
-      [first.block, second.block],
+      resolveEffectiveParagraphSpacingTree([first.block, second.block]),
       [first.measure, second.measure],
       layoutOptions,
     );
@@ -134,7 +135,7 @@ describe("paragraph split with spaceBefore", () => {
     const second = makePara(1, "firstLineOnly", { before: 10 }, 5, 10);
 
     const layout = layoutDocument(
-      [first.block, second.block],
+      resolveEffectiveParagraphSpacingTree([first.block, second.block]),
       [first.measure, second.measure],
       layoutOptions,
     );
@@ -159,7 +160,11 @@ describe("paragraph split with spaceBefore", () => {
 
     const only = makePara(0, "tallerThanPage", { before: 0 }, 3, 10);
 
-    const layout = layoutDocument([only.block], [only.measure], layoutOptions);
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([only.block]),
+      [only.measure],
+      layoutOptions,
+    );
 
     expect(layout.pages).toHaveLength(3);
     expect(layout.pages[0]!.fragments[0]).toMatchObject({
@@ -189,7 +194,11 @@ describe("paragraph split with spaceBefore", () => {
     const blocks: FlowBlock[] = [first.block, second.block];
     const measures: Measure[] = [first.measure, second.measure];
 
-    const layout = layoutDocument(blocks, measures, layoutOptions);
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      layoutOptions,
+    );
 
     const page1 = layout.pages[0]!;
     const page1SecondPara = page1.fragments.find(
@@ -231,7 +240,7 @@ describe("paragraph split with spaceBefore", () => {
     second.block.attrs = { ...second.block.attrs, widowControl: false };
 
     const layout = layoutDocument(
-      [first.block, second.block],
+      resolveEffectiveParagraphSpacingTree([first.block, second.block]),
       [first.measure, second.measure],
       layoutOptions,
     );
@@ -275,7 +284,7 @@ describe("paragraph split with spaceBefore", () => {
     const second = makePara(1, "wholePara", { before: 0 }, 4, 10);
 
     const layout = layoutDocument(
-      [first.block, second.block],
+      resolveEffectiveParagraphSpacingTree([first.block, second.block]),
       [first.measure, second.measure],
       layoutOptions,
     );
@@ -317,7 +326,7 @@ describe("paragraph split with spaceBefore", () => {
     const follower = makePara(1, "y", { before: 0 }, 4, 10);
 
     const layout = layoutDocument(
-      [zeroHeight.block, follower.block],
+      resolveEffectiveParagraphSpacingTree([zeroHeight.block, follower.block]),
       [zeroHeight.measure, follower.measure],
       layoutOptions,
     );
@@ -344,7 +353,11 @@ describe("paragraph split with spaceBefore", () => {
     const blocks: FlowBlock[] = [tall.block];
     const measures: Measure[] = [tall.measure];
 
-    const layout = layoutDocument(blocks, measures, layoutOptions);
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      layoutOptions,
+    );
     expect(layout.pages.length).toBeGreaterThanOrEqual(2);
   });
 });
@@ -368,7 +381,10 @@ describe("automatic spacing at a column boundary", () => {
         const height = minimum + delta;
         test(`${count} lines with ${textHeight}px text on a ${height}px page`, () => {
           const layout = layoutDocument(
-            [prefix.block, paragraph.block],
+            resolveEffectiveParagraphSpacingTree([
+              prefix.block,
+              paragraph.block,
+            ]),
             [prefix.measure, measure],
             { pageSize: { w: 600, h: height }, margins: MARGINS, pageGap: 0 },
           );

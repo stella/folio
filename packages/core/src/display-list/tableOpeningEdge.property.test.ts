@@ -719,7 +719,11 @@ type PaintedPage = {
 /** The table a spec describes, measured and laid out on pages. */
 const layOutTable = (spec: TableSpec) => {
   const table = buildTable(spec);
-  const measures = measureBlocks([table], CONTENT_WIDTH, NO_FIELD_VALUES);
+  const measures = measureBlocks(
+    resolveEffectiveParagraphSpacingTree([table]),
+    CONTENT_WIDTH,
+    NO_FIELD_VALUES,
+  );
   const measure = measures.at(0);
   const blocks = resolveEffectiveParagraphSpacingTree([table]);
   const placedTable = blocks.at(0);

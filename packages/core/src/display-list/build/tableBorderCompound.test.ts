@@ -9,6 +9,7 @@ import {
   tableCellBorderBands,
   tableCellEdgeInset,
 } from "../../layout-engine/measure/tableBorderBands";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type { TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
 import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
@@ -94,11 +95,19 @@ test("large-gap compound table borders reverse the two stroke widths", () => {
           },
         ],
       };
-      const measures = measureBlocks([table], contentWidth, NO_FIELD_VALUES);
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree([table]),
+        contentWidth,
+        NO_FIELD_VALUES,
+      );
       const measure = measures.at(0);
       if (measure?.kind !== "table")
         throw new Error("Expected a table measure");
-      const layout = layoutDocument([table], measures, { pageSize, margins });
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree([table]),
+        measures,
+        { pageSize, margins },
+      );
       const blockLookup = new Map([
         [String(table.id), { block: table, measure }],
       ]);

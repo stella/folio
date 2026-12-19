@@ -4,6 +4,7 @@ import { layoutDocument } from "./index";
 import { withFakeTextMeasure } from "./measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "./measure/measureBlocks";
 import { NO_FIELD_VALUES } from "./measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -122,7 +123,7 @@ const anchorOffsets = ({
   const measures =
     measurement === "real"
       ? measureBlocks(
-          blocks,
+          resolveEffectiveParagraphSpacingTree(blocks),
           secondColumn ? 100 : 220,
           NO_FIELD_VALUES,
           options.margins.top,
@@ -143,7 +144,7 @@ const anchorOffsets = ({
         )
       : [paragraphMeasure, tableMeasure, paragraphMeasure];
   const layout = layoutDocument(
-    blocks,
+    resolveEffectiveParagraphSpacingTree(blocks),
     measures,
     secondColumn ? { ...options, columns: { count: 2, gap: 20 } } : options,
   );

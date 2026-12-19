@@ -1,11 +1,10 @@
+import { panic } from "better-result";
 /**
  * Table row-break geometry + mid-content row splitting. Break-permitted rows
  * must split between whole text lines when they exceed the current flow region,
  * including rows taller than a full page. Regression for
  * eigenpal/docx-editor#698 (their #570).
  */
-
-import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -20,6 +19,7 @@ import { layoutDocument } from "./index";
 import { measureBlocks } from "./measure/measureBlocks";
 import { resetCanvasContext } from "./measure/measureContainer";
 import { NO_FIELD_VALUES } from "./measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import {
   bandCellLineBands,
   buildTableRowBreakInfo,
@@ -1133,7 +1133,7 @@ function tableFragments(
   measure: TableMeasure,
 ): TableFragment[] {
   const layout = layoutDocument(
-    [block as FlowBlock],
+    resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
     [measure as Measure],
     OPTIONS,
   );
@@ -1317,10 +1317,14 @@ describe("floating table placement", () => {
         runs: [{ kind: "text", text: "x" }],
       };
 
-      const layout = layoutDocument([lead, block], [paraMeasure(5), measure], {
-        ...OPTIONS,
-        firstPageMargins: { ...OPTIONS.margins, top: firstTop },
-      });
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree([lead, block]),
+        [paraMeasure(5), measure],
+        {
+          ...OPTIONS,
+          firstPageMargins: { ...OPTIONS.margins, top: firstTop },
+        },
+      );
       const tables = layout.pages.flatMap(({ number, fragments }) =>
         fragments
           .filter(({ kind }) => kind === "table")
@@ -1342,7 +1346,10 @@ describe("floating table placement", () => {
     measure.totalWidth = 60;
 
     const layout = layoutDocument(
-      [{ kind: "columnBreak", id: "second-column" }, block],
+      resolveEffectiveParagraphSpacingTree([
+        { kind: "columnBreak", id: "second-column" },
+        block,
+      ]),
       [{ kind: "columnBreak" }, measure],
       { ...OPTIONS, columns: { count: 2, gap: 20 } },
     );
@@ -1376,7 +1383,7 @@ describe("floating table placement", () => {
     };
     const blocks = [lead, table, anchor];
     const measures = measureBlocks(
-      blocks,
+      resolveEffectiveParagraphSpacingTree(blocks),
       220,
       NO_FIELD_VALUES,
       OPTIONS.margins.top,
@@ -1389,7 +1396,11 @@ describe("floating table placement", () => {
       },
     );
     const measuredAnchor = measures.at(2);
-    const layout = layoutDocument(blocks, measures, OPTIONS);
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      OPTIONS,
+    );
     const fragments = layout.pages.at(0)?.fragments;
     const leadingFragment = fragments?.find(
       ({ blockId }) => blockId === lead.id,
@@ -1540,7 +1551,11 @@ describe("a row whose cells share no line boundary within a page", () => {
       pageSize: { w: 300, h: pageHeight },
       margins: { top: 0, right: 0, bottom: 0, left: 0 },
     };
-    const fragments = layoutDocument([block], [measure], options)
+    const fragments = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([block]),
+      [measure],
+      options,
+    )
       .pages.flatMap((page) => page.fragments)
       .filter(
         (fragment): fragment is TableFragment => fragment.kind === "table",
@@ -1580,7 +1595,11 @@ describe("a row whose cells share no line boundary within a page", () => {
       margins: { top: 0, right: 0, bottom: 0, left: 0 },
     };
     expect(
-      layoutDocument([block], [measure], options).pages.length,
+      layoutDocument(
+        resolveEffectiveParagraphSpacingTree([block]),
+        [measure],
+        options,
+      ).pages.length,
     ).toBeGreaterThan(0);
   });
 });
@@ -1740,24 +1759,32 @@ describe("oversized table row splits across pages (#570)", () => {
 
   test("does not skip a fresh first page with reduced content height", () => {
     const { block, measure } = tallTable(15);
-    const layout = layoutDocument([block as FlowBlock], [measure as Measure], {
-      ...OPTIONS,
-      // First-page content height is 10px, smaller than one 20px line. The
-      // first slice should still land on that fresh page instead of forcing
-      // a blank page and retrying forever.
-      firstPageMargins: { top: 40, right: 40, bottom: 150, left: 40 },
-    });
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
+      [measure as Measure],
+      {
+        ...OPTIONS,
+        // First-page content height is 10px, smaller than one 20px line. The
+        // first slice should still land on that fresh page instead of forcing
+        // a blank page and retrying forever.
+        firstPageMargins: { top: 40, right: 40, bottom: 150, left: 40 },
+      },
+    );
 
     expect(layout.pages[0]?.fragments.length).toBeGreaterThan(0);
   });
 
   test("splits rows that only exceed the current first-page capacity", () => {
     const { block, measure } = tallTable(5);
-    const layout = layoutDocument([block as FlowBlock], [measure as Measure], {
-      ...OPTIONS,
-      // First-page content height = 80px; regular page content height = 120px.
-      firstPageMargins: { top: 40, right: 40, bottom: 80, left: 40 },
-    });
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
+      [measure as Measure],
+      {
+        ...OPTIONS,
+        // First-page content height = 80px; regular page content height = 120px.
+        firstPageMargins: { top: 40, right: 40, bottom: 80, left: 40 },
+      },
+    );
     const frags = layout.pages
       .flatMap((page) => page.fragments)
       .filter((f): f is TableFragment => f.kind === "table");
@@ -1780,7 +1807,7 @@ describe("oversized table row splits across pages (#570)", () => {
     const spacerMeasure = paraMeasureWithLineHeight(1, 70);
     const { block, measure } = tallTable(5);
     const layout = layoutDocument(
-      [spacer, block],
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
       [spacerMeasure, measure],
       OPTIONS,
     );
@@ -1814,7 +1841,7 @@ describe("oversized table row splits across pages (#570)", () => {
     firstRun.runs[0]!.isInsertion = true;
 
     const layout = layoutDocument(
-      [spacer, block as FlowBlock],
+      resolveEffectiveParagraphSpacingTree([spacer, block as FlowBlock]),
       [spacerMeasure as Measure, measure as Measure],
       OPTIONS,
     );
@@ -1849,7 +1876,7 @@ describe("oversized table row splits across pages (#570)", () => {
     markFirstTableParagraphWithRenderedBreak(block);
 
     const layout = layoutDocument(
-      [spacer, block],
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
       [spacerMeasure, measure],
       OPTIONS,
     );
@@ -1881,7 +1908,7 @@ describe("oversized table row splits across pages (#570)", () => {
     markFirstTableParagraphWithRenderedBreak(block);
 
     const layout = layoutDocument(
-      [spacer, block],
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
       [spacerMeasure, measure],
       OPTIONS,
     );
@@ -1909,7 +1936,7 @@ describe("oversized table row splits across pages (#570)", () => {
     markInternalTableParagraphBreak(block, measure, 2);
 
     const layout = layoutDocument(
-      [spacer, block],
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
       [spacerMeasure, measure],
       OPTIONS,
     );
@@ -1955,7 +1982,7 @@ describe("oversized table row splits across pages (#570)", () => {
     textRun.isInsertion = true;
 
     const layout = layoutDocument(
-      [spacer, block],
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
       [spacerMeasure, measure],
       OPTIONS,
     );
@@ -1977,7 +2004,7 @@ describe("oversized table row splits across pages (#570)", () => {
     markInternalTableParagraphBreak(block, measure, 5);
 
     const layout = layoutDocument(
-      [spacer, block],
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
       [spacerMeasure, measure],
       OPTIONS,
     );
@@ -2006,7 +2033,7 @@ describe("oversized table row splits across pages (#570)", () => {
     markMeasuredLineWithRenderedBreak(measure, 10);
 
     const layout = layoutDocument(
-      [spacer, block],
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
       [spacerMeasure, measure],
       OPTIONS,
     );
@@ -2037,10 +2064,14 @@ describe("oversized table row splits across pages (#570)", () => {
     const { block, measure } = tallTable(5);
     markInternalTableParagraphBreak(block, measure, 2);
 
-    const layout = layoutDocument([spacer, block], [spacerMeasure, measure], {
-      ...OPTIONS,
-      columns: { count: 2, gap: 20 },
-    });
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
+      [spacerMeasure, measure],
+      {
+        ...OPTIONS,
+        columns: { count: 2, gap: 20 },
+      },
+    );
     const firstPageTables =
       layout.pages[0]?.fragments.filter(
         (fragment): fragment is TableFragment => fragment.kind === "table",
@@ -2085,7 +2116,7 @@ describe("oversized table row splits across pages (#570)", () => {
     measure.columnWidths = [110, 110];
 
     const layout = layoutDocument(
-      [spacer, block],
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
       [spacerMeasure, measure],
       OPTIONS,
     );
@@ -2133,7 +2164,7 @@ describe("oversized table row splits across pages (#570)", () => {
     measure.columnWidths = [110, 110];
 
     const layout = layoutDocument(
-      [spacer, block],
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
       [spacerMeasure, measure],
       OPTIONS,
     );
@@ -2168,7 +2199,7 @@ describe("oversized table row splits across pages (#570)", () => {
     markFirstTableParagraphWithRenderedBreak(block);
 
     const layout = layoutDocument(
-      [spacer, block],
+      resolveEffectiveParagraphSpacingTree([spacer, block]),
       [spacerMeasure, measure],
       OPTIONS,
     );
@@ -2355,10 +2386,14 @@ describe("oversized table row splits across pages (#570)", () => {
     };
     measure.totalHeight = 8 * LINE + 15 * LINE;
 
-    const layout = layoutDocument([block as FlowBlock], [measure as Measure], {
-      ...OPTIONS,
-      footnoteHeightById: new Map([[9, 30]]),
-    });
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
+      [measure as Measure],
+      {
+        ...OPTIONS,
+        footnoteHeightById: new Map([[9, 30]]),
+      },
+    );
     const firstPage = layout.pages[0]!;
     const bandStart = firstPage.fragments.find(
       (fragment): fragment is TableFragment =>
@@ -2383,7 +2418,7 @@ describe("oversized table row splits across pages (#570)", () => {
     measure.totalHeight = 8 * LINE;
 
     const layout = layoutDocument(
-      [block as FlowBlock],
+      resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
       [measure as Measure],
       OPTIONS,
     );
@@ -2425,7 +2460,7 @@ describe("oversized table row splits across pages (#570)", () => {
     block.rows[0]!.cantSplit = true;
 
     const layout = layoutDocument(
-      [spacer, block as FlowBlock],
+      resolveEffectiveParagraphSpacingTree([spacer, block as FlowBlock]),
       [spacerMeasure as Measure, measure as Measure],
       OPTIONS,
     );
@@ -2452,7 +2487,7 @@ describe("oversized table row splits across pages (#570)", () => {
     block.rows[0]!.cantSplit = true;
 
     const layout = layoutDocument(
-      [spacer, block as FlowBlock],
+      resolveEffectiveParagraphSpacingTree([spacer, block as FlowBlock]),
       [spacerMeasure as Measure, measure as Measure],
       OPTIONS,
     );
@@ -2485,7 +2520,7 @@ describe("oversized table row splits across pages (#570)", () => {
     block.rows[1]!.cantSplit = true;
 
     const layout = layoutDocument(
-      [block as FlowBlock],
+      resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
       [measure as Measure],
       OPTIONS,
     );
@@ -2536,7 +2571,7 @@ describe("oversized table row splits across pages (#570)", () => {
     };
 
     const layout = layoutDocument(
-      [block, after],
+      resolveEffectiveParagraphSpacingTree([block, after]),
       [measure, paraMeasure(1)],
       OPTIONS,
     );
@@ -2587,7 +2622,7 @@ describe("oversized table row splits across pages (#570)", () => {
     };
 
     const layout = layoutDocument(
-      [block, after],
+      resolveEffectiveParagraphSpacingTree([block, after]),
       [measure, paraMeasure(1)],
       OPTIONS,
     );
@@ -2626,10 +2661,14 @@ describe("oversized table row splits across pages (#570)", () => {
     measure.rows[0]!.height = 15 * LINE;
     measure.totalHeight = 15 * LINE;
 
-    const layout = layoutDocument([block], [measure], {
-      ...OPTIONS,
-      footnoteReservedHeights: new Map([[1, 40]]),
-    });
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([block]),
+      [measure],
+      {
+        ...OPTIONS,
+        footnoteReservedHeights: new Map([[1, 40]]),
+      },
+    );
     const fragment = layout.pages[0]?.fragments.find(
       (candidate): candidate is TableFragment => candidate.kind === "table",
     );
@@ -2646,7 +2685,7 @@ describe("oversized table row splits across pages (#570)", () => {
     const spacerMeasure = paraMeasureWithLineHeight(1, 30);
     const { block, measure } = tallTable(5);
     const layout = layoutDocument(
-      [spacer, block as FlowBlock],
+      resolveEffectiveParagraphSpacingTree([spacer, block as FlowBlock]),
       [spacerMeasure as Measure, measure as Measure],
       {
         ...OPTIONS,
@@ -2666,10 +2705,14 @@ describe("oversized table row splits across pages (#570)", () => {
 
   test("continues split rows into the next column before a new page", () => {
     const { block, measure } = tallTable(15);
-    const layout = layoutDocument([block as FlowBlock], [measure as Measure], {
-      ...OPTIONS,
-      columns: { count: 2, gap: 20 },
-    });
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
+      [measure as Measure],
+      {
+        ...OPTIONS,
+        columns: { count: 2, gap: 20 },
+      },
+    );
     const firstPageTableFragments =
       layout.pages[0]?.fragments.filter(
         (f): f is TableFragment => f.kind === "table",
@@ -2711,7 +2754,7 @@ describe("oversized table row splits across pages (#570)", () => {
     const spacerMeasure = paraMeasureWithLineHeight(1, 110);
     const { block, measure } = tallTable(15);
     const layout = layoutDocument(
-      [spacer, block as FlowBlock],
+      resolveEffectiveParagraphSpacingTree([spacer, block as FlowBlock]),
       [spacerMeasure as Measure, measure as Measure],
       {
         ...OPTIONS,
@@ -2730,7 +2773,7 @@ describe("oversized table row splits across pages (#570)", () => {
   test("uses space below the real header before repeating headers", () => {
     const { block, measure } = tableWithHeaderAndTallBody(15);
     const layout = layoutDocument(
-      [block as FlowBlock],
+      resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
       [measure as Measure],
       OPTIONS,
     );
@@ -2785,7 +2828,7 @@ describe("oversized table row splits across pages (#570)", () => {
   test("does not repeat headers after a final split-row slice in the same column", () => {
     const { block, measure } = tableWithHeaderTallBodyAndShortRow(8);
     const layout = layoutDocument(
-      [block as FlowBlock],
+      resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
       [measure as Measure],
       OPTIONS,
     );
@@ -2827,11 +2870,11 @@ describe("w:keepNext before a table", () => {
     const { block, measure } = tallTable(4);
     block.rows[0]!.cantSplit = cantSplit;
     return layoutDocument(
-      [
+      resolveEffectiveParagraphSpacingTree([
         paragraphBlock("body"),
         paragraphBlock("heading", true),
         block as FlowBlock,
-      ],
+      ]),
       [paraMeasureWithLineHeight(1, 40), paraMeasure(1), measure as Measure],
       OPTIONS,
     );
@@ -2866,13 +2909,13 @@ describe("w:keepNext before a table", () => {
   ) => {
     const { block, measure } = tallTable(4);
     const layout = layoutDocument(
-      [
+      resolveEffectiveParagraphSpacingTree([
         paragraphBlock("body"),
         paragraphBlock("first", true),
         paragraphBlock("second", true),
         paragraphBlock("third", true),
         block as FlowBlock,
-      ],
+      ]),
       [
         paraMeasureWithLineHeight(1, 270),
         paraMeasure(4),
@@ -3004,10 +3047,14 @@ describe("a row without a nested table", () => {
       { lines: 40, lineHeight: LINE },
       { lines: 30, lineHeight: LINE },
     );
-    const layout = layoutDocument([block], [measure], {
-      pageSize: { w: 300, h: 240 },
-      margins: { top: 20, right: 20, bottom: 20, left: 20 },
-    });
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([block]),
+      [measure],
+      {
+        pageSize: { w: 300, h: 240 },
+        margins: { top: 20, right: 20, bottom: 20, left: 20 },
+      },
+    );
     const bands = layout.pages.flatMap((page) =>
       page.fragments.flatMap((fragment) =>
         fragment.kind === "table"
@@ -3149,7 +3196,11 @@ describe("minimum-height table row pagination", () => {
     ) ?? [];
 
   const measureAndLayout = (blocks: FlowBlock[]) => {
-    const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+    const measures = measureBlocks(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      CONTENT_WIDTH,
+      NO_FIELD_VALUES,
+    );
     const tableMeasure = measures.find(
       (measure): measure is TableMeasure => measure.kind === "table",
     );
@@ -3158,7 +3209,11 @@ describe("minimum-height table row pagination", () => {
     }
     return {
       tableMeasure,
-      layout: layoutDocument(blocks, measures, PAGE_OPTIONS),
+      layout: layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        PAGE_OPTIONS,
+      ),
     };
   };
 

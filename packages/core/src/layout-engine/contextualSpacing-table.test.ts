@@ -8,7 +8,7 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { applyContextualSpacing } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   ParagraphBlock,
@@ -29,6 +29,17 @@ function bullet(id: string, styleId: string): ParagraphBlock {
   };
 }
 
+const cellParagraphs = (blocks: FlowBlock[]): FlowBlock[] => {
+  const [resolved] = resolveEffectiveParagraphSpacingTree(blocks);
+  if (resolved?.kind === "table") {
+    return resolved.rows[0]?.cells[0]?.blocks ?? [];
+  }
+  return resolved?.kind === "textBox" ? resolved.content : [];
+};
+
+const spacingOf = (block: FlowBlock | undefined) =>
+  block?.kind === "paragraph" ? block.attrs?.spacing : undefined;
+
 function tableWith(...paragraphs: ParagraphBlock[]): TableBlock {
   return {
     kind: "table",
@@ -37,16 +48,16 @@ function tableWith(...paragraphs: ParagraphBlock[]): TableBlock {
   };
 }
 
-describe("applyContextualSpacing in table cells", () => {
+describe("contextual spacing in table cells and text boxes", () => {
   test("suppresses spacing between same-style contextual paragraphs in a cell", () => {
     const a = bullet("a", "ListBullet");
     const b = bullet("b", "ListBullet");
     const blocks: FlowBlock[] = [tableWith(a, b)];
 
-    applyContextualSpacing(blocks);
+    const [first, second] = cellParagraphs(blocks);
 
-    expect(a.attrs?.spacing?.after).toBe(0);
-    expect(b.attrs?.spacing?.before).toBe(0);
+    expect(spacingOf(first)?.after).toBe(0);
+    expect(spacingOf(second)?.before).toBe(0);
   });
 
   test("does not suppress spacing across differing styles in a cell", () => {
@@ -54,10 +65,10 @@ describe("applyContextualSpacing in table cells", () => {
     const b = bullet("b", "Normal");
     const blocks: FlowBlock[] = [tableWith(a, b)];
 
-    applyContextualSpacing(blocks);
+    const [first, second] = cellParagraphs(blocks);
 
-    expect(a.attrs?.spacing?.after).toBe(13);
-    expect(b.attrs?.spacing?.before).toBe(5);
+    expect(spacingOf(first)?.after).toBe(13);
+    expect(spacingOf(second)?.before).toBe(5);
   });
 
   test("suppresses spacing between same-style contextual paragraphs in a text box", () => {
@@ -71,9 +82,9 @@ describe("applyContextualSpacing in table cells", () => {
     };
     const blocks: FlowBlock[] = [textBox];
 
-    applyContextualSpacing(blocks);
+    const [first, second] = cellParagraphs(blocks);
 
-    expect(a.attrs?.spacing?.after).toBe(0);
-    expect(b.attrs?.spacing?.before).toBe(0);
+    expect(spacingOf(first)?.after).toBe(0);
+    expect(spacingOf(second)?.before).toBe(0);
   });
 });

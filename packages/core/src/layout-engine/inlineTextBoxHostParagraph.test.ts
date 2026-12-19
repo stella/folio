@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -77,7 +78,11 @@ const layoutBoxBetween = (hostParagraph?: ParagraphAttrs) => {
     paragraphMeasure(20),
   ];
   const fragments =
-    layoutDocument(blocks, measures, layoutOptions).pages[0]?.fragments ?? [];
+    layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      layoutOptions,
+    ).pages[0]?.fragments ?? [];
   return {
     box: fragments.find((fragment) => fragment.kind === "textBox"),
     after: fragments.find(

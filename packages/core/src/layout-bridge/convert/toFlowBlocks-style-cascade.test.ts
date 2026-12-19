@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 
 import { parseStyleDefinitions } from "../../docx/styleParser";
 import { layoutDocument } from "../../layout-engine";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   ParagraphBlock,
   TableBlock as LayoutTableBlock,
@@ -60,11 +61,15 @@ function firstTableX(block: LayoutTableBlock): number | undefined {
     totalWidth: 100,
     totalHeight: 20,
   };
-  const layout = layoutDocument([block], [measure], {
-    pageSize: { w: 300, h: 200 },
-    margins: { top: 40, right: 40, bottom: 40, left: 40 },
-    pageGap: 20,
-  });
+  const layout = layoutDocument(
+    resolveEffectiveParagraphSpacingTree([block]),
+    [measure],
+    {
+      pageSize: { w: 300, h: 200 },
+      margins: { top: 40, right: 40, bottom: 40, left: 40 },
+      pageGap: 20,
+    },
+  );
   return layout.pages
     .at(0)
     ?.fragments.find((fragment) => fragment.kind === "table")?.x;

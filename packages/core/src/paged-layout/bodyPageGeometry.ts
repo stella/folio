@@ -11,6 +11,10 @@ import { bodyMarginsClearHeaderFooter } from "../layout-bridge/convert/headerFoo
 import { getColumns } from "../layout-bridge/sectionColumns";
 import type { SectionLayoutConfig } from "../layout-engine";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
+import {
+  type ResolvedFlowBlock,
+  resolveEffectiveParagraphSpacingTree,
+} from "../layout-engine/paragraphSpacing";
 import type {
   ColumnLayout,
   FlowBlock,
@@ -148,12 +152,15 @@ export function attachAuthoredMarginsToLayoutPages(
 type MeasureBlocksArgs = Parameters<typeof measureBlocks>;
 
 export type BodyPageGeometry = {
-  /** The blocks, their section breaks carrying the margins the body gets. */
-  readonly blocks: FlowBlock[];
+  /**
+   * The blocks, their spacing resolved and their section breaks carrying the
+   * margins the body gets.
+   */
+  readonly blocks: ResolvedFlowBlock[];
   readonly blockWidths: number[];
   /** Measures the body's blocks, each on the page its section states. */
   readonly measure: (
-    blocks: FlowBlock[],
+    blocks: ResolvedFlowBlock[],
     fieldValues: MeasureBlocksArgs[2],
     inputs?: MeasureBlocksArgs[5],
   ) => Measure[];
@@ -241,13 +248,15 @@ export const resolveBodyPageGeometry = ({
       : undefined,
   );
 
-  const blocks = bodyBlocksClearSectionHeaderFooter(authoredBlocks, {
-    authoredMargins: margins,
-    pageHeight: pageSize.h,
-    sectionHeaderFooterRefs,
-    headerContentByRId,
-    footerContentByRId,
-  });
+  const blocks = resolveEffectiveParagraphSpacingTree(
+    bodyBlocksClearSectionHeaderFooter(authoredBlocks, {
+      authoredMargins: margins,
+      pageHeight: pageSize.h,
+      sectionHeaderFooterRefs,
+      headerContentByRId,
+      footerContentByRId,
+    }),
+  );
   const bodyConfig: SectionLayoutConfig = {
     pageSize,
     margins: bodyMarginsClearHeaderFooter({

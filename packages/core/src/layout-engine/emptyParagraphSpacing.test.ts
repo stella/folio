@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -75,7 +76,11 @@ describe("empty-paragraph spacing collapse (issue #402)", () => {
       makeMeasure(16),
     ];
 
-    const layout = layoutDocument(blocks, measures, layoutOptions);
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      layoutOptions,
+    );
     const fragments = layout.pages[0]!.fragments;
     expect(fragments).toHaveLength(3);
 
@@ -104,7 +109,11 @@ describe("empty-paragraph spacing collapse (issue #402)", () => {
       makeMeasure(16),
     ];
 
-    const layout = layoutDocument(blocks, measures, layoutOptions);
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      layoutOptions,
+    );
     const fragments = layout.pages[0]!.fragments;
 
     // p1's explicit before:80 honored, so p1 starts at y=16+80=96 and
@@ -128,7 +137,11 @@ describe("empty-paragraph spacing collapse (issue #402)", () => {
       makeMeasure(16),
     ];
 
-    const layout = layoutDocument(blocks, measures, layoutOptions);
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      layoutOptions,
+    );
     const fragments = layout.pages[0]!.fragments;
 
     expect(fragments[1]!.y).toBe(16);
@@ -150,7 +163,11 @@ describe("empty-paragraph spacing collapse (issue #402)", () => {
       makeMeasure(16),
     ];
 
-    const layout = layoutDocument(blocks, measures, layoutOptions);
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      layoutOptions,
+    );
     const fragments = layout.pages[0]!.fragments;
 
     expect(fragments[1]!.y).toBe(16);
@@ -172,7 +189,11 @@ describe("empty-paragraph spacing collapse (issue #402)", () => {
       makeMeasure(16),
     ];
 
-    const layout = layoutDocument(blocks, measures, layoutOptions);
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      layoutOptions,
+    );
     const fragments = layout.pages[0]!.fragments;
 
     expect(fragments[1]!.y).toBe(16);
@@ -187,7 +208,11 @@ describe("empty-paragraph spacing collapse (issue #402)", () => {
     ];
     const measures: Measure[] = [makeMeasure(16), makeMeasure(16)];
 
-    const layout = layoutDocument(blocks, measures, layoutOptions);
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      layoutOptions,
+    );
     const fragments = layout.pages[0]!.fragments;
 
     // p1 has visible content, so its inherited before:80 applies.

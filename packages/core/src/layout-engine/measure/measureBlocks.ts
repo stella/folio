@@ -13,8 +13,7 @@ import { getParagraphFrame, isParagraphFrameTextBox } from "../paragraphFrame";
 import {
   getParagraphSpacingBefore,
   isAtFollowingColumnStart,
-  resolveFloatingTableAnchorContextualSpacing,
-  resolveTableSpacing,
+  type ResolvedFlowBlock,
 } from "../paragraphSpacing";
 import { sectionStartAdvanceOf } from "../section-breaks";
 import type { SectionStartAdvance } from "../section-breaks";
@@ -343,6 +342,7 @@ const resolveFixedTableColumnWidths = ({
     : widths.map((w) => w * (explicitWidthPx / total));
 };
 
+/** Measures a table whose cell spacing `resolveTableSpacing` resolved. */
 export function measureTableBlock(
   tableBlock: TableBlock,
   contentWidth: number,
@@ -402,11 +402,6 @@ export function measureTableBlock(
       measureTableCellContentWidth({ ...options, fieldValues }),
   });
   columnWidths = fit.widths;
-  // Cell content is laid out with the effective spacing of each paragraph
-  // (contextual spacing, §17.3.1.9, and automatic list spacing suppress the
-  // space between neighbours). The cell height must stack the same spacing,
-  // or suppressed space still grows the row below the painted content.
-  const spacingRows = resolveTableSpacing(tableBlock, { grid: cellGrid }).rows;
   const cellSpacing = tableBlock.cellSpacing;
   const bordersSeparated = (cellSpacing ?? 0) > 0;
   const rowCount = tableBlock.rows.length;
@@ -421,7 +416,7 @@ export function measureTableBlock(
     );
 
     return {
-      cells: row.cells.map((cell, cellIdx) => {
+      cells: row.cells.map((cell) => {
         const colSpan = cell.colSpan ?? 1;
         // Calculate cell width as sum of spanned columns
         let cellWidth = 0;
@@ -456,15 +451,8 @@ export function measureTableBlock(
           resolveTableCellPadding(cell);
         const cellContentWidth = Math.max(1, cellWidth - padLeft - padRight);
         const keepSingleLine = tableCellKeepsNoWrap(tableBlock, cell);
-        const spacingBlocks = spacingRows[rowIdx]?.cells[cellIdx]?.blocks;
         const cellMeasure: TableCellMeasure = {
-          // A nested table measures as its place in the cell resolves it: its
-          // first row opens after a row end mark (§17.3.1.9).
-          blocks: cell.blocks.map((cellBlock, blockIdx) => {
-            const block =
-              cellBlock.kind === "table"
-                ? (spacingBlocks?.[blockIdx] ?? cellBlock)
-                : cellBlock;
+          blocks: cell.blocks.map((block) => {
             // The normal paragraph cache assumes a tolerant line edge.
             // A column fitted below its unwrapped width must actually wrap.
             if (
@@ -490,7 +478,7 @@ export function measureTableBlock(
         };
         if (!keepSingleLine) {
           wrapTableCellParagraphsAroundFloats(
-            spacingRows[rowIdx]?.cells[cellIdx] ?? cell,
+            cell,
             cellMeasure,
             cellContentWidth,
             fieldValues,
@@ -523,7 +511,7 @@ export function measureTableBlock(
       }));
       continue;
     }
-    const sourceRowCells = spacingRows[rowIdx]?.cells;
+    const sourceRowCells = tableBlock.rows[rowIdx]?.cells;
     for (let cellIdx = 0; cellIdx < row.cells.length; cellIdx++) {
       const cell = row.cells[cellIdx]!; // SAFETY: cellIdx < row.cells.length
       const sourceCell = sourceRowCells?.[cellIdx];
@@ -1617,14 +1605,13 @@ export function measureTextBoxBlock(
  * per-line widths based on vertical overlap with floating images.
  */
 export function measureBlocks(
-  blocks: FlowBlock[],
+  blocks: ResolvedFlowBlock[],
   contentWidth: number | number[],
   fieldValues: FieldTextValues,
   marginTop: number | number[] = 0,
   pageGeometry?: BandPageGeometry,
   options?: MeasureBlocksOptions,
 ): Measure[] {
-  blocks = resolveFloatingTableAnchorContextualSpacing(blocks);
   const defaultWidth = Array.isArray(contentWidth)
     ? (contentWidth[0] ?? 0)
     : contentWidth;

@@ -30,8 +30,7 @@ import { layoutParagraph } from "./paragraphLayout";
 import {
   collapseParagraphSpacing,
   getParagraphSpacingBefore,
-  paragraphsShareStyle,
-  resolveEffectiveParagraphSpacingTree,
+  type ResolvedFlowBlock,
 } from "./paragraphSpacing";
 import {
   INITIAL_RENDERED_BREAK_STATE,
@@ -100,56 +99,6 @@ export type { SectionLayoutConfig } from "./sectionLayout";
 export { getHeaderRowsHeight } from "./tableLayout";
 
 /**
- * Apply contextual spacing suppression (OOXML §17.3.1.9).
- *
- * Contextual spacing applies independently to each paragraph: suppress the
- * current paragraph's spaceAfter when it opts in, and the next paragraph's
- * spaceBefore when it opts in, provided both paragraphs share a style. Two
- * absent style ids both refer to the document's default paragraph style.
- *
- * This mutates the block attrs in-place before layout runs.
- */
-export function applyContextualSpacing(blocks: FlowBlock[]): void {
-  for (let i = 0; i < blocks.length - 1; i++) {
-    const curr = blocks[i]!; // SAFETY: i < blocks.length - 1
-    const next = blocks[i + 1]!; // SAFETY: i + 1 < blocks.length
-
-    if (curr.kind !== "paragraph" || next.kind !== "paragraph") {
-      continue;
-    }
-
-    const currAttrs = curr.attrs;
-    const nextAttrs = next.attrs;
-
-    if (!paragraphsShareStyle(curr, next)) {
-      continue;
-    }
-    if (currAttrs?.contextualSpacing && currAttrs.spacing) {
-      currAttrs.spacing = { ...currAttrs.spacing, after: 0 };
-    }
-    if (nextAttrs?.contextualSpacing && nextAttrs.spacing) {
-      nextAttrs.spacing = { ...nextAttrs.spacing, before: 0 };
-    }
-  }
-
-  // Recurse into nested block containers (table cells and text boxes) so
-  // contextual spacing is suppressed there too — measure, pagination, and the
-  // painter all read the (mutated) paragraph spacing, so they stay consistent.
-  // eigenpal/docx-editor#699.
-  for (const block of blocks) {
-    if (block.kind === "table") {
-      for (const row of block.rows) {
-        for (const cell of row.cells) {
-          applyContextualSpacing(cell.blocks);
-        }
-      }
-    } else if (block.kind === "textBox") {
-      applyContextualSpacing(block.content);
-    }
-  }
-}
-
-/**
  * Layout a document: convert blocks + measures into pages with positioned fragments.
  *
  * A reference discovered after the first column has already been placed can shrink the
@@ -157,7 +106,7 @@ export function applyContextualSpacing(blocks: FlowBlock[]): void {
  * reservations as page floors so every column participates in the same footnote geometry.
  */
 export function layoutDocument(
-  blocks: FlowBlock[],
+  blocks: ResolvedFlowBlock[],
   measures: Measure[],
   options: LayoutOptions,
 ): Layout {
@@ -185,7 +134,7 @@ export function layoutDocument(
 }
 
 function layoutDocumentPass(
-  blocks: FlowBlock[],
+  blocks: ResolvedFlowBlock[],
   measures: Measure[],
   options: LayoutOptions,
 ): Layout {
@@ -281,10 +230,6 @@ function layoutDocumentPass(
       ? { sectionHeaderFooterRefs: options.sectionHeaderFooterRefs }
       : {}),
   });
-
-  // Resolve contextual and automatic-list spacing without mutating the input
-  // flow tree. Re-resolution is idempotent for pipeline-prepared blocks.
-  blocks = resolveEffectiveParagraphSpacingTree(blocks);
 
   // Pre-compute keepNext chains for pagination decisions
   const keepNextChains = computeKeepNextChains(blocks);

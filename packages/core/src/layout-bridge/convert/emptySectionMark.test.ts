@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * An empty paragraph whose only role is to carry `w:pPr/w:sectPr` ends its
  * section without a line of its own. These tests pin down where that marker
@@ -5,8 +6,6 @@
  * paint a border or that make up their whole section. A numbered marker shows
  * no number.
  */
-
-import { describe, expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { layoutDocument } from "../../layout-engine/index";
@@ -16,6 +15,7 @@ import {
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   Layout,
@@ -46,8 +46,12 @@ const layOut = (doc: PMNode): LaidOut => {
       laidOut = {
         blocks,
         layout: layoutDocument(
-          blocks,
-          measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES),
+          resolveEffectiveParagraphSpacingTree(blocks),
+          measureBlocks(
+            resolveEffectiveParagraphSpacingTree(blocks),
+            CONTENT_WIDTH,
+            NO_FIELD_VALUES,
+          ),
           LAYOUT_OPTIONS,
         ),
       };

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { resolveEffectiveParagraphSpacingTree } from "../paragraphSpacing";
 import type { ParagraphBlock, TableBlock, TableCell } from "../types";
 import {
   fixedCharWidth,
@@ -40,7 +41,11 @@ describe("tableCellContentBox", () => {
             { id: "row", height: 120, heightRule: "exact", cells: [cell] },
           ],
         };
-        const measure = measureBlocks([table], 624, NO_FIELD_VALUES).at(0);
+        const measure = measureBlocks(
+          resolveEffectiveParagraphSpacingTree([table]),
+          624,
+          NO_FIELD_VALUES,
+        ).at(0);
         if (measure?.kind !== "table") {
           throw new Error("Expected a table measure");
         }

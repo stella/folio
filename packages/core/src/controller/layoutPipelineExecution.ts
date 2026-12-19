@@ -99,10 +99,6 @@ import {
   settleBodyFloatingWrap,
 } from "../layout-engine/measure/raisedTableWrap";
 import { forgetTableMeasures } from "../layout-engine/measure/tableMeasureMemo";
-import {
-  resolveBodyTableLeadingSpacing,
-  resolveEffectiveParagraphSpacingTree,
-} from "../layout-engine/paragraphSpacing";
 import type {
   FieldTextValues,
   FlowBlock,
@@ -618,7 +614,6 @@ function runLayoutPipelineMeasured<THfPMs>(
         : {}),
       endnoteTexts: endnoteNumbering.displayTexts,
     });
-    newBlocks = resolveBodyTableLeadingSpacing(newBlocks);
     outcome.blocks = newBlocks;
 
     // Step 2.75: Prepare header/footer content for rendering. Headers and
@@ -747,15 +742,15 @@ function runLayoutPipelineMeasured<THfPMs>(
       headerContentByRId,
       footerContentByRId,
     });
-    newBlocks = pageGeometry.blocks;
-    outcome.blocks = newBlocks;
+    const bodyBlocks = pageGeometry.blocks;
+    outcome.blocks = bodyBlocks;
     const { blockWidths } = pageGeometry;
     recordPhaseDuration("header-footer", phaseStartedAt);
 
     phaseStartedAt = performance.now();
     const measureBody = (
       inputs: FloatingWrapInputs & { fieldValues: FieldTextValues },
-    ) => pageGeometry.measure(newBlocks, inputs.fieldValues, inputs);
+    ) => pageGeometry.measure(bodyBlocks, inputs.fieldValues, inputs);
     const previousArtifacts = session.artifacts;
     const dirtyRange =
       options.measure === LAYOUT_MEASURE.incremental
@@ -772,7 +767,7 @@ function runLayoutPipelineMeasured<THfPMs>(
             previousBlocks: previousArtifacts.blocks,
             previousMeasures: previousArtifacts.measures,
             previousBlockWidths: previousArtifacts.blockWidths,
-            nextBlocks: newBlocks,
+            nextBlocks: bodyBlocks,
             nextBlockWidths: blockWidths,
             dirtyRange,
             measureBlock: (block, blockWidth, blockIndex) =>
@@ -788,13 +783,8 @@ function runLayoutPipelineMeasured<THfPMs>(
       incrementalResult?.measures ??
       measureBody({ fieldValues: NO_FIELD_VALUES });
     let newMeasures = forwardMeasures;
-    // Match the historical post-measure suppression timing while keeping the
-    // authored flow tree immutable. Layout, painting, and cached artifacts all
-    // consume the same derived block identities from this point forward.
-    newBlocks = resolveEffectiveParagraphSpacingTree(newBlocks);
-    outcome.blocks = newBlocks;
     pendingArtifacts = {
-      blocks: newBlocks,
+      blocks: bodyBlocks,
       blockWidths,
       measures: newMeasures,
     };
@@ -857,7 +847,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     const prepareEndnotes = (): PreparedEndnoteAreas | undefined =>
       documentEndnotes
         ? prepareEndnoteAreas({
-            blocks: newBlocks,
+            blocks: bodyBlocks,
             endnotes: documentEndnotes,
             ...endnoteNumbering,
             position: endnotePosition,
@@ -877,9 +867,9 @@ function runLayoutPipelineMeasured<THfPMs>(
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
     ): Layout => {
       if (endnoteAreas === undefined) {
-        return layoutDocument(newBlocks, measures, nextLayoutOpts);
+        return layoutDocument(bodyBlocks, measures, nextLayoutOpts);
       }
-      const flow = spliceEndnoteAreas(newBlocks, measures, endnoteAreas);
+      const flow = spliceEndnoteAreas(bodyBlocks, measures, endnoteAreas);
       return layoutDocument(flow.blocks, flow.measures, {
         ...nextLayoutOpts,
         noteAreas: endnoteAreas.noteAreas,
@@ -892,7 +882,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
     ): Layout => {
       const settled = settleBodyFloatingWrap({
-        blocks: newBlocks,
+        blocks: bodyBlocks,
         measures: forwardMeasures,
         layout: (measures) => paginateBody(measures, nextLayoutOpts),
         measure: (inputs) =>
@@ -901,7 +891,7 @@ function runLayoutPipelineMeasured<THfPMs>(
       if (newMeasures !== settled.measures) {
         newMeasures = settled.measures;
         pendingArtifacts = {
-          blocks: newBlocks,
+          blocks: bodyBlocks,
           blockWidths,
           measures: newMeasures,
         };
@@ -1062,19 +1052,19 @@ function runLayoutPipelineMeasured<THfPMs>(
       const MAX_FIELD_STABILIZATION_PASSES = 3;
       let previousFieldValues: FieldTextValues | null = null;
       for (let pass = 0; pass < MAX_FIELD_STABILIZATION_PASSES; pass++) {
-        const seqValues = buildSeqValues(newBlocks);
+        const seqValues = buildSeqValues(bodyBlocks);
         const bookmarkTextInputs =
           previousFieldValues === null
             ? { seqValues }
             : { fieldValues: previousFieldValues, seqValues };
         const resolved = resolveFieldValues({
-          blocks: newBlocks,
+          blocks: bodyBlocks,
           measures: newMeasures,
           pages: newLayout.pages,
           shared: {
             totalPages: newLayout.pages.length,
-            bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
-            bookmarkText: buildBookmarkText(newBlocks, bookmarkTextInputs),
+            bookmarkPages: buildBookmarkPageMap(newLayout.pages, bodyBlocks),
+            bookmarkText: buildBookmarkText(bodyBlocks, bookmarkTextInputs),
             seqValues,
             sectionPageCounts: buildSectionPageCounts(newLayout.pages),
             clock: fieldClock,
@@ -1095,7 +1085,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         forwardMeasures = measureBody({ fieldValues: values });
         relayoutWithCurrentMeasures(layoutOptsUsed);
         pendingArtifacts = {
-          blocks: newBlocks,
+          blocks: bodyBlocks,
           blockWidths,
           measures: newMeasures,
         };
@@ -1151,15 +1141,15 @@ function runLayoutPipelineMeasured<THfPMs>(
     settleFootnotes();
 
     const laidOutNoteFields = (): NoteFieldInputs => {
-      const seqValues = buildSeqValues(newBlocks);
+      const seqValues = buildSeqValues(bodyBlocks);
       return {
         places: buildNotePlaces(newLayout.pages, (blockId) =>
           endnoteAreas?.noteStoryByBlockId.get(String(blockId)),
         ),
         shared: {
           totalPages: newLayout.pages.length,
-          bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
-          bookmarkText: buildBookmarkText(newBlocks, {
+          bookmarkPages: buildBookmarkPageMap(newLayout.pages, bodyBlocks),
+          bookmarkText: buildBookmarkText(bodyBlocks, {
             fieldValues: stabilizedFieldValues,
             seqValues,
           }),
@@ -1215,18 +1205,18 @@ function runLayoutPipelineMeasured<THfPMs>(
     const getRunningStyleReferences = () =>
       (runningStyleReferences ??= collectRunningStyleReferences({
         pages: newLayout.pages,
-        blocks: newBlocks,
+        blocks: bodyBlocks,
         styles: flowOpts.styles,
       }));
     const rebuildHeaderFooterForLayout = (): void => {
-      const seqValues = buildSeqValues(newBlocks);
+      const seqValues = buildSeqValues(bodyBlocks);
       const bookmarkTextInputs = {
         fieldValues: stabilizedFieldValues,
         seqValues,
       };
       const finalHfFieldInputs: StoryFieldInputs = {
-        bookmarkPages: buildBookmarkPageMap(newLayout.pages, newBlocks),
-        bookmarkText: buildBookmarkText(newBlocks, bookmarkTextInputs),
+        bookmarkPages: buildBookmarkPageMap(newLayout.pages, bodyBlocks),
+        bookmarkText: buildBookmarkText(bodyBlocks, bookmarkTextInputs),
         seqValues,
         sectionPageCounts: buildSectionPageCounts(newLayout.pages),
         getRunningStyleReferences,
@@ -1297,8 +1287,8 @@ function runLayoutPipelineMeasured<THfPMs>(
       phaseStartedAt = performance.now();
       // Build block lookup
       const blockLookup: BlockLookup = new Map();
-      for (let i = 0; i < newBlocks.length; i++) {
-        const block = newBlocks[i];
+      for (let i = 0; i < bodyBlocks.length; i++) {
+        const block = bodyBlocks[i];
         const measure = newMeasures[i];
         if (block && measure) {
           blockLookup.set(String(block.id), { block, measure });

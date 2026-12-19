@@ -3,7 +3,8 @@ import type { EditorState } from "prosemirror-state";
 import type { NoteFieldInputs } from "../fields/resolveFieldValues";
 import type { FontAlternates } from "../fonts/fontAlternates";
 import { ParagraphBlockCache } from "../layout-bridge/convert/paragraphBlockCache";
-import type { FlowBlock, Measure } from "../layout-engine/types";
+import type { ResolvedFlowBlock } from "../layout-engine/paragraphSpacing";
+import type { Measure } from "../layout-engine/types";
 import type { DisplayMode } from "../managers/EditorModeManager";
 import type {
   TemplatePreviewEntry,
@@ -14,7 +15,7 @@ import type { StyleDefinitions, Theme } from "../types/document";
 import type { DeepReadonly } from "../types/documentModel";
 
 export type LayoutArtifacts = {
-  blocks: FlowBlock[];
+  blocks: ResolvedFlowBlock[];
   blockWidths: number[];
   measures: Measure[];
 };

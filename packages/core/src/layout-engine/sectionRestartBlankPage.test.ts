@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * Under `w:evenAndOddHeaders` (§17.10.1) page numbers alternate between odd
  * and even sheets. A `nextPage` section that restarts numbering with
@@ -5,9 +6,8 @@
  * before it gets a blank sheet in between.
  */
 
-import { describe, expect, test } from "bun:test";
-
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   Layout,
@@ -91,14 +91,18 @@ const layoutRestartedSection = ({
   );
   measures.push({ kind: "sectionBreak" }, incoming.measure);
 
-  return layoutDocument(blocks, measures, {
-    pageSize: PAGE_SIZE,
-    margins: MARGINS,
-    finalPageSize: PAGE_SIZE,
-    finalMargins: MARGINS,
-    finalPageNumbering: { type: "restart", start: restartAt },
-    sectionHeaderFooterRefs: [refs, refs],
-  });
+  return layoutDocument(
+    resolveEffectiveParagraphSpacingTree(blocks),
+    measures,
+    {
+      pageSize: PAGE_SIZE,
+      margins: MARGINS,
+      finalPageSize: PAGE_SIZE,
+      finalMargins: MARGINS,
+      finalPageNumbering: { type: "restart", start: restartAt },
+      sectionHeaderFooterRefs: [refs, refs],
+    },
+  );
 };
 
 const pageHolding = (layout: Layout, blockId: string) =>

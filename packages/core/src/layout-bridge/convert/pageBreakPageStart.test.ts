@@ -1,11 +1,10 @@
+import { describe, expect, test } from "bun:test";
 /**
  * A `w:br w:type="page"` ends its page. What precedes it in the paragraph
  * stays on that page, and the page it opens is still fresh for a following
  * `w:pageBreakBefore` paragraph as long as nothing visible has been placed on
  * it yet.
  */
-
-import { describe, expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { layoutDocument } from "../../layout-engine/index";
@@ -15,6 +14,7 @@ import {
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   Layout,
@@ -62,8 +62,12 @@ const layOut = (doc: PMNode): LaidOut => {
       laidOut = {
         blocks,
         layout: layoutDocument(
-          blocks,
-          measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES),
+          resolveEffectiveParagraphSpacingTree(blocks),
+          measureBlocks(
+            resolveEffectiveParagraphSpacingTree(blocks),
+            CONTENT_WIDTH,
+            NO_FIELD_VALUES,
+          ),
           LAYOUT_OPTIONS,
         ),
       };

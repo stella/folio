@@ -101,10 +101,7 @@ import { measureBlocks } from "./layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "./layout-engine/measure/measureParagraph";
 import { getMeasureProvider } from "./layout-engine/measure/measureProvider";
 import { settleBodyFloatingWrap } from "./layout-engine/measure/raisedTableWrap";
-import {
-  resolveBodyTableLeadingSpacing,
-  resolveEffectiveParagraphSpacingTree,
-} from "./layout-engine/paragraphSpacing";
+import type { ResolvedFlowBlock } from "./layout-engine/paragraphSpacing";
 import { FOOTNOTE_ENTRY_MARGIN_BOTTOM } from "./layout-engine/types";
 import type {
   FieldTextValues,
@@ -738,7 +735,7 @@ export const layoutDocxHeadless = async (
     const noteOptions = {
       ...storyOptions,
       measureBlocks: (
-        blocks: FlowBlock[],
+        blocks: ResolvedFlowBlock[],
         width: number,
         fieldValues: FieldTextValues,
       ) => measureBlocks(blocks, width, fieldValues),
@@ -775,12 +772,11 @@ export const layoutDocxHeadless = async (
         footnoteNumbers,
         endnoteTexts: endnoteNumbering.displayTexts,
       });
-      const leadingSpacing = resolveBodyTableLeadingSpacing(numbered);
       const sectionHeaderFooterRefs = resolveSectionHeaderFooterRefs(document);
       const estimatedStories = convertHeadersAndFooters(estimate);
       const firstRefs = sectionHeaderFooterRefs?.at(0);
       const pageGeometry = resolveBodyPageGeometry({
-        blocks: leadingSpacing,
+        blocks: numbered,
         pageSize,
         margins,
         columns: getColumns(firstSection),
@@ -797,11 +793,11 @@ export const layoutDocxHeadless = async (
           : undefined,
         ...estimatedStories,
       });
+      const { blocks } = pageGeometry;
       const measures = pageGeometry.measure(
-        pageGeometry.blocks,
+        blocks,
         estimate.bodyFields ?? NO_FIELD_VALUES,
       );
-      const blocks = resolveEffectiveParagraphSpacingTree(pageGeometry.blocks);
 
       const footnoteContentById =
         footnoteRefs.length === 0

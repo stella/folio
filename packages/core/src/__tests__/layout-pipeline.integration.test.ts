@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * Integration Tests for Paginated Layout Engine
  *
@@ -6,8 +7,6 @@
  * 2. Click maps to correct ProseMirror position
  * 3. Block changes produce correct layout updates
  */
-
-import { describe, expect, test } from "bun:test";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 
@@ -26,6 +25,7 @@ import {
   hitTestPage,
 } from "../layout-bridge/engine/hitTest";
 import { layoutDocument } from "../layout-engine/index";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -148,7 +148,11 @@ describe("Layout Engine - Page Production", () => {
       const blocks: FlowBlock[] = [];
       const measures: Measure[] = [];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(1);
       expect(itemAt(layout.pages, 0).fragments.length).toBe(0);
@@ -161,7 +165,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 13, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(1);
       expect(itemAt(layout.pages, 0).fragments.length).toBe(1);
@@ -195,7 +203,7 @@ describe("Layout Engine - Page Production", () => {
       expect(field?.pmStart).toBeDefined();
       const measures = [makeParagraphMeasure([makeLine(0, 0, 0, 1, 10, 24)])];
       const layout = layoutDocument(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         measures,
         makeLayoutOptions({
           finalPageNumbering: getPageNumbering(body.finalSectionProperties),
@@ -227,7 +235,9 @@ describe("Layout Engine - Page Production", () => {
 
     test("starts logical numbering from the initial section policy", () => {
       const layout = layoutDocument(
-        [makeParagraphBlock(0, "First", 1)],
+        resolveEffectiveParagraphSpacingTree([
+          makeParagraphBlock(0, "First", 1),
+        ]),
         [makeParagraphMeasure([makeLine(0, 0, 0, 5, 50, 24)])],
         makeLayoutOptions({ pageNumbering: { type: "restart", start: 13 } }),
       );
@@ -281,7 +291,7 @@ describe("Layout Engine - Page Production", () => {
       };
 
       const layout = layoutDocument(
-        [paragraph, table],
+        resolveEffectiveParagraphSpacingTree([paragraph, table]),
         [paragraphMeasure, tableMeasure],
         makeLayoutOptions(),
       );
@@ -303,7 +313,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 12, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(itemAt(layout.pages, 0).fragments[0]?.y).toBe(
         DEFAULT_MARGINS.top + 18,
@@ -322,7 +336,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 15, 120, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(1);
       expect(itemAt(layout.pages, 0).fragments.length).toBe(3);
@@ -338,7 +356,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 6, 60, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       const frag0 = itemAt(itemAt(layout.pages, 0).fragments, 0);
       const frag1 = itemAt(itemAt(layout.pages, 0).fragments, 1);
@@ -362,7 +384,11 @@ describe("Layout Engine - Page Production", () => {
         measures.push(makeParagraphMeasure([makeLine(0, 0, 0, 12, 100, 100)]));
       }
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(2);
       // First page should have fragments
@@ -383,7 +409,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 11, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(2);
       expect(itemAt(layout.pages, 0).fragments.length).toBe(1);
@@ -404,7 +434,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 16, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(3);
       expect(itemAt(layout.pages, 1).fragments).toEqual([]);
@@ -423,7 +457,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 17, 140, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(2);
       expect(itemAt(itemAt(layout.pages, 0).fragments, 0).blockId).toBe(0);
@@ -444,7 +482,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 16, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(2);
       expect(itemAt(itemAt(layout.pages, 1).fragments, 0).blockId).toBe(2);
@@ -469,7 +511,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 16, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(2);
       expect(itemAt(itemAt(layout.pages, 1).fragments, 0).blockId).toBe(2);
@@ -501,7 +547,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 16, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments.at(-1)?.blockId).toBe(3);
@@ -527,7 +577,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 26, 120, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments[0]?.blockId).toBe(2);
@@ -552,7 +606,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 26, 120, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments[0]?.blockId).toBe(2);
@@ -572,7 +630,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 16, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(1);
       expect(layout.pages[0]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -599,7 +661,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 9, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(1);
       expect(layout.pages[0]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -629,7 +695,11 @@ describe("Layout Engine - Page Production", () => {
         ]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[0]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -653,7 +723,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 16, 90, 20)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[0]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -689,7 +763,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 6, 60, 20), markerLine]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[0]?.fragments.at(-1)).toMatchObject({
@@ -722,7 +800,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 16, 90, 80)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments[0]?.y).toBe(DEFAULT_MARGINS.top);
@@ -746,7 +828,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 18, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments[0]?.y).toBe(DEFAULT_MARGINS.top + 24);
@@ -765,7 +851,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 16, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(2);
       expect(itemAt(itemAt(layout.pages, 0).fragments, 0).blockId).toBe(0);
@@ -788,7 +878,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 16, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(
@@ -821,7 +915,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 16, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(2);
       expect(
@@ -856,7 +954,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 21, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -882,7 +984,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 15, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -919,7 +1025,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 15, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[0]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -953,7 +1063,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 15, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -984,7 +1098,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 15, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -1031,7 +1149,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 10, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -1078,7 +1200,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 13, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(2);
       expect(layout.pages[1]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -1110,7 +1236,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 17, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages).toHaveLength(3);
       expect(layout.pages[1]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -1134,7 +1264,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 9, 90, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBe(2);
       expect(itemAt(itemAt(layout.pages, 1).fragments, 0).blockId).toBe(1);
@@ -1155,7 +1289,11 @@ describe("Layout Engine - Page Production", () => {
       const blocks: FlowBlock[] = [makeParagraphBlock(0, "A".repeat(150), 1)];
       const measures: Measure[] = [makeParagraphMeasure(lines)];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       expect(layout.pages.length).toBeGreaterThan(1);
 
@@ -1199,7 +1337,11 @@ describe("Layout Engine - Page Production", () => {
       blocks.push(makeParagraphBlock(8, "Following paragraph", 88));
       measures.push(makeParagraphMeasure([makeLine(0, 0, 0, 19, 150, 100)]));
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       // The keepNext heading and following paragraph should be on same page
       const headingFrag = layout.pages
@@ -1237,7 +1379,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 4, 80, 20)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
       const headingPage = layout.pages.findIndex((page) =>
         page.fragments.some(({ blockId }) => blockId === 1),
       );
@@ -1262,7 +1408,11 @@ describe("Layout Engine - Page Production", () => {
         measures.push(makeParagraphMeasure([makeLine(0, 0, 0, 7, 80, 200)]));
       }
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
       const chainStartPage = layout.pages.findIndex((page) =>
         page.fragments.some(({ blockId }) => blockId === 1),
       );
@@ -1285,7 +1435,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 12, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       const fragment = itemAt(itemAt(layout.pages, 0).fragments, 0);
 
@@ -1302,7 +1456,11 @@ describe("Layout Engine - Page Production", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 4, 50, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       const fragment = itemAt(itemAt(layout.pages, 0).fragments, 0);
       const expectedWidth =
@@ -1330,7 +1488,7 @@ describe("Click-to-Position Mapping", () => {
       }
 
       const layout = layoutDocument(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         measures,
         makeLayoutOptions({ pageGap: 20 }),
       );
@@ -1357,7 +1515,11 @@ describe("Click-to-Position Mapping", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 4, 50, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       const hit = hitTestPage(layout, { x: 100, y: 150 });
       expect(hit).not.toBeNull();
@@ -1374,7 +1536,7 @@ describe("Click-to-Position Mapping", () => {
       }
 
       const layout = layoutDocument(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         measures,
         makeLayoutOptions({ pageGap: 20 }),
       );
@@ -1399,7 +1561,11 @@ describe("Click-to-Position Mapping", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 6, 60, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       const pageHit = hitTestPage(layout, {
         x: 100,
@@ -1425,7 +1591,11 @@ describe("Click-to-Position Mapping", () => {
         makeParagraphMeasure([makeLine(0, 0, 0, 12, 100, 24)]),
       ];
 
-      const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        makeLayoutOptions(),
+      );
 
       const pageHit = hitTestPage(layout, { x: 150, y: 110 });
       if (!pageHit) {
@@ -1558,7 +1728,7 @@ describe("Document Updates", () => {
       ];
 
       const initialLayout = layoutDocument(
-        initialBlocks,
+        resolveEffectiveParagraphSpacingTree(initialBlocks),
         initialMeasures,
         makeLayoutOptions(),
       );
@@ -1574,7 +1744,7 @@ describe("Document Updates", () => {
       ];
 
       const updatedLayout = layoutDocument(
-        updatedBlocks,
+        resolveEffectiveParagraphSpacingTree(updatedBlocks),
         updatedMeasures,
         makeLayoutOptions(),
       );
@@ -1592,7 +1762,7 @@ describe("Document Updates", () => {
       ];
 
       const smallLayout = layoutDocument(
-        smallBlocks,
+        resolveEffectiveParagraphSpacingTree(smallBlocks),
         smallMeasures,
         makeLayoutOptions(),
       );
@@ -1610,7 +1780,7 @@ describe("Document Updates", () => {
       }
 
       const largeLayout = layoutDocument(
-        largeBlocks,
+        resolveEffectiveParagraphSpacingTree(largeBlocks),
         largeMeasures,
         makeLayoutOptions(),
       );
@@ -1630,7 +1800,7 @@ describe("Document Updates", () => {
       ];
 
       const beforeLayout = layoutDocument(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         measures,
         makeLayoutOptions(),
       );
@@ -1640,7 +1810,7 @@ describe("Document Updates", () => {
       const afterMeasures = measures.slice(0, 1);
 
       const afterLayout = layoutDocument(
-        afterBlocks,
+        resolveEffectiveParagraphSpacingTree(afterBlocks),
         afterMeasures,
         makeLayoutOptions(),
       );
@@ -1661,7 +1831,7 @@ describe("Document Updates", () => {
       }
 
       const multiPageLayout = layoutDocument(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         measures,
         makeLayoutOptions(),
       );
@@ -1672,7 +1842,7 @@ describe("Document Updates", () => {
       const smallMeasures = measures.slice(0, 2);
 
       const singlePageLayout = layoutDocument(
-        smallBlocks,
+        resolveEffectiveParagraphSpacingTree(smallBlocks),
         smallMeasures,
         makeLayoutOptions(),
       );
@@ -1689,7 +1859,7 @@ describe("Document Updates", () => {
       ]);
 
       const originalLayout = layoutDocument(
-        [originalBlock],
+        resolveEffectiveParagraphSpacingTree([originalBlock]),
         [originalMeasure],
         makeLayoutOptions(),
       );
@@ -1701,7 +1871,7 @@ describe("Document Updates", () => {
       ]);
 
       const modifiedLayout = layoutDocument(
-        [modifiedBlock],
+        resolveEffectiveParagraphSpacingTree([modifiedBlock]),
         [modifiedMeasure],
         makeLayoutOptions(),
       );
@@ -1732,7 +1902,7 @@ describe("Document Updates", () => {
       ];
 
       const smallLayout = layoutDocument(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         smallMeasures,
         makeLayoutOptions(),
       );
@@ -1744,7 +1914,7 @@ describe("Document Updates", () => {
       ];
 
       const largeLayout = layoutDocument(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         largeMeasures,
         makeLayoutOptions(),
       );
@@ -1775,7 +1945,11 @@ describe("Section Breaks", () => {
       makeParagraphMeasure([makeLine(0, 0, 0, 13, 110, 24)]),
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     expect(layout.pages.length).toBe(2);
     expect(itemAt(layout.pages, 0).fragments.some((f) => f.blockId === 0)).toBe(
@@ -1797,7 +1971,7 @@ describe("Section Breaks", () => {
     ];
 
     const layout = layoutDocument(
-      blocks,
+      resolveEffectiveParagraphSpacingTree(blocks),
       measures,
       makeLayoutOptions({
         sectionHeaderFooterRefs: [
@@ -1848,7 +2022,7 @@ describe("Section Breaks", () => {
     ];
 
     const layout = layoutDocument(
-      blocks,
+      resolveEffectiveParagraphSpacingTree(blocks),
       measures,
       makeLayoutOptions({ finalPageNumbering: { type: "restart", start: 4 } }),
     );
@@ -1884,7 +2058,7 @@ describe("Section Breaks", () => {
       measures.push(makeParagraphMeasure([makeLine(0, 0, 0, 5, 50, 24)]));
 
       const layout = layoutDocument(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         measures,
         makeLayoutOptions({
           finalPageNumbering: { type: "restart", start: 13 },
@@ -1918,7 +2092,11 @@ describe("Section Breaks", () => {
       makeParagraphMeasure([makeLine(0, 0, 0, 13, 110, 24)]),
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     expect(layout.pages.length).toBe(1);
     expect(itemAt(layout.pages, 0).fragments.length).toBe(2);
@@ -1941,7 +2119,11 @@ describe("Section Breaks", () => {
       makeParagraphMeasure([makeLine(0, 0, 0, 13, 110, 24)]),
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     expect(layout.pages.length).toBe(4);
     expect(itemAt(layout.pages, 2).fragments).toEqual([]);
@@ -1973,7 +2155,11 @@ describe("Section Breaks", () => {
       paragraphMeasure,
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     expect(layout.pages).toHaveLength(5);
     expect(
@@ -2042,7 +2228,11 @@ describe("Layout Engine - Contextual Spacing", () => {
       makeParagraphMeasure([makeLine(0, 0, 0, 6, 60, 20)]),
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     expect(layout.pages.length).toBe(1);
     const frags = itemAt(layout.pages, 0).fragments;
@@ -2074,7 +2264,11 @@ describe("Layout Engine - Contextual Spacing", () => {
       makeParagraphMeasure([makeLine(0, 0, 0, 6, 60, 20)]),
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     const frags = itemAt(layout.pages, 0).fragments;
     // Gap = max(spaceAfter, spaceBefore) = 13 (Word-style collapsed spacing)
@@ -2102,7 +2296,11 @@ describe("Layout Engine - Contextual Spacing", () => {
       makeParagraphMeasure([makeLine(0, 0, 0, 6, 60, 20)]),
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     const frags = itemAt(layout.pages, 0).fragments;
     // Different styles — spacing should NOT be suppressed
@@ -2131,7 +2329,11 @@ describe("Layout Engine - Contextual Spacing", () => {
       makeParagraphMeasure([makeLine(0, 0, 0, 6, 60, 20)]),
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     const frags = itemAt(layout.pages, 0).fragments;
     // The first paragraph suppresses its own spaceAfter; the second paragraph
@@ -2167,7 +2369,11 @@ describe("Layout Engine - Contextual Spacing", () => {
       makeParagraphMeasure([makeLine(0, 0, 0, 1, 10, 20)]),
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     const frags = itemAt(layout.pages, 0).fragments;
     expect(frags.length).toBe(3);
@@ -2213,7 +2419,11 @@ describe("Layout Engine - Contextual Spacing", () => {
       makeParagraphMeasure([makeLine(0, 0, 0, 8, 80, 20)]),
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     const frags = itemAt(layout.pages, 0).fragments;
     expect(frags.length).toBe(4);
@@ -2255,7 +2465,11 @@ describe("Layout Engine - Contextual Spacing", () => {
       makeParagraphMeasure([makeLine(0, 0, 0, 10, 100, 20)]),
     ];
 
-    const layout = layoutDocument(blocks, measures, makeLayoutOptions());
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      makeLayoutOptions(),
+    );
 
     const frags = itemAt(layout.pages, 0).fragments;
     const gap =

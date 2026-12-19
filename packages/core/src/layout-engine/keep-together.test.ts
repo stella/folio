@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { layoutDocument } from "./index";
 import { computeKeepNextChains, planKeepNextGroup } from "./keep-together";
 import type { KeepNextChain } from "./keep-together";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   Measure,
@@ -560,7 +561,11 @@ describe("keep-with-next pagination", () => {
     ];
     // 100 of the 900-unit body remain after the first paragraph. The heading
     // and its two-line anchor need 24 + 24 + 8 + 16 + 16 = 88.
-    const result = layoutDocument(blocks, measures, pageOptions);
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      pageOptions,
+    );
 
     const firstPageIds = result.pages[0]?.fragments.map(
       (fragment) => fragment.blockId,
@@ -582,7 +587,11 @@ describe("keep-with-next pagination", () => {
       paragraphMeasure(25, 25, 25),
     ];
 
-    const result = layoutDocument(blocks, measures, pageOptions);
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      pageOptions,
+    );
 
     expect(pageBlockIds(result)).toEqual([["body"], ["heading", "anchor"]]);
     expect(result.pages[1]?.fragments.at(-1)).toMatchObject({
@@ -605,7 +614,11 @@ describe("keepLines pagination", () => {
       paragraphMeasure(20, 20, 20, 20),
     ];
 
-    const result = layoutDocument(blocks, measures, pageOptions);
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      pageOptions,
+    );
 
     expect(pageBlockIds(result)).toEqual([["body"], ["kept"]]);
     expect(result.pages[1]?.fragments[0]).toMatchObject({
@@ -621,7 +634,11 @@ describe("keepLines pagination", () => {
       paragraphMeasure(...Array.from({ length: 50 }, () => 20)),
     ];
 
-    const result = layoutDocument(blocks, measures, pageOptions);
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      pageOptions,
+    );
 
     expect(pageBlockIds(result)[0]).toEqual(["body", "kept"]);
     expect(result.pages[0]?.fragments[1]).toMatchObject({
@@ -678,7 +695,11 @@ describe("keepLines pagination", () => {
       { kind: "sectionBreak" },
     ];
 
-    layoutDocument(blocks, measures, pageOptions);
+    layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      pageOptions,
+    );
 
     expect(lineReads.count).toBeLessThan(10 * (columnCount + lineCount));
   });
@@ -693,7 +714,11 @@ describe("keepLines pagination", () => {
       paragraphMeasure(20, 20, 20, 20),
     ];
 
-    const result = layoutDocument(blocks, measures, pageOptions);
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      pageOptions,
+    );
 
     expect(pageBlockIds(result)).toEqual([["body", "plain"], ["plain"]]);
   });
@@ -728,10 +753,14 @@ describe("keep-with-next chain overflow", () => {
     ];
 
     for (const keepNextOverflow of ["move-chain", "split-nearest"] as const) {
-      const result = layoutDocument(blocks, measures, {
-        ...pageOptions,
-        keepNextOverflow,
-      });
+      const result = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        {
+          ...pageOptions,
+          keepNextOverflow,
+        },
+      );
       expect(fragmentLines(result)).toEqual([
         ["body:0-1", "first:0-4"],
         ["first:4-6", "second:0-6", "third:0-6", "anchor:0-2"],
@@ -757,10 +786,14 @@ describe("keep-with-next chain overflow", () => {
       lines(2),
     ];
 
-    const result = layoutDocument(blocks, measures, {
-      ...pageOptions,
-      keepNextOverflow: "split-nearest",
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        ...pageOptions,
+        keepNextOverflow: "split-nearest",
+      },
+    );
 
     expect(fragmentLines(result)).toEqual([
       ["body:0-1", "heading:0-1", "second:0-4"],
@@ -784,10 +817,14 @@ describe("keep-with-next chain overflow", () => {
       lines(2),
     ];
 
-    const result = layoutDocument(blocks, measures, {
-      ...pageOptions,
-      keepNextOverflow: "move-chain",
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        ...pageOptions,
+        keepNextOverflow: "move-chain",
+      },
+    );
 
     expect(fragmentLines(result)).toEqual([
       ["body:0-1"],
@@ -813,10 +850,14 @@ describe("keep-with-next chain overflow", () => {
     ];
 
     for (const keepNextOverflow of ["move-chain", "split-nearest"] as const) {
-      const result = layoutDocument(blocks, measures, {
-        ...pageOptions,
-        keepNextOverflow,
-      });
+      const result = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        {
+          ...pageOptions,
+          keepNextOverflow,
+        },
+      );
       const pages = pageBlockIds(result);
       expect(pages[0]).toEqual(["body"]);
       expect(pages[1]).toHaveLength(36);

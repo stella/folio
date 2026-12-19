@@ -8,6 +8,7 @@ import {
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   ParagraphBlock,
@@ -364,7 +365,7 @@ describe("section block measurement inputs", () => {
         finalConfig: incomingConfig,
       });
       const measures = measureBlocks(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         inputs.widths,
         NO_FIELD_VALUES,
         inputs.marginTops,
@@ -387,12 +388,16 @@ describe("section block measurement inputs", () => {
           columnCount: inputs.columnCounts,
         },
       );
-      const layout = layoutDocument(blocks, measures, {
-        pageSize: outgoingConfig.pageSize,
-        margins: outgoingConfig.margins,
-        finalPageSize: incomingConfig.pageSize,
-        finalMargins: incomingConfig.margins,
-      });
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        {
+          pageSize: outgoingConfig.pageSize,
+          margins: outgoingConfig.margins,
+          finalPageSize: incomingConfig.pageSize,
+          finalMargins: incomingConfig.margins,
+        },
+      );
       const bodyMeasure = measures.at(3);
       const tableMeasure = measures.at(2);
       const tableFragment = layout.pages
@@ -455,7 +460,7 @@ describe("section block measurement inputs", () => {
         finalConfig: incomingConfig,
       });
       const measures = measureBlocks(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         inputs.widths,
         NO_FIELD_VALUES,
         inputs.marginTops,
@@ -478,12 +483,16 @@ describe("section block measurement inputs", () => {
           columnCount: inputs.columnCounts,
         },
       );
-      const layout = layoutDocument(blocks, measures, {
-        pageSize: outgoingConfig.pageSize,
-        margins: outgoingConfig.margins,
-        finalPageSize: incomingConfig.pageSize,
-        finalMargins: incomingConfig.margins,
-      });
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        {
+          pageSize: outgoingConfig.pageSize,
+          margins: outgoingConfig.margins,
+          finalPageSize: incomingConfig.pageSize,
+          finalMargins: incomingConfig.margins,
+        },
+      );
       const pageBreakMeasure = measures.at(3);
       const tableMeasure = measures.at(4);
       const bodyMeasure = measures.at(5);

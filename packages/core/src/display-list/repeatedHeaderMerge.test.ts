@@ -8,6 +8,7 @@ import {
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   ParagraphBlock,
   TableBlock,
@@ -94,7 +95,7 @@ describe("table hit testing under a repeated header", () => {
     withFakeTextMeasure(
       () => {
         const measures = measureBlocks(
-          [TABLE],
+          resolveEffectiveParagraphSpacingTree([TABLE]),
           PAGE.pageSize.w - PAGE.margins.left - PAGE.margins.right,
           NO_FIELD_VALUES,
         );
@@ -102,7 +103,11 @@ describe("table hit testing under a repeated header", () => {
         if (measure?.kind !== "table") {
           throw new Error("Expected the table measure");
         }
-        const layout = layoutDocument([TABLE], measures, PAGE);
+        const layout = layoutDocument(
+          resolveEffectiveParagraphSpacingTree([TABLE]),
+          measures,
+          PAGE,
+        );
         const list = buildDisplayList({
           layout,
           blockLookup: new Map([["t", { block: TABLE, measure }]]),

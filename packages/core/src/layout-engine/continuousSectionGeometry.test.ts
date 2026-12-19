@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   ColumnBreakBlock,
   FlowBlock,
@@ -137,11 +138,15 @@ describe("continuous section break geometry", () => {
       after.measure,
     ] satisfies Measure[];
 
-    const layout = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalColumns: { count: 2, gap: 20 },
-    });
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalColumns: { count: 2, gap: 20 },
+      },
+    );
     const page = layout.pages.at(0);
     const beforeFragment = page?.fragments.find(
       (fragment) => fragment.blockId === "before-columns",
@@ -212,12 +217,16 @@ describe("continuous section break geometry", () => {
       outro.measure,
     ] as never;
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalPageSize: { w: 800, h: 1000 },
-      finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalPageSize: { w: 800, h: 1000 },
+        finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
+      },
+    );
 
     expect(result.pages).toHaveLength(1);
     const page = result.pages[0];
@@ -272,13 +281,17 @@ describe("continuous section break geometry", () => {
       outro.measure,
     ] satisfies Measure[];
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalPageSize: { w: 800, h: 1000 },
-      finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
-      columnBalancing: "natural",
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalPageSize: { w: 800, h: 1000 },
+        finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
+        columnBalancing: "natural",
+      },
+    );
 
     const columnFragments = result.pages[0]?.fragments.filter(
       (fragment) =>
@@ -317,13 +330,17 @@ describe("continuous section break geometry", () => {
       occupiedColumn.measure,
     ] satisfies Measure[];
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 200, h: 100 },
-      margins: { top: 10, right: 10, bottom: 10, left: 10 },
-      finalPageSize: { w: 200, h: 100 },
-      finalMargins: { top: 10, right: 10, bottom: 10, left: 10 },
-      finalColumns: { count: 2, gap: 20 },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 200, h: 100 },
+        margins: { top: 10, right: 10, bottom: 10, left: 10 },
+        finalPageSize: { w: 200, h: 100 },
+        finalMargins: { top: 10, right: 10, bottom: 10, left: 10 },
+        finalColumns: { count: 2, gap: 20 },
+      },
+    );
     const fragments = result.pages.at(0)?.fragments;
     const moved = fragments?.find(
       (fragment) =>
@@ -363,11 +380,15 @@ describe("continuous section break geometry", () => {
       secondColumn.measure,
     ] as never;
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalColumns: { count: 2, gap: 20, widths: [200, 300], gaps: [100] },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalColumns: { count: 2, gap: 20, widths: [200, 300], gaps: [100] },
+      },
+    );
 
     expect(result.pages).toHaveLength(1);
     const secondColumnFragment = result.pages[0]?.fragments.find(
@@ -405,10 +426,14 @@ describe("continuous section break geometry", () => {
       third.measure,
     ] satisfies Measure[];
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+      },
+    );
 
     expect(result.pages).toHaveLength(2);
     expect(
@@ -448,16 +473,20 @@ describe("continuous section break geometry", () => {
       body.measure,
     ] satisfies Measure[];
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalPageNumbering: { type: "restart", start: 0 },
-      sectionHeaderFooterRefs: [
-        { footerDefault: "cover-footer" },
-        { titlePg: true, footerDefault: "middle-footer" },
-        { titlePg: true, footerDefault: "body-footer" },
-      ],
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalPageNumbering: { type: "restart", start: 0 },
+        sectionHeaderFooterRefs: [
+          { footerDefault: "cover-footer" },
+          { titlePg: true, footerDefault: "middle-footer" },
+          { titlePg: true, footerDefault: "body-footer" },
+        ],
+      },
+    );
 
     expect(result.pages).toHaveLength(2);
     expect(result.pages[1]?.fragments.map(({ blockId }) => blockId)).toEqual([
@@ -482,13 +511,13 @@ describe("continuous section break geometry", () => {
     });
     const body = paragraph("body", 100);
     const result = layoutDocument(
-      [
+      resolveEffectiveParagraphSpacingTree([
         cover.block,
         { kind: "pageBreak", id: "cover-break" },
         carrier.block,
         { kind: "sectionBreak", id: "body-section" },
         body.block,
-      ],
+      ]),
       [
         cover.measure,
         { kind: "pageBreak" },
@@ -514,13 +543,13 @@ describe("continuous section break geometry", () => {
     const visibleEmpty = emptyParagraph({ id: "visible-empty", lineHeight: 0 });
     const body = paragraph("body", 100);
     const result = layoutDocument(
-      [
+      resolveEffectiveParagraphSpacingTree([
         cover.block,
         { kind: "pageBreak", id: "cover-break" },
         visibleEmpty.block,
         { kind: "sectionBreak", id: "body-section" },
         body.block,
-      ],
+      ]),
       [
         cover.measure,
         { kind: "pageBreak" },
@@ -549,7 +578,11 @@ describe("continuous section break geometry", () => {
     body.block.attrs = { pageBreakBefore: true };
 
     const result = layoutDocument(
-      [cover.block, { kind: "sectionBreak", id: "cover-end" }, body.block],
+      resolveEffectiveParagraphSpacingTree([
+        cover.block,
+        { kind: "sectionBreak", id: "cover-end" },
+        body.block,
+      ]),
       [cover.measure, { kind: "sectionBreak" }, body.measure],
       {
         pageSize: { w: 800, h: 1000 },
@@ -578,13 +611,13 @@ describe("continuous section break geometry", () => {
     const first = paragraph("first", 100);
     const body = paragraph("body", 100);
     const result = layoutDocument(
-      [
+      resolveEffectiveParagraphSpacingTree([
         first.block,
         { kind: "pageBreak", id: "first-hard-break" },
         { kind: "sectionBreak", id: "continuous-marker", type: "continuous" },
         { kind: "pageBreak", id: "second-hard-break" },
         body.block,
-      ],
+      ]),
       [
         first.measure,
         { kind: "pageBreak" },
@@ -608,13 +641,13 @@ describe("continuous section break geometry", () => {
     const cover = paragraph("cover", 100);
     const body = paragraph("body", 100);
     const result = layoutDocument(
-      [
+      resolveEffectiveParagraphSpacingTree([
         cover.block,
         { kind: "sectionBreak", id: "cover-end" },
         { kind: "columnBreak", id: "column-break" },
         { kind: "pageBreak", id: "page-break" },
         body.block,
-      ],
+      ]),
       [
         cover.measure,
         { kind: "sectionBreak" },
@@ -644,13 +677,13 @@ describe("continuous section break geometry", () => {
     });
     const body = paragraph("body", 100);
     const result = layoutDocument(
-      [
+      resolveEffectiveParagraphSpacingTree([
         cover.block,
         { kind: "sectionBreak", id: "cover-end" },
         decorated.block,
         { kind: "pageBreak", id: "hard-break" },
         body.block,
-      ],
+      ]),
       [
         cover.measure,
         { kind: "sectionBreak" },
@@ -677,7 +710,11 @@ describe("continuous section break geometry", () => {
     const first = paragraph("first", 100);
     const second = paragraph("second", 100);
     const result = layoutDocument(
-      [first.block, { kind: "sectionBreak", id: "break" }, second.block],
+      resolveEffectiveParagraphSpacingTree([
+        first.block,
+        { kind: "sectionBreak", id: "break" },
+        second.block,
+      ]),
       [first.measure, { kind: "sectionBreak" }, second.measure],
       {
         pageSize: { w: 800, h: 1000 },
@@ -740,12 +777,16 @@ describe("continuous section break geometry", () => {
       outro.measure,
     ] as never;
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalPageSize: { w: 800, h: 1000 },
-      finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalPageSize: { w: 800, h: 1000 },
+        finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
+      },
+    );
 
     const outroFragment = result.pages[0]?.fragments.find(
       (fragment) =>
@@ -779,12 +820,16 @@ describe("continuous section break geometry", () => {
       third.measure,
     ] as never;
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalPageSize: { w: 1200, h: 700 },
-      finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalPageSize: { w: 1200, h: 700 },
+        finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
+      },
+    );
 
     expect(result.pages[0]?.size.w).toBe(800);
     const lastPage = result.pages.at(-1);
@@ -801,7 +846,11 @@ describe("continuous section break geometry", () => {
     const first = paragraph("first-line", 20);
 
     const result = layoutDocument(
-      [host.block, sectionBreak, first.block],
+      resolveEffectiveParagraphSpacingTree([
+        host.block,
+        sectionBreak,
+        first.block,
+      ]),
       [
         host.measure,
         { kind: "sectionBreak" },
@@ -852,12 +901,16 @@ describe("continuous section break geometry", () => {
       second.measure,
     ] as never;
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalPageSize: { w: 1000, h: 800 },
-      finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalPageSize: { w: 1000, h: 800 },
+        finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
+      },
+    );
 
     // "b" must land on a NEW page that already carries the landscape geometry,
     // not share the portrait page with "a" (the pre-fix behavior).
@@ -892,12 +945,16 @@ describe("continuous section break geometry", () => {
     const blocks: FlowBlock[] = [sectionBreak, body.block];
     const measures = [{ kind: "sectionBreak" }, body.measure] as never;
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalPageSize: { w: 1000, h: 800 },
-      finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalPageSize: { w: 1000, h: 800 },
+        finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
+      },
+    );
 
     // Exactly one page, carrying the body — no empty leading page.
     expect(result.pages).toHaveLength(1);
@@ -934,12 +991,16 @@ describe("continuous section break geometry", () => {
       body.measure,
     ] as never;
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalPageSize: { w: 1000, h: 800 },
-      finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalPageSize: { w: 1000, h: 800 },
+        finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
+      },
+    );
 
     expect(result.pages).toHaveLength(2);
     expect(
@@ -981,12 +1042,16 @@ describe("continuous section break geometry", () => {
       third.measure,
     ] as never;
 
-    const result = layoutDocument(blocks, measures, {
-      pageSize: { w: 800, h: 1000 },
-      margins: { top: 50, right: 50, bottom: 50, left: 50 },
-      finalPageSize: { w: 800, h: 1000 },
-      finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      {
+        pageSize: { w: 800, h: 1000 },
+        margins: { top: 50, right: 50, bottom: 50, left: 50 },
+        finalPageSize: { w: 800, h: 1000 },
+        finalMargins: { top: 50, right: 50, bottom: 50, left: 50 },
+      },
+    );
 
     expect(result.pages).toHaveLength(2);
     expect(result.pages[0]?.sectionIndex).toBe(0);
@@ -1012,7 +1077,12 @@ describe("continuous section break geometry", () => {
     const next = paragraph("next-incoming", 700);
 
     const result = layoutDocument(
-      [first.block, sectionBreak, shared.block, next.block],
+      resolveEffectiveParagraphSpacingTree([
+        first.block,
+        sectionBreak,
+        shared.block,
+        next.block,
+      ]),
       [
         first.measure,
         { kind: "sectionBreak" },
@@ -1061,7 +1131,12 @@ describe("continuous section break geometry", () => {
     const incoming = paragraph("incoming", 100);
 
     const result = layoutDocument(
-      [outgoing.block, sectionBreak, pageBreak, incoming.block],
+      resolveEffectiveParagraphSpacingTree([
+        outgoing.block,
+        sectionBreak,
+        pageBreak,
+        incoming.block,
+      ]),
       [
         outgoing.measure,
         { kind: "sectionBreak" },

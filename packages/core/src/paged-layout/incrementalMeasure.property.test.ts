@@ -7,9 +7,11 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
 import {
+  assertProperty,
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   Measure,
@@ -54,10 +56,11 @@ describe("incremental paragraph measurement", () => {
           );
 
           const result = tryBuildIncrementalMeasures({
-            previousBlocks,
+            previousBlocks:
+              resolveEffectiveParagraphSpacingTree(previousBlocks),
             previousMeasures,
             previousBlockWidths: widths,
-            nextBlocks,
+            nextBlocks: resolveEffectiveParagraphSpacingTree(nextBlocks),
             nextBlockWidths: widths,
             dirtyRange,
             measureBlock: fakeMeasureBlock,
@@ -98,10 +101,11 @@ describe("incremental paragraph measurement", () => {
           }
 
           const result = tryBuildIncrementalMeasures({
-            previousBlocks,
+            previousBlocks:
+              resolveEffectiveParagraphSpacingTree(previousBlocks),
             previousMeasures,
             previousBlockWidths: widths,
-            nextBlocks,
+            nextBlocks: resolveEffectiveParagraphSpacingTree(nextBlocks),
             nextBlockWidths: widths,
             dirtyRange: {
               from: dirtyBlock.pmStart,
@@ -118,6 +122,82 @@ describe("incremental paragraph measurement", () => {
     );
   });
 });
+
+type SpacedParagraphSpec = {
+  styleId: "A" | "B";
+  contextualSpacing: boolean;
+  before: number;
+  after: number;
+};
+
+const spacedParagraphSpec = fc.record({
+  styleId: fc.constantFrom("A" as const, "B" as const),
+  contextualSpacing: fc.boolean(),
+  before: fc.constantFrom(0, 6, 12),
+  after: fc.constantFrom(0, 6, 12),
+});
+
+describe("incremental measurement of resolved spacing", () => {
+  test(
+    "an edit that changes a neighbour's resolved spacing measures as a full pass",
+    () => {
+      assertProperty(
+        fc.property(
+          fc.array(spacedParagraphSpec, { minLength: 2, maxLength: 40 }),
+          fc.nat(),
+          spacedParagraphSpec,
+          (specs, editSeed, edited) => {
+            const editIndex = editSeed % specs.length;
+            const previousBlocks = resolveEffectiveParagraphSpacingTree(
+              makeSpacedBlocks(specs),
+            );
+            const nextBlocks = resolveEffectiveParagraphSpacingTree(
+              makeSpacedBlocks(
+                specs.map((spec, index) =>
+                  index === editIndex ? edited : spec,
+                ),
+              ),
+            );
+            const editedBlock = nextBlocks[editIndex];
+            if (
+              editedBlock?.kind !== "paragraph" ||
+              editedBlock.pmStart === undefined ||
+              editedBlock.pmEnd === undefined
+            ) {
+              throw new TypeError("the edited block is a placed paragraph");
+            }
+            const widths = nextBlocks.map(() => 624);
+            const result = tryBuildIncrementalMeasures({
+              previousBlocks,
+              previousMeasures: previousBlocks.map(fakeMeasureBlock),
+              previousBlockWidths: widths,
+              nextBlocks,
+              nextBlockWidths: widths,
+              dirtyRange: { from: editedBlock.pmStart, to: editedBlock.pmEnd },
+              measureBlock: fakeMeasureBlock,
+            });
+            expect(result?.measures).toEqual(nextBlocks.map(fakeMeasureBlock));
+          },
+        ),
+        { numRuns: 500, id: "incremental measure follows respaced neighbours" },
+      );
+    },
+    propertyTestTimeout(10_000),
+  );
+});
+
+function makeSpacedBlocks(specs: SpacedParagraphSpec[]): ParagraphBlock[] {
+  const blocks = makeParagraphBlocks(specs.map(() => ({ text: "text" })));
+  for (const [index, block] of blocks.entries()) {
+    const spec = specs[index]!; // SAFETY: one block per spec
+    block.attrs = {
+      styleId: spec.styleId,
+      contextualSpacing: spec.contextualSpacing,
+      spacing: { before: spec.before, after: spec.after },
+    };
+  }
+  return blocks;
+}
 
 function normalizeDirtyRange(dirtyRange: DirtyRange): DirtyRange {
   return {
@@ -163,6 +243,7 @@ function fakeMeasureBlock(block: FlowBlock): Measure {
     0,
   );
   const lineCount = Math.max(1, Math.ceil(textLength / 60));
+  const spacing = block.attrs?.spacing;
 
   return {
     kind: "paragraph",
@@ -176,6 +257,7 @@ function fakeMeasureBlock(block: FlowBlock): Measure {
       toRun: 0,
       width: Math.min(624, textLength * 7),
     })),
-    totalHeight: lineCount * 16,
+    totalHeight:
+      lineCount * 16 + (spacing?.before ?? 0) + (spacing?.after ?? 0),
   };
 }

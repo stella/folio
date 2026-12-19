@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * What a bidirectional wrapper does to the page.
  *
@@ -11,8 +12,6 @@
  * glyph run took the paragraph's direction, so both cases below failed.
  */
 
-import { describe, expect, test } from "bun:test";
-
 import { buildDisplayList } from "../../display-list/build/buildDisplayList";
 import type { DisplayGlyphRun } from "../../display-list/types";
 import { layoutDocument } from "../../layout-engine/index";
@@ -22,6 +21,7 @@ import {
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type { LayoutOptions, PageMargins } from "../../layout-engine/types";
 import { schema } from "../../prosemirror/schema";
 import type { InlineWrapperLayer } from "../../prosemirror/schema/marks";
@@ -107,7 +107,11 @@ describe("the glyph run a wrapped run paints", () => {
     withFakeTextMeasure(
       () => {
         const blocks = toFlowBlocks(wrapped(stack));
-        const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+        const measures = measureBlocks(
+          resolveEffectiveParagraphSpacingTree(blocks),
+          CONTENT_WIDTH,
+          NO_FIELD_VALUES,
+        );
         // Derived from the builder rather than imported: the painter owns the
         // type, and layout-bridge may not reach into that layer.
         const blockLookup: Parameters<
@@ -120,7 +124,11 @@ describe("the glyph run a wrapped run paints", () => {
           }
         }
         const list = buildDisplayList({
-          layout: layoutDocument(blocks, measures, LAYOUT_OPTIONS),
+          layout: layoutDocument(
+            resolveEffectiveParagraphSpacingTree(blocks),
+            measures,
+            LAYOUT_OPTIONS,
+          ),
           blockLookup,
         });
         directions = (list.pages.at(0)?.primitives ?? [])

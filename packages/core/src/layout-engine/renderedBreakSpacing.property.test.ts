@@ -6,6 +6,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   Measure,
@@ -108,11 +109,15 @@ test("a cached block marker that does not start a page keeps its spacing before"
       (generated, pageLines) => {
         const items = separated(generated);
         const { blocks, measures } = build(items);
-        const layout = layoutDocument(blocks, measures, {
-          pageSize: { w: 600, h: pageLines * LINE_HEIGHT },
-          margins: { top: 0, right: 0, bottom: 0, left: 0 },
-          pageGap: 0,
-        });
+        const layout = layoutDocument(
+          resolveEffectiveParagraphSpacingTree(blocks),
+          measures,
+          {
+            pageSize: { w: 600, h: pageLines * LINE_HEIGHT },
+            margins: { top: 0, right: 0, bottom: 0, left: 0 },
+            pageGap: 0,
+          },
+        );
         for (const page of layout.pages) {
           const fragments = page.fragments.filter(
             (fragment): fragment is ParagraphFragment =>

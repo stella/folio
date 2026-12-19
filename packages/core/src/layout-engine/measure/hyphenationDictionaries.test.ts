@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
+import { resolveEffectiveParagraphSpacingTree } from "../paragraphSpacing";
 import type { ParagraphBlock } from "../types";
 import {
   fixedCharWidth,
@@ -185,7 +186,11 @@ describe("hyphenation dictionaries", () => {
         for (let run = 0; run < 2; run += 1) {
           missingPerRun.push(
             collectRequestedHyphenationDictionaries(() =>
-              measureBlocks(blocks, 70, NO_FIELD_VALUES),
+              measureBlocks(
+                resolveEffectiveParagraphSpacingTree(blocks),
+                70,
+                NO_FIELD_VALUES,
+              ),
             ).missing.size,
           );
         }

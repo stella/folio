@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 // Toggling a bullet / numbered list while editing a header must show a marker
 // on the painted header and survive the save round-trip. Lists in folio are
 // modelled as paragraph attributes (numPr / listMarker), not list nodes, so the
@@ -6,8 +7,6 @@
 // renderParagraphFragment -> proseDocToBlocks + the HeaderFooter converter keep
 // it across save/reload. This locks every link so an HF list regression fails
 // here instead of silently painting an empty header.
-
-import { describe, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
@@ -20,6 +19,7 @@ import type { HeaderFooterMetrics } from "../layout-bridge/convert/headerFooterL
 import { clearTextWidthCache } from "../layout-engine/measure/cache";
 import { measureBlocks as realMeasureBlocks } from "../layout-engine/measure/measureBlocks";
 import { resetCanvasContext } from "../layout-engine/measure/measureContainer";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   FieldTextValues,
   FlowBlock,
@@ -141,7 +141,12 @@ const hfMeasureBlocks = (
   blocks: FlowBlock[],
   width: number,
   fieldValues: FieldTextValues,
-): Measure[] => realMeasureBlocks(blocks, width, fieldValues);
+): Measure[] =>
+  realMeasureBlocks(
+    resolveEffectiveParagraphSpacingTree(blocks),
+    width,
+    fieldValues,
+  );
 
 function collectMarkers(root: FakeElement): FakeElement[] {
   const out: FakeElement[] = [];

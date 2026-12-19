@@ -1,3 +1,4 @@
+import type { ResolvedFlowBlock } from "../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   Measure,
@@ -10,14 +11,14 @@ export type DirtyRange = {
 };
 
 export type IncrementalMeasureInput = {
-  previousBlocks: FlowBlock[];
+  previousBlocks: ResolvedFlowBlock[];
   previousMeasures: Measure[];
   previousBlockWidths: number[];
-  nextBlocks: FlowBlock[];
+  nextBlocks: ResolvedFlowBlock[];
   nextBlockWidths: number[];
   dirtyRange: DirtyRange;
   measureBlock: (
-    block: FlowBlock,
+    block: ResolvedFlowBlock,
     blockWidth: number,
     blockIndex: number,
   ) => Measure;
@@ -105,10 +106,15 @@ export function tryBuildIncrementalMeasures({
     return null;
   }
 
-  const dirtyBlockIndexes = findDirtyBlockIndexes(nextBlocks, dirtyRange);
-  if (dirtyBlockIndexes.length === 0) {
+  const editedBlockIndexes = findDirtyBlockIndexes(nextBlocks, dirtyRange);
+  if (editedBlockIndexes.length === 0) {
     return null;
   }
+  const dirtyBlockIndexes = withRespacedNeighbours({
+    edited: editedBlockIndexes,
+    previousBlocks,
+    nextBlocks,
+  });
 
   const measures = previousMeasures.slice();
   for (const blockIndex of dirtyBlockIndexes) {
@@ -125,6 +131,48 @@ export function tryBuildIncrementalMeasures({
     measuredBlockIndexes: dirtyBlockIndexes,
   };
 }
+
+type RespacedNeighboursInput = {
+  edited: number[];
+  previousBlocks: readonly ResolvedFlowBlock[];
+  nextBlocks: readonly ResolvedFlowBlock[];
+};
+
+/**
+ * The edited blocks and each neighbour whose resolved spacing the edit
+ * changed. A block's spacing resolves against the blocks either side of it
+ * alone, so only the neighbours of an edited block can change unedited.
+ */
+function withRespacedNeighbours({
+  edited,
+  previousBlocks,
+  nextBlocks,
+}: RespacedNeighboursInput): number[] {
+  const dirty = new Set(edited);
+  for (const index of edited) {
+    for (const neighbour of [index - 1, index + 1]) {
+      if (
+        !dirty.has(neighbour) &&
+        spacingDiffers(previousBlocks[neighbour], nextBlocks[neighbour])
+      ) {
+        dirty.add(neighbour);
+      }
+    }
+  }
+  return [...dirty].sort((left, right) => left - right);
+}
+
+const spacingDiffers = (
+  previous: FlowBlock | undefined,
+  next: FlowBlock | undefined,
+): boolean => {
+  if (previous?.kind !== "paragraph" || next?.kind !== "paragraph") {
+    return previous?.kind !== next?.kind;
+  }
+  const before = previous.attrs?.spacing;
+  const after = next.attrs?.spacing;
+  return before?.before !== after?.before || before?.after !== after?.after;
+};
 
 function rangesTouch(
   blockStart: number,
@@ -144,11 +192,9 @@ function isIncrementalMeasureEligibleBlock(block: FlowBlock): boolean {
   }
 
   const paragraph: ParagraphBlock = block;
-  if (
-    paragraph.attrs?.listMarker ||
-    paragraph.attrs?.contextualSpacing ||
-    paragraph.attrs?.borders
-  ) {
+  // A list marker's text depends on the items before it, which an edit
+  // anywhere above can renumber.
+  if (paragraph.attrs?.listMarker || paragraph.attrs?.borders) {
     return false;
   }
 

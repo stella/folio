@@ -6,7 +6,6 @@ import { measureBlocks } from "./measure/measureBlocks";
 import { NO_FIELD_VALUES } from "./measure/measureParagraph";
 import {
   collapseParagraphSpacing,
-  resolveBodyTableLeadingSpacing,
   resolveEffectiveParagraphSpacing,
   resolveEffectiveParagraphSpacingTree,
 } from "./paragraphSpacing";
@@ -213,7 +212,7 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
 
     const resolved = resolveEffectiveParagraphSpacingTree([table]).at(0);
 
-    expect(resolved).toBe(table);
+    expect(resolved === table).toBe(true);
     expect(left.attrs?.spacing?.after).toBe(8);
     expect(right.attrs?.spacing?.before).toBe(6);
   });
@@ -342,7 +341,7 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
           contextualSpacing: true,
           spacing: { after: 7 },
         });
-        const blocks = resolveBodyTableLeadingSpacing([lead, table]);
+        const blocks = resolveEffectiveParagraphSpacingTree([lead, table]);
         const [resolvedLead, resolvedTable] = blocks;
         if (
           resolvedLead?.kind !== "paragraph" ||
@@ -448,7 +447,11 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
             { id: "outer-row", cells: [{ id: "outer-cell", blocks: [inner] }] },
           ],
         };
-        const measure = measureBlocks([outer], 220, NO_FIELD_VALUES).at(0);
+        const measure = measureBlocks(
+          resolveEffectiveParagraphSpacingTree([outer]),
+          220,
+          NO_FIELD_VALUES,
+        ).at(0);
         if (measure?.kind !== "table") {
           throw new Error("Expected a measured table");
         }
@@ -506,7 +509,7 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
 
     expect(resolved.at(0)).not.toBe(table);
     expect(resolved.at(1)).not.toBe(textBox);
-    expect(resolved.at(2)).toBe(unchanged);
+    expect(resolved.at(2) === unchanged).toBe(true);
     const resolvedTable = resolved.at(0);
     const resolvedTextBox = resolved.at(1);
     expect(resolvedTable?.kind).toBe("table");

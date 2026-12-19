@@ -4,6 +4,7 @@ import { layoutDocument } from "./index";
 import { withFakeTextMeasure } from "./measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "./measure/measureBlocks";
 import { NO_FIELD_VALUES } from "./measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type { ParagraphBlock, TableBlock, TableRow } from "./types";
 
 const para = (id: string, text: string): ParagraphBlock => ({
@@ -26,16 +27,24 @@ const layoutTwoRowTable = (
   let pages: ReturnType<typeof layoutDocument>["pages"] = [];
   let row1MeasuredHeight = 0;
   withFakeTextMeasure(() => {
-    const measures = measureBlocks([table], 200, NO_FIELD_VALUES);
+    const measures = measureBlocks(
+      resolveEffectiveParagraphSpacingTree([table]),
+      200,
+      NO_FIELD_VALUES,
+    );
     const tableMeasure = measures.at(0);
     if (tableMeasure?.kind !== "table") {
       throw new Error("Expected table measure");
     }
     row1MeasuredHeight = tableMeasure.rows[1]?.height ?? 0;
-    const result = layoutDocument([table], measures, {
-      pageSize: { w: 300, h: pageHeight },
-      margins: { top: 20, right: 20, bottom: 20, left: 20 },
-    });
+    const result = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([table]),
+      measures,
+      {
+        pageSize: { w: 300, h: pageHeight },
+        margins: { top: 20, right: 20, bottom: 20, left: 20 },
+      },
+    );
     pages = result.pages;
   });
   return { pages, row1MeasuredHeight };

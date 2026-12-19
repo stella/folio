@@ -18,6 +18,7 @@ import {
 import { clearAllCaches } from "../src/layout-engine/measure/cache";
 import { measureBlocks } from "../src/layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../src/layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../src/layout-engine/paragraphSpacing";
 import type { DisplayMode } from "../src/managers/EditorModeManager";
 import {
   ProjectionBlockCache,
@@ -149,9 +150,8 @@ const sourceFixtures = [
 const layoutView = (projection: MarkupViewProjection) => {
   if (projection.type !== "resolved")
     throw new Error("Expected a resolved view for the tracked fixture");
-  const blocks = remapMarkupViewBlocks(
-    toFlowBlocks(projection.doc),
-    projection,
+  const blocks = resolveEffectiveParagraphSpacingTree(
+    remapMarkupViewBlocks(toFlowBlocks(projection.doc), projection),
   );
   return layoutDocument(
     blocks,

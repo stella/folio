@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type { LayoutOptions, ParagraphBlock, ParagraphMeasure } from "./types";
 
 const layoutOptions: LayoutOptions = {
@@ -79,22 +80,25 @@ describe("automatic numbered-list spacing", () => {
     };
 
     const startLayout = layoutDocument(
-      [documentStart],
+      resolveEffectiveParagraphSpacingTree([documentStart]),
       [paragraphMeasure],
       withTopMargin,
     );
     const laterLayout = layoutDocument(
-      [{ ...numberedParagraph({ id: "prior", numId: 4 }), attrs: {} }, later],
+      resolveEffectiveParagraphSpacingTree([
+        { ...numberedParagraph({ id: "prior", numId: 4 }), attrs: {} },
+        later,
+      ]),
       [paragraphMeasure, paragraphMeasure],
       withTopMargin,
     );
     const authoredLayout = layoutDocument(
-      [authored],
+      resolveEffectiveParagraphSpacingTree([authored]),
       [paragraphMeasure],
       withTopMargin,
     );
     const headerInsetLayout = layoutDocument(
-      [documentStart],
+      resolveEffectiveParagraphSpacingTree([documentStart]),
       [paragraphMeasure],
       {
         ...withTopMargin,
@@ -124,7 +128,7 @@ describe("automatic numbered-list spacing", () => {
     });
 
     const layout = layoutDocument(
-      [first, second],
+      resolveEffectiveParagraphSpacingTree([first, second]),
       [paragraphMeasure, paragraphMeasure],
       layoutOptions,
     );
@@ -144,7 +148,7 @@ describe("automatic numbered-list spacing", () => {
       }),
     );
     const layout = layoutDocument(
-      blocks,
+      resolveEffectiveParagraphSpacingTree(blocks),
       blocks.map(() => paragraphMeasure),
       layoutOptions,
     );
@@ -167,7 +171,7 @@ describe("automatic numbered-list spacing", () => {
     });
 
     layoutDocument(
-      [first, second],
+      resolveEffectiveParagraphSpacingTree([first, second]),
       [paragraphMeasure, paragraphMeasure],
       layoutOptions,
     );
@@ -181,7 +185,7 @@ describe("automatic numbered-list spacing", () => {
     const second = numberedParagraph({ id: "second", numId: 4 });
 
     layoutDocument(
-      [first, second],
+      resolveEffectiveParagraphSpacingTree([first, second]),
       [paragraphMeasure, paragraphMeasure],
       layoutOptions,
     );

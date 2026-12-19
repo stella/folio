@@ -1,11 +1,10 @@
+import { describe, expect, test } from "bun:test";
 /**
  * A `w:br w:type="page"` belongs to the main story's flow. Inside a table
  * cell it does not break the page, wherever it stands in the cell and however
  * deeply the table nests: the row stays where the table's own pagination puts
  * it, and the break adds no line to the cell.
  */
-
-import { describe, expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { layoutDocument } from "../../layout-engine/index";
@@ -15,6 +14,7 @@ import {
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   Layout,
   LayoutOptions,
@@ -50,8 +50,12 @@ const layOut = (doc: PMNode): Layout => {
     () => {
       const blocks = toFlowBlocks(doc);
       layout = layoutDocument(
-        blocks,
-        measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES),
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measureBlocks(
+          resolveEffectiveParagraphSpacingTree(blocks),
+          CONTENT_WIDTH,
+          NO_FIELD_VALUES,
+        ),
         LAYOUT_OPTIONS,
       );
     },

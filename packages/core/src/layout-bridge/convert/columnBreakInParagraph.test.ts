@@ -1,10 +1,9 @@
+import { describe, expect, test } from "bun:test";
 /**
  * A `w:br w:type="column"` (§17.18.3) restarts the text after it in the next
  * column, wherever it sits in its paragraph. In a one-column section the next
  * column is on the next page.
  */
-
-import { describe, expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { layoutDocument } from "../../layout-engine/index";
@@ -14,6 +13,7 @@ import {
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   Layout,
@@ -50,8 +50,12 @@ const layOut = (doc: PMNode, columns?: LayoutOptions["columns"]): LaidOut => {
       laidOut = {
         blocks,
         layout: layoutDocument(
-          blocks,
-          measureBlocks(blocks, width, NO_FIELD_VALUES),
+          resolveEffectiveParagraphSpacingTree(blocks),
+          measureBlocks(
+            resolveEffectiveParagraphSpacingTree(blocks),
+            width,
+            NO_FIELD_VALUES,
+          ),
           {
             pageSize: PAGE_SIZE,
             margins: MARGINS,

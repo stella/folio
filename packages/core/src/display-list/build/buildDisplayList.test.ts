@@ -13,6 +13,7 @@ import {
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   ImageBlock,
@@ -51,7 +52,11 @@ const LAYOUT_OPTIONS: LayoutOptions = { pageSize: PAGE_SIZE, margins: MARGINS };
 type Built = { layout: Layout; blockLookup: BlockLookup };
 
 const buildLayout = (blocks: FlowBlock[]): Built => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+  const measures = measureBlocks(
+    resolveEffectiveParagraphSpacingTree(blocks),
+    CONTENT_WIDTH,
+    NO_FIELD_VALUES,
+  );
   const blockLookup: BlockLookup = new Map();
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];
@@ -60,7 +65,11 @@ const buildLayout = (blocks: FlowBlock[]): Built => {
     }
   }
   return {
-    layout: layoutDocument(blocks, measures, LAYOUT_OPTIONS),
+    layout: layoutDocument(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      measures,
+      LAYOUT_OPTIONS,
+    ),
     blockLookup,
   };
 };
@@ -439,7 +448,7 @@ describe("buildDisplayList: paragraph geometry", () => {
       const { layout } = buildLayout([para("p", "Hello")]);
       const fragment = layout.pages[0]?.fragments[0];
       const line = measureBlocks(
-        [para("p", "Hello")],
+        resolveEffectiveParagraphSpacingTree([para("p", "Hello")]),
         CONTENT_WIDTH,
         NO_FIELD_VALUES,
       )[0];
@@ -953,7 +962,7 @@ describe("buildDisplayList: paint order", () => {
           ],
         };
         const naturalMeasure = measureBlocks(
-          [block],
+          resolveEffectiveParagraphSpacingTree([block]),
           CONTENT_WIDTH,
           NO_FIELD_VALUES,
         ).at(0);
@@ -1202,11 +1211,15 @@ describe("buildDisplayList: paint order", () => {
         const baselineBelowSelection = (table: TableBlock): number => {
           const blocks: FlowBlock[] = [table];
           const measures = measureBlocks(
-            blocks,
+            resolveEffectiveParagraphSpacingTree(blocks),
             CONTENT_WIDTH,
             NO_FIELD_VALUES,
           );
-          const layout = layoutDocument(blocks, measures, LAYOUT_OPTIONS);
+          const layout = layoutDocument(
+            resolveEffectiveParagraphSpacingTree(blocks),
+            measures,
+            LAYOUT_OPTIONS,
+          );
           const blockLookup: BlockLookup = new Map();
           const measure = measures[0];
           if (measure)
@@ -2023,7 +2036,11 @@ describe("buildDisplayList: split table row visibility", () => {
     const shortPage = { w: 400, h: 240 };
     const margins: PageMargins = { top: 40, right: 40, bottom: 40, left: 40 };
     const contentWidth = shortPage.w - margins.left - margins.right;
-    const measures = measureBlocks(blocks, contentWidth, NO_FIELD_VALUES);
+    const measures = measureBlocks(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      contentWidth,
+      NO_FIELD_VALUES,
+    );
     const blockLookup: BlockLookup = new Map();
     for (const [index, block] of blocks.entries()) {
       const measure = measures[index];
@@ -2032,10 +2049,14 @@ describe("buildDisplayList: split table row visibility", () => {
       }
     }
     return {
-      layout: layoutDocument(blocks, measures, {
-        pageSize: shortPage,
-        margins,
-      }),
+      layout: layoutDocument(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        measures,
+        {
+          pageSize: shortPage,
+          margins,
+        },
+      ),
       blockLookup,
     };
   };

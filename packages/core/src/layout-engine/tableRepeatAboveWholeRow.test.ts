@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 /**
  * A continuation page repeats a table's header rows (§17.4.49 `w:tblHeader`)
  * above the next body row. When that row cannot split (`w:cantSplit`, or an
@@ -7,10 +8,9 @@
  * margin (an exact row's clip is covered in `tableRowBreak.test.ts`).
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-
 import { layoutDocument } from "./index";
 import { resetCanvasContext } from "./measure/measureContainer";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import { tableHeaderGroupStartForCompatibility } from "./tableHeaderCompatibility";
 import type {
   FlowBlock,
@@ -137,11 +137,15 @@ const pageTables = (
   { block, measure }: { block: TableBlock; measure: TableMeasure },
   compatibilityMode: number | undefined,
 ): TableFragment[][] =>
-  layoutDocument([block as FlowBlock], [measure as Measure], {
-    ...PAGE,
-    tableHeaderGroupStart:
-      tableHeaderGroupStartForCompatibility(compatibilityMode),
-  }).pages.map((page) =>
+  layoutDocument(
+    resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
+    [measure as Measure],
+    {
+      ...PAGE,
+      tableHeaderGroupStart:
+        tableHeaderGroupStartForCompatibility(compatibilityMode),
+    },
+  ).pages.map((page) =>
     page.fragments.filter(
       (fragment): fragment is TableFragment => fragment.kind === "table",
     ),

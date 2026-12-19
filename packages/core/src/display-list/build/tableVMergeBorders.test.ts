@@ -5,6 +5,7 @@ import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
 import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { renderTableFragment } from "../../layout-painter/renderTable";
@@ -87,7 +88,7 @@ const paintDocTable = (table: Table) => {
     const pageSize = { w: 480, h: 640 };
     const margins = { top: 48, right: 48, bottom: 48, left: 48 };
     const measures = measureBlocks(
-      [block],
+      resolveEffectiveParagraphSpacingTree([block]),
       pageSize.w - margins.left - margins.right,
       NO_FIELD_VALUES,
     );
@@ -95,7 +96,11 @@ const paintDocTable = (table: Table) => {
     if (measure?.kind !== "table") {
       throw new Error("Expected a table measure");
     }
-    const layout = layoutDocument([block], measures, { pageSize, margins });
+    const layout = layoutDocument(
+      resolveEffectiveParagraphSpacingTree([block]),
+      measures,
+      { pageSize, margins },
+    );
     const fragment = layout.pages.at(0)?.fragments.at(0);
     const page = buildDisplayList({
       layout,

@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * `w:titlePg` (§17.10.6) is a property of each section: the first page of a
  * section that sets it shows the section's first-page header and footer, so its
@@ -5,9 +6,8 @@
  * it keeps the margins of its default parts.
  */
 
-import { describe, expect, test } from "bun:test";
-
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   Measure,
@@ -74,13 +74,17 @@ const layoutTwoSections = (
   pageBreak("s1-break");
   push(...paragraph("s1-p2"));
 
-  return layoutDocument(blocks, measures, {
-    pageSize: PAGE_SIZE,
-    margins: MARGINS,
-    finalPageSize: PAGE_SIZE,
-    finalMargins: MARGINS,
-    sectionFirstPageMargins,
-  });
+  return layoutDocument(
+    resolveEffectiveParagraphSpacingTree(blocks),
+    measures,
+    {
+      pageSize: PAGE_SIZE,
+      margins: MARGINS,
+      finalPageSize: PAGE_SIZE,
+      finalMargins: MARGINS,
+      sectionFirstPageMargins,
+    },
+  );
 };
 
 describe("title page margins per section", () => {

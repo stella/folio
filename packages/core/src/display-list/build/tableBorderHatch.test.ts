@@ -5,6 +5,7 @@ import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type { TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
 import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
@@ -57,7 +58,11 @@ test("a hatched table edge reserves a fixed four-pixel band across authored widt
           },
         ],
       };
-      const measures = measureBlocks([table], contentWidth, NO_FIELD_VALUES);
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree([table]),
+        contentWidth,
+        NO_FIELD_VALUES,
+      );
       const measure = measures.at(0);
       if (measure?.kind !== "table")
         throw new Error("Expected a table measure");
@@ -65,7 +70,11 @@ test("a hatched table edge reserves a fixed four-pixel band across authored widt
       const paragraph = row?.cells.at(0)?.blocks.at(0);
       if (!row || paragraph?.kind !== "paragraph")
         throw new Error("Expected a measured cell paragraph");
-      const layout = layoutDocument([table], measures, { pageSize, margins });
+      const layout = layoutDocument(
+        resolveEffectiveParagraphSpacingTree([table]),
+        measures,
+        { pageSize, margins },
+      );
       const blockLookup = new Map([
         [String(table.id), { block: table, measure }],
       ]);

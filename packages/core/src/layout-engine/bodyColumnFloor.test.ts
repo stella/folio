@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * Top and bottom margins (`w:pgMar`, §17.6.11), or the header and footer that
  * push them, may together reach past the page height. The margins stay as they
@@ -5,9 +6,8 @@
  * one line and the document still lays out.
  */
 
-import { describe, expect, test } from "bun:test";
-
 import { layoutDocument } from "./index";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   Layout,
@@ -54,7 +54,7 @@ const layOut = (
   finalMargins = margins,
 ): Layout =>
   layoutDocument(
-    entries.map(([block]) => block),
+    resolveEffectiveParagraphSpacingTree(entries.map(([block]) => block)),
     entries.map(([, measure]) => measure),
     {
       pageSize: PAGE_SIZE,
