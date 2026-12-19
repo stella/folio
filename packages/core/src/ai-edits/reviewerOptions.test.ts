@@ -575,17 +575,29 @@ describe("FolioDocxReviewer.deleteComments", () => {
   });
 });
 
+const sparseIds: number[] = [];
+sparseIds[1] = 2;
+
+test("comment ids must not contain holes", async () => {
+  const reviewer = await open();
+  const refusal = await refusalOf(() =>
+    reviewer.deleteComments({ ids: sparseIds }),
+  );
+  expect(refusal.path).toBe("$.ids");
+});
+
 test("revision reservations must fit the OOXML id space", async () => {
   const buffer = await openBytes();
-  for (const id of [
-    -1,
-    1.5,
-    Number.NaN,
-    Number.POSITIVE_INFINITY,
-    MAX_REVISION_ID + 1,
+  for (const reservedRevisionIds of [
+    [-1],
+    [1.5],
+    [Number.NaN],
+    [Number.POSITIVE_INFINITY],
+    [MAX_REVISION_ID + 1],
+    sparseIds,
   ]) {
     const refusal = await refusalOf(() =>
-      FolioDocxReviewer.fromBuffer(buffer, { reservedRevisionIds: [id] }),
+      FolioDocxReviewer.fromBuffer(buffer, { reservedRevisionIds }),
     );
     expect(refusal.path).toBe("$.reservedRevisionIds");
   }

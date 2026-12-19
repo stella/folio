@@ -106,6 +106,15 @@ const REVIEWER_SESSIONS = {
 const isNonNegativeSafeInteger = (value: unknown): boolean =>
   Number.isSafeInteger(value) && Number(value) >= 0;
 
+// Array.every skips holes. The reviewer consumes every entry.
+const arrayRule = (description: string, accepts: (entry: unknown) => boolean) =>
+  valueRule(description, (value) => {
+    if (!Array.isArray(value)) return false;
+    const entries: readonly unknown[] = value;
+    for (const entry of entries) if (!accepts(entry)) return false;
+    return true;
+  });
+
 const SNAPSHOT_RULE = valueRule(
   "a snapshot from snapshot() or snapshotStory()",
   (value) =>
@@ -230,14 +239,9 @@ export const REVIEWER_OPTIONS: FolioOptionsSpec = {
     author: optionalOption(STRING_OPTION_RULE),
     password: optionalOption(STRING_OPTION_RULE),
     reservedRevisionIds: optionalOption(
-      valueRule(
+      arrayRule(
         "an array of revision ids",
-        (value) =>
-          Array.isArray(value) &&
-          [...value].every(
-            (id) =>
-              isNonNegativeSafeInteger(id) && Number(id) <= MAX_REVISION_ID,
-          ),
+        (id) => isNonNegativeSafeInteger(id) && Number(id) <= MAX_REVISION_ID,
       ),
     ),
     session: optionalOption(memberRule(REVIEWER_SESSIONS)),
@@ -318,10 +322,7 @@ export const DELETE_COMMENTS_OPTIONS: FolioOptionsSpec = {
   entry: "FolioDocxReviewer.deleteComments",
   fields: {
     ids: optionalOption(
-      valueRule(
-        "an array of comment ids",
-        (value) => Array.isArray(value) && value.every(Number.isSafeInteger),
-      ),
+      arrayRule("an array of comment ids", Number.isSafeInteger),
     ),
     author: optionalOption(STRING_OPTION_RULE),
   } as const satisfies FolioOptionFields<
@@ -383,12 +384,7 @@ export const MATCH_STORY_TABLE_GEOMETRY_OPTIONS: FolioOptionsSpec = {
       ),
     ),
     pairings: requiredOption(
-      valueRule(
-        "an array of cell pairings",
-        // Spread first: `every` passes over the holes of a sparse array.
-        (value) =>
-          Array.isArray(value) && [...value].every(isTableGeometryPairing),
-      ),
+      arrayRule("an array of cell pairings", isTableGeometryPairing),
     ),
     revisionStamp: requiredOption(REVISION_STAMP_RULE),
   } as const satisfies FolioOptionFields<FolioMatchStoryTableGeometryOptions>,
