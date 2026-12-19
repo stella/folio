@@ -1,5 +1,4 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { build } from "esbuild";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -17,34 +16,34 @@ test("the universal CLI backend loads from disk and computes Unicode distances i
   const directory = await mkdtemp(path.join(tmpdir(), "folio-fuzzy-"));
   try {
     const outfile = path.join(directory, "distance.mjs");
-    const result = await build({
-      stdin: {
-        contents: `import { distance } from "@stll/fuzzy-search";
+    const entry = path.join(import.meta.dir, "distance.ts");
+    const result = await Bun.build({
+      entrypoints: [entry],
+      files: {
+        [entry]: `import { distance } from "@stll/fuzzy-search";
           console.log(JSON.stringify([
             distance("kitten", "sitting"),
             distance("ab", "ba", "levenshtein"),
             distance("ab", "ba", "damerau-levenshtein"),
             distance("😀", "😁"), distance("", ""),
           ]));`,
-        resolveDir: path.resolve(import.meta.dir, ".."),
       },
-      outfile,
-      bundle: true,
-      platform: "node",
+      outdir: directory,
+      naming: "distance.mjs",
+      target: "node",
       format: "esm",
       metafile: true,
-      banner: {
-        js: `import { createRequire } from 'node:module';
+      banner: `import { createRequire } from 'node:module';
           const require = createRequire(import.meta.url);
           globalThis.fetch = () => { throw new Error("The CLI must read its wasm from disk"); };
           globalThis.Worker = class { constructor() { throw new Error("Synchronous distances need no workers"); } };`,
-      },
       plugins: [fuzzyFromDisk],
     });
     expect(
-      Object.keys(result.metafile.inputs).some((file) =>
-        file.endsWith(".node"),
-      ),
+      Object.keys(
+        (result.metafile ?? expect.unreachable("Missing build metadata"))
+          .inputs,
+      ).some((file) => file.endsWith(".node")),
     ).toBe(false);
     await copyFuzzyWasm(directory);
     const child = expectExited(runChild(["node", outfile]));
