@@ -27,7 +27,7 @@ export class FolioMessageCatalogError extends FolioMessageCatalogErrorBase<{
 }> {}
 
 let assetOptions: FolioMessageAssetOptions = {};
-const catalogs = new Map<
+let catalogs = new Map<
   TranslatedFolioLocale,
   FolioMessages | Promise<FolioMessages>
 >();
@@ -142,17 +142,18 @@ export const getLoadedFolioMessages = (
 export const loadFolioMessages = (locale: string): Promise<FolioMessages> => {
   const resolved = resolveFolioLocale(locale);
   if (resolved === "en") return Promise.resolve(english);
-  const cached = catalogs.get(resolved);
+  // A request only populates the cache of the configuration that started it.
+  const cache = catalogs;
+  const cached = cache.get(resolved);
   if (cached !== undefined) return Promise.resolve(cached);
 
-  // Reconfiguration can replace this request before it settles.
   const pending = loadCatalog(resolved).then(
     (messages) => {
-      if (catalogs.get(resolved) === pending) catalogs.set(resolved, messages);
+      cache.set(resolved, messages);
       return messages;
     },
     (cause: unknown) => {
-      if (catalogs.get(resolved) === pending) catalogs.delete(resolved);
+      cache.delete(resolved);
       throw new FolioMessageCatalogError({
         message: `The ${resolved} message catalog could not be loaded.`,
         locale: resolved,
@@ -160,7 +161,7 @@ export const loadFolioMessages = (locale: string): Promise<FolioMessages> => {
       });
     },
   );
-  catalogs.set(resolved, pending);
+  cache.set(resolved, pending);
   return pending;
 };
 
@@ -184,7 +185,7 @@ export const configureFolioMessageAssets = (
   options: FolioMessageAssetOptions,
 ): void => {
   assetOptions = options;
-  catalogs.clear();
+  catalogs = new Map();
 };
 
 /** Test seam: forget translated catalogs and asset configuration. */

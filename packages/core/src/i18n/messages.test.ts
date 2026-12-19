@@ -215,6 +215,9 @@ describe("loadFolioMessages", () => {
       }),
     );
     expect(getFolioMessages("pt-PT-u-nu-latn")).toBe(getFolioMessages("en"));
+    expect(getFolioMessages("zh-Hans-CN")).toBe(getFolioMessages("zh-CN"));
+    expect(getFolioMessages("zh-Hant-CN")).toBe(getFolioMessages("en"));
+    expect(getFolioMessages("pt-Latn-BR")).toBe(getFolioMessages("pt-BR"));
     expect(getFolioMessages("zh-TW")).toBe(getFolioMessages("en"));
   });
 

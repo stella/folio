@@ -9,8 +9,17 @@ export const resolveFolioLocale = (locale: string): FolioLocale => {
   if (isFolioLocale(locale)) return locale;
   try {
     // Canonicalize case and strip extensions before dropping the region.
-    const { baseName, language } = new Intl.Locale(locale);
+    const { baseName, language, script, region } = new Intl.Locale(locale);
     if (isFolioLocale(baseName)) return baseName;
+    if (script && region) {
+      // An explicit script must agree with the regional catalog.
+      const regional = `${language}-${region}`;
+      if (
+        isFolioLocale(regional) &&
+        new Intl.Locale(regional).maximize().script === script
+      )
+        return regional;
+    }
     return isFolioLocale(language) ? language : "en";
   } catch {
     // Intl.Locale rejects malformed input.
