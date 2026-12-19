@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Build the single bundled stylesheet shipped as `@stll/folio-react/editor.css`.
 //
-// The JS build (tsdown) strips every component-level `import "*.css"`, so all
+// The JS build strips every component-level `import "*.css"`, so all
 // the styling a consumer needs has to live in one file. This script composes
 // it: folio's own stylesheets and the ProseMirror base CSS are inlined, while
 // the `@stll/folio-fonts` `@import` is preserved as a bare `@import` statement
@@ -9,7 +9,7 @@
 // consumer installs `@stll/folio-fonts`, which is a folio dep, and their
 // bundler resolves the import).
 //
-// Run after `tsdown` (the package `build` script does both). Output:
+// Run after `build.ts` (the package `build` script does both). Output:
 // `dist/editor.css`.
 
 import { panic } from "better-result";

@@ -1,8 +1,9 @@
 import { panic } from "better-result";
-import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { moduleReferences, parseSourceModule } from "./lib/oxc-ast";
+import { parseSourceModule } from "./lib/oxc-ast";
+import { pruneDeclarations } from "./lib/prune-declarations";
 import { canonicalizeModuleImports } from "./lib/stable-relative-import-order";
 
 const target = process.argv[2];
@@ -66,27 +67,7 @@ await Bun.build({
   dts: true,
 });
 
-// Bun emits declarations for every implementation module. Consumers need
-// only the graph rooted at the package exports, including type-only edges.
-const declarations = new Set(
-  entries.map((entry) =>
-    path.resolve(
-      "dist",
-      path.relative("src", entry).replace(/\.ts$/u, ".d.ts"),
-    ),
-  ),
-);
-for (const file of declarations) {
-  const { program } = parseSourceModule(file, readFileSync(file, "utf8"));
-  for (const { specifier } of moduleReferences(program)) {
-    if (!specifier.startsWith(".")) continue;
-    const relative = specifier.replace(/\.js$/u, ".d.ts");
-    declarations.add(path.resolve(path.dirname(file), relative));
-  }
-}
-for (const file of new Bun.Glob("dist/**/*.d.ts").scanSync()) {
-  if (!declarations.has(path.resolve(file))) unlinkSync(file);
-}
+pruneDeclarations(entries);
 
 if (mirrored) {
   for (const file of new Bun.Glob("dist/**/*.{js,d.ts}").scanSync()) {
@@ -96,7 +77,3 @@ if (mirrored) {
     if (code !== canonical) writeFileSync(file, canonical);
   }
 }
-
-// prepare-publish uses the original sources for the aot condition.
-for (const file of new Bun.Glob("dist/**/*.aot.ts").scanSync())
-  unlinkSync(file);

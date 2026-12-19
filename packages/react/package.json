@@ -54,7 +54,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist && tsdown && bun scripts/build-css.ts",
+    "build": "rm -rf dist && bun scripts/build.ts && bun scripts/build-css.ts",
     "build:css": "bun scripts/build-css.ts",
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",

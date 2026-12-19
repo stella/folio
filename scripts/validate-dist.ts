@@ -1372,16 +1372,16 @@ if (target === "docx-core") {
 
 // --- Check 5 (react only): messages subpath declaration is self-contained ---
 if (target === "react") {
-  const dtsPath = path.join(installedDist, "messages.d.ts");
+  const dtsPath = path.join(installedDist, "i18n", "messages.d.ts");
   if (!existsSync(dtsPath)) {
     record(
-      "messages: dist/messages.d.ts present",
+      "messages: dist/i18n/messages.d.ts present",
       false,
       "missing from tarball",
     );
   } else {
     const dts = await readFile(dtsPath, "utf-8");
-    // dist ships no locale JSON (tsdown inlines it into the JS), so a
+    // React delegates locale data to core. A local
     // `./messages/*.json` import in the published declaration is unresolvable
     // for a TS consumer of `@stll/folio-react/messages`.
     const jsonImports =

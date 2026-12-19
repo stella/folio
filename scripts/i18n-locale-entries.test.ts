@@ -288,7 +288,7 @@ test("build configurations include locale-derived entries and the discovery modu
       root,
       "packages",
       packageName,
-      packageName === "react" ? "tsdown.config.ts" : "vite.config.ts",
+      packageName === "react" ? "scripts/build.ts" : "vite.config.ts",
     );
     const imports = runtimeSpecifiers(configFile);
     expect(imports).toContain("@stll/folio-core/i18n/messages/locales");
@@ -304,14 +304,17 @@ test("build configurations include locale-derived entries and the discovery modu
     walkAst(program, (node, ancestors) => {
       if (
         node.type === "SpreadElement" &&
-        ancestors.at(-1)?.type === "ObjectExpression"
+        ancestors.at(-1)?.type ===
+          (packageName === "react" ? "ArrayExpression" : "ObjectExpression")
       )
         entrySpreads.push(nodeText(text, node.argument));
     });
     expect(
       entrySpreads.some(
         (expression) =>
-          expression.includes("Object.fromEntries") &&
+          expression.includes(
+            packageName === "react" ? ".map(" : "Object.fromEntries",
+          ) &&
           expression.includes("FOLIO_LOCALES") &&
           expression.includes(`${prefix}/`) &&
           expression.includes("src/i18n/messages/"),
