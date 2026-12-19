@@ -2078,7 +2078,6 @@
     "typescript(prefer-nullish-coalescing) b421304d1e39683e": 1
   },
   "packages/docx-core/src/ops/editorIntent.ts": {
-    "typescript(no-unnecessary-condition) 2feae5bb23ba6601": 2,
     "typescript(no-unnecessary-condition) 6f8434ea349ee36e": 1,
     "typescript(no-unnecessary-condition) 72232e21752bda04": 1,
     "typescript(no-unnecessary-condition) 7c875b1e9a2cbc78": 1,

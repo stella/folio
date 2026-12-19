@@ -7,7 +7,7 @@ import { applyDocumentOp, applyDocumentOps } from "./apply";
 import { storyBody, storyParagraphs } from "./blocks";
 import { type CompileIntent, nextCompoundMode } from "./compoundIntent";
 import type { EditorIntentMode } from "./editorIntent";
-import { resolveGap } from "./gaps";
+import { gapBeforeAll, resolveGap, ZERO_WIDTH_DEFAULTS } from "./gaps";
 import { takeParagraphIds } from "./idLease";
 import { idKey, packageBookmarkCensus } from "./ids";
 import { paragraphLength, paragraphLogicalText } from "./offsets";
@@ -117,7 +117,7 @@ export const mapTocBookmarkPosition = (
     ? position
     : {
         ...position,
-        zeroWidthBefore: (position.zeroWidthBefore ?? 0) + prepended,
+        zeroWidthBefore: gapBeforeAll(position).zeroWidthBefore + prepended,
       };
 };
 
@@ -263,7 +263,7 @@ export const compileGenerateTOCIntent = (
   const initialGap = resolveGap({
     paragraph: target,
     position: intent.at,
-    fallback: "insertion",
+    fallback: ZERO_WIDTH_DEFAULTS.INSERTION,
   });
   if (typeof initialGap !== "object")
     return refuse("The TOC insertion position is invalid.", initialGap);
@@ -372,7 +372,7 @@ export const compileGenerateTOCIntent = (
   const gap = resolveGap({
     paragraph: currentTarget,
     position: insertionAt,
-    fallback: "insertion",
+    fallback: ZERO_WIDTH_DEFAULTS.INSERTION,
   });
   if (typeof gap !== "object")
     return refuse(

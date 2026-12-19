@@ -13,6 +13,7 @@ import {
   sameBlockList,
   storyParagraphs,
 } from "./blocks";
+import { gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
 import {
   freshLeasedIds,
   ID_LEASE_KINDS,
@@ -1087,16 +1088,8 @@ export const appendTrackedDeletion = ({
     });
     if (check.isErr()) return Result.err(check.error);
     const content = paragraph.content;
-    const fromGap = {
-      offset: start.offset,
-      zeroWidthBefore:
-        start.zeroWidthBefore ??
-        zeroWidthLeavesAt(content, start.offset).length,
-    };
-    const toGap = {
-      offset: end.offset,
-      zeroWidthBefore: end.zeroWidthBefore ?? 0,
-    };
+    const fromGap = gapOf(content, start, ZERO_WIDTH_DEFAULTS.AFTER_ALL);
+    const toGap = gapBeforeAll(end);
     const segments = replacementDeletionSegments({
       story: from.story,
       spans: leafSpans(content),

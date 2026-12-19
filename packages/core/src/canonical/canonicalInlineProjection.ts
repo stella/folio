@@ -787,7 +787,8 @@ export const projectCanonicalInline = ({
   // A gap at an offset's editor position it already has widens that gap's
   // seam: erased source leaves share a native seam. The seam stands for the
   // gap typed text takes there (`defaultInsertionGap`: after closing markers,
-  // before opening ones), so a caret the editor places and a caret an edit
+  // before opening ones, outside a container whose edge is there), so a
+  // caret the editor places and a caret an edit
   // returns name the same source gap.
   const addGap = (
     position: number,

@@ -61,7 +61,13 @@ import {
 import { packageIdOccupancy } from "./editorIntentCensus";
 import { combineEdits } from "./edits";
 import { structurallyEqual } from "./equality";
-import { resolveGap } from "./gaps";
+import {
+  caretGapOf,
+  gapBeforeAll,
+  gapOf,
+  resolveGap,
+  ZERO_WIDTH_DEFAULTS,
+} from "./gaps";
 /** One editor intent, compiled to direct or tracked document operations. */
 import {
   compileHyperlinkIntent,
@@ -91,10 +97,8 @@ import { isKeptCut, remapKeptCutHolders } from "./keptCut";
 import {
   alikeDepth,
   asParagraphContent,
-  caretGapOf,
   childNodes,
   compareGaps,
-  defaultInsertionGap,
   type Gap,
   type InlineNode,
   isCommentAnchor,
@@ -1327,7 +1331,7 @@ const joinTypedRun = ({
   let current = document;
   for (const seam of [
     { offset: at.offset + text.length, zeroWidthBefore: 0 },
-    { offset: at.offset, zeroWidthBefore: at.zeroWidthBefore ?? 0 },
+    gapBeforeAll(at),
   ]) {
     const typedInto = paragraphAt(current, at);
     if (typedInto === undefined)
@@ -3610,12 +3614,7 @@ const replacementSourceRunStart = (
   const paragraph = paragraphAt(document, op.at);
   if (paragraph === undefined)
     panic("An accepted replacement insertion has its source paragraph.");
-  const at = {
-    offset: op.at.offset,
-    zeroWidthBefore:
-      op.at.zeroWidthBefore ??
-      defaultInsertionGap(paragraph.content, op.at.offset).zeroWidthBefore,
-  };
+  const at = gapOf(paragraph.content, op.at, ZERO_WIDTH_DEFAULTS.INSERTION);
   if (
     !spanningRecords(paragraph.content, [at], 0, 1).some(
       (node) => node.type === "run",
@@ -3636,8 +3635,16 @@ const replacementPreservesOutsideContent = ({
   from,
   to,
 }: ReplacementPreservesOutsideContentOptions): boolean => {
-  const start = resolveGap({ paragraph, position: from, fallback: "afterAll" });
-  const end = resolveGap({ paragraph, position: to, fallback: "beforeAll" });
+  const start = resolveGap({
+    paragraph,
+    position: from,
+    fallback: ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+  });
+  const end = resolveGap({
+    paragraph,
+    position: to,
+    fallback: ZERO_WIDTH_DEFAULTS.BEFORE_ALL,
+  });
   if (typeof start === "string" || typeof end === "string") return false;
   const [before = [], , after = []] = partitionContent(paragraph.content, [
     start,
@@ -3799,12 +3806,12 @@ const compileRangeMove = (
   const range = selectedParagraphRuns(document, intent.from, intent.to);
   if (range.isErr()) return Result.err(range.error);
   const sourceParagraph = paragraphAt(document, intent.from);
-  const fromGap =
-    intent.from.zeroWidthBefore ??
-    (sourceParagraph === undefined
-      ? 0
-      : zeroWidthLeavesAt(sourceParagraph.content, intent.from.offset).length);
-  const toGap = intent.to.zeroWidthBefore ?? 0;
+  const fromGap = gapOf(
+    sourceParagraph?.content ?? [],
+    intent.from,
+    ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+  ).zeroWidthBefore;
+  const toGap = gapBeforeAll(intent.to).zeroWidthBefore;
   if (
     idKey(intent.from.blockId) === idKey(intent.to.blockId) &&
     intent.from.offset === intent.to.offset &&
@@ -3833,12 +3840,11 @@ const compileRangeMove = (
   const first = indexOf(intent.from);
   const last = indexOf(intent.to);
   const targetIndex = indexOf(intent.target);
-  const targetGap =
-    intent.target.zeroWidthBefore ??
-    defaultInsertionGap(
-      paragraphAt(document, intent.target)?.content ?? [],
-      intent.target.offset,
-    ).zeroWidthBefore;
+  const targetGap = gapOf(
+    paragraphAt(document, intent.target)?.content ?? [],
+    intent.target,
+    ZERO_WIDTH_DEFAULTS.INSERTION,
+  ).zeroWidthBefore;
   const targetPosition = {
     offset: intent.target.offset,
     zeroWidthBefore: targetGap,
@@ -3914,16 +3920,7 @@ const compileRangeMove = (
             .sort(
               (left, right) =>
                 indexOf(right.from) - indexOf(left.from) ||
-                compareGaps(
-                  {
-                    offset: right.from.offset,
-                    zeroWidthBefore: right.from.zeroWidthBefore ?? 0,
-                  },
-                  {
-                    offset: left.from.offset,
-                    zeroWidthBefore: left.from.zeroWidthBefore ?? 0,
-                  },
-                ),
+                compareGaps(gapBeforeAll(right.from), gapBeforeAll(left.from)),
             ),
           ...deleted.value.ops.filter(
             (op) => op.type !== DOCUMENT_OP_TYPES.DELETE_RANGE,
@@ -3949,14 +3946,8 @@ const compileRangeMove = (
         expected: paragraph.content,
         content: deleteBetween(
           paragraph.content,
-          {
-            offset: planned.from.offset,
-            zeroWidthBefore: planned.from.zeroWidthBefore ?? 0,
-          },
-          {
-            offset: planned.to.offset,
-            zeroWidthBefore: planned.to.zeroWidthBefore ?? 0,
-          },
+          gapBeforeAll(planned.from),
+          gapBeforeAll(planned.to),
         ).content,
       };
     }
@@ -3980,14 +3971,17 @@ const compileRangeMove = (
       target.offset >= op.to.offset
     ) {
       const source = paragraphAt(document, op.from);
-      const deletionFromGap =
-        op.from.zeroWidthBefore ??
-        zeroWidthLeavesAt(source?.content ?? [], op.from.offset).length;
-      const deletionToGap = op.to.zeroWidthBefore ?? 0;
-      const deletionTargetGap =
-        target.zeroWidthBefore ??
-        defaultInsertionGap(source?.content ?? [], target.offset)
-          .zeroWidthBefore;
+      const deletionFromGap = gapOf(
+        source?.content ?? [],
+        op.from,
+        ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+      ).zeroWidthBefore;
+      const deletionToGap = gapBeforeAll(op.to).zeroWidthBefore;
+      const deletionTargetGap = gapOf(
+        source?.content ?? [],
+        target,
+        ZERO_WIDTH_DEFAULTS.INSERTION,
+      ).zeroWidthBefore;
       const rebased = Object.assign({}, target, {
         offset: target.offset - (op.to.offset - op.from.offset),
       });
@@ -4026,7 +4020,8 @@ const compileRangeMove = (
           target.offset === 0 &&
           idKey(op.blockId) === idKey(intent.from.blockId)
         )
-          rebased.zeroWidthBefore = fromGap + (target.zeroWidthBefore ?? 0);
+          rebased.zeroWidthBefore =
+            fromGap + gapBeforeAll(target).zeroWidthBefore;
         target = rebased;
       }
     }
@@ -4414,8 +4409,8 @@ const compileInStory = (
     intent.to.story === OP_STORIES.MAIN &&
     intent.from.blockId === intent.to.blockId &&
     intent.from.offset === intent.to.offset &&
-    (intent.from.zeroWidthBefore ?? 0) === 0 &&
-    (intent.to.zeroWidthBefore ?? 0) === 0
+    gapBeforeAll(intent.from).zeroWidthBefore === 0 &&
+    gapBeforeAll(intent.to).zeroWidthBefore === 0
   ) {
     const items = paragraphAt(document, intent.from)?.content;
     const run = items?.at(0);
@@ -4786,10 +4781,14 @@ const compileGeneralIntent = (
         ops = [...deleted.value.ops];
         let at = {
           ...deleted.value.selection,
-          zeroWidthBefore:
-            deleted.value.selection.zeroWidthBefore ??
-            defaultInsertionGap(destination.content, intent.from.offset)
-              .zeroWidthBefore,
+          zeroWidthBefore: gapOf(
+            destination.content,
+            {
+              offset: intent.from.offset,
+              zeroWidthBefore: deleted.value.selection.zeroWidthBefore,
+            },
+            ZERO_WIDTH_DEFAULTS.INSERTION,
+          ).zeroWidthBefore,
         };
         for (const paragraph of leading) {
           if (paragraph.content.length > 0)
@@ -4812,10 +4811,7 @@ const compileGeneralIntent = (
             type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
             at: {
               ...at,
-              ...gapAfterInserted(
-                { offset: at.offset, zeroWidthBefore: at.zeroWidthBefore ?? 0 },
-                paragraph.content,
-              ),
+              ...gapAfterInserted(gapBeforeAll(at), paragraph.content),
             },
             newBlockId: paraId ?? "",
             newHalf: SPLIT_HALVES.FIRST,
@@ -4838,10 +4834,7 @@ const compileGeneralIntent = (
           });
         selection = {
           ...at,
-          ...gapAfterInserted(
-            { offset: at.offset, zeroWidthBefore: at.zeroWidthBefore ?? 0 },
-            tail?.content ?? [],
-          ),
+          ...gapAfterInserted(gapBeforeAll(at), tail?.content ?? []),
         };
       }
       if (
@@ -5086,7 +5079,11 @@ const compileGeneralIntent = (
           selection = {
             story: intent.to.story,
             blockId: following.paragraph.paraId,
-            ...defaultInsertionGap(following.paragraph.content, 0),
+            ...gapOf(
+              following.paragraph.content,
+              { offset: 0 },
+              ZERO_WIDTH_DEFAULTS.INSERTION,
+            ),
           };
         }
       }
@@ -5798,16 +5795,12 @@ const compileGeneralIntent = (
         to = { ...to, zeroWidthBefore: named.zeroWidthBefore };
       }
       if (idKey(from.blockId) === idKey(to.blockId)) {
-        const fromGap = {
-          offset: from.offset,
-          zeroWidthBefore:
-            from.zeroWidthBefore ??
-            zeroWidthLeavesAt(paragraph.content, from.offset).length,
-        };
-        const toGap = {
-          offset: to.offset,
-          zeroWidthBefore: to.zeroWidthBefore ?? 0,
-        };
+        const fromGap = gapOf(
+          paragraph.content,
+          from,
+          ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+        );
+        const toGap = gapBeforeAll(to);
         // Every leaf the selection touches, including a partly selected text leaf.
         const selected = leafSpans(paragraph.content).filter(
           ({ before, after }) =>
@@ -5946,10 +5939,7 @@ const compileGeneralIntent = (
         idKey(from.blockId) === idKey(to.blockId) &&
         from.offset < to.offset
       ) {
-        const end = {
-          offset: to.offset,
-          zeroWidthBefore: to.zeroWidthBefore ?? 0,
-        };
+        const end = gapBeforeAll(to);
         // Where a tracked replacement puts its words, so a comment the
         // range ends keeps none of them.
         const typedAt = pastEndedComments(
@@ -5969,12 +5959,11 @@ const compileGeneralIntent = (
             ),
             typedAt,
           ) === 0;
-        const start = {
-          offset: from.offset,
-          zeroWidthBefore:
-            from.zeroWidthBefore ??
-            zeroWidthLeavesAt(paragraph.content, from.offset).length,
-        };
+        const start = gapOf(
+          paragraph.content,
+          from,
+          ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+        );
         const inPlace = ownInsertionReplacementSlice({
           items: paragraph.content,
           from: start,
@@ -5986,10 +5975,7 @@ const compileGeneralIntent = (
         // A range opening before the words with no standing text before
         // them may take none of them (`rangeEndAfterDeletion`): the general
         // placement decides.
-        const edge = {
-          offset: from.offset,
-          zeroWidthBefore: from.zeroWidthBefore ?? 0,
-        };
+        const edge = gapBeforeAll(from);
         const openedAtEdge = new Set<number>();
         for (const { node, before: at, ancestors } of leafSpans(
           paragraph.content,
@@ -6069,19 +6055,11 @@ const compileGeneralIntent = (
         const struck = groupedDeletionStamp({
           start: {
             items: paragraph.content,
-            gap: {
-              offset: from.offset,
-              zeroWidthBefore:
-                from.zeroWidthBefore ??
-                zeroWidthLeavesAt(paragraph.content, from.offset).length,
-            },
+            gap: gapOf(paragraph.content, from, ZERO_WIDTH_DEFAULTS.AFTER_ALL),
           },
           end: {
             items: (paragraphAt(document, to) ?? paragraph).content,
-            gap: {
-              offset: to.offset,
-              zeroWidthBefore: to.zeroWidthBefore ?? 0,
-            },
+            gap: gapBeforeAll(to),
           },
           stamp: mode.revision,
         });
@@ -6104,8 +6082,11 @@ const compileGeneralIntent = (
                 ({ start }) =>
                   start.offset === from.offset &&
                   start.zeroWidthBefore ===
-                    (from.zeroWidthBefore ??
-                      zeroWidthLeavesAt(paragraph.content, from.offset).length),
+                    gapOf(
+                      paragraph.content,
+                      from,
+                      ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+                    ).zeroWidthBefore,
               );
         const controlSlice =
           startControl === undefined
@@ -6217,7 +6198,7 @@ const compileGeneralIntent = (
         to.offset === paragraphLength(paragraph) &&
         paragraphLength(paragraph) > 0 &&
         text.length > 0 &&
-        (from.zeroWidthBefore ?? 0) > 0 &&
+        gapBeforeAll(from).zeroWidthBefore > 0 &&
         replacementPreservesOutsideContent({ paragraph, from, to }) &&
         openSplitCommentIds(paragraph).size === 0 &&
         !(document.package.document.comments ?? []).some(
@@ -6298,16 +6279,8 @@ const compileGeneralIntent = (
                 ...(intent.retireCommentIds === undefined
                   ? {}
                   : { retireCommentIds: new Set(intent.retireCommentIds) }),
-                from: {
-                  offset: start.offset,
-                  zeroWidthBefore:
-                    start.zeroWidthBefore ??
-                    zeroWidthLeavesAt(item.content, start.offset).length,
-                },
-                to: {
-                  offset: end.offset,
-                  zeroWidthBefore: end.zeroWidthBefore ?? 0,
-                },
+                from: gapOf(item.content, start, ZERO_WIDTH_DEFAULTS.AFTER_ALL),
+                to: gapBeforeAll(end),
                 mode: { type: "editing", keepsLoneEmptyContainers },
               });
             // Empty containers in an otherwise untouched region survive a
@@ -6790,7 +6763,7 @@ const finishInStory = ({
         panic("An edited paragraph must exist at its seam.");
       const depth = runSeamDepth({
         paragraph,
-        at: { offset: at.offset, zeroWidthBefore: at.zeroWidthBefore ?? 0 },
+        at: gapBeforeAll(at),
         policy,
       });
       if (depth === 0) continue;
@@ -6798,7 +6771,7 @@ const finishInStory = ({
         at.story,
         idKey(at.blockId),
         at.offset,
-        at.zeroWidthBefore ?? 0,
+        gapBeforeAll(at).zeroWidthBefore,
       ]);
       // An edited seam, and a source cut that rejoins runs, join alike runs
       // where they still meet; a deeper source cut puts a record back.
@@ -6810,7 +6783,8 @@ const finishInStory = ({
     for (const { at, depth, seam } of [...plannedSeams.values()].toSorted(
       (left, right) =>
         right.at.offset - left.at.offset ||
-        (right.at.zeroWidthBefore ?? 0) - (left.at.zeroWidthBefore ?? 0),
+        gapBeforeAll(right.at).zeroWidthBefore -
+          gapBeforeAll(left.at).zeroWidthBefore,
     )) {
       const join: JoinInlineOp = {
         type: DOCUMENT_OP_TYPES.JOIN_INLINE,
@@ -6871,13 +6845,11 @@ const finishInStory = ({
         ...selection,
         ...gapWithoutLeaves(
           caretParagraph.content,
-          {
-            offset: selection.offset,
-            zeroWidthBefore:
-              selection.zeroWidthBefore ??
-              defaultInsertionGap(caretParagraph.content, selection.offset)
-                .zeroWidthBefore,
-          },
+          gapOf(
+            caretParagraph.content,
+            selection,
+            ZERO_WIDTH_DEFAULTS.INSERTION,
+          ),
           (leaf) =>
             (leaf.type === "commentRangeStart" ||
               leaf.type === "commentRangeEnd" ||
@@ -7094,14 +7066,8 @@ const coversWholeInlinePrompt = (
   const first = contentSpans.at(0);
   const last = contentSpans.at(-1);
   if (first === undefined || last === undefined) return true;
-  const startGap: Gap = {
-    offset: from.offset,
-    zeroWidthBefore: from.zeroWidthBefore ?? 0,
-  };
-  const endGap: Gap = {
-    offset: to.offset,
-    zeroWidthBefore: to.zeroWidthBefore ?? 0,
-  };
+  const startGap: Gap = gapBeforeAll(from);
+  const endGap: Gap = gapBeforeAll(to);
   return (
     compareGaps(startGap, first.before) <= 0 &&
     compareGaps(endGap, last.after) >= 0
@@ -7142,13 +7108,8 @@ const selectedControlText = ({
   if (inside === undefined || idKey(from.blockId) !== idKey(to.blockId))
     return { ids, cuts: [], ranges, selections };
   const cuts: Gap[] = [];
-  const start = {
-    offset: from.offset,
-    zeroWidthBefore:
-      from.zeroWidthBefore ??
-      zeroWidthLeavesAt(paragraph.content, from.offset).length,
-  };
-  const end = { offset: to.offset, zeroWidthBefore: to.zeroWidthBefore ?? 0 };
+  const start = gapOf(paragraph.content, from, ZERO_WIDTH_DEFAULTS.AFTER_ALL);
+  const end = gapBeforeAll(to);
   const spans = leafSpans(paragraph.content);
   const first = spans.find(({ after }) => compareGaps(after, start) > 0);
   const last = spans.findLast(({ before }) => compareGaps(before, end) < 0);
@@ -7249,10 +7210,7 @@ const emptiedControlSlice = ({
       requiredOpenDepth = depth + 1;
     }
   }
-  const gap: Gap = {
-    offset: at.offset,
-    zeroWidthBefore: at.zeroWidthBefore ?? 0,
-  };
+  const gap: Gap = gapBeforeAll(at);
   const maxOpenStart = Math.min(resumed.openStart, index);
   const maxOpenEnd = Math.min(resumed.openEnd, index);
   for (let openStart = maxOpenStart; openStart >= 0; openStart -= 1) {
@@ -7418,15 +7376,8 @@ const continuation = (
   // A range starts where its deletion does: after the markers at its start
   // unless it names its gap. A caret names one gap for both of its ends.
   const caret = caretGapOf(items, from, to);
-  const start = caret ?? {
-    offset: from.offset,
-    zeroWidthBefore:
-      from.zeroWidthBefore ?? zeroWidthLeavesAt(items, from.offset).length,
-  };
-  const end = caret ?? {
-    offset: to.offset,
-    zeroWidthBefore: to.zeroWidthBefore ?? 0,
-  };
+  const start = caret ?? gapOf(items, from, ZERO_WIDTH_DEFAULTS.AFTER_ALL);
+  const end = caret ?? gapBeforeAll(to);
   // A leaf the range falls inside stands on both of its sides. A caret just
   // inside a container's edge stands with the leaf inside it.
   const outerLeft = spans.findLast(

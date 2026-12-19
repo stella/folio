@@ -416,7 +416,35 @@
       "path": "13:2:2:2:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4",
       "digest": "6ce96c5c",
       "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineSdt\",\"properties\":{\"sdtType\":\"richText\",\"id\":1,\"tag\":\"clause\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]},{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}],\"paraId\":\"00000001\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineSdt\",\"properties\":{\"sdtType\":\"richText\",\"id\":1,\"tag\":\"clause\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]},{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}],\"paraId\":\"00000001\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
-      "note": "A leading empty hyperlink puts the default split inside an inline control. Both modes refuse that gap and allow a split before the control.",
+      "note": "A leading empty hyperlink inside an inline control at the paragraph start: the default split goes before the control in both modes.",
+      "date": "2026-12-19"
+    },
+    {
+      "seed": 439409941,
+      "path": "41:0:0:0:0:0:0:0:10:6:6:6:6:7:6:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:8:8:8:8:8:8:8:8",
+      "digest": "e71fb883",
+      "note": "A caret at the start of a content control that opens with a zero-width leaf stands outside the control for every intent, so splitting, inserting an atom and typing there agree.",
+      "date": "2026-12-19"
+    },
+    {
+      "seed": 1314020172,
+      "path": "21:5:4:4:5:4:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6",
+      "digest": "5caf1c73",
+      "note": "A caret at the start of a content control that opens with a zero-width leaf stands outside the control for every intent, so splitting, inserting an atom and typing there agree.",
+      "date": "2026-12-19"
+    },
+    {
+      "seed": 1965082690,
+      "path": "14:0:0:0:0:0:0:0:0:6:9:7:7:8:8:8:8:8:8:8:8:8:8:8:8:8:8:9:9:9:9:9:9:9:9:10:0:7:6:6:7:6:7:6:6:6:8:6:6:7:6:8:10:7:7:7:7:7:7:7:7:7",
+      "digest": "c1bba70e",
+      "note": "A caret at the start of a content control that opens with a zero-width leaf stands outside the control for every intent, so splitting, inserting an atom and typing there agree.",
+      "date": "2026-12-19"
+    },
+    {
+      "seed": 1051349397,
+      "path": "42:0:0:0:0:0:6:4:4:4:4:6:5:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:7:8:5:5:6:5:6:7:5:6:9:6:7:7:7:7:7:7:7:7:7",
+      "digest": "fa797722",
+      "note": "A caret at the start of a content control that opens with a zero-width leaf stands outside the control for every intent, so splitting, inserting an atom and typing there agree.",
       "date": "2026-12-19"
     }
   ],

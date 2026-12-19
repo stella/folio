@@ -58,6 +58,7 @@ import {
   editorParagraphGroups,
   physicalPositionAtEditorOffset,
 } from "../editorIntent";
+import { defaultInsertionGap } from "../gaps";
 import {
   IDENTITY_SPACES,
   identityKeysIn,
@@ -68,7 +69,6 @@ import { sameRunFormatting } from "../inline";
 import {
   childNodes,
   compareGaps,
-  defaultInsertionGap,
   type InlineNode,
   isCommentAnchor,
   isParagraphContent,
@@ -2967,8 +2967,8 @@ describe("document operations", () => {
       DOCUMENT_OP_REFUSAL_REASONS.CONTAINER_FINAL_MARK,
       DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
     ];
-    // At offset zero the first N leaves have no width. A default caret
-    // after them can stand inside a control even before the first letter.
+    // At offset zero the first N leaves have no width. The default caret
+    // stands before a control opening among them, never inside it.
     const startsInsideControl = (paragraph: Paragraph) => {
       const { zeroWidthBefore } = defaultInsertionGap(paragraph.content, 0);
       if (zeroWidthBefore === 0) return false;
@@ -3007,7 +3007,7 @@ describe("document operations", () => {
           at,
         });
         const length = paragraphLogicalText(paragraph).length;
-        const insideControl = startsInsideControl(paragraph);
+        expect(startsInsideControl(paragraph)).toBe(false);
         const intents: EditorIntent[] = [
           {
             type: "formatParagraph",
@@ -3048,13 +3048,6 @@ describe("document operations", () => {
             },
           },
         ];
-        if (insideControl) {
-          intents.push({
-            type: "splitParagraph",
-            at: { ...at, zeroWidthBefore: 0 },
-            newBlockId: initialAllocation.newBlockId,
-          });
-        }
         if (document.package.numbering?.nums.at(0) !== undefined) {
           intents.push({
             type: "setList",
@@ -3117,19 +3110,6 @@ describe("document operations", () => {
             },
           });
           counts.attemptedPlans += 2;
-          if (
-            intent.type === "splitParagraph" &&
-            intent.at.zeroWidthBefore === undefined &&
-            insideControl
-          ) {
-            for (const result of [direct, tracked]) {
-              expect(result.isErr() && result.error.reason).toBe(
-                DOCUMENT_OP_REFUSAL_REASONS.INSIDE_INLINE_CONTROL,
-              );
-            }
-            counts.refusals += 2;
-            continue;
-          }
           for (const result of [direct, tracked]) {
             if (result.isErr()) {
               expect(expectedRefusals).toContain(result.error.reason);
