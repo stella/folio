@@ -141,11 +141,16 @@ export function resolveFieldValues({
   const tableRowShowings = fields.some(({ type }) => type === "tableRow")
     ? buildTableRowShowings({ pages, measureById, tableById })
     : NO_TABLE_ROW_SHOWINGS;
+  // Each fragment's opening places a row's lines in its own geometry, so
+  // the caches are per opening; fragments without one share the plain one.
   const rowFieldLines = new Map<
-    string,
-    ReadonlyMap<FieldRun, TableRowFieldLine>
+    TableFragmentOpening | undefined,
+    Map<string, ReadonlyMap<FieldRun, TableRowFieldLine>>
   >();
-  const geometrySources = new Map<BlockId, TableGeometrySource>();
+  const geometrySources = new Map<
+    TableFragmentOpening | undefined,
+    Map<BlockId, TableGeometrySource>
+  >();
   const tableRowFieldLine = ({
     tableId,
     rowIndex,
@@ -153,25 +158,31 @@ export function resolveFieldValues({
     opening,
   }: TableRowFieldLineQuery): TableRowFieldLine | undefined => {
     const key = tableRowKey(tableId, rowIndex);
-    let lines = rowFieldLines.get(key);
+    let openingLines = rowFieldLines.get(opening);
+    if (openingLines === undefined) {
+      openingLines = new Map();
+      rowFieldLines.set(opening, openingLines);
+    }
+    let lines = openingLines.get(key);
     if (lines === undefined) {
       const table = tableById.get(tableId);
       const measure = measureById.get(tableId);
       if (table && measure?.kind === "table") {
-        // A row lies in one band, so its lines need one opening's geometry.
-        let source =
-          opening === undefined ? geometrySources.get(tableId) : undefined;
+        let sources = geometrySources.get(opening);
+        if (sources === undefined) {
+          sources = new Map();
+          geometrySources.set(opening, sources);
+        }
+        let source = sources.get(tableId);
         if (source === undefined) {
           source = tableGeometrySource(table, measure, opening);
-          if (opening === undefined) {
-            geometrySources.set(tableId, source);
-          }
+          sources.set(tableId, source);
         }
         lines = tableRowFieldLines(source, rowIndex);
       } else {
         lines = new Map();
       }
-      rowFieldLines.set(key, lines);
+      openingLines.set(key, lines);
     }
     return lines.get(run);
   };
@@ -846,8 +857,8 @@ function tableRowPlacement(
   if (showings.parts.length === 1) {
     return { kind: "page", place: first.place };
   }
-  // Only a band split between lines shows in parts; every part cuts the band
-  // in the geometry of its opening.
+  // Only a band split between lines shows in parts; each part cuts the band
+  // in the geometry of its own opening.
   const line = tableRowFieldLine({
     tableId: field.blockId,
     rowIndex: field.rowIndex,
@@ -867,7 +878,18 @@ function tableRowPlacement(
       // no page places reads page 1.
       return { kind: "page", place: first.place };
     case "line": {
-      const shown = showings.parts.find((part) => showsLine(part, line));
+      const shown = showings.parts.find((part) => {
+        const partLine =
+          part.opening === first.opening
+            ? line
+            : tableRowFieldLine({
+                tableId: field.blockId,
+                rowIndex: field.rowIndex,
+                run: field.run,
+                opening: part.opening,
+              });
+        return partLine?.kind === "line" && showsLine(part, partLine);
+      });
       return shown === undefined
         ? {
             kind: "unplaced",

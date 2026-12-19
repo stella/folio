@@ -540,7 +540,7 @@ describe("a field in a table row split over pages", () => {
   type Showing = Partial<
     Pick<
       TableFragment,
-      "topClip" | "bottomClip" | "cellLineBand" | "headerRowCount"
+      "topClip" | "bottomClip" | "cellLineBand" | "headerRowCount" | "opening"
     >
   > & { readonly fromRow: number; readonly toRow: number };
 
@@ -642,6 +642,26 @@ describe("a field in a table row split over pages", () => {
     expect(pages.get(2)).toBe("1");
     expect(pages.get(3)).toBe("1");
     expect(pages.get(4)).toBe("2");
+  });
+
+  test("each part tests a line in its own opening's geometry", () => {
+    const table = fieldTable("t", [
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4, 5] })] },
+    ]);
+    // Later slices open the cell 10px lower: its unshown lines move down by
+    // that, so the fourth line lies 70 to 90px into the row from page 2 on.
+    const opening = {
+      cells: [],
+      shifts: [{ rowIndex: 0, column: 0, below: 40, by: 10 }],
+      rows: [],
+    };
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 40 },
+      { fromRow: 0, toRow: 1, topClip: 40, bottomClip: 70, opening },
+      { fromRow: 0, toRow: 1, topClip: 70, opening },
+    ]);
+    expect(pages.get(3)).toBe("2");
+    expect(pages.get(4)).toBe("3");
   });
 
   test("a field in a nested table takes the page showing its line of the outer row", () => {
