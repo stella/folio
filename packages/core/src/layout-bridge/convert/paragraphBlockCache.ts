@@ -136,6 +136,8 @@ const CONVERSION_CONSTANTS: {
     right.finalSectionDocumentGridLinePitchTwips,
   noteReferenceMarkText: (left, right) =>
     left.noteReferenceMarkText === right.noteReferenceMarkText,
+  terminalTableParagraph: (left, right) =>
+    left.terminalTableParagraph === right.terminalTableParagraph,
   trailingEndnoteIds: (left, right) =>
     sameMembers(left.trailingEndnoteIds, right.trailingEndnoteIds),
 };

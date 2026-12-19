@@ -124,7 +124,7 @@ export type HeaderFooterMetrics = {
 //    trailing block-level element after the last `<w:tbl>` in any block
 //    container, including `<w:hdr>` / `<w:ftr>`. Word renders that empty
 //    paragraph as a zero-height anchor in headers when it has no runs AND no
-//    authored visual content (no paragraph borders, no explicit spacing).
+//    authored visual content, inherited spacer formatting or watermark host.
 //    Footers are bottom-anchored, so the same invisible paragraph still
 //    contributes to the footer flow height: it moves the visible table upward
 //    while not painting visible text. Empty paragraphs with authored `pBdr` or
@@ -186,21 +186,6 @@ function normalizeFlowBlockArray(
   // spacers in the middle of an HF (e.g. `[table, blank, paragraph,
   // blank, table]`) carry intentional vertical space and must not be
   // collapsed.
-  const trailingEmptyAfterTable = new Set<number>();
-  const lastIndex = blocks.length - 1;
-  if (normalization.suppressTrailingEmptyAfterTable && lastIndex > 0) {
-    const cur = blocks[lastIndex];
-    const prev = blocks[lastIndex - 1];
-    if (
-      prev?.kind === "table" &&
-      cur?.kind === "paragraph" &&
-      cur.runs.length === 0 &&
-      !hasAuthoredVisualContent(cur)
-    ) {
-      trailingEmptyAfterTable.add(lastIndex);
-    }
-  }
-
   return blocks.map((block, index) => {
     if (block.kind === "table") {
       return normalizeTableBlock(block);
@@ -209,7 +194,10 @@ function normalizeFlowBlockArray(
       return block;
     }
 
-    const isTrailingEmpty = trailingEmptyAfterTable.has(index);
+    const isTrailingEmpty =
+      normalization.suppressTrailingEmptyAfterTable &&
+      block.runs.length === 0 &&
+      isCanonicalTrailingEmptyParagraphAfterTable(blocks, index);
 
     const stripsBefore =
       block.attrs?.spacing?.before != null &&
@@ -265,6 +253,8 @@ function isCanonicalTrailingEmptyParagraphAfterTable(
     index === blocks.length - 1 &&
     prev?.kind === "table" &&
     cur?.kind === "paragraph" &&
+    cur.attrs?.suppressEmptyParagraphHeight !== false &&
+    !preservesInheritedSpacing(cur) &&
     isVisuallyEmptyParagraph(cur) &&
     !hasAuthoredVisualContent(cur)
   );
@@ -757,6 +747,7 @@ export function convertHeaderFooterPmDocToContent(
     return undefined;
   }
   const flowOptions: ToFlowBlocksOptions = {
+    terminalTableParagraph: "deferToStory",
     // A header's height moves the body: a long chunk could leave no page for it.
     altChunkContent: ALT_CHUNK_CONTENT.markerOnly,
     showCommentHighlights:

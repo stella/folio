@@ -9,6 +9,8 @@ import {
   makeStyleToggleDefinitions,
   makeStyleToggleParagraph,
 } from "../../__tests__/styleToggleFlowFixture";
+import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
+import { measureBlocks as measureFlow } from "../../layout-engine/measure/measureBlocks";
 import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import type {
   FlowBlock,
@@ -1501,43 +1503,68 @@ describe("convertHeaderFooterPmDocToContent", () => {
     expect(fromPmDoc?.textSig).not.toBe(bare?.textSig);
   });
 
-  test("keeps detached watermark host clearance after a terminal table", () => {
-    const result = convertHeaderFooterToContent(
-      {
-        type: "header",
-        hdrFtrType: "default",
-        content: [
-          {
-            type: "table",
-            rows: [
-              {
-                type: "tableRow",
-                cells: [
-                  {
-                    type: "tableCell",
-                    content: [{ type: "paragraph", content: [] }],
-                  },
-                ],
-              },
-            ],
-          },
-          { type: "paragraph", content: [] },
-        ],
-        watermark: { kind: "text", text: "DRAFT" },
-        watermarkBlockIndex: 1,
-      },
-      456,
-      pmMetrics,
-      { measureBlocks },
-    );
-    const host = result?.blocks.at(-1);
-
-    expect(host?.kind).toBe("paragraph");
-    if (host?.kind !== "paragraph") {
-      return;
-    }
-    expect(host.attrs?.suppressEmptyParagraphHeight).toBe(false);
-  });
+  test.each(["structural", "styled", "watermark"])(
+    "measures the %s paragraph after a header table on both input paths",
+    (kind) => {
+      withFakeTextMeasure(() => {
+        const hf: HeaderFooter = {
+          type: "header",
+          hdrFtrType: "default",
+          content: [
+            {
+              type: "table",
+              rows: [
+                {
+                  type: "tableRow",
+                  cells: [
+                    {
+                      type: "tableCell",
+                      content: [{ type: "paragraph", content: [] }],
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph",
+              content: [],
+              ...(kind === "styled"
+                ? { formatting: { styleId: "Header" } }
+                : {}),
+            },
+          ],
+          ...(kind === "watermark"
+            ? {
+                watermark: { kind: "text" as const, text: "DRAFT" },
+                watermarkBlockIndex: 1,
+              }
+            : {}),
+        };
+        const pmDoc = headerFooterToProseDocWithDetachedWatermarkHost(hf);
+        const options = { measureBlocks: measureFlow };
+        for (const result of [
+          convertHeaderFooterToContent(hf, 456, pmMetrics, options),
+          convertHeaderFooterPmDocToContent(pmDoc, 456, pmMetrics, options),
+        ]) {
+          const measuredTable = result?.measures.at(0);
+          const mark = result?.measures.at(1);
+          if (measuredTable?.kind !== "table" || mark?.kind !== "paragraph") {
+            return panic("Expected a table and its final paragraph");
+          }
+          if (kind === "structural") expect(mark.totalHeight).toBe(0);
+          else expect(mark.totalHeight).toBeGreaterThan(0);
+          expect(result?.marginPushBottom).toBeCloseTo(
+            measuredTable.totalHeight + mark.totalHeight,
+          );
+          if (kind === "watermark") {
+            expect(result?.blocks.at(1)).toMatchObject({
+              attrs: { suppressEmptyParagraphHeight: false },
+            });
+          }
+        }
+      });
+    },
+  );
 
   test("marks the indexed watermark host when another paragraph precedes it", () => {
     const pmDoc = headerFooterToProseDocWithDetachedWatermarkHost({
