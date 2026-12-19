@@ -1408,7 +1408,10 @@ type Slice = {
       readonly key: string;
       readonly top: number;
       readonly bottom: number;
-      /** The skip a float made the line take, besides any gap above it. */
+      /**
+       * The skip a float made the line take when the table was measured,
+       * before any slice's gaps: at most what a float can still absorb.
+       */
       readonly floatSkip: number;
     }
   >;
@@ -1681,7 +1684,7 @@ const checkSlices = (spec: TableSpec): void => {
           ) {
             continue;
           }
-          const [cellRow = -1] = key.split(":").map(Number);
+          const [cellRow = -1, cellColumn = -1] = key.split(":").map(Number);
           const cellEnd = Math.min(
             first.toRow,
             cellRow + (specCell(spec, key)?.rowSpan ?? 1),
@@ -1711,17 +1714,40 @@ const checkSlices = (spec: TableSpec): void => {
             ? grewAbove + grewOwn
             : grewAbove + alignedShare(specCell(spec, key)?.align, grewOwn);
           const moved = top - was.top;
+          // A float in the cell moves with the rows above it, and absorbs
+          // at most the skips it made the unshown lines down to this one take.
+          let absorbable = 0;
+          for (const [heldId, held] of previous.lines) {
+            if (
+              held.key === key &&
+              held.top <= was.top + EPSILON &&
+              !slice.shownBefore.has(heldId)
+            ) {
+              absorbable += held.floatSkip;
+            }
+          }
           const floatHeld =
             crossing &&
-            [...previous.lines].some(
-              ([heldId, held]) =>
-                held.key === key &&
-                held.floatSkip > EPSILON &&
-                held.top <= was.top + EPSILON &&
-                !slice.shownBefore.has(heldId),
-            ) &&
-            moved > -EPSILON &&
-            moved < growth + EPSILON;
+            absorbable > EPSILON &&
+            moved >= grewAbove + Math.max(0, grewOwn - absorbable) - EPSILON &&
+            moved <= growth + EPSILON;
+          // Where a float may absorb all of it, the opening still adds the
+          // gap: a slice that drops it fails here, not silently. An opening
+          // holds its earlier slices' gaps too.
+          const gapsOf = (of: Slice) =>
+            (of.fragment.opening?.gaps ?? [])
+              .filter(
+                ({ rowIndex, cellIndex }) =>
+                  rowIndex === cellRow &&
+                  rowCellColumns(spec, cellRow)[cellIndex] === cellColumn,
+              )
+              .reduce((total, { by }) => total + by, 0);
+          const gapped = gapsOf(slice) - gapsOf(previous);
+          if (floatHeld && Math.abs(gapped - grewOwn) > EPSILON) {
+            throw new Error(
+              `${at}: cell ${key} grew ${grewOwn.toFixed(3)}, its opening's gaps hold ${gapped.toFixed(3)}`,
+            );
+          }
           if (Math.abs(moved - growth) > EPSILON && !floatHeld) {
             throw new Error(
               `${at}: unshown line ${id} moves ${moved.toFixed(3)}, its rows grew ${growth.toFixed(3)}`,
