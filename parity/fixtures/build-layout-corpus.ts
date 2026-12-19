@@ -6,6 +6,8 @@ import path from "node:path";
 import { panic } from "better-result";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { sameArchiveContent } from "./archive-content";
+
 import {
   buildLayoutInteractionMatrix,
   LAYOUT_INTERACTION_AXES,
@@ -427,7 +429,7 @@ const checkCorpus = async (outputDirectory: string): Promise<void> => {
   for (const [name, expected] of corpus) {
     const fixturePath = path.join(outputDirectory, name);
     const actual = new Uint8Array(await Bun.file(fixturePath).arrayBuffer());
-    if (!Bun.deepEquals(actual, expected)) {
+    if (!(await sameArchiveContent(actual, expected))) {
       throw new TypeError(`${name} is stale; rebuild the synthetic layout corpus`);
     }
   }

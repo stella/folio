@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { archiveContent } from "../fixtures/archive-content";
 import {
   buildLayoutCorpus,
   buildLayoutInteractionCaseFixture,
@@ -34,7 +35,9 @@ describe("synthetic layout corpus", () => {
       if (!expected) {
         throw new TypeError(`generator omitted ${name}`);
       }
-      expect(Buffer.from(committed).equals(Buffer.from(expected))).toBeTrue();
+      expect(await archiveContent(committed)).toEqual(
+        await archiveContent(expected),
+      );
     }
     expect(
       await Bun.file(
