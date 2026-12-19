@@ -249,13 +249,10 @@ type AttributeSpan = { start: number; end: number; value: string };
 type ParagraphOpenTag = {
   nameEnd: number;
   /**
-   * Just past the last namespace the open tag declares itself, when it
-   * declares any: a paragraph replayed on its own carries the bindings it
-   * reads, and is read back with every declaration before its attributes.
+   * Local prefixes and the insertion point past their declarations. A
+   * paragraph replayed on its own reads declarations before attributes.
    */
-  declarationsEnd: number | undefined;
-  /** The prefixes the open tag binds itself. */
-  declaredPrefixes: ReadonlySet<string>;
+  declarations: { end: number; prefixes: Set<string> } | undefined;
   inFallback: boolean;
   /** The innermost `mc:AlternateContent` the paragraph is drawn in, if any. */
   alternateContent: XmlElement | undefined;
@@ -269,6 +266,7 @@ type PartSpelling = {
   rootNameEnd: number;
   ignorable: AttributeSpan | undefined;
   paragraphs: ParagraphOpenTag[];
+  mintElements: XmlElement[] | undefined;
   w14Prefix: string;
   mcPrefix: string;
 };
@@ -279,69 +277,76 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
   let rootNameEnd = 0;
   let ignorable: AttributeSpan | undefined;
   const paragraphs: ParagraphOpenTag[] = [];
+  // Only cells can add implied slots beyond the explicit paragraph tags.
+  // Leave their ordinal accounting to storyParagraphSlots.
+  const mintElements: XmlElement[] | undefined = CELL_OPEN.test(xml)
+    ? undefined
+    : [];
   const fallbacks = new WeakSet<XmlElement>();
   const alternateContents = new WeakMap<XmlElement, XmlElement>();
   const bindings = new Map<string, Set<string>>();
+  const unboundPrefix = () =>
+    new EnsureParaIdsError({
+      reason: ENSURE_PARA_IDS_REASONS.NAMESPACE_INVALID,
+      message: `Undeclared namespace prefix in ${partPath}`,
+    });
   const scanned = scanStreamingXmlElements(
     xml,
-    ({ element, attributeValueSpans: spans, nameEnd, parent }) => {
+    ({
+      element,
+      attributeValueSpans: spans,
+      nameEnd,
+      parent,
+      trackSourceRange,
+    }) => {
       const elementName = element.name ?? "";
-      const unboundElement =
-        elementName.includes(":") && getNamespaceUri(element) === undefined;
-      const unboundAttribute = Object.keys(element.attributes ?? {}).some(
-        (attribute) =>
-          attribute.includes(":") &&
-          !attribute.startsWith("xmlns:") &&
-          resolveAttributeNamespaceUri(element, attribute) === undefined,
-      );
-      if (unboundElement || unboundAttribute)
-        throw new EnsureParaIdsError({
-          reason: ENSURE_PARA_IDS_REASONS.NAMESPACE_INVALID,
-          message: `Undeclared namespace prefix in ${partPath}`,
-        });
-      if (parent === undefined) {
-        if (root !== undefined)
-          throw createEnsureParaIdsError(`Multiple roots in ${partPath}`);
-        root = element;
-        rootNameEnd = nameEnd;
-      }
-      for (const [name, value] of Object.entries(element.attributes ?? {})) {
-        if (name !== "xmlns" && !name.startsWith("xmlns:")) continue;
-        const prefix = name === "xmlns" ? "" : name.slice(6);
-        let uris = bindings.get(prefix);
-        if (uris === undefined) {
-          uris = new Set();
-          bindings.set(prefix, uris);
-        }
-        uris.add(String(value));
-      }
+      if (elementName.includes(":") && getNamespaceUri(element) === undefined)
+        throw unboundPrefix();
+      const localElementName = getLocalName(elementName);
+      const paragraph = isWordprocessingElement(element, "p");
       const inFallback =
         (parent !== undefined && fallbacks.has(parent)) ||
-        (getLocalName(element.name ?? "") === "Fallback" &&
+        (localElementName === "Fallback" &&
           getNamespaceUri(element) === MC_NAMESPACE_URI);
       if (inFallback) fallbacks.add(element);
       const alternateContent =
-        getLocalName(element.name ?? "") === "AlternateContent" &&
+        localElementName === "AlternateContent" &&
         getNamespaceUri(element) === MC_NAMESPACE_URI
           ? element
           : parent && alternateContents.get(parent);
       if (alternateContent) alternateContents.set(element, alternateContent);
       let paraId: AttributeSpan | undefined;
       let textId: AttributeSpan | undefined;
-      let declarationsEnd: number | undefined;
-      const declaredPrefixes = new Set<string>();
+      let declarations: ParagraphOpenTag["declarations"];
       for (const [name, span] of spans) {
         if (name === "xmlns" || name.startsWith("xmlns:")) {
-          // The value's span ends at its closing quote.
-          declarationsEnd = Math.max(declarationsEnd ?? 0, span.end + 1);
-          declaredPrefixes.add(name === "xmlns" ? "" : name.slice(6));
+          const prefix = name === "xmlns" ? "" : name.slice(6);
+          let uris = bindings.get(prefix);
+          if (uris === undefined) {
+            uris = new Set();
+            bindings.set(prefix, uris);
+          }
+          const uri =
+            element.attributes?.[name] ??
+            panic("A namespace declaration span has no attribute value");
+          uris.add(String(uri));
+          if (paragraph) {
+            declarations ??= { end: 0, prefixes: new Set<string>() };
+            // The value's span ends at its closing quote.
+            declarations.end = Math.max(declarations.end, span.end + 1);
+            declarations.prefixes.add(prefix);
+          }
           continue;
         }
+        // Every attribute needs validation, even on tags we never edit.
         const namespace = resolveAttributeNamespaceUri(element, name);
+        if (namespace === undefined && name.includes(":"))
+          throw unboundPrefix();
+        if (!paragraph && parent !== undefined) continue;
         const localName = getLocalName(name);
         const value = String(element.attributes?.[name] ?? "");
         if (
-          element === root &&
+          parent === undefined &&
           namespace === MC_NAMESPACE_URI &&
           localName === "Ignorable"
         )
@@ -357,19 +362,26 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
         }
         if (localName === "textId") textId = { ...span, value };
       }
-      if (
-        getLocalName(element.name ?? "") === "p" &&
-        WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(element) ?? "")
-      )
+      if (parent === undefined) {
+        if (root !== undefined)
+          throw createEnsureParaIdsError(`Multiple roots in ${partPath}`);
+        root = element;
+        rootNameEnd = nameEnd;
+      }
+      if (paragraph) {
+        if (mintElements && !inFallback) {
+          trackSourceRange();
+          mintElements.push(element);
+        }
         paragraphs.push({
           nameEnd,
-          declarationsEnd,
-          declaredPrefixes,
+          declarations,
           inFallback,
           alternateContent,
           paraId,
           textId,
         });
+      }
     },
   );
   const malformedPart = () =>
@@ -416,6 +428,7 @@ const scanPartSpelling = (xml: string, partPath: string): PartSpelling => {
     rootNameEnd,
     ignorable,
     paragraphs,
+    mintElements,
     w14Prefix: prefixFor(W14_NAMESPACE_URI, MC_IGNORABLE_W14),
     mcPrefix: prefixFor(MC_NAMESPACE_URI, "mc"),
   };
@@ -630,11 +643,22 @@ export const paragraphMintKeys = (
 ): readonly string[] | undefined => {
   const parsed = parseStreamingXmlWithSourceRanges(xml);
   if (parsed.status !== "parsed") return undefined;
-  const repeats = new Map<string, number>();
-  const keys: string[] = [];
+  const paragraphs: XmlElement[] = [];
   for (const slot of storyParagraphSlots(parsed.value)) {
     if (slot.type !== "paragraph") return undefined;
-    const range = getXmlSourceRange(slot.element);
+    paragraphs.push(slot.element);
+  }
+  return mintKeysFromElements(xml, paragraphs);
+};
+
+const mintKeysFromElements = (
+  xml: string,
+  paragraphs: readonly XmlElement[],
+): readonly string[] | undefined => {
+  const repeats = new Map<string, number>();
+  const keys: string[] = [];
+  for (const paragraph of paragraphs) {
+    const range = getXmlSourceRange(paragraph);
     if (range === undefined) return undefined;
     const markup = xml.slice(range.start, range.end);
     const repeat = repeats.get(markup) ?? 0;
@@ -706,7 +730,11 @@ const scanPart = ({
   // Read once, at the first paragraph that takes a fresh id.
   let keys: readonly string[] | undefined | null = null;
   const mint = (ordinal: number): string => {
-    keys ??= paragraphMintKeys(spelling.xml);
+    if (keys === null) {
+      keys = spelling.mintElements
+        ? mintKeysFromElements(spelling.xml, spelling.mintElements)
+        : paragraphMintKeys(spelling.xml);
+    }
     return mintParaId(context, partPath, ordinal, keys);
   };
   let assigned = 0;
@@ -715,8 +743,7 @@ const scanPart = ({
 
   for (const {
     nameEnd,
-    declarationsEnd,
-    declaredPrefixes,
+    declarations,
     inFallback,
     paraId,
     textId,
@@ -729,9 +756,9 @@ const scanPart = ({
     // read back with every binding it reads declared ahead of its
     // attributes: its ids go after its declarations, with the binding they
     // read, so a save of what was read writes the same tag.
-    const at = declarationsEnd ?? nameEnd;
+    const at = declarations?.end ?? nameEnd;
     const binding =
-      declarationsEnd !== undefined && !declaredPrefixes.has(w14)
+      declarations !== undefined && !declarations.prefixes.has(w14)
         ? ` xmlns:${w14}="${W14_NAMESPACE_URI}"`
         : "";
 

@@ -10,7 +10,10 @@
  * layout would not compare equal.
  */
 
-import type { RunningStyleContext } from "../../fields/runningStyleReferences";
+import type {
+  LineFieldText,
+  PageFieldContext,
+} from "../../fields/paintedFieldText";
 import type { VisibleBand } from "../../layout-engine/measure/tableVisibleBand";
 import { AUTHOR_COLORS } from "../../utils/authorColors";
 import type { HorizontalClipViewport } from "../../utils/paragraphInlineLayout";
@@ -59,7 +62,7 @@ export type DisplayStory = DisplayStoryRef;
 
 export type CellTextMode = "interactive" | "print";
 
-export type BuildContext = {
+export type BuildContext = PageFieldContext & {
   readonly cellTextMode?: CellTextMode;
   readonly splitRowText?: "complete" | "visible";
   readonly splitFootnoteText?: "complete" | "visible";
@@ -81,10 +84,8 @@ export type BuildContext = {
   readonly bookmarkTargets: ReadonlyMap<string, DisplayLinkTarget>;
   readonly story: DisplayStory;
   readonly pageIndex: number;
-  /** Authored page number, for `PAGE` fields. */
-  readonly pageNumber: number;
-  readonly totalPages: number;
-  readonly runningStyle?: RunningStyleContext;
+  /** The line being painted's field runs, as it was measured. */
+  readonly lineFields?: LineFieldText;
   /** Horizontal crop bounds for inline images in this painted story. */
   readonly inlinePictureViewport?: HorizontalClipViewport;
 };

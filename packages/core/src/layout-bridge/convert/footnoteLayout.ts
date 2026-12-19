@@ -12,6 +12,7 @@ import { getExactTableRowBottomMargins } from "../../layout-engine/measure/table
 import { layoutTextBoxContent } from "../../layout-engine/measure/textBoxParagraphLayout";
 import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
+  FieldTextValues,
   FlowBlock,
   FootnoteContent,
   FootnoteSeparatorBand,
@@ -45,7 +46,8 @@ import type {
   Theme,
 } from "../../types/document";
 import type { DeepReadonly } from "../../types/documentModel";
-import { measureParagraph } from "../engine/measuring";
+import type { NoteStoryKey } from "../../types/editor-story";
+import { measureParagraph, NO_FIELD_VALUES } from "../engine/measuring";
 import { remapMarkupViewBlocks } from "./markupViewFlow";
 import { collectNoteRefs, toFlowBlocks } from "./toFlowBlocks";
 import type { ToFlowBlocksOptions } from "./toFlowBlocks";
@@ -57,10 +59,36 @@ export { FOOTNOTE_ENTRY_MARGIN_BOTTOM, FOOTNOTE_FALLBACK_LINE_HEIGHT };
 /** Default footnote font size in points */
 const FOOTNOTE_FONT_SIZE = 8;
 
+/**
+ * Measures a header, footer or note story. `fieldValues` maps a field run's
+ * `pmStart` to the text it is measured at; a field it does not name is
+ * measured at its cached result.
+ */
 export type MeasureBlocksFn = (
   blocks: FlowBlock[],
   contentWidth: number,
+  fieldValues: FieldTextValues,
 ) => Measure[];
+
+type MeasureNoteStoryOptions = ConvertFootnoteOptions & {
+  measureBlocks: MeasureBlocksFn;
+};
+
+/**
+ * Measures a note story, its fields at the text `resolveFields` gives them.
+ * `note` is the note the story is, and absent for a separator story.
+ */
+export const measureNoteStory = (
+  blocks: FlowBlock[],
+  contentWidth: number,
+  options: MeasureNoteStoryOptions,
+  note: NoteStoryKey | undefined,
+): Measure[] =>
+  options.measureBlocks(
+    blocks,
+    contentWidth,
+    options.resolveFields?.(blocks, note) ?? NO_FIELD_VALUES,
+  );
 
 export type ConvertFootnoteOptions = Pick<
   ToFlowBlocksOptions,
@@ -76,6 +104,15 @@ export type ConvertFootnoteOptions = Pick<
   defaultSize?: number;
   fontAlternates?: ToFlowBlocksOptions["fontAlternates"];
   measureBlocks?: MeasureBlocksFn;
+  /**
+   * Evaluates a note story's fields once, for the note it is (absent for a
+   * separator story); each measured line carries their text for the painter.
+   * Without it, every field keeps its cached result.
+   */
+  resolveFields?: (
+    blocks: readonly FlowBlock[],
+    note: NoteStoryKey | undefined,
+  ) => FieldTextValues;
   /** Document-wide `w:defaultTabStop` in twips — forwarded to toFlowBlocks. */
   defaultTabStopTwips?: number;
   lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
@@ -369,9 +406,16 @@ export function convertFootnoteToContent(
       : applyFootnotePresentation(flowBlocks, displayText),
   );
 
-  const measures = options.measureBlocks
-    ? options.measureBlocks(blocks, contentWidth)
-    : measureFootnoteBlocks(blocks, contentWidth);
+  const { measureBlocks } = options;
+  const measures =
+    measureBlocks === undefined
+      ? measureFootnoteBlocks(blocks, contentWidth)
+      : measureNoteStory(
+          blocks,
+          contentWidth,
+          { ...options, measureBlocks },
+          { kind: footnote.type, noteId: footnote.id },
+        );
 
   return {
     id: footnote.id,
@@ -555,7 +599,9 @@ function measureFootnoteBlocks(
 function measureFootnoteBlock(block: FlowBlock, contentWidth: number): Measure {
   switch (block.kind) {
     case "paragraph":
-      return measureParagraph(block, contentWidth);
+      return measureParagraph(block, contentWidth, {
+        fieldValues: NO_FIELD_VALUES,
+      });
 
     case "table":
       return measureFootnoteTable(block, contentWidth);
@@ -575,7 +621,9 @@ function measureFootnoteBlock(block: FlowBlock, contentWidth: number): Measure {
         if (contentBlock.kind === "table") {
           return measureFootnoteTable(contentBlock, innerWidth);
         }
-        return measureParagraph(contentBlock, innerWidth);
+        return measureParagraph(contentBlock, innerWidth, {
+          fieldValues: NO_FIELD_VALUES,
+        });
       });
       const contentHeight = layoutTextBoxContent(
         block.content,
@@ -990,7 +1038,7 @@ export function measureFootnoteSeparatorBand(
   }
   const measures = collapseStoryParagraphSpacing({
     blocks: flowBlocks,
-    measures: options.measureBlocks(flowBlocks, contentWidth),
+    measures: measureNoteStory(flowBlocks, contentWidth, options, undefined),
     flowHeightOf: (_block, measure) => storyBlockHeight(measure),
   });
   const height = stackedStoryHeight(measures);

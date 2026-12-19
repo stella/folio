@@ -31,10 +31,12 @@ import {
   resolveHeaderFooterFloatTop,
   resolveHeaderFooterTextBoxPosition,
 } from "../../layout-engine/measure/headerFooterPlacement";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { measureSignature } from "../../layout-engine/measure/measureSignature";
 import { collapseStoryParagraphSpacing } from "../../layout-engine/measure/storyParagraphSpacing";
 import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
+  FieldTextValues,
   FlowBlock,
   HeaderFooterContent,
   ImageRun,
@@ -124,7 +126,7 @@ export type HeaderFooterMetrics = {
 //    trailing block-level element after the last `<w:tbl>` in any block
 //    container, including `<w:hdr>` / `<w:ftr>`. Word renders that empty
 //    paragraph as a zero-height anchor in headers when it has no runs AND no
-//    authored visual content (no paragraph borders, no explicit spacing).
+//    authored visual content, inherited spacer formatting or watermark host.
 //    Footers are bottom-anchored, so the same invisible paragraph still
 //    contributes to the footer flow height: it moves the visible table upward
 //    while not painting visible text. Empty paragraphs with authored `pBdr` or
@@ -186,21 +188,6 @@ function normalizeFlowBlockArray(
   // spacers in the middle of an HF (e.g. `[table, blank, paragraph,
   // blank, table]`) carry intentional vertical space and must not be
   // collapsed.
-  const trailingEmptyAfterTable = new Set<number>();
-  const lastIndex = blocks.length - 1;
-  if (normalization.suppressTrailingEmptyAfterTable && lastIndex > 0) {
-    const cur = blocks[lastIndex];
-    const prev = blocks[lastIndex - 1];
-    if (
-      prev?.kind === "table" &&
-      cur?.kind === "paragraph" &&
-      cur.runs.length === 0 &&
-      !hasAuthoredVisualContent(cur)
-    ) {
-      trailingEmptyAfterTable.add(lastIndex);
-    }
-  }
-
   return blocks.map((block, index) => {
     if (block.kind === "table") {
       return normalizeTableBlock(block);
@@ -209,7 +196,10 @@ function normalizeFlowBlockArray(
       return block;
     }
 
-    const isTrailingEmpty = trailingEmptyAfterTable.has(index);
+    const isTrailingEmpty =
+      normalization.suppressTrailingEmptyAfterTable &&
+      block.runs.length === 0 &&
+      isCanonicalTrailingEmptyParagraphAfterTable(blocks, index);
 
     const stripsBefore =
       block.attrs?.spacing?.before != null &&
@@ -265,6 +255,8 @@ function isCanonicalTrailingEmptyParagraphAfterTable(
     index === blocks.length - 1 &&
     prev?.kind === "table" &&
     cur?.kind === "paragraph" &&
+    cur.attrs?.suppressEmptyParagraphHeight !== false &&
+    !preservesInheritedSpacing(cur) &&
     isVisuallyEmptyParagraph(cur) &&
     !hasAuthoredVisualContent(cur)
   );
@@ -496,8 +488,10 @@ export function calculateHeaderFooterMarginPushBounds(
   flowHeight: number,
   metrics: HeaderFooterMetrics,
 ): { top: number; bottom: number } {
+  // A single paragraph can be the empty story placeholder. Extra
+  // paragraph marks are authored lines even when none paints ink.
   const isPaintlessStory =
-    blocks.length > 0 &&
+    blocks.length === 1 &&
     blocks.every(
       (block) =>
         block.kind === "paragraph" &&
@@ -665,7 +659,14 @@ export type ConvertHeaderFooterOptions = {
   embeddedFontFamilyMap?: ReadonlyMap<string, string>;
   documentFontFacts?: ToFlowBlocksOptions["documentFontFacts"];
   mathPresentation?: ToFlowBlocksOptions["mathPresentation"];
+  /** Measures the story's blocks, its fields at the text `resolveFields` gave. */
   measureBlocks: MeasureBlocksFn;
+  /**
+   * Evaluates the story's fields once. Their text is measured and carried on
+   * each line for the painter; without it, every field keeps its cached
+   * result.
+   */
+  resolveFields?: (blocks: readonly FlowBlock[]) => FieldTextValues;
   /** Document-wide `w:defaultTabStop` in twips — forwarded to toFlowBlocks. */
   defaultTabStopTwips?: number;
   lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
@@ -757,6 +758,7 @@ export function convertHeaderFooterPmDocToContent(
     return undefined;
   }
   const flowOptions: ToFlowBlocksOptions = {
+    terminalTableParagraph: "deferToStory",
     // A header's height moves the body: a long chunk could leave no page for it.
     altChunkContent: ALT_CHUNK_CONTENT.markerOnly,
     showCommentHighlights:
@@ -925,7 +927,10 @@ function finalizeHeaderFooterContent(
   authoredBlocks: FlowBlock[],
   contentWidth: number,
   metrics: HeaderFooterMetrics,
-  options: { measureBlocks: MeasureBlocksFn; rId?: string },
+  options: Pick<
+    ConvertHeaderFooterOptions,
+    "measureBlocks" | "resolveFields" | "rId"
+  >,
 ): HeaderFooterContent | undefined {
   if (authoredBlocks.length === 0) {
     return undefined;
@@ -938,9 +943,15 @@ function finalizeHeaderFooterContent(
     blocks,
     metrics.section,
   );
+  const fieldValues =
+    options.resolveFields?.(blocksForMeasure) ?? NO_FIELD_VALUES;
   const measuredBlocks = collapseStoryParagraphSpacing({
     blocks: blocksForMeasure,
-    measures: options.measureBlocks(blocksForMeasure, contentWidth),
+    measures: options.measureBlocks(
+      blocksForMeasure,
+      contentWidth,
+      fieldValues,
+    ),
     flowHeightOf: getHeaderFooterFlowMeasureHeight,
   });
   const limited = limitHeaderFooterStory({

@@ -808,6 +808,83 @@ describe("runLayoutPipeline", () => {
     },
   );
 
+  test.each([
+    ["PAGE", 2],
+    ["NUMPAGES", 3],
+  ] as const)(
+    "measures a note's %s field at the page it lands on, on the first layout",
+    (instruction, expected) => {
+      const document = createEmptyDocument();
+      const noteDoc = schema.node("doc", null, [
+        schema.node("paragraph", null, [
+          schema.node("field", {
+            fieldType: instruction,
+            instruction: ` ${instruction} `,
+            displayText: "1",
+            fieldKind: "simple",
+          }),
+        ]),
+      ]);
+      document.package.footnotes = [
+        {
+          type: "footnote",
+          id: 1,
+          noteType: "normal",
+          content: proseDocToBlocks(noteDoc, []),
+        },
+      ];
+      const state = EditorState.create({
+        doc: schema.node("doc", null, [
+          schema.node("paragraph", null, [schema.text("One")]),
+          schema.node("paragraph", { pageBreakBefore: true }, [
+            schema.text("Two"),
+            schema.text("1", [
+              schema.mark("footnoteRef", {
+                occurrenceId: "fixture-note",
+                id: "1",
+                noteType: "footnote",
+              }),
+            ]),
+          ]),
+          schema.node("paragraph", { pageBreakBefore: true }, [
+            schema.text("Three"),
+          ]),
+        ]),
+      });
+      let captured: Map<number, FootnoteContent> | undefined;
+      const outcome = runLayoutPipeline(
+        makeDeps(createLayoutSession(), {
+          document,
+          painter: new LayoutPainter(),
+          pagesContainer: asContainer(fakeDocument.createElement("div")),
+          buildFootnoteRenderItems: (_pageMap, contentMap) => {
+            captured = contentMap;
+            return new Map();
+          },
+        }),
+        state,
+      );
+
+      expect(
+        outcome.layout?.pages.map(({ footnoteIds }) => footnoteIds),
+      ).toEqual([undefined, [1], undefined]);
+      const note = captured?.get(1);
+      const measured = note?.blocks.flatMap((block, index) => {
+        const measure = note.measures[index];
+        if (block.kind !== "paragraph" || measure?.kind !== "paragraph") {
+          return [];
+        }
+        const runIndex = block.runs.findIndex(({ kind }) => kind === "field");
+        return measure.lines.flatMap(({ fieldText }) => {
+          const text = fieldText?.get(runIndex);
+          return text === undefined ? [] : [text];
+        });
+      });
+      expect(measured).toEqual([{ type: "fixed", text: String(expected) }]);
+      expect(layoutErrors).toHaveLength(0);
+    },
+  );
+
   test("forwards styles through top-level header, footer, and footnote layout", () => {
     const styles = makeStyleToggleDefinitions();
     const document = createEmptyDocument();
@@ -1873,6 +1950,7 @@ describe("createLayoutSession", () => {
       lastPmDoc: null,
       lastMeasureInputs: null,
       lastTemplatePreview: { entries: [], hidden: [], mode: "plain" },
+      lastNoteFields: null,
       paragraphBlocks: expect.any(ParagraphBlockCache),
     });
   });

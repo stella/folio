@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
 import { measuredLineBaseline } from "../lineFlow";
-import type { ImageRun, ParagraphBlock, ParagraphSpacing } from "../types";
+import type {
+  FieldTextValues,
+  ImageRun,
+  ParagraphBlock,
+  ParagraphSpacing,
+} from "../types";
 import {
   calculateEmptyParagraphMetrics,
   calculateTypographyMetrics,
 } from "./lineTypography";
 import { ptToPx } from "./measureHelpers";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import {
   getMeasureProvider,
   type MeasureProvider,
@@ -72,6 +77,108 @@ const withSyntheticProvider = (run: () => void): void => {
 };
 
 describe("line typography font-box baseline placement", () => {
+  test("one-and-a-half and double spacing add advance below the text baseline", () => {
+    withSyntheticProvider(() => {
+      for (const fontSize of [10, 12, 24]) {
+        const metrics = syntheticMetrics(fontSize);
+        const single = calculateTypographyMetrics(fontSize, undefined, metrics);
+        for (const multiplier of [1.5, 2]) {
+          const measured = measureParagraph(
+            {
+              kind: "paragraph",
+              id: "spaced",
+              attrs: {
+                spacing: {
+                  line: multiplier,
+                  lineUnit: "multiplier",
+                  lineRule: "auto",
+                },
+              },
+              runs: [
+                { kind: "text", text: "One", fontSize },
+                { kind: "lineBreak" },
+                { kind: "text", text: "Two", fontSize },
+              ],
+            },
+            400,
+            { fieldValues: NO_FIELD_VALUES },
+          );
+          expect(measured.lines).toHaveLength(2);
+          const advance = single.lineHeight * multiplier;
+          expect(measured.totalHeight).toBeCloseTo(2 * advance, 6);
+          for (const [index, line] of measured.lines.entries()) {
+            expect(measuredLineBaseline(line, index * advance)).toBeCloseTo(
+              measuredLineBaseline(single) + index * advance,
+              6,
+            );
+            expect(line.descent).toBeCloseTo(metrics.fontBoxDescent, 6);
+          }
+        }
+      }
+    });
+  });
+
+  for (const multiplier of [1.5, 2]) {
+    test(`field results share the text baseline at ${multiplier} spacing`, () => {
+      withSyntheticProvider(() => {
+        const field = {
+          kind: "field",
+          fieldType: "PAGE",
+          fallback: "7",
+          pmStart: 1,
+          fontSize: 12,
+        } as const;
+        const measure = (
+          runs: ParagraphBlock["runs"],
+          fieldValues: FieldTextValues = NO_FIELD_VALUES,
+        ) =>
+          measureParagraph(
+            {
+              kind: "paragraph",
+              id: "field",
+              attrs: {
+                spacing: {
+                  line: multiplier,
+                  lineUnit: "multiplier",
+                  lineRule: "auto",
+                },
+              },
+              runs,
+            },
+            400,
+            { fieldValues },
+          ).lines.at(0)?.textHeight;
+        const text = measure([{ kind: "text", text: "7", fontSize: 12 }]);
+        expect(text).toBeDefined();
+        expect(measure([field])).toBe(text);
+        // Without a fallback, only the given value can make the line text.
+        const unresolved = { ...field, fallback: "" };
+        expect(measure([unresolved])).toBeUndefined();
+        expect(
+          measure([unresolved], new Map([[1, { type: "fixed", text: "8" }]])),
+        ).toBe(text);
+        expect(
+          measure(
+            [unresolved],
+            new Map([[1, { type: "perPage", measureText: "88" }]]),
+          ),
+        ).toBe(text);
+        expect(
+          measure([field], new Map([[1, { type: "fixed", text: "" }]])),
+        ).toBeUndefined();
+        expect(
+          measure(
+            [field],
+            new Map([[1, { type: "perPage", measureText: "" }]]),
+          ),
+        ).toBeUndefined();
+        expect(
+          measure([{ ...field, resultShape: "checkbox" }]),
+        ).toBeUndefined();
+      });
+    });
+  }
+
   test("calculateTypographyMetrics uses font-box ascent/descent rather than ink bounds", () => {
     for (const fontSize of [10, 12, 24]) {
       const metrics = syntheticMetrics(fontSize);
@@ -125,7 +232,9 @@ describe("line typography font-box baseline placement", () => {
         id: "font-box-p",
         runs: [{ kind: "text", text: "Hello world", fontSize: 12 }],
       };
-      const measured = measureParagraph(block, 400);
+      const measured = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const line = measured.lines.at(0);
       expect(line).toBeDefined();
       if (!line) {
@@ -168,6 +277,7 @@ describe("standalone inline picture spacing", () => {
         runs,
       },
       400,
+      { fieldValues: NO_FIELD_VALUES },
     ).lines.at(0);
     if (!line) throw new TypeError("Expected an image line");
     return line;

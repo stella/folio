@@ -10,6 +10,10 @@ import { panic } from "better-result";
 import { statesNoBorder } from "@stll/docx-core/model";
 
 import { releaseDisplayPageResources } from "../display-list/pageResourceOwnership";
+import {
+  layoutPageFieldContext,
+  pageFieldsOf,
+} from "../fields/paintedFieldText";
 import type { RunningStyleReferences } from "../fields/runningStyleReferences";
 import {
   type DocumentFontFacts,
@@ -17,6 +21,7 @@ import {
 } from "../fonts/documentFontFacts";
 import { embeddedFontFingerprint } from "../fonts/embeddedFontFingerprint";
 import {
+  measuredFieldValues,
   measureParagraph,
   rectsToFloatingZones,
 } from "../layout-engine/measure";
@@ -281,12 +286,6 @@ export type RenderPageOptions = {
   documentFontFacts?: DocumentFontFacts;
   /** Document to create elements in (default: window.document) */
   document?: Document;
-  /** Bookmark name -> 1-indexed page, for resolving PAGEREF fields at paint. */
-  bookmarkPages?: ReadonlyMap<string, number>;
-  /** Bookmark name -> paragraph text, for resolving REF fields at paint. */
-  bookmarkText?: ReadonlyMap<string, string>;
-  /** Field run `pmStart` -> precomputed SEQ value, for resolving SEQ fields. */
-  seqValues?: ReadonlyMap<number, number>;
   runningStyleReferences?: RunningStyleReferences;
   /** Section index -> page count in that section, for SECTIONPAGES fields. */
   sectionPageCounts?: ReadonlyMap<number, number>;
@@ -1276,7 +1275,7 @@ export function renderFootnoteArea(
   footnotes: FootnoteRenderItem[],
   contentWidth: number,
   doc: Document,
-  context?: RenderContext,
+  context: RenderContext,
   windows?: readonly FootnoteWindow[],
   separatorBand: FootnoteSeparatorBand = DEFAULT_FOOTNOTE_SEPARATOR_BAND,
 ): HTMLElement {
@@ -1341,7 +1340,7 @@ function renderFootnoteContent(
   footnote: FootnoteRenderItem,
   contentWidth: number,
   doc: Document,
-  context?: RenderContext,
+  context: RenderContext,
   noteWindow?: FootnoteWindow,
 ): HTMLElement {
   const content = footnote.content;
@@ -1367,12 +1366,8 @@ function renderFootnoteContent(
   }
 
   const renderContext: RenderContext = {
-    pageNumber: context?.pageNumber ?? 0,
-    ...(context?.pageNumberFormat === undefined
-      ? {}
-      : { pageNumberFormat: context.pageNumberFormat }),
-    totalPages: context?.totalPages ?? 0,
-    section: context?.section ?? "body",
+    ...pageFieldsOf(context),
+    section: context.section,
     contentWidth,
     inlinePictureSizing: "textColumnFit",
     inlinePictureViewport: { left: 0, right: contentWidth },
@@ -1936,6 +1931,7 @@ export function renderPage(
           !hasSettledRaisedTableWrap(paragraphMeasure)
         ) {
           paragraphMeasure = measureParagraph(paragraphBlock, contentWidth, {
+            fieldValues: measuredFieldValues(paragraphBlock, paragraphMeasure),
             floatingZones: fragmentFloatingZones,
             paragraphYOffset: fragmentContentY,
           });
@@ -2463,18 +2459,8 @@ export function applySectionHeaderFooterOptions(
   return true;
 }
 
-/** SECTIONPAGES context fragment for `page`: the page count of its section, or
- *  nothing when section counts were not supplied (field then falls back). */
-function sectionPagesContext(
-  page: Page,
-  counts: ReadonlyMap<number, number> | undefined,
-): { sectionPages?: number } {
-  if (!counts) {
-    return {};
-  }
-  const value = counts.get(page.sectionIndex ?? 0);
-  return value === undefined ? {} : { sectionPages: value };
-}
+/** Without section page counts, a SECTIONPAGES field paints its cached result. */
+const NO_SECTION_PAGE_COUNTS: ReadonlyMap<number, number> = new Map();
 
 /**
  * Build a RenderContext and resolved page options (with footnotes) for a page.
@@ -2486,24 +2472,13 @@ function buildPageRenderArgs(
   options: FullPageOptions,
 ): { context: RenderContext; pageOptions: RenderPageOptions } {
   const context: RenderContext = {
-    pageNumber: page.logicalNumber,
-    ...(page.logicalNumberFormat === undefined
-      ? {}
-      : { pageNumberFormat: page.logicalNumberFormat }),
-    totalPages,
+    ...layoutPageFieldContext({
+      page,
+      totalPages,
+      sectionPageCounts: options.sectionPageCounts ?? NO_SECTION_PAGE_COUNTS,
+      runningStyleReferences: options.runningStyleReferences,
+    }),
     section: "body",
-    ...(options.bookmarkPages ? { bookmarkPages: options.bookmarkPages } : {}),
-    ...(options.bookmarkText ? { bookmarkText: options.bookmarkText } : {}),
-    ...(options.seqValues ? { seqValues: options.seqValues } : {}),
-    ...(options.runningStyleReferences === undefined
-      ? {}
-      : {
-          runningStyle: {
-            page: page.number,
-            references: options.runningStyleReferences,
-          },
-        }),
-    ...sectionPagesContext(page, options.sectionPageCounts),
   };
   const pageOptions: RenderPageOptions = { ...options };
   const hasSectionHeaderFooter = applySectionHeaderFooterOptions(
@@ -2574,6 +2549,7 @@ type PageContainerState = {
 type PageObservers = {
   populate: IntersectionObserver;
   retain: IntersectionObserver;
+  detachJumpListener: (() => void) | undefined;
 };
 
 /**
@@ -3161,9 +3137,6 @@ function sortedMapFingerprint<K, V>(
 
 function computeFieldContextHash(options: RenderPageOptions): string {
   const parts: string[] = [];
-  parts.push(...sortedMapFingerprint("bm-page", options.bookmarkPages));
-  parts.push(...sortedMapFingerprint("bm-text", options.bookmarkText));
-  parts.push(...sortedMapFingerprint("seq", options.seqValues));
   parts.push(
     ...sortedMapFingerprint("section-pages", options.sectionPageCounts),
   );
@@ -3414,6 +3387,7 @@ export function renderPages(
   // Disconnect any previous observer
   const prevObservers = pc.__pageObservers;
   if (prevObservers) {
+    prevObservers.detachJumpListener?.();
     prevObservers.populate.disconnect();
     prevObservers.retain.disconnect();
     delete pc.__pageObservers;
@@ -3560,7 +3534,11 @@ export function renderPages(
 
   // Store observers and render state on the container BEFORE eager rendering,
   // so the populatePageShell calls below can find state if needed.
-  pc.__pageObservers = { populate, retain };
+  pc.__pageObservers = {
+    populate,
+    retain,
+    detachJumpListener: watchPageJumps(pc, observerRoot),
+  };
   pc.__pageRenderState = {
     retainedShells: new Set(),
     pageStates: pageShells.map((el) => ({
@@ -3668,6 +3646,47 @@ function populatePageShell(
   if (container instanceof HTMLElement) {
     emitPainterPainted(container);
   }
+}
+
+// IntersectionObserver runs after the first frame of a jump beyond its
+// margin. Only those jumps need a synchronous search through the shells.
+// Their actual bounds account for mixed paper sizes, zoom and page gaps.
+function watchPageJumps(container: PageContainer, root: HTMLElement | null) {
+  if (!root) {
+    return undefined;
+  }
+  let previousTop = 0;
+  const onScroll = () => {
+    if (!root.contains(container)) {
+      root.removeEventListener("scroll", onScroll);
+      return;
+    }
+    const top = root.scrollTop;
+    const distance = Math.abs(top - previousTop);
+    previousTop = top;
+    const state = container.__pageRenderState;
+    if (distance < VIRTUALIZATION_ROOT_MARGIN_PX || !state) {
+      return;
+    }
+    const bounds = root.getBoundingClientRect();
+    const center = (bounds.top + bounds.bottom) / 2;
+    let low = 0;
+    let high = state.pageStates.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      const shell = state.pageStates[middle]!.element; // SAFETY: low <= middle < high
+      if (shell.getBoundingClientRect().bottom < center) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    if (low < state.pageStates.length) {
+      populatePageRange(state, low);
+    }
+  };
+  root.addEventListener("scroll", onScroll, { passive: true });
+  return () => root.removeEventListener("scroll", onScroll);
 }
 
 /** Paint the page at `index` and its buffer neighbours. */

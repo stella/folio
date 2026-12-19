@@ -8,7 +8,10 @@ import {
   fixedCharWidth,
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
-import { measureParagraph } from "../../layout-engine/measure/measureParagraph";
+import {
+  measureParagraph,
+  NO_FIELD_VALUES,
+} from "../../layout-engine/measure/measureParagraph";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import { toFlowBlocks } from "./toFlowBlocks";
 
@@ -42,9 +45,11 @@ test("raised and lowered inline pictures change the ascent and descent of a mixe
     }
     withFakeTextMeasure(
       () => {
-        expect(measureParagraph(paragraph, 600).lines.at(0)).toMatchObject(
-          expected,
-        );
+        expect(
+          measureParagraph(paragraph, 600, {
+            fieldValues: NO_FIELD_VALUES,
+          }).lines.at(0),
+        ).toMatchObject(expected);
       },
       { charWidth: fixedCharWidth(10) },
     );

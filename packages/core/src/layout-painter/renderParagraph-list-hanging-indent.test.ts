@@ -19,6 +19,7 @@ import type {
   ParagraphFragment,
   ParagraphMeasure,
 } from "../layout-engine/types";
+import { testPageFields } from "./__tests__/testPageFields";
 import { renderParagraphFragment } from "./renderParagraph";
 
 function createFakeStyle(): Record<string, string> {
@@ -170,7 +171,7 @@ function renderListItem({
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
     const line = fragmentEl.children[0] as HTMLElement;
@@ -444,7 +445,7 @@ function renderMultiLineListItem(indent: { left: number; hanging: number }): {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
     return {

@@ -9,6 +9,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureTableBlock } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import { toFlowBlocks } from "./toFlowBlocks";
 
@@ -74,7 +75,7 @@ test("an AutoFit cell with an automatic width expands to keep its text together"
   });
   withFakeTextMeasure(
     () => {
-      const measure = measureTableBlock(table, 500);
+      const measure = measureTableBlock(table, 500, NO_FIELD_VALUES);
       const paragraph = measure.rows.at(0)?.cells.at(0)?.blocks.at(0);
       expect(
         paragraph?.kind === "paragraph" ? paragraph.lines : [],
@@ -99,7 +100,7 @@ test("an AutoFit cell can borrow unused room from its neighbor", async () => {
   });
   withFakeTextMeasure(
     () => {
-      const measure = measureTableBlock(table, 500);
+      const measure = measureTableBlock(table, 500, NO_FIELD_VALUES);
       const unwrappedWidth = LABEL.length * CHAR_WIDTH_PX;
       expect(measure.columnWidths).toEqual([
         unwrappedWidth,
@@ -119,7 +120,7 @@ test.each([
   const table = await tableFixture(options);
   withFakeTextMeasure(
     () => {
-      const measure = measureTableBlock(table, 500);
+      const measure = measureTableBlock(table, 500, NO_FIELD_VALUES);
       const paragraph = measure.rows.at(0)?.cells.at(0)?.blocks.at(0);
       expect(
         paragraph?.kind === "paragraph" ? paragraph.lines.length : 0,

@@ -6,6 +6,7 @@ import {
   withFakeTextMeasure,
 } from "./__tests__/fakeTextMeasure";
 import { measureBlocks } from "./measureBlocks";
+import { NO_FIELD_VALUES } from "./measureParagraph";
 import { tableCellContentBox } from "./tableCellContentBox";
 import { buildTableCellGrid, getTableCellBorderInsets } from "./tableCellGrid";
 
@@ -39,7 +40,7 @@ describe("tableCellContentBox", () => {
             { id: "row", height: 120, heightRule: "exact", cells: [cell] },
           ],
         };
-        const measure = measureBlocks([table], 624).at(0);
+        const measure = measureBlocks([table], 624, NO_FIELD_VALUES).at(0);
         if (measure?.kind !== "table") {
           throw new Error("Expected a table measure");
         }

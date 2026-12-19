@@ -31,7 +31,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "rm -rf dist && tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts browser",
     "test": "bun test src",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
     "prepack": "bun run build"
@@ -41,8 +41,7 @@
   },
   "devDependencies": {
     "@oxlint/plugins": "1.93.0",
-    "bun-types": "1.4.4",
-    "tsdown": "0.23.8"
+    "bun-types": "1.5.0"
   },
   "peerDependencies": {
     "fast-check": "^4.9.0"

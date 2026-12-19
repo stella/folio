@@ -18,6 +18,8 @@ import {
   ENSURE_PARA_IDS_REASONS,
   ensureParaIds,
   EnsureParaIdsError,
+  mintParaId,
+  paragraphMintKeys,
 } from "./ensureParaIds";
 import { parseDocx } from "./parser";
 
@@ -86,6 +88,27 @@ const PARA = (text: string, attrs = ""): string =>
   `<w:p${attrs}><w:r><w:t>${text}</w:t></w:r></w:p>`;
 
 describe("ensureParaIds", () => {
+  test("scanned paragraphs mint the same ids as the source-range tree", async () => {
+    const repeated = PARA("A &amp; B");
+    const nested = `<w:p><w:r><w:txbxContent><w:p/></w:txbxContent></w:r></w:p>`;
+    const alternate = `<mc:AlternateContent><mc:Choice Requires="w">${repeated}</mc:Choice><mc:Fallback>${repeated}</mc:Fallback></mc:AlternateContent>`;
+    const xml = documentXml(`${nested}${alternate}<w:p/>${repeated}`, MC_NS);
+    const path = "word/document.xml";
+    const keys = [
+      `0:${nested}`,
+      "0:<w:p/>",
+      `0:${repeated}`,
+      "1:<w:p/>",
+      `1:${repeated}`,
+    ];
+    expect(paragraphMintKeys(xml)).toEqual(keys);
+    const context = { taken: new Set<string>() };
+    const result = await ensureParaIds(await buildDocx({ [path]: xml }));
+    expect(collectIds(await getPart(result.docx, path))).toEqual(
+      keys.map((_, index) => mintParaId(context, path, index + 1, keys)),
+    );
+  });
+
   test("backfills paraId + textId on every paragraph, including table cells", async () => {
     const input = await buildDocx({
       "word/document.xml": documentXml(
@@ -448,6 +471,21 @@ describe("ensureParaIds", () => {
     expect(await getPart(result.docx, "word/comments.xml")).toBe(commentsXml);
   });
 
+  test("observes namespace rebindings on wrappers that receive no edits", async () => {
+    const path = "word/document.xml";
+    const wrapper = '<w:customXml xmlns:w14="urn:other" w14:flag="1">';
+    const body = `${wrapper}<w:p><w:r><w:t xml:space="preserve"> A </w:t></w:r></w:p></w:customXml>`;
+    const result = await ensureParaIds(
+      await buildDocx({ [path]: documentXml(body, ID_NS) }),
+    );
+    expect(result.assigned).toBe(1);
+    const xml = await getPart(result.docx, path);
+    expect(xml).toContain(wrapper);
+    expect(xml).not.toContain(" w14:paraId=");
+    expect(xml).toContain(":paraId=");
+    expect((await ensureParaIds(result.docx)).alreadyComplete).toBe(true);
+  });
+
   test("uses fresh prefixes when conventional extension prefixes bind foreign URIs", async () => {
     const conflictingRoots = [
       ' xmlns:w14="urn:wrong"',
@@ -542,6 +580,7 @@ describe("ensureParaIds", () => {
   test("refuses undeclared extension prefixes with a typed namespace error", async () => {
     for (const body of [
       PARA("Body", ' w14:paraId="12345678"'),
+      '<w:p><w:r missing:flag="1"/></w:p>',
       "<mc:Fallback><w:p/></mc:Fallback>",
     ]) {
       const input = await buildDocx({ "word/document.xml": documentXml(body) });

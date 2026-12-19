@@ -19,6 +19,7 @@ import type {
   TextRun,
 } from "../layout-engine/types";
 import { parseFontFamilyList } from "../utils/fontResolver";
+import { testPageFields } from "./__tests__/testPageFields";
 import { renderParagraphFragment } from "./renderParagraph";
 
 function createFakeStyle(): Record<string, string> {
@@ -126,7 +127,7 @@ function render(
     fragment,
     block,
     measure,
-    { pageNumber: 1, totalPages: 1, section: "body" },
+    { ...testPageFields(), section: "body" },
     { document: fakeDocument },
   );
 }

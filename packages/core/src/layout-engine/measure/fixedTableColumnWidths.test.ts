@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { twipsToPixels } from "../../utils/units";
 import type { TableBlock, TableCell, TableRow } from "../types";
 import { measureTableBlock } from "./measureBlocks";
+import { NO_FIELD_VALUES } from "./measureParagraph";
 
 const cell = (id: number, width: number): TableCell => ({
   id,
@@ -27,6 +28,7 @@ const measure = (options: Partial<TableBlock>) =>
       ...options,
     },
     twipsToPixels(9360),
+    NO_FIELD_VALUES,
   );
 
 describe("fixed table column widths", () => {

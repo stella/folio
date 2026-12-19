@@ -20,6 +20,7 @@ export const INSTALL_SCOPES = {
     roots: [
       "@stll/oxlint-config",
       "better-result",
+      "oxc-parser",
       "oxlint",
       "oxlint-tsgolint",
     ],

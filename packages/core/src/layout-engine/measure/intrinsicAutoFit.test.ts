@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ParagraphBlock, TableBlock, TableCell, TableRow } from "../types";
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import { buildTableCellGrid } from "./tableCellGrid";
 import {
   expandAutoFitColumns,
@@ -66,12 +66,19 @@ describe("intrinsic autofit column distribution", () => {
   test("a fractional reduction below the unwrapped width breaks at a space", () => {
     withFakeTextMeasure(() => {
       const block = paragraph("label", "ID 001");
-      const line = measureParagraph(block, 400).lines.at(0);
+      const line = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      }).lines.at(0);
       if (!line) throw new TypeError("Expected a text line");
       const limit = line.width - 0.125;
-      expect(measureParagraph(block, limit).lines).toHaveLength(1);
       expect(
-        measureParagraph(block, limit, { widthMode: "intrinsic-cell" }).lines,
+        measureParagraph(block, limit, { fieldValues: NO_FIELD_VALUES }).lines,
+      ).toHaveLength(1);
+      expect(
+        measureParagraph(block, limit, {
+          fieldValues: NO_FIELD_VALUES,
+          widthMode: "intrinsic-cell",
+        }).lines,
       ).toHaveLength(2);
     });
   });
@@ -189,6 +196,59 @@ describe("intrinsic autofit column distribution", () => {
       ),
     });
     expect(minimaExceed).toEqual([160, 140]);
+  });
+
+  describe("percentage table with an implicit column distribution", () => {
+    const label: TableCell = {
+      id: "label",
+      blocks: [paragraph("label-p")],
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+    };
+    const fit = (
+      columnWidths: number[],
+      options: Partial<TableBlock>,
+      body = autoCell("body"),
+    ) => {
+      const table = autoTable([row("r", [label, body])], {
+        widthType: "pct",
+        width: 5000,
+        ...options,
+      });
+      return expandAutoFitColumns({
+        table,
+        grid: buildTableCellGrid(table.rows, columnWidths.length),
+        columnWidths,
+        availableWidth: 400,
+        measureContentWidth: measureFromMap(
+          new Map([
+            [label, { minimum: 40, unwrapped: 120 }],
+            [body, { minimum: 40, unwrapped: 600 }],
+          ]),
+        ),
+      });
+    };
+
+    test("allocates a full-width grid by content for missing and auto cell widths", () => {
+      expect(fit([200, 200], {})).toEqual({
+        mode: "intrinsic",
+        widths: [80, 320],
+      });
+    });
+
+    test("preserves authored column preferences and partial widths", () => {
+      const equal = [200, 200];
+      const pinned = autoCell("body", {
+        preferredWidth: { type: "dxa", value: 3000 },
+      });
+      expect(fit(equal, {}, pinned).widths).toEqual(equal);
+      expect(
+        fit(equal, {}, { ...label, id: "body", noWrap: true }).widths,
+      ).toEqual(equal);
+      expect(fit(equal, { layout: "fixed" }).widths).toEqual(equal);
+      expect(fit(equal, { width: 2500 }).widths).toEqual(equal);
+      expect(fit([120, 280], {}).widths).toEqual([120, 280]);
+      expect(fit([150, 150], {}).widths).toEqual([150, 150]);
+    });
   });
 
   test("preserves an auto grid already within a pixel of the available width", () => {

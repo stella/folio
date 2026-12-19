@@ -30,6 +30,9 @@
   ],
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#generated/docx_kernel.js": "./src/generated/docx_kernel.js"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./model": "./src/model/document.ts",
@@ -47,7 +50,7 @@
   },
   "scripts": {
     "clean": "git clean -xdf dist .cache .turbo node_modules",
-    "build": "rm -rf dist && tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts browser",
     "pack:dry-run": "bun pm pack --dry-run",
     "test": "bun test src",
     "typecheck": "bun check --no-pretty --all --project=tsconfig.build.json",
@@ -61,7 +64,6 @@
     "marked": "^18.4.0"
   },
   "devDependencies": {
-    "bun-types": "1.4.4",
-    "tsdown": "0.23.8"
+    "bun-types": "1.5.0"
   }
 }

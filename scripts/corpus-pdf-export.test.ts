@@ -412,6 +412,16 @@ describe("a clean export", () => {
     expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
   });
 
+  test("a date field is expected as read at the export's timestamp", async () => {
+    const audit = await exported(
+      `<w:p><w:fldSimple w:instr=' DATE \\@ "yyyy" '><w:r><w:t>1999</w:t></w:r></w:fldSimple></w:p>`,
+    );
+    expect(fieldCodePointsOf(audit)).toEqual([
+      [...String(new Date(FIXED_TIMESTAMP).getUTCFullYear())],
+    ]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
+  });
+
   test("a page field on several pages expects only what each would draw", async () => {
     const { laidOut } = await exported(
       `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
@@ -420,14 +430,42 @@ describe("a clean export", () => {
     if (page === undefined) {
       throw new Error("the export has no page");
     }
-    // The field's block shown on pages numbered 11 and 12: "11" and "12"
-    // share one "1".
+    // Body fields are measured at a fixed text, so the field is measured
+    // per page as a header's or footer's is, and its block shown on pages
+    // numbered 11 and 12: "11" and "12" share one "1".
+    const blockLookup = new Map(
+      [...laidOut.blockLookup].map(([blockId, entry]) => [
+        blockId,
+        entry.measure.kind === "paragraph"
+          ? {
+              ...entry,
+              measure: {
+                ...entry.measure,
+                lines: entry.measure.lines.map((line) =>
+                  line.fieldText === undefined
+                    ? line
+                    : {
+                        ...line,
+                        fieldText: new Map(
+                          [...line.fieldText.keys()].map((runIndex) => [
+                            runIndex,
+                            { type: "perPage", measureText: "12" } as const,
+                          ]),
+                        ),
+                      },
+                ),
+              },
+            }
+          : entry,
+      ]),
+    );
     const pages = [
       { ...page, logicalNumber: 11 },
       { ...page, logicalNumber: 12 },
     ];
     const items = layoutInventory({
       ...laidOut,
+      blockLookup,
       layout: { ...laidOut.layout, pages },
     }).items;
     expect(
@@ -435,6 +473,72 @@ describe("a clean export", () => {
         placed.kind === PDF_ITEM_KINDS.text ? [[...placed.codePoints]] : [],
       ),
     ).toEqual([["1"]]);
+  });
+
+  describe("a row split over pages whose only content is a PAGE field", () => {
+    const splitRow = (cell: string): string =>
+      `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>` +
+      `<w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${cell}</w:tc></w:tr></w:tbl>`;
+    const PAGE_FIELD = `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`;
+    // Enough empty lines to carry the row onto a second page, not a third.
+    const EMPTY_LINES = "<w:p/>".repeat(40);
+
+    const fieldTexts = async (cell: string): Promise<string[][]> => {
+      const audit = await exported(splitRow(cell));
+      expect(tableRowsByPage(audit)).toEqual([[[0, 1]], [[0, 1]]]);
+      expect(layoutInventory(audit.laidOut).gaps).toEqual([]);
+      return itemsOf(audit).flatMap((placed) =>
+        placed.kind === PDF_ITEM_KINDS.text ? [[...placed.codePoints]] : [],
+      );
+    };
+
+    test("expects the page of its line, at the top of the row", async () => {
+      expect(await fieldTexts(PAGE_FIELD + EMPTY_LINES)).toEqual([["1"]]);
+    });
+
+    test("expects the page of its line, below the cut", async () => {
+      expect(await fieldTexts(EMPTY_LINES + PAGE_FIELD)).toEqual([["2"]]);
+    });
+  });
+
+  test("a PAGE field in a repeated header row paints each copy's own page", async () => {
+    const row = (content: string, properties: string): string =>
+      `<w:tr><w:trPr>${properties}</w:trPr><w:tc>` +
+      `<w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${content}</w:tc></w:tr>`;
+    const bodyRow = row(
+      `<w:p><w:r><w:t>${CELL_TEXT}</w:t></w:r></w:p>`,
+      `<w:trHeight w:val="12000" w:hRule="exact"/>`,
+    );
+    const audit = await exported(
+      `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>` +
+        row(
+          `<w:p><w:r><w:t xml:space="preserve">Page </w:t></w:r>` +
+            `<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>`,
+          "<w:tblHeader/>",
+        ) +
+        bodyRow.repeat(3) +
+        `</w:tbl>`,
+    );
+    expect(audit.list.pages).toHaveLength(3);
+    const glyphTexts = (primitives: readonly DisplayPrimitive[]): string[] =>
+      primitives.flatMap((primitive) => {
+        switch (primitive.kind) {
+          case "glyphRun":
+            return [primitive.text];
+          case "clipGroup":
+          case "rotateGroup":
+          case "opacityGroup":
+            return glyphTexts(primitive.children);
+          default:
+            return [];
+        }
+      });
+    expect(
+      audit.list.pages.map(({ primitives }) =>
+        glyphTexts(primitives).filter((text) => /^\d+$/u.test(text)),
+      ),
+    ).toEqual([["1"], ["2"], ["3"]]);
+    expect(auditFindings(audit).unwrap()).toEqual({ drops: [], gaps: [] });
   });
 
   test("places every kind of item and drops none of them", async () => {
@@ -1023,27 +1127,6 @@ describe("a layout the audit cannot enumerate fails", () => {
       pageIndex: 0,
       blockId: String(fragment.blockId),
     });
-  });
-
-  test("a row split over pages whose only content is a field drawing something else on each", async () => {
-    const audit = await exported(
-      `<w:tbl><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc>` +
-        `<w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>` +
-        `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>` +
-        "<w:p/>".repeat(70) +
-        `</w:tc></w:tr></w:tbl>`,
-    );
-    const pages = tableRowsByPage(audit);
-    expect(pages.length).toBeGreaterThan(1);
-    expect(pages.every((rows) => rows.length === 1)).toBe(true);
-    expect(itemsOf(audit)).toEqual([]);
-    expect(layoutInventory(audit.laidOut).gaps).toEqual(
-      pages.map((_, pageIndex) => ({
-        kind: AUDIT_GAPS.unenumeratedContent,
-        pageIndex,
-        story: BODY_STORY,
-      })),
-    );
   });
 
   test("a table row of only a field that draws nothing, on a page of its own, holds nothing", async () => {

@@ -962,7 +962,9 @@ export function toFlowBlocks(
       trailingEndnoteIds.has(noteId),
     );
   if (!endsInEndnoteArea) {
-    suppressFinalEmptyParagraphAfterTable(blocks);
+    if (options.terminalTableParagraph !== "deferToStory") {
+      suppressFinalEmptyParagraphAfterTable(blocks);
+    }
     suppressFinalParagraphInRepeatedEmptySuffix(blocks);
   }
   const mergedBlocks = mergeRunInParagraphs(blocks);

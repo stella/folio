@@ -9,12 +9,14 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { layoutPageFieldContext } from "../fields/paintedFieldText";
 import { installHeadlessMeasureProvider } from "../fonts/headlessMeasure";
 import { layoutDocxHeadless } from "../headless-layout";
 import { layoutDocument } from "../layout-engine/index";
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { clearAllCaches } from "../layout-engine/measure/cache";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import {
   getMeasureProvider,
   setMeasureProvider,
@@ -24,6 +26,7 @@ import {
   fakeDocument,
   type FakeElement,
 } from "../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../layout-painter/__tests__/testPageFields";
 import { renderPage } from "../layout-painter/renderPage";
 import {
   renderTableFragment,
@@ -131,8 +134,12 @@ const paintHeadless = async (
       renderPage(
         page,
         {
-          pageNumber: page.logicalNumber,
-          totalPages: layout.pages.length,
+          ...layoutPageFieldContext({
+            page,
+            totalPages: layout.pages.length,
+            sectionPageCounts: new Map(),
+            runningStyleReferences: undefined,
+          }),
           section: "body",
         },
         { blockLookup, document },
@@ -685,6 +692,7 @@ const paintBlock = (block: TableBlock): Painted => {
     const measures = measureBlocks(
       [block],
       pageSize.w - margins.left - margins.right,
+      NO_FIELD_VALUES,
     );
     const measure = measures.at(0);
     if (measure?.kind !== "table") {
@@ -703,7 +711,7 @@ const paintBlock = (block: TableBlock): Painted => {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
       // SAFETY: the painter built this element through `fakeDocument`.
     ) as unknown as FakeElement;

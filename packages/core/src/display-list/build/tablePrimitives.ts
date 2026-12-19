@@ -21,7 +21,10 @@ import {
   type TextDirectionFlow,
 } from "@stll/docx-core/model";
 
-import { measureParagraph } from "../../layout-engine/measure/measureParagraph";
+import {
+  measuredFieldValues,
+  measureParagraph,
+} from "../../layout-engine/measure/measureParagraph";
 import {
   type TableBorderSide,
   tableCellBorderBands,
@@ -481,7 +484,9 @@ const paintCell = ({
     ? cell.blocks.map((block, index) => {
         const measure = cellMeasure.blocks[index];
         if (block.kind === "paragraph" && measure?.kind === "paragraph") {
-          return measureParagraph(block, contentWidthPx);
+          return measureParagraph(block, contentWidthPx, {
+            fieldValues: measuredFieldValues(block, measure),
+          });
         }
         return measure;
       })

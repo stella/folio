@@ -24,6 +24,7 @@ import {
   withFakeTextMeasure,
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import { buildTableRowBreakInfo } from "../layout-engine/tableRowBreak";
 import type {
   CellBorderSpec,
@@ -41,6 +42,7 @@ import {
   fakeDocument,
   type FakeElement,
 } from "../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../layout-painter/__tests__/testPageFields";
 import {
   renderTableFragment,
   TABLE_CLASS_NAMES,
@@ -344,7 +346,9 @@ const CLICK_DEPTH_PX = 0.5;
 const paint = (scenario: Scenario): Painted => {
   const rowIndex = subjectRowIndex(scenario);
   const autoTable = buildTable(scenario, undefined);
-  const autoMeasure = tableMeasureOf(measureBlocks([autoTable], CONTENT_WIDTH));
+  const autoMeasure = tableMeasureOf(
+    measureBlocks([autoTable], CONTENT_WIDTH, NO_FIELD_VALUES),
+  );
   const measuredHeight = autoMeasure.rows[rowIndex]?.cells[0]?.height ?? NaN;
   const insetSum =
     (scenario.layout === "belowOwner" ? 0 : scenario.top) + scenario.bottom;
@@ -362,7 +366,7 @@ const paint = (scenario: Scenario): Painted => {
   const measures =
     exactHeight === undefined
       ? [autoMeasure]
-      : measureBlocks(blocks, CONTENT_WIDTH);
+      : measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
   const measure = tableMeasureOf(measures);
   const layout: Layout = layoutDocument(blocks, measures, PAGE);
   const fragment = layout.pages[0]?.fragments.find(
@@ -451,7 +455,7 @@ const paint = (scenario: Scenario): Painted => {
     fragment,
     table,
     measure,
-    { pageNumber: 1, totalPages: 1, section: "body" },
+    { ...testPageFields(), section: "body" },
     { document: fakeDocument },
     // SAFETY: the painter built this element through `fakeDocument`.
   ) as unknown as FakeElement;

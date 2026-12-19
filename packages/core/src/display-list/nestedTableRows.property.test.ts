@@ -13,6 +13,7 @@ import {
   withFakeTextMeasure,
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import {
   createTableCellFlowState,
   placeTableCellBlock,
@@ -28,6 +29,7 @@ import {
   type TableMeasure,
   type TableRow,
 } from "../layout-engine/types";
+import { testPageFields } from "../layout-painter/__tests__/testPageFields";
 import type { BlockLookup } from "../layout-painter/index";
 import { renderTableFragment } from "../layout-painter/renderTable";
 import type { RenderContext } from "../layout-painter/renderUtils";
@@ -318,8 +320,7 @@ const tableFragments = (layout: Layout): [TableFragment, number][] =>
   );
 
 const context: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 const doc = new Window().document as unknown as Document;
@@ -373,6 +374,7 @@ const assertShape = (outer: TableShape, pageHeight: number): void => {
             block.columnWidths ??
             panic("The table fixture states its column widths.")
           ).length,
+        NO_FIELD_VALUES,
       );
       const measure = measures[0];
       if (measure?.kind !== "table") {
@@ -548,7 +550,7 @@ test("the first whole nested row of a continuation draws its top rule on both pa
           },
         ],
       };
-      const measures = measureBlocks([outer], CELL_WIDTH);
+      const measures = measureBlocks([outer], CELL_WIDTH, NO_FIELD_VALUES);
       const measure = measures[0];
       if (measure?.kind !== "table") {
         throw new TypeError("A table block measures as a table.");

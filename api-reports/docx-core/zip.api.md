@@ -138,7 +138,8 @@ export class ZipError extends ZipErrorBase<{
     reason: ZipErrorReason;
     path?: string;
     cause?: unknown;
-}> {}
+}> {
+}
 
 // @public
 export type ZipErrorReason = "malformed" | "unsupported" | "invalid-entry-name" | "duplicate-entry" | "too-many-entries" | "entry-too-large" | "total-too-large" | "compression-ratio" | "declared-size-exceeded" | "corrupt-entry";

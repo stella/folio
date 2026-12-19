@@ -18,7 +18,10 @@ import {
 
 import { CSS_BORDER_STROKE_PATTERNS } from "../display-list/build/strokes";
 import { STROKE_DASH_FACTORS } from "../display-list/primitives";
-import { measureParagraph } from "../layout-engine/measure";
+import {
+  measuredFieldValues,
+  measureParagraph,
+} from "../layout-engine/measure";
 import {
   type TableBorderSide,
   tableCellBorderBands,
@@ -417,6 +420,7 @@ function renderCellContent({
           paragraphMeasure,
         );
         paragraphMeasure = measureParagraph(paragraphBlock, contentWidth, {
+          fieldValues: measuredFieldValues(paragraphBlock, paragraphMeasure),
           floatingZones,
           paragraphYOffset: preview.contentTop,
         });

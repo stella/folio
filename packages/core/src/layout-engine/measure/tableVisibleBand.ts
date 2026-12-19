@@ -33,11 +33,13 @@ export const intersectBands = (
 };
 
 /**
- * Both painters sum row heights to their row and band edges, from different
- * origins, so an edge that lies on a band edge can land a rounding error to
- * either side of it; a comparison with a band edge allows that much.
+ * Both painters sum row heights and line heights to their edges, from
+ * different origins, so an edge that lies on a band edge can land a rounding
+ * error to either side of it. Every comparison with a band edge allows that
+ * much, so the painters, row breaking and field placement agree on what a
+ * band holds.
  */
-const BAND_EDGE_TOLERANCE_PX = 1e-6;
+const BAND_EDGE_TOLERANCE_PX = 1e-4;
 
 export const isOutsideBand = (
   band: VisibleBand | undefined,
@@ -52,6 +54,20 @@ export const isOutsideBand = (
 export const startsInBand = (band: VisibleBand, top: number): boolean =>
   top >= band.top - BAND_EDGE_TOLERANCE_PX &&
   top < band.bottom - BAND_EDGE_TOLERANCE_PX;
+
+/**
+ * Whether text spanning `[top, bottom)` paints nothing in `band`: the band is
+ * empty, or the text lies wholly above or below it. The display list skips
+ * text by this test, and field placement finds the page a line paints on by
+ * it, so the two agree on every slice of a split row.
+ */
+export const isTextOutsideBand = (
+  band: VisibleBand,
+  top: number,
+  bottom: number,
+): boolean =>
+  band.bottom <= band.top + BAND_EDGE_TOLERANCE_PX ||
+  isOutsideBand(band, top, bottom);
 
 /**
  * Where a row's paint ends: a merged cell belongs to the row that opens it and

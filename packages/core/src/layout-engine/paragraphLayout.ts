@@ -17,10 +17,19 @@ import {
   getParagraphSpacingBefore,
 } from "./paragraphSpacing";
 import type {
+  MeasuredLine,
   ParagraphBlock,
   ParagraphFragment,
   ParagraphMeasure,
 } from "./types";
+
+// Automatic spacing advances the next baseline. At a column boundary
+// only the text box has to fit. Keep full advances for lines reserving notes.
+function trailingLeading(line: MeasuredLine, noteHeight: number): number {
+  return noteHeight === 0 && line.textHeight !== undefined
+    ? Math.max(0, line.lineHeight - line.textHeight)
+    : 0;
+}
 
 function hasWidowControl(block: ParagraphBlock): boolean {
   return block.attrs?.widowControl !== false;
@@ -176,7 +185,9 @@ export function layoutParagraph({
       ).height;
     }
     keepLinesDemand = {
-      linesHeight: measuredLineRangeHeight(lines, 0, lines.length),
+      linesHeight:
+        measuredLineRangeHeight(lines, 0, lines.length) -
+        trailingLeading(lines.at(-1)!, footnoteHeight), // SAFETY: at least two lines
       footnoteHeight,
     };
   }
@@ -246,7 +257,8 @@ export function layoutParagraph({
               footnoteHeadHeightById,
             );
       const firstLineHeight =
-        measuredLineAdvance(firstLine) +
+        measuredLineAdvance(firstLine) -
+        trailingLeading(firstLine, firstLineRefs.height) +
         projectedFootnoteReserveGrowth(
           state,
           firstLineDemand,
@@ -374,6 +386,19 @@ export function layoutParagraph({
       );
       const withSpacing =
         totalWithLine + firstFragmentSpaceBefore + footnoteGrowth;
+
+      if (
+        withSpacing > availableHeight &&
+        footnoteGrowth === 0 &&
+        lineRefs.ids.length === 0 &&
+        withSpacing - trailingLeading(line, linesFnHeight + lineRefs.height) <=
+          availableHeight
+      ) {
+        // Consume the remainder so no subsequent line can use the leading.
+        linesHeight = availableHeight - firstFragmentSpaceBefore;
+        fittingLines++;
+        break;
+      }
 
       // A reference line keeps its page while the first lines of its
       // note fit below it; the rest of the note continues on the next page.

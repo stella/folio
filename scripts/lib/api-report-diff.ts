@@ -5,42 +5,6 @@
 // failures now say what actually differs, so a red CI run can be read without
 // reproducing the environment locally.
 
-/** Longest common subsequence over lines, as the indices that pair up. */
-const commonSubsequence = (
-  left: readonly string[],
-  right: readonly string[],
-): [number, number][] => {
-  const lengths: number[][] = Array.from({ length: left.length + 1 }, () =>
-    Array.from({ length: right.length + 1 }, () => 0),
-  );
-  for (let i = left.length - 1; i >= 0; i--) {
-    for (let j = right.length - 1; j >= 0; j--) {
-      const row = lengths[i];
-      const next = lengths[i + 1];
-      if (!row || !next) continue;
-      row[j] =
-        left[i] === right[j]
-          ? (next[j + 1] ?? 0) + 1
-          : Math.max(next[j] ?? 0, row[j + 1] ?? 0);
-    }
-  }
-
-  const pairs: [number, number][] = [];
-  let i = 0;
-  let j = 0;
-  while (i < left.length && j < right.length) {
-    if (left[i] === right[j]) {
-      pairs.push([i, j]);
-      i++;
-      j++;
-      continue;
-    }
-    if ((lengths[i + 1]?.[j] ?? 0) >= (lengths[i]?.[j + 1] ?? 0)) i++;
-    else j++;
-  }
-  return pairs;
-};
-
 export type RenderReportDiffOptions = {
   /** The side taken as given: the `api-reports/` snapshot, or the first build. */
   baseline: string;
@@ -62,21 +26,12 @@ export const renderReportDiff = ({
 }: RenderReportDiffOptions): string => {
   const left = baseline.split("\n");
   const right = candidate.split("\n");
-  const pairs = commonSubsequence(left, right);
-
   const lines: string[] = [];
-  let i = 0;
-  let j = 0;
-  const flushTo = (leftEnd: number, rightEnd: number): void => {
-    for (; i < leftEnd; i++) lines.push(`-${left[i] ?? ""}`);
-    for (; j < rightEnd; j++) lines.push(`+${right[j] ?? ""}`);
-  };
-  for (const [leftIndex, rightIndex] of pairs) {
-    flushTo(leftIndex, rightIndex);
-    i++;
-    j++;
+  for (const change of Bun.diff.arrays(left, right)) {
+    if (!change.added && !change.removed) continue;
+    const prefix = change.removed ? "-" : "+";
+    for (const line of change.value) lines.push(prefix + line);
   }
-  flushTo(left.length, right.length);
 
   if (lines.length <= maxLines) return lines.join("\n");
   const dropped = lines.length - maxLines;

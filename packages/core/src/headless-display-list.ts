@@ -20,6 +20,7 @@ import {
 import { displayCommentsFrom } from "./display-list/build/commentAnnotations";
 import { readVectorPicture } from "./display-list/build/vectorPicture";
 import type { DisplayList, DisplayMetadata } from "./display-list/types";
+import type { FieldClock } from "./fields/fieldClock";
 import {
   type HeadlessLayoutError,
   type HeadlessLayoutResult,
@@ -39,15 +40,17 @@ export type HeadlessDisplayList = {
 export type HeadlessDisplayListOptions = {
   /** `print` for a PDF, `interactive` for a list a viewer hit-tests. */
   readonly cellTextMode: CellTextMode;
+  /** The instant, zone and locale `DATE` and `TIME` fields are read with. */
+  readonly clock: FieldClock;
   readonly metadata?: DisplayMetadata;
 };
 
 /** Measures with whatever provider is installed; the caller installs one. */
 export const layoutHeadlessDisplayList = async (
   input: DocxInput,
-  { cellTextMode, metadata }: HeadlessDisplayListOptions,
+  { cellTextMode, clock, metadata }: HeadlessDisplayListOptions,
 ): Promise<Result<HeadlessDisplayList, HeadlessLayoutError>> => {
-  const laidOut = await layoutDocxHeadless(input, { pageGap: 0 });
+  const laidOut = await layoutDocxHeadless(input, { pageGap: 0, clock });
   if (laidOut.isErr()) return Result.err(laidOut.error);
   const { value } = laidOut;
   const tiffPixelBudget = { remainingPixels: MAX_PDF_DOCUMENT_PNG_PIXELS };

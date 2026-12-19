@@ -244,14 +244,14 @@ const resolveParagraphSequenceSpacing = (
       block.attrs?.contextualSpacing === true &&
       paragraphsShareStyle(contextualPrevious, block)) ||
     (block.attrs?.automaticSpacing?.before === true &&
-      continuesNumberedSequence(previous, block));
+      continuesNumberedSequence(previous, block, "list"));
   const suppressAfter =
     (contextualNext?.kind === "paragraph" &&
       block.attrs?.contextualSpacing === true &&
       paragraphsShareStyle(block, contextualNext)) ||
     (next !== undefined &&
       block.attrs?.automaticSpacing?.after === true &&
-      continuesNumberedSequence(block, next));
+      continuesNumberedSequence(block, next, "list"));
 
   const beforeChanged = suppressBefore && spacing.before !== 0;
   const afterChanged = suppressAfter && spacing.after !== 0;

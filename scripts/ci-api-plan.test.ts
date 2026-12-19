@@ -211,6 +211,8 @@ describe("manifest-derived published API scope", () => {
       "modules/public/package.json",
       "modules/private/package.json",
       "scripts/api-surface-budget.json",
+      "scripts/build-esm.ts",
+      "scripts/lib/oxc-ast.ts",
       "scripts/api-surface-budget.ts",
       "scripts/api-reports.ts",
       "tsconfig.base.json",
@@ -318,6 +320,8 @@ describe("manifest-derived packed dependency scope", () => {
       "bun.lock",
       "bunfig.toml",
       "packages/editor-web/scripts/check-eager-bundle.ts",
+      "scripts/build-esm.ts",
+      "scripts/lib/oxc-ast.ts",
     ])
       expect(
         packagedConsumerRequiredForPaths({

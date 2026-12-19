@@ -9,6 +9,8 @@ import { isCjkFont } from "../../utils/fontResolver";
 import { inlineImageBoundingBox } from "../../utils/rotationBoundingBox";
 import { measuredLineAdvance, measuredLineBaseline } from "../lineFlow";
 import type {
+  FieldTextValues,
+  MeasuredFieldText,
   MeasuredLine,
   ParagraphBlock,
   ParagraphMeasure,
@@ -100,6 +102,7 @@ import {
   isMathRun,
   isTabRun,
   isTextRun,
+  measuredFieldText,
   measureFieldWidth,
   runToFontStyle,
   WIDTH_TOLERANCE,
@@ -145,6 +148,13 @@ const scriptLineHeightStyle = ({
 };
 
 /**
+ * Field values of a measure made before any field is evaluated, or of a story
+ * whose fields have no evaluated text: every field measures at its cached
+ * result.
+ */
+export const NO_FIELD_VALUES: FieldTextValues = new Map();
+
+/**
  * Options for paragraph measurement
  */
 export type MeasureParagraphOptions = {
@@ -152,9 +162,11 @@ export type MeasureParagraphOptions = {
   floatingZones?: FloatingImageZone[];
   /** Y offset of this paragraph relative to the exclusion zones (default: 0) */
   paragraphYOffset?: number;
-  /** Field run `pmStart` -> resolved display text, so a field measures at its
-   *  painted width instead of the cached fallback. */
-  fieldValues?: ReadonlyMap<number, string>;
+  /** Field run `pmStart` -> its evaluated text, so a field measures at its
+   *  painted width. A field it does not name measures at its cached result;
+   *  a re-measure passes {@link measuredFieldValues} of the measure it
+   *  replaces. */
+  fieldValues: FieldTextValues;
   /** Header/footer tabs may be authored in the page margin, beyond body width. */
   allowEndTabOverflow?: boolean;
   /** Preserve unbreakable segments during sizing or respect the resulting cell edge during wrapping. */
@@ -166,20 +178,68 @@ export type MeasureParagraphOptions = {
  *
  * @param block - The paragraph block to measure
  * @param maxWidth - Maximum available width for the paragraph
- * @param options - Optional measurement options (floating zones, Y offset)
- * @returns ParagraphMeasure with lines and total height
+ * @param options - Field values, plus optional floating zones and Y offset
+ * @returns ParagraphMeasure with lines and total height, each line carrying
+ *   the text its field runs were measured at
  */
 export function measureParagraph(
   block: ParagraphBlock,
   maxWidth: number,
-  options?: MeasureParagraphOptions,
+  options: MeasureParagraphOptions,
+): ParagraphMeasure {
+  const measure = measureParagraphLines(block, maxWidth, options);
+  if (!block.runs.some(isFieldRun)) {
+    return measure;
+  }
+  // The lines are this call's own, so each takes its fields' text in place.
+  for (const line of measure.lines) {
+    const fieldText = new Map<number, MeasuredFieldText>();
+    for (let index = line.fromRun; index <= line.toRun; index += 1) {
+      const run = block.runs[index];
+      if (run !== undefined && isFieldRun(run)) {
+        fieldText.set(index, measuredFieldText(run, options.fieldValues));
+      }
+    }
+    if (fieldText.size > 0) {
+      line.fieldText = fieldText;
+    }
+  }
+  return measure;
+}
+
+/**
+ * The field values `measure` of `block` was made with, so a re-measure (at
+ * another width, around floats) gives each field the text it was measured at.
+ * A `perPage` field stays `perPage` and keeps painting its own page's value.
+ */
+export function measuredFieldValues(
+  block: ParagraphBlock,
+  measure: ParagraphMeasure,
+): FieldTextValues {
+  const values = new Map<number, MeasuredFieldText>();
+  for (const line of measure.lines) {
+    for (const [runIndex, text] of line.fieldText ?? []) {
+      const pmStart = block.runs[runIndex]?.pmStart;
+      if (pmStart !== undefined) {
+        values.set(pmStart, text);
+      }
+    }
+  }
+  return values;
+}
+
+/** Line breaks and heights; `measureParagraph` adds each line's field text. */
+function measureParagraphLines(
+  block: ParagraphBlock,
+  maxWidth: number,
+  options: MeasureParagraphOptions,
 ): ParagraphMeasure {
   const runs = block.runs;
   const attrs = block.attrs;
   const spacing = attrs?.spacing;
-  const minimumContent = options?.widthMode === "minimum-content";
+  const minimumContent = options.widthMode === "minimum-content";
   const ordinaryTolerance =
-    options?.widthMode === "intrinsic-cell" ? 0 : WIDTH_TOLERANCE;
+    options.widthMode === "intrinsic-cell" ? 0 : WIDTH_TOLERANCE;
   const isJustifiedParagraph = attrs?.alignment === "justify";
   const justificationProfile: JustificationProfile = {
     hasTabRuns: isJustifiedParagraph && runs.some(isTabRun),
@@ -201,8 +261,8 @@ export function measureParagraph(
   );
 
   // Floating image support
-  const floatingZones = options?.floatingZones;
-  const paragraphYOffset = options?.paragraphYOffset ?? 0;
+  const floatingZones = options.floatingZones;
+  const paragraphYOffset = options.paragraphYOffset ?? 0;
 
   const {
     indentLeft,
@@ -390,17 +450,17 @@ export function measureParagraph(
 
   const noBreakSpaceJoins = paragraphNoBreakSpaceJoins(
     block,
-    options?.fieldValues,
+    options.fieldValues,
   );
   const trailingGlueWidths = computeTrailingGlueWidths(
     block,
-    options?.fieldValues,
+    options.fieldValues,
     noBreakSpaceJoins,
   );
   const protectedCrossRunGlueWidths = computeProtectedCrossRunGlueWidths(block);
   const followingTextLeads = computeFollowingTextLeads(
     block,
-    options?.fieldValues,
+    options.fieldValues,
   );
 
   // Initialize line state
@@ -430,7 +490,8 @@ export function measureParagraph(
 
   const calculateLineTypography = (
     line: LineState,
-  ): LineTypography & Pick<MeasuredLine, "characterFillBand"> => {
+  ): LineTypography &
+    Pick<MeasuredLine, "characterFillBand" | "textHeight"> => {
     const paragraphFontSize = attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE;
     const paragraphFontFamily = attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY;
     let lineFontMetrics = line.maxFontMetrics;
@@ -624,6 +685,26 @@ export function measureParagraph(
         ...placed,
         characterFillBand: { topPx: 0, heightPx: placed.lineHeight },
       };
+
+    // With one-and-a-half and double spacing, text keeps its single-line
+    // baseline. Reserve the rest below it without changing line advances.
+    if (
+      (consumedText || line.hasFieldText) &&
+      !shiftedImages &&
+      inlineObjectHeight === 0 &&
+      placed.lineHeight === finalTypography.lineHeight &&
+      spacing?.lineUnit === "multiplier" &&
+      spacing.lineRule !== "atLeast" &&
+      (spacing.line === 1.5 || spacing.line === 2)
+    ) {
+      return {
+        ...placed,
+        // Preserve the overhang added for raised or lowered text.
+        textHeight:
+          placed.lineHeight -
+          automaticExtraLineSpacing({ fontSize, spacing, metrics }),
+      };
+    }
 
     // The picture and the text descent are the natural content at the
     // baseline. Spacing and the document grid may reserve more room.
@@ -892,12 +973,12 @@ export function measureParagraph(
       const followingWidth = measureInlineWidthAfterTab(
         runs,
         runIndex,
-        options?.fieldValues,
+        options.fieldValues,
       );
       const decimalPrefixWidth = measureDecimalPrefixWidthAfterTab(
         runs,
         runIndex,
-        options?.fieldValues,
+        options.fieldValues,
       );
 
       // Tab width comes from the shared tab-stop model (`calculateTabWidth` —
@@ -939,7 +1020,7 @@ export function measureParagraph(
       // it positions still ends inside the active content frame.
       const preservesAuthoredStop =
         (tabResult.alignment === "end" &&
-          options?.allowEndTabOverflow === true) ||
+          options.allowEndTabOverflow === true) ||
         (tabResult.explicit === true &&
           authoredEndpoint <= activeContentRightEdge + WIDTH_TOLERANCE);
       const landsOnLeftIndent =
@@ -1158,7 +1239,7 @@ export function measureParagraph(
     if (isFieldRun(run)) {
       // Measure the field at its resolved value when known so the line breaker
       // agrees with the painter; otherwise the cached fallback text.
-      const fallback = fieldMeasureText(run, options?.fieldValues);
+      const fallback = fieldMeasureText(run, options.fieldValues);
       // Use the shared builder so the field result measures with the same fields
       // the painter renders — notably eastAsiaFontFamily, so a CJK field result
       // (DATE/TIME/PAGEREF/REF) wraps and tab-positions with its East-Asian font.
@@ -1212,6 +1293,9 @@ export function measureParagraph(
         updateMaxFont(style);
       }
 
+      if (run.resultShape !== "checkbox" && fallback.length > 0) {
+        currentLine.hasFieldText = true;
+      }
       currentLine.width += fieldWidth;
       currentLine.regularSpaceWidth += fieldSpaceWidth;
       currentLine.trailingWhitespaceWidth = 0;
@@ -1730,20 +1814,6 @@ export function measureParagraph(
     lines,
     totalHeight: totalWithSpacing,
   };
-}
-
-/**
- * Measure multiple paragraph blocks
- *
- * @param blocks - Array of paragraph blocks to measure
- * @param maxWidth - Maximum available width
- * @returns Array of ParagraphMeasure results
- */
-export function measureParagraphs(
-  blocks: ParagraphBlock[],
-  maxWidth: number,
-): ParagraphMeasure[] {
-  return blocks.map((block) => measureParagraph(block, maxWidth));
 }
 
 /**

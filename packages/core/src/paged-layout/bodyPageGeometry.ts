@@ -154,7 +154,7 @@ export type BodyPageGeometry = {
   /** Measures the body's blocks, each on the page its section states. */
   readonly measure: (
     blocks: FlowBlock[],
-    fieldValues?: MeasureBlocksArgs[4],
+    fieldValues: MeasureBlocksArgs[2],
     inputs?: MeasureBlocksArgs[5],
   ) => Measure[];
   readonly layoutOptions: Pick<
@@ -313,9 +313,9 @@ export const resolveBodyPageGeometry = ({
       measureBlocks(
         measured,
         perBlock.widths,
+        fieldValues,
         perBlock.marginTops,
         measureGeometry,
-        fieldValues,
         inputs,
       ),
     layoutOptions: {

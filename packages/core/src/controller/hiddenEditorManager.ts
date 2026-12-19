@@ -2,6 +2,7 @@ import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 import {
   DOMParser as PMDOMParser,
   DOMSerializer,
+  type Mark,
   type ResolvedPos,
   Slice,
 } from "prosemirror-model";
@@ -534,9 +535,13 @@ export const createHiddenEditorManager = (
   let view: EditorView | null = null;
   /** The font context the view's font runs resolve with; see `refreshFonts`. */
   let editingFonts: EditingFontContext = {};
+  // Adjacent runs often share font slots across paragraph boundaries. Keep
+  // only the resolved stack, never a DOM node a composition might mutate.
+  let lastFont: { mark: Mark; family: string | null } | undefined;
   const editingMarkViews = (
     document: ReadonlyDocument | null,
   ): Record<string, MarkViewConstructor> => {
+    lastFont = undefined;
     editingFonts = editingFontContextOf(
       document,
       deps.getEmbeddedFontFamilyMap(),
@@ -544,8 +549,10 @@ export const createHiddenEditorManager = (
     return {
       fontFamily: (mark, editorView) => {
         const dom = editorView.dom.ownerDocument.createElement("span");
-        const fontFamily = editingFontFamily(mark, editingFonts);
-        if (fontFamily !== null) dom.style.fontFamily = fontFamily;
+        if (!lastFont || !lastFont.mark.eq(mark)) {
+          lastFont = { mark, family: editingFontFamily(mark, editingFonts) };
+        }
+        if (lastFont.family !== null) dom.style.fontFamily = lastFont.family;
         return { dom };
       },
     };
@@ -1857,6 +1864,7 @@ export const createHiddenEditorManager = (
       releaseCommandOwner = undefined;
       view.destroy();
       view = null;
+      lastFont = undefined;
       input.reset();
       isDestroying = false;
     }

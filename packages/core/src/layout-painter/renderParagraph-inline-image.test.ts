@@ -11,6 +11,7 @@ import type {
 } from "../layout-engine/types";
 import { AUTHOR_COLORS, resetAuthorColors } from "../utils/authorColors";
 import { resolveParagraphLineAlignment } from "../utils/paragraphInlineLayout";
+import { testPageFields } from "./__tests__/testPageFields";
 import { renderLine, renderParagraphFragment } from "./renderParagraph";
 
 // Runtime shim: prod code calls element.style.setProperty("--doc-run-color", …)
@@ -226,10 +227,14 @@ describe("renderLine inline image handling", () => {
     };
 
     const lineEl = renderLine(block, line, undefined, fakeDocument, {
+      availableWidth: 468,
+      isLastLine: true,
+      isFirstLine: true,
+      finalLineStretches: false,
       context: {
         inlinePictureSizing: "textColumnFit",
-        pageNumber: 1,
-        totalPages: 1,
+        ...testPageFields(),
+        section: "body",
       },
     });
     const imageEl = lineEl.children[0] as HTMLElement | undefined;
@@ -306,7 +311,7 @@ describe("renderLine inline image handling", () => {
         isLastLine: true,
         isFirstLine: true,
         finalLineStretches: false,
-        context: { ...context, pageNumber: 1, totalPages: 1 },
+        context: { ...context, ...testPageFields() },
       });
       const imageEl = lineEl.children.at(0);
 
@@ -330,7 +335,7 @@ describe("renderLine inline image handling", () => {
             isLastLine: true,
             isFirstLine: true,
             finalLineStretches: false,
-            context: { ...context, pageNumber: 1, totalPages: 1 },
+            context: { ...context, ...testPageFields() },
           },
         );
         expect(alignedLine.style.justifyContent).toBeFalsy();
@@ -1200,7 +1205,7 @@ describe("renderParagraphFragment indentation handling", () => {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
 
@@ -1266,7 +1271,7 @@ describe("renderParagraphFragment indentation handling", () => {
         fragment,
         block,
         measure,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument },
       );
     } finally {
@@ -1331,7 +1336,7 @@ describe("renderParagraphFragment indentation handling", () => {
       fragment,
       block,
       measure,
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument },
     );
     const lineEl = fragmentEl.children[0] as HTMLElement | undefined;
