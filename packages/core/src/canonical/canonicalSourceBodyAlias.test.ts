@@ -16,6 +16,7 @@ import {
   OP_STORIES,
   storyParagraphs,
 } from "@stll/docx-core/ops";
+import { readDocxZip } from "@stll/docx-core/zip";
 
 import { serializeCanonicalSave } from "../docx/canonicalSave";
 import {
@@ -141,14 +142,51 @@ describe("an editor's own open compares its saves against the parsed body itself
     },
   );
 
-  test("interruption during normalization stops the open before editor setup", async () => {
+  test("a large borrowed package yields only once parsing has finished", async () => {
+    const [name] = FIXTURES;
+    if (name === undefined) throw new Error("the corpus has no fixture");
+    const archive = await readDocxZip(read(name));
+    archive.set("padding.bin", new Uint8Array(1024 * 1024), {
+      compression: "store",
+    });
+    const input = new Uint8Array(await archive.generate());
+    let time = 0;
+    let progress = 0;
+    const pauses: number[] = [];
+    const result = await openOwnedCanonicalDocx(
+      input,
+      {
+        ...CANONICAL_DOCX_PARSE_OPTIONS,
+        onProgress: (_, percent) => {
+          progress = percent;
+        },
+      },
+      {
+        now: () => (time += 20),
+        yield: () => {
+          pauses.push(progress);
+          return Promise.resolve();
+        },
+      },
+    );
+    expect(result.isOk()).toBe(true);
+    expect(pauses).toEqual([100]);
+  });
+
+  test("an interrupted pause after normalization prevents parsing", async () => {
     const [name] = FIXTURES;
     if (name === undefined) throw new Error("the corpus has no fixture");
     let time = 0;
+    let reports = 0;
     const cause = new DOMException("Cancelled", "AbortError");
     const result = await openOwnedCanonicalDocx(
       read(name),
-      CANONICAL_DOCX_PARSE_OPTIONS,
+      {
+        ...CANONICAL_DOCX_PARSE_OPTIONS,
+        onProgress: () => {
+          reports += 1;
+        },
+      },
       {
         now: () => (time += 20),
         yield: () => Promise.reject(cause),
@@ -156,6 +194,7 @@ describe("an editor's own open compares its saves against the parsed body itself
     );
     expect(result.isErr()).toBe(true);
     if (result.isErr()) expect(result.error).toMatchObject({ cause });
+    expect(reports).toBe(0);
   });
 
   test.each(FIXTURES)(
