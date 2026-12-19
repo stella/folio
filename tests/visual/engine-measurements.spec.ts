@@ -1,6 +1,6 @@
 import { type Page, test } from "@playwright/test";
 /**
- * Typing, open and save times on both editing engines, report-only.
+ * Report typing, open, main-thread blocking and save times on the canonical editor.
  *
  * For each document and host (React, Vue), on one page and one machine:
  *
@@ -104,6 +104,7 @@ const hostFilter = selected("FOLIO_MEASURE_HOSTS");
 const documentFilter = selected("FOLIO_MEASURE_DOCUMENTS");
 
 type Recorder = {
+  readLongTasks: () => readonly PerformanceEntry[] | null;
   lastLayoutAt: number;
   lastCompleteAt: number;
   layoutCompletes: number;
@@ -122,7 +123,19 @@ declare global {
 
 /** Times every layout pass and save attempt through the instrumentation hook. */
 const installRecorder = () => {
+  const longTasks: PerformanceEntry[] = [];
+  const observer = PerformanceObserver.supportedEntryTypes.includes("longtask")
+    ? new PerformanceObserver((list) => {
+        longTasks.push(...list.getEntries());
+      })
+    : null;
+  observer?.observe({ type: "longtask" });
   const recorder: Recorder = {
+    readLongTasks: () => {
+      if (!observer) return null;
+      longTasks.push(...observer.takeRecords());
+      return longTasks;
+    },
     lastLayoutAt: 0,
     lastCompleteAt: 0,
     layoutCompletes: 0,
@@ -181,6 +194,7 @@ const waitForQuiet = (page: Page, quietMs: number) =>
   );
 
 type OpenSample = {
+  blockingMs: number | null;
   firstPageMs: number | null;
   laidOutMs: number | null;
   loadResolvedMs: number;
@@ -239,7 +253,15 @@ const openOnce = (page: Page, base64: string) =>
         };
         check();
       });
+      // Count only the part of a task beyond 50 ms inside this open.
+      const end = performance.now();
+      const blockingMs = recorder.readLongTasks()?.reduce((total, task) => {
+        const blockingStart = Math.max(start, task.startTime + 50);
+        const blockingEnd = Math.min(end, task.startTime + task.duration);
+        return total + Math.max(0, blockingEnd - blockingStart);
+      }, 0);
       return {
+        blockingMs: blockingMs ?? null,
         firstPageMs: firstPageAt === null ? null : firstPageAt - start,
         laidOutMs: laidOutAt === null ? null : laidOutAt - start,
         loadResolvedMs: loadResolvedAt - start,
@@ -405,8 +427,6 @@ const profiled = async <T>(
 
 test.use({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1 });
 
-// Document, then engine: both engines of one document run back to back on
-// the same machine, so a slower stretch of the machine hits both.
 for (const host of HOSTS) {
   if (hostFilter && !hostFilter.has(host.name)) continue;
   for (const measured of DOCUMENTS) {
@@ -459,8 +479,7 @@ for (const host of HOSTS) {
             );
           }
         };
-        const query = new URLSearchParams({ mode: MODE });
-        if (engine === "canonical") query.set("session", "canonical");
+        const query = new URLSearchParams({ mode: MODE, session: engine });
         const url = `${host.origin}/?${query.toString()}`;
         await page.addInitScript(installRecorder);
         // Each open on a fresh page, as a person opens a file; the document

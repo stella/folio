@@ -273,6 +273,8 @@ const openCanonical = async (
 /** Documents an editor opened for itself, which no one else holds to write. */
 const ownedDocuments = new WeakSet<object>();
 
+const EDITOR_OPEN_FRAME_BUDGET_MS = 16;
+
 /**
  * {@link openCanonicalDocx} for an editor that keeps the document it opens to
  * itself, so the first session it seeds may take the document without a copy.
@@ -281,10 +283,30 @@ export const openOwnedCanonicalDocx = async (
   input: DocxInput,
   options: ParseOptions = {},
 ): Promise<Result<CanonicalDocx, CanonicalDocxInputFailure>> => {
+  const browserScheduler =
+    typeof window === "undefined" ? undefined : window.scheduler;
+  const started = performance.now();
   // No one writes the document in place, so the save compares against the
   // parsed body itself rather than a copy of it.
   const opened = await openCanonical(input, options, "itself");
-  if (opened.isOk()) ownedDocuments.add(opened.value.document);
+  if (opened.isErr()) return opened;
+  // Finish reading the caller's bytes before yielding. On a long open,
+  // let the browser handle input before the host builds the editing view.
+  if (
+    typeof browserScheduler?.yield === "function" &&
+    performance.now() - started >= EDITOR_OPEN_FRAME_BUDGET_MS
+  ) {
+    const resumed = await Result.tryPromise({
+      try: () => browserScheduler.yield(),
+      catch: (cause) =>
+        new CanonicalDocxInputError({
+          message: "Document opening was interrupted before editor setup.",
+          cause,
+        }),
+    });
+    if (resumed.isErr()) return Result.err(resumed.error);
+  }
+  ownedDocuments.add(opened.value.document);
   return opened;
 };
 
