@@ -286,7 +286,7 @@ type ReflowTableCellParagraphOptions = {
  * a slice opening inserted before its lines. Place it with
  * {@link placeTableCellBlock} after.
  */
-export const reflowTableCellParagraph = (
+const reflowTableCellParagraph = (
   state: TableCellFlowState,
   { block, measure, width, floatingZones }: ReflowTableCellParagraphOptions,
 ): ParagraphMeasure => {
@@ -297,4 +297,84 @@ export const reflowTableCellParagraph = (
     paragraphYOffset: preview.contentTop,
     lineGaps: state.lineGaps.get(block) ?? NO_LINE_GAPS,
   });
+};
+
+/**
+ * The width a reader wraps a cell's paragraphs to: as measured, or turned
+ * (`w:textDirection` btLr, tbRl) along the cell's height, which always wraps
+ * them again. Both wrap around the cell's floats.
+ */
+export type TableCellWrap =
+  | { readonly kind: "measured"; readonly width: number }
+  | { readonly kind: "turned"; readonly width: number };
+
+export type TableCellFlowStep =
+  | {
+      readonly kind: "placed";
+      readonly index: number;
+      readonly block: FlowBlock;
+      /** The block's measure as the reader wraps it. */
+      readonly measure: Measure;
+      readonly placement: TableCellBlockPlacement;
+      /** Where a float anchored at the block sits, before it is placed. */
+      readonly floatAnchorTop: number;
+      /** The flow's bottom after the block. */
+      readonly flowBottom: number;
+    }
+  | {
+      readonly kind: "missing";
+      readonly index: number;
+      readonly block: FlowBlock | undefined;
+    };
+
+type WalkTableCellFlowOptions = {
+  readonly blocks: readonly FlowBlock[];
+  readonly measures: readonly Measure[];
+  readonly gaps: TableCellGaps;
+  readonly wrap: TableCellWrap;
+  readonly floatingZones: FloatingImageZone[];
+};
+
+/**
+ * A cell's blocks laid out as every reader lays them out: each paragraph
+ * wrapped to the reader's width around the cell's floats where the flow
+ * places it, then placed. Returns the flow's height.
+ */
+export const walkTableCellFlow = (
+  { blocks, measures, gaps, wrap, floatingZones }: WalkTableCellFlowOptions,
+  visit: (step: TableCellFlowStep) => void,
+): number => {
+  const state = createTableCellFlowState({ blocks, gaps });
+  const count = Math.max(blocks.length, measures.length);
+  for (let index = 0; index < count; index += 1) {
+    const block = blocks[index];
+    const measured = measures[index];
+    if (block === undefined || measured === undefined) {
+      visit({ kind: "missing", index, block });
+      continue;
+    }
+    const measure =
+      block.kind === "paragraph" &&
+      measured.kind === "paragraph" &&
+      (wrap.kind === "turned" || floatingZones.length > 0)
+        ? reflowTableCellParagraph(state, {
+            block,
+            measure: measured,
+            width: wrap.width,
+            floatingZones,
+          })
+        : measured;
+    const floatAnchorTop = state.floatAnchorTop;
+    const placement = placeTableCellBlock(state, block, measure);
+    visit({
+      kind: "placed",
+      index,
+      block,
+      measure,
+      placement,
+      floatAnchorTop,
+      flowBottom: state.height,
+    });
+  }
+  return finishTableCellFlow(state);
 };

@@ -46,12 +46,10 @@ import {
   tableCellFloatingTextBoxOrigin,
 } from "../../layout-engine/measure/tableCellFloating";
 import {
-  createTableCellFlowState,
-  finishTableCellFlow,
   type PlacedTableCellMeasure,
-  placeTableCellBlock,
-  reflowTableCellParagraph,
   type TableCellGaps,
+  type TableCellWrap,
+  walkTableCellFlow,
 } from "../../layout-engine/measure/tableCellFlow";
 import {
   buildTableCellGrid,
@@ -93,6 +91,7 @@ import {
   type VisibleBand,
 } from "../../layout-engine/measure/tableVisibleBand";
 import {
+  isFloatingImageRun,
   isFloatingTextBoxBlock,
   resolveTableCellPadding,
 } from "../../layout-engine/types";
@@ -163,58 +162,27 @@ const cellTextDirectionMode = (
     ? "horizontal"
     : CELL_TEXT_DIRECTION_MODE[TEXT_DIRECTION_FLOW_BY_TOKEN[direction]];
 
-const measureCellContentHeight = (
-  blocks: readonly FlowBlock[],
-  measures: readonly (Measure | undefined)[],
-  gaps: TableCellGaps,
-): number => {
-  const flowState = createTableCellFlowState({ blocks, gaps });
-  for (let index = 0; index < blocks.length; index += 1) {
-    const block = blocks[index];
-    const measure = measures[index];
-    if (!block || !measure) {
-      continue;
+/**
+ * Whether a cell's content turns in print. A rotateGroup carries its
+ * children's regions in its own space, but links and comment rectangles are
+ * collected in page space, so a cell holding them, or anything but text and
+ * floats, paints horizontally. Floats stay upright outside the group, as
+ * the page painter places them.
+ */
+const turnsInPrint = (blocks: readonly FlowBlock[]): boolean =>
+  blocks.every((block) => {
+    if (block.kind === "textBox") {
+      return isFloatingTextBoxBlock(block);
     }
-    placeTableCellBlock(flowState, block, measure);
-  }
-  return finishTableCellFlow(flowState);
-};
-
-type RotatedCellMeasuresOptions = {
-  readonly cell: TableCell;
-  readonly cellMeasure: PlacedTableCellMeasure;
-  /** The cell's height less its padding, which turned lines run along. */
-  readonly width: number;
-};
-
-/** A turned cell's blocks, its paragraphs wrapped to the turned width. */
-const rotatedCellMeasures = ({
-  cell,
-  cellMeasure,
-  width,
-}: RotatedCellMeasuresOptions): (Measure | undefined)[] => {
-  const flowState = createTableCellFlowState({
-    blocks: cell.blocks,
-    gaps: cellMeasure.gaps,
+    return (
+      block.kind === "paragraph" &&
+      block.runs.every((run) =>
+        run.kind === "image"
+          ? isFloatingImageRun(run)
+          : run.kind === "text" && !run.hyperlink && !run.commentIds?.length,
+      )
+    );
   });
-  return cell.blocks.map((block, index) => {
-    const measured = cellMeasure.blocks[index];
-    if (measured === undefined) {
-      return undefined;
-    }
-    const measure =
-      block.kind === "paragraph" && measured.kind === "paragraph"
-        ? reflowTableCellParagraph(flowState, {
-            block,
-            measure: measured,
-            width,
-            floatingZones: [],
-          })
-        : measured;
-    placeTableCellBlock(flowState, block, measure);
-    return measure;
-  });
-};
 
 type CellBox = {
   readonly xPx: number;
@@ -495,20 +463,10 @@ const paintCell = ({
 
   const padding = resolveTableCellPadding(cell);
   const directionMode = cellTextDirectionMode(cell.textDirection);
-  // A rotateGroup carries its children's regions in its unturned space, but
-  // links and comment rectangles are collected in page space, so only a print
-  // cell of plain text runs rotates; any other paints horizontally, reported.
   const isRotated =
     directionMode === "rotated" &&
     context.cellTextMode === "print" &&
-    cell.blocks.every(
-      (block) =>
-        block.kind === "paragraph" &&
-        block.runs.every(
-          (run) =>
-            run.kind === "text" && !run.hyperlink && !run.commentIds?.length,
-        ),
-    );
+    turnsInPrint(cell.blocks);
   if (!isRotated && directionMode !== "horizontal") {
     context.unsupported.report({
       construct: UNSUPPORTED_CONSTRUCT.verticalCellText,
@@ -525,9 +483,9 @@ const paintCell = ({
   const contentWidthPx = isRotated
     ? Math.max(1, box.heightPx - padding.top - padding.bottom)
     : Math.max(0, cellMeasure.width - padding.left - padding.right);
-  const blockMeasures = isRotated
-    ? rotatedCellMeasures({ cell, cellMeasure, width: contentWidthPx })
-    : cellMeasure.blocks;
+  const wrap = isRotated
+    ? ({ kind: "turned", width: contentWidthPx } as const)
+    : ({ kind: "measured", width: contentWidthPx } as const);
   const turnCentre = tableCellTurnCentre({
     boxWidth: box.widthPx,
     boxHeight: box.heightPx,
@@ -535,13 +493,11 @@ const paintCell = ({
   });
   const originXPx = box.xPx + turnCentre.x;
   const originYPx = box.yPx + turnCentre.y;
-  const contentXPx = isRotated
-    ? originXPx - contentWidthPx / 2
-    : box.xPx + edgeBands.left + collapsedLeftInsetPx + padding.left;
-  // A turned cell's content height runs across the cell's width.
-  const contentHeightPx = isRotated
-    ? measureCellContentHeight(cell.blocks, blockMeasures, cellMeasure.gaps)
-    : cellMeasure.height;
+  // Where the cell's flow starts upright: its floats place from here even
+  // when its text turns.
+  const flowLeftPx =
+    box.xPx + edgeBands.left + collapsedLeftInsetPx + padding.left;
+  const contentXPx = isRotated ? originXPx - contentWidthPx / 2 : flowLeftPx;
   // The content box applies `w:vAlign`'s spare height, as the editor's caret
   // and the page painter place it.
   const contentBox = tableCellContentBox({
@@ -550,9 +506,46 @@ const paintCell = ({
     boxHeight: box.heightPx,
     insets: borderInsets,
   });
-  const contentYPx = isRotated
-    ? originYPx - contentHeightPx / 2
-    : box.yPx + contentBox.contentTop;
+  const flowTopPx = box.yPx + contentBox.contentTop;
+  const resolvePageAnchored: ResolveTableCellFloatingPosition | undefined =
+    pageGeometry === undefined
+      ? undefined
+      : (run, paragraphY) => {
+          const position = resolveAnchoredImagePosition(
+            run,
+            flowTopPx - pageGeometry.marginTop + paragraphY,
+            pageGeometry,
+          );
+          return {
+            x: pageGeometry.marginLeft + position.x - flowLeftPx,
+            y: pageGeometry.marginTop + position.y - flowTopPx,
+            side: position.side,
+          };
+        };
+  const floatingImages = getTableCellFloatingImages(
+    cell,
+    cellMeasure,
+    contentWidthPx,
+    resolvePageAnchored,
+  );
+  const floatingZones = buildTableCellFloatingZones(
+    floatingImages,
+    contentWidthPx,
+  );
+  // A turned cell's content height runs across the cell's width.
+  const contentHeightPx = isRotated
+    ? walkTableCellFlow(
+        {
+          blocks: cell.blocks,
+          measures: cellMeasure.blocks,
+          gaps: cellMeasure.gaps,
+          wrap,
+          floatingZones,
+        },
+        () => undefined,
+      )
+    : cellMeasure.height;
+  const contentYPx = isRotated ? originYPx - contentHeightPx / 2 : flowTopPx;
   const cellPictureViewport = isRotated
     ? { left: contentXPx, right: contentXPx + contentWidthPx }
     : intersectHorizontalClipViewports(context.inlinePictureViewport, {
@@ -599,34 +592,14 @@ const paintCell = ({
   // the nested content, pictures under text boxes, in the painter's order.
   const contentLayer: FloatingLayer = [];
   const ownLayer: FloatingLayer = [];
-  const resolvePageAnchored: ResolveTableCellFloatingPosition | undefined =
-    pageGeometry &&
-    ((run, paragraphY) => {
-      const position = resolveAnchoredImagePosition(
-        run,
-        contentYPx - pageGeometry.marginTop + paragraphY,
-        pageGeometry,
-      );
-      return {
-        x: pageGeometry.marginLeft + position.x - contentXPx,
-        y: pageGeometry.marginTop + position.y - contentYPx,
-        side: position.side,
-      };
-    });
-  const floatingImages = getTableCellFloatingImages(
-    cell,
-    cellMeasure,
-    contentWidthPx,
-    resolvePageAnchored,
-  );
   for (const image of floatingImages) {
     ownLayer.push((target) => {
       target.push(
         paintImage({
           source: image,
           rect: {
-            xPx: contentXPx + image.x,
-            yPx: contentYPx + image.y,
+            xPx: flowLeftPx + image.x,
+            yPx: flowTopPx + image.y,
             widthPx: image.width,
             heightPx: image.height,
           },
@@ -653,19 +626,18 @@ const paintCell = ({
     floatingLayer: ownLayer,
     contentLayer,
     blocks: cell.blocks,
-    measures: blockMeasures,
+    measures: cellMeasure.blocks,
     xPx: contentXPx,
     yPx: contentYPx,
-    widthPx: contentWidthPx,
+    floatOrigin: { xPx: flowLeftPx, yPx: flowTopPx },
+    wrap,
     inlinePictureViewport: cellPictureViewport,
     context,
     paintTextBox,
     visibleBand: isRotated ? undefined : horizontalBand,
     gaps: cellMeasure.gaps,
     nested,
-    floatingZones: isRotated
-      ? []
-      : buildTableCellFloatingZones(floatingImages, contentWidthPx),
+    floatingZones,
   });
   // The page painter clips a cell's content across to the cell's box too, so
   // a line its indents carry past a side needs the clip a fitting row skips.
@@ -758,17 +730,19 @@ type PaintCellBlocksOptions = {
   /** Where content floating in the cell's nested tables paints. */
   readonly contentLayer: FloatingLayer;
   readonly blocks: readonly FlowBlock[];
-  readonly measures: readonly (Measure | undefined)[];
+  readonly measures: readonly Measure[];
   readonly xPx: number;
   readonly yPx: number;
-  readonly widthPx: number;
+  readonly wrap: TableCellWrap;
+  /** Where the cell's floats place from: upright, even for turned text. */
+  readonly floatOrigin: { readonly xPx: number; readonly yPx: number };
   readonly inlinePictureViewport: HorizontalClipViewport;
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
   readonly gaps: TableCellGaps;
   readonly nested: TableNestedOpenings;
-  /** The cell's floats its paragraphs wrap around; none for turned text. */
+  /** The cell's floats its paragraphs wrap around. */
   readonly floatingZones: FloatingImageZone[];
 };
 
@@ -792,7 +766,8 @@ const paintCellBlocks = ({
   measures,
   xPx,
   yPx,
-  widthPx,
+  floatOrigin,
+  wrap,
   inlinePictureViewport,
   context,
   paintTextBox,
@@ -801,39 +776,23 @@ const paintCellBlocks = ({
   nested,
   floatingZones,
 }: PaintCellBlocksOptions): void => {
-  const flowState = createTableCellFlowState({ blocks, gaps });
-
-  for (let index = 0; index < blocks.length; index += 1) {
-    const block = blocks[index];
-    const measured = measures[index];
-    if (!block || !measured) {
+  const widthPx = wrap.width;
+  walkTableCellFlow({ blocks, measures, gaps, wrap, floatingZones }, (step) => {
+    if (step.kind === "missing") {
       context.unsupported.report({
         construct: UNSUPPORTED_CONSTRUCT.missingBlock,
         pageIndex: context.pageIndex,
         detail:
-          block === undefined
-            ? `table cell content at index ${String(index)} has no block`
-            : `table cell block ${String(block.id)} has no measure`,
-        ...(block === undefined
+          step.block === undefined
+            ? `table cell content at index ${String(step.index)} has no block`
+            : `table cell block ${String(step.block.id)} has no measure`,
+        ...(step.block === undefined
           ? {}
-          : { item: unsupportedItem(context, block.id) }),
+          : { item: unsupportedItem(context, step.block.id) }),
       });
-      continue;
+      return;
     }
-    // Wrapped around the cell's floats where the flow places it now, as
-    // every other reader wraps it.
-    const measure =
-      block.kind === "paragraph" &&
-      measured.kind === "paragraph" &&
-      floatingZones.length > 0
-        ? reflowTableCellParagraph(flowState, {
-            block,
-            measure: measured,
-            width: widthPx,
-            floatingZones,
-          })
-        : measured;
-    const placement = placeTableCellBlock(flowState, block, measure);
+    const { index, block, measure, placement, floatAnchorTop } = step;
     // A nested table as the holding table's opening places it: taller by
     // what the opening grew, into the space the cell flow keeps after it.
     const nestedPlaced =
@@ -852,7 +811,7 @@ const paintCellBlocks = ({
         yPx + placement.contentTop + nestedPlaced.totalHeight,
       )
     ) {
-      continue;
+      return;
     }
 
     if (block.kind === "paragraph" && measure.kind === "paragraph") {
@@ -895,7 +854,7 @@ const paintCellBlocks = ({
           });
         },
       );
-      continue;
+      return;
     }
 
     if (block.kind === "table" && nestedPlaced !== undefined) {
@@ -925,7 +884,7 @@ const paintCellBlocks = ({
           });
         },
       );
-      continue;
+      return;
     }
 
     if (block.kind === "image" && measure.kind === "image") {
@@ -943,7 +902,7 @@ const paintCellBlocks = ({
           composer.push(paintImageFragment(fragment, block, context));
         },
       );
-      continue;
+      return;
     }
 
     if (block.kind === "textBox" && measure.kind === "textBox") {
@@ -951,15 +910,16 @@ const paintCellBlocks = ({
       const origin = floating
         ? tableCellFloatingTextBoxOrigin({
             block,
-            anchorTop: flowState.floatAnchorTop,
+            anchorTop: floatAnchorTop,
             contentWidth: widthPx,
           })
         : { x: 0, y: placement.contentTop };
+      const corner = floating ? floatOrigin : { xPx, yPx };
       const fragment = {
         kind: "textBox",
         blockId: block.id,
-        x: xPx + origin.x,
-        y: yPx + origin.y,
+        x: corner.xPx + origin.x,
+        y: corner.yPx + origin.y,
         width: measure.width,
         height: measure.height,
       } as const;
@@ -982,7 +942,7 @@ const paintCellBlocks = ({
       } else {
         paint(composer);
       }
-      continue;
+      return;
     }
 
     context.unsupported.report({
@@ -991,7 +951,7 @@ const paintCellBlocks = ({
       detail: `table cell content of kind ${block.kind} is not painted`,
       item: unsupportedItem(context, block.id),
     });
-  }
+  });
 };
 
 /** The rows one call paints: a continuation's repeated header, or body rows. */

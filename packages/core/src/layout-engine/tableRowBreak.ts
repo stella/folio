@@ -37,10 +37,8 @@ import {
   getTableCellFloatingImages,
 } from "./measure/tableCellFloating";
 import {
-  createTableCellFlowState,
   type PlacedTableCellMeasure,
-  placeTableCellBlock,
-  reflowTableCellParagraph,
+  walkTableCellFlow,
 } from "./measure/tableCellFlow";
 import {
   buildTableCellGrid,
@@ -472,7 +470,6 @@ function forEachPlacedCellBlock(
   nested: TableNestedOpenings,
   visit: (placed: PlacedCellBlock) => void,
 ): void {
-  const cellBlocks = cell?.blocks;
   const contentWidth = getTableCellContentWidth(cell, measure);
   const floatingImages =
     cell !== undefined
@@ -482,59 +479,57 @@ function forEachPlacedCellBlock(
     floatingImages,
     contentWidth,
   );
-  const flowState = createTableCellFlowState({
-    blocks: cellBlocks,
-    gaps: measure.gaps,
-  });
-  for (const [i, measured] of measure.blocks.entries()) {
-    const block = cellBlocks?.[i];
-    if (measured.kind === "paragraph") {
-      if (block?.kind !== "paragraph") {
-        continue;
+  walkTableCellFlow(
+    {
+      blocks: cell?.blocks ?? [],
+      measures: measure.blocks,
+      gaps: measure.gaps,
+      wrap: { kind: "measured", width: contentWidth },
+      floatingZones,
+    },
+    (step) => {
+      if (step.kind === "missing") {
+        return;
       }
-      const blockMeasure =
-        floatingZones.length > 0
-          ? reflowTableCellParagraph(flowState, {
-              block,
-              measure: measured,
-              width: contentWidth,
-              floatingZones,
-            })
-          : measured;
-      const placement = placeTableCellBlock(flowState, block, blockMeasure);
-      visit({
-        kind: "paragraph",
-        index: i,
-        block,
-        measure: blockMeasure,
-        top: placement.top,
-        contentTop: placement.contentTop,
-        leadingSpacing: placement.leadingSpacing,
-        flowBottom: flowState.height,
-      });
-    } else if (block) {
-      const placement = placeTableCellBlock(flowState, block, measured);
+      const { index, block, measure: blockMeasure, placement } = step;
+      if (block.kind === "paragraph" && blockMeasure.kind === "paragraph") {
+        visit({
+          kind: "paragraph",
+          index,
+          block,
+          measure: blockMeasure,
+          top: placement.top,
+          contentTop: placement.contentTop,
+          leadingSpacing: placement.leadingSpacing,
+          flowBottom: step.flowBottom,
+        });
+        return;
+      }
       visit(
-        block.kind === "table" && measured.kind === "table"
+        block.kind === "table" && blockMeasure.kind === "table"
           ? {
               kind: "table",
-              index: i,
-              table: tableGeometrySource(block, measured, nested.get(block.id)),
-              measure: measured,
+              index,
+              table: tableGeometrySource(
+                block,
+                blockMeasure,
+                nested.get(block.id),
+              ),
+              measure: blockMeasure,
               contentTop: placement.contentTop,
               contentHeight: placement.contentHeight,
             }
           : {
               kind: "box",
-              index: i,
+              index,
               block,
-              measure: measured,
+              measure: blockMeasure,
               contentTop: placement.contentTop,
               contentHeight: placement.contentHeight,
             },
       );
-    }
-  }
+    },
+  );
 }
 
 /** A table nested in a cell, where the cell's placement lays it out. */
