@@ -14,7 +14,8 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import { getPageTop } from "../layout-bridge/engine/hitTest";
+import { clickToPosition } from "../layout-bridge/engine/clickToPosition";
+import { getPageTop, hitTestTableCell } from "../layout-bridge/engine/hitTest";
 import {
   type SelectionRect,
   selectionToRects,
@@ -714,6 +715,16 @@ type PaintedPage = {
   readonly shownLines: Map<string, VisibleBand>;
   /** The page's selection box of the line whose text starts at `pmStart`. */
   readonly selectLine: (pmStart: number) => SelectionRect | undefined;
+  /** The display list's regions, primitives and clip groups. */
+  readonly regions: readonly DisplayHitRegion[];
+  readonly primitives: readonly DisplayPrimitive[];
+  /** The page painter's table element for each fragment. */
+  readonly painterTables: readonly {
+    readonly fragment: TableFragment;
+    readonly element: FakeElement;
+  }[];
+  /** The model position the geometry hit test maps a page point to. */
+  readonly click: (point: { x: number; y: number }) => number | null;
 };
 
 /** The table a spec describes, measured and laid out on pages. */
@@ -801,6 +812,10 @@ const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
           return;
         }
         const painted = new Map<string, FakeElement>();
+        const painterTables: {
+          fragment: TableFragment;
+          element: FakeElement;
+        }[] = [];
         for (const fragment of fragments) {
           const tableEl = renderTableFragment(
             fragment,
@@ -810,6 +825,7 @@ const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
             { document: fakeDocument },
             // SAFETY: the painter built this element through `fakeDocument`.
           ) as unknown as FakeElement;
+          painterTables.push({ fragment, element: tableEl });
           for (const [key, cellEl] of painterCells(tableEl)) {
             painted.set(key, cellEl);
           }
@@ -843,6 +859,19 @@ const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
               rect && { ...rect, y: rect.y - getPageTop(layout, pageIndex) }
             );
           },
+          regions: page.regions,
+          primitives: page.primitives,
+          painterTables,
+          click: (point) =>
+            clickToPosition(
+              null,
+              hitTestTableCell(
+                { pageIndex, page: layoutPage, pageY: point.y },
+                blocks,
+                measures,
+                point,
+              ),
+            ),
         });
       });
     },
@@ -1850,6 +1879,315 @@ const checkSlices = (spec: TableSpec): void => {
   }
 };
 
+type TableRegion = {
+  readonly region: DisplayHitRegion;
+  /** The part a click can reach, inside every clip group around it. */
+  readonly visible: DisplayRect | undefined;
+};
+
+const intersectRects = (
+  rect: DisplayRect,
+  clip: DisplayRect | undefined,
+): DisplayRect | undefined => {
+  if (clip === undefined) {
+    return rect;
+  }
+  const left = Math.max(rect.xPx, clip.xPx);
+  const top = Math.max(rect.yPx, clip.yPx);
+  const right = Math.min(rect.xPx + rect.widthPx, clip.xPx + clip.widthPx);
+  const bottom = Math.min(rect.yPx + rect.heightPx, clip.yPx + clip.heightPx);
+  return right > left && bottom > top
+    ? { xPx: left, yPx: top, widthPx: right - left, heightPx: bottom - top }
+    : undefined;
+};
+
+const containsPoint = (
+  rect: DisplayRect | undefined,
+  { x, y }: { x: number; y: number },
+): boolean =>
+  rect !== undefined &&
+  x >= rect.xPx &&
+  x < rect.xPx + rect.widthPx &&
+  y >= rect.yPx &&
+  y < rect.yPx + rect.heightPx;
+
+/** Every region of `kinds` a page holds, with what its clip groups leave of it. */
+const clippedRegions = ({
+  primitives,
+  regions,
+  kinds,
+  clip,
+}: {
+  readonly primitives: readonly DisplayPrimitive[];
+  readonly regions: readonly DisplayHitRegion[];
+  readonly kinds: ReadonlySet<string>;
+  readonly clip: DisplayRect | undefined;
+}): TableRegion[] => {
+  const found: TableRegion[] = [];
+  const visit = (region: DisplayHitRegion) => {
+    if (kinds.has(region.kind)) {
+      found.push({ region, visible: intersectRects(region.rect, clip) });
+    }
+    region.children.forEach(visit);
+  };
+  regions.forEach(visit);
+  for (const primitive of primitives) {
+    if (primitive.kind === "clipGroup") {
+      const inner = intersectRects(primitive.rect, clip);
+      found.push(
+        ...clippedRegions({
+          primitives: primitive.children,
+          regions: primitive.regions,
+          kinds,
+          clip: inner ?? { ...primitive.rect, heightPx: 0 },
+        }),
+      );
+    }
+  }
+  return found;
+};
+
+type PainterBoxVisit = {
+  readonly current: FakeElement;
+  readonly origin: { readonly x: number; readonly y: number };
+  readonly clip: DisplayRect | undefined;
+  readonly rowIndex: number | undefined;
+  /** What a `100%` width resolves against. */
+  readonly parentWidth: number | undefined;
+};
+
+/** A painter length: px, or a share of the parent's width. */
+const painterWidth = (
+  value: string | undefined,
+  parentWidth: number | undefined,
+): number | undefined => (value === "100%" ? parentWidth : pxOf(value));
+
+/** Each painter cell's box on the page, inside the boxes that clip it. */
+const painterCellBoxes = (
+  page: PaintedPage,
+): { key: string; visible: DisplayRect | undefined }[] =>
+  page.painterTables.flatMap(({ fragment, element }) => {
+    const boxes: { key: string; visible: DisplayRect | undefined }[] = [];
+    const visit = ({
+      current,
+      origin,
+      clip,
+      rowIndex,
+      parentWidth,
+    }: PainterBoxVisit) => {
+      const placed = current.style["position"] === "absolute";
+      const x = origin.x + (placed ? (pxOf(current.style["left"]) ?? 0) : 0);
+      const y = origin.y + (placed ? (pxOf(current.style["top"]) ?? 0) : 0);
+      const width = painterWidth(current.style["width"], parentWidth);
+      const height = pxOf(current.style["height"]);
+      const rect =
+        width === undefined || height === undefined
+          ? undefined
+          : { xPx: x, yPx: y, widthPx: width, heightPx: height };
+      const ownRow =
+        current.className === TABLE_CLASS_NAMES.row
+          ? Number(current.dataset["rowIndex"])
+          : rowIndex;
+      const column = current.dataset["columnIndex"];
+      if (
+        current.className === TABLE_CLASS_NAMES.cell &&
+        ownRow !== undefined &&
+        column !== undefined &&
+        rect !== undefined
+      ) {
+        boxes.push({
+          key: cellKey(ownRow, Number(column)),
+          visible: intersectRects(rect, clip),
+        });
+      }
+      if (current.style["overflow"] === "hidden" && rect === undefined) {
+        throw new Error(
+          `the page painter clips at ${current.className || current.tagName} without a stated box`,
+        );
+      }
+      const innerClip =
+        current.style["overflow"] === "hidden" && rect !== undefined
+          ? (intersectRects(rect, clip) ?? { ...rect, heightPx: 0 })
+          : clip;
+      for (const child of current.children) {
+        visit({
+          current: child,
+          origin: { x, y },
+          clip: innerClip,
+          rowIndex: ownRow,
+          parentWidth: width ?? parentWidth,
+        });
+      }
+    };
+    visit({
+      current: element,
+      origin: { x: fragment.x, y: fragment.y },
+      clip: undefined,
+      rowIndex: undefined,
+      parentWidth: fragment.width,
+    });
+    return boxes;
+  });
+
+const ROW_REGION_KINDS: ReadonlySet<string> = new Set([
+  HIT_REGION_KINDS.tableRow,
+  HIT_REGION_KINDS.tableCell,
+]);
+const LINE_REGION_KINDS: ReadonlySet<string> = new Set([
+  HIT_REGION_KINDS.line,
+  HIT_REGION_KINDS.emptyRun,
+]);
+
+/** Where a click can land in a slice: fractions down each cell's slice. */
+const CLICK_DEPTHS = [0.05, 0.3, 0.55, 0.8, 0.97];
+
+/**
+ * A row a page cuts is shown only in the page's slice of it: its table row
+ * and cell regions lie inside that slice, and every point of the slice
+ * reaches a cell in both painters and maps to a line the page shows, or to
+ * the cell's nearest shown line when the page shows none of its lines there.
+ */
+const checkSplitRowRegions = (spec: TableSpec): void => {
+  paintedPages(spec, (page) => {
+    const { pageIndex, firstFragment, lines, placedTable } = page;
+    const { bodyTop } = pageBody(page);
+    const headerRowCount = firstFragment.headerRowCount ?? 0;
+    const sliceOf = (rowIndex: number) =>
+      rowIndex < headerRowCount
+        ? { top: firstFragment.y, bottom: bodyTop }
+        : { top: bodyTop, bottom: page.bodyBottom };
+    const regions = clippedRegions({
+      primitives: page.primitives,
+      regions: page.regions,
+      kinds: ROW_REGION_KINDS,
+      clip: undefined,
+    });
+    // A clip group clips the regions in it as it clips their paint.
+    for (const { region, visible } of regions) {
+      if (visible === undefined) {
+        continue;
+      }
+      const rowIndex = region.model?.rowIndex ?? -1;
+      const slice = sliceOf(rowIndex);
+      const { yPx, heightPx } = visible;
+      if (
+        yPx < slice.top - EPSILON ||
+        yPx + heightPx > slice.bottom + EPSILON
+      ) {
+        throw new Error(
+          `page ${String(pageIndex)}: the ${region.kind} region of row ${String(rowIndex)} spans ${yPx.toFixed(3)} to ${(yPx + heightPx).toFixed(3)}, outside its slice ${slice.top.toFixed(3)} to ${slice.bottom.toFixed(3)}`,
+        );
+      }
+    }
+    const lineStarts = new Map(
+      [...lineIdsOf(placedTable)].map(([start, id]) => [id, start]),
+    );
+    // A merge a hidden row starts keeps its id where the table shows it.
+    const shownKeys = new Map(
+      [...shownMergeStarts(spec)].map(([key, { id }]) => [id, key]),
+    );
+    const shownLines = new Map<string, number[]>();
+    for (const [id, rect] of lines) {
+      const match = /^(c(\d+)x(\d+))-(\d+)$/u.exec(id);
+      if (!match) {
+        continue;
+      }
+      const cellKeyOf =
+        shownKeys.get(match[1] ?? "") ??
+        cellKey(Number(match[2]), Number(match[3]));
+      const box = lineBox(page, {
+        key: cellKeyOf,
+        line: Number(match[4]),
+        rect,
+      });
+      const start = lineStarts.get(id);
+      // A page shows a line it shows any of: an exact-height row may clip
+      // it, and a cut never splits one.
+      const [shownRow = -1] = cellKeyOf.split(":").map(Number);
+      const sliceTop = sliceOf(shownRow).top;
+      if (
+        start !== undefined &&
+        box.bottom > sliceTop + EPSILON &&
+        box.top < page.bodyBottom - EPSILON
+      ) {
+        const known = shownLines.get(cellKeyOf) ?? [];
+        known.push(start);
+        shownLines.set(cellKeyOf, known);
+      }
+    }
+    const lineRegionsHere = clippedRegions({
+      primitives: page.primitives,
+      regions: page.regions,
+      kinds: LINE_REGION_KINDS,
+      clip: undefined,
+    });
+    const painterBoxes = painterCellBoxes(page);
+    for (const { region, visible } of regions) {
+      const { rowIndex, columnIndex } = region.model ?? {};
+      if (
+        region.kind !== HIT_REGION_KINDS.tableCell ||
+        rowIndex === undefined ||
+        columnIndex === undefined ||
+        rowIndex < headerRowCount
+      ) {
+        continue;
+      }
+      const key = cellKey(rowIndex, columnIndex);
+      const slice = sliceOf(rowIndex);
+      const top = Math.max(region.rect.yPx, slice.top);
+      const bottom = Math.min(
+        region.rect.yPx + region.rect.heightPx,
+        slice.bottom,
+      );
+      if (bottom - top <= EPSILON) {
+        continue;
+      }
+      const x = region.rect.xPx + region.rect.widthPx / 2;
+      for (const depth of CLICK_DEPTHS) {
+        const point = { x, y: top + (bottom - top) * depth };
+        const where = `page ${String(pageIndex)} cell ${key} at ${point.y.toFixed(3)}`;
+        if (!containsPoint(visible, point)) {
+          throw new Error(
+            `${where}: the display list's cell region does not reach it`,
+          );
+        }
+        if (
+          !painterBoxes.some(
+            (box) => box.key === key && containsPoint(box.visible, point),
+          )
+        ) {
+          throw new Error(
+            `${where}: the page painter's cell does not reach it`,
+          );
+        }
+        const shown = shownLines.get(key) ?? [];
+        const lineHit = lineRegionsHere.find(
+          (line) =>
+            containsPoint(line.visible, point) &&
+            line.region.rect.xPx >= region.rect.xPx - EPSILON &&
+            line.region.rect.xPx < region.rect.xPx + region.rect.widthPx,
+        );
+        const lineStart = lineHit?.region.model?.pmRange?.start;
+        if (lineStart !== undefined && !shown.includes(lineStart)) {
+          throw new Error(
+            `${where}: the display list's line ${String(lineStart)} is not shown here`,
+          );
+        }
+        const position = page.click(point);
+        const inShown = shown.some(
+          (start) =>
+            position !== null && position >= start && position <= start + 2,
+        );
+        if (shown.length > 0 && !inShown) {
+          throw new Error(
+            `${where}: a click maps to ${String(position)}, outside the lines the page shows [${shown.join(", ")}]`,
+          );
+        }
+      }
+    }
+  });
+};
+
 /** The table features each sampled spec reaches once laid out. */
 const reachedFeatures = (spec: TableSpec): Set<string> => {
   const reached = new Set<string>();
@@ -2282,6 +2620,17 @@ describe("table opening edge", () => {
         ),
         { numRuns: 150, id: "table prefix invariance over page height" },
       );
+    },
+    propertyTestTimeout(90_000),
+  );
+
+  test(
+    "a row a page cuts is reached and resolved only inside its slice",
+    async () => {
+      await assertProperty(fc.property(tableArbitrary, checkSplitRowRegions), {
+        numRuns: 150,
+        id: "table split row hit regions",
+      });
     },
     propertyTestTimeout(90_000),
   );

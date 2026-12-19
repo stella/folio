@@ -6,8 +6,19 @@
  */
 
 import { getHeaderRowsHeight } from "../../layout-engine/index";
-import { measuredLineRangeHeight } from "../../layout-engine/lineFlow";
-import { getTableCellContentWidth } from "../../layout-engine/measure/tableCellFloating";
+import {
+  measuredLineContentOffset,
+  measuredLineRangeHeight,
+} from "../../layout-engine/lineFlow";
+import {
+  buildTableCellFloatingZones,
+  getTableCellContentWidth,
+  getTableCellFloatingImages,
+} from "../../layout-engine/measure/tableCellFloating";
+import {
+  type PlacedTableCellMeasure,
+  walkTableCellFlow,
+} from "../../layout-engine/measure/tableCellFlow";
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
@@ -16,9 +27,16 @@ import {
 } from "../../layout-engine/measure/tableCellGrid";
 import {
   tableFragmentMeasure,
+  tableFragmentRowClips,
   tablePlacedCellContentBox,
   tableRowsHeight,
 } from "../../layout-engine/measure/tableFragmentRows";
+import {
+  bandFromOrigin,
+  intersectBands,
+  isTextOutsideBand,
+  type VisibleBand,
+} from "../../layout-engine/measure/tableVisibleBand";
 import { resolveTableCellPadding } from "../../layout-engine/types";
 import type {
   FlowBlock,
@@ -94,10 +112,8 @@ export type TableCellHit = {
   rowIndex: number;
   /** Column index (0-based). */
   colIndex: number;
-  /** Paragraph block within the cell (first one). */
-  cellBlock?: ParagraphBlock;
-  /** Paragraph measure within the cell. */
-  cellMeasure?: ParagraphMeasure;
+  /** The paragraph the click lands in: a line of the cell the page shows. */
+  paragraph?: TableCellParagraphHit;
   /** X position relative to cell content area. */
   cellLocalX: number;
   /** Width of the cell content area after physical padding. */
@@ -342,6 +358,105 @@ export function hitTestImageFragment(
 // TABLE CELL HIT TESTING
 // =============================================================================
 
+export type TableCellParagraphHit = {
+  readonly block: ParagraphBlock;
+  readonly measure: ParagraphMeasure;
+  /** The click's height in the paragraph, inside the line it resolves to. */
+  readonly localY: number;
+};
+
+type CellParagraphAtOptions = {
+  readonly cell: TableCell;
+  readonly cellMeasure: PlacedTableCellMeasure;
+  readonly contentWidth: number;
+  /** What of the content the page shows. */
+  readonly shown: VisibleBand;
+  /** The click, from the cell's content top. */
+  readonly y: number;
+};
+
+/**
+ * The cell line a click at `y` lands in, laid out as every reader lays the
+ * cell out. Only a line the page shows can take it: a click past them goes
+ * to the nearest, and a cell showing none here goes to its nearest line.
+ */
+const cellParagraphAt = ({
+  cell,
+  cellMeasure,
+  contentWidth,
+  shown,
+  y,
+}: CellParagraphAtOptions): TableCellParagraphHit | undefined => {
+  type CellLine = {
+    readonly block: ParagraphBlock;
+    readonly measure: ParagraphMeasure;
+    readonly paragraphTop: number;
+    readonly top: number;
+    readonly bottom: number;
+  };
+  const lines: CellLine[] = [];
+  walkTableCellFlow(
+    {
+      blocks: cell.blocks,
+      measures: cellMeasure.blocks,
+      gaps: cellMeasure.gaps,
+      wrap: { kind: "measured", width: contentWidth },
+      floatingZones: buildTableCellFloatingZones(
+        getTableCellFloatingImages(cell, cellMeasure, contentWidth),
+        contentWidth,
+      ),
+    },
+    (step) => {
+      if (
+        step.kind === "missing" ||
+        step.block.kind !== "paragraph" ||
+        step.measure.kind !== "paragraph"
+      ) {
+        return;
+      }
+      const { block, measure, placement } = step;
+      for (const [index, line] of measure.lines.entries()) {
+        const top =
+          placement.contentTop +
+          measuredLineContentOffset(measure.lines, 0, index);
+        lines.push({
+          block,
+          measure,
+          paragraphTop: placement.contentTop,
+          top,
+          bottom: top + line.lineHeight,
+        });
+      }
+    },
+  );
+  const shownLines = lines.filter(
+    ({ top, bottom }) => !isTextOutsideBand(shown, top, bottom),
+  );
+  const candidates = shownLines.length > 0 ? shownLines : lines;
+  let nearest: CellLine | undefined;
+  let nearestDistance = Infinity;
+  for (const line of candidates) {
+    // Negative inside the line, so the line holding the click always wins.
+    const distance =
+      y >= line.top && y < line.bottom
+        ? -1
+        : Math.max(line.top - y, y - line.bottom);
+    if (distance < nearestDistance) {
+      nearest = line;
+      nearestDistance = distance;
+    }
+  }
+  if (nearest === undefined) {
+    return undefined;
+  }
+  const lineY = nearestDistance < 0 ? y : (nearest.top + nearest.bottom) / 2;
+  return {
+    block: nearest.block,
+    measure: nearest.measure,
+    localY: lineY - nearest.paragraphTop,
+  };
+};
+
 /**
  * Hit-test within a table fragment to find the specific cell.
  *
@@ -529,23 +644,6 @@ export function hitTestTableCell(
       : headerHeight +
         tableRowsHeight(tableMeasure, tableFragment.fromRow, rowIndex);
 
-    // Get first paragraph in cell
-    let cellBlock: ParagraphBlock | undefined;
-    let cellBlockMeasure: ParagraphMeasure | undefined;
-
-    if (cell.blocks.length > 0) {
-      // SAFETY: length > 0 guarantees index 0 exists
-      const firstBlock = cell.blocks[0]!;
-      const firstMeasure = cellMeasure.blocks[0];
-      if (
-        firstBlock.kind === "paragraph" &&
-        firstMeasure?.kind === "paragraph"
-      ) {
-        cellBlock = firstBlock as ParagraphBlock;
-        cellBlockMeasure = firstMeasure as ParagraphMeasure;
-      }
-    }
-
     // `cellLeft` is the physical cell start, including any grid-before width.
     // Expose content-relative geometry so click mapping uses the same box as
     // measurement and painting.
@@ -572,7 +670,7 @@ export function hitTestTableCell(
       rowIndex,
       rowIndex + rowSpan,
     );
-    const { contentTop } = tablePlacedCellContentBox({
+    const { contentTop, clip } = tablePlacedCellContentBox({
       measure: tableMeasure,
       grid: cellGrid,
       cell,
@@ -583,6 +681,28 @@ export function hitTestTableCell(
     });
     const cellLocalY =
       localY - rowTop + clipOffset - cellSpacing.top - contentTop;
+    // What of the cell's content this page shows: its box, which an exact
+    // row height can cut, and the page's slice of a cut row or cell.
+    const rowClip = isClickOnHeader
+      ? undefined
+      : tableFragmentRowClips(tableFragment, tableMeasure)?.[
+          rowIndex - tableFragment.fromRow
+        ];
+    const cellClip = rowClip?.cells?.[colIndex] ?? rowClip;
+    const box = bandFromOrigin(clip, contentTop);
+    const paragraph = cellParagraphAt({
+      cell,
+      cellMeasure,
+      contentWidth: cellContentWidth,
+      shown:
+        cellClip === undefined
+          ? box
+          : intersectBands(
+              bandFromOrigin(cellClip, cellSpacing.top + contentTop),
+              box,
+            ),
+      y: Math.max(0, cellLocalY),
+    });
 
     return {
       fragment: tableFragment,
@@ -591,10 +711,7 @@ export function hitTestTableCell(
       pageIndex: pageHit.pageIndex,
       rowIndex,
       colIndex,
-      ...(cellBlock !== undefined ? { cellBlock } : {}),
-      ...(cellBlockMeasure !== undefined
-        ? { cellMeasure: cellBlockMeasure }
-        : {}),
+      ...(paragraph !== undefined ? { paragraph } : {}),
       cellLocalX: Math.max(0, cellLocalX),
       cellContentWidth,
       cellLocalY: Math.max(0, cellLocalY),
