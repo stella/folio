@@ -91,6 +91,7 @@ import {
 import { installCleanRoomDependencies } from "./clean-room-install";
 import {
   consumerScenarioInputs,
+  isConsumerScenarioFile,
   parseConsumerArgs,
 } from "./consumer-scenario-args";
 import { CONSUMER_DEPENDENCIES } from "./consumer-scenario-dependencies";
@@ -584,7 +585,7 @@ try {
       args.files.length > 0
         ? args.files.map((file) => path.join("scenarios", path.basename(file)))
         : (await readdir(path.join(consumerDir, "scenarios")))
-            .filter((file) => file.endsWith(".test.ts"))
+            .filter(isConsumerScenarioFile)
             .sort()
             .map((file) => path.join("scenarios", file));
     const nameFilter =

@@ -17,6 +17,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import editorWebPlaywright from "../packages/editor-web/playwright.config";
+import playwright from "../playwright.config";
+import smokePlaywright from "../playwright.smoke.config";
 import {
   expectExited,
   runChild,
@@ -49,10 +51,39 @@ import {
   selectFullTestSuites,
 } from "./ci-test-shards";
 import type { ModuleGraph } from "./ci-test-shards";
+import { isConsumerScenarioFile } from "./consumer-scenario-args";
 
 setDefaultTimeout(subprocessTestTimeout(14));
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
+// Keep broad Bun exclusions separate from what the browser projects select.
+const browserOwner = (config: typeof playwright, base = ".") => {
+  const projects = config.projects ?? [config];
+  return (file: string) =>
+    projects.some((project) => {
+      const dir = path.posix.join(
+        base,
+        project.testDir ?? config.testDir ?? ".",
+      );
+      const match =
+        project.testMatch ??
+        config.testMatch ??
+        /\.(?:test|spec)\.[cm]?[jt]sx?$/u;
+      const ignore = project.testIgnore ?? config.testIgnore;
+      if (
+        !(match instanceof RegExp) ||
+        (ignore !== undefined && !(ignore instanceof RegExp))
+      )
+        throw new TypeError("Expected regular expression Playwright selectors");
+      const absolute = path.resolve(REPO_ROOT, file);
+      return (
+        file.startsWith(dir + "/") &&
+        match.test(absolute) &&
+        !ignore?.test(absolute)
+      );
+    });
+};
+
 const PLAN_JOB = "ci-plan";
 // The changeset gate runs beside the plan: it has its own pull-request-only
 // condition and nothing to scope. Lint, the dependency audit and the dated
@@ -296,22 +327,28 @@ describe("CI plan", () => {
     const testDir = editorWebPlaywright.testDir;
     if (typeof testDir !== "string")
       throw new Error("Editor web Playwright directory is missing");
+    const scenarioDir = "test/consumer-scenarios/scenarios/";
     // Files the Bun shards leave to another runner, with the runner named.
     const otherRunners = [
       {
         glob: `${path.posix.join("packages/editor-web", testDir)}/**`,
+        selects: browserOwner(editorWebPlaywright, "packages/editor-web"),
         runner: "Playwright: packages/editor-web/playwright.config.ts",
       },
       {
         glob: "tests/**/*.spec.ts",
+        selects: browserOwner(playwright),
         runner: "Playwright: playwright.config.ts",
       },
       {
         glob: "test/packaged-consumer/smoke.spec.ts",
+        selects: browserOwner(smokePlaywright),
         runner: "Playwright: playwright.smoke.config.ts",
       },
       {
-        glob: "test/consumer-scenarios/scenarios/**",
+        glob: scenarioDir + "**",
+        selects: (file: string) =>
+          isConsumerScenarioFile(file.slice(scenarioDir.length)),
         runner: "Node test runner: scripts/consumer-scenarios.ts",
       },
       {
@@ -334,7 +371,10 @@ describe("CI plan", () => {
     const runners = (file: string) => [
       ...(shardFiles.has(file) ? ["Bun test shards"] : []),
       ...otherRunners
-        .filter(({ glob }) => new Bun.Glob(glob).match(file))
+        .filter(
+          ({ glob, selects }) =>
+            new Bun.Glob(glob).match(file) && (selects?.(file) ?? true),
+        )
         .map(({ runner }) => runner),
     ];
     expect(
@@ -342,10 +382,17 @@ describe("CI plan", () => {
         .map((file) => ({ file, runners: runners(file) }))
         .filter(({ runners: owners }) => owners.length !== 1),
     ).toEqual([]);
-    for (const { glob } of otherRunners)
+    for (const file of [
+      scenarioDir + "new.spec.ts",
+      scenarioDir + "nested/new.test.ts",
+      "tests/visual/new.spec.ts",
+      "tests/other/new.interactions.spec.ts",
+    ])
+      expect(runners(file)).toEqual([]);
+    for (const { glob, runner } of otherRunners)
       expect([
         glob,
-        testFiles.some((file) => new Bun.Glob(glob).match(file)),
+        testFiles.some((file) => runners(file).includes(runner)),
       ]).toEqual([glob, true]);
     const otherGlobs = new Set(otherRunners.map(({ glob }) => glob));
     for (const glob of ROOT_TEST_COMMAND.ignored)

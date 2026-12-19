@@ -9,6 +9,9 @@ export {
   consumerScenarioReplayInputs,
 } from "../test/consumer-scenarios/support/replay-inputs";
 
+export const isConsumerScenarioFile = (file: string) =>
+  !file.includes("/") && file.endsWith(".test.ts");
+
 const optionForFlag = (flag: `--${string}`): string =>
   flag
     .slice(2)
