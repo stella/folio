@@ -5,7 +5,7 @@
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
 import { parseStreamingXmlWithSourceRanges } from "@stll/docx-core/xml";
-import { readDocxZip, type ZipArchive } from "@stll/docx-core/zip";
+import { readDocxZip } from "@stll/docx-core/zip";
 
 import type { Relationship } from "../types/document";
 import {
@@ -20,18 +20,20 @@ import {
 } from "./copiedPackageParts";
 import {
   applyLetterheadSection,
+  captureLetterheadFragment,
+  letterheadRelationshipNamespace,
   type LetterheadSectionRef,
 } from "./letterheadSection";
 import { EMPTY_RELS_XML, relationshipAppender } from "./partRelationships";
 import { RELATIONSHIP_TYPES, relationshipsFromRoot } from "./relsParser";
 import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
-import { captureVerbatimXml } from "./verbatimCapture";
 import {
   findChildByNamespaceUri,
   getAttributeByNamespaceUri,
   getChildElements,
   getLocalName,
   getNamespaceUri,
+  NAMESPACES,
   OFFICE_RELATIONSHIP_NAMESPACE_URIS,
   parseBooleanElement,
   WORDPROCESSINGML_NAMESPACE_URIS,
@@ -242,22 +244,6 @@ const readHeaderFooterRefs = (
   return [...refs.values()];
 };
 
-const nextUniquePath = (
-  zip: ZipArchive,
-  dir: string,
-  prefix: string,
-  ext: string,
-): string => {
-  let index = 1;
-  while (true) {
-    const candidate = `${dir}${prefix}${index}.${ext}`;
-    if (!zip.has(candidate) && !zip.has(relationshipsPartOf(candidate))) {
-      return candidate;
-    }
-    index += 1;
-  }
-};
-
 const collectReferencedStyleIds = (root: XmlElement): Set<string> => {
   const ids = new Set<string>();
   const stack = [root];
@@ -276,6 +262,27 @@ const collectReferencedStyleIds = (root: XmlElement): Set<string> => {
 
 const createPartWriter = (target: PackageParts) => {
   const additions: Relationship[] = [];
+  const namespace = letterheadRelationshipNamespace(target.root);
+  const localize = (rel: Relationship): Relationship => ({
+    ...rel,
+    type: rel.type.replace(NAMESPACES.r, namespace),
+  });
+  const occupied = new Set(
+    target.zip.paths().map((path) => path.toLowerCase()),
+  );
+  const available = (path: string) =>
+    !occupied.has(path.toLowerCase()) &&
+    !occupied.has(relationshipsPartOf(path).toLowerCase());
+  const counters = new Map<string, number>();
+  const allocate = (stem: string, ext: string) => {
+    const prefix = dir + stem;
+    let index = counters.get(prefix) ?? 1;
+    while (!available(`${prefix}${index}.${ext}`)) index += 1;
+    counters.set(prefix, index + 1);
+    const path = `${prefix}${index}.${ext}`;
+    occupied.add(path.toLowerCase());
+    return path;
+  };
   const overrides: { partName: string; contentType: string }[] = [];
   const dir = target.path.slice(0, target.path.lastIndexOf("/") + 1);
   const register = (path: string, contentType: string) => {
@@ -289,9 +296,9 @@ const createPartWriter = (target: PackageParts) => {
   };
   const newPath = (kind: "styles" | "settings") => {
     const standard = `${dir}${kind}.xml`;
-    const path = target.zip.has(standard)
-      ? nextUniquePath(target.zip, dir, `${kind}_lh_`, "xml")
-      : standard;
+    const path = available(standard)
+      ? standard
+      : allocate(`${kind}_lh_`, "xml");
     relate(
       path,
       RELATIONSHIP_TYPES[kind],
@@ -302,14 +309,14 @@ const createPartWriter = (target: PackageParts) => {
   const commit = () => {
     target.zip.set(
       relationshipsPartOf(target.path),
-      target.rels.writer.withEntries(additions),
+      target.rels.writer.withEntries(additions.map(localize)),
     );
     target.zip.set(
       CONTENT_TYPES_PATH,
       registerContentTypeParts(target.contentTypesXml, overrides),
     );
   };
-  return { target, register, relate, newPath, commit, dir };
+  return { target, register, relate, newPath, commit, allocate, localize };
 };
 type LetterheadParts = ReturnType<typeof createPartWriter>;
 
@@ -344,7 +351,7 @@ const copyMissingStyles = async (
     if (existing.has(id)) continue;
     const style = available.get(id);
     if (!style) continue;
-    additions.push(captureVerbatimXml(style));
+    additions.push(captureLetterheadFragment(style, targetStyles));
     for (const name of ["basedOn", "next", "link"]) {
       const link = wordChild(style, name);
       const ref = link && wordAttr(link, "val");
@@ -422,15 +429,10 @@ const copyStoryRelationships = async ({
           invalidLetterhead,
           `Missing image or content type: ${path}`,
         );
-      const extension = path.split("/").pop()?.split(".").at(-1);
-      const ext =
-        extension && /^[a-z0-9]{1,16}$/iu.test(extension) ? extension : "bin";
-      output = nextUniquePath(
-        writer.target.zip,
-        `${writer.dir}media/`,
-        "letterhead_",
-        ext,
-      );
+      const extension =
+        /\.(?<suffix>[a-z0-9]{1,16})$/iu.exec(path)?.groups?.["suffix"] ??
+        "bin";
+      output = writer.allocate("media/letterhead_", extension);
       // oxlint-disable-next-line no-await-in-loop -- one decompressed image at a time
       const bytes = await image.bytes();
       writer.target.zip.set(output, bytes);
@@ -444,7 +446,7 @@ const copyStoryRelationships = async ({
     throw invalid(invalidLetterhead, "Cannot create story relationships");
   writer.target.zip.set(
     relationshipsPartOf(destination),
-    empty.withEntries(rewritten),
+    empty.withEntries(rewritten.map(writer.localize)),
   );
 };
 
@@ -512,13 +514,13 @@ const apply = async ({
       const partRoot = source.rootOf(story, header ? "hdr" : "ftr");
       for (const style of collectReferencedStyleIds(partRoot))
         styles.add(style);
-      const destination = nextUniquePath(
-        target.zip,
-        writer.dir,
-        `${ref.family}_lh_`,
-        "xml",
+      const destination = writer.allocate(`${ref.family}_lh_`, "xml");
+      target.zip.set(
+        destination,
+        getNamespaceUri(target.root) === getNamespaceUri(partRoot)
+          ? story
+          : captureLetterheadFragment(partRoot, target.root),
       );
-      target.zip.set(destination, story);
       // oxlint-disable-next-line no-await-in-loop -- stories share a media map and allocate target names in document order
       await copyStoryRelationships({
         source,

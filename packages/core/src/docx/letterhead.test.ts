@@ -401,4 +401,59 @@ describe("applyLetterhead", () => {
       );
     }
   });
+
+  test("inserts a missing section and binds styles inherited from a different namespace prefix", async () => {
+    const source = await readDocxZip(await makeLetterhead());
+    source.set(
+      "word/styles.xml",
+      `<x:styles xmlns:x="${W_NS}"><x:style x:type="paragraph" x:styleId="LetterheadHeader"><x:basedOn x:val="LetterheadBase"/></x:style><x:style x:type="paragraph" x:styleId="LetterheadBase"/></x:styles>`,
+    );
+    const applied = await applyLetterhead({
+      document: await makePlainDocument({ sectPrXml: "" }),
+      letterhead: await source.generate(),
+    });
+    if (applied.isErr()) throw applied.error;
+    const zip = await readDocxZip(applied.value.docx);
+    const styles = parseXmlDocument(
+      (await zip.entry("word/styles.xml")?.text()) ?? "",
+    );
+    const additions = getChildElements(styles).filter(
+      (child) => child.name === "x:style",
+    );
+    expect(additions.map(getNamespaceUri)).toEqual([W_NS, W_NS]);
+    const root = parseXmlDocument(
+      (await zip.entry("word/document.xml")?.text()) ?? "",
+    );
+    const body = getChildElements(root).at(0);
+    expect(
+      getChildElements(body).map((child) => getLocalName(child.name)),
+    ).toEqual(["p", "sectPr"]);
+  });
+
+  test("classifies an unreadable stored document part by the input it came from", async () => {
+    const source = await readDocxZip(await makePlainDocument());
+    const marker = "sample-mark";
+    source.set(
+      "word/document.xml",
+      `<w:document xmlns:w="${W_NS}"><w:body><w:p><w:r><w:t>${marker}</w:t></w:r></w:p></w:body></w:document>`,
+    );
+    const bytes = await source.generate({ compression: "store" });
+    const index = new TextDecoder("latin1").decode(bytes).indexOf(marker);
+    expect(index).toBeGreaterThan(0);
+    bytes[index] = 0x58;
+    const badTarget = await applyLetterhead({
+      document: bytes,
+      letterhead: await makeLetterhead(),
+    });
+    const badSource = await applyLetterhead({
+      document: await makePlainDocument(),
+      letterhead: bytes,
+    });
+    expect(badTarget.isErr() && badTarget.error.code).toBe(
+      LETTERHEAD_ERROR_CODES.invalidDocument,
+    );
+    expect(badSource.isErr() && badSource.error.code).toBe(
+      LETTERHEAD_ERROR_CODES.invalidLetterhead,
+    );
+  });
 });

@@ -1,4 +1,5 @@
 import { escapeXmlAttribute } from "@stll/docx-core";
+import { DOCX_CONFORMANCE_CLASSES } from "@stll/docx-core/model";
 import { SEQUENCE_CHILDREN } from "@stll/docx-core/schema";
 import { getXmlSourceRange } from "@stll/docx-core/xml";
 
@@ -7,7 +8,9 @@ import {
   materializeReplayFragment,
   replayDestinationOf,
 } from "./storyBlockReplay";
+import { captureSourceProfileXml, captureVerbatimXml } from "./verbatimCapture";
 import {
+  cloneWithXmlnsDeclarations,
   findChildByNamespaceUri,
   getChildElements,
   getLocalName,
@@ -37,6 +40,21 @@ const STRICT_WORDPROCESSINGML_NS =
   "http://purl.oclc.org/ooxml/wordprocessingml/main";
 const STRICT_RELATIONSHIPS_NS =
   "http://purl.oclc.org/ooxml/officeDocument/relationships";
+
+export const captureLetterheadFragment = (
+  element: XmlElement,
+  target: XmlElement,
+) => {
+  const fragment = cloneWithXmlnsDeclarations(element, {});
+  return getNamespaceUri(target) === STRICT_WORDPROCESSINGML_NS
+    ? captureSourceProfileXml(fragment, DOCX_CONFORMANCE_CLASSES.STRICT)
+    : captureVerbatimXml(fragment);
+};
+
+export const letterheadRelationshipNamespace = (target: XmlElement) =>
+  getNamespaceUri(target) === STRICT_WORDPROCESSINGML_NS
+    ? STRICT_RELATIONSHIPS_NS
+    : NAMESPACES.r;
 
 const SECTION_CHILD_ORDINALS: ReadonlyMap<string, number> = new Map(
   SEQUENCE_CHILDREN["section-properties"].map(
@@ -82,9 +100,7 @@ export const applyLetterheadSection = ({
   const word = prefixFor(destination.bindings, namespace, "w");
   const rel = prefixFor(
     destination.bindings,
-    namespace === STRICT_WORDPROCESSINGML_NS
-      ? STRICT_RELATIONSHIPS_NS
-      : NAMESPACES.r,
+    letterheadRelationshipNamespace(container),
     word.prefix === "r" ? "rel" : "r",
   );
   const pending = new Map<string, string>();
@@ -109,6 +125,10 @@ export const applyLetterheadSection = ({
     if (!element) {
       // A template without a first page uses the default header from page one.
       if (name === "titlePg") pending.set(name, "");
+      continue;
+    }
+    if (getNamespaceUri(element) !== namespace) {
+      pending.set(name, captureLetterheadFragment(element, container));
       continue;
     }
     const bounds = getXmlSourceRange(element);
