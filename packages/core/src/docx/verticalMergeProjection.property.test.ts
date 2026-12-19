@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "../../../../test/property-testing";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import { parseTable } from "./tableParser";
 import { calculateRowSpans } from "./verticalMergeProjection";
 import { parseXmlDocument } from "./xmlParser";
@@ -58,35 +61,40 @@ const cellStarts = ({ gridBefore, cells }: RowSpec): number[] => {
   });
 };
 
-test("a merge covers a row only through a continuation at its column", () => {
-  assertProperty(
-    fc.property(
-      fc.array(rowArbitrary, { minLength: 2, maxLength: 5 }),
-      (rows) => {
-        const spans = calculateRowSpans(parse(rows));
-        for (const [rowIndex, row] of rows.entries()) {
-          for (const column of cellStarts(row)) {
-            const rowSpan =
-              spans.get(`${String(rowIndex)}-${String(column)}`)?.rowSpan ?? 1;
-            for (
-              let covered = rowIndex + 1;
-              covered < rowIndex + rowSpan;
-              covered++
-            ) {
-              const coveredRow = rows[covered];
-              const at = coveredRow
-                ? cellStarts(coveredRow).indexOf(column)
-                : -1;
-              expect(at).toBeGreaterThanOrEqual(0);
-              expect(coveredRow?.cells[at]?.merge).toBe("continue");
-              expect(
-                spans.get(`${String(covered)}-${String(column)}`)?.skip,
-              ).toBe(true);
+test(
+  "a merge covers a row only through a continuation at its column",
+  () => {
+    assertProperty(
+      fc.property(
+        fc.array(rowArbitrary, { minLength: 2, maxLength: 5 }),
+        (rows) => {
+          const spans = calculateRowSpans(parse(rows));
+          for (const [rowIndex, row] of rows.entries()) {
+            for (const column of cellStarts(row)) {
+              const rowSpan =
+                spans.get(`${String(rowIndex)}-${String(column)}`)?.rowSpan ??
+                1;
+              for (
+                let covered = rowIndex + 1;
+                covered < rowIndex + rowSpan;
+                covered++
+              ) {
+                const coveredRow = rows[covered];
+                const at = coveredRow
+                  ? cellStarts(coveredRow).indexOf(column)
+                  : -1;
+                expect(at).toBeGreaterThanOrEqual(0);
+                expect(coveredRow?.cells[at]?.merge).toBe("continue");
+                expect(
+                  spans.get(`${String(covered)}-${String(column)}`)?.skip,
+                ).toBe(true);
+              }
             }
           }
-        }
-      },
-    ),
-    { id: "vertical merge rows continue at the merge column", numRuns: 300 },
-  );
-});
+        },
+      ),
+      { id: "vertical merge rows continue at the merge column", numRuns: 300 },
+    );
+  },
+  propertyTestTimeout(5_000),
+);
