@@ -1,14 +1,9 @@
 import { panic } from "better-result";
 
 import { paintsCssBorder } from "../../utils/borderCss";
-import type {
-  CellBorderSpec,
-  TableBlock,
-  TableCell,
-  TableRow,
-  TableRowAbove,
-} from "../types";
+import type { CellBorderSpec, TableBlock, TableCell, TableRow } from "../types";
 import { resolveTableCellPadding } from "../types";
+import type { TableRowAbove } from "./measureTypes";
 import { tableCellEdgeInset } from "./tableBorderBands";
 
 export type TableCellGrid = {

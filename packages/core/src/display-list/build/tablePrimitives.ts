@@ -27,6 +27,7 @@ import {
   measuredFieldValues,
   measureParagraph,
 } from "../../layout-engine/measure/measureParagraph";
+import type { TableRowAbove } from "../../layout-engine/measure/measureTypes";
 import {
   type TableBorderSide,
   tableCellBorderBands,
@@ -96,7 +97,6 @@ import type {
   TableFragment,
   TableMeasure,
   TableRow,
-  TableRowAbove,
   TextBoxBlock,
   TextBoxFragment,
   TextBoxMeasure,

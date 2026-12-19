@@ -12,11 +12,10 @@ import {
   type TableBlock,
   type TableCell,
   type TableCellMeasure,
-  type TableFragmentOpening,
   type TableMeasure,
   type TableRow,
-  type TableRowAbove,
 } from "../types";
+import type { TableFragmentOpening, TableRowAbove } from "./measureTypes";
 import { tableCellEdgeInset } from "./tableBorderBands";
 import {
   effectiveCellBottomBorder,

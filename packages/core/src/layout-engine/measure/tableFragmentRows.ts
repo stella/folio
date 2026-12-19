@@ -6,12 +6,8 @@
  * testing, selection, field placement) takes the fragment's rows from here.
  */
 
-import type {
-  TableFragment,
-  TableFragmentOpening,
-  TableMeasure,
-  TableRowAbove,
-} from "../types";
+import type { TableFragment, TableMeasure } from "../types";
+import type { TableFragmentOpening, TableRowAbove } from "./measureTypes";
 import { tableRowAboveInFlow } from "./tableCellGrid";
 import {
   bandFromOrigin,

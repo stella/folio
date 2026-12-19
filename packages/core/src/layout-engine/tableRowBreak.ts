@@ -24,6 +24,7 @@ import { minOf } from "../utils/extremes";
 import { collectFieldRuns } from "./fieldRuns";
 import { measuredLineAdvance, measuredLineBaseline } from "./lineFlow";
 import { measuredFieldValues, measureParagraph } from "./measure";
+import type { TableFragmentOpening } from "./measure/measureTypes";
 import { tableCellContentBox } from "./measure/tableCellContentBox";
 import {
   buildTableCellFloatingZones,
@@ -60,7 +61,6 @@ import {
   type TableBlock,
   type TableCell,
   type TableCellMeasure,
-  type TableFragmentOpening,
   type TableMeasure,
   type TableRow,
 } from "./types";

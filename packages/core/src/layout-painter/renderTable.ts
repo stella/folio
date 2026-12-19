@@ -22,6 +22,7 @@ import {
   measuredFieldValues,
   measureParagraph,
 } from "../layout-engine/measure";
+import type { TableRowAbove } from "../layout-engine/measure/measureTypes";
 import {
   type TableBorderSide,
   tableCellBorderBands,
@@ -97,7 +98,6 @@ import type {
   TableCellMeasure,
   TableFragment,
   TableMeasure,
-  TableRowAbove,
   TextBoxBlock,
   TextBoxFragment,
   TextBoxMeasure,
@@ -1631,11 +1631,11 @@ function renderTableRow({
 export function renderTableFragment(
   fragment: TableFragment,
   block: TableBlock,
-  tableMeasure: TableMeasure,
+  measure: TableMeasure,
   context: RenderContext,
   options: RenderTableFragmentOptions = {},
 ): HTMLElement {
-  const measure = tableFragmentMeasure(fragment, tableMeasure);
+  const placed = tableFragmentMeasure(fragment, measure);
   const doc = options.document ?? document;
   const tablePageContentPosition = options.pageGeometry
     ? {
@@ -1666,11 +1666,11 @@ export function renderTableFragment(
   // boundary at the running left offset maps to the mirrored visual position
   // so handles stay on the visible column edges (eigenpal/docx-editor#940).
   const tableColumnsWidth = block.bidi
-    ? measure.columnWidths.reduce((sum, columnWidth) => sum + columnWidth, 0)
+    ? placed.columnWidths.reduce((sum, columnWidth) => sum + columnWidth, 0)
     : 0;
   let handleX = 0;
-  for (let col = 0; col < measure.columnWidths.length - 1; col++) {
-    handleX += measure.columnWidths[col] ?? 0;
+  for (let col = 0; col < placed.columnWidths.length - 1; col++) {
+    handleX += placed.columnWidths[col] ?? 0;
     const handleLeft = block.bidi ? tableColumnsWidth - handleX : handleX;
     const handle = doc.createElement("div");
     handle.className = TABLE_CLASS_NAMES.resizeHandle;
@@ -1694,13 +1694,13 @@ export function renderTableFragment(
     tableEl.append(handle);
   }
 
-  const cellGrid = buildTableCellGrid(block.rows, measure.columnWidths.length);
+  const cellGrid = buildTableCellGrid(block.rows, placed.columnWidths.length);
   // Build row Y positions for rowSpan height calculation
   const rowYPositions: number[] = [];
   let yPos = 0;
-  for (let rowIdx = 0; rowIdx < measure.rows.length; rowIdx++) {
+  for (let rowIdx = 0; rowIdx < placed.rows.length; rowIdx++) {
     rowYPositions.push(yPos);
-    yPos += measure.rows[rowIdx]?.height ?? 0;
+    yPos += placed.rows[rowIdx]?.height ?? 0;
   }
   rowYPositions.push(yPos); // Add final position for height calculation
 
@@ -1708,14 +1708,14 @@ export function renderTableFragment(
     tableCellKeepsNoWrap(block, cell);
   const cellPlacements = buildTableCellPlacements({
     grid: cellGrid,
-    columnWidths: measure.columnWidths,
+    columnWidths: placed.columnWidths,
     bidi: block.bidi === true,
     cellSpacing: block.cellSpacing,
   });
   const contentRowBottomBorderOffsets = continuationRowBottomBorderOffsets(
     fragment,
     block,
-    measure,
+    placed,
     cellGrid,
   );
 
@@ -1727,7 +1727,7 @@ export function renderTableFragment(
   if (headerRowCount > 0 && fragment.continuesFromPrev) {
     for (let hdrIdx = 0; hdrIdx < headerRowCount; hdrIdx++) {
       const hdrRow = block.rows[hdrIdx];
-      const hdrRowMeasure = measure.rows[hdrIdx];
+      const hdrRowMeasure = placed.rows[hdrIdx];
       if (!hdrRow || !hdrRowMeasure) {
         continue;
       }
@@ -1741,13 +1741,13 @@ export function renderTableFragment(
         rowMeasure: hdrRowMeasure,
         rowIndex: hdrIdx,
         y,
-        columnWidths: measure.columnWidths,
+        columnWidths: placed.columnWidths,
         totalRows: block.rows.length,
         context,
         doc,
         rowYPositions,
-        rowAbove: tablePlacedRowAbove(measure, hdrIdx),
-        reservedAbove: tablePlacedRowAbove(measure, hdrIdx),
+        rowAbove: tablePlacedRowAbove(placed, hdrIdx),
+        reservedAbove: tablePlacedRowAbove(placed, hdrIdx),
         bidi: block.bidi === true,
         centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
         keepCellUnwrapped,
@@ -1787,10 +1787,10 @@ export function renderTableFragment(
   }
 
   // Render content rows from fragment.fromRow to fragment.toRow
-  const rowClips = tableFragmentRowClips(fragment, measure);
+  const rowClips = tableFragmentRowClips(fragment, placed);
   for (let rowIndex = fragment.fromRow; rowIndex < fragment.toRow; rowIndex++) {
     const row = block.rows[rowIndex];
-    const rowMeasure = measure.rows[rowIndex];
+    const rowMeasure = placed.rows[rowIndex];
 
     if (!row || !rowMeasure) {
       continue;
@@ -1802,7 +1802,7 @@ export function renderTableFragment(
 
     // A page-placed table paints the rows above that its placement
     // reserves for.
-    const rowAbove = tablePlacedRowAbove(measure, rowIndex);
+    const rowAbove = tablePlacedRowAbove(placed, rowIndex);
     const rowClip = rowClips?.[rowIndex - fragment.fromRow];
     const contentClip = rowClip
       ? { top: rowClip.top, bottom: rowClip.bottom }
@@ -1815,13 +1815,13 @@ export function renderTableFragment(
       rowMeasure,
       rowIndex,
       y,
-      columnWidths: measure.columnWidths,
+      columnWidths: placed.columnWidths,
       totalRows: block.rows.length,
       context,
       doc,
       rowYPositions,
       rowAbove,
-      reservedAbove: tablePlacedRowAbove(measure, rowIndex),
+      reservedAbove: tablePlacedRowAbove(placed, rowIndex),
       bidi: block.bidi === true,
       centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
       keepCellUnwrapped,
@@ -1851,7 +1851,7 @@ export function renderTableFragment(
   for (const { left, width, border } of tableFragmentBottomBorders({
     fragment,
     block,
-    measure,
+    measure: placed,
     placements: cellPlacements,
   })) {
     const borderEl = doc.createElement("div");
@@ -1874,7 +1874,7 @@ export function renderTableFragment(
     if (block.rows[rowIdx]?.hidden) {
       continue;
     }
-    handleY += measure.rows[rowIdx]?.height ?? 0;
+    handleY += placed.rows[rowIdx]?.height ?? 0;
 
     // Don't add a handle after the last row in this fragment (unless it's the table's last row — that's the bottom edge)
     if (rowIdx < fragment.toRow - 1) {
@@ -1918,7 +1918,7 @@ export function renderTableFragment(
 
   // Right edge handle (only on fragments containing the last row)
   if (fragment.toRow === block.rows.length) {
-    const totalWidth = measure.columnWidths.reduce((w, cw) => w + cw, 0);
+    const totalWidth = placed.columnWidths.reduce((w, cw) => w + cw, 0);
     const rightHandle = doc.createElement("div");
     rightHandle.className = TABLE_CLASS_NAMES.tableEdgeHandleRight;
     rightHandle.style.position = "absolute";
@@ -1932,7 +1932,7 @@ export function renderTableFragment(
     // edge handle resizes that column instead of the last one
     // (eigenpal/docx-editor#940).
     rightHandle.dataset["columnIndex"] = String(
-      block.bidi ? 0 : measure.columnWidths.length - 1,
+      block.bidi ? 0 : placed.columnWidths.length - 1,
     );
     rightHandle.dataset["tableBlockId"] = String(fragment.blockId);
     rightHandle.dataset["isEdge"] = "right";

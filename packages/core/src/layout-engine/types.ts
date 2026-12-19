@@ -31,7 +31,10 @@ import { readTableWidthKind } from "../types/tableWidthKind";
 import { isFloatingWrapType, isWrapNone } from "../types/wrap";
 import type { CssBorderStyle } from "../utils/borderCss";
 import { MAX_PAGE_DIMENSION_TWIPS, twipsToPixels } from "../utils/units";
-import type { AutomaticTextSpacingPolicy } from "./measure/measureTypes";
+import type {
+  AutomaticTextSpacingPolicy,
+  TableFragmentOpening,
+} from "./measure/measureTypes";
 
 /**
  * Unique identifier for a block in the document.
@@ -1424,32 +1427,6 @@ export type ParagraphFragment = FragmentBase & {
   continuesFromPrev?: boolean;
   /** True if this continues onto the next page. */
   continuesOnNext?: boolean;
-};
-
-/**
- * What a table fragment paints directly above a row on its page: nothing,
- * when the row opens the fragment, or the row whose cells share its top edge.
- */
-export type TableRowAbove =
-  | { readonly kind: "opensFragment" }
-  | { readonly kind: "row"; readonly rowIndex: number };
-
-/** A row height a placement gives a row instead of its measured one. */
-export type TableRowPlacedHeight = {
-  readonly rowIndex: number;
-  readonly height: number;
-};
-
-/**
- * The whole row a table continuation opens with: what its page shows above
- * it, and the rows of its band whose height that changes (`tableFragmentOpening`):
- * the row itself, as its top edge bands do, and the row a merged cell starting
- * there grows, as measurement grows it.
- */
-export type TableFragmentOpening = {
-  readonly rowIndex: number;
-  readonly rowAbove: TableRowAbove;
-  readonly rows: readonly TableRowPlacedHeight[];
 };
 
 /**

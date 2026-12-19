@@ -14,6 +14,10 @@ import {
   resolveFloatingTablePageX,
   resolveFloatingTableY,
 } from "./measure/floatingTablePosition";
+import type {
+  TableFragmentOpening,
+  TableRowAbove,
+} from "./measure/measureTypes";
 import { recordTableAnchorPageY } from "./measure/pageAnchoredTable";
 import { resolveTableInlineOffset } from "./measure/tableInlinePlacement";
 import { tableFragmentOpening } from "./measure/tableRowHeight";
@@ -41,9 +45,7 @@ import type {
   TableBlock,
   TableCell,
   TableFragment,
-  TableFragmentOpening,
   TableMeasure,
-  TableRowAbove,
 } from "./types";
 
 /**

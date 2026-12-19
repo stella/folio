@@ -8,6 +8,7 @@ import {
 import type { ParsedFieldInstruction } from "../docx/fieldParser";
 import { collectFieldRuns } from "../layout-engine/fieldRuns";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
+import type { TableFragmentOpening } from "../layout-engine/measure/measureTypes";
 import { measuredFieldText } from "../layout-engine/measure/paragraphMeasureShared";
 import {
   tableFragmentMeasure,
@@ -31,7 +32,6 @@ import type {
   MeasuredFieldText,
   Page,
   TableBlock,
-  TableFragmentOpening,
 } from "../layout-engine/types";
 import type { NumberFormat } from "../types/document";
 import type { NoteStoryKey } from "../types/editor-story";
