@@ -28,6 +28,7 @@ import { measuredLineAdvance, measuredLineBaseline } from "./lineFlow";
 import type {
   TableFragmentOpening,
   TableGapAnchor,
+  TableNestedOpenings,
 } from "./measure/measureTypes";
 import { tableCellContentBox } from "./measure/tableCellContentBox";
 import {
@@ -48,6 +49,7 @@ import {
   type TableCellGrid,
 } from "./measure/tableCellGrid";
 import {
+  NO_NESTED_OPENINGS,
   openedTableMeasure,
   tablePlacedCellAbove,
   type TablePlacedMeasure,
@@ -189,6 +191,8 @@ type RowCellVisit = {
   readonly offset: number;
   /** What of the cell shows its content, as both painters clip it, from the row top. */
   readonly clip: VisibleBand;
+  /** How the placement opens the tables nested in the row's cells. */
+  readonly nested: TableNestedOpenings;
 };
 
 /**
@@ -253,6 +257,7 @@ function forEachRowCell(
       measure: measuredCell,
       clip: shiftBand(clip, spacing.top),
       offset: spacing.top + contentTop,
+      nested: measure.opening?.nested ?? NO_NESTED_OPENINGS,
     });
   }
 }
@@ -265,7 +270,10 @@ function rowCellGeometries(
   const geometries: CellBreakGeometry[] = [];
   forEachRowCell(table, rowIndex, (row) => {
     geometries.push(
-      shiftCellGeometry(cellBreakGeometry(row.cell, row.measure), row.offset),
+      shiftCellGeometry(
+        cellBreakGeometry(row.cell, row.measure, row.nested),
+        row.offset,
+      ),
     );
   });
   return geometries;
@@ -314,7 +322,7 @@ function bandCellGeometries(
     forEachRowCell(table, r, (cell) => {
       cells.push(
         shiftCellGeometry(
-          cellBreakGeometry(cell.cell, cell.measure),
+          cellBreakGeometry(cell.cell, cell.measure, cell.nested),
           top + cell.offset,
         ),
       );
@@ -376,9 +384,9 @@ const nestedRowKeepsTogether = (row: TableRow | undefined): boolean =>
  * the sibling cells flattening no longer tells apart.
  */
 function nestedTableBreakGeometry(
-  block: TableBlock,
-  measure: TableMeasure,
+  table: TableGeometrySource,
 ): CellBreakGeometry {
+  const { block, measure } = table;
   const nested: CellBreakGeometry = {
     bottoms: [],
     renderedBreakHints: [],
@@ -386,7 +394,6 @@ function nestedTableBreakGeometry(
     keepTogetherRanges: [],
     suppressibleLeadingRanges: [],
   };
-  const table = tableGeometrySource(block, measure);
   let rowTop = 0;
   for (let r = 0; r < measure.rows.length; r++) {
     const rowHeight = measure.rows[r]?.height ?? 0;
@@ -441,6 +448,18 @@ type PlacedCellBlock =
       readonly measure: Measure;
       readonly contentTop: number;
       readonly contentHeight: number;
+    }
+  | {
+      readonly kind: "table";
+      /** The block's index in the cell. */
+      readonly index: number;
+      /** The nested table as the holding table's opening places it. */
+      readonly table: TableGeometrySource;
+      /** Its measure before any opening. */
+      readonly measure: TableMeasure;
+      readonly contentTop: number;
+      /** The height the cell flow gives it, before any opening grows it. */
+      readonly contentHeight: number;
     };
 
 /**
@@ -450,6 +469,7 @@ type PlacedCellBlock =
 function forEachPlacedCellBlock(
   cell: TableCell | undefined,
   measure: PlacedTableCellMeasure,
+  nested: TableNestedOpenings,
   visit: (placed: PlacedCellBlock) => void,
 ): void {
   const cellBlocks = cell?.blocks;
@@ -494,16 +514,59 @@ function forEachPlacedCellBlock(
       });
     } else if (block) {
       const placement = placeTableCellBlock(flowState, block, measured);
-      visit({
-        kind: "box",
-        index: i,
-        block,
-        measure: measured,
-        contentTop: placement.contentTop,
-        contentHeight: placement.contentHeight,
-      });
+      visit(
+        block.kind === "table" && measured.kind === "table"
+          ? {
+              kind: "table",
+              index: i,
+              table: tableGeometrySource(block, measured, nested.get(block.id)),
+              measure: measured,
+              contentTop: placement.contentTop,
+              contentHeight: placement.contentHeight,
+            }
+          : {
+              kind: "box",
+              index: i,
+              block,
+              measure: measured,
+              contentTop: placement.contentTop,
+              contentHeight: placement.contentHeight,
+            },
+      );
     }
   }
+}
+
+/** A table nested in a cell, where the cell's placement lays it out. */
+export type TableCellNestedTable = {
+  readonly table: TableGeometrySource;
+  readonly measure: TableMeasure;
+  /** Its top, from the top of the holding cell's row. */
+  readonly top: number;
+};
+
+/** The tables nested in one cell of a row, as its placement lays them out. */
+export function tableCellNestedTables(
+  table: TableGeometrySource,
+  rowIndex: number,
+  cellIndex: number,
+): TableCellNestedTable[] {
+  const tables: TableCellNestedTable[] = [];
+  forEachRowCell(table, rowIndex, (row) => {
+    if (row.cellIndex !== cellIndex) {
+      return;
+    }
+    forEachPlacedCellBlock(row.cell, row.measure, row.nested, (placed) => {
+      if (placed.kind === "table") {
+        tables.push({
+          table: placed.table,
+          measure: placed.measure,
+          top: row.offset + placed.contentTop,
+        });
+      }
+    });
+  });
+  return tables;
 }
 
 /**
@@ -540,7 +603,8 @@ export function tableCellGapAnchor({
       anchor = { kind: "end" };
       return;
     }
-    forEachPlacedCellBlock(row.cell, row.measure, (placed) => {
+    const blockCount = row.cell?.blocks.length ?? 0;
+    forEachPlacedCellBlock(row.cell, row.measure, row.nested, (placed) => {
       if (anchor !== undefined) {
         return;
       }
@@ -571,6 +635,25 @@ export function tableCellGapAnchor({
             anchor = { kind: "block", block: placed.index };
           }
           return;
+        case "table": {
+          const top = row.offset + placed.contentTop;
+          if (
+            top + placed.table.measure.totalHeight <=
+            from + BREAK_OFFSET_EPSILON
+          ) {
+            return;
+          }
+          // A nested table the cut crosses opens by its own opening, which
+          // keeps what it showed in place; what follows it moves.
+          if (top >= from - BREAK_OFFSET_EPSILON) {
+            anchor = { kind: "block", block: placed.index };
+          } else if (placed.index + 1 < blockCount) {
+            anchor = { kind: "block", block: placed.index + 1 };
+          } else {
+            anchor = { kind: "end" };
+          }
+          return;
+        }
         default:
           placed satisfies never;
           panic("unhandled placed cell block");
@@ -584,13 +667,14 @@ export function tableCellGapAnchor({
 function cellBreakGeometry(
   cell: TableCell | undefined,
   measure: PlacedTableCellMeasure,
+  nested: TableNestedOpenings,
 ): CellBreakGeometry {
   const bottoms: number[] = [];
   const renderedBreakHints: RenderedRowBreakHint[] = [];
   const unsafeRanges: UnsafeBreakRange[] = [];
   const keepTogetherRanges: UnsafeBreakRange[] = [];
   const suppressibleLeadingRanges: UnsafeBreakRange[] = [];
-  forEachPlacedCellBlock(cell, measure, (placed) => {
+  forEachPlacedCellBlock(cell, measure, nested, (placed) => {
     switch (placed.kind) {
       case "paragraph": {
         if (placed.leadingSpacing > 0 && isEmptyParagraph(placed.block)) {
@@ -622,24 +706,30 @@ function cellBreakGeometry(
         return;
       }
       case "box": {
-        const { block, measure: blockMeasure, contentTop: top } = placed;
+        const top = placed.contentTop;
         if (placed.contentHeight <= 0) {
           return;
         }
         const y = top + placed.contentHeight;
         bottoms.push(y);
-        if (block.kind === "table" && blockMeasure.kind === "table") {
-          const nested = shiftCellGeometry(
-            nestedTableBreakGeometry(block, blockMeasure),
-            top,
-          );
-          appendAll(bottoms, nested.bottoms);
-          appendAll(renderedBreakHints, nested.renderedBreakHints);
-          appendAll(unsafeRanges, nested.unsafeRanges);
-          appendAll(keepTogetherRanges, nested.keepTogetherRanges);
-        } else {
-          unsafeRanges.push({ top, bottom: y });
+        unsafeRanges.push({ top, bottom: y });
+        return;
+      }
+      case "table": {
+        const top = placed.contentTop;
+        const height = placed.table.measure.totalHeight;
+        if (height <= 0) {
+          return;
         }
+        bottoms.push(top + height);
+        const geometry = shiftCellGeometry(
+          nestedTableBreakGeometry(placed.table),
+          top,
+        );
+        appendAll(bottoms, geometry.bottoms);
+        appendAll(renderedBreakHints, geometry.renderedBreakHints);
+        appendAll(unsafeRanges, geometry.unsafeRanges);
+        appendAll(keepTogetherRanges, geometry.keepTogetherRanges);
         return;
       }
       default:
@@ -685,19 +775,24 @@ export function tableRowFieldLines(
   const lines = new Map<FieldRun, TableRowFieldLine>();
   const fixedHeight = table.block.rows[rowIndex]?.heightRule === "exact";
   forEachRowCell(table, rowIndex, (row) => {
-    collectCellFieldLines(row.cell, row.measure, (run, cellText) => {
-      // A run's first line holds it, as a top-level paragraph places one.
-      if (lines.has(run)) {
-        return;
-      }
-      const text = shiftBand(cellText, row.offset);
-      lines.set(
-        run,
-        fixedHeight && isTextOutsideBand(row.clip, text.top, text.bottom)
-          ? { kind: "clippedAway" }
-          : { kind: "line", cellIndex: row.cellIndex, text },
-      );
-    });
+    collectCellFieldLines(
+      row.cell,
+      row.measure,
+      row.nested,
+      (run, cellText) => {
+        // A run's first line holds it, as a top-level paragraph places one.
+        if (lines.has(run)) {
+          return;
+        }
+        const text = shiftBand(cellText, row.offset);
+        lines.set(
+          run,
+          fixedHeight && isTextOutsideBand(row.clip, text.top, text.bottom)
+            ? { kind: "clippedAway" }
+            : { kind: "line", cellIndex: row.cellIndex, text },
+        );
+      },
+    );
   });
   return lines;
 }
@@ -705,10 +800,11 @@ export function tableRowFieldLines(
 function collectCellFieldLines(
   cell: TableCell | undefined,
   measure: PlacedTableCellMeasure,
+  nested: TableNestedOpenings,
   /** Receives each run's text, which the painter tests against a slice's band. */
   into: (run: FieldRun, text: VisibleBand) => void,
 ): void {
-  forEachPlacedCellBlock(cell, measure, (placed) => {
+  forEachPlacedCellBlock(cell, measure, nested, (placed) => {
     switch (placed.kind) {
       case "paragraph": {
         const { runs } = placed.block;
@@ -731,26 +827,28 @@ function collectCellFieldLines(
         return;
       }
       case "box": {
-        const { block, measure: nested, contentTop } = placed;
-        if (block.kind !== "table" || nested.kind !== "table") {
-          const runs: FieldRun[] = [];
-          collectFieldRuns(block, runs);
-          const text = {
-            top: contentTop,
-            bottom: contentTop + placed.contentHeight,
-          };
-          for (const run of runs) {
-            into(run, text);
-          }
-          return;
+        const { block, contentTop } = placed;
+        const runs: FieldRun[] = [];
+        collectFieldRuns(block, runs);
+        const text = {
+          top: contentTop,
+          bottom: contentTop + placed.contentHeight,
+        };
+        for (const run of runs) {
+          into(run, text);
         }
-        const nestedTable = tableGeometrySource(block, nested);
-        let rowTop = contentTop;
-        for (const [r, nestedRow] of nested.rows.entries()) {
+        return;
+      }
+      case "table": {
+        let rowTop = placed.contentTop;
+        for (const [r, nestedRow] of placed.table.measure.rows.entries()) {
           const top = rowTop;
-          forEachRowCell(nestedTable, r, (row) => {
-            collectCellFieldLines(row.cell, row.measure, (run, text) =>
-              into(run, shiftBand(text, top + row.offset)),
+          forEachRowCell(placed.table, r, (row) => {
+            collectCellFieldLines(
+              row.cell,
+              row.measure,
+              row.nested,
+              (run, text) => into(run, shiftBand(text, top + row.offset)),
             );
           });
           rowTop += nestedRow.height;
@@ -934,7 +1032,8 @@ export function buildTableRowBreakInfo(
  * Break geometry of the bands `opening` changes, their rows sized, their
  * cells' top edges owned and their unshown lines moved as it places them.
  * The table's other bands get none: a continuation lays them out as the
- * unbroken table does.
+ * unbroken table does. A nested table's opening is not keyed by the holding
+ * row, so an opening with any rebuilds every band.
  */
 export function openingBandBreakInfo(
   block: TableBlock,
@@ -944,6 +1043,7 @@ export function openingBandBreakInfo(
   return breakInfoOf(
     tableGeometrySource(block, measure, opening),
     (fromRow, toRow) =>
+      opening.nested.size > 0 ||
       [
         ...opening.cells,
         ...opening.cellsAbove,

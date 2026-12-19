@@ -31,6 +31,7 @@ import type {
   TableGapAnchor,
 } from "../layout-engine/measure/measureTypes";
 import {
+  NO_NESTED_OPENINGS,
   tableFragmentMeasure,
   tableRowsHeight,
 } from "../layout-engine/measure/tableFragmentRows";
@@ -1227,6 +1228,7 @@ const checkGappedReaders = ([spec, pick]: readonly [TableSpec, GapPick]) => {
           opening: {
             cells: fragment.opening?.cells ?? [],
             cellsAbove: fragment.opening?.cellsAbove ?? [],
+            nested: fragment.opening?.nested ?? NO_NESTED_OPENINGS,
             gaps: [
               ...(fragment.opening?.gaps ?? []),
               {
