@@ -7,6 +7,7 @@ import type { Node as PMNode } from "prosemirror-model";
 
 import type { FlowBlock, SectionBreakBlock } from "../../layout-engine/types";
 import { parseSectionBreakType } from "../../prosemirror/sectionCarrier";
+import { withParagraphAttrs } from "./flowBlockPostprocessing";
 import { twipsToPixels } from "./flowConversionShared";
 
 export type SectionMark = {
@@ -75,16 +76,12 @@ export function applySectionStartsToBoundaries(
     if (after <= 0 || opening?.kind !== "paragraph") continue;
     const before = opening.attrs?.spacing?.before;
     if (before === undefined || before <= 0) continue;
-    result[boundaryIndex + 1] = {
-      ...opening,
-      attrs: {
-        ...opening.attrs,
-        spacing: {
-          ...opening.attrs?.spacing,
-          before: Math.max(0, before - after),
-        },
+    result[boundaryIndex + 1] = withParagraphAttrs(opening, {
+      spacing: {
+        ...opening.attrs?.spacing,
+        before: Math.max(0, before - after),
       },
-    };
+    });
   }
   return result;
 }
@@ -219,10 +216,7 @@ export function applySectionDocumentGrid(
     };
     const stampBlockWithoutMemo = (block: FlowBlock): FlowBlock => {
       if (block.kind === "paragraph") {
-        return {
-          ...block,
-          attrs: { ...block.attrs, documentGridLinePitch: linePitch },
-        };
+        return withParagraphAttrs(block, { documentGridLinePitch: linePitch });
       }
       if (block.kind !== "table" || tableCellLinePitch !== "sectionGrid") {
         return block;
