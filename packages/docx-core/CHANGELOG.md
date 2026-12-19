@@ -1,5 +1,23 @@
 # @stll/docx-core
 
+## 0.58.0
+
+### Minor Changes
+
+- [#4622](https://github.com/stella/folio/pull/4622) [`5264058`](https://github.com/stella/folio/commit/526405865fec6ee087f54dcefd9aee093d0e1a7c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a comment whose range opens among the replaced words and ends past them, such as in the next paragraph, and put the new words in its range; a range opening before the replaced words that keeps nothing else in the author's view, where another author's pending deletion still counts, takes none of them and retires, unless a range opening among them keeps them. Direct and tracked replacements place the new words with one rule: past the ends of the comments the replaced words reached, in the paragraph as the author's own deletions leave it once accepted, so replacements made in turn keep the comments the same edits made directly keep. Placement reads one value, the author's accepted view of the paragraph and of the comments' coverage, so a tracked replacement once accepted and the same edit made directly decide alike. The new words never go into a comment range whose markers enclosed no content, whatever anchor kind it carries, as a load reads such a range as a point: the gaps are tried in one order, ending with the boundaries of the paragraph, and across paragraphs with those where the replaced words began, so rejecting the replacement keeps that comment. A replacement whose start leaves `zeroWidthBefore` out begins past the markers there, for its placement as for its deletion. `gapOutsideExhaustedComments` takes the document, story, paragraph and gap only, and places the text outside the ranges all of whose words are pending deletion.
+
+- [#4616](https://github.com/stella/folio/pull/4616) [`e2babc4`](https://github.com/stella/folio/commit/e2babc40280a199271d31bcf22a6cadf119a4bac) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add an Update Fields command (`await editor.updateFields()`, bound to `F9`) that loads on demand and recomputes unlocked main-story `REF`, `PAGEREF` (including language-localized `\p` relative position labels), `SEQ`, `STYLEREF`, table and nested `=` formulas, `IF`, `COMPARE`, `DOCPROPERTY`, `DOCVARIABLE`, document counts, and date/time fields as a single undoable edit that respects suggesting mode, `w:documentProtection`, and peer convergence.
+
+### Patch Changes
+
+- [#4804](https://github.com/stella/folio/pull/4804) [`9e24c39`](https://github.com/stella/folio/commit/9e24c39540b886f983966a5c9485673bd2ae2552) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep inserted columns within an absolute table width, align cell and omitted widths to the same grid, and carry over neighboring direct borders.
+
+- [#4728](https://github.com/stella/folio/pull/4728) [`8a66bf0`](https://github.com/stella/folio/commit/8a66bf0e5e0362c8f8dbef44a914774d472691f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A point comment whose range gains words and later loses them all retires as a range comment does, so its fate is the same whether or not the document was reopened in between. Range coverage reads a range marker inside a pending change where resolving that change leaves it. Accepting deletions that hold a range's two markers keeps the markers when content standing after the acceptance lies between them, as accepting the deletions one at a time does.
+
+- [#4808](https://github.com/stella/folio/pull/4808) [`6d70225`](https://github.com/stella/folio/commit/6d7022525c76d135fb0032fa497a2cfa13fb95d6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep replacement text inside the same comment when overlapping ranges meet a bookmark at a pending paragraph join. Check both sides of the join before moving past a marker.
+
+- [#4798](https://github.com/stella/folio/pull/4798) [`2f4b26f`](https://github.com/stella/folio/commit/2f4b26f6338f8e103447e49c57f71d44d2b2242c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Join matching text runs consistently when accepting revisions whose XML attributes appear in different orders.
+
 ## 0.57.1
 
 ### Patch Changes
