@@ -8,7 +8,6 @@
 // (default: the latest stable).
 
 import { runTests } from "@vscode/test-electron";
-import { build } from "esbuild";
 import { copyFile, mkdtemp, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -28,15 +27,12 @@ await stat(path.join(extensionRoot, "dist", "extension.js")).catch(() => {
   throw new Error("Build the extension first: bun run build");
 });
 
-await build({
-  entryPoints: [path.join(import.meta.dir, "suite.ts")],
-  outfile: suiteOut,
-  bundle: true,
-  platform: "node",
+await Bun.build({
+  entrypoints: [path.join(import.meta.dir, "suite.ts")],
+  outdir: path.dirname(suiteOut),
+  target: "node",
   format: "cjs",
-  target: "node18",
   external: ["vscode"],
-  logLevel: "warning",
 });
 
 const workspace = await realpath(
@@ -96,6 +92,6 @@ try {
   }
 }
 clearTimeout(watchdog);
-// VS Code helper processes and the esbuild service can outlive the run and
+// VS Code helper processes can outlive the run and
 // keep the event loop open; the result is known, so leave with it.
 process.exit(exitCode);

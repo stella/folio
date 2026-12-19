@@ -46,7 +46,6 @@
     "@vscode/test-electron": "3.1.0",
     "@vscode/vsce": "4.1.1",
     "bun-types": "1.5.0",
-    "esbuild": "0.28.2",
     "ovsx": "1.4.0",
     "vscode-previous-types": "npm:@types/vscode@1.85.0"
   },

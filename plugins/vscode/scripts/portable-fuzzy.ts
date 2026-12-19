@@ -1,4 +1,3 @@
-import type { Plugin } from "esbuild";
 import { copyFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +8,7 @@ const fuzzyEntry = fileURLToPath(
 );
 
 /** Use the portable backend in the Node.js CLI, reading its asset from disk. */
-export const fuzzyFromDisk: Plugin = {
+export const fuzzyFromDisk: Bun.BunPlugin = {
   name: "folio-fuzzy-from-disk",
   setup: (builder) => {
     builder.onResolve({ filter: /^@stll\/fuzzy-search$/ }, () => ({
