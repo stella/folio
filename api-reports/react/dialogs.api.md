@@ -4,17 +4,17 @@
 
 ```ts
 
-import { CSSProperties } from 'react';
-import { DeepReadonly } from '@stll/folio-core/types/documentModel';
-import { EndnoteProperties } from '@stll/folio-core/types/document';
-import { FindMatch } from '@stll/folio-core/utils/findReplace';
-import { FindOptions } from '@stll/folio-core/utils/findReplace';
-import { FindResult } from '@stll/folio-core/utils/findReplace';
-import { FootnoteProperties } from '@stll/folio-core/types/document';
+import type { CSSProperties } from 'react';
+import type { DeepReadonly } from '@stll/folio-core/types/documentModel';
+import type { EndnoteProperties } from '@stll/folio-core/types/document';
+import type { FindMatch } from '@stll/folio-core/utils/findReplace';
+import type { FindOptions } from '@stll/folio-core/utils/findReplace';
+import type { FindResult } from '@stll/folio-core/utils/findReplace';
+import type { FootnoteProperties } from '@stll/folio-core/types/document';
 import { JSX } from 'react';
 import { default as React_2 } from 'react';
-import { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
-import { SectionProperties } from '@stll/folio-core/types/document';
+import type { ReplaceAllSummary } from '@stll/folio-core/utils/findReplace';
+import type { SectionProperties } from '@stll/folio-core/types/document';
 import { TablePropertiesCommand } from '@stll/folio-core/utils/tableOperations';
 import { Watermark } from '@stll/folio-core/watermark';
 
