@@ -14,7 +14,7 @@ import { panic } from "better-result";
  * browser. Globals are swapped per-test and restored, and the canvas context +
  * measure caches are reset so nothing leaks across files.
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { EditorState } from "prosemirror-state";
 
 import {
@@ -23,6 +23,8 @@ import {
   makeStyleToggleDefinitions,
   makeStyleToggleParagraph,
 } from "../__tests__/styleToggleFlowFixture";
+import * as fieldResolution from "../fields/resolveFieldValues";
+import type { UnplacedField } from "../fields/resolveFieldValues";
 import { convertHeaderFooterToContent } from "../layout-bridge/convert/headerFooterLayout";
 import { ParagraphBlockCache } from "../layout-bridge/convert/paragraphBlockCache";
 import type { LayoutInstrumentation } from "../layout-engine/layoutInstrumentation";
@@ -514,6 +516,7 @@ const makeDeps = (
 // complete/error without spying on a directly-imported module.
 let layoutCompletes: { reason: string }[] = [];
 let layoutErrors: { message: string; reason: string }[] = [];
+let unplacedFields: UnplacedField[] = [];
 
 describe("runLayoutPipeline", () => {
   beforeEach(() => {
@@ -526,12 +529,16 @@ describe("runLayoutPipeline", () => {
     clearAllCaches();
     layoutCompletes = [];
     layoutErrors = [];
+    unplacedFields = [];
     const instrumentation: LayoutInstrumentation = {
       onLayoutComplete: (event) => {
         layoutCompletes.push(event);
       },
       onLayoutError: (event) => {
         layoutErrors.push(event);
+      },
+      onUnplacedField: (event) => {
+        unplacedFields.push(event);
       },
     };
     globalThis.__folioLayoutInstrumentation = instrumentation;
@@ -619,6 +626,28 @@ describe("runLayoutPipeline", () => {
 
     expect(layoutCompletes).toHaveLength(1);
     expect(layoutErrors).toHaveLength(0);
+  });
+
+  test("reports a field no part of its split row paints", () => {
+    const original = { ...fieldResolution };
+    const missed: UnplacedField = { pmStart: 1, detail: "forced miss" };
+    mock.module("../fields/resolveFieldValues", () => ({
+      ...original,
+      resolveFieldValues: (
+        options: fieldResolution.ResolveFieldValuesOptions,
+      ): fieldResolution.ResolvedFieldValues => ({
+        ...original.resolveFieldValues(options),
+        unplaced: [missed],
+      }),
+    }));
+    try {
+      runLayoutPipeline(makeDeps(createLayoutSession()), makeState());
+    } finally {
+      mock.module("../fields/resolveFieldValues", () => original);
+    }
+
+    expect(unplacedFields).toEqual([missed]);
+    expect(layoutErrors).toEqual([]);
   });
 
   test("drops a hidden conditional block from the pages and lifts what follows", () => {

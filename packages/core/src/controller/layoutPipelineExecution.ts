@@ -25,6 +25,7 @@ import type {
   NoteFieldInputs,
   NoteStoryFields,
   StoryFieldInputs,
+  UnplacedField,
 } from "../fields/resolveFieldValues";
 import {
   collectRunningStyleReferences,
@@ -76,6 +77,7 @@ import {
   recordLayoutPhase,
   recordLayoutStart,
   recordMarkupViewIncomplete,
+  recordUnplacedField,
 } from "../layout-engine/layoutInstrumentation";
 import type { LayoutPhase } from "../layout-engine/layoutInstrumentation";
 import {
@@ -1057,13 +1059,14 @@ function runLayoutPipelineMeasured<THfPMs>(
       }
       const MAX_FIELD_STABILIZATION_PASSES = 3;
       let previousFieldValues: FieldTextValues | null = null;
+      let unplaced: readonly UnplacedField[] = [];
       for (let pass = 0; pass < MAX_FIELD_STABILIZATION_PASSES; pass++) {
         const seqValues = buildSeqValues(newBlocks);
         const bookmarkTextInputs =
           previousFieldValues === null
             ? { seqValues }
             : { fieldValues: previousFieldValues, seqValues };
-        const { values, changed } = resolveFieldValues({
+        const resolved = resolveFieldValues({
           blocks: newBlocks,
           measures: newMeasures,
           pages: newLayout.pages,
@@ -1076,6 +1079,8 @@ function runLayoutPipelineMeasured<THfPMs>(
             clock: fieldClock,
           },
         });
+        const { values, changed } = resolved;
+        unplaced = resolved.unplaced;
         const settled =
           previousFieldValues === null
             ? !changed
@@ -1094,6 +1099,11 @@ function runLayoutPipelineMeasured<THfPMs>(
           measures: newMeasures,
         };
         outcome.measures = newMeasures;
+      }
+      // The pages paint the last pass's values, so its misses are the ones
+      // they show.
+      for (const field of unplaced) {
+        recordUnplacedField(field);
       }
     };
 
