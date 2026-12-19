@@ -16,6 +16,8 @@ export type FailureMarker = {
   test: string;
   seed: number;
   path: string | null;
+  /** Registry coordinates exclude fixed examples. The replay path includes them. */
+  pin?: { path: string; digest: string };
   repro: string;
   assertion: string;
   /** Where the compared values differed, values and positions left out (see `diffShape`). */
