@@ -94,18 +94,18 @@ describe("ensureParaIds", () => {
     const alternate = `<mc:AlternateContent><mc:Choice Requires="w">${repeated}</mc:Choice><mc:Fallback>${repeated}</mc:Fallback></mc:AlternateContent>`;
     const xml = documentXml(`${nested}${alternate}<w:p/>${repeated}`, MC_NS);
     const path = "word/document.xml";
-    const keys = paragraphMintKeys(xml);
-    expect(keys).toEqual([
+    const keys = [
       `0:${nested}`,
       "0:<w:p/>",
       `0:${repeated}`,
       "1:<w:p/>",
       `1:${repeated}`,
-    ]);
+    ];
+    expect(paragraphMintKeys(xml)).toEqual(keys);
     const context = { taken: new Set<string>() };
     const result = await ensureParaIds(await buildDocx({ [path]: xml }));
     expect(collectIds(await getPart(result.docx, path))).toEqual(
-      keys?.map((_, index) => mintParaId(context, path, index + 1, keys)),
+      keys.map((_, index) => mintParaId(context, path, index + 1, keys)),
     );
   });
 
