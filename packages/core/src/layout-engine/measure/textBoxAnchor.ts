@@ -9,8 +9,12 @@ const TEXT_BOX_ANCHOR_BLOCK_ID = Symbol.for("stll.textBoxAnchorBlockId");
  * recorded one. A `paragraph`-relative vertical offset measures from the top
  * of that paragraph.
  */
-export const readTextBoxAnchorBlockId = (block: object): unknown =>
-  Reflect.get(block, TEXT_BOX_ANCHOR_BLOCK_ID);
+export const readTextBoxAnchorBlockId = (
+  block: object,
+): BlockId | undefined => {
+  const id: unknown = Reflect.get(block, TEXT_BOX_ANCHOR_BLOCK_ID);
+  return typeof id === "string" || typeof id === "number" ? id : undefined;
+};
 
 /** Record the paragraph block that holds a text box's anchor. */
 export const recordTextBoxAnchorBlockId = (

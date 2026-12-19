@@ -820,12 +820,7 @@ function extractFloatingZones({
     ? (contentWidth[0] ?? 0)
     : contentWidth;
   const textBoxGroupAnchors = new Map<string, number>();
-  const blockIndexById = new Map<FlowBlock["id"], number>();
-  blocks.forEach((block, blockIndex) => {
-    if (!blockIndexById.has(block.id)) {
-      blockIndexById.set(block.id, blockIndex);
-    }
-  });
+  const hostIndices = new Map<FlowBlock["id"], number | null>();
   // A `paragraph`-relative vertical offset measures from the top of the
   // paragraph holding the anchor (ST_RelFromV), which layout also places the
   // box from. The box block follows that paragraph in flow order, so its
@@ -835,8 +830,8 @@ function extractFloatingZones({
     if (tb.position?.vertical?.relativeTo === "paragraph") {
       const hostId = readTextBoxAnchorBlockId(tb);
       const hostIndex =
-        typeof hostId === "string" ? blockIndexById.get(hostId) : undefined;
-      if (hostIndex !== undefined && hostIndex <= blockIndex) {
+        hostId === undefined ? undefined : hostIndices.get(hostId);
+      if (typeof hostIndex === "number" && hostIndex <= blockIndex) {
         return hostIndex;
       }
     }
@@ -853,7 +848,12 @@ function extractFloatingZones({
   };
   const paragraphFrameGroupSizes = new Map<string, number>();
   for (const block of blocks) {
-    if (block.kind !== "textBox" || !isParagraphFrameTextBox(block)) {
+    if (block.kind !== "textBox") continue;
+    if (block.position?.vertical?.relativeTo === "paragraph") {
+      const hostId = readTextBoxAnchorBlockId(block);
+      if (hostId !== undefined) hostIndices.set(hostId, null);
+    }
+    if (!isParagraphFrameTextBox(block)) {
       continue;
     }
     const groupId = getTextBoxGroupId(block);
@@ -863,6 +863,13 @@ function extractFloatingZones({
         (paragraphFrameGroupSizes.get(groupId) ?? 0) + 1,
       );
     }
+  }
+  // Index only referenced hosts. Preserve the first occurrence of a repeated
+  // id, even when side-wrapped boxes and bands visit anchors in different orders.
+  if (hostIndices.size > 0) {
+    blocks.forEach(({ id }, index) => {
+      if (hostIndices.get(id) === null) hostIndices.set(id, index);
+    });
   }
   const defaultMarginTop = Array.isArray(marginTop)
     ? (marginTop[0] ?? 0)

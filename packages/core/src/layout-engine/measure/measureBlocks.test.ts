@@ -21,6 +21,7 @@ import {
   measureTextBoxBlock,
 } from "./measureBlocks";
 import { NO_FIELD_VALUES } from "./measureParagraph";
+import { recordTextBoxAnchorBlockId } from "./textBoxAnchor";
 
 const fakeMeasure = { charWidth: fixedCharWidth(5) };
 
@@ -1013,60 +1014,67 @@ describe("measureBlocks", () => {
     }, fakeMeasure);
   });
 
-  test("positions a paragraph-relative band from the top of its anchor paragraph", () => {
-    withFakeTextMeasure(() => {
-      const probe = measureBlock(para("probe", "probe"), 600, NO_FIELD_VALUES);
-      if (probe.kind !== "paragraph") {
-        throw new Error("Expected paragraph measure");
-      }
-      const line = probe.totalHeight;
-      // The band starts two lines below the top of its one-line anchor
-      // paragraph and is three lines tall.
-      const band: TextBoxBlock = {
-        kind: "textBox",
-        id: "band",
-        width: 300,
-        height: 3 * line,
-        content: [],
-        wrapType: "topAndBottom",
-        position: {
-          vertical: {
-            relativeTo: "paragraph",
-            posOffset: pixelsToEmu(2 * line),
-          },
-        },
-      };
-      Reflect.set(band, Symbol.for("stll.textBoxAnchorBlockId"), "host");
-
-      const measures = measureBlocks(
-        [
-          para("lead-1", "lead"),
-          para("lead-2", "lead"),
-          para("lead-3", "lead"),
-          para("host", "host"),
-          band,
-          para("above", "above"),
-          para("overlaps", "overlaps"),
-          para("below", "below"),
-        ],
-        600,
-        NO_FIELD_VALUES,
-      );
-      const skips = [5, 6, 7].map((index) => {
-        const measure = measures.at(index);
-        if (measure?.kind !== "paragraph") {
+  test.each(["host", 0, 42])(
+    "positions a paragraph-relative band from the top of its anchor paragraph (%s)",
+    (hostId) => {
+      withFakeTextMeasure(() => {
+        const probe = measureBlock(
+          para("probe", "probe"),
+          600,
+          NO_FIELD_VALUES,
+        );
+        if (probe.kind !== "paragraph") {
           throw new Error("Expected paragraph measure");
         }
-        return measure.lines.at(0)?.floatSkipBefore ?? 0;
-      });
+        const line = probe.totalHeight;
+        // The band starts two lines below the top of its one-line anchor
+        // paragraph and is three lines tall.
+        const band: TextBoxBlock = {
+          kind: "textBox",
+          id: "band",
+          width: 300,
+          height: 3 * line,
+          content: [],
+          wrapType: "topAndBottom",
+          position: {
+            vertical: {
+              relativeTo: "paragraph",
+              posOffset: pixelsToEmu(2 * line),
+            },
+          },
+        };
+        recordTextBoxAnchorBlockId(band, hostId);
 
-      // The line ending where the band starts keeps its place; the next one
-      // moves below the band, and the flow continues from there.
-      expect(skips[0]).toBe(0);
-      expect(skips[1]).toBeCloseTo(3 * line, 0);
-      expect(skips[2]).toBe(0);
-    }, fakeMeasure);
-  });
+        const measures = measureBlocks(
+          [
+            para("lead-1", "lead"),
+            para("lead-2", "lead"),
+            para("lead-3", "lead"),
+            { ...para("host", "host"), id: hostId },
+            band,
+            para("above", "above"),
+            para("overlaps", "overlaps"),
+            para("below", "below"),
+          ],
+          600,
+          NO_FIELD_VALUES,
+        );
+        const skips = [5, 6, 7].map((index) => {
+          const measure = measures.at(index);
+          if (measure?.kind !== "paragraph") {
+            throw new Error("Expected paragraph measure");
+          }
+          return measure.lines.at(0)?.floatSkipBefore ?? 0;
+        });
+
+        // The line ending where the band starts keeps its place; the next one
+        // moves below the band, and the flow continues from there.
+        expect(skips[0]).toBe(0);
+        expect(skips[1]).toBeCloseTo(3 * line, 0);
+        expect(skips[2]).toBe(0);
+      }, fakeMeasure);
+    },
+  );
 
   test("keeps a page-pinned band in the page frame beside a paragraph-relative box", () => {
     withFakeTextMeasure(() => {
