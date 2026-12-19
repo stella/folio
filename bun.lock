@@ -62,7 +62,7 @@
     },
     "packages/agents": {
       "name": "@stll/folio-agents",
-      "version": "0.21.0",
+      "version": "0.21.1",
       "dependencies": {
         "@stll/folio-core": "workspace:^",
         "better-result": "3.0.1",
@@ -85,7 +85,7 @@
     },
     "packages/cli": {
       "name": "@stll/folio-cli",
-      "version": "0.10.2",
+      "version": "0.10.3",
       "bin": {
         "folio": "./src/bin.ts",
       },
@@ -124,7 +124,7 @@
     },
     "packages/core": {
       "name": "@stll/folio-core",
-      "version": "0.95.0",
+      "version": "0.96.0",
       "dependencies": {
         "@stll/docx-core": "workspace:^",
         "@stll/template-conditions": "^0.7.0",
@@ -175,7 +175,7 @@
     },
     "packages/docx-core": {
       "name": "@stll/docx-core",
-      "version": "0.56.0",
+      "version": "0.57.0",
       "dependencies": {
         "@stll/utf8-boundaries": "workspace:*",
         "better-result": "3.0.1",
@@ -208,7 +208,7 @@
     },
     "packages/fonts": {
       "name": "@stll/folio-fonts",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "devDependencies": {
         "@fontsource/amiri": "5.3.1",
         "@fontsource/arimo": "5.3.1",
@@ -228,7 +228,7 @@
     },
     "packages/nuxt": {
       "name": "@stll/folio-nuxt",
-      "version": "0.5.11",
+      "version": "0.5.12",
       "dependencies": {
         "@nuxt/kit": "^4.7.1",
         "@nuxt/schema": "^4.7.1",
@@ -294,7 +294,7 @@
     },
     "packages/react": {
       "name": "@stll/folio-react",
-      "version": "0.45.2",
+      "version": "0.46.0",
       "dependencies": {
         "@base-ui/react": "1.9.0",
         "@stll/folio-core": "workspace:^",
@@ -348,7 +348,7 @@
     },
     "packages/vue": {
       "name": "@stll/folio-vue",
-      "version": "0.41.5",
+      "version": "0.42.0",
       "dependencies": {
         "@stll/folio-core": "workspace:^",
         "@stll/folio-fonts": "workspace:^",

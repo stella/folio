@@ -1,5 +1,249 @@
 # @stll/folio-core
 
+## 0.96.0
+
+### Minor Changes
+
+- [#4612](https://github.com/stella/folio/pull/4612) [`3c4c4b3`](https://github.com/stella/folio/commit/3c4c4b34e4aeb6008ee17f1a91e736376405b996) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the text boxes of a shape group inside it, once each, when the group is copied, cut, dragged, moved or split from the text after it; deleting the group deletes them, and a range starting past the group's picture leaves it whole. `DrawingGroupChild` replaces `group`, a fingerprint of the whole group, with `text`, a fingerprint of the text the group holds at the text box's path: a text box goes back only into the group drawing it stands behind, in that drawing's revision, where the group lifts a text box at its path that still holds that text, and is otherwise written as a text box of its own.
+
+- [#4667](https://github.com/stella/folio/pull/4667) [`201df20`](https://github.com/stella/folio/commit/201df20ee3352512238ea2e9fb32deac0fb31c6e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DATE` and `TIME` fields read an explicit clock (instant, time zone and locale) instead of the process's. PDF export takes it from its options, so the same document and options give the same bytes on any machine:
+
+  - `exportDocxToPdf` gains `timeZone` (an IANA zone, default `"UTC"`) and `locale` (a BCP 47 tag, default `"en-US"`), read with `timestamp`.
+  - `buildDocxDisplayList` takes a required `clock`; `layoutHeadlessDisplayList` takes a required `clock`; `layoutDocxHeadless` takes an optional `clock` (default: the Unix epoch in UTC, `en-US`). The editor reads its environment's clock once per layout run.
+  - `formatDate(date, format)` is now `formatDate(clock, format)`. `FieldContext.now` and `SharedFieldInputs.now` are replaced by `clock: FieldClock`.
+  - Every field is evaluated once, when its story is measured, and each measured line carries the text of its fields (`MeasuredLine.fieldText`). The PDF display list and the editor's page painter both paint from it, so every field draws exactly the text it was measured at; the painters no longer evaluate fields themselves. A body or note field is `fixed`, evaluated for the page its line lands on (in a table row split over pages, the page that paints its line; a line an exact-height row clips away takes the row's first page); a page number or page formula in a repeated table header row is `perPage`, so each copy paints its own page; a header or footer page number, page formula or `STYLEREF` is `perPage`, measured at the widest value any page shows and painted with its own page's.
+  - `FieldTextValues` maps a field run's `pmStart` to a `MeasuredFieldText` (`{ type: "fixed", text }` or `{ type: "perPage", measureText }`) instead of a string. `measureParagraph` requires it as `options.fieldValues`; pass `NO_FIELD_VALUES` before fields are evaluated, and `measuredFieldValues(block, measure)` to re-measure a paragraph with the values it was measured at. `measureParagraphs` is removed.
+  - `resolveFieldValues(blocks, pages, shared)` is now `resolveFieldValues({ blocks, measures, pages, shared })`; `measures` are the ones `pages` were laid out from, and place each field by its line.
+  - `buildHeaderFooterFieldValues` is now `buildStoryFieldValues`, and `HeaderFooterFieldInputs` is now `StoryFieldInputs`. Note fields are resolved by `resolveNoteFieldValues(blocks, note, inputs)`.
+  - Header, footer and note conversion take a `resolveFields` option (a note's also receives which note it measures); their `measureBlocks` (`MeasureBlocksFn`) receives each field's text as a third argument. `RenderContext` and `RenderPageOptions` no longer take bookmark or `SEQ` inputs.
+  - A page's field context (`PageFieldContext`: page number and format, page counts, running style) comes only from `layoutPageFieldContext({ page, totalPages, sectionPageCounts, runningStyleReferences })` (exported from `@stll/folio-core/layout-painter`, with `PageFieldContext` and `RunningStyleReferences`); `RenderContext` extends it and takes its `pageNumber`, `pageNumberFormat`, `totalPages`, `sectionPages` and `runningStyle` from it, so a hand-built page number no longer type-checks. `renderFootnoteArea` requires its `context`.
+  - A field with no evaluated value is measured and painted at its cached result, an empty one included.
+  - `layoutDocxHeadless` lays the body out again while its fields' values, its notes' fields or its header and footer heights change (at most three layouts), as the editor does. A layout that has not settled by then is reported in `unsupported` as an `unsettledFields` gap; `HeadlessLayoutGap` is a union discriminated by `kind`. A field in a split table row whose line no part of the row paints is reported as an `unplacedField` gap, and `resolveFieldValues` returns it in `unplaced`.
+  - `SECTIONPAGES` paints the page count of its own section in PDF export.
+  - Date content controls write their body from the picked calendar date and time in every time zone.
+  - `folio render` reads fields at `--date` in UTC, and refuses a date it cannot read; `folio serve` at the time of each render.
+
+- [#4643](https://github.com/stella/folio/pull/4643) [`a509df1`](https://github.com/stella/folio/commit/a509df179b77ffa109b369f1b0fad0a2a3736a7a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a typed, log-safe document-level fidelity report to `exportDocxToPdf` results derived from reported export diagnostics.
+
+- [#4601](https://github.com/stella/folio/pull/4601) [`b61244a`](https://github.com/stella/folio/commit/b61244ab966fa59dc8f7e5c6ece5c7a4b94f2297) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Draw vector pictures in PDF export: shape groups, VML shapes, converted EMF and WMF pictures and simple SVG. Bitmap (BMP) pictures are drawn too.
+
+- [#4647](https://github.com/stella/folio/pull/4647) [`de6e562`](https://github.com/stella/folio/commit/de6e562e7ff7684f7e2eee32d4dfa3391be82ba0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Report which bundled family supplies a requested font variant and distinguish named mappings, fallback matches and missing files.
+
+- [#4632](https://github.com/stella/folio/pull/4632) [`d207ac2`](https://github.com/stella/folio/commit/d207ac269501ac5a4581eac9a68cf63b35010587) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A display list `unsupported` entry about one picture, text box or block now names it in `item`: the story, the block id and, for one run, its model range or, in a story laid out without model positions, its index among the block's runs. Two such entries on one page about different items stay two entries. The PDF writer reports what a picture it draws leaves out as `pictureOmission`; `imageFormat` now means an image it did not draw.
+
+- [#4629](https://github.com/stella/folio/pull/4629) [`21682f1`](https://github.com/stella/folio/commit/21682f1299d43cc5d28e771e0fcc553604923239) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Apply the Vue editor's image wrap, rotate, flip, properties and replace edits through the core image commands, so a preserved drawing or a group preview keeps its markup and an ordinary picture keeps its authored rotation.
+
+  `insertImageFromFile` and the new `replaceImageFromFile` resolve to a `Result`: an image file that fails validation or cannot be read is an `ImageFileError`, which the React and Vue editors pass to `onError`.
+
+  `captureInlinePositionEmu` and `toolbarValueToLayoutTarget` are removed from `@stll/folio-core/layout-painter/imageLayout`.
+
+### Patch Changes
+
+- [#4663](https://github.com/stella/folio/pull/4663) [`cba5a63`](https://github.com/stella/folio/commit/cba5a6391eccd989846bd01832a3ccd66bb3f4c0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Render an authored zero character scale at normal width while preserving the original DOCX value.
+
+- [#4670](https://github.com/stella/folio/pull/4670) [`daa5660`](https://github.com/stella/folio/commit/daa5660347440ea58831827e26ff9fdd5eac2742) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Fit automatic table columns into the room left by the inline table's leading indent.
+
+- [#4720](https://github.com/stella/folio/pull/4720) [`0374e68`](https://github.com/stella/folio/commit/0374e68e85dc59aab542acbc179590e101f22e35) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reserve space for multiple blank paragraphs in a header or footer while keeping a single empty placeholder out of the body margins.
+
+- [#4644](https://github.com/stella/folio/pull/4644) [`bd1ddff`](https://github.com/stella/folio/commit/bd1ddffe7b80be694ab974fad3952e0fa6d81acd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use bundled Montserrat faces for documents that request them in the editor and PDF export.
+
+- [#4750](https://github.com/stella/folio/pull/4750) [`aef17bc`](https://github.com/stella/folio/commit/aef17bc5ca393a23cd203e2ab93860ba40e589a9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Avoid repeated run copies when measuring paragraphs with cached page boundaries.
+
+- [#4765](https://github.com/stella/folio/pull/4765) [`7b82a81`](https://github.com/stella/folio/commit/7b82a81de7ba31d2c9017a00927b1cbd5db41c0f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Defer locale and time zone lookup until a layout evaluates a calendar field.
+
+- [#4675](https://github.com/stella/folio/pull/4675) [`dcf42d5`](https://github.com/stella/folio/commit/dcf42d597ba96ef00216d6a1a3eeb237edb46e49) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read a text edit whose two ends stand at one offset and select nothing as one caret, however many of its ends name a gap among the markers there: an end that names none takes the gap the other end names, and with neither named the caret stands where an insertion defaults to. Typing there now gives the same document whichever way the gap is named.
+
+- [#4744](https://github.com/stella/folio/pull/4744) [`ec01e03`](https://github.com/stella/folio/commit/ec01e037fe3855a85ced4699c24e2f0bd46937e9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Resolve language tags with different casing or Unicode extensions to their shipped catalogs. Reconfiguring translation assets now invalidates cached translations and isolates outstanding requests.
+
+- [#4684](https://github.com/stella/folio/pull/4684) [`4a4eaf8`](https://github.com/stella/folio/commit/4a4eaf8ca77347a1b25d48f9cd4740585531b6b8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place table cell content inside the border bands layout reserves, so the PDF, the editor page, selection, click mapping and row breaking agree on where a cell's lines sit, including vertically aligned cells. Both painters clip a cell's content, and content floating in tables nested in it, to the band inside its top and bottom border bands across the cell's width, turned cells included; content a cell floats of its own paints unclipped. `tableCellContentBox` returns that band as `clip`, and `tableCellClip` and `TABLE_CELL_CLIP` are removed.
+
+- [#4738](https://github.com/stella/folio/pull/4738) [`a8e5d8d`](https://github.com/stella/folio/commit/a8e5d8da59d843b7a628a52e5ae1815caf2f60c4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Clip a table cell's content at the cell's sides in exported PDFs when a line of text or a stroke runs past them, as the editor does. Wavy lines in exported PDFs stay within the band the editor paints them in.
+
+- [#4674](https://github.com/stella/folio/pull/4674) [`28dd1f0`](https://github.com/stella/folio/commit/28dd1f03a1bde9334c25c954b8dc90627bbd876e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The PDF display list clips table cell content that overflows its cell, as the editor's page painter does: text past a fixed-height row (`w:hRule="exact"`) is cut off at the cell's edge. A cell that floats a text box or picture of its own clips only its flow content, inside its padding. Floating text boxes and pictures in table cells paint above every cell of their table in both painters, so a box reaching into the next row covers it; the PDF now paints floating pictures in table cells.
+
+- [#4662](https://github.com/stella/folio/pull/4662) [`01f8cc3`](https://github.com/stella/folio/commit/01f8cc3b051ae9b9cd8c15b20b0c70fd243d2723) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Print plain table-cell paragraphs in their authored quarter-turn direction during DOCX to PDF export.
+
+- [#4738](https://github.com/stella/folio/pull/4738) [`a8e5d8d`](https://github.com/stella/folio/commit/a8e5d8da59d843b7a628a52e5ae1815caf2f60c4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place a text box floating in a table cell at its offsets from its paragraph and column in exported PDFs, as the editor does.
+
+- [#4680](https://github.com/stella/folio/pull/4680) [`135dfa5`](https://github.com/stella/folio/commit/135dfa5aed83ba12a0b458e5dacb2342808435db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Exported and display-list output places centre- and bottom-aligned table cell content where the editor shows it.
+
+- [#4692](https://github.com/stella/folio/pull/4692) [`bacf4db`](https://github.com/stella/folio/commit/bacf4db5ec78bb677a409b879b4571ca435cc96d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Resolve a collapsed selection's document address once per operation when typing or splitting a paragraph.
+
+- [#4716](https://github.com/stella/folio/pull/4716) [`8872774`](https://github.com/stella/folio/commit/88727749546bfaf02739420365ff8859b6ea4056) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep automatically spaced text in its column when only the space beneath the last line crosses the bottom margin.
+
+- [#4762](https://github.com/stella/folio/pull/4762) [`7ecc3aa`](https://github.com/stella/folio/commit/7ecc3aa1a13fd417b978470e1c3c1c1a4d4e5e56) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show typed ASCII characters sooner on simple lines that already contain accented Latin letters or typographic punctuation.
+
+- [#4682](https://github.com/stella/folio/pull/4682) [`1d3916e`](https://github.com/stella/folio/commit/1d3916eba0283fd8a8f424110037db27018f604a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Paint eligible single-line insertions from the committed editor state ahead of pagination.
+
+- [#4642](https://github.com/stella/folio/pull/4642) [`af88029`](https://github.com/stella/folio/commit/af88029c353e59b5ba243ff40df9c42026bdad86) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Consolidate shared document settings resolution across the editor and headless layout pipelines.
+
+- [#4686](https://github.com/stella/folio/pull/4686) [`f524361`](https://github.com/stella/folio/commit/f52436140d4b075929471bbea196c174b76cd4d2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep typing on indented and float-constrained lines with the measured layout pass.
+
+- [#4756](https://github.com/stella/folio/pull/4756) [`9b49b35`](https://github.com/stella/folio/commit/9b49b3558d16f19d4c3780fdecc015c315489591) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep an accepted paragraph join bound to its remaining deletion across saves. Only the outstanding decision stays in the review list.
+
+- [#4600](https://github.com/stella/folio/pull/4600) [`0766be4`](https://github.com/stella/folio/commit/0766be4bb6f7035e9444b600307ebe21267f5bb4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show the shapes and text boxes of a drawing canvas, as those of a shape group.
+
+- [#4652](https://github.com/stella/folio/pull/4652) [`d36f204`](https://github.com/stella/folio/commit/d36f2044ffe822ce45d18d52836d0b425981ca1c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve vertical table merges when continuation cells contain empty text elements.
+
+- [#4602](https://github.com/stella/folio/pull/4602) [`a4e8a99`](https://github.com/stella/folio/commit/a4e8a99bdab0a18636dd78783694becd46269851) Thanks [@jan-kubica](https://github.com/jan-kubica)! - PDF export no longer reports a header or footer part that holds nothing as missing.
+
+- [#4659](https://github.com/stella/folio/pull/4659) [`453c163`](https://github.com/stella/folio/commit/453c163f69122acee09c3aa31132e6a6364ed7f2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Display the Wingdings 2 empty square in the editor and exported PDFs while retaining its original DOCX character.
+
+- [#4721](https://github.com/stella/folio/pull/4721) [`9db9928`](https://github.com/stella/folio/commit/9db992863c8a1b38fe8e31524f360cfebd43f9e9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Align field results with ordinary text on one-and-a-half and double-spaced lines.
+
+- [#4650](https://github.com/stella/folio/pull/4650) [`23c3c89`](https://github.com/stella/folio/commit/23c3c8998ed6f38e328e4e0937dd4529d5a8128d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use consistent first-row cell widths when a fixed table grid disagrees with its total width.
+
+- [#4671](https://github.com/stella/folio/pull/4671) [`b0778f4`](https://github.com/stella/folio/commit/b0778f499fe7afd4606a16700536b232b5bfb82e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Wrap text on the wider available side of a floating table, accounting for the table's distances from surrounding text.
+
+- [#4635](https://github.com/stella/folio/pull/4635) [`656f56d`](https://github.com/stella/folio/commit/656f56d2fbe638244738de6ec1e00f38e2fb973f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use font-box ascent and descent metrics for line typography baseline placement.
+
+- [#4599](https://github.com/stella/folio/pull/4599) [`211d08e`](https://github.com/stella/folio/commit/211d08e3bf5cdb5c96fef1c52c27f5b07f0b18ff) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place the space before a footnote paragraph above its text, and let two footnote paragraphs in a row share the larger of the spaces between them.
+
+- [#4665](https://github.com/stella/folio/pull/4665) [`a6197e4`](https://github.com/stella/folio/commit/a6197e458d016fd45455a4ed715387b183bd85ec) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep searchable footnote text on the PDF pages that display it when a note spans several pages.
+
+- [#4712](https://github.com/stella/folio/pull/4712) [`d1ef31b`](https://github.com/stella/folio/commit/d1ef31b8c5dfb90318f85c899f2e3134bdba257e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce allocations when formatting canvas fonts for text measurement.
+
+- [#4718](https://github.com/stella/folio/pull/4718) [`1a797b9`](https://github.com/stella/folio/commit/1a797b92a1a933d70f75d28061e3b213bdfce3e2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Size columns by content in full-width AutoFit tables with an equal grid and no preferred cell widths.
+
+- [#4715](https://github.com/stella/folio/pull/4715) [`39e280b`](https://github.com/stella/folio/commit/39e280ba757fe998210d9cdeaf02675745551b13) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve styled paragraph and watermark spacing after header tables and keep footer table placement relative to the final paragraph.
+
+- [#4640](https://github.com/stella/folio/pull/4640) [`2867f2f`](https://github.com/stella/folio/commit/2867f2f250b322ce555d9b99870ada4c50af8004) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Honor resolved font-table alternates (`w:altName`) and font-class fallbacks in headless measurement and PDF font selection while preserving primary precedence and per-request cache isolation.
+
+- [#4634](https://github.com/stella/folio/pull/4634) [`fb20b38`](https://github.com/stella/folio/commit/fb20b381199b79ae411701912334277de57522ed) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Forward justification compatibility mode through headless body, header, footer, and note layout
+
+- [#4641](https://github.com/stella/folio/pull/4641) [`0bb5650`](https://github.com/stella/folio/commit/0bb5650ca1f68de133f0bee971107819f817ace9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Support uncompressed RGB and straight-alpha RGBA TIFF images in headless PDF export
+
+- [#4745](https://github.com/stella/folio/pull/4745) [`157fd2e`](https://github.com/stella/folio/commit/157fd2ee514da37799a257a6612adfcda59737ae) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep loaded hyphenation dictionaries and use the latest asset configuration for new requests while earlier reads finish.
+
+- [#4674](https://github.com/stella/folio/pull/4674) [`28dd1f0`](https://github.com/stella/folio/commit/28dd1f03a1bde9334c25c954b8dc90627bbd876e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Image class names live in one registry, `render-dom/imageClassNames.ts`, which every painter, adapter and test reads, and a lint rule rejects spelled copies of them. The React editor finds a clicked image with the shared `findImageElement`, so it selects pictures floating in table cells as the Vue editor does, and both editors select standalone image fragments.
+
+- [#4672](https://github.com/stella/folio/pull/4672) [`dbdf52e`](https://github.com/stella/folio/commit/dbdf52efdcfff92cbb7d9f074fd64ad76b187c65) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a standalone inline picture at the top of its line and reserve automatic extra line spacing below it.
+
+- [#4769](https://github.com/stella/folio/pull/4769) [`c666a41`](https://github.com/stella/folio/commit/c666a41b6d89857fb7ee038a091e4a588cde4273) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Skip the duplicate identity scan for XML parts with no candidate identity attributes during DOCX import.
+
+- [#4668](https://github.com/stella/folio/pull/4668) [`c5f640a`](https://github.com/stella/folio/commit/c5f640a97355e24d1db91c1b005534e8c7a6819c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep bookmarked inline text boxes on the host line while preserving paragraph spacing and bookmark positions.
+
+- [#4653](https://github.com/stella/folio/pull/4653) [`9a9657f`](https://github.com/stella/folio/commit/9a9657f30a65943c2bc97a759638da9fb402c799) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Fit automatic table columns to available space using measured minimum and unwrapped content widths.
+
+- [#4614](https://github.com/stella/folio/pull/4614) [`72ac29f`](https://github.com/stella/folio/commit/72ac29fe387f9d237cb6705523e3ba32bf7ea3be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Saving keeps a document's attached template and its relationship as the source wrote them.
+
+- [#4746](https://github.com/stella/folio/pull/4746) [`d19497e`](https://github.com/stella/folio/commit/d19497eab4584004afd4263415aa1e1147cb83c5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve regional hyphenation for explicit Latin language tags and skip Latin dictionaries for other scripts.
+
+- [#4657](https://github.com/stella/folio/pull/4657) [`e1689d5`](https://github.com/stella/folio/commit/e1689d5b90d23b073e32e1a3f4eb29d0e75d0fac) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use document font classifications to choose matching fallback faces and line metrics for variable-pitch Latin text.
+
+- [#4764](https://github.com/stella/folio/pull/4764) [`2203247`](https://github.com/stella/folio/commit/2203247068ef6a52249df69e16493a8321050337) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Limit extended Latin font downloads during initial layout when runs specify their font directly.
+
+- [#4695](https://github.com/stella/folio/pull/4695) [`86cbe7d`](https://github.com/stella/folio/commit/86cbe7deed0ceed155d4ee58c5fb25aa1085ae06) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Load the hyphenation engine from the package on demand, avoiding installation of unused language patterns.
+
+- [#4703](https://github.com/stella/folio/pull/4703) [`520d38c`](https://github.com/stella/folio/commit/520d38c553f4d135d648e4f6505a9add17fadea3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `restoreDefaultCacheSizes` (`layout-engine/measure/cache`) returns the text, font and paragraph measure caches to their default capacities.
+
+- [#4615](https://github.com/stella/folio/pull/4615) [`2f45ece`](https://github.com/stella/folio/commit/2f45ece164fb51becb6f9288fa54cf7951c27103) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The editor paints an EMF or WMF picture it cannot convert as a plain box, as it does a TIFF, instead of a broken image. The document keeps the picture's own source for both.
+
+- [#4758](https://github.com/stella/folio/pull/4758) [`84b366a`](https://github.com/stella/folio/commit/84b366a046a9526bea8430fedc0610065674fa62) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Render solid rectangles and ellipses in EMF+ pictures that have no plain EMF drawing.
+
+- [#4648](https://github.com/stella/folio/pull/4648) [`e713280`](https://github.com/stella/folio/commit/e713280e13752ebca9ac85fa3f17bee526d3804d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep table rows with their headings when the authored minimum height requires a fresh page. Allow longer content to split at line boundaries.
+
+- [#4603](https://github.com/stella/folio/pull/4603) [`9f92def`](https://github.com/stella/folio/commit/9f92def507cbb3cd5fe79f8df8167865e2a94ac4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the full markup of a picture or embedded object, with its effects, shape, links and extensions, when it is moved or copied within its document.
+
+- [#4673](https://github.com/stella/folio/pull/4673) [`20c6af1`](https://github.com/stella/folio/commit/20c6af117a091f860f84cc468c58cd022abce827) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Resolve nested table widths inside the padded cell when surrounding text uses no-wrap spacing.
+
+- [#4727](https://github.com/stella/folio/pull/4727) [`98ee77f`](https://github.com/stella/folio/commit/98ee77fdf6702253d42a84345f3b36cedfe317db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep automatic paragraph spacing outside a numbered list as its items change level.
+
+- [#4646](https://github.com/stella/folio/pull/4646) [`81c28f3`](https://github.com/stella/folio/commit/81c28f39d0cdb1f968590e358e895fbd9cda9b19) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Size overlapping vertical merges consistently across column orders and respect fixed and hidden rows.
+
+- [#4696](https://github.com/stella/folio/pull/4696) [`ae731db`](https://github.com/stella/folio/commit/ae731dbf96a8fb2717384397512dd65fb6401465) Thanks [@jan-kubica](https://github.com/jan-kubica)! - - `selectForPage` (`display-list/build/furniture`) is exported: the header, footer and watermark the display list paints on a page.
+  - A header or footer's positioned text box and anchored picture name their story on their own hit region, so paint behind the story's text resolves to its story without model positions.
+  - `footnoteBlockExtents` and `footnoteWindowShows` (`layout-engine/footnoteContinuation`) are exported: where a note's lines, rows and blocks end, and whether a page's window of the note shows one.
+  - `DisplayUnsupported["construct"]` is the closed `DisplayUnsupportedConstruct` union rather than `string`, and a text box's fill and outline reports name which of the two they are about (`DisplayUnsupportedItem["part"]`).
+  - An anchored picture in the body paints in its own image hit region, naming its paragraph and run range, as one in a header does.
+  - `DisplayRotateGroup` carries `regions` over its children, as `DisplayClipGroup` does, so a rotated text box's paragraphs keep their own hit regions.
+  - A footnote block painted with a measure of another kind is reported as `measureMismatch`, naming its story and block.
+  - `buildEveryPage` returns the builder with every page built; `DisplayListBuilder["imageOf"]` and `layoutHeadlessDisplayList`'s `imageOf` give the image table entry a picture source was painted from.
+
+- [#4729](https://github.com/stella/folio/pull/4729) [`3fe1b9c`](https://github.com/stella/folio/commit/3fe1b9c312a04b845b7192ac0f1509e6e8537c57) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Paint the destination of a large vertical scroll jump before the next frame in virtualized documents.
+
+- [#4639](https://github.com/stella/folio/pull/4639) [`e9a11a8`](https://github.com/stella/folio/commit/e9a11a83d3f2923325d6524f2fe187c9960b7b05) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Support horizontal glyph scaling (`w:w`) in PDF export.
+
+- [#4713](https://github.com/stella/folio/pull/4713) [`c280194`](https://github.com/stella/folio/commit/c280194f5dc07519dd9ded22b0138b8a9d0f6409) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep text at its single-line baseline within one-and-a-half and double-spaced lines in the editor and PDF output.
+
+- [#4676](https://github.com/stella/folio/pull/4676) [`4493230`](https://github.com/stella/folio/commit/4493230b2219bbd14bc254c12bea4b62e05b5cbe) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve space below raised floating tables when a blank paragraph has no room beside them.
+
+- [#4697](https://github.com/stella/folio/pull/4697) [`db618ce`](https://github.com/stella/folio/commit/db618ce37766319cbc1644dbe0d8df3458dba6ab) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse the changed paragraph range when recording edit sources and skip the body scan for edits confined to other stories.
+
+- [#4687](https://github.com/stella/folio/pull/4687) [`d5fbdaa`](https://github.com/stella/folio/commit/d5fbdaa8727aaf2770f1fd3cb3cd12188f4805f1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow the React caret and eligible single-line insertions to appear before pagination when typing resumes after a pause.
+
+- [#4733](https://github.com/stella/folio/pull/4733) [`fefae09`](https://github.com/stella/folio/commit/fefae091012848aa8aa30a4fa4253b18b40eab3e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse the resolved font stack for consecutive matching font marks when preparing the native editing surface.
+
+- [#4767](https://github.com/stella/folio/pull/4767) [`c254669`](https://github.com/stella/folio/commit/c254669aa3acacb3f39918bbbbdaf74cc14e4f2b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse the resolved canvas font and width cache key across consecutive text measurements with matching typography.
+
+- [#4714](https://github.com/stella/folio/pull/4714) [`eb671d5`](https://github.com/stella/folio/commit/eb671d5567c448ea22f3482b8214227b559910b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce installed size by assembling the all-locales catalog from the individual locale modules.
+
+- [#4742](https://github.com/stella/folio/pull/4742) [`f6887ad`](https://github.com/stella/folio/commit/f6887ad57c2bde498132e8891a6351284f951d11) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse word-diff segments and skip slicing and merging when the redline already falls on the preferred boundaries.
+
+- [#4741](https://github.com/stella/folio/pull/4741) [`56e9216`](https://github.com/stella/folio/commit/56e92166b20536acd04650ad9386bcffee0cc371) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reduce the installed package size by omitting translation generator inputs and glossary tooling. Locale modules, runtime JSON assets and Bun AOT entries remain available.
+
+- [#4723](https://github.com/stella/folio/pull/4723) [`e32976f`](https://github.com/stella/folio/commit/e32976f5ec43fe0e05393c67a9f2fd5c67c2df65) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Validate namespaces and collect paragraph attributes in a single pass when opening DOCX files.
+
+- [#4739](https://github.com/stella/folio/pull/4739) [`61be9a0`](https://github.com/stella/folio/commit/61be9a0a7ebeb089b9d528e03ceff9e2ba81a8e0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow browsers to process input between long DOCX normalization and parsing steps when the editor has independent source bytes.
+
+- [#4708](https://github.com/stella/folio/pull/4708) [`7451832`](https://github.com/stella/folio/commit/745183242a4d328e07a5abe4166914247b4a1401) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Share the text shaper and DOCX projection WebAssembly assets between the compiled JavaScript and Bun AOT entries.
+
+- [#4649](https://github.com/stella/folio/pull/4649) [`4bf40a5`](https://github.com/stella/folio/commit/4bf40a57c4c9462597c129f4d41eae1d8d752b6f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep off-page text out of PDF search and copy results for split table rows while retaining visible inline pictures.
+
+- [#4689](https://github.com/stella/folio/pull/4689) [`778dc0b`](https://github.com/stella/folio/commit/778dc0b698ea3b92746a0c65cd986dfe8977cb57) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Make Yjs and y-protocols optional for standalone consumers. Hosts using the Yjs room should install both peers.
+
+- [#4760](https://github.com/stella/folio/pull/4760) [`6623c22`](https://github.com/stella/folio/commit/6623c2260654172a5fd3142d788fad0de50f66fd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the authored paragraph line around floating images and grouped text boxes in headers and footers.
+
+- [#4752](https://github.com/stella/folio/pull/4752) [`61c9b2e`](https://github.com/stella/folio/commit/61c9b2ef0d712d3b846264fd112ff85882a17684) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Insert page numbers and page counts through the active header or footer story, with the same save and undo handling as other edits.
+
+- [#4747](https://github.com/stella/folio/pull/4747) [`9ba7c66`](https://github.com/stella/folio/commit/9ba7c661ba5ea23f1deb94572459aefce77ea081) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Skip unnecessary word segmentation during line layout and process dictionary boundaries in a single pass.
+
+- [#4709](https://github.com/stella/folio/pull/4709) [`b3a124a`](https://github.com/stella/folio/commit/b3a124a35bedff444a0bb0fa4a59274488e0e299) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse scanned XML ranges when assigning paragraph IDs in parts without table cells.
+
+- [#4761](https://github.com/stella/folio/pull/4761) [`19143a6`](https://github.com/stella/folio/commit/19143a6c0adf091f6150ff82355d11c97ab32f7f) Thanks [@dependabot](https://github.com/apps/dependabot)! - Preserve bold and italic changes within struck text when exporting Markdown.
+
+- [#4638](https://github.com/stella/folio/pull/4638) [`20ad878`](https://github.com/stella/folio/commit/20ad87844d8cfa2250f38b2e0626bea1bce8af4a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the empty square when displaying a Wingdings box symbol.
+
+- [#4660](https://github.com/stella/folio/pull/4660) [`992783b`](https://github.com/stella/folio/commit/992783b183573283aaf6f7f142178f2f37fa4132) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve tab spacing in PDF text runs without requiring a printable tab glyph.
+
+- [#4669](https://github.com/stella/folio/pull/4669) [`e4a72de`](https://github.com/stella/folio/commit/e4a72decbfec7e9ce2a63ed1e7a6bc36bf22e7b2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve leading spaces across a wrapped default tab when the padding already spans the continuation stop.
+
+- [#4707](https://github.com/stella/folio/pull/4707) [`24c8910`](https://github.com/stella/folio/commit/24c89108e6ca8d156efea3407b51437335600878) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Table band decisions (`isOutsideBand`, and the new `startsInBand` that `tableRowAbove` reads) allow a rounding error at a band edge, so a nested table that a page break cuts opens with its own top edge in the display list as it does on the editor page.
+
+- [#4707](https://github.com/stella/folio/pull/4707) [`24c8910`](https://github.com/stella/folio/commit/24c89108e6ca8d156efea3407b51437335600878) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Both painters choose the row above a table fragment's opening row through `tableRowAbove`, so a continuation's repeated header row owns the edge above its first body row in the PDF and on the editor page alike.
+
+- [#4707](https://github.com/stella/folio/pull/4707) [`24c8910`](https://github.com/stella/folio/commit/24c89108e6ca8d156efea3407b51437335600878) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The page painter sizes a grid-centred table side rule by `tableCellEdgeInset`, so a rule with no stated width paints the hairline the display list strokes, and paints a cell diagonal at `paintedStrokeWidth` in the border's own colour, so a diagonal thinner than a pixel keeps its width.
+
+- [#4633](https://github.com/stella/folio/pull/4633) [`b1ac0c8`](https://github.com/stella/folio/commit/b1ac0c8f6364b8ffe834df7d99ed10edb4b0790d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Resolve repeating table headers inherited from table styles and conditional first-row formatting while preserving direct row overrides.
+
+- [#4707](https://github.com/stella/folio/pull/4707) [`24c8910`](https://github.com/stella/folio/commit/24c89108e6ca8d156efea3407b51437335600878) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The page painter paints a table cell edge thinner than a pixel as a band of its authored width (`paintedStrokeWidth`), as the display list strokes it, and places the cell's content inside that band (`tableCellEdgeInset`) rather than inside the device pixel CSS widens the border to.
+
+- [#4707](https://github.com/stella/folio/pull/4707) [`24c8910`](https://github.com/stella/folio/commit/24c89108e6ca8d156efea3407b51437335600878) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Both painters place a table cell's content from the same edge bands, whichever element paints each edge: a turned cell's content (`w:textDirection` `btLr` or `tbRl`) turns about the centre between them, and horizontal content starts after the left one, including beside side rules centred on the grid line and a merged cell's per-row side edges.
+
+- [#4707](https://github.com/stella/folio/pull/4707) [`24c8910`](https://github.com/stella/folio/commit/24c89108e6ca8d156efea3407b51437335600878) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The display list paints no table cell edge whose band `tableCellEdgeInset` gives as empty, such as a compound edge styled `none`, as the editor page paints none.
+
+- [#4598](https://github.com/stella/folio/pull/4598) [`f6ddb8a`](https://github.com/stella/folio/commit/f6ddb8a24217304233e4e1fe9b4db47d2c808947) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `applyTemplatePlan` writes a document when the template is a `.dotx` (a macro-enabled document for a `.dotm`), and the output carries the source's title, author and other built-in properties instead of the template's. The template's company and custom properties stay.
+
+- [#4710](https://github.com/stella/folio/pull/4710) [`bcb47fe`](https://github.com/stella/folio/commit/bcb47fec6a6795853d0a180fec662a9b0552f740) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Move text-anchored tables to a fresh column when they would extend past the page and fit there in full.
+
+- [#4731](https://github.com/stella/folio/pull/4731) [`c963e51`](https://github.com/stella/folio/commit/c963e51dac722d292d7d537cd04debffefeb2916) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse measured text widths by font and spacing, keeping text and font names containing delimiters distinct in the editor and measurement queue.
+
+- [#4637](https://github.com/stella/folio/pull/4637) [`06d9d8e`](https://github.com/stella/folio/commit/06d9d8ee6f4231d4407b749b3c8134b1aaf13514) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Support vertical centering and bottom alignment for measured text boxes in display-list generation, while reporting unsupported distributed and justified anchors.
+
+- [#4737](https://github.com/stella/folio/pull/4737) [`49d6a33`](https://github.com/stella/folio/commit/49d6a33b210bcbf10c52f3041d823c6c89c9b1a9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Report a field that no part of its split table row paints through the layout instrumentation's `onUnplacedField` event.
+
+- [#4658](https://github.com/stella/folio/pull/4658) [`4281b32`](https://github.com/stella/folio/commit/4281b3287f8d21e0261c479b02c6e86f3d1312a8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use the bundled Montserrat faces for unavailable Verdana text while preserving Verdana line metrics.
+
+- [#4757](https://github.com/stella/folio/pull/4757) [`14c7d87`](https://github.com/stella/folio/commit/14c7d87339f960128595c5bd18d7def318da03a8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Measure text selection highlights only on visible pages while retaining the complete selected range.
+
+- [#4637](https://github.com/stella/folio/pull/4637) [`06d9d8e`](https://github.com/stella/folio/commit/06d9d8ee6f4231d4407b749b3c8134b1aaf13514) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Resolve supported VML named fill colors on text watermark parse to bare uppercase RGB hex.
+
+- [#4748](https://github.com/stella/folio/pull/4748) [`1623d09`](https://github.com/stella/folio/commit/1623d0903e693f636d07856ec83cb73ab7f75db4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse grapheme boundaries and limit width probes when wrapping long words in narrow lines.
+
+- [#4735](https://github.com/stella/folio/pull/4735) [`c051e39`](https://github.com/stella/folio/commit/c051e39f1730f299541faed11adc957b636e7cbf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow browsers with scheduling support to handle input between a long DOCX read and editor setup.
+- Updated dependencies [[`dcf42d5`](https://github.com/stella/folio/commit/dcf42d597ba96ef00216d6a1a3eeb237edb46e49), [`3067b3b`](https://github.com/stella/folio/commit/3067b3b6ee5a43df2e655c26fe295a56135156c8), [`3c4c4b3`](https://github.com/stella/folio/commit/3c4c4b34e4aeb6008ee17f1a91e736376405b996), [`9b49b35`](https://github.com/stella/folio/commit/9b49b3558d16f19d4c3780fdecc015c315489591), [`c080593`](https://github.com/stella/folio/commit/c0805935efd895569b26bd909602fdca3914d918), [`9f92def`](https://github.com/stella/folio/commit/9f92def507cbb3cd5fe79f8df8167865e2a94ac4), [`33b199f`](https://github.com/stella/folio/commit/33b199fb87d6f5cb1f451b3d68e7184f814689f9), [`3915df5`](https://github.com/stella/folio/commit/3915df57c0bd2e81b777c6787e249710a53637af), [`7451832`](https://github.com/stella/folio/commit/745183242a4d328e07a5abe4166914247b4a1401), [`b3a124a`](https://github.com/stella/folio/commit/b3a124a35bedff444a0bb0fa4a59274488e0e299), [`37741c7`](https://github.com/stella/folio/commit/37741c7206b5b495a3a8340128b5ae3a4dafa7d5)]:
+  - @stll/docx-core@0.57.0
+
 ## 0.95.0
 
 ### Minor Changes
