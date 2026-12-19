@@ -853,6 +853,7 @@ export type ParagraphFragment = FragmentBase & {
         right: number;
     };
     paginationRole?: "empty-carrier";
+    borderGroup?: "first" | "interior" | "last";
     fromLine: number;
     toLine: number;
     height: number;
