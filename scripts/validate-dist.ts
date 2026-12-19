@@ -574,7 +574,13 @@ const localeCatalogRuntimeCheck = (extension: ".js" | ".ts") =>
 try {
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
-  const messages = await import("@stll/folio-core/i18n/messages");
+  const messagesEntry = "@stll/folio-core/i18n/messages";
+  const messages = await import(messagesEntry);
+  if (!import.meta.resolve(messagesEntry).endsWith("${extension}") ||
+      messages.getFolioMessages("en").folio.bold !== "Bold") {
+    failed = true;
+    console.error("unexpected messages entry or English fallback");
+  }
   const { isDeepStrictEqual } = await import("node:util");
   for (const locale of messages.FOLIO_LOCALES) {
     const loaded = await messages.loadFolioMessages(locale);
