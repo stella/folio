@@ -1,5 +1,49 @@
 # @stll/folio-core
 
+## 0.97.0
+
+### Minor Changes
+
+- [#4613](https://github.com/stella/folio/pull/4613) [`37c1599`](https://github.com/stella/folio/commit/37c1599ed2d260063db05e0549e1892d8f2942f0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `applyLetterhead` to `@stll/folio-core` and `@stll/folio-core/server` to apply a letterhead DOCX's headers, footers, embedded media, page setup, and referenced header/footer styles onto a target DOCX while preserving body content and styles.
+
+- [#4801](https://github.com/stella/folio/pull/4801) [`fb70d2c`](https://github.com/stella/folio/commit/fb70d2c3f62ea75b371b29094bb616fd9108fdc8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove the `/compat/eigenpal` entry points and the migration codemod. This is a breaking change. Import Core APIs from `@stll/folio-core`, document factories from `@stll/folio-core/utils/createDocument`, and `DocxEditor` and `renderAsync` from `@stll/folio-react`. Replace the legacy locale wrapper with `IntlProvider` from `use-intl` and load messages with `loadFolioMessages` from `@stll/folio-react/messages`. Use `keyboardShortcuts="none"` to disable shortcuts and remove unsupported legacy props.
+
+- [#4803](https://github.com/stella/folio/pull/4803) [`c35d82f`](https://github.com/stella/folio/commit/c35d82f80c7623050523a46fbf96ef6ec85450af) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep automatic reviewer batch revision ids distinct across decisions and forks. Pass reservedRevisionIds to FolioDocxReviewer.fromBuffer to retain earlier sessions’ ids when reopening a document.
+
+- [#4616](https://github.com/stella/folio/pull/4616) [`e2babc4`](https://github.com/stella/folio/commit/e2babc40280a199271d31bcf22a6cadf119a4bac) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add an Update Fields command (`await editor.updateFields()`, bound to `F9`) that loads on demand and recomputes unlocked main-story `REF`, `PAGEREF` (including language-localized `\p` relative position labels), `SEQ`, `STYLEREF`, table and nested `=` formulas, `IF`, `COMPARE`, `DOCPROPERTY`, `DOCVARIABLE`, document counts, and date/time fields as a single undoable edit that respects suggesting mode, `w:documentProtection`, and peer convergence.
+
+### Patch Changes
+
+- [#4808](https://github.com/stella/folio/pull/4808) [`6d70225`](https://github.com/stella/folio/commit/6d7022525c76d135fb0032fa497a2cfa13fb95d6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve the source formatting of paragraphs inserted in one batch after adjacent empty paragraphs with pending joins.
+
+- [#4609](https://github.com/stella/folio/pull/4609) [`fd699e8`](https://github.com/stella/folio/commit/fd699e8f636b61b0af5df04fb1b6b2ecb532cf2a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Copy the properties for a paragraph a batch inserts beside a pending paragraph join as the same insertions made one at a time do, when a later insertion of the batch ends that join.
+
+- [#4608](https://github.com/stella/folio/pull/4608) [`fabdedb`](https://github.com/stella/folio/commit/fabdedb1e4295f36d3c539d532e962d1f16004b1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place a paragraph a batch inserts beside a pending paragraph join, and choose the paragraph whose properties it copies, as the same insertions made one at a time do.
+
+- [#4728](https://github.com/stella/folio/pull/4728) [`8a66bf0`](https://github.com/stella/folio/commit/8a66bf0e5e0362c8f8dbef44a914774d472691f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A point comment whose range gains words and later loses them all retires as a range comment does, so its fate is the same whether or not the document was reopened in between. Range coverage reads a range marker inside a pending change where resolving that change leaves it. Accepting deletions that hold a range's two markers keeps the markers when content standing after the acceptance lies between them, as accepting the deletions one at a time does.
+
+- [#4796](https://github.com/stella/folio/pull/4796) [`56dd5bc`](https://github.com/stella/folio/commit/56dd5bc5f37bbcdc694f2832c1f62aede8ac2561) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Load compound document readers only when opening a non-ZIP file, reducing initial downloads for ordinary DOCX files in editors with code splitting.
+
+- [#4809](https://github.com/stella/folio/pull/4809) [`6d4f938`](https://github.com/stella/folio/commit/6d4f938c6870fef593548718776bcff13059fc11) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show a vertically merged table cell whose merge starts in a hidden row (`w:trPr/w:hidden` on the row holding the `w:vMerge` restart) from the first shown row it covers, with its content and top edge, instead of painting nothing there and doubling the edge between the rows around it.
+
+- [#4802](https://github.com/stella/folio/pull/4802) [`c0d40cc`](https://github.com/stella/folio/commit/c0d40ccbe274b46fc4047335ed7bccf67cab2f37) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Restart subordinate clause numbering when a parent list level uses the invisible number format.
+
+- [#4793](https://github.com/stella/folio/pull/4793) [`79855a7`](https://github.com/stella/folio/commit/79855a7773df8aa444742f0a5b8bb58330705d6e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open a table nested in a cell where a page cuts through it, as the holding table's fragment records, so its first row on the continuation paints its own top edge with room kept below it.
+
+- [#4794](https://github.com/stella/folio/pull/4794) [`19ec9a1`](https://github.com/stella/folio/commit/19ec9a1c0a02f7f41875174b3911000dd1c969db) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Stop a repeated table header at its own rows: a merged header cell that spans on into the body no longer paints over the body rows below it, and the body row under it paints its own top edge.
+
+- [#4622](https://github.com/stella/folio/pull/4622) [`5264058`](https://github.com/stella/folio/commit/526405865fec6ee087f54dcefd9aee093d0e1a7c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a comment whose range opens among the replaced words and ends past them, such as in the next paragraph, and put the new words in its range; a range opening before the replaced words that keeps nothing else in the author's view, where another author's pending deletion still counts, takes none of them and retires, unless a range opening among them keeps them. Direct and tracked replacements place the new words with one rule: past the ends of the comments the replaced words reached, in the paragraph as the author's own deletions leave it once accepted, so replacements made in turn keep the comments the same edits made directly keep. Placement reads one value, the author's accepted view of the paragraph and of the comments' coverage, so a tracked replacement once accepted and the same edit made directly decide alike. The new words never go into a comment range whose markers enclosed no content, whatever anchor kind it carries, as a load reads such a range as a point: the gaps are tried in one order, ending with the boundaries of the paragraph, and across paragraphs with those where the replaced words began, so rejecting the replacement keeps that comment. A replacement whose start leaves `zeroWidthBefore` out begins past the markers there, for its placement as for its deletion. `gapOutsideExhaustedComments` takes the document, story, paragraph and gap only, and places the text outside the ranges all of whose words are pending deletion.
+
+- [#4800](https://github.com/stella/folio/pull/4800) [`7e6b923`](https://github.com/stella/folio/commit/7e6b923f0f4b7b21bc7c1c681ea94e6f02e1ac7b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Remove the unused `TableRow.breakBefore` field and the table layout branches that read it: no document conversion sets it, since a page break inside a table cell does not break the page.
+
+- [#4795](https://github.com/stella/folio/pull/4795) [`ed2f6e1`](https://github.com/stella/folio/commit/ed2f6e1617f894e19f7a325f00c78b2c6e0b4442) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Turn a table cell's text in exported pages when the cell holds floating pictures or text boxes, wrapping it around them as the editor does. Every reader of a cell's content now lays its blocks out through one shared walk.
+
+- [#4806](https://github.com/stella/folio/pull/4806) [`24efab5`](https://github.com/stella/folio/commit/24efab5122090bed6b9b2282b21bfd55a95a847d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - End a vertical merge (`w:vMerge`) at a row that has no cell starting at its column, such as a row whose `w:gridBefore` covers it, a shorter row, or a wider cell, instead of joining a later continuation across that row.
+
+- [#4805](https://github.com/stella/folio/pull/4805) [`8c41837`](https://github.com/stella/folio/commit/8c418371e85b257589349f4f20a7b5a601ea71d8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Report the current viewport page and total page count through `onPagesChange` after the first layout of each document and whenever either value changes. React and Vue use the same zoom-aware geometry without allocating a list of page heights on scroll.
+- Updated dependencies [[`9e24c39`](https://github.com/stella/folio/commit/9e24c39540b886f983966a5c9485673bd2ae2552), [`8a66bf0`](https://github.com/stella/folio/commit/8a66bf0e5e0362c8f8dbef44a914774d472691f7), [`6d70225`](https://github.com/stella/folio/commit/6d7022525c76d135fb0032fa497a2cfa13fb95d6), [`2f4b26f`](https://github.com/stella/folio/commit/2f4b26f6338f8e103447e49c57f71d44d2b2242c), [`5264058`](https://github.com/stella/folio/commit/526405865fec6ee087f54dcefd9aee093d0e1a7c), [`e2babc4`](https://github.com/stella/folio/commit/e2babc40280a199271d31bcf22a6cadf119a4bac)]:
+  - @stll/docx-core@0.58.0
+
 ## 0.96.1
 
 ### Patch Changes
