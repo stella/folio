@@ -4,23 +4,25 @@
 
 ```ts
 
-import { DeepReadonly } from '@stll/docx-core/model';
-import { FontInfo } from '@stll/docx-core/model';
-import { ImagePosition } from '@stll/docx-core/model';
-import { ImageWrap } from '@stll/docx-core/model';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
-import { InlineWrapper } from '@stll/docx-core/model';
+import { BorderSpec } from '@stll/docx-core/model';
+import type { DeepReadonly } from '@stll/docx-core/model';
+import type { FontInfo } from '@stll/docx-core/model';
+import type { ImagePosition } from '@stll/docx-core/model';
+import type { ImageWrap } from '@stll/docx-core/model';
+import type { InlineWrapper } from '@stll/docx-core/model';
 import { NumberFormat } from '@stll/docx-core/model';
-import { OutlineLevel } from '@stll/docx-core/model';
-import { ParagraphNumberingOverride } from '@stll/docx-core/model';
-import { PreviewDescriptor } from '@stll/docx-core/model';
-import { SdtProperties } from '@stll/docx-core/model';
-import { SdtType } from '@stll/docx-core/model';
-import { SectionStart } from '@stll/docx-core/model';
-import { ShapeTextBody } from '@stll/docx-core/model';
-import { TableCellFormatting } from '@stll/docx-core/model';
-import { TableWidthType } from '@stll/docx-core/model';
-import { UnderlineStyle } from '@stll/docx-core/model';
+import type { OutlineLevel } from '@stll/docx-core/model';
+import type { ParagraphNumberingOverride } from '@stll/docx-core/model';
+import type { PreviewDescriptor } from '@stll/docx-core/model';
+import type { SdtProperties } from '@stll/docx-core/model';
+import type { SdtType } from '@stll/docx-core/model';
+import type { SectionStart } from '@stll/docx-core/model';
+import type { ShapeTextBody } from '@stll/docx-core/model';
+import type { TableCellFormatting } from '@stll/docx-core/model';
+import type { TableWidthType } from '@stll/docx-core/model';
+import { Theme } from '@stll/docx-core/model';
+import type { UnderlineStyle } from '@stll/docx-core/model';
+import { Watermark } from '@stll/docx-core/model';
 
 // @public
 export type BlockFor<TKind extends Fragment["kind"]> = TKind extends "paragraph" ? ParagraphBlock : TKind extends "table" ? TableBlock : TKind extends "image" ? ImageBlock : TKind extends "textBox" ? TextBoxBlock : FlowBlock;
@@ -127,7 +129,7 @@ export type MeasureFor<TKind extends Fragment["kind"]> = TKind extends "paragrap
 export type PageFieldContext = {
     readonly [LAID_OUT_PAGE]: true;
     readonly pageNumber: number;
-    readonly pageNumberFormat?: import__stll_docx_core_model.NumberFormat;
+    readonly pageNumberFormat?: NumberFormat;
     readonly totalPages: number;
     readonly sectionPages?: number;
     readonly runningStyle?: RunningStyleContext;

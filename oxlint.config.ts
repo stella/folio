@@ -806,7 +806,7 @@ export default library({
     },
     {
       // Render-storm guards for the React package. folio-react ships WITHOUT
-      // the React Compiler (the tsdown build has no compiler pass, and
+      // the React Compiler (the Bun build has no compiler pass, and
       // consumers import the prebuilt dist), so referential identity is
       // load-bearing: manual memoization is what keeps the editor's render
       // pipeline cheap, and an inline value passed as a context `value` (or to

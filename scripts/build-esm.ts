@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { parseSourceModule } from "./lib/oxc-ast";
@@ -15,11 +15,11 @@ const mirrored = manifest.exports["./*"] === "./src/*.ts";
 if (mirrored && manifest.sideEffects !== false)
   panic("Canonical import order requires a side-effect-free package");
 const entries = mirrored
-  ? [...new Bun.Glob("src/**/*.ts").scanSync()]
+  ? [...new Bun.Glob("src/**/*.{ts,tsx}").scanSync()]
       .filter(
         (file) =>
-          !file.endsWith(".test.ts") &&
-          !file.includes("/__tests__/") &&
+          !/\.(?:test|tear)\.tsx?$/u.test(file) &&
+          !/\/(?:__tests__|__fixtures__|fixtures|generated)\//u.test(file) &&
           !file.endsWith(".d.ts"),
       )
       .toSorted()
@@ -31,9 +31,34 @@ const bin = Object.values(manifest.bin ?? {}).filter(
   (entry): entry is string => typeof entry === "string",
 );
 const sources = new Set(entries.map((entry) => path.resolve(entry)));
+const external = Object.keys(manifest.imports ?? {});
+if (mirrored) {
+  // Bun emits a declaration per source but also prepares typed bundles per
+  // entry. One virtual root covers the wildcard tree in a single typed bundle.
+  const root = path.resolve("src/__declarations.ts");
+  if (sources.has(root))
+    panic("Declaration entry collides with a source module");
+  const content = entries.map((entry, index) => {
+    const specifier =
+      "./" + path.relative("src", entry).replace(/\.tsx?$/u, "");
+    return `export * as M${index} from ${JSON.stringify(specifier)};`;
+  });
+  await Bun.build({
+    entrypoints: [root],
+    files: { [root]: content.join("\n") },
+    root: "src",
+    outdir: "dist",
+    packages: "external",
+    target,
+    external,
+    dts: true,
+  });
+  unlinkSync("dist/__declarations.js");
+}
+
 await Bun.build({
   entrypoints: [...entries, ...bin],
-  external: Object.keys(manifest.imports ?? {}),
+  external,
   root: "src",
   outdir: "dist",
   target,
@@ -51,20 +76,22 @@ await Bun.build({
               ({ path: specifier, kind, importer }) => {
                 if (kind === "entry-point") return undefined;
                 const relative = specifier.replace(/\.js$/u, "");
-                if (
-                  !sources.has(
-                    path.resolve(path.dirname(importer), relative + ".ts"),
-                  )
-                )
-                  panic(`Unpublished import ${specifier} from ${importer}`);
-                return { path: relative + ".js", external: true };
+                for (const candidate of [relative, relative + "/index"]) {
+                  const file = path.resolve(path.dirname(importer), candidate);
+                  if (sources.has(file + ".ts") || sources.has(file + ".tsx")) {
+                    return { path: candidate + ".js", external: true };
+                  }
+                }
+                return panic(
+                  `Unpublished import ${specifier} from ${importer}`,
+                );
               },
             );
           },
         },
       ]
     : [],
-  dts: true,
+  dts: !mirrored,
 });
 
 pruneDeclarations(entries);

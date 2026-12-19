@@ -4,10 +4,10 @@
 
 ```ts
 
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
+import { Document as Document_2 } from '@stll/docx-core/model';
 
 // @public
-export function fromMarkdown(markdown: string): import__stll_docx_core_model.Document;
+export function fromMarkdown(markdown: string): Document_2;
 
 // @public
 export type ImageMeta = {
@@ -44,10 +44,10 @@ export type MarkdownResult = {
 };
 
 // @public
-export function toMarkdown(doc: import__stll_docx_core_model.Document, opts?: MarkdownOptions): string;
+export function toMarkdown(doc: Document_2, opts?: MarkdownOptions): string;
 
 // @public
-export function toMarkdownResult(doc: import__stll_docx_core_model.Document, opts?: MarkdownOptions): MarkdownResult;
+export function toMarkdownResult(doc: Document_2, opts?: MarkdownOptions): MarkdownResult;
 
 // (No @packageDocumentation comment for this package)
 

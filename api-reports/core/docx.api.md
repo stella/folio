@@ -4,11 +4,14 @@
 
 ```ts
 
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
+import { AbstractNumbering } from '@stll/docx-core/model';
 import { isNumberingReference } from '@stll/docx-core/model';
+import { ListLevel } from '@stll/docx-core/model';
 import { mergeParagraphNumbering } from '@stll/docx-core/model';
 import { NO_NUMBERING_NUM_ID } from '@stll/docx-core/model';
 import { NO_PARAGRAPH_NUMBERING } from '@stll/docx-core/model';
+import { NumberingDefinitions } from '@stll/docx-core/model';
+import { NumberingInstance } from '@stll/docx-core/model';
 import { paragraphNumberingFromSlots } from '@stll/docx-core/model';
 import { paragraphNumberingLevel } from '@stll/docx-core/model';
 import { ParagraphNumberingOverride } from '@stll/docx-core/model';
@@ -73,16 +76,31 @@ export class DocxEncryptionError extends DocxEncryptionErrorBase<{
     message: string;
     code: DocxEncryptionErrorCode;
     cause?: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type DocxEncryptionErrorCode = (typeof DOCX_ENCRYPTION_ERROR_CODES)[keyof typeof DOCX_ENCRYPTION_ERROR_CODES];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_METADATA_PROPERTIES: readonly ["title", "subject", "creator", "keywords", "description", "lastModifiedBy", "revision", "created", "modified"];
+export const FOLIO_DOCUMENT_METADATA_PROPERTIES: readonly [
+"title",
+"subject",
+"creator",
+"keywords",
+"description",
+"lastModifiedBy",
+"revision",
+"created",
+"modified"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_PRIVACY_TRANSFORMS: readonly ["remove-attribution", "remove-timestamps", "remove-descriptive-metadata"];
+export const FOLIO_DOCUMENT_PRIVACY_TRANSFORMS: readonly [
+"remove-attribution",
+"remove-timestamps",
+"remove-descriptive-metadata"
+];
 
 // @public (undocumented)
 export type FolioDocumentMetadataProperty = (typeof FOLIO_DOCUMENT_METADATA_PROPERTIES)[number];
@@ -92,7 +110,8 @@ export class FolioDocumentPrivacyArchiveError extends FolioDocumentPrivacyArchiv
     message: string;
     reason: "input-too-large" | "load-failed" | "too-many-entries" | "core-properties-too-large";
     cause?: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type FolioDocumentPrivacyOptions = {
@@ -109,13 +128,14 @@ export type FolioDocumentPrivacyReport = {
 export type FolioDocumentPrivacyTransform = (typeof FOLIO_DOCUMENT_PRIVACY_TRANSFORMS)[number];
 
 // @public (undocumented)
-export function getCachedNumberingMap(definitions: import__stll_docx_core_model.NumberingDefinitions): NumberingMap;
+export function getCachedNumberingMap(definitions: NumberingDefinitions): NumberingMap;
 
 // @public (undocumented)
 export class InvalidFolioDocumentPrivacyOptionsError extends InvalidFolioDocumentPrivacyOptionsErrorBase<{
     message: string;
     receivedValue: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export const isDocxEncryptionError: (error: unknown) => error is DocxEncryptionError;
@@ -137,7 +157,8 @@ export const LETTERHEAD_ERROR_CODES: {
 export class LetterheadError extends LetterheadErrorBase<{
     code: LetterheadErrorCode;
     message: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type LetterheadErrorCode = (typeof LETTERHEAD_ERROR_CODES)[keyof typeof LETTERHEAD_ERROR_CODES];

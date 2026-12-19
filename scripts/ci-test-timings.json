@@ -2434,7 +2434,6 @@
   "scripts/test-dom-owner-lint.test.ts": 2069,
   "scripts/test-typecheck-baseline.test.ts": 11,
   "scripts/text-truncation.test.ts": 4718,
-  "scripts/tsrs-declarations.test.ts": 275,
   "scripts/typecheck-proofs-lint.test.ts": 365,
   "scripts/union-dispatch-lint.test.ts": 225,
   "scripts/verbatim-capture-lint.test.ts": 218,

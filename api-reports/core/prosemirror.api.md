@@ -4,30 +4,77 @@
 
 ```ts
 
-import { Attrs } from 'prosemirror-model';
+import { AbstractNumbering } from '@stll/docx-core/model';
+import type { Attrs } from 'prosemirror-model';
+import { BlockContent } from '@stll/docx-core/model';
+import { BorderSpec } from '@stll/docx-core/model';
+import { BorderStyleValue } from '@stll/docx-core/model';
 import { ColorValue } from '@stll/docx-core/model';
-import { Command } from 'prosemirror-state';
-import { DeepReadonly } from '@stll/docx-core/model';
+import type { Command } from 'prosemirror-state';
+import { CounterFormat } from '@stll/docx-core/model';
+import type { DeepReadonly } from '@stll/docx-core/model';
+import { DocDefaults } from '@stll/docx-core/model';
+import { Document as Document_2 } from '@stll/docx-core/model';
+import { DrawingAnchor } from '@stll/docx-core/model';
+import { DrawingRawXmlMode } from '@stll/docx-core/model';
 import { EditorState } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
+import type { EditorView } from 'prosemirror-view';
+import { EffectExtentSlots } from '@stll/docx-core/model';
+import { Hyperlink } from '@stll/docx-core/model';
+import { ImageDocPrLink } from '@stll/docx-core/model';
+import { ImageFrameLocks } from '@stll/docx-core/model';
+import { ImagePosition } from '@stll/docx-core/model';
+import { ImageWrap } from '@stll/docx-core/model';
+import { ImageWrapPolygon } from '@stll/docx-core/model';
 import { ImportedIdCollisionKind } from '@stll/docx-core/model';
-import { Mark } from 'prosemirror-model';
-import { MarkSpec } from 'prosemirror-model';
-import { MarkType } from 'prosemirror-model';
+import { InlineWrapper } from '@stll/docx-core/model';
+import { LiftedGroupTextBoxes } from '@stll/docx-core/model';
+import { LineSpacingRule } from '@stll/docx-core/model';
+import { ListLevel } from '@stll/docx-core/model';
+import { ListMarkerFormatting } from '@stll/docx-core/model';
+import { ListRendering } from '@stll/docx-core/model';
+import type { Mark } from 'prosemirror-model';
+import type { MarkSpec } from 'prosemirror-model';
+import type { MarkType } from 'prosemirror-model';
 import { Node as Node_2 } from 'prosemirror-model';
-import { NodeSpec } from 'prosemirror-model';
+import type { NodeSpec } from 'prosemirror-model';
+import { NonVisualDrawingNames } from '@stll/docx-core/model';
+import { NumberingDefinitions } from '@stll/docx-core/model';
+import { NumberingInstance } from '@stll/docx-core/model';
 import { OutlineLevel } from '@stll/docx-core/model';
+import { Paragraph } from '@stll/docx-core/model';
+import { ParagraphAlignment } from '@stll/docx-core/model';
+import { ParagraphFormatting } from '@stll/docx-core/model';
+import { ParagraphMarkChange } from '@stll/docx-core/model';
+import { ParagraphMarkPropertyChange } from '@stll/docx-core/model';
 import { ParagraphNumberingOverride } from '@stll/docx-core/model';
+import { ParagraphPropertyChange } from '@stll/docx-core/model';
 import { ParseWarningCode } from '@stll/docx-core/model';
 import { Plugin as Plugin_2 } from 'prosemirror-state';
-import { PluginKey } from 'prosemirror-state';
+import type { PluginKey } from 'prosemirror-state';
+import { PreservedAttribute } from '@stll/docx-core/model';
+import { PreviewDescriptor } from '@stll/docx-core/model';
 import { Result } from 'better-result';
 import { Schema } from 'prosemirror-model';
+import { SectionProperties } from '@stll/docx-core/model';
+import { ShadingProperties } from '@stll/docx-core/model';
 import { SpacingExplicit } from '@stll/docx-core/model';
+import { Style } from '@stll/docx-core/model';
+import { StyleDefinitions } from '@stll/docx-core/model';
+import { Table } from '@stll/docx-core/model';
+import { TabLeader } from '@stll/docx-core/model';
+import { TableAlignment } from '@stll/docx-core/model';
+import { TableWidthType } from '@stll/docx-core/model';
+import { TabStop } from '@stll/docx-core/model';
+import { TabStopAlignment } from '@stll/docx-core/model';
 import { TaggedErrorClass } from 'better-result';
+import { TextFormatting } from '@stll/docx-core/model';
 import { TextSelection } from 'prosemirror-state';
-import { Transaction } from 'prosemirror-state';
+import { Theme } from '@stll/docx-core/model';
+import { ThemeColor } from '@stll/docx-core/model';
+import type { Transaction } from 'prosemirror-state';
+import { UnderlineStyle } from '@stll/docx-core/model';
+import { WrapDistanceSlots } from '@stll/docx-core/model';
 
 // @public
 export type ActiveListState = Exclude<ListState, {
@@ -47,7 +94,7 @@ export function addRowAbove(state: EditorState, dispatch?: (tr: Transaction) => 
 export function addRowBelow(state: EditorState, dispatch?: (tr: Transaction) => void): boolean;
 
 // @public (undocumented)
-export function addTabStop(position: number, alignment?: import__stll_docx_core_model.TabStopAlignment, leader?: import__stll_docx_core_model.TabLeader): Command;
+export function addTabStop(position: number, alignment?: TabStopAlignment, leader?: TabLeader): Command;
 
 // @public (undocumented)
 export const alignCenter: Command;
@@ -111,7 +158,7 @@ export const clearTextColor: Command;
 export const continueNumbering: Command;
 
 // @public
-export function createDocumentStylesPlugin(styles: DeepReadonly<import__stll_docx_core_model.StyleDefinitions> | StyleResolver | null | undefined): Plugin_2;
+export function createDocumentStylesPlugin(styles: DeepReadonly<StyleDefinitions> | StyleResolver | null | undefined): Plugin_2;
 
 // @public
 export function createEmptyDoc(): Node_2;
@@ -120,7 +167,7 @@ export function createEmptyDoc(): Node_2;
 export function createSelectionTrackerPlugin(onSelectionChange?: SelectionChangeCallback): Plugin_2;
 
 // @public
-export function createStyleResolver(styleDefinitions: DeepReadonly<import__stll_docx_core_model.StyleDefinitions> | undefined): StyleResolver;
+export function createStyleResolver(styleDefinitions: DeepReadonly<StyleDefinitions> | undefined): StyleResolver;
 
 // @public (undocumented)
 export function decreaseIndent(amount?: number): Command;
@@ -164,7 +211,7 @@ export type FontFamilyAttrs = {
     hAnsi?: string;
     eastAsia?: string;
     cs?: string;
-    hint?: NonNullable<NonNullable<import__stll_docx_core_model.TextFormatting["fontFamily"]>["hint"]>;
+    hint?: NonNullable<NonNullable<TextFormatting["fontFamily"]>["hint"]>;
     asciiTheme?: string;
     hAnsiTheme?: string;
     eastAsiaTheme?: string;
@@ -180,7 +227,7 @@ export type FontSizeAttrs = {
 export const formatProseMirrorDocumentIssues: (issues: ProseMirrorDocumentValidationIssue[]) => string[];
 
 // @public
-export function fromProseDoc(pmDoc: Node_2, baseDocument: import__stll_docx_core_model.Document | undefined, input: FromProseDocOptions): import__stll_docx_core_model.Document;
+export function fromProseDoc(pmDoc: Node_2, baseDocument: Document_2 | undefined, input: FromProseDocOptions): Document_2;
 
 // @public
 export type FromProseDocOptions = {
@@ -188,7 +235,7 @@ export type FromProseDocOptions = {
         type: "package";
     } | {
         type: "supplied";
-        styles: import__stll_docx_core_model.StyleDefinitions;
+        styles: StyleDefinitions;
     };
     reuse?: ProjectionReuse;
 };
@@ -218,7 +265,7 @@ export function getListInfo(state: EditorState): {
 export function getMarkAttr(state: EditorState, type: MarkType, attr: string): unknown;
 
 // @public (undocumented)
-export function getParagraphAlignment(state: EditorState): import__stll_docx_core_model.ParagraphAlignment | null;
+export function getParagraphAlignment(state: EditorState): ParagraphAlignment | null;
 
 // @public (undocumented)
 export function getParagraphBidi(state: EditorState): boolean;
@@ -236,7 +283,7 @@ export function getStyleId(state: EditorState): string | null;
 export function getTableContext(state: EditorState): TableContextInfo;
 
 // @public
-export type HyperlinkAttrs = Omit<import__stll_docx_core_model.Hyperlink, "type" | "children" | "href"> & {
+export type HyperlinkAttrs = Omit<Hyperlink, "type" | "children" | "href"> & {
     href: string;
     _docxHyperlinkIndex?: number;
 };
@@ -244,15 +291,15 @@ export type HyperlinkAttrs = Omit<import__stll_docx_core_model.Hyperlink, "type"
 // @public
 export type ImageAttrs = {
     src: string;
-    preview?: import__stll_docx_core_model.PreviewDescriptor;
+    preview?: PreviewDescriptor;
     docPrName?: string;
-    pictureNames?: import__stll_docx_core_model.NonVisualDrawingNames;
+    pictureNames?: NonVisualDrawingNames;
     alt?: string;
     title?: string;
     width?: number;
     height?: number;
     rId?: string;
-    wrapType?: import__stll_docx_core_model.ImageWrap["type"];
+    wrapType?: ImageWrap["type"];
     displayMode?: "inline" | "float" | "block";
     cssFloat?: "left" | "right" | "none";
     transform?: string;
@@ -275,37 +322,38 @@ export type ImageAttrs = {
     paddingBottom?: number;
     paddingLeft?: number;
     position?: ImagePositionAttrs;
-    anchor?: import__stll_docx_core_model.DrawingAnchor;
-    wrapDistanceSlots?: import__stll_docx_core_model.WrapDistanceSlots;
-    wrapEffectExtentSlots?: import__stll_docx_core_model.EffectExtentSlots;
-    wrapPolygon?: import__stll_docx_core_model.ImageWrapPolygon;
+    anchor?: DrawingAnchor;
+    wrapDistanceSlots?: WrapDistanceSlots;
+    wrapEffectExtentSlots?: EffectExtentSlots;
+    wrapPolygon?: ImageWrapPolygon;
     decorative?: boolean;
     hidden?: boolean;
     docPrExtensions?: string[];
-    frameLocks?: import__stll_docx_core_model.ImageFrameLocks;
+    frameLocks?: ImageFrameLocks;
     borderWidth?: number;
     _docxAuthoredEmu?: AuthoredEmuAttrs<"width" | "height" | "borderWidth" | WrapDistanceAttr>;
     borderColor?: string;
     borderStyle?: string;
-    wrapText?: NonNullable<import__stll_docx_core_model.ImageWrap["wrapText"]>;
+    wrapText?: NonNullable<ImageWrap["wrapText"]>;
     hlinkHref?: string;
     hlinkRId?: string;
-    hlinkClickSource?: import__stll_docx_core_model.ImageDocPrLink;
+    hlinkClickSource?: ImageDocPrLink;
     hlinkHoverXml?: string;
     docPrId?: string;
     _docxRawXml?: string;
-    _docxRawXmlMode?: import__stll_docx_core_model.DrawingRawXmlMode;
+    _docxRawXmlMode?: DrawingRawXmlMode;
     _docxRawImageFingerprint?: string;
-    _docxLiftedTextBoxes?: import__stll_docx_core_model.LiftedGroupTextBoxes;
+    _docxLiftedTextBoxes?: LiftedGroupTextBoxes;
     _docxObjectPreview?: boolean;
-    _docxRunFormatting?: import__stll_docx_core_model.TextFormatting;
+    _docxRunFormatting?: TextFormatting;
 };
 
 // @public
 export class ImageFileError extends ImageFileErrorBase<{
     message: string;
     cause?: unknown;
-}> {}
+}> {
+}
 
 // @public
 export type ImageFileOutcome = Result<boolean, ImageFileError>;
@@ -403,8 +451,8 @@ export type ParagraphAttrs = {
     paraId?: string;
     textId?: string;
     reviewCarrier?: "terminal-table";
-    alignment?: import__stll_docx_core_model.ParagraphAlignment;
-    alignmentFromStyle?: import__stll_docx_core_model.ParagraphAlignment;
+    alignment?: ParagraphAlignment;
+    alignmentFromStyle?: ParagraphAlignment;
     kinsoku?: boolean;
     autoSpaceDE?: boolean;
     autoSpaceDN?: boolean;
@@ -413,7 +461,7 @@ export type ParagraphAttrs = {
     spaceBefore?: number;
     spaceAfter?: number;
     lineSpacing?: number;
-    lineSpacingRule?: import__stll_docx_core_model.LineSpacingRule;
+    lineSpacingRule?: LineSpacingRule;
     lineSpacingExplicit?: boolean | "value" | "rule" | "both";
     snapToGrid?: boolean;
     spacingExplicit?: DeepReadonly<SpacingExplicit>;
@@ -431,36 +479,36 @@ export type ParagraphAttrs = {
         start?: number;
     };
     numPrFromStyle?: ParagraphNumberingAttr;
-    listNumFmt?: import__stll_docx_core_model.CounterFormat;
+    listNumFmt?: CounterFormat;
     listIsBullet?: boolean;
     listIsLegal?: boolean;
     listMarker?: string;
     listMarkerTemplate?: string;
     listMarkerHidden?: boolean;
-    listMarkerFormatting?: import__stll_docx_core_model.ListMarkerFormatting;
+    listMarkerFormatting?: ListMarkerFormatting;
     listMarkerAlignment?: "left" | "center" | "right";
     listMarkerSuffix?: "tab" | "space" | "nothing";
     listMarkerAllCaps?: boolean;
     listImplicitChildLevelAdvances?: number;
     listFoldedMarkerSuffix?: string;
     listMarkerSecondSlotOffsetTwips?: number;
-    listLevelNumFmts?: import__stll_docx_core_model.CounterFormat[];
+    listLevelNumFmts?: CounterFormat[];
     listLevelStarts?: number[];
-    listLevelTabs?: import__stll_docx_core_model.TabStop[];
+    listLevelTabs?: TabStop[];
     listAbstractNumId?: number;
     listStartOverride?: number;
     styleId?: string;
     _tableOfContentsLevel?: number;
     borders?: DeepReadonly<{
-        top?: import__stll_docx_core_model.BorderSpec;
-        bottom?: import__stll_docx_core_model.BorderSpec;
-        left?: import__stll_docx_core_model.BorderSpec;
-        right?: import__stll_docx_core_model.BorderSpec;
-        between?: import__stll_docx_core_model.BorderSpec;
-        bar?: import__stll_docx_core_model.BorderSpec;
+        top?: BorderSpec;
+        bottom?: BorderSpec;
+        left?: BorderSpec;
+        right?: BorderSpec;
+        between?: BorderSpec;
+        bar?: BorderSpec;
     }>;
-    shading?: DeepReadonly<import__stll_docx_core_model.ShadingProperties>;
-    tabs?: readonly DeepReadonly<import__stll_docx_core_model.TabStop>[];
+    shading?: DeepReadonly<ShadingProperties>;
+    tabs?: readonly DeepReadonly<TabStop>[];
     pageBreakBefore?: boolean;
     renderedPageBreakBefore?: boolean;
     _instructionContinues?: boolean;
@@ -470,38 +518,38 @@ export type ParagraphAttrs = {
     keepLines?: boolean;
     widowControl?: boolean;
     contextualSpacing?: boolean;
-    defaultTextFormatting?: DeepReadonly<import__stll_docx_core_model.TextFormatting>;
-    _tableRunFormatting?: DeepReadonly<import__stll_docx_core_model.TextFormatting>;
+    defaultTextFormatting?: DeepReadonly<TextFormatting>;
+    _tableRunFormatting?: DeepReadonly<TextFormatting>;
     direction?: ParagraphDirection | null;
-    outlineLevel?: import__stll_docx_core_model.OutlineLevel;
+    outlineLevel?: OutlineLevel;
     bookmarks?: {
         id: number;
         name: string;
     }[];
     _emptyHyperlinks?: {
         offset: number;
-        href?: import__stll_docx_core_model.Hyperlink["href"];
-        anchor?: import__stll_docx_core_model.Hyperlink["anchor"];
-        tooltip?: import__stll_docx_core_model.Hyperlink["tooltip"];
-        rId?: import__stll_docx_core_model.Hyperlink["rId"];
-        target?: import__stll_docx_core_model.Hyperlink["target"];
-        history?: import__stll_docx_core_model.Hyperlink["history"];
-        docLocation?: import__stll_docx_core_model.Hyperlink["docLocation"];
+        href?: Hyperlink["href"];
+        anchor?: Hyperlink["anchor"];
+        tooltip?: Hyperlink["tooltip"];
+        rId?: Hyperlink["rId"];
+        target?: Hyperlink["target"];
+        history?: Hyperlink["history"];
+        docLocation?: Hyperlink["docLocation"];
         _docxEmptyWrapperStacks?: readonly (readonly InlineWrapperLayer[])[];
     }[];
     runInWithNext?: boolean;
-    _originalFormatting?: import__stll_docx_core_model.ParagraphFormatting;
-    _resolvedFormatting?: DeepReadonly<import__stll_docx_core_model.ParagraphFormatting>;
-    _styleResolvedFormatting?: DeepReadonly<import__stll_docx_core_model.ParagraphFormatting>;
+    _originalFormatting?: ParagraphFormatting;
+    _resolvedFormatting?: DeepReadonly<ParagraphFormatting>;
+    _styleResolvedFormatting?: DeepReadonly<ParagraphFormatting>;
     _autospacingBase?: {
         before?: number | null;
         after?: number | null;
     };
-    _sectionProperties?: import__stll_docx_core_model.SectionProperties;
-    _preservedAttributes?: import__stll_docx_core_model.PreservedAttribute[];
+    _sectionProperties?: SectionProperties;
+    _preservedAttributes?: PreservedAttribute[];
     _propertyChanges?: ParagraphPropertyChangeAttrs[];
-    _markPropertyChange?: import__stll_docx_core_model.ParagraphMarkPropertyChange;
-    pPrMark?: import__stll_docx_core_model.ParagraphMarkChange;
+    _markPropertyChange?: ParagraphMarkPropertyChange;
+    pPrMark?: ParagraphMarkChange;
     _suggestedInsert?: SuggestedStructuralMarker | null;
 };
 
@@ -528,8 +576,8 @@ export function removeTabStop(position: number): Command;
 
 // @public
 export type ResolvedParagraphStyle = DeepReadonly<{
-    paragraphFormatting?: import__stll_docx_core_model.ParagraphFormatting;
-    runFormatting?: import__stll_docx_core_model.TextFormatting;
+    paragraphFormatting?: ParagraphFormatting;
+    runFormatting?: TextFormatting;
 }>;
 
 // @public
@@ -554,8 +602,8 @@ export type SelectionChangeCallback = (context: SelectionContext) => void;
 export type SelectionContext = {
     hasSelection: boolean;
     isMultiParagraph: boolean;
-    textFormatting: DeepReadonly<import__stll_docx_core_model.TextFormatting>;
-    paragraphFormatting: DeepReadonly<import__stll_docx_core_model.ParagraphFormatting>;
+    textFormatting: DeepReadonly<TextFormatting>;
+    paragraphFormatting: DeepReadonly<ParagraphFormatting>;
     startParagraphIndex: number;
     endParagraphIndex: number;
     listState: ListState;
@@ -583,7 +631,7 @@ export function selectRow(state: EditorState, dispatch?: (tr: Transaction) => vo
 export function selectTable(state: EditorState, dispatch?: (tr: Transaction) => void): boolean;
 
 // @public (undocumented)
-export function setAlignment(alignment: import__stll_docx_core_model.ParagraphAlignment): Command;
+export function setAlignment(alignment: ParagraphAlignment): Command;
 
 // @public (undocumented)
 export function setAllTableBorders(state: EditorState, dispatch?: (tr: Transaction) => void, borderSpec?: TableBorderCommandSpec): boolean;
@@ -628,7 +676,7 @@ export function setIndentRight(twips: number): Command;
 export function setInsideTableBorders(state: EditorState, dispatch?: (tr: Transaction) => void, borderSpec?: TableBorderCommandSpec): boolean;
 
 // @public (undocumented)
-export function setLineSpacing(value: number, rule?: import__stll_docx_core_model.LineSpacingRule): Command;
+export function setLineSpacing(value: number, rule?: LineSpacingRule): Command;
 
 // @public (undocumented)
 export const setLtr: Command;
@@ -671,12 +719,12 @@ export function splitCell(state: EditorState, dispatch?: (tr: Transaction) => vo
 
 // @public
 export class StyleResolver {
-    constructor(styleDefinitions: DeepReadonly<import__stll_docx_core_model.StyleDefinitions> | undefined);
+    constructor(styleDefinitions: DeepReadonly<StyleDefinitions> | undefined);
     get builtInStyles(): BuiltInStyleIndex;
     getDefaultCharacterStyle(): ReadonlyStyle | undefined;
     getDefaultParagraphStyle(): ReadonlyStyle | undefined;
     getDefaultTableStyle(): ReadonlyStyle | undefined;
-    getDocDefaults(): DeepReadonly<import__stll_docx_core_model.DocDefaults> | undefined;
+    getDocDefaults(): DeepReadonly<DocDefaults> | undefined;
     getNextStyleId(styleId: string | undefined | null): string | null;
     getParagraphStyles(): ReadonlyStyle[];
     getRunStyleOwnProperties(styleId: string | undefined | null): ReadonlyTextFormatting | undefined;
@@ -690,7 +738,7 @@ export class StyleResolver {
 
 // @public (undocumented)
 export type TableBorderCommandSpec = {
-    style: import__stll_docx_core_model.BorderStyleValue;
+    style: BorderStyleValue;
     size: number;
     color: {
         rgb: string;
@@ -702,7 +750,7 @@ export type TableBorderPreset = "all" | "none";
 
 // @public
 export type TableCellBorderCommandSpec = {
-    style: import__stll_docx_core_model.BorderStyleValue;
+    style: BorderStyleValue;
     size?: number;
     color?: {
         rgb: string;
@@ -727,7 +775,7 @@ export type TableContextInfo = {
 // @public
 export type TextColorAttrs = {
     rgb?: string;
-    themeColor?: import__stll_docx_core_model.ThemeColor;
+    themeColor?: ThemeColor;
     themeTint?: string;
     themeShade?: string;
 };
@@ -768,13 +816,13 @@ export const toggleSuperscript: Command;
 export const toggleUnderline: Command;
 
 // @public
-export function toProseDoc(document: import__stll_docx_core_model.Document, options?: ToProseDocOptions): Node_2;
+export function toProseDoc(document: Document_2, options?: ToProseDocOptions): Node_2;
 
 // @public
 export type ToProseDocOptions = {
-    styles?: DeepReadonly<import__stll_docx_core_model.StyleDefinitions>;
-    numbering?: import__stll_docx_core_model.NumberingDefinitions;
-    theme?: DeepReadonly<import__stll_docx_core_model.Theme> | null;
+    styles?: DeepReadonly<StyleDefinitions>;
+    numbering?: NumberingDefinitions;
+    theme?: DeepReadonly<Theme> | null;
     warn?: ParseContext["warn"];
     blockCache?: ProjectionBlockCache;
     tableReviewGeometry?: "physical";
@@ -783,7 +831,7 @@ export type ToProseDocOptions = {
 
 // @public
 export type UnderlineAttrs = {
-    style?: import__stll_docx_core_model.UnderlineStyle;
+    style?: UnderlineStyle;
     color?: TextColorAttrs;
 };
 

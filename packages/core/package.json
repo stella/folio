@@ -91,7 +91,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && tsdown",
+    "build": "rm -rf dist && bun ../../scripts/build-esm.ts browser && bun scripts/build-assets.ts",
     "prepack": "bun run build",
     "pack:dry-run": "bun pm pack --dry-run",
     "typecheck": "bun check -i --no-pretty --all --project=tsconfig.build.json",

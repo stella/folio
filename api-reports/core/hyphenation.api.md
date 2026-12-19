@@ -24,7 +24,8 @@ export class HyphenationDictionaryError extends HyphenationDictionaryErrorBase<{
     message: string;
     dictionary: HyphenationDictionaryId;
     cause: unknown;
-}> {}
+}> {
+}
 
 // @public
 export const hyphenationDictionaryFor: (locale: string | undefined) => HyphenationDictionaryId | undefined;

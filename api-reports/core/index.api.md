@@ -4,24 +4,39 @@
 
 ```ts
 
+import { BreakContent } from '@stll/docx-core/model';
 import { DecorationSet } from 'prosemirror-view';
 import { DirectiveKind } from '@stll/template-conditions';
+import { Document as Document_2 } from '@stll/docx-core/model';
+import { DocumentSettings } from '@stll/docx-core/model';
 import { DOCX_CONFORMANCE_CLASSES } from '@stll/docx-core/model';
-import { EditorState } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
-import { LegalSignatureParty } from '@stll/docx-core';
-import { Node as Node_2 } from 'prosemirror-model';
+import { DocxConformanceClass } from '@stll/docx-core/model';
+import type { EditorState } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
+import { FontTable } from '@stll/docx-core/model';
+import type { LegalSignatureParty } from '@stll/docx-core';
+import { LineSpacingRule } from '@stll/docx-core/model';
+import type { Node as Node_2 } from 'prosemirror-model';
+import { NumberFormat } from '@stll/docx-core/model';
+import { NumberingDefinitions } from '@stll/docx-core/model';
 import { OP_STORIES } from '@stll/docx-core/ops';
 import { OpStory } from '@stll/docx-core/ops';
+import { OutlineLevel } from '@stll/docx-core/model';
+import { ParagraphAlignment } from '@stll/docx-core/model';
+import { ParagraphFormatting } from '@stll/docx-core/model';
 import { ParagraphMarkChangeKind } from '@stll/docx-core/model';
-import { ParagraphNumberingOverride } from '@stll/docx-core/model';
+import type { ParagraphNumberingOverride } from '@stll/docx-core/model';
 import { Plugin as Plugin_2 } from 'prosemirror-state';
 import { PluginKey } from 'prosemirror-state';
 import { Result } from 'better-result';
+import { SectionProperties } from '@stll/docx-core/model';
+import { Style } from '@stll/docx-core/model';
+import { StyleDefinitions } from '@stll/docx-core/model';
 import { TaggedErrorClass } from 'better-result';
+import { TextFormatting } from '@stll/docx-core/model';
 import { TextPosition } from '@stll/docx-core/ops';
-import { Transaction } from 'prosemirror-state';
+import { Theme } from '@stll/docx-core/model';
+import type { Transaction } from 'prosemirror-state';
 import { XmlResourceLimitError } from '@stll/docx-core/xml/limits';
 
 // @public
@@ -178,13 +193,37 @@ export const clearTemplateSlashMenu: (tr: Transaction) => Transaction;
 export const COMPARE_REVISION_FORMATS: readonly ["word", "folio-exact"];
 
 // @public
-export const COMPARE_UNSUPPORTED_REASONS: readonly ["story-missing-in-base", "story-missing-in-target", "story-not-editable", "unsupported-content"];
+export const COMPARE_UNSUPPORTED_REASONS: readonly [
+"story-missing-in-base",
+"story-missing-in-target",
+"story-not-editable",
+"unsupported-content"
+];
 
 // @public
-export const COMPARE_VERIFICATION_CAUSES: readonly ["invisible-structure", "block-count", "container", "inline-structure", "table-geometry", "section-properties", "style", "list-level", "numbering-source", "alignment", "spacing", "indentation", "inline-formatting", "whitespace", "text"];
+export const COMPARE_VERIFICATION_CAUSES: readonly [
+"invisible-structure",
+"block-count",
+"container",
+"inline-structure",
+"table-geometry",
+"section-properties",
+"style",
+"list-level",
+"numbering-source",
+"alignment",
+"spacing",
+"indentation",
+"inline-formatting",
+"whitespace",
+"text"
+];
 
 // @public
-export const COMPARE_VERIFICATION_INVARIANTS: readonly ["accept-reproduces-target", "reject-reproduces-base"];
+export const COMPARE_VERIFICATION_INVARIANTS: readonly [
+"accept-reproduces-target",
+"reject-reproduces-base"
+];
 
 // @public
 export type CompareChange = {
@@ -210,53 +249,53 @@ export type CompareChange = {
     baseBlockId: string;
     targetBlockId: string;
     text: string;
-} |
+}
 /**
 * One paragraph became two: a paragraph mark was inserted and no words
 * changed. Reported as its own kind so a reader is not told the tail was
 * newly written.
 */
-    {
+| {
     kind: "split";
     location: CompareChangeLocation;
     baseBlockId: string;
     targetBlockIds: readonly string[];
     text: string;
-} |
+}
 /** Two paragraphs became one: a paragraph mark was deleted. */
-    {
+| {
     kind: "merge";
     location: CompareChangeLocation;
     baseBlockIds: readonly string[];
     targetBlockId: string;
     text: string;
-} |
+}
 /**
 * A paragraph property moved and no words did: a list item demoted a level,
 * a paragraph restyled. Written as `w:pPrChange`, so rejecting restores the
 * whole previous property set the way Word does.
 */
-    {
+| {
     kind: "paragraph-format";
     location: CompareChangeLocation;
     baseBlockId: string;
     targetBlockId: string;
     properties: FolioAIBlockParagraphProperties;
-} |
+}
 /** The body-level section properties changed. */
-    {
+| {
     kind: "section-properties";
     location: CompareChangeLocation;
-} |
+}
 /** Full authored run properties changed beyond the neutral inline patch. */
-    {
+| {
     kind: "run-format";
     location: CompareChangeLocation;
     targetBlockId: string;
     text: string;
-} |
+}
 /** A field, image, or page break changed while the surrounding text stayed the same. */
-    {
+| {
     kind: "inline-atom";
     location: CompareChangeLocation;
     targetBlockId: string;
@@ -275,7 +314,7 @@ export type CompareChange = {
     rowIndex: number;
     cells: readonly string[];
     targetBlockIds: readonly string[];
-} |
+}
 /**
 * A numbering definition that differs. It carries no `location`: numbering
 * lives in the package, not in a story, and one definition governs every
@@ -288,23 +327,23 @@ export type CompareChange = {
 * different thing, and OOXML has no tracked-change grammar for it: Word
 * does not track `numbering.xml` either.
 */
-    {
+| {
     kind: "numbering";
     numId: number;
     level: number;
     before: FolioNumberingLevel | null;
     after: FolioNumberingLevel | null;
-} |
+}
 /** A whole table the target added. */
-    {
+| {
     kind: "table-insert";
     location: CompareChangeLocation;
     tableIndex: number;
     rows: readonly (readonly string[])[];
     targetBlockIds: readonly string[];
-} |
+}
 /** A whole table the target dropped. */
-    {
+| {
     kind: "table-delete";
     location: CompareChangeLocation;
     tableIndex: number;
@@ -364,7 +403,8 @@ export const compareDocx: (base: ArrayBuffer, target: ArrayBuffer, options: Comp
 export class CompareDocxApplyError extends CompareDocxApplyErrorBase<{
     message: string;
     skipped: readonly FolioAIEditSkippedOperation[];
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type CompareDocxError = CompareDocxApplyError | CompareDocxFinalParagraphMarkError | CompareDocxOperationLimitError | CompareDocxParseError | CompareDocxRoundTripError | CompareDocxSerializeError | InvalidCompareDocxOptionsError;
@@ -373,7 +413,8 @@ export type CompareDocxError = CompareDocxApplyError | CompareDocxFinalParagraph
 export class CompareDocxFinalParagraphMarkError extends CompareDocxFinalParagraphMarkErrorBase<{
     message: string;
     revisions: readonly FinalParagraphMarkRevision[];
-}> {}
+}> {
+}
 
 // @public
 export type CompareDocxInputLimitError = DocxArchiveError | XmlResourceLimitError | DocxSecurityError;
@@ -390,7 +431,8 @@ export type CompareDocxInputRefusal = {
 export class CompareDocxOperationLimitError extends CompareDocxOperationLimitErrorBase<{
     message: string;
     limit: number;
-}> {}
+}> {
+}
 
 // @public
 export type CompareDocxOptions = {
@@ -408,7 +450,8 @@ export class CompareDocxParseError extends CompareDocxParseErrorBase<{
     side: "base" | "target";
     refusal: CompareDocxInputRefusal;
     cause: unknown;
-}> {}
+}> {
+}
 
 // @public
 export class CompareDocxRoundTripError extends CompareDocxRoundTripErrorBase<{
@@ -417,13 +460,15 @@ export class CompareDocxRoundTripError extends CompareDocxRoundTripErrorBase<{
     invariant: CompareVerificationInvariant;
     cause: CompareVerificationCause;
     failures: readonly CompareVerificationFailure[];
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class CompareDocxSerializeError extends CompareDocxSerializeErrorBase<{
     message: string;
     cause: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type CompareFolioRequirement = "section-reference-history" | "terminal-table-carrier";
@@ -483,10 +528,10 @@ export const consumeTemplateSlashQuery: (state: EditorState) => {
 export function createAICitationDecorationsPlugin(): Plugin_2<AICitationDecorationState>;
 
 // @public
-export function createDocx(doc: import__stll_docx_core_model.Document, properties?: DocumentPropertiesOptions): Promise<ArrayBuffer>;
+export function createDocx(doc: Document_2, properties?: DocumentPropertiesOptions): Promise<ArrayBuffer>;
 
 // @public
-export function createEmptyDocument(options?: CreateEmptyDocumentOptions): import__stll_docx_core_model.Document;
+export function createEmptyDocument(options?: CreateEmptyDocumentOptions): Document_2;
 
 // @public (undocumented)
 export type CreateEmptyDocumentOptions = CreateEmptyDocumentBaseOptions & CreateEmptyDocumentStyleOptions;
@@ -536,8 +581,6 @@ export type DirectiveRange = {
     block: boolean;
 };
 
-// @public (undocumented)
-type Document_2 = import__stll_docx_core_model.Document;
 export { Document_2 as Document }
 
 // @public (undocumented)
@@ -551,7 +594,7 @@ export type DocumentPreset = {
     version: typeof DOCUMENT_PRESET_VERSION;
     name: string;
     styleSet: DocumentStyleSet;
-    sectionProperties: import__stll_docx_core_model.SectionProperties;
+    sectionProperties: SectionProperties;
 };
 
 // @public
@@ -570,7 +613,7 @@ export type DocumentStyleCatalog = {
 export type DocumentStyleCatalogEntry = {
     styleId: string;
     name: string;
-    type: import__stll_docx_core_model.Style["type"];
+    type: Style["type"];
     role: "default" | "quick" | "available" | "supporting";
     dependencies: string[];
     numberingId?: number;
@@ -581,11 +624,11 @@ export type DocumentStyleSet = {
     version: typeof DOCUMENT_STYLE_SET_VERSION;
     name: string;
     initialParagraphStyleId: string;
-    styles: import__stll_docx_core_model.StyleDefinitions;
-    numbering?: import__stll_docx_core_model.NumberingDefinitions;
-    theme?: import__stll_docx_core_model.Theme;
-    fontTable?: import__stll_docx_core_model.FontTable;
-    settings?: import__stll_docx_core_model.DocumentSettings;
+    styles: StyleDefinitions;
+    numbering?: NumberingDefinitions;
+    theme?: Theme;
+    fontTable?: FontTable;
+    settings?: DocumentSettings;
 };
 
 export { DOCX_CONFORMANCE_CLASSES }
@@ -631,8 +674,7 @@ export type DocxCompatibilityPart = {
     id: number;
 };
 
-// @public (undocumented)
-export type DocxConformanceClass = import__stll_docx_core_model.DocxConformanceClass;
+export { DocxConformanceClass }
 
 // @public
 export type DocxDrawingClassification = {
@@ -671,7 +713,7 @@ export type EmbeddedFontParts = {
 };
 
 // @public
-export const extractDocumentStyleSet: (document: import__stll_docx_core_model.Document, options: ExtractDocumentStyleSetOptions) => DocumentStyleSet;
+export const extractDocumentStyleSet: (document: Document_2, options: ExtractDocumentStyleSetOptions) => DocumentStyleSet;
 
 // @public (undocumented)
 export const extractDocumentStyleSetFromDocx: (input: DocxInput, options: ExtractDocumentStyleSetOptions) => Promise<DocumentStyleSet>;
@@ -711,13 +753,20 @@ export const FOLIO_CONTENT_COMPARISON_LIMITS: Readonly<{
 }>;
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_BATCH_MODES: readonly ["best-effort", "atomic"];
+export const FOLIO_DOCUMENT_OPERATION_BATCH_MODES: readonly [
+"best-effort",
+"atomic"
+];
 
 // @public (undocumented)
 export const FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION: 1;
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_MODES: readonly ["direct", "tracked-changes", "suggested"];
+export const FOLIO_DOCUMENT_OPERATION_MODES: readonly [
+"direct",
+"tracked-changes",
+"suggested"
+];
 
 // @public (undocumented)
 export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
@@ -725,8 +774,16 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
     readonly replaceRange: readonly ["direct", "tracked-changes", "suggested"];
     readonly commentOnRange: readonly ["direct", "tracked-changes"];
     readonly formatRange: readonly ["direct", "tracked-changes", "suggested"];
-    readonly insertAfterBlock: readonly ["direct", "tracked-changes", "suggested"];
-    readonly insertBeforeBlock: readonly ["direct", "tracked-changes", "suggested"];
+    readonly insertAfterBlock: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
+    readonly insertBeforeBlock: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
     readonly replaceBlock: readonly ["direct", "tracked-changes", "suggested"];
     readonly deleteBlock: readonly ["direct", "tracked-changes", "suggested"];
     readonly splitBlock: readonly ["direct", "tracked-changes"];
@@ -738,30 +795,69 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
     readonly insertSignatureTable: readonly ["direct", "suggested"];
     readonly insertTableRow: readonly ["direct", "tracked-changes", "suggested"];
     readonly deleteTableRow: readonly ["direct", "tracked-changes", "suggested"];
-    readonly insertTableColumn: readonly ["direct", "tracked-changes", "suggested"];
-    readonly deleteTableColumn: readonly ["direct", "tracked-changes", "suggested"];
+    readonly insertTableColumn: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
+    readonly deleteTableColumn: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
     readonly mergeTableCells: readonly ["direct", "tracked-changes"];
     readonly splitTableCell: readonly ["direct", "tracked-changes"];
     readonly deleteNote: readonly ["direct", "tracked-changes"];
 }>;
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_PRECONDITIONS: readonly ["blockTextHash"];
+export const FOLIO_DOCUMENT_OPERATION_PRECONDITIONS: readonly [
+"blockTextHash"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_STORIES: readonly ["main", "header", "footer", "footnote", "endnote"];
+export const FOLIO_DOCUMENT_OPERATION_STORIES: readonly [
+"main",
+"header",
+"footer",
+"footnote",
+"endnote"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly ["replaceInBlock", "replaceRange", "commentOnRange", "formatRange", "insertAfterBlock", "insertBeforeBlock", "replaceBlock", "deleteBlock", "splitBlock", "mergeBlockWithNext", "setBlockParagraphProperties", "insertTable", "deleteTable", "commentOnBlock", "insertSignatureTable", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "mergeTableCells", "splitTableCell", "deleteNote"];
+export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly [
+"replaceInBlock",
+"replaceRange",
+"commentOnRange",
+"formatRange",
+"insertAfterBlock",
+"insertBeforeBlock",
+"replaceBlock",
+"deleteBlock",
+"splitBlock",
+"mergeBlockWithNext",
+"setBlockParagraphProperties",
+"insertTable",
+"deleteTable",
+"commentOnBlock",
+"insertSignatureTable",
+"insertTableRow",
+"deleteTableRow",
+"insertTableColumn",
+"deleteTableColumn",
+"mergeTableCells",
+"splitTableCell",
+"deleteNote"
+];
 
 // @public
 export const FOLIO_HIGHLIGHT_COLOR_VALUES: readonly HighlightColor[];
 
 // @public
-export const FOLIO_LINE_SPACING_RULE_VALUES: readonly import__stll_docx_core_model.LineSpacingRule[];
+export const FOLIO_LINE_SPACING_RULE_VALUES: readonly LineSpacingRule[];
 
 // @public
-export const FOLIO_PARAGRAPH_ALIGNMENT_VALUES: readonly import__stll_docx_core_model.ParagraphAlignment[];
+export const FOLIO_PARAGRAPH_ALIGNMENT_VALUES: readonly ParagraphAlignment[];
 
 // @public (undocumented)
 export type FolioAIBlock = FolioAIParagraphBlock | FolioAIDiagnosticBlock;
@@ -788,7 +884,7 @@ export type FolioAIBlockPreviewRun = FolioContentRun;
 export type FolioAIBlockStructuralBoundary = {
     type: "pageBreak";
     offset: number;
-    clear?: import__stll_docx_core_model.BreakContent["clear"];
+    clear?: BreakContent["clear"];
 } | {
     type: "noteReference";
     noteType: "footnote" | "endnote";
@@ -849,18 +945,18 @@ export type FolioAIEditNormalization =
     id: string;
     code: "splitMultilineText";
     paragraphCount: number;
-} |
+}
 /**
 * A `moveId` that did not name exactly one deletion and one insertion in
 * the batch. The operation still applies, as an ordinary insertion or
 * deletion: half a move pair is not a move, and `w:moveTo` without its
 * `w:moveFrom` is a relocation from nowhere.
 */
-    {
+| {
     id: string;
     code: "unpairedMove";
     moveId: string;
-} |
+}
 /**
 * A text replacement rewrote a stretch whose characters did not all carry
 * the same formatting, link or comment. The new text takes the formatting
@@ -870,7 +966,7 @@ export type FolioAIEditNormalization =
 * old formatting. Direct and tracked modes allocate alike: accepting the
 * tracked replacement leaves what the direct one writes.
 */
-    {
+| {
     id: string;
     code: "uniformReplacementFormatting";
 };
@@ -918,12 +1014,12 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     moveId?: string;
     pageBreakBefore?: boolean;
     hardPageBreak?: {
-        clear?: import__stll_docx_core_model.BreakContent["clear"];
+        clear?: BreakContent["clear"];
     };
     styleId?: string | null;
-    outlineLevel?: import__stll_docx_core_model.OutlineLevel | null;
+    outlineLevel?: OutlineLevel | null;
     numbering?: Numbering;
-    alignment?: import__stll_docx_core_model.ParagraphAlignment | null;
+    alignment?: ParagraphAlignment | null;
     spacing?: FolioAIParagraphSpacing | null;
     indentation?: FolioAIParagraphIndentation | null;
     comment?: FolioAIComment;
@@ -935,7 +1031,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     preserveFormatting?: boolean;
     styleId?: string | null;
     comment?: FolioAIComment;
-} |
+}
 /**
 * Delete the whole block. A block with words loses them and its paragraph
 * mark; a BLANK block has only a paragraph mark to lose, and loses it, so
@@ -948,13 +1044,13 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 * place. To remove it, delete the mark of the block BEFORE it, which
 * merges forward into it.
 */
-    {
+| {
     id: string;
     type: "deleteBlock";
     blockId: string;
     moveId?: string;
     comment?: FolioAIComment;
-} |
+}
 /**
 * Break the block in two at `offset`, moving a paragraph mark and no
 * words. In tracked-changes mode the first half carries an INSERTED
@@ -962,7 +1058,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 * the alternative — rewriting the first half and inserting the second —
 * claims the tail was newly written when nobody touched it.
 */
-    {
+| {
     id: string;
     type: "splitBlock";
     offset: number;
@@ -970,40 +1066,40 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     blockId: string;
     firstParagraphProperties?: FolioAIBlockParagraphProperties<Numbering>;
     secondParagraphProperties?: FolioAIBlockParagraphProperties<Numbering>;
-} |
+}
 /**
 * Add a whole table next to the anchor block, its rows marked inserted in
 * tracked mode. `insertTableRow` can only grow a table that already
 * exists; a comparison whose target gained one needs to say so.
 */
-    {
+| {
     id: string;
     type: "insertTable";
     blockId: string;
     position?: "after" | "before";
     rows: readonly (readonly string[])[];
-} |
+}
 /**
 * Remove the whole table the block sits in, its rows marked deleted in
 * tracked mode. The mirror of `insertTable`.
 */
-    {
+| {
     id: string;
     type: "deleteTable";
     blockId: string;
-} |
+}
 /**
 * Replace the block's paragraph properties, recorded as a `w:pPrChange`
 * in tracked mode so the previous set is restored on reject. The edit
 * that moves no words: a list item demoted a level, a paragraph restyled
 * as a heading.
 */
-    {
+| {
     id: string;
     type: "setBlockParagraphProperties";
     blockId: string;
     properties: FolioAIBlockParagraphProperties<Numbering>;
-} |
+}
 /**
 * Join the block with the one after it, the mirror of `splitBlock`: in
 * tracked-changes mode the block carries a DELETED paragraph mark, so
@@ -1014,7 +1110,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 * accept into a join that cannot happen and leave a revision no reader
 * can resolve.
 */
-    {
+| {
     id: string;
     type: "mergeBlockWithNext";
     separator?: string;
@@ -1068,15 +1164,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     id: string;
     type: "splitTableCell";
     blockId: string;
-} |
-/**
-* Delete a footnote or endnote through its reference in the block. In
-* tracked-changes mode the reference is deleted, and so is the note's
-* text, by the same author: accepting removes the note, rejecting keeps
-* both. Directly, the reference and the note go. A note another live
-* reference still names keeps its text.
-*/
-    {
+} | {
     id: string;
     type: "deleteNote";
     blockId: string;
@@ -1124,29 +1212,29 @@ export type FolioAIEditSkipReason =
 * also by deleting the paragraph or text that holds it. Nothing was
 * applied; `message` names the lock.
 */
-"contentControlLock" | "missingBlock" | "changedBlock" | "ambiguousFind" | "missingFind" | "unsupportedBlock" | "unsupportedMode" | "atomicBatchRejected" | "preconditionFailed" | "staleRange" | "emptyOperation" |
+"contentControlLock" | "missingBlock" | "changedBlock" | "ambiguousFind" | "missingFind" | "unsupportedBlock" | "unsupportedMode" | "atomicBatchRejected" | "preconditionFailed" | "staleRange" | "emptyOperation"
 /** The paragraph already owns the one `w:pPrChange` OOXML permits. */
-"pendingParagraphPropertyChange" |
+| "pendingParagraphPropertyChange"
 /** The affected run already owns the one `w:rPrChange` OOXML permits. */
-"pendingRunPropertyChange" |
+| "pendingRunPropertyChange"
 /**
 * The operation would not change the document — find equals
 * replace, or replaceBlock's `text` matches the live block.
 * Filtered out so the reviewer doesn't see "X → X" cards.
 */
-"noopOperation" |
+| "noopOperation"
 /**
 * The batch carried a `precondition.documentVersion` that no longer
 * matches the document the surface holds; every operation in the batch
 * is skipped. Re-read the document and regenerate the edits.
 */
-"documentVersionMismatch" |
+| "documentVersionMismatch"
 /**
 * The surface holds no editable document right now (no editor mounted,
 * no entity to attach suggestions to); the operation was neither applied
 * nor queued.
 */
-"documentNotEditable" |
+| "documentNotEditable"
 /**
 * The operation supplies more values than its target can hold, so applying
 * it would drop some of them: an `insertTableRow` whose `cellTexts` outnumber
@@ -1156,7 +1244,7 @@ export type FolioAIEditSkipReason =
 * has. Nothing was applied; `message` names the values that do not fit.
 * Supply fewer values, or anchor the operation where the table has room.
 */
-"payloadDoesNotFit" |
+| "payloadDoesNotFit"
 /**
 * An earlier operation of the same batch already claims this operation's
 * target: it deletes, rewrites, splits or merges the block this one edits,
@@ -1165,7 +1253,7 @@ export type FolioAIEditSkipReason =
 * positions the other had moved. Nothing of it was applied; re-read the
 * document after the batch and send it again, on its own.
 */
-"overlappingOperation" |
+| "overlappingOperation"
 /**
 * An offset of the operation falls inside one character: between the two
 * UTF-16 halves of a surrogate pair (an emoji, a character outside the
@@ -1175,7 +1263,7 @@ export type FolioAIEditSkipReason =
 * there cannot be written back whole. Nothing was applied; move the offset
 * to the boundary before or after the character.
 */
-"splitsCharacter" |
+| "splitsCharacter"
 /**
 * The text change would rewrite or remove a footnote or endnote reference
 * (the `[^1]` / `[^e1]` markers the text shows), or write a marker-shaped
@@ -1183,7 +1271,7 @@ export type FolioAIEditSkipReason =
 * the match covers in the replacement, in order, or match only the prose
 * beside it.
 */
-"protectedReference" |
+| "protectedReference"
 /**
 * The operation names a paragraph style (`styleId`) the document does not
 * define, or one defined as a table, character or numbering style. Nothing
@@ -1191,20 +1279,20 @@ export type FolioAIEditSkipReason =
 * would keep its body look. Use a paragraph style the document defines, or
 * `null` to clear the style.
 */
-"missingStyle" |
+| "missingStyle"
 /**
 * The operation names a numbering instance (`numbering.numId`) the document
 * does not define. Nothing was applied: a paragraph referencing a missing
 * `w:num` cannot be saved. Re-read the document and use an instance it
 * defines, or clear the numbering.
 */
-"missingNumbering" |
+| "missingNumbering"
 /**
 * The operation would leave an unsaveable result or fail a tracked-revision
 * fidelity check. Nothing from the operation was applied. `message` names
 * the save error or the revision projection that failed.
 */
-"invalidResult" |
+| "invalidResult"
 /**
 * The block is pending deletion: a tracked change deletes its text and its
 * paragraph mark, or the table row or cell holding it, so a reader lists it
@@ -1213,7 +1301,7 @@ export type FolioAIEditSkipReason =
 * deletion is accepted. Reject that deletion first, or insert a new block
 * next to it.
 */
-"pendingDeletion" |
+| "pendingDeletion"
 /**
 * Resolve the removed paragraph mark before editing its properties
 * separately, or before inserting a paragraph between it and a table.
@@ -1222,14 +1310,14 @@ export type FolioAIEditSkipReason =
 * after a container's last paragraph) reports it too: resolve that
 * deletion first.
 */
-"pendingParagraphMarkDeletion" |
+| "pendingParagraphMarkDeletion"
 /**
 * A tracked operation would record over a paragraph mark that is pending
 * insertion (a join or deletion through it, a row against it, an insertion
 * after a container's last paragraph): the mark holds one tracked change.
 * Nothing was applied. Resolve that insertion first.
 */
-"pendingParagraphMarkInsertion" |
+| "pendingParagraphMarkInsertion"
 /**
 * A tracked join would run a paragraph, through one whose mark is
 * already pending deletion, into a table that is pending insertion (its
@@ -1237,7 +1325,7 @@ export type FolioAIEditSkipReason =
 * Nothing was applied. Resolve the table's insertion or the mark's
 * deletion first.
 */
-"pendingTableInsertion" |
+| "pendingTableInsertion"
 /**
 * The table, row, cell or grid the operation would change already carries
 * a pending change of the kind a tracked operation records there (a row
@@ -1246,7 +1334,7 @@ export type FolioAIEditSkipReason =
 * where its columns or cells would change. Nothing was applied. Resolve
 * that change first.
 */
-"pendingTableChange" | "existingRevisionConflict";
+| "pendingTableChange" | "existingRevisionConflict";
 
 // @public
 export type FolioAIEditSnapshot = FolioContentSnapshot<FolioAIBlock> & {
@@ -1261,7 +1349,7 @@ export type FolioAIInlineFormatting = FolioContentInlineFormatting;
 
 // @public
 export type FolioAIInlineFormattingPatch = FolioContentInlineFormattingPatch & {
-    highlight?: import__stll_docx_core_model.TextFormatting["highlight"] | null;
+    highlight?: TextFormatting["highlight"] | null;
 };
 
 // @public (undocumented)
@@ -1321,7 +1409,7 @@ export type FolioBlockId = string & {
 
 // @public
 export type FolioContentBlock<Kind extends FolioContentParagraphKind = FolioContentParagraphKind> = FolioContentBlockIdentity<Kind> & {
-    directOutlineLevel?: import__stll_docx_core_model.OutlineLevel;
+    directOutlineLevel?: OutlineLevel;
     directAlignment?: FolioContentParagraphAlignment;
     directSpacing?: FolioContentParagraphSpacing;
     directIndentation?: FolioContentParagraphIndentation;
@@ -1393,7 +1481,8 @@ export class FolioContentComparisonLimitError extends FolioContentComparisonLimi
     actual: number;
     blockIndex?: number;
     field?: string;
-}> {}
+}> {
+}
 
 // @public
 export type FolioContentContainerPathEntry = {
@@ -1440,7 +1529,9 @@ export type FolioContentInlineFormatting = Partial<Record<FolioContentInlineBool
 };
 
 // @public
-export type FolioContentInlineFormattingPatch = { [Property in keyof FolioContentInlineFormatting]?: FolioContentInlineFormatting[Property] | null; };
+export type FolioContentInlineFormattingPatch = {
+    [Property in keyof FolioContentInlineFormatting]?: FolioContentInlineFormatting[Property] | null;
+};
 
 // @public (undocumented)
 export class FolioContentInlinePresentationProjectionError extends FolioContentInlinePresentationProjectionErrorBase<{
@@ -1448,13 +1539,14 @@ export class FolioContentInlinePresentationProjectionError extends FolioContentI
     side: "base" | "revised" | "both";
     baseBlockId: string;
     revisedBlockId: string;
-}> {}
+}> {
+}
 
 // @public
-export type FolioContentLineSpacingRule = NonNullable<import__stll_docx_core_model.ParagraphFormatting["lineSpacingRule"]>;
+export type FolioContentLineSpacingRule = NonNullable<ParagraphFormatting["lineSpacingRule"]>;
 
 // @public
-export type FolioContentParagraphAlignment = import__stll_docx_core_model.ParagraphAlignment;
+export type FolioContentParagraphAlignment = ParagraphAlignment;
 
 // @public
 export type FolioContentParagraphFormattingPatch = {
@@ -1470,7 +1562,7 @@ export type FolioContentParagraphFormattingPatch = {
 export type FolioContentParagraphKind = "heading" | "listItem" | "paragraph";
 
 // @public
-export type FolioContentParagraphSpacing = Pick<import__stll_docx_core_model.ParagraphFormatting, "spaceBefore" | "spaceAfter" | "lineSpacing" | "lineSpacingRule" | "beforeAutospacing" | "afterAutospacing">;
+export type FolioContentParagraphSpacing = Pick<ParagraphFormatting, "spaceBefore" | "spaceAfter" | "lineSpacing" | "lineSpacingRule" | "beforeAutospacing" | "afterAutospacing">;
 
 // @public (undocumented)
 export type FolioContentRun = {
@@ -1723,7 +1815,7 @@ export type FolioDocumentOperationUndoResult = {
 export type FolioDocxCompatibilityHost = "browser" | "server" | "unknown";
 
 // @public (undocumented)
-export type FolioDocxCompatibilityProfile = import__stll_docx_core_model.DocxConformanceClass;
+export type FolioDocxCompatibilityProfile = DocxConformanceClass;
 
 // @public
 export type FolioFieldInsertion = {
@@ -1747,7 +1839,7 @@ export type FolioWordDiffOptions = {
 };
 
 // @public
-export function fromMarkdown(markdown: string): import__stll_docx_core_model.Document;
+export function fromMarkdown(markdown: string): Document_2;
 
 // @public
 export function getEmbeddedFontFaces(parts: EmbeddedFontParts, docNonce?: string): EmbeddedFont[];
@@ -1800,13 +1892,13 @@ export type ImageRef = {
 } & ImageMeta;
 
 // @public (undocumented)
-export const inspectDocumentStyles: (document: import__stll_docx_core_model.Document) => DocumentStyleCatalog;
+export const inspectDocumentStyles: (document: Document_2) => DocumentStyleCatalog;
 
 // @public (undocumented)
 export const inspectDocumentStylesFromDocx: (input: DocxInput) => Promise<DocumentStyleCatalog>;
 
 // @public (undocumented)
-export const inspectDocxCompatibility: (doc: import__stll_docx_core_model.Document, options?: InspectDocxCompatibilityOptions) => DocxCompatibility;
+export const inspectDocxCompatibility: (doc: Document_2, options?: InspectDocxCompatibilityOptions) => DocxCompatibility;
 
 // @public (undocumented)
 export type InspectDocxCompatibilityOptions = Partial<DocxCompatibilityContext>;
@@ -1816,7 +1908,8 @@ export class InvalidCompareDocxOptionsError extends InvalidCompareDocxOptionsErr
     message: string;
     option: "timestamp" | "revisionFormat";
     receivedValue: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class InvalidFolioContentComparisonError extends InvalidFolioContentComparisonErrorBase<{
@@ -1824,14 +1917,16 @@ export class InvalidFolioContentComparisonError extends InvalidFolioContentCompa
     input: "options" | "base" | "revised";
     blockIndex?: number;
     field: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class InvalidFolioDocumentOperationBatchError extends InvalidFolioDocumentOperationBatchErrorBase<{
     message: string;
     path: string;
     reason: string;
-}> {}
+}> {
+}
 
 // @public
 export const isFolioAIContentBlock: (input: Pick<FolioAIBlock, "text">) => boolean;
@@ -1863,7 +1958,8 @@ export const LETTERHEAD_ERROR_CODES: {
 export class LetterheadError extends LetterheadErrorBase<{
     code: LetterheadErrorCode;
     message: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type LetterheadErrorCode = (typeof LETTERHEAD_ERROR_CODES)[keyof typeof LETTERHEAD_ERROR_CODES];
@@ -1889,7 +1985,7 @@ export type MarkdownResult = {
 export const MAX_COMPARE_OPERATIONS = 10000;
 
 // @public
-export function mergeDocumentContent(target: import__stll_docx_core_model.Document, source: import__stll_docx_core_model.Document): import__stll_docx_core_model.Document;
+export function mergeDocumentContent(target: Document_2, source: Document_2): Document_2;
 
 // @public (undocumented)
 export const normalizeFolioAIBlockText: (text: string) => string;
@@ -1951,7 +2047,7 @@ export function setActiveCitationMeta(activeId: string | null): {
 export function setAICitationsMeta(citations: AICitationRange[]): {
     key: PluginKeyOwner<AICitationDecorationState>;
     payload: {
-        type: typeof SET_META;
+        type: typeof SET_META_2;
         citations: AICitationRange[];
     };
 };
@@ -1960,7 +2056,7 @@ export function setAICitationsMeta(citations: AICitationRange[]): {
 export function setAISuggestionsMeta(suggestions: AISuggestion[]): {
     key: PluginKeyOwner<AISuggestionDecorationState>;
     payload: {
-        type: typeof SET_META_2;
+        type: typeof SET_META;
         suggestions: AISuggestion[];
     };
 };
@@ -2037,16 +2133,17 @@ export type TemplateSlashMenuState = {
 export { TextPosition }
 
 // @public
-export function toMarkdown(doc: import__stll_docx_core_model.Document, opts?: MarkdownOptions): string;
+export function toMarkdown(doc: Document_2, opts?: MarkdownOptions): string;
 
 // @public
-export function toMarkdownResult(doc: import__stll_docx_core_model.Document, opts?: MarkdownOptions): MarkdownResult;
+export function toMarkdownResult(doc: Document_2, opts?: MarkdownOptions): MarkdownResult;
 
 // @public (undocumented)
 export class UnsupportedFolioDocumentOperationVersionError extends UnsupportedFolioDocumentOperationVersionErrorBase<{
     message: string;
     receivedVersion: unknown;
-}> {}
+}> {
+}
 
 // @public
 export const WORD_DIFF_GRANULARITIES: readonly ["word", "character"];

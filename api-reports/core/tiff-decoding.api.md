@@ -4,7 +4,7 @@
 
 ```ts
 
-import * as Utif from 'utif2';
+import type * as Utif from 'utif2';
 
 // @public
 export const configureTiffDecoding: (options: TiffDecodingOptions) => void;

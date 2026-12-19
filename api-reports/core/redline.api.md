@@ -4,8 +4,11 @@
 
 ```ts
 
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
-import { ParagraphNumberingOverride } from '@stll/docx-core/model';
+import { NumberFormat } from '@stll/docx-core/model';
+import { OutlineLevel } from '@stll/docx-core/model';
+import { ParagraphAlignment } from '@stll/docx-core/model';
+import { ParagraphFormatting } from '@stll/docx-core/model';
+import type { ParagraphNumberingOverride } from '@stll/docx-core/model';
 import { TaggedErrorClass } from 'better-result';
 
 // @public
@@ -25,7 +28,8 @@ export type GenerateRedlineDocxOptions = {
 export class GenerateRedlineDocxResourceImportError extends GenerateRedlineDocxResourceImportErrorBase<{
     message: string;
     detail: string;
-}> {}
+}> {
+}
 
 // @public
 export type GenerateRedlineDocxResult = {
@@ -59,7 +63,8 @@ export class InvalidGenerateRedlineDocxOptionsError extends InvalidGenerateRedli
     message: string;
     option: "baseView" | "revisedView";
     receivedValue: unknown;
-}> {}
+}> {
+}
 
 // (No @packageDocumentation comment for this package)
 
