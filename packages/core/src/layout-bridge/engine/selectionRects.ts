@@ -633,21 +633,24 @@ export function selectionToRects(
               if (!cellBlock || !cellBlockMeasure) {
                 continue;
               }
-              const blockY = placeTableCellBlock(
-                flowState,
-                cellBlock,
-                cellBlockMeasure,
-              ).contentTop;
               if (
                 cellBlock.kind !== "paragraph" ||
                 cellBlockMeasure.kind !== "paragraph"
               ) {
+                placeTableCellBlock(flowState, cellBlock, cellBlockMeasure);
                 continue;
               }
 
               const paragraphBlock = cellBlock;
               let paragraphMeasure = cellBlockMeasure;
               if (floatingZones.length > 0) {
+                // Wrap around the floats where the block lands, then place
+                // it with the measure it wraps to.
+                const preview = placeTableCellBlock(
+                  { ...flowState },
+                  paragraphBlock,
+                  paragraphMeasure,
+                );
                 paragraphMeasure = measureParagraph(
                   paragraphBlock,
                   contentWidth,
@@ -657,10 +660,15 @@ export function selectionToRects(
                       paragraphMeasure,
                     ),
                     floatingZones,
-                    paragraphYOffset: blockY,
+                    paragraphYOffset: preview.contentTop,
                   },
                 );
               }
+              const blockY = placeTableCellBlock(
+                flowState,
+                paragraphBlock,
+                paragraphMeasure,
+              ).contentTop;
               const { indentLeft, indentRight } =
                 resolvePhysicalParagraphInlineLayout(paragraphBlock);
               const availableWidth = Math.max(

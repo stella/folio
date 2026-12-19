@@ -520,10 +520,11 @@ export function layoutTable({
       // The band as the slice opening it places it: a continuation sizes and
       // edges its opening rows for that page (`tableFragmentOpening`). Every
       // slice of the band cuts in this geometry, so each carries the opening.
-      const bandLayoutOf = (state: PageState) => {
+      // It turns only on whether the page repeats header rows above it.
+      const bandLayoutOf = (repeatsHeaders: boolean) => {
         const bandOpening = openingOf(
           bandStart,
-          rowAboveOpening(shouldRepeatHeaderRows(bandStart, 0, state)),
+          rowAboveOpening(repeatsHeaders),
         );
         const info = bandBreakInfo(bandOpening);
         const bandRows = tableBandRows(block, info, bandStart);
@@ -548,7 +549,12 @@ export function layoutTable({
             : (info.renderedBreakHints[bandStart] ?? []),
         };
       };
-      let band = bandLayoutOf(paginator.getCurrentState());
+      let bandRepeatsHeaders = shouldRepeatHeaderRows(
+        bandStart,
+        0,
+        paginator.getCurrentState(),
+      );
+      let band = bandLayoutOf(bandRepeatsHeaders);
       // The inner row with `rule` that `offset` falls strictly inside.
       const innerRowAt = (
         offset: number,
@@ -610,7 +616,15 @@ export function layoutTable({
       while (consumed < band.height) {
         const sliceState = paginator.getCurrentState();
         if (consumed === 0) {
-          band = bandLayoutOf(sliceState);
+          const repeatsHeaders = shouldRepeatHeaderRows(
+            bandStart,
+            0,
+            sliceState,
+          );
+          if (repeatsHeaders !== bandRepeatsHeaders) {
+            bandRepeatsHeaders = repeatsHeaders;
+            band = bandLayoutOf(repeatsHeaders);
+          }
         }
         const repeatHeaderRows = shouldRepeatHeaderRows(
           currentRowIndex,

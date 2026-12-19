@@ -470,6 +470,8 @@ type Painted = {
   /** The row's top as the display list paints it. */
   readonly displayRowTop: number;
   readonly boxHeight: number;
+  /** Where layout ends the fragment the subject row closes. */
+  readonly fragmentBottom: number;
   readonly measuredHeight: number;
   readonly displayList: readonly (LineBox & { readonly left: number })[];
   readonly selection: readonly LineBox[];
@@ -720,6 +722,7 @@ const paint = (scenario: Scenario): Painted => {
     rowTop,
     displayRowTop: rowRegion.rect.yPx,
     boxHeight,
+    fragmentBottom: fragment.y + fragment.height,
     measuredHeight,
     displayList,
     selection,
@@ -748,6 +751,13 @@ const checkScenario = (scenario: Scenario): void => {
         painted.displayRowTop,
         painted.rowTop,
         "display list row top",
+      );
+      // The subject, with any row it spans, closes its fragment: layout's
+      // height is the rows every reader stacks.
+      expectClose(
+        painted.fragmentBottom,
+        painted.rowTop + painted.boxHeight,
+        "fragment bottom",
       );
       const innerTop = painted.rowTop + insetTop + scenario.padTop;
       const innerBottom =

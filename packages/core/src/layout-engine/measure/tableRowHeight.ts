@@ -188,22 +188,29 @@ export const tableFragmentOpening = ({
       heights.set(rowIndex, base);
     }
   }
-  for (const [index, cell] of row.cells.entries()) {
-    const span = Math.trunc(cell.rowSpan ?? 1);
-    if (span <= 1) {
-      continue;
-    }
-    const spanEnd = Math.min(block.rows.length, rowIndex + span);
-    const target = block.rows
-      .slice(rowIndex, spanEnd)
-      .findLastIndex(
-        (spanned) =>
-          !spanned.hidden &&
-          !(spanned.heightRule === "exact" && spanned.height),
-      );
-    if (target < 0) {
-      continue;
-    }
+  // By increasing target row, as measurement resolves merged cells, so a
+  // longer span counts what a shorter one already added to the rows they
+  // share.
+  const merged = row.cells
+    .flatMap((cell, index) => {
+      const span = Math.trunc(cell.rowSpan ?? 1);
+      if (span <= 1) {
+        return [];
+      }
+      const spanEnd = Math.min(block.rows.length, rowIndex + span);
+      const target = block.rows
+        .slice(rowIndex, spanEnd)
+        .findLastIndex(
+          (spanned) =>
+            !spanned.hidden &&
+            !(spanned.heightRule === "exact" && spanned.height),
+        );
+      return target < 0
+        ? []
+        : [{ cell, index, spanEnd, targetRow: rowIndex + target }];
+    })
+    .sort((a, b) => a.targetRow - b.targetRow);
+  for (const { cell, index, spanEnd, targetRow } of merged) {
     const bands = opened(cell);
     let slot = 0;
     for (let spanned = rowIndex; spanned < spanEnd; spanned++) {
@@ -212,7 +219,7 @@ export const tableFragmentOpening = ({
     const deficit =
       (cells[index]?.height ?? 0) + bands.top + bands.bottom - slot;
     if (deficit > 0) {
-      heights.set(rowIndex + target, heightOf(rowIndex + target) + deficit);
+      heights.set(targetRow, heightOf(targetRow) + deficit);
     }
   }
   return opening();
