@@ -14,6 +14,29 @@ const manifest = {
   peerDependenciesMeta: { "optional-host": { optional: true } },
 } satisfies DependencyManifest;
 
+test("private imports require an owned source and a consumer-resolvable target", () => {
+  const source = 'const engine = import("#engine");';
+  const check = (target: string, published: string, fileName: string) =>
+    checkImports({
+      manifest: {
+        ...manifest,
+        imports: { "#engine": target },
+        publishConfig: { imports: { "#engine": published } },
+      },
+      source,
+      fileName,
+    });
+  const bundled = "./dist/internal/engine.js";
+  expect(check("build-types", bundled, "src/main.ts")).toEqual([]);
+  expect(check("build-types", bundled, "dist/main.js")).toEqual([]);
+  expect(check("phantom", bundled, "src/main.ts")).toHaveLength(1);
+  expect(check("model", "phantom", "dist/main.js")).toHaveLength(1);
+  expect(check("model", "build-types", "dist/main.js")).toHaveLength(1);
+  expect(
+    checkImports({ manifest, source, fileName: "src/main.ts" }),
+  ).toHaveLength(1);
+});
+
 test("every module-specifier syntax rejects a phantom runtime import", () => {
   const syntax = [
     'import "phantom/subpath";',

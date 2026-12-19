@@ -772,7 +772,7 @@ test("generated interior source-shaped comment histories undo and redo the compl
           { type: DOCUMENT_OP_TYPES.DELETE_COMMENT, id: 100, scope: "thread" },
         ];
         let current = original;
-        const inverse: DocumentOp[][] = [];
+        const inverse: (readonly DocumentOp[])[] = [];
         for (const op of ops) {
           const next = applyDocumentOp(current, op).unwrap();
           inverse.unshift(next.inverse);
@@ -780,7 +780,7 @@ test("generated interior source-shaped comment histories undo and redo the compl
           expect(commentDocumentIssue(current)).toBeUndefined();
         }
         const final = current;
-        const redo: DocumentOp[][] = [];
+        const redo: (readonly DocumentOp[])[] = [];
         for (const step of inverse) {
           const next = applyDocumentOps(
             current,

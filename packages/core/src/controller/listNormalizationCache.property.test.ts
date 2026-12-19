@@ -23,6 +23,7 @@ import {
   registerParagraphPropertySnapshot,
 } from "@stll/docx-core/ops";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -417,7 +418,7 @@ const generatedParagraphArbitrary = fc.record({
  * every order.
  */
 const generatedListsDocument = (
-  paragraphs: readonly fc.RecordValue<typeof generatedParagraphArbitrary>[],
+  paragraphs: readonly ArbitraryValue<typeof generatedParagraphArbitrary>[],
 ): Document => {
   const document = generatedListsModel(paragraphs);
   const numbering = document.package.numbering;
@@ -439,7 +440,7 @@ const generatedListsDocument = (
 };
 
 const generatedListsModel = (
-  paragraphs: readonly fc.RecordValue<typeof generatedParagraphArbitrary>[],
+  paragraphs: readonly ArbitraryValue<typeof generatedParagraphArbitrary>[],
 ): Document => ({
   package: {
     styles: {
@@ -516,7 +517,7 @@ const listEditArbitrary = fc.record({
   ilvl: fc.nat({ max: 2 }),
   model: modelEditArbitrary,
 });
-type ListEdit = fc.RecordValue<typeof listEditArbitrary>;
+type ListEdit = ArbitraryValue<typeof listEditArbitrary>;
 
 /** A new version of the story with one paragraph numbered, renumbered or unnumbered, or one model edit. */
 const editLists = (document: Document, edit: ListEdit): Document => {

@@ -60,6 +60,7 @@ import {
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
 import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
+import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import { createFolioEditor } from "@stll/folio-core/controller/folioEditor";
@@ -154,6 +155,7 @@ import {
   LayoutPainter,
   releaseDisplayPageResources,
 } from "@stll/folio-core/layout-painter";
+import { findImageElement } from "@stll/folio-core/layout-painter/imageLayout";
 import { PAINTER_PAINTED_EVENT } from "@stll/folio-core/layout-painter/renderPage";
 import type {
   FootnoteRenderItem,
@@ -257,7 +259,6 @@ import {
 } from "@stll/folio-core/utils/domGuards";
 import { resolveEffectiveSectionProperties } from "@stll/folio-core/utils/headerFooter";
 import {
-  hasPaintedStart,
   readPaintedStart,
   readPaintedTableStart,
 } from "@stll/folio-core/utils/paintedPositions";
@@ -3420,7 +3421,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * Handle PM transaction - re-layout on content/selection change.
      */
     const handleTransaction = useCallback(
-      ({ newState, docChanged }: HiddenEditorTransactionUpdate) => {
+      (update: HiddenEditorTransactionUpdate) => {
+        const { newState, docChanged } = update;
         const nextDirectives =
           templateDirectivesKey.getState(newState)?.ranges ?? [];
         if (nextDirectives !== directivesRef.current) {
@@ -3493,7 +3495,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         if (docChanged) {
-          // Increment state sequence to signal document changed
+          const current = syncCoordinator.isSafeToRender();
           syncCoordinator.incrementStateSeq();
 
           // A passage highlight is a pointer into the pre-edit document; once
@@ -3507,8 +3509,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
           hideSelectionOverlayDuringInput(newState);
 
-          // Content changed - schedule layout (coalesced via rAF)
-          scheduleLayout();
+          layoutScheduler.schedule(
+            current
+              ? () => paintCommittedLine(pagesContainerRef.current, update)
+              : undefined,
+          );
 
           // Convert back to the Folio document model off the keypress path.
           scheduleDocumentChangeNotification();
@@ -3526,6 +3531,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
       },
       [
+        layoutScheduler,
         scheduleLayout,
         scheduleDocumentChangeNotification,
         hideSelectionOverlayDuringInput,
@@ -3870,44 +3876,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return findCellPosInDoc(view.state.doc, pmPos);
       },
       [findCellPosInDoc],
-    );
-
-    /**
-     * Find the closest image element from a click target.
-     * Returns the element with data-pm-start if it's an image, or null.
-     */
-    const findImageElement = useCallback(
-      (target: HTMLElement): HTMLElement | null => {
-        const IMAGE_CONTAINER_CLASSES = [
-          "layout-block-image",
-          "layout-image",
-          "layout-page-floating-image",
-        ];
-        const isImageContainer = (el: HTMLElement) =>
-          hasPaintedStart(el) &&
-          IMAGE_CONTAINER_CLASSES.some((c) => el.classList.contains(c));
-
-        // Inline images: <img class="layout-run layout-run-image" data-pm-start="X">
-        if (
-          target.tagName === "IMG" &&
-          target.classList.contains("layout-run-image")
-        ) {
-          return target;
-        }
-        // Click on <img> inside a container div, or directly on the container
-        if (
-          target.tagName === "IMG" &&
-          target.parentElement &&
-          isImageContainer(target.parentElement)
-        ) {
-          return target.parentElement;
-        }
-        if (isImageContainer(target)) {
-          return target;
-        }
-        return null;
-      },
-      [],
     );
 
     /** Scroll visible pages to a ProseMirror position. */
@@ -4493,7 +4461,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         startPointerTextSelection,
         queueHiddenEditorSelection,
         buildImageSelectionInfo,
-        findImageElement,
         findCellPosInDoc,
         setSelectionRects,
         setCaretPosition,

@@ -48,7 +48,7 @@ import {
 import {
   type AcceptedView,
   acceptedViewOf,
-  commentExhaustionCheck,
+  commentRetirementCheck,
   freshCommentId,
   linksEmptiedByRetirement,
   openSplitCommentIds,
@@ -4385,7 +4385,75 @@ export const beginTrackedInsertionCompilation = ({
   };
 };
 
+const directTextInsertion = (
+  at: TextPosition,
+  slice: InlineSlice,
+  newIds: NewIds | undefined,
+): InsertContentOp => ({
+  type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
+  at,
+  slice,
+  ...(newIds === undefined ? {} : { newIds }),
+});
+
+// A plain caret cannot cut a wrapper, select a marker or replace a range.
+// Skip those walks but share the operation, application and inverse with
+// range replacements. An explicit block allocator still needs validation.
 const compileInStory = (
+  document: Document,
+  input: CompileEditorIntentOptions,
+): Result<CompiledEditorIntent, DocumentOpRefusal> => {
+  const { intent, mode } = input;
+  if (
+    mode.type === "editing" &&
+    intent.type === "replaceText" &&
+    input.firstBlockId === undefined &&
+    intent.formattingSources === undefined &&
+    intent.text.length > 0 &&
+    intent.from.story === OP_STORIES.MAIN &&
+    intent.to.story === OP_STORIES.MAIN &&
+    intent.from.blockId === intent.to.blockId &&
+    intent.from.offset === intent.to.offset &&
+    (intent.from.zeroWidthBefore ?? 0) === 0 &&
+    (intent.to.zeroWidthBefore ?? 0) === 0
+  ) {
+    const items = paragraphAt(document, intent.from)?.content;
+    const run = items?.at(0);
+    const leaf = run?.type === "run" ? run.content.at(0) : undefined;
+    if (
+      items?.length === 1 &&
+      run?.type === "run" &&
+      run.content.length === 1 &&
+      leaf?.type === "text" &&
+      leaf.text.length > 0
+    ) {
+      const replacement = replacementContent(
+        document,
+        intent,
+        input.typedFormatting ?? TYPED_TEXT_FORMATTING.CARET,
+      );
+      if (replacement.isErr()) return Result.err(replacement.error);
+      const at = { ...intent.from, zeroWidthBefore: 0 };
+      return finishInStory({
+        document,
+        intent,
+        mode,
+        ops: [
+          directTextInsertion(
+            at,
+            { openStart: 0, openEnd: 0, content: replacement.value },
+            mode.newIds,
+          ),
+        ],
+        selection: replacementCaret(at, intent.text),
+        editedSeams: [],
+      });
+    }
+  }
+  return compileGeneralIntent(document, input);
+};
+
+const compileGeneralIntent = (
   document: Document,
   {
     intent,
@@ -4420,8 +4488,7 @@ const compileInStory = (
   let selection: TextPosition;
   // The application of the ops a branch compiled, kept only while `ops`
   // still holds exactly the ops it applied.
-  let handedBack:
-    { ops: readonly DocumentOp[]; result: AppliedDocumentOp } | undefined;
+  let handedBack: FinishInStoryOptions["handedBack"];
   const editedSeams: TextPosition[] = [];
   switch (intent.type) {
     case "generateTOC": {
@@ -6345,15 +6412,13 @@ const compileInStory = (
             panic(
               "Whole-host replacement must retire its selected source paragraphs.",
             );
-          const wasExhausted = commentExhaustionCheck(document);
-          const isExhausted = commentExhaustionCheck(afterDeletion);
+          const retires = commentRetirementCheck(document, afterDeletion);
           const expired = (document.package.document.comments ?? [])
             .filter(
               ({ id, parentId }) =>
                 parentId === undefined &&
                 ownership.commentIds.has(id) &&
-                !wasExhausted(id) &&
-                isExhausted(id),
+                retires(id),
             )
             .map(
               ({ id }) =>
@@ -6405,12 +6470,7 @@ const compileInStory = (
         }
       }
       if (insertion !== undefined)
-        ops.push({
-          type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
-          at,
-          slice: insertion,
-          ...allocationFields,
-        });
+        ops.push(directTextInsertion(at, insertion, mode.newIds));
       selection = replacementCaret(at, text);
       break;
     }
@@ -6603,6 +6663,37 @@ const compileInStory = (
       return unreachable;
     }
   }
+  return finishInStory({
+    document,
+    intent,
+    mode,
+    ops,
+    selection,
+    editedSeams,
+    handedBack,
+  });
+};
+
+type FinishInStoryOptions = {
+  document: Document;
+  intent: EditorIntent;
+  mode: EditorIntentMode;
+  ops: DocumentOp[];
+  selection: TextPosition;
+  editedSeams: TextPosition[];
+  handedBack?:
+    { ops: readonly DocumentOp[]; result: AppliedDocumentOp } | undefined;
+};
+
+const finishInStory = ({
+  document,
+  intent,
+  mode,
+  ops,
+  selection,
+  editedSeams,
+  handedBack,
+}: FinishInStoryOptions): Result<CompiledEditorIntent, DocumentOpRefusal> => {
   // Simulate direct pieces in order: each consumes its own pool, and later
   // pieces must not reuse identities created by an earlier piece.
   if (mode.type === "editing") {
@@ -6738,11 +6829,9 @@ const compileInStory = (
     // so keeping it would show a comment the reopened file no longer has.
     const beforeRetirement = current;
     const retiredIds = new Set<number>();
-    const wasExhausted = commentExhaustionCheck(document);
-    let isExhausted = commentExhaustionCheck(current);
+    let retires = commentRetirementCheck(document, current);
     for (const { id, parentId } of document.package.document.comments ?? []) {
-      if (parentId !== undefined || wasExhausted(id) || !isExhausted(id))
-        continue;
+      if (parentId !== undefined || !retires(id)) continue;
       const retire = {
         type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
         id,
@@ -6753,7 +6842,7 @@ const compileInStory = (
       compact.push(retire);
       steps.push(retired.value);
       current = retired.value.document;
-      isExhausted = commentExhaustionCheck(current);
+      retires = commentRetirementCheck(document, current);
       retiredIds.add(id);
     }
     for (const removal of linksEmptiedByRetirement({

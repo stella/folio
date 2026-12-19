@@ -36,14 +36,11 @@ import { resolveAnchoredImagePosition } from "../../layout-painter/anchoredImage
 import type { ParagraphGroupNeighbor } from "../../layout-painter/paragraphGrouping";
 import { isFloatingImageRun } from "../../layout-painter/renderUtils";
 import { HIT_REGION_KINDS } from "../primitives";
-import {
-  UNSUPPORTED_CONSTRUCT,
-  type UnsupportedConstruct,
-} from "../unsupportedConstructs";
+import { UNSUPPORTED_CONSTRUCT } from "../unsupportedConstructs";
 import type { BuildContext } from "./buildContext";
 import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
-import { blockRegion, type PageComposer } from "./regions";
+import { blockRegion, type PageComposer, storyBlockRegion } from "./regions";
 import { paintTableFragment } from "./tablePrimitives";
 import { paintTextBoxFragment } from "./textBoxPrimitives";
 import { unsupportedItem, unsupportedRunItem } from "./unsupported";
@@ -63,7 +60,6 @@ type PaintStoryBlockOptions = {
   readonly context: BuildContext;
   /** Names the story in an `unsupported` entry, e.g. `"footnote 3"`. */
   readonly label: string;
-  readonly construct: UnsupportedConstruct;
   readonly prevParagraph?: ParagraphGroupNeighbor;
   readonly nextParagraph?: ParagraphGroupNeighbor;
 };
@@ -79,7 +75,6 @@ const paintStoryBlock = ({
   widthPx,
   context,
   label,
-  construct,
   prevParagraph,
   nextParagraph,
 }: PaintStoryBlockOptions): void => {
@@ -131,6 +126,7 @@ const paintStoryBlock = ({
           measure,
           context,
           composer,
+          pageGeometry: undefined,
           paintTextBox: paintTextBoxFragment,
         });
       },
@@ -166,7 +162,7 @@ const paintStoryBlock = ({
       height: measure.height,
     } as const;
     composer.region(
-      blockRegion({ fragment, kind: HIT_REGION_KINDS.textBox, context }),
+      storyBlockRegion({ fragment, kind: HIT_REGION_KINDS.textBox, context }),
       () => {
         paintTextBoxFragment({ composer, fragment, block, measure, context });
       },
@@ -175,9 +171,9 @@ const paintStoryBlock = ({
   }
 
   context.unsupported.report({
-    construct,
+    construct: UNSUPPORTED_CONSTRUCT.measureMismatch,
     pageIndex: context.pageIndex,
-    detail: `${label}: a ${block.kind} block with a ${measure.kind} measure is not painted`,
+    detail: `${label}: block ${String(block.id)} is a ${block.kind} with a ${measure.kind} measure`,
     item: unsupportedItem(context, block.id),
   });
 };
@@ -262,7 +258,7 @@ const paintHeaderFooterFloatingImage = ({
     ...(run.pmEnd === undefined ? {} : { pmEnd: run.pmEnd }),
   };
   composer.region(
-    blockRegion({ fragment, kind: HIT_REGION_KINDS.image, context }),
+    storyBlockRegion({ fragment, kind: HIT_REGION_KINDS.image, context }),
     () => {
       composer.push(
         paintImage({
@@ -323,7 +319,6 @@ export const paintFootnoteBlocks = ({
       widthPx,
       context,
       label,
-      construct: UNSUPPORTED_CONSTRUCT.footnoteContent,
       ...(prevBlock?.kind === "paragraph"
         ? { prevParagraph: { block: prevBlock, gapPx: spaceBeforePx } }
         : {}),
@@ -418,7 +413,6 @@ const paintHeaderFooterTextBox = (
     widthPx: story.widthPx,
     context: story.context,
     label: story.label,
-    construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
   });
 };
 
@@ -532,7 +526,6 @@ export const paintHeaderFooterBlocks = (
           widthPx,
           context,
           label,
-          construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
         });
         for (const run of block.runs) {
           if (isAnchoredPictureRun(run) && run.wrapType !== "behind") {
@@ -577,7 +570,6 @@ export const paintHeaderFooterBlocks = (
           widthPx,
           context,
           label,
-          construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
         });
         continue;
       }
@@ -600,7 +592,6 @@ export const paintHeaderFooterBlocks = (
           widthPx,
           context,
           label,
-          construct: UNSUPPORTED_CONSTRUCT.headerFooterContent,
         });
         continue;
       }

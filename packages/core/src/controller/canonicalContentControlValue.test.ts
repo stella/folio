@@ -25,7 +25,13 @@ import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import { schema } from "../prosemirror/schema";
 import { CANONICAL_RULE } from "../types/canonicalCapabilities";
-import type { BlockContent, Document, SdtProperties } from "../types/document";
+import type {
+  BlockContent,
+  Document,
+  Paragraph,
+  Run,
+  SdtProperties,
+} from "../types/document";
 import { readModel } from "../types/documentModel";
 import { prepareCanonicalCommands } from "./canonicalStructure";
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
-import { type Command, EditorState, type Transaction } from "prosemirror-state";
+import { type Command, EditorState } from "prosemirror-state";
 import { Step } from "prosemirror-transform";
 
 import {
@@ -12,6 +12,7 @@ import {
   applyVariant,
   EDIT_VARIANTS,
 } from "../../../../benchmarks/compare/variants";
+import { runCommand } from "../../../../test/commandTransaction";
 import {
   acceptAllChanges,
   acceptChange,
@@ -81,11 +82,8 @@ const storyDoc = (
 };
 
 const run = (state: EditorState, command: Command) => {
-  let transaction: Transaction | null = null;
-  const handled = command(state, (dispatched) => {
-    transaction = dispatched;
-  });
-  return { handled, transaction, doc: transaction?.doc ?? state.doc };
+  const { applied, transaction } = runCommand(command, state);
+  return { handled: applied, transaction, doc: transaction?.doc ?? state.doc };
 };
 
 test.each(["canonical"] as const)(

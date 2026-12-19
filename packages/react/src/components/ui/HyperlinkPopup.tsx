@@ -13,6 +13,12 @@ import {
   useState,
 } from "react";
 
+import { useTranslations } from "use-intl";
+
+import { onDocumentPointerDown } from "@stll/folio-core/utils/documentPointerDown";
+import { anchorTargetAttrs } from "@stll/folio-core/utils/urlSecurity";
+
+import { containedHandler } from "../../utils/contained-handler";
 import {
   ClipboardCopyIcon,
   GlobeIcon,
@@ -20,13 +26,7 @@ import {
   PencilIcon,
   TypeIcon,
   UnlinkIcon,
-} from "lucide-react";
-import { useTranslations } from "use-intl";
-
-import { onDocumentPointerDown } from "@stll/folio-core/utils/documentPointerDown";
-import { anchorTargetAttrs } from "@stll/folio-core/utils/urlSecurity";
-
-import { containedHandler } from "../../utils/contained-handler";
+} from "../editorIcons";
 
 export type HyperlinkPopupData = {
   href: string;

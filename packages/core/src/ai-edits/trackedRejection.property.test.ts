@@ -18,6 +18,7 @@ import fc from "fast-check";
 import { listDocxPackageIssues } from "@stll/docx-core";
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -50,8 +51,7 @@ const documentArbitrary = fc.record({
   // One bit per change, in listing order: whether it is in the subset.
   subset: fc.array(fc.boolean(), { minLength: 32, maxLength: 32 }),
 });
-type GeneratedDocument =
-  typeof documentArbitrary extends fc.Arbitrary<infer Value> ? Value : never;
+type GeneratedDocument = ArbitraryValue<typeof documentArbitrary>;
 
 /**
  * Each generated revision is dated a second apart: two adjacent records of

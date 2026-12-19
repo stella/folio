@@ -37,8 +37,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { redo, undo } from "prosemirror-history";
 import { EditorState } from "prosemirror-state";
-import type { Command, Transaction } from "prosemirror-state";
 
+import { runCommand } from "../../../../test/commandTransaction";
 import {
   assertProperty,
   propertyConfig,
@@ -506,18 +506,6 @@ const clearTextblockEventKind = defineFreshRenderEventKind<
     }),
 });
 
-/** A command's transaction, or null when it does not apply. */
-const commandTransaction = (
-  command: Command,
-  state: EditorState,
-): Transaction | null => {
-  let tr: Transaction | null = null;
-  command(state, (dispatched) => {
-    tr = dispatched;
-  });
-  return tr;
-};
-
 /** Accept All, Reject All, Undo or Redo from the review toolbar. */
 const commandEventKind = defineFreshRenderEventKind<
   "accept-all" | "reject-all" | "undo" | "redo",
@@ -531,16 +519,17 @@ const commandEventKind = defineFreshRenderEventKind<
     "redo" as const,
   ),
   apply: (rig, command) =>
-    rig.edit((state) =>
-      commandTransaction(
-        {
-          "accept-all": acceptAllChanges(),
-          "reject-all": rejectAllChanges(),
-          undo,
-          redo,
-        }[command],
-        state,
-      ),
+    rig.edit(
+      (state) =>
+        runCommand(
+          {
+            "accept-all": acceptAllChanges(),
+            "reject-all": rejectAllChanges(),
+            undo,
+            redo,
+          }[command],
+          state,
+        ).transaction ?? null,
     ),
 });
 

@@ -1,6 +1,11 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Fragment, type Node as PMNode, Slice } from "prosemirror-model";
-import { type Command, EditorState, TextSelection } from "prosemirror-state";
+import {
+  type Command,
+  EditorState,
+  TextSelection,
+  type Transaction,
+} from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -523,7 +528,7 @@ test("native suggestion paste cleanup keeps the standing bookmark end on rejecti
     get state() {
       return dispatchedState;
     },
-    dispatch(transaction) {
+    dispatch(transaction: Transaction) {
       dispatchedState = dispatchedState.apply(transaction);
     },
   } as unknown as EditorView;

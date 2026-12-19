@@ -13,12 +13,8 @@ import type {
   ParagraphMeasure,
   TableBlock,
 } from "../types";
-import { clearAllCaches } from "./cache";
 import { measureTableBlock } from "./measureBlocks";
-import {
-  installCanvasMeasureProvider,
-  resetCanvasContext,
-} from "./measureContainer";
+import { resetCanvasContext } from "./measureContainer";
 import { measureParagraph } from "./measureParagraph";
 import {
   buildTableCellFloatingZones,
@@ -31,7 +27,6 @@ const PICTURE_HEIGHT = 80;
 const originalDocument = globalThis.document;
 
 beforeEach(() => {
-  installCanvasMeasureProvider();
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     value: {
@@ -52,7 +47,6 @@ beforeEach(() => {
       },
     },
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 
@@ -61,7 +55,6 @@ afterEach(() => {
     configurable: true,
     value: originalDocument,
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 

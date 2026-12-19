@@ -10,11 +10,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
-import { clearAllCaches } from "./measure";
-import {
-  installCanvasMeasureProvider,
-  resetCanvasContext,
-} from "./measure/measureContainer";
+import { resetCanvasContext } from "./measure/measureContainer";
 import { tableHeaderGroupStartForCompatibility } from "./tableHeaderCompatibility";
 import type {
   FlowBlock,
@@ -30,7 +26,6 @@ import type {
 const originalDocument = globalThis.document;
 
 beforeEach(() => {
-  installCanvasMeasureProvider();
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     value: {
@@ -42,7 +37,6 @@ beforeEach(() => {
       }),
     },
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 
@@ -51,7 +45,6 @@ afterEach(() => {
     configurable: true,
     value: originalDocument,
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 

@@ -151,7 +151,7 @@ describe("paragraph formatting emission model", () => {
     fc.assert(
       fc.property(
         formattingArbitrary,
-        fc.subarray(NO_OP_FORMATTINGS, { minLength: 1 }),
+        fc.subarray([...NO_OP_FORMATTINGS], { minLength: 1 }),
         (formatting, noOps) => {
           const equivalentFormatting = Object.assign(
             { ...formatting },

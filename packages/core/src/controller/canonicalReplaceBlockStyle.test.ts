@@ -13,6 +13,7 @@ import { EditorState } from "prosemirror-state";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import type { ArbitraryValue } from "../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyConfig,
@@ -231,7 +232,7 @@ const startingPackage = async ({
   return reviewer.toBuffer();
 };
 
-type Case = typeof caseArbitrary extends fc.Arbitrary<infer T> ? T : never;
+type Case = ArbitraryValue<typeof caseArbitrary>;
 
 /**
  * One case through both engines, compared. `forCanonical` is what the

@@ -125,6 +125,7 @@ const paintTextWatermark = ({
           ],
         },
       ],
+      regions: [],
     },
   ];
 };

@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 
 import type { Document } from "../model/document";
-import { commentExhaustionCheck } from "./comments";
+import { commentRetirementCheck } from "./comments";
 import { combineEdits, type DocumentEdit } from "./edits";
 import type { DocumentOpRefusal } from "./refusal";
 import type { ApplyOps } from "./resolve";
@@ -38,11 +38,9 @@ export const replaceNoteParts = ({
   if (cleanup.isErr()) return cleanup;
   const edits = [cleanup.value];
   let current = cleanup.value.document;
-  const wasExhausted = commentExhaustionCheck(document);
-  const isExhausted = commentExhaustionCheck(current);
+  const retires = commentRetirementCheck(document, current);
   const exhausted = (document.package.document.comments ?? []).filter(
-    ({ id, parentId }) =>
-      parentId === undefined && !wasExhausted(id) && isExhausted(id),
+    ({ id, parentId }) => parentId === undefined && retires(id),
   );
   for (const { id } of exhausted) {
     const retired = applyOps(current, [

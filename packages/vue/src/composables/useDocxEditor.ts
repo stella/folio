@@ -38,6 +38,7 @@ import {
 } from "@stll/folio-core/controller/anonymizationHighlights";
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
+import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import {
@@ -1062,10 +1063,8 @@ export function useDocxEditor(
     { immediate: true },
   );
 
-  function handleTransaction({
-    newState,
-    docChanged,
-  }: HiddenEditorTransactionUpdate): void {
+  function handleTransaction(update: HiddenEditorTransactionUpdate): void {
+    const { newState, docChanged } = update;
     editorState.value = newState;
     if (docChanged) {
       // The model only reads the session's document, so it takes it without
@@ -1076,8 +1075,13 @@ export function useDocxEditor(
         syncSecondaryStoryEditors();
       }
       isDirty.value = true;
+      const current = syncCoordinator.isSafeToRender();
       syncCoordinator.incrementStateSeq();
-      scheduler.schedule();
+      scheduler.schedule(
+        current
+          ? () => paintCommittedLine(pagesContainer.value, update)
+          : undefined,
+      );
       scheduleDocumentChangeNotification();
     }
     syncCoordinator.requestRender();

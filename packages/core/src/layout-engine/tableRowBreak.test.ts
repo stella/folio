@@ -16,12 +16,8 @@ import {
 } from "../../../../test/property-testing";
 import { pointsToPixels } from "../utils/units";
 import { layoutDocument } from "./index";
-import { clearAllCaches } from "./measure";
 import { measureBlocks } from "./measure/measureBlocks";
-import {
-  installCanvasMeasureProvider,
-  resetCanvasContext,
-} from "./measure/measureContainer";
+import { resetCanvasContext } from "./measure/measureContainer";
 import {
   bandCellLineBands,
   buildTableRowBreakInfo,
@@ -46,7 +42,6 @@ const LINE = 20;
 const originalDocument = globalThis.document;
 
 beforeEach(() => {
-  installCanvasMeasureProvider();
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     value: {
@@ -67,7 +62,6 @@ beforeEach(() => {
       },
     },
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 
@@ -76,7 +70,6 @@ afterEach(() => {
     configurable: true,
     value: originalDocument,
   });
-  clearAllCaches();
   resetCanvasContext();
 });
 

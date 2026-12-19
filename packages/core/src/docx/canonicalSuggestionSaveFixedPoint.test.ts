@@ -280,7 +280,7 @@ test.each(
     });
     for (const position of ["start", "interior", "end"] as const) {
       let edited = original;
-      const inverses: DocumentOp[][] = [];
+      const inverses: (readonly DocumentOp[])[] = [];
       for (const { story, id, text } of stories) {
         const offset = { start: 0, interior: 2, end: text.length }[position];
         const applied = applyWithInverse(edited, {

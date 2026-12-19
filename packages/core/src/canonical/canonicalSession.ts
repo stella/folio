@@ -62,7 +62,6 @@ import {
   type TextPosition,
   type TouchedBlocks,
   validateOpsDocument,
-  withParagraphCopies,
 } from "@stll/docx-core/ops";
 
 import {
@@ -184,7 +183,6 @@ import {
 import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
 import {
   type CanonicalSeedIssue,
-  changedWindow,
   unsupportedEditReason,
   unsupportedSeedReason,
 } from "./canonicalSeedContent";
@@ -198,7 +196,7 @@ import {
 import { mapTocSelection } from "./canonicalTocSelection";
 import { controlEdgesAt } from "./controlEdges";
 import {
-  ownedSourceCopies,
+  preserveOwnedSources,
   preservePropertySources,
   preservePropertySourcesWholeStories,
 } from "./propertySourcePreservation";
@@ -898,10 +896,13 @@ class CanonicalProjection {
       );
     const anchor = this.addressAt(anchorPosition);
     if (anchor.isErr()) return anchor;
-    const head = this.addressAt(headPosition);
+    const collapsed = anchorPosition === headPosition;
+    const head = collapsed ? anchor : this.addressAt(headPosition);
     if (head.isErr()) return head;
     const anchorSeam = this.seamOf(anchorPosition, anchor.value);
-    const headSeam = this.seamOf(headPosition, head.value);
+    const headSeam = collapsed
+      ? anchorSeam
+      : this.seamOf(headPosition, head.value);
     return Result.ok({
       type,
       anchor: anchor.value,
@@ -3246,8 +3247,8 @@ class CanonicalSession {
         : projection.inputAddressAt(inputFrom, edges.start);
     if (start.isErr()) return start;
     const end =
-      inputFrom === inputTo && editCaret !== undefined
-        ? Result.ok(editCaret)
+      inputFrom === inputTo
+        ? start
         : projection.inputAddressAt(inputTo, edges.end);
     if (end.isErr()) return end;
     const preSelection = projection.selectionAt(state);
@@ -3810,7 +3811,10 @@ class CanonicalSession {
     const projection = projected.value;
     const from = projection.inputAddressAt(state.selection.from);
     if (from.isErr()) return from;
-    const to = projection.inputAddressAt(state.selection.to);
+    const to =
+      state.selection.from === state.selection.to
+        ? from
+        : projection.inputAddressAt(state.selection.to);
     if (to.isErr()) return to;
     const source = projection.paragraph(from.value.blockId);
     const styles = Object.hasOwn(this.currentDocument.package, "styles")
@@ -4650,23 +4654,12 @@ class CanonicalSession {
         target: applied.value.document,
         source: propertySourceDocument,
       });
-    // Every main-story paragraph the session holds is its id's owner, so
-    // only the blocks this edit put in place can take an owner's sources.
-    applied.value.document = withParagraphCopies({
-      document: applied.value.document,
-      story: OP_STORIES.MAIN,
-      copies: ownedSourceCopies(
-        this.sourceOwners,
-        changedWindow(
-          this.currentDocument.package.document.content,
-          applied.value.document.package.document.content,
-        ).added,
-      ),
+    const { document: ownedDocument, remembered } = preserveOwnedSources({
+      owners: this.sourceOwners,
+      previous: this.currentDocument,
+      target: applied.value.document,
     });
-    const remembered = changedWindow(
-      this.currentDocument.package.document.content,
-      applied.value.document.package.document.content,
-    ).added;
+    applied.value.document = ownedDocument;
     const projectedStory = findStoryBody(applied.value.document, story)
       ? story
       : OP_STORIES.MAIN;
@@ -4912,7 +4905,12 @@ class CanonicalSession {
           version: this.currentVersion,
           origin,
         };
-        if (typing !== undefined) recordCanonicalTyping(committed, typing);
+        if (typing !== undefined) {
+          recordCanonicalTyping(committed, typing);
+          // Only the first edit pays for cold indexes. Later edits can
+          // update the line and caret together in the usual layout frame.
+          if (baseVersion === 0) recordCanonicalTyping(transaction, typing);
+        }
         for (const listener of this.committedListeners) listener(committed);
         return Result.ok(undefined);
       },

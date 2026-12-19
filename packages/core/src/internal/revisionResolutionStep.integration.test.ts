@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import type { Node as PMNode } from "prosemirror-model";
-import { EditorState, type Transaction } from "prosemirror-state";
+import { EditorState } from "prosemirror-state";
 import { Step } from "prosemirror-transform";
 
+import { runCommand } from "../../../../test/commandTransaction";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -274,14 +275,10 @@ test(
           const doc = schema.node("doc", null, blocks);
           const state = EditorState.create({ schema, doc });
           for (const mode of ["accept", "reject"] as const) {
-            let transaction: Transaction | null = null;
             const command =
               mode === "accept" ? acceptAllChanges() : rejectAllChanges();
-            expect(
-              command(state, (dispatched) => {
-                transaction = dispatched;
-              }),
-            ).toBe(true);
+            const { applied, transaction } = runCommand(command, state);
+            expect(applied).toBe(true);
             if (!transaction) {
               continue;
             }
@@ -360,12 +357,8 @@ test("a paragraph join after whole-table deletion has a valid replay map", () =>
     paragraph(2, "none", "plain"),
   ]);
   const state = EditorState.create({ schema, doc });
-  let transaction: Transaction | null = null;
-  expect(
-    acceptAllChanges()(state, (dispatched) => {
-      transaction = dispatched;
-    }),
-  ).toBe(true);
+  const { applied, transaction } = runCommand(acceptAllChanges(), state);
+  expect(applied).toBe(true);
   if (!transaction) throw new Error("Missing bulk revision transaction");
   const step = transaction.steps.at(0);
   expect(step).toBeInstanceOf(RevisionResolutionStep);
@@ -397,12 +390,8 @@ test("comment point resolution has replayable maps and exact inverses", () => {
         paragraph(2, "none", "plain"),
       ]);
       const state = EditorState.create({ schema, doc });
-      let transaction: Transaction | null = null;
-      expect(
-        acceptAllChanges()(state, (tr) => {
-          transaction = tr;
-        }),
-      ).toBe(true);
+      const { applied, transaction } = runCommand(acceptAllChanges(), state);
+      expect(applied).toBe(true);
       if (!transaction) throw new Error("Missing resolution transaction");
       const pointIds: number[] = [];
       transaction.doc.descendants((node) => {

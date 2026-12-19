@@ -746,7 +746,7 @@ type CoverageOptions = {
   isStruck?: (node: InlineNode) => boolean;
 };
 
-export const coveredCommentIds = (
+const coveredCommentIds = (
   document: Document,
   { view, isStruck }: CoverageOptions = { view: "source" },
 ): Set<number> => {
@@ -764,6 +764,10 @@ export const coveredCommentIds = (
         covered.add(id);
   return covered;
 };
+
+/** Comments whose markers hold content that rejecting every pending change keeps. */
+const standingCoverage = (document: Document): Set<number> =>
+  coveredCommentIds(document, { view: "unstruck", isStruck: isAddedRevision });
 
 /**
  * The ranged comments accepting the deletions `isGone` counts retires: ranges
@@ -1209,29 +1213,57 @@ export const isCommentExhausted = (input: CommentExhaustionInput): boolean => {
   return commentExhaustionCheck(input.document)(input.id);
 };
 
-/** Root comment threads that still had coverage before an edit consumed it. */
+/**
+ * Whether an edit from `before` to `after` retires a root comment it keeps:
+ * it was not exhausted and now is (`commentExhaustionCheck`), or it is a
+ * point whose range markers held content that rejecting every pending change
+ * keeps and hold none after. A load reads a range holding no such content as
+ * a point (`loadedAnchorKinds`), so its comment retires as a range's would
+ * once it gains words and loses them, with or without a reload between.
+ */
+export const commentRetirementCheck = (
+  before: Document,
+  after: Document,
+): ((id: number) => boolean) => {
+  const previous = new Map<number, Comment>();
+  for (const comment of before.package.document.comments ?? [])
+    if (comment.parentId === undefined && !previous.has(comment.id))
+      previous.set(comment.id, comment);
+  const current = new Map<number, Comment>();
+  for (const comment of after.package.document.comments ?? [])
+    if (!current.has(comment.id)) current.set(comment.id, comment);
+  const wasExhausted = commentExhaustionIn(before);
+  const isExhausted = commentExhaustionIn(after);
+  let held: ReadonlySet<number> | undefined;
+  let covered: ReadonlySet<number> | undefined;
+  const emptied = (id: number) => {
+    held ??= standingCoverage(before);
+    if (!held.has(id)) return false;
+    covered ??= coveredCommentIds(after);
+    return !covered.has(id);
+  };
+  return (id) => {
+    const source = previous.get(id);
+    const target = current.get(id);
+    if (source === undefined || target === undefined) return false;
+    if (wasExhausted(source)) return false;
+    return (
+      isExhausted(target) || (source.anchorKind === "point" && emptied(id))
+    );
+  };
+};
+
+/** Root comment threads an edit retires (`commentRetirementCheck`). */
 export const newlyExhaustedCommentIds = (
   before: Document,
   after: Document,
 ): number[] => {
   const previous = before.package.document.comments ?? [];
   if (previous.length === 0) return [];
-  const current = new Map(
-    (after.package.document.comments ?? []).map((comment) => [
-      comment.id,
-      comment,
-    ]),
-  );
-  const wasExhausted = commentExhaustionIn(before);
-  const isExhausted = commentExhaustionIn(after);
-  const exhausted: number[] = [];
-  for (const source of previous) {
-    if (source.parentId !== undefined) continue;
-    const target = current.get(source.id);
-    if (target !== undefined && isExhausted(target) && !wasExhausted(source))
-      exhausted.push(source.id);
-  }
-  return exhausted;
+  const retires = commentRetirementCheck(before, after);
+  return previous
+    .filter(({ id, parentId }) => parentId === undefined && retires(id))
+    .map(({ id }) => id);
 };
 
 type LinksEmptiedByRetirementOptions = {
@@ -1368,13 +1400,15 @@ export const withoutCommentThreads = (
 
 /**
  * The anchor kind a load gives each root comment with an anchor: a range
- * while its markers cover content, a point once they cover none.
+ * while its markers hold content that rejecting every pending change keeps,
+ * a point otherwise. A range holding only pending insertions is a point, so
+ * rejecting them keeps its comment.
  */
 export const loadedAnchorKinds = (
   document: Document,
 ): Map<number, NonNullable<Comment["anchorKind"]>> => {
   const orphaned = orphanRootCommentIds(document);
-  const covered = coveredCommentIds(document);
+  const covered = standingCoverage(document);
   return new Map(
     (document.package.document.comments ?? [])
       .filter(({ id, parentId }) => parentId === undefined && !orphaned.has(id))

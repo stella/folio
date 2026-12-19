@@ -13,10 +13,6 @@ import * as canonicalSessions from "@stll/folio-core/canonical/canonicalSession"
 import { createDocx } from "@stll/folio-core/docx/rezip";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { resetCanvasContext } from "@stll/folio-core/layout-engine/measure/measureContainer";
-import {
-  getMeasureProvider,
-  setMeasureProvider,
-} from "@stll/folio-core/layout-engine/measure/measureProvider";
 import * as conversion from "@stll/folio-core/prosemirror/conversion/toProseDoc";
 import { CANONICAL_GAP } from "@stll/folio-core/types/canonicalCapabilities";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
@@ -44,7 +40,6 @@ const createErrorRecorder = (errors: Error[]) => (error: Error) =>
 
 /** HappyDOM has no canvas: measure text with a fixed width per character. */
 const stubCanvas = () => {
-  const installedProvider = getMeasureProvider();
   const descriptor = Object.getOwnPropertyDescriptor(
     HTMLCanvasElement.prototype,
     "getContext",
@@ -64,7 +59,6 @@ const stubCanvas = () => {
   });
   resetCanvasContext();
   return () => {
-    setMeasureProvider(installedProvider);
     if (descriptor)
       Object.defineProperty(
         HTMLCanvasElement.prototype,

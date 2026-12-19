@@ -44,31 +44,26 @@ test(
 test(
   "complete-scalar lookahead retains the cross-run word budget",
   async () => {
-    const previous = getMeasureProvider();
     setMeasureProvider({
-      ...previous,
+      ...getMeasureProvider(),
       measureTextWidth: (text) => text.length,
     });
-    try {
-      await assertProperty(
-        fc.property(fc.integer({ min: 0x1d400, max: 0x1d419 }), (point) => {
-          const character = String.fromCodePoint(point);
-          const block = paragraph([
-            "a",
-            `${"a".repeat(MAX_HYPHENATION_WORD_LENGTH - 1)}${character}tail`,
-          ]);
-          expect(
-            collectCrossRunWord({ block, startRunIndex: 0, startChar: 0 }),
-          ).toBeUndefined();
-        }),
-        {
-          numRuns: 30,
-          id: "Unicode lookahead preserves cross-run word limits",
-        },
-      );
-    } finally {
-      setMeasureProvider(previous);
-    }
+    await assertProperty(
+      fc.property(fc.integer({ min: 0x1d400, max: 0x1d419 }), (point) => {
+        const character = String.fromCodePoint(point);
+        const block = paragraph([
+          "a",
+          `${"a".repeat(MAX_HYPHENATION_WORD_LENGTH - 1)}${character}tail`,
+        ]);
+        expect(
+          collectCrossRunWord({ block, startRunIndex: 0, startChar: 0 }),
+        ).toBeUndefined();
+      }),
+      {
+        numRuns: 30,
+        id: "Unicode lookahead preserves cross-run word limits",
+      },
+    );
   },
   propertyTestTimeout(10_000),
 );

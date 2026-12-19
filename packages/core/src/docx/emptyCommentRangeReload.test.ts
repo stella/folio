@@ -1,7 +1,7 @@
 /**
- * A load reads a comment range holding nothing as a point. A tracked
- * replacement beside it keeps its words out, so a save, a reload and a
- * rejection keep the comment.
+ * A comment range holding nothing, or only pending insertions, keeps its
+ * comment when a tracked replacement writes into it and is rejected, across
+ * saves and reloads before and after.
  */
 import { expect, test } from "bun:test";
 
@@ -114,4 +114,5 @@ test("a tracked replacement beside a range holding nothing keeps that comment th
     },
   ]).unwrap().document;
   expect(commentIds(rejected)).toEqual([1, 2]);
+  expect(commentIds(await reload(rejected))).toEqual([1, 2]);
 });

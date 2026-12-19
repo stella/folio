@@ -7,6 +7,11 @@ import { parseSourceModule, walkAst } from "./lib/oxc-ast";
 
 const SINGLETON =
   /^(?:prosemirror-[a-z-]+|yjs|y-prosemirror|y-protocols|react|react-dom)(?:\/|$)/u;
+// Only this subpath exposes host-provided collaboration types. Runtime imports
+// and every other source file still require installed singleton peers.
+export const ROOM_PEERS = ["yjs", "y-protocols"] as const;
+const ROOM_SOURCE = path.join("src", "controller", "canonicalYjsRoom.ts");
+
 const TEST_SOURCE =
   /(?:^|\/)(?:__tests__|test|tests|fixtures|__fixtures__|__snapshots__)(?:\/|$)|\.(?:test|spec|tear)\./u;
 const BUNDLED_SENTINELS = [
@@ -142,7 +147,15 @@ export const assertHostPeerManifest = (packageDirectory: string): void => {
     readFileSync(path.join(packageDirectory, "package.json"), "utf8"),
   );
   const violations: string[] = [];
+  const optionalRoom =
+    manifest.name === "@stll/folio-core" &&
+    ROOM_PEERS.every(
+      (peer) =>
+        manifest.peerDependencies?.[peer] &&
+        manifest.peerDependenciesMeta?.[peer]?.optional === true,
+    );
   for (const name of Object.keys(manifest.peerDependencies ?? {})) {
+    if (optionalRoom && ROOM_PEERS.some((peer) => peer === name)) continue;
     if (
       SINGLETON.test(name) &&
       manifest.peerDependenciesMeta?.[name]?.optional === true
@@ -157,7 +170,8 @@ export const assertHostPeerManifest = (packageDirectory: string): void => {
     }
   }
   for (const filename of sourceFiles(packageDirectory)) {
-    for (const specifier of singletonImports(filename, scriptSource(filename), {
+    const source = scriptSource(filename);
+    for (const specifier of singletonImports(filename, source, {
       runtime: false,
     })) {
       const name = specifier.split("/").at(0);
@@ -166,6 +180,14 @@ export const assertHostPeerManifest = (packageDirectory: string): void => {
           `${path.relative(packageDirectory, filename)} imports undeclared peer ${specifier}`,
         );
       } else if (manifest.peerDependenciesMeta?.[name]?.optional === true) {
+        if (
+          optionalRoom &&
+          path.relative(packageDirectory, filename) === ROOM_SOURCE &&
+          !singletonImports(filename, source, { runtime: true }).includes(
+            specifier,
+          )
+        )
+          continue;
         violations.push(`${name} must be a required peer`);
       }
     }

@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import { assertExactModel } from "../../../../../test/exactModel";
 import { itemAt } from "../../../../../test/itemAt";
 import {
@@ -60,7 +61,7 @@ const shapeArbitrary = fc.record({
   priorReview: fc.boolean(),
 });
 
-type Shape = fc.ArbitraryValue<typeof shapeArbitrary>;
+type Shape = ArbitraryValue<typeof shapeArbitrary>;
 
 const fixture = ({
   token,
@@ -192,7 +193,7 @@ const expectInverse = (
 
 type ResolveOptions = {
   document: Document;
-  revisionIds: number[];
+  revisionIds: readonly number[];
   decision: "accept" | "reject";
 };
 const resolve = ({
@@ -1750,7 +1751,7 @@ test("generated paragraph cut depths preserve authored wrappers and deferred spl
           original,
         );
         let current = split.document;
-        const blockers: number[][] = [];
+        const blockers: (readonly number[])[] = [];
         for (let index = 0; index < count; index += 1) {
           const inserted = compile({
             document: current,

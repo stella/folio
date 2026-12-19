@@ -10,6 +10,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
+import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -27,7 +28,7 @@ const anchorOf = fc.record({
   ),
   id: fc.integer({ min: 0, max: 3 }),
 });
-type Anchor = fc.RecordValue<typeof anchorOf>;
+type Anchor = ArbitraryValue<typeof anchorOf>;
 
 const documentOf = (
   paragraphs: readonly (readonly Anchor[])[],
