@@ -180,17 +180,35 @@ let dictionaryMisses = 0;
 /** Compare before and after a measurement to tell whether it lacked a dictionary. */
 export const getHyphenationDictionaryMisses = (): number => dictionaryMisses;
 
+let lastLocale: string | undefined;
+let lastDictionary: HyphenationDictionaryId | undefined;
+
+const resolveDictionary = (
+  locale: string,
+): HyphenationDictionaryId | undefined => {
+  const normalized = locale.trim().replaceAll("_", "-").toLowerCase();
+  // Only the subtag directly after the language can name a script here.
+  // Leave extension and private-use subtags alone.
+  const script = /^[a-z]{2,3}-([a-z]{4})(?:-|$)/u.exec(normalized)?.at(1);
+  if (script && script !== "latn") return undefined;
+  const tag = script ? normalized.replace("-latn", "") : normalized;
+  for (const id of HYPHENATION_DICTIONARY_IDS) {
+    if (tag === id || (tag[id.length] === "-" && tag.startsWith(id))) return id;
+  }
+  return undefined;
+};
+
 /** The dictionary that hyphenates text in `locale`, if one is bundled. */
 export const hyphenationDictionaryFor = (
   locale: string | undefined,
 ): HyphenationDictionaryId | undefined => {
-  const normalized = locale?.trim().replaceAll("_", "-").toLowerCase();
-  if (!normalized) {
-    return undefined;
+  if (!locale) return undefined;
+  // Measurement asks once per word, including for unsupported languages.
+  if (locale !== lastLocale) {
+    lastDictionary = resolveDictionary(locale);
+    lastLocale = locale;
   }
-  return HYPHENATION_DICTIONARY_IDS.find(
-    (id) => normalized === id || normalized.startsWith(`${id}-`),
-  );
+  return lastDictionary;
 };
 
 /** Changes whenever a dictionary finishes loading, so measurement caches cannot go stale. */
