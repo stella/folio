@@ -442,6 +442,9 @@ const law = (tally: Tally) =>
       restored,
       restored,
     ]);
+    expect(
+      commentIds(resolveAll(await reload(pending), REVISION_DECISIONS.REJECT)),
+    ).toEqual(restored);
     // Accepted, then the words deleted directly: the same comments stay with
     // a reload after the edit, after the acceptance, or none.
     const accepted = resolveAll(pending, REVISION_DECISIONS.ACCEPT);

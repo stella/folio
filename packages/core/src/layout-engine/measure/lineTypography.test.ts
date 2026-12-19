@@ -77,12 +77,17 @@ const withSyntheticProvider = (run: () => void): void => {
 };
 
 describe("line typography font-box baseline placement", () => {
-  test("one-and-a-half and double spacing add advance below the text baseline", () => {
+  // OOXML stores automatic spacing as 240ths of a line.
+  const expandedSpacing = [241, 259, 276, 300, 360, 480, 600].map(
+    (value) => value / 240,
+  );
+
+  test("automatic spacing adds advance below the text baseline", () => {
     withSyntheticProvider(() => {
       for (const fontSize of [10, 12, 24]) {
         const metrics = syntheticMetrics(fontSize);
         const single = calculateTypographyMetrics(fontSize, undefined, metrics);
-        for (const multiplier of [1.5, 2]) {
+        for (const multiplier of expandedSpacing) {
           const measured = measureParagraph(
             {
               kind: "paragraph",
@@ -107,6 +112,7 @@ describe("line typography font-box baseline placement", () => {
           const advance = single.lineHeight * multiplier;
           expect(measured.totalHeight).toBeCloseTo(2 * advance, 6);
           for (const [index, line] of measured.lines.entries()) {
+            expect(line.textHeight).toBeCloseTo(single.lineHeight, 6);
             expect(measuredLineBaseline(line, index * advance)).toBeCloseTo(
               measuredLineBaseline(single) + index * advance,
               6,
@@ -118,7 +124,35 @@ describe("line typography font-box baseline placement", () => {
     });
   });
 
-  for (const multiplier of [1.5, 2]) {
+  test("grid increments and minimum or fixed heights stay in the line box", () => {
+    withSyntheticProvider(() => {
+      const cases = [
+        {
+          spacing: { line: 1.15, lineUnit: "multiplier", lineRule: "auto" },
+          documentGridLinePitch: 32,
+          snapToGrid: true,
+        },
+        { spacing: { line: 32, lineUnit: "px", lineRule: "exact" } },
+        { spacing: { line: 32, lineUnit: "px", lineRule: "atLeast" } },
+      ] as const;
+      for (const attrs of cases) {
+        const { lines } = measureParagraph(
+          {
+            kind: "paragraph",
+            id: "fixed",
+            attrs,
+            runs: [{ kind: "text", text: "Line", fontSize: 12 }],
+          },
+          400,
+          { fieldValues: NO_FIELD_VALUES },
+        );
+        expect(lines.at(0)?.lineHeight).toBe(32);
+        expect(lines.at(0)?.textHeight).toBeUndefined();
+      }
+    });
+  });
+
+  for (const multiplier of expandedSpacing) {
     test(`field results share the text baseline at ${multiplier} spacing`, () => {
       withSyntheticProvider(() => {
         const field = {

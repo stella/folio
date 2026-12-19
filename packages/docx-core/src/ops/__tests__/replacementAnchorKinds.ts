@@ -8,7 +8,8 @@ export const withClassifiedAnchors = (fixture: Document): Document => {
   const orphaned = orphanRootCommentIds(fixture);
   const document = structuredClone(fixture);
   const roots = (document.package.document.comments ?? []).filter(
-    ({ id, parentId }) => parentId === undefined && !orphaned.has(id),
+    ({ id, parentId, anchorKind }) =>
+      parentId === undefined && anchorKind !== "point" && !orphaned.has(id),
   );
   for (const root of roots) root.anchorKind = "range";
   const surviving = new Set(survivingComments(document).map(({ id }) => id));

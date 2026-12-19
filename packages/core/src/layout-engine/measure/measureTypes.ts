@@ -8,6 +8,7 @@
  */
 
 import type { DocumentFontFacts } from "../../fonts/documentFontFacts";
+import type { BlockId } from "../types";
 
 export type AutomaticTextSpacingPolicy = {
   latin: boolean;
@@ -160,11 +161,16 @@ export type TableCellGap = {
  * earlier slices of its band opened (their top edge bands stay reserved),
  * the gaps openings inserted into cells crossing a cut, and the rows whose
  * height that changes, as opened cells' top edge bands and merged cells
- * grow them.
+ * grow them. A table nested in a cell the cut crosses opens by the same
+ * rule, in its own coordinates, by its block id.
  */
 export type TableFragmentOpening = {
   readonly cells: readonly TableCellOpening[];
   readonly cellsAbove: readonly TableCellOpening[];
   readonly gaps: readonly TableCellGap[];
   readonly rows: readonly TableRowPlacedHeight[];
+  readonly nested: TableNestedOpenings;
 };
+
+/** The openings of the tables nested in a placed table's cells, by block id. */
+export type TableNestedOpenings = ReadonlyMap<BlockId, TableFragmentOpening>;

@@ -17,6 +17,7 @@ import type { Document } from "../../types/document";
 import type { TextFormatting } from "../../types/formatting";
 import { canonicalJson } from "../../utils/canonicalJson";
 import { deterministicHexId } from "../../utils/hexId";
+import { coveredRoots, POINT_ANCHOR_ATTRIBUTE } from "../commentAnchorHistory";
 import { commentThreadParaId } from "../commentThreadKey";
 import { serializeWithPreservedChildren } from "../containerChildren";
 import { getDocumentSourceBaseline } from "../headerFooterVerbatim";
@@ -39,11 +40,30 @@ export const canReplayCommentsPart = (
   );
   if (validity.isErr()) return false;
   const baseline = getDocumentSourceBaseline(document);
-  return (
-    baseline.type === "captured" &&
-    canonicalJson(document.package.document.comments ?? []) ===
+  if (
+    baseline.type !== "captured" ||
+    canonicalJson(document.package.document.comments ?? []) !==
       canonicalJson(baseline.body.comments ?? [])
+  )
+    return false;
+  // An unchanged point definition may need history after a body-only edit.
+  const points = document.package.document.comments?.filter(
+    (comment) =>
+      comment.parentId === undefined && comment.anchorKind === "point",
   );
+  if (points?.length) {
+    const covered = coveredRoots(document);
+    const newlyCovered = points.filter(({ id }) => covered.has(id));
+    if (newlyCovered.length) {
+      // A covered point at import already carried explicit history.
+      const original = coveredRoots({
+        ...document,
+        package: { ...document.package, document: baseline.body },
+      });
+      if (newlyCovered.some(({ id }) => !original.has(id))) return false;
+    }
+  }
+  return true;
 };
 
 /** An owned empty part survives deletion of its final thread. */
@@ -89,6 +109,8 @@ function serializeComment(comment: Comment): string {
     `w:id="${comment.id}"`,
     `w:author="${escapeXmlAttribute(comment.author)}"`,
   ];
+  if (comment.parentId === undefined && comment.anchorKind === "point")
+    attrs.push(`folio:${POINT_ANCHOR_ATTRIBUTE}="1"`);
   if (comment.initials !== undefined) {
     attrs.push(`w:initials="${escapeXmlAttribute(comment.initials)}"`);
   }

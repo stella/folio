@@ -15,8 +15,6 @@
  * engineering a gradient.
  */
 
-import { panic } from "better-result";
-
 import {
   TEXT_DIRECTION_FLOW_BY_TOKEN,
   type TextDirection,
@@ -24,7 +22,10 @@ import {
 } from "@stll/docx-core/model";
 
 import type { FloatingImageZone } from "../../layout-engine/measure/floatingZones";
-import type { TableRowAbove } from "../../layout-engine/measure/measureTypes";
+import type {
+  TableNestedOpenings,
+  TableRowAbove,
+} from "../../layout-engine/measure/measureTypes";
 import {
   type TableBorderSide,
   tableCellBorderBands,
@@ -70,7 +71,8 @@ import {
 import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFragmentBorderGeometry";
 import {
   nestedTableMeasure,
-  nestedTableRowAbove,
+  type NestedTablePlacedMeasure,
+  NO_NESTED_OPENINGS,
   tableFragmentMeasure,
   type TableFragmentRowClip,
   tableFragmentRowClips,
@@ -348,6 +350,8 @@ type PaintCellOptions = {
   readonly pageGeometry: PageGeometry | undefined;
   readonly cell: TableCell;
   readonly cellMeasure: PlacedTableCellMeasure;
+  /** How the holding table's opening opens the tables nested in the cell. */
+  readonly nested: TableNestedOpenings;
   readonly box: CellBox;
   /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
   readonly borderInsets: TableCellBorderInsets;
@@ -387,6 +391,7 @@ const paintCell = ({
   pageGeometry,
   cell,
   cellMeasure,
+  nested,
   box,
   borderInsets,
   context,
@@ -652,6 +657,7 @@ const paintCell = ({
     paintTextBox,
     visibleBand: isRotated ? undefined : horizontalBand,
     gaps: cellMeasure.gaps,
+    nested,
     floatingZones: isRotated
       ? []
       : buildTableCellFloatingZones(floatingImages, contentWidthPx),
@@ -756,6 +762,7 @@ type PaintCellBlocksOptions = {
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
   readonly gaps: TableCellGaps;
+  readonly nested: TableNestedOpenings;
   /** The cell's floats its paragraphs wrap around; none for turned text. */
   readonly floatingZones: FloatingImageZone[];
 };
@@ -786,6 +793,7 @@ const paintCellBlocks = ({
   paintTextBox,
   visibleBand,
   gaps,
+  nested,
   floatingZones,
 }: PaintCellBlocksOptions): void => {
   const flowState = createTableCellFlowState({ blocks, gaps });
@@ -821,12 +829,22 @@ const paintCellBlocks = ({
           })
         : measured;
     const placement = placeTableCellBlock(flowState, block, measure);
+    // A nested table as the holding table's opening places it: taller by
+    // what the opening grew, into the space the cell flow keeps after it.
+    const nestedPlaced =
+      block.kind === "table" && measure.kind === "table"
+        ? nestedTableMeasure({
+            block,
+            measure,
+            opening: nested.get(block.id),
+          })
+        : undefined;
     if (
-      block.kind === "table" &&
+      nestedPlaced !== undefined &&
       isOutsideBand(
         visibleBand,
         yPx + placement.top,
-        yPx + placement.contentTop + placement.contentHeight,
+        yPx + placement.contentTop + nestedPlaced.totalHeight,
       )
     ) {
       continue;
@@ -875,13 +893,13 @@ const paintCellBlocks = ({
       continue;
     }
 
-    if (block.kind === "table" && measure.kind === "table") {
+    if (block.kind === "table" && nestedPlaced !== undefined) {
       const fragment = {
         blockId: block.id,
         x: xPx,
         y: yPx + placement.contentTop,
-        width: measure.totalWidth,
-        height: measure.totalHeight,
+        width: nestedPlaced.totalWidth,
+        height: nestedPlaced.totalHeight,
       };
       composer.region(
         blockRegion({ fragment, kind: HIT_REGION_KINDS.table, context }),
@@ -889,7 +907,7 @@ const paintCellBlocks = ({
           paintTableBlock({
             composer,
             block,
-            measure,
+            measure: nestedPlaced,
             xPx: fragment.x,
             yPx: fragment.y,
             context: {
@@ -1033,7 +1051,6 @@ const paintTableBody = ({
     rowTops.push((rowTops.at(-1) ?? 0) + (measure.rows[rowIndex]?.height ?? 0));
   }
 
-  let shownRow = false;
   const paintRow = (rowIndex: number, rowYPx: number): void => {
     const row = block.rows[rowIndex];
     const rowMeasure = measure.rows[rowIndex];
@@ -1050,26 +1067,8 @@ const paintTableBody = ({
     ) {
       return;
     }
-    const firstShown = !shownRow;
-    const paintedAbove = (column: number): TableRowAbove => {
-      switch (measure.placement) {
-        case "page":
-          return tablePlacedCellAbove({ measure, rowIndex, column });
-        case "nested":
-          return nestedTableRowAbove({
-            measure,
-            rowIndex,
-            column,
-            firstShown,
-            rowTop: rowYPx,
-            visibleBand,
-          });
-        default:
-          measure satisfies never;
-          return panic("unhandled table placement");
-      }
-    };
-    shownRow = true;
+    const paintedAbove = (column: number): TableRowAbove =>
+      tablePlacedCellAbove({ measure, rowIndex, column });
     composer.region(
       {
         kind: HIT_REGION_KINDS.tableRow,
@@ -1234,6 +1233,7 @@ const paintTableBody = ({
             pageGeometry,
             cell,
             cellMeasure,
+            nested: measure.opening?.nested ?? NO_NESTED_OPENINGS,
             box,
             borderInsets: getTableCellBorderInsets({
               grid,
@@ -1347,7 +1347,8 @@ export type TableBlockPaintOptions = {
    */
   readonly floatingLayer?: FloatingLayer;
   readonly block: TableBlock;
-  readonly measure: TableMeasure;
+  /** The table as the box holding it places it. */
+  readonly measure: NestedTablePlacedMeasure;
   readonly xPx: number;
   readonly yPx: number;
   readonly context: BuildContext;
@@ -1355,7 +1356,7 @@ export type TableBlockPaintOptions = {
   readonly visibleBand?: VisibleBand | undefined;
 };
 
-/** A whole, unpaginated table: what a nested table inside a cell or box is. */
+/** A table nested in a cell or box, as the box holding it places it. */
 export const paintTableBlock = ({
   composer,
   floatingLayer,
@@ -1374,7 +1375,7 @@ export const paintTableBlock = ({
     // The painter resolves page-anchored pictures in a top-level table only.
     pageGeometry: undefined,
     block,
-    measure: nestedTableMeasure(block, measure),
+    measure,
     xPx,
     yPx,
     fromRow: 0,

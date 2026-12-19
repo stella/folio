@@ -1,0 +1,12 @@
+{
+  "comment retirement across reload": [
+    {
+      "seed": 1164566404,
+      "path": "29:1:1:1:0:0:0:0:0:0:0:1:1:1:1:2:3",
+      "digest": "56e3f11c",
+      "counterexample": "[{\"paragraphs\":[[\"ab\",\"ab\"]],\"wraps\":[[\"none\",\"none\"]],\"places\":[[\"between\",\"between\",\"between\"]],\"ranges\":[{\"start\":{\"paragraph\":0,\"at\":0},\"end\":{\"paragraph\":0,\"at\":0}}],\"from\":{\"paragraph\":0,\"at\":0,\"past\":1},\"to\":{\"paragraph\":0,\"at\":0,\"past\":1}}]",
+      "note": "Rejecting pending text enclosed by an empty point keeps the thread after reopening.",
+      "date": "2026-12-19"
+    }
+  ]
+}

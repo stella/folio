@@ -29,7 +29,7 @@ import {
   PARSE_WARNING_CODES,
   setDocumentBodyComments,
 } from "@stll/docx-core/model";
-import { orphanRootCommentIds, survivingComments } from "@stll/docx-core/ops";
+import { orphanRootCommentIds } from "@stll/docx-core/ops";
 import {
   MalformedXmlReferenceError,
   malformedXmlReferenceError,
@@ -64,6 +64,7 @@ import {
   isAltChunkMarkup,
 } from "./altChunk";
 import { normalizeBookmarkIdsInXmlParts } from "./bookmarkIdNormalization";
+import { coveredRoots } from "./commentAnchorHistory";
 import {
   DUPLICATE_COMMENT_ID_WARNING,
   normalizeCommentIds,
@@ -1099,11 +1100,14 @@ export async function parseDocxWithPreviewBudget(
     const anchoredRoots = (document.package.document.comments ?? []).filter(
       ({ id, parentId }) => parentId === undefined && !orphanedComments.has(id),
     );
-    for (const comment of anchoredRoots) comment.anchorKind = "range";
-    // One coverage read for every root: a range root survives unless exhausted.
-    const surviving = new Set(survivingComments(document).map(({ id }) => id));
-    for (const comment of anchoredRoots)
-      if (!surviving.has(comment.id)) comment.anchorKind = "point";
+    const inferred = anchoredRoots.filter(
+      (comment) => comment.anchorKind !== "point",
+    );
+    if (inferred.length) {
+      const covered = coveredRoots(document);
+      for (const comment of inferred)
+        comment.anchorKind = covered.has(comment.id) ? "range" : "point";
+    }
     const altChunkBudget = { remainingBytes: ALT_CHUNK_PLAIN_TEXT_LIMIT_BYTES };
     await attachAltChunkPlainText(pkg.document.content, {
       relationships: rels,
