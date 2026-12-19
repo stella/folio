@@ -43,6 +43,7 @@ import {
   buildFontString,
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
+  getMeasurementFont,
   getResolvedData,
   ptToPx,
 } from "./measureHelpers";
@@ -248,19 +249,15 @@ function canvasMeasureTextWidth(text: string, sourceStyle: FontStyle): number {
     return measureMixedScriptWidth(measuredText, style);
   }
 
-  const ctx = getCanvasContext();
-  const font = buildFontString(style);
+  const { font, fontCacheKey, horizontalScale, fontKerning } =
+    getMeasurementFont(style);
   const letterSpacing = style.letterSpacing ?? 0;
-  const horizontalScale = getHorizontalScaleFactor(style.horizontalScale);
-  const fontKerning = getFontKerningMode(style);
-  const fontCacheKey = style.kerning
-    ? `${font}|kerning:normal|scale:${horizontalScale}`
-    : `${font}|scale:${horizontalScale}`;
   const cached = getCachedTextWidth(measuredText, fontCacheKey, letterSpacing);
   if (cached !== undefined) {
     return cached;
   }
 
+  const ctx = getCanvasContext();
   ctx.font = font;
   ctx.fontKerning = fontKerning;
 

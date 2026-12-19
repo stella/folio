@@ -447,6 +447,45 @@ describe("integration with measureTextWidth", () => {
     expect(measuredTexts).toEqual(["hello", "hello"]);
   });
 
+  test.each([
+    { bold: true },
+    { italic: true },
+    { fontSize: 14 },
+    { fontFamily: "Calibri" },
+    { embeddedFontFamilyMap: new Map([["Verdana", "embedded-verdana"]]) },
+    { horizontalScale: 125 },
+    { kerning: true },
+    { letterSpacing: 1 },
+  ])(
+    "separates adjacent width probes when formatting changes (%j)",
+    (change) => {
+      installFakeDocument();
+      setFolioMeasurementFlags({ workerFontMetrics: true });
+      const transport = makeFakeTransport();
+      __setMeasureWorkerTransport(() => transport);
+
+      const base = { fontFamily: "Verdana", fontSize: 12 };
+      const changed = { ...base, ...change };
+      const before = measureTextWidth("AV", base);
+      const after = measureTextWidth("AV", changed);
+      expect(measureTextWidth("AV", { ...changed })).toBe(after);
+      expect(measureTextWidth("AV", base)).toBe(before);
+      __flushMeasureQueueForTests();
+
+      const entries = transport.posted.flatMap((message) => message.entries);
+      expect(entries).toHaveLength(2);
+      expect(
+        entries.map((entry) =>
+          getCachedTextWidth(
+            entry.text,
+            entry.fontCacheKey,
+            entry.letterSpacing,
+          ),
+        ),
+      ).toEqual([before, after]);
+    },
+  );
+
   test("measureTextWidth pre-warms the worker on cache miss when the flag is ON", () => {
     installFakeDocument();
     setFolioMeasurementFlags({ workerFontMetrics: true });

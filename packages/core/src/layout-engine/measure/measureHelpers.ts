@@ -14,12 +14,16 @@ import {
   resolveFontFamily,
 } from "../../utils/fontResolver";
 import { DOCX_BOLD_FONT_WEIGHT } from "../../utils/fontWeights";
-import { normalizeHorizontalScalePercent } from "../../utils/horizontalScale";
+import {
+  getHorizontalScaleFactor,
+  normalizeHorizontalScalePercent,
+} from "../../utils/horizontalScale";
 import { eastAsiaHintApplies } from "../../utils/scriptSegments";
 import type { RunFormatting } from "../types";
 import type { FontStyle } from "./measureTypes";
 import {
   FONT_KERNING_MODE,
+  getFontKerningMode,
   getRunFontKerningMode,
 } from "./textMeasurementPolicy";
 
@@ -244,6 +248,7 @@ export function isLayoutFontFamily(family: string): boolean {
 
 /** Clear cached resolution after a browser font-set or font-policy change. */
 export function clearFontResolvedCache(): void {
+  lastMeasurementFont = undefined;
   fontResolvedCache.clear();
   embeddedFontResolvedCaches = new WeakMap();
 }
@@ -263,13 +268,65 @@ export function clearFontResolvedCache(): void {
  * // Returns: "700 16px Arial, Arimo, Helvetica, sans-serif" (12pt = 16px)
  */
 export function buildFontString(style: FontStyle): string {
-  // Keep small caps out of the shorthand. Measurement and painting scale
-  // capitals themselves so both use the same ratio (see smallCapsCasing.ts).
-  const italic = style.italic ? "italic " : "";
-  const weight = style.bold ? `${DOCX_BOLD_FONT_WEIGHT} ` : "";
+  return getMeasurementFont(style).font;
+}
+
+type MeasurementFont = Readonly<{
+  stack: string;
+  size: number;
+  bold: boolean;
+  italic: boolean;
+  horizontalScale: number;
+  fontKerning: ReturnType<typeof getFontKerningMode>;
+  font: string;
+  fontCacheKey: string;
+}>;
+
+// Successive line-break probes usually share one font. Keep only the last
+// resolved inputs, never a document's style object, font map or text.
+let lastMeasurementFont: MeasurementFont | undefined;
+
+export function getMeasurementFont(style: FontStyle): MeasurementFont {
+  const stack = getResolvedData(
+    style.fontFamily ?? DEFAULT_FONT_FAMILY,
+    style,
+  ).cssFallback;
   const size = ptToPx(style.fontSize ?? DEFAULT_FONT_SIZE);
-  const family = style.fontFamily ?? DEFAULT_FONT_FAMILY;
-  return `${italic}${weight}${size}px ${getResolvedData(family, style).cssFallback}`;
+  const bold = style.bold === true;
+  const italic = style.italic === true;
+  const horizontalScale = getHorizontalScaleFactor(style.horizontalScale);
+  const fontKerning = getFontKerningMode(style);
+  const previous = lastMeasurementFont;
+  if (
+    previous &&
+    previous.stack === stack &&
+    previous.size === size &&
+    previous.bold === bold &&
+    previous.italic === italic &&
+    previous.horizontalScale === horizontalScale &&
+    previous.fontKerning === fontKerning
+  ) {
+    return previous;
+  }
+
+  // Small caps are scaled separately by both measurement and painting.
+  const weight = bold ? `${DOCX_BOLD_FONT_WEIGHT} ` : "";
+  const font = `${italic ? "italic " : ""}${weight}${size}px ${stack}`;
+  const fontCacheKey =
+    fontKerning === FONT_KERNING_MODE.enabled
+      ? `${font}|kerning:normal|scale:${horizontalScale}`
+      : `${font}|scale:${horizontalScale}`;
+  lastMeasurementFont = {
+    stack,
+    size,
+    bold,
+    italic,
+    horizontalScale,
+    fontKerning,
+    font,
+    fontCacheKey,
+  };
+  return lastMeasurementFont;
 }
 
 /**
