@@ -11,6 +11,7 @@ import type {
 import { PAINTED_START_SELECTOR } from "../../packages/core/src/utils/paintedPositions";
 import { PLAYGROUND_ERROR_STATUS_SELECTOR } from "../../packages/playground/src/playgroundStatus";
 import type { DocxEditorRef } from "../../packages/react/src/components/DocxEditor.props";
+import { driveBrowserIme } from "./browserImeDriver";
 
 const PARAGRAPH_COUNT = 1500;
 const TYPING_TEXT = "abc";
@@ -358,6 +359,84 @@ test("virtualized long documents render later pages on scroll", async ({
   expect(firstFrame).toBe(true);
   await expect(targetPage.locator(".layout-page-content")).toHaveCount(1);
 
+  const stats = await readLayoutMeasurementStats(page);
+  expect(stats.layoutErrors).toEqual([]);
+  expect(stats.measureBlockErrors).toEqual([]);
+});
+
+test("a distant page accepts composition and copies the full edit across virtual pages", async ({
+  page,
+}) => {
+  await installLayoutMeasurement(page);
+  await page.goto(`/?paragraphs=${PARAGRAPH_COUNT}`);
+  await waitForLargeDocumentReady(page);
+
+  const target = page.locator(
+    `.layout-page[data-page-index="${TARGET_VIRTUAL_PAGE_INDEX}"]`,
+  );
+  const content = target.locator(".layout-page-content");
+  await expect(content).toHaveCount(0);
+  await target.scrollIntoViewIfNeeded();
+  await content.locator(".layout-run-text").nth(2).click();
+  const start = await readFirstPmStartOnRenderedPage(
+    page,
+    TARGET_VIRTUAL_PAGE_INDEX,
+  );
+  await expect
+    .poll(async () => (await readEditState(page)).head)
+    .toBeGreaterThanOrEqual(start);
+  const before = await readEditState(page);
+  expect(before.anchor).toBe(before.head);
+
+  const committed = "契約";
+  await driveBrowserIme(page, {
+    kind: "imeReplacement",
+    updates: ["契", committed],
+    completion: "commit",
+  });
+  const expected =
+    before.text.slice(0, before.offset) +
+    committed +
+    before.text.slice(before.offset);
+  await expect
+    .poll(async () => (await readEditState(page)).text)
+    .toBe(expected);
+  await expect(content).toContainText(committed);
+
+  await page.keyboard.press("ControlOrMeta+a");
+  const copy = await page.evaluate(() => {
+    const view = globalThis.__folioPlayground
+      ?.getEditorRef()
+      ?.getEditorRef()
+      ?.getView();
+    if (!view || document.activeElement !== view.dom) {
+      throw new TypeError("Expected the native editor to retain focus");
+    }
+    const clipboardData = new DataTransfer();
+    const event = new ClipboardEvent("copy", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData,
+    });
+    view.dom.dispatchEvent(event);
+    const { doc } = view.state;
+    return {
+      handled: event.defaultPrevented,
+      text: clipboardData.getData("text/plain"),
+      expected: doc.textBetween(0, doc.content.size, "\n\n"),
+    };
+  });
+  expect(copy.handled).toBe(true);
+  expect(copy.text).toContain(committed);
+  expect(copy.text).toBe(copy.expected);
+
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect
+    .poll(async () => (await readEditState(page)).text)
+    .toBe(before.text);
+  await target.scrollIntoViewIfNeeded();
+  await expect(content).toHaveCount(1);
+  await expect(content).not.toContainText(committed);
   const stats = await readLayoutMeasurementStats(page);
   expect(stats.layoutErrors).toEqual([]);
   expect(stats.measureBlockErrors).toEqual([]);
