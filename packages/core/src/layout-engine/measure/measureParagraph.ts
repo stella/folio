@@ -924,6 +924,8 @@ function measureParagraphLines(
   // to instead of being weighed again as if it could wrap alone.
   let gluedRunIndex: number | undefined;
 
+  let lastContentRun: number | undefined;
+
   // Process each run
   for (let runIndex = 0; runIndex < runs.length; runIndex++) {
     if (crossRunResume && runIndex < crossRunResume.runIndex) {
@@ -935,10 +937,11 @@ function measureParagraphLines(
     const run = runs[runIndex]!;
 
     if (run.kind === "renderedPageBreak") {
-      const hasFollowingContent = runs
-        .slice(runIndex + 1)
-        .some((followingRun) => !isIgnorableFinalTailRun(followingRun));
-      if (!hasFollowingContent) {
+      // Resolve the tail once, only for paragraphs with cached page boundaries.
+      lastContentRun ??= runs.findLastIndex(
+        (candidate) => !isIgnorableFinalTailRun(candidate),
+      );
+      if (runIndex >= lastContentRun) {
         currentLine.toRun = runIndex;
         currentLine.toChar = 0;
         continue;
