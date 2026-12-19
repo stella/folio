@@ -295,7 +295,6 @@ import {
   retainRemoteSelectionGeometry,
 } from "./remoteSelectionGeometry";
 import { SelectionOverlay } from "./SelectionOverlay";
-import { TemplateDirectivesOverlay } from "./TemplateDirectivesOverlay";
 import type { DirectiveRectGroup } from "./TemplateDirectivesOverlay";
 import { useDragAutoScroll } from "./useDragAutoScroll";
 // Visual line navigation hook
@@ -304,6 +303,12 @@ import { useVisualLineNavigation } from "./useVisualLineNavigation";
 // =============================================================================
 // TYPES
 // =============================================================================
+
+const TemplateDirectivesOverlay = lazy(() =>
+  import("./TemplateDirectivesOverlay").then(
+    ({ TemplateDirectivesOverlay: Overlay }) => ({ default: Overlay }),
+  ),
+);
 
 const ImageSelectionOverlay = lazy(() =>
   import("./ImageSelectionOverlay").then(
@@ -6836,13 +6841,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             {/* Template-directive widgets — rich chips over {{...}}
               markers in the template editor. Renders nothing when
               the directives plugin isn't installed. */}
-            {showTemplateDirectives && (
-              <TemplateDirectivesOverlay
-                gutter={directiveGutter}
-                groups={directiveRectGroups}
-                caretPos={directiveCaretPos}
-                ranges={directiveProjection.ranges}
-              />
+            {showTemplateDirectives && directiveRectGroups.length > 0 && (
+              <Suspense fallback={null}>
+                <TemplateDirectivesOverlay
+                  gutter={directiveGutter}
+                  groups={directiveRectGroups}
+                  caretPos={directiveCaretPos}
+                  ranges={directiveProjection.ranges}
+                />
+              </Suspense>
             )}
 
             {/* Template fill preview needs no overlay: the layout pipeline

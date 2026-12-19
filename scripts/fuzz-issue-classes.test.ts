@@ -695,6 +695,31 @@ describe("class issue filing", () => {
     expect(fake.issues.at(0)?.body).toContain("\\u003e");
   });
 
+  test("legacy terminal colors round-trip only inside evidence", async () => {
+    const fake = fakeStore();
+    const item = finding(7);
+    item.record.error =
+      'quoted "log"\n\\^[[2m dim\\^[[22m\n\\^[[1;32m green\\^[[0m';
+    await report(fake, [item, finding(8)]);
+    const body = bodyOf(fake, 1);
+    const read = (text: string) => stateOfIssue({ number: 1, body: text });
+    const expected = read(body);
+    expect(expected?.seeds.at(0)?.evidence).toContain(item.record.error);
+    const archived = body.replaceAll("\\\\^[[", "\\^[[");
+    expect(archived).not.toBe(body);
+    expect(read(archived)).toEqual(expected);
+    for (const field of ["repro", "flow", "firstSeenRun"]) {
+      const prefix = '"' + field + '":"';
+      const damaged = archived.replace(prefix, prefix + "\\^[[2m");
+      expect(() => read(damaged)).toThrow("not JSON");
+    }
+    for (const invalid of ["\\q", "\\^[[22K", "\\^[[x", "\\^[[2"]) {
+      expect(() => read(archived.replaceAll("\\^[[22m", invalid))).toThrow(
+        "not JSON",
+      );
+    }
+  });
+
   test("a malformed class state fails the run instead of being rebuilt or opening a duplicate", async () => {
     const signature = failureClass(
       "consumer flow lists / direct",

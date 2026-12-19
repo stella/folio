@@ -1504,6 +1504,8 @@ type PreparedOperation = {
    */
   inheritsFrom?: {
     blockId: string;
+    /** Start of this paragraph in the batch's input projection. */
+    position: number;
     /** The paragraph's own break was already pending removal when read. */
     markDeleted: boolean;
     /**
@@ -3006,6 +3008,7 @@ const resolveBlockInsertion = ({
       ? {
           inheritsFrom: {
             blockId: formattingSource.blockId,
+            position: formattingSource.start - 1,
             markDeleted: markGoesWhenAccepted(
               formattingSource.node.attrs["pPrMark"],
             ),
@@ -3949,12 +3952,18 @@ const joinRunsWordsOn = (
   return false;
 };
 
+type InsertedParagraphOrigin = {
+  inputIndex: number;
+  /** Original landing boundary, before execution coalesces adjacent gaps. */
+  gap: number | undefined;
+};
+
 type InsertionIntentsAsItRunsOptions = {
   document: Document;
   story: OpStory;
   /** Each paragraph the batch joined away, to the one it now lives in. */
   survivorOf: ReadonlyMap<string, string>;
-  insertedBy: ReadonlyMap<string, number>;
+  insertedBy: ReadonlyMap<string, InsertedParagraphOrigin>;
   inputIndex: number;
   resolvedOperation: PreparedOperation;
 };
@@ -3998,7 +4007,7 @@ const insertionIntentsAsItRuns = ({
         ? insertedBy.get(idKey(block.paraId))
         : undefined;
     const insertedLater = (block: BlockContent) =>
-      (producer(block) ?? inputIndex) > inputIndex;
+      (producer(block)?.inputIndex ?? inputIndex) > inputIndex;
     let index = at.index;
     let reached = source;
     while (markGoesWhenAccepted(reached.pPrMark)) {
@@ -4009,6 +4018,11 @@ const insertionIntentsAsItRuns = ({
       )
         next = at.blocks[++index];
       if (next?.type !== "paragraph") break;
+      // The execution order can group insertions after a run of empty
+      // paragraphs. A block originally put before this anchor does not end
+      // its forward join, even when it now stands just after the anchor.
+      const gap = producer(next)?.gap;
+      if (gap !== undefined && gap <= inheritsFrom.position) break;
       reached = next;
     }
     // Read where its own break was already pending removal, the copied
@@ -7585,6 +7599,7 @@ export class CanonicalPublicOperations {
         );
         landed = landedBeside(deletedIds);
         placements = placementsAsLanded();
+        landingOfCache.clear();
       }
       landing = placements.filter((placed, index) => {
         const named = batch.operations[index];
@@ -7792,10 +7807,10 @@ export class CanonicalPublicOperations {
       deletionSurvivorOf: Map<string, string>;
       /**
        * Each paragraph a block insertion of the batch put in, to that
-       * operation's input index: one a later operation put in is not there
-       * yet for an insertion that copies across a join.
+       * operation's input index and landing gap, as an insertion that
+       * copies across a join would encounter it in input order.
        */
-      insertedBy: Map<string, number>;
+      insertedBy: Map<string, InsertedParagraphOrigin>;
     };
     const committedSurvivors: Survivors = {
       survivorOf: new Map(),
@@ -7819,10 +7834,14 @@ export class CanonicalPublicOperations {
       const inputIndex =
         inputIndices.get(operation.id) ??
         panic("A batch operation lost its input index.");
+      const origin = {
+        inputIndex,
+        gap: landingOf(landed.get(operation.id) ?? operation).at(0),
+      };
       for (const op of operationOps)
         if (op.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS)
           for (const { paraId } of op.blocks)
-            if (paraId !== undefined) insertedBy.set(idKey(paraId), inputIndex);
+            if (paraId !== undefined) insertedBy.set(idKey(paraId), origin);
     };
     /**
      * Record in `survivors` the paragraphs `operation` absorbed, read in
