@@ -98,11 +98,11 @@ export function loadFont(fontFamily: string): Promise<boolean> {
     return Promise.resolve(true);
   }
 
-  const fonts = document.fonts;
-  if (!fonts) {
+  if (!("fonts" in document)) {
     return Promise.resolve(false);
   }
 
+  const fonts = document.fonts;
   const check = `400 16px "${normalized}"`;
   const loadPromise = waitForFont(fonts, check, SYSTEM_FONT_TIMEOUT_MS)
     .then(() => {
