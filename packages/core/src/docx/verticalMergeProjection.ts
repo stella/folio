@@ -52,6 +52,10 @@ export function calculateRowSpans(table: Table): Map<string, RowSpanInfo> {
     });
     const rowWouldBeEmpty =
       rowCells.length > 0 && rowCells.every((cell) => cell.shouldSkip);
+    // A merge goes on only through a cell at its column in every row, so a
+    // row that leaves the column out (gridBefore, a short row, a wider cell)
+    // ends it.
+    const heldColumns = new Set<number>();
 
     for (const cellInfo of rowCells) {
       const {
@@ -68,6 +72,7 @@ export function calculateRowSpans(table: Table): Map<string, RowSpanInfo> {
         // ends that one, so close it before this row takes the column over.
         closeVerticalMerge(activeMerges, result, cellColIndex);
         activeMerges.set(cellColIndex, rowIndex);
+        heldColumns.add(cellColIndex);
         result.set(key, { rowSpan: 1, skip: false });
       } else if (isMergeContinuation) {
         // Continuation of a merge - only skip it when the parsed grid has a
@@ -98,11 +103,17 @@ export function calculateRowSpans(table: Table): Map<string, RowSpanInfo> {
           startCell.continuationCells ??= [];
           startCell.continuationCells.push(cellInfo.cell);
         }
+        heldColumns.add(cellColIndex);
         result.set(key, { rowSpan: 1, skip: true });
       } else {
         // No vMerge - clear any active merge for this column
         closeVerticalMerge(activeMerges, result, cellColIndex);
         result.set(key, { rowSpan: 1, skip: false });
+      }
+    }
+    for (const activeColumn of [...activeMerges.keys()]) {
+      if (!heldColumns.has(activeColumn)) {
+        closeVerticalMerge(activeMerges, result, activeColumn);
       }
     }
   }
