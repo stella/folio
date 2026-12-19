@@ -3346,6 +3346,38 @@ describe("toFlowBlocks table cell formatting", () => {
     });
   });
 
+  test("shows a merge a hidden row starts from the first shown row it covers", () => {
+    const doc = schema.node("doc", null, [
+      schema.node("table", null, [
+        schema.node("tableRow", { hidden: true }, [
+          schema.node("tableCell", null, [schema.node("paragraph")]),
+          schema.node("tableCell", { rowspan: 2 }, [
+            schema.node("paragraph", null, [schema.text("merged")]),
+          ]),
+        ]),
+        schema.node("tableRow", null, [
+          schema.node("tableCell", null, [schema.node("paragraph")]),
+        ]),
+      ]),
+    ]);
+
+    const table = toFlowBlocks(doc).at(0);
+    if (table?.kind !== "table") {
+      throw new Error("Expected table block");
+    }
+
+    expect(table.rows.map(({ cells }) => cells.length)).toEqual([1, 2]);
+    const shown = table.rows.at(1)?.cells.at(1);
+    expect(shown?.rowSpan).toBeUndefined();
+    expect(
+      shown?.blocks.flatMap((block) =>
+        block.kind === "paragraph"
+          ? block.runs.flatMap((run) => (run.kind === "text" ? [run.text] : []))
+          : [],
+      ),
+    ).toEqual(["merged"]);
+  });
+
   test("carries cantSplit row formatting into layout blocks", () => {
     const doc = schema.node("doc", null, [
       schema.node("table", null, [

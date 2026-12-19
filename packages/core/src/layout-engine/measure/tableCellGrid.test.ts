@@ -10,6 +10,7 @@ import {
   getSourceCellColumn,
   getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
+  tableRowsShowingHiddenMergeStarts,
 } from "./tableCellGrid";
 
 const cell = (id: number, options: Partial<TableCell> = {}): TableCell => ({
@@ -247,5 +248,91 @@ describe("w:tblCellSpacing cell boxes", () => {
         bordersSeparated: true,
       }),
     ).toEqual({ top: 3, bottom: 4 });
+  });
+});
+
+describe("merges a hidden row starts", () => {
+  const solid = (width: number) =>
+    ({ style: "solid", width, color: "#000000" }) as const;
+
+  test("show from the first shown row they cover, where the grid places them", () => {
+    const merge = cell(2, {
+      rowSpan: 3,
+      rowBorders: [
+        { top: solid(3), left: solid(1) },
+        { top: solid(5), left: solid(2) },
+        { left: solid(4), bottom: solid(6) },
+      ],
+    });
+    const rows: TableRow[] = [
+      row(0, [cell(1), cell(4), cell(7)]),
+      { ...row(1, [cell(3), merge]), hidden: true },
+      row(2, [cell(5), cell(6)]),
+      row(3, [cell(8), cell(9)]),
+    ];
+
+    const shown = tableRowsShowingHiddenMergeStarts(rows, 3);
+
+    expect(shown[1]?.cells.map(({ id }) => id)).toEqual([3]);
+    expect(shown[2]?.cells.map(({ id }) => id)).toEqual([5, 2, 6]);
+    expect(shown[2]?.cells[1]).toEqual(
+      cell(2, {
+        rowSpan: 2,
+        rowBorders: [
+          { top: solid(3), left: solid(2) },
+          { left: solid(4), bottom: solid(6) },
+        ],
+      }),
+    );
+    expect(shown[3]).toBe(rows[3]);
+    const grid = buildTableCellGrid(shown, 3);
+    expect(getSourceCellColumn(grid, shown[2]!.cells[1]!)).toBe(1);
+    expect(getSourceCellAt(grid, 3, 1)).toBe(shown[2]!.cells[1]);
+  });
+
+  test("take the shown member's sides when one row is left", () => {
+    const merge = cell(2, {
+      rowSpan: 2,
+      borders: {
+        left: solid(1),
+        bottom: solid(6),
+        topLeftToBottomRight: solid(7),
+      },
+      rowBorders: [
+        { top: solid(3), left: solid(1), topRightToBottomLeft: solid(8) },
+        { top: solid(5), left: solid(2), bottom: solid(6) },
+      ],
+    });
+    const rows: TableRow[] = [{ ...row(0, [merge]), hidden: true }, row(1, [])];
+
+    expect(tableRowsShowingHiddenMergeStarts(rows, 1)[1]?.cells).toEqual([
+      cell(2, {
+        borders: {
+          top: solid(3),
+          left: solid(2),
+          bottom: solid(6),
+          topLeftToBottomRight: solid(7),
+        },
+      }),
+    ]);
+  });
+
+  test("stay hidden when they cover hidden rows only", () => {
+    const rows: TableRow[] = [
+      row(0, [cell(1)]),
+      { ...row(1, [cell(2, { rowSpan: 2 })]), hidden: true },
+      { ...row(2, []), hidden: true },
+    ];
+
+    expect(tableRowsShowingHiddenMergeStarts(rows, 1)).toEqual(rows);
+  });
+
+  test("leave no grid to build until they show", () => {
+    expect(() =>
+      buildTableCellGrid(
+        [{ ...row(0, [cell(1, { rowSpan: 2 })]), hidden: true }, row(1, [])],
+        1,
+      ),
+    ).toThrow("covers a shown row");
   });
 });
