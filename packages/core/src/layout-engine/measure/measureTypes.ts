@@ -120,13 +120,51 @@ export type TableRowPlacedHeight = {
 };
 
 /**
- * The whole row a table continuation opens with: what its page shows above
- * it, and the rows of its band whose height that changes (`tableFragmentOpening`):
- * the row itself, as its top edge bands do, and the row a merged cell starting
- * there grows, as measurement grows it.
+ * A cell a fragment opens: its top starts what the fragment shows of its band,
+ * under what the page shows above it instead of the row above in the table.
+ */
+export type TableCellOpening = {
+  /** The row the cell starts at. */
+  readonly rowIndex: number;
+  readonly column: number;
+  readonly rowAbove: TableRowAbove;
+};
+
+/**
+ * Where an inserted gap sits in a cell's content: before a paragraph's line
+ * after its first, before a block, or after all of it when the cell showed
+ * everything it holds.
+ */
+export type TableGapAnchor =
+  | { readonly kind: "line"; readonly block: number; readonly line: number }
+  | { readonly kind: "block"; readonly block: number }
+  | { readonly kind: "end" };
+
+/**
+ * Space an opening inserts into a cell crossing a slice's cut: the content
+ * from `anchor` on, which the cut left unshown, moves down by `by`, and
+ * what the cell already showed stays.
+ */
+export type TableCellGap = {
+  /** The row the cell starts at. */
+  readonly rowIndex: number;
+  /** The cell's index in its row. */
+  readonly cellIndex: number;
+  readonly anchor: TableGapAnchor;
+  readonly by: number;
+};
+
+/**
+ * What a table fragment's placement changes in its rows
+ * (`tableFragmentOpening`): the cells that open at its own top, the cells
+ * earlier slices of its band opened (their top edge bands stay reserved),
+ * the gaps openings inserted into cells crossing a cut, and the rows whose
+ * height that changes, as opened cells' top edge bands and merged cells
+ * grow them.
  */
 export type TableFragmentOpening = {
-  readonly rowIndex: number;
-  readonly rowAbove: TableRowAbove;
+  readonly cells: readonly TableCellOpening[];
+  readonly cellsAbove: readonly TableCellOpening[];
+  readonly gaps: readonly TableCellGap[];
   readonly rows: readonly TableRowPlacedHeight[];
 };

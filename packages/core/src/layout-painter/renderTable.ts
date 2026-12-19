@@ -18,10 +18,6 @@ import {
 
 import { CSS_BORDER_STROKE_PATTERNS } from "../display-list/build/strokes";
 import { STROKE_DASH_FACTORS } from "../display-list/primitives";
-import {
-  measuredFieldValues,
-  measureParagraph,
-} from "../layout-engine/measure";
 import type { TableRowAbove } from "../layout-engine/measure/measureTypes";
 import {
   type TableBorderSide,
@@ -43,7 +39,9 @@ import {
 import {
   createTableCellFlowState,
   finishTableCellFlow,
+  type PlacedTableCellMeasure,
   placeTableCellBlock,
+  reflowTableCellParagraph,
 } from "../layout-engine/measure/tableCellFlow";
 import {
   buildTableCellGrid,
@@ -69,11 +67,10 @@ import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragme
 import {
   nestedTableMeasure,
   nestedTableRowAbove,
-  pageTableRowAbove,
   tableFragmentMeasure,
   tableFragmentRowClips,
+  tablePlacedCellAbove,
   type TablePlacedMeasure,
-  tablePlacedRowAbove,
 } from "../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../layout-engine/measure/tableGapFill";
 import {
@@ -96,7 +93,6 @@ import type {
   ParagraphMeasure,
   TableBlock,
   TableCell,
-  TableCellMeasure,
   TableFragment,
   TableMeasure,
   TextBoxBlock,
@@ -300,7 +296,7 @@ type RenderedCellContent = {
 
 type RenderCellContentOptions = {
   cell: TableCell;
-  cellMeasure: TableCellMeasure;
+  cellMeasure: PlacedTableCellMeasure;
   context: RenderContext;
   doc: Document;
   contentWidthOverride?: number;
@@ -411,7 +407,10 @@ function renderCellContent({
     floatingLayers.push(floatingLayer);
   }
 
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({
+    blocks: cell.blocks,
+    gaps: cellMeasure.gaps,
+  });
   let floatingTextBoxesLayer: HTMLElement | undefined;
   for (let i = 0; i < cell.blocks.length; i++) {
     const block = cell.blocks[i];
@@ -423,16 +422,11 @@ function renderCellContent({
 
       // Re-measure when wrapping width changes or floating exclusions apply.
       if (floatingZones.length > 0 || contentWidthOverride !== undefined) {
-        const previewState = { ...flowState };
-        const preview = placeTableCellBlock(
-          previewState,
-          paragraphBlock,
-          paragraphMeasure,
-        );
-        paragraphMeasure = measureParagraph(paragraphBlock, contentWidth, {
-          fieldValues: measuredFieldValues(paragraphBlock, paragraphMeasure),
+        paragraphMeasure = reflowTableCellParagraph(flowState, {
+          block: paragraphBlock,
+          measure: paragraphMeasure,
+          width: contentWidth,
           floatingZones,
-          paragraphYOffset: preview.contentTop,
         });
       }
       const placement = placeTableCellBlock(
@@ -582,6 +576,7 @@ function renderCellContent({
         textBoxEl.style.top = `${origin.y}px`;
         textBoxEl.style.pointerEvents = "auto";
         floatingTextBoxesLayer.append(textBoxEl);
+        placeTableCellBlock(flowState, textBoxBlock, textBoxMeasure);
         continue;
       }
 
@@ -690,7 +685,7 @@ export function renderNestedTable(
   let paintedRow = false;
   for (let rowIndex = 0; rowIndex < block.rows.length; rowIndex++) {
     const row = block.rows[rowIndex];
-    const rowMeasure = measure.rows[rowIndex];
+    const rowMeasure = placed.rows[rowIndex];
 
     if (!row || !rowMeasure) {
       continue;
@@ -717,14 +712,14 @@ export function renderNestedTable(
       context,
       doc,
       rowYPositions,
-      rowAbove: nestedTableRowAbove({
+      placed,
+      paintedAbove: nestedPaintedAbove({
         measure: placed,
         rowIndex,
         firstShown: !paintedRow,
         rowTop: y,
         visibleBand,
       }),
-      reservedAbove: tablePlacedRowAbove(placed, rowIndex),
       bidi: block.bidi === true,
       keepCellUnwrapped,
       cellGrid,
@@ -957,9 +952,15 @@ function renderCellDiagonalBorder({
 /**
  * Render a single table cell
  */
+/** The nested table rule for a row, for each column a painted cell sits in. */
+const nestedPaintedAbove =
+  (options: Omit<Parameters<typeof nestedTableRowAbove>[0], "column">) =>
+  (column: number): TableRowAbove =>
+    nestedTableRowAbove({ ...options, column });
+
 type RenderTableCellOptions = {
   cell: TableCell;
-  cellMeasure: TableCellMeasure;
+  cellMeasure: PlacedTableCellMeasure;
   x: number;
   /** Top of the cell box inside its row (the `w:tblCellSpacing` inset). */
   y?: number;
@@ -1307,7 +1308,7 @@ const continuationRowBottomBorderOffsets = (
  */
 type RenderTableRowOptions = {
   row: TableBlock["rows"][number];
-  rowMeasure: TableMeasure["rows"][number];
+  rowMeasure: TablePlacedMeasure["rows"][number];
   rowIndex: number;
   y: number;
   columnWidths: number[];
@@ -1315,10 +1316,10 @@ type RenderTableRowOptions = {
   context: RenderContext;
   doc: Document;
   rowYPositions?: number[];
-  /** What the page paints above the row, for the edges it shows. */
-  rowAbove: TableRowAbove;
-  /** The row above as the row height reserves its bands (`tablePlacedRowAbove`). */
-  reservedAbove: TableRowAbove;
+  /** The rows as placed: what the placement opens each cell under, and moves its content by. */
+  placed: TablePlacedMeasure;
+  /** What the page paints above the row's cell in `column`, for the edges it shows. */
+  paintedAbove: (column: number) => TableRowAbove;
   bidi?: boolean;
   centerSideOnGrid?: boolean;
   keepCellUnwrapped: (cell: TableCell) => boolean;
@@ -1343,8 +1344,8 @@ function renderTableRow({
   context,
   doc,
   rowYPositions,
-  rowAbove,
-  reservedAbove,
+  placed,
+  paintedAbove,
   bidi = false,
   centerSideOnGrid = false,
   keepCellUnwrapped,
@@ -1447,7 +1448,11 @@ function renderTableRow({
     // Spaced cells share no edge, so each one paints all four of its own.
     const drawTop = tableCellPaintsTopEdge({
       bordersSeparated,
-      ...tableCellNeighbourAbove(cellGrid, rowAbove, columnIndex),
+      ...tableCellNeighbourAbove(
+        cellGrid,
+        paintedAbove(columnIndex),
+        columnIndex,
+      ),
     });
     const drawLeft =
       bordersSeparated ||
@@ -1509,10 +1514,11 @@ function renderTableRow({
     const effectiveBottom = effectiveCellBottomBorder(cell);
     const paintBottomBorderSeparately =
       bottomBorderOffset > 0 && hasVisibleBorder(effectiveBottom);
+    const placedCell = { measure: placed, rowIndex, column: columnIndex };
     const borderInsets = getTableCellBorderInsets({
       grid: cellGrid,
       cell,
-      rowAbove: reservedAbove,
+      rowAbove: tablePlacedCellAbove(placedCell),
       bordersSeparated,
     });
     const cellEl = renderTableCell({
@@ -1747,8 +1753,9 @@ export function renderTableFragment(
         context,
         doc,
         rowYPositions,
-        rowAbove: tablePlacedRowAbove(placed, hdrIdx),
-        reservedAbove: tablePlacedRowAbove(placed, hdrIdx),
+        placed,
+        paintedAbove: (column) =>
+          tablePlacedCellAbove({ measure: placed, rowIndex: hdrIdx, column }),
         bidi: block.bidi === true,
         centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
         keepCellUnwrapped,
@@ -1771,12 +1778,6 @@ export function renderTableFragment(
   }
 
   const topClip = fragment.topClip ?? 0;
-  const bodyTop = y;
-  const clipsBody =
-    (fragment.topClip !== undefined || fragment.bottomClip !== undefined) &&
-    !hasFloatingCellContent;
-  // What of the body rows the page shows, in the coordinates `y` takes below.
-  let bodyBand: VisibleBand | undefined;
   let contentParent: HTMLElement = tableEl;
   if (headerRowCount > 0 && fragment.continuesFromPrev && topClip > 0) {
     const contentClipEl = doc.createElement("div");
@@ -1789,19 +1790,12 @@ export function renderTableFragment(
     tableEl.append(contentClipEl);
     contentParent = contentClipEl;
     y = -topClip;
-    bodyBand = clipsBody
-      ? { top: 0, bottom: fragment.height - bodyTop }
-      : undefined;
   } else {
     y -= topClip;
-    bodyBand = clipsBody
-      ? { top: bodyTop, bottom: fragment.height }
-      : undefined;
   }
 
   // Render content rows from fragment.fromRow to fragment.toRow
   const rowClips = tableFragmentRowClips(fragment, placed);
-  let shownBodyRow = false;
   for (let rowIndex = fragment.fromRow; rowIndex < fragment.toRow; rowIndex++) {
     const row = block.rows[rowIndex];
     const rowMeasure = placed.rows[rowIndex];
@@ -1814,24 +1808,6 @@ export function renderTableFragment(
       continue;
     }
 
-    const rowAbove = pageTableRowAbove({
-      block,
-      measure: placed,
-      rowIndex,
-      fromRow: fragment.fromRow,
-      topClip,
-      headerRowCount: fragment.continuesFromPrev ? headerRowCount : 0,
-      firstShown: !shownBodyRow,
-      rowTop: y,
-      visibleBand: bodyBand,
-    });
-    shownBodyRow ||= !isOutsideBand(
-      bodyBand,
-      y,
-      y +
-        tableRowPaintBottom(row, rowIndex, rowYPositions) -
-        (rowYPositions[rowIndex] ?? 0),
-    );
     const rowClip = rowClips?.[rowIndex - fragment.fromRow];
     const contentClip = rowClip
       ? { top: rowClip.top, bottom: rowClip.bottom }
@@ -1849,8 +1825,9 @@ export function renderTableFragment(
       context,
       doc,
       rowYPositions,
-      rowAbove,
-      reservedAbove: tablePlacedRowAbove(placed, rowIndex),
+      placed,
+      paintedAbove: (column) =>
+        tablePlacedCellAbove({ measure: placed, rowIndex, column }),
       bidi: block.bidi === true,
       centerSideOnGrid: block.sideBorderAlignment === "gridCenter",
       keepCellUnwrapped,

@@ -540,7 +540,7 @@ describe("a field in a table row split over pages", () => {
   type Showing = Partial<
     Pick<
       TableFragment,
-      "topClip" | "bottomClip" | "cellLineBand" | "headerRowCount"
+      "topClip" | "bottomClip" | "cellLineBand" | "headerRowCount" | "opening"
     >
   > & { readonly fromRow: number; readonly toRow: number };
 
@@ -644,6 +644,34 @@ describe("a field in a table row split over pages", () => {
     expect(pages.get(4)).toBe("2");
   });
 
+  test("each part tests a line in its own opening's geometry", () => {
+    const table = fieldTable("t", [
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4, 5] })] },
+    ]);
+    // Later slices open the cell 10px lower: its unshown lines move down by
+    // that, so the fourth line lies 70 to 90px into the row from page 2 on.
+    const opening = {
+      cells: [],
+      cellsAbove: [],
+      gaps: [
+        {
+          rowIndex: 0,
+          cellIndex: 0,
+          anchor: { kind: "line" as const, block: 0, line: 2 },
+          by: 10,
+        },
+      ],
+      rows: [],
+    };
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 40 },
+      { fromRow: 0, toRow: 1, topClip: 40, bottomClip: 70, opening },
+      { fromRow: 0, toRow: 1, topClip: 70, opening },
+    ]);
+    expect(pages.get(3)).toBe("2");
+    expect(pages.get(4)).toBe("3");
+  });
+
   test("a field in a nested table takes the page showing its line of the outer row", () => {
     const nested = fieldTable("inner", [
       { cells: [fieldCell({ id: "inner-a", pmStarts: [10, 11, 12] })] },
@@ -745,6 +773,41 @@ describe("a field in a table row split over pages", () => {
     expect([...pages]).toEqual([
       [1, "1"],
       [2, "2"],
+      [3, "1"],
+      [4, "1"],
+    ]);
+  });
+
+  test("a line one part leaves below its cut and the next clips away takes the row's first page", () => {
+    // 10px leading puts each line's glyphs 5px below its top. Page 2 opens
+    // the cell 25px lower from its second line on, so the second line's
+    // glyphs start at 50px, below the 45px clip.
+    const table = fieldTable("t", [
+      {
+        cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4], leading: 10 })],
+        exactHeight: 45,
+      },
+    ]);
+    const opening = {
+      cells: [],
+      cellsAbove: [],
+      gaps: [
+        {
+          rowIndex: 0,
+          cellIndex: 0,
+          anchor: { kind: "line" as const, block: 0, line: 1 },
+          by: 25,
+        },
+      ],
+      rows: [],
+    };
+    const pages = pagesOf(table, [
+      { fromRow: 0, toRow: 1, bottomClip: 20 },
+      { fromRow: 0, toRow: 1, topClip: 20, bottomClip: 45, opening },
+    ]);
+    expect([...pages]).toEqual([
+      [1, "1"],
+      [2, "1"],
       [3, "1"],
       [4, "1"],
     ]);

@@ -23,10 +23,7 @@ import {
   type TextDirectionFlow,
 } from "@stll/docx-core/model";
 
-import {
-  measuredFieldValues,
-  measureParagraph,
-} from "../../layout-engine/measure/measureParagraph";
+import type { FloatingImageZone } from "../../layout-engine/measure/floatingZones";
 import type { TableRowAbove } from "../../layout-engine/measure/measureTypes";
 import {
   type TableBorderSide,
@@ -40,6 +37,7 @@ import {
   tableCellTurnCentre,
 } from "../../layout-engine/measure/tableCellContentBox";
 import {
+  buildTableCellFloatingZones,
   getTableCellFloatingImages,
   type ResolveTableCellFloatingPosition,
   tableCellFloatingTextBoxOrigin,
@@ -47,7 +45,10 @@ import {
 import {
   createTableCellFlowState,
   finishTableCellFlow,
+  type PlacedTableCellMeasure,
   placeTableCellBlock,
+  reflowTableCellParagraph,
+  type TableCellGaps,
 } from "../../layout-engine/measure/tableCellFlow";
 import {
   buildTableCellGrid,
@@ -70,12 +71,11 @@ import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFra
 import {
   nestedTableMeasure,
   nestedTableRowAbove,
-  pageTableRowAbove,
   tableFragmentMeasure,
   type TableFragmentRowClip,
   tableFragmentRowClips,
+  tablePlacedCellAbove,
   type TablePlacedMeasure,
-  tablePlacedRowAbove,
 } from "../../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../../layout-engine/measure/tableGapFill";
 import {
@@ -159,8 +159,9 @@ const cellTextDirectionMode = (
 const measureCellContentHeight = (
   blocks: readonly FlowBlock[],
   measures: readonly (Measure | undefined)[],
+  gaps: TableCellGaps,
 ): number => {
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({ blocks, gaps });
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index];
     const measure = measures[index];
@@ -170,6 +171,42 @@ const measureCellContentHeight = (
     placeTableCellBlock(flowState, block, measure);
   }
   return finishTableCellFlow(flowState);
+};
+
+type RotatedCellMeasuresOptions = {
+  readonly cell: TableCell;
+  readonly cellMeasure: PlacedTableCellMeasure;
+  /** The cell's height less its padding, which turned lines run along. */
+  readonly width: number;
+};
+
+/** A turned cell's blocks, its paragraphs wrapped to the turned width. */
+const rotatedCellMeasures = ({
+  cell,
+  cellMeasure,
+  width,
+}: RotatedCellMeasuresOptions): (Measure | undefined)[] => {
+  const flowState = createTableCellFlowState({
+    blocks: cell.blocks,
+    gaps: cellMeasure.gaps,
+  });
+  return cell.blocks.map((block, index) => {
+    const measured = cellMeasure.blocks[index];
+    if (measured === undefined) {
+      return undefined;
+    }
+    const measure =
+      block.kind === "paragraph" && measured.kind === "paragraph"
+        ? reflowTableCellParagraph(flowState, {
+            block,
+            measure: measured,
+            width,
+            floatingZones: [],
+          })
+        : measured;
+    placeTableCellBlock(flowState, block, measure);
+    return measure;
+  });
 };
 
 type CellBox = {
@@ -310,7 +347,7 @@ type PaintCellOptions = {
   /** Resolves pictures anchored to the page rather than the cell. */
   readonly pageGeometry: PageGeometry | undefined;
   readonly cell: TableCell;
-  readonly cellMeasure: { blocks: Measure[]; width: number; height: number };
+  readonly cellMeasure: PlacedTableCellMeasure;
   readonly box: CellBox;
   /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
   readonly borderInsets: TableCellBorderInsets;
@@ -478,16 +515,8 @@ const paintCell = ({
   const contentWidthPx = isRotated
     ? Math.max(1, box.heightPx - padding.top - padding.bottom)
     : Math.max(0, cellMeasure.width - padding.left - padding.right);
-  const blockMeasures: readonly (Measure | undefined)[] = isRotated
-    ? cell.blocks.map((block, index) => {
-        const measure = cellMeasure.blocks[index];
-        if (block.kind === "paragraph" && measure?.kind === "paragraph") {
-          return measureParagraph(block, contentWidthPx, {
-            fieldValues: measuredFieldValues(block, measure),
-          });
-        }
-        return measure;
-      })
+  const blockMeasures = isRotated
+    ? rotatedCellMeasures({ cell, cellMeasure, width: contentWidthPx })
     : cellMeasure.blocks;
   const turnCentre = tableCellTurnCentre({
     boxWidth: box.widthPx,
@@ -501,7 +530,7 @@ const paintCell = ({
     : box.xPx + edgeBands.left + collapsedLeftInsetPx + padding.left;
   // A turned cell's content height runs across the cell's width.
   const contentHeightPx = isRotated
-    ? measureCellContentHeight(cell.blocks, blockMeasures)
+    ? measureCellContentHeight(cell.blocks, blockMeasures, cellMeasure.gaps)
     : cellMeasure.height;
   // The content box applies `w:vAlign`'s spare height, as the editor's caret
   // and the page painter place it.
@@ -574,12 +603,13 @@ const paintCell = ({
         side: position.side,
       };
     });
-  for (const image of getTableCellFloatingImages(
+  const floatingImages = getTableCellFloatingImages(
     cell,
     cellMeasure,
     contentWidthPx,
     resolvePageAnchored,
-  )) {
+  );
+  for (const image of floatingImages) {
     ownLayer.push((target) => {
       target.push(
         paintImage({
@@ -621,6 +651,10 @@ const paintCell = ({
     context,
     paintTextBox,
     visibleBand: isRotated ? undefined : horizontalBand,
+    gaps: cellMeasure.gaps,
+    floatingZones: isRotated
+      ? []
+      : buildTableCellFloatingZones(floatingImages, contentWidthPx),
   });
   // The page painter clips a cell's content across to the cell's box too, so
   // a line its indents carry past a side needs the clip a fitting row skips.
@@ -721,6 +755,9 @@ type PaintCellBlocksOptions = {
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
+  readonly gaps: TableCellGaps;
+  /** The cell's floats its paragraphs wrap around; none for turned text. */
+  readonly floatingZones: FloatingImageZone[];
 };
 
 type PaintTextBox = (options: {
@@ -748,13 +785,15 @@ const paintCellBlocks = ({
   context,
   paintTextBox,
   visibleBand,
+  gaps,
+  floatingZones,
 }: PaintCellBlocksOptions): void => {
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({ blocks, gaps });
 
   for (let index = 0; index < blocks.length; index += 1) {
     const block = blocks[index];
-    const measure = measures[index];
-    if (!block || !measure) {
+    const measured = measures[index];
+    if (!block || !measured) {
       context.unsupported.report({
         construct: UNSUPPORTED_CONSTRUCT.missingBlock,
         pageIndex: context.pageIndex,
@@ -768,6 +807,19 @@ const paintCellBlocks = ({
       });
       continue;
     }
+    // Wrapped around the cell's floats where the flow places it now, as
+    // every other reader wraps it.
+    const measure =
+      block.kind === "paragraph" &&
+      measured.kind === "paragraph" &&
+      floatingZones.length > 0
+        ? reflowTableCellParagraph(flowState, {
+            block,
+            measure: measured,
+            width: widthPx,
+            floatingZones,
+          })
+        : measured;
     const placement = placeTableCellBlock(flowState, block, measure);
     if (
       block.kind === "table" &&
@@ -930,10 +982,6 @@ type PaintTableBodyOptions = {
   readonly fromRow: number;
   readonly toRow: number;
   readonly headerRowCount: number;
-  /** Header rows the page repeats above the body this call paints. */
-  readonly headerRowsAbove: number;
-  /** What the body's slice cuts away above it (`TableFragment.topClip`). */
-  readonly topClip: number;
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   /** What of this table the page shows, in page coordinates. */
@@ -944,10 +992,11 @@ type PaintTableBodyOptions = {
 
 type PaintRowCellsOptions = {
   readonly row: TableRow;
-  readonly rowMeasure: TableMeasure["rows"][number];
+  readonly rowMeasure: TablePlacedMeasure["rows"][number];
   readonly rowIndex: number;
   readonly rowYPx: number;
-  readonly rowAbove: TableRowAbove;
+  /** What the page paints above the row's cell in `column`. */
+  readonly paintedAbove: (column: number) => TableRowAbove;
 };
 
 const rowIsPainted = (row: TableRow | undefined): row is TableRow =>
@@ -964,8 +1013,6 @@ const paintTableBody = ({
   fromRow,
   toRow,
   headerRowCount,
-  headerRowsAbove,
-  topClip,
   context,
   paintTextBox,
   visibleBand,
@@ -1003,25 +1050,17 @@ const paintTableBody = ({
     ) {
       return;
     }
-    const rowAbove = (() => {
+    const firstShown = !shownRow;
+    const paintedAbove = (column: number): TableRowAbove => {
       switch (measure.placement) {
         case "page":
-          return pageTableRowAbove({
-            block,
-            measure,
-            rowIndex,
-            fromRow,
-            topClip,
-            headerRowCount: headerRowsAbove,
-            firstShown: !shownRow,
-            rowTop: rowYPx,
-            visibleBand,
-          });
+          return tablePlacedCellAbove({ measure, rowIndex, column });
         case "nested":
           return nestedTableRowAbove({
             measure,
             rowIndex,
-            firstShown: !shownRow,
+            column,
+            firstShown,
             rowTop: rowYPx,
             visibleBand,
           });
@@ -1029,7 +1068,7 @@ const paintTableBody = ({
           measure satisfies never;
           return panic("unhandled table placement");
       }
-    })();
+    };
     shownRow = true;
     composer.region(
       {
@@ -1047,7 +1086,7 @@ const paintTableBody = ({
       },
       () => {
         paintRowGaps(row, rowIndex, rowYPx);
-        paintRowCells({ row, rowMeasure, rowIndex, rowYPx, rowAbove });
+        paintRowCells({ row, rowMeasure, rowIndex, rowYPx, paintedAbove });
       },
     );
   };
@@ -1096,7 +1135,7 @@ const paintTableBody = ({
     rowMeasure,
     rowIndex,
     rowYPx,
-    rowAbove,
+    paintedAbove,
   }: PaintRowCellsOptions): void => {
     const cellBands =
       rowIndex >= fromRow ? rowClips?.[rowIndex - fromRow]?.cells : undefined;
@@ -1111,6 +1150,11 @@ const paintTableBody = ({
       if (!placement) {
         continue;
       }
+      const placedCell = {
+        measure,
+        rowIndex,
+        column: placement.sourceColumn,
+      };
 
       const rowSpan = Math.max(1, Math.trunc(cell.rowSpan ?? 1));
       const spanEnd = Math.min(rowTops.length - 1, rowIndex + rowSpan);
@@ -1194,7 +1238,7 @@ const paintTableBody = ({
             borderInsets: getTableCellBorderInsets({
               grid,
               cell,
-              rowAbove: tablePlacedRowAbove(measure, rowIndex),
+              rowAbove: tablePlacedCellAbove(placedCell),
               bordersSeparated,
             }),
             context,
@@ -1221,7 +1265,7 @@ const paintTableBody = ({
                 bordersSeparated,
                 ...tableCellNeighbourAbove(
                   grid,
-                  rowAbove,
+                  paintedAbove(placement.sourceColumn),
                   placement.sourceColumn,
                 ),
               }),
@@ -1336,8 +1380,6 @@ export const paintTableBlock = ({
     fromRow: 0,
     toRow: block.rows.length,
     headerRowCount: 0,
-    headerRowsAbove: 0,
-    topClip: 0,
     context,
     paintTextBox,
     visibleBand,
@@ -1408,8 +1450,6 @@ export const paintTableFragment = ({
       fromRow: 0,
       toRow: 0,
       headerRowCount,
-      headerRowsAbove: 0,
-      topClip: 0,
       context,
       paintTextBox,
       visibleBand: undefined,
@@ -1433,8 +1473,6 @@ export const paintTableFragment = ({
       fromRow: fragment.fromRow,
       toRow: fragment.toRow,
       headerRowCount: 0,
-      headerRowsAbove: headerRowCount,
-      topClip: topClipPx,
       context,
       paintTextBox,
       visibleBand,

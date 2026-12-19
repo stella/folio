@@ -1,11 +1,11 @@
 // A table row's height and the row above it are sized in one place each.
 //
 // Measurement sizes every row against the unbroken table; pagination sizes a
-// continuation's opening row again, once, for the row its page shows above it
-// (`tableFragmentOpening`), and records it on the fragment. Every fragment
-// reader (both painters, hit testing, selection, field placement) takes the
-// rows from `tableFragmentMeasure` and the row above from
-// `tablePlacedRowAbove`. Sizing the opening row anywhere else, or reading the
+// the rows a fragment opens cells in again, once, for what its page shows above
+// them (`tableFragmentOpening`), and records them on the fragment. Every
+// fragment reader (both painters, hit testing, selection, field placement)
+// takes the rows from `tableFragmentMeasure` and a cell's row above from
+// `tablePlacedCellAbove`. Sizing an opening anywhere else, or reading the
 // unbroken table's row above in a fragment reader, lets that reader's row
 // geometry drift from the fragment's height.
 //
@@ -74,7 +74,7 @@ export default {
             "read it from the fragment through tableFragmentMeasure({ fragment, block, measure }).",
           inFlowRowAbove:
             "A table fragment reader takes the row above from " +
-            "tablePlacedRowAbove(tableFragmentMeasure({ fragment, block, measure }), rowIndex), " +
+            "tablePlacedCellAbove({ measure: tableFragmentMeasure({ fragment, block, measure }), rowIndex, column }), " +
             "not the unbroken table's tableRowsAboveInFlow(rows).",
         },
       },

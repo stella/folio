@@ -17,7 +17,7 @@ import type {
 import type { VisibleBand } from "./tableVisibleBand";
 
 /** Offsets from the top of the cell box. */
-type TableCellContentBox = {
+export type TableCellContentBox = {
   /** Top of the content's first block. */
   readonly contentTop: number;
   /** Top of the box content aligns in: below the top border band and padding. */
@@ -79,7 +79,8 @@ export const tableCellContentBox = ({
   );
   const clipTop = Math.min(insets.top, boxHeight);
   return {
-    contentTop: innerTop + alignmentOffset(cell?.verticalAlign, spare),
+    contentTop:
+      innerTop + alignmentOffset(cell?.verticalAlign, Math.max(0, spare)),
     innerTop,
     innerBottom,
     clip: {

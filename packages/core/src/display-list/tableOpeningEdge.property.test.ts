@@ -14,6 +14,11 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { getPageTop } from "../layout-bridge/engine/hitTest";
+import {
+  type SelectionRect,
+  selectionToRects,
+} from "../layout-bridge/engine/selectionRects";
 import { layoutDocument } from "../layout-engine/index";
 import {
   fixedCharWidth,
@@ -21,14 +26,23 @@ import {
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
-import { tableFragmentMeasure } from "../layout-engine/measure/tableFragmentRows";
+import type {
+  TableCellOpening,
+  TableGapAnchor,
+} from "../layout-engine/measure/measureTypes";
+import {
+  tableFragmentMeasure,
+  tableRowsHeight,
+} from "../layout-engine/measure/tableFragmentRows";
 import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   CellBorderSpec,
+  MeasuredLine,
   ParagraphBlock,
   TableBlock,
   TableCell,
   TableFragment,
+  TableMeasure,
   TableRow,
 } from "../layout-engine/types";
 import {
@@ -41,6 +55,7 @@ import {
   TABLE_CLASS_NAMES,
 } from "../layout-painter/renderTable";
 import { buildDisplayList } from "./build/buildDisplayList";
+import { HIT_REGION_KINDS } from "./primitives";
 import type { DisplayHitRegion, DisplayPrimitive, DisplayRect } from "./types";
 
 const EPSILON = 0.01;
@@ -52,26 +67,54 @@ const CONTENT_WIDTH = PAGE.pageSize.w - PAGE.margins.left - PAGE.margins.right;
 /** Whole pixels, so a stroke and the band it reserves are the same number. */
 const EDGE_WIDTHS = [1, 3] as const;
 const PM_STRIDE = 10;
+const BODY_HEIGHT = PAGE.pageSize.h - PAGE.margins.top - PAGE.margins.bottom;
+/** About a line's height in the fake text measure, to aim a cut. */
+const APPROX_LINE_HEIGHT = 17;
 
 type Edge = (typeof EDGE_WIDTHS)[number] | "none";
 
+const ALIGNS = ["top", "center", "bottom"] as const;
+
 type CellSpec = {
+  /** `0` for an empty cell. */
   readonly lines: number;
   readonly rowSpan: 1 | 2;
   readonly top: Edge;
   readonly bottom: Edge;
+  /** `top` when absent. */
+  readonly align?: (typeof ALIGNS)[number];
+  /** The line whose paragraph carries a rendered page break before it. */
+  readonly hintLine?: number | undefined;
+  /**
+   * A picture floating as wide as the cell, anchored at a line, that the
+   * lines after it wrap below.
+   */
+  readonly float?:
+    | {
+        readonly line: number;
+        readonly height: number;
+        /** How far below its paragraph's top the picture sits. */
+        readonly offset: number;
+      }
+    | undefined;
+  /** The first line that continues the paragraph before, after a break. */
+  readonly joinedFrom?: number | undefined;
 };
 
 type RowSpec = {
   readonly hidden: boolean;
   readonly cantSplit: boolean;
   readonly cells: readonly CellSpec[];
+  /** A `w:hRule="exact"` height in pixels; content-sized when absent. */
+  readonly exact?: number | undefined;
 };
 
 type TableSpec = {
   readonly columns: 1 | 2;
   readonly header: boolean;
   readonly rows: readonly RowSpec[];
+  /** Footnote space each page keeps below its body, by page index. */
+  readonly reserves?: readonly number[] | undefined;
 };
 
 const edgeArbitrary: fc.Arbitrary<Edge> = fc.constantFrom(
@@ -80,31 +123,164 @@ const edgeArbitrary: fc.Arbitrary<Edge> = fc.constantFrom(
 );
 
 const cellArbitrary: fc.Arbitrary<CellSpec> = fc.record({
-  lines: fc.integer({ min: 1, max: 18 }),
+  lines: fc
+    .integer({ min: 0, max: 18 })
+    .map((lines) => (lines === 18 ? 0 : lines + 1)),
   rowSpan: fc.constantFrom(1 as const, 2 as const),
   top: edgeArbitrary,
   bottom: edgeArbitrary,
+  align: fc.constantFrom(...ALIGNS),
+  hintLine: fc.option(fc.integer({ min: 1, max: 17 }), {
+    nil: undefined,
+    freq: 5,
+  }),
+  float: fc.option(
+    fc.record({
+      line: fc.integer({ min: 0, max: 8 }),
+      height: fc.integer({ min: 8, max: 60 }),
+      offset: fc.integer({ min: 0, max: 40 }),
+    }),
+    { nil: undefined, freq: 6 },
+  ),
+  joinedFrom: fc.option(fc.integer({ min: 1, max: 6 }), {
+    nil: undefined,
+    freq: 3,
+  }),
 });
 
-const tableArbitrary: fc.Arbitrary<TableSpec> = fc
+const rowArbitrary = (columns: TableSpec["columns"]): fc.Arbitrary<RowSpec> =>
+  fc.record({
+    hidden: fc.integer({ min: 0, max: 3 }).map((draw) => draw === 0),
+    cantSplit: fc.boolean(),
+    cells: fc.array(cellArbitrary, {
+      minLength: columns,
+      maxLength: columns,
+    }),
+    // From heights an edge band fills, which an opening may drop to nothing.
+    exact: fc.option(fc.integer({ min: 1, max: 120 }), {
+      nil: undefined,
+      freq: 6,
+    }),
+  });
+
+const anyTableArbitrary: fc.Arbitrary<TableSpec> = fc
   .constantFrom(1 as const, 2 as const)
   .chain((columns) =>
     fc.record({
       columns: fc.constant(columns),
       header: fc.boolean(),
-      rows: fc.array(
-        fc.record({
-          hidden: fc.integer({ min: 0, max: 3 }).map((draw) => draw === 0),
-          cantSplit: fc.boolean(),
-          cells: fc.array(cellArbitrary, {
-            minLength: columns,
-            maxLength: columns,
-          }),
-        }),
-        { minLength: 3, maxLength: 7 },
+      rows: fc.array(rowArbitrary(columns), { minLength: 3, maxLength: 7 }),
+      reserves: fc.option(
+        fc.array(fc.integer({ min: 0, max: 90 }), { maxLength: 4 }),
+        { nil: undefined, freq: 3 },
       ),
     }),
   );
+
+const plain = (lines: number, edges: Partial<CellSpec> = {}): CellSpec => ({
+  lines,
+  rowSpan: 1,
+  top: 1,
+  bottom: 1,
+  ...edges,
+});
+
+/**
+ * A band a page cuts: a cell merged over two rows, beside a cell whose
+ * bottom edge the row between them keeps and one that opens the second row,
+ * below an exact row that moves the cut through the band. Where a later
+ * slice starts at the second row, that cell reserves its own top edge, and
+ * the merged cell crossing the cut grows.
+ */
+const splitBandArbitrary: fc.Arbitrary<TableSpec> = fc
+  .record({
+    cutInto: fc.integer({ min: -4, max: 28 }),
+    hinted: fc.boolean(),
+    // One paragraph, so its unshown lines take line gaps, or short enough
+    // that a page shows all of it.
+    merged: fc.oneof(
+      cellArbitrary.map((cell) => ({ ...cell, joinedFrom: 1 })),
+      cellArbitrary.map((cell) => ({
+        ...cell,
+        lines: Math.min(cell.lines, 2),
+      })),
+      cellArbitrary,
+    ),
+    beside: cellArbitrary.map((cell) => ({
+      ...cell,
+      lines: Math.min(cell.lines, 10),
+    })),
+    below: cellArbitrary,
+    besideBottom: fc.constantFrom(...EDGE_WIDTHS),
+    belowTop: edgeArbitrary,
+    after: fc.array(rowArbitrary(2), { maxLength: 2 }),
+    reserves: fc.option(
+      fc.array(fc.integer({ min: 0, max: 90 }), { maxLength: 4 }),
+      { nil: undefined, freq: 3 },
+    ),
+  })
+  .map(
+    ({
+      cutInto,
+      hinted,
+      merged,
+      beside,
+      besideBottom,
+      below,
+      belowTop,
+      after,
+      reserves,
+    }) => ({
+      columns: 2 as const,
+      header: false,
+      rows: [
+        {
+          hidden: false,
+          cantSplit: false,
+          // About `cutInto` below the second row's top, as the page ends.
+          exact: Math.max(
+            1,
+            Math.round(
+              BODY_HEIGHT -
+                (reserves?.[0] ?? 0) -
+                Math.max(beside.lines, 1) * APPROX_LINE_HEIGHT -
+                cutInto,
+            ),
+          ),
+          cells: [plain(1), plain(1)],
+        },
+        {
+          hidden: false,
+          cantSplit: false,
+          cells: [
+            { ...merged, rowSpan: 2 as const },
+            { ...beside, rowSpan: 1 as const, bottom: besideBottom },
+          ],
+        },
+        {
+          hidden: false,
+          cantSplit: false,
+          // The merged cell covers the first column.
+          cells: [
+            plain(1),
+            {
+              ...below,
+              rowSpan: 1 as const,
+              top: belowTop,
+              ...(hinted ? { hintLine: 0 } : {}),
+            },
+          ],
+        },
+        ...after,
+      ],
+      reserves,
+    }),
+  );
+
+const tableArbitrary: fc.Arbitrary<TableSpec> = fc.oneof(
+  { arbitrary: anyTableArbitrary, weight: 2 },
+  { arbitrary: splitBandArbitrary, weight: 1 },
+);
 
 const solid = (width: number): CellBorderSpec => ({
   width,
@@ -117,24 +293,153 @@ const edgeSpec = (edge: Edge): CellBorderSpec | undefined =>
 
 type PmCursor = { next: number };
 
-const lineBlocks = (
-  id: string,
-  count: number,
-  cursor: PmCursor,
-): ParagraphBlock[] =>
-  Array.from({ length: count }, (_, index) => {
-    const pmStart = cursor.next;
-    cursor.next += PM_STRIDE;
-    return {
+/** Where a cell's line sits: its paragraph's index and its line in it. */
+const lineSlot = (
+  { joinedFrom }: CellSpec,
+  line: number,
+): { readonly block: number; readonly line: number } =>
+  joinedFrom !== undefined && line >= joinedFrom
+    ? { block: joinedFrom - 1, line: line - joinedFrom + 1 }
+    : { block: line, line: 0 };
+
+/** EMUs in a CSS pixel, the unit an anchor's offset is in. */
+const EMU_PER_PX = 9525;
+
+const floatingPicture = ({
+  width,
+  height,
+  offset,
+  pmStart,
+}: {
+  readonly width: number;
+  readonly height: number;
+  readonly offset: number;
+  readonly pmStart: number;
+}) =>
+  ({
+    kind: "image",
+    src: "picture.png",
+    width,
+    height,
+    wrapType: "square",
+    displayMode: "float",
+    distTop: 0,
+    distBottom: 0,
+    distLeft: 0,
+    distRight: 0,
+    position: {
+      horizontal: { relativeTo: "column", posOffset: 0 },
+      vertical: { relativeTo: "paragraph", posOffset: offset * EMU_PER_PX },
+    },
+    pmStart,
+    pmEnd: pmStart + 1,
+  }) as const satisfies ParagraphBlock["runs"][number];
+
+/**
+ * A cell's paragraphs, one line each, except that the lines from
+ * `joinedFrom` on continue the paragraph before after line breaks; an empty
+ * cell holds one empty paragraph. Each line's text starts at its own model
+ * position, which names it.
+ */
+const lineBlocks = ({
+  id,
+  cell,
+  cursor,
+  width,
+}: {
+  readonly id: string;
+  readonly cell: CellSpec;
+  readonly cursor: PmCursor;
+  /** The cell's content width, which a floating picture fills. */
+  readonly width: number;
+}): ParagraphBlock[] => {
+  const { lines, hintLine, float } = cell;
+  const base = cursor.next;
+  cursor.next += PM_STRIDE * Math.max(lines, 1);
+  if (lines === 0) {
+    return [
+      {
+        kind: "paragraph",
+        id: `${id}-0`,
+        pmStart: base,
+        pmEnd: base + 2,
+        runs: [],
+      },
+    ];
+  }
+  const paragraphs: { first: number; last: number }[] = [];
+  for (let line = 0; line < lines; line++) {
+    const slot = lineSlot(cell, line);
+    const paragraph = paragraphs[slot.block];
+    if (paragraph === undefined) {
+      paragraphs.push({ first: line, last: line });
+    } else {
+      paragraph.last = line;
+    }
+  }
+  return paragraphs.map(({ first, last }) => {
+    const pmStart = base + first * PM_STRIDE;
+    const runs: ParagraphBlock["runs"] = [];
+    for (let line = first; line <= last; line++) {
+      const start = base + line * PM_STRIDE;
+      if (line > first) {
+        runs.push({ kind: "lineBreak", pmStart: start, pmEnd: start + 1 });
+      }
+      runs.push({
+        kind: "text",
+        text: "Ab",
+        pmStart: start + 1,
+        pmEnd: start + 3,
+      });
+      if (float?.line === line) {
+        runs.push(
+          floatingPicture({
+            width,
+            height: float.height,
+            offset: float.offset,
+            pmStart: start + 3,
+          }),
+        );
+      }
+    }
+    const paragraph: ParagraphBlock = {
       kind: "paragraph",
-      id: `${id}-${String(index)}`,
+      id: `${id}-${String(first)}`,
       pmStart,
-      pmEnd: pmStart + 4,
-      runs: [
-        { kind: "text", text: "Ab", pmStart: pmStart + 1, pmEnd: pmStart + 3 },
-      ],
-    } satisfies ParagraphBlock;
+      pmEnd: base + last * PM_STRIDE + 4,
+      runs,
+    };
+    if (first === hintLine) {
+      paragraph.attrs = { renderedPageBreakBefore: true };
+    }
+    return paragraph;
   });
+};
+
+/** Each line's id by the model position its text starts at. */
+const lineIdsOf = (table: TableBlock): Map<number, string> => {
+  const ids = new Map<number, string>();
+  for (const row of table.rows) {
+    for (const cell of row.cells) {
+      let line = 0;
+      for (const block of cell.blocks) {
+        if (block.kind !== "paragraph") {
+          continue;
+        }
+        const texts = block.runs.filter((run) => run.kind === "text");
+        const starts =
+          texts.length === 0
+            ? [(block.pmStart ?? 0) + 1]
+            : texts.map((run) => run.pmStart ?? 0);
+        for (const start of starts) {
+          ids.set(start, `${String(cell.id)}-${String(line)}`);
+          line += 1;
+        }
+      }
+    }
+  }
+  return ids;
+};
 
 /** A cell's own id; its first line is `${id}-0`. */
 const cellId = (rowIndex: number, columnIndex: number): string =>
@@ -162,11 +467,17 @@ const buildTable = ({ columns, header, rows }: TableSpec): TableBlock => {
           id,
           ...(rowSpan > 1 ? { rowSpan } : {}),
           padding: { top: 0, bottom: 0, left: 2, right: 2 },
+          ...(cell.align ? { verticalAlign: cell.align } : {}),
           borders: {
             ...(top ? { top } : {}),
             ...(bottom ? { bottom } : {}),
           },
-          blocks: lineBlocks(id, cell.lines, cursor),
+          blocks: lineBlocks({
+            id,
+            cell,
+            cursor,
+            width: CONTENT_WIDTH / columns - 4,
+          }),
         },
       ];
     });
@@ -175,6 +486,9 @@ const buildTable = ({ columns, header, rows }: TableSpec): TableBlock => {
       cells,
       ...(spec.hidden ? { hidden: true } : {}),
       ...(spec.cantSplit ? { cantSplit: true } : {}),
+      ...(spec.exact === undefined
+        ? {}
+        : { heightRule: "exact" as const, height: spec.exact }),
       ...(header && rowIndex === 0 ? { isHeader: true } : {}),
     };
   });
@@ -226,21 +540,39 @@ const displayCells = (
 };
 
 /** Every block region a page holds, inside clip groups too. */
-const blockRegions = (
-  primitives: readonly DisplayPrimitive[],
-  regions: readonly DisplayHitRegion[],
+/** Every line region a page paints, by the id of the line it holds. */
+const lineRegions = ({
+  primitives,
+  regions,
+  lineIds,
   found = new Map<string, DisplayRect>(),
-): Map<string, DisplayRect> => {
+}: {
+  readonly primitives: readonly DisplayPrimitive[];
+  readonly regions: readonly DisplayHitRegion[];
+  readonly lineIds: ReadonlyMap<number, string>;
+  readonly found?: Map<string, DisplayRect>;
+}): Map<string, DisplayRect> => {
   for (const region of regions) {
-    const blockId = region.model?.blockId;
-    if (blockId !== undefined && !found.has(blockId)) {
-      found.set(blockId, region.rect);
+    const start = region.model?.pmRange?.start;
+    const id = start === undefined ? undefined : lineIds.get(start);
+    if (
+      (region.kind === HIT_REGION_KINDS.line ||
+        region.kind === HIT_REGION_KINDS.emptyRun) &&
+      id !== undefined &&
+      !found.has(id)
+    ) {
+      found.set(id, region.rect);
     }
-    blockRegions(primitives, region.children, found);
+    lineRegions({ primitives, regions: region.children, lineIds, found });
   }
   for (const primitive of primitives) {
     if (primitive.kind === "clipGroup") {
-      blockRegions(primitive.children, primitive.regions, found);
+      lineRegions({
+        primitives: primitive.children,
+        regions: primitive.regions,
+        lineIds,
+        found,
+      });
     }
   }
   return found;
@@ -302,6 +634,14 @@ const painterTopBand = (cellEl: FakeElement): number => {
 };
 
 /** The bottom band the display list strokes along a cell, `0` for none. */
+/**
+ * Whether a display list cell's strokes say which edge they lie on. A cell
+ * no taller than an edge band (an exact-height row that gave up its band)
+ * puts its top and bottom strokes in the same place.
+ */
+const bandsReadable = ({ rect }: DisplayCell): boolean =>
+  rect.heightPx > Math.max(...EDGE_WIDTHS) + EPSILON;
+
 const displayBottomBand = ({ rect, primitives }: DisplayCell): number => {
   for (const primitive of primitives) {
     if (primitive.kind !== "line" || primitive.y1Px !== primitive.y2Px) {
@@ -319,11 +659,19 @@ const paintsCss = (border: string | undefined): boolean =>
   border !== undefined && border !== "" && border !== "none";
 
 type PaintedPage = {
+  readonly spec: TableSpec;
   readonly pageIndex: number;
   readonly firstFragment: TableFragment;
+  readonly fragments: readonly TableFragment[];
+  readonly placedTable: TableBlock;
+  readonly measure: TableMeasure;
+  /** The bottom of the page's last table fragment; content below it is clipped. */
+  readonly bodyBottom: number;
   readonly displayed: Map<string, DisplayCell>;
   readonly painted: Map<string, FakeElement>;
   readonly lines: Map<string, DisplayRect>;
+  /** The page's selection box of the line whose text starts at `pmStart`. */
+  readonly selectLine: (pmStart: number) => SelectionRect | undefined;
 };
 
 /** The table a spec describes, measured and laid out on pages. */
@@ -339,7 +687,17 @@ const layOutTable = (spec: TableSpec) => {
   return {
     placedTable,
     measure,
-    layout: layoutDocument(blocks, measures, PAGE),
+    blocks,
+    measures,
+    layout: layoutDocument(blocks, measures, {
+      ...PAGE,
+      footnoteReservedHeights: new Map(
+        (spec.reserves ?? []).map((height, pageIndex) => [
+          pageIndex + 1,
+          height,
+        ]),
+      ),
+    }),
   };
 };
 
@@ -371,62 +729,23 @@ const hiddenRowStartsMerge = ({ columns, rows }: TableSpec): boolean => {
 };
 
 /**
- * Whether a later slice of a split band starts at an inner row's top. The
- * painters treat the row as opening the page, but in the band the row above
- * owns their edge, so its height reserves no band for the row's top: the
- * slice paints an edge it does not reserve, or one the cut-away row above
- * should, or none at all. Excluded from the edge law until a slice places its
- * rows below the bands it paints; the fixed cases below mark the gap with
- * `test.failing`.
+ * Whether a header row's merged cell covers a body row. A repeated header
+ * paints that cell at its whole height over the body under it, where it
+ * shares no edge with the rows the page shows. Excluded from the edge law
+ * until a repeated header stops at the header rows; the fixed case below
+ * marks the gap with `test.failing`.
  */
-const slicesAtInnerRow = (spec: TableSpec): boolean => {
-  let slices = false;
-  withFakeTextMeasure(
-    () => {
-      const { placedTable, measure, layout } = layOutTable(spec);
-      slices = layout.pages.some(({ fragments }) =>
-        fragments.some((fragment) => {
-          const topClip = fragment.kind === "table" ? fragment.topClip : 0;
-          if (
-            fragment.kind !== "table" ||
-            topClip === undefined ||
-            topClip <= 0
-          ) {
-            return false;
-          }
-          const { rows } = tableFragmentMeasure({
-            fragment,
-            block: placedTable,
-            measure,
-          });
-          let rowTop = 0;
-          for (
-            let rowIndex = fragment.fromRow;
-            rowIndex < fragment.toRow;
-            rowIndex += 1
-          ) {
-            if (
-              rowIndex > fragment.fromRow &&
-              Math.abs(rowTop - topClip) <= EPSILON
-            ) {
-              return true;
-            }
-            rowTop += rows[rowIndex]?.height ?? 0;
-          }
-          return false;
-        }),
-      );
-    },
-    { charWidth: fixedCharWidth(5) },
-  );
-  return slices;
-};
+const headerMergesIntoBody = ({ header, rows }: TableSpec): boolean =>
+  header &&
+  !(rows[0]?.hidden ?? true) &&
+  (rows[0]?.cells.some(({ rowSpan }) => rowSpan > 1) ?? false);
 
 /** Lays the table out and paints every page it spans in both painters. */
 const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
   withFakeTextMeasure(
     () => {
-      const { placedTable, measure, layout } = layOutTable(spec);
+      const { placedTable, measure, blocks, measures, layout } =
+        layOutTable(spec);
       const list = buildDisplayList({
         layout,
         blockLookup: new Map([["t", { block: placedTable, measure }]]),
@@ -455,11 +774,33 @@ const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
           }
         }
         check({
+          spec,
           pageIndex,
           firstFragment,
+          fragments,
+          placedTable,
+          measure,
+          bodyBottom: Math.max(...fragments.map(({ y, height }) => y + height)),
           displayed: displayCells(page.primitives, page.regions),
           painted,
-          lines: blockRegions(page.primitives, page.regions),
+          lines: lineRegions({
+            primitives: page.primitives,
+            regions: page.regions,
+            lineIds: lineIdsOf(placedTable),
+          }),
+          selectLine: (pmStart) => {
+            const rect = selectionToRects(
+              layout,
+              blocks,
+              measures,
+              pmStart,
+              pmStart + 2,
+              [pageIndex],
+            ).at(0);
+            return (
+              rect && { ...rect, y: rect.y - getPageTop(layout, pageIndex) }
+            );
+          },
         });
       });
     },
@@ -468,16 +809,35 @@ const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
 };
 
 /** Every cell whose top a page shows paints the band its content is placed below. */
-const checkReservedTops = ({
-  pageIndex,
-  firstFragment,
-  displayed,
-  painted,
-  lines,
-}: PaintedPage): void => {
+/**
+ * Which edges of its cells a page shows. Repeated header rows stand above the
+ * body it shows of the table. A body cell starting above the body's top
+ * continues from an earlier page or lies in the part a slice cuts away: its
+ * top is not shown, and its bottom only below the body's top.
+ */
+const pageBody = ({ firstFragment, displayed }: PaintedPage) => {
+  const headerRowCount = firstFragment.headerRowCount ?? 0;
+  const isHeader = (key: string): boolean =>
+    Number(key.split(":")[0]) < headerRowCount;
+  const bodyTop = Math.max(
+    firstFragment.y,
+    ...[...displayed]
+      .filter(([key]) => isHeader(key))
+      .map(([, cell]) => cell.rect.yPx + cell.rect.heightPx),
+  );
+  const showsTop = (key: string, { rect }: DisplayCell): boolean =>
+    isHeader(key) || rect.yPx >= bodyTop - EPSILON;
+  const showsBottom = (key: string, cell: DisplayCell): boolean =>
+    showsTop(key, cell) ||
+    cell.rect.yPx + cell.rect.heightPx > bodyTop + EPSILON;
+  return { bodyTop, showsTop, showsBottom };
+};
+
+const checkReservedTops = (page: PaintedPage): void => {
+  const { pageIndex, displayed, painted, lines } = page;
+  const { showsTop } = pageBody(page);
   for (const [key, cell] of displayed) {
-    // A cell whose top an earlier page shows continues here.
-    if (cell.rect.yPx < firstFragment.y - EPSILON) {
+    if (!showsTop(key, cell)) {
       continue;
     }
     const [rowIndex, columnIndex] = key.split(":").map(Number);
@@ -485,13 +845,23 @@ const checkReservedTops = ({
       `${cellId(rowIndex ?? -1, columnIndex ?? -1)}-0`,
     );
     const cellEl = painted.get(key);
+    const spec = specCell(page.spec, key);
+    // Alignment places a cell's first line below the band it reserves.
+    if ((spec?.lines ?? 0) === 0 || (spec?.align ?? "top") !== "top") {
+      continue;
+    }
     if (!firstLine || !cellEl) {
       throw new Error(
         `page ${String(pageIndex)} cell ${key} is not painted by both painters`,
       );
     }
-    const reserved = firstLine.yPx - cell.rect.yPx;
-    const displayBand = displayTopBand(cell);
+    // Below the band, a picture floating over the cell's top pushes the
+    // line down by a skip of its own.
+    const reserved =
+      lineBox(page, { key, line: 0, rect: firstLine }).top -
+      (measuredLine(page, { key, line: 0 })?.floatSkipBefore ?? 0) -
+      cell.rect.yPx;
+    const displayBand = bandsReadable(cell) ? displayTopBand(cell) : reserved;
     const painterBand = painterTopBand(cellEl);
     if (
       Math.abs(displayBand - reserved) > EPSILON ||
@@ -530,28 +900,9 @@ const painterBottomBand = (cellEl: FakeElement): number => {
  * when it declares one, else the lower cell's top (`tableCellPaintsTopEdge`).
  * At an opening, with nothing of the table above, the cell's own top.
  */
-const checkEdgesOnce = (
-  spec: TableSpec,
-  { pageIndex, firstFragment, displayed, painted }: PaintedPage,
-): void => {
-  // Repeated header rows stand above the body the page shows of the table.
-  const headerRowCount = firstFragment.headerRowCount ?? 0;
-  const isHeader = (key: string): boolean =>
-    Number(key.split(":")[0]) < headerRowCount;
-  const bodyTop = Math.max(
-    firstFragment.y,
-    ...[...displayed]
-      .filter(([key]) => isHeader(key))
-      .map(([, cell]) => cell.rect.yPx + cell.rect.heightPx),
-  );
-  // A body cell starting above the body's top continues from an earlier page
-  // or lies in the part a slice cuts away: its top is not shown, and its
-  // bottom only below the body's top.
-  const showsTop = (key: string, { rect }: DisplayCell): boolean =>
-    isHeader(key) || rect.yPx >= bodyTop - EPSILON;
-  const showsBottom = (key: string, cell: DisplayCell): boolean =>
-    showsTop(key, cell) ||
-    cell.rect.yPx + cell.rect.heightPx > bodyTop + EPSILON;
+const checkEdgesOnce = (spec: TableSpec, page: PaintedPage): void => {
+  const { pageIndex, displayed, painted } = page;
+  const { showsTop, showsBottom } = pageBody(page);
   const paintedEl = (key: string): FakeElement =>
     painted.get(key) ??
     panic(
@@ -579,7 +930,10 @@ const checkEdgesOnce = (
     const lowerTop = edgeWidth(specCell(spec, lowerKey)?.top);
     if (upperEntry === undefined) {
       const at = `page ${String(pageIndex)}: cell ${lowerKey} opens the page and declares a ${String(lowerTop)} px top`;
-      if (Math.abs(displayTopBand(lower) - lowerTop) > EPSILON) {
+      if (
+        bandsReadable(lower) &&
+        Math.abs(displayTopBand(lower) - lowerTop) > EPSILON
+      ) {
         throw new Error(
           `${at}; the display list paints ${String(displayTopBand(lower))}`,
         );
@@ -616,11 +970,13 @@ const checkEdgesOnce = (
         );
       }
     };
-    once({
-      painter: "the display list",
-      bottom: displayBottomBand(upper),
-      top: displayTopBand(lower),
-    });
+    if (bandsReadable(upper) && bandsReadable(lower)) {
+      once({
+        painter: "the display list",
+        bottom: displayBottomBand(upper),
+        top: displayTopBand(lower),
+      });
+    }
     once({
       painter: "the page painter",
       bottom: painterBottomBand(upperEl),
@@ -640,13 +996,883 @@ const checkEdgeLaw = (spec: TableSpec): void => {
   });
 };
 
-const plain = (lines: number, edges: Partial<CellSpec> = {}): CellSpec => ({
-  lines,
-  rowSpan: 1,
-  top: 1,
-  bottom: 1,
-  ...edges,
+/** A cell's line as the table measured it. */
+const measuredLine = (
+  page: PaintedPage,
+  { key, line }: { key: string; line: number },
+): MeasuredLine | undefined => {
+  const [rowIndex = -1, column = -1] = key.split(":").map(Number);
+  const cellIndex = rowCellColumns(page.spec, rowIndex).indexOf(column);
+  const cell = specCell(page.spec, key);
+  const slot =
+    cell === undefined ? { block: line, line: 0 } : lineSlot(cell, line);
+  const measured =
+    page.measure.rows[rowIndex]?.cells[cellIndex]?.blocks[slot.block];
+  return measured?.kind === "paragraph" ? measured.lines[slot.line] : undefined;
+};
+
+/**
+ * A line's own box: its measured height above its region's bottom, below
+ * any skip the region holds above it.
+ */
+const lineBox = (
+  page: PaintedPage,
+  { key, line, rect }: { key: string; line: number; rect: DisplayRect },
+): { top: number; bottom: number } => {
+  const height = measuredLine(page, { key, line })?.lineHeight ?? rect.heightPx;
+  const bottom = rect.yPx + rect.heightPx;
+  return { top: bottom - height, bottom };
+};
+
+/** Whether a page shows a body line's box: inside the body it shows. */
+const showsLine = (
+  page: PaintedPage,
+  box: { top: number; bottom: number },
+): boolean =>
+  box.top >= pageBody(page).bodyTop - EPSILON &&
+  box.bottom <= page.bodyBottom + EPSILON;
+
+/** Whether a cell spans a row whose exact height may clip its lines. */
+const spansExactRow = (spec: TableSpec, key: string): boolean => {
+  const [rowIndex = -1] = key.split(":").map(Number);
+  const rowSpan = specCell(spec, key)?.rowSpan ?? 1;
+  return spec.rows
+    .slice(rowIndex, rowIndex + rowSpan)
+    .some(({ exact }) => exact !== undefined);
+};
+
+/**
+ * Every line of a body cell the table shows is painted on exactly one page,
+ * inside its cell: no slice shows a line an earlier one showed, or loses
+ * one. An exact-height row's box may clip its lines.
+ */
+const checkLinesOnce = (spec: TableSpec): void => {
+  const painted = new Map<string, number>();
+  const lineStarts = new Map(
+    [...lineIdsOf(buildTable(spec))].map(([start, id]) => [id, start]),
+  );
+  /** Each shown line's place in its cell, where a page first shows it. */
+  const shownAt = new Map<string, number>();
+  paintedPages(spec, (page) => {
+    const { pageIndex, displayed, lines } = page;
+    for (const [key, cell] of displayed) {
+      const [rowIndex = -1, columnIndex = -1] = key.split(":").map(Number);
+      if (spec.header && rowIndex === 0) {
+        continue;
+      }
+      for (let line = 0; line < (specCell(spec, key)?.lines ?? 0); line++) {
+        const id = `${cellId(rowIndex, columnIndex)}-${String(line)}`;
+        const rect = lines.get(id);
+        if (!rect) {
+          continue;
+        }
+        const box = lineBox(page, { key, line, rect });
+        // An exact-height row's box may clip the line, selection with it.
+        if (showsLine(page, box) && !spansExactRow(spec, key)) {
+          const selected = page.selectLine(lineStarts.get(id) ?? -1);
+          if (
+            selected === undefined ||
+            Math.abs(selected.y + selected.height - box.bottom) > EPSILON
+          ) {
+            throw new Error(
+              `page ${String(pageIndex)}: line ${id} ends at ${box.bottom.toFixed(3)}, selection ends it at ${selected === undefined ? "none" : (selected.y + selected.height).toFixed(3)}`,
+            );
+          }
+        }
+        // A later fragment's geometry keeps every shown line where it was.
+        const offset = box.top - cell.rect.yPx;
+        const shownOffset = shownAt.get(id);
+        if (
+          shownOffset !== undefined &&
+          Math.abs(offset - shownOffset) > EPSILON
+        ) {
+          throw new Error(
+            `page ${String(pageIndex)}: line ${id}, shown ${shownOffset.toFixed(3)} into its cell, lies ${offset.toFixed(3)} into it`,
+          );
+        }
+        if (!showsLine(page, box)) {
+          continue;
+        }
+        shownAt.set(id, shownOffset ?? offset);
+        painted.set(id, (painted.get(id) ?? 0) + 1);
+        if (
+          !spansExactRow(spec, key) &&
+          (box.top < cell.rect.yPx - EPSILON ||
+            box.bottom > cell.rect.yPx + cell.rect.heightPx + EPSILON)
+        ) {
+          throw new Error(
+            `page ${String(pageIndex)}: line ${id} lies outside cell ${key}`,
+          );
+        }
+      }
+    }
+  });
+  for (const [rowIndex, row] of buildTable(spec).rows.entries()) {
+    if (row.hidden || (spec.header && rowIndex === 0)) {
+      continue;
+    }
+    for (const cell of row.cells) {
+      const column = spec.rows[rowIndex]?.cells.findIndex(
+        (_, columnIndex) => cellId(rowIndex, columnIndex) === cell.id,
+      );
+      const key = cellKey(rowIndex, column ?? -1);
+      if (spansExactRow(spec, key)) {
+        continue;
+      }
+      const shown = specCell(spec, key)?.lines ?? 0;
+      for (let line = 0; line < shown; line++) {
+        const id = `${String(cell.id)}-${String(line)}`;
+        const count = painted.get(id) ?? 0;
+        if (count !== 1) {
+          throw new Error(`line ${id} is painted on ${String(count)} pages`);
+        }
+      }
+    }
+  }
+};
+
+type GapPick = {
+  /** Which cell of the page's first fragment, modulo how many it shows. */
+  readonly cell: number;
+  /** Which of its lines the gap sits before, modulo how many it holds. */
+  readonly line: number;
+  /** Or after all of them. */
+  readonly atEnd: boolean;
+  readonly by: number;
+};
+
+const gapPickArbitrary: fc.Arbitrary<GapPick> = fc.record({
+  cell: fc.nat(),
+  line: fc.nat(),
+  atEnd: fc.boolean(),
+  by: fc.integer({ min: 1, max: 30 }),
 });
+
+/**
+ * Readers agree on a cell's lines under any gap an opening inserts, however
+ * rarely a layout makes it: the display list stacks the placed measure, and
+ * selection measures each paragraph again around the cell's floats, so the
+ * gap has to reach both. The gap goes into each page's first fragment;
+ * every line the page shows ends where selection ends it.
+ */
+const checkGappedReaders = ([spec, pick]: readonly [TableSpec, GapPick]) => {
+  withFakeTextMeasure(
+    () => {
+      const { placedTable, measure, blocks, measures, layout } =
+        layOutTable(spec);
+      const lineIds = lineIdsOf(placedTable);
+      const lineStarts = new Map(
+        [...lineIds].map(([start, id]) => [id, start]),
+      );
+      const gappedFragments = new Map<number, TableFragment>();
+      const pages = layout.pages.map((page, pageIndex) => {
+        // A fragment of whole rows: no clip that the rows' new heights
+        // would have to move.
+        const index = page.fragments.findIndex(
+          (fragment) =>
+            fragment.kind === "table" &&
+            fragment.topClip === undefined &&
+            fragment.bottomClip === undefined &&
+            fragment.cellLineBand === undefined,
+        );
+        const fragment = page.fragments[index];
+        if (fragment?.kind !== "table") {
+          return page;
+        }
+        const cells = [];
+        for (let r = fragment.fromRow; r < fragment.toRow; r++) {
+          if (!spec.rows[r]?.hidden && !(spec.header && r === 0)) {
+            for (const column of rowCellColumns(spec, r)) {
+              cells.push({ rowIndex: r, column });
+            }
+          }
+        }
+        const target = cells.at(pick.cell % Math.max(cells.length, 1));
+        const cell =
+          target && specCell(spec, cellKey(target.rowIndex, target.column));
+        if (!target || !cell) {
+          return page;
+        }
+        const line = pick.line % Math.max(cell.lines, 1);
+        const slot = lineSlot(cell, line);
+        const anchorOf = (): TableGapAnchor => {
+          if (pick.atEnd) {
+            return { kind: "end" };
+          }
+          return slot.line === 0
+            ? { kind: "block", block: slot.block }
+            : { kind: "line", block: slot.block, line: slot.line };
+        };
+        const anchor = anchorOf();
+        // As an opening does, the rows the cell spans grow by the gap.
+        const lastRow =
+          Math.min(fragment.toRow, target.rowIndex + cell.rowSpan) - 1;
+        const placedRows = fragment.opening?.rows ?? [];
+        const grown = placedRows.some(({ rowIndex }) => rowIndex === lastRow)
+          ? placedRows.map((row) =>
+              row.rowIndex === lastRow
+                ? { rowIndex: lastRow, height: row.height + pick.by }
+                : row,
+            )
+          : [
+              ...placedRows,
+              {
+                rowIndex: lastRow,
+                height: (measure.rows[lastRow]?.height ?? 0) + pick.by,
+              },
+            ];
+        const gapped: TableFragment = {
+          ...fragment,
+          height: fragment.height + pick.by,
+          opening: {
+            cells: fragment.opening?.cells ?? [],
+            cellsAbove: fragment.opening?.cellsAbove ?? [],
+            gaps: [
+              ...(fragment.opening?.gaps ?? []),
+              {
+                rowIndex: target.rowIndex,
+                cellIndex: rowCellColumns(spec, target.rowIndex).indexOf(
+                  target.column,
+                ),
+                anchor,
+                by: pick.by,
+              },
+            ],
+            rows: grown,
+          },
+        };
+        gappedFragments.set(pageIndex, gapped);
+        return {
+          ...page,
+          fragments: page.fragments.with(index, gapped),
+        };
+      });
+      const gappedLayout = { ...layout, pages };
+      const list = buildDisplayList({
+        layout: gappedLayout,
+        blockLookup: new Map([["t", { block: placedTable, measure }]]),
+      });
+      for (const [pageIndex, page] of list.pages.entries()) {
+        const fragment = gappedFragments.get(pageIndex);
+        if (fragment === undefined) {
+          continue;
+        }
+        const lines = lineRegions({
+          primitives: page.primitives,
+          regions: page.regions,
+          lineIds,
+        });
+        for (const [id, rect] of lines) {
+          const [cell = "", line = "0"] = id.split("-");
+          const [rowIndex = -1, column = -1] = cell
+            .slice(1)
+            .split("x")
+            .map(Number);
+          const key = cellKey(rowIndex, column);
+          const bottom = rect.yPx + rect.heightPx;
+          if (
+            spansExactRow(spec, key) ||
+            (spec.header && rowIndex === 0) ||
+            rect.yPx < fragment.y - EPSILON ||
+            bottom > fragment.y + fragment.height + EPSILON
+          ) {
+            continue;
+          }
+          const selected = selectionToRects(
+            gappedLayout,
+            blocks,
+            measures,
+            lineStarts.get(id) ?? -1,
+            (lineStarts.get(id) ?? -1) + 2,
+            [pageIndex],
+          ).at(0);
+          const selectedBottom =
+            selected &&
+            selected.y + selected.height - getPageTop(gappedLayout, pageIndex);
+          if (
+            selectedBottom === undefined ||
+            Math.abs(selectedBottom - bottom) > EPSILON
+          ) {
+            throw new Error(
+              `page ${String(pageIndex)}: line ${id} (line ${line}) ends at ${bottom.toFixed(3)}, selection ends it at ${selectedBottom?.toFixed(3) ?? "none"}`,
+            );
+          }
+        }
+      }
+    },
+    { charWidth: fixedCharWidth(5) },
+  );
+};
+
+/**
+ * Every fragment that shows a row of the table is taller than nothing, and
+ * a fragment that continues on the next page is followed by one.
+ */
+const checkProgress = (spec: TableSpec): void => {
+  withFakeTextMeasure(
+    () => {
+      const { layout } = layOutTable(spec);
+      const fragments = layout.pages.flatMap(({ fragments: onPage }) =>
+        onPage.filter(
+          (fragment): fragment is TableFragment => fragment.kind === "table",
+        ),
+      );
+      fragments.forEach((fragment, index) => {
+        const showsRow = spec.rows
+          .slice(fragment.fromRow, fragment.toRow)
+          .some(({ hidden }) => !hidden);
+        if (showsRow && fragment.height <= EPSILON) {
+          throw new Error(
+            `fragment ${String(index)} (rows ${String(fragment.fromRow)}-${String(fragment.toRow)}) is empty`,
+          );
+        }
+        if (fragment.continuesOnNext && index === fragments.length - 1) {
+          throw new Error(`the last fragment continues on the next page`);
+        }
+      });
+    },
+    { charWidth: fixedCharWidth(5) },
+  );
+};
+
+/** Each page's display list, serialized. */
+const displayPages = (spec: TableSpec): string[] => {
+  let pages: string[] = [];
+  withFakeTextMeasure(
+    () => {
+      const { placedTable, measure, layout } = layOutTable(spec);
+      pages = buildDisplayList({
+        layout,
+        blockLookup: new Map([["t", { block: placedTable, measure }]]),
+      }).pages.map((page) => JSON.stringify(page));
+    },
+    { charWidth: fixedCharWidth(5) },
+  );
+  return pages;
+};
+
+/**
+ * Changing only page k+1's body height leaves every page up to k as it was:
+ * a slice depends on its own page and those before it.
+ */
+const checkPrefixInvariance = ({
+  spec,
+  page,
+  reserve,
+}: {
+  readonly spec: TableSpec;
+  readonly page: number;
+  readonly reserve: number;
+}): void => {
+  const reserves = Array.from(
+    { length: page + 2 },
+    (_, pageIndex) => spec.reserves?.[pageIndex] ?? 0,
+  );
+  const before = displayPages({ ...spec, reserves });
+  const after = displayPages({
+    ...spec,
+    reserves: reserves.map((height, pageIndex) =>
+      pageIndex === page + 1 ? reserve : height,
+    ),
+  });
+  for (let pageIndex = 0; pageIndex <= page; pageIndex++) {
+    if (before[pageIndex] !== after[pageIndex]) {
+      throw new Error(
+        `page ${String(pageIndex)} changes with page ${String(page + 1)}'s height`,
+      );
+    }
+  }
+};
+
+/** The cells a spec row holds, by column: a merge from above covers one. */
+const rowCellColumns = (spec: TableSpec, rowIndex: number): number[] => {
+  const cells = buildTable(spec).rows[rowIndex]?.cells ?? [];
+  return (spec.rows[rowIndex]?.cells ?? []).flatMap((_, column) =>
+    cells.some(({ id }) => id === cellId(rowIndex, column)) ? [column] : [],
+  );
+};
+
+type Slice = {
+  readonly fragment: TableFragment;
+  /** The band's height in the slice's own geometry. */
+  readonly height: number;
+  /** Each row's placed height in the slice's geometry, by row index. */
+  readonly rowHeights: ReadonlyMap<number, number>;
+  /**
+   * Every body line of a cell that no exact-height row clips, by id, as a
+   * band offset range in the slice's geometry, shown or not.
+   */
+  readonly lines: ReadonlyMap<
+    string,
+    {
+      readonly key: string;
+      readonly top: number;
+      readonly bottom: number;
+      /**
+       * The skip a float made the line take when the table was measured,
+       * before any slice's gaps: at most what a float can still absorb.
+       */
+      readonly floatSkip: number;
+    }
+  >;
+  /** The lines pages before this slice's showed. */
+  readonly shownBefore: ReadonlySet<string>;
+};
+
+/** The cells an opening lists, comparable as a set. */
+const openingKeys = (
+  cells: readonly { rowIndex: number; column: number; rowAbove: unknown }[],
+): string =>
+  JSON.stringify(
+    cells
+      .map(({ rowIndex, column, rowAbove }) =>
+        JSON.stringify([rowIndex, column, rowAbove]),
+      )
+      .toSorted(),
+  );
+
+/**
+ * Openings and conservation over every slice a band is split into.
+ *
+ * No stale or missing openings: a later slice opens exactly the cells whose
+ * top lies at the slice's top and that no earlier page showed a line of.
+ *
+ * Opening history: a slice's `cellsAbove` are exactly the cells its band's
+ * earlier slices opened.
+ *
+ * Conservation: each slice resumes exactly at the previous one's end, past
+ * whitespace the resume skips (no line lies there), or above that end
+ * where the previous cut ran per cell; the last slice runs to the band's
+ * end, past such whitespace. Only rows a cell opening at a slice spans
+ * change height there, each by at most an edge band, or give one up if
+ * exact-height. So the slices' shown heights sum to the band's base height
+ * plus the growth, less the drops and the skips, plus the per-cell overlaps.
+ */
+type RowsGrowthOptions = {
+  readonly before: Slice;
+  readonly after: Slice;
+  /** First row, inclusive. */
+  readonly from: number;
+  /** Last row, exclusive. */
+  readonly to: number;
+};
+
+/** What the rows `from` to `to` grew between two slices. */
+const rowsGrowth = ({ before, after, from, to }: RowsGrowthOptions): number => {
+  let grew = 0;
+  for (let r = from; r < to; r++) {
+    grew += (after.rowHeights.get(r) ?? 0) - (before.rowHeights.get(r) ?? 0);
+  }
+  return grew;
+};
+
+/** How far a cell's content moves as its height grows by `grew`. */
+const alignedShare = (align: CellSpec["align"], grew: number): number => {
+  switch (align) {
+    case undefined:
+    case "top":
+      return 0;
+    case "center":
+      return grew / 2;
+    case "bottom":
+      return grew;
+    default:
+      align satisfies never;
+      return panic("table spec: unknown cell alignment");
+  }
+};
+
+const checkSlices = (spec: TableSpec): void => {
+  const shownCells = new Set<string>();
+  const shownLines = new Set<string>();
+  const slices: Slice[] = [];
+  let base: TableMeasure | undefined;
+  paintedPages(spec, (page) => {
+    const { pageIndex, displayed, lines, placedTable, measure } = page;
+    base = measure;
+    for (const fragment of page.fragments) {
+      const placed = tableFragmentMeasure({
+        fragment,
+        block: placedTable,
+        measure,
+      });
+      // The band's top on the page: the fragment's top, below its repeated
+      // header rows, less what earlier slices showed.
+      const headers =
+        fragment.continuesFromPrev === true
+          ? (fragment.headerRowCount ?? 0)
+          : 0;
+      const origin =
+        fragment.y +
+        tableRowsHeight(placed, 0, headers) -
+        (fragment.topClip ?? 0);
+      const bandLines = new Map<
+        string,
+        { key: string; top: number; bottom: number; floatSkip: number }
+      >();
+      for (const [key] of displayed) {
+        const [rowIndex = -1, columnIndex = -1] = key.split(":").map(Number);
+        if (
+          rowIndex < fragment.fromRow ||
+          rowIndex >= fragment.toRow ||
+          spansExactRow(spec, key)
+        ) {
+          continue;
+        }
+        for (let line = 0; line < (specCell(spec, key)?.lines ?? 0); line++) {
+          const id = `${cellId(rowIndex, columnIndex)}-${String(line)}`;
+          const rect = lines.get(id);
+          if (rect) {
+            const box = lineBox(page, { key, line, rect });
+            bandLines.set(id, {
+              key,
+              top: box.top - origin,
+              bottom: box.bottom - origin,
+              floatSkip:
+                measuredLine(page, { key, line })?.floatSkipBefore ?? 0,
+            });
+          }
+        }
+      }
+      slices.push({
+        fragment,
+        height: tableRowsHeight(placed, fragment.fromRow, fragment.toRow),
+        rowHeights: new Map(
+          placed.rows.map(({ height }, rowIndex) => [rowIndex, height]),
+        ),
+        lines: bandLines,
+        shownBefore: new Set(shownLines),
+      });
+      const topClip = fragment.topClip ?? 0;
+      if (topClip <= EPSILON) {
+        continue;
+      }
+      const expected: string[] = [];
+      for (let r = fragment.fromRow; r < fragment.toRow; r++) {
+        const top = tableRowsHeight(placed, fragment.fromRow, r);
+        if (spec.rows[r]?.hidden || Math.abs(top - topClip) > EPSILON) {
+          continue;
+        }
+        for (const column of rowCellColumns(spec, r)) {
+          if (!shownCells.has(cellKey(r, column))) {
+            expected.push(cellKey(r, column));
+          }
+        }
+      }
+      const actual = (fragment.opening?.cells ?? []).map(
+        ({ rowIndex, column }) => cellKey(rowIndex, column),
+      );
+      if (
+        JSON.stringify(actual.toSorted()) !==
+        JSON.stringify(expected.toSorted())
+      ) {
+        throw new Error(
+          `page ${String(pageIndex)}: the slice from ${topClip.toFixed(3)} opens [${actual.join(", ")}], expected [${expected.join(", ")}]`,
+        );
+      }
+    }
+    for (const [key, cell] of displayed) {
+      const [rowIndex = -1, columnIndex = -1] = key.split(":").map(Number);
+      for (let line = 0; line < (specCell(spec, key)?.lines ?? 0); line++) {
+        const rect = lines.get(
+          `${cellId(rowIndex, columnIndex)}-${String(line)}`,
+        );
+        const box = rect && lineBox(page, { key, line, rect });
+        if (box && showsLine(page, box) && box.top >= cell.rect.yPx - EPSILON) {
+          shownCells.add(key);
+          shownLines.add(`${cellId(rowIndex, columnIndex)}-${String(line)}`);
+        }
+      }
+    }
+  });
+  const baseMeasure = base;
+  if (baseMeasure === undefined) {
+    return;
+  }
+  const bands: Slice[][] = [];
+  for (const slice of slices) {
+    const band = bands.at(-1);
+    const previous = band?.at(-1)?.fragment;
+    if (
+      band &&
+      previous &&
+      (slice.fragment.topClip ?? 0) > EPSILON &&
+      previous.fromRow === slice.fragment.fromRow &&
+      previous.toRow === slice.fragment.toRow
+    ) {
+      band.push(slice);
+    } else {
+      bands.push([slice]);
+    }
+  }
+  const maxEdge = Math.max(...EDGE_WIDTHS);
+  /** Whether the slice paints no line across `(from, to)` of the band. */
+  const holdsNoLine = ({ lines }: Slice, from: number, to: number) =>
+    [...lines.values()].every(
+      ({ top, bottom }) => bottom <= from + EPSILON || top >= to - EPSILON,
+    );
+  for (const band of bands) {
+    // SAFETY: every band holds the slice that started it.
+    const first = band[0]!.fragment;
+    if (band.length < 2) {
+      continue;
+    }
+    const rowsOf = `rows ${String(first.fromRow)}-${String(first.toRow)}`;
+    let previous: Slice | undefined;
+    const openedBefore: TableCellOpening[] = [];
+    for (const [index, slice] of band.entries()) {
+      const { fragment } = slice;
+      const at = `${rowsOf}, slice ${String(index)}`;
+      const opening = fragment.opening;
+      if (
+        openingKeys(opening?.cellsAbove ?? []) !== openingKeys(openedBefore)
+      ) {
+        throw new Error(
+          `${at}: lists cells opened above it other than its earlier slices opened`,
+        );
+      }
+      openedBefore.push(...(opening?.cells ?? []));
+      // Growth: only rows a cell opening here spans change height, each by
+      // at most an edge band, or give one up if exact-height.
+      const spanned = new Set(
+        (opening?.cells ?? []).flatMap(({ rowIndex, column }) => {
+          const span = specCell(spec, cellKey(rowIndex, column))?.rowSpan ?? 1;
+          return Array.from({ length: span }, (_, offset) => rowIndex + offset);
+        }),
+      );
+      const before =
+        previous?.rowHeights ??
+        new Map(
+          baseMeasure.rows.map(({ height }, rowIndex) => [rowIndex, height]),
+        );
+      for (let r = first.fromRow; r < first.toRow; r++) {
+        const growth = (slice.rowHeights.get(r) ?? 0) - (before.get(r) ?? 0);
+        if (Math.abs(growth) <= EPSILON) {
+          continue;
+        }
+        if (
+          !spanned.has(r) ||
+          growth > maxEdge + EPSILON ||
+          (growth < 0 &&
+            (spec.rows[r]?.exact === undefined || -growth > maxEdge + EPSILON))
+        ) {
+          throw new Error(
+            `${at}: row ${String(r)} changes by ${growth.toFixed(3)}, opening [${[...spanned].join(", ")}]`,
+          );
+        }
+      }
+      // Every line not yet shown of a cell crossing the cut moves down by
+      // exactly what the rows down to its cell's bottom grew. A cell opening
+      // here places its lines under its own top band instead. A float the
+      // cut leaves in place may hold a line below it already, absorbing some
+      // of the growth, but no line moves past it, and only at or below an
+      // unshown line a float held before. A cell wholly below the cut,
+      // floats included, moves with the rows above it, and its alignment's
+      // share of its own.
+      if (previous) {
+        const opens = new Set(
+          (opening?.cells ?? []).map(({ rowIndex, column }) =>
+            cellKey(rowIndex, column),
+          ),
+        );
+        for (const [id, { key, top }] of slice.lines) {
+          const was = previous.lines.get(id);
+          if (
+            was === undefined ||
+            slice.shownBefore.has(id) ||
+            opens.has(key)
+          ) {
+            continue;
+          }
+          const [cellRow = -1, cellColumn = -1] = key.split(":").map(Number);
+          const cellEnd = Math.min(
+            first.toRow,
+            cellRow + (specCell(spec, key)?.rowSpan ?? 1),
+          );
+          let cellTop = 0;
+          for (let r = first.fromRow; r < cellRow; r++) {
+            cellTop += previous.rowHeights.get(r) ?? 0;
+          }
+          const grewAbove = rowsGrowth({
+            before: previous,
+            after: slice,
+            from: first.fromRow,
+            to: cellRow,
+          });
+          const grewOwn = rowsGrowth({
+            before: previous,
+            after: slice,
+            from: cellRow,
+            to: cellEnd,
+          });
+          const crossing =
+            cellTop < (slice.fragment.topClip ?? 0) - EPSILON ||
+            [...slice.shownBefore].some(
+              (shown) => slice.lines.get(shown)?.key === key,
+            );
+          const growth = crossing
+            ? grewAbove + grewOwn
+            : grewAbove + alignedShare(specCell(spec, key)?.align, grewOwn);
+          const moved = top - was.top;
+          // A float in the cell moves with the rows above it, and absorbs
+          // at most the skips it made the unshown lines down to this one take.
+          let absorbable = 0;
+          for (const [heldId, held] of previous.lines) {
+            if (
+              held.key === key &&
+              held.top <= was.top + EPSILON &&
+              !slice.shownBefore.has(heldId)
+            ) {
+              absorbable += held.floatSkip;
+            }
+          }
+          const floatHeld =
+            crossing &&
+            absorbable > EPSILON &&
+            moved >= grewAbove + Math.max(0, grewOwn - absorbable) - EPSILON &&
+            moved <= growth + EPSILON;
+          // Where a float may absorb all of it, the opening still adds the
+          // gap: a slice that drops it fails here, not silently. An opening
+          // holds its earlier slices' gaps too.
+          const gapsOf = (of: Slice) =>
+            (of.fragment.opening?.gaps ?? [])
+              .filter(
+                ({ rowIndex, cellIndex }) =>
+                  rowIndex === cellRow &&
+                  rowCellColumns(spec, cellRow)[cellIndex] === cellColumn,
+              )
+              .reduce((total, { by }) => total + by, 0);
+          const gapped = gapsOf(slice) - gapsOf(previous);
+          if (floatHeld && Math.abs(gapped - grewOwn) > EPSILON) {
+            throw new Error(
+              `${at}: cell ${key} grew ${grewOwn.toFixed(3)}, its opening's gaps hold ${gapped.toFixed(3)}`,
+            );
+          }
+          if (Math.abs(moved - growth) > EPSILON && !floatHeld) {
+            throw new Error(
+              `${at}: unshown line ${id} moves ${moved.toFixed(3)}, its rows grew ${growth.toFixed(3)}`,
+            );
+          }
+        }
+      }
+      // Tiling: a slice resumes exactly where the previous one ended, past
+      // whitespace the resume skips, or above that end where the cut ran
+      // per cell and some cell showed less.
+      if (previous) {
+        const end = previous.fragment.bottomClip ?? previous.height;
+        const top = fragment.topClip ?? 0;
+        if (top > end + EPSILON && !holdsNoLine(slice, end, top)) {
+          throw new Error(
+            `${at}: skips ${end.toFixed(3)} to ${top.toFixed(3)}, where a line lies`,
+          );
+        }
+        if (
+          top < end - EPSILON &&
+          Math.abs((fragment.cellLineBand?.shownThrough ?? -1) - end) > EPSILON
+        ) {
+          throw new Error(
+            `${at}: resumes at ${top.toFixed(3)}, above the previous end ${end.toFixed(3)}, without a per-cell cut there`,
+          );
+        }
+      }
+      previous = slice;
+    }
+    if (previous) {
+      const end = previous.fragment.bottomClip ?? previous.height;
+      if (
+        end > previous.height + EPSILON ||
+        !holdsNoLine(previous, end, previous.height)
+      ) {
+        throw new Error(
+          `${rowsOf}: the last slice ends at ${end.toFixed(3)} of ${previous.height.toFixed(3)}, leaving a line unshown`,
+        );
+      }
+    }
+  }
+};
+
+/** The table features each sampled spec reaches once laid out. */
+const reachedFeatures = (spec: TableSpec): Set<string> => {
+  const reached = new Set<string>();
+  withFakeTextMeasure(
+    () => {
+      const { layout } = layOutTable(spec);
+      const pages = layout.pages.map(({ fragments }) =>
+        fragments.filter(
+          (fragment): fragment is TableFragment => fragment.kind === "table",
+        ),
+      );
+      const fragments = pages.flat();
+      if (fragments.some(({ cellLineBand }) => cellLineBand !== undefined)) {
+        reached.add("per-cell cut");
+      }
+      const continued = fragments.filter(({ fromRow }) => fromRow > 0);
+      if (
+        spec.header &&
+        continued.some(({ headerRowCount }) => (headerRowCount ?? 0) > 0) &&
+        continued.some(({ headerRowCount }) => (headerRowCount ?? 0) === 0)
+      ) {
+        reached.add("headers on some pages only");
+      }
+      if (
+        pages.some(
+          (onPage, pageIndex) =>
+            onPage.length > 0 && (spec.reserves?.[pageIndex] ?? 0) > 0,
+        )
+      ) {
+        reached.add("footnote reserve");
+      }
+      if (
+        pages.filter((onPage) => onPage.length > 0).length > 1 &&
+        spec.rows.some(({ cells }) =>
+          cells.some(
+            ({ lines, hintLine }) => hintLine !== undefined && hintLine < lines,
+          ),
+        )
+      ) {
+        reached.add("rendered break hint");
+      }
+      const openings = fragments.flatMap(({ opening }) =>
+        opening === undefined ? [] : [opening],
+      );
+      if (
+        openings.some(({ cells }) =>
+          cells.some(
+            ({ rowIndex }) => spec.rows[rowIndex]?.exact !== undefined,
+          ),
+        )
+      ) {
+        reached.add("opened exact row");
+      }
+      if (openings.some(({ cellsAbove }) => cellsAbove.length > 0)) {
+        reached.add("cells opened above");
+      }
+      for (const { rowIndex, cellIndex, anchor } of openings.flatMap(
+        ({ gaps }) => gaps,
+      )) {
+        reached.add(`${anchor.kind} gap`);
+        const column = rowCellColumns(spec, rowIndex)[cellIndex] ?? -1;
+        const cell = specCell(spec, cellKey(rowIndex, column));
+        if ((cell?.align ?? "top") !== "top") {
+          reached.add("aligned cell crossing a cut");
+        }
+        if (cell?.float !== undefined) {
+          reached.add("floating picture crossing a cut");
+        }
+      }
+      if (
+        spec.rows.some(
+          ({ hidden, cells }) =>
+            !hidden && cells.some(({ lines }) => lines === 0),
+        )
+      ) {
+        reached.add("empty cell");
+      }
+    },
+    { charWidth: fixedCharWidth(5) },
+  );
+  return reached;
+};
 
 const HEADER_ABOVE_INNER_BAND_SLICE: TableSpec = {
   columns: 2,
@@ -718,6 +1944,33 @@ const HIDDEN_ROW_STARTS_MERGE: TableSpec = {
       hidden: false,
       cantSplit: false,
       cells: [plain(1, { bottom: "none" })],
+    },
+  ],
+};
+
+const HEADER_MERGED_INTO_BODY: TableSpec = {
+  columns: 1,
+  header: true,
+  rows: [
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [{ lines: 8, rowSpan: 2, top: 1, bottom: "none" }],
+    },
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [{ lines: 1, rowSpan: 1, top: "none", bottom: "none" }],
+    },
+    {
+      hidden: false,
+      cantSplit: true,
+      cells: [{ lines: 8, rowSpan: 1, top: "none", bottom: 1 }],
+    },
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [{ lines: 1, rowSpan: 1, top: 1, bottom: "none" }],
     },
   ],
 };
@@ -855,16 +2108,10 @@ describe("table opening edge", () => {
   test(
     "every cell paints the top band its content is placed below",
     async () => {
-      await assertProperty(
-        fc.property(
-          tableArbitrary.filter((spec) => !slicesAtInnerRow(spec)),
-          checkTable,
-        ),
-        {
-          numRuns: 150,
-          id: "table cell top band painted as reserved on every page",
-        },
-      );
+      await assertProperty(fc.property(tableArbitrary, checkTable), {
+        numRuns: 150,
+        id: "table cell top band painted as reserved on every page",
+      });
     },
     propertyTestTimeout(90_000),
   );
@@ -875,7 +2122,8 @@ describe("table opening edge", () => {
       await assertProperty(
         fc.property(
           tableArbitrary.filter(
-            (spec) => !hiddenRowStartsMerge(spec) && !slicesAtInnerRow(spec),
+            (spec) =>
+              !hiddenRowStartsMerge(spec) && !headerMergesIntoBody(spec),
           ),
           checkEdgeLaw,
         ),
@@ -887,6 +2135,238 @@ describe("table opening edge", () => {
     },
     propertyTestTimeout(90_000),
   );
+
+  test(
+    "every body line is painted once, inside its cell",
+    async () => {
+      await assertProperty(
+        fc.property(
+          tableArbitrary.filter((spec) => !headerMergesIntoBody(spec)),
+          checkLinesOnce,
+        ),
+        {
+          numRuns: 150,
+          id: "table body line painted once inside its cell",
+        },
+      );
+    },
+    propertyTestTimeout(90_000),
+  );
+
+  test(
+    "every fragment showing a row has height, and continues into one",
+    async () => {
+      // A merge a hidden row starts covers the row below it, which then
+      // shows nothing of its own.
+      await assertProperty(
+        fc.property(
+          tableArbitrary.filter((spec) => !hiddenRowStartsMerge(spec)),
+          checkProgress,
+        ),
+        { numRuns: 150, id: "table fragment progress" },
+      );
+    },
+    propertyTestTimeout(90_000),
+  );
+
+  test(
+    "changing only the next page's height leaves earlier pages unchanged",
+    async () => {
+      await assertProperty(
+        fc.property(
+          fc.record({
+            spec: tableArbitrary,
+            page: fc.integer({ min: 0, max: 3 }),
+            reserve: fc.integer({ min: 0, max: 120 }),
+          }),
+          checkPrefixInvariance,
+        ),
+        { numRuns: 150, id: "table prefix invariance over page height" },
+      );
+    },
+    propertyTestTimeout(90_000),
+  );
+
+  test(
+    "a band's slices open exactly the cells at their top and conserve its height",
+    async () => {
+      await assertProperty(
+        fc.property(
+          tableArbitrary.filter(
+            (spec) =>
+              !hiddenRowStartsMerge(spec) && !headerMergesIntoBody(spec),
+          ),
+          checkSlices,
+        ),
+        { numRuns: 150, id: "table slice openings and conservation" },
+      );
+    },
+    propertyTestTimeout(90_000),
+  );
+
+  test(
+    "every reader places a cell's lines alike under any gap an opening inserts",
+    async () => {
+      await assertProperty(
+        fc.property(
+          fc.tuple(tableArbitrary, gapPickArbitrary),
+          checkGappedReaders,
+        ),
+        { numRuns: 150, id: "table gapped cell readers agree" },
+      );
+    },
+    propertyTestTimeout(90_000),
+  );
+
+  test(
+    "the generator reaches every table feature the properties cover",
+    () => {
+      const reached = new Set<string>();
+      for (const spec of fc.sample(tableArbitrary, { numRuns: 300, seed: 7 })) {
+        for (const feature of reachedFeatures(spec)) {
+          reached.add(feature);
+        }
+      }
+      expect([...reached].toSorted()).toEqual([
+        "aligned cell crossing a cut",
+        "block gap",
+        "cells opened above",
+        "empty cell",
+        "end gap",
+        "floating picture crossing a cut",
+        "footnote reserve",
+        "headers on some pages only",
+        "line gap",
+        "opened exact row",
+        "per-cell cut",
+        "rendered break hint",
+      ]);
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test("a centred cell that showed all it holds keeps its line in place as a later slice grows it", () => {
+    const bare = { top: "none", bottom: "none" } as const;
+    checkLinesOnce({
+      columns: 2,
+      header: false,
+      rows: [
+        {
+          hidden: false,
+          cantSplit: false,
+          cells: [plain(1, bare), plain(1, bare)],
+        },
+        {
+          hidden: false,
+          cantSplit: false,
+          cells: [
+            plain(1, bare),
+            plain(5, { ...bare, float: { line: 0, height: 15, offset: 0 } }),
+          ],
+        },
+        {
+          hidden: false,
+          cantSplit: false,
+          cells: [
+            plain(18, {
+              top: "none",
+              bottom: 3,
+              float: { line: 0, height: 13, offset: 0 },
+            }),
+            { ...plain(1, { ...bare, align: "center" }), rowSpan: 2 },
+          ],
+        },
+        {
+          hidden: false,
+          cantSplit: false,
+          cells: [plain(1, { top: 3, bottom: "none" }), plain(1, bare)],
+        },
+      ],
+      reserves: [64],
+    });
+  });
+
+  test("a line a merged cell showed stays put when a later slice grows the cell", () => {
+    checkLinesOnce({
+      columns: 2,
+      header: false,
+      rows: [
+        {
+          hidden: false,
+          cantSplit: false,
+          exact: 103,
+          cells: [
+            { ...plain(1, { top: "none", bottom: 3 }), rowSpan: 2 },
+            plain(7, { top: "none", bottom: "none" }),
+          ],
+        },
+        {
+          hidden: false,
+          cantSplit: false,
+          exact: 56,
+          cells: [
+            plain(1, { top: "none", bottom: "none" }),
+            { ...plain(1, { top: "none", bottom: "none" }), rowSpan: 2 },
+          ],
+        },
+        {
+          hidden: false,
+          cantSplit: true,
+          cells: [
+            plain(6, { top: 1, bottom: "none" }),
+            plain(1, { top: "none", bottom: "none" }),
+          ],
+        },
+      ],
+    });
+  });
+
+  test("an exact row that gave up its band is checked by the page painter alone", () => {
+    const spec: TableSpec = {
+      columns: 2,
+      header: true,
+      rows: [
+        {
+          hidden: false,
+          cantSplit: false,
+          cells: [
+            plain(16, { top: "none", bottom: "none" }),
+            plain(1, { top: "none", bottom: 3 }),
+          ],
+        },
+        {
+          hidden: false,
+          cantSplit: false,
+          exact: 4,
+          cells: [
+            plain(1, { top: "none", bottom: 1 }),
+            plain(1, { top: "none", bottom: "none" }),
+          ],
+        },
+        {
+          hidden: true,
+          cantSplit: false,
+          cells: [
+            plain(1, { top: "none", bottom: "none" }),
+            plain(1, { top: "none", bottom: "none" }),
+          ],
+        },
+      ],
+    };
+    checkEdgeLaw(spec);
+    let checked = false;
+    paintedPages(spec, ({ pageIndex, displayed, painted }) => {
+      const cell = displayed.get("1:0");
+      const cellEl = painted.get("1:0");
+      if (pageIndex !== 1 || !cell || !cellEl) {
+        return;
+      }
+      expect(bandsReadable(cell)).toBe(false);
+      expect(painterTopBand(cellEl)).toBe(0);
+      checked = true;
+    });
+    expect(checked).toBe(true);
+  });
 
   test("a row split below earlier rows on its page shares their edge", () => {
     expect(() => {
@@ -992,6 +2472,19 @@ describe("table opening edge", () => {
     checkEdgeLaw(HIDDEN_ROW_STARTS_MERGE);
   });
 
+  test("the edge law excludes the header merge the failing case holds", () => {
+    expect(headerMergesIntoBody(HEADER_MERGED_INTO_BODY)).toBe(true);
+  });
+
+  // Fails until a repeated header stops at the header rows; see
+  // `headerMergesIntoBody`.
+  test.failing(
+    "a repeated header's merged cell leaves the body's edges",
+    () => {
+      checkEdgeLaw(HEADER_MERGED_INTO_BODY);
+    },
+  );
+
   const SLICES_AT_INNER_ROW = {
     "a merged band's slice under repeated header rows shares their edge":
       HEADER_ABOVE_INNER_BAND_SLICE,
@@ -1006,13 +2499,7 @@ describe("table opening edge", () => {
   } satisfies Record<string, TableSpec>;
 
   for (const [name, spec] of Object.entries(SLICES_AT_INNER_ROW)) {
-    test(`the edge law excludes the slice in "${name}"`, () => {
-      expect(slicesAtInnerRow(spec)).toBe(true);
-    });
-
-    // Fails until a slice places its rows below the bands it paints; see
-    // `slicesAtInnerRow`.
-    test.failing(name, () => {
+    test(name, () => {
       checkEdgeLaw(spec);
     });
   }

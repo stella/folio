@@ -78,6 +78,7 @@ import {
 import {
   createTableCellFlowState,
   finishTableCellFlow,
+  NO_TABLE_CELL_GAPS,
   placeTableCellBlock,
 } from "./tableCellFlow";
 import {
@@ -185,13 +186,20 @@ function wrapTableCellParagraphsAroundFloats(
   fieldValues: FieldTextValues,
 ): void {
   const zones = buildTableCellFloatingZones(
-    getTableCellFloatingImages(cell, cellMeasure, contentWidth),
+    getTableCellFloatingImages(
+      cell,
+      { ...cellMeasure, gaps: NO_TABLE_CELL_GAPS },
+      contentWidth,
+    ),
     contentWidth,
   );
   if (zones.length === 0) {
     return;
   }
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({
+    blocks: cell.blocks,
+    gaps: NO_TABLE_CELL_GAPS,
+  });
   for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
     const block = cell.blocks[blockIdx];
     let blockMeasure = cellMeasure.blocks[blockIdx];
@@ -519,7 +527,10 @@ export function measureTableBlock(
     for (let cellIdx = 0; cellIdx < row.cells.length; cellIdx++) {
       const cell = row.cells[cellIdx]!; // SAFETY: cellIdx < row.cells.length
       const sourceCell = sourceRowCells?.[cellIdx];
-      const flowState = createTableCellFlowState();
+      const flowState = createTableCellFlowState({
+        blocks: sourceCell?.blocks,
+        gaps: NO_TABLE_CELL_GAPS,
+      });
       for (let blockIdx = 0; blockIdx < cell.blocks.length; blockIdx++) {
         const sourceBlock = sourceCell?.blocks[blockIdx];
         const blockMeasure = cell.blocks[blockIdx];

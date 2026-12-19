@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type {
@@ -13,6 +14,7 @@ import {
 import { measureBlocks } from "./measureBlocks";
 import { NO_FIELD_VALUES } from "./measureParagraph";
 import { buildTableCellGrid } from "./tableCellGrid";
+import { openedTableMeasure } from "./tableFragmentRows";
 import { exactTableRowHeight, tableFragmentOpening } from "./tableRowHeight";
 
 const TOP_BAND = 4;
@@ -86,6 +88,57 @@ describe("table fragment opening", () => {
     }
   });
 
+  test("an exact row opening a fragment gives up the band above only while it keeps a height", () => {
+    // Beside a cell merged into a taller row, so the band the opening shows
+    // stays tall whatever the exact row keeps.
+    const withExact = (height: number): TableBlock => ({
+      ...table,
+      rows: [
+        table.rows[0] ?? panic("table: no row above"),
+        {
+          id: "exact",
+          heightRule: "exact",
+          height,
+          cells: [
+            { id: "exact-cell", blocks: [] },
+            { id: "exact-merged", rowSpan: 2, blocks: lines("long", 6) },
+          ],
+        },
+        { id: "below", cells: [{ id: "below-cell", blocks: [] }] },
+      ],
+    });
+    withFakeTextMeasure(
+      () => {
+        for (const height of [TOP_BAND - 1, TOP_BAND, TOP_BAND + 10]) {
+          const block = withExact(height);
+          const measure = measureBlocks([block], 200, NO_FIELD_VALUES).at(0);
+          if (measure?.kind !== "table") {
+            throw new Error("Expected a table measure");
+          }
+          const placed = (measure.rows[1] ?? panic("table: no exact row"))
+            .height;
+          const opened = tableFragmentOpening({
+            block,
+            measure: openedTableMeasure({ block, measure, opening: undefined }),
+            grid: buildTableCellGrid(block.rows, 2),
+            rowIndex: 1,
+            cells: [0, 1].map((column) => ({
+              rowIndex: 1,
+              column,
+              rowAbove: { kind: "opensFragment" },
+            })),
+            exactBand: "drops",
+          }).find(({ rowIndex }) => rowIndex === 1)?.height;
+          expect(opened ?? placed).toBeCloseTo(
+            placed > TOP_BAND ? placed - TOP_BAND : placed,
+            6,
+          );
+        }
+      },
+      { charWidth: fixedCharWidth(5) },
+    );
+  });
+
   test("merged cells starting at the opening row grow the rows they span once", () => {
     withFakeTextMeasure(
       () => {
@@ -93,14 +146,23 @@ describe("table fragment opening", () => {
         if (measure?.kind !== "table") {
           throw new Error("Expected a table measure");
         }
-        const opening = tableFragmentOpening({
+        const rows = tableFragmentOpening({
           block: table,
-          measure,
+          measure: openedTableMeasure({
+            block: table,
+            measure,
+            opening: undefined,
+          }),
           grid: buildTableCellGrid(table.rows, 2),
           rowIndex: 1,
-          rowAbove: { kind: "opensFragment" },
+          cells: [0, 1].map((column) => ({
+            rowIndex: 1,
+            column,
+            rowAbove: { kind: "opensFragment" },
+          })),
+          exactBand: "drops",
         });
-        const growth = opening.rows.reduce(
+        const growth = rows.reduce(
           (total, { rowIndex, height }) =>
             total + height - (measure.rows[rowIndex]?.height ?? 0),
           0,

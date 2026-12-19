@@ -11,7 +11,11 @@ import {
 } from "../types";
 import { clampFloatingWrapMargins } from "./clampFloatingWrapMargins";
 import type { FloatingImageZone } from "./floatingZones";
-import { createTableCellFlowState, placeTableCellBlock } from "./tableCellFlow";
+import {
+  createTableCellFlowState,
+  type PlacedTableCellMeasure,
+  placeTableCellBlock,
+} from "./tableCellFlow";
 
 export type TableCellFloatingImage = {
   src: string;
@@ -149,12 +153,15 @@ export function getTableCellContentWidth(
 
 export function getTableCellFloatingImages(
   cell: TableCell,
-  cellMeasure: TableCellMeasure,
+  cellMeasure: PlacedTableCellMeasure,
   contentWidth: number,
   resolvePosition?: ResolveTableCellFloatingPosition,
 ): TableCellFloatingImage[] {
   const result: TableCellFloatingImage[] = [];
-  const flowState = createTableCellFlowState();
+  const flowState = createTableCellFlowState({
+    blocks: cell.blocks,
+    gaps: cellMeasure.gaps,
+  });
 
   for (let blockIndex = 0; blockIndex < cell.blocks.length; blockIndex++) {
     const block = cell.blocks[blockIndex];

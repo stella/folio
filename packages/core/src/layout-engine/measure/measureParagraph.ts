@@ -154,6 +154,9 @@ const scriptLineHeightStyle = ({
  */
 export const NO_FIELD_VALUES: FieldTextValues = new Map();
 
+/** No space inserted before any line. */
+export const NO_LINE_GAPS: ReadonlyMap<number, number> = new Map();
+
 /**
  * Options for paragraph measurement
  */
@@ -186,6 +189,30 @@ export function measureParagraph(
   block: ParagraphBlock,
   maxWidth: number,
   options: MeasureParagraphOptions,
+): ParagraphMeasure {
+  return measureGappedParagraph(block, maxWidth, {
+    ...options,
+    lineGaps: NO_LINE_GAPS,
+  });
+}
+
+type GappedParagraphOptions = MeasureParagraphOptions & {
+  /**
+   * Space a slice opening inserted before lines after the first, by line
+   * index: each such line starts that much lower and wraps around the
+   * floats there.
+   */
+  readonly lineGaps: ReadonlyMap<number, number>;
+};
+
+/**
+ * {@link measureParagraph} with the space a table slice opening inserted
+ * before its lines, for the cell flow's re-measure only.
+ */
+export function measureGappedParagraph(
+  block: ParagraphBlock,
+  maxWidth: number,
+  options: GappedParagraphOptions,
 ): ParagraphMeasure {
   const measure = measureParagraphLines(block, maxWidth, options);
   if (!block.runs.some(isFieldRun)) {
@@ -232,7 +259,7 @@ export function measuredFieldValues(
 function measureParagraphLines(
   block: ParagraphBlock,
   maxWidth: number,
-  options: MeasureParagraphOptions,
+  options: GappedParagraphOptions,
 ): ParagraphMeasure {
   const runs = block.runs;
   const attrs = block.attrs;
@@ -263,6 +290,8 @@ function measureParagraphLines(
   // Floating image support
   const floatingZones = options.floatingZones;
   const paragraphYOffset = options.paragraphYOffset ?? 0;
+  const lineGapBefore = (line: number): number =>
+    options.lineGaps.get(line) ?? 0;
 
   const {
     indentLeft,
@@ -737,7 +766,10 @@ function measureParagraphLines(
     }
 
     const lineTypography = calculateLineTypography(currentLine);
-    let nextCumulativeHeight = cumulativeHeight + lineTypography.lineHeight;
+    let nextCumulativeHeight =
+      cumulativeHeight +
+      lineTypography.lineHeight +
+      lineGapBefore(lines.length + 1);
     const estimatedLineHeight =
       ptToPx(DEFAULT_FONT_SIZE) * DEFAULT_LINE_HEIGHT_MULTIPLIER;
     const absoluteY = paragraphYOffset + nextCumulativeHeight;
@@ -824,6 +856,9 @@ function measureParagraphLines(
    */
   const startNewLine = (runIndex: number, charIndex: number): void => {
     finalizeLine();
+    const gap = lineGapBefore(lines.length);
+    cumulativeHeight += gap;
+    pendingFloatSkip += gap;
 
     // Calculate available width for new line based on floating zones
     // Estimate the new line's height for overlap calculation
