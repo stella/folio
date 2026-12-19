@@ -1,0 +1,12 @@
+{
+  "replacement laws over any stretch": [
+    {
+      "seed": 975738471,
+      "path": "2047:4:3:2",
+      "digest": "34f5c1e9",
+      "counterexample": "[{\"drawn\":{\"paragraphs\":[[{\"text\":\"f\",\"struck\":\"B\"},{\"text\":\"f\"}],[{\"text\":\"ab\",\"struck\":\"B\"}]],\"ranges\":[{\"start\":{\"paragraph\":0,\"at\":1},\"end\":{\"paragraph\":1,\"at\":1}},{\"start\":{\"paragraph\":0,\"at\":2},\"end\":{\"paragraph\":1,\"at\":1},\"reference\":\"last\"}],\"replaced\":{\"paragraph\":0,\"from\":0,\"to\":2,\"fromCut\":0,\"toCut\":0},\"author\":\"B\",\"blockers\":[{\"paragraph\":1,\"at\":0}]},\"from\":{\"paragraph\":0,\"at\":0,\"past\":false},\"to\":{\"paragraph\":1,\"at\":0,\"past\":false}}]",
+      "note": "Two overlapping comments meet a bookmark across a pending paragraph join.",
+      "date": "2026-12-19"
+    }
+  ]
+}

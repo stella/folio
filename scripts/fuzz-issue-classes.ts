@@ -143,6 +143,14 @@ export class ClassStateError extends TaggedError("ClassStateError")<{
 
 const CLASS_STATE = /<!-- fuzz-class-state (\{[^\n]*\}|[^\n]*?) -->/u;
 
+// Some archived terminal logs contain a single backslash before a
+// caret-encoded SGR sequence. Quote that backslash as literal evidence.
+// Never repair identifiers, replay commands or arbitrary JSON escapes.
+const quoteLegacyColors = (json: string): string =>
+  json.replaceAll(/"evidence":"(?:[^"\\]|\\.)*"/gu, (field) =>
+    field.replaceAll(/(?<!\\)\\\^\[\[[0-9;]*m/gu, "\\$&"),
+  );
+
 /**
  * The class state an issue carries, or null when it carries none. State that
  * is there but unreadable fails the run: rebuilding it would drop the rows
@@ -158,8 +166,13 @@ const readClassState = (
     new ClassStateError({
       message: `Issue #${issue.number} has a malformed ${STATE_MARKER} (${reason}); restore it from the issue's edit history or remove the marker line.`,
     });
-  const parsed = Result.try((): unknown => JSON.parse(json));
-  if (parsed.isErr()) throw malformed("not JSON");
+  let parsed = Result.try((): unknown => JSON.parse(json));
+  if (parsed.isErr()) {
+    const quoted = quoteLegacyColors(json);
+    if (quoted === json) throw malformed("not JSON");
+    parsed = Result.try((): unknown => JSON.parse(quoted));
+    if (parsed.isErr()) throw malformed("not JSON");
+  }
   const value = parsed.value;
   if (
     isRecord(value) &&

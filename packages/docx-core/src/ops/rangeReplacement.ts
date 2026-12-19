@@ -217,13 +217,9 @@ export const rangeEndAfterDeletion = ({
   const owner = placesText?.owner;
   const isGone = (info: TrackedChangeInfo) =>
     owner !== undefined && isSameAuthorRecord(info, owner);
-  const view = authorViewOf({
-    before,
-    after,
-    story: from.story,
-    paragraph: target,
-    isGone,
-  });
+  const viewOf = (paragraph: Paragraph) =>
+    authorViewOf({ before, after, story: from.story, paragraph, isGone });
+  const view = viewOf(target);
   const { spans } = view.paragraph;
   const passed = pastEndedComments(view.paragraph, gap);
   const at = (place: Gap) => ({
@@ -267,30 +263,41 @@ export const rangeEndAfterDeletion = ({
   };
   const settle = (candidates: readonly Gap[]) => settleIn(view, candidates);
   if (idKey(from.blockId) !== idKey(to.blockId)) {
-    const joined = settle([passed, ...boundariesNear(spans, gap)]);
+    const exact = settle([passed]);
+    if (exact !== undefined) return at(exact);
+    // In a pending join the start of this paragraph and the end of the
+    // preceding one represent the same gap. A retiring range may block
+    // only one side. Try both before moving past any standing markers.
+    const endOf = (paragraph: Paragraph) => {
+      const length = paragraphLength(paragraph);
+      return {
+        offset: length,
+        zeroWidthBefore: zeroWidthLeavesAt(paragraph.content, length).length,
+      };
+    };
+    const leading = spans.at(0);
+    if (leading === undefined || compareGaps(leading.before, passed) >= 0) {
+      const current = run.findIndex(({ paragraph }) => paragraph === holder);
+      for (let index = current - 1; index >= 0; index -= 1) {
+        const blockId = run.at(index)?.paragraph.paraId;
+        if (blockId === undefined) continue;
+        const paragraph = rangeParagraph(body, blockId)?.paragraph;
+        if (paragraph === undefined || paragraph === target) continue;
+        const prior = viewOf(paragraph);
+        const point = settleIn(prior, [endOf(paragraph)]);
+        if (point !== undefined)
+          return { story: from.story, blockId, ...point };
+        if (prior.paragraph.spans.length > 0) break;
+      }
+    }
+    const joined = settle(boundariesNear(spans, gap));
     if (joined !== undefined) return at(joined);
-    // Tracked, the paragraphs stay apart until accepted: the words may go
-    // in the paragraph where the replaced ones began.
-    const first = rangeParagraph(
-      storyBody(after, from.story),
-      from.blockId,
-    )?.paragraph;
+    const first = rangeParagraph(body, from.blockId)?.paragraph;
     if (first === undefined || first === target) return at(passed);
-    const firstView = authorViewOf({
-      before,
-      after,
-      story: from.story,
-      paragraph: first,
-      isGone,
-    });
-    // Joined, they follow what the first paragraph keeps: from its end.
-    const length = paragraphLength(first);
+    const firstView = viewOf(first);
     const began = settleIn(
       firstView,
-      boundariesNear(firstView.paragraph.spans, {
-        offset: length,
-        zeroWidthBefore: zeroWidthLeavesAt(first.content, length).length,
-      }),
+      boundariesNear(firstView.paragraph.spans, endOf(first)),
     );
     return began === undefined
       ? at(passed)

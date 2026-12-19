@@ -391,3 +391,26 @@ test("an empty insertion ends a pending join without lending a style", async () 
     expect(batch.accepted.map(content)).toEqual(separate.accepted.map(content));
   }
 });
+
+test("grouping adjacent empty anchors preserves each insertion's source style", async () => {
+  // Alternate which anchor has a heading style. Execution can group the
+  // insertions in one gap even though their original gaps were distinct.
+  for (const first of [0, 1]) {
+    const setup: Case = {
+      states:
+        first === 0
+          ? ["emptied", "emptied", "kept", "deleted"]
+          : ["kept", "emptied", "emptied", "blank"],
+      insertions: [
+        { side: "after", anchor: first },
+        { side: "after", anchor: first + 1 },
+      ],
+    };
+    const separate = await after(setup, [[0], [1]]);
+    const batch = await after(setup, [[0, 1]]);
+    expect(separate.skipped).toEqual([]);
+    expect(batch.skipped).toEqual([]);
+    const content = ({ text, styleId }: Block) => ({ text, styleId });
+    expect(batch.accepted.map(content)).toEqual(separate.accepted.map(content));
+  }
+});
