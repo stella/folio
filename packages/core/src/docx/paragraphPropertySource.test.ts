@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 import type { BlockContent, Paragraph } from "../types/document";
@@ -30,10 +31,13 @@ const BLOCK_SDT_FIXTURE = new URL(
   "./__tests__/__fixtures__/corpus/nested-block-sdt.docx",
   import.meta.url,
 );
-const LAYOUT_DIGEST =
-  "96aef5ba6161127dc9b85ec487101c934ca1bc93f63fbb8caa53dde196a5fd5b";
-const BLOCK_SDT_DIGEST =
-  "2c4d3273683c5a7a059711c5d2a6ba2d040e914cb6b84d72fa809b7419b42e11";
+// A source token names the SHA-256 of the package bytes it was parsed from.
+const sha256Of = async (fixture: URL) =>
+  createHash("sha256")
+    .update(await readFile(fixture))
+    .digest("hex");
+const LAYOUT_DIGEST = await sha256Of(LAYOUT_FIXTURE);
+const BLOCK_SDT_DIGEST = await sha256Of(BLOCK_SDT_FIXTURE);
 
 const token = (digest: string, ordinal: number) =>
   `p1d:${digest.slice(0, 32)}:${ordinal.toString(36)}`;
