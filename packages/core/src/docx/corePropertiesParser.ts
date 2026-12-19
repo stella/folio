@@ -2,7 +2,7 @@ import type { DocxPackage } from "../types/document";
 import {
   findChildByLocalName,
   findChildrenByLocalName,
-  getAttributeAny,
+  getAttribute,
   getChildElements,
   getTextContent,
   parseXmlDocument,
@@ -120,15 +120,13 @@ export const parseCustomProperties = (
   if (!root) {
     return undefined;
   }
-  const custom: Record<string, string> = {};
-  let count = 0;
+  const custom = new Map<string, string>();
   for (const element of findChildrenByLocalName(root, "property")) {
-    const name = getAttributeAny(element, "name");
+    const name = getAttribute(element, null, "name");
     if (!name) continue;
     const valueElement = getChildElements(element).at(0);
     if (!valueElement) continue;
-    custom[name] = getTextContent(valueElement);
-    count += 1;
+    custom.set(name, getTextContent(valueElement));
   }
-  return count > 0 ? custom : undefined;
+  return custom.size > 0 ? Object.fromEntries(custom) : undefined;
 };

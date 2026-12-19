@@ -96,9 +96,7 @@ export function applyTextFormatSwitch(
     case "LOWER":
       return value.toLowerCase();
     case "FIRSTCAP":
-      return value.length === 0
-        ? value
-        : value.slice(0, 1).toUpperCase() + value.slice(1);
+      return value.replace(/^./su, (first) => first.toUpperCase());
     case "CAPS":
       return value.replace(
         /(^|[\s\u00A0])(\p{L})/gu,
@@ -732,7 +730,13 @@ function evaluateFormulaTokens(
 // NUMERIC PICTURE FORMATTER (`\#`)
 // ============================================================================
 
-function formatNumericPicture(value: number, picture: string): string {
+// Number.toFixed accepts at most 100 fractional digits. Keep a field
+// with an unsupported picture unchanged rather than writing a partial value.
+const MAX_FRACTION_DIGITS = 100;
+function formatNumericPicture(
+  value: number,
+  picture: string,
+): string | undefined {
   // Split optional positive;negative;zero sections (outside quotes).
   const sections: string[] = [];
   let current = "";
@@ -804,6 +808,7 @@ function formatNumericPicture(value: number, picture: string): string {
   ).length;
   const minFracDigits = [...fracPattern].filter((c) => c === "0").length;
 
+  if (maxFracDigits > MAX_FRACTION_DIGITS) return undefined;
   const scale = 10 ** maxFracDigits;
   const rounded = Math.round(
     Number((absValue * scale).toPrecision(RESULT_PRECISION)),
@@ -819,7 +824,10 @@ function formatNumericPicture(value: number, picture: string): string {
       : rawInt.padStart(minIntDigits, "0");
 
   if (useGrouping && intPart.length > 3) {
-    intPart = intPart.replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
+    const groups: string[] = [];
+    for (let end = intPart.length; end > 0; end -= 3)
+      groups.push(intPart.slice(Math.max(0, end - 3), end));
+    intPart = groups.reverse().join(",");
   }
 
   let fracPart = rawFrac;
@@ -839,7 +847,7 @@ function formatNumericPicture(value: number, picture: string): string {
 function formatFormulaNumber(
   raw: number,
   switches: readonly FieldSwitch[],
-): string {
+): string | undefined {
   const value = Number(raw.toPrecision(RESULT_PRECISION));
   const cleanZero = Object.is(value, -0) ? 0 : value;
 

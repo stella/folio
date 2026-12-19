@@ -276,10 +276,10 @@ export type HiddenEditorApi = {
     target?: { story: HeaderFooterStory; view: EditorView },
   ) => boolean;
   /**
-   * Recompute dynamic fields across the document and write updated results as
-   * one undo step, tracked when suggesting. False when blocked or nothing changed.
+   * Recompute unlocked main-story fields on demand and write their results as
+   * one undo step, tracked when suggesting. Resolves to false if no edit was made.
    */
-  updateFields: () => boolean;
+  updateFields: () => Promise<boolean>;
   /**
    * Where the host's anonymization terms occur in every story the editor
    * shows, read from the current text; nothing before the editor exists.
@@ -304,7 +304,7 @@ export type HiddenEditorApiDeps = {
   ) => number | null | undefined;
   getAnonymizationHighlights?: () => AnonymizationHighlightsView;
   insertField?: HiddenEditorApi["insertField"];
-  updateFields?: () => boolean;
+  updateFields?: HiddenEditorApi["updateFields"];
   autocomplete?: HiddenEditorAutocomplete;
   captureCanonicalSave?: HiddenEditorApi["captureCanonicalSave"];
   isCanonicalSaveCurrent?: HiddenEditorApi["isCanonicalSaveCurrent"];
@@ -424,7 +424,7 @@ export const createHiddenEditorApi = (
       deps.getAnonymizationHighlights?.() ?? NO_ANONYMIZATION_HIGHLIGHTS,
 
     insertField: (field, target) => deps.insertField?.(field, target) ?? false,
-    updateFields: () => deps.updateFields?.() ?? false,
+    updateFields: () => deps.updateFields?.() ?? Promise.resolve(false),
 
     autocomplete: deps.autocomplete ?? NO_AUTOCOMPLETE,
 

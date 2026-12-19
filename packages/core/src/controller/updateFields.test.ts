@@ -16,7 +16,10 @@ import type {
 import { readModel } from "../types/documentModel";
 import { settle } from "./__tests__/canonicalRoomPeers";
 import type { CanonicalRoomCollaboration } from "./canonicalRoomEditor";
-import { createCanonicalMemoryRoom } from "./canonicalRoomTransport";
+import {
+  type CanonicalMemoryRoom,
+  createCanonicalMemoryRoom,
+} from "./canonicalRoomTransport";
 import {
   createHiddenEditorManager,
   type HiddenEditorManagerDeps,
@@ -82,6 +85,7 @@ const mount = ({
   document.body.append(host);
   const refusals: string[] = [];
   let readOnlyAttempts = 0;
+  let onEdit: (() => void) | undefined;
 
   const manager = createHiddenEditorManager({
     getHost: () => host,
@@ -96,7 +100,9 @@ const mount = ({
     getSuggestionAuthor: () => suggestionAuthor,
     getCanonicalRoom: () => canonicalRoom,
     getNow: () => now,
-    onTransaction: () => {},
+    onTransaction: ({ docChanged }) => {
+      if (docChanged) onEdit?.();
+    },
     onCanonicalCompositionLayout: () => {},
     getEmbeddedFontFamilyMap: () => undefined,
     onSelectionChange: () => {},
@@ -130,14 +136,20 @@ const mount = ({
     return readModel(model);
   };
 
-  const pressF9 = (): boolean => {
+  const pressF9 = async (): Promise<boolean> => {
+    const edited = new Promise<void>((resolve) => {
+      onEdit = resolve;
+    });
     const event = new KeyboardEvent("keydown", {
       key: "F9",
       code: "F9",
       cancelable: true,
     });
     const handled = view.someProp("handleKeyDown", (fn) => fn(view, event));
-    return Boolean(handled) && event.defaultPrevented;
+    if (!handled || !event.defaultPrevented) return false;
+    await edited;
+    onEdit = undefined;
+    return true;
   };
 
   return {
@@ -157,7 +169,7 @@ const mount = ({
 };
 
 describe("Update Fields command (F9)", () => {
-  test("recomputes table formula =SUM(ABOVE) after editing a cell and triggers via F9", () => {
+  test("recomputes table formula =SUM(ABOVE) after editing a cell and triggers via F9", async () => {
     const table: Table = {
       type: "table",
       rows: [
@@ -211,7 +223,7 @@ describe("Update Fields command (F9)", () => {
     try {
       expect(editor.fieldTexts()).toEqual(["$0.00"]);
       // Press F9 to recompute table total.
-      expect(editor.pressF9()).toBe(true);
+      expect(await editor.pressF9()).toBe(true);
       expect(editor.fieldTexts()).toEqual(["$35.00"]);
 
       // Edit cell "25" -> "40" using ProseMirror text input.
@@ -224,19 +236,29 @@ describe("Update Fields command (F9)", () => {
         return true;
       });
       expect(cell25Pos).toBeGreaterThan(0);
-      editor.view.someProp("handleTextInput", (fn) =>
-        fn(editor.view, cell25Pos, cell25Pos + 2, "40"),
+      editor.api.setSelection(cell25Pos, cell25Pos + 2);
+      editor.view.dom.dispatchEvent(
+        new InputEvent("beforeinput", {
+          inputType: "insertText",
+          data: "40",
+          cancelable: true,
+          bubbles: true,
+        }),
       );
+      expect(editor.view.state.doc.textBetween(cell25Pos, cell25Pos + 2)).toBe(
+        "40",
+      );
+      expect(editor.refusals).toEqual([]);
 
       // Re-run updateFields() and verify new sum 10 + 40 = $50.00.
-      expect(editor.api.updateFields()).toBe(true);
+      expect(await editor.api.updateFields()).toBe(true);
       expect(editor.fieldTexts()).toEqual(["$50.00"]);
     } finally {
       editor.destroy();
     }
   });
 
-  test("recomputes PAGEREF \\p localized by field language and after target moves to another page", () => {
+  test("recomputes PAGEREF \\p localized by field language and after target moves to another page", async () => {
     const docSamePage: Document = {
       package: {
         document: {
@@ -259,7 +281,7 @@ describe("Update Fields command (F9)", () => {
 
     const editor1 = mount({ document: docSamePage });
     try {
-      expect(editor1.api.updateFields()).toBe(true);
+      expect(await editor1.api.updateFields()).toBe(true);
       // First field is above target -> "unten" (below); third field is below target -> "oben" (above).
       expect(editor1.fieldTexts()).toEqual(["unten", "oben"]);
     } finally {
@@ -294,14 +316,14 @@ describe("Update Fields command (F9)", () => {
 
     const editor2 = mount({ document: docMovedPage });
     try {
-      expect(editor2.api.updateFields()).toBe(true);
+      expect(await editor2.api.updateFields()).toBe(true);
       expect(editor2.fieldTexts()).toEqual(["auf Seite 2", "page 2"]);
     } finally {
       editor2.destroy();
     }
   });
 
-  test("recomputes IF, COMPARE, nested fields, SEQ, REF, STYLEREF, DOCPROPERTY, DOCVARIABLE, counts, and dates", () => {
+  test("recomputes IF, COMPARE, nested fields, SEQ, REF, STYLEREF, DOCPROPERTY, DOCVARIABLE, counts, and dates", async () => {
     const nestedIfField: ComplexField = {
       type: "complexField",
       instruction: 'IF  = "Final" "Approved" "Draft"',
@@ -397,7 +419,7 @@ describe("Update Fields command (F9)", () => {
 
     const editor = mount({ document: doc });
     try {
-      expect(editor.api.updateFields()).toBe(true);
+      expect(await editor.api.updateFields()).toBe(true);
       expect(editor.fieldTexts()).toEqual([
         "1",
         "Figure 1",
@@ -415,7 +437,62 @@ describe("Update Fields command (F9)", () => {
     }
   });
 
-  test("preserves locked fields and undoes/redoes all updates in a single step", () => {
+  test("a nested calculation uses inner results in place of their cached text", async () => {
+    const field: ComplexField = {
+      type: "complexField",
+      instruction: 'IF  = 2 "Yes" "No"',
+      fieldType: "IF",
+      fieldCode: [
+        {
+          type: "run",
+          content: [
+            { type: "instrText", text: "IF " },
+            { type: "fieldChar", charType: "begin" },
+            { type: "instrText", text: "= 1 + " },
+            { type: "fieldChar", charType: "begin" },
+            { type: "instrText", text: "= 1" },
+            { type: "fieldChar", charType: "separate" },
+            { type: "text", text: "7" },
+            { type: "fieldChar", charType: "end" },
+            { type: "fieldChar", charType: "separate" },
+            { type: "text", text: "8" },
+            { type: "fieldChar", charType: "end" },
+            { type: "instrText", text: ' = 2 "Yes" "No"' },
+          ],
+        },
+      ],
+      fieldResult: [{ type: "run", content: [{ type: "text", text: "No" }] }],
+    };
+    const editor = mount({
+      document: {
+        package: { document: { content: [para("31000001", [field])] } },
+      },
+    });
+    try {
+      expect(await editor.api.updateFields()).toBe(true);
+      expect(editor.fieldTexts()).toEqual(["Yes"]);
+      expect(await editor.api.updateFields()).toBe(false);
+    } finally {
+      editor.destroy();
+    }
+  });
+
+  test("a pending update cannot publish after its editor closes", async () => {
+    const editor = mount({
+      document: {
+        package: {
+          document: {
+            content: [para("31000002", [simpleField("COMPARE 3 = 3", "0")])],
+          },
+        },
+      },
+    });
+    const pending = editor.api.updateFields();
+    editor.destroy();
+    expect(await pending).toBe(false);
+  });
+
+  test("preserves locked fields and undoes/redoes all updates in a single step", async () => {
     const doc: Document = {
       package: {
         settings: {
@@ -437,11 +514,11 @@ describe("Update Fields command (F9)", () => {
 
     const editor = mount({ document: doc });
     try {
-      expect(editor.api.updateFields()).toBe(true);
+      expect(await editor.api.updateFields()).toBe(true);
       expect(editor.fieldTexts()).toEqual(["UpdatedA", "LockedB", "UpdatedB"]);
 
       // Calling updateFields again when nothing changed returns false.
-      expect(editor.api.updateFields()).toBe(false);
+      expect(await editor.api.updateFields()).toBe(false);
 
       // Single undo step restores BOTH paragraphs' unlocked fields together.
       expect(editor.api.undo()).toBe(true);
@@ -455,7 +532,7 @@ describe("Update Fields command (F9)", () => {
     }
   });
 
-  test("records field updates as tracked revisions in suggesting mode", () => {
+  test("records field updates as tracked revisions in suggesting mode", async () => {
     const doc: Document = {
       package: {
         settings: {
@@ -474,7 +551,7 @@ describe("Update Fields command (F9)", () => {
       suggestionAuthor: "Counsel",
     });
     try {
-      expect(editor.api.updateFields()).toBe(true);
+      expect(await editor.api.updateFields()).toBe(true);
       const updated = editor.canonicalDocument();
       const firstPara = updated.package.document.content.at(0);
       expect(firstPara?.type).toBe("paragraph");
@@ -510,7 +587,7 @@ describe("Update Fields command (F9)", () => {
     }
   });
 
-  test("respects readOnly and documentProtection settings", () => {
+  test("respects readOnly and documentProtection settings", async () => {
     const makeDoc = (
       protection?: NonNullable<
         Document["package"]["settings"]
@@ -535,7 +612,7 @@ describe("Update Fields command (F9)", () => {
     // 1. Runtime readOnly blocks updateFields.
     const roEditor = mount({ document: makeDoc(), readOnly: true });
     try {
-      expect(roEditor.api.updateFields()).toBe(false);
+      expect(await roEditor.api.updateFields()).toBe(false);
       expect(roEditor.readOnlyAttempts()).toBe(1);
       expect(roEditor.fieldTexts()).toEqual(["OldVal"]);
     } finally {
@@ -547,7 +624,7 @@ describe("Update Fields command (F9)", () => {
       document: makeDoc({ edit: "readOnly", enforcement: true }),
     });
     try {
-      expect(protectedEditor.api.updateFields()).toBe(false);
+      expect(await protectedEditor.api.updateFields()).toBe(false);
       expect(protectedEditor.refusals.length).toBe(1);
       expect(protectedEditor.fieldTexts()).toEqual(["OldVal"]);
     } finally {
@@ -561,7 +638,7 @@ describe("Update Fields command (F9)", () => {
       suggestionAuthor: "Auditor",
     });
     try {
-      expect(trackedProtectedEditor.api.updateFields()).toBe(true);
+      expect(await trackedProtectedEditor.api.updateFields()).toBe(true);
       const updated = trackedProtectedEditor.canonicalDocument();
       const p = updated.package.document.content.at(0);
       expect(p?.type).toBe("paragraph");
@@ -594,13 +671,20 @@ describe("Update Fields command (F9)", () => {
     };
     const bytes = new Uint8Array(await createDocx(seedDoc));
     const snapshot = await canonicalSnapshotId(bytes);
-    const memoryRoom = createCanonicalMemoryRoom();
+    let memoryRoom: CanonicalMemoryRoom | undefined;
 
     const makeRoomCollab = (actor: string): CanonicalRoomCollaboration => ({
       snapshot,
       actor,
       user: { name: actor, color: "#3b82f6" },
-      connect: () => memoryRoom.connect(),
+      connect: (base) => {
+        memoryRoom ??= createCanonicalMemoryRoom({
+          document: base.document,
+          snapshot: base.snapshot,
+        });
+        const connection = memoryRoom.connect();
+        return Object.assign(connection, { close: connection.disconnect });
+      },
     });
 
     const peerA = mount({
@@ -613,7 +697,7 @@ describe("Update Fields command (F9)", () => {
     });
     try {
       await settle();
-      expect(peerA.api.updateFields()).toBe(true);
+      expect(await peerA.api.updateFields()).toBe(true);
       await settle();
 
       expect(peerA.fieldTexts()).toEqual(["Apollo", "1"]);

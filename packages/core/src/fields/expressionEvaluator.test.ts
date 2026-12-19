@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  applyTextFormatSwitch,
   evaluateCompareField,
   evaluateFormulaExpression,
   evaluateIfField,
@@ -30,7 +31,21 @@ describe("parseNumericText", () => {
   });
 });
 
+test("FIRSTCAP changes only the leading code point", () => {
+  expect(applyTextFormatSwitch("𐐨abc", "FIRSTCAP")).toBe("𐐀abc");
+  expect(applyTextFormatSwitch("", "FIRSTCAP")).toBe("");
+});
+
 describe("evaluateFormulaExpression", () => {
+  test("formats grouped values and leaves unsupported precision alone", () => {
+    expect(
+      evaluateFormulaExpression('1234567.5 \\# "#,##0.00"', emptyCtx),
+    ).toBe("1,234,567.50");
+    const picture = "0." + "0".repeat(101);
+    expect(
+      evaluateFormulaExpression('1 \\# "' + picture + '"', emptyCtx),
+    ).toBeUndefined();
+  });
   test("evaluates directional table aggregates and stops at header text", () => {
     const table = {
       grid: [

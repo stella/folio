@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { serializeSettingsXml } from "./serializer/settingsSerializer";
 import { DEFAULT_TAB_STOP_TWIPS, parseSettings } from "./settingsParser";
 
 const SETTINGS_HEAD = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -9,6 +10,27 @@ const SETTINGS_TAIL = `</w:settings>`;
 function wrap(inner: string): string {
   return `${SETTINGS_HEAD}${inner}${SETTINGS_TAIL}`;
 }
+
+test("field variables and enforced edit modes survive settings serialization", () => {
+  for (const edit of [
+    "comments",
+    "forms",
+    "readOnly",
+    "trackedChanges",
+  ] as const) {
+    const settings = {
+      defaultTabStop: 720,
+      documentProtection: { edit, enforcement: true },
+      docVars: { "Party & Co": 'The "Buyer"' },
+    };
+    const parsed = parseSettings(serializeSettingsXml(settings));
+    expect(parsed.documentProtection).toEqual(settings.documentProtection);
+    expect(parsed.docVars).toEqual(settings.docVars);
+    expect(parsed.enforcedReview).toBe(
+      edit === "trackedChanges" ? edit : undefined,
+    );
+  }
+});
 
 describe("parseSettings — w:defaultTabStop (§17.6.13)", () => {
   test("returns OOXML default when settings.xml is missing", () => {

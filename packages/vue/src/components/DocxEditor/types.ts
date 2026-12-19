@@ -741,10 +741,10 @@ export type DocxEditorRef = {
    */
   insertField: (field: FolioFieldInsertion) => boolean;
   /**
-   * Recompute dynamic fields across the document and write updated results as
-   * one undo step, tracked when suggesting. False when blocked or nothing changed.
+   * Recompute unlocked main-story fields on demand and write their results as
+   * one undo step, tracked when suggesting. Resolves to false if no edit was made.
    */
-  updateFields: () => boolean;
+  updateFields: () => Promise<boolean>;
   /** Painted geometry for one block, relative to this editor's scroll root. */
   getBlockRect: (blockId: string) => BlockRect | null;
   /** Painted geometry for many blocks in one layout read; missing ids are omitted. */

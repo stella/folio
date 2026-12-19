@@ -2,9 +2,14 @@ import { panic } from "better-result";
 
 import {
   DOCUMENT_OP_TYPES,
+  freshLeasedIds,
+  ID_LEASE_KINDS,
+  type IdLease,
   OP_STORIES,
+  packageHoldsRevisionId,
   paragraphsThroughTextBoxes,
   type ReplaceInlineOp,
+  sourceRevisionIds,
 } from "@stll/docx-core/ops";
 
 import {
@@ -15,6 +20,7 @@ import {
   parseFieldInstruction,
 } from "../docx/fieldParser";
 import { formatOoxmlCounter } from "../docx/ooxmlCounterFormatter";
+import { cloneParagraphWithPropertySource } from "../docx/paragraphPropertySource";
 import { withInlineContentRewritten } from "../docx/paragraphTraversal";
 import {
   applyTextFormatSwitch,
@@ -204,52 +210,6 @@ const withDisplayText = <F extends Field>(field: F, text: string): F =>
   field.type === "simpleField"
     ? { ...field, content: [resultRun(field, text)] }
     : { ...field, fieldResult: [resultRun(field, text)] };
-
-// ============================================================================
-// REVISION ID SCANNER
-// ============================================================================
-
-function maxRevisionIdInItem(item: ParagraphContent): number {
-  let max = 0;
-  if (
-    item.type === "insertion" ||
-    item.type === "deletion" ||
-    item.type === "moveFrom" ||
-    item.type === "moveTo"
-  ) {
-    max = item.info.id;
-    const childMax = maxRevisionIdInContent(item.content);
-    if (childMax > max) max = childMax;
-    return max;
-  }
-  withInlineContentRewritten(item, (children) => {
-    const childMax = maxRevisionIdInContent(children);
-    if (childMax > max) max = childMax;
-    return children;
-  });
-  return max;
-}
-
-function maxRevisionIdInContent(content: readonly ParagraphContent[]): number {
-  let max = 0;
-  for (const item of content) {
-    const itemMax = maxRevisionIdInItem(item);
-    if (itemMax > max) max = itemMax;
-  }
-  return max;
-}
-
-function maxRevisionIdInDocument(document: Document): number {
-  let max = 0;
-  for (const { paragraph } of paragraphsThroughTextBoxes(
-    document,
-    OP_STORIES.MAIN,
-  )) {
-    const pMax = maxRevisionIdInContent(paragraph.content);
-    if (pMax > max) max = pMax;
-  }
-  return max;
-}
 
 // ============================================================================
 // DOCUMENT STRUCTURE: PARAGRAPHS, TABLES, PAGES, BOOKMARKS, STYLES, LISTS
@@ -805,8 +765,7 @@ function lookupDocVariable(
 ): string | undefined {
   const vars = document.package.settings?.docVars;
   if (!vars) return undefined;
-  const exact = vars[name];
-  if (exact !== undefined) return exact;
+  if (Object.hasOwn(vars, name)) return vars[name];
   const lower = name.trim().toLowerCase();
   for (const [key, value] of Object.entries(vars)) {
     if (key.toLowerCase() === lower) return value;
@@ -832,68 +791,59 @@ function hasSwitch(parsed: ParsedFieldInstruction, name: string): boolean {
  */
 function expandComplexFieldInstruction(
   field: ComplexField,
-  evalNested: (instruction: string, depth: number) => string | undefined,
-  depth: number,
-): string {
-  if (depth > MAX_NESTED_FIELD_DEPTH) return field.instruction;
-
-  let hasNested = false;
-  for (const run of field.fieldCode) {
-    for (const part of run.content) {
-      if (part.type === "fieldChar") {
-        hasNested = true;
-        break;
-      }
-    }
-    if (hasNested) break;
-  }
-  if (!hasNested) return field.instruction;
-
+  evaluate: (instruction: string) => string | undefined,
+): string | undefined {
+  const stack: {
+    instruction: string;
+    cached: string | undefined;
+    locked: boolean;
+  }[] = [];
   let out = "";
-  let nestDepth = 0;
-  let inNestedCode = false;
-  let nestedInstr = "";
-  let nestedCachedResult = "";
+  let nested = false;
+  const append = (text: string) => {
+    const current = stack.at(-1);
+    if (!current) out += text;
+    else if (current.cached !== undefined) current.cached += text;
+    else current.instruction += text;
+  };
 
   for (const run of field.fieldCode) {
     for (const part of run.content) {
-      if (part.type === "fieldChar") {
-        if (part.charType === "begin") {
-          if (nestDepth === 0) {
-            inNestedCode = true;
-            nestedInstr = "";
-            nestedCachedResult = "";
-          } else if (inNestedCode) {
-            nestedInstr += " ";
-          }
-          nestDepth += 1;
-        } else if (part.charType === "separate") {
-          if (nestDepth === 1) {
-            inNestedCode = false;
-          }
-        } else if (part.charType === "end") {
-          nestDepth = Math.max(0, nestDepth - 1);
-          if (nestDepth === 0) {
-            const evaluated = evalNested(nestedInstr, depth + 1);
-            out += evaluated ?? nestedCachedResult;
-          }
-        }
+      if (part.type === "instrText" || part.type === "text") {
+        append(part.text);
         continue;
       }
-      if (nestDepth === 0) {
-        if (part.type === "instrText" || part.type === "text") {
-          out += part.text;
-        }
-      } else if (inNestedCode) {
-        if (part.type === "instrText" || part.type === "text") {
-          nestedInstr += part.text;
-        }
-      } else if (part.type === "text") {
-        nestedCachedResult += part.text;
+      if (part.type !== "fieldChar") continue;
+      if (part.charType === "begin") {
+        if (stack.length === MAX_NESTED_FIELD_DEPTH) return undefined;
+        nested = true;
+        stack.push({
+          instruction: "",
+          cached: undefined,
+          locked: part.fldLock === true,
+        });
+      } else if (part.charType === "separate") {
+        const current = stack.at(-1);
+        if (!current || current.cached !== undefined) return undefined;
+        current.cached = "";
+      } else {
+        const current = stack.pop();
+        if (!current) return undefined;
+        // A locked parent's cached result is authoritative. Evaluating a
+        // nested sequence in it would advance the document counter.
+        const useCache =
+          current.locked ||
+          stack.some((parent) => parent.locked || parent.cached !== undefined);
+        const result = useCache
+          ? current.cached
+          : (evaluate(current.instruction) ?? current.cached);
+        if (result === undefined) return undefined;
+        append(result);
       }
     }
   }
-  return out;
+  if (stack.length > 0) return undefined;
+  return nested ? out : field.instruction;
 }
 
 // ============================================================================
@@ -1134,6 +1084,7 @@ function evaluateInstructionForUpdate(
 
 export type UpdateFieldOpsOptions = {
   document: Document;
+  lease: IdLease | undefined;
   layout?: Layout | null;
   getParagraphPmStart?: (paraId: string) => number | undefined;
   now?: Date;
@@ -1146,16 +1097,17 @@ export type UpdateFieldOpsOptions = {
  * supported field in the main story up to date.
  *
  * Returns an empty array when document protection blocks updates or when every
- * field already shows its recomputed result.
+ * field already shows its recomputed result. An exhausted lease returns undefined.
  */
 export function updateFieldOps({
   document,
+  lease,
   layout,
   getParagraphPmStart,
   now = new Date(),
   editingMode = "editing",
   author = "Author",
-}: UpdateFieldOpsOptions): ReplaceInlineOp[] {
+}: UpdateFieldOpsOptions): ReplaceInlineOp[] | undefined {
   if (isFieldUpdateBlocked(document)) {
     return [];
   }
@@ -1168,6 +1120,16 @@ export function updateFieldOps({
   // chained dependencies (e.g. SEQ -> bookmarked caption -> REF, or table cell
   // -> =SUM(ABOVE) -> dependent formula) converge cleanly.
   const latestTextByField = new WeakMap<Field, string>();
+  const origByParaId = new Map<string, Paragraph>();
+  for (const { paragraph } of paragraphsThroughTextBoxes(
+    document,
+    OP_STORIES.MAIN,
+  )) {
+    if (paragraph.paraId !== undefined) {
+      origByParaId.set(paragraph.paraId, paragraph);
+    }
+  }
+
   let workingDocument = document;
 
   for (let pass = 0; pass < MAX_UPDATE_PASSES; pass += 1) {
@@ -1197,16 +1159,6 @@ export function updateFieldOps({
     };
 
     let passChanged = false;
-    const origByParaId = new Map<string, Paragraph>();
-    for (const { paragraph } of paragraphsThroughTextBoxes(
-      document,
-      OP_STORIES.MAIN,
-    )) {
-      if (paragraph.paraId !== undefined) {
-        origByParaId.set(paragraph.paraId, paragraph);
-      }
-    }
-
     const evaluateParagraphFields = (
       origItems: readonly ParagraphContent[],
       workItems: ParagraphContent[],
@@ -1221,18 +1173,11 @@ export function updateFieldOps({
           const language = resolveFieldLanguage(item, loc.paragraph, styles);
           const expandedInstruction =
             item.type === "complexField"
-              ? expandComplexFieldInstruction(
-                  item,
-                  (nestedInstr) =>
-                    evaluateInstructionForUpdate(
-                      nestedInstr,
-                      loc,
-                      language,
-                      env,
-                    ),
-                  0,
+              ? expandComplexFieldInstruction(item, (nestedInstr) =>
+                  evaluateInstructionForUpdate(nestedInstr, loc, language, env),
                 )
               : item.instruction;
+          if (expandedInstruction === undefined) return item;
           const computed = evaluateInstructionForUpdate(
             expandedInstruction,
             loc,
@@ -1293,7 +1238,9 @@ export function updateFieldOps({
       blocks.map((block) => {
         if (block.type === "paragraph") {
           const next = updatedParagraphMap.get(block);
-          return next ? { ...block, content: next } : block;
+          return next
+            ? cloneParagraphWithPropertySource(block, { content: next })
+            : block;
         }
         if (block.type === "table") {
           return {
@@ -1330,9 +1277,11 @@ export function updateFieldOps({
   }
 
   // Emit ReplaceInlineOps against the original document.
-  let nextRevId = maxRevisionIdInDocument(document) + 1;
-  const allocateInfo = (): TrackedChangeInfo => ({
-    id: nextRevId++,
+  const sourceIds = sourceRevisionIds(document);
+  let from = 1;
+  let exhausted = false;
+  const revision = (id: number): TrackedChangeInfo => ({
+    id,
     author,
     date: dateIso,
   });
@@ -1359,14 +1308,28 @@ export function updateFieldOps({
         changed = true;
         const updated = withDisplayText(item, nextText);
         if (tracked && !inOwnInsertion) {
+          const [removed, added] = freshLeasedIds({
+            lease,
+            kind: ID_LEASE_KINDS.REVISION,
+            count: 2,
+            from,
+            taken: (id) =>
+              sourceIds?.has(id) === true ||
+              packageHoldsRevisionId(document.package, id),
+          });
+          if (removed === undefined || added === undefined) {
+            exhausted = true;
+            return content;
+          }
+          from = added + 1;
           const del: TrackedRunChange = {
             type: "deletion",
-            info: allocateInfo(),
+            info: revision(removed),
             content: [item],
           };
           const ins: TrackedRunChange = {
             type: "insertion",
-            info: allocateInfo(),
+            info: revision(added),
             content: [updated],
           };
           out.push(del, ins);
@@ -1402,6 +1365,7 @@ export function updateFieldOps({
     OP_STORIES.MAIN,
   )) {
     const nextContent = rewriteContent(paragraph.content, false, false);
+    if (exhausted) return undefined;
     if (nextContent === paragraph.content) continue;
     if (paragraph.paraId === undefined) {
       panic("A canonical paragraph holding a field has no paraId.");

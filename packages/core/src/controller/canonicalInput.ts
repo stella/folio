@@ -161,7 +161,7 @@ type CanonicalInputOptions = {
   cut?: (view: EditorView, event: ClipboardEvent) => boolean;
   undo: () => boolean;
   redo: () => boolean;
-  updateFields?: () => boolean;
+  updateFields?: () => void;
   refuse: (reason: string, ground: CanonicalRefusalGround) => void;
 };
 

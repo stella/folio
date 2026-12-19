@@ -913,6 +913,19 @@ export const packageResourceCopiedPart: Validator = object({
 
 export const documentSettings: Validator = object({
   enforcedReview: optional(literal("trackedChanges")),
+  documentProtection: optional(
+    object({
+      edit: optional(
+        literal("none", "readOnly", "comments", "trackedChanges", "forms"),
+      ),
+      enforcement: optional(boolean),
+    } satisfies RecordFields<
+      NonNullable<DocumentSettings["documentProtection"]>
+    >),
+  ),
+  docVars: optional(
+    (value) => isRecord(value) && Object.values(value).every(string),
+  ),
   compatibilityMode: boundedJson,
   noColumnBalance: optional(boolean),
   defaultTabStop: number,

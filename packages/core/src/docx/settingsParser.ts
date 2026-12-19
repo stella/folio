@@ -261,8 +261,7 @@ export function parseSettings(xml: string | null): DocumentSettings {
     "docVars",
   );
   if (docVarsElement !== null) {
-    const docVars: Record<string, string> = {};
-    let count = 0;
+    const docVars = new Map<string, string>();
     for (const entry of findChildrenByNamespaceUri(
       docVarsElement,
       WORDPROCESSINGML_NAMESPACE_URIS,
@@ -280,11 +279,10 @@ export function parseSettings(xml: string | null): DocumentSettings {
           WORDPROCESSINGML_NAMESPACE_URIS,
           "val",
         ) ?? "";
-      docVars[name] = val;
-      count += 1;
+      docVars.set(name, val);
     }
-    if (count > 0) {
-      settings.docVars = docVars;
+    if (docVars.size > 0) {
+      settings.docVars = Object.fromEntries(docVars);
     }
   }
 

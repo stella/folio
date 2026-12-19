@@ -203,7 +203,8 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
       deps.getEditorApi()?.getAnonymizationHighlights() ??
       NO_ANONYMIZATION_HIGHLIGHTS,
     insertField: (field) => deps.getEditorApi()?.insertField(field) ?? false,
-    updateFields: () => deps.getEditorApi()?.updateFields() ?? false,
+    updateFields: () =>
+      deps.getEditorApi()?.updateFields() ?? Promise.resolve(false),
 
     // The editor API is read on every call: it can be replaced.
     autocomplete: delegateAutocomplete(
