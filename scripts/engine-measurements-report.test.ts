@@ -16,10 +16,7 @@ test(
     const directory = mkdtempSync(join(tmpdir(), "folio-measurements-"));
     try {
       for (const host of ["react", "vue"]) {
-        const tasks =
-          host === "react"
-            ? { blockingMs: 0, longestTaskMs: 0 }
-            : { blockingMs: null, longestTaskMs: null };
+        const observed = host === "react" ? 0 : null;
         const save = ["patch", "splice", "patch"].map((path) => ({
           path,
           ms: 8,
@@ -36,7 +33,8 @@ test(
             laidOutMs: 50,
             pages: 100,
             pageElements: 3,
-            ...tasks,
+            blockingMs: observed,
+            longestTaskMs: observed,
           })),
           typing: {
             keys: 1,
