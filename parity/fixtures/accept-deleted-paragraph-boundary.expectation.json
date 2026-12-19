@@ -1,6 +1,6 @@
 {
   "script": "accept-deleted-paragraph-boundary",
-  "seedSha256": "36b11d1eb69da4339b8c8f6da76c87730c3faba24c4020e1efe4aec151fa8a7d",
+  "seedSha256": "74944bd6687f0c9ffc054c73eb513612fedf05412b1afef919295118bf2f0d8b",
   "structure": {
     "package": {
       "paragraphs": 1,

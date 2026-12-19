@@ -106,7 +106,7 @@
     "typecheck:budget:write": "bun scripts/typecheck-budget.ts --write",
     "typecheck:tests": "bun scripts/test-typecheck-baseline.ts --check",
     "typecheck:tests:write": "bun scripts/test-typecheck-baseline.ts --write-baseline",
-    "test": "bun --filter '*' test && bun test scripts && bun test benchmarks/compare",
+    "test": "bun --filter '*' test && bun test ./scripts ./benchmarks ./parity ./test ./tests --path-ignore-patterns='test/consumer-scenarios/scenarios/**' --path-ignore-patterns='test/packaged-consumer/smoke.spec.ts' --path-ignore-patterns='tests/**/*.spec.ts'",
     "test:order:sequencing": "bun scripts/test-order-independence.ts packages/docx-core/src/ops/sequencing",
     "test:tear": "bun --filter @stll/folio-core test:tear && bun --filter @stll/folio-cli test:tear",
     "test:property": "bun scripts/property-areas.ts --all",

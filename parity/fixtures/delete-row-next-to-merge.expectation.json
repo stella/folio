@@ -1,6 +1,6 @@
 {
   "script": "delete-row-next-to-merge",
-  "seedSha256": "739609ddf3b04f06af811ec3df8f51f33b0ab4fbb872038a738e72f21253e951",
+  "seedSha256": "7dd2eae6b0e57b12ae5ffb50034ffff57a1b75f08c45d38f3daadf33a84e6d58",
   "structure": {
     "package": {
       "paragraphs": 4,
@@ -17,7 +17,7 @@
       },
       {
         "kind": "paragraph",
-        "text": "",
+        "text": "Alpha 31",
         "table": {
           "index": 0,
           "row": 0,
@@ -45,7 +45,7 @@
         "column": 0,
         "rowSpan": 1,
         "columnSpan": 1,
-        "text": ""
+        "text": "Alpha 31"
       },
       {
         "table": 0,

@@ -25,6 +25,7 @@ import {
   discoverTestSuites,
   plannedTestFiles,
   planTestShards,
+  ROOT_TEST_COMMAND,
   shardLoads,
   type TestSuite,
   type TestTimings,
@@ -76,9 +77,8 @@ const CODE_EXTENSIONS = [
 const GRAPH_ROOTS = [
   "packages/*/src",
   "packages/*/test",
-  "scripts",
-  "benchmarks/compare",
-  "test",
+  "packages/*/scripts",
+  ...ROOT_TEST_COMMAND.roots,
 ];
 const FULL_SELECTION_RATIO = 0.7;
 

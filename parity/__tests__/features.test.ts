@@ -428,15 +428,21 @@ describe("attributeDivergences", () => {
     const references = processDocuments();
     // One query construction per document, despite two matching calls.
     expect(references).toHaveLength(documentCount);
-    // WeakRef construction keeps targets alive until the current task finishes.
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    Bun.gc(true);
-    expect(
-      references.every(
-        ({ cache, matcher }) =>
-          cache.deref() === undefined && matcher.deref() === undefined,
-      ),
-    ).toBe(true);
+    // Reading a WeakRef keeps the target live for this task, and a weak
+    // entry can outlive its key by a collection. Observe the same runs on
+    // fresh tasks until collection settles, without repeating the producer.
+    const deadline = performance.now() + 1_000;
+    let retained: number[];
+    do {
+      await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      Bun.gc(true);
+      retained = references.flatMap(({ cache, matcher }, index) =>
+        cache.deref() === undefined && matcher.deref() === undefined
+          ? []
+          : [index],
+      );
+    } while (retained.length > 0 && performance.now() < deadline);
+    expect(retained).toEqual([]);
   });
 
   test("matches by substring: divergence text contained in a longer paragraph normText", () => {

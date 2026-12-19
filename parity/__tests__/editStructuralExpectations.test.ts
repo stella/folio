@@ -15,32 +15,39 @@ const pinnedScripts = EDIT_OPERATION_SCRIPTS.filter(
   ({ expectation }) => expectation === "pinned",
 );
 
+const readExpectation = (id: string) =>
+  Bun.file(path.join(FIXTURES_DIR, `${id}.expectation.json`)).json();
+
 describe("saved edit structural expectations", () => {
-  test("every reviewed expectation matches the saved operation result", async () => {
+  test("every pinned script has exactly one reviewed expectation", () => {
     expect(pinnedScripts.length).toBeGreaterThan(0);
     expect(expectationFiles).toEqual(
       pinnedScripts.map(({ id }) => `${id}.expectation.json`).toSorted(),
     );
-    const exercised = new Set<string>();
-    for (const file of expectationFiles) {
-      const fixture = await Bun.file(path.join(FIXTURES_DIR, file)).json();
-      const script = EDIT_OPERATION_SCRIPTS.find(
-        ({ id }) => id === fixture.script,
-      );
-      if (!script) throw new Error(`${file}: unknown script`);
-      expect(file).toBe(`${script.id}.expectation.json`);
-      exercised.add(script.id);
+  });
+
+  test("every reviewed expectation names its script and current seed", async () => {
+    for (const script of pinnedScripts) {
+      const fixture = await readExpectation(script.id);
+      expect(fixture.script).toBe(script.id);
       const seed = await Bun.file(
         path.join(FIXTURES_DIR, script.seed),
       ).arrayBuffer();
-      expect(
+      expect([
+        script.id,
         createHash("sha256").update(new Uint8Array(seed)).digest("hex"),
-      ).toBe(fixture.seedSha256);
+      ]).toEqual([script.id, fixture.seedSha256]);
+    }
+  });
+
+  for (const script of pinnedScripts) {
+    test(`${script.id} matches its reviewed expectation`, async () => {
+      const fixture = await readExpectation(script.id);
+      const seed = await Bun.file(
+        path.join(FIXTURES_DIR, script.seed),
+      ).arrayBuffer();
       const saved = await runEditOperationScript(seed, script);
       expect(await readEditStructure(saved)).toEqual(fixture.structure);
-    }
-    expect([...exercised].toSorted()).toEqual(
-      pinnedScripts.map(({ id }) => id).toSorted(),
-    );
-  });
+    });
+  }
 });

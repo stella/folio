@@ -5,6 +5,8 @@ import path from "node:path";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import { sameArchiveContent } from "./archive-content";
+
 const FIXED_DATE = new Date("2026-01-01T00:00:00.000Z");
 const OUTPUT_DIR = import.meta.dir;
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -150,7 +152,7 @@ const writeSeeds = async (): Promise<void> => {
 const checkSeeds = async (): Promise<void> => {
   for (const [name, expected] of await buildEditExpectationSeeds()) {
     const actual = new Uint8Array(await Bun.file(path.join(OUTPUT_DIR, name)).arrayBuffer());
-    if (!Bun.deepEquals(actual, expected))
+    if (!(await sameArchiveContent(actual, expected)))
       throw new TypeError(`${name} is stale; rebuild the synthetic edit seeds`);
   }
 };
