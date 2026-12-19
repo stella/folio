@@ -5,6 +5,7 @@ import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { canonicalSnapshotId } from "../canonical/canonicalRoomBase";
 import { parseFieldType } from "../docx/fieldParser";
 import { createDocx } from "../docx/rezip";
+import { DEFAULT_FIELD_CLOCK } from "../fields/fieldClock";
 import type {
   ComplexField,
   Document,
@@ -99,7 +100,7 @@ const mount = ({
     getEditingMode: () => editingMode,
     getSuggestionAuthor: () => suggestionAuthor,
     getCanonicalRoom: () => canonicalRoom,
-    getNow: () => now,
+    getFieldClock: () => ({ ...DEFAULT_FIELD_CLOCK, instant: now }),
     onTransaction: ({ docChanged }) => {
       if (docChanged) onEdit?.();
     },

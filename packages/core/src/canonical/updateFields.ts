@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { MAX_TABLE_GRID_COLUMNS } from "@stll/docx-core/model";
 import {
   DOCUMENT_OP_TYPES,
   freshLeasedIds,
@@ -19,7 +20,6 @@ import {
   type ParsedFieldInstruction,
   parseFieldInstruction,
 } from "../docx/fieldParser";
-import { formatOoxmlCounter } from "../docx/ooxmlCounterFormatter";
 import { cloneParagraphWithPropertySource } from "../docx/paragraphPropertySource";
 import { withInlineContentRewritten } from "../docx/paragraphTraversal";
 import {
@@ -29,6 +29,7 @@ import {
   evaluateIfField,
   type TableCellContext,
 } from "../fields/expressionEvaluator";
+import { type FieldClock, localeDate, localeTime } from "../fields/fieldClock";
 import { formatRelativePosition } from "../fields/relativePositionLabels";
 import type { Layout } from "../layout-engine/types";
 import type {
@@ -184,11 +185,11 @@ const resolveFieldLanguage = (
   const styleId = paragraph.formatting?.styleId;
   if (styleId && styles) {
     const style = styles.styles.find((s) => s.styleId === styleId);
-    const fromStyle = extractLang(style?.runProperties);
+    const fromStyle = extractLang(style?.rPr);
     if (fromStyle) return fromStyle;
   }
 
-  return extractLang(styles?.docDefaults?.runProperties);
+  return extractLang(styles?.docDefaults?.rPr);
 };
 
 const resultRun = (field: Field, text: string): Run => {
@@ -300,33 +301,6 @@ function buildPageLookupFromLayout(layout: Layout): {
   };
 }
 
-/** Build a row-major text grid for a table, expanding `gridSpan` and `vMerge`. */
-function buildTableTextGrid(table: Table): (string | undefined)[][] {
-  const grid: (string | undefined)[][] = [];
-  for (let r = 0; r < table.rows.length; r += 1) {
-    const row = table.rows[r]!;
-    const gridRow: (string | undefined)[] = [];
-    let col = 0;
-    for (const cell of row.cells) {
-      const span = Math.max(cell.formatting?.columnSpan ?? 1, 1);
-      const cellText = cell.content
-        .map((block) =>
-          block.type === "paragraph"
-            ? contentVisibleText(block.content).trim()
-            : "",
-        )
-        .filter((t) => t.length > 0)
-        .join(" ");
-      for (let s = 0; s < span; s += 1) {
-        gridRow[col] = s === 0 ? cellText : undefined;
-        col += 1;
-      }
-    }
-    grid.push(gridRow);
-  }
-  return grid;
-}
-
 function collectParagraphLocations(
   document: Document,
   layout: Layout | null | undefined,
@@ -383,11 +357,9 @@ function collectParagraphLocations(
     if (hasHardPageBreak(paragraph)) {
       fallbackPage += 1;
     }
-    if (paragraph.formatting?.sectionProperties !== undefined) {
+    if (paragraph.sectionProperties !== undefined) {
       sectionIndex += 1;
-      if (
-        paragraph.formatting.sectionProperties.sectionStart !== "continuous"
-      ) {
+      if (paragraph.sectionProperties.sectionStart !== "continuous") {
         fallbackPage += 1;
       }
     }
@@ -403,19 +375,32 @@ function collectParagraphLocations(
           recordParagraph(block, tableCell);
           break;
         case "table": {
-          tableGrids.set(block, buildTableTextGrid(block));
-          for (let r = 0; r < block.rows.length; r += 1) {
-            const row = block.rows[r]!;
-            let col = 0;
+          const grid: (string | undefined)[][] = [];
+          for (const [r, row] of block.rows.entries()) {
+            const gridRow: (string | undefined)[] = [];
+            let col = row.formatting?.gridBefore ?? 0;
             for (const cell of row.cells) {
-              const span = Math.max(cell.formatting?.columnSpan ?? 1, 1);
               walkBlocks(cell.content, { table: block, row: r, col });
-              col += span;
+              // A merged cell contributes only its leading value.
+              if (col < MAX_TABLE_GRID_COLUMNS) {
+                const cellText = cell.content
+                  .map((part) =>
+                    part.type === "paragraph"
+                      ? contentVisibleText(part.content).trim()
+                      : "",
+                  )
+                  .filter((t) => t.length > 0)
+                  .join(" ");
+                gridRow[col] = cellText;
+              }
+              col += Math.max(cell.formatting?.gridSpan ?? 1, 1);
             }
+            grid.push(gridRow);
           }
+          tableGrids.set(block, grid);
           break;
         }
-        case "sdt":
+        case "blockSdt":
           walkBlocks(block.content, tableCell);
           break;
         case "blockCustomXml":
@@ -469,68 +454,22 @@ function collectParagraphLocations(
   };
 }
 
-/** Compute simple list markers for numbered paragraphs (`REF \n`, `\r`, `\w`). */
-function buildParagraphListMarkers(
-  locations: readonly ParagraphLocation[],
-  document: Document,
-): Map<number, string> {
-  const markers = new Map<number, string>();
-  const numbering = document.package.numbering;
-  if (!numbering) return markers;
-
-  const instanceToAbstract = new Map<number, number>();
-  for (const inst of numbering.instances) {
-    instanceToAbstract.set(inst.numId, inst.abstractNumId);
-  }
-  const abstractById = new Map(
-    numbering.abstractNumberings.map((abs) => [abs.abstractNumId, abs]),
-  );
-  const countersByNumId = new Map<number, number[]>();
-
-  for (const loc of locations) {
-    const numPr = loc.paragraph.formatting?.numPr;
-    if (!numPr || numPr.numId === undefined || numPr.numId === 0) continue;
-    const ilvl = numPr.ilvl ?? 0;
-    const abstractId = instanceToAbstract.get(numPr.numId);
-    const abs =
-      abstractId !== undefined ? abstractById.get(abstractId) : undefined;
-    const levelDef = abs?.levels.find((l) => l.ilvl === ilvl);
-    if (
-      !levelDef ||
-      levelDef.numFmt === "bullet" ||
-      levelDef.numFmt === "none"
-    ) {
-      continue;
-    }
-
-    let counters = countersByNumId.get(numPr.numId);
-    if (!counters) {
-      counters = [];
-      countersByNumId.set(numPr.numId, counters);
-    }
-    const start = levelDef.start ?? 1;
-    counters[ilvl] = counters[ilvl] === undefined ? start : counters[ilvl]! + 1;
-    counters.splice(ilvl + 1);
-
-    const template = levelDef.lvlText ?? `%${ilvl + 1}.`;
-    const rendered = template.replace(/%([1-9])/gu, (_, digit: string) => {
-      const idx = Number.parseInt(digit, 10) - 1;
-      const lvl = abs?.levels.find((l) => l.ilvl === idx);
-      const count = counters?.[idx] ?? lvl?.start ?? 1;
-      return formatOoxmlCounter(count, lvl?.numFmt ?? "decimal");
-    });
-    const trimmed =
-      rendered.length > 1 && rendered.endsWith(".")
-        ? rendered.slice(0, -1)
-        : rendered;
-    markers.set(loc.order, trimmed);
-  }
-  return markers;
+function listNumberOf({ listRendering }: Paragraph): string | undefined {
+  if (
+    !listRendering?.marker ||
+    listRendering.markerHidden ||
+    listRendering.isBullet ||
+    listRendering.numFmt === "none"
+  )
+    return undefined;
+  const marker = listRendering.marker.trim();
+  return marker.length > 1 && marker.endsWith(".")
+    ? marker.slice(0, -1)
+    : marker;
 }
 
 function collectBookmarks(
   locations: readonly ParagraphLocation[],
-  listMarkers: ReadonlyMap<number, string>,
 ): Map<string, BookmarkInfo> {
   const bookmarks = new Map<string, BookmarkInfo>();
   const active = new Map<number, { name: string; parts: string[] }>();
@@ -550,7 +489,7 @@ function collectBookmarks(
             text: "",
             startOrder: loc.order,
             page: loc.page,
-            listNumber: listMarkers.get(loc.order),
+            listNumber: listNumberOf(loc.paragraph),
           });
         }
         continue;
@@ -696,8 +635,7 @@ function resolveStyleRef(
 
 function lookupDocProperty(
   name: string,
-  document: Document,
-  stats: DocumentStats,
+  { document, stats, clock }: EvalEnv,
   parsed: ParsedFieldInstruction,
 ): string | undefined {
   const props = document.package.properties;
@@ -706,7 +644,8 @@ function lookupDocProperty(
 
   const formatPropDate = (d: Date | undefined): string | undefined => {
     if (!d) return undefined;
-    return dateFormat ? formatDate(d, dateFormat) : d.toLocaleDateString();
+    const observed = { ...clock, instant: d };
+    return dateFormat ? formatDate(observed, dateFormat) : localeDate(observed);
   };
 
   switch (lower) {
@@ -858,7 +797,7 @@ type EvalEnv = {
   styleIndex: ReadonlyMap<string, readonly StyleMatchEntry[]>;
   tableGrids: ReadonlyMap<Table, (string | undefined)[][]>;
   seqCounters: Map<string, number>;
-  now: Date;
+  clock: FieldClock;
 };
 
 function lookupBookmark(
@@ -938,27 +877,19 @@ function evaluateInstructionForUpdate(
 
     case "DATE": {
       const fmt = parsed.switches.find((s) => s.switch === "@")?.value;
-      return fmt ? formatDate(env.now, fmt) : env.now.toLocaleDateString();
+      return fmt ? formatDate(env.clock, fmt) : localeDate(env.clock);
     }
 
     case "TIME": {
       const fmt = parsed.switches.find((s) => s.switch === "@")?.value;
-      return fmt ? formatDate(env.now, fmt) : env.now.toLocaleTimeString();
+      return fmt ? formatDate(env.clock, fmt) : localeTime(env.clock);
     }
 
-    case "CREATEDATE": {
-      const created = env.document.package.properties?.created;
-      if (!created) return undefined;
-      const fmt = parsed.switches.find((s) => s.switch === "@")?.value;
-      return fmt ? formatDate(created, fmt) : created.toLocaleDateString();
-    }
+    case "CREATEDATE":
+      return lookupDocProperty("CreateTime", env, parsed);
 
-    case "SAVEDATE": {
-      const modified = env.document.package.properties?.modified;
-      if (!modified) return undefined;
-      const fmt = parsed.switches.find((s) => s.switch === "@")?.value;
-      return fmt ? formatDate(modified, fmt) : modified.toLocaleDateString();
-    }
+    case "SAVEDATE":
+      return lookupDocProperty("LastSavedTime", env, parsed);
 
     case "PAGEREF": {
       const target = lookupBookmark(parsed.argument, env.bookmarks);
@@ -1034,12 +965,7 @@ function evaluateInstructionForUpdate(
 
     case "DOCPROPERTY": {
       if (!parsed.argument) return undefined;
-      const value = lookupDocProperty(
-        parsed.argument,
-        env.document,
-        env.stats,
-        parsed,
-      );
+      const value = lookupDocProperty(parsed.argument, env, parsed);
       return value === undefined
         ? undefined
         : applyTextFormatSwitch(value, textFormat);
@@ -1062,12 +988,7 @@ function evaluateInstructionForUpdate(
     case "TEMPLATE": {
       const propName =
         parsed.type === "REVNUM" ? "RevisionNumber" : parsed.type;
-      const value = lookupDocProperty(
-        propName,
-        env.document,
-        env.stats,
-        parsed,
-      );
+      const value = lookupDocProperty(propName, env, parsed);
       return value === undefined
         ? undefined
         : applyTextFormatSwitch(value, textFormat);
@@ -1087,7 +1008,7 @@ export type UpdateFieldOpsOptions = {
   lease: IdLease | undefined;
   layout?: Layout | null;
   getParagraphPmStart?: (paraId: string) => number | undefined;
-  now?: Date;
+  clock: FieldClock;
   editingMode?: "editing" | "suggesting";
   author?: string;
 };
@@ -1104,7 +1025,7 @@ export function updateFieldOps({
   lease,
   layout,
   getParagraphPmStart,
-  now = new Date(),
+  clock,
   editingMode = "editing",
   author = "Author",
 }: UpdateFieldOpsOptions): ReplaceInlineOp[] | undefined {
@@ -1113,7 +1034,7 @@ export function updateFieldOps({
   }
 
   const tracked = isFieldUpdateTracked(document, editingMode);
-  const dateIso = now.toISOString();
+  const dateIso = clock.instant.toISOString();
   const styles = document.package.styles;
 
   // Compute target display texts over up to MAX_UPDATE_PASSES passes so
@@ -1138,8 +1059,7 @@ export function updateFieldOps({
       layout,
       getParagraphPmStart,
     );
-    const listMarkers = buildParagraphListMarkers(locations, workingDocument);
-    const bookmarks = collectBookmarks(locations, listMarkers);
+    const bookmarks = collectBookmarks(locations);
     const bookmarkTextMap = new Map<string, string>();
     for (const [name, info] of bookmarks) {
       bookmarkTextMap.set(name, info.text);
@@ -1155,18 +1075,16 @@ export function updateFieldOps({
       styleIndex,
       tableGrids,
       seqCounters,
-      now,
+      clock,
     };
 
-    let passChanged = false;
-    const evaluateParagraphFields = (
+    const evaluateParagraphFields = <Item extends ParagraphContent>(
       origItems: readonly ParagraphContent[],
-      workItems: ParagraphContent[],
+      workItems: Item[],
       loc: ParagraphLocation,
       removed: boolean,
-    ): ParagraphContent[] => {
-      let changed = false;
-      const out = workItems.map((item, idx) => {
+    ): Item[] => {
+      const out = workItems.map((item, idx): Item => {
         const origItem = origItems[idx];
         if (isField(item)) {
           if (removed || item.fldLock === true) return item;
@@ -1188,8 +1106,6 @@ export function updateFieldOps({
           const origField = origItem && isField(origItem) ? origItem : item;
           latestTextByField.set(origField, computed);
           if (displayTextOf(item) === computed) return item;
-          changed = true;
-          passChanged = true;
           return withDisplayText(item, computed);
         }
         const next = withInlineContentRewritten(item, (children) => {
@@ -1207,10 +1123,11 @@ export function updateFieldOps({
             removed || isRemoval(item),
           );
         });
-        if (next !== item) changed = true;
         return next;
       });
-      return changed ? out : workItems;
+      return out.some((item, index) => item !== workItems[index])
+        ? out
+        : workItems;
     };
 
     // Build an updated shallow clone of paragraph contents for the next pass.
@@ -1231,7 +1148,7 @@ export function updateFieldOps({
       }
     }
 
-    if (!passChanged) break;
+    if (updatedParagraphMap.size === 0) break;
 
     // Produce a lightweight next-pass document with updated paragraph content.
     const cloneBlocks = (blocks: readonly BlockContent[]): BlockContent[] =>
@@ -1254,7 +1171,7 @@ export function updateFieldOps({
             })),
           };
         }
-        if (block.type === "sdt") {
+        if (block.type === "blockSdt") {
           return { ...block, content: cloneBlocks(block.content) };
         }
         if (block.type === "blockCustomXml") {
@@ -1279,7 +1196,7 @@ export function updateFieldOps({
   // Emit ReplaceInlineOps against the original document.
   const sourceIds = sourceRevisionIds(document);
   let from = 1;
-  let exhausted = false;
+  const allocation = { exhausted: false };
   const revision = (id: number): TrackedChangeInfo => ({
     id,
     author,
@@ -1318,7 +1235,7 @@ export function updateFieldOps({
               packageHoldsRevisionId(document.package, id),
           });
           if (removed === undefined || added === undefined) {
-            exhausted = true;
+            allocation.exhausted = true;
             return content;
           }
           from = added + 1;
@@ -1365,7 +1282,7 @@ export function updateFieldOps({
     OP_STORIES.MAIN,
   )) {
     const nextContent = rewriteContent(paragraph.content, false, false);
-    if (exhausted) return undefined;
+    if (allocation.exhausted) return undefined;
     if (nextContent === paragraph.content) continue;
     if (paragraph.paraId === undefined) {
       panic("A canonical paragraph holding a field has no paraId.");

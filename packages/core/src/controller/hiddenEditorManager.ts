@@ -21,6 +21,16 @@ import {
 import { CellSelection } from "prosemirror-tables";
 import type { DirectEditorProps, MarkViewConstructor } from "prosemirror-view";
 import { EditorView } from "prosemirror-view";
+
+import {
+  type CreateCommentOp,
+  documentStories,
+  freshCommentId,
+  OP_STORIES,
+  type OpStory,
+  sameStory,
+  type TextPosition,
+} from "@stll/docx-core/ops";
 /**
  * Hidden-editor view lifecycle manager
  *
@@ -32,16 +42,6 @@ import { EditorView } from "prosemirror-view";
  * (`HiddenProseMirror`) keeps the input refs and its effects (which decide
  * *when* to act) and drives this manager through the methods below.
  */
-
-import {
-  type CreateCommentOp,
-  documentStories,
-  freshCommentId,
-  OP_STORIES,
-  type OpStory,
-  sameStory,
-  type TextPosition,
-} from "@stll/docx-core/ops";
 
 import {
   canonicalCommentBody,
@@ -68,6 +68,7 @@ import {
 } from "../canonical/derivedFields";
 import { takeOwnedDocument } from "../docx/canonicalSessionInput";
 import { parseDocx } from "../docx/parser";
+import { environmentFieldClock, type FieldClock } from "../fields/fieldClock";
 import { clipboardTransformPlugin } from "../internal/clipboardTransformPlugin";
 import {
   type EditingFontContext,
@@ -412,8 +413,8 @@ export type HiddenEditorManagerDeps = {
   getDocumentContext: () => ReadonlyDocument | null;
   /** Latest paginated layout for page-dependent field updates (PAGEREF, PAGE, STYLEREF). */
   getLayout?: () => Layout | null;
-  /** Clock for DATE/TIME field updates; defaults to `new Date()`. */
-  getNow?: () => Date;
+  /** Clock for DATE/TIME field updates; defaults to the environment. */
+  getFieldClock?: () => FieldClock;
   onTransaction: (update: HiddenEditorTransactionUpdate) => void;
   /**
    * A canonical composition changed what the view shows without a document
@@ -566,17 +567,14 @@ export const createHiddenEditorManager = (
   let editorSession: ActiveEditorSession = { type: "unopened" };
   let canonicalSessionEpoch = 0;
   let modeOverride: CanonicalSessionMode | null = null;
+  const canonicalMode = (): CanonicalSessionMode =>
+    modeOverride ??
+    (deps.getEditingMode?.() === "suggesting"
+      ? { type: "suggesting", author: deps.getSuggestionAuthor?.() ?? "User" }
+      : { type: "editing" });
   const syncCanonicalMode = (): void => {
     if (editorSession.type !== "canonical") return;
-    editorSession.session.setMode(
-      modeOverride ??
-        (deps.getEditingMode?.() === "suggesting"
-          ? {
-              type: "suggesting",
-              author: deps.getSuggestionAuthor?.() ?? "User",
-            }
-          : { type: "editing" }),
-    );
+    editorSession.session.setMode(canonicalMode());
   };
   const refuse = (reason: string, ground: CanonicalRefusalGround): void => {
     const message = reason;
@@ -819,19 +817,14 @@ export const createHiddenEditorManager = (
       deps.onReadOnlyEditAttempt();
       return false;
     }
-    const { session } = editorSession;
+    const opened = editorSession;
+    const { session } = opened;
     const version = session.version;
     const active = view;
     const loaded = await Result.tryPromise(
       () => import("../canonical/updateFields"),
     );
-    if (
-      active.isDestroyed ||
-      view !== active ||
-      isDestroying ||
-      editorSession.type !== "canonical" ||
-      editorSession.session !== session
-    )
+    if (active.isDestroyed || view !== active || editorSession !== opened)
       return false;
     if (loaded.isErr()) {
       refuse("The field evaluator could not be loaded.", {
@@ -857,17 +850,19 @@ export const createHiddenEditorManager = (
       });
       return false;
     }
-    const editingMode = modeOverride?.editingMode ?? deps.getEditingMode();
-    const author = modeOverride?.author ?? deps.getSuggestionAuthor();
+    const mode = canonicalMode();
     const ops = updateFieldOps({
       document,
       lease: session.idLease,
       layout: deps.getLayout?.() ?? null,
       getParagraphPmStart: (paraId) =>
-        session.projection.paragraph(paraId)?.from,
-      now: deps.getNow?.() ?? new Date(),
-      editingMode: editingMode === "suggesting" ? "suggesting" : "editing",
-      author,
+        session.projection.paragraph(paraId)?.start,
+      clock: deps.getFieldClock?.() ?? environmentFieldClock(),
+      editingMode: mode.type,
+      author:
+        mode.type === "suggesting"
+          ? mode.author
+          : (deps.getSuggestionAuthor?.() ?? "User"),
     });
     if (ops === undefined) {
       refuse("Not enough revision IDs for the field update.", {

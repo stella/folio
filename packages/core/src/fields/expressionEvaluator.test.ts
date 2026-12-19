@@ -115,6 +115,12 @@ describe("evaluateFormulaExpression", () => {
 });
 
 describe("COMPARE and IF fields", () => {
+  test("matches Unicode code points and keeps costly wildcard results unresolved", () => {
+    expect(evaluateCompareField('"A😃B" = "A?B"')).toBe("1");
+    const expression = `"${"a".repeat(1024)}" <> "*${"a".repeat(256)}b"`;
+    expect(evaluateCompareField(expression)).toBeUndefined();
+    expect(evaluateIfField(`${expression} "yes" "no"`)).toBeUndefined();
+  });
   test("evaluates numeric and string COMPARE expressions", () => {
     expect(evaluateCompareField("10 > 5")).toBe("1");
     expect(evaluateCompareField("10 <= 5")).toBe("0");

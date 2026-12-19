@@ -406,7 +406,8 @@ function compareNumbers(
       return a <= b;
     case ">":
       return a > b;
-    case ">=":
+    default:
+      op satisfies ">=";
       return a >= b;
   }
 }
@@ -622,7 +623,7 @@ function evaluateFormulaTokens(
       }
       return resolveIdentifier(token.raw, token.upper);
     }
-    if (token.type === "operator" && token.value === "(") {
+    if (token.value === "(") {
       pos += 1;
       depth += 1;
       if (depth > MAX_DEPTH) return undefined;
@@ -802,11 +803,11 @@ function formatNumericPicture(
   const fracPattern = dotIdx === -1 ? "" : pattern.slice(dotIdx + 1);
 
   const useGrouping = intPattern.includes(",");
-  const minIntDigits = [...intPattern].filter((c) => c === "0").length;
-  const maxFracDigits = [...fracPattern].filter(
-    (c) => c === "0" || c === "#",
-  ).length;
-  const minFracDigits = [...fracPattern].filter((c) => c === "0").length;
+  const minIntDigits = intPattern.split("").filter((c) => c === "0").length;
+  const maxFracDigits = fracPattern
+    .split("")
+    .filter((c) => c === "0" || c === "#").length;
+  const minFracDigits = fracPattern.split("").filter((c) => c === "0").length;
 
   if (maxFracDigits > MAX_FRACTION_DIGITS) return undefined;
   const scale = 10 ** maxFracDigits;
@@ -989,18 +990,41 @@ function tokenizeConditionalArgs(input: string):
   return { args, switches };
 }
 
-function wildcardMatch(text: string, pattern: string): boolean {
-  // Escape regex metacharacters except `*` and `?`.
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
-  const regexSource = `^${escaped.replaceAll("*", ".*").replaceAll("?", ".")}$`;
-  return new RegExp(regexSource, "su").test(text);
+// A wildcard may retry the suffix at every input position. Bound those
+// retries and retain the cached field result if the pattern is too costly.
+const MAX_WILDCARD_STEPS = 65_536;
+function wildcardMatch(text: string, pattern: string): boolean | undefined {
+  if (!pattern.includes("*") && !pattern.includes("?")) return text === pattern;
+  if (text.length + pattern.length > MAX_WILDCARD_STEPS) return undefined;
+  const input = Array.from(text);
+  const tokens = Array.from(pattern);
+  let i = 0;
+  let j = 0;
+  let star = -1;
+  let retry = 0;
+  let steps = 0;
+  while (i < input.length) {
+    if (++steps > MAX_WILDCARD_STEPS) return undefined;
+    if (tokens[j] === "*") {
+      star = j++;
+      retry = i;
+    } else if (tokens[j] === "?" || tokens[j] === input[i]) {
+      i += 1;
+      j += 1;
+    } else if (star >= 0) {
+      j = star + 1;
+      i = ++retry;
+    } else return false;
+  }
+  while (tokens[j] === "*") j += 1;
+  return j === tokens.length;
 }
 
 function evaluateComparison(
   left: string,
   op: ComparisonOp,
   right: string,
-): boolean {
+): boolean | undefined {
   const leftNum = parseNumericText(left);
   const rightNum = parseNumericText(right);
   if (leftNum !== undefined && rightNum !== undefined) {
@@ -1008,16 +1032,19 @@ function evaluateComparison(
   }
   switch (op) {
     case "=":
-      return wildcardMatch(left, right);
-    case "<>":
-      return !wildcardMatch(left, right);
+    case "<>": {
+      const match = wildcardMatch(left, right);
+      if (match === undefined) return undefined;
+      return op === "=" ? match : !match;
+    }
     case "<":
       return left < right;
     case "<=":
       return left <= right;
     case ">":
       return left > right;
-    case ">=":
+    default:
+      op satisfies ">=";
       return left >= right;
   }
 }
@@ -1036,7 +1063,9 @@ export function evaluateCompareField(body: string): string | undefined {
   if (left === undefined || !isComparisonOp(op) || right === undefined) {
     return undefined;
   }
-  return evaluateComparison(left, op, right) ? "1" : "0";
+  const match = evaluateComparison(left, op, right);
+  if (match === undefined) return undefined;
+  return match ? "1" : "0";
 }
 
 /**
@@ -1055,7 +1084,9 @@ export function evaluateIfField(body: string): string | undefined {
   ) {
     return undefined;
   }
-  const selected = evaluateComparison(left, op, right) ? trueText : falseText;
+  const match = evaluateComparison(left, op, right);
+  if (match === undefined) return undefined;
+  const selected = match ? trueText : falseText;
   const formatSwitch = parsed.switches.find(
     (s) =>
       s.switch === "*" &&
