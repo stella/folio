@@ -115,7 +115,7 @@
     "codemod:eigenpal": "bun scripts/migrate-eigenpal.ts",
     "orient": "bun scripts/orient.ts",
     "lint": "bun lint --no-script -c oxlint.config.ts packages scripts test benchmarks parity specifications && bun run lint:typed",
-    "lint:typed": "bun lint --no-script --type-aware --type-check -c oxlint.config.ts --ignore-pattern '**/*.test.*' --ignore-pattern '**/__tests__/**' --ignore-pattern '**/__fixtures__/**' 'packages/*/src/**/*.{ts,tsx}'",
+    "lint:typed": "bun scripts/typed-lint-baseline.ts",
     "lint:fix": "bun lint --no-script -c oxlint.config.ts --fix packages scripts test benchmarks parity specifications",
     "sync-ai": "bash .ai/shared/scripts/sync-ai-skills.sh .",
     "sync-ai:check": "bash .ai/shared/scripts/sync-ai-skills.sh --check .",
