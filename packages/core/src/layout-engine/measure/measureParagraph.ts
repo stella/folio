@@ -630,7 +630,6 @@ export function measureParagraph(
     // baseline. Reserve the rest below it without changing line advances.
     if (
       consumedText &&
-      !shifted &&
       !shiftedImages &&
       inlineObjectHeight === 0 &&
       placed.lineHeight === finalTypography.lineHeight &&
@@ -640,8 +639,10 @@ export function measureParagraph(
     ) {
       return {
         ...placed,
-        textHeight: calculateTypographyMetrics(fontSize, undefined, metrics)
-          .lineHeight,
+        // Preserve the overhang added for raised or lowered text.
+        textHeight:
+          placed.lineHeight -
+          automaticExtraLineSpacing({ fontSize, spacing, metrics }),
       };
     }
 
