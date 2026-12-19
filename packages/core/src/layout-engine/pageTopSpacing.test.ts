@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { fragmentBorderEdges } from "../utils/paragraphGrouping";
+import {
+  fragmentBorderEdges,
+  paragraphsFormBorderGroup,
+} from "../utils/paragraphGrouping";
 import { layoutDocument } from "./index";
+import { balancedParagraphSectionHeight } from "./sectionLayout";
 import type {
   BlockId,
   FlowBlock,
@@ -257,7 +261,48 @@ describe("paragraph border continuity", () => {
   });
   test("starts a new border group after an authored page break", () => {
     const second = para({ borders, pageBreakBefore: true });
-    const result = layout([para({ borders }), second]);
+    const first = para({ borders });
+    expect(paragraphsFormBorderGroup(first.block, second.block)).toBe(false);
+    const result = layout([first, second]);
     expect(firstFragmentY(result, second.block.id)).toEqual({ page: 2, y: 12 });
+  });
+
+  test("refits all lines when the top border moves the opening line", () => {
+    const body = para({ borders, widowControl: false }, 3);
+    const result = layout([...fillPage(9), body]);
+    const fragments = result.pages.flatMap((page) =>
+      page.fragments.filter((f) => f.blockId === body.block.id),
+    );
+    expect(fragments).toHaveLength(1);
+    expect(fragments[0]).toMatchObject({
+      fromLine: 0,
+      toLine: 3,
+      y: 12,
+      height: 30,
+    });
+    expect(
+      fragmentBorderEdges(
+        { continuesFromPrev: true },
+        { ...borders, between: { width: 1 } },
+      ),
+    ).toEqual({ bottom: borders.bottom });
+  });
+
+  test("balances bordered paragraphs by the same height they occupy", () => {
+    for (const lines of [0, 1, 2]) {
+      const items = Array.from({ length: 4 }, (_, index) =>
+        para({ borders, indent: { left: index * 10 } }, lines),
+      );
+      const height = balancedParagraphSectionHeight({
+        blocks: items.map((item) => item.block),
+        measures: items.map((item) => item.measure),
+        startIndex: 0,
+        endIndex: items.length,
+        incomingSpacing: 0,
+        columnCount: 2,
+        availableHeight: 100,
+      });
+      expect(height).toBeCloseTo(2 * (lines * LINE + 5), 2);
+    }
   });
 });

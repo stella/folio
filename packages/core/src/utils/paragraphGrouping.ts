@@ -96,7 +96,7 @@ export const paragraphsFormBorderGroup = (
   a?: ParagraphBlock,
   b?: ParagraphBlock,
 ): boolean => {
-  if (!a || !b) {
+  if (!a || !b || b.attrs?.pageBreakBefore) {
     return false;
   }
   return (
@@ -128,13 +128,9 @@ export function paragraphBorderAdvances(
   const prev = blocks[index - 1];
   const next = blocks[index + 1];
   const joinsPrev =
-    prev?.kind === "paragraph" &&
-    !block.attrs.pageBreakBefore &&
-    paragraphsFormBorderGroup(prev, block);
+    prev?.kind === "paragraph" && paragraphsFormBorderGroup(prev, block);
   const joinsNext =
-    next?.kind === "paragraph" &&
-    !next.attrs?.pageBreakBefore &&
-    paragraphsFormBorderGroup(block, next);
+    next?.kind === "paragraph" && paragraphsFormBorderGroup(block, next);
   let group: ParagraphFragment["borderGroup"];
   if (joinsPrev) group = joinsNext ? "interior" : "last";
   else if (joinsNext) group = "first";
@@ -143,6 +139,16 @@ export function paragraphBorderAdvances(
     bottom: joinsNext ? 0 : borderExtent(bottom),
     group,
   };
+}
+
+export function lineBorderAdvance(
+  borders: BorderAdvances,
+  index: number,
+  count: number,
+) {
+  return (
+    (index === 0 ? borders.top : 0) + (index === count - 1 ? borders.bottom : 0)
+  );
 }
 
 // A fragment at the edge of a page has no page-local neighbor. Keep its
@@ -166,6 +172,7 @@ export function fragmentBorderEdges(
   const edges = { ...borders };
   if (hideTop) delete edges.top;
   if (hideBottom) delete edges.bottom;
+  if (fragment.continuesFromPrev) delete edges.between;
   return edges;
 }
 
