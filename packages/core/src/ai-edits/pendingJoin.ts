@@ -228,7 +228,13 @@ export const joinedFromBefore = (
 };
 
 const incomingJoinIncludes = (
-  { doc, paragraphPos, noteReferences, wordsWritten, startsFrom }: PendingJoinBoundsOptions,
+  {
+    doc,
+    paragraphPos,
+    noteReferences,
+    wordsWritten,
+    startsFrom,
+  }: PendingJoinBoundsOptions,
   include: (paragraph: PendingJoinBoundsOptions) => boolean,
 ): boolean => {
   for (
