@@ -1,5 +1,13 @@
 # @stll/folio-react
 
+## 0.46.1
+
+### Patch Changes
+
+- [#4772](https://github.com/stella/folio/pull/4772) [`3dabe4b`](https://github.com/stella/folio/commit/3dabe4ba9421d3ec4555df4b97f1a73adb81b074) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refresh note, header and footer editors from the latest committed React inputs.
+- Updated dependencies [[`c6b94ed`](https://github.com/stella/folio/commit/c6b94ed00816185038d6948d7812fdd3f77cc774), [`5a9ab06`](https://github.com/stella/folio/commit/5a9ab068e6ca6105d7f2435ca8850f13fa70d5de), [`c43723e`](https://github.com/stella/folio/commit/c43723e1c25edb32ebc2411eb0ea1b222547c1db), [`3026122`](https://github.com/stella/folio/commit/3026122996926343d5610f93c03f165cc74d9e2c), [`0a11ad8`](https://github.com/stella/folio/commit/0a11ad88446715e45ac3b255492914913b93c448), [`ccf747a`](https://github.com/stella/folio/commit/ccf747a1ab5054a24d3423a9e044295e22df5d07), [`c82b6d8`](https://github.com/stella/folio/commit/c82b6d81d839470fa6c7e456e70fe33a885d4545), [`0a891bc`](https://github.com/stella/folio/commit/0a891bc29cf7254f971a7780d4d6c6d378e3114e), [`3dabe4b`](https://github.com/stella/folio/commit/3dabe4ba9421d3ec4555df4b97f1a73adb81b074), [`ba76048`](https://github.com/stella/folio/commit/ba76048be83225bee29eb59059283fc1fe92bae3), [`6c70108`](https://github.com/stella/folio/commit/6c7010813da9ab21d7377330d2a9c66e89506241), [`fddcac9`](https://github.com/stella/folio/commit/fddcac97f21d2d86663c0c4c5b7ab205873bf436), [`2358c14`](https://github.com/stella/folio/commit/2358c14cf12eae469894059d90c46d7d728bc418), [`ca27021`](https://github.com/stella/folio/commit/ca27021a733c83e29706f70e275cdea12ca92b94)]:
+  - @stll/folio-core@0.96.1
+
 ## 0.46.0
 
 ### Minor Changes
