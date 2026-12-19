@@ -969,7 +969,20 @@ export const mergeAtSeam = (
   right: InlineNode,
   emptied: Emptied = NOTHING_EMPTIED,
 ): InlineNode[] => {
-  if (alikeDepth(left, right) > 0) {
+  // Review can coalesce a pair that differs only in XML attribute order.
+  // Exact joins keep structural equality so their inverse restores both orders.
+  const reordered =
+    left.type === "run" &&
+    right.type === "run" &&
+    left.preservedAttributes !== undefined &&
+    right.preservedAttributes !== undefined &&
+    left.preservedAttributes !== right.preservedAttributes &&
+    runsMergeable(left, right) &&
+    sameOwnFields(left, {
+      ...right,
+      preservedAttributes: left.preservedAttributes,
+    });
+  if (reordered || alikeDepth(left, right) > 0) {
     const leftChildren = childNodes(left);
     const rightChildren = childNodes(right);
     return leftChildren === undefined || rightChildren === undefined
