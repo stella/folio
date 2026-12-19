@@ -4,7 +4,7 @@ import { readRuntimeJsonAsset } from "../utils/runtimeJsonAsset";
 import { resolveFolioLocale } from "./locales";
 import type { FolioMessages } from "./messages";
 import { messages as english } from "./messages/en.gen";
-import { FOLIO_LOCALES, type FolioLocale } from "./messages/locales";
+import type { FolioLocale } from "./messages/locales";
 
 type TranslatedFolioLocale = Exclude<FolioLocale, "en">;
 
@@ -27,7 +27,7 @@ export class FolioMessageCatalogError extends FolioMessageCatalogErrorBase<{
 }> {}
 
 let assetOptions: FolioMessageAssetOptions = {};
-const catalogs = new Map<
+let catalogs = new Map<
   TranslatedFolioLocale,
   FolioMessages | Promise<FolioMessages>
 >();
@@ -142,16 +142,18 @@ export const getLoadedFolioMessages = (
 export const loadFolioMessages = (locale: string): Promise<FolioMessages> => {
   const resolved = resolveFolioLocale(locale);
   if (resolved === "en") return Promise.resolve(english);
-  const cached = catalogs.get(resolved);
+  // A request only populates the cache of the configuration that started it.
+  const cache = catalogs;
+  const cached = cache.get(resolved);
   if (cached !== undefined) return Promise.resolve(cached);
 
   const pending = loadCatalog(resolved).then(
     (messages) => {
-      catalogs.set(resolved, messages);
+      cache.set(resolved, messages);
       return messages;
     },
     (cause: unknown) => {
-      catalogs.delete(resolved);
+      cache.delete(resolved);
       throw new FolioMessageCatalogError({
         message: `The ${resolved} message catalog could not be loaded.`,
         locale: resolved,
@@ -159,7 +161,7 @@ export const loadFolioMessages = (locale: string): Promise<FolioMessages> => {
       });
     },
   );
-  catalogs.set(resolved, pending);
+  cache.set(resolved, pending);
   return pending;
 };
 
@@ -183,12 +185,10 @@ export const configureFolioMessageAssets = (
   options: FolioMessageAssetOptions,
 ): void => {
   assetOptions = options;
+  catalogs = new Map();
 };
 
 /** Test seam: forget translated catalogs and asset configuration. */
 export const resetFolioMessageAssets = (): void => {
-  assetOptions = {};
-  for (const locale of FOLIO_LOCALES) {
-    if (locale !== "en") catalogs.delete(locale);
-  }
+  configureFolioMessageAssets({});
 };
