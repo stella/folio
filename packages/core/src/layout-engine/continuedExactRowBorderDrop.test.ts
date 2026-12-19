@@ -86,7 +86,7 @@ describe("continued exact-height table row bottom-border band", () => {
     expect(continued.height).toBe(44);
   });
 
-  test("clamps the continued exact-height row height at zero when the previous bottom border exceeds row height", () => {
+  test("keeps a continued exact-height row's band when giving it up would leave the row no height", () => {
     const { pages } = layoutTwoRowTable(
       {
         id: "r0",
@@ -124,7 +124,16 @@ describe("continued exact-height table row bottom-border band", () => {
     const continued = pages[1]?.fragments[0];
     expect(continued?.kind).toBe("table");
     if (continued?.kind !== "table") return;
-    expect(continued.height).toBe(0);
+    expect(continued.fromRow).toBe(1);
+    expect(continued.height).toBe(8);
+    // No page carries an empty table fragment.
+    expect(
+      pages.flatMap(({ fragments }) =>
+        fragments.filter(
+          (fragment) => fragment.kind === "table" && fragment.height <= 0,
+        ),
+      ),
+    ).toEqual([]);
   });
 
   test("preserves exact-height row height when the continued row declares its own top border or w:insideH", () => {
