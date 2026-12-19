@@ -211,6 +211,14 @@ const measure = async (adapter: Adapter): Promise<Metrics> => {
           `${packageName} loaded the package attribute schema eagerly`,
         );
       }
+      // Ordinary ZIP documents need only the container signature check.
+      if (
+        (source === "packages/core/src/docx/encryption/compoundFile.ts" ||
+          source === "packages/core/src/docx/encryption/openEncryptedDocx.ts" ||
+          source === "packages/core/src/docx/encryption/agileDecryption.ts") &&
+        input.bytesInOutput > 0
+      )
+        throw new Error(`${packageName} loaded ${source} eagerly`);
       // Only the clipboard paste sanitizer uses DOMPurify; opening a
       // document must not load it.
       if (source.includes("node_modules/dompurify/") && input.bytesInOutput > 0)
