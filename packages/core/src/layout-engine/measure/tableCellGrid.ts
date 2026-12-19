@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { paintsCssBorder } from "../../utils/borderCss";
 import type { CellBorderSpec, TableBlock, TableCell, TableRow } from "../types";
 import { resolveTableCellPadding } from "../types";
-import { tableCellBorderWidth, tableCellEdgeInset } from "./tableBorderBands";
+import { tableCellEdgeInset } from "./tableBorderBands";
 import { startsInBand, type VisibleBand } from "./tableVisibleBand";
 
 export type TableCellGrid = {
@@ -525,8 +525,8 @@ export const getTableCellBorderInsets = ({
         : getSourceCellAt(grid, rowIndex - 1, sourceColumn),
   });
   return {
-    top: paintsTop ? tableCellBorderWidth(effectiveCellTopBorder(cell)) : 0,
-    bottom: tableCellBorderWidth(effectiveCellBottomBorder(cell)),
+    top: paintsTop ? tableCellEdgeInset(effectiveCellTopBorder(cell)) : 0,
+    bottom: tableCellEdgeInset(effectiveCellBottomBorder(cell)),
   };
 };
 
@@ -625,7 +625,7 @@ export const continuedExactRowBorderDrop = (
     seen.add(cell);
     const bottom = effectiveCellBottomBorder(cell);
     if (bottom !== undefined && paintsCssBorder(bottom.style)) {
-      maxBottomWidth = Math.max(maxBottomWidth, tableCellBorderWidth(bottom));
+      maxBottomWidth = Math.max(maxBottomWidth, tableCellEdgeInset(bottom));
     }
   }
   return maxBottomWidth;
@@ -655,7 +655,7 @@ export const collapsedInteriorLeftBorderInset = ({
     return 0;
   }
   return ownLeftBorder !== undefined && paintsCssBorder(ownLeftBorder.style)
-    ? tableCellBorderWidth(ownLeftBorder)
+    ? tableCellEdgeInset(ownLeftBorder)
     : 0;
 };
 

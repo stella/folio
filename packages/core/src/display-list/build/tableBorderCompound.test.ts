@@ -7,7 +7,7 @@ import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import {
   tableCellBorderBands,
-  tableCellBorderWidth,
+  tableCellEdgeInset,
 } from "../../layout-engine/measure/tableBorderBands";
 import type { TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
@@ -51,7 +51,7 @@ test.each([
     const rulePx = size / 6;
     const color = { r: red, g: 0, b: 0, a: 1 };
 
-    expect(tableCellBorderWidth(border)).toBeCloseTo(3 * rulePx);
+    expect(tableCellEdgeInset(border)).toBeCloseTo(3 * rulePx);
     expect(tableCellBorderBands(border)).toMatchObject({
       widthPx: 3 * rulePx,
       bands: [
@@ -175,7 +175,7 @@ test.each([
 
     expect(compound.width).toBeCloseTo(2 / 3);
     expect(single.width).toBe(2);
-    expect(tableCellBorderWidth(compound)).toBeCloseTo(8 / 3);
+    expect(tableCellEdgeInset(compound)).toBeCloseTo(8 / 3);
     const bands = tableCellBorderBands(compound)?.bands;
     expect(bands).toHaveLength(2);
     expect(bands?.at(0)?.offsetPx).toBe(0);

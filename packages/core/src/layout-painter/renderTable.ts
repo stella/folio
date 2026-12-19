@@ -27,7 +27,7 @@ import {
   tableCellBorderBands,
   tableCellBorderDash,
   tableCellBorderHatch,
-  tableCellEdgeInset,
+  tableCellEdgeStrokeWidth,
 } from "../layout-engine/measure/tableBorderBands";
 import {
   tableCellContentBox,
@@ -764,7 +764,7 @@ const prependBackgroundLayer = (existing: string, layer: string): string =>
 type EdgeGradientOptions = {
   readonly border: CellBorderSpec;
   readonly horizontal: boolean;
-  /** The edge's band, `tableCellEdgeInset`. */
+  /** The edge's band, `tableCellEdgeStrokeWidth`. */
   readonly widthPx: number;
 };
 
@@ -857,7 +857,7 @@ function applyBorder(
     return 0;
   }
   const horizontal = side === "top" || side === "bottom";
-  const widthPx = tableCellEdgeInset(border);
+  const widthPx = tableCellEdgeStrokeWidth(border);
   const gradient = authoredEdgeGradient({ border, horizontal, widthPx });
   if (gradient === undefined) {
     el.style[props.border] = borderStrokeToCss(border);
@@ -1561,7 +1561,7 @@ function renderTableRow({
       if (!border) {
         return;
       }
-      const strokeWidth = tableCellEdgeInset(border);
+      const strokeWidth = tableCellEdgeStrokeWidth(border);
       if (strokeWidth <= 0) {
         return;
       }

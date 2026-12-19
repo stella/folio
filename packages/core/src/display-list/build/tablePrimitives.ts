@@ -30,7 +30,7 @@ import {
   tableCellBorderBands,
   tableCellBorderDash,
   tableCellBorderHatch,
-  tableCellEdgeInset,
+  tableCellEdgeStrokeWidth,
 } from "../../layout-engine/measure/tableBorderBands";
 import {
   tableCellContentBox,
@@ -212,7 +212,7 @@ function paintBorderEdge(
     centerSideOnGrid = false,
   }: PaintBorderEdgeOptions,
 ): void {
-  const width = tableCellEdgeInset(border);
+  const width = tableCellEdgeStrokeWidth(border);
   if (width <= 0) return;
   const strokeBand = tableCellBorderBands(border);
   const hatch = tableCellBorderHatch(border);
