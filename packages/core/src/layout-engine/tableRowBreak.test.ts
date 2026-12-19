@@ -3445,6 +3445,33 @@ describe("tableRowFieldLines", () => {
     ]);
   });
 
+  test("a fixed-height row clips away a line that only its bottom border band holds", () => {
+    const cell = fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] });
+    const { block, measure } = fieldTable("t", [
+      {
+        cells: [
+          {
+            ...cell,
+            block: {
+              ...cell.block,
+              borders: {
+                bottom: { width: 24, color: "#000000", style: "solid" },
+              },
+            },
+          },
+        ],
+        exactHeight: 50,
+      },
+    ]);
+    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
+    expect([...lines].map(([run, line]) => [run.pmStart, line.kind])).toEqual([
+      [1, "line"],
+      [2, "line"],
+      [3, "clippedAway"],
+      [4, "clippedAway"],
+    ]);
+  });
+
   test("places each field at its line's text, in its own cell", () => {
     const { block, measure } = fieldTable("t", [
       {

@@ -175,8 +175,8 @@ type RowCellVisit = {
   readonly measure: TableCellMeasure;
   /** Where the cell's content box starts, from the row top. */
   readonly offset: number;
-  /** The rows the cell spans, from the row top. */
-  readonly slotHeight: number;
+  /** What of the cell shows its content, as both painters clip it, from the row top. */
+  readonly clip: VisibleBand;
 };
 
 /** A table's source, its measure and the grid its cells sit on. */
@@ -214,7 +214,7 @@ function forEachRowCell(
       rowSpan,
       block.rows.length,
     );
-    const { contentTop } = tableCellContentBox({
+    const { contentTop, clip } = tableCellContentBox({
       cell: sourceCell,
       measuredHeight: measuredCell.height,
       boxHeight: Math.max(0, rowHeight - spacing.top - spacing.bottom),
@@ -229,7 +229,7 @@ function forEachRowCell(
       cellIndex,
       cell: sourceCell,
       measure: measuredCell,
-      slotHeight: rowHeight,
+      clip: shiftBand(clip, spacing.top),
       offset: spacing.top + contentTop,
     });
   }
@@ -561,7 +561,7 @@ export type TableRowFieldLine =
       /** Its text, from the row top, in the coordinates of the row's clips. */
       readonly text: VisibleBand;
     }
-  /** Its text lies below a fixed-height row (§17.4.81), which clips it away. */
+  /** Its text lies outside the cell clip of a fixed-height row (§17.4.81). */
   | { readonly kind: "clippedAway" };
 
 /**
@@ -584,12 +584,7 @@ export function tableRowFieldLines(
       const text = shiftBand(cellText, row.offset);
       lines.set(
         run,
-        fixedHeight &&
-          isTextOutsideBand(
-            { top: 0, bottom: row.slotHeight },
-            text.top,
-            text.bottom,
-          )
+        fixedHeight && isTextOutsideBand(row.clip, text.top, text.bottom)
           ? { kind: "clippedAway" }
           : { kind: "line", cellIndex: row.cellIndex, text },
       );
