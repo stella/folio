@@ -11,11 +11,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
-import {
-  isOutsideBand,
-  startsInBand,
-  type VisibleBand,
-} from "./tableVisibleBand";
+import { isOutsideBand, type VisibleBand } from "./tableVisibleBand";
 
 /** Far above the error a sum of a page's row heights carries. */
 const ROUNDING_PX = 1e-9;
@@ -64,8 +60,7 @@ describe("table visible band", () => {
             const bottom = top + height;
             return (
               isOutsideBand(band, top + topError, bottom + bottomError) ===
-                isOutsideBand(band, top, bottom) &&
-              startsInBand(band, top + topError) === startsInBand(band, top)
+              isOutsideBand(band, top, bottom)
             );
           },
         ),

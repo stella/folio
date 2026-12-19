@@ -969,6 +969,12 @@ export const fileClasses = async ({
           repro: replays.at(0) ?? record.marker.repro,
           replays: [...replays],
           evidence: [
+            ...(record.marker.pin === undefined
+              ? []
+              : [
+                  `Pin metadata: ${JSON.stringify({ seed: record.marker.seed, path: record.marker.pin.path, digest: record.marker.pin.digest })}`,
+                  "Copy the exact counterexample from the Pin line in the run log.",
+                ]),
             record.error,
             record.marker.diff ?? "",
             record.flow === undefined
