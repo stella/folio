@@ -54,14 +54,14 @@ import {
   effectiveCellTopBorder,
   getSourceCellAt,
   getTableCellBorderInsets,
-  getTableCellSideInsets,
+  getTableCellEdgeBands,
   getTableCellSpacingInsetsY,
   type TableCellBorderInsets,
+  type TableCellEdgeBands,
   type TableCellGrid,
   tableCellNeighbourAbove,
   tableCellPaintsTopEdge,
   type TableCellPlacements,
-  type TableCellSideInsets,
   type TableCellSideSegment,
   type TableRowAbove,
   tableRowAbove,
@@ -989,8 +989,8 @@ type RenderTableCellOptions = {
   rowHeight: number;
   /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
   borderInsets: TableCellBorderInsets;
-  /** The side edge bands (`getTableCellSideInsets`), however this painter draws them. */
-  sideInsets: TableCellSideInsets;
+  /** The painted edge bands (`getTableCellEdgeBands`), however this painter draws them. */
+  edgeBands: TableCellEdgeBands;
   borderFlags: {
     drawTop: boolean;
     drawBottom: boolean;
@@ -1018,7 +1018,7 @@ function renderTableCell({
   width,
   rowHeight,
   borderInsets,
-  sideInsets,
+  edgeBands,
   borderFlags,
   sideSegments,
   collapsedLeftInsetPx = 0,
@@ -1136,7 +1136,7 @@ function renderTableCell({
   // floating layers and page-anchored floats all place from it; absolutely
   // positioned children measure from the padding box, inside the CSS borders.
   const contentOrigin = {
-    x: sideInsets.left + effectivePadLeft,
+    x: edgeBands.left + effectivePadLeft,
     y: contentBox.contentTop,
   };
   const contentLeftInPaddingBox = contentOrigin.x - leftCssBorderPx;
@@ -1144,8 +1144,7 @@ function renderTableCell({
   const turnCenter = tableCellTurnCentre({
     boxWidth: width,
     boxHeight: rowHeight,
-    insets: borderInsets,
-    sideInsets,
+    bands: edgeBands,
   });
   const contentBand =
     visibleBand && cellTextRotation === 0
@@ -1541,7 +1540,12 @@ function renderTableRow({
         rowIndex,
         bordersSeparated,
       }),
-      sideInsets: getTableCellSideInsets({ cell, drawLeft, sideSegments }),
+      edgeBands: getTableCellEdgeBands({
+        cell,
+        drawTop,
+        drawLeft,
+        sideSegments,
+      }),
       borderFlags: {
         drawTop,
         drawBottom: !paintBottomBorderSeparately,

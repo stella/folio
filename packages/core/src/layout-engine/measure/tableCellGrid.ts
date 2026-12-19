@@ -531,38 +531,49 @@ export const getTableCellBorderInsets = ({
 };
 
 /**
- * The bands a cell's side edges take inside its box, whichever element paints
- * each edge: the cell itself, a merged cell's per-row segment (its first row
- * stands for the cell) or a rule centred on the grid line. Content placement
- * reads them, so it cannot depend on how a painter draws the edge.
+ * The band each edge a cell shows paints inside its box, whichever element
+ * paints it: the cell itself, a separate bottom rule, a merged cell's per-row
+ * side segment (its first row stands for the cell) or a side rule centred on
+ * the grid line. Content placement reads them, so it cannot depend on how a
+ * painter draws an edge.
  */
-export type TableCellSideInsets = {
+export type TableCellEdgeBands = {
+  readonly top: number;
+  readonly bottom: number;
   readonly left: number;
   readonly right: number;
 };
 
-type TableCellSideInsetsOptions = {
+type TableCellEdgeBandsOptions = {
   readonly cell: TableCell;
+  /** The cell shows its own top edge: no row above on its fragment owns it. */
+  readonly drawTop: boolean;
   /** No neighbour on the left owns the shared edge, so the cell shows its own. */
   readonly drawLeft: boolean;
   readonly sideSegments: readonly TableCellSideSegment[] | undefined;
 };
 
-export const getTableCellSideInsets = ({
+export const getTableCellEdgeBands = ({
   cell,
+  drawTop,
   drawLeft,
   sideSegments,
-}: TableCellSideInsetsOptions): TableCellSideInsets => {
+}: TableCellEdgeBandsOptions): TableCellEdgeBands => {
   const first = sideSegments?.at(0);
-  if (first) {
-    return {
-      left: first.drawLeft ? tableCellEdgeInset(first.left) : 0,
-      right: tableCellEdgeInset(first.right),
-    };
-  }
+  const sides = first
+    ? {
+        left: first.drawLeft ? tableCellEdgeInset(first.left) : 0,
+        right: tableCellEdgeInset(first.right),
+      }
+    : {
+        left: drawLeft ? tableCellEdgeInset(cell.borders?.left) : 0,
+        right: tableCellEdgeInset(cell.borders?.right),
+      };
   return {
-    left: drawLeft ? tableCellEdgeInset(cell.borders?.left) : 0,
-    right: tableCellEdgeInset(cell.borders?.right),
+    top: drawTop ? tableCellEdgeInset(effectiveCellTopBorder(cell)) : 0,
+    bottom: tableCellEdgeInset(effectiveCellBottomBorder(cell)),
+    left: sides.left,
+    right: sides.right,
   };
 };
 

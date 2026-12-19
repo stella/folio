@@ -12,7 +12,7 @@ import { panic } from "better-result";
 import { resolveTableCellPadding, type TableCell } from "../types";
 import type {
   TableCellBorderInsets,
-  TableCellSideInsets,
+  TableCellEdgeBands,
 } from "./tableCellGrid";
 import type { VisibleBand } from "./tableVisibleBand";
 
@@ -92,21 +92,19 @@ export const tableCellContentBox = ({
 type TableCellTurnCentreOptions = {
   readonly boxWidth: number;
   readonly boxHeight: number;
-  readonly insets: TableCellBorderInsets;
-  readonly sideInsets: TableCellSideInsets;
+  readonly bands: TableCellEdgeBands;
 };
 
 /**
  * The point a cell's turned content (`w:textDirection` `btLr`, `tbRl`) turns
- * about, from the cell box's corner: the centre between the same edge bands
- * that bound horizontal content.
+ * about, from the cell box's corner: the centre between its painted edge
+ * bands.
  */
 export const tableCellTurnCentre = ({
   boxWidth,
   boxHeight,
-  insets,
-  sideInsets,
+  bands,
 }: TableCellTurnCentreOptions): { readonly x: number; readonly y: number } => ({
-  x: (boxWidth + sideInsets.left - sideInsets.right) / 2,
-  y: (boxHeight + insets.top - insets.bottom) / 2,
+  x: (boxWidth + bands.left - bands.right) / 2,
+  y: (boxHeight + bands.top - bands.bottom) / 2,
 });

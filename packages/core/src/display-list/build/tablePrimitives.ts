@@ -56,7 +56,7 @@ import {
   effectiveCellTopBorder,
   getSourceCellAt,
   getTableCellBorderInsets,
-  getTableCellSideInsets,
+  getTableCellEdgeBands,
   getTableCellSpacingInsetsY,
   type TableCellBorderInsets,
   tableCellNeighbourAbove,
@@ -431,8 +431,9 @@ const paintCell = ({
       centerSideOnGrid,
     });
   }
-  const sideInsets = getTableCellSideInsets({
+  const edgeBands = getTableCellEdgeBands({
     cell,
+    drawTop: sides.top,
     drawLeft: sides.left,
     sideSegments,
   });
@@ -483,14 +484,13 @@ const paintCell = ({
   const turnCentre = tableCellTurnCentre({
     boxWidth: box.widthPx,
     boxHeight: box.heightPx,
-    insets: borderInsets,
-    sideInsets,
+    bands: edgeBands,
   });
   const originXPx = box.xPx + turnCentre.x;
   const originYPx = box.yPx + turnCentre.y;
   const contentXPx = isRotated
     ? originXPx - contentWidthPx / 2
-    : box.xPx + sideInsets.left + collapsedLeftInsetPx + padding.left;
+    : box.xPx + edgeBands.left + collapsedLeftInsetPx + padding.left;
   // A turned cell's content height runs across the cell's width.
   const contentHeightPx = isRotated
     ? measureCellContentHeight(cell.blocks, blockMeasures)
