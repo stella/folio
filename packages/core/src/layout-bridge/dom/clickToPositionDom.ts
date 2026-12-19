@@ -59,11 +59,17 @@ export function clickToPositionDom(
     return null;
   }
 
-  // Find span with PM position data
-  const spanEl = findHtmlElement(
-    elements,
-    (el) => el.tagName === "SPAN" && hasPaintedRange(el),
+  // Glyphs can overhang the line above or below. When a line box is
+  // under the pointer, an overhanging glyph cannot claim that line's space.
+  const hitLine = findHtmlElement(elements, (el) =>
+    el.classList.contains("layout-line"),
   );
+  const spanEl = findHtmlElement(elements, (el) => {
+    if (el.tagName !== "SPAN" || !hasPaintedRange(el)) return false;
+    if (!hitLine) return true;
+    const owner = closestHtmlElement(el, ".layout-line");
+    return !owner || owner === hitLine;
+  });
 
   if (spanEl) {
     return findPositionInSpan(spanEl, clientX, clientY);
