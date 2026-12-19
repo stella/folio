@@ -7,7 +7,10 @@
 import { describe, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "../../../../../test/property-testing";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
 import {
   isOutsideBand,
   startsInBand,
@@ -49,22 +52,26 @@ const rowNearBandEdge = bandArbitrary.chain((band) =>
 );
 
 describe("table visible band", () => {
-  test("a rounding error never moves a row across a band edge", () => {
-    assertProperty(
-      fc.property(
-        rowNearBandEdge,
-        roundingError,
-        roundingError,
-        ({ band, top, height }, topError, bottomError) => {
-          const bottom = top + height;
-          return (
-            isOutsideBand(band, top + topError, bottom + bottomError) ===
-              isOutsideBand(band, top, bottom) &&
-            startsInBand(band, top + topError) === startsInBand(band, top)
-          );
-        },
-      ),
-      { numRuns: 500, id: "table visible band ignores rounding errors" },
-    );
-  });
+  test(
+    "a rounding error never moves a row across a band edge",
+    () => {
+      assertProperty(
+        fc.property(
+          rowNearBandEdge,
+          roundingError,
+          roundingError,
+          ({ band, top, height }, topError, bottomError) => {
+            const bottom = top + height;
+            return (
+              isOutsideBand(band, top + topError, bottom + bottomError) ===
+                isOutsideBand(band, top, bottom) &&
+              startsInBand(band, top + topError) === startsInBand(band, top)
+            );
+          },
+        ),
+        { numRuns: 500, id: "table visible band ignores rounding errors" },
+      );
+    },
+    propertyTestTimeout(5_000),
+  );
 });
