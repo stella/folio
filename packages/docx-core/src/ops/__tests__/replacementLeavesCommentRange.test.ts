@@ -9,7 +9,6 @@ import { expect, test } from "bun:test";
 
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
-import { loadedAnchorKinds } from "../comments";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
 import {
   DOCUMENT_OP_TYPES,
@@ -17,6 +16,7 @@ import {
   REVISION_DECISIONS,
   type RevisionDecision,
 } from "../types";
+import { withClassifiedAnchors } from "./replacementAnchorKinds";
 
 const DATE = "2026-01-01T00:00:00Z";
 const IDS = [
@@ -332,27 +332,6 @@ for (const tracked of [false, true])
     );
   });
 
-/** `document` once saved and reloaded: its comments as a load reads them. */
-const asLoaded = (document: Document): Document => {
-  const { comments } = document.package.document;
-  if (comments === undefined) return document;
-  const kinds = loadedAnchorKinds(document);
-  const loaded = [];
-  for (const comment of comments) {
-    const anchorKind = kinds.get(comment.id);
-    loaded.push(
-      anchorKind === undefined ? comment : { ...comment, anchorKind },
-    );
-  }
-  return {
-    ...document,
-    package: {
-      ...document.package,
-      document: { ...document.package.document, comments: loaded },
-    },
-  };
-};
-
 // A load reads a range holding nothing as a point; the placement reads the
 // markers, not that kind.
 test("a tracked replacement keeps its words out of a range that held nothing in a reloaded document, so rejecting it after a reload keeps that range", () => {
@@ -361,7 +340,7 @@ test("a tracked replacement keeps its words out of a range that held nothing in 
     [OPENING, { type: "commentRangeEnd", id: 2 }, run("f")],
     [...ENDING, run("cde"), { type: "commentReference", id: 2 }],
   );
-  const document = asLoaded(built);
+  const document = withClassifiedAnchors(built);
   const replaceIn = (source: Document) =>
     replaceWords({
       document: source,
@@ -370,7 +349,7 @@ test("a tracked replacement keeps its words out of a range that held nothing in 
       length: 1,
       tracked: true,
     });
-  const edited = asLoaded(replaceIn(document));
+  const edited = withClassifiedAnchors(replaceIn(document));
   expect(edited.package.document.content).toEqual(
     replaceIn(built).package.document.content,
   );

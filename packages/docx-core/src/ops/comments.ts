@@ -565,13 +565,18 @@ const boundaryNeighbours = (
 /** Every leaf of a story with its comment range markers between blocks, in order. */
 const storyCoverageNodes = (
   body: Pick<Document["package"]["document"], "content">,
+  replacement?: { paragraph: Paragraph; spans: readonly LeafSpan[] },
 ): { node: InlineNode; ancestors?: readonly InlineNode[] }[] => {
   const out: { node: InlineNode; ancestors?: readonly InlineNode[] }[] = [];
   const walk = (blocks: readonly BlockContent[]): void => {
     for (const block of blocks) {
       switch (block.type) {
         case "paragraph":
-          out.push(...leafSpans(block.content));
+          out.push(
+            ...(block === replacement?.paragraph
+              ? replacement.spans
+              : leafSpans(block.content)),
+          );
           break;
         case "table":
           walkTableCommentContent(block, walk);
@@ -764,7 +769,7 @@ const standingCoverage = (document: Document): Set<number> =>
  * The ranged comments accepting the deletions `isGone` counts retires: ranges
  * that cover words, none of which stand once those deletions go.
  */
-export const commentsRetiredOnceAccepted = (
+const commentsRetiredOnceAccepted = (
   document: Document,
   isGone: (info: TrackedChangeInfo) => boolean,
 ): Set<number> => {
@@ -777,11 +782,19 @@ export const commentsRetiredOnceAccepted = (
   );
 };
 
+type Taken = { from: Gap; to: Gap };
+
+const outsideTaken = (span: LeafSpan, taken: Taken) =>
+  isCommentAnchor(span.node) ||
+  compareGaps(span.before, taken.from) < 0 ||
+  compareGaps(span.after, taken.to) > 0;
+
 /**
  * A paragraph as accepting its author's edits leaves it: their deletions
  * (`isGone`) and the markers of the comments that retires (`isRetired`) gone.
  */
 export type AcceptedView = {
+  taken?: Taken;
   isGone: (info: TrackedChangeInfo) => boolean;
   isRetired: (commentId: number) => boolean;
 };
@@ -842,14 +855,16 @@ export class ParagraphView {
     if (view === undefined)
       return new ParagraphView(all, all, () => false, openAtStart);
     return new ParagraphView(
-      all.filter(({ node, ancestors }) =>
-        isCommentAnchor(node)
+      all.filter((span) => {
+        if (view.taken && !outsideTaken(span, view.taken)) return false;
+        const { node, ancestors } = span;
+        return isCommentAnchor(node)
           ? !view.isRetired(node.id)
           : !ancestors.some(
               (record) =>
                 isRemovedRevisionNode(record) && view.isGone(record.info),
-            ),
-      ),
+            );
+      }),
       all,
       view.isRetired,
       openAtStart,
@@ -938,7 +953,7 @@ export type AuthorView = {
   /**
    * Comments whose markers enclosed no content before the edit, struck
    * content included, whatever anchor kind they carry: a load reads such a
-   * range as a point (`loadedAnchorKinds`), and one holding words after the
+   * range as a point (as the parser reads it), and one holding words after the
    * edit as a range again, which resolving retires once left empty.
    */
   heldNothing: (commentId: number) => boolean;
@@ -947,6 +962,7 @@ export type AuthorView = {
 };
 
 type AuthorViewOfOptions = {
+  taken?: Taken | undefined;
   before: Document;
   /** The document `paragraph` stands in, once edited. */
   after: Document;
@@ -959,6 +975,7 @@ type AuthorViewOfOptions = {
 
 /** The view `isGone` accepts, around `paragraph` (`AuthorView`). */
 export const authorViewOf = ({
+  taken,
   before,
   after,
   story,
@@ -970,7 +987,12 @@ export const authorViewOf = ({
   let covered: ReadonlySet<number> | undefined;
   let survives: ReadonlySet<number> | undefined;
   let held: ReadonlySet<number> | undefined;
-  let open: ReadonlySet<number> | undefined;
+  // Valid anchors always have a definition. Keep edits in a comment-free
+  // document on the paragraph index without walking the rest of the story.
+  let open: ReadonlySet<number> | undefined =
+    (before.package.document.comments?.length ?? 0) === 0
+      ? new Set()
+      : undefined;
   let body: { found: DocumentBody | undefined } | undefined;
   const bodyOf = () => {
     body ??= {
@@ -1005,7 +1027,7 @@ export const authorViewOf = ({
   return {
     paragraph: ParagraphView.of(
       paragraph.content,
-      acceptedViewOf(before, isGone),
+      { ...acceptedViewOf(before, isGone), ...(taken && { taken }) },
       openAtStart,
     ),
     covered: (commentId) => {
@@ -1015,10 +1037,18 @@ export const authorViewOf = ({
     survives: (commentId) => {
       if (survives === undefined) {
         const found = bodyOf();
+        const remaining =
+          taken &&
+          leafSpans(paragraph.content).filter((span) =>
+            outsideTaken(span, taken),
+          );
         survives = coveredRangeIdsIn(
           found === undefined
-            ? leafSpans(paragraph.content)
-            : storyCoverageNodes(found),
+            ? (remaining ?? leafSpans(paragraph.content))
+            : storyCoverageNodes(
+                found,
+                remaining && { paragraph, spans: remaining },
+              ),
           "unstruck",
           isStruck,
         );
@@ -1130,23 +1160,34 @@ export const gapOutsideExhaustedComments = ({
   story,
   paragraph,
   gap,
+  from = gap,
+  before = document,
+  taken,
+  isGone = () => true,
 }: {
   document: Document;
   story: OpStory;
   /** A paragraph of the story, or of a text box drawn in it. */
   paragraph: Paragraph;
   gap: Gap;
+  /** Where the words this edit struck right before `gap` start. */
+  from?: Gap;
+  before?: Document;
+  taken?: { from: Gap; to: Gap };
+  /** Whether words struck by the deletion with that info count as gone. */
+  isGone?: (info: TrackedChangeInfo) => boolean;
 }): Gap => {
   const view = authorViewOf({
-    before: document,
+    before,
     after: document,
     story,
     paragraph,
-    isGone: () => true,
+    isGone,
+    taken,
   });
   for (const exit of gapExits(view, {
     gap,
-    from: gap,
+    from: taken?.from ?? from,
     empties: view.covered,
   })) {
     const standing = view.paragraph.standingGap(exit);

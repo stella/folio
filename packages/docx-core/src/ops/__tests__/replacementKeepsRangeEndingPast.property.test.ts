@@ -22,7 +22,6 @@ import {
 } from "../../../../../test/property-testing";
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
-import { loadedAnchorKinds } from "../comments";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
 import { type LeafSpan, leafSpans, zeroWidthLeavesAt } from "../leaves";
 import { contentWidth } from "../offsets";
@@ -32,6 +31,7 @@ import {
   REVISION_DECISIONS,
   type RevisionDecision,
 } from "../types";
+import { withClassifiedAnchors } from "./replacementAnchorKinds";
 
 const DATE = "2026-01-01T00:00:00Z";
 const COVERAGE_RUNS = 1000;
@@ -156,27 +156,6 @@ const build = ({ paragraphs, ranges, blockers = [] }: Case) => {
     },
   };
   return { document, before, segmentStarts };
-};
-
-/** `document` once saved and reloaded: its comments as a load reads them. */
-const asLoaded = (document: Document): Document => {
-  const { comments } = document.package.document;
-  if (comments === undefined) return document;
-  const kinds = loadedAnchorKinds(document);
-  const loaded = [];
-  for (const comment of comments) {
-    const anchorKind = kinds.get(comment.id);
-    loaded.push(
-      anchorKind === undefined ? comment : { ...comment, anchorKind },
-    );
-  }
-  return {
-    ...document,
-    package: {
-      ...document.package,
-      document: { ...document.package.document, comments: loaded },
-    },
-  };
 };
 
 /** The ids of the revisions `author` made. */
@@ -1534,14 +1513,16 @@ const checkLaws = (lawCase: LawCase, shapes: LawShapes): void => {
     from: gapAt(from),
     to: gapAt(to),
   };
-  // As built, and saved and reloaded before and after the edit.
-  const trips = [(document: Document) => document, asLoaded].map((trip) => {
-    const document = trip(built);
-    const pending = trip(
-      replace({ ...options, document, author: drawn.author }),
-    );
-    return { document, pending, mine: revisionsBy(pending, drawn.author) };
-  });
+  // As built, and with anchor kinds recomputed before and after the edit.
+  const trips = [(document: Document) => document, withClassifiedAnchors].map(
+    (trip) => {
+      const document = trip(built);
+      const pending = trip(
+        replace({ ...options, document, author: drawn.author }),
+      );
+      return { document, pending, mine: revisionsBy(pending, drawn.author) };
+    },
+  );
   for (const { document, pending, mine } of trips) {
     const rejected = resolve(pending, mine, REVISION_DECISIONS.REJECT);
     const restored = resolve(

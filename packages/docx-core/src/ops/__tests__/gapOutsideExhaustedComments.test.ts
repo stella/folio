@@ -143,3 +143,26 @@ test.failing(
     expect(pastOpening && beforeEnd).toBe(false);
   },
 );
+
+test("a planned deletion leaves only the content outside its source gaps", () => {
+  const paragraph: Paragraph = {
+    type: "paragraph",
+    paraId: "00000001",
+    content: [start, run("a"), run("b"), end],
+  };
+  const document = { package: { document: { content: [paragraph] } } };
+  const gap = { offset: 2, zeroWidthBefore: 0 };
+  const place = (offset: number) =>
+    gapOutsideExhaustedComments({
+      document,
+      story: OP_STORIES.MAIN,
+      paragraph,
+      gap,
+      taken: {
+        from: { offset, zeroWidthBefore: offset === 0 ? 1 : 0 },
+        to: gap,
+      },
+    });
+  expect(place(0)).toEqual({ offset: 0, zeroWidthBefore: 0 });
+  expect(place(1)).toEqual(gap);
+});
