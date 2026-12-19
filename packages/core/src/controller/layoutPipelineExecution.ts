@@ -25,6 +25,7 @@ import type {
   NoteFieldInputs,
   NoteStoryFields,
   StoryFieldInputs,
+  UnplacedField,
 } from "../fields/resolveFieldValues";
 import {
   collectRunningStyleReferences,
@@ -76,6 +77,7 @@ import {
   recordLayoutPhase,
   recordLayoutStart,
   recordMarkupViewIncomplete,
+  recordUnplacedField,
 } from "../layout-engine/layoutInstrumentation";
 import type { LayoutPhase } from "../layout-engine/layoutInstrumentation";
 import {
@@ -884,6 +886,8 @@ function runLayoutPipelineMeasured<THfPMs>(
       });
     };
     let stabilizedFieldValues = NO_FIELD_VALUES;
+    // The misses of the resolution `stabilizedFieldValues` came from.
+    let unplacedFields: readonly UnplacedField[] = [];
     const layoutWithNoteAreas = (
       nextLayoutOpts: Parameters<typeof layoutDocument>[2],
     ): Layout => {
@@ -1063,7 +1067,7 @@ function runLayoutPipelineMeasured<THfPMs>(
           previousFieldValues === null
             ? { seqValues }
             : { fieldValues: previousFieldValues, seqValues };
-        const { values, changed } = resolveFieldValues({
+        const resolved = resolveFieldValues({
           blocks: newBlocks,
           measures: newMeasures,
           pages: newLayout.pages,
@@ -1076,6 +1080,8 @@ function runLayoutPipelineMeasured<THfPMs>(
             clock: fieldClock,
           },
         });
+        const { values, changed } = resolved;
+        unplacedFields = resolved.unplaced;
         const settled =
           previousFieldValues === null
             ? !changed
@@ -1192,6 +1198,11 @@ function runLayoutPipelineMeasured<THfPMs>(
     }
 
     pendingNoteFields = noteFields;
+    // Reported once the footnote and note-field relayouts are done: the
+    // pages paint the last resolution's values, so its misses are theirs.
+    for (const field of unplacedFields) {
+      recordUnplacedField(field);
+    }
 
     newLayout = attachAuthoredMarginsToLayoutPages(newLayout, {
       authoredMargins: margins,
