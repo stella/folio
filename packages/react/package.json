@@ -65,11 +65,9 @@
     "@base-ui/react": "1.9.0",
     "@stll/folio-core": "workspace:^",
     "@stll/folio-fonts": "workspace:^",
-    "@stll/utf8-boundaries": "workspace:*",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "better-result": "3.0.1",
-    "react-compiler-runtime": "^1.0.0"
+    "better-result": "3.0.1"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",

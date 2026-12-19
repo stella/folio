@@ -65,7 +65,6 @@
       "version": "0.21.0",
       "dependencies": {
         "@stll/folio-core": "workspace:^",
-        "@stll/utf8-boundaries": "workspace:*",
         "better-result": "3.0.1",
       },
       "devDependencies": {
@@ -98,12 +97,12 @@
         "@stll/folio-core": "workspace:^",
         "@stll/folio-fonts": "workspace:^",
         "@stll/fuzzy-search": "1.4.2",
-        "@stll/utf8-boundaries": "workspace:*",
         "better-result": "3.0.1",
       },
       "devDependencies": {
         "@anomaly/tear": "0.3.1",
         "@modelcontextprotocol/client": "2.4.0",
+        "@stll/utf8-boundaries": "workspace:*",
         "playwright-core": "1.65.2",
       },
       "peerDependencies": {
@@ -192,7 +191,6 @@
       "dependencies": {
         "@stll/folio-core": "workspace:*",
         "@stll/folio-react": "workspace:*",
-        "@stll/utf8-boundaries": "workspace:*",
         "better-result": "3.0.1",
         "prosemirror-state": "^1.4.4",
         "react": "^19.3.1",
@@ -235,7 +233,6 @@
         "@nuxt/kit": "^4.7.1",
         "@nuxt/schema": "^4.7.1",
         "@stll/folio-vue": "workspace:^",
-        "@stll/utf8-boundaries": "workspace:*",
       },
       "devDependencies": {
         "@nuxt/module-builder": "^1.0.4",
@@ -269,7 +266,6 @@
       "dependencies": {
         "@stll/folio-core": "workspace:*",
         "@stll/folio-react": "workspace:*",
-        "@stll/utf8-boundaries": "workspace:*",
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "use-intl": "^4.15.1",
@@ -288,7 +284,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@stll/folio-vue": "workspace:*",
-        "@stll/utf8-boundaries": "workspace:*",
         "vue": "^3.5.47",
       },
       "devDependencies": {
@@ -304,11 +299,9 @@
         "@base-ui/react": "1.9.0",
         "@stll/folio-core": "workspace:^",
         "@stll/folio-fonts": "workspace:^",
-        "@stll/utf8-boundaries": "workspace:*",
         "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
         "better-result": "3.0.1",
-        "react-compiler-runtime": "^1.0.0",
       },
       "devDependencies": {
         "@tailwindcss/cli": "4.3.5",
@@ -359,7 +352,6 @@
       "dependencies": {
         "@stll/folio-core": "workspace:^",
         "@stll/folio-fonts": "workspace:^",
-        "@stll/utf8-boundaries": "workspace:*",
         "better-result": "3.0.1",
         "use-intl": "^4.15.1",
       },
@@ -1977,8 +1969,6 @@
     "rc9": ["rc9@3.1.0", "", { "dependencies": { "defu": "^6.1.7", "destr": "^2.0.5" } }, "sha512-ufjkNVzbRHKcCOmTahZkmVsyc3W+MSk3jY03m+a7tGHkIsdVMG9l10/3HvFbWkkKzY5VFp3pkRsIo/UYgmFL7Q=="],
 
     "react": ["react@19.3.1", "", {}, "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="],
-
-    "react-compiler-runtime": ["react-compiler-runtime@1.0.0", "", { "peerDependencies": { "react": "^17.0.0 || ^18.0.0 || ^19.0.0 || ^0.0.0-experimental" } }, "sha512-rRfjYv66HlG8896yPUDONgKzG5BxZD1nV9U6rkm+7VCuvQc903C4MjcoZR4zPw53IKSOX9wMQVpA1IAbRtzQ7w=="],
 
     "react-dom": ["react-dom@19.3.1", "", { "dependencies": { "scheduler": "^0.28.0" }, "peerDependencies": { "react": "^19.3.1" } }, "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ=="],
 

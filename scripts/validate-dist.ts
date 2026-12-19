@@ -1155,7 +1155,7 @@ const externalsByTarget: Record<string, string[]> = {
     "react",
     "react-dom",
     "react/jsx-runtime",
-    "react-compiler-runtime",
+    "react/compiler-runtime",
     "@stll/folio-core",
   ],
   agents: ["@stll/folio-core"],
