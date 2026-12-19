@@ -74,8 +74,20 @@ export const createFieldClock = (
  * them; everything below takes the clock it is handed.
  */
 export const environmentFieldClock = (): FieldClock => {
-  const { timeZone, locale } = new Intl.DateTimeFormat().resolvedOptions();
-  return { instant: new Date(), timeZone, locale };
+  // Capture the instant at layout start. Only calendar fields need the
+  // runtime's locale and zone, and both must come from the same observation.
+  let options: Intl.ResolvedDateTimeFormatOptions | undefined;
+  const resolve = () =>
+    (options ??= new Intl.DateTimeFormat().resolvedOptions());
+  return {
+    instant: new Date(),
+    get timeZone() {
+      return resolve().timeZone;
+    },
+    get locale() {
+      return resolve().locale;
+    },
+  };
 };
 
 type ZonedTime = {
