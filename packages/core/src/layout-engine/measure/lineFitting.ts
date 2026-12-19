@@ -26,13 +26,27 @@ import {
 } from "./paragraphMeasureShared";
 import type { LineState } from "./paragraphMeasureShared";
 
+/** Find the longest fitting prefix in UTF-16 units for a single line. */
+export function findMaxFittingLength(
+  text: string,
+  style: FontStyle,
+  maxWidth: number,
+  forceMin: boolean = false,
+  policy?: LineBreakPolicy,
+): number {
+  return createWordChunker(text, style, policy)(maxWidth, forceMin);
+}
+
 /** Return successive absolute UTF-16 ends, keeping whole graphemes together. */
 export function createWordChunker(
   text: string,
   style: FontStyle,
   policy?: LineBreakPolicy,
 ) {
-  const boundaries = findGraphemeBreaks(text, policy);
+  const offsets = findGraphemeBreaks(text, policy);
+  // A custom provider may supply only internal breaks.
+  const boundaries =
+    offsets.at(-1) === text.length ? offsets : [...offsets, text.length];
   let first = 0;
   let start = 0;
 
@@ -58,7 +72,6 @@ export function createWordChunker(
       if (!forceMin) return start;
       best = first;
     }
-    // A provider with no more internal breaks leaves one indivisible tail.
     start = boundaries.at(best) ?? text.length;
     first = best + 1;
     return start;
@@ -293,7 +306,10 @@ export function trailingHangingPunctuationWidth(
   ) {
     return 0;
   }
-  const boundaries = findGraphemeBreaks(text, policy);
+  const offsets = findGraphemeBreaks(text, policy);
+  // A custom provider may supply only internal breaks.
+  const boundaries =
+    offsets.at(-1) === text.length ? offsets : [...offsets, text.length];
   const lastStart = boundaries.at(-2) ?? 0;
   const lastGrapheme = text.slice(lastStart);
   if (!isHangingPunctuation(lastGrapheme, policy)) {

@@ -14,6 +14,7 @@ import {
   resetLineBreakProvider,
   setLineBreakProvider,
 } from "./lineBreakProvider";
+import { createWordChunker, findMaxFittingLength } from "./lineFitting";
 import {
   buildFontString,
   buildRunFontStyle,
@@ -1172,6 +1173,28 @@ describe("measureParagraph cross-run line breaking", () => {
       expect(lines[1]?.toChar).toBe(text.length);
       expect(lines[1]?.width).toBe(width("efgh"));
     }, fakeMeasure);
+  });
+
+  test("a narrow fit probes short prefixes and can retry without consuming text", () => {
+    let measured = 0;
+    withFakeTextMeasure(
+      () => {
+        const text = "a".repeat(4096);
+        const nextEnd = createWordChunker(text, style);
+        expect(nextEnd(4, false)).toBe(0);
+        expect(nextEnd(24, true)).toBe(3);
+        expect(nextEnd(16, true)).toBe(5);
+        expect(findMaxFittingLength(text, style, 24)).toBe(3);
+        expect(measured).toBeGreaterThan(0);
+        expect(measured).toBeLessThan(128);
+      },
+      {
+        charWidth: () => {
+          measured += 1;
+          return 8;
+        },
+      },
+    );
   });
 
   test("segments each oversized word once across all emergency wraps", () => {
