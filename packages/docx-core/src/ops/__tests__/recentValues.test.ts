@@ -2,7 +2,10 @@ import { expect, spyOn, test } from "bun:test";
 
 import type { DocxPackage, Paragraph } from "../../model/document";
 import { packageParagraphIdIndex } from "../ids";
-import { findStoryParagraph } from "../paragraphLocator";
+import {
+  findLastStoryParagraph,
+  findStoryParagraph,
+} from "../paragraphLocator";
 import { recentValues } from "../recentValues";
 
 test("recency retains at most eight values in one weak target", () => {
@@ -51,6 +54,11 @@ test("package and locator indexes dereference only bounded recency lists", () =>
   try {
     for (const pkg of packages) {
       expect(packageParagraphIdIndex(pkg).has(sharedId)).toBe(true);
+      // A first match can use a single caret slot without building an index.
+      // A last match always exercises the story index, even on a cold lookup.
+      expect(findLastStoryParagraph(pkg.document, sharedId)?.paragraph).toBe(
+        shared,
+      );
       expect(findStoryParagraph(pkg.document, sharedId)?.paragraph).toBe(
         shared,
       );
