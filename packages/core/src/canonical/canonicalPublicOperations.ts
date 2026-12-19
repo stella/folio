@@ -10266,22 +10266,25 @@ export class CanonicalPublicOperations {
         }
       };
       const follower = followed ? "paragraph" : "block";
+      const beforeId = idOf(before);
+      // A paragraph put into a pending join takes the incoming words. A
+      // later table in that gap now stands right before the deletion, even
+      // when the joining paragraph was never marked for whole deletion.
+      const joinStopped =
+        goneStop >= 0 ||
+        (typeof beforeId === "string" &&
+          besideDeletions.paragraphsAfter.has(beforeId));
+      // An inserted break still belongs to the tracked split: a table in
+      // that join does not make the split paragraph a permanent divider.
+      const readsThroughJoin =
+        after !== null &&
+        (!joinStopped || isInsertedPPrMark(paragraph.node.attrs["pPrMark"])) &&
+        before?.type.name === "paragraph" &&
+        isDeletedPPrMark(before.attrs["pPrMark"]) &&
+        paragraph.source.formatting === undefined;
       return deletedParagraphPlacement({
         beside: besideDeletions.placedBeside(blockId),
-        // A block placed at a pending join stops it and can stand right
-        // before this paragraph. An inserted break still belongs to the
-        // tracked split, so a table in that join does not make the split
-        // paragraph a permanent divider.
-        lastBefore: lastPutBefore(
-          after !== null &&
-            (goneStop < 0 ||
-              isInsertedPPrMark(paragraph.node.attrs["pPrMark"])) &&
-            before?.type.name === "paragraph" &&
-            isDeletedPPrMark(before.attrs["pPrMark"]) &&
-            paragraph.source.formatting === undefined
-            ? undefined
-            : idOf(before),
-        ),
+        lastBefore: lastPutBefore(readsThroughJoin ? undefined : beforeId),
         firstAfter: besideDeletions.firstBetween(blockId, idOf(after)),
         tableBefore: before?.type.name === "table",
         tableAfter: tableOrOneBefore(after),
