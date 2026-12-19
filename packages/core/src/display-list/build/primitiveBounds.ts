@@ -1,7 +1,8 @@
 import { panic } from "better-result";
 
 import { maxOf, minOf } from "../../utils/extremes";
-import type { DisplayPrimitive } from "../types";
+import { strokeCrossExtentPx } from "../primitives";
+import type { DisplayPrimitive, DisplayStroke } from "../types";
 
 /** A box on the page, by its edges. */
 export type PrimitiveBounds = {
@@ -39,6 +40,75 @@ const union = (
   };
 };
 
+/**
+ * The PDF backend strokes a polyline as one path and leaves its join at the
+ * format's default: a miter, cut to a bevel once the miter is longer than
+ * this many stroke widths (ISO 32000-1, 8.4.3.5). The DOM backend paints each
+ * segment as its own box, which the segments' bands cover.
+ */
+const PDF_DEFAULT_MITER_LIMIT = 10;
+
+/** The corners of the band a stroke of `reach` each side paints along `a` to `b`, with butt ends. */
+const segmentBand = (a: Point, b: Point, reach: number): Point[] => {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  if (length === 0) return [a];
+  const nx = (-(b.y - a.y) / length) * reach;
+  const ny = ((b.x - a.x) / length) * reach;
+  return [
+    { x: a.x + nx, y: a.y + ny },
+    { x: a.x - nx, y: a.y - ny },
+    { x: b.x + nx, y: b.y + ny },
+    { x: b.x - nx, y: b.y - ny },
+  ];
+};
+
+const unit = (from: Point, to: Point): Point | undefined => {
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  return length === 0
+    ? undefined
+    : { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+};
+
+/** Where a mitred join at `at` reaches, when the miter limit keeps it. */
+const miterTip = (
+  previous: Point,
+  at: Point,
+  next: Point,
+  reach: number,
+): Point | undefined => {
+  const incoming = unit(previous, at);
+  const outgoing = unit(at, next);
+  if (!incoming || !outgoing) return undefined;
+  // The tip lies outside the turn, along the bisector of the two directions.
+  const outward = unit(outgoing, incoming);
+  if (!outward) return undefined;
+  const cosine = -(incoming.x * outgoing.x + incoming.y * outgoing.y);
+  const sinHalf = Math.sqrt(Math.max(0, (1 - cosine) / 2));
+  if (sinHalf === 0 || 1 / sinHalf > PDF_DEFAULT_MITER_LIMIT) return undefined;
+  const distance = reach / sinHalf;
+  return { x: at.x + outward.x * distance, y: at.y + outward.y * distance };
+};
+
+/** Every point a stroke along `points` paints out to. */
+const strokedPathReach = (
+  points: readonly Point[],
+  stroke: DisplayStroke,
+): Point[] => {
+  const reach = strokeCrossExtentPx(stroke) / 2;
+  const bands = points
+    .slice(1)
+    .flatMap((point, index) =>
+      segmentBand(points[index] ?? point, point, reach),
+    );
+  const tips = points.slice(1, -1).flatMap((point, index) => {
+    const previous = points[index];
+    const next = points[index + 2];
+    const tip =
+      previous && next ? miterTip(previous, point, next, reach) : undefined;
+    return tip ? [tip] : [];
+  });
+  return [...(bands.length > 0 ? bands : points), ...tips];
+};
 const corners = ({ left, right, top, bottom }: PrimitiveBounds): Point[] => [
   { x: left, y: top },
   { x: right, y: top },
@@ -48,7 +118,8 @@ const corners = ({ left, right, top, bottom }: PrimitiveBounds): Point[] => [
 
 /**
  * The box `primitives` paint in. A glyph run spans its advances across and a
- * full em above and below its baseline; strokes count by their centre line.
+ * full em above and below its baseline; a stroke counts out to the edge of
+ * the band it paints, joins included.
  * Undefined when nothing is painted.
  */
 export const primitivesBounds = (
@@ -77,7 +148,18 @@ const primitiveBounds = (
         bottom: primitive.baselineYPx + primitive.fontSizePx,
       };
     }
-    case "rect":
+    case "rect": {
+      // A stroke centred on the box's edges reaches half its band outside.
+      const reach = primitive.stroke
+        ? strokeCrossExtentPx(primitive.stroke) / 2
+        : 0;
+      return {
+        left: primitive.rect.xPx - reach,
+        right: primitive.rect.xPx + primitive.rect.widthPx + reach,
+        top: primitive.rect.yPx - reach,
+        bottom: primitive.rect.yPx + primitive.rect.heightPx + reach,
+      };
+    }
     case "image":
       return {
         left: primitive.rect.xPx,
@@ -86,14 +168,25 @@ const primitiveBounds = (
         bottom: primitive.rect.yPx + primitive.rect.heightPx,
       };
     case "line":
-      return boundsOfPoints([
-        { x: primitive.x1Px, y: primitive.y1Px },
-        { x: primitive.x2Px, y: primitive.y2Px },
-      ]);
+      return boundsOfPoints(
+        strokedPathReach(
+          [
+            { x: primitive.x1Px, y: primitive.y1Px },
+            { x: primitive.x2Px, y: primitive.y2Px },
+          ],
+          primitive.stroke,
+        ),
+      );
     case "polygon":
-    case "polyline":
       return boundsOfPoints(
         primitive.points.map(({ xPx, yPx }) => ({ x: xPx, y: yPx })),
+      );
+    case "polyline":
+      return boundsOfPoints(
+        strokedPathReach(
+          primitive.points.map(({ xPx, yPx }) => ({ x: xPx, y: yPx })),
+          primitive.stroke,
+        ),
       );
     case "clipGroup": {
       const children = primitivesBounds(primitive.children);
