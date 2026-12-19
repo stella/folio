@@ -393,7 +393,6 @@ export {
   freshCommentId,
   gapOutsideExhaustedComments,
   isCommentExhausted,
-  loadedAnchorKinds,
   orphanRootCommentIds,
   rangeCommentIdsOpenedInBlock,
   survivingComments,

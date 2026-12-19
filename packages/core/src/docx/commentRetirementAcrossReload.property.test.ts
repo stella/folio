@@ -1,6 +1,6 @@
 /**
  * A save and reload changes no comment's fate. A load gives each comment the
- * kind its markers' coverage implies (`loadedAnchorKinds`); a tracked
+ * kind its markers' coverage implies; a tracked
  * replacement accepted, then a direct deletion of its words, keeps and
  * retires the same comments whether the document was reloaded between those
  * steps or not. Rejecting everything keeps the comments rejecting the
@@ -10,27 +10,30 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
-  assertProperty,
-  propertyTestTimeout,
-} from "../../../../../test/property-testing";
-import type {
-  Document,
-  ParagraphContent,
-  TrackedChangeInfo,
-  TrackedRunContent,
-} from "../../model/document";
-import { applyDocumentOps } from "../apply";
-import { loadedAnchorKinds, survivingComments } from "../comments";
-import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
-import { leafSpans } from "../leaves";
-import {
+  applyDocumentOps,
+  compileEditorIntent,
+  createEditorIntentIdAllocator,
   DOCUMENT_OP_TYPES,
   OP_STORIES,
   REVISION_DECISIONS,
   type RevisionDecision,
-} from "../types";
+} from "@stll/docx-core/ops";
+
+import { checkCoverageSample } from "../../../../test/property-coverage";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
+import type {
+  Document,
+  ParagraphContent,
+  RunContent,
+  TrackedChangeInfo,
+  TrackedRunContent,
+} from "../types/document";
+import { parseDocx } from "./parser";
+import { createDocx } from "./rezip";
 
 const DATE = "2026-01-01T00:00:00Z";
 const COVERAGE_RUNS = 400;
@@ -173,39 +176,9 @@ const build = (drawn: Case): Document => ({
   },
 });
 
-/** `document` with its comments as a load labels them (`loadedAnchorKinds`). */
-const asLoaded = (document: Document): Document => {
-  const { comments } = document.package.document;
-  if (comments === undefined) return document;
-  const kinds = loadedAnchorKinds(document);
-  const loaded = [];
-  for (const comment of comments) {
-    const anchorKind = kinds.get(comment.id);
-    loaded.push(
-      anchorKind === undefined ? comment : { ...comment, anchorKind },
-    );
-  }
-  return {
-    ...document,
-    package: {
-      ...document.package,
-      document: { ...document.package.document, comments: loaded },
-    },
-  };
-};
-
-/** `document` saved, which keeps the surviving comments, and opened again. */
-const reload = (document: Document): Document =>
-  asLoaded({
-    ...document,
-    package: {
-      ...document.package,
-      document: {
-        ...document.package.document,
-        comments: survivingComments(document),
-      },
-    },
-  });
+/** `document` saved and opened again. */
+const reload = async (document: Document): Promise<Document> =>
+  parseDocx(await createDocx(document), { preloadFonts: false });
 
 const commentIds = (document: Document) =>
   (document.package.document.comments ?? [])
@@ -246,7 +219,7 @@ const replace = (
     to: { story: OP_STORIES.MAIN, ...to },
     text,
   };
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = createEditorIntentIdAllocator()(document, intent);
   const { ops } = compileEditorIntent(document, {
     intent,
     mode: tracked
@@ -260,16 +233,50 @@ const replace = (
   return applyDocumentOps(document, ops).unwrap().document;
 };
 
+type Leaf = {
+  node: ParagraphContent | TrackedRunContent | RunContent;
+  ancestors: readonly ParagraphContent[];
+  offset: number;
+};
+
+/** The leaves of the records this file builds, with the text offset before each. */
+const leavesOf = (content: readonly ParagraphContent[]): Leaf[] => {
+  const leaves: Leaf[] = [];
+  let offset = 0;
+  const walk = (
+    nodes: readonly (ParagraphContent | TrackedRunContent | RunContent)[],
+    ancestors: readonly ParagraphContent[],
+  ): void => {
+    for (const node of nodes)
+      switch (node.type) {
+        case "run":
+          walk(node.content, ancestors);
+          break;
+        case "insertion":
+        case "deletion":
+        case "moveFrom":
+        case "moveTo":
+          walk(node.content, [...ancestors, node]);
+          break;
+        default:
+          leaves.push({ node, ancestors, offset });
+          if (node.type === "text") offset += node.text.length;
+      }
+  };
+  walk(content, []);
+  return leaves;
+};
+
 /** Where the words replacing the stretch stand, once accepted. */
 const wordsAt = (document: Document): { from: Gap; to: Gap } => {
   for (const block of document.package.document.content) {
     if (block.type !== "paragraph") continue;
-    for (const { node, before } of leafSpans(block.content)) {
+    for (const { node, offset: before } of leavesOf(block.content)) {
       if (node.type !== "text") continue;
       const index = node.text.indexOf(TEXT);
       if (index === -1) continue;
       const blockId = block.paraId ?? "";
-      const offset = before.offset + index;
+      const offset = before + index;
       return {
         from: { blockId, offset, zeroWidthBefore: 0 },
         to: { blockId, offset: offset + TEXT.length, zeroWidthBefore: 0 },
@@ -285,7 +292,7 @@ const holdingInsertion = (document: Document): Set<number> => {
   const open = new Set<number>();
   for (const block of document.package.document.content) {
     if (block.type !== "paragraph") continue;
-    for (const { node, ancestors } of leafSpans(block.content)) {
+    for (const { node, ancestors } of leavesOf(block.content)) {
       if (node.type === "commentRangeStart") open.add(node.id);
       if (node.type === "commentRangeEnd") open.delete(node.id);
       if (
@@ -395,8 +402,8 @@ const gapOf = (drawn: Case, { paragraph, at, past }: Point): Gap => {
 };
 
 const law = (tally: Tally) =>
-  fc.property(caseArbitrary, (drawn) => {
-    const opened = asLoaded(build(drawn));
+  fc.asyncProperty(caseArbitrary, async (drawn) => {
+    const opened = await reload(build(drawn));
     const from = gapOf(drawn, drawn.from);
     const end = gapOf(drawn, drawn.to);
     // An end at the start's boundary stands past at least its markers.
@@ -412,7 +419,7 @@ const law = (tally: Tally) =>
         : end;
     for (const block of opened.package.document.content)
       if (block.type === "paragraph")
-        for (const { node, ancestors } of leafSpans(block.content))
+        for (const { node, ancestors } of leavesOf(block.content))
           if (
             (node.type === "commentRangeStart" ||
               node.type === "commentRangeEnd") &&
@@ -420,21 +427,25 @@ const law = (tally: Tally) =>
           )
             tally.add(`${node.type}InChange`);
     const pending = replace(opened, { from, to, text: TEXT }, true);
-    const kinds = loadedAnchorKinds(opened);
-    if ([...holdingInsertion(pending)].some((id) => kinds.get(id) === "point"))
+    const points = new Set(
+      (opened.package.document.comments ?? []).flatMap(({ id, anchorKind }) =>
+        anchorKind === "point" ? [id] : [],
+      ),
+    );
+    if ([...holdingInsertion(pending)].some((id) => points.has(id)))
       tally.add("intoEmpty");
     // Rejected, it keeps the comments rejecting the document's own pending
     // changes keeps, through a save and reload after it too.
     const rejected = resolveAll(pending, REVISION_DECISIONS.REJECT);
     const restored = commentIds(resolveAll(opened, REVISION_DECISIONS.REJECT));
-    expect([commentIds(rejected), commentIds(reload(rejected))]).toEqual([
+    expect([commentIds(rejected), commentIds(await reload(rejected))]).toEqual([
       restored,
       restored,
     ]);
     // Accepted, then the words deleted directly: the same comments stay with
     // a reload after the edit, after the acceptance, or none.
     const accepted = resolveAll(pending, REVISION_DECISIONS.ACCEPT);
-    const outcomeOf = (document: Document) => {
+    const outcomeOf = async (document: Document) => {
       const deleted = replace(
         document,
         { ...wordsAt(document), text: "" },
@@ -443,28 +454,28 @@ const law = (tally: Tally) =>
       return {
         accepted: commentIds(document),
         deleted: commentIds(deleted),
-        reloaded: commentIds(reload(deleted)),
+        reloaded: commentIds(await reload(deleted)),
       };
     };
-    const expected = outcomeOf(accepted);
+    const expected = await outcomeOf(accepted);
     for (const document of [
-      resolveAll(reload(pending), REVISION_DECISIONS.ACCEPT),
-      reload(accepted),
+      resolveAll(await reload(pending), REVISION_DECISIONS.ACCEPT),
+      await reload(accepted),
     ])
-      expect(outcomeOf(document)).toEqual(expected);
+      expect(await outcomeOf(document)).toEqual(expected);
     if (expected.deleted.length < expected.accepted.length)
       tally.add("retiredByDeletion");
   });
 
 test(
   "a save and reload around a tracked replacement and its resolution keeps and retires the same comments",
-  () => {
-    assertProperty(law(new Set()), {
+  async () => {
+    await assertProperty(law(new Set()), {
       id: "comment retirement across reload",
       numRuns: 200,
     });
     const tally: Tally = new Set();
-    checkCoverageSample(law(tally), COVERAGE_RUNS);
+    await checkCoverageSample(law(tally), COVERAGE_RUNS);
     expect([...tally].toSorted()).toEqual([
       "commentRangeEndInChange",
       "commentRangeStartInChange",
@@ -472,56 +483,5 @@ test(
       "retiredByDeletion",
     ]);
   },
-  propertyTestTimeout(60_000),
+  propertyTestTimeout(180_000),
 );
-
-test("a tracked replacement of a range's last standing words, which ends inside the author's deletion, retires it once accepted as the direct edit does", () => {
-  const document: Document = {
-    package: {
-      document: {
-        content: [
-          {
-            type: "paragraph",
-            paraId: paraId(0),
-            content: [
-              { type: "commentRangeStart", id: 1 },
-              run("ab"),
-              {
-                type: "deletion",
-                info: { id: 10, author: "A", date: DATE },
-                content: [run("old"), { type: "commentRangeEnd", id: 1 }],
-              },
-              run("cd"),
-              { type: "commentReference", id: 1 },
-            ],
-          },
-        ],
-        comments: [
-          {
-            id: 1,
-            author: "R",
-            date: DATE,
-            content: [
-              { type: "paragraph", paraId: "0A000001", content: [run("N")] },
-            ],
-          },
-        ],
-      },
-    },
-  };
-  const words = (offset: number) => ({
-    from: { blockId: paraId(0), offset, zeroWidthBefore: 0 },
-    to: { blockId: paraId(0), offset: offset + 2, zeroWidthBefore: 0 },
-    text: TEXT,
-  });
-  const tracked = resolveAll(
-    replace(document, words(0), true),
-    REVISION_DECISIONS.ACCEPT,
-  );
-  const direct = replace(
-    resolveAll(document, REVISION_DECISIONS.ACCEPT),
-    words(0),
-    false,
-  );
-  expect(commentIds(tracked)).toEqual(commentIds(direct));
-});

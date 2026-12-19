@@ -961,8 +961,8 @@ export const isCommentExhausted = (input: CommentExhaustionInput): boolean => {
  * it was not exhausted and now is (`commentExhaustionCheck`), or it is a
  * point whose range markers held content that rejecting every pending change
  * keeps and hold none after. A load reads a range covering content as a
- * range (`loadedAnchorKinds`), so a point that gained words and loses them
- * retires as it would after a reload.
+ * range, so a point that gained words and loses them retires as it would
+ * after a reload.
  */
 export const commentRetirementCheck = (
   before: Document,
@@ -1139,23 +1139,6 @@ export const withoutCommentThreads = (
   }
 
   return comments.filter(({ id }) => !removedIds.has(id));
-};
-
-/**
- * The anchor kind a load gives each root comment with an anchor: a range
- * while its markers cover content, pending changes included, a point once
- * they cover none.
- */
-export const loadedAnchorKinds = (
-  document: Document,
-): Map<number, NonNullable<Comment["anchorKind"]>> => {
-  const orphaned = orphanRootCommentIds(document);
-  const covered = coveredCommentIds(document);
-  return new Map(
-    (document.package.document.comments ?? [])
-      .filter(({ id, parentId }) => parentId === undefined && !orphaned.has(id))
-      .map(({ id }) => [id, covered.has(id) ? "range" : "point"]),
-  );
 };
 
 /**
