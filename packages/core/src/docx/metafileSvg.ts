@@ -13,6 +13,11 @@ import {
   renderMetafileBitmap,
 } from "./metafileBitmap";
 import {
+  EMF_PLUS_HEADER,
+  EMF_PLUS_SIGNATURE,
+  renderPlusStream,
+} from "./metafilePlus";
+import {
   assembleMetafileSvg,
   metafileColorRefToCss,
   metafileNumberText,
@@ -93,8 +98,6 @@ const PS_TYPE_MASK = 0x000f_0000;
 const PS_GEOMETRIC = 0x0001_0000;
 const BS_SOLID = 0;
 
-const EMF_PLUS_SIGNATURE = 0x2b46_4d45;
-const EMF_PLUS_HEADER = 0x4001;
 const EMF_PLUS_DUAL_FLAG = 1;
 
 type Brush = { type: "brush"; fill: string | null };
@@ -624,6 +627,8 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
   const rendered: string[] = [];
   let bitmapBytes = 0;
   let bitmapCharacters = 0;
+  const comments: DataView[] = [];
+  let requiresPlus = false;
   let sawEof = false;
   let clipCount = 0;
   const usedClips = new Set<Clip>();
@@ -802,9 +807,10 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
         break;
       }
       case EMR.comment:
-        if (!commentKeepsEmfComplete(view, offset, end)) {
-          return null;
-        }
+        requiresPlus ||= !commentKeepsEmfComplete(view, offset, end);
+        comments.push(
+          new DataView(view.buffer, view.byteOffset + offset, size),
+        );
         break;
       case EMR.stretchDibits: {
         const bitmap = renderStretchDibits({
@@ -1221,11 +1227,29 @@ export function renderEmfSvg(data: ArrayBuffer | Uint8Array): string | null {
   if (
     !sawEof ||
     offset !== bytes.byteLength ||
-    recordCount !== declaredRecords ||
-    rendered.length === 0
+    recordCount !== declaredRecords
   ) {
     return null;
   }
+  // Some dual headers promise a fallback but supply only EMF+ comments.
+  if (comments.length === recordCount - 2) {
+    const elements = renderPlusStream({
+      comments,
+      origin: bounds,
+      maxCoordinate: MAX_EMF_DIMENSION * 100,
+      maxShapes: MAX_EMF_POINTS / 4,
+      maxRecords: MAX_EMF_RECORDS,
+    });
+    return elements
+      ? assembleMetafileSvg({
+          width,
+          height,
+          elements,
+          maxCharacters: MAX_EMF_SVG_CHARACTERS,
+        })
+      : null;
+  }
+  if (requiresPlus || rendered.length === 0) return null;
   switch (pathState.type) {
     case "idle":
       break;
