@@ -3317,11 +3317,10 @@ const withRemovedPiecesMet = (
   resolution: Resolution,
 ): readonly InlineNode[] => {
   if (resolution.decision !== REVISION_DECISIONS.REJECT) return nodes;
-  const removedPiece = (node: InlineNode | undefined): node is TrackedWrapper =>
+  const plainPiece = (node: InlineNode | undefined): node is TrackedWrapper =>
     node !== undefined &&
     isTrackedWrapper(node) &&
     isAddedRevision(node) &&
-    resolution.ids.has(node.info.id) &&
     node.resolutionJoins !== undefined &&
     node.resolutionJoins.remove === 0 &&
     Object.keys(node.resolutionJoins).every((key) =>
@@ -3329,6 +3328,8 @@ const withRemovedPiecesMet = (
     ) &&
     // Positions inside it stay as recorded: it holds no other change.
     trackedWithin(node.content).length === 0;
+  const removedPiece = (node: InlineNode | undefined): node is TrackedWrapper =>
+    plainPiece(node) && resolution.ids.has(node.info.id);
   let out: InlineNode[] | undefined;
   let index = 0;
   const source = (): readonly InlineNode[] => out ?? nodes;
@@ -3351,12 +3352,81 @@ const withRemovedPiecesMet = (
       : 0;
   while (index < source().length) {
     const first = source()[index];
-    if (!removedPiece(first)) {
+    const next = source()[index + 1];
+    if (
+      first === undefined ||
+      !isAddedRevision(first) ||
+      (!resolution.ids.has(first.info.id) &&
+        (next === undefined ||
+          !isAddedRevision(next) ||
+          !resolution.ids.has(next.info.id))) ||
+      !plainPiece(first)
+    ) {
       index += 1;
       continue;
     }
     const across = source()[index + 2];
-    const cut = emptyCutInside(source()[index + 1], first);
+    const cut = emptyCutInside(next, first);
+    // A later insertion can split the cut itself. If the middle record has
+    // already been accepted, the two halves of the cut disappear around it.
+    // Hand the surviving record's join to the outer pieces as if the halves
+    // had been rejected before accepting the record.
+    if (cut > 1) {
+      let center = index + 2;
+      while (emptyCutInside(source()[center], first) === cut) center += 1;
+      const middle = source()[center];
+      let right = center + 1;
+      let at = center - 1;
+      while (at > index) {
+        const before = source()[at];
+        const after = source()[right];
+        if (
+          before === undefined ||
+          after === undefined ||
+          !isTrackedWrapper(before) ||
+          !isTrackedWrapper(after) ||
+          !sameStamp(before, after) ||
+          emptyCutInside(after, first) !== cut
+        )
+          break;
+        at -= 1;
+        right += 1;
+      }
+      const last = source()[right];
+      if (
+        at === index &&
+        middle !== undefined &&
+        !isTrackedWrapper(middle) &&
+        plainPiece(last) &&
+        sameStamp(first, last) &&
+        alikeDepth(first.content.at(-1), middle) >= cut - 1 &&
+        alikeDepth(middle, last.content.at(0)) >= cut - 1 &&
+        trackedWithin([middle]).length === 0
+      ) {
+        const before = handJoin({
+          node: first,
+          side: "after",
+          depth: cut,
+          origin: "later",
+        }).node;
+        const after = handJoin({
+          node: last,
+          side: "before",
+          depth: cut,
+          origin: "later",
+        }).node;
+        carryResolutionState(resolution, first, before);
+        carryResolutionState(resolution, last, after);
+        out ??= [...nodes];
+        out.splice(index, right - index + 1, before, middle, after);
+        index += 2;
+        continue;
+      }
+    }
+    if (!resolution.ids.has(first.info.id)) {
+      index += 1;
+      continue;
+    }
     if (cut > 0 && removedPiece(across) && sameStamp(first, across)) {
       const content =
         mergeLists(first.content, across.content, cut - 1, {
@@ -6087,7 +6157,7 @@ const resolveList = ({
       ? effective - 1
       : effective;
   };
-  let changed = false;
+  let changed = nodes !== listed;
   const enclosing: EnclosingHandoff[] = [];
   /** Kept markers already placed inside the content accepted before them. */
   const placedInside = new Set<number>();
