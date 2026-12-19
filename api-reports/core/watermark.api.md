@@ -4,32 +4,32 @@
 
 ```ts
 
-import { DeepReadonly } from '@stll/docx-core/model';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
+import type { DeepReadonly } from '@stll/docx-core/model';
+import { Document as Document_2 } from '@stll/docx-core/model';
+import { PictureWatermark } from '@stll/docx-core/model';
+import { TextWatermark } from '@stll/docx-core/model';
+import { Watermark } from '@stll/docx-core/model';
 
 // @public
-export function ensureWatermarkHeaderCoverage(doc: import__stll_docx_core_model.Document, watermark: import__stll_docx_core_model.Watermark): import__stll_docx_core_model.Document;
+export function ensureWatermarkHeaderCoverage(doc: Document_2, watermark: Watermark): Document_2;
 
 // @public
-export function getDocumentWatermark(doc: import__stll_docx_core_model.Document): import__stll_docx_core_model.Watermark | undefined;
+export function getDocumentWatermark(doc: Document_2): Watermark | undefined;
 
 // @public (undocumented)
-export function getDocumentWatermark(doc: ReadonlyDocument): DeepReadonly<import__stll_docx_core_model.Watermark> | undefined;
+export function getDocumentWatermark(doc: ReadonlyDocument): DeepReadonly<Watermark> | undefined;
 
 // @public
 export function isAllowedExternalWatermarkImageUrl(target: string): boolean;
 
-// @public (undocumented)
-export type PictureWatermark = import__stll_docx_core_model.PictureWatermark;
+export { PictureWatermark }
 
 // @public
-export function setDocumentWatermark(doc: import__stll_docx_core_model.Document, watermark: import__stll_docx_core_model.Watermark | undefined): import__stll_docx_core_model.Document;
+export function setDocumentWatermark(doc: Document_2, watermark: Watermark | undefined): Document_2;
 
-// @public (undocumented)
-export type TextWatermark = import__stll_docx_core_model.TextWatermark;
+export { TextWatermark }
 
-// @public (undocumented)
-export type Watermark = import__stll_docx_core_model.Watermark;
+export { Watermark }
 
 // (No @packageDocumentation comment for this package)
 

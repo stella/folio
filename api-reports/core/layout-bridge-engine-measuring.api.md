@@ -4,16 +4,16 @@
 
 ```ts
 
-import { FontInfo } from '@stll/docx-core/model';
-import { ImagePosition } from '@stll/docx-core/model';
-import { ImageWrap } from '@stll/docx-core/model';
-import { InlineWrapper } from '@stll/docx-core/model';
-import { OutlineLevel } from '@stll/docx-core/model';
-import { ParagraphNumberingOverride } from '@stll/docx-core/model';
-import { PreviewDescriptor } from '@stll/docx-core/model';
-import { SdtProperties } from '@stll/docx-core/model';
-import { SdtType } from '@stll/docx-core/model';
-import { UnderlineStyle } from '@stll/docx-core/model';
+import type { FontInfo } from '@stll/docx-core/model';
+import type { ImagePosition } from '@stll/docx-core/model';
+import type { ImageWrap } from '@stll/docx-core/model';
+import type { InlineWrapper } from '@stll/docx-core/model';
+import type { OutlineLevel } from '@stll/docx-core/model';
+import type { ParagraphNumberingOverride } from '@stll/docx-core/model';
+import type { PreviewDescriptor } from '@stll/docx-core/model';
+import type { SdtProperties } from '@stll/docx-core/model';
+import type { SdtType } from '@stll/docx-core/model';
+import type { UnderlineStyle } from '@stll/docx-core/model';
 
 // @public
 export function buildFontString(style: FontStyle): string;

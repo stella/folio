@@ -365,7 +365,7 @@ describe("manifest-derived packed dependency scope", () => {
     const published = publishedPackagePaths(repoRoot);
     for (const file of [
       "modules/public/vite.config.ts",
-      "modules/public/tsdown.config.ts",
+      "modules/public/nuxt.config.ts",
       "modules/public/rollup.config.mjs",
       "modules/public/tsconfig.json",
       "modules/public/tsconfig.build.json",

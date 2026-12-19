@@ -4,14 +4,28 @@
 
 ```ts
 
-import { Attrs } from 'prosemirror-model';
-import { DeepReadonly } from '@stll/docx-core/model';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
+import { AbstractNumbering } from '@stll/docx-core/model';
+import type { Attrs } from 'prosemirror-model';
+import { BlockContent } from '@stll/docx-core/model';
+import type { DeepReadonly } from '@stll/docx-core/model';
+import { DocDefaults } from '@stll/docx-core/model';
+import { Document as Document_2 } from '@stll/docx-core/model';
 import { ImportedIdCollisionKind } from '@stll/docx-core/model';
-import { Mark } from 'prosemirror-model';
+import { ListLevel } from '@stll/docx-core/model';
+import { ListRendering } from '@stll/docx-core/model';
+import type { Mark } from 'prosemirror-model';
 import { Node as Node_2 } from 'prosemirror-model';
+import { NumberingDefinitions } from '@stll/docx-core/model';
+import { NumberingInstance } from '@stll/docx-core/model';
 import { OutlineLevel } from '@stll/docx-core/model';
+import { Paragraph } from '@stll/docx-core/model';
+import { ParagraphFormatting } from '@stll/docx-core/model';
 import { ParseWarningCode } from '@stll/docx-core/model';
+import { Style } from '@stll/docx-core/model';
+import { StyleDefinitions } from '@stll/docx-core/model';
+import { Table } from '@stll/docx-core/model';
+import { TextFormatting } from '@stll/docx-core/model';
+import { Theme } from '@stll/docx-core/model';
 
 // @public (undocumented)
 export const assertValidProseMirrorDocument: (doc: Node_2, context: string) => void;
@@ -23,7 +37,7 @@ export function createEmptyDoc(): Node_2;
 export const formatProseMirrorDocumentIssues: (issues: ProseMirrorDocumentValidationIssue[]) => string[];
 
 // @public
-export function fromProseDoc(pmDoc: Node_2, baseDocument: import__stll_docx_core_model.Document | undefined, input: FromProseDocOptions): import__stll_docx_core_model.Document;
+export function fromProseDoc(pmDoc: Node_2, baseDocument: Document_2 | undefined, input: FromProseDocOptions): Document_2;
 
 // @public
 export type FromProseDocOptions = {
@@ -31,19 +45,19 @@ export type FromProseDocOptions = {
         type: "package";
     } | {
         type: "supplied";
-        styles: import__stll_docx_core_model.StyleDefinitions;
+        styles: StyleDefinitions;
     };
     reuse?: ProjectionReuse;
 };
 
 // @public
-export function headerFooterToProseDoc(content: import__stll_docx_core_model.BlockContent[], options?: ToProseDocOptions): Node_2;
+export function headerFooterToProseDoc(content: BlockContent[], options?: ToProseDocOptions): Node_2;
 
 // @public
 export type ProjectionReuse = "none" | "matched";
 
 // @public
-export function proseDocToBlocks(pmDoc: Node_2, baseContent?: import__stll_docx_core_model.BlockContent[], styles?: NonNullable<import__stll_docx_core_model.Document["package"]>["styles"]): import__stll_docx_core_model.BlockContent[];
+export function proseDocToBlocks(pmDoc: Node_2, baseContent?: BlockContent[], styles?: NonNullable<Document_2["package"]>["styles"]): BlockContent[];
 
 // @public (undocumented)
 export type ProseMirrorDocumentValidationIssue = {
@@ -52,13 +66,13 @@ export type ProseMirrorDocumentValidationIssue = {
 };
 
 // @public
-export function toProseDoc(document: import__stll_docx_core_model.Document, options?: ToProseDocOptions): Node_2;
+export function toProseDoc(document: Document_2, options?: ToProseDocOptions): Node_2;
 
 // @public
 export type ToProseDocOptions = {
-    styles?: DeepReadonly<import__stll_docx_core_model.StyleDefinitions>;
-    numbering?: import__stll_docx_core_model.NumberingDefinitions;
-    theme?: DeepReadonly<import__stll_docx_core_model.Theme> | null;
+    styles?: DeepReadonly<StyleDefinitions>;
+    numbering?: NumberingDefinitions;
+    theme?: DeepReadonly<Theme> | null;
     warn?: ParseContext["warn"];
     blockCache?: ProjectionBlockCache;
     tableReviewGeometry?: "physical";

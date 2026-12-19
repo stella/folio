@@ -4,33 +4,109 @@
 
 ```ts
 
-import { Command } from 'prosemirror-state';
-import { DeepReadonly } from '@stll/docx-core/model';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
-import { MarkSpec } from 'prosemirror-model';
-import { NodeSpec } from 'prosemirror-model';
+import { AbstractNumbering } from '@stll/docx-core/model';
+import { BookmarkEnd } from '@stll/docx-core/model';
+import { BorderSpec } from '@stll/docx-core/model';
+import { BorderStyleValue } from '@stll/docx-core/model';
+import type { Command } from 'prosemirror-state';
+import { CounterFormat } from '@stll/docx-core/model';
+import { CustomXmlMarkupRevision } from '@stll/docx-core/model';
+import type { DeepReadonly } from '@stll/docx-core/model';
+import { DisplacedByCustomXml } from '@stll/docx-core/model';
+import { DrawingAnchor } from '@stll/docx-core/model';
+import { DrawingGroupChild } from '@stll/docx-core/model';
+import { DrawingRawXmlMode } from '@stll/docx-core/model';
+import { EffectExtentSlots } from '@stll/docx-core/model';
+import { EmphasisMark } from '@stll/docx-core/model';
+import { FieldType } from '@stll/docx-core/model';
+import { FloatingTableProperties } from '@stll/docx-core/model';
+import { FoldedListNumber } from '@stll/docx-core/model';
+import { Hyperlink } from '@stll/docx-core/model';
+import { ImageDocPrLink } from '@stll/docx-core/model';
+import { ImageFrameLocks } from '@stll/docx-core/model';
+import { ImagePosition } from '@stll/docx-core/model';
+import { ImageWrap } from '@stll/docx-core/model';
+import { ImageWrapPolygon } from '@stll/docx-core/model';
+import { InlineWrapper } from '@stll/docx-core/model';
+import { Insertion } from '@stll/docx-core/model';
+import { LiftedGroupTextBoxes } from '@stll/docx-core/model';
+import { LineSpacingRule } from '@stll/docx-core/model';
+import { ListLevel } from '@stll/docx-core/model';
+import { ListMarkerFormatting } from '@stll/docx-core/model';
+import type { MarkSpec } from 'prosemirror-model';
+import type { NodeSpec } from 'prosemirror-model';
+import { NonVisualDrawingNames } from '@stll/docx-core/model';
+import { NoteReferenceContent } from '@stll/docx-core/model';
+import { NumberingDefinitions } from '@stll/docx-core/model';
+import { NumberingInstance } from '@stll/docx-core/model';
+import { OutlineLevel } from '@stll/docx-core/model';
+import { ParagraphAlignment } from '@stll/docx-core/model';
+import { ParagraphFormatting } from '@stll/docx-core/model';
+import { ParagraphMarkChange } from '@stll/docx-core/model';
+import { ParagraphMarkPropertyChange } from '@stll/docx-core/model';
 import { ParagraphNumberingOverride } from '@stll/docx-core/model';
-import { Plugin as Plugin_2 } from 'prosemirror-state';
+import { ParagraphPropertyChange } from '@stll/docx-core/model';
+import type { Plugin as Plugin_2 } from 'prosemirror-state';
+import { PositionalTab } from '@stll/docx-core/model';
+import { PositionedBookmarkMarker } from '@stll/docx-core/model';
+import { PositionedMoveRangeMarker } from '@stll/docx-core/model';
+import { PreservedAttribute } from '@stll/docx-core/model';
+import { PreservedMarkup } from '@stll/docx-core/model';
+import { PreviewDescriptor } from '@stll/docx-core/model';
+import { Run } from '@stll/docx-core/model';
+import { RunPropertyChange } from '@stll/docx-core/model';
 import { Schema } from 'prosemirror-model';
+import { SdtEndProperties } from '@stll/docx-core/model';
+import { SdtProperties } from '@stll/docx-core/model';
+import { SdtType } from '@stll/docx-core/model';
+import { SectionProperties } from '@stll/docx-core/model';
 import { ShadingProperties } from '@stll/docx-core/model';
+import { ShapeFill } from '@stll/docx-core/model';
+import { ShapeOutline } from '@stll/docx-core/model';
+import { ShapeTextBody } from '@stll/docx-core/model';
 import { SpacingExplicit } from '@stll/docx-core/model';
+import { TabLeader } from '@stll/docx-core/model';
+import { TableAlignment } from '@stll/docx-core/model';
+import { TableBorders } from '@stll/docx-core/model';
+import { TableCell } from '@stll/docx-core/model';
+import { TableCellBorders } from '@stll/docx-core/model';
+import { TableCellFormatting } from '@stll/docx-core/model';
+import { TableCellPropertyChange } from '@stll/docx-core/model';
+import { TableContentCarrier } from '@stll/docx-core/model';
+import { TableFormatting } from '@stll/docx-core/model';
+import { TableLook } from '@stll/docx-core/model';
+import { TablePreservedMarkup } from '@stll/docx-core/model';
+import { TablePropertyChange } from '@stll/docx-core/model';
+import { TablePropertyExceptionChange } from '@stll/docx-core/model';
+import { TablePropertyExceptionFormatting } from '@stll/docx-core/model';
+import { TableRowFormatting } from '@stll/docx-core/model';
+import { TableRowPropertyChange } from '@stll/docx-core/model';
+import { TableWidthType } from '@stll/docx-core/model';
+import { TabStop } from '@stll/docx-core/model';
+import { TabStopAlignment } from '@stll/docx-core/model';
+import { TextEffect } from '@stll/docx-core/model';
+import { TextFormatting } from '@stll/docx-core/model';
+import { ThemeColor } from '@stll/docx-core/model';
+import { TrackedChangeInfo } from '@stll/docx-core/model';
+import { UnderlineStyle } from '@stll/docx-core/model';
+import { WrapDistanceSlots } from '@stll/docx-core/model';
 
 // @public
 export type BlockCustomXmlAttrs = {
     openingXml: string;
     closingXml: string;
     _originallyEmpty: boolean;
-    insertion?: import__stll_docx_core_model.CustomXmlMarkupRevision | null;
-    deletion?: import__stll_docx_core_model.CustomXmlMarkupRevision | null;
+    insertion?: CustomXmlMarkupRevision | null;
+    deletion?: CustomXmlMarkupRevision | null;
 };
 
 // @public
 export type BlockSdtAttrs = {
-    sdtType: import__stll_docx_core_model.SdtType;
+    sdtType: SdtType;
     alias?: string;
     tag?: string;
     id?: number;
-    lock?: NonNullable<import__stll_docx_core_model.SdtProperties["lock"]>;
+    lock?: NonNullable<SdtProperties["lock"]>;
     placeholder?: string;
     showingPlaceholder?: boolean;
     dateFormat?: string;
@@ -39,9 +115,9 @@ export type BlockSdtAttrs = {
     dropdownLastValue?: string;
     checked?: boolean;
     _originallyEmpty?: boolean;
-    _preserved?: import__stll_docx_core_model.PreservedMarkup;
+    _preserved?: PreservedMarkup;
     rawEndPropertiesXml?: string;
-    endProperties?: import__stll_docx_core_model.SdtEndProperties;
+    endProperties?: SdtEndProperties;
     rawSdtChildrenBeforeContent?: string;
     rawSdtChildrenAfterContent?: string;
 };
@@ -51,15 +127,15 @@ export type BookmarkBoundaryAttrs = {
     type: "start";
     id: number;
     name: string;
-    copyOriginAncestors?: NonNullable<import__stll_docx_core_model.BookmarkEnd["copyOriginAncestors"]>;
+    copyOriginAncestors?: NonNullable<BookmarkEnd["copyOriginAncestors"]>;
     colFirst?: number;
     colLast?: number;
-    displacedByCustomXml?: import__stll_docx_core_model.DisplacedByCustomXml;
+    displacedByCustomXml?: DisplacedByCustomXml;
 } | {
     type: "end";
     id: number;
-    copyOriginAncestors?: NonNullable<import__stll_docx_core_model.BookmarkEnd["copyOriginAncestors"]>;
-    displacedByCustomXml?: import__stll_docx_core_model.DisplacedByCustomXml;
+    copyOriginAncestors?: NonNullable<BookmarkEnd["copyOriginAncestors"]>;
+    displacedByCustomXml?: DisplacedByCustomXml;
 };
 
 // @public (undocumented)
@@ -93,7 +169,7 @@ export type DocxSchema = typeof schema;
 
 // @public (undocumented)
 export type EmphasisMarkAttrs = {
-    type?: Exclude<import__stll_docx_core_model.EmphasisMark, "none">;
+    type?: Exclude<EmphasisMark, "none">;
 };
 
 // @public (undocumented)
@@ -108,7 +184,7 @@ export type FieldAttrs = CommonFieldAttrs & ({
     formFieldDataXml?: string;
     _docxFieldCode?: {
         instruction: string;
-        runs: import__stll_docx_core_model.Run[];
+        runs: Run[];
     };
 });
 
@@ -118,7 +194,7 @@ export type FontFamilyAttrs = {
     hAnsi?: string;
     eastAsia?: string;
     cs?: string;
-    hint?: NonNullable<NonNullable<import__stll_docx_core_model.TextFormatting["fontFamily"]>["hint"]>;
+    hint?: NonNullable<NonNullable<TextFormatting["fontFamily"]>["hint"]>;
     asciiTheme?: string;
     hAnsiTheme?: string;
     eastAsiaTheme?: string;
@@ -136,7 +212,7 @@ export type FootnoteRefAttrs = {
     id: string | number;
     noteType?: "footnote" | "endnote";
     vertAlign?: "baseline" | "superscript";
-    customMarkFollows?: import__stll_docx_core_model.NoteReferenceContent["customMarkFollows"];
+    customMarkFollows?: NoteReferenceContent["customMarkFollows"];
 };
 
 // @public (undocumented)
@@ -152,11 +228,11 @@ export type HardBreakAttrs = {
 
 // @public (undocumented)
 export type HighlightAttrs = {
-    color: NonNullable<import__stll_docx_core_model.TextFormatting["highlight"]>;
+    color: NonNullable<TextFormatting["highlight"]>;
 };
 
 // @public
-export type HyperlinkAttrs = Omit<import__stll_docx_core_model.Hyperlink, "type" | "children" | "href"> & {
+export type HyperlinkAttrs = Omit<Hyperlink, "type" | "children" | "href"> & {
     href: string;
     _docxHyperlinkIndex?: number;
 };
@@ -164,15 +240,15 @@ export type HyperlinkAttrs = Omit<import__stll_docx_core_model.Hyperlink, "type"
 // @public
 export type ImageAttrs = {
     src: string;
-    preview?: import__stll_docx_core_model.PreviewDescriptor;
+    preview?: PreviewDescriptor;
     docPrName?: string;
-    pictureNames?: import__stll_docx_core_model.NonVisualDrawingNames;
+    pictureNames?: NonVisualDrawingNames;
     alt?: string;
     title?: string;
     width?: number;
     height?: number;
     rId?: string;
-    wrapType?: import__stll_docx_core_model.ImageWrap["type"];
+    wrapType?: ImageWrap["type"];
     displayMode?: "inline" | "float" | "block";
     cssFloat?: "left" | "right" | "none";
     transform?: string;
@@ -195,43 +271,43 @@ export type ImageAttrs = {
     paddingBottom?: number;
     paddingLeft?: number;
     position?: ImagePositionAttrs;
-    anchor?: import__stll_docx_core_model.DrawingAnchor;
-    wrapDistanceSlots?: import__stll_docx_core_model.WrapDistanceSlots;
-    wrapEffectExtentSlots?: import__stll_docx_core_model.EffectExtentSlots;
-    wrapPolygon?: import__stll_docx_core_model.ImageWrapPolygon;
+    anchor?: DrawingAnchor;
+    wrapDistanceSlots?: WrapDistanceSlots;
+    wrapEffectExtentSlots?: EffectExtentSlots;
+    wrapPolygon?: ImageWrapPolygon;
     decorative?: boolean;
     hidden?: boolean;
     docPrExtensions?: string[];
-    frameLocks?: import__stll_docx_core_model.ImageFrameLocks;
+    frameLocks?: ImageFrameLocks;
     borderWidth?: number;
     _docxAuthoredEmu?: AuthoredEmuAttrs<"width" | "height" | "borderWidth" | WrapDistanceAttr>;
     borderColor?: string;
     borderStyle?: string;
-    wrapText?: NonNullable<import__stll_docx_core_model.ImageWrap["wrapText"]>;
+    wrapText?: NonNullable<ImageWrap["wrapText"]>;
     hlinkHref?: string;
     hlinkRId?: string;
-    hlinkClickSource?: import__stll_docx_core_model.ImageDocPrLink;
+    hlinkClickSource?: ImageDocPrLink;
     hlinkHoverXml?: string;
     docPrId?: string;
     _docxRawXml?: string;
-    _docxRawXmlMode?: import__stll_docx_core_model.DrawingRawXmlMode;
+    _docxRawXmlMode?: DrawingRawXmlMode;
     _docxRawImageFingerprint?: string;
-    _docxLiftedTextBoxes?: import__stll_docx_core_model.LiftedGroupTextBoxes;
+    _docxLiftedTextBoxes?: LiftedGroupTextBoxes;
     _docxObjectPreview?: boolean;
-    _docxRunFormatting?: import__stll_docx_core_model.TextFormatting;
+    _docxRunFormatting?: TextFormatting;
 };
 
 // @public
 export type ImagePositionAttrs = {
     horizontal?: {
-        relativeTo?: NonNullable<import__stll_docx_core_model.ImagePosition["horizontal"]["relativeTo"]>;
+        relativeTo?: NonNullable<ImagePosition["horizontal"]["relativeTo"]>;
         posOffset?: number;
-        align?: NonNullable<import__stll_docx_core_model.ImagePosition["horizontal"]["alignment"]>;
+        align?: NonNullable<ImagePosition["horizontal"]["alignment"]>;
     };
     vertical?: {
-        relativeTo?: NonNullable<import__stll_docx_core_model.ImagePosition["vertical"]["relativeTo"]>;
+        relativeTo?: NonNullable<ImagePosition["vertical"]["relativeTo"]>;
         posOffset?: number;
-        align?: NonNullable<import__stll_docx_core_model.ImagePosition["vertical"]["alignment"]>;
+        align?: NonNullable<ImagePosition["vertical"]["alignment"]>;
     };
 };
 
@@ -246,7 +322,7 @@ export type InlineWrapperAttrs = {
 export type InlineWrapperKind = InlineWrapperLayer["kind"];
 
 // @public (undocumented)
-export type InlineWrapperLayer = WrapperLayer<import__stll_docx_core_model.InlineWrapper>;
+export type InlineWrapperLayer = WrapperLayer<InlineWrapper>;
 
 // @public (undocumented)
 export type LanguageAttrs = {
@@ -272,8 +348,8 @@ export type ParagraphAttrs = {
     paraId?: string;
     textId?: string;
     reviewCarrier?: "terminal-table";
-    alignment?: import__stll_docx_core_model.ParagraphAlignment;
-    alignmentFromStyle?: import__stll_docx_core_model.ParagraphAlignment;
+    alignment?: ParagraphAlignment;
+    alignmentFromStyle?: ParagraphAlignment;
     kinsoku?: boolean;
     autoSpaceDE?: boolean;
     autoSpaceDN?: boolean;
@@ -282,7 +358,7 @@ export type ParagraphAttrs = {
     spaceBefore?: number;
     spaceAfter?: number;
     lineSpacing?: number;
-    lineSpacingRule?: import__stll_docx_core_model.LineSpacingRule;
+    lineSpacingRule?: LineSpacingRule;
     lineSpacingExplicit?: boolean | "value" | "rule" | "both";
     snapToGrid?: boolean;
     spacingExplicit?: DeepReadonly<SpacingExplicit>;
@@ -300,36 +376,36 @@ export type ParagraphAttrs = {
         start?: number;
     };
     numPrFromStyle?: ParagraphNumberingAttr;
-    listNumFmt?: import__stll_docx_core_model.CounterFormat;
+    listNumFmt?: CounterFormat;
     listIsBullet?: boolean;
     listIsLegal?: boolean;
     listMarker?: string;
     listMarkerTemplate?: string;
     listMarkerHidden?: boolean;
-    listMarkerFormatting?: import__stll_docx_core_model.ListMarkerFormatting;
+    listMarkerFormatting?: ListMarkerFormatting;
     listMarkerAlignment?: "left" | "center" | "right";
     listMarkerSuffix?: "tab" | "space" | "nothing";
     listMarkerAllCaps?: boolean;
     listImplicitChildLevelAdvances?: number;
     listFoldedMarkerSuffix?: string;
     listMarkerSecondSlotOffsetTwips?: number;
-    listLevelNumFmts?: import__stll_docx_core_model.CounterFormat[];
+    listLevelNumFmts?: CounterFormat[];
     listLevelStarts?: number[];
-    listLevelTabs?: import__stll_docx_core_model.TabStop[];
+    listLevelTabs?: TabStop[];
     listAbstractNumId?: number;
     listStartOverride?: number;
     styleId?: string;
     _tableOfContentsLevel?: number;
     borders?: DeepReadonly<{
-        top?: import__stll_docx_core_model.BorderSpec;
-        bottom?: import__stll_docx_core_model.BorderSpec;
-        left?: import__stll_docx_core_model.BorderSpec;
-        right?: import__stll_docx_core_model.BorderSpec;
-        between?: import__stll_docx_core_model.BorderSpec;
-        bar?: import__stll_docx_core_model.BorderSpec;
+        top?: BorderSpec;
+        bottom?: BorderSpec;
+        left?: BorderSpec;
+        right?: BorderSpec;
+        between?: BorderSpec;
+        bar?: BorderSpec;
     }>;
-    shading?: DeepReadonly<import__stll_docx_core_model.ShadingProperties>;
-    tabs?: readonly DeepReadonly<import__stll_docx_core_model.TabStop>[];
+    shading?: DeepReadonly<ShadingProperties>;
+    tabs?: readonly DeepReadonly<TabStop>[];
     pageBreakBefore?: boolean;
     renderedPageBreakBefore?: boolean;
     _instructionContinues?: boolean;
@@ -339,52 +415,52 @@ export type ParagraphAttrs = {
     keepLines?: boolean;
     widowControl?: boolean;
     contextualSpacing?: boolean;
-    defaultTextFormatting?: DeepReadonly<import__stll_docx_core_model.TextFormatting>;
-    _tableRunFormatting?: DeepReadonly<import__stll_docx_core_model.TextFormatting>;
+    defaultTextFormatting?: DeepReadonly<TextFormatting>;
+    _tableRunFormatting?: DeepReadonly<TextFormatting>;
     direction?: ParagraphDirection | null;
-    outlineLevel?: import__stll_docx_core_model.OutlineLevel;
+    outlineLevel?: OutlineLevel;
     bookmarks?: {
         id: number;
         name: string;
     }[];
     _emptyHyperlinks?: {
         offset: number;
-        href?: import__stll_docx_core_model.Hyperlink["href"];
-        anchor?: import__stll_docx_core_model.Hyperlink["anchor"];
-        tooltip?: import__stll_docx_core_model.Hyperlink["tooltip"];
-        rId?: import__stll_docx_core_model.Hyperlink["rId"];
-        target?: import__stll_docx_core_model.Hyperlink["target"];
-        history?: import__stll_docx_core_model.Hyperlink["history"];
-        docLocation?: import__stll_docx_core_model.Hyperlink["docLocation"];
+        href?: Hyperlink["href"];
+        anchor?: Hyperlink["anchor"];
+        tooltip?: Hyperlink["tooltip"];
+        rId?: Hyperlink["rId"];
+        target?: Hyperlink["target"];
+        history?: Hyperlink["history"];
+        docLocation?: Hyperlink["docLocation"];
         _docxEmptyWrapperStacks?: readonly (readonly InlineWrapperLayer[])[];
     }[];
     runInWithNext?: boolean;
-    _originalFormatting?: import__stll_docx_core_model.ParagraphFormatting;
-    _resolvedFormatting?: DeepReadonly<import__stll_docx_core_model.ParagraphFormatting>;
-    _styleResolvedFormatting?: DeepReadonly<import__stll_docx_core_model.ParagraphFormatting>;
+    _originalFormatting?: ParagraphFormatting;
+    _resolvedFormatting?: DeepReadonly<ParagraphFormatting>;
+    _styleResolvedFormatting?: DeepReadonly<ParagraphFormatting>;
     _autospacingBase?: {
         before?: number | null;
         after?: number | null;
     };
-    _sectionProperties?: import__stll_docx_core_model.SectionProperties;
-    _preservedAttributes?: import__stll_docx_core_model.PreservedAttribute[];
+    _sectionProperties?: SectionProperties;
+    _preservedAttributes?: PreservedAttribute[];
     _propertyChanges?: ParagraphPropertyChangeAttrs[];
-    _markPropertyChange?: import__stll_docx_core_model.ParagraphMarkPropertyChange;
-    pPrMark?: import__stll_docx_core_model.ParagraphMarkChange;
+    _markPropertyChange?: ParagraphMarkPropertyChange;
+    pPrMark?: ParagraphMarkChange;
     _suggestedInsert?: SuggestedStructuralMarker | null;
 };
 
 // @public
-export type ParagraphPropertyChangeAttrs = Omit<import__stll_docx_core_model.ParagraphPropertyChange, "info" | "previousFormatting" | "currentFormatting"> & {
-    info: import__stll_docx_core_model.ParagraphPropertyChange["info"] & {
+export type ParagraphPropertyChangeAttrs = Omit<ParagraphPropertyChange, "info" | "previousFormatting" | "currentFormatting"> & {
+    info: ParagraphPropertyChange["info"] & {
         provenance?: TrackedChangeProvenance;
         suggestionId?: string | null;
     };
-    previousFormatting?: Omit<import__stll_docx_core_model.ParagraphFormatting, "numPr" | "numPrFromStyle"> & {
+    previousFormatting?: Omit<ParagraphFormatting, "numPr" | "numPrFromStyle"> & {
         numPr?: ParagraphAttrs["numPr"] | null;
         numPrFromStyle?: ParagraphAttrs["numPrFromStyle"] | null;
     } & Partial<Pick<ParagraphAttrs, "listIsBullet" | "listIsLegal" | "listNumFmt" | "listMarker" | "listMarkerTemplate" | "listMarkerHidden" | "listMarkerFormatting" | "listMarkerAlignment" | "listMarkerSuffix" | "listMarkerAllCaps" | "listImplicitChildLevelAdvances" | "listFoldedMarkerSuffix" | "listMarkerSecondSlotOffsetTwips" | "listLevelNumFmts" | "listLevelStarts" | "listLevelTabs" | "listAbstractNumId" | "listStartOverride" | "lineSpacingExplicit" | "direction" | "_autospacingBase">>;
-    currentFormatting?: import__stll_docx_core_model.ParagraphFormatting;
+    currentFormatting?: ParagraphFormatting;
 };
 
 // @public
@@ -398,7 +474,7 @@ export type PreservedXmlAttrs = {
     xml: string;
     text: string;
     level: PreservedXmlLevel;
-    foldedListNumber?: import__stll_docx_core_model.FoldedListNumber;
+    foldedListNumber?: FoldedListNumber;
 };
 
 // @public (undocumented)
@@ -446,14 +522,14 @@ export type RunFormattingOverrideAttrs = {
 // @public
 export type RunIdentityMarkAttrs = {
     id: number;
-    preservedAttributes?: readonly import__stll_docx_core_model.PreservedAttribute[];
-    preserved?: import__stll_docx_core_model.PreservedMarkup;
+    preservedAttributes?: readonly PreservedAttribute[];
+    preserved?: PreservedMarkup;
     emptyFormatting?: true;
 };
 
 // @public
 export type RunPropertyChangeMarkAttrs = {
-    changes: import__stll_docx_core_model.RunPropertyChange[];
+    changes: RunPropertyChange[];
     provenance: TrackedChangeProvenance;
     suggestionId?: string;
 };
@@ -469,11 +545,11 @@ export const schema: Schema;
 
 // @public
 export type SdtAttrs = {
-    sdtType: import__stll_docx_core_model.SdtType;
+    sdtType: SdtType;
     alias?: string;
     tag?: string;
     id?: number;
-    lock?: NonNullable<import__stll_docx_core_model.SdtProperties["lock"]>;
+    lock?: NonNullable<SdtProperties["lock"]>;
     placeholder?: string;
     showingPlaceholder?: boolean;
     dateFormat?: string;
@@ -481,9 +557,9 @@ export type SdtAttrs = {
     listItems?: string;
     dropdownLastValue?: string;
     checked?: boolean;
-    _preserved?: import__stll_docx_core_model.PreservedMarkup;
+    _preserved?: PreservedMarkup;
     rawEndPropertiesXml?: string;
-    endProperties?: import__stll_docx_core_model.SdtEndProperties;
+    endProperties?: SdtEndProperties;
 };
 
 // @public
@@ -498,43 +574,43 @@ export type ShapeAttrs = {
     width?: number;
     height?: number;
     fillColor?: string;
-    fillColorValue?: import__stll_docx_core_model.ShapeFill["color"];
-    fillType?: import__stll_docx_core_model.ShapeFill["type"];
-    gradientType?: NonNullable<import__stll_docx_core_model.ShapeFill["gradient"]>["type"];
+    fillColorValue?: ShapeFill["color"];
+    fillType?: ShapeFill["type"];
+    gradientType?: NonNullable<ShapeFill["gradient"]>["type"];
     gradientAngle?: number;
     gradientStops?: string;
     outlineWidth?: number;
     outlineColor?: string;
-    outlineColorValue?: import__stll_docx_core_model.ShapeOutline["color"];
+    outlineColorValue?: ShapeOutline["color"];
     outlineStyle?: OutlineStyleAttr;
-    outlineCap?: NonNullable<import__stll_docx_core_model.ShapeOutline["cap"]>;
-    outlineJoin?: NonNullable<import__stll_docx_core_model.ShapeOutline["join"]>;
-    outlineHeadEnd?: NonNullable<import__stll_docx_core_model.ShapeOutline["headEnd"]>;
-    outlineTailEnd?: NonNullable<import__stll_docx_core_model.ShapeOutline["tailEnd"]>;
+    outlineCap?: NonNullable<ShapeOutline["cap"]>;
+    outlineJoin?: NonNullable<ShapeOutline["join"]>;
+    outlineHeadEnd?: NonNullable<ShapeOutline["headEnd"]>;
+    outlineTailEnd?: NonNullable<ShapeOutline["tailEnd"]>;
     transform?: string;
     docxRotation?: number | null;
     docxFlipH?: boolean | null;
     docxFlipV?: boolean | null;
     displayMode?: "inline" | "float" | "block";
     cssFloat?: "left" | "right" | "none";
-    wrapType?: import__stll_docx_core_model.ImageWrap["type"];
-    wrapText?: NonNullable<import__stll_docx_core_model.ImageWrap["wrapText"]>;
+    wrapType?: ImageWrap["type"];
+    wrapText?: NonNullable<ImageWrap["wrapText"]>;
     distTop?: number;
     distBottom?: number;
     distLeft?: number;
     distRight?: number;
     position?: ImagePositionAttrs;
-    anchor?: import__stll_docx_core_model.DrawingAnchor;
-    wrapDistanceSlots?: import__stll_docx_core_model.WrapDistanceSlots;
-    wrapEffectExtentSlots?: import__stll_docx_core_model.EffectExtentSlots;
-    wrapPolygon?: import__stll_docx_core_model.ImageWrapPolygon;
+    anchor?: DrawingAnchor;
+    wrapDistanceSlots?: WrapDistanceSlots;
+    wrapEffectExtentSlots?: EffectExtentSlots;
+    wrapPolygon?: ImageWrapPolygon;
     shadowColor?: string;
     shadowBlur?: number;
     shadowOffsetX?: number;
     shadowOffsetY?: number;
     glowColor?: string;
     glowRadius?: number;
-    _docxRunFormatting?: import__stll_docx_core_model.TextFormatting;
+    _docxRunFormatting?: TextFormatting;
     _docxAuthoredEmu?: AuthoredEmuAttrs<"width" | "height" | "outlineWidth" | WrapDistanceAttr>;
 };
 
@@ -554,63 +630,63 @@ export type SymbolAttrs = {
 
 // @public (undocumented)
 export type TabAttrs = {
-    positional?: import__stll_docx_core_model.PositionalTab;
+    positional?: PositionalTab;
 };
 
 // @public
 export type TableAttrs = {
     styleId?: string;
     width?: number;
-    widthType?: import__stll_docx_core_model.TableWidthType;
-    justification?: NonNullable<import__stll_docx_core_model.TableFormatting["justification"]>;
+    widthType?: TableWidthType;
+    justification?: NonNullable<TableFormatting["justification"]>;
     columnWidths?: number[];
     _omittedColumnWidths?: {
         columnCount: number;
         indices: readonly number[];
     };
-    floating?: import__stll_docx_core_model.FloatingTableProperties;
+    floating?: FloatingTableProperties;
     cellMargins?: {
         top?: number;
         bottom?: number;
         left?: number;
         right?: number;
     };
-    look?: import__stll_docx_core_model.TableLook;
-    borders?: import__stll_docx_core_model.TableBorders;
+    look?: TableLook;
+    borders?: TableBorders;
     _resolvedCellMargins?: TableAttrs["cellMargins"];
-    _resolvedIndent?: DeepReadonly<NonNullable<import__stll_docx_core_model.TableFormatting["indent"]>>;
-    _resolvedJustification?: NonNullable<import__stll_docx_core_model.TableFormatting["justification"]>;
+    _resolvedIndent?: DeepReadonly<NonNullable<TableFormatting["indent"]>>;
+    _resolvedJustification?: NonNullable<TableFormatting["justification"]>;
     _resolvedBidi?: boolean;
-    _originalFormatting?: import__stll_docx_core_model.TableFormatting;
-    tblPrChange?: import__stll_docx_core_model.TablePropertyChange[];
-    _bookmarks?: import__stll_docx_core_model.PositionedBookmarkMarker[];
-    _preserved?: import__stll_docx_core_model.TablePreservedMarkup;
-    carrierStack?: import__stll_docx_core_model.TableContentCarrier[];
+    _originalFormatting?: TableFormatting;
+    tblPrChange?: TablePropertyChange[];
+    _bookmarks?: PositionedBookmarkMarker[];
+    _preserved?: TablePreservedMarkup;
+    carrierStack?: TableContentCarrier[];
     _suggestedInsert?: SuggestedStructuralMarker | null;
 };
 
 // @public
 export type TableCellAttrs = {
-    _docxCellId?: import__stll_docx_core_model.TableCell["id"];
+    _docxCellId?: TableCell["id"];
     colspan: number;
     rowspan: number;
     _omittedGridSlot?: "before" | "after";
     colwidth?: number[] | null;
     width?: number;
-    widthType?: import__stll_docx_core_model.TableWidthType;
+    widthType?: TableWidthType;
     _authoredWidth?: {
         value: number;
-        type: import__stll_docx_core_model.TableWidthType;
+        type: TableWidthType;
     };
     verticalAlign?: "top" | "center" | "bottom";
     _resolvedVerticalAlign?: "top" | "center" | "bottom";
     backgroundColor?: string;
     _resolvedBackgroundColor?: string;
-    textDirection?: NonNullable<import__stll_docx_core_model.TableCellFormatting["textDirection"]>;
+    textDirection?: NonNullable<TableCellFormatting["textDirection"]>;
     noWrap?: boolean;
     hideMark?: boolean;
-    borders?: DeepReadonly<import__stll_docx_core_model.TableCellBorders>;
-    _resolvedBorders?: DeepReadonly<import__stll_docx_core_model.TableCellBorders>;
+    borders?: DeepReadonly<TableCellBorders>;
+    _resolvedBorders?: DeepReadonly<TableCellBorders>;
     margins?: {
         top?: number;
         bottom?: number;
@@ -623,8 +699,8 @@ export type TableCellAttrs = {
         left?: number;
         right?: number;
     };
-    _originalFormatting?: import__stll_docx_core_model.TableCellFormatting;
-    tcPrChange?: import__stll_docx_core_model.TableCellPropertyChange[];
+    _originalFormatting?: TableCellFormatting;
+    tcPrChange?: TableCellPropertyChange[];
     cellMarker?: {
         kind: "ins" | "del";
         info: {
@@ -648,8 +724,8 @@ export type TableCellAttrs = {
         verticalMerge?: "continue" | "rest";
         verticalMergeOriginal?: "continue" | "rest";
     };
-    contentControls?: import__stll_docx_core_model.SdtProperties[];
-    carrierStack?: import__stll_docx_core_model.TableContentCarrier[];
+    contentControls?: SdtProperties[];
+    carrierStack?: TableContentCarrier[];
     _preserveVMergeRestart?: boolean;
     _docxVMergeContinuationCells?: unknown;
 };
@@ -658,21 +734,21 @@ export type TableCellAttrs = {
 export type TableRowAttrs = {
     _batchRowCleanup?: "pending" | null;
     height?: number;
-    heightRule?: NonNullable<import__stll_docx_core_model.TableRowFormatting["heightRule"]>;
+    heightRule?: NonNullable<TableRowFormatting["heightRule"]>;
     isHeader?: boolean;
     _resolvedHeader?: boolean;
     hidden?: boolean;
-    _resolvedJustification?: NonNullable<import__stll_docx_core_model.TableRowFormatting["justification"]>;
-    _originalFormatting?: import__stll_docx_core_model.TableRowFormatting;
-    _tablePropertyExceptions?: import__stll_docx_core_model.TablePropertyExceptionFormatting;
-    trPrChange?: import__stll_docx_core_model.TableRowPropertyChange[];
-    tblPrExChange?: import__stll_docx_core_model.TablePropertyExceptionChange[];
-    _preservedAttributes?: import__stll_docx_core_model.PreservedAttribute[];
-    _bookmarks?: import__stll_docx_core_model.PositionedBookmarkMarker[];
-    _moveRangeMarkers?: import__stll_docx_core_model.PositionedMoveRangeMarker[];
-    contentControls?: import__stll_docx_core_model.SdtProperties[];
-    carrierStack?: import__stll_docx_core_model.TableContentCarrier[];
-    _preserved?: import__stll_docx_core_model.TablePreservedMarkup;
+    _resolvedJustification?: NonNullable<TableRowFormatting["justification"]>;
+    _originalFormatting?: TableRowFormatting;
+    _tablePropertyExceptions?: TablePropertyExceptionFormatting;
+    trPrChange?: TableRowPropertyChange[];
+    tblPrExChange?: TablePropertyExceptionChange[];
+    _preservedAttributes?: PreservedAttribute[];
+    _bookmarks?: PositionedBookmarkMarker[];
+    _moveRangeMarkers?: PositionedMoveRangeMarker[];
+    contentControls?: SdtProperties[];
+    carrierStack?: TableContentCarrier[];
+    _preserved?: TablePreservedMarkup;
 } & ({
     trIns: {
         revisionId: number;
@@ -705,15 +781,15 @@ export type TextBoxAttrs = {
     width?: number;
     height?: number;
     _docxAuthoredEmu?: AuthoredEmuAttrs<"width" | "height" | "outlineWidth" | WrapDistanceAttr | TextBoxMarginAttr>;
-    autoFit?: import__stll_docx_core_model.ShapeTextBody["autoFit"];
-    wordArt?: import__stll_docx_core_model.ShapeTextBody["wordArt"];
-    textWrap?: import__stll_docx_core_model.ShapeTextBody["textWrap"];
+    autoFit?: ShapeTextBody["autoFit"];
+    wordArt?: ShapeTextBody["wordArt"];
+    textWrap?: ShapeTextBody["textWrap"];
     textBoxId?: string;
     textBoxName?: string;
     alt?: string;
     title?: string;
     fillColor?: string;
-    gradientFill?: import__stll_docx_core_model.ShapeFill;
+    gradientFill?: ShapeFill;
     outlineWidth?: number;
     outlineColor?: string;
     outlineStyle?: OutlineStyleAttr;
@@ -728,52 +804,52 @@ export type TextBoxAttrs = {
     verticalAlign?: string;
     displayMode?: "inline" | "float" | "block";
     cssFloat?: "left" | "right" | "none";
-    wrapType?: import__stll_docx_core_model.ImageWrap["type"];
+    wrapType?: ImageWrap["type"];
     wrapText?: "bothSides" | "left" | "right" | "largest";
     distTop?: number;
     distBottom?: number;
     distLeft?: number;
     distRight?: number;
     position?: ImagePositionAttrs;
-    anchor?: import__stll_docx_core_model.DrawingAnchor;
-    wrapDistanceSlots?: import__stll_docx_core_model.WrapDistanceSlots;
-    wrapEffectExtentSlots?: import__stll_docx_core_model.EffectExtentSlots;
-    wrapPolygon?: import__stll_docx_core_model.ImageWrapPolygon;
+    anchor?: DrawingAnchor;
+    wrapDistanceSlots?: WrapDistanceSlots;
+    wrapEffectExtentSlots?: EffectExtentSlots;
+    wrapPolygon?: ImageWrapPolygon;
     _docxAlternateContent?: AlternateContentAttrs;
     _docxPlacement?: "standalone" | "inlineWithPrevious";
     _docxGroupId?: string;
     _docxAnchorId?: string;
-    _docxGroupChild?: import__stll_docx_core_model.DrawingGroupChild;
+    _docxGroupChild?: DrawingGroupChild;
     _docxTextBodyContentState: TextBoxTextBodyContentState;
     _docxTrackedChange?: {
         type: "insertion";
-        info: import__stll_docx_core_model.TrackedChangeInfo;
+        info: TrackedChangeInfo;
     } | {
         type: "deletion";
-        info: import__stll_docx_core_model.TrackedChangeInfo;
+        info: TrackedChangeInfo;
     } | {
         type: "moveFrom";
-        info: import__stll_docx_core_model.TrackedChangeInfo;
+        info: TrackedChangeInfo;
     } | {
         type: "moveTo";
-        info: import__stll_docx_core_model.TrackedChangeInfo;
+        info: TrackedChangeInfo;
     };
     _docxInlineSdts?: SdtAttrs[];
-    _preservedAttributes?: import__stll_docx_core_model.PreservedAttribute[];
+    _preservedAttributes?: PreservedAttribute[];
     _docxHostParagraph?: Omit<ParagraphAttrs, "paraId" | "textId" | "_preservedAttributes">;
 };
 
 // @public
 export type TextColorAttrs = {
     rgb?: string;
-    themeColor?: import__stll_docx_core_model.ThemeColor;
+    themeColor?: ThemeColor;
     themeTint?: string;
     themeShade?: string;
 };
 
 // @public
 export type TextEffectAttrs = {
-    effect: Exclude<import__stll_docx_core_model.TextEffect, "none">;
+    effect: Exclude<TextEffect, "none">;
 };
 
 // @public (undocumented)
@@ -785,7 +861,7 @@ export type TrackedChangeMarkAttrs = {
     initials?: string;
     moveKind?: "moveTo" | "moveFrom";
     _docxOuterWrapperCount?: number;
-    _docxResolutionJoins?: import__stll_docx_core_model.Insertion["resolutionJoins"];
+    _docxResolutionJoins?: Insertion["resolutionJoins"];
     _docxCommentRangeBoundaries?: readonly TrackedCommentBoundary[] | null;
     _docxRevisionAncestors?: readonly TrackedRevisionAncestor[];
     provenance: TrackedChangeProvenance;
@@ -802,13 +878,13 @@ export type TrackedRevisionAncestor = {
     utcDate?: string;
     initials?: string;
     outerWrapperCount: number;
-    resolutionJoins?: import__stll_docx_core_model.Insertion["resolutionJoins"];
+    resolutionJoins?: Insertion["resolutionJoins"];
     suggestionId?: string;
 };
 
 // @public
 export type UnderlineAttrs = {
-    style?: import__stll_docx_core_model.UnderlineStyle;
+    style?: UnderlineStyle;
     color?: TextColorAttrs;
 };
 

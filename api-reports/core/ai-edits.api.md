@@ -4,17 +4,29 @@
 
 ```ts
 
-import { DeepReadonly } from '@stll/docx-core/model';
-import { EditorState } from 'prosemirror-state';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
-import { LegalSignatureParty } from '@stll/docx-core';
+import { AbstractNumbering } from '@stll/docx-core/model';
+import { BreakContent } from '@stll/docx-core/model';
+import type { DeepReadonly } from '@stll/docx-core/model';
+import { DocDefaults } from '@stll/docx-core/model';
+import { Document as Document_2 } from '@stll/docx-core/model';
+import type { EditorState } from 'prosemirror-state';
+import type { LegalSignatureParty } from '@stll/docx-core';
+import { LineSpacingRule } from '@stll/docx-core/model';
+import { ListLevel } from '@stll/docx-core/model';
 import { Node as Node_2 } from 'prosemirror-model';
+import { NumberFormat } from '@stll/docx-core/model';
+import { NumberingDefinitions } from '@stll/docx-core/model';
+import { NumberingInstance } from '@stll/docx-core/model';
 import { OutlineLevel } from '@stll/docx-core/model';
 import { ParagraphAbsorption } from '@stll/docx-core/ops';
-import { ParagraphNumberingOverride } from '@stll/docx-core/model';
+import { ParagraphAlignment } from '@stll/docx-core/model';
+import { ParagraphFormatting } from '@stll/docx-core/model';
+import type { ParagraphNumberingOverride } from '@stll/docx-core/model';
 import { PropertyRevisionKind } from '@stll/docx-core/model';
+import { Style } from '@stll/docx-core/model';
 import { TaggedErrorClass } from 'better-result';
-import { Transaction } from 'prosemirror-state';
+import { TextFormatting } from '@stll/docx-core/model';
+import type { Transaction } from 'prosemirror-state';
 
 // @public (undocumented)
 export const assertSupportedFolioDocumentOperationVersion: (value: unknown) => typeof FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION;
@@ -35,7 +47,7 @@ export const createFolioAIEditSnapshotWithStyleResolver: (doc: Node_2, styleReso
 export const createFolioAITextRangeHandle: (input: CreateFolioAITextRangeHandleOptions) => FolioAITextRangeHandle | null;
 
 // @public
-export const createPendingSuggestionSourceSnapshot: (document: import__stll_docx_core_model.Document, commentIds: ReadonlySet<number>) => FolioAIEditSnapshot;
+export const createPendingSuggestionSourceSnapshot: (document: Document_2, commentIds: ReadonlySet<number>) => FolioAIEditSnapshot;
 
 // @public (undocumented)
 export const diffWordSegments: (before: string, after: string, options?: WordDiffOptions) => WordDiffSegment[];
@@ -47,13 +59,20 @@ export type DocPositionRange = {
 };
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_BATCH_MODES: readonly ["best-effort", "atomic"];
+export const FOLIO_DOCUMENT_OPERATION_BATCH_MODES: readonly [
+"best-effort",
+"atomic"
+];
 
 // @public (undocumented)
 export const FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION: 1;
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_MODES: readonly ["direct", "tracked-changes", "suggested"];
+export const FOLIO_DOCUMENT_OPERATION_MODES: readonly [
+"direct",
+"tracked-changes",
+"suggested"
+];
 
 // @public (undocumented)
 export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
@@ -61,8 +80,16 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
     readonly replaceRange: readonly ["direct", "tracked-changes", "suggested"];
     readonly commentOnRange: readonly ["direct", "tracked-changes"];
     readonly formatRange: readonly ["direct", "tracked-changes", "suggested"];
-    readonly insertAfterBlock: readonly ["direct", "tracked-changes", "suggested"];
-    readonly insertBeforeBlock: readonly ["direct", "tracked-changes", "suggested"];
+    readonly insertAfterBlock: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
+    readonly insertBeforeBlock: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
     readonly replaceBlock: readonly ["direct", "tracked-changes", "suggested"];
     readonly deleteBlock: readonly ["direct", "tracked-changes", "suggested"];
     readonly splitBlock: readonly ["direct", "tracked-changes"];
@@ -74,30 +101,69 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
     readonly insertSignatureTable: readonly ["direct", "suggested"];
     readonly insertTableRow: readonly ["direct", "tracked-changes", "suggested"];
     readonly deleteTableRow: readonly ["direct", "tracked-changes", "suggested"];
-    readonly insertTableColumn: readonly ["direct", "tracked-changes", "suggested"];
-    readonly deleteTableColumn: readonly ["direct", "tracked-changes", "suggested"];
+    readonly insertTableColumn: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
+    readonly deleteTableColumn: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
     readonly mergeTableCells: readonly ["direct", "tracked-changes"];
     readonly splitTableCell: readonly ["direct", "tracked-changes"];
     readonly deleteNote: readonly ["direct", "tracked-changes"];
 }>;
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_PRECONDITIONS: readonly ["blockTextHash"];
+export const FOLIO_DOCUMENT_OPERATION_PRECONDITIONS: readonly [
+"blockTextHash"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_STORIES: readonly ["main", "header", "footer", "footnote", "endnote"];
+export const FOLIO_DOCUMENT_OPERATION_STORIES: readonly [
+"main",
+"header",
+"footer",
+"footnote",
+"endnote"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly ["replaceInBlock", "replaceRange", "commentOnRange", "formatRange", "insertAfterBlock", "insertBeforeBlock", "replaceBlock", "deleteBlock", "splitBlock", "mergeBlockWithNext", "setBlockParagraphProperties", "insertTable", "deleteTable", "commentOnBlock", "insertSignatureTable", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "mergeTableCells", "splitTableCell", "deleteNote"];
+export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly [
+"replaceInBlock",
+"replaceRange",
+"commentOnRange",
+"formatRange",
+"insertAfterBlock",
+"insertBeforeBlock",
+"replaceBlock",
+"deleteBlock",
+"splitBlock",
+"mergeBlockWithNext",
+"setBlockParagraphProperties",
+"insertTable",
+"deleteTable",
+"commentOnBlock",
+"insertSignatureTable",
+"insertTableRow",
+"deleteTableRow",
+"insertTableColumn",
+"deleteTableColumn",
+"mergeTableCells",
+"splitTableCell",
+"deleteNote"
+];
 
 // @public
 export const FOLIO_HIGHLIGHT_COLOR_VALUES: readonly HighlightColor[];
 
 // @public
-export const FOLIO_LINE_SPACING_RULE_VALUES: readonly import__stll_docx_core_model.LineSpacingRule[];
+export const FOLIO_LINE_SPACING_RULE_VALUES: readonly LineSpacingRule[];
 
 // @public
-export const FOLIO_PARAGRAPH_ALIGNMENT_VALUES: readonly import__stll_docx_core_model.ParagraphAlignment[];
+export const FOLIO_PARAGRAPH_ALIGNMENT_VALUES: readonly ParagraphAlignment[];
 
 // @public (undocumented)
 export const FOLIO_PENDING_SUGGESTION_VERSION: 1;
@@ -106,7 +172,11 @@ export const FOLIO_PENDING_SUGGESTION_VERSION: 1;
 export const FOLIO_RESOLVED_REVIEWED_VIEWS: readonly ["original", "final"];
 
 // @public (undocumented)
-export const FOLIO_REVIEWED_VIEWS: readonly ["original", "current-markup", "final"];
+export const FOLIO_REVIEWED_VIEWS: readonly [
+"original",
+"current-markup",
+"final"
+];
 
 // @public
 export type FolioAbsorbedBlock = {
@@ -139,7 +209,7 @@ export type FolioAIBlockPreviewRun = FolioContentRun;
 export type FolioAIBlockStructuralBoundary = {
     type: "pageBreak";
     offset: number;
-    clear?: import__stll_docx_core_model.BreakContent["clear"];
+    clear?: BreakContent["clear"];
 } | {
     type: "noteReference";
     noteType: "footnote" | "endnote";
@@ -200,18 +270,18 @@ export type FolioAIEditNormalization =
     id: string;
     code: "splitMultilineText";
     paragraphCount: number;
-} |
+}
 /**
 * A `moveId` that did not name exactly one deletion and one insertion in
 * the batch. The operation still applies, as an ordinary insertion or
 * deletion: half a move pair is not a move, and `w:moveTo` without its
 * `w:moveFrom` is a relocation from nowhere.
 */
-    {
+| {
     id: string;
     code: "unpairedMove";
     moveId: string;
-} |
+}
 /**
 * A text replacement rewrote a stretch whose characters did not all carry
 * the same formatting, link or comment. The new text takes the formatting
@@ -221,7 +291,7 @@ export type FolioAIEditNormalization =
 * old formatting. Direct and tracked modes allocate alike: accepting the
 * tracked replacement leaves what the direct one writes.
 */
-    {
+| {
     id: string;
     code: "uniformReplacementFormatting";
 };
@@ -269,12 +339,12 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     moveId?: string;
     pageBreakBefore?: boolean;
     hardPageBreak?: {
-        clear?: import__stll_docx_core_model.BreakContent["clear"];
+        clear?: BreakContent["clear"];
     };
     styleId?: string | null;
-    outlineLevel?: import__stll_docx_core_model.OutlineLevel | null;
+    outlineLevel?: OutlineLevel | null;
     numbering?: Numbering;
-    alignment?: import__stll_docx_core_model.ParagraphAlignment | null;
+    alignment?: ParagraphAlignment | null;
     spacing?: FolioAIParagraphSpacing | null;
     indentation?: FolioAIParagraphIndentation | null;
     comment?: FolioAIComment;
@@ -286,7 +356,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     preserveFormatting?: boolean;
     styleId?: string | null;
     comment?: FolioAIComment;
-} |
+}
 /**
 * Delete the whole block. A block with words loses them and its paragraph
 * mark; a BLANK block has only a paragraph mark to lose, and loses it, so
@@ -299,13 +369,13 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 * place. To remove it, delete the mark of the block BEFORE it, which
 * merges forward into it.
 */
-    {
+| {
     id: string;
     type: "deleteBlock";
     blockId: string;
     moveId?: string;
     comment?: FolioAIComment;
-} |
+}
 /**
 * Break the block in two at `offset`, moving a paragraph mark and no
 * words. In tracked-changes mode the first half carries an INSERTED
@@ -313,7 +383,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 * the alternative — rewriting the first half and inserting the second —
 * claims the tail was newly written when nobody touched it.
 */
-    {
+| {
     id: string;
     type: "splitBlock";
     offset: number;
@@ -321,40 +391,40 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     blockId: string;
     firstParagraphProperties?: FolioAIBlockParagraphProperties<Numbering>;
     secondParagraphProperties?: FolioAIBlockParagraphProperties<Numbering>;
-} |
+}
 /**
 * Add a whole table next to the anchor block, its rows marked inserted in
 * tracked mode. `insertTableRow` can only grow a table that already
 * exists; a comparison whose target gained one needs to say so.
 */
-    {
+| {
     id: string;
     type: "insertTable";
     blockId: string;
     position?: "after" | "before";
     rows: readonly (readonly string[])[];
-} |
+}
 /**
 * Remove the whole table the block sits in, its rows marked deleted in
 * tracked mode. The mirror of `insertTable`.
 */
-    {
+| {
     id: string;
     type: "deleteTable";
     blockId: string;
-} |
+}
 /**
 * Replace the block's paragraph properties, recorded as a `w:pPrChange`
 * in tracked mode so the previous set is restored on reject. The edit
 * that moves no words: a list item demoted a level, a paragraph restyled
 * as a heading.
 */
-    {
+| {
     id: string;
     type: "setBlockParagraphProperties";
     blockId: string;
     properties: FolioAIBlockParagraphProperties<Numbering>;
-} |
+}
 /**
 * Join the block with the one after it, the mirror of `splitBlock`: in
 * tracked-changes mode the block carries a DELETED paragraph mark, so
@@ -365,7 +435,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 * accept into a join that cannot happen and leave a revision no reader
 * can resolve.
 */
-    {
+| {
     id: string;
     type: "mergeBlockWithNext";
     separator?: string;
@@ -419,15 +489,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     id: string;
     type: "splitTableCell";
     blockId: string;
-} |
-/**
-* Delete a footnote or endnote through its reference in the block. In
-* tracked-changes mode the reference is deleted, and so is the note's
-* text, by the same author: accepting removes the note, rejecting keeps
-* both. Directly, the reference and the note go. A note another live
-* reference still names keeps its text.
-*/
-    {
+} | {
     id: string;
     type: "deleteNote";
     blockId: string;
@@ -475,29 +537,29 @@ export type FolioAIEditSkipReason =
 * also by deleting the paragraph or text that holds it. Nothing was
 * applied; `message` names the lock.
 */
-"contentControlLock" | "missingBlock" | "changedBlock" | "ambiguousFind" | "missingFind" | "unsupportedBlock" | "unsupportedMode" | "atomicBatchRejected" | "preconditionFailed" | "staleRange" | "emptyOperation" |
+"contentControlLock" | "missingBlock" | "changedBlock" | "ambiguousFind" | "missingFind" | "unsupportedBlock" | "unsupportedMode" | "atomicBatchRejected" | "preconditionFailed" | "staleRange" | "emptyOperation"
 /** The paragraph already owns the one `w:pPrChange` OOXML permits. */
-"pendingParagraphPropertyChange" |
+| "pendingParagraphPropertyChange"
 /** The affected run already owns the one `w:rPrChange` OOXML permits. */
-"pendingRunPropertyChange" |
+| "pendingRunPropertyChange"
 /**
 * The operation would not change the document — find equals
 * replace, or replaceBlock's `text` matches the live block.
 * Filtered out so the reviewer doesn't see "X → X" cards.
 */
-"noopOperation" |
+| "noopOperation"
 /**
 * The batch carried a `precondition.documentVersion` that no longer
 * matches the document the surface holds; every operation in the batch
 * is skipped. Re-read the document and regenerate the edits.
 */
-"documentVersionMismatch" |
+| "documentVersionMismatch"
 /**
 * The surface holds no editable document right now (no editor mounted,
 * no entity to attach suggestions to); the operation was neither applied
 * nor queued.
 */
-"documentNotEditable" |
+| "documentNotEditable"
 /**
 * The operation supplies more values than its target can hold, so applying
 * it would drop some of them: an `insertTableRow` whose `cellTexts` outnumber
@@ -507,7 +569,7 @@ export type FolioAIEditSkipReason =
 * has. Nothing was applied; `message` names the values that do not fit.
 * Supply fewer values, or anchor the operation where the table has room.
 */
-"payloadDoesNotFit" |
+| "payloadDoesNotFit"
 /**
 * An earlier operation of the same batch already claims this operation's
 * target: it deletes, rewrites, splits or merges the block this one edits,
@@ -516,7 +578,7 @@ export type FolioAIEditSkipReason =
 * positions the other had moved. Nothing of it was applied; re-read the
 * document after the batch and send it again, on its own.
 */
-"overlappingOperation" |
+| "overlappingOperation"
 /**
 * An offset of the operation falls inside one character: between the two
 * UTF-16 halves of a surrogate pair (an emoji, a character outside the
@@ -526,7 +588,7 @@ export type FolioAIEditSkipReason =
 * there cannot be written back whole. Nothing was applied; move the offset
 * to the boundary before or after the character.
 */
-"splitsCharacter" |
+| "splitsCharacter"
 /**
 * The text change would rewrite or remove a footnote or endnote reference
 * (the `[^1]` / `[^e1]` markers the text shows), or write a marker-shaped
@@ -534,7 +596,7 @@ export type FolioAIEditSkipReason =
 * the match covers in the replacement, in order, or match only the prose
 * beside it.
 */
-"protectedReference" |
+| "protectedReference"
 /**
 * The operation names a paragraph style (`styleId`) the document does not
 * define, or one defined as a table, character or numbering style. Nothing
@@ -542,20 +604,20 @@ export type FolioAIEditSkipReason =
 * would keep its body look. Use a paragraph style the document defines, or
 * `null` to clear the style.
 */
-"missingStyle" |
+| "missingStyle"
 /**
 * The operation names a numbering instance (`numbering.numId`) the document
 * does not define. Nothing was applied: a paragraph referencing a missing
 * `w:num` cannot be saved. Re-read the document and use an instance it
 * defines, or clear the numbering.
 */
-"missingNumbering" |
+| "missingNumbering"
 /**
 * The operation would leave an unsaveable result or fail a tracked-revision
 * fidelity check. Nothing from the operation was applied. `message` names
 * the save error or the revision projection that failed.
 */
-"invalidResult" |
+| "invalidResult"
 /**
 * The block is pending deletion: a tracked change deletes its text and its
 * paragraph mark, or the table row or cell holding it, so a reader lists it
@@ -564,7 +626,7 @@ export type FolioAIEditSkipReason =
 * deletion is accepted. Reject that deletion first, or insert a new block
 * next to it.
 */
-"pendingDeletion" |
+| "pendingDeletion"
 /**
 * Resolve the removed paragraph mark before editing its properties
 * separately, or before inserting a paragraph between it and a table.
@@ -573,14 +635,14 @@ export type FolioAIEditSkipReason =
 * after a container's last paragraph) reports it too: resolve that
 * deletion first.
 */
-"pendingParagraphMarkDeletion" |
+| "pendingParagraphMarkDeletion"
 /**
 * A tracked operation would record over a paragraph mark that is pending
 * insertion (a join or deletion through it, a row against it, an insertion
 * after a container's last paragraph): the mark holds one tracked change.
 * Nothing was applied. Resolve that insertion first.
 */
-"pendingParagraphMarkInsertion" |
+| "pendingParagraphMarkInsertion"
 /**
 * A tracked join would run a paragraph, through one whose mark is
 * already pending deletion, into a table that is pending insertion (its
@@ -588,7 +650,7 @@ export type FolioAIEditSkipReason =
 * Nothing was applied. Resolve the table's insertion or the mark's
 * deletion first.
 */
-"pendingTableInsertion" |
+| "pendingTableInsertion"
 /**
 * The table, row, cell or grid the operation would change already carries
 * a pending change of the kind a tracked operation records there (a row
@@ -597,7 +659,7 @@ export type FolioAIEditSkipReason =
 * where its columns or cells would change. Nothing was applied. Resolve
 * that change first.
 */
-"pendingTableChange" | "existingRevisionConflict";
+| "pendingTableChange" | "existingRevisionConflict";
 
 // @public
 export type FolioAIEditSnapshot = FolioContentSnapshot<FolioAIBlock> & {
@@ -618,7 +680,7 @@ export type FolioAIInlineFormatting = FolioContentInlineFormatting;
 
 // @public
 export type FolioAIInlineFormattingPatch = FolioContentInlineFormattingPatch & {
-    highlight?: import__stll_docx_core_model.TextFormatting["highlight"] | null;
+    highlight?: TextFormatting["highlight"] | null;
 };
 
 // @public
@@ -911,7 +973,8 @@ export type FolioDocumentStoryHandle = {
 export class FolioDocumentStoryNotFoundError extends FolioDocumentStoryNotFoundErrorBase<{
     message: string;
     story: FolioEditableDocumentStoryHandle;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type FolioEditableDocumentStoryHandle = FolioDocumentStoryHandle;
@@ -1071,7 +1134,8 @@ export class InvalidFolioDocumentOperationBatchError extends InvalidFolioDocumen
     message: string;
     path: string;
     reason: string;
-}> {}
+}> {
+}
 
 // @public
 export const isFolioAIContentBlock: (input: Pick<FolioAIBlock, "text">) => boolean;
@@ -1110,13 +1174,15 @@ export const resolvePassageRange: (input: ResolvePassageRangeOptions) => DocPosi
 export class UnsupportedFolioDocumentOperationVersionError extends UnsupportedFolioDocumentOperationVersionErrorBase<{
     message: string;
     receivedVersion: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class UnsupportedFolioReviewedViewError extends UnsupportedFolioReviewedViewErrorBase<{
     message: string;
     receivedView: unknown;
-}> {}
+}> {
+}
 
 // @public
 export const WORD_DIFF_GRANULARITIES: readonly ["word", "character"];

@@ -103,18 +103,25 @@ test(
         path.join(root, "src/index.ts"),
         `
       import { z } from "./z";
-      import { a } from "./nested/a";
+      import { a } from "./nested";
       export const result: [typeof z, typeof a] = [z, a];
     `,
       );
       await writeFile(path.join(root, "src/z.ts"), "export const z = 1;");
       await writeFile(
-        path.join(root, "src/nested/a.ts"),
+        path.join(root, "src/nested/index.ts"),
         "export const a = 2;",
       );
       await writeFile(
         path.join(root, "src/types.ts"),
-        "export type Name = string;",
+        `
+      /** Published operation outcome. */
+      export type Outcome =
+        /** The operation completed. */
+        | { kind: "completed" }
+        /** The operation was refused. */
+        | { kind: "refused"; reason: string };
+      `,
       );
       await writeFile(
         path.join(root, "src/a.test.ts"),
@@ -136,16 +143,21 @@ test(
         "index.d.ts",
         "index.js",
         "nested",
-        "nested/a.d.ts",
-        "nested/a.js",
+        "nested/index.d.ts",
+        "nested/index.js",
         "types.d.ts",
         "types.js",
         "z.d.ts",
         "z.js",
       ]);
+      const declaration = await readFile(path.join(dist, "types.d.ts"), "utf8");
+      expect(declaration).toContain("Published operation outcome.");
+      expect(declaration).toContain("The operation completed.");
+      expect(declaration).toContain("The operation was refused.");
+      expect(declaration).toContain('kind: "refused"');
       for (const file of ["index.js", "index.d.ts"]) {
         const code = await readFile(path.join(dist, file), "utf8");
-        expect(code).toMatch(/\.\/nested\/a\.js.*\.\/z\.js/su);
+        expect(code).toMatch(/\.\/nested\/index\.js.*\.\/z\.js/su);
       }
     } finally {
       await rm(root, { recursive: true, force: true });

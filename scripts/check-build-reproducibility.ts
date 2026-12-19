@@ -10,10 +10,7 @@
 //
 // Each package is built by spawning `bun run build` in its own directory — the
 // entry point `prepack` uses, so what the gate compares is the artifact the
-// release publishes. Driving tsdown's programmatic API instead would only ever
-// reach the JavaScript pass: tsdown re-reads `tsdown.config.ts` from the
-// working directory and re-applies that pass's plugin to declaration chunks,
-// which rolldown then fails to parse.
+// release publishes.
 //
 // Each package owns its output layout and post-build steps, so the
 // first build's `dist` is moved aside, the second build recreates it, and the

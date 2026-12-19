@@ -4,23 +4,23 @@
 
 ```ts
 
-import { FontInfo } from '@stll/docx-core/model';
-import { ImagePosition } from '@stll/docx-core/model';
-import { ImageWrap } from '@stll/docx-core/model';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
-import { InlineWrapper } from '@stll/docx-core/model';
-import { NumberFormat } from '@stll/docx-core/model';
-import { OutlineLevel } from '@stll/docx-core/model';
-import { ParagraphNumberingOverride } from '@stll/docx-core/model';
-import { PreviewDescriptor } from '@stll/docx-core/model';
-import { SdtProperties } from '@stll/docx-core/model';
-import { SdtType } from '@stll/docx-core/model';
-import { SectionStart } from '@stll/docx-core/model';
-import { ShapeTextBody } from '@stll/docx-core/model';
-import { TableCellFormatting } from '@stll/docx-core/model';
-import { TableWidthType } from '@stll/docx-core/model';
-import { UnderlineStyle } from '@stll/docx-core/model';
-import { VerticalAlign } from '@stll/docx-core/model';
+import { Document as Document_2 } from '@stll/docx-core/model';
+import type { FontInfo } from '@stll/docx-core/model';
+import type { ImagePosition } from '@stll/docx-core/model';
+import type { ImageWrap } from '@stll/docx-core/model';
+import type { InlineWrapper } from '@stll/docx-core/model';
+import type { NumberFormat } from '@stll/docx-core/model';
+import type { OutlineLevel } from '@stll/docx-core/model';
+import type { ParagraphNumberingOverride } from '@stll/docx-core/model';
+import type { PreviewDescriptor } from '@stll/docx-core/model';
+import type { SdtProperties } from '@stll/docx-core/model';
+import type { SdtType } from '@stll/docx-core/model';
+import type { SectionStart } from '@stll/docx-core/model';
+import type { ShapeTextBody } from '@stll/docx-core/model';
+import type { TableCellFormatting } from '@stll/docx-core/model';
+import type { TableWidthType } from '@stll/docx-core/model';
+import type { UnderlineStyle } from '@stll/docx-core/model';
+import type { VerticalAlign } from '@stll/docx-core/model';
 
 // @public
 export function applyContextualSpacing(blocks: FlowBlock[]): void;
@@ -896,7 +896,7 @@ export type RenderedPageBreakRun = RunFormatting & {
 };
 
 // @public (undocumented)
-export const resolveSectionHeaderFooterRefs: (documentModel: import__stll_docx_core_model.Document | null | undefined) => PageHeaderFooterRefs[] | undefined;
+export const resolveSectionHeaderFooterRefs: (documentModel: Document_2 | null | undefined) => PageHeaderFooterRefs[] | undefined;
 
 // @public
 export const resolveTableCellPadding: (cell: Pick<TableCell, "padding"> | undefined) => TableCellPadding;

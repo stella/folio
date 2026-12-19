@@ -1718,10 +1718,6 @@
     "TS2769": 4,
     "TS7031": 2
   },
-  "packages/core/tsdown.config.ts": {
-    "TS2769": 2,
-    "TS5097": 2
-  },
   "packages/docx-core/src/model/propertyRevisions.test.ts": {
     "TS2769": 1
   },

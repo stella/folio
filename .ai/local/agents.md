@@ -89,7 +89,7 @@ this section records only non-obvious cloud-VM caveats.
   `~/.bashrc` and activates both. A plain non-login `bash -c` falls back to
   `/exec-daemon/node` (Node 22.14).
 - **Build and dist validation need Node ≥ 22.18.** Use the nvm default Node before
-  running commands that load tsdown configuration.
+  running the Node consumer checks.
 - Playwright Chromium is optional locally and required for interaction, visual, and
   adapter e2e suites. `python-docx` is optional for differential tests, which skip
   when it is unavailable.

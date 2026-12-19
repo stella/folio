@@ -5,8 +5,8 @@
 ```ts
 
 import { Comment as Comment_2 } from '@stll/docx-core/model';
-import { DeepReadonly } from '@stll/docx-core/model';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
+import type { DeepReadonly } from '@stll/docx-core/model';
+import { Document as Document_2 } from '@stll/docx-core/model';
 
 // @public
 export const carryParseFacts: (target: object, source: object) => void;
@@ -15,7 +15,7 @@ export const carryParseFacts: (target: object, source: object) => void;
 export const cloneCommentsWithParagraphPropertySources: (comments: ReadonlyDocument["package"]["document"]["comments"]) => Comment_2[];
 
 // @public
-export const cloneDocumentWithParagraphPropertySources: (model: ReadonlyDocument) => import__stll_docx_core_model.Document;
+export const cloneDocumentWithParagraphPropertySources: (model: ReadonlyDocument) => Document_2;
 
 // (No @packageDocumentation comment for this package)
 

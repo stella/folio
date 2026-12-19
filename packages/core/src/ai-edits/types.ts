@@ -642,15 +642,15 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> =
           /** Stable paragraph anchor inside the cell to split. */
           blockId: string;
         }
-      /**
-       * Delete a footnote or endnote through its reference in the block. In
-       * tracked-changes mode the reference is deleted, and so is the note's
-       * text, by the same author: accepting removes the note, rejecting keeps
-       * both. Directly, the reference and the note go. A note another live
-       * reference still names keeps its text.
-       */
       | {
           id: string;
+          /**
+           * Delete a footnote or endnote through its reference in the block. In
+           * tracked-changes mode the reference is deleted, and so is the note's
+           * text, by the same author: accepting removes the note, rejecting keeps
+           * both. Directly, the reference and the note go. A note another live
+           * reference still names keeps its text.
+           */
           type: "deleteNote";
           blockId: string;
           /**

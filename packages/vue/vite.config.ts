@@ -5,9 +5,9 @@ import dts from "vite-plugin-dts";
 
 import { FOLIO_LOCALES } from "@stll/folio-core/i18n/messages/locales";
 
-// Library build for @stll/folio-vue. Vite (not tsdown) because the package
+// Library build for @stll/folio-vue. Vite because the package
 // ships .vue SFCs that need the @vitejs/plugin-vue compiler step — the rest of
-// the monorepo builds plain .ts with tsdown. External: vue, prosemirror-*, and
+// the monorepo builds plain .ts with Bun. External: vue, prosemirror-*, and
 // @stll/folio-core — consumers bring those.
 export default defineConfig({
   plugins: [

@@ -1,15 +1,12 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import coreConfigs from "../../packages/core/tsdown.config";
+import coreManifest from "../../packages/core/package.json";
 import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../test/property-testing";
-import {
-  canonicalizeRelativeImportOrder,
-  STABLE_RELATIVE_IMPORT_ORDER_PLUGIN,
-} from "./stable-relative-import-order";
+import { canonicalizeRelativeImportOrder } from "./stable-relative-import-order";
 
 setDefaultTimeout(propertyTestTimeout(5_000));
 
@@ -117,15 +114,11 @@ describe("stableRelativeImportOrder", () => {
     );
   });
 
-  test("core JavaScript and declaration builds install the canonicalizer", () => {
-    for (const config of coreConfigs) {
-      expect(config?.plugins).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: STABLE_RELATIVE_IMPORT_ORDER_PLUGIN,
-          }),
-        ]),
-      );
-    }
+  test("core publishes both JavaScript and declarations through the mirrored ESM build", () => {
+    expect(coreManifest.scripts.build).toContain(
+      "bun ../../scripts/build-esm.ts browser",
+    );
+    expect(coreManifest.exports["./*"]).toBe("./src/*.ts");
+    expect(coreManifest.sideEffects).toBe(false);
   });
 });

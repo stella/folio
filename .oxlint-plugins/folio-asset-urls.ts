@@ -3,8 +3,8 @@
 //
 // A worker or asset referenced via `new URL("<spec>", import.meta.url)` — most
 // often wrapped in `new Worker(new URL(...))` — is resolved LITERALLY by the
-// consuming bundler against the emitted module. The package build (tsdown /
-// rolldown) renames every `*.ts` source to `*.js` in dist, so a specifier that
+// consuming bundler against the emitted module. The Bun build
+// renames every `*.ts` source to `*.js` in dist, so a specifier that
 // still points at a source extension resolves to a file that never ships. A
 // downstream Vite/rolldown build then treats the worker as a build entry and
 // aborts with UNRESOLVED_ENTRY (the same class of failure font-metrics.worker.ts

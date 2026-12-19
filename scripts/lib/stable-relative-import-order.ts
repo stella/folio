@@ -1,8 +1,3 @@
-import type { TsdownPlugin } from "tsdown";
-
-export const STABLE_RELATIVE_IMPORT_ORDER_PLUGIN =
-  "stable-relative-import-order";
-
 type RelativeImport = {
   start: number;
   end: number;
@@ -102,24 +97,3 @@ export const canonicalizeModuleImports = (
 
   return canonicalizeRelativeImportOrder(code, imports);
 };
-
-export const stableRelativeImportOrder = (): TsdownPlugin => ({
-  name: STABLE_RELATIVE_IMPORT_ORDER_PLUGIN,
-  renderChunk(code, chunk, options) {
-    if (options.sourcemap) {
-      this.error(
-        `${STABLE_RELATIVE_IMPORT_ORDER_PLUGIN} requires sourcemaps to remain disabled`,
-      );
-    }
-
-    const declaration = /\.d\.[cm]?ts$/u.test(chunk.fileName);
-    const canonical = canonicalizeModuleImports(
-      code,
-      this.parse(code, declaration ? { lang: "dts" } : undefined).body,
-    );
-    if (canonical === code) {
-      return null;
-    }
-    return { code: canonical, map: null };
-  },
-});

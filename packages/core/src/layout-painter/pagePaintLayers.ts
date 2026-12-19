@@ -9,22 +9,22 @@
  * two cannot come to stack a page differently.
  */
 const LAYERS_BACK_TO_FRONT = [
-  /** The paper colour. */
   "background",
-  /** A `w:pgBorders` border with `w:zOrder="back"`. */
   "backBorder",
   "watermark",
-  /** Header and footer behind-text pictures, then their text and the rest. */
   "headerFooter",
-  /**
-   * The main document: its behind-text pictures, text, in-front pictures,
-   * column separators and note band.
-   */
   "body",
-  /** A `w:pgBorders` border with `w:zOrder="front"` (the default). */
   "frontBorder",
 ] as const;
 
+/**
+ * - `background` — The paper colour.
+ * - `backBorder` — A `w:pgBorders` border with `w:zOrder="back"`.
+ * - `headerFooter` — Header and footer behind-text pictures, then their text and the rest.
+ * - `body` — The main document: its behind-text pictures, text, in-front pictures,
+ *   column separators and note band.
+ * - `frontBorder` — A `w:pgBorders` border with `w:zOrder="front"` (the default).
+ */
 export type PagePaintLayer = (typeof LAYERS_BACK_TO_FRONT)[number];
 
 export const PAGE_PAINT_LAYERS: readonly PagePaintLayer[] =

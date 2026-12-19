@@ -5,26 +5,40 @@
 ```ts
 
 import { AppliedDocumentOp } from '@stll/docx-core/ops';
+import { BreakContent } from '@stll/docx-core/model';
+import { Comment as Comment_2 } from '@stll/docx-core/model';
+import { Document as Document_2 } from '@stll/docx-core/model';
 import { DocumentOpRefusal } from '@stll/docx-core/ops';
+import { DocumentSettings } from '@stll/docx-core/model';
+import { DocxConformanceClass } from '@stll/docx-core/model';
 import { EditorIntentMode } from '@stll/docx-core/ops';
+import { FontTable } from '@stll/docx-core/model';
 import { Hyperlink } from '@stll/docx-core/model';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
-import { LegalSignatureParty } from '@stll/docx-core';
+import type { LegalSignatureParty } from '@stll/docx-core';
+import { LineSpacingRule } from '@stll/docx-core/model';
+import { MediaFile } from '@stll/docx-core/model';
 import { Node as Node_2 } from 'prosemirror-model';
 import { NumberFormat } from '@stll/docx-core/model';
+import { NumberingDefinitions } from '@stll/docx-core/model';
 import { OpStory } from '@stll/docx-core/ops';
+import { OutlineLevel } from '@stll/docx-core/model';
 import { Paragraph } from '@stll/docx-core/model';
+import { ParagraphAlignment } from '@stll/docx-core/model';
 import { ParagraphContent } from '@stll/docx-core/model';
 import { ParagraphFormatting } from '@stll/docx-core/model';
-import { ParagraphNumberingOverride } from '@stll/docx-core/model';
+import type { ParagraphNumberingOverride } from '@stll/docx-core/model';
 import { PropertyRevisionKind } from '@stll/docx-core/model';
 import { Result } from 'better-result';
 import { Run } from '@stll/docx-core/model';
+import { SectionProperties } from '@stll/docx-core/model';
 import { SequencedBatch } from '@stll/docx-core/ops';
 import { ShadingProperties } from '@stll/docx-core/model';
+import { Style } from '@stll/docx-core/model';
+import { StyleDefinitions } from '@stll/docx-core/model';
 import { Table } from '@stll/docx-core/model';
 import { TaggedErrorClass } from 'better-result';
 import { TextFormatting } from '@stll/docx-core/model';
+import { Theme } from '@stll/docx-core/model';
 import { XmlResourceLimits } from '@stll/docx-core/xml/limits';
 
 // @public
@@ -156,7 +170,7 @@ export type BilingualTableParagraphRef = {
 export const bookmark: (input: BookmarkOptions) => ParagraphContent[];
 
 // @public
-export const changeListFormat: (document: import__stll_docx_core_model.Document, input: ChangeListFormatOptions) => Result<AppliedDocumentOp, DocumentOpRefusal>;
+export const changeListFormat: (document: Document_2, input: ChangeListFormatOptions) => Result<AppliedDocumentOp, DocumentOpRefusal>;
 
 // @public (undocumented)
 export type ChangeListFormatOptions = {
@@ -174,7 +188,7 @@ export type ChangeListFormatOptions = {
 export const compareDocxVersions: (base: ArrayBuffer, revised: ArrayBuffer, options?: FolioCompareDocxVersionsOptions) => Promise<FolioVersionDiff>;
 
 // @public (undocumented)
-export function createBilingualDocument(source: import__stll_docx_core_model.Document, options: CreateBilingualDocumentOptions): CreateBilingualDocumentResult;
+export function createBilingualDocument(source: Document_2, options: CreateBilingualDocumentOptions): CreateBilingualDocumentResult;
 
 // @public (undocumented)
 export type CreateBilingualDocumentOptions = {
@@ -186,7 +200,7 @@ export type CreateBilingualDocumentOptions = {
 
 // @public (undocumented)
 export type CreateBilingualDocumentResult = {
-    document: import__stll_docx_core_model.Document;
+    document: Document_2;
     rows: BilingualRow[];
     warnings: string[];
 };
@@ -213,10 +227,10 @@ export type CreateCommentReplyInput = {
 };
 
 // @public
-export function createDocx(doc: import__stll_docx_core_model.Document, properties?: DocumentPropertiesOptions): Promise<ArrayBuffer>;
+export function createDocx(doc: Document_2, properties?: DocumentPropertiesOptions): Promise<ArrayBuffer>;
 
 // @public
-export function createEmptyDocument(options?: CreateEmptyDocumentOptions): import__stll_docx_core_model.Document;
+export function createEmptyDocument(options?: CreateEmptyDocumentOptions): Document_2;
 
 // @public (undocumented)
 export type CreateEmptyDocumentOptions = CreateEmptyDocumentBaseOptions & CreateEmptyDocumentStyleOptions;
@@ -254,7 +268,7 @@ export type DocumentPreset = {
     version: typeof DOCUMENT_PRESET_VERSION;
     name: string;
     styleSet: DocumentStyleSet;
-    sectionProperties: import__stll_docx_core_model.SectionProperties;
+    sectionProperties: SectionProperties;
 };
 
 // @public
@@ -273,7 +287,7 @@ export type DocumentStyleCatalog = {
 export type DocumentStyleCatalogEntry = {
     styleId: string;
     name: string;
-    type: import__stll_docx_core_model.Style["type"];
+    type: Style["type"];
     role: "default" | "quick" | "available" | "supporting";
     dependencies: string[];
     numberingId?: number;
@@ -284,11 +298,11 @@ export type DocumentStyleSet = {
     version: typeof DOCUMENT_STYLE_SET_VERSION;
     name: string;
     initialParagraphStyleId: string;
-    styles: import__stll_docx_core_model.StyleDefinitions;
-    numbering?: import__stll_docx_core_model.NumberingDefinitions;
-    theme?: import__stll_docx_core_model.Theme;
-    fontTable?: import__stll_docx_core_model.FontTable;
-    settings?: import__stll_docx_core_model.DocumentSettings;
+    styles: StyleDefinitions;
+    numbering?: NumberingDefinitions;
+    theme?: Theme;
+    fontTable?: FontTable;
+    settings?: DocumentSettings;
 };
 
 // @public
@@ -296,7 +310,8 @@ export class DocxArchiveError extends DocxArchiveErrorBase<{
     message: string;
     reason: "load-failed" | "input-too-large" | "too-many-entries" | "entry-too-large" | "total-too-large" | "compression-ratio-exceeded" | "invalid-options";
     cause?: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type DocxArchiveOptions = {
@@ -590,7 +605,7 @@ export type DocxTrackedChanges = {
 };
 
 // @public
-export const endnote: (doc: import__stll_docx_core_model.Document, content: string | Paragraph[]) => Run;
+export const endnote: (doc: Document_2, content: string | Paragraph[]) => Run;
 
 // @public
 export const ensureParaIds: (docx: Uint8Array | ArrayBuffer, options?: EnsureParaIdsOptions) => Promise<EnsureParaIdsResult>;
@@ -600,7 +615,8 @@ export class EnsureParaIdsError extends EnsureParaIdsErrorBase<{
     message: string;
     reason: (typeof ENSURE_PARA_IDS_REASONS)[keyof typeof ENSURE_PARA_IDS_REASONS];
     cause?: unknown;
-}> {}
+}> {
+}
 
 // @public
 export type EnsureParaIdsOptions = {
@@ -629,7 +645,7 @@ export type EvaluateDocxXmlPatchProposalArgs = {
 };
 
 // @public
-export const extractDocumentStyleSet: (document: import__stll_docx_core_model.Document, options: ExtractDocumentStyleSetOptions) => DocumentStyleSet;
+export const extractDocumentStyleSet: (document: Document_2, options: ExtractDocumentStyleSetOptions) => DocumentStyleSet;
 
 // @public (undocumented)
 export const extractDocumentStyleSetFromDocx: (input: DocxInput, options: ExtractDocumentStyleSetOptions) => Promise<DocumentStyleSet>;
@@ -683,13 +699,28 @@ export type ExtractedDocxText = {
 };
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_METADATA_PROPERTIES: readonly ["title", "subject", "creator", "keywords", "description", "lastModifiedBy", "revision", "created", "modified"];
+export const FOLIO_DOCUMENT_METADATA_PROPERTIES: readonly [
+"title",
+"subject",
+"creator",
+"keywords",
+"description",
+"lastModifiedBy",
+"revision",
+"created",
+"modified"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_BATCH_MODES: readonly ["best-effort", "atomic"];
+export const FOLIO_DOCUMENT_OPERATION_BATCH_MODES: readonly [
+"best-effort",
+"atomic"
+];
 
 // @public
-export const FOLIO_DOCUMENT_OPERATION_BATCH_PRECONDITIONS: readonly ["documentVersion"];
+export const FOLIO_DOCUMENT_OPERATION_BATCH_PRECONDITIONS: readonly [
+"documentVersion"
+];
 
 // @public (undocumented)
 export const FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION: 1;
@@ -721,7 +752,11 @@ export const FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE: Readonly<{
 }>;
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_MODES: readonly ["direct", "tracked-changes", "suggested"];
+export const FOLIO_DOCUMENT_OPERATION_MODES: readonly [
+"direct",
+"tracked-changes",
+"suggested"
+];
 
 // @public (undocumented)
 export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
@@ -729,8 +764,16 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
     readonly replaceRange: readonly ["direct", "tracked-changes", "suggested"];
     readonly commentOnRange: readonly ["direct", "tracked-changes"];
     readonly formatRange: readonly ["direct", "tracked-changes", "suggested"];
-    readonly insertAfterBlock: readonly ["direct", "tracked-changes", "suggested"];
-    readonly insertBeforeBlock: readonly ["direct", "tracked-changes", "suggested"];
+    readonly insertAfterBlock: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
+    readonly insertBeforeBlock: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
     readonly replaceBlock: readonly ["direct", "tracked-changes", "suggested"];
     readonly deleteBlock: readonly ["direct", "tracked-changes", "suggested"];
     readonly splitBlock: readonly ["direct", "tracked-changes"];
@@ -742,30 +785,103 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
     readonly insertSignatureTable: readonly ["direct", "suggested"];
     readonly insertTableRow: readonly ["direct", "tracked-changes", "suggested"];
     readonly deleteTableRow: readonly ["direct", "tracked-changes", "suggested"];
-    readonly insertTableColumn: readonly ["direct", "tracked-changes", "suggested"];
-    readonly deleteTableColumn: readonly ["direct", "tracked-changes", "suggested"];
+    readonly insertTableColumn: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
+    readonly deleteTableColumn: readonly [
+    "direct",
+    "tracked-changes",
+    "suggested"
+    ];
     readonly mergeTableCells: readonly ["direct", "tracked-changes"];
     readonly splitTableCell: readonly ["direct", "tracked-changes"];
     readonly deleteNote: readonly ["direct", "tracked-changes"];
 }>;
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_PRECONDITIONS: readonly ["blockTextHash"];
+export const FOLIO_DOCUMENT_OPERATION_PRECONDITIONS: readonly [
+"blockTextHash"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_STORIES: readonly ["main", "header", "footer", "footnote", "endnote"];
+export const FOLIO_DOCUMENT_OPERATION_STORIES: readonly [
+"main",
+"header",
+"footer",
+"footnote",
+"endnote"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly ["replaceInBlock", "replaceRange", "commentOnRange", "formatRange", "insertAfterBlock", "insertBeforeBlock", "replaceBlock", "deleteBlock", "splitBlock", "mergeBlockWithNext", "setBlockParagraphProperties", "insertTable", "deleteTable", "commentOnBlock", "insertSignatureTable", "insertTableRow", "deleteTableRow", "insertTableColumn", "deleteTableColumn", "mergeTableCells", "splitTableCell", "deleteNote"];
+export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly [
+"replaceInBlock",
+"replaceRange",
+"commentOnRange",
+"formatRange",
+"insertAfterBlock",
+"insertBeforeBlock",
+"replaceBlock",
+"deleteBlock",
+"splitBlock",
+"mergeBlockWithNext",
+"setBlockParagraphProperties",
+"insertTable",
+"deleteTable",
+"commentOnBlock",
+"insertSignatureTable",
+"insertTableRow",
+"deleteTableRow",
+"insertTableColumn",
+"deleteTableColumn",
+"mergeTableCells",
+"splitTableCell",
+"deleteNote"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCUMENT_PRIVACY_TRANSFORMS: readonly ["remove-attribution", "remove-timestamps", "remove-descriptive-metadata"];
+export const FOLIO_DOCUMENT_PRIVACY_TRANSFORMS: readonly [
+"remove-attribution",
+"remove-timestamps",
+"remove-descriptive-metadata"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCX_CONFORMANCE_CHECKS: readonly ["archive-safety", "required-parts", "xml-well-formedness", "package-roots", "conformance-class", "canonical-model"];
+export const FOLIO_DOCX_CONFORMANCE_CHECKS: readonly [
+"archive-safety",
+"required-parts",
+"xml-well-formedness",
+"package-roots",
+"conformance-class",
+"canonical-model"
+];
 
 // @public (undocumented)
-export const FOLIO_DOCX_CONFORMANCE_ISSUE_CODES: readonly ["archive-load-failed", "archive-invalid-options", "archive-input-too-large", "archive-too-many-entries", "archive-entry-too-large", "archive-total-too-large", "archive-compression-ratio-exceeded", "required-part-missing", "xml-doctype-forbidden", "xml-not-well-formed", "xml-read-failed", "required-xml-unreadable", "package-root-invalid", "conformance-class-unknown", "model-invalid", "model-warning", "parser-recovery", "parser-unsupported", "parser-failed", "encrypted-container", "legacy-container", "container-not-zip"];
+export const FOLIO_DOCX_CONFORMANCE_ISSUE_CODES: readonly [
+"archive-load-failed",
+"archive-invalid-options",
+"archive-input-too-large",
+"archive-too-many-entries",
+"archive-entry-too-large",
+"archive-total-too-large",
+"archive-compression-ratio-exceeded",
+"required-part-missing",
+"xml-doctype-forbidden",
+"xml-not-well-formed",
+"xml-read-failed",
+"required-xml-unreadable",
+"package-root-invalid",
+"conformance-class-unknown",
+"model-invalid",
+"model-warning",
+"parser-recovery",
+"parser-unsupported",
+"parser-failed",
+"encrypted-container",
+"legacy-container",
+"container-not-zip"
+];
 
 // @public (undocumented)
 export const FOLIO_DOCX_CONFORMANCE_PROFILE: "folio-supported-v1";
@@ -781,7 +897,16 @@ export const FOLIO_DOCX_PACKAGE_INSPECTION_DEFAULTS: Readonly<{
 }>;
 
 // @public (undocumented)
-export const FOLIO_DOCX_PACKAGE_INSPECTION_ERROR_CODES: readonly ["invalid-limits", "too-many-xml-parts", "duplicate-xml-part", "part-not-found", "part-not-xml", "xml-part-too-large", "xml-total-too-large", "xml-decode-failed"];
+export const FOLIO_DOCX_PACKAGE_INSPECTION_ERROR_CODES: readonly [
+"invalid-limits",
+"too-many-xml-parts",
+"duplicate-xml-part",
+"part-not-found",
+"part-not-xml",
+"xml-part-too-large",
+"xml-total-too-large",
+"xml-decode-failed"
+];
 
 // @public (undocumented)
 export const FOLIO_DOCX_PACKAGE_INSPECTION_VERSION: 1;
@@ -800,7 +925,24 @@ export const FOLIO_DOCX_XML_PATCH_PROPOSAL_DEFAULTS: Readonly<{
 }>;
 
 // @public (undocumented)
-export const FOLIO_DOCX_XML_PATCH_PROPOSAL_ISSUE_CODES: readonly ["invalid-proposal", "unsupported-version", "too-many-replacements", "duplicate-part", "invalid-part-path", "invalid-base-sha256", "part-not-allowed", "part-not-found", "part-not-xml", "replacement-too-large", "replacements-too-large", "xml-doctype-forbidden", "xml-not-well-formed", "xml-encoding-mismatch", "base-hash-mismatch", "package-inspection-failed"];
+export const FOLIO_DOCX_XML_PATCH_PROPOSAL_ISSUE_CODES: readonly [
+"invalid-proposal",
+"unsupported-version",
+"too-many-replacements",
+"duplicate-part",
+"invalid-part-path",
+"invalid-base-sha256",
+"part-not-allowed",
+"part-not-found",
+"part-not-xml",
+"replacement-too-large",
+"replacements-too-large",
+"xml-doctype-forbidden",
+"xml-not-well-formed",
+"xml-encoding-mismatch",
+"base-hash-mismatch",
+"package-inspection-failed"
+];
 
 // @public (undocumented)
 export const FOLIO_DOCX_XML_PATCH_PROPOSAL_PROFILE: "folio-xml-patch-proposal-v1";
@@ -809,22 +951,30 @@ export const FOLIO_DOCX_XML_PATCH_PROPOSAL_PROFILE: "folio-xml-patch-proposal-v1
 export const FOLIO_DOCX_XML_PATCH_PROPOSAL_VERSION: 1;
 
 // @public (undocumented)
-export const FOLIO_EXISTING_REVISION_POLICIES: readonly ["allow", "refuse-cross-author"];
+export const FOLIO_EXISTING_REVISION_POLICIES: readonly [
+"allow",
+"refuse-cross-author"
+];
 
 // @public
 export const FOLIO_HIGHLIGHT_COLOR_VALUES: readonly HighlightColor[];
 
 // @public
-export const FOLIO_LINE_SPACING_RULE_VALUES: readonly import__stll_docx_core_model.LineSpacingRule[];
+export const FOLIO_LINE_SPACING_RULE_VALUES: readonly LineSpacingRule[];
 
 // @public
 export const FOLIO_LIST_NUMBER_FORMAT_VALUES: readonly NonNullable<FolioAINewListReference["numFmt"]>[];
 
 // @public
-export const FOLIO_PAGE_BREAK_CLEAR_VALUES: readonly ["none", "left", "right", "all"];
+export const FOLIO_PAGE_BREAK_CLEAR_VALUES: readonly [
+"none",
+"left",
+"right",
+"all"
+];
 
 // @public
-export const FOLIO_PARAGRAPH_ALIGNMENT_VALUES: readonly import__stll_docx_core_model.ParagraphAlignment[];
+export const FOLIO_PARAGRAPH_ALIGNMENT_VALUES: readonly ParagraphAlignment[];
 
 // @public
 export const FOLIO_REJECT_MODES: Readonly<{
@@ -836,13 +986,25 @@ export const FOLIO_REJECT_MODES: Readonly<{
 export const FOLIO_RESOLVED_REVIEWED_VIEWS: readonly ["original", "final"];
 
 // @public (undocumented)
-export const FOLIO_REVIEWED_VIEWS: readonly ["original", "current-markup", "final"];
+export const FOLIO_REVIEWED_VIEWS: readonly [
+"original",
+"current-markup",
+"final"
+];
 
 // @public (undocumented)
-export const FOLIO_VERSION_COMPARISON_PRIVACY_TRANSFORMS: readonly ["remove-attribution", "remove-timestamps", "remove-descriptive-metadata"];
+export const FOLIO_VERSION_COMPARISON_PRIVACY_TRANSFORMS: readonly [
+"remove-attribution",
+"remove-timestamps",
+"remove-descriptive-metadata"
+];
 
 // @public
-export const FOLIO_VERSION_COMPARISON_SCOPES: readonly ["text", "formatting", "metadata"];
+export const FOLIO_VERSION_COMPARISON_SCOPES: readonly [
+"text",
+"formatting",
+"metadata"
+];
 
 // @public
 export type FolioAbsorbedBlock = {
@@ -875,7 +1037,7 @@ export type FolioAIBlockPreviewRun = FolioContentRun;
 export type FolioAIBlockStructuralBoundary = {
     type: "pageBreak";
     offset: number;
-    clear?: import__stll_docx_core_model.BreakContent["clear"];
+    clear?: BreakContent["clear"];
 } | {
     type: "noteReference";
     noteType: "footnote" | "endnote";
@@ -916,18 +1078,18 @@ export type FolioAIEditNormalization =
     id: string;
     code: "splitMultilineText";
     paragraphCount: number;
-} |
+}
 /**
 * A `moveId` that did not name exactly one deletion and one insertion in
 * the batch. The operation still applies, as an ordinary insertion or
 * deletion: half a move pair is not a move, and `w:moveTo` without its
 * `w:moveFrom` is a relocation from nowhere.
 */
-    {
+| {
     id: string;
     code: "unpairedMove";
     moveId: string;
-} |
+}
 /**
 * A text replacement rewrote a stretch whose characters did not all carry
 * the same formatting, link or comment. The new text takes the formatting
@@ -937,7 +1099,7 @@ export type FolioAIEditNormalization =
 * old formatting. Direct and tracked modes allocate alike: accepting the
 * tracked replacement leaves what the direct one writes.
 */
-    {
+| {
     id: string;
     code: "uniformReplacementFormatting";
 };
@@ -985,12 +1147,12 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     moveId?: string;
     pageBreakBefore?: boolean;
     hardPageBreak?: {
-        clear?: import__stll_docx_core_model.BreakContent["clear"];
+        clear?: BreakContent["clear"];
     };
     styleId?: string | null;
-    outlineLevel?: import__stll_docx_core_model.OutlineLevel | null;
+    outlineLevel?: OutlineLevel | null;
     numbering?: Numbering;
-    alignment?: import__stll_docx_core_model.ParagraphAlignment | null;
+    alignment?: ParagraphAlignment | null;
     spacing?: FolioAIParagraphSpacing | null;
     indentation?: FolioAIParagraphIndentation | null;
     comment?: FolioAIComment;
@@ -1002,7 +1164,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     preserveFormatting?: boolean;
     styleId?: string | null;
     comment?: FolioAIComment;
-} |
+}
 /**
 * Delete the whole block. A block with words loses them and its paragraph
 * mark; a BLANK block has only a paragraph mark to lose, and loses it, so
@@ -1015,13 +1177,13 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 * place. To remove it, delete the mark of the block BEFORE it, which
 * merges forward into it.
 */
-    {
+| {
     id: string;
     type: "deleteBlock";
     blockId: string;
     moveId?: string;
     comment?: FolioAIComment;
-} |
+}
 /**
 * Break the block in two at `offset`, moving a paragraph mark and no
 * words. In tracked-changes mode the first half carries an INSERTED
@@ -1029,7 +1191,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 * the alternative — rewriting the first half and inserting the second —
 * claims the tail was newly written when nobody touched it.
 */
-    {
+| {
     id: string;
     type: "splitBlock";
     offset: number;
@@ -1037,40 +1199,40 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     blockId: string;
     firstParagraphProperties?: FolioAIBlockParagraphProperties<Numbering>;
     secondParagraphProperties?: FolioAIBlockParagraphProperties<Numbering>;
-} |
+}
 /**
 * Add a whole table next to the anchor block, its rows marked inserted in
 * tracked mode. `insertTableRow` can only grow a table that already
 * exists; a comparison whose target gained one needs to say so.
 */
-    {
+| {
     id: string;
     type: "insertTable";
     blockId: string;
     position?: "after" | "before";
     rows: readonly (readonly string[])[];
-} |
+}
 /**
 * Remove the whole table the block sits in, its rows marked deleted in
 * tracked mode. The mirror of `insertTable`.
 */
-    {
+| {
     id: string;
     type: "deleteTable";
     blockId: string;
-} |
+}
 /**
 * Replace the block's paragraph properties, recorded as a `w:pPrChange`
 * in tracked mode so the previous set is restored on reject. The edit
 * that moves no words: a list item demoted a level, a paragraph restyled
 * as a heading.
 */
-    {
+| {
     id: string;
     type: "setBlockParagraphProperties";
     blockId: string;
     properties: FolioAIBlockParagraphProperties<Numbering>;
-} |
+}
 /**
 * Join the block with the one after it, the mirror of `splitBlock`: in
 * tracked-changes mode the block carries a DELETED paragraph mark, so
@@ -1081,7 +1243,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 * accept into a join that cannot happen and leave a revision no reader
 * can resolve.
 */
-    {
+| {
     id: string;
     type: "mergeBlockWithNext";
     separator?: string;
@@ -1135,15 +1297,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
     id: string;
     type: "splitTableCell";
     blockId: string;
-} |
-/**
-* Delete a footnote or endnote through its reference in the block. In
-* tracked-changes mode the reference is deleted, and so is the note's
-* text, by the same author: accepting removes the note, rejecting keeps
-* both. Directly, the reference and the note go. A note another live
-* reference still names keeps its text.
-*/
-    {
+} | {
     id: string;
     type: "deleteNote";
     blockId: string;
@@ -1168,7 +1322,7 @@ export type FolioAIInlineFormatting = FolioContentInlineFormatting;
 
 // @public
 export type FolioAIInlineFormattingPatch = FolioContentInlineFormattingPatch & {
-    highlight?: import__stll_docx_core_model.TextFormatting["highlight"] | null;
+    highlight?: TextFormatting["highlight"] | null;
 };
 
 // @public (undocumented)
@@ -1487,7 +1641,8 @@ export class FolioDocumentPrivacyArchiveError extends FolioDocumentPrivacyArchiv
     message: string;
     reason: "input-too-large" | "load-failed" | "too-many-entries" | "core-properties-too-large";
     cause?: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type FolioDocumentPrivacyOptions = {
@@ -1556,7 +1711,8 @@ export type FolioDocumentStoryHandle = {
 export class FolioDocumentStoryNotFoundError extends FolioDocumentStoryNotFoundErrorBase<{
     message: string;
     story: FolioEditableDocumentStoryHandle;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type FolioDocxConformanceCheck = {
@@ -1589,10 +1745,14 @@ export type FolioDocxConformanceReport = {
     readonly version: typeof FOLIO_DOCX_CONFORMANCE_REPORT_VERSION;
     readonly profile: typeof FOLIO_DOCX_CONFORMANCE_PROFILE;
     readonly status: FolioDocxConformanceStatus;
-    readonly conformanceClass: import__stll_docx_core_model.DocxConformanceClass;
+    readonly conformanceClass: DocxConformanceClass;
     readonly checks: readonly FolioDocxConformanceCheck[];
     readonly issues: readonly FolioDocxConformanceIssue[];
-    readonly unverifiedStandardsDimensions: readonly ["complete-schema-constraints", "markup-compatibility-processing", "consumer-specific-rendering"];
+    readonly unverifiedStandardsDimensions: readonly [
+    "complete-schema-constraints",
+    "markup-compatibility-processing",
+    "consumer-specific-rendering"
+    ];
 };
 
 // @public (undocumented)
@@ -1621,7 +1781,8 @@ export class FolioDocxPackageInspectionError extends FolioDocxPackageInspectionE
     code: FolioDocxPackageInspectionErrorCode;
     part?: string;
     cause?: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type FolioDocxPackageInspectionErrorCode = (typeof FOLIO_DOCX_PACKAGE_INSPECTION_ERROR_CODES)[number];
@@ -1682,7 +1843,7 @@ export class FolioDocxReviewer {
     getComments(filter?: FolioReviewCommentFilter): FolioReviewComment[];
     getContent(): FolioAIBlock[];
     getContentAsText(options?: FolioGetContentAsTextOptions): string;
-    getDocumentProperties(): Readonly<NonNullable<import__stll_docx_core_model.Document["package"]["properties"]>> | null;
+    getDocumentProperties(): Readonly<NonNullable<Document_2["package"]["properties"]>> | null;
     getNotesAsText(): string;
     listStories(): FolioDocumentStory[];
     loadPendingSuggestions(records: readonly unknown[]): FolioPendingSuggestionLoadResult[];
@@ -1707,8 +1868,8 @@ export class FolioDocxReviewer {
     snapshotStory(story: FolioEditableDocumentStoryHandle): FolioAIEditSnapshot | null;
     storyTables(input?: FolioReadReviewedStoryOptions): readonly FolioStoryTable[];
     toBuffer(): Promise<ArrayBuffer>;
-    toDocument(): import__stll_docx_core_model.Document;
-    toResolvedDocument(decision: "accept" | "reject"): import__stll_docx_core_model.Document;
+    toDocument(): Document_2;
+    toResolvedDocument(decision: "accept" | "reject"): Document_2;
     undoDocumentOperations(undoHandle: FolioDocumentOperationUndoHandle): FolioDocumentOperationUndoResult;
 }
 
@@ -1762,7 +1923,8 @@ export class FolioDocxXmlPatchApplicationError extends FolioDocxXmlPatchApplicat
     stage: "verify" | "load" | "replace" | "generate";
     part?: string;
     cause?: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type FolioDocxXmlPatchApplicationReceipt = {
@@ -1778,13 +1940,19 @@ export type FolioDocxXmlPatchApplicationReceipt = {
         readonly sha256: string;
         readonly byteLength: number;
     };
-    readonly replacements: readonly [FolioDocxPreparedXmlReplacement, ...FolioDocxPreparedXmlReplacement[]];
+    readonly replacements: readonly [
+    FolioDocxPreparedXmlReplacement,
+    ...FolioDocxPreparedXmlReplacement[]
+    ];
 };
 
 // @public (undocumented)
 export type FolioDocxXmlPatchProposal = {
     readonly version: typeof FOLIO_DOCX_XML_PATCH_PROPOSAL_VERSION;
-    readonly replacements: readonly [FolioDocxXmlReplacement, ...FolioDocxXmlReplacement[]];
+    readonly replacements: readonly [
+    FolioDocxXmlReplacement,
+    ...FolioDocxXmlReplacement[]
+    ];
 };
 
 // @public (undocumented)
@@ -1794,14 +1962,20 @@ export type FolioDocxXmlPatchProposalEvaluation = {
     readonly status: "accepted";
     readonly producesOutput: false;
     readonly issues: readonly [];
-    readonly replacements: readonly [FolioDocxPreparedXmlReplacement, ...FolioDocxPreparedXmlReplacement[]];
+    readonly replacements: readonly [
+    FolioDocxPreparedXmlReplacement,
+    ...FolioDocxPreparedXmlReplacement[]
+    ];
     readonly limits: Required<FolioDocxXmlPatchProposalLimits>;
 } | {
     readonly version: typeof FOLIO_DOCX_XML_PATCH_PROPOSAL_VERSION;
     readonly profile: typeof FOLIO_DOCX_XML_PATCH_PROPOSAL_PROFILE;
     readonly status: "rejected";
     readonly producesOutput: false;
-    readonly issues: readonly [FolioDocxXmlPatchProposalIssue, ...FolioDocxXmlPatchProposalIssue[]];
+    readonly issues: readonly [
+    FolioDocxXmlPatchProposalIssue,
+    ...FolioDocxXmlPatchProposalIssue[]
+    ];
     readonly replacements: readonly [];
     readonly limits: Required<FolioDocxXmlPatchProposalLimits>;
 };
@@ -1991,7 +2165,8 @@ export class FolioRoomJournalError extends FolioRoomJournalErrorBase<{
     reason: "revisionGap";
     expectedRevision: number;
     receivedRevision: number | undefined;
-}> {}
+}> {
+}
 
 // @public
 export type FolioStoryDiff = {
@@ -2062,7 +2237,8 @@ export type GenerateRedlineDocxOptions = {
 export class GenerateRedlineDocxResourceImportError extends GenerateRedlineDocxResourceImportErrorBase<{
     message: string;
     detail: string;
-}> {}
+}> {
+}
 
 // @public
 export type GenerateRedlineDocxResult = {
@@ -2128,7 +2304,7 @@ export type HeadingLevel = (typeof HEADING_LEVELS)[number];
 export const hyperlink: (input: HyperlinkOptions) => Hyperlink;
 
 // @public (undocumented)
-export const inspectDocumentStyles: (document: import__stll_docx_core_model.Document) => DocumentStyleCatalog;
+export const inspectDocumentStyles: (document: Document_2) => DocumentStyleCatalog;
 
 // @public (undocumented)
 export const inspectDocumentStylesFromDocx: (input: DocxInput) => Promise<DocumentStyleCatalog>;
@@ -2150,33 +2326,38 @@ export const inspectDocxTemplate: (docx: Uint8Array) => Promise<Result<DocxTempl
 export class InvalidBilingualDocumentOptionsError extends InvalidBilingualDocumentOptionsErrorBase<{
     message: string;
     option: "tableLayout" | "targetStyleSuffix";
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class InvalidFolioDocumentOperationBatchError extends InvalidFolioDocumentOperationBatchErrorBase<{
     message: string;
     path: string;
     reason: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class InvalidFolioDocumentPrivacyOptionsError extends InvalidFolioDocumentPrivacyOptionsErrorBase<{
     message: string;
     receivedValue: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class InvalidFolioDocxXmlPatchProposalError extends InvalidFolioDocxXmlPatchProposalErrorBase<{
     message: string;
     path: string;
     reason: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class InvalidFolioDocxXmlPatchProposalOptionsError extends InvalidFolioDocxXmlPatchProposalOptionsErrorBase<{
     message: string;
     path: string;
-}> {}
+}> {
+}
 
 // @public
 export class InvalidFolioOptionsError extends InvalidFolioOptionsErrorBase<{
@@ -2184,27 +2365,31 @@ export class InvalidFolioOptionsError extends InvalidFolioOptionsErrorBase<{
     entry: string;
     path: string;
     reason: string;
-}> {}
+}> {
+}
 
 // @public
 export class InvalidFolioReportBuilderOptionsError extends InvalidFolioReportBuilderOptionsErrorBase<{
     message: string;
     path: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class InvalidFolioVersionComparisonOptionsError extends InvalidFolioVersionComparisonOptionsErrorBase<{
     message: string;
     option: "include" | "privacy.transforms";
     receivedValue: unknown;
-}> {}
+}> {
+}
 
 // @public
 export class InvalidGenerateRedlineDocxOptionsError extends InvalidGenerateRedlineDocxOptionsErrorBase<{
     message: string;
     option: "baseView" | "revisedView";
     receivedValue: unknown;
-}> {}
+}> {
+}
 
 // @public
 export const isFolioAIContentBlock: (input: Pick<FolioAIBlock, "text">) => boolean;
@@ -2248,7 +2433,8 @@ export const LETTERHEAD_ERROR_CODES: {
 export class LetterheadError extends LetterheadErrorBase<{
     code: LetterheadErrorCode;
     message: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type LetterheadErrorCode = (typeof LETTERHEAD_ERROR_CODES)[keyof typeof LETTERHEAD_ERROR_CODES];
@@ -2263,7 +2449,7 @@ export const pageBreak: () => Paragraph;
 export const paragraph: (content: string | ParagraphContent[], formatting?: ParagraphFormatting) => Paragraph;
 
 // @public
-export function parseDocx(input: DocxInput, options?: ParseOptions): Promise<import__stll_docx_core_model.Document>;
+export function parseDocx(input: DocxInput, options?: ParseOptions): Promise<Document_2>;
 
 // @public (undocumented)
 export const parseFolioDocumentOperationBatch: (value: unknown) => FolioDocumentOperationBatch;
@@ -2284,7 +2470,7 @@ export type ParseOptions = {
 };
 
 // @public
-export function readBilingualDocument(document: import__stll_docx_core_model.Document, editableParagraphIds: ReadonlySet<string>): BilingualRow[];
+export function readBilingualDocument(document: Document_2, editableParagraphIds: ReadonlySet<string>): BilingualRow[];
 
 // @public
 export function readBilingualDocx(input: ArrayBuffer | Uint8Array): Promise<BilingualRow[]>;
@@ -2296,7 +2482,7 @@ export const readFolioDocumentSection: (snapshot: FolioAIEditSnapshot, handle: F
 export const removeReviewHistory: (buffer: ArrayBuffer) => Promise<ArrayBuffer>;
 
 // @public
-export const replyToComment: (doc: import__stll_docx_core_model.Document, parentCommentId: number, input: CreateCommentReplyInput) => import__stll_docx_core_model.Comment | null;
+export const replyToComment: (doc: Document_2, parentCommentId: number, input: CreateCommentReplyInput) => Comment_2 | null;
 
 // @public
 export const rewriteDocxMetadataPrivacy: (buffer: ArrayBuffer, input: FolioDocumentPrivacyOptions) => Promise<RewriteDocxMetadataPrivacyResult>;
@@ -2325,7 +2511,28 @@ export type TableCellSpec = string | {
 };
 
 // @public
-export const TEMPLATE_PLAN_ERROR_CODES: readonly ["archive-unreadable", "part-missing", "xml-unreadable", "plan-invalid", "sha-mismatch", "unknown-block", "hash-mismatch", "block-unplaced", "block-placed-twice", "strip-label-mismatch", "label-not-writable", "merge-invalid", "reference-span-invalid", "reference-target-unplaced", "highlight-span-invalid", "numbering-unknown", "style-unknown", "tracked-changes", "unsupported-content", "verification-failed"];
+export const TEMPLATE_PLAN_ERROR_CODES: readonly [
+"archive-unreadable",
+"part-missing",
+"xml-unreadable",
+"plan-invalid",
+"sha-mismatch",
+"unknown-block",
+"hash-mismatch",
+"block-unplaced",
+"block-placed-twice",
+"strip-label-mismatch",
+"label-not-writable",
+"merge-invalid",
+"reference-span-invalid",
+"reference-target-unplaced",
+"highlight-span-invalid",
+"numbering-unknown",
+"style-unknown",
+"tracked-changes",
+"unsupported-content",
+"verification-failed"
+];
 
 // @public
 export type TemplatePlan = {
@@ -2395,7 +2602,8 @@ export class TemplatePlanError extends TemplatePlanErrorBase<{
     part?: string;
     report?: TemplatePlanReport;
     cause?: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type TemplatePlanErrorCode = (typeof TEMPLATE_PLAN_ERROR_CODES)[number];
@@ -2715,19 +2923,22 @@ export type TemplatePlanTrackedView = "accept" | "reject";
 export class UnsupportedFolioDocumentOperationVersionError extends UnsupportedFolioDocumentOperationVersionErrorBase<{
     message: string;
     receivedVersion: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class UnsupportedFolioDocxXmlPatchApplicationProfileError extends UnsupportedFolioDocxXmlPatchApplicationProfileErrorBase<{
     message: string;
     profile: unknown;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export class UnsupportedFolioReviewedViewError extends UnsupportedFolioReviewedViewErrorBase<{
     message: string;
     receivedView: unknown;
-}> {}
+}> {
+}
 
 // @public
 export const validateDocxConformance: (bytes: ArrayBuffer | Uint8Array, options?: ValidateDocxConformanceOptions) => Promise<FolioDocxConformanceReport>;

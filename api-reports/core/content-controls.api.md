@@ -4,7 +4,10 @@
 
 ```ts
 
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
+import { BlockContent } from '@stll/docx-core/model';
+import { BlockSdt } from '@stll/docx-core/model';
+import { Document as Document_2 } from '@stll/docx-core/model';
+import { SdtProperties } from '@stll/docx-core/model';
 import { TaggedErrorClass } from 'better-result';
 
 // @public
@@ -14,29 +17,31 @@ export class ContentControlBoundError extends ContentControlBoundErrorBase<{
     storeItemID?: string;
     tag?: string;
     alias?: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type ContentControlFilter = {
     tag?: string;
     alias?: string;
     id?: number;
-    sdtType?: import__stll_docx_core_model.SdtProperties["sdtType"];
+    sdtType?: SdtProperties["sdtType"];
     pmPos?: number;
 };
 
 // @public
 export class ContentControlLockedError extends ContentControlLockedErrorBase<{
     message: string;
-    lock: NonNullable<import__stll_docx_core_model.SdtProperties["lock"]>;
+    lock: NonNullable<SdtProperties["lock"]>;
     tag?: string;
     alias?: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
 export type ContentControlMatch = {
-    control: import__stll_docx_core_model.BlockSdt;
-    ancestry: import__stll_docx_core_model.BlockSdt[];
+    control: BlockSdt;
+    ancestry: BlockSdt[];
     path: number[];
     location: ContentControlLocation;
 };
@@ -44,34 +49,35 @@ export type ContentControlMatch = {
 // @public
 export class ContentControlTypeError extends ContentControlTypeErrorBase<{
     message: string;
-    sdtType: import__stll_docx_core_model.SdtProperties["sdtType"];
+    sdtType: SdtProperties["sdtType"];
     reason: string;
     tag?: string;
     alias?: string;
-}> {}
+}> {
+}
 
 // @public (undocumented)
-export function findContentControl(doc: import__stll_docx_core_model.Document, filter: ContentControlFilter): ContentControlMatch | null;
+export function findContentControl(doc: Document_2, filter: ContentControlFilter): ContentControlMatch | null;
 
 // @public (undocumented)
-export function findContentControls(doc: import__stll_docx_core_model.Document, filter?: ContentControlFilter): ContentControlMatch[];
+export function findContentControls(doc: Document_2, filter?: ContentControlFilter): ContentControlMatch[];
 
 // @public
-export function getContentControlText(control: import__stll_docx_core_model.BlockSdt): string;
+export function getContentControlText(control: BlockSdt): string;
 
 // @public
-export function removeContentControl(doc: import__stll_docx_core_model.Document, filter: ContentControlFilter, options?: ForceOption & {
+export function removeContentControl(doc: Document_2, filter: ContentControlFilter, options?: ForceOption & {
     keepContent?: boolean;
-}): import__stll_docx_core_model.Document;
+}): Document_2;
 
 // @public
-export function setContentControlContent(doc: import__stll_docx_core_model.Document, filter: ContentControlFilter, input: SetContentControlContentInput, options?: ForceOption): import__stll_docx_core_model.Document;
+export function setContentControlContent(doc: Document_2, filter: ContentControlFilter, input: SetContentControlContentInput, options?: ForceOption): Document_2;
 
 // @public (undocumented)
-export type SetContentControlContentInput = string | import__stll_docx_core_model.BlockContent[];
+export type SetContentControlContentInput = string | BlockContent[];
 
 // @public
-export function setContentControlValue(doc: import__stll_docx_core_model.Document, filter: ContentControlFilter, input: SetContentControlValueInput, options?: ForceOption): import__stll_docx_core_model.Document;
+export function setContentControlValue(doc: Document_2, filter: ContentControlFilter, input: SetContentControlValueInput, options?: ForceOption): Document_2;
 
 // @public (undocumented)
 export type SetContentControlValueInput = {

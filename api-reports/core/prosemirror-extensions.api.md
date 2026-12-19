@@ -4,13 +4,27 @@
 
 ```ts
 
-import { Command } from 'prosemirror-state';
-import { DeepReadonly } from '@stll/docx-core/model';
-import * as import__stll_docx_core_model from '@stll/docx-core/model';
-import { MarkSpec } from 'prosemirror-model';
-import { NodeSpec } from 'prosemirror-model';
-import { Plugin as Plugin_2 } from 'prosemirror-state';
+import { AbstractNumbering } from '@stll/docx-core/model';
+import { BorderStyleValue } from '@stll/docx-core/model';
+import type { Command } from 'prosemirror-state';
+import type { DeepReadonly } from '@stll/docx-core/model';
+import { LineSpacingRule } from '@stll/docx-core/model';
+import { ListLevel } from '@stll/docx-core/model';
+import type { MarkSpec } from 'prosemirror-model';
+import type { NodeSpec } from 'prosemirror-model';
+import { NumberingDefinitions } from '@stll/docx-core/model';
+import { NumberingInstance } from '@stll/docx-core/model';
+import { ParagraphAlignment } from '@stll/docx-core/model';
+import { ParagraphFormatting } from '@stll/docx-core/model';
+import type { Plugin as Plugin_2 } from 'prosemirror-state';
 import { Schema } from 'prosemirror-model';
+import { TabLeader } from '@stll/docx-core/model';
+import { TableAlignment } from '@stll/docx-core/model';
+import { TableWidthType } from '@stll/docx-core/model';
+import { TabStop } from '@stll/docx-core/model';
+import { TabStopAlignment } from '@stll/docx-core/model';
+import { TextFormatting } from '@stll/docx-core/model';
+import { ThemeColor } from '@stll/docx-core/model';
 
 // @public
 export function createStarterKit(options?: StarterKitOptions): AnyExtension[];

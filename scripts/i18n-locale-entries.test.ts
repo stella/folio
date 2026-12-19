@@ -278,10 +278,10 @@ test("the Node export resolution check reports an unexported entry and a resolve
 
 test("build configurations include locale-derived entries and the discovery module", () => {
   const coreConfig = readFileSync(
-    path.join(root, "packages/core/tsdown.config.ts"),
+    path.join(root, "scripts/build-esm.ts"),
     "utf8",
   );
-  expect(coreConfig).toContain('"src/**/*.ts"');
+  expect(coreConfig).toContain('"src/**/*.{ts,tsx}"');
   expect(coreConfig).not.toMatch(/![^"\n]*i18n\/messages/u);
   for (const packageName of ["react", "vue"]) {
     const configFile = path.join(
