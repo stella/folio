@@ -846,13 +846,15 @@ test("an oversized sequenced batch cannot advance the authority", async () => {
   const batch = decodedBatch([
     { type: "insertText", at, text: "", runProps: "inherit" },
   ]);
+  const payloadBytes = MAX_BATCH_WIRE_BYTES - JSON.stringify(batch).length;
+  expect(payloadBytes).toBeGreaterThan(0);
   const large = {
     ...batch,
     ops: [
       {
         type: "insertText",
         at,
-        text: "a".repeat(MAX_BATCH_WIRE_BYTES - JSON.stringify(batch).length),
+        text: "a".repeat(payloadBytes),
         runProps: "inherit",
       },
     ],

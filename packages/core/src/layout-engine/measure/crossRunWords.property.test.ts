@@ -52,9 +52,10 @@ test(
     await assertProperty(
       fc.property(fc.integer({ min: 0x1d400, max: 0x1d419 }), (point) => {
         const character = String.fromCodePoint(point);
+        const prefix = "a".repeat(MAX_HYPHENATION_WORD_LENGTH);
         const block = paragraph([
-          "a",
-          `${"a".repeat(MAX_HYPHENATION_WORD_LENGTH - 1)}${character}tail`,
+          prefix.slice(0, 1),
+          `${prefix.slice(1)}${character}tail`,
         ]);
         expect(
           collectCrossRunWord({ block, startRunIndex: 0, startChar: 0 }),

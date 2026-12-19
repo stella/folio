@@ -766,7 +766,7 @@ describe("measured test shard balancing", () => {
 
   test("timing artifact discovery distinguishes a failed listing from no data", async () => {
     const failure = new Error("run listing failed");
-    expect(
+    await expect(
       selectTimingArtifacts("stella/folio", async () =>
         Promise.reject(failure),
       ),

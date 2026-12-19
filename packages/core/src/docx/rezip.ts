@@ -107,6 +107,7 @@ import {
 import {
   headerFooterRelationshipsKey,
   publishCopiedPackageParts,
+  relativeTarget,
 } from "./copiedPackageParts";
 import {
   type DocumentSectionFacts,
@@ -707,31 +708,6 @@ function headerFooterRelsPath(target: string): string {
 }
 
 /**
- * Express an absolute package path as a relationship target relative to the
- * part at `partPath`. e.g. media `word/media/image1.png` for a part at
- * `word/headers/header2.xml` -> `../media/image1.png` (and `media/image1.png`
- * for a part at the `word/` root). The inverse of `resolveRelativePath`.
- */
-function relativeTargetForPart(
-  partPath: string,
-  absoluteTarget: string,
-): string {
-  const lastSlash = partPath.lastIndexOf("/");
-  const fromDir =
-    lastSlash === -1 ? [] : partPath.slice(0, lastSlash).split("/");
-  const to = absoluteTarget.split("/");
-  let shared = 0;
-  while (
-    shared < fromDir.length &&
-    shared < to.length - 1 &&
-    fromDir[shared] === to[shared]
-  ) {
-    shared += 1;
-  }
-  return `${"../".repeat(fromDir.length - shared)}${to.slice(shared).join("/")}`;
-}
-
-/**
  * Every package part whose block content may mint relationships (images,
  * external hyperlinks), paired with the rels part those relationships belong
  * to. Header/footer parts own `word/_rels/<part>.rels`; footnotes, endnotes
@@ -999,7 +975,7 @@ async function processNewImages(
 
       // Build relationship entry (target relative to the owning part).
       relEntries.push(
-        `<Relationship Id="${newRId}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(relativeTargetForPart(partPath, mediaPath))}"/>`,
+        `<Relationship Id="${newRId}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(relativeTarget(partPath, mediaPath))}"/>`,
       );
 
       extensionsAdded.add(extension);
@@ -1365,7 +1341,7 @@ export const publishCanonicalImageResources = async ({
       const target =
         absolute === undefined
           ? desired.target
-          : relativeTargetForPart(partPath, absolute);
+          : relativeTarget(partPath, absolute);
       xml = appendCanonicalRelationship({
         xml,
         partPath: relsPath,
@@ -3142,7 +3118,7 @@ async function rebindWatermarkRelIds({
       const relXml =
         canonical.mode === "external"
           ? `<Relationship Id="${escapeXmlAttribute(watermark.imageRId)}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(canonical.url)}" TargetMode="External"/>`
-          : `<Relationship Id="${escapeXmlAttribute(watermark.imageRId)}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(relativeTargetForPart(partPath, canonical.absolute))}"/>`;
+          : `<Relationship Id="${escapeXmlAttribute(watermark.imageRId)}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(relativeTarget(partPath, canonical.absolute))}"/>`;
       relsXmlByPath.set(
         relsPath,
         appendCanonicalRelationship({
@@ -3170,7 +3146,7 @@ async function rebindWatermarkRelIds({
       const relXml =
         canonical.mode === "external"
           ? `<Relationship Id="${resolvedRId}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(canonical.url)}" TargetMode="External"/>`
-          : `<Relationship Id="${resolvedRId}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(relativeTargetForPart(partPath, canonical.absolute))}"/>`;
+          : `<Relationship Id="${resolvedRId}" Type="${RELATIONSHIP_TYPES.image}" Target="${escapeXmlAttribute(relativeTarget(partPath, canonical.absolute))}"/>`;
       relsXmlByPath.set(
         relsPath,
         relsXml.replace("</Relationships>", `${relXml}</Relationships>`),

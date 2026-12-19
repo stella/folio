@@ -1,4 +1,6 @@
 import {
+  bunRules,
+  bunTestRules,
   library,
   type LibraryOptions,
   libraryRules,
@@ -192,6 +194,12 @@ export default library({
     ...(profile === "fixtures" ? [] : ["test/__fixtures__/**"]),
   ],
   overrides: [
+    { files: ["**/*"], rules: bunRules },
+    {
+      // The .spec.ts suites use Playwright and .tear.ts uses Tear.
+      files: ["**/*.test.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"],
+      rules: bunTestRules,
+    },
     {
       // Boundary fixtures model CommonJS imports with `require` in TypeScript.
       files: ["test/__fixtures__/**"],
