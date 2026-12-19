@@ -712,9 +712,6 @@
   "packages/core/src/controller/documentNumberingOrder.test.ts": {
     "TS2769": 1
   },
-  "packages/core/src/controller/folioEditor.test.ts": {
-    "TS2739": 1
-  },
   "packages/core/src/controller/fontLoadLayout.property.test.ts": {
     "TS2741": 1
   },
