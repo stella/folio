@@ -849,7 +849,7 @@ type CanonicalBatchOrderOptions<
 > = {
   items: readonly T[];
   doc: PMNode;
-  noteReferences: () => NoteReferenceLabels;
+  readsIncomingJoin: (item: T) => boolean;
   mode: FolioDocumentOperationMode;
 };
 
@@ -888,7 +888,7 @@ const orderCanonicalBatch = <
 >({
   items,
   doc,
-  noteReferences,
+  readsIncomingJoin,
   mode,
 }: CanonicalBatchOrderOptions<T>): {
   ordered: T[];
@@ -1145,7 +1145,8 @@ const orderCanonicalBatch = <
   const joinEndAt = (block: number): `join-end:${number}` =>
     `join-end:${block}`;
   /** The last paragraph of the pending join the one at `block` is part of. */
-  const pendingJoinEnd = (block: number): number | undefined => {
+  const pendingJoinEnd = (item: T): number | undefined => {
+    const { block } = item.plan;
     const paragraph = doc.nodeAt(block);
     if (paragraph?.type.name !== "paragraph") return undefined;
     const left = markGoesWhenAccepted(paragraph.attrs["pPrMark"])
@@ -1155,13 +1156,7 @@ const orderCanonicalBatch = <
     if (joinedFromBefore(doc, block) === null) return undefined;
     // A whole deletion before this block leaves nothing joined to it. Its
     // own merge must then run before an insertion copies its formatting.
-    return joinRunsParagraphsInto({
-      doc,
-      paragraphPos: block,
-      noteReferences: noteReferences(),
-    })
-      ? block
-      : undefined;
+    return readsIncomingJoin(item) ? block : undefined;
   };
   const access = (
     item: T,
@@ -1192,7 +1187,7 @@ const orderCanonicalBatch = <
     const joinEnd =
       operation.type === "insertBeforeBlock" ||
       operation.type === "insertAfterBlock"
-        ? pendingJoinEnd(plan.block)
+        ? pendingJoinEnd(item)
         : undefined;
     if (
       operation.type === "insertBeforeBlock" &&
@@ -7644,8 +7639,15 @@ export class CanonicalPublicOperations {
     } = orderCanonicalBatch({
       items: resolved,
       doc: projected.value.doc,
-      noteReferences: () =>
-        (batchNoteReferences ??= collectNoteReferenceLabels(state.doc)),
+      readsIncomingJoin: ({ plan, operation }) =>
+        joinRunsParagraphsInto({
+          doc: projected.value.doc,
+          paragraphPos: plan.block,
+          noteReferences: (batchNoteReferences ??= collectNoteReferenceLabels(
+            state.doc,
+          )),
+          wordsWritten: besideDeletions.wordsWrittenEarlier(operation.id),
+        }),
       mode: batch.mode ?? "tracked-changes",
     });
     let document = readModel(session.document);
