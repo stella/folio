@@ -290,3 +290,51 @@ describe("an empty section mark that paints or makes up its section", () => {
     expect(placementOf(layOut(doc), "two")?.pageIndex).toBe(1);
   });
 });
+
+describe("paragraph spacing across a section boundary", () => {
+  for (const ending of ["empty", "visible"] as const) {
+    test(`charges only the remaining gap when the section-ending paragraph is ${ending}`, () => {
+      for (const after of [0, 60, 120, 240, 480]) {
+        const closing =
+          ending === "empty"
+            ? sectionMark({ spaceAfter: after })
+            : text("prior", { _sectionProperties: {}, spaceAfter: after });
+        for (const attrs of [
+          { spacingExplicit: { before: true } },
+          {
+            spacingFromImplicitDefaultStyle: { before: true },
+            renderedPageBreakBefore: true,
+          },
+        ]) {
+          const opening = text("opening", { ...attrs, spaceBefore: 240 });
+          const doc = schema.node("doc", null, [
+            text("body"),
+            closing,
+            opening,
+          ]);
+          const laidOut = layOut(doc);
+          expect(placementOf(laidOut, "opening")).toEqual({
+            pageIndex: 1,
+            y: MARGINS.top + Math.max(0, 240 - after) / 15,
+          });
+          expect(opening.attrs["spaceBefore"]).toBe(240);
+        }
+      }
+    });
+  }
+
+  test("keeps the normal flow gap when the incoming section is continuous", () => {
+    const doc = schema.node("doc", { _finalSectionStart: "continuous" }, [
+      text("prior", {
+        _sectionProperties: { sectionStart: "nextPage" },
+        spaceAfter: 120,
+      }),
+      text("opening", { spaceBefore: 240 }),
+    ]);
+    const opening = toFlowBlocks(doc).at(-1);
+    expect(opening).toMatchObject({
+      kind: "paragraph",
+      attrs: { spacing: { before: 16 } },
+    });
+  });
+});

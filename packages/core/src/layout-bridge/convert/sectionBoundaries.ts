@@ -9,6 +9,11 @@ import type { FlowBlock, SectionBreakBlock } from "../../layout-engine/types";
 import { parseSectionBreakType } from "../../prosemirror/sectionCarrier";
 import { twipsToPixels } from "./flowConversionShared";
 
+export type SectionMark = {
+  projection: "omitted" | "visible";
+  after: number;
+};
+
 export function getLastMapKey<K, V>(map: ReadonlyMap<K, V>): K | undefined {
   let lastKey: K | undefined;
   for (const key of map.keys()) {
@@ -25,6 +30,7 @@ export function getLastMapKey<K, V>(map: ReadonlyMap<K, V>): K | undefined {
 export function applySectionStartsToBoundaries(
   blocks: readonly FlowBlock[],
   finalSectionStart: NonNullable<SectionBreakBlock["type"]> | undefined,
+  marks: ReadonlyMap<SectionBreakBlock["id"], SectionMark>,
 ): FlowBlock[] {
   const breakIndexes: number[] = [];
   for (let index = 0; index < blocks.length; index += 1) {
@@ -60,6 +66,25 @@ export function applySectionStartsToBoundaries(
       translated.type = nextStart;
     }
     result[boundaryIndex] = translated;
+    if (nextStart === "continuous" || nextStart === "nextColumn") continue;
+
+    // The gap collapses across a page-starting section. The outgoing
+    // paragraph pays its share on the old page, even for an omitted mark.
+    const after = marks.get(boundary.id)?.after ?? 0;
+    const opening = blocks[boundaryIndex + 1];
+    if (after <= 0 || opening?.kind !== "paragraph") continue;
+    const before = opening.attrs?.spacing?.before;
+    if (before === undefined || before <= 0) continue;
+    result[boundaryIndex + 1] = {
+      ...opening,
+      attrs: {
+        ...opening.attrs,
+        spacing: {
+          ...opening.attrs?.spacing,
+          before: Math.max(0, before - after),
+        },
+      },
+    };
   }
   return result;
 }
@@ -71,14 +96,14 @@ export function applySectionStartsToBoundaries(
  * carrier and the inline atom's one-token paragraph-mark fragment; neither is
  * a physical layout boundary.
  *
- * A section break in `breaksWithoutMarker` ends at an empty w:sectPr paragraph
+ * A break with an omitted mark ends at an empty w:sectPr paragraph
  * that projected no block, so a page break just before it ends an earlier
  * paragraph and still starts the next page.
  */
 export function coalesceTrailingPageBreakBeforeContinuousSection(
   blocks: readonly FlowBlock[],
   splitPageBreakAndParagraphMark: boolean,
-  breaksWithoutMarker: ReadonlySet<SectionBreakBlock["id"]>,
+  marks: ReadonlyMap<SectionBreakBlock["id"], SectionMark>,
 ): FlowBlock[] {
   if (splitPageBreakAndParagraphMark) {
     return [...blocks];
@@ -110,7 +135,7 @@ export function coalesceTrailingPageBreakBeforeContinuousSection(
       !isUnresolvedInsertion &&
       carrier?.kind === "sectionBreak" &&
       carrier.type === "continuous" &&
-      !breaksWithoutMarker.has(carrier.id)
+      marks.get(carrier.id)?.projection !== "omitted"
     ) {
       continue;
     }
@@ -120,7 +145,7 @@ export function coalesceTrailingPageBreakBeforeContinuousSection(
       (isLegacyGeneratedCarrier || isInlineParagraphMarkCarrier) &&
       section?.kind === "sectionBreak" &&
       section.type === "continuous" &&
-      !breaksWithoutMarker.has(section.id)
+      marks.get(section.id)?.projection !== "omitted"
     ) {
       index += 1;
       continue;
