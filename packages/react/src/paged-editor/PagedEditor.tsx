@@ -558,7 +558,7 @@ export type PagedEditorRef = {
    * hidden host hasn't mounted yet).
    */
   getHfView: (rId: string) => EditorView | null;
-  insertHfPageField: HiddenHeaderFooterPMsRef["insertPageField"];
+  insertHeaderFooterPageField: HiddenHeaderFooterPMsRef["insertPageField"];
   /**
    * Force-create the hidden editor view if it has been deferred.
    * Use from surfaces that need a live view before any user
@@ -6447,7 +6447,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         closeNoteStory() {
           noteEditorRef.current?.close();
         },
-        insertHfPageField(rId: string, field: PageField) {
+        insertHeaderFooterPageField(rId: string, field: PageField) {
           return hfPMsRef.current?.insertPageField(rId, field) ?? false;
         },
         getHfView(rId: string) {

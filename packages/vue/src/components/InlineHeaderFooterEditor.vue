@@ -101,8 +101,8 @@ const containerStyle = computed<CSSProperties>(() => ({
 }));
 
 const insertField = (field: PageField): void => {
-  showOptions.value = false;
-  if (props.edit.rId) props.insertPageField(props.edit.rId, field);
+  if (props.edit.rId && props.insertPageField(props.edit.rId, field))
+    showOptions.value = false;
 };
 
 const handleEscape = (event: KeyboardEvent): void => {

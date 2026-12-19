@@ -22,6 +22,7 @@ afterAll(() => {
   GlobalRegistrator.unregister();
 });
 const pending = new Promise<never>(() => {});
+const unavailable = () => false;
 const noop = () => {};
 const Suspend = () => {
   throw pending;
@@ -63,7 +64,7 @@ test("the focus loop reads only the latest committed active-view getter", async 
           targetSelector=".layout-page-header"
           parentElement={parentElement}
           getActiveView={getter}
-          insertField={noop}
+          insertField={unavailable}
           onClose={noop}
         />
         {suspend && <Suspend />}

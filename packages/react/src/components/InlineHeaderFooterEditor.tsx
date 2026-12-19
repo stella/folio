@@ -66,7 +66,7 @@ export type InlineHeaderFooterEditorProps = {
    * route through this.
    */
   getActiveView: () => EditorView | null;
-  insertField: (field: PageField) => void;
+  insertField: (field: PageField) => boolean;
   /** Callback when editing is cancelled (Escape / Close button) */
   onClose: () => void;
   /** Callback to remove the header/footer entirely */
@@ -400,8 +400,7 @@ function OptionsMenu({
             type="button"
             className="hf-options-item"
             onClick={() => {
-              setShowOptions(false);
-              insertField("PAGE");
+              if (insertField("PAGE")) setShowOptions(false);
             }}
           >
             {t("headerFooter.insertPageNumber")}
@@ -410,8 +409,7 @@ function OptionsMenu({
             type="button"
             className="hf-options-item"
             onClick={() => {
-              setShowOptions(false);
-              insertField("NUMPAGES");
+              if (insertField("NUMPAGES")) setShowOptions(false);
             }}
           >
             {t("headerFooter.insertPageCount")}

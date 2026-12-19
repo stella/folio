@@ -22,6 +22,7 @@ afterAll(() => {
   Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", previousActEnvironment);
   GlobalRegistrator.unregister();
 });
+const unavailable = () => false;
 const noop = () => {};
 const noView = () => null;
 
@@ -59,7 +60,7 @@ test("the chrome follows the slot a repaint puts in place of the old one", async
             targetSelector=".layout-page-header"
             parentElement={parentElement}
             getActiveView={noView}
-            insertField={noop}
+            insertField={unavailable}
             onClose={noop}
           />
         </IntlProvider>,

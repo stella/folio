@@ -9,7 +9,7 @@ import { EditorState } from "prosemirror-state";
  */
 import { type DirectEditorProps, EditorView } from "prosemirror-view";
 
-import { OP_STORIES } from "@stll/docx-core/ops";
+import { type HeaderFooterStory, OP_STORIES } from "@stll/docx-core/ops";
 
 import { CanonicalSessionError } from "../canonical/canonicalSession";
 import {
@@ -38,12 +38,9 @@ import {
 } from "./canonicalStoryEditor";
 import type { HiddenEditorApi } from "./hiddenEditorApi";
 
-export type HeaderFooterPartKind = "header" | "footer";
+export type HeaderFooterPartKind = HeaderFooterStory["kind"];
 
-export type HeaderFooterPartKey = {
-  kind: HeaderFooterPartKind;
-  rId: string;
-};
+export type HeaderFooterPartKey = HeaderFooterStory;
 
 export type HeaderFooterEditorTransaction = {
   docChanged: boolean;

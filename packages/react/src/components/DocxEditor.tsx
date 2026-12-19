@@ -4747,8 +4747,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     );
     const insertActivePageField = useCallback(
       (field: PageField) => {
-        if (activeHfRId)
-          pagedEditorRef.current?.insertHfPageField(activeHfRId, field);
+        if (!activeHfRId) return false;
+        return (
+          pagedEditorRef.current?.insertHeaderFooterPageField(
+            activeHfRId,
+            field,
+          ) ?? false
+        );
       },
       [activeHfRId],
     );
