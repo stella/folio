@@ -12,7 +12,14 @@ import { resolve } from "node:path";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
-import { addRelationship } from "./rezip";
+import { PACKAGE_RELATIONSHIPS_NAMESPACE_URI } from "./packageRelationshipsRoot";
+import { parseRelationships, RELATIONSHIP_TYPES } from "./relsParser";
+import { addRelationship, DocxPackageFidelityError } from "./rezip";
+import {
+  getChildElements,
+  getNamespaceUri,
+  parseXmlDocument,
+} from "./xmlParser";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -22,8 +29,9 @@ const COMMENTS_EXTENDED_RELATIONSHIP =
   "http://schemas.microsoft.com/office/2011/relationships/commentsExtended";
 const DOCUMENT_RELS = "word/_rels/document.xml.rels";
 
-/** A main document with no relationships part at all. */
-const packageWithoutDocumentRelationships = async (): Promise<ArrayBuffer> => {
+const documentPackage = async (
+  relationships?: string,
+): Promise<ArrayBuffer> => {
   const zip = new ZipArchive();
   zip.set(
     "[Content_Types].xml",
@@ -37,6 +45,7 @@ const packageWithoutDocumentRelationships = async (): Promise<ArrayBuffer> => {
     "word/document.xml",
     `${HEAD}<w:document xmlns:w="${W}"><w:body><w:p><w:r><w:t>Hello world</w:t></w:r></w:p><w:sectPr/></w:body></w:document>`,
   );
+  if (relationships !== undefined) zip.set(DOCUMENT_RELS, relationships);
   const bytes = await zip.generate({ compression: "store" });
   return bytes.buffer as ArrayBuffer;
 };
@@ -45,9 +54,7 @@ const part = async (buffer: ArrayBuffer, path: string) =>
   (await ZipArchive.read(buffer)).entry(path)?.text();
 
 const commented = async () => {
-  const reviewer = await FolioDocxReviewer.fromBuffer(
-    await packageWithoutDocumentRelationships(),
-  );
+  const reviewer = await FolioDocxReviewer.fromBuffer(await documentPackage());
   const blockId = reviewer.snapshot().blocks[0]?.id;
   if (blockId === undefined) throw new Error("the fixture has no paragraph");
   const result = reviewer.applyDocumentOperations(
@@ -92,17 +99,64 @@ describe("a package whose document has no relationships part", () => {
   });
 
   test("adding a relationship creates the part instead of failing", async () => {
-    const { buffer, rId } = await addRelationship(
-      await packageWithoutDocumentRelationships(),
-      {
-        type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
-        target: "https://example.org/",
-        targetMode: "External",
-      },
-    );
+    const { buffer, rId } = await addRelationship(await documentPackage(), {
+      type: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink",
+      target: "https://example.org/",
+      targetMode: "External",
+    });
     const rels = await part(buffer, DOCUMENT_RELS);
     expect(rels).toContain(`Id="${rId}"`);
     expect(rels).toContain('Target="https://example.org/"');
+  });
+});
+
+describe("adding a relationship to an existing part", () => {
+  const link = {
+    type: RELATIONSHIP_TYPES.hyperlink,
+    target: "https://example.org/$$?currency=$&value=$'",
+    targetMode: "External",
+  } as const;
+
+  for (const prefix of ["", "opc:"]) {
+    const binding = prefix ? "xmlns:opc" : "xmlns";
+    const start = `<${prefix}Relationships ${binding}="${PACKAGE_RELATIONSHIPS_NAMESPACE_URI}"`;
+    const end = `</${prefix}Relationships >`;
+    const authored = `<${prefix}Relationship Id='rId1' Type='${COMMENTS_RELATIONSHIP}' Target='comments.xml'/>`;
+    const comment = "<!-- </Relationships> -->";
+
+    for (const shape of ["empty", "populated"]) {
+      test(`preserves the ${shape} ${prefix}Relationships root and literal target`, async () => {
+        const original =
+          shape === "empty" ? `${start} />` : `${start}>${authored}${end}`;
+        const { buffer, rId } = await addRelationship(
+          await documentPackage(HEAD + comment + original),
+          link,
+        );
+        const xml = await part(buffer, DOCUMENT_RELS);
+        expect(xml).toStartWith(HEAD + comment);
+        if (!xml) throw new Error("Missing document relationships");
+        expect(rId).toBe(shape === "empty" ? "rId1" : "rId2");
+        if (shape === "populated") {
+          expect(xml).toContain(authored);
+          expect(xml).toEndWith(end);
+        }
+        const root = parseXmlDocument(xml);
+        const added = getChildElements(root).at(-1);
+        if (!added) throw new Error("Missing added relationship");
+        expect(added.name).toBe(`${prefix}Relationship`);
+        expect(getNamespaceUri(added)).toBe(
+          PACKAGE_RELATIONSHIPS_NAMESPACE_URI,
+        );
+        expect(parseRelationships(xml).get(rId)).toEqual({ id: rId, ...link });
+      });
+    }
+  }
+
+  test("requires a package relationships root", async () => {
+    const buffer = await documentPackage(`<Relationships xmlns="${W}"/>`);
+    await expect(addRelationship(buffer, link)).rejects.toBeInstanceOf(
+      DocxPackageFidelityError,
+    );
   });
 });
 
