@@ -21,6 +21,7 @@ import {
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
+import type { TableCellOpening } from "../layout-engine/measure/measureTypes";
 import {
   tableFragmentMeasure,
   tableRowsHeight,
@@ -886,7 +887,26 @@ type Slice = {
   readonly fragment: TableFragment;
   /** The band's height in the slice's own geometry. */
   readonly height: number;
+  /** Each row's placed height in the slice's geometry, by row index. */
+  readonly rowHeights: ReadonlyMap<number, number>;
+  /**
+   * Every body line of a cell that no exact-height row clips, as a band
+   * offset range in the slice's geometry, shown or not.
+   */
+  readonly lines: readonly { readonly top: number; readonly bottom: number }[];
 };
+
+/** The cells an opening lists, comparable as a set. */
+const openingKeys = (
+  cells: readonly { rowIndex: number; column: number; rowAbove: unknown }[],
+): string =>
+  JSON.stringify(
+    cells
+      .map(({ rowIndex, column, rowAbove }) =>
+        JSON.stringify([rowIndex, column, rowAbove]),
+      )
+      .toSorted(),
+  );
 
 /**
  * Openings and conservation over every slice a band is split into.
@@ -894,12 +914,16 @@ type Slice = {
  * No stale or missing openings: a later slice opens exactly the cells whose
  * top lies at the slice's top and that no earlier page showed a line of.
  *
- * Conservation: a band's slices advance through its final geometry (each
- * starts below the previous one's start, the last ends within it; what
- * lies between is whitespace a resume skips, which the line property
- * checks), and each slice grows the band by no more than one
- * edge band per row it opens, or shrinks it by no more than the bands the
- * exact-height rows it opens give up.
+ * Opening history: a slice's `cellsAbove` are exactly the cells its band's
+ * earlier slices opened.
+ *
+ * Conservation: each slice resumes exactly at the previous one's end, past
+ * whitespace the resume skips (no line lies there), or above that end
+ * where the previous cut ran per cell; the last slice runs to the band's
+ * end, past such whitespace. Only rows a cell opening at a slice spans
+ * change height there, each by at most an edge band, or give one up if
+ * exact-height. So the slices' shown heights sum to the band's base height
+ * plus the growth, less the drops and the skips, plus the per-cell overlaps.
  */
 const checkSlices = (spec: TableSpec): void => {
   const shownCells = new Set<string>();
@@ -914,9 +938,39 @@ const checkSlices = (spec: TableSpec): void => {
         block: placedTable,
         measure,
       });
+      // The band's top on the page: the body's top less what earlier
+      // slices showed.
+      const origin = pageBody(page).bodyTop - (fragment.topClip ?? 0);
+      const bandLines: { top: number; bottom: number }[] = [];
+      for (const [key] of displayed) {
+        const [rowIndex = -1, columnIndex = -1] = key.split(":").map(Number);
+        if (
+          rowIndex < fragment.fromRow ||
+          rowIndex >= fragment.toRow ||
+          spansExactRow(spec, key)
+        ) {
+          continue;
+        }
+        for (let line = 0; line < (specCell(spec, key)?.lines ?? 0); line++) {
+          const rect = lines.get(
+            `${cellId(rowIndex, columnIndex)}-${String(line)}`,
+          );
+          if (rect) {
+            const box = lineBox(page, { key, line, rect });
+            bandLines.push({
+              top: box.top - origin,
+              bottom: box.bottom - origin,
+            });
+          }
+        }
+      }
       slices.push({
         fragment,
         height: tableRowsHeight(placed, fragment.fromRow, fragment.toRow),
+        rowHeights: new Map(
+          placed.rows.map(({ height }, rowIndex) => [rowIndex, height]),
+        ),
+        lines: bandLines,
       });
       const topClip = fragment.topClip ?? 0;
       if (topClip <= EPSILON) {
@@ -980,50 +1034,93 @@ const checkSlices = (spec: TableSpec): void => {
     }
   }
   const maxEdge = Math.max(...EDGE_WIDTHS);
+  /** Whether the slice paints no line across `(from, to)` of the band. */
+  const holdsNoLine = ({ lines }: Slice, from: number, to: number) =>
+    lines.every(
+      ({ top, bottom }) => bottom <= from + EPSILON || top >= to - EPSILON,
+    );
   for (const band of bands) {
     // SAFETY: every band holds the slice that started it.
     const first = band[0]!.fragment;
     if (band.length < 2) {
       continue;
     }
-    let height = tableRowsHeight(baseMeasure, first.fromRow, first.toRow);
-    let start = 0;
-    let end = 0;
-    for (const [index, { fragment, height: sliceHeight }] of band.entries()) {
-      const at = `rows ${String(first.fromRow)}-${String(first.toRow)}, slice ${String(index)}`;
-      const openedRows = new Set(
-        (fragment.opening?.cells ?? []).map(({ rowIndex }) => rowIndex),
-      );
-      const exactRows = [...openedRows].filter(
-        (rowIndex) => spec.rows[rowIndex]?.exact !== undefined,
-      );
-      const growth = sliceHeight - height;
+    const rowsOf = `rows ${String(first.fromRow)}-${String(first.toRow)}`;
+    let previous: Slice | undefined;
+    const openedBefore: TableCellOpening[] = [];
+    for (const [index, slice] of band.entries()) {
+      const { fragment } = slice;
+      const at = `${rowsOf}, slice ${String(index)}`;
+      const opening = fragment.opening;
       if (
-        growth > openedRows.size * maxEdge + EPSILON ||
-        growth < -exactRows.length * maxEdge - EPSILON
+        openingKeys(opening?.cellsAbove ?? []) !== openingKeys(openedBefore)
       ) {
         throw new Error(
-          `${at}: grows the band by ${growth.toFixed(3)} opening ${String(openedRows.size)} rows`,
+          `${at}: lists cells opened above it other than its earlier slices opened`,
         );
       }
-      height = sliceHeight;
-      // A resume may skip leading whitespace below the previous end (a
-      // continuation skip); the line property checks no line lies there.
-      const top = fragment.topClip ?? 0;
-      if (index > 0 && top <= start + EPSILON) {
-        throw new Error(
-          `${at}: starts at ${top.toFixed(3)}, no lower than the previous slice`,
-        );
-      }
-      start = top;
-      end = fragment.bottomClip ?? sliceHeight;
-    }
-    // The layout skips a tail that shows nothing (a continuation skip); the
-    // line property checks that no line lies there.
-    if (end > height + EPSILON) {
-      throw new Error(
-        `rows ${String(first.fromRow)}-${String(first.toRow)}: the last slice ends at ${end.toFixed(3)} of ${height.toFixed(3)}`,
+      openedBefore.push(...(opening?.cells ?? []));
+      // Growth: only rows a cell opening here spans change height, each by
+      // at most an edge band, or give one up if exact-height.
+      const spanned = new Set(
+        (opening?.cells ?? []).flatMap(({ rowIndex, column }) => {
+          const span = specCell(spec, cellKey(rowIndex, column))?.rowSpan ?? 1;
+          return Array.from({ length: span }, (_, offset) => rowIndex + offset);
+        }),
       );
+      const before =
+        previous?.rowHeights ??
+        new Map(
+          baseMeasure.rows.map(({ height }, rowIndex) => [rowIndex, height]),
+        );
+      for (let r = first.fromRow; r < first.toRow; r++) {
+        const growth = (slice.rowHeights.get(r) ?? 0) - (before.get(r) ?? 0);
+        if (Math.abs(growth) <= EPSILON) {
+          continue;
+        }
+        if (
+          !spanned.has(r) ||
+          growth > maxEdge + EPSILON ||
+          (growth < 0 &&
+            (spec.rows[r]?.exact === undefined || -growth > maxEdge + EPSILON))
+        ) {
+          throw new Error(
+            `${at}: row ${String(r)} changes by ${growth.toFixed(3)}, opening [${[...spanned].join(", ")}]`,
+          );
+        }
+      }
+      // Tiling: a slice resumes exactly where the previous one ended, past
+      // whitespace the resume skips, or above that end where the cut ran
+      // per cell and some cell showed less.
+      if (previous) {
+        const end = previous.fragment.bottomClip ?? previous.height;
+        const top = fragment.topClip ?? 0;
+        if (top > end + EPSILON && !holdsNoLine(slice, end, top)) {
+          throw new Error(
+            `${at}: skips ${end.toFixed(3)} to ${top.toFixed(3)}, where a line lies`,
+          );
+        }
+        if (
+          top < end - EPSILON &&
+          Math.abs((fragment.cellLineBand?.shownThrough ?? -1) - end) > EPSILON
+        ) {
+          throw new Error(
+            `${at}: resumes at ${top.toFixed(3)}, above the previous end ${end.toFixed(3)}, without a per-cell cut there`,
+          );
+        }
+      }
+      previous = slice;
+    }
+    if (previous) {
+      const end = previous.fragment.bottomClip ?? previous.height;
+      if (
+        end > previous.height + EPSILON ||
+        !holdsNoLine(previous, end, previous.height)
+      ) {
+        throw new Error(
+          `${rowsOf}: the last slice ends at ${end.toFixed(3)} of ${previous.height.toFixed(3)}, leaving a line unshown`,
+        );
+      }
     }
   }
 };
