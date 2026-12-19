@@ -51,7 +51,7 @@ export const canReplayCommentsPart = (
     (comment) =>
       comment.parentId === undefined && comment.anchorKind === "point",
   );
-  if (points?.length) {
+  if (points !== undefined && points.length > 0) {
     const covered = coveredRoots(document);
     const newlyCovered = points.filter(({ id }) => covered.has(id));
     if (newlyCovered.length) {
