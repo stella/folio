@@ -1,13 +1,20 @@
 /** Tracked replacement fragments share deletion's validation and physical-id pool. */
 import { panic, Result } from "better-result";
 
-import type { Document, DocumentBody, Paragraph } from "../model/document";
+import type {
+  Document,
+  DocumentBody,
+  Paragraph,
+  TrackedChangeInfo,
+} from "../model/document";
 import { isPreservedClosingAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import { storyBody, storyParagraphs } from "./blocks";
 import {
-  gapOutsideExhaustedComments,
+  type AuthorView,
+  authorViewOf,
+  gapExits,
   newlyExhaustedCommentIds,
-  openSplitCommentIds,
+  type ParagraphView,
 } from "./comments";
 import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
@@ -21,6 +28,7 @@ import {
   type InlineNode,
   isCommentAnchor,
   isParagraphContent,
+  type LeafSpan,
   leafSpans,
   rebuildNode,
   sameOwnFields,
@@ -92,9 +100,39 @@ type RangeEndAfterDeletionOptions = {
  *   its thread goes, replies included, directly and once the suggestion is
  *   accepted (`newlyExhaustedCommentIds`). A point comment, or a range that
  *   covered nothing before, keeps its thread and stands where the new words
- *   start. While words the edit's author struck still hold its range open, new
- *   text goes outside it (`gapOutsideExhaustedComments`), so it goes with
- *   them.
+ *   start.
+ * - Placement reads one value, the author's accepted view (`authorViewOf`):
+ *   the paragraph without their own deletions and without the markers of
+ *   the comments accepting those retires (`ParagraphView`), and the
+ *   comments' coverage read the same way. A direct edit reads the document
+ *   as it is, so a tracked replacement, once accepted, and the same edit
+ *   made directly on the accepted document decide alike, and a comment keeps
+ *   or loses the new words alike in both modes. Another author's struck
+ *   words stand: their deletion is resolved on its own.
+ * - The new words go past the ends of comments the range reached
+ *   (`pastEndedComments`).
+ * - A range opening before the replaced words, in their paragraph, that
+ *   keeps no other content takes none of the new words: they go before its
+ *   opening, and its comment retires with the words. What it keeps is read
+ *   in the author's accepted view: only their own deletions are gone, and
+ *   another author's struck words keep the range until that deletion is
+ *   resolved. A range opening among
+ *   the replaced words keeps its marker before the new words, as above; if
+ *   it stays open past them, a range opening before it takes the new words
+ *   too. The paragraph mark alone keeps no range.
+ * - The new words never go into a comment range whose markers enclosed no
+ *   content, struck content included, whatever anchor kind it carries:
+ *   a reload reads it as a range once it holds them, and rejecting them
+ *   would then leave it empty and retire its comment. The gaps are tried in one order:
+ *   those the rules above choose (`gapExits`), then the gap past the ended
+ *   comments, then every boundary between the view's leaves, nearest
+ *   first, and, across paragraphs, those of the paragraph where the
+ *   replaced words began, nearest its end, where the joined paragraph has
+ *   them. The boundary where the replaced words stood is in no such range,
+ *   which would have held them, so a gap is always found once the view
+ *   holds any of those words. The first gap no such range encloses is
+ *   taken, at a point outside the ranges of the comments the view retires
+ *   (`ParagraphView.standingGap`).
  * - Tracked, the struck words keep every marker among them
  *   (`replacementDeletionSegments` ends a stretch at each), so rejecting
  *   restores each anchor exactly and accepting leaves the direct result.
@@ -174,39 +212,154 @@ export const rangeEndAfterDeletion = ({
   const zeroWidthBefore =
     zeroWidthLeavesAt(target.content, offset).length - following;
   const gap = { offset, zeroWidthBefore };
-  const past = caret ? gap : pastEndedComments(target.content, gap);
-  // Once its paragraph is replaced whole, words struck in another paragraph
-  // hold no range open, whoever struck them.
-  const replacesSplitRange =
-    placesText !== undefined &&
-    idKey(from.blockId) === idKey(to.blockId) &&
-    from.offset === 0 &&
-    to.offset === sourceLength &&
-    openSplitCommentIds(source).size > 0;
-  return {
+  if (caret)
+    return { story: from.story, blockId: holder.paraId ?? to.blockId, ...gap };
+  const owner = placesText?.owner;
+  const isGone = (info: TrackedChangeInfo) =>
+    owner !== undefined && isSameAuthorRecord(info, owner);
+  const view = authorViewOf({
+    before,
+    after,
+    story: from.story,
+    paragraph: target,
+    isGone,
+  });
+  const { spans } = view.paragraph;
+  const passed = pastEndedComments(view.paragraph, gap);
+  const at = (place: Gap) => ({
     story: from.story,
     blockId: holder.paraId ?? to.blockId,
-    ...(placesText !== undefined && !caret
-      ? gapOutsideExhaustedComments({
-          isGone: (info) =>
-            replacesSplitRange ||
-            (placesText.owner !== undefined &&
-              isSameAuthorRecord(info, placesText.owner)),
-          before,
-          document: after,
-          story: from.story,
-          paragraph: target,
-          gap: past,
-          from:
-            idKey(from.blockId) === idKey(target.paraId ?? "")
-              ? {
-                  offset: from.offset,
-                  zeroWidthBefore: from.zeroWidthBefore ?? 0,
-                }
-              : { offset: 0, zeroWidthBefore: 0 },
-        })
-      : past),
+    ...place,
+  });
+  if (placesText === undefined) return at(passed);
+  // The first gap of `candidates` in `within` no range that held nothing
+  // encloses, where it stands outside the ranges of the comments the view
+  // retires. Such a range encloses a gap once it opened before it, in the
+  // paragraph or an earlier one, and has not ended before it.
+  const settleIn = (within: AuthorView, candidates: readonly Gap[]) => {
+    const starts = new Map<number, Gap>();
+    const ends = new Map<number, Gap>();
+    for (const { node, before: marker } of within.paragraph.spans) {
+      if (node.type === "commentRangeStart" && within.heldNothing(node.id))
+        starts.set(node.id, marker);
+      if (node.type === "commentRangeEnd" && within.heldNothing(node.id))
+        ends.set(node.id, marker);
+    }
+    const open = [...within.openAtStart()].filter(within.heldNothing);
+    const ids = new Set([...starts.keys(), ...ends.keys(), ...open]);
+    const enclosed = (candidate: Gap) =>
+      [...ids].some((id) => {
+        const opening = starts.get(id);
+        const ending = ends.get(id);
+        return (
+          (opening === undefined
+            ? open.includes(id)
+            : compareGaps(opening, candidate) < 0) &&
+          (ending === undefined || compareGaps(ending, candidate) >= 0)
+        );
+      });
+    for (const candidate of candidates) {
+      if (enclosed(candidate)) continue;
+      const standing = within.paragraph.standingGap(candidate);
+      if (standing !== undefined) return standing;
+    }
+    return undefined;
   };
+  const settle = (candidates: readonly Gap[]) => settleIn(view, candidates);
+  if (idKey(from.blockId) !== idKey(to.blockId)) {
+    const joined = settle([passed, ...boundariesNear(spans, gap)]);
+    if (joined !== undefined) return at(joined);
+    // Tracked, the paragraphs stay apart until accepted: the words may go
+    // in the paragraph where the replaced ones began.
+    const first = rangeParagraph(
+      storyBody(after, from.story),
+      from.blockId,
+    )?.paragraph;
+    if (first === undefined || first === target) return at(passed);
+    const firstView = authorViewOf({
+      before,
+      after,
+      story: from.story,
+      paragraph: first,
+      isGone,
+    });
+    // Joined, they follow what the first paragraph keeps: from its end.
+    const length = paragraphLength(first);
+    const began = settleIn(
+      firstView,
+      boundariesNear(firstView.paragraph.spans, {
+        offset: length,
+        zeroWidthBefore: zeroWidthLeavesAt(first.content, length).length,
+      }),
+    );
+    return began === undefined
+      ? at(passed)
+      : { story: from.story, blockId: first.paraId ?? from.blockId, ...began };
+  }
+  // Ranges opening before the replaced words (see the doc comment), from
+  // where the deletion starts: an unstated gap begins past every marker.
+  const start = {
+    offset: from.offset,
+    zeroWidthBefore:
+      from.zeroWidthBefore ??
+      zeroWidthLeavesAt(source.content, from.offset).length,
+  };
+  const opensBefore = new Set(
+    spans.flatMap(({ node, before: opening }) =>
+      node.type === "commentRangeStart" && compareGaps(opening, start) < 0
+        ? [node.id]
+        : [],
+    ),
+  );
+  const exits = gapExits(view, {
+    gap: passed,
+    from: start,
+    empties: (id) => opensBefore.has(id) && view.covered(id),
+  });
+  // A range opening among the replaced words and still open past them
+  // keeps its marker before the new words, so they stay past its opening.
+  const placed = settle(exits) ?? passed;
+  const ended = new Set<number>();
+  let crossesKept = false;
+  for (const { node, before: marker } of spans) {
+    if (compareGaps(marker, passed) >= 0) break;
+    if (node.type === "commentRangeEnd") ended.add(node.id);
+  }
+  for (const { node, before: marker } of spans) {
+    if (compareGaps(marker, passed) >= 0) break;
+    if (
+      node.type === "commentRangeStart" &&
+      compareGaps(marker, placed) >= 0 &&
+      !opensBefore.has(node.id) &&
+      !ended.has(node.id)
+    )
+      crossesKept = true;
+  }
+  const last = boundariesNear(spans, gap);
+  return at(
+    settle(crossesKept ? [passed, ...last] : [...exits, passed, ...last]) ??
+      passed,
+  );
+};
+
+/**
+ * Every boundary between `spans`, nearest `around` first, counted in leaves,
+ * so documents with the same leaves order them alike.
+ */
+const boundariesNear = (spans: readonly LeafSpan[], around: Gap): Gap[] => {
+  const reached = spans.filter(
+    ({ after }) => compareGaps(after, around) <= 0,
+  ).length;
+  const boundary = (index: number) =>
+    spans[index]?.before ?? spans.at(-1)?.after ?? around;
+  const near: Gap[] = [];
+  for (let distance = 0; distance <= spans.length; distance += 1) {
+    if (reached + distance <= spans.length)
+      near.push(boundary(reached + distance));
+    if (distance > 0 && reached - distance >= 0)
+      near.push(boundary(reached - distance));
+  }
+  return near;
 };
 
 /**
@@ -219,12 +372,10 @@ export const rangeEndAfterDeletion = ({
  * A comment starting at the gap keeps the new words, as it does when
  * a tracked replacement is accepted. The new words continue the containers
  * the range's text stood in across the ends they pass (see `continuation`).
+ * It reads the leaves `view` leaves standing.
  */
-export const pastEndedComments = (
-  content: readonly InlineNode[],
-  gap: Gap,
-): Gap => {
-  const spans = leafSpans(content);
+export const pastEndedComments = (view: ParagraphView, gap: Gap): Gap => {
+  const { spans } = view;
   const first = spans.findIndex(({ after }) => compareGaps(after, gap) > 0);
   if (first === -1) return gap;
   const right = spans.at(first);
@@ -500,8 +651,7 @@ export const planTrackedReplacement = (
     after: plan.document(),
     from,
     to: options.to,
-    ...(replacement.paragraphs.length === 0 &&
-    replacement.tail.content.length > 0
+    ...(replacement.paragraphs.length > 0 || replacement.tail.content.length > 0
       ? { placesText: { owner: options.revision } }
       : {}),
   });

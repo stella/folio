@@ -516,7 +516,9 @@ test("a comment goes with its words whatever the batch and mode", async () => {
   );
 });
 
-test("replacing both halves of a split range keeps only the original words whose replacement is rejected", async () => {
+// Head's replacement reads Tail's pending deletion as standing, so the
+// comment keeps "Schedule" as the same edit made directly in Head's view does.
+test("replacing both halves of a split range keeps in the comment the words each author's view leaves there", async () => {
   const reviewer = await open(await sourceBuffer("The buyer pays."));
   const operate = (
     target: FolioDocxReviewer,
@@ -591,9 +593,8 @@ test("replacing both halves of a split range keeps only the original words whose
               reject ? copy.rejectChange(change) : copy.acceptChange(change),
             ).toBe(true);
         }
-        const original = (keepHead ? "T" : "") + (keepTail ? "he buyer" : "");
-        expect(commentsOf(copy)).toEqual(
-          original === "" ? [] : [{ text: "Note", anchoredText: original }],
-        );
+        const anchoredText =
+          (keepHead ? "T" : "Schedule") + (keepTail ? "he buyer" : "");
+        expect(commentsOf(copy)).toEqual([{ text: "Note", anchoredText }]);
       }
 });

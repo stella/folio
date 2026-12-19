@@ -565,11 +565,7 @@ const boundaryNeighbours = (
 /** Every leaf of a story with its comment range markers between blocks, in order. */
 const storyCoverageNodes = (
   body: Pick<Document["package"]["document"], "content">,
-  leavesOf: (
-    paragraph: Paragraph,
-  ) => readonly { node: InlineNode; ancestors?: readonly InlineNode[] }[] = ({
-    content,
-  }) => leafSpans(content),
+  replacement?: { paragraph: Paragraph; spans: readonly LeafSpan[] },
   rows: "source" | "standing" = "source",
 ): { node: InlineNode; ancestors?: readonly InlineNode[] }[] => {
   const out: { node: InlineNode; ancestors?: readonly InlineNode[] }[] = [];
@@ -580,7 +576,9 @@ const storyCoverageNodes = (
     for (const block of blocks) {
       switch (block.type) {
         case "paragraph":
-          for (const leaf of leavesOf(block))
+          for (const leaf of block === replacement?.paragraph
+            ? replacement.spans
+            : leafSpans(block.content))
             if (scope === "all" || isCommentAnchor(leaf.node)) out.push(leaf);
           break;
         case "table":
@@ -785,24 +783,394 @@ const coveredCommentIds = (
 };
 
 /**
- * Where text added at `gap` goes, outside any range around the gap none of
- * whose words survive acceptance: a direct edit retired that comment with its
- * last word, so a tracked one adds no word to its range. Only struck content
- * stands between the two gaps, so the accepted text reads the same. A range
- * crossing one that keeps words still goes: the text then joins the other
- * range, which its comment outlives either way.
+ * The ranged comments accepting the deletions `isGone` counts retires: ranges
+ * that cover words, none of which stand once those deletions go.
+ */
+const commentsRetiredOnceAccepted = (
+  document: Document,
+  isGone: (info: TrackedChangeInfo) => boolean,
+): Set<number> => {
+  const standing = coveredCommentIds(document, {
+    view: "unstruck",
+    isStruck: (node) => isRemovedRevisionNode(node) && isGone(node.info),
+  });
+  return new Set(
+    [...coveredCommentIds(document)].filter((id) => !standing.has(id)),
+  );
+};
+
+type Taken = { from: Gap; to: Gap };
+
+const outsideTaken = (span: LeafSpan, taken: Taken) =>
+  isCommentAnchor(span.node) ||
+  compareGaps(span.before, taken.from) < 0 ||
+  compareGaps(span.after, taken.to) > 0;
+
+/**
+ * A paragraph as accepting its author's edits leaves it: their deletions
+ * (`isGone`) and the markers of the comments that retires (`isRetired`) gone.
+ */
+export type AcceptedView = {
+  taken?: Taken;
+  isGone: (info: TrackedChangeInfo) => boolean;
+  isRetired: (commentId: number) => boolean;
+};
+
+/** `before` with the deletions `isGone` names accepted. */
+export const acceptedViewOf = (
+  before: Document,
+  isGone: (info: TrackedChangeInfo) => boolean,
+): AcceptedView => {
+  // Read once, and only for a paragraph with comment markers to pass.
+  let retired: ReadonlySet<number> | undefined;
+  return {
+    isGone,
+    isRetired: (commentId) => {
+      retired ??= commentsRetiredOnceAccepted(before, isGone);
+      return retired.has(commentId);
+    },
+  };
+};
+
+/**
+ * A paragraph's leaves as an accepted view reads them (`AcceptedView`): the
+ * deletions it accepts and the markers of the comments that retires are
+ * absent; other markers stand where they are, inside those deletions too,
+ * as accepting them leaves the markers in place. The leaves keep their gaps in the paragraph itself, so a gap read
+ * in the view is one in the paragraph; a tracked edit and the same edit made
+ * on the accepted document see the same leaves in the same order.
+ */
+export class ParagraphView {
+  /** The leaves standing in the view, in order. */
+  readonly spans: readonly LeafSpan[];
+  private readonly all: readonly LeafSpan[];
+  private readonly isRetired: (commentId: number) => boolean;
+  private readonly openAtStart: () => ReadonlySet<number>;
+
+  private constructor(
+    spans: readonly LeafSpan[],
+    all: readonly LeafSpan[],
+    isRetired: (commentId: number) => boolean,
+    openAtStart: () => ReadonlySet<number>,
+  ) {
+    this.spans = spans;
+    this.all = all;
+    this.isRetired = isRetired;
+    this.openAtStart = openAtStart;
+  }
+
+  /**
+   * `openAtStart` names the ranges an earlier paragraph opens and leaves
+   * open, which enclose the paragraph's gaps up to their end in it.
+   */
+  static of(
+    content: readonly InlineNode[],
+    view?: AcceptedView,
+    openAtStart: () => ReadonlySet<number> = () => new Set(),
+  ): ParagraphView {
+    const all = leafSpans(content);
+    if (view === undefined)
+      return new ParagraphView(all, all, () => false, openAtStart);
+    return new ParagraphView(
+      all.filter((span) => {
+        if (view.taken && !outsideTaken(span, view.taken)) return false;
+        const { node, ancestors } = span;
+        return isCommentAnchor(node)
+          ? !view.isRetired(node.id)
+          : !ancestors.some(
+              (record) =>
+                isRemovedRevisionNode(record) && view.isGone(record.info),
+            );
+      }),
+      all,
+      view.isRetired,
+      openAtStart,
+    );
+  }
+
+  /**
+   * The paragraph gap `gap` stands for, outside the ranges of the comments
+   * the view retires: the nearest gap after `gap`, else before it, between
+   * the same content and inside the same ranges the view keeps, so the
+   * words read and anchor alike once those comments go. None when every
+   * such gap is inside a retired range, which accepting the words would
+   * keep.
+   */
+  standingGap(gap: Gap): Gap | undefined {
+    const starts = new Map<number, Gap>();
+    const ends = new Map<number, Gap>();
+    for (const { node, before } of this.all) {
+      if (node.type === "commentRangeStart") starts.set(node.id, before);
+      if (node.type === "commentRangeEnd") ends.set(node.id, before);
+    }
+    const open = this.openAtStart();
+    const ids = [...new Set([...starts.keys(), ...ends.keys(), ...open])];
+    const enclosing = (at: Gap) =>
+      ids.filter((id) => {
+        const start = starts.get(id);
+        const end = ends.get(id);
+        return (
+          (start === undefined ? open.has(id) : compareGaps(start, at) < 0) &&
+          (end === undefined || compareGaps(end, at) >= 0)
+        );
+      });
+    const around = enclosing(gap);
+    if (!around.some(this.isRetired)) return gap;
+    const kept = around.filter((id) => !this.isRetired(id)).join();
+    const content = this.spans.filter(({ node }) => coversContent(node));
+    const low = content.findLast(({ after }) => compareGaps(after, gap) <= 0)
+      ?.after ?? { offset: 0, zeroWidthBefore: 0 };
+    const high = content.find(
+      ({ before }) => compareGaps(before, gap) >= 0,
+    )?.before;
+    const among = this.all
+      .flatMap(({ before, after }) => [before, after])
+      .filter((at) => {
+        if (
+          compareGaps(at, low) < 0 ||
+          (high !== undefined && compareGaps(at, high) > 0)
+        )
+          return false;
+        const inside = enclosing(at);
+        return (
+          !inside.some(this.isRetired) &&
+          inside.filter((id) => !this.isRetired(id)).join() === kept
+        );
+      });
+    let next: Gap | undefined;
+    let previous: Gap | undefined;
+    for (const at of among) {
+      if (
+        compareGaps(at, gap) > 0 &&
+        (next === undefined || compareGaps(at, next) < 0)
+      )
+        next = at;
+      if (
+        compareGaps(at, gap) < 0 &&
+        (previous === undefined || compareGaps(at, previous) > 0)
+      )
+        previous = at;
+    }
+    return next ?? previous;
+  }
+}
+
+/**
+ * What placing text in a paragraph reads, all in one accepted view
+ * (`authorViewOf`): its leaves and the comments' coverage around them. The
+ * placement reads nothing else, so it decides alike for every document
+ * with the same view.
+ */
+export type AuthorView = {
+  paragraph: ParagraphView;
+  /** Comments whose range covered content before the edit, in the view. */
+  covered: (commentId: number) => boolean;
+  /** Comments whose range keeps a standing word in the story, in the view. */
+  survives: (commentId: number) => boolean;
+  /**
+   * Comments whose markers enclosed no content before the edit, struck
+   * content included, whatever anchor kind they carry: a load reads such a
+   * range as a point (as the parser reads it), and one holding words after the
+   * edit as a range again, which resolving retires once left empty.
+   */
+  heldNothing: (commentId: number) => boolean;
+  /** Comments whose range an earlier paragraph opens and leaves open. */
+  openAtStart: () => ReadonlySet<number>;
+};
+
+type AuthorViewOfOptions = {
+  taken?: Taken | undefined;
+  before: Document;
+  /** The document `paragraph` stands in, once edited. */
+  after: Document;
+  story: OpStory;
+  /** A paragraph of the story, or of a text box drawn in it. */
+  paragraph: Paragraph;
+  /** Whether the view accepts the deletion with that info. */
+  isGone: (info: TrackedChangeInfo) => boolean;
+};
+
+/** The view `isGone` accepts, around `paragraph` (`AuthorView`). */
+export const authorViewOf = ({
+  taken,
+  before,
+  after,
+  story,
+  paragraph,
+  isGone,
+}: AuthorViewOfOptions): AuthorView => {
+  const isStruck = (node: InlineNode) =>
+    isRemovedRevisionNode(node) && isGone(node.info);
+  let covered: ReadonlySet<number> | undefined;
+  let survives: ReadonlySet<number> | undefined;
+  let held: ReadonlySet<number> | undefined;
+  // Valid anchors always have a definition. Keep edits in a comment-free
+  // document on the paragraph index without walking the rest of the story.
+  let open: ReadonlySet<number> | undefined =
+    (before.package.document.comments?.length ?? 0) === 0
+      ? new Set()
+      : undefined;
+  let body: { found: DocumentBody | undefined } | undefined;
+  const bodyOf = () => {
+    body ??= {
+      found: storyBodiesIncludingTextBoxes(
+        storyBody(after, story),
+        keptParagraphAnchorFacts,
+      ).find((candidate) =>
+        storyParagraphs(candidate).some(
+          (location) => location.paragraph === paragraph,
+        ),
+      ),
+    };
+    return body.found;
+  };
+  const openAtStart = () => {
+    if (open === undefined) {
+      const opened = new Set<number>();
+      const found = bodyOf();
+      for (const location of found === undefined
+        ? []
+        : storyParagraphs(found)) {
+        if (location.paragraph === paragraph) break;
+        for (const { node } of leafSpans(location.paragraph.content)) {
+          if (node.type === "commentRangeStart") opened.add(node.id);
+          if (node.type === "commentRangeEnd") opened.delete(node.id);
+        }
+      }
+      open = opened;
+    }
+    return open;
+  };
+  return {
+    paragraph: ParagraphView.of(
+      paragraph.content,
+      { ...acceptedViewOf(before, isGone), ...(taken && { taken }) },
+      openAtStart,
+    ),
+    covered: (commentId) => {
+      covered ??= coveredCommentIds(before, { view: "unstruck", isStruck });
+      return covered.has(commentId);
+    },
+    survives: (commentId) => {
+      if (survives === undefined) {
+        const found = bodyOf();
+        const remaining =
+          taken &&
+          leafSpans(paragraph.content).filter((span) =>
+            outsideTaken(span, taken),
+          );
+        survives = coveredRangeIdsIn(
+          found === undefined
+            ? (remaining ?? leafSpans(paragraph.content))
+            : storyCoverageNodes(
+                found,
+                remaining && { paragraph, spans: remaining },
+              ),
+          "unstruck",
+          isStruck,
+        );
+      }
+      return survives.has(commentId);
+    },
+    openAtStart,
+    heldNothing: (commentId) => {
+      held ??= coveredCommentIds(before);
+      return !held.has(commentId);
+    },
+  };
+};
+
+type GapExitsOptions = {
+  gap: Gap;
+  /** Where the replaced words started, when the text replaces any. */
+  from: Gap;
+  /** Comments whose range the text leaves once no word stands in it. */
+  empties: (commentId: number) => boolean;
+};
+
+/**
+ * Where text added at `gap` may go, in order of preference, outside any
+ * range around the gap none of whose words survive acceptance: a direct edit
+ * retired that comment with its last word, so a tracked one adds no word to
+ * its range. Only struck content stands between the gaps, so the accepted
+ * text reads the same. A range crossing one that keeps words still goes: the
+ * text then joins the other range, which its comment outlives either way.
  *
  * The text goes before the ranges' opening, or past their end where words
- * struck earlier stand only between that opening and `from`, so rejecting
- * one of those deletions leaves the text on the same side of its words. With
- * such words on both sides it goes before the opening. A range an earlier
- * paragraph opens is left past its end alone.
- *
- * `before` is the document whose words the ranges held, when the edit has
- * already removed some, and `taken` the words it is about to remove from
- * `paragraph`. Words in a deletion `isGone` excludes still hold a range: it
- * is resolved on its own, and rejecting it keeps the new text beside
- * its words, in the comment.
+ * stand only between that opening and `from`. With words on both sides it
+ * goes before the opening. A range an earlier paragraph opens is left past
+ * its end alone. Everything is read in `view`.
+ */
+export const gapExits = (
+  view: AuthorView,
+  { gap, from, empties }: GapExitsOptions,
+): Gap[] => {
+  const { spans } = view.paragraph;
+  /**
+   * The ranges around `at` that keep no words in this paragraph with their
+   * opening: outermost first, then those an earlier paragraph opens.
+   */
+  const emptiedAround = (at: Gap): Map<number, Gap | undefined> => {
+    const around = new Map<number, Gap | undefined>();
+    const opened = new Set<number>();
+    for (const { node, before: opening, after, ancestors } of spans) {
+      const isPast = compareGaps(after, at) > 0;
+      if (node.type === "commentRangeStart") opened.add(node.id);
+      if (node.type === "commentRangeEnd" && !isPast) around.delete(node.id);
+      // A marker inside struck content goes with it, whatever it covers.
+      if (ancestors.some(isRemovedRevisionNode)) continue;
+      if (node.type === "commentRangeStart" && !isPast)
+        around.set(node.id, opening);
+      if (node.type === "commentRangeEnd" && isPast && !opened.has(node.id))
+        around.set(node.id, undefined);
+    }
+    return around;
+  };
+  const exhaustedAround = (at: Gap) =>
+    [...emptiedAround(at)].filter(([id]) => empties(id) && !view.survives(id));
+  // The opening of one such range can stand inside another that ends before
+  // the gap, which the text then leaves too.
+  let opening = gap;
+  let around = exhaustedAround(opening);
+  if (around.length === 0) return [gap];
+  for (;;) {
+    const outermost = around.find(([, at]) => at !== undefined)?.[1];
+    if (outermost === undefined) break;
+    opening = outermost;
+    around = exhaustedAround(opening);
+  }
+  // What is left around the outermost opening opens in an earlier paragraph.
+  const opensEarlier = around.length > 0;
+  const holdsWords = (start: Gap, end: Gap) =>
+    compareGaps(start, end) < 0 &&
+    spans.some(
+      ({ node, before: at, after }) =>
+        compareGaps(at, end) < 0 &&
+        compareGaps(after, start) > 0 &&
+        coversContent(node),
+    );
+  if (!opensEarlier && !holdsWords(opening, from)) return [opening];
+  let end: Gap | undefined = gap;
+  while (end !== undefined) {
+    const at: Gap = end;
+    const open = exhaustedAround(at);
+    if (open.length === 0)
+      return opensEarlier || !holdsWords(gap, at) ? [at, opening] : [opening];
+    end = spans.findLast(
+      ({ node, after, ancestors }) =>
+        node.type === "commentRangeEnd" &&
+        open.some(([id]) => id === node.id) &&
+        compareGaps(after, at) > 0 &&
+        !ancestors.some(isRemovedRevisionNode),
+    )?.after;
+  }
+  return [opening];
+};
+
+/**
+ * Where text added at `gap` goes, outside any range around the gap all of
+ * whose words are pending deletion (`gapExits`, in the view accepting every
+ * deletion): such a comment takes none of the text.
  */
 export const gapOutsideExhaustedComments = ({
   document,
@@ -826,102 +1194,23 @@ export const gapOutsideExhaustedComments = ({
   /** Whether words struck by the deletion with that info count as gone. */
   isGone?: (info: TrackedChangeInfo) => boolean;
 }): Gap => {
-  const spans = leafSpans(paragraph.content);
-  const isStruck = (node: InlineNode) =>
-    isRemovedRevisionNode(node) && isGone(node.info);
-  const leavesOf = (candidate: Paragraph) => {
-    if (candidate !== paragraph) return leafSpans(candidate.content);
-    if (taken === undefined) return spans;
-    return spans.filter(
-      (span) =>
-        isCommentAnchor(span.node) ||
-        compareGaps(span.before, taken.from) < 0 ||
-        compareGaps(span.after, taken.to) > 0,
-    );
-  };
-  const survivesHere = coveredRangeIdsIn(
-    leavesOf(paragraph),
-    "unstruck",
-    isStruck,
-  );
-  /**
-   * The ranges around `at` that keep no words in this paragraph with their
-   * opening: outermost first, then those an earlier paragraph opens.
-   */
-  const emptiedAround = (at: Gap): Map<number, Gap | undefined> => {
-    const around = new Map<number, Gap | undefined>();
-    const opened = new Set<number>();
-    for (const { node, before: opening, after, ancestors } of spans) {
-      const isPast = compareGaps(after, at) > 0;
-      if (node.type === "commentRangeStart") opened.add(node.id);
-      if (node.type === "commentRangeEnd" && !isPast) around.delete(node.id);
-      // A marker inside struck content goes with it, whatever it covers.
-      if (ancestors.some(isRemovedRevisionNode)) continue;
-      if (node.type === "commentRangeStart" && !isPast)
-        around.set(node.id, opening);
-      if (node.type === "commentRangeEnd" && isPast && !opened.has(node.id))
-        around.set(node.id, undefined);
-    }
-    for (const id of survivesHere) around.delete(id);
-    return around;
-  };
-  if (emptiedAround(gap).size === 0) return gap;
-  const body = storyBodiesIncludingTextBoxes(
-    storyBody(document, story),
-    keptParagraphAnchorFacts,
-  ).find((candidate) =>
-    storyParagraphs(candidate).some(
-      (location) => location.paragraph === paragraph,
-    ),
-  );
-  if (body === undefined) return gap;
-  const survives = coveredRangeIdsIn(
-    storyCoverageNodes(body, leavesOf),
-    "unstruck",
-    isStruck,
-  );
-  const covers = coveredCommentIds(before);
-  const exhaustedAround = (at: Gap) =>
-    [...emptiedAround(at)].filter(
-      ([id]) => covers.has(id) && !survives.has(id),
-    );
-  // The opening of one such range can stand inside another that ends before
-  // the gap, which the text then leaves too.
-  let opening = gap;
-  let around = exhaustedAround(opening);
-  for (;;) {
-    const outermost = around.find(([, at]) => at !== undefined)?.[1];
-    if (outermost === undefined) break;
-    opening = outermost;
-    around = exhaustedAround(opening);
+  const view = authorViewOf({
+    before,
+    after: document,
+    story,
+    paragraph,
+    isGone,
+    taken,
+  });
+  for (const exit of gapExits(view, {
+    gap,
+    from: taken?.from ?? from,
+    empties: view.covered,
+  })) {
+    const standing = view.paragraph.standingGap(exit);
+    if (standing !== undefined) return standing;
   }
-  // What is left around the outermost opening opens in an earlier paragraph.
-  const opensEarlier = around.length > 0;
-  const holdsWords = (start: Gap, end: Gap) =>
-    compareGaps(start, end) < 0 &&
-    spans.some(
-      ({ node, before: at, after }) =>
-        compareGaps(at, end) < 0 &&
-        compareGaps(after, start) > 0 &&
-        coversContent(node),
-    );
-  if (!opensEarlier && !holdsWords(opening, taken?.from ?? from))
-    return opening;
-  let end: Gap | undefined = gap;
-  while (end !== undefined) {
-    const at: Gap = end;
-    const open = exhaustedAround(at);
-    if (open.length === 0)
-      return opensEarlier || !holdsWords(gap, at) ? at : opening;
-    end = spans.findLast(
-      ({ node, after, ancestors }) =>
-        node.type === "commentRangeEnd" &&
-        open.some(([id]) => id === node.id) &&
-        compareGaps(after, at) > 0 &&
-        !ancestors.some(isRemovedRevisionNode),
-    )?.after;
-  }
-  return opening;
+  return gap;
 };
 
 export type CommentExhaustionInput =

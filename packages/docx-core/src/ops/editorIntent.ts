@@ -46,11 +46,13 @@ import {
   storyParagraphs,
 } from "./blocks";
 import {
+  type AcceptedView,
+  acceptedViewOf,
   commentRetirementCheck,
   freshCommentId,
-  gapOutsideExhaustedComments,
   linksEmptiedByRetirement,
   openSplitCommentIds,
+  ParagraphView,
 } from "./comments";
 import {
   isCustomXmlProperties,
@@ -5950,7 +5952,23 @@ const compileGeneralIntent = (
         };
         // Where a tracked replacement puts its words, so a comment the
         // range ends keeps none of them.
-        const typedAt = pastEndedComments(paragraph.content, end);
+        const typedAt = pastEndedComments(
+          ParagraphView.of(paragraph.content),
+          end,
+        );
+        // Where the author's own deletions or the comments their acceptance
+        // retires move the words, the tracked replacement places them.
+        const ownView = acceptedViewOf(document, (info) =>
+          isSameAuthorRecord(info, mode.revision),
+        );
+        const inPlaceFits =
+          compareGaps(
+            pastEndedComments(
+              ParagraphView.of(paragraph.content, ownView),
+              end,
+            ),
+            typedAt,
+          ) === 0;
         const start = {
           offset: from.offset,
           zeroWidthBefore:
@@ -5965,23 +5983,24 @@ const compileGeneralIntent = (
           stamp: mode.revision,
           content,
         });
-        const owner = mode.revision;
-        // A comment left with struck words alone keeps none of the typed text,
-        // which then goes outside its range, and so outside the insertion.
-        if (
-          inPlace !== undefined &&
-          compareGaps(
-            gapOutsideExhaustedComments({
-              document,
-              story: from.story,
-              paragraph,
-              gap: typedAt,
-              taken: { from: start, to: end },
-              isGone: (info) => isSameAuthorRecord(info, owner),
-            }),
-            typedAt,
-          ) === 0
-        ) {
+        // A range opening before the words with no standing text before
+        // them may take none of them (`rangeEndAfterDeletion`): the general
+        // placement decides.
+        const edge = {
+          offset: from.offset,
+          zeroWidthBefore: from.zeroWidthBefore ?? 0,
+        };
+        const openedAtEdge = new Set<number>();
+        for (const { node, before: at, ancestors } of leafSpans(
+          paragraph.content,
+        )) {
+          if (compareGaps(at, edge) >= 0) break;
+          if (node.type === "commentRangeStart") openedAtEdge.add(node.id);
+          if (node.type === "commentRangeEnd") openedAtEdge.delete(node.id);
+          if (node.type === "text" && !ancestors.some(isRemovedRevisionNode))
+            openedAtEdge.clear();
+        }
+        if (inPlace !== undefined && inPlaceFits && openedAtEdge.size === 0) {
           // Text replacing words of the author's own pending insertion edits
           // it in place: the text goes into it, and into the containers in it
           // holding the words, after the words, which then go outright, so
@@ -6159,6 +6178,9 @@ const compileGeneralIntent = (
                   ? {}
                   : { inside: intent.inside }),
                 struck: true,
+                view: acceptedViewOf(document, (info) =>
+                  isSameAuthorRecord(info, mode.revision),
+                ),
               })
             : undefined;
         ops = [];
@@ -7384,7 +7406,13 @@ const continuation = (
   {
     inside = {},
     struck = false,
-  }: { inside?: { start?: boolean; end?: boolean }; struck?: boolean } = {},
+    view,
+  }: {
+    inside?: { start?: boolean; end?: boolean };
+    struck?: boolean;
+    /** The view a tracked replacement places its words in (`pastEndedComments`). */
+    view?: AcceptedView;
+  } = {},
 ): Continuation => {
   const spans = leafSpans(items);
   // A range starts where its deletion does: after the markers at its start
@@ -7494,7 +7522,7 @@ const continuation = (
   const passedEnd =
     caret !== undefined || containers.length === 0
       ? end
-      : pastEndedComments(items, end);
+      : pastEndedComments(ParagraphView.of(items, view), end);
   const passed =
     compareGaps(passedEnd, end) === 0
       ? undefined
