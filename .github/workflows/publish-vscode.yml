@@ -109,6 +109,10 @@ jobs:
         run: bun run package
         working-directory: plugins/vscode
 
+      - name: Test the packed extension
+        run: bun test test/package.test.ts
+        working-directory: plugins/vscode
+
       - name: Read the version
         id: version
         working-directory: plugins/vscode

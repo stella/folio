@@ -1,6 +1,6 @@
 {
   "script": "delete-final-paragraph",
-  "seedSha256": "cb05822f13f46de021c35df9decd02c9e523010c9e981cd011b7476c4372dccd",
+  "seedSha256": "8eb80d40cbb6ffc7cc4f8a89b5a788b59b8450fccf94d3d8ea18ca5753b61d80",
   "structure": {
     "package": {
       "paragraphs": 2,

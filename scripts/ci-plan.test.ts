@@ -39,6 +39,8 @@ import {
   discoverTestSuites,
   plannedTestFiles,
   planTestShards,
+  ROOT_TEST_COMMAND,
+  rootTestScript,
 } from "./ci-test-shard-plan";
 import {
   changedTestPaths,
@@ -286,30 +288,68 @@ describe("CI plan", () => {
     }
   });
 
-  test("discovery covers every committed Bun test outside declared Playwright directories", () => {
+  test("every committed Bun-pattern test file has exactly one CI runner", () => {
     const tracked = expectExited(
-      runChild(
-        ["git", "ls-files", "--", "packages", "scripts", "benchmarks/compare"],
-        { cwd: REPO_ROOT },
-      ),
+      runChild(["git", "ls-files"], { cwd: REPO_ROOT }),
     );
     expect(tracked.exitCode).toBe(0);
     const testDir = editorWebPlaywright.testDir;
     if (typeof testDir !== "string")
       throw new Error("Editor web Playwright directory is missing");
-    const playwrightDirectory = `${path.posix.join("packages/editor-web", testDir)}/`;
-    const expected = tracked.stdout
+    // Files the Bun shards leave to another runner, with the runner named.
+    const otherRunners = [
+      {
+        glob: `${path.posix.join("packages/editor-web", testDir)}/**`,
+        runner: "Playwright: packages/editor-web/playwright.config.ts",
+      },
+      {
+        glob: "tests/**/*.spec.ts",
+        runner: "Playwright: playwright.config.ts",
+      },
+      {
+        glob: "test/packaged-consumer/smoke.spec.ts",
+        runner: "Playwright: playwright.smoke.config.ts",
+      },
+      {
+        glob: "test/consumer-scenarios/scenarios/**",
+        runner: "Node test runner: scripts/consumer-scenarios.ts",
+      },
+      {
+        glob: "plugins/vscode/{src/**,test/portable-fuzzy.test.ts}",
+        runner: "vscode-extension.yml: bun run test",
+      },
+      {
+        glob: "plugins/vscode/test/package.test.ts",
+        runner: "vscode-extension.yml: after packaging",
+      },
+    ];
+    const bunPattern =
+      /(?:\.test|\.spec|_test|_spec)\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/u;
+    const testFiles = tracked.stdout
       .toString()
       .trim()
       .split("\n")
-      .filter(
-        (file) =>
-          /(?:\.test|\.spec|_test|_spec)\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/u.test(
-            file,
-          ) && !file.startsWith(playwrightDirectory),
-      );
-    const discovered = discoverTestSuites().flatMap(({ files }) => files);
-    expect(discovered.toSorted()).toEqual(expected.toSorted());
+      .filter((file) => bunPattern.test(file));
+    const shardFiles = new Set(plannedTestFiles());
+    const runners = (file: string) => [
+      ...(shardFiles.has(file) ? ["Bun test shards"] : []),
+      ...otherRunners
+        .filter(({ glob }) => new Bun.Glob(glob).match(file))
+        .map(({ runner }) => runner),
+    ];
+    expect(
+      testFiles
+        .map((file) => ({ file, runners: runners(file) }))
+        .filter(({ runners: owners }) => owners.length !== 1),
+    ).toEqual([]);
+    for (const { glob } of otherRunners)
+      expect([
+        glob,
+        testFiles.some((file) => new Bun.Glob(glob).match(file)),
+      ]).toEqual([glob, true]);
+    const otherGlobs = new Set(otherRunners.map(({ glob }) => glob));
+    for (const glob of ROOT_TEST_COMMAND.ignored)
+      expect(otherGlobs.has(glob), glob).toBe(true);
   });
 
   test("each split job retains its complete command list and step depth guards", () => {
@@ -438,8 +478,21 @@ describe("CI plan", () => {
         "packages/example/scripts/generator.test.ts",
         "scripts/ci-new.test.mjs",
         "benchmarks/compare/new.spec.ts",
+        "benchmarks/scale/new.test.ts",
+        "parity/__tests__/new.test.ts",
+        "test/new.test.ts",
+        "tests/visual/new.test.ts",
       );
-      for (const file of [...files, "packages/example/src/nested/helper.ts"]) {
+      const otherRunnerFiles = [
+        "tests/visual/new.spec.ts",
+        "test/consumer-scenarios/scenarios/new.test.ts",
+        "test/packaged-consumer/smoke.spec.ts",
+      ];
+      for (const file of [
+        ...files,
+        ...otherRunnerFiles,
+        "packages/example/src/nested/helper.ts",
+      ]) {
         const target = path.join(fixtureRoot, file);
         mkdirSync(path.dirname(target), { recursive: true });
         writeFileSync(target, "");
@@ -702,9 +755,7 @@ describe("CI plan", () => {
       readFileSync(path.join(REPO_ROOT, "package.json"), "utf8"),
     );
     expect(root.workspaces).toEqual(["packages/*"]);
-    expect(root.scripts.test).toBe(
-      "bun --filter '*' test && bun test scripts && bun test benchmarks/compare",
-    );
+    expect(root.scripts.test).toBe(rootTestScript());
     // One matrix job runs every planned shard; no job lists shards by hand.
     expect(Object.keys(jobs).filter((job) => /^tests-\d+$/u.test(job))).toEqual(
       [],
