@@ -1637,29 +1637,6 @@ function expectBandShownOnce(
 }
 
 describe("oversized table row splits across pages (#570)", () => {
-  test("starts a row with an authored leading page break on a fresh page", () => {
-    const { block, measure } = tallTable(1);
-    const secondRow = structuredClone(block.rows[0]!);
-    secondRow.id = "r1";
-    secondRow.breakBefore = "page";
-    block.rows.push(secondRow);
-    measure.rows.push(structuredClone(measure.rows[0]!));
-    measure.totalHeight += LINE;
-
-    const layout = layoutDocument([block], [measure], OPTIONS);
-    const fragments = layout.pages
-      .flatMap((page) => page.fragments)
-      .filter(
-        (fragment): fragment is TableFragment => fragment.kind === "table",
-      );
-
-    expect(layout.pages).toHaveLength(2);
-    expect(fragments.map(({ fromRow, toRow }) => [fromRow, toRow])).toEqual([
-      [0, 1],
-      [1, 2],
-    ]);
-  });
-
   test("consumes empty-paragraph leading spacing when a split row resumes", () => {
     const block: TableBlock = {
       kind: "table",
@@ -2359,34 +2336,6 @@ describe("oversized table row splits across pages (#570)", () => {
       8 * LINE,
     ]);
     expect(bandFragments.at(0)?.bottomClip).toBe(6 * LINE);
-  });
-
-  test("breaks a merge at an authored page break before its inner row", () => {
-    const { block, measure } = tableWithVerticalMergeAndTallBody();
-    block.rows[1]!.breakBefore = "page";
-
-    const layout = layoutDocument(
-      [block as FlowBlock],
-      [measure as Measure],
-      OPTIONS,
-    );
-    const bandPlacements = layout.pages.flatMap((page, pageIndex) =>
-      page.fragments
-        .filter(
-          (fragment): fragment is TableFragment =>
-            fragment.kind === "table" && fragment.fromRow < 2,
-        )
-        .map((fragment) => ({
-          pageIndex,
-          top: fragment.topClip ?? 0,
-          bottom: fragment.bottomClip,
-        })),
-    );
-
-    expect(bandPlacements).toEqual([
-      { pageIndex: 0, top: 0, bottom: LINE },
-      { pageIndex: 1, top: LINE, bottom: undefined },
-    ]);
   });
 
   test("reserves the footnotes of a merge it splits on the page they start on", () => {
@@ -3167,12 +3116,10 @@ describe("minimum-height table row pagination", () => {
     lineCount,
     heightPt,
     heightRule = "atLeast",
-    breakBefore,
   }: {
     lineCount: number;
     heightPt: number;
     heightRule?: "auto" | "atLeast" | "exact";
-    breakBefore?: "page";
   }): TableBlock => ({
     kind: "table",
     id: "min-height-table",
@@ -3182,7 +3129,6 @@ describe("minimum-height table row pagination", () => {
         id: "r0",
         height: pointsToPixels(heightPt),
         heightRule,
-        ...(breakBefore !== undefined ? { breakBefore } : {}),
         cells: [
           {
             id: "c0",
@@ -3364,25 +3310,6 @@ describe("minimum-height table row pagination", () => {
       pointsToPixels(32),
       5,
     );
-  });
-
-  test("honors a manual page break before a minimum-height row", () => {
-    const blocks: FlowBlock[] = [
-      multiLineParagraph("spacer", 1, 20),
-      singleRowTable({
-        lineCount: 2,
-        heightPt: MIN_ROW_HEIGHT_PT,
-        breakBefore: "page",
-      }),
-    ];
-
-    const { tableMeasure, layout } = measureAndLayout(blocks);
-
-    expect(tableMeasure.rows.at(0)?.heightSource).toBe("minimum");
-    expect(layout.pages).toHaveLength(2);
-    expect(pageTables(layout, 0)).toHaveLength(0);
-    expect(pageTables(layout, 1)).toHaveLength(1);
-    expect(pageTables(layout, 1).at(0)?.y).toBe(MARGIN);
   });
 });
 

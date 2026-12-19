@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { PARSE_WARNING_CODES } from "@stll/docx-core/model";
 
-import { toFlowBlocks } from "../../layout-bridge/convert/toFlowBlocks";
 import type {
   BlockContent,
   Document,
@@ -428,87 +427,6 @@ describe("page-break run source-container ownership", () => {
     );
   });
 
-  test.each([
-    {
-      name: "empty field",
-      content: {
-        type: "simpleField",
-        instruction: "REF empty",
-        fieldType: "REF",
-        content: [],
-      },
-    },
-    {
-      name: "empty inline content control",
-      content: {
-        type: "inlineSdt",
-        properties: { sdtType: "richText" },
-        content: [],
-      },
-    },
-  ] as const satisfies readonly { name: string; content: ParagraphContent }[])(
-    "keeps a cell page break after an $name out of the row's pagination",
-    ({ content }) => {
-      const source = documentWithContent([
-        tableWithParagraph({
-          type: "paragraph",
-          content: [
-            content,
-            pageBreakRun(),
-            { type: "run", content: [{ type: "text", text: "after" }] },
-          ],
-        }),
-      ]);
-
-      const table = toFlowBlocks(toProseDoc(source)).at(0);
-
-      expect(table?.kind).toBe("table");
-      if (table?.kind !== "table") {
-        return;
-      }
-      expect(table.rows.at(0)?.breakBefore).toBeUndefined();
-    },
-  );
-
-  test("keeps a row whose cell opens on a page-break paragraph in place", () => {
-    const source = documentWithContent([
-      {
-        type: "table",
-        rows: [
-          {
-            type: "tableRow",
-            cells: [
-              {
-                type: "tableCell",
-                content: [
-                  pageBreakParagraph(),
-                  { type: "paragraph", content: [] },
-                  {
-                    type: "paragraph",
-                    content: [
-                      {
-                        type: "run",
-                        content: [{ type: "text", text: "after" }],
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-        ],
-      },
-    ]);
-
-    const table = toFlowBlocks(toProseDoc(source)).at(0);
-
-    expect(table?.kind).toBe("table");
-    if (table?.kind !== "table") {
-      return;
-    }
-    expect(table.rows.at(0)?.breakBefore).toBeUndefined();
-  });
-
   test("approximates nothing for a break in a cell paragraph that is not the cell's first", () => {
     const source = documentWithContent([
       {
@@ -531,25 +449,6 @@ describe("page-break run source-container ownership", () => {
     ]);
 
     expectNoProjectionWarning((options) => toProseDoc(source, options));
-  });
-
-  test("does not project a deleted leading page break as a row boundary", () => {
-    const source = documentWithContent([
-      tableWithParagraph({
-        type: "paragraph",
-        content: [
-          { type: "deletion", info: REVISION, content: [pageBreakRun()] },
-        ],
-      }),
-    ]);
-
-    const table = toFlowBlocks(toProseDoc(source)).at(0);
-
-    expect(table?.kind).toBe("table");
-    if (table?.kind !== "table") {
-      return;
-    }
-    expect(table.rows.at(0)?.breakBefore).toBeUndefined();
   });
 
   test.each([

@@ -219,12 +219,6 @@ export function layoutTable({
   const bandFootnoteIds = (rowIndex: number): number[] => [
     ...new Set(rowFootnoteIds.slice(rowIndex, bandEnd(rowIndex)).flat()),
   ];
-  // An authored page break before an inner row of a band breaks the band there.
-  const bandHasInnerPageBreak = (rowIndex: number): boolean =>
-    block.rows
-      .slice(rowIndex + 1, bandEnd(rowIndex))
-      .some((row) => row.breakBefore === "page");
-
   // Detect header rows (consecutive rows at start with isHeader: true)
   const headerRowCount = countHeaderRows(block);
   const headerRowsHeight = getHeaderRowsHeight(measure, headerRowCount);
@@ -430,16 +424,12 @@ export function layoutTable({
   if (
     headerGroupStart === "keep-together" &&
     headerRowCount > 0 &&
-    opening.cursorY > opening.topMargin &&
-    !block.rows
-      .slice(0, headerRowCount)
-      .some((row) => row.breakBefore === "page")
+    opening.cursorY > opening.topMargin
   ) {
     const firstBodyRow = rows[headerRowCount];
     const firstBodyHeight = bandHeight(headerRowCount);
     const canOpenWithBodyRow =
       firstBodyRow !== undefined &&
-      block.rows[headerRowCount]?.breakBefore !== "page" &&
       headerRowsHeight + firstBodyHeight <=
         opening.rawContentBottom - opening.topMargin;
     const openingRowCount = canOpenWithBodyRow
@@ -683,9 +673,6 @@ export function layoutTable({
     ) {
       return false;
     }
-    if (bandHasInnerPageBreak(rowIndex)) {
-      return true;
-    }
     // One offset is the band's own end, so only the cells' lines can break it.
     if (
       (breakInfo.oversizedBreakOffsets[rowIndex]?.length ?? 0) <= 1 &&
@@ -763,14 +750,6 @@ export function layoutTable({
       rowState.cursorY === rowState.topMargin &&
       rowState.page.fragments.length === 0;
 
-    if (
-      block.rows[currentRowIndex]?.breakBefore === "page" &&
-      !rowStartsFreshPage
-    ) {
-      paginator.forcePageBreak();
-      continue;
-    }
-
     // A leading w:lastRenderedPageBreak is Word's cached boundary for this
     // row. Keep the hint advisory while the row fits, but when Folio would
     // otherwise split it in the remaining page space, snap the row to the
@@ -802,7 +781,6 @@ export function layoutTable({
       // its own opening gives, and carries that opening.
       const bandLayoutOf = (placed: TableFragmentOpening | undefined) => {
         const info = bandBreakInfo(placed);
-        const bandRows = tableBandRows(block, info, bandStart);
         return {
           info,
           source:
@@ -810,10 +788,7 @@ export function layoutTable({
               ? geometrySource
               : tableGeometrySource(block, measure, placed),
           height: tableBandHeight(info, bandStart),
-          rows: bandRows,
-          authoredBreaks: bandRows
-            .filter(({ row, top }) => top > 0 && row.breakBefore === "page")
-            .map(({ top }) => top),
+          rows: tableBandRows(block, info, bandStart),
           renderedBreakHints: tableRowsHaveTrackedChanges(
             block,
             bandStart,
@@ -1053,26 +1028,6 @@ export function layoutTable({
             }
           }
         }
-        // An authored page break before an inner row (§17.4.1) ends the slice
-        // there; lines crossing it wait for the next page.
-        const resumedFrom =
-          Math.max(consumed, shownThrough) + BREAK_OFFSET_EPSILON;
-        const authoredBreak = band.authoredBreaks.find(
-          (offset) => offset > resumedFrom,
-        );
-        if (
-          authoredBreak !== undefined &&
-          consumed + slice > authoredBreak - BREAK_OFFSET_EPSILON
-        ) {
-          slice = authoredBreak - consumed;
-          clippedThrough = undefined;
-          const breakAt = authoredBreak;
-          perCellCut = band.info.breakOffsets[bandStart]?.some(
-            (offset) => Math.abs(offset - breakAt) <= BREAK_OFFSET_EPSILON,
-          )
-            ? null
-            : perCellRowCut({ ...cellCutFrom, maxSlice: breakAt - consumed });
-        }
         const renderedBreakHint = renderedBreakHintAhead();
         if (
           !perCellCut &&
@@ -1101,10 +1056,6 @@ export function layoutTable({
           (perCellCut
             ? perCellCut.nextTop
             : Math.min(band.height, sliceBottom + continuationSkip));
-        const forcePageAfter =
-          forceRenderedPageBreak ||
-          (authoredBreak !== undefined &&
-            sliceBottom >= authoredBreak - BREAK_OFFSET_EPSILON);
         const reachesRowEnd = nextConsumed >= band.height;
         const moreAfter = !reachesRowEnd || splitEnd < rows.length;
         const fragmentHeight = headerOverhead + slice;
@@ -1164,7 +1115,7 @@ export function layoutTable({
         shownThrough = perCellCut ? perCellCut.cut : consumed;
         openingBeforeCut = bandOpening;
         if (consumed < band.height) {
-          if (forcePageAfter) {
+          if (forceRenderedPageBreak) {
             paginator.forcePageBreak();
           } else {
             const previousPageNumber = paginator.getCurrentState().page.number;
@@ -1232,12 +1183,6 @@ export function layoutTable({
     );
 
     for (let j = currentRowIndex; j < rows.length; j = bandEnd(j)) {
-      if (
-        j > currentRowIndex &&
-        (block.rows[j]?.breakBefore === "page" || bandHasInnerPageBreak(j))
-      ) {
-        break;
-      }
       if (
         j > currentRowIndex &&
         computeTableX({ columnIndex: state.columnIndex, rowIndex: j }) !==

@@ -3244,7 +3244,6 @@ describe("toFlowBlocks table cell formatting", () => {
         throw new Error("Expected table block");
       }
 
-      expect(table.rows.at(0)?.breakBefore).toBeUndefined();
       const paragraph = table.rows.at(0)?.cells.at(0)?.blocks.at(0);
       expect(paragraph?.kind).toBe("paragraph");
       expect(
@@ -3299,9 +3298,6 @@ describe("toFlowBlocks table cell formatting", () => {
 
     const table = toFlowBlocks(doc).at(0);
     expect(table?.kind).toBe("table");
-    expect(
-      table?.kind === "table" ? table.rows.at(0)?.breakBefore : "unset",
-    ).toBeUndefined();
     expect(doc.toJSON()).toEqual(before);
   });
 
