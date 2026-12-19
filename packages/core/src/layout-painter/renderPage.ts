@@ -2663,17 +2663,22 @@ function computePageFingerprintInternal(
         fp += `,hr:${frag.headerRowCount}`;
       }
       if (frag.opening !== undefined) {
-        const { rowIndex, rowAbove, rows } = frag.opening;
-        switch (rowAbove.kind) {
-          case "row":
-            fp += `,op:${rowIndex}:${rowAbove.rowIndex}`;
-            break;
-          case "opensFragment":
-            fp += `,op:${rowIndex}:${rowAbove.kind}`;
-            break;
-          default:
-            rowAbove satisfies never;
-            return panic("unhandled table row above");
+        const { cells, shifts, rows } = frag.opening;
+        for (const { rowIndex, column, rowAbove } of cells) {
+          switch (rowAbove.kind) {
+            case "row":
+              fp += `,op:${rowIndex}.${column}:${rowAbove.rowIndex}`;
+              break;
+            case "opensFragment":
+              fp += `,op:${rowIndex}.${column}:${rowAbove.kind}`;
+              break;
+            default:
+              rowAbove satisfies never;
+              return panic("unhandled table row above");
+          }
+        }
+        for (const { rowIndex, column, below, by } of shifts) {
+          fp += `,sh:${rowIndex}.${column}:${below}+${by}`;
         }
         for (const row of rows) {
           fp += `:${row.rowIndex}=${row.height}`;

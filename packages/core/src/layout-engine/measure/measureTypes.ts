@@ -120,13 +120,38 @@ export type TableRowPlacedHeight = {
 };
 
 /**
- * The whole row a table continuation opens with: what its page shows above
- * it, and the rows of its band whose height that changes (`tableFragmentOpening`):
- * the row itself, as its top edge bands do, and the row a merged cell starting
- * there grows, as measurement grows it.
+ * A cell a fragment opens: its top starts what the fragment shows of its band,
+ * under what the page shows above it instead of the row above in the table.
+ */
+export type TableCellOpening = {
+  /** The row the cell starts at. */
+  readonly rowIndex: number;
+  readonly column: number;
+  readonly rowAbove: TableRowAbove;
+};
+
+/**
+ * A cell crossing a slice's cut that an opening below the cut grew: its lines
+ * the cut left unshown move down by `by`, those already shown stay.
+ */
+export type TableCellShift = {
+  /** The row the cell starts at. */
+  readonly rowIndex: number;
+  readonly column: number;
+  /** Lines ending at or above this, in the band's coordinates before the shift, stay. */
+  readonly below: number;
+  readonly by: number;
+};
+
+/**
+ * What a table fragment's placement changes in its rows
+ * (`tableFragmentOpening`): the cells it opens, the cells crossing an earlier
+ * slice's cut whose unshown lines it moved, and the rows whose height that
+ * changes, as the opened cells' top edge bands and merged cells grow them.
+ * Earlier slices of the band keep theirs, in order.
  */
 export type TableFragmentOpening = {
-  readonly rowIndex: number;
-  readonly rowAbove: TableRowAbove;
+  readonly cells: readonly TableCellOpening[];
+  readonly shifts: readonly TableCellShift[];
   readonly rows: readonly TableRowPlacedHeight[];
 };

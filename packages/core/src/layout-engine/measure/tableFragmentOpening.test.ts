@@ -13,6 +13,7 @@ import {
 import { measureBlocks } from "./measureBlocks";
 import { NO_FIELD_VALUES } from "./measureParagraph";
 import { buildTableCellGrid } from "./tableCellGrid";
+import { openedTableMeasure } from "./tableFragmentRows";
 import { exactTableRowHeight, tableFragmentOpening } from "./tableRowHeight";
 
 const TOP_BAND = 4;
@@ -93,14 +94,23 @@ describe("table fragment opening", () => {
         if (measure?.kind !== "table") {
           throw new Error("Expected a table measure");
         }
-        const opening = tableFragmentOpening({
+        const rows = tableFragmentOpening({
           block: table,
-          measure,
+          measure: openedTableMeasure({
+            block: table,
+            measure,
+            opening: undefined,
+          }),
           grid: buildTableCellGrid(table.rows, 2),
           rowIndex: 1,
-          rowAbove: { kind: "opensFragment" },
+          cells: [0, 1].map((column) => ({
+            rowIndex: 1,
+            column,
+            rowAbove: { kind: "opensFragment" },
+          })),
+          exactBand: "drops",
         });
-        const growth = opening.rows.reduce(
+        const growth = rows.reduce(
           (total, { rowIndex, height }) =>
             total + height - (measure.rows[rowIndex]?.height ?? 0),
           0,

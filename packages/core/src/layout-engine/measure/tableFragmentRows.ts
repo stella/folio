@@ -8,9 +8,23 @@
 
 import { panic } from "better-result";
 
-import type { TableBlock, TableFragment, TableMeasure } from "../types";
+import type {
+  TableBlock,
+  TableCell,
+  TableFragment,
+  TableMeasure,
+} from "../types";
 import type { TableFragmentOpening, TableRowAbove } from "./measureTypes";
-import { tableRowsAboveInFlow } from "./tableCellGrid";
+import {
+  type TableCellContentBox,
+  tableCellContentBox,
+} from "./tableCellContentBox";
+import {
+  getSourceCellColumn,
+  getTableCellBorderInsets,
+  type TableCellGrid,
+  tableRowsAboveInFlow,
+} from "./tableCellGrid";
 import {
   bandFromOrigin,
   startsInBand,
@@ -110,22 +124,99 @@ export const tableFragmentMeasure = ({
 }: TableFragmentMeasureOptions): TablePagePlacedMeasure =>
   openedTableMeasure({ block, measure, opening: fragment.opening });
 
+type TablePlacedCellOptions = {
+  readonly measure: TablePlacedMeasure;
+  /** The row the cell starts at. */
+  readonly rowIndex: number;
+  readonly column: number;
+};
+
 /**
- * The row whose cells share a row's top edge where the placement lays it
- * out, as the reservation reads it (`getTableCellBorderInsets`).
+ * The row whose cells share a cell's top edge where the placement lays it
+ * out: what the page shows above it when the fragment opens the cell, else
+ * the row above in the table. Both the painters and the reservation
+ * (`getTableCellBorderInsets`) read it.
  */
-export const tablePlacedRowAbove = (
-  measure: TablePlacedMeasure,
-  rowIndex: number,
-): TableRowAbove =>
-  measure.opening?.rowIndex === rowIndex
-    ? measure.opening.rowAbove
-    : (measure.rowsAboveInFlow[rowIndex] ??
-      panic(`table row ${String(rowIndex)} is outside the placed table`));
+export const tablePlacedCellAbove = ({
+  measure,
+  rowIndex,
+  column,
+}: TablePlacedCellOptions): TableRowAbove =>
+  measure.opening?.cells.find(
+    (cell) => cell.rowIndex === rowIndex && cell.column === column,
+  )?.rowAbove ??
+  measure.rowsAboveInFlow[rowIndex] ??
+  panic(`table row ${String(rowIndex)} is outside the placed table`);
+
+/**
+ * How far the placement moved a cell's unshown lines down: what openings
+ * below earlier slices' cuts grew inside it.
+ */
+export const tablePlacedCellShift = ({
+  measure,
+  rowIndex,
+  column,
+}: TablePlacedCellOptions): number => {
+  let shift = 0;
+  for (const cellShift of measure.opening?.shifts ?? []) {
+    if (cellShift.rowIndex === rowIndex && cellShift.column === column) {
+      shift += cellShift.by;
+    }
+  }
+  return shift;
+};
+
+type TablePlacedCellContentBoxOptions = {
+  readonly measure: TablePlacedMeasure;
+  readonly grid: TableCellGrid;
+  readonly cell: TableCell;
+  /** The row the cell starts at. */
+  readonly rowIndex: number;
+  readonly measuredHeight: number;
+  /** The cell box: the rows it spans less the cell spacing. */
+  readonly boxHeight: number;
+  readonly bordersSeparated: boolean;
+};
+
+/**
+ * A cell's content box where the placement lays it out: its top edge band
+ * owned as the placement opens it, its content moved as the placement moved
+ * it. Every reader placing a cell's content takes it from here.
+ */
+export const tablePlacedCellContentBox = ({
+  measure,
+  grid,
+  cell,
+  rowIndex,
+  measuredHeight,
+  boxHeight,
+  bordersSeparated,
+}: TablePlacedCellContentBoxOptions): TableCellContentBox => {
+  const placed = {
+    measure,
+    rowIndex,
+    column:
+      getSourceCellColumn(grid, cell) ??
+      panic("table cell content box: the cell is not in the grid"),
+  };
+  return tableCellContentBox({
+    cell,
+    measuredHeight,
+    boxHeight,
+    insets: getTableCellBorderInsets({
+      grid,
+      cell,
+      rowAbove: tablePlacedCellAbove(placed),
+      bordersSeparated,
+    }),
+    shift: tablePlacedCellShift(placed),
+  });
+};
 
 type NestedTableRowAboveOptions = {
   readonly measure: NestedTablePlacedMeasure;
   readonly rowIndex: number;
+  readonly column: number;
   /** No earlier row of the table shows in the slice. */
   readonly firstShown: boolean;
   /** The row's top, in the coordinates of `visibleBand`. */
@@ -135,73 +226,21 @@ type NestedTableRowAboveOptions = {
 };
 
 /**
- * The row above `rowIndex` as both painters paint a nested table: the first
- * row it shows whole below rows the holding box's slice cuts away opens it.
- * A table a page places takes its rows above from {@link pageTableRowAbove}.
+ * The row above a cell of `rowIndex` as both painters paint a nested table:
+ * the first row it shows whole below rows the holding box's slice cuts away
+ * opens it.
  */
 export const nestedTableRowAbove = ({
   measure,
   rowIndex,
+  column,
   firstShown,
   rowTop,
   visibleBand,
 }: NestedTableRowAboveOptions): TableRowAbove =>
   visibleBand !== undefined && firstShown && startsInBand(visibleBand, rowTop)
     ? { kind: "opensFragment" }
-    : tablePlacedRowAbove(measure, rowIndex);
-
-type PageTableRowAboveOptions = {
-  readonly block: TableBlock;
-  readonly measure: TablePagePlacedMeasure;
-  readonly rowIndex: number;
-  /** The fragment's first row, which its placement opens. */
-  readonly fromRow: number;
-  /** What a later slice of the fragment's first band cuts away above it. */
-  readonly topClip: number;
-  /** Header rows the fragment repeats above its body. */
-  readonly headerRowCount: number;
-  /** No earlier body row of the fragment shows. */
-  readonly firstShown: boolean;
-  /** The row's top, in the coordinates of `visibleBand`. */
-  readonly rowTop: number;
-  /** What of the body the page shows; `undefined` for all of it. */
-  readonly visibleBand: VisibleBand | undefined;
-};
-
-/**
- * The row above `rowIndex` as both painters paint a table a page places. A
- * later slice of a split band paints the first row it shows whole, starting
- * below the rows the cut took, as opening the page: under the repeated header
- * rows, or with nothing above. Its content still sits where the placement
- * reserves ({@link tablePlacedRowAbove}).
- */
-export const pageTableRowAbove = ({
-  block,
-  measure,
-  rowIndex,
-  fromRow,
-  topClip,
-  headerRowCount,
-  firstShown,
-  rowTop,
-  visibleBand,
-}: PageTableRowAboveOptions): TableRowAbove => {
-  if (
-    rowIndex === fromRow ||
-    topClip <= 0 ||
-    visibleBand === undefined ||
-    !firstShown ||
-    !startsInBand(visibleBand, rowTop)
-  ) {
-    return tablePlacedRowAbove(measure, rowIndex);
-  }
-  const headerRow = block.rows
-    .slice(0, headerRowCount)
-    .findLastIndex((row) => !row.hidden);
-  return headerRow < 0
-    ? { kind: "opensFragment" }
-    : { kind: "row", rowIndex: headerRow };
-};
+    : tablePlacedCellAbove({ measure, rowIndex, column });
 
 export type TableFragmentRowClip = VisibleBand & {
   /** Each cell's lines to show, by cell index, when the cut runs per cell. */

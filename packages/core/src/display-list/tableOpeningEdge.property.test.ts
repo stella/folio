@@ -21,7 +21,6 @@ import {
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
-import { tableFragmentMeasure } from "../layout-engine/measure/tableFragmentRows";
 import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   CellBorderSpec,
@@ -371,56 +370,16 @@ const hiddenRowStartsMerge = ({ columns, rows }: TableSpec): boolean => {
 };
 
 /**
- * Whether a later slice of a split band starts at an inner row's top. The
- * painters treat the row as opening the page, but in the band the row above
- * owns their edge, so its height reserves no band for the row's top: the
- * slice paints an edge it does not reserve, or one the cut-away row above
- * should, or none at all. Excluded from the edge law until a slice places its
- * rows below the bands it paints; the fixed cases below mark the gap with
- * `test.failing`.
+ * Whether a header row's merged cell covers a body row. A repeated header
+ * paints that cell at its whole height over the body under it, where it
+ * shares no edge with the rows the page shows. Excluded from the edge law
+ * until a repeated header stops at the header rows; the fixed case below
+ * marks the gap with `test.failing`.
  */
-const slicesAtInnerRow = (spec: TableSpec): boolean => {
-  let slices = false;
-  withFakeTextMeasure(
-    () => {
-      const { placedTable, measure, layout } = layOutTable(spec);
-      slices = layout.pages.some(({ fragments }) =>
-        fragments.some((fragment) => {
-          const topClip = fragment.kind === "table" ? fragment.topClip : 0;
-          if (
-            fragment.kind !== "table" ||
-            topClip === undefined ||
-            topClip <= 0
-          ) {
-            return false;
-          }
-          const { rows } = tableFragmentMeasure({
-            fragment,
-            block: placedTable,
-            measure,
-          });
-          let rowTop = 0;
-          for (
-            let rowIndex = fragment.fromRow;
-            rowIndex < fragment.toRow;
-            rowIndex += 1
-          ) {
-            if (
-              rowIndex > fragment.fromRow &&
-              Math.abs(rowTop - topClip) <= EPSILON
-            ) {
-              return true;
-            }
-            rowTop += rows[rowIndex]?.height ?? 0;
-          }
-          return false;
-        }),
-      );
-    },
-    { charWidth: fixedCharWidth(5) },
-  );
-  return slices;
-};
+const headerMergesIntoBody = ({ header, rows }: TableSpec): boolean =>
+  header &&
+  !(rows[0]?.hidden ?? true) &&
+  (rows[0]?.cells.some(({ rowSpan }) => rowSpan > 1) ?? false);
 
 /** Lays the table out and paints every page it spans in both painters. */
 const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
@@ -468,16 +427,35 @@ const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
 };
 
 /** Every cell whose top a page shows paints the band its content is placed below. */
-const checkReservedTops = ({
-  pageIndex,
-  firstFragment,
-  displayed,
-  painted,
-  lines,
-}: PaintedPage): void => {
+/**
+ * Which edges of its cells a page shows. Repeated header rows stand above the
+ * body it shows of the table. A body cell starting above the body's top
+ * continues from an earlier page or lies in the part a slice cuts away: its
+ * top is not shown, and its bottom only below the body's top.
+ */
+const pageBody = ({ firstFragment, displayed }: PaintedPage) => {
+  const headerRowCount = firstFragment.headerRowCount ?? 0;
+  const isHeader = (key: string): boolean =>
+    Number(key.split(":")[0]) < headerRowCount;
+  const bodyTop = Math.max(
+    firstFragment.y,
+    ...[...displayed]
+      .filter(([key]) => isHeader(key))
+      .map(([, cell]) => cell.rect.yPx + cell.rect.heightPx),
+  );
+  const showsTop = (key: string, { rect }: DisplayCell): boolean =>
+    isHeader(key) || rect.yPx >= bodyTop - EPSILON;
+  const showsBottom = (key: string, cell: DisplayCell): boolean =>
+    showsTop(key, cell) ||
+    cell.rect.yPx + cell.rect.heightPx > bodyTop + EPSILON;
+  return { showsTop, showsBottom };
+};
+
+const checkReservedTops = (page: PaintedPage): void => {
+  const { pageIndex, displayed, painted, lines } = page;
+  const { showsTop } = pageBody(page);
   for (const [key, cell] of displayed) {
-    // A cell whose top an earlier page shows continues here.
-    if (cell.rect.yPx < firstFragment.y - EPSILON) {
+    if (!showsTop(key, cell)) {
       continue;
     }
     const [rowIndex, columnIndex] = key.split(":").map(Number);
@@ -530,28 +508,9 @@ const painterBottomBand = (cellEl: FakeElement): number => {
  * when it declares one, else the lower cell's top (`tableCellPaintsTopEdge`).
  * At an opening, with nothing of the table above, the cell's own top.
  */
-const checkEdgesOnce = (
-  spec: TableSpec,
-  { pageIndex, firstFragment, displayed, painted }: PaintedPage,
-): void => {
-  // Repeated header rows stand above the body the page shows of the table.
-  const headerRowCount = firstFragment.headerRowCount ?? 0;
-  const isHeader = (key: string): boolean =>
-    Number(key.split(":")[0]) < headerRowCount;
-  const bodyTop = Math.max(
-    firstFragment.y,
-    ...[...displayed]
-      .filter(([key]) => isHeader(key))
-      .map(([, cell]) => cell.rect.yPx + cell.rect.heightPx),
-  );
-  // A body cell starting above the body's top continues from an earlier page
-  // or lies in the part a slice cuts away: its top is not shown, and its
-  // bottom only below the body's top.
-  const showsTop = (key: string, { rect }: DisplayCell): boolean =>
-    isHeader(key) || rect.yPx >= bodyTop - EPSILON;
-  const showsBottom = (key: string, cell: DisplayCell): boolean =>
-    showsTop(key, cell) ||
-    cell.rect.yPx + cell.rect.heightPx > bodyTop + EPSILON;
+const checkEdgesOnce = (spec: TableSpec, page: PaintedPage): void => {
+  const { pageIndex, displayed, painted } = page;
+  const { showsTop, showsBottom } = pageBody(page);
   const paintedEl = (key: string): FakeElement =>
     painted.get(key) ??
     panic(
@@ -722,6 +681,33 @@ const HIDDEN_ROW_STARTS_MERGE: TableSpec = {
   ],
 };
 
+const HEADER_MERGED_INTO_BODY: TableSpec = {
+  columns: 1,
+  header: true,
+  rows: [
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [{ lines: 8, rowSpan: 2, top: 1, bottom: "none" }],
+    },
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [{ lines: 1, rowSpan: 1, top: "none", bottom: "none" }],
+    },
+    {
+      hidden: false,
+      cantSplit: true,
+      cells: [{ lines: 8, rowSpan: 1, top: "none", bottom: 1 }],
+    },
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [{ lines: 1, rowSpan: 1, top: 1, bottom: "none" }],
+    },
+  ],
+};
+
 const HIDDEN_ROW_BETWEEN: TableSpec = {
   columns: 1,
   header: false,
@@ -855,16 +841,10 @@ describe("table opening edge", () => {
   test(
     "every cell paints the top band its content is placed below",
     async () => {
-      await assertProperty(
-        fc.property(
-          tableArbitrary.filter((spec) => !slicesAtInnerRow(spec)),
-          checkTable,
-        ),
-        {
-          numRuns: 150,
-          id: "table cell top band painted as reserved on every page",
-        },
-      );
+      await assertProperty(fc.property(tableArbitrary, checkTable), {
+        numRuns: 150,
+        id: "table cell top band painted as reserved on every page",
+      });
     },
     propertyTestTimeout(90_000),
   );
@@ -875,7 +855,8 @@ describe("table opening edge", () => {
       await assertProperty(
         fc.property(
           tableArbitrary.filter(
-            (spec) => !hiddenRowStartsMerge(spec) && !slicesAtInnerRow(spec),
+            (spec) =>
+              !hiddenRowStartsMerge(spec) && !headerMergesIntoBody(spec),
           ),
           checkEdgeLaw,
         ),
@@ -992,6 +973,19 @@ describe("table opening edge", () => {
     checkEdgeLaw(HIDDEN_ROW_STARTS_MERGE);
   });
 
+  test("the edge law excludes the header merge the failing case holds", () => {
+    expect(headerMergesIntoBody(HEADER_MERGED_INTO_BODY)).toBe(true);
+  });
+
+  // Fails until a repeated header stops at the header rows; see
+  // `headerMergesIntoBody`.
+  test.failing(
+    "a repeated header's merged cell leaves the body's edges",
+    () => {
+      checkEdgeLaw(HEADER_MERGED_INTO_BODY);
+    },
+  );
+
   const SLICES_AT_INNER_ROW = {
     "a merged band's slice under repeated header rows shares their edge":
       HEADER_ABOVE_INNER_BAND_SLICE,
@@ -1006,13 +1000,7 @@ describe("table opening edge", () => {
   } satisfies Record<string, TableSpec>;
 
   for (const [name, spec] of Object.entries(SLICES_AT_INNER_ROW)) {
-    test(`the edge law excludes the slice in "${name}"`, () => {
-      expect(slicesAtInnerRow(spec)).toBe(true);
-    });
-
-    // Fails until a slice places its rows below the bands it paints; see
-    // `slicesAtInnerRow`.
-    test.failing(name, () => {
+    test(name, () => {
       checkEdgeLaw(spec);
     });
   }

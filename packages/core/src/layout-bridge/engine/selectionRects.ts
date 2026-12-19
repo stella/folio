@@ -23,7 +23,6 @@ import {
 } from "../../layout-engine/measure/measureHelpers";
 import { measurePositionedRun } from "../../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../../layout-engine/measure/measureTypes";
-import { tableCellContentBox } from "../../layout-engine/measure/tableCellContentBox";
 import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
@@ -36,7 +35,6 @@ import {
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
-  getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
   type TableCellGrid,
   type TableCellPlacements,
@@ -44,7 +42,7 @@ import {
 import {
   tableFragmentMeasure,
   tableFragmentRowClips,
-  tablePlacedRowAbove,
+  tablePlacedCellContentBox,
   tableRowsHeight,
 } from "../../layout-engine/measure/tableFragmentRows";
 import { resolveTableCellPadding } from "../../layout-engine/types";
@@ -603,19 +601,17 @@ export function selectionToRects(
             );
             const contentOffsetY =
               spacing.top +
-              tableCellContentBox({
+              tablePlacedCellContentBox({
+                measure: tableMeasure,
+                grid: cellGrid.grid,
                 cell,
+                rowIndex,
                 measuredHeight: cellMeasure.height,
                 boxHeight: Math.max(
                   0,
                   slotHeight - spacing.top - spacing.bottom,
                 ),
-                insets: getTableCellBorderInsets({
-                  grid: cellGrid.grid,
-                  cell,
-                  rowAbove: tablePlacedRowAbove(tableMeasure, rowIndex),
-                  bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
-                }),
+                bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
               }).contentTop;
             const cellClip = rowClip?.cells?.[cellIndex] ?? rowClip;
             const clipTop = cellClip?.top ?? 0;

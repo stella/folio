@@ -24,7 +24,10 @@ import { minOf } from "../utils/extremes";
 import { collectFieldRuns } from "./fieldRuns";
 import { measuredLineAdvance, measuredLineBaseline } from "./lineFlow";
 import { measuredFieldValues, measureParagraph } from "./measure";
-import type { TableFragmentOpening } from "./measure/measureTypes";
+import type {
+  TableCellShift,
+  TableFragmentOpening,
+} from "./measure/measureTypes";
 import { tableCellContentBox } from "./measure/tableCellContentBox";
 import {
   buildTableCellFloatingZones,
@@ -43,8 +46,9 @@ import {
 } from "./measure/tableCellGrid";
 import {
   openedTableMeasure,
+  tablePlacedCellAbove,
+  tablePlacedCellShift,
   type TablePlacedMeasure,
-  tablePlacedRowAbove,
   tableRowsHeight,
 } from "./measure/tableFragmentRows";
 import {
@@ -175,6 +179,48 @@ function shiftCellGeometry(
   };
 }
 
+/**
+ * A cell's geometry with the lines earlier slices showed back where they
+ * were: its placement moved the whole content by its shifts, but each shift
+ * moved only the lines its cut left unshown (`TableCellShift`).
+ */
+const keepShownLines = (
+  geometry: CellBreakGeometry,
+  shifts: readonly TableCellShift[],
+): CellBreakGeometry => {
+  if (shifts.length === 0) {
+    return geometry;
+  }
+  let total = 0;
+  for (const { by } of shifts) {
+    total += by;
+  }
+  // What to add to something whose shifted bottom is `bottom`.
+  const correction = (bottom: number): number => {
+    let at = bottom - total;
+    for (const { below, by } of shifts) {
+      if (at > below + BREAK_OFFSET_EPSILON) {
+        at += by;
+      }
+    }
+    return at - bottom;
+  };
+  const settle = (range: UnsafeBreakRange): UnsafeBreakRange => {
+    const by = correction(range.bottom);
+    return { top: range.top + by, bottom: range.bottom + by };
+  };
+  return {
+    bottoms: geometry.bottoms.map((bottom) => bottom + correction(bottom)),
+    renderedBreakHints: geometry.renderedBreakHints.map((hint) => ({
+      offset: hint.offset + correction(hint.offset),
+      lineAdvance: hint.lineAdvance,
+    })),
+    unsafeRanges: geometry.unsafeRanges.map(settle),
+    keepTogetherRanges: geometry.keepTogetherRanges.map(settle),
+    suppressibleLeadingRanges: geometry.suppressibleLeadingRanges.map(settle),
+  };
+};
+
 type RowCellVisit = {
   readonly cellIndex: number;
   readonly cell: TableCell | undefined;
@@ -183,6 +229,8 @@ type RowCellVisit = {
   readonly offset: number;
   /** What of the cell shows its content, as both painters clip it, from the row top. */
   readonly clip: VisibleBand;
+  /** The shifts its placement gave the cell, in order. */
+  readonly shifts: readonly TableCellShift[];
 };
 
 /**
@@ -224,6 +272,12 @@ function forEachRowCell(
       rowSpan,
       block.rows.length,
     );
+    const column =
+      sourceCell === undefined
+        ? cellIndex
+        : (grid.sourceColumnsByCell.get(sourceCell) ??
+          panic("table geometry: the cell is not in the grid"));
+    const placedCell = { measure, rowIndex, column };
     const { contentTop, clip } = tableCellContentBox({
       cell: sourceCell,
       measuredHeight: measuredCell.height,
@@ -231,9 +285,10 @@ function forEachRowCell(
       insets: getTableCellBorderInsets({
         grid,
         cell: sourceCell,
-        rowAbove: tablePlacedRowAbove(measure, rowIndex),
+        rowAbove: tablePlacedCellAbove(placedCell),
         bordersSeparated: (block.cellSpacing ?? 0) > 0,
       }),
+      shift: tablePlacedCellShift(placedCell),
     });
     visit({
       cellIndex,
@@ -241,6 +296,9 @@ function forEachRowCell(
       measure: measuredCell,
       clip: shiftBand(clip, spacing.top),
       offset: spacing.top + contentTop,
+      shifts: (measure.opening?.shifts ?? []).filter(
+        (shift) => shift.rowIndex === rowIndex && shift.column === column,
+      ),
     });
   }
 }
@@ -297,12 +355,20 @@ function bandCellGeometries(
   const rows: CellBreakGeometry[][] = [];
   let rowTop = 0;
   for (let r = fromRow; r < toRow; r++) {
+    const cells: CellBreakGeometry[] = [];
     const top = rowTop;
-    rows.push(
-      rowCellGeometries(table, r).map((geometry) =>
-        shiftCellGeometry(geometry, top),
-      ),
-    );
+    forEachRowCell(table, r, (cell) => {
+      cells.push(
+        keepShownLines(
+          shiftCellGeometry(
+            cellBreakGeometry(cell.cell, cell.measure),
+            top + cell.offset,
+          ),
+          cell.shifts,
+        ),
+      );
+    });
+    rows.push(cells);
     rowTop += table.measure.rows[r]?.height ?? 0;
   }
   return rows;
@@ -832,9 +898,10 @@ export function buildTableRowBreakInfo(
 }
 
 /**
- * Break geometry of the band holding the row a continuation opens at, its
- * rows sized and its cells' top edges owned as `opening` places them. The table's other
- * bands get none: a continuation lays them out as the unbroken table does.
+ * Break geometry of the bands `opening` changes, their rows sized, their
+ * cells' top edges owned and their unshown lines moved as it places them.
+ * The table's other bands get none: a continuation lays them out as the
+ * unbroken table does.
  */
 export function openingBandBreakInfo(
   block: TableBlock,
@@ -843,7 +910,10 @@ export function openingBandBreakInfo(
 ): TableRowBreakInfo {
   return breakInfoOf(
     tableGeometrySource(block, measure, opening),
-    (fromRow, toRow) => fromRow <= opening.rowIndex && opening.rowIndex < toRow,
+    (fromRow, toRow) =>
+      [...opening.cells, ...opening.shifts, ...opening.rows].some(
+        ({ rowIndex }) => fromRow <= rowIndex && rowIndex < toRow,
+      ),
   );
 }
 

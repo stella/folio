@@ -1,10 +1,12 @@
 /**
  * How tall a table row is. Measurement sizes every row against the unbroken
- * table; pagination sizes a continuation's opening row again against the row
- * its page shows above it and records it on the fragment
- * (`TableFragment.opening`), which every reader takes it from
+ * table; pagination sizes the rows a fragment opens cells in again against
+ * what its page shows above them and records them on the fragment
+ * (`TableFragment.opening`), which every reader takes them from
  * (`tableFragmentMeasure`).
  */
+
+import { panic } from "better-result";
 
 import { paintsCssBorder } from "../../utils/borderCss";
 import {
@@ -12,10 +14,9 @@ import {
   type TableBlock,
   type TableCell,
   type TableCellMeasure,
-  type TableMeasure,
   type TableRow,
 } from "../types";
-import type { TableFragmentOpening, TableRowAbove } from "./measureTypes";
+import type { TableCellOpening, TableRowPlacedHeight } from "./measureTypes";
 import { tableCellEdgeInset } from "./tableBorderBands";
 import {
   effectiveCellBottomBorder,
@@ -24,6 +25,10 @@ import {
   type TableCellBorderInsets,
   type TableCellGrid,
 } from "./tableCellGrid";
+import {
+  tablePlacedCellAbove,
+  type TablePlacedMeasure,
+} from "./tableFragmentRows";
 
 const statedHeight = (height: number | undefined) =>
   height === 0 || Number.isNaN(height) ? undefined : height;
@@ -127,62 +132,80 @@ const exactRowBorderDrop = (
 
 type TableFragmentOpeningOptions = {
   readonly block: TableBlock;
-  readonly measure: TableMeasure;
+  /** The rows as the placement lays them out before this opening. */
+  readonly measure: TablePlacedMeasure;
   readonly grid: TableCellGrid;
   readonly rowIndex: number;
-  /** What the continuation shows above the row: nothing, or a header row. */
-  readonly rowAbove: TableRowAbove;
+  /** The row's cells the placement opens; its other cells keep the row above. */
+  readonly cells: readonly TableCellOpening[];
+  /**
+   * Whether an exact-height row opening with nothing above may give up the
+   * band its height kept for the previous row's bottom edge: not when a cell
+   * crossing the cut above the row would lose that space too.
+   */
+  readonly exactBand: "drops" | "keeps";
 };
 
 /**
- * The row a continuation opens with, sized against the row its page shows
- * above it, which measurement could not know. The row grows by what its
- * cells' top bands need beyond its measured height; an exact-height row keeps
- * its height, less the previous row's bottom band when it opens the page
- * without a top edge of its own. A merged cell starting there grows the last
- * row of its span that can grow, as measurement does. Pagination calls it
- * once per continuation; readers take the result from the fragment.
+ * The heights an opening gives a row and the rows its merged cells close,
+ * sized against what the page shows above the cells it opens, which
+ * measurement could not know. The row grows by what its cells' top bands need
+ * beyond its height; an exact-height row keeps its height, less the previous
+ * row's bottom band when every cell opens with nothing above and none has a
+ * top edge of its own. A merged cell the opening opens grows the last row of
+ * its span that can grow, as measurement does. Pagination records the
+ * result on the fragment; readers take it from there.
  */
 export const tableFragmentOpening = ({
   block,
   measure,
   grid,
   rowIndex,
-  rowAbove,
-}: TableFragmentOpeningOptions): TableFragmentOpening => {
+  cells: openedCells,
+  exactBand,
+}: TableFragmentOpeningOptions): readonly TableRowPlacedHeight[] => {
   const row = block.rows[rowIndex];
   const heights = new Map<number, number>();
   const heightOf = (index: number): number =>
     heights.get(index) ?? measure.rows[index]?.height ?? 0;
-  const opening = (): TableFragmentOpening => ({
-    rowIndex,
-    rowAbove,
-    rows: [...heights].map(([index, height]) => ({ rowIndex: index, height })),
-  });
+  const placed = (): readonly TableRowPlacedHeight[] =>
+    [...heights].map(([index, height]) => ({ rowIndex: index, height }));
   // Separated borders paint every top edge, wherever the row lands.
   if (!row || row.hidden || (block.cellSpacing ?? 0) > 0) {
-    return opening();
+    return placed();
   }
-  const measured = heightOf(rowIndex);
-  const cells = measure.rows[rowIndex]?.cells ?? [];
+  const columnOf = (cell: TableCell | undefined) =>
+    cell === undefined
+      ? panic("table opening: a measured cell has no source cell")
+      : (grid.sourceColumnsByCell.get(cell) ??
+        panic("table opening: the cell is not in the grid"));
+  const openingOf = (cell: TableCell | undefined) =>
+    openedCells.find((opened) => opened.column === columnOf(cell));
   const opened = (cell: TableCell | undefined) =>
     getTableCellBorderInsets({
       grid,
       cell,
-      rowAbove,
+      rowAbove:
+        openingOf(cell)?.rowAbove ??
+        tablePlacedCellAbove({ measure, rowIndex, column: columnOf(cell) }),
       bordersSeparated: false,
     });
+  const measured = heightOf(rowIndex);
+  const cells = measure.rows[rowIndex]?.cells ?? [];
   if (exactTableRowHeight(row) !== undefined) {
     const drop =
-      rowAbove.kind === "opensFragment"
+      exactBand === "drops" &&
+      row.cells.every(
+        (cell) => openingOf(cell)?.rowAbove.kind === "opensFragment",
+      )
         ? exactRowBorderDrop(block, rowIndex, grid)
         : 0;
     if (drop > 0) {
       heights.set(rowIndex, Math.max(0, measured - drop));
     }
   } else {
-    // Against the measured height, which already holds the in-flow bands and
-    // anything a merged cell added to the row.
+    // Against the row's height so far, which already holds the in-flow bands
+    // and anything a merged cell added to the row.
     const base = tableRowBaseHeight({
       row,
       cells,
@@ -199,7 +222,7 @@ export const tableFragmentOpening = ({
   const merged = row.cells
     .flatMap((cell, index) => {
       const span = Math.trunc(cell.rowSpan ?? 1);
-      if (span <= 1) {
+      if (span <= 1 || openingOf(cell) === undefined) {
         return [];
       }
       const spanEnd = Math.min(block.rows.length, rowIndex + span);
@@ -226,5 +249,5 @@ export const tableFragmentOpening = ({
       heights.set(targetRow, heightOf(targetRow) + deficit);
     }
   }
-  return opening();
+  return placed();
 };

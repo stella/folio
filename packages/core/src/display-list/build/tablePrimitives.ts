@@ -70,12 +70,12 @@ import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFra
 import {
   nestedTableMeasure,
   nestedTableRowAbove,
-  pageTableRowAbove,
   tableFragmentMeasure,
   type TableFragmentRowClip,
   tableFragmentRowClips,
+  tablePlacedCellAbove,
+  tablePlacedCellShift,
   type TablePlacedMeasure,
-  tablePlacedRowAbove,
 } from "../../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../../layout-engine/measure/tableGapFill";
 import {
@@ -314,6 +314,8 @@ type PaintCellOptions = {
   readonly box: CellBox;
   /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
   readonly borderInsets: TableCellBorderInsets;
+  /** How far the placement moved the cell's content (`tablePlacedCellShift`). */
+  readonly contentShift: number;
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   readonly visibleBand: VisibleBand | undefined;
@@ -352,6 +354,7 @@ const paintCell = ({
   cellMeasure,
   box,
   borderInsets,
+  contentShift,
   context,
   paintTextBox,
   visibleBand,
@@ -510,6 +513,7 @@ const paintCell = ({
     measuredHeight: cellMeasure.height,
     boxHeight: box.heightPx,
     insets: borderInsets,
+    shift: contentShift,
   });
   const contentYPx = isRotated
     ? originYPx - contentHeightPx / 2
@@ -930,10 +934,6 @@ type PaintTableBodyOptions = {
   readonly fromRow: number;
   readonly toRow: number;
   readonly headerRowCount: number;
-  /** Header rows the page repeats above the body this call paints. */
-  readonly headerRowsAbove: number;
-  /** What the body's slice cuts away above it (`TableFragment.topClip`). */
-  readonly topClip: number;
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   /** What of this table the page shows, in page coordinates. */
@@ -947,7 +947,8 @@ type PaintRowCellsOptions = {
   readonly rowMeasure: TableMeasure["rows"][number];
   readonly rowIndex: number;
   readonly rowYPx: number;
-  readonly rowAbove: TableRowAbove;
+  /** What the page paints above the row's cell in `column`. */
+  readonly paintedAbove: (column: number) => TableRowAbove;
 };
 
 const rowIsPainted = (row: TableRow | undefined): row is TableRow =>
@@ -964,8 +965,6 @@ const paintTableBody = ({
   fromRow,
   toRow,
   headerRowCount,
-  headerRowsAbove,
-  topClip,
   context,
   paintTextBox,
   visibleBand,
@@ -1003,25 +1002,17 @@ const paintTableBody = ({
     ) {
       return;
     }
-    const rowAbove = (() => {
+    const firstShown = !shownRow;
+    const paintedAbove = (column: number): TableRowAbove => {
       switch (measure.placement) {
         case "page":
-          return pageTableRowAbove({
-            block,
-            measure,
-            rowIndex,
-            fromRow,
-            topClip,
-            headerRowCount: headerRowsAbove,
-            firstShown: !shownRow,
-            rowTop: rowYPx,
-            visibleBand,
-          });
+          return tablePlacedCellAbove({ measure, rowIndex, column });
         case "nested":
           return nestedTableRowAbove({
             measure,
             rowIndex,
-            firstShown: !shownRow,
+            column,
+            firstShown,
             rowTop: rowYPx,
             visibleBand,
           });
@@ -1029,7 +1020,7 @@ const paintTableBody = ({
           measure satisfies never;
           return panic("unhandled table placement");
       }
-    })();
+    };
     shownRow = true;
     composer.region(
       {
@@ -1047,7 +1038,7 @@ const paintTableBody = ({
       },
       () => {
         paintRowGaps(row, rowIndex, rowYPx);
-        paintRowCells({ row, rowMeasure, rowIndex, rowYPx, rowAbove });
+        paintRowCells({ row, rowMeasure, rowIndex, rowYPx, paintedAbove });
       },
     );
   };
@@ -1096,7 +1087,7 @@ const paintTableBody = ({
     rowMeasure,
     rowIndex,
     rowYPx,
-    rowAbove,
+    paintedAbove,
   }: PaintRowCellsOptions): void => {
     const cellBands =
       rowIndex >= fromRow ? rowClips?.[rowIndex - fromRow]?.cells : undefined;
@@ -1111,6 +1102,11 @@ const paintTableBody = ({
       if (!placement) {
         continue;
       }
+      const placedCell = {
+        measure,
+        rowIndex,
+        column: placement.sourceColumn,
+      };
 
       const rowSpan = Math.max(1, Math.trunc(cell.rowSpan ?? 1));
       const spanEnd = Math.min(rowTops.length - 1, rowIndex + rowSpan);
@@ -1191,10 +1187,11 @@ const paintTableBody = ({
             cell,
             cellMeasure,
             box,
+            contentShift: tablePlacedCellShift(placedCell),
             borderInsets: getTableCellBorderInsets({
               grid,
               cell,
-              rowAbove: tablePlacedRowAbove(measure, rowIndex),
+              rowAbove: tablePlacedCellAbove(placedCell),
               bordersSeparated,
             }),
             context,
@@ -1221,7 +1218,7 @@ const paintTableBody = ({
                 bordersSeparated,
                 ...tableCellNeighbourAbove(
                   grid,
-                  rowAbove,
+                  paintedAbove(placement.sourceColumn),
                   placement.sourceColumn,
                 ),
               }),
@@ -1336,8 +1333,6 @@ export const paintTableBlock = ({
     fromRow: 0,
     toRow: block.rows.length,
     headerRowCount: 0,
-    headerRowsAbove: 0,
-    topClip: 0,
     context,
     paintTextBox,
     visibleBand,
@@ -1408,8 +1403,6 @@ export const paintTableFragment = ({
       fromRow: 0,
       toRow: 0,
       headerRowCount,
-      headerRowsAbove: 0,
-      topClip: 0,
       context,
       paintTextBox,
       visibleBand: undefined,
@@ -1433,8 +1426,6 @@ export const paintTableFragment = ({
       fromRow: fragment.fromRow,
       toRow: fragment.toRow,
       headerRowCount: 0,
-      headerRowsAbove: headerRowCount,
-      topClip: topClipPx,
       context,
       paintTextBox,
       visibleBand,

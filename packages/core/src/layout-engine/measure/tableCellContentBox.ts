@@ -17,7 +17,7 @@ import type {
 import type { VisibleBand } from "./tableVisibleBand";
 
 /** Offsets from the top of the cell box. */
-type TableCellContentBox = {
+export type TableCellContentBox = {
   /** Top of the content's first block. */
   readonly contentTop: number;
   /** Top of the box content aligns in: below the top border band and padding. */
@@ -41,6 +41,12 @@ type TableCellContentBoxOptions = {
   /** The cell box: the rows it spans less the cell spacing. */
   readonly boxHeight: number;
   readonly insets: TableCellBorderInsets;
+  /**
+   * How far a slice opening below the cell's top moved its content
+   * (`tablePlacedCellShift`): the content aligns in the box less that much
+   * at its top, so lines an earlier page showed keep their place.
+   */
+  readonly shift: number;
 };
 
 const alignmentOffset = (
@@ -66,6 +72,7 @@ export const tableCellContentBox = ({
   measuredHeight,
   boxHeight,
   insets,
+  shift,
 }: TableCellContentBoxOptions): TableCellContentBox => {
   const padding = resolveTableCellPadding(cell);
   const innerTop = insets.top + padding.top;
@@ -79,7 +86,10 @@ export const tableCellContentBox = ({
   );
   const clipTop = Math.min(insets.top, boxHeight);
   return {
-    contentTop: innerTop + alignmentOffset(cell?.verticalAlign, spare),
+    contentTop:
+      innerTop +
+      shift +
+      alignmentOffset(cell?.verticalAlign, Math.max(0, spare - shift)),
     innerTop,
     innerBottom,
     clip: {
