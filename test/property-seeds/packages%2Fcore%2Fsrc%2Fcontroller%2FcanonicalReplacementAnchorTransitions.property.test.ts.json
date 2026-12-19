@@ -7,6 +7,14 @@
       "counterexample": "[{\"from\":{\"paragraph\":0,\"offset\":0},\"to\":{\"paragraph\":0,\"offset\":10},\"anchors\":[{\"kind\":\"range\",\"start\":{\"paragraph\":0,\"offset\":1},\"end\":{\"paragraph\":1,\"offset\":0}}],\"mode\":\"editing\"}]",
       "note": "#4604: a range ending past the replaced words, in the next paragraph, keeps its comment",
       "date": "2026-12-18"
+    },
+    {
+      "seed": 2004676164,
+      "path": "36:0:2:3:3:3:3:3",
+      "digest": "3fec705c",
+      "counterexample": "[{\"from\":{\"paragraph\":0,\"offset\":0},\"to\":{\"paragraph\":1,\"offset\":1},\"anchors\":[{\"kind\":\"range\",\"start\":{\"paragraph\":1,\"offset\":0},\"end\":{\"paragraph\":1,\"offset\":2}},{\"kind\":\"range\",\"start\":{\"paragraph\":0,\"offset\":10},\"end\":{\"paragraph\":1,\"offset\":0}}],\"mode\":\"editing\"}]",
+      "note": "An opening comment marker between the boundaries of a collapsed range takes effect after the anchor.",
+      "date": "2026-12-19"
     }
   ]
 }

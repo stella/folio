@@ -802,24 +802,27 @@ export const projectCanonicalInline = ({
         `Source leaf offset ${gap.offset} exceeds paragraph ${source.paraId}.`,
       );
   };
-  const consumeErasedLeaves = (position: number | null) => {
+  const consumeErasedLeaves = (
+    position: number | null,
+    transitionAt = position,
+  ) => {
     while (consumed === 0) {
       const span = spans.at(index);
       if (
-        position !== null &&
+        transitionAt !== null &&
         span &&
         (span.node.type === "commentRangeStart" ||
           span.node.type === "commentRangeEnd") &&
         !explicitCommentIds.has(span.node.id)
       ) {
-        const transition = comments.value.get(position);
+        const transition = comments.value.get(transitionAt);
         const ids =
           span.node.type === "commentRangeStart"
             ? transition?.starts
             : transition?.ends;
         if (ids?.delete(span.node.id)) {
           index += 1;
-          addGap(position, span.after);
+          if (position !== null) addGap(position, span.after);
           continue;
         }
       }
@@ -890,7 +893,9 @@ export const projectCanonicalInline = ({
     switch (cell.type) {
       case "zeroWidth":
         for (const marker of cell.sources) {
-          consumeErasedLeaves(null);
+          // A mark boundary between two markers of the same native anchor
+          // takes effect after the anchor. There is no caret gap inside it.
+          consumeErasedLeaves(null, cell.to);
           span = spans.at(index);
           if (
             !span ||
