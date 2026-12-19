@@ -568,22 +568,36 @@ try {
 
 // A translated catalog must load as UTF-8 data from the installed package,
 // not from JavaScript carried by the editor bundle.
-const localeCatalogRuntimeCheck =
+const localeCatalogRuntimeCheck = (extension: ".js" | ".ts") =>
   target === "core"
     ? `
 try {
   const { readFileSync } = await import("node:fs");
   const { fileURLToPath } = await import("node:url");
   const messages = await import("@stll/folio-core/i18n/messages");
-  const czech = await messages.loadFolioMessages("cs-CZ");
-  if (czech.folio.bold !== "Tučné") {
+  const { isDeepStrictEqual } = await import("node:util");
+  for (const locale of messages.FOLIO_LOCALES) {
+    const loaded = await messages.loadFolioMessages(locale);
+    const specifier = "@stll/folio-core/i18n/messages/" + locale;
+    if (!import.meta.resolve(specifier).endsWith("${extension}")) {
+      failed = true;
+      console.error("unexpected locale entry format for " + locale);
+    }
+    const entry = await import(specifier);
+    if (!isDeepStrictEqual(loaded, entry.messages)) {
+      failed = true;
+      console.error("locale entry and loaded messages differ for " + locale);
+    }
+    if (locale === "en") continue;
+    const file = fileURLToPath(import.meta.resolve("@stll/folio-core/i18n/" + locale + ".json"));
+    if (!isDeepStrictEqual(JSON.parse(readFileSync(file, "utf8")), loaded)) {
+      failed = true;
+      console.error("the exported locale asset differs for " + locale);
+    }
+  }
+  if ((await messages.loadFolioMessages("cs-CZ")).folio.bold !== "Tučné") {
     failed = true;
     console.error("the Czech locale data returned an unexpected bold label");
-  }
-  const file = fileURLToPath(import.meta.resolve("@stll/folio-core/i18n/cs.json"));
-  if (JSON.parse(readFileSync(file, "utf8")).folio.bold !== "Tučné") {
-    failed = true;
-    console.error("the exported Czech locale asset is not the catalog data");
   }
 } catch (err) { failed = true; console.error("locale catalog threw: " + (err?.message ?? err)); }
 `
@@ -655,7 +669,7 @@ ${messagesRuntimeCheck}
 ${shaperBytesRuntimeCheck}
 ${projectionBytesRuntimeCheck}
 ${hyphenationRuntimeCheck}
-${localeCatalogRuntimeCheck}
+${localeCatalogRuntimeCheck(".js")}
 ${fontsRuntimeCheck}
 ${nuxtRuntimeCheck}
 process.exit(failed ? 1 : 0);
@@ -674,6 +688,18 @@ record(
 
 if (target === "core" || target === "docx-core") {
   const files = await readdir(installedDir, { recursive: true });
+  if (target === "core") {
+    const inputs = files.filter(
+      (file) =>
+        file.startsWith(`src${path.sep}i18n${path.sep}`) &&
+        (file.endsWith(".json") || file.endsWith(".md")),
+    );
+    record(
+      "i18n: only runtime catalogs are packed",
+      inputs.length === 0,
+      inputs.join(", "),
+    );
+  }
   const binaries = files.filter((file) => file.endsWith(".wasm"));
   record(
     "wasm: one binary shared by source and dist",
@@ -684,7 +710,7 @@ if (target === "core" || target === "docx-core") {
     target === "core"
       ? "@stll/folio-core/text-shaping"
       : "@stll/docx-core/projection";
-  const aotFile = path.join(consumerDir, "aot-wasm.mjs");
+  const aotFile = path.join(consumerDir, "aot-runtime.mjs");
   await writeFile(
     aotFile,
     `
@@ -692,6 +718,7 @@ let failed = !import.meta.resolve("${entry}").endsWith(".ts");
 if (failed) console.error("AOT did not select the TypeScript entry");
 ${shaperBytesRuntimeCheck}
 ${projectionBytesRuntimeCheck}
+${localeCatalogRuntimeCheck(".ts")}
 process.exit(failed ? 1 : 0);
 `,
   );
@@ -700,7 +727,7 @@ process.exit(failed ? 1 : 0);
     .nothrow()
     .quiet();
   record(
-    "wasm: Bun AOT initializes the packed runtime",
+    "Bun AOT initializes the packed runtime",
     result.exitCode === 0,
     result.stderr.toString().trim(),
   );

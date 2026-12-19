@@ -197,6 +197,15 @@ pkg.files = [
   )
     ? ["!src/generated/**"]
     : []),
+  // AOT imports generated TypeScript. Both readers load translations from
+  // the exported assets, so the generator inputs and tooling stay in git.
+  ...(distExports["./i18n/*.json"] === "./assets/i18n/*.json"
+    ? [
+        "!src/i18n/messages/*.json",
+        "!src/i18n/*.json",
+        "!src/i18n/GLOSSARY-NOTES.md",
+      ]
+    : []),
   "!src/**/*.test.*",
   "!src/**/*.spec.*",
   "!src/**/__tests__/**",
