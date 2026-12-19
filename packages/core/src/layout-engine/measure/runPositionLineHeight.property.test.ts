@@ -14,8 +14,8 @@ const PT_TO_PX = 96 / 72;
 
 const spacingCase: fc.Arbitrary<ParagraphSpacing | undefined> = fc.oneof(
   fc.constant(undefined),
-  fc.integer({ min: 240, max: 720 }).map((units): ParagraphSpacing => ({
-    line: units / 240,
+  fc.constantFrom(1, 1.5, 2).map((line): ParagraphSpacing => ({
+    line,
     lineUnit: "multiplier",
     lineRule: "auto",
   })),
@@ -109,6 +109,45 @@ test(
       {
         numRuns: 200,
         id: "a positioned run grows its line by the overhang of the shift",
+      },
+    );
+  },
+  propertyTestTimeout(15_000),
+);
+
+test(
+  "fractional leading leaves the positioned text box unchanged",
+  async () => {
+    await assertProperty(
+      fc.property(
+        runCase,
+        fc.integer({ min: 241, max: 720 }),
+        ({ markerSize, bodySize, shiftPt }, units) => {
+          withFakeTextMeasure(() => {
+            const measure = (line: number) =>
+              measureParagraph(
+                block(markerSize, bodySize, shiftPt * PT_TO_PX, {
+                  line,
+                  lineRule: "auto",
+                  lineUnit: "multiplier",
+                }),
+                600,
+                { fieldValues: NO_FIELD_VALUES },
+              ).lines[0]!;
+            const single = measure(1);
+            const expanded = measure(units / 240);
+            expect(expanded.lineHeight).toBeGreaterThan(single.lineHeight);
+            expect(expanded.textHeight).toBeCloseTo(single.lineHeight, 6);
+            expect(measuredLineBaseline(expanded)).toBeCloseTo(
+              measuredLineBaseline(single),
+              6,
+            );
+          });
+        },
+      ),
+      {
+        numRuns: 200,
+        id: "automatic leading preserves the positioned text box",
       },
     );
   },
