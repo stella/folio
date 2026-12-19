@@ -837,6 +837,37 @@ describe("empty paragraph line-height floor", () => {
 });
 
 describe("inline rendered page boundaries", () => {
+  test("only cached boundaries before later content start a new line", () => {
+    withFakeTextMeasure(() => {
+      for (const count of [1, 2, 8]) {
+        const markers: Run[] = [];
+        for (let index = 0; index < count; index += 1) {
+          markers.push(
+            { kind: "text", text: "" },
+            { kind: "renderedPageBreak" },
+          );
+        }
+        const runs: Run[] = [
+          { kind: "text", text: "before" },
+          ...markers,
+          { kind: "text", text: "after" },
+          ...markers,
+        ];
+        const { lines } = measureParagraph(
+          { kind: "paragraph", id: "cached-boundaries", runs },
+          600,
+          { fieldValues: NO_FIELD_VALUES },
+        );
+        expect(lines).toHaveLength(2);
+        expect(lines.at(1)).toMatchObject({
+          fromRun: markers.length + 1,
+          toRun: runs.length - 1,
+          renderedPageBreakBefore: true,
+        });
+      }
+    }, fakeMeasure);
+  });
+
   test("starts a measured line at a cached mid-paragraph boundary", () => {
     withFakeTextMeasure(() => {
       const measure = measureParagraph(
