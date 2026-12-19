@@ -22,6 +22,7 @@ import {
   CANONICAL_DOCX_PARSE_OPTIONS,
   openCanonicalDocx,
   openOwnedCanonicalDocx,
+  prepareCanonicalDocxInput,
 } from "../docx/canonicalSessionInput";
 import { getDocumentSourceBaseline } from "../docx/headerFooterVerbatim";
 import type { Document } from "../types/document";
@@ -104,6 +105,57 @@ describe("an editor's own open compares its saves against the parsed body itself
     };
     expect(baselineOf(owned)).toBe(owned.package.document);
     expect(baselineOf(copied)).not.toBe(copied.package.document);
+  });
+
+  test.each(["buffer", "view", "offset", "blob"])(
+    "a scheduled open keeps the saved bytes when the caller reuses its %s",
+    async (kind) => {
+      const [name] = FIXTURES;
+      if (name === undefined) throw new Error("the corpus has no fixture");
+      // Normalize first so the reader has no reason to rewrite the archive.
+      const expected = (await prepareCanonicalDocxInput(read(name))).unwrap();
+      const offset = kind === "offset" ? 1 : 0;
+      const bytes = new Uint8Array(expected.length + offset).subarray(offset);
+      bytes.set(expected);
+      const binary = kind === "buffer" ? bytes.buffer : bytes;
+      const input = kind === "blob" ? new Blob([bytes]) : binary;
+      let pauses = 0;
+      let time = 0;
+      const opened = await openOwnedCanonicalDocx(
+        input,
+        CANONICAL_DOCX_PARSE_OPTIONS,
+        {
+          now: () => (time += 20),
+          yield: () => {
+            pauses += 1;
+            bytes.fill(0);
+            return Promise.resolve();
+          },
+        },
+      );
+      const session = createCanonicalSessionTaking(
+        opened.unwrap().document,
+      ).unwrap();
+      expect(pauses).toBe(2);
+      expect((await saved(session)).bytes).toEqual(expected);
+    },
+  );
+
+  test("interruption during normalization stops the open before editor setup", async () => {
+    const [name] = FIXTURES;
+    if (name === undefined) throw new Error("the corpus has no fixture");
+    let time = 0;
+    const cause = new DOMException("Cancelled", "AbortError");
+    const result = await openOwnedCanonicalDocx(
+      read(name),
+      CANONICAL_DOCX_PARSE_OPTIONS,
+      {
+        now: () => (time += 20),
+        yield: () => Promise.reject(cause),
+      },
+    );
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) expect(result.error).toMatchObject({ cause });
   });
 
   test.each(FIXTURES)(
