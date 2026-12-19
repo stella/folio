@@ -2639,22 +2639,29 @@ const besidePendingJoin = ({
     noteReferences,
     wordsWritten,
   };
-  const join = pendingJoinParagraphs({
-    ...options,
-    ...joinBoundsAsTheBatchRuns(
-      landedEarlier,
-      options.paragraphPos,
-      projection.doc,
-    ),
-  });
+  const bounds = joinBoundsAsTheBatchRuns(
+    landedEarlier,
+    options.paragraphPos,
+    projection.doc,
+  );
+  const join = pendingJoinParagraphs({ ...options, ...bounds });
   const at = (position: number) =>
     position === options.paragraphPos
       ? paragraph
       : projection.paragraphStartingAt(position);
-  const place = at(side === "after" ? join.last : join.first);
-  const formattingSource = at(join.last);
-  if (place === undefined || formattingSource === undefined)
+  const end = at(join.last);
+  const place = side === "after" ? end : at(join.first);
+  if (place === undefined || end === undefined)
     return panic("A pending join lost its paragraph.");
+  // An inserted paragraph can bound placement without lending any words.
+  // Read its formatting from the named paragraph as the insertion runs,
+  // when we can see whether the new survivor has content.
+  const formattingSource =
+    bounds.endsAt !== undefined &&
+    side === "before" &&
+    markGoesWhenAccepted(end.node.attrs["pPrMark"])
+      ? paragraph
+      : end;
   return { place, formattingSource };
 };
 
