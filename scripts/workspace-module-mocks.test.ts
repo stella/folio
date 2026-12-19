@@ -20,6 +20,7 @@ import {
   runChild,
   subprocessTestTimeout,
 } from "../test/subprocess";
+import { resolveWorkspaceTarget } from "./ci-test-shards";
 import { resolveComparisonBase } from "./lib/comparison-base";
 import {
   type Node,
@@ -65,9 +66,12 @@ const workspacePackages = (): ReadonlySet<string> =>
 /** Whether a `mock.module` specifier names a module of this repository; an unknown one counts. */
 export const namesWorkspaceModule = (
   specifier: string | undefined,
-  packages: ReadonlySet<string>,
+  { file: importer, packages }: Pick<MockCountOptions, "file" | "packages">,
 ): boolean =>
   specifier === undefined ||
+  (specifier.startsWith("#") &&
+    resolveWorkspaceTarget({ specifier, importer, repoRoot: REPO_ROOT }) !==
+      null) ||
   PATH_PREFIXES.some((prefix) => specifier.startsWith(prefix)) ||
   [...packages].some(
     (name) => specifier === name || specifier.startsWith(`${name}/`),
@@ -126,7 +130,7 @@ export const workspaceModuleMocks = ({
       first === undefined || first.type === "SpreadElement"
         ? undefined
         : staticStringValue(first);
-    if (namesWorkspaceModule(specifier, packages)) count += 1;
+    if (namesWorkspaceModule(specifier, { file, packages })) count += 1;
   });
   return count;
 };
@@ -225,6 +229,24 @@ mock.module("@stll/docx-core/ops", () => ({}));
 mock.module(\`../\${name}\`, () => ({}));`),
   ).toBe(4);
 });
+
+test.each([
+  ["docx-core", "#generated/docx_kernel.js", 1],
+  ["core", "#generated/text_shaper.js", 1],
+  ["core", "#hyphen", 0],
+])(
+  "classifies %s package import %s by its resolved target",
+  (pkg, specifier, expected) => {
+    expect(
+      workspaceModuleMocks({
+        file: `packages/${pkg}/src/probe.test.ts`,
+        text: `import { mock } from "bun:test";
+mock.module("${specifier}", () => ({}));`,
+        packages: PACKAGES,
+      }),
+    ).toBe(expected);
+  },
+);
 
 test("aliased, namespace, computed and optional mocks count", () => {
   expect(
