@@ -10,11 +10,14 @@
 
 import { panic } from "better-result";
 
+import {
+  nestedTableMeasure,
+  type NestedTablePlacedMeasure,
+} from "../layout-engine/measure/tableFragmentRows";
 import { layoutTextBoxContent } from "../layout-engine/measure/textBoxParagraphLayout";
 import { DEFAULT_TEXTBOX_MARGINS } from "../layout-engine/types";
 import type {
   TableBlock,
-  TableMeasure,
   TextBoxBlock,
   TextBoxFragment,
   TextBoxGradientFill,
@@ -82,7 +85,7 @@ export type RenderTextBoxFragmentOptions = {
   document?: Document;
   renderTable?: (
     block: TableBlock,
-    measure: TableMeasure,
+    measure: NestedTablePlacedMeasure,
     context: RenderContext,
     document: Document,
     frameWidth?: number,
@@ -228,7 +231,11 @@ export function renderTextBoxFragment(
       }
       const tableEl = options.renderTable(
         contentBlock,
-        contentMeasure,
+        nestedTableMeasure({
+          block: contentBlock,
+          measure: contentMeasure,
+          opening: undefined,
+        }),
         context,
         doc,
         innerWidth,

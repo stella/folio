@@ -18,10 +18,6 @@ import { MalformedXmlReferenceError } from "@stll/docx-core/xml";
 import type { Document } from "../types/document";
 import { type DocxInput, toArrayBuffer } from "../utils/docxInput";
 import {
-  COMPOUND_FILE_CONTENTS,
-  compoundFileContents,
-} from "./encryption/compoundFile";
-import {
   detectDocxContainerType,
   DOCX_CONTAINER_TYPES,
 } from "./encryption/containerFormat";
@@ -172,6 +168,16 @@ export const prepareCanonicalDocxSource = async (
   });
   if (bytes.isErr()) return Result.err(bytes.error);
   if (detectDocxContainerType(bytes.value) === DOCX_CONTAINER_TYPES.CFB) {
+    const reader = await Result.tryPromise({
+      try: () => import("./encryption/compoundFile"),
+      catch: (cause: unknown) =>
+        new CanonicalDocxInputError({
+          message: "Failed to load the compound document reader.",
+          cause,
+        }),
+    });
+    if (reader.isErr()) return Result.err(reader.error);
+    const { compoundFileContents, COMPOUND_FILE_CONTENTS } = reader.value;
     return Result.err(
       new CanonicalDocxInputError({
         message:

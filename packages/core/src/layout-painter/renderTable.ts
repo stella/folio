@@ -18,7 +18,10 @@ import {
 
 import { CSS_BORDER_STROKE_PATTERNS } from "../display-list/build/strokes";
 import { STROKE_DASH_FACTORS } from "../display-list/primitives";
-import type { TableRowAbove } from "../layout-engine/measure/measureTypes";
+import type {
+  TableNestedOpenings,
+  TableRowAbove,
+} from "../layout-engine/measure/measureTypes";
 import {
   type TableBorderSide,
   tableCellBorderBands,
@@ -66,7 +69,8 @@ import {
 import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragmentBorderGeometry";
 import {
   nestedTableMeasure,
-  nestedTableRowAbove,
+  type NestedTablePlacedMeasure,
+  NO_NESTED_OPENINGS,
   tableFragmentMeasure,
   tableFragmentRowClips,
   tablePlacedCellAbove,
@@ -297,6 +301,8 @@ type RenderedCellContent = {
 type RenderCellContentOptions = {
   cell: TableCell;
   cellMeasure: PlacedTableCellMeasure;
+  /** How the holding table's opening opens the tables nested in the cell. */
+  nested: TableNestedOpenings;
   context: RenderContext;
   doc: Document;
   contentWidthOverride?: number;
@@ -313,6 +319,7 @@ type CellContentClip = {
 function renderCellContent({
   cell,
   cellMeasure,
+  nested,
   context,
   doc,
   contentWidthOverride,
@@ -512,11 +519,16 @@ function renderCellContent({
         tableBlock,
         tableMeasure,
       );
+      const placedTable = nestedTableMeasure({
+        block: tableBlock,
+        measure: tableMeasure,
+        opening: nested.get(tableBlock.id),
+      });
       if (
         isOutsideBand(
           visibleBand,
           placement.top,
-          placement.contentTop + placement.contentHeight,
+          placement.contentTop + placedTable.totalHeight,
         )
       ) {
         const unbuilt = doc.createElement("div");
@@ -527,13 +539,20 @@ function renderCellContent({
 
       const nestedTableEl = renderNestedTable(
         tableBlock,
-        tableMeasure,
+        placedTable,
         context,
         doc,
         contentWidth,
         visibleBand && bandFromOrigin(visibleBand, placement.contentTop),
       );
       nestedTableEl.style.position = "relative";
+      // What the opening grew the table by, the cell flow keeps after it as
+      // the next block's leading space; its rows paint past this height, over
+      // that space, which a shaded paragraph's padding would otherwise cover.
+      nestedTableEl.style.height = `${placement.contentHeight}px`;
+      if (placedTable.totalHeight > placement.contentHeight) {
+        nestedTableEl.style.zIndex = "1";
+      }
       if (placement.leadingSpacing > 0) {
         const spacer = doc.createElement("div");
         spacer.style.height = `${placement.leadingSpacing}px`;
@@ -620,13 +639,13 @@ function createCellFloatingTextBoxesLayer(doc: Document): HTMLElement {
 }
 
 /**
- * Render a nested table (within a cell). A `visibleBand` builds only the rows
- * that band shows; the table keeps its full height, so the rest of the cell
- * flows the same.
+ * Render a nested table (within a cell or text box), as the box holding it
+ * places it. A `visibleBand` builds only the rows that band shows; the table
+ * keeps its full height, so the rest of the cell flows the same.
  */
 export function renderNestedTable(
   block: TableBlock,
-  measure: TableMeasure,
+  measure: NestedTablePlacedMeasure,
   context: RenderContext,
   doc: Document,
   frameWidth: number = context.contentWidth ?? measure.totalWidth,
@@ -673,7 +692,6 @@ export function renderNestedTable(
   // Render all rows
   const keepCellUnwrapped = (cell: TableCell) =>
     tableCellKeepsNoWrap(block, cell);
-  const placed = nestedTableMeasure(block, measure);
   const cellGrid = buildTableCellGrid(block.rows, measure.columnWidths.length);
   const cellPlacements = buildTableCellPlacements({
     grid: cellGrid,
@@ -682,10 +700,9 @@ export function renderNestedTable(
     cellSpacing: block.cellSpacing,
   });
   let y = 0;
-  let paintedRow = false;
   for (let rowIndex = 0; rowIndex < block.rows.length; rowIndex++) {
     const row = block.rows[rowIndex];
-    const rowMeasure = placed.rows[rowIndex];
+    const rowMeasure = measure.rows[rowIndex];
 
     if (!row || !rowMeasure) {
       continue;
@@ -712,14 +729,9 @@ export function renderNestedTable(
       context,
       doc,
       rowYPositions,
-      placed,
-      paintedAbove: nestedPaintedAbove({
-        measure: placed,
-        rowIndex,
-        firstShown: !paintedRow,
-        rowTop: y,
-        visibleBand,
-      }),
+      placed: measure,
+      paintedAbove: (column) =>
+        tablePlacedCellAbove({ measure, rowIndex, column }),
       bidi: block.bidi === true,
       keepCellUnwrapped,
       cellGrid,
@@ -735,7 +747,6 @@ export function renderNestedTable(
         }) - tableInlineOffset,
     });
     tableEl.append(rowEl);
-    paintedRow = true;
     y += rowMeasure.height;
   }
 
@@ -952,15 +963,10 @@ function renderCellDiagonalBorder({
 /**
  * Render a single table cell
  */
-/** The nested table rule for a row, for each column a painted cell sits in. */
-const nestedPaintedAbove =
-  (options: Omit<Parameters<typeof nestedTableRowAbove>[0], "column">) =>
-  (column: number): TableRowAbove =>
-    nestedTableRowAbove({ ...options, column });
-
 type RenderTableCellOptions = {
   cell: TableCell;
   cellMeasure: PlacedTableCellMeasure;
+  nested: TableNestedOpenings;
   x: number;
   /** Top of the cell box inside its row (the `w:tblCellSpacing` inset). */
   y?: number;
@@ -992,6 +998,7 @@ type RenderTableCellOptions = {
 function renderTableCell({
   cell,
   cellMeasure,
+  nested,
   x,
   y = 0,
   width,
@@ -1132,6 +1139,7 @@ function renderTableCell({
   const renderedContent = renderCellContent({
     cell,
     cellMeasure,
+    nested,
     context,
     doc,
     ...(contentBand ? { visibleBand: contentBand } : {}),
@@ -1524,6 +1532,7 @@ function renderTableRow({
     const cellEl = renderTableCell({
       cell,
       cellMeasure,
+      nested: placed.opening?.nested ?? NO_NESTED_OPENINGS,
       x: cellLeft,
       y: spacing.top,
       width,

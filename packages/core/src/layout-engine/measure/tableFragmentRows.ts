@@ -20,6 +20,7 @@ import type {
 import type {
   TableCellGap,
   TableFragmentOpening,
+  TableNestedOpenings,
   TableRowAbove,
 } from "./measureTypes";
 import {
@@ -36,11 +37,7 @@ import {
   type TableCellGrid,
   tableRowsAboveInFlow,
 } from "./tableCellGrid";
-import {
-  bandFromOrigin,
-  startsInBand,
-  type VisibleBand,
-} from "./tableVisibleBand";
+import { bandFromOrigin, type VisibleBand } from "./tableVisibleBand";
 
 // One brand per placement, so neither can be made from the other by a spread.
 const pagePlacedRows: unique symbol = Symbol("tablePagePlacedRows");
@@ -69,33 +66,21 @@ export type TablePagePlacedMeasure = PlacedRows & {
 };
 
 /**
- * A table laid out whole inside a cell or text box: no page places it, and
- * only the box holding it slices it.
+ * A table laid out inside a cell or text box: no page places it, only the
+ * box holding it slices it, and a cut through that box opens it as the
+ * holding table's fragment records.
  */
 export type NestedTablePlacedMeasure = PlacedRows & {
   readonly [nestedPlacedRows]: true;
   readonly placement: "nested";
-  readonly opening: undefined;
+  readonly opening: TableFragmentOpening | undefined;
 };
 
 export type TablePlacedMeasure =
   TablePagePlacedMeasure | NestedTablePlacedMeasure;
 
-/** The rows of a table nested in a cell or text box, laid out unbroken. */
-export const nestedTableMeasure = (
-  block: TableBlock,
-  measure: TableMeasure,
-): NestedTablePlacedMeasure => ({
-  ...measure,
-  rows: measure.rows.map((row) => ({
-    ...row,
-    cells: row.cells.map((cell) => gappedCell(cell, undefined)),
-  })),
-  rowsAboveInFlow: tableRowsAboveInFlow(block.rows),
-  placement: "nested",
-  opening: undefined,
-  [nestedPlacedRows]: true,
-});
+/** No table nested in a placed table's cells opens. */
+export const NO_NESTED_OPENINGS: TableNestedOpenings = new Map();
 
 type OpenedTableMeasureOptions = {
   readonly block: TableBlock;
@@ -103,12 +88,11 @@ type OpenedTableMeasureOptions = {
   readonly opening: TableFragmentOpening | undefined;
 };
 
-/** The rows a page lays out, with the heights a continuation's opening gives. */
-export const openedTableMeasure = ({
+const openedRows = ({
   block,
   measure,
   opening,
-}: OpenedTableMeasureOptions): TablePagePlacedMeasure => {
+}: OpenedTableMeasureOptions): PlacedRows => {
   const placed = new Map(
     (opening?.rows ?? []).map(({ rowIndex, height }) => [rowIndex, height]),
   );
@@ -133,11 +117,31 @@ export const openedTableMeasure = ({
       measure.totalHeight,
     ),
     rowsAboveInFlow: tableRowsAboveInFlow(block.rows),
-    placement: "page",
-    opening,
-    [pagePlacedRows]: true,
   };
 };
+
+/**
+ * The rows of a table nested in a cell or text box, as the opening the
+ * holding table's fragment records for it places them.
+ */
+export const nestedTableMeasure = (
+  options: OpenedTableMeasureOptions,
+): NestedTablePlacedMeasure => ({
+  ...openedRows(options),
+  placement: "nested",
+  opening: options.opening,
+  [nestedPlacedRows]: true,
+});
+
+/** The rows a page lays out, with the heights a continuation's opening gives. */
+export const openedTableMeasure = (
+  options: OpenedTableMeasureOptions,
+): TablePagePlacedMeasure => ({
+  ...openedRows(options),
+  placement: "page",
+  opening: options.opening,
+  [pagePlacedRows]: true,
+});
 
 /** A paragraph measure with `by` more space before one of its lines. */
 const gappedParagraph = (
@@ -294,35 +298,6 @@ export const tablePlacedCellContentBox = ({
     }),
   });
 };
-
-type NestedTableRowAboveOptions = {
-  readonly measure: NestedTablePlacedMeasure;
-  readonly rowIndex: number;
-  readonly column: number;
-  /** No earlier row of the table shows in the slice. */
-  readonly firstShown: boolean;
-  /** The row's top, in the coordinates of `visibleBand`. */
-  readonly rowTop: number;
-  /** What of the table the box holding it shows; `undefined` for all of it. */
-  readonly visibleBand: VisibleBand | undefined;
-};
-
-/**
- * The row above a cell of `rowIndex` as both painters paint a nested table:
- * the first row it shows whole below rows the holding box's slice cuts away
- * opens it.
- */
-export const nestedTableRowAbove = ({
-  measure,
-  rowIndex,
-  column,
-  firstShown,
-  rowTop,
-  visibleBand,
-}: NestedTableRowAboveOptions): TableRowAbove =>
-  visibleBand !== undefined && firstShown && startsInBand(visibleBand, rowTop)
-    ? { kind: "opensFragment" }
-    : tablePlacedCellAbove({ measure, rowIndex, column });
 
 export type TableFragmentRowClip = VisibleBand & {
   /** Each cell's lines to show, by cell index, when the cut runs per cell. */

@@ -18,18 +18,17 @@ type Adapter = (typeof ADAPTERS)[number];
 type Metrics = { minified: number; gzip: number; docxOps: number };
 
 const BUDGETS = {
-  // Sized from React 3,846/1,215/853 kB and Vue 3,740/1,188/853 kB
-  // (minified/gzip/ops, 2026-12-18): main, plus the cell clip both painters
-  // share (+0.2 kB gzip Vue) and fields evaluated once at measure time and
-  // painted from their measured text (+1.7 kB gzip Vue, +1.4 kB React). The
+  // Sized from React 3,866/1,211/854 kB and Vue 3,765/1,188/854 kB
+  // (minified/gzip/ops, 2026-12-19), measured with openings for nested tables
+  // a page cuts through, which took Vue 0.1 kB past the previous ceiling. The
   // ceilings keep about 25/8/20 kB of room, so an ordinary fix needs no edit
   // here (queued pull requests that each raise these lines drop one
   // another's merge groups) and a large eager addition still fails. A
   // ratchet lowers them to measured plus that room, never to measured. When
   // CI exceeds one, raise it with the reason and delta, or move the addition
   // out of the eager graph.
-  react: { minified: 3_872_000, gzip: 1_224_000, docxOps: 872_000 },
-  vue: { minified: 3_765_000, gzip: 1_196_000, docxOps: 872_000 },
+  react: { minified: 3_891_000, gzip: 1_224_000, docxOps: 872_000 },
+  vue: { minified: 3_790_000, gzip: 1_196_000, docxOps: 872_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
@@ -188,6 +187,23 @@ const measure = async (adapter: Adapter): Promise<Metrics> => {
   });
   const eager = eagerOutputs(buildResult.metafile);
   checkCatalogs(buildResult.metafile, eager);
+  // A normal ZIP needs only the container signature. The readers must
+  // still ship in the consumer graph for password-protected documents.
+  for (const reader of [
+    "compoundFile",
+    "openEncryptedDocx",
+    "agileDecryption",
+  ]) {
+    const source = `packages/core/src/docx/encryption/${reader}.ts`;
+    let shipped = false;
+    for (const [file, output] of Object.entries(buildResult.metafile.outputs)) {
+      if ((output.inputs[source]?.bytesInOutput ?? 0) === 0) continue;
+      if (eager.has(file))
+        throw new Error(`${packageName} loaded ${source} eagerly`);
+      shipped = true;
+    }
+    if (!shipped) throw new Error(`${packageName} did not ship ${source}`);
+  }
   const bytes = new Map(
     buildResult.outputFiles.map((file) => [
       path.relative(root, file.path).split(path.sep).join("/"),

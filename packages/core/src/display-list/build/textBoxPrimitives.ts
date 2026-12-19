@@ -5,6 +5,7 @@
  * measurer used, so the paragraphs land where their heights were reserved.
  */
 
+import { nestedTableMeasure } from "../../layout-engine/measure/tableFragmentRows";
 import { layoutTextBoxContent } from "../../layout-engine/measure/textBoxParagraphLayout";
 import { DEFAULT_TEXTBOX_MARGINS } from "../../layout-engine/types";
 import type {
@@ -321,7 +322,11 @@ const paintUnrotatedTextBoxFragment = ({
           paintTableBlock({
             composer,
             block: contentBlock,
-            measure: contentMeasure,
+            measure: nestedTableMeasure({
+              block: contentBlock,
+              measure: contentMeasure,
+              opening: undefined,
+            }),
             xPx: contentFragment.x,
             yPx: contentFragment.y,
             context,

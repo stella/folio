@@ -1,5 +1,5 @@
 {
-  "title": "insert before retargeted pending join copies original survivor (#4480)",
+  "title": "insert before a pending join copies the paragraph a block listed earlier puts in its way (#4480)",
   "version": 1,
   "kind": "random",
   "generation": "targeted",

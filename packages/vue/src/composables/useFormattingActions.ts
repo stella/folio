@@ -19,7 +19,7 @@
 import type { EditorView } from "prosemirror-view";
 import type { Ref } from "vue";
 
-import { getCachedNumberingMap } from "@stll/folio-core/docx";
+import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
 import { createStyleResolver } from "@stll/folio-core/prosemirror";
 import { clearFormatting } from "@stll/folio-core/prosemirror/commands/formatting";
 import { insertPageBreak } from "@stll/folio-core/prosemirror/commands/pageBreak";

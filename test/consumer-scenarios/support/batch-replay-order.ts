@@ -1089,16 +1089,13 @@ export const sequentialGroups = ({
     const index = inputOrder.get(operation.id);
     if (index === undefined)
       throw new Error("An applied operation has no input position.");
-    // The named paragraph's own join too: the block copies the paragraph
-    // that join leaves as the batch read it.
+    // The named paragraph's own join too: listed before the block that
+    // retargets it, the block copies the paragraph that join leaves before
+    // that one is put in; listed after, the one put in.
     return preRows.slice(gap, named + 1).flatMap(({ id }) => {
       const mark = markAddress(id);
       const retarget = firstRetarget.get(mark);
-      const readsOwnJoin =
-        operation.type === "insertBeforeBlock" && id === blockIdOf(operation);
-      return retarget !== undefined && (index < retarget || readsOwnJoin)
-        ? [mark]
-        : [];
+      return retarget !== undefined && index < retarget ? [mark] : [];
     });
   };
   // A block put beside a paragraph of a pending join reads where that join
