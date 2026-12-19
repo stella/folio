@@ -110,6 +110,7 @@ const standaloneExclusions = [...ROOM_PEERS, "hyphen"];
 const reactExclusions = [
   ...standaloneExclusions,
   "lucide-react",
+  "react-compiler-runtime",
   "lib0",
   "isomorphic.js",
 ];

@@ -54,8 +54,7 @@
   "dependencies": {
     "@nuxt/kit": "^4.7.1",
     "@nuxt/schema": "^4.7.1",
-    "@stll/folio-vue": "workspace:^",
-    "@stll/utf8-boundaries": "workspace:*"
+    "@stll/folio-vue": "workspace:^"
   },
   "devDependencies": {
     "@nuxt/module-builder": "^1.0.4",

@@ -55,6 +55,7 @@ test("standalone React checks the packed root and every resolved package", async
     await check(host);
     for (const name of [
       "lucide-react",
+      "react-compiler-runtime",
       "hyphen",
       "yjs",
       "y-protocols",

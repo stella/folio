@@ -81,7 +81,6 @@
   "dependencies": {
     "@stll/folio-core": "workspace:^",
     "@stll/folio-fonts": "workspace:^",
-    "@stll/utf8-boundaries": "workspace:*",
     "better-result": "3.0.1",
     "use-intl": "^4.15.1"
   },
