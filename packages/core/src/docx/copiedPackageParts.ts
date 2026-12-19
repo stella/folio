@@ -59,7 +59,8 @@ export const relativeTarget = (partPath: string, absolute: string): string => {
     from[shared] === to[shared]
   )
     shared += 1;
-  return `${"../".repeat(from.length - shared)}${to.slice(shared).join("/")}`;
+  const parentLevels = from.length - shared;
+  return `${"../".repeat(parentLevels)}${to.slice(shared).join("/")}`;
 };
 
 /** A target as a part name: percent escapes decoded where they decode. */
