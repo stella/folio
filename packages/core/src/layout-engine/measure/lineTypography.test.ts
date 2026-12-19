@@ -140,7 +140,7 @@ describe("line typography font-box baseline placement", () => {
               runs,
             },
             400,
-            { fieldValues },
+            fieldValues === undefined ? undefined : { fieldValues },
           ).lines.at(0)?.textHeight;
         const text = measure([{ kind: "text", text: "7", fontSize: 12 }]);
         expect(text).toBeDefined();
