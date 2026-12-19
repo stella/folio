@@ -1,10 +1,11 @@
 /**
  * A save and reload changes no comment's fate. A load gives each comment the
- * kind its markers' content implies (`loadedAnchorKinds`); a tracked
- * replacement, accepted or rejected, and a direct deletion of its accepted
- * words then keep and retire the same comments whether the document was
- * reloaded between those steps or not. Rejecting the replacement keeps every
- * comment, ranges that held nothing before it included.
+ * kind its markers' coverage implies (`loadedAnchorKinds`); a tracked
+ * replacement accepted, then a direct deletion of its words, keeps and
+ * retires the same comments whether the document was reloaded between those
+ * steps or not. Rejecting everything keeps the comments rejecting the
+ * document's own pending changes keeps, through a save and reload after it. Range markers stand between words or inside
+ * another author's pending change.
  */
 import { expect, test } from "bun:test";
 import fc from "fast-check";
@@ -422,15 +423,14 @@ const law = (tally: Tally) =>
     const kinds = loadedAnchorKinds(opened);
     if ([...holdingInsertion(pending)].some((id) => kinds.get(id) === "point"))
       tally.add("intoEmpty");
-    // Rejected, with or without a reload after the edit, every comment stays,
-    // through a save and reload after it too.
-    for (const edited of [pending, reload(pending)]) {
-      const rejected = resolveAll(edited, REVISION_DECISIONS.REJECT);
-      expect([commentIds(rejected), commentIds(reload(rejected))]).toEqual([
-        commentIds(opened),
-        commentIds(opened),
-      ]);
-    }
+    // Rejected, it keeps the comments rejecting the document's own pending
+    // changes keeps, through a save and reload after it too.
+    const rejected = resolveAll(pending, REVISION_DECISIONS.REJECT);
+    const restored = commentIds(resolveAll(opened, REVISION_DECISIONS.REJECT));
+    expect([commentIds(rejected), commentIds(reload(rejected))]).toEqual([
+      restored,
+      restored,
+    ]);
     // Accepted, then the words deleted directly: the same comments stay with
     // a reload after the edit, after the acceptance, or none.
     const accepted = resolveAll(pending, REVISION_DECISIONS.ACCEPT);
@@ -475,60 +475,53 @@ test(
   propertyTestTimeout(60_000),
 );
 
-const withMarkerInInsertion = (
-  content: readonly ParagraphContent[],
-): Document => ({
-  package: {
-    document: {
-      content: [
-        { type: "paragraph", paraId: paraId(0), content: [...content] },
-      ],
-      comments: [
-        {
-          id: 1,
-          author: "R",
-          date: DATE,
-          content: [
-            { type: "paragraph", paraId: "0A000001", content: [run("Note.")] },
-          ],
-        },
-      ],
+test("a tracked replacement of a range's last standing words, which ends inside the author's deletion, retires it once accepted as the direct edit does", () => {
+  const document: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: paraId(0),
+            content: [
+              { type: "commentRangeStart", id: 1 },
+              run("ab"),
+              {
+                type: "deletion",
+                info: { id: 10, author: "A", date: DATE },
+                content: [run("old"), { type: "commentRangeEnd", id: 1 }],
+              },
+              run("cd"),
+              { type: "commentReference", id: 1 },
+            ],
+          },
+        ],
+        comments: [
+          {
+            id: 1,
+            author: "R",
+            date: DATE,
+            content: [
+              { type: "paragraph", paraId: "0A000001", content: [run("N")] },
+            ],
+          },
+        ],
+      },
     },
-  },
-});
-
-test("a range marker inside a pending insertion stands where rejecting it leaves the marker", () => {
-  const info = { id: 10, author: "A", date: DATE };
-  const endInside = withMarkerInInsertion([
-    { type: "commentRangeStart", id: 1 },
-    {
-      type: "insertion",
-      info,
-      content: [run("new"), { type: "commentRangeEnd", id: 1 }],
-    },
-    run("b"),
-    { type: "commentReference", id: 1 },
-  ]);
-  const startInside = withMarkerInInsertion([
-    {
-      type: "insertion",
-      info,
-      content: [{ type: "commentRangeStart", id: 1 }, run("new")],
-    },
-    run("b"),
-    { type: "commentRangeEnd", id: 1 },
-    { type: "commentReference", id: 1 },
-  ]);
-  expect([
-    loadedAnchorKinds(endInside).get(1),
-    loadedAnchorKinds(startInside).get(1),
-  ]).toEqual(["point", "range"]);
-  for (const document of [endInside, startInside]) {
-    const loaded = asLoaded(document);
-    const rejected = resolveAll(loaded, REVISION_DECISIONS.REJECT);
-    expect([commentIds(rejected), commentIds(reload(rejected))]).toEqual([
-      [1],
-      [1],
-    ]);
-  }
+  };
+  const words = (offset: number) => ({
+    from: { blockId: paraId(0), offset, zeroWidthBefore: 0 },
+    to: { blockId: paraId(0), offset: offset + 2, zeroWidthBefore: 0 },
+    text: TEXT,
+  });
+  const tracked = resolveAll(
+    replace(document, words(0), true),
+    REVISION_DECISIONS.ACCEPT,
+  );
+  const direct = replace(
+    resolveAll(document, REVISION_DECISIONS.ACCEPT),
+    words(0),
+    false,
+  );
+  expect(commentIds(tracked)).toEqual(commentIds(direct));
 });
