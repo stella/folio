@@ -1231,6 +1231,8 @@ export type MeasuredLine = {
   descent: number;
   /** Total line height in pixels. */
   lineHeight: number;
+  /** Text box height when automatic spacing trails the baseline, in pixels. */
+  textHeight?: number;
   /** Line-relative band shared by character highlight and shading, in pixels. */
   characterFillBand?: { topPx: number; heightPx: number };
   /** Paint adjustment admitted by measurement for this line. */

@@ -430,7 +430,8 @@ export function measureParagraph(
 
   const calculateLineTypography = (
     line: LineState,
-  ): LineTypography & Pick<MeasuredLine, "characterFillBand"> => {
+  ): LineTypography &
+    Pick<MeasuredLine, "characterFillBand" | "textHeight"> => {
     const paragraphFontSize = attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE;
     const paragraphFontFamily = attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY;
     let lineFontMetrics = line.maxFontMetrics;
@@ -624,6 +625,25 @@ export function measureParagraph(
         ...placed,
         characterFillBand: { topPx: 0, heightPx: placed.lineHeight },
       };
+
+    // With one-and-a-half and double spacing, text keeps its single-line
+    // baseline. Reserve the rest below it without changing line advances.
+    if (
+      consumedText &&
+      !shifted &&
+      !shiftedImages &&
+      inlineObjectHeight === 0 &&
+      placed.lineHeight === finalTypography.lineHeight &&
+      spacing?.lineUnit === "multiplier" &&
+      spacing.lineRule !== "atLeast" &&
+      (spacing.line === 1.5 || spacing.line === 2)
+    ) {
+      return {
+        ...placed,
+        textHeight: calculateTypographyMetrics(fontSize, undefined, metrics)
+          .lineHeight,
+      };
+    }
 
     // The picture and the text descent are the natural content at the
     // baseline. Spacing and the document grid may reserve more room.
