@@ -745,10 +745,10 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
   test("only consumes the tab when the padding spans its stop and repeating it would wrap", () => {
     withFakeTextMeasure(
       () => {
-        for (const [spaces, letters, firstRun] of [
-          [10, 2, 1],
-          [1, 35, 1],
-          [10, 26, 2],
+        for (const [remainingSpaces, letters, firstRun] of [
+          [9, 2, 1],
+          [0, 35, 1],
+          [9, 26, 2],
         ] as const) {
           const measure = measureParagraph(
             {
@@ -760,7 +760,7 @@ describe("measureParagraph — tab to a default stop past the line end", () => {
                 { kind: "text", text: " " },
                 {
                   kind: "text",
-                  text: " ".repeat(spaces - 1) + "b".repeat(letters),
+                  text: " ".repeat(remainingSpaces) + "b".repeat(letters),
                 },
               ],
               attrs: { defaultTabStopTwips: 720 },

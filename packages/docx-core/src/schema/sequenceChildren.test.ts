@@ -60,7 +60,8 @@ describe("preserved sequence children", () => {
   test("bounds the aggregate preserved markup", () => {
     const child = { index: 0, xml: "<w:mirrorIndents/>" };
     const tooMany = Array.from({ length: 4097 }, () => child);
-    const largeXml = `<w:mirrorIndents>${"x".repeat(1024 * 1024 - 40)}</w:mirrorIndents>`;
+    const payloadBytes = 1024 * 1024 - 40;
+    const largeXml = `<w:mirrorIndents>${"x".repeat(payloadBytes)}</w:mirrorIndents>`;
     const tooWide = Array.from({ length: 5 }, () => ({
       index: 0,
       xml: largeXml,
