@@ -1292,7 +1292,7 @@ export function useDocxEditor(
   let loadGeneration = 0;
 
   async function loadBuffer(buffer: DocxInput): Promise<void> {
-    loadGeneration += 1;
+    const generation = (loadGeneration += 1);
     parseError.value = null;
     isReady.value = false;
     try {
@@ -1300,11 +1300,11 @@ export function useDocxEditor(
       const opened = await openOwnedCanonicalDocx(buffer, {
         password: toValue(password),
       });
+      if (generation !== loadGeneration) return;
       if (opened.isErr()) throw opened.error;
-      const doc = opened.value.document;
-      docModel.value = doc;
-      remountForNewDocument();
+      commitLoadedDocument(opened.value.document);
     } catch (err) {
+      if (generation !== loadGeneration) return;
       const error = err instanceof Error ? err : new Error(String(err));
       parseError.value = error.message;
       onError?.(error);
@@ -1507,6 +1507,7 @@ export function useDocxEditor(
 
   function destroy(): void {
     destroyed = true;
+    loadGeneration += 1;
     if (pagesContainer.value) {
       releaseDisplayPageResources(pagesContainer.value);
     }
