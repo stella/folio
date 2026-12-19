@@ -30,6 +30,7 @@ import type {
   TableCellOpening,
   TableGapAnchor,
 } from "../layout-engine/measure/measureTypes";
+import { tableRowsShowingHiddenMergeStarts } from "../layout-engine/measure/tableCellGrid";
 import {
   NO_NESTED_OPENINGS,
   tableFragmentMeasure,
@@ -504,7 +505,7 @@ const buildTable = ({ columns, header, rows }: TableSpec): TableBlock => {
       { length: columns },
       () => CONTENT_WIDTH / columns,
     ),
-    rows: tableRows,
+    rows: tableRowsShowingHiddenMergeStarts(tableRows, columns),
   };
 };
 
@@ -743,30 +744,41 @@ const layOutTable = (spec: TableSpec) => {
 };
 
 /**
- * Whether a hidden row starts a merged cell that covers a shown row. Such a
- * cell paints nothing, yet the shown row it covers stands between the rows
- * around it, so the row below still paints its top under the bottom of the
- * row shown above. Excluded from the edge law until the row
- * above is found per column; the fixed case below marks the gap with
- * `test.failing`.
+ * Each merge a hidden row starts, by the key of the first shown row it
+ * covers: the table shows it from there, over the rest of its span.
  */
-const hiddenRowStartsMerge = ({ columns, rows }: TableSpec): boolean => {
+const shownMergeStarts = ({
+  columns,
+  rows,
+}: TableSpec): Map<
+  string,
+  { readonly id: string; readonly cell: CellSpec }
+> => {
   const coveredUntil = Array.from({ length: columns }, () => 0);
-  return rows.some((spec, rowIndex) =>
-    spec.cells.some((cell, columnIndex) => {
+  const moved = new Map<string, { id: string; cell: CellSpec }>();
+  for (const [rowIndex, spec] of rows.entries()) {
+    for (const [columnIndex, cell] of spec.cells.entries()) {
       if ((coveredUntil[columnIndex] ?? 0) > rowIndex) {
-        return false;
+        continue;
       }
       const rowSpan = Math.min(cell.rowSpan, rows.length - rowIndex);
       coveredUntil[columnIndex] = rowIndex + rowSpan;
-      return (
-        spec.hidden &&
-        rows
-          .slice(rowIndex + 1, rowIndex + rowSpan)
-          .some((covered) => !covered.hidden)
-      );
-    }),
-  );
+      const shownRow = spec.hidden
+        ? rows.findIndex(
+            (covered, index) =>
+              index > rowIndex && index < rowIndex + rowSpan && !covered.hidden,
+          )
+        : -1;
+      if (shownRow !== -1) {
+        moved.set(cellKey(shownRow, columnIndex), {
+          id: cellId(rowIndex, columnIndex),
+          // A spec merges two rows at most, so the shown part is one row.
+          cell: { ...cell, rowSpan: 1 },
+        });
+      }
+    }
+  }
+  return moved;
 };
 
 /** Lays the table out and paints every page it spans in both painters. */
@@ -870,10 +882,7 @@ const checkReservedTops = (page: PaintedPage): void => {
     if (!showsTop(key, cell)) {
       continue;
     }
-    const [rowIndex, columnIndex] = key.split(":").map(Number);
-    const firstLine = lines.get(
-      `${cellId(rowIndex ?? -1, columnIndex ?? -1)}-0`,
-    );
+    const firstLine = lines.get(`${keyCellId(page.spec, key)}-0`);
     const cellEl = painted.get(key);
     const spec = specCell(page.spec, key);
     // Alignment places a cell's first line below the band it reserves.
@@ -915,7 +924,16 @@ const edgeWidth = (edge: Edge | undefined): number =>
 /** The spec of the cell a page paints under `key`. */
 const specCell = (spec: TableSpec, key: string): CellSpec | undefined => {
   const [rowIndex, columnIndex] = key.split(":").map(Number);
-  return spec.rows[rowIndex ?? -1]?.cells[columnIndex ?? -1];
+  return (
+    shownMergeStarts(spec).get(key)?.cell ??
+    spec.rows[rowIndex ?? -1]?.cells[columnIndex ?? -1]
+  );
+};
+
+/** The id of the cell a table shows at `key`. */
+const keyCellId = (spec: TableSpec, key: string): string => {
+  const [rowIndex = -1, columnIndex = -1] = key.split(":").map(Number);
+  return shownMergeStarts(spec).get(key)?.id ?? cellId(rowIndex, columnIndex);
 };
 
 /** The bottom band the page painter paints along a cell, `0` for none. */
@@ -1096,12 +1114,12 @@ const checkLinesOnce = (spec: TableSpec): void => {
   paintedPages(spec, (page) => {
     const { pageIndex, displayed, lines } = page;
     for (const [key, cell] of displayed) {
-      const [rowIndex = -1, columnIndex = -1] = key.split(":").map(Number);
+      const [rowIndex = -1] = key.split(":").map(Number);
       if (spec.header && rowIndex === 0) {
         continue;
       }
       for (let line = 0; line < (specCell(spec, key)?.lines ?? 0); line++) {
-        const id = `${cellId(rowIndex, columnIndex)}-${String(line)}`;
+        const id = `${keyCellId(spec, key)}-${String(line)}`;
         const rect = lines.get(id);
         if (!rect) {
           continue;
@@ -1153,7 +1171,8 @@ const checkLinesOnce = (spec: TableSpec): void => {
     }
     for (const cell of row.cells) {
       const column = spec.rows[rowIndex]?.cells.findIndex(
-        (_, columnIndex) => cellId(rowIndex, columnIndex) === cell.id,
+        (_, columnIndex) =>
+          keyCellId(spec, cellKey(rowIndex, columnIndex)) === cell.id,
       );
       const key = cellKey(rowIndex, column ?? -1);
       if (spansExactRow(spec, key)) {
@@ -1429,7 +1448,9 @@ const checkPrefixInvariance = ({
 const rowCellColumns = (spec: TableSpec, rowIndex: number): number[] => {
   const cells = buildTable(spec).rows[rowIndex]?.cells ?? [];
   return (spec.rows[rowIndex]?.cells ?? []).flatMap((_, column) =>
-    cells.some(({ id }) => id === cellId(rowIndex, column)) ? [column] : [],
+    cells.some(({ id }) => id === keyCellId(spec, cellKey(rowIndex, column)))
+      ? [column]
+      : [],
   );
 };
 
@@ -1552,7 +1573,7 @@ const checkSlices = (spec: TableSpec): void => {
         { key: string; top: number; bottom: number; floatSkip: number }
       >();
       for (const [key] of displayed) {
-        const [rowIndex = -1, columnIndex = -1] = key.split(":").map(Number);
+        const [rowIndex = -1] = key.split(":").map(Number);
         if (
           rowIndex < fragment.fromRow ||
           rowIndex >= fragment.toRow ||
@@ -1561,7 +1582,7 @@ const checkSlices = (spec: TableSpec): void => {
           continue;
         }
         for (let line = 0; line < (specCell(spec, key)?.lines ?? 0); line++) {
-          const id = `${cellId(rowIndex, columnIndex)}-${String(line)}`;
+          const id = `${keyCellId(spec, key)}-${String(line)}`;
           const rect = lines.get(id);
           if (rect) {
             const box = lineBox(page, { key, line, rect });
@@ -1613,15 +1634,12 @@ const checkSlices = (spec: TableSpec): void => {
       }
     }
     for (const [key, cell] of displayed) {
-      const [rowIndex = -1, columnIndex = -1] = key.split(":").map(Number);
       for (let line = 0; line < (specCell(spec, key)?.lines ?? 0); line++) {
-        const rect = lines.get(
-          `${cellId(rowIndex, columnIndex)}-${String(line)}`,
-        );
+        const rect = lines.get(`${keyCellId(spec, key)}-${String(line)}`);
         const box = rect && lineBox(page, { key, line, rect });
         if (box && showsLine(page, box) && box.top >= cell.rect.yPx - EPSILON) {
           shownCells.add(key);
-          shownLines.add(`${cellId(rowIndex, columnIndex)}-${String(line)}`);
+          shownLines.add(`${keyCellId(spec, key)}-${String(line)}`);
         }
       }
     }
@@ -2220,16 +2238,10 @@ describe("table opening edge", () => {
   test(
     "every edge a page shows is painted exactly once, as reserved",
     async () => {
-      await assertProperty(
-        fc.property(
-          tableArbitrary.filter((spec) => !hiddenRowStartsMerge(spec)),
-          checkEdgeLaw,
-        ),
-        {
-          numRuns: 150,
-          id: "table row edge painted exactly once per page",
-        },
-      );
+      await assertProperty(fc.property(tableArbitrary, checkEdgeLaw), {
+        numRuns: 150,
+        id: "table row edge painted exactly once per page",
+      });
     },
     propertyTestTimeout(90_000),
   );
@@ -2248,15 +2260,10 @@ describe("table opening edge", () => {
   test(
     "every fragment showing a row has height, and continues into one",
     async () => {
-      // A merge a hidden row starts covers the row below it, which then
-      // shows nothing of its own.
-      await assertProperty(
-        fc.property(
-          tableArbitrary.filter((spec) => !hiddenRowStartsMerge(spec)),
-          checkProgress,
-        ),
-        { numRuns: 150, id: "table fragment progress" },
-      );
+      await assertProperty(fc.property(tableArbitrary, checkProgress), {
+        numRuns: 150,
+        id: "table fragment progress",
+      });
     },
     propertyTestTimeout(90_000),
   );
@@ -2282,13 +2289,10 @@ describe("table opening edge", () => {
   test(
     "a band's slices open exactly the cells at their top and conserve its height",
     async () => {
-      await assertProperty(
-        fc.property(
-          tableArbitrary.filter((spec) => !hiddenRowStartsMerge(spec)),
-          checkSlices,
-        ),
-        { numRuns: 150, id: "table slice openings and conservation" },
-      );
+      await assertProperty(fc.property(tableArbitrary, checkSlices), {
+        numRuns: 150,
+        id: "table slice openings and conservation",
+      });
     },
     propertyTestTimeout(90_000),
   );
@@ -2311,7 +2315,7 @@ describe("table opening edge", () => {
     "the generator reaches every table feature the properties cover",
     () => {
       const reached = new Set<string>();
-      for (const spec of fc.sample(tableArbitrary, { numRuns: 300, seed: 7 })) {
+      for (const spec of fc.sample(tableArbitrary, { numRuns: 600, seed: 7 })) {
         for (const feature of reachedFeatures(spec)) {
           reached.add(feature);
         }
@@ -2551,13 +2555,7 @@ describe("table opening edge", () => {
     });
   });
 
-  test("the edge law excludes the merge the failing case starts", () => {
-    expect(hiddenRowStartsMerge(HIDDEN_ROW_STARTS_MERGE)).toBe(true);
-  });
-
-  // Fails until the row above is found per column; see
-  // `hiddenRowStartsMerge`.
-  test.failing("a merged cell a hidden row starts leaves one edge", () => {
+  test("a merged cell a hidden row starts leaves one edge", () => {
     checkEdgeLaw(HIDDEN_ROW_STARTS_MERGE);
   });
 

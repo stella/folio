@@ -7,6 +7,10 @@
 import type { Node as PMNode } from "prosemirror-model";
 
 import { statesNoShading } from "../../docx/shadingParser";
+import {
+  getTableGridColumnCount,
+  tableRowsShowingHiddenMergeStarts,
+} from "../../layout-engine/measure/tableCellGrid";
 import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
 import { setTextBoxGroupId } from "../../layout-engine/textBoxGroup";
 import type {
@@ -592,6 +596,10 @@ export function convertTable({
   if (rightToLeft) {
     tableBlock.bidi = true;
   }
+  tableBlock.rows = tableRowsShowingHiddenMergeStarts(
+    tableBlock.rows,
+    getTableGridColumnCount(tableBlock),
+  );
   return tableBlock;
 }
 

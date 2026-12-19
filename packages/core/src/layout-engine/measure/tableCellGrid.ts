@@ -1,7 +1,13 @@
 import { panic } from "better-result";
 
 import { paintsCssBorder } from "../../utils/borderCss";
-import type { CellBorderSpec, TableBlock, TableCell, TableRow } from "../types";
+import type {
+  CellBorders,
+  CellBorderSpec,
+  TableBlock,
+  TableCell,
+  TableRow,
+} from "../types";
 import { resolveTableCellPadding } from "../types";
 import type { TableRowAbove } from "./measureTypes";
 import { tableCellEdgeInset } from "./tableBorderBands";
@@ -130,7 +136,60 @@ export const getTableGridColumnCount = (table: TableBlock): number => {
   return Math.min(inferred, MAX_INFERRED_TABLE_COLUMNS);
 };
 
+/** A merge a hidden row starts that covers a shown row, if any. */
+const hiddenMergeStart = (
+  rows: readonly TableRow[],
+): { readonly rowIndex: number; readonly cell: TableCell } | undefined => {
+  for (const [rowIndex, row] of rows.entries()) {
+    if (row.hidden !== true) {
+      continue;
+    }
+    for (const cell of row.cells) {
+      if (firstShownRowCovered(rows, rowIndex, cell) !== undefined) {
+        return { rowIndex, cell };
+      }
+    }
+  }
+  return undefined;
+};
+
+/** The first shown row after `rowIndex` that `cell`'s merge covers. */
+const firstShownRowCovered = (
+  rows: readonly TableRow[],
+  rowIndex: number,
+  cell: TableCell,
+): number | undefined => {
+  const rowEnd = Math.min(
+    rows.length,
+    rowIndex + Math.max(1, Math.trunc(cell.rowSpan ?? 1)),
+  );
+  for (let covered = rowIndex + 1; covered < rowEnd; covered++) {
+    if (rows[covered]?.hidden !== true) {
+      return covered;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Every reader takes a cell's rows from here, and a hidden row paints none
+ * of its cells: a merge a hidden row starts must already show from the
+ * first shown row it covers ({@link tableRowsShowingHiddenMergeStarts}).
+ */
 export const buildTableCellGrid = (
+  rows: readonly TableRow[],
+  columnCount: number,
+): TableCellGrid => {
+  const hidden = hiddenMergeStart(rows);
+  if (hidden !== undefined) {
+    return panic(
+      `table cell ${String(hidden.cell.id)}: a merge hidden row ${String(hidden.rowIndex)} starts covers a shown row`,
+    );
+  }
+  return placeTableCells(rows, columnCount);
+};
+
+const placeTableCells = (
   rows: readonly TableRow[],
   columnCount: number,
 ): TableCellGrid => {
@@ -213,6 +272,108 @@ export const buildTableCellGrid = (
     sourceRowByCell,
     hiddenRows,
   };
+};
+
+/** The member borders a merge keeps from `fromMember` on, under its own top. */
+const trailingRowBorders = (
+  rowBorders: readonly (CellBorders | undefined)[],
+  fromMember: number,
+): (CellBorders | undefined)[] => {
+  const [first, ...rest] = rowBorders.slice(fromMember);
+  const { top: _memberTop, ...sides } = first ?? {};
+  const top = rowBorders.at(0)?.top;
+  return [top === undefined ? sides : { ...sides, top }, ...rest];
+};
+
+/** A one-row cell's borders: the merge's diagonals, the member's edges. */
+const shownMemberBorders = (
+  borders: CellBorders | undefined,
+  member: CellBorders | undefined,
+): CellBorders => {
+  const { topLeftToBottomRight, topRightToBottomLeft } = borders ?? {};
+  const { top, bottom, left, right } = member ?? {};
+  return Object.fromEntries(
+    Object.entries({
+      top,
+      bottom,
+      left,
+      right,
+      topLeftToBottomRight,
+      topRightToBottomLeft,
+    }).filter(([, spec]) => spec !== undefined),
+  );
+};
+
+/**
+ * The rows with each merge a hidden row (`w:trPr/w:hidden`) starts moved to
+ * the first shown row it covers. A hidden row paints nothing, so the merge
+ * shows from there: its content, its top edge and the rows left of its span.
+ * A merge continues only through a cell at its column, never through a row's
+ * `gridBefore`, so the moved cell takes its own column in the shown row.
+ */
+export const tableRowsShowingHiddenMergeStarts = (
+  rows: readonly TableRow[],
+  columnCount: number,
+): TableRow[] => {
+  if (hiddenMergeStart(rows) === undefined) {
+    return [...rows];
+  }
+  const columns = new Map(
+    placeTableCells(rows, columnCount).sourceColumnsByCell,
+  );
+  const columnOf = (cell: TableCell): number =>
+    columns.get(cell) ??
+    panic(`table cell ${String(cell.id)} is not in the grid`);
+  const cellsByRow = rows.map((row) => [...row.cells]);
+  for (const [rowIndex, row] of rows.entries()) {
+    if (row.hidden !== true) {
+      continue;
+    }
+    for (const cell of row.cells) {
+      const shownRow = firstShownRowCovered(rows, rowIndex, cell);
+      if (shownRow === undefined) {
+        continue;
+      }
+      const rowSpan =
+        rowIndex + Math.max(1, Math.trunc(cell.rowSpan ?? 1)) - shownRow;
+      const { rowSpan: _hiddenSpan, rowBorders, ...rest } = cell;
+      const members =
+        rowBorders === undefined
+          ? undefined
+          : trailingRowBorders(rowBorders, shownRow - rowIndex);
+      const shown: TableCell =
+        rowSpan > 1
+          ? {
+              ...rest,
+              rowSpan,
+              ...(members === undefined ? {} : { rowBorders: members }),
+            }
+          : {
+              ...rest,
+              // A single row paints `borders` alone: its sides are the
+              // shown member's, not the hidden restart's.
+              ...(members === undefined
+                ? {}
+                : { borders: shownMemberBorders(cell.borders, members.at(0)) }),
+            };
+      columns.set(shown, columnOf(cell));
+      cellsByRow[rowIndex] = (cellsByRow[rowIndex] ?? []).filter(
+        (kept) => kept !== cell,
+      );
+      const target = cellsByRow[shownRow] ?? [];
+      const at = target.filter(
+        (placed) => columnOf(placed) < columnOf(cell),
+      ).length;
+      cellsByRow[shownRow] = target.toSpliced(at, 0, shown);
+    }
+  }
+  return rows.map((row, rowIndex) => {
+    const cells = cellsByRow[rowIndex] ?? row.cells;
+    return cells.length === row.cells.length &&
+      cells.every((cell, index) => cell === row.cells[index])
+      ? row
+      : { ...row, cells };
+  });
 };
 
 export const getFirstAvailableColumn = (
