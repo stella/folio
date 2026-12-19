@@ -15,7 +15,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import { hitTestTableCell } from "../layout-bridge/engine/hitTest";
+import { getPageTop, hitTestTableCell } from "../layout-bridge/engine/hitTest";
 import { selectionToRects } from "../layout-bridge/engine/selectionRects";
 import { layoutDocument } from "../layout-engine/index";
 import { measuredLineBaseline } from "../layout-engine/lineFlow";
@@ -60,6 +60,7 @@ const PAGE = {
   margins: { top: 96, right: 96, bottom: 96, left: 96 },
 };
 const CONTENT_WIDTH = PAGE.pageSize.w - PAGE.margins.left - PAGE.margins.right;
+const CONTENT_HEIGHT = PAGE.pageSize.h - PAGE.margins.top - PAGE.margins.bottom;
 const BORDER_WIDTHS = [0, 0.5, 1, 4] as const;
 /** Exact row heights above what the content needs. */
 const ROOMY_EXTRA = 40;
@@ -74,9 +75,58 @@ type Scenario = {
   readonly align: "none" | "top" | "center" | "bottom";
   readonly rowKind: "auto" | "exactRoomy" | "exactTight";
   readonly lineCount: number;
-  /** `belowOwner`: a row above whose cell owns the shared edge. */
-  readonly layout: "single" | "belowOwner";
+  readonly layout: SubjectLayout;
 };
+
+/**
+ * Where the subject row lands. `belowOwner`: under a row whose cell owns the
+ * shared edge. The `continued` layouts put that row at the foot of page one,
+ * so the subject row opens page two: alone, under a repeated header row that
+ * owns the edge, or under one with no bottom edge.
+ */
+const SUBJECT_LAYOUTS = [
+  "single",
+  "belowOwner",
+  "continued",
+  "continuedUnderHeader",
+  "continuedUnderBareHeader",
+] as const;
+type SubjectLayout = (typeof SUBJECT_LAYOUTS)[number];
+
+/** The band of the subject's top edge on its page. */
+const insetTopOf = ({ layout, top }: Scenario): number => {
+  switch (layout) {
+    case "single":
+    case "continued":
+    case "continuedUnderBareHeader":
+      return top;
+    case "belowOwner":
+    case "continuedUnderHeader":
+      return 0;
+    default:
+      layout satisfies never;
+      throw new Error(`Unknown layout ${String(layout)}`);
+  }
+};
+
+const headerOf = (layout: SubjectLayout): "owner" | "bare" | undefined => {
+  switch (layout) {
+    case "continuedUnderHeader":
+      return "owner";
+    case "continuedUnderBareHeader":
+      return "bare";
+    case "single":
+    case "belowOwner":
+    case "continued":
+      return undefined;
+    default:
+      layout satisfies never;
+      throw new Error(`Unknown layout ${String(layout)}`);
+  }
+};
+
+const continues = (layout: SubjectLayout): boolean =>
+  layout !== "single" && layout !== "belowOwner";
 
 const scenarioArbitrary: fc.Arbitrary<Scenario> = fc.record({
   top: fc.constantFrom(...BORDER_WIDTHS),
@@ -88,7 +138,7 @@ const scenarioArbitrary: fc.Arbitrary<Scenario> = fc.record({
   align: fc.constantFrom("none", "top", "center", "bottom"),
   rowKind: fc.constantFrom("auto", "exactRoomy", "exactTight"),
   lineCount: fc.integer({ min: 1, max: 3 }),
-  layout: fc.constantFrom("single", "belowOwner"),
+  layout: fc.constantFrom(...SUBJECT_LAYOUTS),
 });
 
 const solid = (width: number): CellBorderSpec => ({
@@ -120,9 +170,16 @@ const subjectLine = (index: number) => ({
   pmStart: 2 + index * SUBJECT_PM_STRIDE,
 });
 
+type TableHeights = {
+  /** The subject row's exact height, if any. */
+  readonly exactHeight: number | undefined;
+  /** The exact height that leaves the row above at the foot of page one. */
+  readonly fillHeight: number;
+};
+
 const buildTable = (
   scenario: Scenario,
-  exactHeight: number | undefined,
+  { exactHeight, fillHeight }: TableHeights,
 ): TableBlock => {
   const subject: TableCell = {
     id: "subject",
@@ -144,9 +201,12 @@ const buildTable = (
       return paragraph(line.id, line.text, line.pmStart);
     }),
   };
+  const continued = continues(scenario.layout);
   const subjectRow: TableRow = {
     id: "subject-row",
     cells: [subject],
+    // A continuation opens with a whole row.
+    ...(continued ? { cantSplit: true } : {}),
     ...(exactHeight === undefined
       ? {}
       : { height: exactHeight, heightRule: "exact" }),
@@ -160,13 +220,34 @@ const buildTable = (
         blocks: [paragraph("above-0", "Up", 200)],
       },
     ],
+    ...(continued ? { height: fillHeight, heightRule: "exact" } : {}),
+  };
+  const header = headerOf(scenario.layout);
+  const headerRow: TableRow = {
+    id: "header-row",
+    isHeader: true,
+    cells: [
+      {
+        id: "header",
+        borders: {
+          top: solid(1),
+          ...(header === "owner"
+            ? { bottom: solid(scenario.aboveBottom) }
+            : {}),
+        },
+        blocks: [paragraph("header-0", "Head", 300)],
+      },
+    ],
   };
   return {
     kind: "table",
     id: "t",
     columnWidths: [200],
-    rows:
-      scenario.layout === "belowOwner" ? [aboveRow, subjectRow] : [subjectRow],
+    rows: [
+      ...(header === undefined ? [] : [headerRow]),
+      ...(scenario.layout === "single" ? [] : [aboveRow]),
+      subjectRow,
+    ],
   };
 };
 
@@ -178,10 +259,13 @@ const tableMeasureOf = (measures: readonly Measure[]): TableMeasure => {
   return measure;
 };
 
-const subjectRowIndex = (scenario: Scenario): number =>
-  scenario.layout === "belowOwner" ? 1 : 0;
+const subjectRowIndex = ({ layout }: Scenario): number =>
+  (headerOf(layout) === undefined ? 0 : 1) + (layout === "single" ? 0 : 1);
 
 type LineBox = { readonly top: number; readonly bottom: number };
+
+const allRegions = (regions: readonly DisplayHitRegion[]): DisplayHitRegion[] =>
+  regions.flatMap((region) => [region, ...allRegions(region.children)]);
 
 const findRegion = (
   regions: readonly DisplayHitRegion[],
@@ -317,6 +401,8 @@ const paintedOffset = (
 
 type Painted = {
   readonly rowTop: number;
+  /** The row's top as the display list paints it. */
+  readonly displayRowTop: number;
   readonly boxHeight: number;
   readonly measuredHeight: number;
   readonly displayList: readonly (LineBox & { readonly left: number })[];
@@ -326,7 +412,8 @@ type Painted = {
     readonly painted: number;
     readonly belowLineTop: number;
   }[];
-  readonly breakOffsets: readonly number[];
+  /** Undefined for a row pagination never breaks between its lines. */
+  readonly breakOffsets: readonly number[] | undefined;
   readonly painterContentTop: number;
   readonly painterContentLeft: number;
   /** Click mapping's cell-content y for a point just below each line's top, where the row shows that line. */
@@ -345,13 +432,20 @@ const CLICK_DEPTH_PX = 0.5;
 
 const paint = (scenario: Scenario): Painted => {
   const rowIndex = subjectRowIndex(scenario);
-  const autoTable = buildTable(scenario, undefined);
-  const autoMeasure = tableMeasureOf(
-    measureBlocks([autoTable], CONTENT_WIDTH, NO_FIELD_VALUES),
-  );
-  const measuredHeight = autoMeasure.rows[rowIndex]?.cells[0]?.height ?? NaN;
-  const insetSum =
-    (scenario.layout === "belowOwner" ? 0 : scenario.top) + scenario.bottom;
+  const measureTable = (heights: TableHeights) => {
+    const table = buildTable(scenario, heights);
+    const measures = measureBlocks([table], CONTENT_WIDTH, NO_FIELD_VALUES);
+    return { table, measures, measure: tableMeasureOf(measures) };
+  };
+  const draft = measureTable({ exactHeight: undefined, fillHeight: 100 });
+  const measuredHeight = draft.measure.rows[rowIndex]?.cells[0]?.height ?? NaN;
+  // An exact row measures its stated height plus a constant, so one step
+  // leaves 1 px of page one below the row above the subject.
+  const rowsAboveHeight = draft.measure.rows
+    .slice(0, rowIndex)
+    .reduce((total, row) => total + row.height, 0);
+  const fillHeight = 100 + CONTENT_HEIGHT - 1 - rowsAboveHeight;
+  const insetSum = insetTopOf(scenario) + scenario.bottom;
   const exactHeights = {
     auto: undefined,
     exactRoomy: measuredHeight + ROOMY_EXTRA,
@@ -359,31 +453,51 @@ const paint = (scenario: Scenario): Painted => {
     // the content and padding but not both border bands.
     exactTight: measuredHeight - scenario.padBottom + insetSum / 2,
   } satisfies Record<Scenario["rowKind"], number | undefined>;
-  const exactHeight = exactHeights[scenario.rowKind];
-  const table =
-    exactHeight === undefined ? autoTable : buildTable(scenario, exactHeight);
+  const { table, measures, measure } = measureTable({
+    exactHeight: exactHeights[scenario.rowKind],
+    fillHeight,
+  });
   const blocks: FlowBlock[] = [table];
-  const measures =
-    exactHeight === undefined
-      ? [autoMeasure]
-      : measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
-  const measure = tableMeasureOf(measures);
   const layout: Layout = layoutDocument(blocks, measures, PAGE);
-  const fragment = layout.pages[0]?.fragments.find(
+  const pageIndex = continues(scenario.layout) ? 1 : 0;
+  const layoutPage = layout.pages[pageIndex];
+  const fragment = layoutPage?.fragments.find(
     (candidate): candidate is TableFragment => candidate.kind === "table",
   );
-  if (!fragment || fragment.fromRow !== 0 || fragment.toRow <= rowIndex) {
-    throw new Error("Expected the whole table on the first page");
+  if (
+    !layoutPage ||
+    !fragment ||
+    fragment.fromRow > rowIndex ||
+    fragment.toRow <= rowIndex ||
+    (pageIndex > 0 && fragment.fromRow !== rowIndex)
+  ) {
+    throw new Error(
+      `Expected the subject row ${pageIndex > 0 ? "to open page two" : "on page one"}`,
+    );
   }
+  // Repeated header rows sit above a continuation's first row; layout gives
+  // every row before the subject its measured height.
   let rowTop = fragment.y;
-  for (let index = 0; index < rowIndex; index += 1) {
+  const headerRows =
+    fragment.continuesFromPrev === true ? (fragment.headerRowCount ?? 0) : 0;
+  for (let index = 0; index < headerRows; index += 1) {
+    rowTop += measure.rows[index]?.height ?? 0;
+  }
+  for (let index = fragment.fromRow; index < rowIndex; index += 1) {
     rowTop += measure.rows[index]?.height ?? 0;
   }
 
   const page = buildDisplayList({
     layout,
     blockLookup: new Map([["t", { block: table, measure }]]),
-  }).pages.at(0);
+  }).pages.at(pageIndex);
+  const rowRegion = allRegions(page?.regions ?? []).find(
+    (region) =>
+      region.kind === "tableRow" && region.model?.rowIndex === rowIndex,
+  );
+  if (!rowRegion) {
+    throw new Error("The display list has no region for the subject row");
+  }
   const lines = Array.from({ length: scenario.lineCount }, (_, index) =>
     subjectLine(index),
   );
@@ -405,11 +519,12 @@ const paint = (scenario: Scenario): Painted => {
       measures,
       pmStart + 1,
       pmStart + 1 + text.length,
-    ).at(0);
+    ).find((candidate) => candidate.pageIndex === pageIndex);
     if (!rect) {
       throw new Error(`Selection paints no rect for ${text}`);
     }
-    return { top: rect.y, bottom: rect.y + rect.height };
+    const top = rect.y - getPageTop(layout, pageIndex);
+    return { top, bottom: top + rect.height };
   });
   const glyphRuns = glyphRunsOf(page?.primitives ?? []);
   const baselines = lines.map(({ text }, line) => {
@@ -425,18 +540,17 @@ const paint = (scenario: Scenario): Painted => {
       ),
     };
   });
-  const breakOffsets =
-    buildTableRowBreakInfo(table, measure).breakOffsets[rowIndex] ?? [];
-  const boxHeight = measure.rows[rowIndex]?.height ?? NaN;
-  const firstPage = layout.pages[0];
-  if (!firstPage) {
-    throw new Error("Expected a first page");
-  }
+  // Pagination places a row that opens a continuation whole, so only an
+  // unbroken table's rows break at their lines.
+  const breakOffsets = continues(scenario.layout)
+    ? undefined
+    : (buildTableRowBreakInfo(table, measure).breakOffsets[rowIndex] ?? []);
+  const boxHeight = rowRegion.rect.heightPx;
   const clicks = displayList.flatMap((line, index) => {
     const pageY = line.top + CLICK_DEPTH_PX;
     if (pageY >= rowTop + boxHeight) return [];
     const hit = hitTestTableCell(
-      { pageIndex: 0, page: firstPage, pageY },
+      { pageIndex, page: layoutPage, pageY },
       blocks,
       measures,
       { x: fragment.x + fragment.width / 2, y: pageY },
@@ -467,6 +581,7 @@ const paint = (scenario: Scenario): Painted => {
   }
   return {
     rowTop,
+    displayRowTop: rowRegion.rect.yPx,
     boxHeight,
     measuredHeight,
     displayList,
@@ -491,7 +606,12 @@ const checkScenario = (scenario: Scenario): void => {
   withFakeTextMeasure(
     () => {
       const painted = paint(scenario);
-      const insetTop = scenario.layout === "belowOwner" ? 0 : scenario.top;
+      const insetTop = insetTopOf(scenario);
+      expectClose(
+        painted.displayRowTop,
+        painted.rowTop,
+        "display list row top",
+      );
       const innerTop = painted.rowTop + insetTop + scenario.padTop;
       const innerBottom =
         painted.rowTop +
@@ -523,15 +643,16 @@ const checkScenario = (scenario: Scenario): void => {
           `painted line ${index} baseline`,
         );
       });
+      const { breakOffsets } = painted;
       for (const [index, line] of painted.displayList.entries()) {
         const offset = line.bottom - painted.rowTop;
-        if (offset < painted.boxHeight - EPSILON) {
-          const breaks = painted.breakOffsets.some(
+        if (breakOffsets && offset < painted.boxHeight - EPSILON) {
+          const breaks = breakOffsets.some(
             (candidate) => Math.abs(candidate - offset) <= EPSILON,
           );
           if (!breaks) {
             throw new Error(
-              `row break offsets ${JSON.stringify(painted.breakOffsets)} miss line ${index} bottom ${offset.toFixed(3)}`,
+              `row break offsets ${JSON.stringify(breakOffsets)} miss line ${index} bottom ${offset.toFixed(3)}`,
             );
           }
         }
@@ -562,6 +683,13 @@ const checkScenario = (scenario: Scenario): void => {
       const fits =
         painted.measuredHeight + insetTop + scenario.bottom <=
         painted.boxHeight + EPSILON;
+      // A row without an exact height is as tall as its content and the bands
+      // its page shows: a continuation sizes its opening row for its own page.
+      if (!fits && scenario.rowKind === "auto") {
+        throw new Error(
+          `row height ${painted.boxHeight.toFixed(3)} leaves no room for content ${painted.measuredHeight.toFixed(3)} and bands ${(insetTop + scenario.bottom).toFixed(3)}`,
+        );
+      }
       if (!fits) {
         expectClose(first.top, innerTop, "overflowing content top");
         return;

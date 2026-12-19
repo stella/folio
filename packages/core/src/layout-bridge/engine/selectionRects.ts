@@ -38,7 +38,9 @@ import {
   type TableCellPlacements,
 } from "../../layout-engine/measure/tableCellGrid";
 import {
+  tableFragmentMeasure,
   tableFragmentRowClips,
+  tablePlacedRowAbove,
   tableRowsHeight,
 } from "../../layout-engine/measure/tableFragmentRows";
 import { resolveTableCellPadding } from "../../layout-engine/types";
@@ -52,8 +54,6 @@ import type {
   ParagraphMeasure,
   TableBlock,
   TableCell,
-  TableFragment,
-  TableMeasure,
   TabRun,
   TextRun,
 } from "../../layout-engine/types";
@@ -528,9 +528,9 @@ export function selectionToRects(
           continue;
         }
 
-        const tableBlock = block as TableBlock;
-        const tableMeasure = measure as TableMeasure;
-        const tableFragment = fragment as TableFragment;
+        const tableBlock = block;
+        const tableFragment = fragment;
+        const tableMeasure = tableFragmentMeasure(tableFragment, measure);
         let cellGrid = tableCellGrids.get(tableBlock);
         if (!cellGrid) {
           const grid = buildTableCellGrid(
@@ -618,7 +618,7 @@ export function selectionToRects(
                 insets: getTableCellBorderInsets({
                   grid: cellGrid.grid,
                   cell,
-                  rowIndex,
+                  rowAbove: tablePlacedRowAbove(tableMeasure, rowIndex),
                   bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
                 }),
               }).contentTop;

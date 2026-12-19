@@ -39,6 +39,7 @@ import {
   getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
   type TableCellGrid,
+  tableRowAboveInFlow,
 } from "./measure/tableCellGrid";
 import { tableRowsHeight } from "./measure/tableFragmentRows";
 import {
@@ -221,7 +222,7 @@ function forEachRowCell(
       insets: getTableCellBorderInsets({
         grid,
         cell: sourceCell,
-        rowIndex,
+        rowAbove: tableRowAboveInFlow(rowIndex),
         bordersSeparated: (block.cellSpacing ?? 0) > 0,
       }),
     });

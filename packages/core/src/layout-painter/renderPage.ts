@@ -2662,6 +2662,12 @@ function computePageFingerprintInternal(
       if (frag.headerRowCount !== undefined) {
         fp += `,hr:${frag.headerRowCount}`;
       }
+      if (frag.opening !== undefined) {
+        const { rowIndex, rowAbove, height } = frag.opening;
+        const above =
+          rowAbove.kind === "row" ? String(rowAbove.rowIndex) : rowAbove.kind;
+        fp += `,op:${rowIndex}:${above}:${height}`;
+      }
       if (frag.topClip !== undefined) {
         fp += `,tc:${frag.topClip}`;
       }

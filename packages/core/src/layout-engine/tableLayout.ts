@@ -15,8 +15,8 @@ import {
   resolveFloatingTableY,
 } from "./measure/floatingTablePosition";
 import { recordTableAnchorPageY } from "./measure/pageAnchoredTable";
-import { continuedExactRowBorderDrop } from "./measure/tableCellGrid";
 import { resolveTableInlineOffset } from "./measure/tableInlinePlacement";
+import { tableFragmentOpening } from "./measure/tableRowHeight";
 import { createPaginator } from "./paginator";
 import type { PageState } from "./paginator";
 import { isEmptyParagraph } from "./paragraphSpacing";
@@ -40,6 +40,7 @@ import type {
   TableCell,
   TableFragment,
   TableMeasure,
+  TableRowAbove,
 } from "./types";
 
 /**
@@ -181,6 +182,14 @@ export function layoutTable({
   // Detect header rows (consecutive rows at start with isHeader: true)
   const headerRowCount = countHeaderRows(block);
   const headerRowsHeight = getHeaderRowsHeight(measure, headerRowCount);
+  // What a continuation that repeats the header rows shows above its body.
+  const lastHeaderRow = block.rows
+    .slice(0, headerRowCount)
+    .findLastIndex((row) => !row.hidden);
+  const repeatedHeaderRowAbove: TableRowAbove =
+    lastHeaderRow < 0
+      ? { kind: "opensFragment" }
+      : { kind: "row", rowIndex: lastHeaderRow };
 
   const opening = paginator.getCurrentState();
   if (
@@ -831,10 +840,17 @@ export function layoutTable({
       rowIndex: currentRowIndex,
     });
 
-    const openingExactRowDrop =
-      !isFirstFragment && !repeatHeaderRowsForNormalFragment
-        ? continuedExactRowBorderDrop(block, currentRowIndex)
-        : 0;
+    const openingRow = isFirstFragment
+      ? undefined
+      : tableFragmentOpening({
+          block,
+          measure,
+          grid: geometrySource.grid,
+          rowIndex: currentRowIndex,
+          rowAbove: repeatHeaderRowsForNormalFragment
+            ? repeatedHeaderRowAbove
+            : { kind: "opensFragment" },
+        });
 
     for (let j = currentRowIndex; j < rows.length; j = bandEnd(j)) {
       if (
@@ -850,12 +866,11 @@ export function layoutTable({
       ) {
         break;
       }
-      const rawRowHeight = bandHeight(j);
       const bandRowCount = bandEnd(j) - j;
       const rowHeight =
-        j === currentRowIndex && bandRowCount === 1 && openingExactRowDrop > 0
-          ? Math.max(0, rawRowHeight - openingExactRowDrop)
-          : rawRowHeight;
+        j === openingRow?.rowIndex
+          ? bandHeight(j) - (rows[j]?.height ?? 0) + openingRow.height
+          : bandHeight(j);
       const currentRowFootnoteIds = bandFootnoteIds(j);
       const fragmentFootnoteCountBeforeRow = fragmentFootnoteIds.length;
       let rowFootnoteHeight = 0;
@@ -940,6 +955,7 @@ export function layoutTable({
       ...(!isFirstFragment ? { continuesFromPrev: true } : {}),
       ...(!isLastFragment ? { continuesOnNext: true } : {}),
       ...(repeatHeaderRowsForNormalFragment ? { headerRowCount } : {}),
+      ...(openingRow ? { opening: openingRow } : {}),
       ...(exactRowBottomClip !== undefined
         ? { bottomClip: exactRowBottomClip }
         : {}),

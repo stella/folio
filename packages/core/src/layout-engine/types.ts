@@ -1427,6 +1427,25 @@ export type ParagraphFragment = FragmentBase & {
 };
 
 /**
+ * What a table fragment paints directly above a row on its page: nothing,
+ * when the row opens the fragment, or the row whose cells share its top edge.
+ */
+export type TableRowAbove =
+  | { readonly kind: "opensFragment" }
+  | { readonly kind: "row"; readonly rowIndex: number };
+
+/**
+ * The whole row a table continuation opens with: what its page shows above
+ * it, and the height the row takes there (`tableOpeningRowHeight`), which
+ * can differ from the measured one as the row's top edge bands do.
+ */
+export type TableFragmentOpening = {
+  readonly rowIndex: number;
+  readonly rowAbove: TableRowAbove;
+  readonly height: number;
+};
+
+/**
  * A table fragment positioned on a page.
  * May span only part of the table's rows if split across pages.
  */
@@ -1446,6 +1465,11 @@ export type TableFragment = FragmentBase & {
   continuesOnNext?: boolean;
   /** Number of header rows prepended to this continuation fragment (0 or undefined for first fragment). */
   headerRowCount?: number;
+  /**
+   * Set on a continuation that opens with a whole row; every reader takes
+   * the fragment's rows through `tableFragmentMeasure`.
+   */
+  opening?: TableFragmentOpening;
   /**
    * Mid-content break: a row, or the rows a vertical merge ties into one
    * band, split across pages between whole text lines. Such a fragment holds

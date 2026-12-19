@@ -10,6 +10,7 @@ import {
   getSourceCellColumn,
   getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
+  tableRowAboveInFlow,
 } from "./tableCellGrid";
 
 const cell = (id: number, options: Partial<TableCell> = {}): TableCell => ({
@@ -84,7 +85,7 @@ describe("table cell grid", () => {
       getTableCellBorderInsets({
         grid,
         cell: below,
-        rowIndex: 1,
+        rowAbove: tableRowAboveInFlow(1),
         bordersSeparated: false,
       }),
     ).toEqual({ top: 0, bottom: 4 });
@@ -104,7 +105,7 @@ describe("table cell grid", () => {
       getTableCellBorderInsets({
         grid,
         cell: below,
-        rowIndex: 1,
+        rowAbove: tableRowAboveInFlow(1),
         bordersSeparated: false,
       }),
     ).toEqual({ top: 3, bottom: 4 });
@@ -126,7 +127,7 @@ describe("table cell grid", () => {
       getTableCellBorderInsets({
         grid,
         cell: below,
-        rowIndex: 1,
+        rowAbove: tableRowAboveInFlow(1),
         bordersSeparated: false,
       }),
     ).toEqual({ top: 0, bottom: 4 });
@@ -231,7 +232,7 @@ describe("w:tblCellSpacing cell boxes", () => {
       getTableCellBorderInsets({
         grid,
         cell: below,
-        rowIndex: 1,
+        rowAbove: tableRowAboveInFlow(1),
         bordersSeparated: false,
       }),
     ).toEqual({ top: 0, bottom: 4 });
@@ -239,7 +240,7 @@ describe("w:tblCellSpacing cell boxes", () => {
       getTableCellBorderInsets({
         grid,
         cell: below,
-        rowIndex: 1,
+        rowAbove: tableRowAboveInFlow(1),
         bordersSeparated: true,
       }),
     ).toEqual({ top: 3, bottom: 4 });

@@ -10,6 +10,7 @@ import { collectFieldRuns } from "../layout-engine/fieldRuns";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import { measuredFieldText } from "../layout-engine/measure/paragraphMeasureShared";
 import {
+  tableFragmentMeasure,
   type TableFragmentRowClip,
   tableFragmentRowClips,
 } from "../layout-engine/measure/tableFragmentRows";
@@ -694,7 +695,10 @@ function buildTableRowShowings(
       const measure = measureById.get(fragment.blockId);
       const clips =
         measure?.kind === "table"
-          ? tableFragmentRowClips(fragment, measure)
+          ? tableFragmentRowClips(
+              fragment,
+              tableFragmentMeasure(fragment, measure),
+            )
           : undefined;
       for (
         let rowIndex = fragment.fromRow;
@@ -820,6 +824,9 @@ function tableRowPlacement(
   if (showings.parts.length === 1) {
     return { kind: "page", place: first.place };
   }
+  // Only a band split between lines shows in parts, and pagination gives
+  // such a band no opening height, so its lines lie where the unbroken
+  // table measures them.
   const line = tableRowFieldLine(field.blockId, field.rowIndex, field.run);
   if (line === undefined) {
     return {

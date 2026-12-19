@@ -51,7 +51,6 @@ import {
   buildTableCellPlacements,
   buildTableCellSideSegments,
   collapsedInteriorLeftBorderInset,
-  continuedExactRowBorderDrop,
   effectiveCellBottomBorder,
   effectiveCellSideBorderAt,
   effectiveCellTopBorder,
@@ -63,13 +62,16 @@ import {
   tableCellNeighbourAbove,
   tableCellPaintsTopEdge,
   type TableCellSideSegment,
-  type TableRowAbove,
   tableRowAbove,
 } from "../../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFragmentBorderGeometry";
 import {
+  tableFragmentMeasure,
   type TableFragmentRowClip,
   tableFragmentRowClips,
+  type TablePlacedMeasure,
+  tablePlacedRowAbove,
+  unbrokenTableMeasure,
 } from "../../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../../layout-engine/measure/tableGapFill";
 import {
@@ -92,6 +94,7 @@ import type {
   TableFragment,
   TableMeasure,
   TableRow,
+  TableRowAbove,
   TextBoxBlock,
   TextBoxFragment,
   TextBoxMeasure,
@@ -435,7 +438,7 @@ const paintCell = ({
   }
   const edgeBands = getTableCellEdgeBands({
     cell,
-    drawTop: sides.top,
+    insets: borderInsets,
     drawLeft: sides.left,
     sideSegments,
   });
@@ -918,7 +921,7 @@ type PaintTableBodyOptions = {
   readonly floatingLayer: FloatingLayer;
   readonly pageGeometry: PageGeometry | undefined;
   readonly block: TableBlock;
-  readonly measure: TableMeasure;
+  readonly measure: TablePlacedMeasure;
   readonly xPx: number;
   readonly yPx: number;
   readonly fromRow: number;
@@ -930,8 +933,6 @@ type PaintTableBodyOptions = {
   readonly visibleBand: VisibleBand | undefined;
   /** What a split fragment shows of each body row (`tableFragmentRows.ts`). */
   readonly rowClips?: readonly TableFragmentRowClip[] | undefined;
-  /** Dropped previous-row bottom-border band on a continued exact-height row. */
-  readonly openingExactRowDrop?: number;
   /** The last header row a continuation shows above these rows. */
   readonly repeatedHeaderRow?: number | undefined;
 };
@@ -962,7 +963,6 @@ const paintTableBody = ({
   paintTextBox,
   visibleBand,
   rowClips,
-  openingExactRowDrop = 0,
   repeatedHeaderRow,
 }: PaintTableBodyOptions): number | undefined => {
   const grid = buildTableCellGrid(block.rows, measure.columnWidths.length);
@@ -973,32 +973,20 @@ const paintTableBody = ({
     cellSpacing: block.cellSpacing,
   });
   const bordersSeparated = (block.cellSpacing ?? 0) > 0;
-  const effectiveRowHeight = (rowIndex: number): number => {
-    const baseHeight = measure.rows[rowIndex]?.height ?? 0;
-    return rowIndex === fromRow && openingExactRowDrop > 0
-      ? Math.max(0, baseHeight - openingExactRowDrop)
-      : baseHeight;
-  };
-
   // A rowSpan cell is as tall as the rows it covers, measured over the whole
   // table (not the fragment), matching `rowYPositions` in the painter.
   const rowTops: number[] = [0];
   for (let rowIndex = 0; rowIndex < measure.rows.length; rowIndex += 1) {
-    rowTops.push((rowTops.at(-1) ?? 0) + effectiveRowHeight(rowIndex));
+    rowTops.push((rowTops.at(-1) ?? 0) + (measure.rows[rowIndex]?.height ?? 0));
   }
 
   let lastShownRow: number | undefined;
   const paintRow = (rowIndex: number, rowYPx: number): void => {
     const row = block.rows[rowIndex];
-    const baseRowMeasure = measure.rows[rowIndex];
-    if (!rowIsPainted(row) || !baseRowMeasure) {
+    const rowMeasure = measure.rows[rowIndex];
+    if (!rowIsPainted(row) || !rowMeasure) {
       return;
     }
-    const adjustedHeight = effectiveRowHeight(rowIndex);
-    const rowMeasure =
-      adjustedHeight === baseRowMeasure.height
-        ? baseRowMeasure
-        : { ...baseRowMeasure, height: adjustedHeight };
     const rowTop = rowTops[rowIndex] ?? 0;
     if (
       isOutsideBand(
@@ -1181,7 +1169,7 @@ const paintTableBody = ({
             borderInsets: getTableCellBorderInsets({
               grid,
               cell,
-              rowIndex,
+              rowAbove: tablePlacedRowAbove(measure, rowIndex),
               bordersSeparated,
             }),
             context,
@@ -1238,7 +1226,7 @@ const paintTableBody = ({
       continue;
     }
     paintRow(rowIndex, cursorYPx);
-    cursorYPx += effectiveRowHeight(rowIndex);
+    cursorYPx += rowMeasure.height;
   }
   return lastShownRow;
 };
@@ -1247,7 +1235,7 @@ type PaintFragmentBottomBordersOptions = {
   readonly composer: PageComposer;
   readonly fragment: TableFragment;
   readonly block: TableBlock;
-  readonly measure: TableMeasure;
+  readonly measure: TablePlacedMeasure;
   readonly context: BuildContext;
 };
 
@@ -1318,7 +1306,7 @@ export const paintTableBlock = ({
     // The painter resolves page-anchored pictures in a top-level table only.
     pageGeometry: undefined,
     block,
-    measure,
+    measure: unbrokenTableMeasure(measure),
     xPx,
     yPx,
     fromRow: 0,
@@ -1362,10 +1350,11 @@ export const paintTableFragment = ({
   pageGeometry,
   fragment,
   block,
-  measure,
+  measure: tableMeasure,
   context,
   paintTextBox,
 }: TablePaintOptions): void => {
+  const measure = tableFragmentMeasure(fragment, tableMeasure);
   const headerRowCount =
     fragment.continuesFromPrev === true ? (fragment.headerRowCount ?? 0) : 0;
   let headerHeightPx = 0;
@@ -1397,12 +1386,6 @@ export const paintTableFragment = ({
     });
   };
 
-  const openingExactRowDrop =
-    fragment.continuesFromPrev === true &&
-    headerRowCount === 0 &&
-    fragment.topClip === undefined
-      ? continuedExactRowBorderDrop(block, fragment.fromRow)
-      : 0;
   const topClipPx = fragment.topClip ?? 0;
   const paintBody = ({
     into,
@@ -1425,7 +1408,6 @@ export const paintTableFragment = ({
       paintTextBox,
       visibleBand,
       rowClips: tableFragmentRowClips(fragment, measure),
-      openingExactRowDrop,
       repeatedHeaderRow,
     });
   };
