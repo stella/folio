@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 
 import { maxOf, minOf } from "../../utils/extremes";
-import { strokeCrossExtentPx } from "../primitives";
+import { pdfQuantized, strokeCrossExtentPx } from "../primitives";
 import type { DisplayPrimitive, DisplayStroke } from "../types";
 
 /** A box on the page, by its edges. */
@@ -106,25 +106,35 @@ const miterTip = ({
 
 /**
  * Every point a stroke along `points` paints out to: each segment's band of
- * the stroke's cross extent, and, where the PDF backend joins segments of
- * one path at the stroke's width, the tips of those joins.
+ * the stroke's cross extent, along the points the DOM backend places and
+ * the rounded ones the PDF backend writes, and, where the PDF backend joins
+ * segments of one path at the stroke's width, the tips of those joins.
+ * Rounding turns a short segment's band, and moves a tip near the miter
+ * limit or turns it to a bevel.
  */
 const strokedPathReach = (
   points: readonly Point[],
   stroke: DisplayStroke,
 ): Point[] => {
   const reach = strokeCrossExtentPx(stroke) / 2;
-  const bands = points
-    .slice(1)
-    .flatMap((point, index) =>
-      segmentBand({ from: points[index] ?? point, to: point, reach }),
-    );
-  const tips = points.slice(1, -1).flatMap((at, index) => {
-    const previous = points[index];
-    const next = points[index + 2];
+  const written = points.map(({ x, y }) => ({
+    x: pdfQuantized(x),
+    y: pdfQuantized(y),
+  }));
+  const bands = [points, written].flatMap((path) =>
+    path
+      .slice(1)
+      .flatMap((point, index) =>
+        segmentBand({ from: path[index] ?? point, to: point, reach }),
+      ),
+  );
+  const tipReach = pdfQuantized(stroke.thicknessPx) / 2;
+  const tips = written.slice(1, -1).flatMap((at, index) => {
+    const previous = written[index];
+    const next = written[index + 2];
     const tip =
       previous && next
-        ? miterTip({ previous, at, next, reach: stroke.thicknessPx / 2 })
+        ? miterTip({ previous, at, next, reach: tipReach })
         : undefined;
     return tip ? [tip] : [];
   });

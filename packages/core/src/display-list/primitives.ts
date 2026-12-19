@@ -153,6 +153,26 @@ export const WAVY_STROKE_PERIOD_FACTOR = 6;
 export const WAVY_STROKE_AMPLITUDE_FACTOR = 2;
 
 /**
+ * PDF reals carry roughly five significant digits; four decimals on a
+ * coordinate in points is a third of a micron, far below anything a
+ * rasterizer resolves. Fixing the precision is what makes two runs that
+ * computed the same coordinate by different arithmetic routes emit the same
+ * bytes.
+ */
+const PDF_NUMBER_DECIMALS = 4;
+
+/**
+ * The number the PDF backend writes for `value`, so geometry it paints, such
+ * as a miter and whether it turns to a bevel, is read from the same points.
+ * A signed zero, or a value that rounds to zero from below, is zero: "-0" and
+ * "0" are the same point but different bytes.
+ */
+export const pdfQuantized = (value: number): number => {
+  const rounded = Number(value.toFixed(PDF_NUMBER_DECIMALS));
+  return rounded === 0 ? 0 : rounded;
+};
+
+/**
  * How far a stroke reaches across its path: the band it occupies, centred on
  * the path. A dash pattern stays within the thickness; `double` spans two rules
  * plus the gap between them, and `wavy` the peak-to-peak amplitude plus the

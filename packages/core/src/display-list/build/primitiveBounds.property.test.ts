@@ -49,7 +49,44 @@ const pointArbitrary = fc.record({ xPx: coordinate, yPx: coordinate });
 const apart = (a: PointPx, b: PointPx): boolean =>
   Math.hypot(b.xPx - a.xPx, b.yPx - a.yPx) >= MIN_SEGMENT_PX;
 
+/** The join angle at which a miter reaches the limit and turns to a bevel. */
+const MITER_CUTOFF_ANGLE = 2 * Math.asin(1 / PDF_MITER_LIMIT);
+
+/**
+ * A polyline joining two short segments at an angle near the miter cutoff,
+ * where the tip moves most with the coordinates the PDF writer rounds to.
+ */
+const acuteJoinArbitrary: fc.Arbitrary<DisplayPrimitive> = fc
+  .record({
+    at: pointArbitrary,
+    heading: fc.double({ min: 0, max: 2 * Math.PI, noNaN: true }),
+    angle: fc.double({
+      min: MITER_CUTOFF_ANGLE * 0.98,
+      max: MITER_CUTOFF_ANGLE * 1.02,
+      noNaN: true,
+    }),
+    before: fc.double({ min: MIN_SEGMENT_PX, max: 2, noNaN: true }),
+    after: fc.double({ min: MIN_SEGMENT_PX, max: 2, noNaN: true }),
+    stroke: strokeArbitrary,
+  })
+  .map(({ at, heading, angle, before, after, stroke }) => ({
+    kind: "polyline" as const,
+    points: [
+      {
+        xPx: at.xPx + before * Math.cos(heading),
+        yPx: at.yPx + before * Math.sin(heading),
+      },
+      at,
+      {
+        xPx: at.xPx + after * Math.cos(heading + angle),
+        yPx: at.yPx + after * Math.sin(heading + angle),
+      },
+    ],
+    stroke,
+  }));
+
 const strokedArbitrary: fc.Arbitrary<DisplayPrimitive> = fc.oneof(
+  acuteJoinArbitrary,
   fc
     .record({
       kind: fc.constant("line" as const),
@@ -387,6 +424,20 @@ describe("primitive bounds", () => {
       },
     ]);
     expect(bounds).toEqual({ left: 178, right: 190, top: 10, bottom: 30 });
+  });
+
+  test("a join the PDF writer's rounding turns from a bevel to a miter", () => {
+    expect(() => {
+      checkBounds({
+        kind: "polyline",
+        points: [
+          { xPx: 0.5, yPx: 0 },
+          { xPx: 0, yPx: 0 },
+          { xPx: 0.49000989530824784, yPx: 0.09945000000000001 },
+        ],
+        stroke: { color: BLACK, thicknessPx: 0.25, pattern: "solid" },
+      });
+    }).not.toThrow();
   });
 
   test("a wavy rule paints within its band in a PDF", () => {
