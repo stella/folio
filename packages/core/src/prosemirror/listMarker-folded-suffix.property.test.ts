@@ -157,3 +157,52 @@ test("none numbering renders only for a legal-numbering level", () => {
   expect(hasListRendering(ordinaryNone)).toBe(false);
   expect(hasListRendering(legalNone)).toBe(true);
 });
+
+test("unnumbered parent levels restart children without painting a parent marker", () => {
+  assertProperty(
+    fc.property(
+      fc.array(fc.integer({ min: 1, max: 4 }), { minLength: 2, maxLength: 6 }),
+      fc.integer({ min: 1, max: 12 }),
+      fc.integer({ min: 1, max: 5 }),
+      (sizes, parentStart, childStart) => {
+        const paragraph = (ilvl: number) =>
+          schema.node(
+            "paragraph",
+            {
+              numPr: paragraphNumberingReference({ numId: 1, ilvl }),
+              listNumFmt: ilvl === 0 ? "none" : "decimal",
+              listMarkerTemplate: ilvl === 0 ? "" : "%1.%2.",
+              listLevelNumFmts: ["none", "decimal"],
+              listLevelStarts: [parentStart, childStart],
+              listIsLegal: ilvl === 1,
+            },
+            schema.text("clause"),
+          );
+        const doc = schema.node(
+          "doc",
+          null,
+          sizes.flatMap((size) => [
+            paragraph(0),
+            ...Array.from({ length: size }, () => paragraph(1)),
+          ]),
+        );
+        const markers = toFlowBlocks(doc).flatMap((block) =>
+          block.kind === "paragraph" ? [block.attrs?.listMarker] : [],
+        );
+        expect(markers).toEqual(
+          sizes.flatMap((size, section) => [
+            undefined,
+            ...Array.from(
+              { length: size },
+              (_, index) => `${parentStart + section}.${childStart + index}.`,
+            ),
+          ]),
+        );
+      },
+    ),
+    {
+      id: "unnumbered parent levels restart children without painting a parent marker",
+      numRuns: 50,
+    },
+  );
+});
