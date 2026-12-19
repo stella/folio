@@ -1,14 +1,21 @@
 /**
- * Text that replaces the last words a comment's range keeps goes outside that
- * range while struck words still hold it open, in whichever paragraph the
- * range opens or ends.
+ * Text that replaces words goes past the ends of the comments the range
+ * reached, where the same edits made directly put it: a tracked replacement
+ * reads its author's struck words as gone. A range those words alone hold
+ * past the replaced ones is left; one that keeps a mark, the opening of a
+ * range with words, or its paragraph's break past them takes the text.
  */
 import { expect, test } from "bun:test";
 
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
-import { OP_STORIES } from "../types";
+import {
+  DOCUMENT_OP_TYPES,
+  OP_STORIES,
+  REVISION_DECISIONS,
+  type RevisionDecision,
+} from "../types";
 
 const DATE = "2026-01-01T00:00:00Z";
 const IDS = ["12345678", "12345679"] as const;
@@ -69,6 +76,11 @@ type ReplaceOptions = {
   document: Document;
   blockId: string;
   start?: number;
+  /**
+   * Markers at `start` the replaced words begin past; `"unstated"` leaves
+   * `zeroWidthBefore` out, so the range begins past them all.
+   */
+  startPast?: number | "unstated";
   length: number;
   tracked: boolean;
   suggestionId?: string;
@@ -77,6 +89,7 @@ const replaceWords = ({
   document,
   blockId,
   start = 0,
+  startPast = 0,
   length,
   tracked,
   suggestionId,
@@ -84,7 +97,10 @@ const replaceWords = ({
   const at = (offset: number) => ({ story: OP_STORIES.MAIN, blockId, offset });
   const intent = {
     type: "replaceText" as const,
-    from: at(start),
+    from:
+      startPast === "unstated"
+        ? at(start)
+        : { ...at(start), zeroWidthBefore: startPast },
     to: at(start + length),
     text: "new",
   };
@@ -114,6 +130,25 @@ const textOf = (content: readonly unknown[]): string =>
     .map(([, text]) => text)
     .join("");
 
+/** Every pending change, resolved one way. */
+const resolveAll = (document: Document, decision: RevisionDecision) =>
+  applyDocumentOps(document, [
+    {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: document.package.document.content.flatMap((block) =>
+        block.type === "paragraph"
+          ? block.content.flatMap((node) =>
+              node.type === "insertion" || node.type === "deletion"
+                ? [node.info.id]
+                : [],
+            )
+          : [],
+      ),
+      decision,
+    },
+  ]).unwrap().document;
+
 /** The paragraph's content in order: words, `-struck-`, `+inserted+`, `[`, `]`. */
 const layout = (document: Document, index: number): string => {
   const block = document.package.document.content[index];
@@ -129,7 +164,7 @@ const layout = (document: Document, index: number): string => {
     .join("");
 };
 
-test("a tracked replacement leaves a range an earlier paragraph opens past its end", () => {
+test("a tracked replacement goes into a range an earlier paragraph opens, before a bookmark there", () => {
   const document = documentOf(
     [run("Before "), OPENING, struck(10, "old")],
     [
@@ -149,12 +184,168 @@ test("a tracked replacement leaves a range an earlier paragraph opens past its e
   });
   expect([layout(edited, 0), layout(edited, 1)]).toEqual([
     "Before [-old-",
-    "-last--gone-]+new+ after.",
+    "-last-+new+-gone-] after.",
   ]);
 });
 
 for (const tracked of [false, true])
-  test(`a ${tracked ? "tracked" : "direct"} replacement goes before a range struck words hold in the next paragraph`, () => {
+  for (const startPast of [1, "unstated"] as const)
+    // A range opening before the replaced words (`rangeEndAfterDeletion`).
+    test(`a ${tracked ? "tracked" : "direct"} replacement of the words a range held up to the next paragraph's start, past its opening (${startPast}), leaves it`, () => {
+      const document = documentOf([OPENING, run("T")], [...ENDING, run("x")]);
+      const edited = replaceWords({
+        document,
+        blockId: IDS[0],
+        startPast,
+        length: 1,
+        tracked,
+      });
+      const accepted = tracked
+        ? resolveAll(edited, REVISION_DECISIONS.ACCEPT)
+        : edited;
+      expect([layout(accepted, 0), layout(accepted, 1)]).toEqual(["new", "x"]);
+      expect(accepted.package.document.comments ?? []).toEqual([]);
+      if (!tracked) return;
+      expect(layout(edited, 0)).toBe("+new+[-T-");
+      const rejected = resolveAll(edited, REVISION_DECISIONS.REJECT);
+      expect([layout(rejected, 0), layout(rejected, 1)]).toEqual(["[T", "]x"]);
+    });
+
+for (const tracked of [false, true])
+  // Struck words are no content a range keeps (`rangeEndAfterDeletion`).
+  test(`a ${tracked ? "tracked" : "direct"} replacement of the words a range held, past its opening, leaves it to another author's deletion in the next paragraph`, () => {
+    const document = documentOf(
+      [run("x "), OPENING, run("old")],
+      [
+        {
+          type: "deletion",
+          info: { id: 9, author: "B", date: DATE },
+          content: [run("gone")],
+        },
+        ...ENDING,
+        run(" after"),
+      ],
+    );
+    const edited = replaceWords({
+      document,
+      blockId: IDS[0],
+      start: 2,
+      startPast: 1,
+      length: 3,
+      tracked,
+    });
+    const accepted = tracked
+      ? applyDocumentOps(edited, [
+          {
+            type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+            story: OP_STORIES.MAIN,
+            revisionIds: edited.package.document.content.flatMap((block) =>
+              block.type === "paragraph"
+                ? block.content.flatMap((node) =>
+                    (node.type === "insertion" || node.type === "deletion") &&
+                    node.info.author === "A"
+                      ? [node.info.id]
+                      : [],
+                  )
+                : [],
+            ),
+            decision: REVISION_DECISIONS.ACCEPT,
+          },
+        ]).unwrap().document
+      : edited;
+    expect([layout(accepted, 0), layout(accepted, 1)]).toEqual([
+      "x new[",
+      "-gone-] after",
+    ]);
+    expect(
+      (accepted.package.document.comments ?? []).map(({ id }) => id),
+    ).toEqual([1]);
+  });
+
+for (const tracked of [false, true])
+  // A range opening among the replaced words keeps its marker before the
+  // new words, so one opening before it takes them too
+  // (`rangeEndAfterDeletion`).
+  test(`a ${tracked ? "tracked" : "direct"} replacement starting between two openings keeps both ranges ending in the next paragraph`, () => {
+    const document = documentOf(
+      [OPENING, openingOf(2), run("T")],
+      [...ENDING, ...endingOf(2), run("x")],
+    );
+    const edited = replaceWords({
+      document,
+      blockId: IDS[0],
+      startPast: 1,
+      length: 1,
+      tracked,
+    });
+    const accepted = tracked
+      ? resolveAll(edited, REVISION_DECISIONS.ACCEPT)
+      : edited;
+    expect(layout(accepted, 0)).toBe("[[new");
+    expect(
+      (accepted.package.document.comments ?? []).map(({ id }) => id),
+    ).toEqual([1, 2]);
+  });
+
+for (const tracked of [false, true])
+  // An opening among the replaced words (`rangeEndAfterDeletion`).
+  test(`a ${tracked ? "tracked" : "direct"} replacement of a whole paragraph keeps an opening among its words before the new ones`, () => {
+    const document = documentOf(
+      [OPENING, run("T")],
+      [run("he buyer pays."), ...ENDING],
+    );
+    const edited = replaceWords({
+      document,
+      blockId: IDS[0],
+      length: 1,
+      tracked,
+    });
+    expect(layout(edited, 0)).toBe(tracked ? "[-T-+new+" : "[new");
+    expect(layout(edited, 1)).toBe("he buyer pays.]");
+    if (!tracked) return;
+    const accepted = resolveAll(edited, REVISION_DECISIONS.ACCEPT);
+    expect(layout(accepted, 0)).toBe("[new");
+    const rejected = resolveAll(edited, REVISION_DECISIONS.REJECT);
+    expect([layout(rejected, 0), layout(rejected, 1)]).toEqual([
+      "[T",
+      "he buyer pays.]",
+    ]);
+  });
+
+for (const tracked of [false, true])
+  // A range among the replaced words that kept nothing else retires with
+  // them; one holding struck words elsewhere stays (`rangeEndAfterDeletion`).
+  test(`a ${tracked ? "tracked" : "direct"} replacement of a whole paragraph retires a range among its words that held nothing else`, () => {
+    const document = documentOf(
+      [openingOf(2), OPENING, run("last"), { type: "commentRangeEnd", id: 2 }],
+      [
+        {
+          type: "deletion",
+          info: { id: 10, author: "B", date: DATE },
+          content: [run("old")],
+        },
+        ...ENDING,
+        { type: "commentReference", id: 2 },
+        run(" after."),
+      ],
+    );
+    const edited = replaceWords({
+      document,
+      blockId: IDS[0],
+      length: 4,
+      tracked,
+    });
+    expect(layout(edited, 0)).toBe(tracked ? "[[-last-]+new+" : "[new");
+    const accepted = tracked
+      ? resolveAll(edited, REVISION_DECISIONS.ACCEPT)
+      : edited;
+    expect(
+      (accepted.package.document.comments ?? []).map(({ id }) => id),
+    ).toEqual([1]);
+  });
+
+for (const tracked of [false, true])
+  test(`a ${tracked ? "tracked" : "direct"} replacement of a paragraph's words goes after an opening among them, whoever struck the words the range holds next`, () => {
     const document = documentOf(
       [OPENING, run("last")],
       [struck(10, "old"), ...ENDING, run(" after.")],
@@ -165,10 +356,10 @@ for (const tracked of [false, true])
       length: 4,
       tracked,
     });
-    expect(layout(edited, 0)).toBe(tracked ? "+new+[-last-" : "new[");
+    expect(layout(edited, 0)).toBe(tracked ? "[-last-+new+" : "[new");
   });
 
-test("a direct replacement leaves a range it empties past another comment's opening", () => {
+test("a direct replacement goes into a range that ends past it, beside another comment's opening", () => {
   const document = documentOf([
     OPENING,
     run("last"),
@@ -183,8 +374,8 @@ test("a direct replacement leaves a range it empties past another comment's open
     length: 4,
     tracked: false,
   });
-  expect(edited.package.document.comments?.map(({ id }) => id)).toEqual([2]);
-  expect(layout(edited, 0)).toBe("new[kept]");
+  expect(edited.package.document.comments?.map(({ id }) => id)).toEqual([1, 2]);
+  expect(layout(edited, 0)).toBe("[new[]kept]");
 });
 
 test("a direct replacement keeps its text beside words struck in the range", () => {
@@ -267,7 +458,44 @@ test("a suggestion leaves a range its author's earlier deletion holds open as a 
     tracked: true,
   };
   expect(layout(replaceWords({ ...options, suggestionId: "s1" }), 0)).toBe(
-    "+new+[-last--old-] after.",
+    "[-last--old-]+new+ after.",
   );
   expect(layout(replaceWords(options), 0)).toBe("[-lastold-]+new+ after.");
 });
+
+for (const tracked of [false, true])
+  test(`a ${tracked ? "tracked" : "direct"} replacement of a whole paragraph keeps a range ending at the next one's start inside one the words emptied`, () => {
+    const document = documentOf(
+      [
+        run("a"),
+        openingOf(1),
+        run("bc"),
+        openingOf(2),
+        run("def"),
+        openingOf(3),
+        { type: "commentRangeEnd", id: 1 },
+      ],
+      [
+        ...endingOf(2),
+        run("hello"),
+        ...endingOf(3),
+        { type: "commentReference", id: 1 },
+      ],
+    );
+    const edited = replaceWords({
+      document,
+      blockId: IDS[0],
+      length: 6,
+      tracked,
+    });
+    const accepted = tracked
+      ? resolveAll(edited, REVISION_DECISIONS.ACCEPT)
+      : edited;
+    // Every range opens among the replaced words; comment 1's end stands
+    // past them, and comments 2 and 3 end in the next paragraph.
+    expect(
+      (accepted.package.document.comments ?? [])
+        .map(({ id }) => id)
+        .toSorted((left, right) => left - right),
+    ).toEqual([1, 2, 3]);
+  });

@@ -1,0 +1,12 @@
+{
+  "replacement anchor transitions": [
+    {
+      "seed": 3640001,
+      "path": "313:0:0:2:2:2:2:3:3:3:3",
+      "digest": "fec1ce17",
+      "counterexample": "[{\"from\":{\"paragraph\":0,\"offset\":0},\"to\":{\"paragraph\":0,\"offset\":10},\"anchors\":[{\"kind\":\"range\",\"start\":{\"paragraph\":0,\"offset\":1},\"end\":{\"paragraph\":1,\"offset\":0}}],\"mode\":\"editing\"}]",
+      "note": "#4604: a range ending past the replaced words, in the next paragraph, keeps its comment",
+      "date": "2026-12-18"
+    }
+  ]
+}
