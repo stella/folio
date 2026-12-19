@@ -31,6 +31,7 @@ import type { CellTextMode } from "./build/buildContext";
 import { buildDisplayList } from "./build/buildDisplayList";
 import type {
   DisplayGlyphRun,
+  DisplayHitRegion,
   DisplayImagePrimitive,
   DisplayList,
   DisplayPrimitive,
@@ -477,12 +478,9 @@ const paintHeadless = async (
 
 type Visible = { readonly displayList: number; readonly pagePainter: number };
 
-const visibleCopies = async (
-  body: string,
-  cellTextMode: CellTextMode = "interactive",
-): Promise<Visible> => {
-  const { list, pages } = await paint(body, cellTextMode);
-  const displayList = list.pages.reduce(
+/** The marked copies the display list leaves visible. */
+const markedCopiesShownBy = (list: DisplayList): number =>
+  list.pages.reduce(
     (sum, page) =>
       sum +
       marks(
@@ -492,6 +490,13 @@ const visibleCopies = async (
       ),
     0,
   );
+
+const visibleCopies = async (
+  body: string,
+  cellTextMode: CellTextMode = "interactive",
+): Promise<Visible> => {
+  const { list, pages } = await paint(body, cellTextMode);
+  const displayList = markedCopiesShownBy(list);
   let pagePainter = 0;
   for (const page of pages) {
     pagePainter += visibleInPainterCells(page, markedCopiesIn);
@@ -981,5 +986,342 @@ describe("both painters paint pictures floating in a cell", () => {
       displayList: list.pages.map((page) => imagesOf(page.primitives)),
       pagePainter: pages.map((page) => cellFloatingPicturesOf(page)),
     }).toEqual({ displayList: [1], pagePainter: [1] });
+  });
+});
+
+/** `box` with its column offset set to `emu` instead of 0. */
+const shiftedRight = (box: string, emu: number): string =>
+  box.replace(
+    '<wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset>',
+    `<wp:positionH relativeFrom="column"><wp:posOffset>${String(emu)}</wp:posOffset>`,
+  );
+
+/** An element's absolute `left` and `top` inside its containing block. */
+const absoluteOffset = (element: FakeElement): Point => ({
+  x: offsetOf(element, "left"),
+  y: offsetOf(element, "top"),
+});
+
+/**
+ * Where the page painter puts each text box a top-level cell floats: the
+ * floating layer sits at its offset in the cell's padding box, each box at its
+ * own `left` and `top` in the layer.
+ */
+const painterFloatingBoxCorners = (
+  element: FakeElement,
+  origin: Point = { x: 0, y: 0 },
+): Point[] => {
+  const at = {
+    x: origin.x + absoluteOffset(element).x,
+    y: origin.y + absoluteOffset(element).y,
+  };
+  if (element.className !== TABLE_CLASS_NAMES.cell) {
+    return element.children.flatMap((child) =>
+      painterFloatingBoxCorners(child, at),
+    );
+  }
+  const borders = cssBordersOf(element);
+  return element.children
+    .filter((child) => child.className !== TABLE_CLASS_NAMES.cellContent)
+    .flatMap((layer) =>
+      layer.children.map((floating) => ({
+        x:
+          at.x +
+          borders.left +
+          offsetOf(layer, "left") +
+          offsetOf(floating, "left"),
+        y:
+          at.y +
+          borders.top +
+          offsetOf(layer, "top") +
+          offsetOf(floating, "top"),
+      })),
+    );
+};
+
+/** Where the display list puts each text box, from its hit regions. */
+const displayListTextBoxCorners = (
+  regions: readonly DisplayHitRegion[],
+): Point[] =>
+  regions.flatMap((region) => [
+    ...(region.kind === "textBox"
+      ? [{ x: region.rect.xPx, y: region.rect.yPx }]
+      : []),
+    ...displayListTextBoxCorners(region.children),
+  ]);
+
+const roundedPoints = (points: readonly Point[]): Point[] =>
+  points.map(({ x, y }) => ({
+    x: Math.round(x * 100) / 100,
+    y: Math.round(y * 100) / 100,
+  }));
+
+describe("both painters place a text box floating in a cell at its offsets from its paragraph", () => {
+  test.each([
+    {
+      name: "a box at no offset from its paragraph",
+      body: table(
+        tableRow(
+          paragraph(text("Anchor") + floatingTextBox(paragraph(MARKED_TEXT))) +
+            paragraph(text("After")),
+        ),
+      ),
+    },
+    {
+      name: "a box an inch below its paragraph's top",
+      body: table(
+        tableRow(
+          paragraph(
+            text("Anchor") + floatingTextBox(paragraph(MARKED_TEXT), 914_400),
+          ) + paragraph(text("After")),
+        ),
+      ),
+    },
+    {
+      name: "a box anchored in the cell's second paragraph",
+      body: table(
+        tableRow(
+          paragraph(text("First")) +
+            paragraph(
+              text("Anchor") + floatingTextBox(paragraph(MARKED_TEXT), 91_440),
+            ),
+        ),
+      ),
+    },
+    {
+      name: "a box half an inch right of the column",
+      body: table(
+        tableRow(
+          paragraph(
+            text("Anchor") +
+              shiftedRight(floatingTextBox(paragraph(MARKED_TEXT)), 457_200),
+          ),
+        ),
+      ),
+    },
+  ])("$name", async ({ body }) => {
+    const { list, pages } = await paint(body);
+    const painter = pages.flatMap((page) => painterFloatingBoxCorners(page));
+    expect(painter).toHaveLength(1);
+    expect(
+      roundedPoints(
+        list.pages.flatMap((page) => displayListTextBoxCorners(page.regions)),
+      ),
+    ).toEqual(roundedPoints(painter));
+  });
+});
+
+type PainterContentClipOptions = {
+  /** The painted element to search, `cell` or one holding it. */
+  readonly element: FakeElement;
+  readonly cell: FakeElement;
+  /** Where `element`'s parent sits on the page. */
+  readonly origin?: Point;
+};
+
+/** Where the page painter's `clip-path` lets `cell`'s upright content show, on the page. */
+const painterContentClipOf = ({
+  element,
+  cell,
+  origin = { x: 0, y: 0 },
+}: PainterContentClipOptions): Rect | undefined => {
+  const at = {
+    x: origin.x + absoluteOffset(element).x,
+    y: origin.y + absoluteOffset(element).y,
+  };
+  if (element !== cell) {
+    return element.children
+      .map((child) =>
+        painterContentClipOf({ element: child, cell, origin: at }),
+      )
+      .find((clip) => clip !== undefined);
+  }
+  const content = cell.children.find(
+    (child) => child.className === TABLE_CLASS_NAMES.cellContent,
+  );
+  if (!content || turnOf(content) !== 0) {
+    throw new Error("Expected an upright content element in the cell");
+  }
+  const borders = cssBordersOf(cell);
+  const left = at.x + borders.left + offsetOf(content, "left");
+  const top = at.y + borders.top + offsetOf(content, "top");
+  const width = pxOf(content.style["width"]) ?? 0;
+  const height = pxOf(content.style["height"]) ?? 0;
+  const own = clipPathRect(content, width, height);
+  return {
+    left: left + own.left,
+    right: left + own.right,
+    top: top + own.top,
+    bottom: top + own.bottom,
+  };
+};
+
+/** Every glyph run the display list paints, clipped or not. */
+const glyphRunsOf = (
+  primitives: readonly DisplayPrimitive[],
+): DisplayGlyphRun[] =>
+  primitives.flatMap((primitive) => {
+    switch (primitive.kind) {
+      case "glyphRun":
+        return [primitive];
+      case "clipGroup":
+      case "rotateGroup":
+      case "opacityGroup":
+        return glyphRunsOf(primitive.children);
+      default:
+        return [];
+    }
+  });
+
+const BOLD_MARKED_TEXT = `<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">${OPEN_MARK} marked ${CLOSE_MARK}</w:t></w:r>`;
+/** Two columns: a narrow first cell and a wide second one. */
+const twoCellRow = (first: string, second: string): string =>
+  '<w:tbl><w:tblGrid><w:gridCol w:w="1440"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>' +
+  `<w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/></w:tcPr>${first}</w:tc>` +
+  `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${second}</w:tc>` +
+  "</w:tr></w:tbl>";
+const indented = (indent: string, content: string): string =>
+  `<w:p><w:pPr><w:ind ${indent}/></w:pPr>${content}</w:p>`;
+
+/**
+ * A row that fits, with a line the cell's indents carry past one of its sides.
+ * The page painter's `clip-path` holds the cell's content to its box across;
+ * the display list must hide the same marked run. Both painters lay the line
+ * out from one measure, so the run starts at the display list's `xPx` in both.
+ */
+describe("both painters clip a line running past a cell's side", () => {
+  test.each([
+    {
+      name: "a line inside the cell",
+      body: twoCellRow(paragraph(text("Filler")), paragraph(BOLD_MARKED_TEXT)),
+      visible: 1,
+    },
+    {
+      name: "a line past the cell's right side",
+      body: twoCellRow(
+        indented(
+          'w:right="-3000"',
+          text("Filler filler filler") + BOLD_MARKED_TEXT,
+        ),
+        paragraph(text("Next")),
+      ),
+      visible: 0,
+    },
+    {
+      name: "a line past the cell's left side",
+      body: twoCellRow(
+        paragraph(text("Before")),
+        indented('w:left="-1800"', BOLD_MARKED_TEXT),
+      ),
+      visible: 0,
+    },
+  ])("$name", async ({ body, visible }) => {
+    const { list, pages } = await paint(body);
+    const page = pages.at(0);
+    const cell = page && markedCellOf(page);
+    const clip = page && cell && painterContentClipOf({ element: page, cell });
+    const start = list.pages
+      .flatMap((displayPage) => glyphRunsOf(displayPage.primitives))
+      .find((run) => run.text.includes(OPEN_MARK));
+    if (!clip || !start) throw new Error("Expected a marked cell and run");
+    const shownByPainter = contains(clip, {
+      x: start.xPx + 1,
+      y: start.baselineYPx,
+    })
+      ? 1
+      : 0;
+    expect({
+      displayList: markedCopiesShownBy(list),
+      pagePainter: shownByPainter,
+    }).toEqual({ displayList: visible, pagePainter: visible });
+  });
+});
+
+/** 7 px of side padding. */
+const SIDE_PADDING =
+  '<w:tcMar><w:left w:w="105" w:type="dxa"/><w:right w:w="105" w:type="dxa"/></w:tcMar>';
+/** A 9 pt (12 px) right paragraph border at no distance from the text. */
+const RIGHT_RULE_SZ = 72;
+const RIGHT_RULE_PX = 12;
+const rightRuled = (content: string): string =>
+  `<w:p><w:pPr><w:pBdr><w:right w:val="single" w:sz="${String(RIGHT_RULE_SZ)}" w:space="0" w:color="000000"/></w:pBdr></w:pPr>${content}</w:p>`;
+const paddedTwoCellRow = (first: string, second: string): string =>
+  '<w:tbl><w:tblGrid><w:gridCol w:w="1440"/><w:gridCol w:w="4000"/></w:tblGrid><w:tr>' +
+  `<w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/>${SIDE_PADDING}</w:tcPr>${first}</w:tc>` +
+  `<w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${second}</w:tc>` +
+  "</w:tr></w:tbl>";
+
+type StrokeRightEdge = {
+  /** Where the stroke paints to. */
+  readonly painted: number;
+  /** Where it shows to, once the clips it sits in cut it. */
+  readonly shown: number;
+};
+
+/** How far right each stroke of `thicknessPx` paints, and shows. */
+const strokeRightEdges = (
+  primitives: readonly DisplayPrimitive[],
+  thicknessPx: number,
+  clipRight = Number.POSITIVE_INFINITY,
+): StrokeRightEdge[] =>
+  primitives.flatMap((primitive) => {
+    switch (primitive.kind) {
+      case "line": {
+        if (primitive.stroke.thicknessPx !== thicknessPx) return [];
+        const painted =
+          Math.max(primitive.x1Px, primitive.x2Px) + thicknessPx / 2;
+        return [{ painted, shown: Math.min(clipRight, painted) }];
+      }
+      case "clipGroup":
+        return strokeRightEdges(
+          primitive.children,
+          thicknessPx,
+          Math.min(clipRight, primitive.rect.xPx + primitive.rect.widthPx),
+        );
+      case "opacityGroup":
+        return strokeRightEdges(primitive.children, thicknessPx, clipRight);
+      default:
+        return [];
+    }
+  });
+
+const firstCellRight = (regions: readonly DisplayHitRegion[]): number[] =>
+  regions.flatMap((region) => [
+    ...(region.kind === "tableCell" && region.model?.columnIndex === 0
+      ? [region.rect.xPx + region.rect.widthPx]
+      : []),
+    ...firstCellRight(region.children),
+  ]);
+
+/**
+ * A stroke whose centre line stays inside a cell can still paint past its
+ * side: the page painter's clip-path cuts it at the cell's box, so the display
+ * list must too.
+ */
+describe("both painters clip a stroke running past a cell's side", () => {
+  test("a thick paragraph rule at the padding edge", async () => {
+    const { list, pages } = await paint(
+      paddedTwoCellRow(rightRuled(MARKED_TEXT), paragraph(text("Next"))),
+    );
+    const page = list.pages.at(0);
+    const cellRight = page && firstCellRight(page.regions).at(0);
+    const edges = page ? strokeRightEdges(page.primitives, RIGHT_RULE_PX) : [];
+    const painterPage = pages.at(0);
+    const painterCell = painterPage && markedCellOf(painterPage);
+    const painterClip =
+      painterPage &&
+      painterCell &&
+      painterContentClipOf({ element: painterPage, cell: painterCell });
+    if (cellRight === undefined || edges.length === 0 || !painterClip) {
+      throw new Error("Expected the ruled first cell");
+    }
+    // The rule paints past the cell's side, and both painters stop it there.
+    expect(Math.max(...edges.map(({ painted }) => painted))).toBeGreaterThan(
+      cellRight,
+    );
+    expect(painterClip.right).toBeLessThanOrEqual(cellRight + 1e-6);
+    for (const { shown } of edges) {
+      expect(shown).toBeLessThanOrEqual(cellRight + 1e-6);
+    }
   });
 });

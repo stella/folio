@@ -39,6 +39,7 @@ import {
 import {
   getTableCellFloatingImages,
   type ResolveTableCellFloatingPosition,
+  tableCellFloatingTextBoxOrigin,
 } from "../../layout-engine/measure/tableCellFloating";
 import {
   createTableCellFlowState,
@@ -110,6 +111,7 @@ import type { BuildContext } from "./buildContext";
 import { parseDisplayColor } from "./colors";
 import { paintImage, paintImageFragment } from "./imagePrimitives";
 import { paintParagraphFragment } from "./paragraphPrimitives";
+import { primitivesBounds } from "./primitiveBounds";
 import { blockRegion, createPageComposer, type PageComposer } from "./regions";
 import { resolveBorderStroke } from "./strokes";
 import { unsupportedItem, unsupportedRunItem } from "./unsupported";
@@ -593,8 +595,7 @@ const paintCell = ({
       );
     });
   }
-  const contentComposer =
-    contentBandPx || isRotated ? createPageComposer() : composer;
+  const contentComposer = createPageComposer();
   let contentVisibleBand = visibleBand ?? contentBandPx;
   if (contentVisibleBand && contentBandPx) {
     contentVisibleBand = intersectBands(contentVisibleBand, contentBandPx);
@@ -615,6 +616,19 @@ const paintCell = ({
     paintTextBox,
     visibleBand: isRotated ? undefined : horizontalBand,
   });
+  // The page painter clips a cell's content across to the cell's box too, so
+  // a line its indents carry past a side needs the clip a fitting row skips.
+  const contentBounds =
+    isRotated || contentBandPx
+      ? undefined
+      : primitivesBounds(contentComposer.primitives());
+  if (
+    contentBounds &&
+    (contentBounds.left < box.xPx - CELL_OVERFLOW_EPSILON_PX ||
+      contentBounds.right > box.xPx + box.widthPx + CELL_OVERFLOW_EPSILON_PX)
+  ) {
+    contentBandPx = cellClipPx;
+  }
   if (isRotated || contentBandPx) {
     const children = [...contentComposer.primitives()];
     const painted: DisplayPrimitive[] =
@@ -642,6 +656,8 @@ const paintCell = ({
     } else {
       composer.push(painted);
     }
+  } else {
+    composer.adopt(contentComposer);
   }
   if (contentLayer.length > 0) {
     // The painter's cell box clips what floats in its nested tables whether
@@ -850,11 +866,19 @@ const paintCellBlocks = ({
     }
 
     if (block.kind === "textBox" && measure.kind === "textBox") {
+      const floating = isFloatingTextBoxBlock(block);
+      const origin = floating
+        ? tableCellFloatingTextBoxOrigin({
+            block,
+            anchorTop: flowState.floatAnchorTop,
+            contentWidth: widthPx,
+          })
+        : { x: 0, y: placement.contentTop };
       const fragment = {
         kind: "textBox",
         blockId: block.id,
-        x: xPx,
-        y: yPx + placement.contentTop,
+        x: xPx + origin.x,
+        y: yPx + origin.y,
         width: measure.width,
         height: measure.height,
       } as const;
@@ -872,7 +896,7 @@ const paintCellBlocks = ({
           },
         );
       };
-      if (isFloatingTextBoxBlock(block)) {
+      if (floating) {
         floatingLayer.push(paint);
       } else {
         paint(composer);

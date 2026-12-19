@@ -612,7 +612,28 @@ describe("table cell content top", () => {
         fc.property(scenarioArbitrary, (scenario) => {
           checkScenario(scenario);
         }),
-        { numRuns: 200, id: "table cell content top agrees across readers" },
+        {
+          numRuns: 200,
+          id: "table cell content top agrees across readers",
+          examples: [
+            // A tight exact row clips its one line, whose regions sit in the
+            // cell's clip group.
+            [
+              {
+                top: 1,
+                bottom: 0.5,
+                left: 1,
+                aboveBottom: 0,
+                padTop: 0,
+                padBottom: 0,
+                align: "none",
+                rowKind: "exactTight",
+                lineCount: 1,
+                layout: "single",
+              },
+            ],
+          ],
+        },
       );
     },
     propertyTestTimeout(60_000),

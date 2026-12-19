@@ -18,6 +18,7 @@ import {
   DOUBLE_STROKE_GAP_FACTOR,
   glyphCellOffsetsPx,
   STROKE_DASH_FACTORS,
+  strokeCrossExtentPx,
   WAVY_STROKE_AMPLITUDE_FACTOR,
   WAVY_STROKE_PERIOD_FACTOR,
 } from "../display-list/primitives";
@@ -139,6 +140,30 @@ const segmentNormal = (
   return { nx: -dy / length, ny: dx / length };
 };
 
+/**
+ * Clips to the band a stroke of `stroke`'s cross extent covers along
+ * `segment`, butt-ended: the box the DOM backend paints the stroke in.
+ */
+const clipToSegmentBand = (
+  stream: ContentStream,
+  stroke: DisplayStroke,
+  segment: Segment,
+) => {
+  const normal = segmentNormal(segment);
+  if (normal === null) {
+    return;
+  }
+  const reach = strokeCrossExtentPx(stroke) / 2;
+  const nx = normal.nx * reach;
+  const ny = normal.ny * reach;
+  stream.moveTo(segment.x1Px + nx, segment.y1Px + ny);
+  stream.lineTo(segment.x2Px + nx, segment.y2Px + ny);
+  stream.lineTo(segment.x2Px - nx, segment.y2Px - ny);
+  stream.lineTo(segment.x1Px - nx, segment.y1Px - ny);
+  stream.closePath();
+  stream.clipToCurrentPath();
+};
+
 const strokeWavy = (
   stream: ContentStream,
   stroke: DisplayStroke,
@@ -219,6 +244,9 @@ const paintSegment = (
       strokeDouble(stream, stroke, segment);
       break;
     case "wavy":
+      // The sampled curve's end chords and mitred peaks reach past its cross
+      // extent; it paints within the band, as the DOM backend's box does.
+      clipToSegmentBand(stream, stroke, segment);
       applyStrokeState(stream, stroke, stroke.thicknessPx);
       strokeWavy(stream, stroke, segment);
       break;
