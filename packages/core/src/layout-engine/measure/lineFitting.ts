@@ -26,33 +26,43 @@ import {
 } from "./paragraphMeasureShared";
 import type { LineState } from "./paragraphMeasureShared";
 
-/**
- * Find the longest prefix of `text` that fits within `maxWidth` pixels.
- * Returns the number of characters that fit (at least 1 if `forceMin` is true).
- */
-export function findMaxFittingLength(
+/** Return successive absolute UTF-16 ends, keeping whole graphemes together. */
+export function createWordChunker(
   text: string,
   style: FontStyle,
-  maxWidth: number,
-  forceMin: boolean = false,
   policy?: LineBreakPolicy,
-): number {
+) {
   const boundaries = findGraphemeBreaks(text, policy);
-  let lo = 0;
-  let hi = boundaries.length - 1;
-  let best = 0;
-  while (lo <= hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    // SAFETY: lo/hi are bounded by boundaries.length.
-    const boundary = boundaries[mid]!;
-    if (measureTextWidth(text.slice(0, boundary), style) <= maxWidth) {
-      best = boundary;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
+  let first = 0;
+  let start = 0;
+
+  return (maxWidth: number, forceMin: boolean): number => {
+    // Bound the search by the line capacity. Probing half of every remaining
+    // suffix makes shaping work quadratic for long words in narrow columns.
+    const fits = (index: number) =>
+      measureTextWidth(text.slice(start, boundaries[index]), style) <= maxWidth;
+    let best = first - 1;
+    let step = 1;
+    while (best + step < boundaries.length && fits(best + step)) {
+      best += step;
+      step *= 2;
     }
-  }
-  return forceMin && best === 0 ? (boundaries.at(0) ?? 0) : best;
+    let high = Math.min(best + step, boundaries.length);
+    while (high - best > 1) {
+      const mid = Math.floor((best + high) / 2);
+      if (fits(mid)) best = mid;
+      else high = mid;
+    }
+
+    if (best < first) {
+      if (!forceMin) return start;
+      best = first;
+    }
+    // A provider with no more internal breaks leaves one indivisible tail.
+    start = boundaries.at(best) ?? text.length;
+    first = best + 1;
+    return start;
+  };
 }
 
 export function exceedsHyphenationZone(

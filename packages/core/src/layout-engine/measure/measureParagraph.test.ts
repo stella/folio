@@ -10,6 +10,7 @@ import {
 import { hashParagraphBlock } from "./cache";
 import { preloadHyphenationDictionaries } from "./hyphenationPreload";
 import {
+  defaultLineBreakProvider,
   resetLineBreakProvider,
   setLineBreakProvider,
 } from "./lineBreakProvider";
@@ -1171,6 +1172,43 @@ describe("measureParagraph cross-run line breaking", () => {
       expect(lines[1]?.toChar).toBe(text.length);
       expect(lines[1]?.width).toBe(width("efgh"));
     }, fakeMeasure);
+  });
+
+  test("segments each oversized word once across all emergency wraps", () => {
+    const text = "a".repeat(257);
+    const requests: string[] = [];
+    try {
+      setLineBreakProvider({
+        ...defaultLineBreakProvider,
+        findGraphemeBreaks(value, policy) {
+          requests.push(value);
+          return defaultLineBreakProvider.findGraphemeBreaks(value, policy);
+        },
+      });
+      withFakeTextMeasure(
+        () => {
+          for (const capacity of [1, 3, 8, 17, 64]) {
+            requests.length = 0;
+            const { lines } = measureParagraph(
+              paragraph([{ kind: "text", text }]),
+              capacity * 8,
+              { fieldValues: NO_FIELD_VALUES },
+            );
+            expect(requests).toEqual([text]);
+            expect(lines).toHaveLength(Math.ceil(text.length / capacity));
+            for (const [index, line] of lines.entries()) {
+              expect(line.fromChar).toBe(index * capacity);
+              expect(line.toChar).toBe(
+                Math.min(text.length, (index + 1) * capacity),
+              );
+            }
+          }
+        },
+        { charWidth: fixedCharWidth(8) },
+      );
+    } finally {
+      resetLineBreakProvider();
+    }
   });
 
   test("hard-breaks long words only at grapheme boundaries", () => {

@@ -51,8 +51,8 @@ import {
   isBreakChar,
 } from "./lineBreaks";
 import {
+  createWordChunker,
   exceedsHyphenationZone,
-  findMaxFittingLength,
   isFinalTextCandidate,
   isIgnorableFinalTailRun,
   measureWordWithTrailingWhitespace,
@@ -1597,6 +1597,11 @@ function measureParagraphLines(
           // fill the remaining space on the current line with as many characters
           // as possible. This prevents wasting a full line when a small run
           // (like "{" at 10pt) precedes a long word (like a variable at 5.5pt).
+          const nextChunkEnd = createWordChunker(
+            measuredWord,
+            style,
+            breakPolicy,
+          );
           let chunkStart = 0;
           let chunkLeadingLetterSpacing = leadingLetterSpacing;
 
@@ -1606,26 +1611,16 @@ function measureParagraphLines(
               currentLine.width -
               chunkLeadingLetterSpacing +
               WIDTH_TOLERANCE;
-            const remaining = measuredWord.slice(chunkStart);
-            const bestEnd = findMaxFittingLength(
-              remaining,
-              style,
-              spaceLeft,
-              currentLine.width === 0,
-              breakPolicy,
-            );
+            const chunkEnd = nextChunkEnd(spaceLeft, currentLine.width === 0);
 
-            // Nothing fits beside existing content: start a new line and retry.
-            // On an empty line findMaxFittingLength forces one whole grapheme,
-            // even if that grapheme itself is wider than the line.
-            if (bestEnd === 0) {
+            // Retry on an empty line, where at least one grapheme is admitted.
+            if (chunkEnd === chunkStart) {
               startNewLine(runIndex, charIndex + chunkStart);
               chunkLeadingLetterSpacing = 0;
               updateMaxFont(lineHeightStyle);
               continue;
             }
 
-            const chunkEnd = chunkStart + bestEnd;
             const chunk = measuredWord.slice(chunkStart, chunkEnd);
             const chunkWidth = measureTextWidth(chunk, style);
 
