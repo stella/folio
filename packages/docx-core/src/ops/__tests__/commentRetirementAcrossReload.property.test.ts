@@ -14,7 +14,12 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
-import type { Document, ParagraphContent } from "../../model/document";
+import type {
+  Document,
+  ParagraphContent,
+  TrackedChangeInfo,
+  TrackedRunContent,
+} from "../../model/document";
 import { applyDocumentOps } from "../apply";
 import { loadedAnchorKinds, survivingComments } from "../comments";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
@@ -34,8 +39,21 @@ const TEXT = "new";
 /** A boundary between the words of a paragraph, past `past` of its markers. */
 type Point = { paragraph: number; at: number; past: number };
 type Bound = { paragraph: number; at: number };
+/** Another author's pending change around a word, or none. */
+const WRAPS = ["none", "insertion", "deletion", "moveTo", "moveFrom"] as const;
+type Wrap = (typeof WRAPS)[number];
+/**
+ * Where the markers at a boundary stand: between the words, or inside the
+ * change around the word before or after it, when that word has one.
+ */
+const PLACES = ["between", "previous", "next"] as const;
+type Place = (typeof PLACES)[number];
 type Case = {
   paragraphs: string[][];
+  /** Per paragraph and word. */
+  wraps: Wrap[][];
+  /** Per paragraph and boundary, one more than its words. */
+  places: Place[][];
   ranges: { start: Bound; end: Bound }[];
   from: Point;
   to: Point;
@@ -47,49 +65,97 @@ const compare = (left: Bound, right: Bound) =>
 
 const paraId = (index: number) => `1000000${String(index)}`;
 
-const run = (text: string): ParagraphContent => ({
+const run = (text: string): TrackedRunContent => ({
   type: "run",
   content: [{ type: "text", text }],
 });
 
 /** The markers at a boundary: ends of earlier ranges, openings, then ends of empty ones. */
-const markersAt = (ranges: Case["ranges"], at: Bound): ParagraphContent[] => [
-  ...ranges.flatMap(({ start, end }, id): ParagraphContent[] =>
+const markersAt = (ranges: Case["ranges"], at: Bound): TrackedRunContent[] => [
+  ...ranges.flatMap(({ start, end }, id): TrackedRunContent[] =>
     compare(end, at) === 0 && compare(start, at) < 0
       ? [{ type: "commentRangeEnd", id }]
       : [],
   ),
-  ...ranges.flatMap(({ start }, id): ParagraphContent[] =>
+  ...ranges.flatMap(({ start }, id): TrackedRunContent[] =>
     compare(start, at) === 0 ? [{ type: "commentRangeStart", id }] : [],
   ),
-  ...ranges.flatMap(({ start, end }, id): ParagraphContent[] =>
+  ...ranges.flatMap(({ start, end }, id): TrackedRunContent[] =>
     compare(end, at) === 0 && compare(start, at) === 0
       ? [{ type: "commentRangeEnd", id }]
       : [],
   ),
 ];
 
-const build = ({ paragraphs, ranges }: Case): Document => ({
+const wrapped = (
+  wrap: Exclude<Wrap, "none">,
+  info: TrackedChangeInfo,
+  content: TrackedRunContent[],
+): ParagraphContent => {
+  switch (wrap) {
+    case "insertion":
+      return { type: "insertion", info, content };
+    case "deletion":
+      return { type: "deletion", info, content };
+    case "moveTo":
+      return { type: "moveTo", info, content };
+    case "moveFrom":
+      return { type: "moveFrom", info, content };
+    default:
+      wrap satisfies never;
+      throw new TypeError("Unknown change");
+  }
+};
+
+/** A paragraph's words, each in its change, with the markers at each boundary. */
+const paragraphContent = (
+  { ranges, wraps, places }: Case,
+  words: readonly string[],
+  paragraph: number,
+): ParagraphContent[] => {
+  const wrapOf = (at: number) => wraps[paragraph]?.[at] ?? "none";
+  const placeOf = (at: number) => places[paragraph]?.[at] ?? "between";
+  const pieces = words.map((word): TrackedRunContent[] => [run(word)]);
+  const between: TrackedRunContent[][] = words.map(() => []);
+  between.push([]);
+  for (let at = 0; at <= words.length; at += 1) {
+    const markers = markersAt(ranges, { paragraph, at });
+    const place = placeOf(at);
+    if (place === "previous" && at > 0 && wrapOf(at - 1) !== "none")
+      pieces[at - 1]?.push(...markers);
+    else if (place === "next" && at < words.length && wrapOf(at) !== "none")
+      pieces[at]?.unshift(...markers);
+    else between[at]?.push(...markers);
+  }
+  const content: ParagraphContent[] = [];
+  for (const [at, piece] of pieces.entries()) {
+    content.push(...(between[at] ?? []));
+    const wrap = wrapOf(at);
+    const info = { id: 100 + paragraph * 10 + at, author: "B", date: DATE };
+    if (wrap === "none") content.push(...piece);
+    else content.push(wrapped(wrap, info, piece));
+  }
+  content.push(...(between[words.length] ?? []));
+  return content;
+};
+
+const build = (drawn: Case): Document => ({
   package: {
     document: {
-      content: paragraphs.map((words, paragraph) => ({
+      content: drawn.paragraphs.map((words, paragraph) => ({
         type: "paragraph",
         paraId: paraId(paragraph),
         content: [
-          ...words.flatMap((word, at) => [
-            ...markersAt(ranges, { paragraph, at }),
-            run(word),
-          ]),
-          ...markersAt(ranges, { paragraph, at: words.length }),
-          ...(paragraph === paragraphs.length - 1
-            ? ranges.map((_, id): ParagraphContent => ({
+          ...paragraphContent(drawn, words, paragraph),
+          ...(paragraph === drawn.paragraphs.length - 1
+            ? drawn.ranges.map((_, id): ParagraphContent => ({
                 type: "commentReference",
                 id,
               }))
             : []),
         ],
       })),
-      comments: ranges.map((_, id) => ({
+      comments: drawn.ranges.map((_, id) => ({
         id,
         author: "R",
         date: DATE,
@@ -153,7 +219,10 @@ const resolveAll = (document: Document, decision: RevisionDecision) =>
       revisionIds: document.package.document.content.flatMap((block) =>
         block.type === "paragraph"
           ? block.content.flatMap((node) =>
-              node.type === "insertion" || node.type === "deletion"
+              node.type === "insertion" ||
+              node.type === "deletion" ||
+              node.type === "moveTo" ||
+              node.type === "moveFrom"
                 ? [node.info.id]
                 : [],
             )
@@ -250,6 +319,22 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
     });
     return fc.record({
       paragraphs: fc.constant(paragraphs),
+      wraps: fc.tuple(
+        ...paragraphs.map((words) =>
+          fc.array(fc.constantFrom(...WRAPS), {
+            minLength: words.length,
+            maxLength: words.length,
+          }),
+        ),
+      ),
+      places: fc.tuple(
+        ...paragraphs.map((words) =>
+          fc.array(fc.constantFrom(...PLACES), {
+            minLength: words.length + 1,
+            maxLength: words.length + 1,
+          }),
+        ),
+      ),
       ranges: fc.array(
         fc.tuple(bound, bound, fc.boolean()).map(([left, right, empty]) => {
           const [start, end] =
@@ -265,21 +350,37 @@ const caseArbitrary: fc.Arbitrary<Case> = fc
       ),
     });
   })
-  .map(({ paragraphs, ranges, ends: [[left, l], [right, r], collapsed] }) => {
-    const sorted =
-      compare(left, right) <= 0
-        ? [
-            { ...left, past: l.past },
-            { ...right, past: r.past },
-          ]
-        : [
-            { ...right, past: r.past },
-            { ...left, past: l.past },
-          ];
-    const [from, to] = sorted;
-    if (from === undefined || to === undefined) throw new TypeError("Two ends");
-    return { paragraphs, ranges, from, to: collapsed ? from : to };
-  });
+  .map(
+    ({
+      paragraphs,
+      wraps,
+      places,
+      ranges,
+      ends: [[left, l], [right, r], collapsed],
+    }) => {
+      const sorted =
+        compare(left, right) <= 0
+          ? [
+              { ...left, past: l.past },
+              { ...right, past: r.past },
+            ]
+          : [
+              { ...right, past: r.past },
+              { ...left, past: l.past },
+            ];
+      const [from, to] = sorted;
+      if (from === undefined || to === undefined)
+        throw new TypeError("Two ends");
+      return {
+        paragraphs,
+        wraps,
+        places,
+        ranges,
+        from,
+        to: collapsed ? from : to,
+      };
+    },
+  );
 
 /** The gap at a point: past `past` markers there, at most all of them. */
 const gapOf = (drawn: Case, { paragraph, at, past }: Point): Gap => {
@@ -308,6 +409,15 @@ const law = (tally: Tally) =>
             ),
           }
         : end;
+    for (const block of opened.package.document.content)
+      if (block.type === "paragraph")
+        for (const { node, ancestors } of leafSpans(block.content))
+          if (
+            (node.type === "commentRangeStart" ||
+              node.type === "commentRangeEnd") &&
+            ancestors.length > 0
+          )
+            tally.add(`${node.type}InChange`);
     const pending = replace(opened, { from, to, text: TEXT }, true);
     const kinds = loadedAnchorKinds(opened);
     if ([...holdingInsertion(pending)].some((id) => kinds.get(id) === "point"))
@@ -355,7 +465,70 @@ test(
     });
     const tally: Tally = new Set();
     checkCoverageSample(law(tally), COVERAGE_RUNS);
-    expect([...tally].toSorted()).toEqual(["intoEmpty", "retiredByDeletion"]);
+    expect([...tally].toSorted()).toEqual([
+      "commentRangeEndInChange",
+      "commentRangeStartInChange",
+      "intoEmpty",
+      "retiredByDeletion",
+    ]);
   },
   propertyTestTimeout(60_000),
 );
+
+const withMarkerInInsertion = (
+  content: readonly ParagraphContent[],
+): Document => ({
+  package: {
+    document: {
+      content: [
+        { type: "paragraph", paraId: paraId(0), content: [...content] },
+      ],
+      comments: [
+        {
+          id: 1,
+          author: "R",
+          date: DATE,
+          content: [
+            { type: "paragraph", paraId: "0A000001", content: [run("Note.")] },
+          ],
+        },
+      ],
+    },
+  },
+});
+
+test("a range marker inside a pending insertion stands where rejecting it leaves the marker", () => {
+  const info = { id: 10, author: "A", date: DATE };
+  const endInside = withMarkerInInsertion([
+    { type: "commentRangeStart", id: 1 },
+    {
+      type: "insertion",
+      info,
+      content: [run("new"), { type: "commentRangeEnd", id: 1 }],
+    },
+    run("b"),
+    { type: "commentReference", id: 1 },
+  ]);
+  const startInside = withMarkerInInsertion([
+    {
+      type: "insertion",
+      info,
+      content: [{ type: "commentRangeStart", id: 1 }, run("new")],
+    },
+    run("b"),
+    { type: "commentRangeEnd", id: 1 },
+    { type: "commentReference", id: 1 },
+  ]);
+  expect([
+    loadedAnchorKinds(endInside).get(1),
+    loadedAnchorKinds(startInside).get(1),
+  ]).toEqual(["point", "range"]);
+  for (const document of [endInside, startInside]) {
+    const loaded = asLoaded(document);
+    const rejected = resolveAll(loaded, REVISION_DECISIONS.REJECT);
+    expect([commentIds(rejected), commentIds(reload(rejected))]).toEqual([
+      [1],
+      [1],
+    ]);
+  }
+});

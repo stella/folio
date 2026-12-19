@@ -726,7 +726,7 @@ const coveredRangeIdsIn = (
   const covered = new Set<number>();
   const open = new Set<number>();
   for (const { node, ancestors } of leaves) {
-    if (view === "unstruck" && ancestors?.some(isStruck)) continue;
+    // Resolving struck content keeps the range markers inside it in place.
     if (node.type === "commentRangeStart") {
       open.add(node.id);
       continue;
@@ -735,6 +735,7 @@ const coveredRangeIdsIn = (
       open.delete(node.id);
       continue;
     }
+    if (view === "unstruck" && ancestors?.some(isStruck)) continue;
     if (!coversContent(node)) continue;
     for (const id of open) covered.add(id);
   }
