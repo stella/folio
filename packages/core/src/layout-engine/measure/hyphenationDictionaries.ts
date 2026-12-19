@@ -218,12 +218,13 @@ const importDictionary = (
 const startLoad = (
   dictionary: HyphenationDictionaryId,
 ): Promise<SettledHyphenationDictionary> => {
+  const states = dictionaryStates;
   const promise = importDictionary(dictionary).then((settled) => {
-    // A reset (tests) while the import was in flight owns the state now.
-    if (dictionaryStates[dictionary].status !== "loading") {
+    // A superseded load settles only for its original callers.
+    if (states !== dictionaryStates) {
       return settled;
     }
-    dictionaryStates[dictionary] = settled;
+    states[dictionary] = settled;
     switch (settled.status) {
       case "failed":
         recordHyphenationDictionaryError(dictionary, settled.error);
@@ -236,7 +237,7 @@ const startLoad = (
         return settled;
     }
   });
-  dictionaryStates[dictionary] = { status: "loading", promise };
+  states[dictionary] = { status: "loading", promise };
   return promise;
 };
 
@@ -302,18 +303,21 @@ export const collectRequestedHyphenationDictionaries = <T>(
 
 /**
  * Set where hyphenation dictionaries come from; each call replaces the
- * previous options. Call it before opening documents. A dictionary that failed
- * to load is tried again under the new options; loaded ones are kept.
+ * previous options. Call it before opening documents. Loaded dictionaries are kept.
+ * Requests for pending or failed dictionaries start fresh with the new options.
  */
 export const configureHyphenationAssets = (
   options: HyphenationAssetOptions,
 ): void => {
   assetOptions = options;
+  const next = createInitialStates();
   for (const dictionary of HYPHENATION_DICTIONARY_IDS) {
-    if (dictionaryStates[dictionary].status === "failed") {
-      dictionaryStates[dictionary] = { status: "unloaded" };
+    const state = dictionaryStates[dictionary];
+    if (state.status === "loaded") {
+      next[dictionary] = state;
     }
   }
+  dictionaryStates = next;
 };
 
 /**
