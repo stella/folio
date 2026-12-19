@@ -3,7 +3,16 @@ import { describe, expect, test } from "bun:test";
 
 import { readDocxZip, ZipArchive } from "@stll/docx-core/zip";
 
+import { readContentTypes } from "./contentTypeRegistry";
 import { applyLetterhead, LETTERHEAD_ERROR_CODES } from "./letterhead";
+import { parseRelationships } from "./relsParser";
+import { parseSettings } from "./settingsParser";
+import {
+  getChildElements,
+  getLocalName,
+  getNamespaceUri,
+  parseXmlDocument,
+} from "./xmlParser";
 
 const W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R_NS =
@@ -94,6 +103,7 @@ const makeLetterhead = async ({
     : `<Relationship Id="rIdImg1" Type="${IMAGE_REL}" Target="media/image1.png"/>`;
 
   return await buildDocx({
+    "[Content_Types].xml": `<Types xmlns="${CT_NS}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Default Extension="png" ContentType="image/png"/></Types>`,
     "word/document.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:body><w:p/><w:sectPr>${refs}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="2160" w:right="1134" w:bottom="1700" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/>${includeFirst ? "<w:titlePg/>" : ""}</w:sectPr></w:body></w:document>`,
     "word/_rels/document.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${RELS_NS}">${rels}</Relationships>`,
     "word/header1.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="${W_NS}" xmlns:r="${R_NS}"><w:p><w:pPr><w:pStyle w:val="LetterheadHeader"/></w:pPr><w:r><w:t>Acme Legal LLP</w:t></w:r></w:p></w:hdr>`,
@@ -147,7 +157,11 @@ describe("applyLetterhead", () => {
     expect(outStylesXml).not.toContain('w:sz w:val="36"');
 
     const outContentTypes = await outZip.entry("[Content_Types].xml")?.text();
-    expect(outContentTypes).toContain('Extension="png"');
+    expect(
+      readContentTypes(outContentTypes ?? "").contentTypeOf(
+        "word/media/letterhead_1.png",
+      ),
+    ).toBe("image/png");
     expect(outContentTypes).toContain("wordprocessingml.header+xml");
     expect(outContentTypes).toContain("wordprocessingml.footer+xml");
 
@@ -203,7 +217,7 @@ describe("applyLetterhead", () => {
 
     const outZip = await readDocxZip(applied.value.docx);
     const settingsXml = await outZip.entry("word/settings.xml")?.text();
-    expect(settingsXml).toContain("<w:evenAndOddHeaders/>");
+    expect(parseSettings(settingsXml ?? null).evenAndOddHeaders).toBe(true);
   });
 
   test("refuses target documents with multiple sections", async () => {
@@ -249,6 +263,142 @@ describe("applyLetterhead", () => {
     if (Result.isOk(result)) {
       expect(result.value.applied).toBe(false);
       expect(result.value.reason).toBe("letterhead_has_no_headers");
+    }
+  });
+
+  test("combines qualified package roots, first-page replacement and section order", async () => {
+    const document = await buildDocx({
+      "word/document.xml": `<x:document xmlns:x="${W_NS}"><x:body><x:p/><x:sectPr><x:cols/><x:titlePg/><x:docGrid/></x:sectPr></x:body></x:document>`,
+      "word/_rels/document.xml.rels": `<p:Relationships xmlns:p="${RELS_NS}"><p:Relationship Id="rId1" Type="${IMAGE_REL}" Target="existing.png"/></p:Relationships>`,
+      "[Content_Types].xml": `<c:Types xmlns:c="${CT_NS}"><c:Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><c:Default Extension="xml" ContentType="application/xml"/><c:Default Extension="png" ContentType="image/jpeg"/></c:Types>`,
+      "word/existing.png": PNG_BYTES,
+    });
+    const applied = await applyLetterhead({
+      document,
+      letterhead: await makeLetterhead({
+        includeFirst: false,
+        includeEven: true,
+      }),
+      ifDocumentHasHeaders: "replace",
+    });
+    if (applied.isErr()) throw applied.error;
+    const zip = await readDocxZip(applied.value.docx);
+    const root = parseXmlDocument(
+      (await zip.entry("word/document.xml")?.text()) ?? "",
+    );
+    const body = getChildElements(root).at(0);
+    const section = getChildElements(body).at(-1);
+    expect(getLocalName(section?.name)).toBe("sectPr");
+    const children = getChildElements(section);
+    expect(children.map((child) => getLocalName(child.name))).toEqual([
+      "headerReference",
+      "headerReference",
+      "footerReference",
+      "pgSz",
+      "pgMar",
+      "cols",
+      "docGrid",
+    ]);
+    for (const child of children) expect(getNamespaceUri(child)).toBe(W_NS);
+    const rels = parseRelationships(
+      (await zip.entry("word/_rels/document.xml.rels")?.text()) ?? "",
+    );
+    expect(rels.get("rId1")?.target).toBe("existing.png");
+    expect([...rels.values()].map((rel) => rel.type)).toContain(STYLES_REL);
+    expect([...rels.values()].map((rel) => rel.type)).toContain(SETTINGS_REL);
+    expect(
+      parseSettings((await zip.entry("word/settings.xml")?.text()) ?? null)
+        .evenAndOddHeaders,
+    ).toBe(true);
+    expect(await zip.entry("word/styles.xml")?.text()).toContain(
+      "LetterheadHeader",
+    );
+    const manifest = readContentTypes(
+      (await zip.entry("[Content_Types].xml")?.text()) ?? "",
+    );
+    expect(manifest.contentTypeOf("word/existing.png")).toBe("image/jpeg");
+    expect(manifest.contentTypeOf("word/media/letterhead_1.png")).toBe(
+      "image/png",
+    );
+  });
+
+  test("copies each distinct story once, keeping literal hyperlink targets and custom media types", async () => {
+    const source = await readDocxZip(
+      await makeLetterhead({ includeFirst: false }),
+    );
+    const xml = (await source.entry("word/document.xml")?.text()) ?? "";
+    const ref = '<w:headerReference w:type="default" r:id="rIdH1"/>';
+    source.set(
+      "word/document.xml",
+      xml.replace(
+        ref,
+        ref.repeat(8) + '<w:headerReference w:type="first" r:id="rIdH1"/>',
+      ),
+    );
+    const link = "https://example.test/$1/$&";
+    source.set(
+      "word/_rels/header1.xml.rels",
+      `<Relationships xmlns="${RELS_NS}"><Relationship Id="rIdImg1" Type="${IMAGE_REL}" Target="media/image1.bin"/><Relationship Id="ext" TargetMode="External" Type="${R_NS}/hyperlink" Target="https://example.test/$1/$&amp;"/></Relationships>`,
+    );
+    source.set("word/media/image1.bin", PNG_BYTES);
+    source.set(
+      "[Content_Types].xml",
+      `<Types xmlns="${CT_NS}"><Override PartName="/word/media/image1.bin" ContentType="image/png"/></Types>`,
+    );
+    const applied = await applyLetterhead({
+      document: await makePlainDocument({ sectPrXml: "<w:sectPr/>" }),
+      letterhead: await source.generate(),
+    });
+    if (applied.isErr()) throw applied.error;
+    expect(applied.value.copiedParts).toEqual({
+      headers: 1,
+      footers: 1,
+      media: 1,
+    });
+    const zip = await readDocxZip(applied.value.docx);
+    const relationships = parseRelationships(
+      (await zip.entry("word/_rels/header_lh_1.xml.rels")?.text()) ?? "",
+    );
+    expect(relationships.get("ext")?.target).toBe(link);
+    const manifest = readContentTypes(
+      (await zip.entry("[Content_Types].xml")?.text()) ?? "",
+    );
+    expect(manifest.contentTypeOf("word/media/letterhead_1.bin")).toBe(
+      "image/png",
+    );
+  });
+
+  test("rejects a story that depends on a non-image package part", async () => {
+    const source = await readDocxZip(await makeLetterhead());
+    source.set(
+      "word/_rels/header1.xml.rels",
+      `<Relationships xmlns="${RELS_NS}"><Relationship Id="rIdImg1" Type="${R_NS}/chart" Target="charts/chart1.xml"/></Relationships>`,
+    );
+    const result = await applyLetterhead({
+      document: await makePlainDocument(),
+      letterhead: await source.generate(),
+    });
+    expect(result.isErr()).toBe(true);
+  });
+
+  test("applies the source even-page setting in both directions", async () => {
+    for (const enabled of [false, true]) {
+      const document = await makePlainDocument({
+        extraParts: {
+          "word/settings.xml": `<x:settings xmlns:x="${W_NS}"><x:evenAndOddHeaders x:val="${enabled ? "0" : "1"}"/><x:compat/></x:settings>`,
+        },
+      });
+      const result = await applyLetterhead({
+        document,
+        letterhead: await makeLetterhead({ includeEven: enabled }),
+      });
+      if (result.isErr()) throw result.error;
+      const zip = await readDocxZip(result.value.docx);
+      const xml = await zip.entry("word/settings.xml")?.text();
+      expect(xml).toContain("<x:compat/>");
+      expect(parseSettings(xml ?? null).evenAndOddHeaders ?? false).toBe(
+        enabled,
+      );
     }
   });
 });

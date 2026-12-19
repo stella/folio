@@ -21,11 +21,8 @@ import { appendToXmlRoot } from "./xmlRootInsertion";
 
 type ContentTypePart = { partName: string; contentType: string };
 
-/** Register a package part without rewriting authored content-type entries. */
-export const registerContentTypeParts = (
-  xml: string,
-  parts: readonly ContentTypePart[],
-): string => {
+/** Resolve an override before an extension default, using canonical package paths. */
+export const readContentTypes = (xml: string) => {
   const root = parseXmlDocument(xml);
   if (
     root?.name === undefined ||
@@ -54,7 +51,28 @@ export const registerContentTypeParts = (
       if (extension !== null) defaults.set(extension.toLowerCase(), type);
     }
   }
-  const prefix = getNamespacePrefix(root.name);
+  return {
+    rootName: root.name,
+    overrides,
+    defaults,
+    contentTypeOf: (name: string) => {
+      const path = resolvePackageRelationshipTarget(name, "_rels/.rels");
+      if (path === undefined) return undefined;
+      return (
+        overrides.get(path) ??
+        defaults.get(path.slice(path.lastIndexOf(".") + 1))
+      );
+    },
+  };
+};
+
+/** Register a package part without rewriting authored content-type entries. */
+export const registerContentTypeParts = (
+  xml: string,
+  parts: readonly ContentTypePart[],
+): string => {
+  const { rootName, overrides, defaults } = readContentTypes(xml);
+  const prefix = getNamespacePrefix(rootName);
   const name = prefix ? `${prefix}:Override` : "Override";
   const additions: string[] = [];
   for (const part of parts) {
@@ -77,7 +95,7 @@ export const registerContentTypeParts = (
   return additions.length === 0
     ? xml
     : appendToXmlRoot(xml, {
-        rootName: root.name,
+        rootName,
         markup: additions.join(""),
       });
 };

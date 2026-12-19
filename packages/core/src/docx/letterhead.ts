@@ -4,20 +4,40 @@
  */
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
 
-import { escapeXmlAttribute } from "@stll/docx-core";
-import {
-  getXmlSourceRange,
-  parseStreamingXmlWithSourceRanges,
-} from "@stll/docx-core/xml";
+import { parseStreamingXmlWithSourceRanges } from "@stll/docx-core/xml";
 import { readDocxZip, type ZipArchive } from "@stll/docx-core/zip";
 
+import type { Relationship } from "../types/document";
 import {
-  parseRelationships,
-  RELATIONSHIP_TYPES,
-  resolveRelativePath,
-} from "./relsParser";
-import { spliceXml, type XmlSplice } from "./selectiveXmlPatch";
-import { getLocalName, type XmlElement } from "./xmlParser";
+  readContentTypes,
+  registerContentTypeParts,
+} from "./contentTypeRegistry";
+import {
+  decodedTarget,
+  relationshipsPartOf,
+  relationshipTargetPath,
+  relativeTarget,
+} from "./copiedPackageParts";
+import {
+  applyLetterheadSection,
+  type LetterheadSectionRef,
+} from "./letterheadSection";
+import { EMPTY_RELS_XML, relationshipAppender } from "./partRelationships";
+import { RELATIONSHIP_TYPES, relationshipsFromRoot } from "./relsParser";
+import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
+import { captureVerbatimXml } from "./verbatimCapture";
+import {
+  findChildByNamespaceUri,
+  getAttributeByNamespaceUri,
+  getChildElements,
+  getLocalName,
+  getNamespaceUri,
+  OFFICE_RELATIONSHIP_NAMESPACE_URIS,
+  parseBooleanElement,
+  WORDPROCESSINGML_NAMESPACE_URIS,
+  type XmlElement,
+} from "./xmlParser";
+import { appendToXmlRoot } from "./xmlRootInsertion";
 
 export const LETTERHEAD_ERROR_CODES: {
   readonly invalidDocument: "invalid_document";
@@ -75,105 +95,114 @@ const HEADER_CONTENT_TYPE =
 const FOOTER_CONTENT_TYPE =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
 
-const RELS_NS = "http://schemas.openxmlformats.org/package/2006/relationships";
-const EMPTY_RELS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="${RELS_NS}"/>`;
+const {
+  invalidDocument,
+  invalidLetterhead,
+  unsupportedLinkedMedia,
+  unsupportedMultipleSections,
+} = LETTERHEAD_ERROR_CODES;
+const invalid = (code: LetterheadErrorCode, message: string) =>
+  new LetterheadError({ code, message });
 
-const MEDIA_CONTENT_TYPES: Readonly<Record<string, string>> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  bmp: "image/bmp",
-  tif: "image/tiff",
-  tiff: "image/tiff",
-  webp: "image/webp",
-  svg: "image/svg+xml",
-  emf: "image/x-emf",
-  wmf: "image/x-wmf",
-};
+const wordChild = (root: XmlElement, localName: string) =>
+  findChildByNamespaceUri(root, WORDPROCESSINGML_NAMESPACE_URIS, localName) ??
+  undefined;
+const wordAttr = (node: XmlElement, localName: string) =>
+  getAttributeByNamespaceUri(node, WORDPROCESSINGML_NAMESPACE_URIS, localName);
+const isWord = (node: XmlElement) =>
+  WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(node) ?? "");
 
-const relationshipsPathFor = (partPath: string): string => {
-  const slash = partPath.lastIndexOf("/");
-  const dir = slash === -1 ? "" : `${partPath.slice(0, slash)}/`;
-  return `${dir}_rels/${partPath.slice(slash + 1)}.rels`;
-};
-
-const elementChildren = (el: XmlElement): XmlElement[] =>
-  (el.elements ?? []).filter(
-    (child): child is XmlElement => child.type === "element",
+const readPackage = async (data: Uint8Array, code: LetterheadErrorCode) => {
+  const zip = await readDocxZip(data);
+  const text = async (path: string) => {
+    const entry = zip.entry(path);
+    if (!entry) return undefined;
+    const result = await Result.tryPromise({
+      try: () => entry.text(),
+      catch: () => invalid(code, `Unreadable DOCX part: ${path}`),
+    });
+    if (result.isErr()) throw result.error;
+    return result.value;
+  };
+  const rootOf = (xml: string, name: string) => {
+    const parsed = parseStreamingXmlWithSourceRanges(xml);
+    if (parsed.status !== "parsed")
+      throw invalid(code, `Unreadable ${name} XML`);
+    const [root, extra] = getChildElements(parsed.value);
+    if (extra) throw invalid(code, `Unexpected second ${name} root`);
+    if (!root || !isWord(root) || getLocalName(root.name) !== name)
+      throw invalid(code, `Expected a ${name} part`);
+    return root;
+  };
+  const relations = async (path: string) => {
+    const writer = relationshipAppender((await text(path)) ?? EMPTY_RELS_XML);
+    if (!writer) throw invalid(code, `Invalid relationships in ${path}`);
+    const entries = relationshipsFromRoot(writer.root);
+    if (entries.size !== getChildElements(writer.root).length)
+      throw invalid(code, `Incomplete relationships in ${path}`);
+    return { writer, entries };
+  };
+  const rootRels = await relations(PACKAGE_RELS_PATH);
+  const officeDoc = [...rootRels.entries.values()].find(
+    (rel) => rel.type === RELATIONSHIP_TYPES.officeDocument,
   );
-
-const findChildByLocalName = (
-  el: XmlElement,
-  localName: string,
-): XmlElement | undefined =>
-  elementChildren(el).find(
-    (child) => getLocalName(child.name ?? "") === localName,
-  );
-
-const attrByLocalName = (
-  el: XmlElement,
-  localName: string,
-): string | undefined => {
-  for (const [key, value] of Object.entries(el.attributes ?? {})) {
-    if (getLocalName(key) === localName && value !== undefined) {
-      return String(value);
-    }
-  }
-  return undefined;
-};
-
-const parseXmlRoot = (
-  xml: string,
-  code: LetterheadErrorCode,
-  label: string,
-): Result<XmlElement, LetterheadError> => {
-  const parsed = parseStreamingXmlWithSourceRanges(xml);
-  if (parsed.status !== "parsed") {
-    return Result.err(
-      new LetterheadError({
-        code,
-        message: `Failed to parse ${label} XML`,
-      }),
+  if (officeDoc?.targetMode === "External")
+    throw invalid(code, "Expected an embedded main document");
+  const path = officeDoc
+    ? decodedTarget(officeDoc.target).replace(/^\/+/, "")
+    : DEFAULT_DOCUMENT_PATH;
+  const xml = await text(path);
+  if (xml === undefined) throw invalid(code, `Missing ${path}`);
+  const root = rootOf(xml, "document");
+  const body = wordChild(root, "body");
+  if (!body) throw invalid(code, "Missing document body");
+  if (hasParagraphSectPr(body))
+    throw invalid(
+      unsupportedMultipleSections,
+      "Letterheads support only single-section documents",
     );
-  }
-  const root = parsed.value.elements?.find(
-    (node): node is XmlElement => node.type === "element",
-  );
-  if (root === undefined) {
-    return Result.err(
-      new LetterheadError({
-        code,
-        message: `Missing root element in ${label} XML`,
-      }),
-    );
-  }
-  return Result.ok(root);
+  const section = wordChild(body, "sectPr");
+  const rels = await relations(relationshipsPartOf(path));
+  const contentTypesXml = await text(CONTENT_TYPES_PATH);
+  if (contentTypesXml === undefined)
+    throw invalid(code, "Missing content type registry");
+  const registry = readContentTypes(contentTypesXml);
+  const related = async (type: string) => {
+    const rel = [...rels.entries.values()].find((item) => item.type === type);
+    if (!rel) return undefined;
+    if (rel.targetMode === "External")
+      throw invalid(code, "Expected an embedded document part");
+    const partPath = relationshipTargetPath(path, rel.target);
+    const partXml = await text(partPath);
+    if (partXml === undefined) throw invalid(code, `Missing ${partPath}`);
+    return { path: partPath, xml: partXml };
+  };
+  return {
+    zip,
+    path,
+    xml,
+    root,
+    body,
+    section,
+    rels,
+    related,
+    relations,
+    rootOf,
+    text,
+    contentTypesXml,
+    registry,
+  };
 };
-
-const resolveDocumentPath = async (zip: ZipArchive): Promise<string> => {
-  const pkgRelsEntry = zip.entry(PACKAGE_RELS_PATH);
-  if (!pkgRelsEntry) {
-    return DEFAULT_DOCUMENT_PATH;
-  }
-  const rels = parseRelationships(await pkgRelsEntry.text());
-  const officeDoc = [...rels.values()].find(
-    ({ type }) => type === RELATIONSHIP_TYPES.officeDocument,
-  );
-  if (!officeDoc) {
-    return DEFAULT_DOCUMENT_PATH;
-  }
-  return officeDoc.target.replace(/^\/+/u, "");
-};
+type PackageParts = Awaited<ReturnType<typeof readPackage>>;
 
 const hasParagraphSectPr = (body: XmlElement): boolean => {
-  const stack = elementChildren(body);
+  const stack = getChildElements(body);
   while (stack.length > 0) {
     const node = stack.pop();
     if (!node) continue;
     const local = getLocalName(node.name ?? "");
     if (local === "pPr") {
-      if (findChildByLocalName(node, "sectPr") !== undefined) {
+      if (wordChild(node, "sectPr") !== undefined) {
         return true;
       }
       continue;
@@ -181,36 +210,36 @@ const hasParagraphSectPr = (body: XmlElement): boolean => {
     if (local === "sectPr") {
       continue;
     }
-    stack.push(...elementChildren(node));
+    stack.push(...getChildElements(node));
   }
   return false;
 };
 
-type HeaderFooterRef = {
-  family: "header" | "footer";
-  type: "default" | "first" | "even";
-  rId: string;
-};
-
-const readHeaderFooterRefs = (sectPr: XmlElement): HeaderFooterRef[] => {
-  const refs: HeaderFooterRef[] = [];
-  for (const child of elementChildren(sectPr)) {
-    const local = getLocalName(child.name ?? "");
-    if (local !== "headerReference" && local !== "footerReference") {
-      continue;
-    }
-    const rId = attrByLocalName(child, "id");
-    const rawType = attrByLocalName(child, "type") ?? "default";
-    if (!rId) continue;
-    const type =
-      rawType === "first" || rawType === "even" ? rawType : "default";
-    refs.push({
-      family: local === "headerReference" ? "header" : "footer",
-      type,
-      rId,
-    });
+const readHeaderFooterRefs = (
+  sectPr: XmlElement,
+  code: LetterheadErrorCode,
+): LetterheadSectionRef[] => {
+  const refs = new Map<string, LetterheadSectionRef>();
+  for (const child of getChildElements(sectPr)) {
+    if (!isWord(child)) continue;
+    const local = getLocalName(child.name);
+    if (local !== "headerReference" && local !== "footerReference") continue;
+    const family = local === "headerReference" ? "header" : "footer";
+    const type = wordAttr(child, "type") ?? "default";
+    const rId = getAttributeByNamespaceUri(
+      child,
+      OFFICE_RELATIONSHIP_NAMESPACE_URIS,
+      "id",
+    );
+    if (!rId || (type !== "default" && type !== "first" && type !== "even"))
+      throw invalid(code, "Invalid header or footer reference");
+    const slot = `${family}/${type}`;
+    const prior = refs.get(slot);
+    if (prior && prior.rId !== rId)
+      throw invalid(code, `Conflicting references for ${slot}`);
+    refs.set(slot, { family, type, rId });
   }
-  return refs;
+  return [...refs.values()];
 };
 
 const nextUniquePath = (
@@ -222,114 +251,11 @@ const nextUniquePath = (
   let index = 1;
   while (true) {
     const candidate = `${dir}${prefix}${index}.${ext}`;
-    if (!zip.has(candidate)) {
+    if (!zip.has(candidate) && !zip.has(relationshipsPartOf(candidate))) {
       return candidate;
     }
     index += 1;
   }
-};
-
-const nextUniqueRId = (usedIds: Set<string>, prefix: string): string => {
-  let index = 1;
-  while (true) {
-    const candidate = `${prefix}${index}`;
-    if (!usedIds.has(candidate)) {
-      usedIds.add(candidate);
-      return candidate;
-    }
-    index += 1;
-  }
-};
-
-const relativeTarget = (fromPart: string, toPart: string): string => {
-  const fromParts = fromPart.split("/").slice(0, -1);
-  const toParts = toPart.split("/");
-  let common = 0;
-  while (
-    common < fromParts.length &&
-    common < toParts.length - 1 &&
-    fromParts[common] === toParts[common]
-  ) {
-    common += 1;
-  }
-  const up = Array.from({ length: fromParts.length - common }, () => "..");
-  return [...up, ...toParts.slice(common)].join("/");
-};
-
-const appendRelationships = (
-  existingRelsXml: string,
-  additions: ReadonlyArray<{
-    id: string;
-    type: string;
-    target: string;
-    targetMode?: "External" | "Internal";
-  }>,
-): string => {
-  if (additions.length === 0) {
-    return existingRelsXml;
-  }
-  const nodes = additions
-    .map(({ id, type, target, targetMode }) => {
-      const modeAttr =
-        targetMode === "External" ? ' TargetMode="External"' : "";
-      return `<Relationship Id="${escapeXmlAttribute(id)}" Type="${escapeXmlAttribute(type)}" Target="${escapeXmlAttribute(target)}"${modeAttr}/>`;
-    })
-    .join("");
-  const selfClosing = /<Relationships\b([^>]*)\/>/u;
-  if (selfClosing.test(existingRelsXml)) {
-    return existingRelsXml.replace(
-      selfClosing,
-      `<Relationships$1>${nodes}</Relationships>`,
-    );
-  }
-  const closingIdx = existingRelsXml.lastIndexOf("</Relationships>");
-  if (closingIdx === -1) {
-    return `${EMPTY_RELS_XML.replace("/>", `>${nodes}</Relationships>`)}`;
-  }
-  return `${existingRelsXml.slice(0, closingIdx)}${nodes}${existingRelsXml.slice(closingIdx)}`;
-};
-
-const updateContentTypes = (
-  contentTypesXml: string,
-  overrides: ReadonlyArray<{ partName: string; contentType: string }>,
-  extensions: ReadonlySet<string>,
-): string => {
-  let xml = contentTypesXml;
-  const additions: string[] = [];
-
-  for (const ext of extensions) {
-    const lower = ext.toLowerCase();
-    const mime = MEDIA_CONTENT_TYPES[lower];
-    if (!mime) continue;
-    const extPattern = new RegExp(
-      `<Default\\b[^>]*\\bExtension="${lower}"`,
-      "iu",
-    );
-    if (!extPattern.test(xml)) {
-      additions.push(
-        `<Default Extension="${escapeXmlAttribute(lower)}" ContentType="${escapeXmlAttribute(mime)}"/>`,
-      );
-    }
-  }
-
-  for (const { partName, contentType } of overrides) {
-    const normalized = partName.startsWith("/") ? partName : `/${partName}`;
-    if (!xml.includes(`PartName="${normalized}"`)) {
-      additions.push(
-        `<Override PartName="${escapeXmlAttribute(normalized)}" ContentType="${escapeXmlAttribute(contentType)}"/>`,
-      );
-    }
-  }
-
-  if (additions.length === 0) {
-    return xml;
-  }
-  const closingIdx = xml.lastIndexOf("</Types>");
-  if (closingIdx === -1) {
-    return xml;
-  }
-  xml = `${xml.slice(0, closingIdx)}${additions.join("")}${xml.slice(closingIdx)}`;
-  return xml;
 };
 
 const collectReferencedStyleIds = (root: XmlElement): Set<string> => {
@@ -340,626 +266,312 @@ const collectReferencedStyleIds = (root: XmlElement): Set<string> => {
     if (!node) continue;
     const local = getLocalName(node.name ?? "");
     if (local === "pStyle" || local === "rStyle" || local === "tblStyle") {
-      const val = attrByLocalName(node, "val");
+      const val = wordAttr(node, "val");
       if (val) ids.add(val);
     }
-    stack.push(...elementChildren(node));
+    stack.push(...getChildElements(node));
   }
   return ids;
 };
 
-const copyMissingStyles = async ({
-  targetZip,
-  targetDocPath,
-  letterheadZip,
-  letterheadDocPath,
-  referencedStyleIds,
-}: {
-  targetZip: ZipArchive;
-  targetDocPath: string;
-  letterheadZip: ZipArchive;
-  letterheadDocPath: string;
-  referencedStyleIds: ReadonlySet<string>;
-}): Promise<void> => {
-  if (referencedStyleIds.size === 0) return;
-
-  const resolveStylesPath = async (zip: ZipArchive, docPath: string) => {
-    const relsEntry = zip.entry(relationshipsPathFor(docPath));
-    if (!relsEntry) return null;
-    const rels = parseRelationships(await relsEntry.text());
-    const rel = [...rels.values()].find(
-      ({ type }) => type === RELATIONSHIP_TYPES.styles,
-    );
-    return rel ? resolveRelativePath(docPath, rel.target) : null;
+const createPartWriter = (target: PackageParts) => {
+  const additions: Relationship[] = [];
+  const overrides: { partName: string; contentType: string }[] = [];
+  const dir = target.path.slice(0, target.path.lastIndexOf("/") + 1);
+  const register = (path: string, contentType: string) => {
+    overrides.push({ partName: `/${path}`, contentType });
   };
+  const relate = (path: string, type: string, contentType: string) => {
+    const id = target.rels.writer.nextId();
+    additions.push({ id, type, target: relativeTarget(target.path, path) });
+    register(path, contentType);
+    return id;
+  };
+  const newPath = (kind: "styles" | "settings") => {
+    const standard = `${dir}${kind}.xml`;
+    const path = target.zip.has(standard)
+      ? nextUniquePath(target.zip, dir, `${kind}_lh_`, "xml")
+      : standard;
+    relate(
+      path,
+      RELATIONSHIP_TYPES[kind],
+      `application/vnd.openxmlformats-officedocument.wordprocessingml.${kind}+xml`,
+    );
+    return path;
+  };
+  const commit = () => {
+    target.zip.set(
+      relationshipsPartOf(target.path),
+      target.rels.writer.withEntries(additions),
+    );
+    target.zip.set(
+      CONTENT_TYPES_PATH,
+      registerContentTypeParts(target.contentTypesXml, overrides),
+    );
+  };
+  return { target, register, relate, newPath, commit, dir };
+};
+type LetterheadParts = ReturnType<typeof createPartWriter>;
 
-  const [targetStylesPath, lhStylesPath] = await Promise.all([
-    resolveStylesPath(targetZip, targetDocPath),
-    resolveStylesPath(letterheadZip, letterheadDocPath),
-  ]);
-  if (!targetStylesPath || !lhStylesPath) return;
-
-  const targetEntry = targetZip.entry(targetStylesPath);
-  const lhEntry = letterheadZip.entry(lhStylesPath);
-  if (!targetEntry || !lhEntry) return;
-
-  const [targetStylesXml, lhStylesXml] = await Promise.all([
-    targetEntry.text(),
-    lhEntry.text(),
-  ]);
-  const targetParsed = parseXmlRoot(
-    targetStylesXml,
-    LETTERHEAD_ERROR_CODES.invalidDocument,
-    targetStylesPath,
-  );
-  const lhParsed = parseXmlRoot(
-    lhStylesXml,
-    LETTERHEAD_ERROR_CODES.invalidLetterhead,
-    lhStylesPath,
-  );
-  if (Result.isError(targetParsed) || Result.isError(lhParsed)) return;
-
-  const existingIds = new Set<string>();
-  for (const child of elementChildren(targetParsed.value)) {
-    if (getLocalName(child.name ?? "") === "style") {
-      const id = attrByLocalName(child, "styleId");
-      if (id) existingIds.add(id);
+const copyMissingStyles = async (
+  writer: LetterheadParts,
+  source: PackageParts,
+  referencedStyleIds: ReadonlySet<string>,
+) => {
+  if (!referencedStyleIds.size) return;
+  const { target } = writer;
+  const sourcePart = await source.related(RELATIONSHIP_TYPES.styles);
+  if (!sourcePart) return;
+  const sourceStyles = source.rootOf(sourcePart.xml, "styles");
+  const targetPart = await target.related(RELATIONSHIP_TYPES.styles);
+  const targetXml =
+    targetPart?.xml ?? `<w:styles xmlns:w="${getNamespaceUri(target.root)}"/>`;
+  const targetStyles = target.rootOf(targetXml, "styles");
+  const byId = (root: XmlElement) => {
+    const styles = new Map<string, XmlElement>();
+    for (const style of getChildElements(root)) {
+      if (!isWord(style) || getLocalName(style.name) !== "style") continue;
+      const id = wordAttr(style, "styleId");
+      if (id) styles.set(id, style);
+    }
+    return styles;
+  };
+  const existing = byId(targetStyles);
+  const available = byId(sourceStyles);
+  const additions: string[] = [];
+  const pending = new Set(referencedStyleIds);
+  for (const id of pending) {
+    if (existing.has(id)) continue;
+    const style = available.get(id);
+    if (!style) continue;
+    additions.push(captureVerbatimXml(style));
+    for (const name of ["basedOn", "next", "link"]) {
+      const link = wordChild(style, name);
+      const ref = link && wordAttr(link, "val");
+      if (ref) pending.add(ref);
     }
   }
+  if (!additions.length) return;
+  if (!targetStyles.name) throw invalid(invalidDocument, "Missing styles root");
+  target.zip.set(
+    targetPart?.path ?? writer.newPath("styles"),
+    appendToXmlRoot(targetXml, {
+      rootName: targetStyles.name,
+      markup: additions.join(""),
+    }),
+  );
+};
 
-  const lhStylesById = new Map<string, XmlElement>();
-  for (const child of elementChildren(lhParsed.value)) {
-    if (getLocalName(child.name ?? "") === "style") {
-      const id = attrByLocalName(child, "styleId");
-      if (id) lhStylesById.set(id, child);
-    }
-  }
+const copyHeaderSetting = async (
+  writer: LetterheadParts,
+  source: PackageParts,
+) => {
+  const { target } = writer;
+  const [from, to] = await Promise.all([
+    source.related(RELATIONSHIP_TYPES.settings),
+    target.related(RELATIONSHIP_TYPES.settings),
+  ]);
+  const enabled =
+    from !== undefined &&
+    parseBooleanElement(
+      wordChild(source.rootOf(from.xml, "settings"), "evenAndOddHeaders"),
+    );
+  if (!to && !enabled) return;
+  const xml =
+    to?.xml ?? `<w:settings xmlns:w="${getNamespaceUri(target.root)}"/>`;
+  const updated = updateEvenAndOddHeaders(xml, enabled || undefined);
+  if (updated === null)
+    throw invalid(invalidDocument, "Cannot update header settings");
+  target.zip.set(to?.path ?? writer.newPath("settings"), updated);
+};
 
-  const toCopy: string[] = [];
-  const queue = [...referencedStyleIds];
-  const visited = new Set<string>();
-  while (queue.length > 0) {
-    const styleId = queue.pop();
-    if (!styleId || visited.has(styleId) || existingIds.has(styleId)) {
+const copyStoryRelationships = async ({
+  source,
+  writer,
+  sourcePath,
+  destination,
+  media,
+}: {
+  source: PackageParts;
+  writer: LetterheadParts;
+  sourcePath: string;
+  destination: string;
+  media: Map<string, string>;
+}) => {
+  const { entries } = await source.relations(relationshipsPartOf(sourcePath));
+  if (!entries.size) return;
+  const rewritten: Relationship[] = [];
+  for (const rel of entries.values()) {
+    const external = rel.targetMode === "External";
+    if (external && rel.type === RELATIONSHIP_TYPES.hyperlink) {
+      rewritten.push(rel);
       continue;
     }
-    visited.add(styleId);
-    const styleEl = lhStylesById.get(styleId);
-    if (!styleEl) continue;
-    const range = getXmlSourceRange(styleEl);
-    if (range) {
-      toCopy.push(lhStylesXml.slice(range.start, range.end));
+    if (external || rel.type !== RELATIONSHIP_TYPES.image)
+      throw invalid(
+        unsupportedLinkedMedia,
+        "Only embedded images and external hyperlinks are supported in letterhead stories",
+      );
+    const path = relationshipTargetPath(sourcePath, rel.target);
+    let output = media.get(path);
+    if (!output) {
+      const image = source.zip.entry(path);
+      const contentType = source.registry.contentTypeOf(path);
+      if (!image || !contentType?.startsWith("image/"))
+        throw invalid(
+          invalidLetterhead,
+          `Missing image or content type: ${path}`,
+        );
+      const extension = path.split("/").pop()?.split(".").at(-1);
+      const ext =
+        extension && /^[a-z0-9]{1,16}$/iu.test(extension) ? extension : "bin";
+      output = nextUniquePath(
+        writer.target.zip,
+        `${writer.dir}media/`,
+        "letterhead_",
+        ext,
+      );
+      // oxlint-disable-next-line no-await-in-loop -- one decompressed image at a time
+      const bytes = await image.bytes();
+      writer.target.zip.set(output, bytes);
+      writer.register(output, contentType);
+      media.set(path, output);
     }
-    const basedOn = findChildByLocalName(styleEl, "basedOn");
-    const next = findChildByLocalName(styleEl, "next");
-    const link = findChildByLocalName(styleEl, "link");
-    for (const ref of [basedOn, next, link]) {
-      const val = ref ? attrByLocalName(ref, "val") : undefined;
-      if (val && !visited.has(val)) {
-        queue.push(val);
-      }
-    }
+    rewritten.push({ ...rel, target: relativeTarget(destination, output) });
   }
-
-  if (toCopy.length === 0) return;
-  const closingIdx = targetStylesXml.lastIndexOf("</w:styles>");
-  if (closingIdx === -1) return;
-  targetZip.set(
-    targetStylesPath,
-    `${targetStylesXml.slice(0, closingIdx)}${toCopy.join("")}${targetStylesXml.slice(closingIdx)}`,
+  const empty = relationshipAppender(EMPTY_RELS_XML);
+  if (!empty)
+    throw invalid(invalidLetterhead, "Cannot create story relationships");
+  writer.target.zip.set(
+    relationshipsPartOf(destination),
+    empty.withEntries(rewritten),
   );
 };
 
-const ensureEvenAndOddHeadersSetting = async ({
-  targetZip,
-  targetDocPath,
-  letterheadZip,
-  letterheadDocPath,
-}: {
-  targetZip: ZipArchive;
-  targetDocPath: string;
-  letterheadZip: ZipArchive;
-  letterheadDocPath: string;
-}): Promise<void> => {
-  const resolveSettingsPath = async (zip: ZipArchive, docPath: string) => {
-    const relsEntry = zip.entry(relationshipsPathFor(docPath));
-    if (!relsEntry) return null;
-    const rels = parseRelationships(await relsEntry.text());
-    const rel = [...rels.values()].find(
-      ({ type }) => type === RELATIONSHIP_TYPES.settings,
-    );
-    return rel ? resolveRelativePath(docPath, rel.target) : null;
-  };
-
-  const [targetSettingsPath, lhSettingsPath] = await Promise.all([
-    resolveSettingsPath(targetZip, targetDocPath),
-    resolveSettingsPath(letterheadZip, letterheadDocPath),
-  ]);
-  if (!targetSettingsPath || !lhSettingsPath) return;
-
-  const targetEntry = targetZip.entry(targetSettingsPath);
-  const lhEntry = letterheadZip.entry(lhSettingsPath);
-  if (!targetEntry || !lhEntry) return;
-
-  const [targetSettingsXml, lhSettingsXml] = await Promise.all([
-    targetEntry.text(),
-    lhEntry.text(),
-  ]);
-  const lhSettingsRoot = parseXmlRoot(
-    lhSettingsXml,
-    LETTERHEAD_ERROR_CODES.invalidLetterhead,
-    lhSettingsPath,
-  );
-  const targetSettingsRoot = parseXmlRoot(
-    targetSettingsXml,
-    LETTERHEAD_ERROR_CODES.invalidDocument,
-    targetSettingsPath,
-  );
-  if (Result.isError(lhSettingsRoot) || Result.isError(targetSettingsRoot)) {
-    return;
-  }
-  const lhEvenAndOdd = findChildByLocalName(
-    lhSettingsRoot.value,
-    "evenAndOddHeaders",
-  );
-  if (!lhEvenAndOdd) return;
-  if (findChildByLocalName(targetSettingsRoot.value, "evenAndOddHeaders")) {
-    return;
-  }
-  const evenAndOddSlice = extractElementSlice(lhSettingsXml, lhEvenAndOdd);
-  if (!evenAndOddSlice) return;
-
-  const closingIdx = targetSettingsXml.lastIndexOf("</w:settings>");
-  if (closingIdx === -1) return;
-  targetZip.set(
-    targetSettingsPath,
-    `${targetSettingsXml.slice(0, closingIdx)}${evenAndOddSlice}${targetSettingsXml.slice(closingIdx)}`,
-  );
+const open = async (data: Uint8Array, code: LetterheadErrorCode) => {
+  const result = await Result.tryPromise({
+    try: () => readPackage(data, code),
+    catch: (cause: unknown) =>
+      cause instanceof LetterheadError
+        ? cause
+        : invalid(code, "Cannot read DOCX package"),
+  });
+  if (result.isErr()) throw result.error;
+  return result.value;
 };
 
-const extractElementSlice = (xml: string, el: XmlElement): string | null => {
-  const range = getXmlSourceRange(el);
-  return range ? xml.slice(range.start, range.end) : null;
-};
-
-/**
- * Apply the headers, footers, page size, margins, and referenced header/footer
- * styles from `letterhead` onto `document`.
- */
-export const applyLetterhead = async ({
+const apply = async ({
   document,
   letterhead,
   ifDocumentHasHeaders = "skip-if-present",
-}: ApplyLetterheadOptions): Promise<
-  Result<ApplyLetterheadResult, LetterheadError>
-> => {
-  const targetZipResult = await Result.tryPromise({
-    try: async () => await readDocxZip(document),
-    catch: () =>
-      new LetterheadError({
-        code: LETTERHEAD_ERROR_CODES.invalidDocument,
-        message: "Target document is not a valid DOCX archive",
-      }),
+}: ApplyLetterheadOptions): Promise<ApplyLetterheadResult> => {
+  const target = await open(document, invalidDocument);
+  const skipped = (
+    reason: "document_has_headers" | "letterhead_has_no_headers",
+  ): ApplyLetterheadResult => ({
+    docx: document,
+    applied: false,
+    reason,
+    copiedParts: { headers: 0, footers: 0, media: 0 },
   });
-  if (Result.isError(targetZipResult)) {
-    return targetZipResult;
-  }
-  const targetZip = targetZipResult.value;
-
-  const lhZipResult = await Result.tryPromise({
-    try: async () => await readDocxZip(letterhead),
-    catch: () =>
-      new LetterheadError({
-        code: LETTERHEAD_ERROR_CODES.invalidLetterhead,
-        message: "Letterhead file is not a valid DOCX archive",
-      }),
-  });
-  if (Result.isError(lhZipResult)) {
-    return lhZipResult;
-  }
-  const lhZip = lhZipResult.value;
-
-  const targetDocPath = await resolveDocumentPath(targetZip);
-  const lhDocPath = await resolveDocumentPath(lhZip);
-
-  const targetDocEntry = targetZip.entry(targetDocPath);
-  if (!targetDocEntry) {
-    return Result.err(
-      new LetterheadError({
-        code: LETTERHEAD_ERROR_CODES.invalidDocument,
-        message: `Target document is missing ${targetDocPath}`,
-      }),
-    );
-  }
-  const lhDocEntry = lhZip.entry(lhDocPath);
-  if (!lhDocEntry) {
-    return Result.err(
-      new LetterheadError({
-        code: LETTERHEAD_ERROR_CODES.invalidLetterhead,
-        message: `Letterhead document is missing ${lhDocPath}`,
-      }),
-    );
-  }
-
-  const [targetDocXml, lhDocXml] = await Promise.all([
-    targetDocEntry.text(),
-    lhDocEntry.text(),
-  ]);
-
-  const targetRoot = parseXmlRoot(
-    targetDocXml,
-    LETTERHEAD_ERROR_CODES.invalidDocument,
-    targetDocPath,
-  );
-  if (Result.isError(targetRoot)) return targetRoot;
-
-  const lhRoot = parseXmlRoot(
-    lhDocXml,
-    LETTERHEAD_ERROR_CODES.invalidLetterhead,
-    lhDocPath,
-  );
-  if (Result.isError(lhRoot)) return lhRoot;
-
-  const targetBody = findChildByLocalName(targetRoot.value, "body");
-  if (!targetBody) {
-    return Result.err(
-      new LetterheadError({
-        code: LETTERHEAD_ERROR_CODES.invalidDocument,
-        message: "Target document has no body element",
-      }),
-    );
-  }
-  const lhBody = findChildByLocalName(lhRoot.value, "body");
-  if (!lhBody) {
-    return Result.err(
-      new LetterheadError({
-        code: LETTERHEAD_ERROR_CODES.invalidLetterhead,
-        message: "Letterhead document has no body element",
-      }),
-    );
-  }
-
-  if (hasParagraphSectPr(targetBody)) {
-    return Result.err(
-      new LetterheadError({
-        code: LETTERHEAD_ERROR_CODES.unsupportedMultipleSections,
-        message:
-          "Letterhead cannot be applied to documents with multiple sections",
-      }),
-    );
-  }
-
-  const targetSectPr = findChildByLocalName(targetBody, "sectPr");
-  const lhSectPr = findChildByLocalName(lhBody, "sectPr");
-
   if (
     ifDocumentHasHeaders === "skip-if-present" &&
-    targetSectPr !== undefined &&
-    readHeaderFooterRefs(targetSectPr).length > 0
-  ) {
-    return Result.ok({
-      docx: document,
-      applied: false,
-      reason: "document_has_headers",
-      copiedParts: { headers: 0, footers: 0, media: 0 },
-    });
-  }
+    target.section &&
+    readHeaderFooterRefs(target.section, invalidDocument).length > 0
+  )
+    return skipped("document_has_headers");
 
-  const lhRefs = lhSectPr ? readHeaderFooterRefs(lhSectPr) : [];
-  if (lhRefs.length === 0 || !lhSectPr) {
-    return Result.ok({
-      docx: document,
-      applied: false,
-      reason: "letterhead_has_no_headers",
-      copiedParts: { headers: 0, footers: 0, media: 0 },
-    });
-  }
+  const source = await open(letterhead, invalidLetterhead);
+  if (!source.section) return skipped("letterhead_has_no_headers");
+  const refs = readHeaderFooterRefs(source.section, invalidLetterhead);
+  if (!refs.length) return skipped("letterhead_has_no_headers");
 
-  const targetDocRelsPath = relationshipsPathFor(targetDocPath);
-  const targetDocRelsXml =
-    (await targetZip.entry(targetDocRelsPath)?.text()) ?? EMPTY_RELS_XML;
-  const targetDocRels = parseRelationships(targetDocRelsXml);
-  const usedTargetRIds = new Set(targetDocRels.keys());
-
-  const lhDocRelsPath = relationshipsPathFor(lhDocPath);
-  const lhDocRelsXml = (await lhZip.entry(lhDocRelsPath)?.text()) ?? "";
-  const lhDocRels = parseRelationships(lhDocRelsXml);
-
-  const docDir = targetDocPath.includes("/")
-    ? targetDocPath.slice(0, targetDocPath.lastIndexOf("/") + 1)
-    : "";
-
-  const newDocRels: Array<{ id: string; type: string; target: string }> = [];
-  const newOverrides: Array<{ partName: string; contentType: string }> = [];
-  const newExtensions = new Set<string>();
-  const newSectPrRefs: string[] = [];
-  const referencedStyleIds = new Set<string>();
-  const copiedMediaMap = new Map<string, string>();
-  let copiedHeaders = 0;
-  let copiedFooters = 0;
-  let copiedEven = false;
-
-  for (const ref of lhRefs) {
-    const lhRel = lhDocRels.get(ref.rId);
-    if (!lhRel) continue;
-    const lhPartPath = resolveRelativePath(lhDocPath, lhRel.target);
-    const lhPartEntry = lhZip.entry(lhPartPath);
-    if (!lhPartEntry) continue;
-
-    // oxlint-disable-next-line no-await-in-loop -- parts are copied sequentially to allocate deterministic names
-    const partXml = await lhPartEntry.text();
-    const partRoot = parseXmlRoot(
-      partXml,
-      LETTERHEAD_ERROR_CODES.invalidLetterhead,
-      lhPartPath,
-    );
-    if (Result.isError(partRoot)) return partRoot;
-
-    for (const styleId of collectReferencedStyleIds(partRoot.value)) {
-      referencedStyleIds.add(styleId);
-    }
-
-    const newPartPath = nextUniquePath(
-      targetZip,
-      docDir,
-      ref.family === "header" ? "header_lh_" : "footer_lh_",
-      "xml",
-    );
-    targetZip.set(newPartPath, partXml);
-
-    // Copy part-level relationships and any embedded media they point to.
-    const lhPartRelsPath = relationshipsPathFor(lhPartPath);
-    const lhPartRelsEntry = lhZip.entry(lhPartRelsPath);
-    if (lhPartRelsEntry) {
-      // oxlint-disable-next-line no-await-in-loop -- sequential part copy
-      const partRelsXml = await lhPartRelsEntry.text();
-      const partRels = parseRelationships(partRelsXml);
-      const rewrittenRels: Array<{
-        id: string;
-        type: string;
-        target: string;
-        targetMode?: "External" | "Internal";
-      }> = [];
-
-      for (const [id, rel] of partRels.entries()) {
-        if (rel.targetMode === "External") {
-          if (rel.type === RELATIONSHIP_TYPES.image) {
-            return Result.err(
-              new LetterheadError({
-                code: LETTERHEAD_ERROR_CODES.unsupportedLinkedMedia,
-                message:
-                  "Letterhead headers or footers cannot use externally linked images",
-              }),
-            );
-          }
-          rewrittenRels.push({
-            id,
-            type: rel.type,
-            target: rel.target,
-            targetMode: "External",
-          });
-          continue;
-        }
-
-        const resolvedSource = resolveRelativePath(lhPartPath, rel.target);
-        const mediaEntry = lhZip.entry(resolvedSource);
-        if (!mediaEntry) continue;
-
-        let targetMediaPath = copiedMediaMap.get(resolvedSource);
-        if (!targetMediaPath) {
-          const ext = resolvedSource.includes(".")
-            ? resolvedSource.slice(resolvedSource.lastIndexOf(".") + 1)
-            : "bin";
-          targetMediaPath = nextUniquePath(
-            targetZip,
-            `${docDir}media/`,
-            "letterhead_",
-            ext,
-          );
-          // oxlint-disable-next-line no-await-in-loop -- sequential media copy
-          const mediaBytes = await mediaEntry.bytes();
-          targetZip.set(targetMediaPath, mediaBytes);
-          copiedMediaMap.set(resolvedSource, targetMediaPath);
-          newExtensions.add(ext);
-        }
-
-        rewrittenRels.push({
-          id,
-          type: rel.type,
-          target: relativeTarget(newPartPath, targetMediaPath),
-        });
-      }
-
-      if (rewrittenRels.length > 0) {
-        targetZip.set(
-          relationshipsPathFor(newPartPath),
-          appendRelationships(EMPTY_RELS_XML, rewrittenRels),
-        );
-      }
-    }
-
-    const newRId = nextUniqueRId(usedTargetRIds, "rIdLh");
-    newDocRels.push({
-      id: newRId,
-      type:
-        ref.family === "header"
-          ? RELATIONSHIP_TYPES.header
-          : RELATIONSHIP_TYPES.footer,
-      target: relativeTarget(targetDocPath, newPartPath),
-    });
-    newOverrides.push({
-      partName: `/${newPartPath}`,
-      contentType:
-        ref.family === "header" ? HEADER_CONTENT_TYPE : FOOTER_CONTENT_TYPE,
-    });
-
-    const refTag =
-      ref.family === "header" ? "w:headerReference" : "w:footerReference";
-    newSectPrRefs.push(
-      `<${refTag} w:type="${ref.type}" r:id="${escapeXmlAttribute(newRId)}"/>`,
-    );
-
-    if (ref.family === "header") {
-      copiedHeaders += 1;
-    } else {
-      copiedFooters += 1;
-    }
-    if (ref.type === "even") {
-      copiedEven = true;
-    }
-  }
-
-  if (newSectPrRefs.length === 0) {
-    return Result.ok({
-      docx: document,
-      applied: false,
-      reason: "letterhead_has_no_headers",
-      copiedParts: { headers: 0, footers: 0, media: 0 },
-    });
-  }
-
-  // Extract page setup elements from letterhead's sectPr.
-  const lhPgSz = findChildByLocalName(lhSectPr, "pgSz");
-  const lhPgMar = findChildByLocalName(lhSectPr, "pgMar");
-  const lhTitlePg = findChildByLocalName(lhSectPr, "titlePg");
-  const lhPgSzXml = lhPgSz ? extractElementSlice(lhDocXml, lhPgSz) : null;
-  const lhPgMarXml = lhPgMar ? extractElementSlice(lhDocXml, lhPgMar) : null;
-  const lhTitlePgXml = lhTitlePg
-    ? extractElementSlice(lhDocXml, lhTitlePg)
-    : null;
-
-  // Build updated document.xml by splicing target's body sectPr.
-  let updatedDocXml = targetDocXml;
-  if (targetSectPr) {
-    const sectRange = getXmlSourceRange(targetSectPr);
-    if (!sectRange) {
-      return Result.err(
-        new LetterheadError({
-          code: LETTERHEAD_ERROR_CODES.invalidDocument,
-          message: "Could not locate section properties in target document",
-        }),
+  const writer = createPartWriter(target);
+  const media = new Map<string, string>();
+  const styles = new Set<string>();
+  const stories = new Map<string, string>();
+  const copiedParts = { headers: 0, footers: 0, media: 0 };
+  const outputRefs: LetterheadSectionRef[] = [];
+  for (const ref of refs) {
+    const rel = source.rels.entries.get(ref.rId);
+    if (
+      !rel ||
+      rel.type !== RELATIONSHIP_TYPES[ref.family] ||
+      rel.targetMode === "External"
+    )
+      throw invalid(invalidLetterhead, `Invalid ${ref.family} relationship`);
+    const path = relationshipTargetPath(source.path, rel.target);
+    const key = `${ref.family}:${path}`;
+    let id = stories.get(key);
+    if (!id) {
+      // oxlint-disable-next-line no-await-in-loop -- bounded by the six independent story slots
+      const story = await source.text(path);
+      if (story === undefined)
+        throw invalid(invalidLetterhead, `Missing ${ref.family} part`);
+      const header = ref.family === "header";
+      const partRoot = source.rootOf(story, header ? "hdr" : "ftr");
+      for (const style of collectReferencedStyleIds(partRoot))
+        styles.add(style);
+      const destination = nextUniquePath(
+        target.zip,
+        writer.dir,
+        `${ref.family}_lh_`,
+        "xml",
       );
-    }
-
-    const splices: XmlSplice[] = [];
-    const removeLocals = new Set<string>([
-      "headerReference",
-      "footerReference",
-    ]);
-    if (lhPgSzXml) removeLocals.add("pgSz");
-    if (lhPgMarXml) removeLocals.add("pgMar");
-    if (lhTitlePgXml) removeLocals.add("titlePg");
-
-    for (const child of elementChildren(targetSectPr)) {
-      if (removeLocals.has(getLocalName(child.name ?? ""))) {
-        const range = getXmlSourceRange(child);
-        if (range) {
-          splices.push({ start: range.start, end: range.end, newXml: "" });
-        }
-      }
-    }
-
-    const sectSlice = targetDocXml.slice(sectRange.start, sectRange.end);
-    const isSelfClosing = /\/>$/u.test(sectSlice);
-    if (isSelfClosing) {
-      const inner = [
-        ...newSectPrRefs,
-        ...(lhPgSzXml ? [lhPgSzXml] : []),
-        ...(lhPgMarXml ? [lhPgMarXml] : []),
-        ...(lhTitlePgXml ? [lhTitlePgXml] : []),
-      ].join("");
-      const openTag = sectSlice.slice(0, -2);
-      updatedDocXml =
-        spliceXml(targetDocXml, [
-          {
-            start: sectRange.start,
-            end: sectRange.end,
-            newXml: `${openTag}>${inner}</w:sectPr>`,
-          },
-        ]) ?? targetDocXml;
-    } else {
-      const openTagEnd = targetDocXml.indexOf(">", sectRange.start);
-      const closeTagStart = targetDocXml.lastIndexOf("</", sectRange.end);
-      if (openTagEnd !== -1 && closeTagStart !== -1) {
-        splices.push({
-          start: openTagEnd + 1,
-          end: openTagEnd + 1,
-          newXml: newSectPrRefs.join(""),
-        });
-        const appended = [
-          ...(lhPgSzXml ? [lhPgSzXml] : []),
-          ...(lhPgMarXml ? [lhPgMarXml] : []),
-          ...(lhTitlePgXml ? [lhTitlePgXml] : []),
-        ].join("");
-        if (appended) {
-          splices.push({
-            start: closeTagStart,
-            end: closeTagStart,
-            newXml: appended,
-          });
-        }
-      }
-      updatedDocXml = spliceXml(targetDocXml, splices) ?? targetDocXml;
-    }
-  } else {
-    const bodyCloseIdx = targetDocXml.lastIndexOf("</w:body>");
-    if (bodyCloseIdx === -1) {
-      return Result.err(
-        new LetterheadError({
-          code: LETTERHEAD_ERROR_CODES.invalidDocument,
-          message: "Target document is missing closing </w:body> tag",
-        }),
+      target.zip.set(destination, story);
+      // oxlint-disable-next-line no-await-in-loop -- stories share a media map and allocate target names in document order
+      await copyStoryRelationships({
+        source,
+        writer,
+        sourcePath: path,
+        destination,
+        media,
+      });
+      id = writer.relate(
+        destination,
+        rel.type,
+        header ? HEADER_CONTENT_TYPE : FOOTER_CONTENT_TYPE,
       );
+      stories.set(key, id);
+      if (header) copiedParts.headers += 1;
+      else copiedParts.footers += 1;
     }
-    const sectInner = [
-      ...newSectPrRefs,
-      ...(lhPgSzXml ? [lhPgSzXml] : []),
-      ...(lhPgMarXml ? [lhPgMarXml] : []),
-      ...(lhTitlePgXml ? [lhTitlePgXml] : []),
-    ].join("");
-    updatedDocXml = `${targetDocXml.slice(0, bodyCloseIdx)}<w:sectPr>${sectInner}</w:sectPr>${targetDocXml.slice(bodyCloseIdx)}`;
+    outputRefs.push({ ...ref, rId: id });
   }
 
-  targetZip.set(targetDocPath, updatedDocXml);
-  targetZip.set(
-    targetDocRelsPath,
-    appendRelationships(targetDocRelsXml, newDocRels),
-  );
-
-  const contentTypesEntry = targetZip.entry(CONTENT_TYPES_PATH);
-  if (contentTypesEntry) {
-    const contentTypesXml = await contentTypesEntry.text();
-    targetZip.set(
-      CONTENT_TYPES_PATH,
-      updateContentTypes(contentTypesXml, newOverrides, newExtensions),
-    );
-  }
-
-  await copyMissingStyles({
-    targetZip,
-    targetDocPath,
-    letterheadZip: lhZip,
-    letterheadDocPath: lhDocPath,
-    referencedStyleIds,
+  const xml = applyLetterheadSection({
+    targetDocXml: target.xml,
+    targetBody: target.body,
+    targetSectPr: target.section,
+    lhDocXml: source.xml,
+    lhSectPr: source.section,
+    refs: outputRefs,
   });
-
-  if (copiedEven) {
-    await ensureEvenAndOddHeadersSetting({
-      targetZip,
-      targetDocPath,
-      letterheadZip: lhZip,
-      letterheadDocPath: lhDocPath,
-    });
-  }
-
-  const output = await targetZip.generate();
-  return Result.ok({
-    docx: output,
-    applied: true,
-    copiedParts: {
-      headers: copiedHeaders,
-      footers: copiedFooters,
-      media: copiedMediaMap.size,
+  if (xml === undefined)
+    throw invalid(invalidDocument, "Cannot update document section");
+  target.zip.set(target.path, xml);
+  await copyMissingStyles(writer, source, styles);
+  await copyHeaderSetting(writer, source);
+  copiedParts.media = media.size;
+  const output = await Result.tryPromise({
+    try: async () => {
+      writer.commit();
+      return await target.zip.generate();
     },
+    catch: () => invalid(invalidDocument, "Cannot write the target document"),
   });
+  if (output.isErr()) throw output.error;
+  return { docx: output.value, applied: true, copiedParts };
 };
+
+/** Apply one single-section letterhead without exposing a partial package on read failure. */
+export const applyLetterhead = (
+  options: ApplyLetterheadOptions,
+): Promise<Result<ApplyLetterheadResult, LetterheadError>> =>
+  Result.tryPromise({
+    try: () => apply(options),
+    catch: (cause: unknown) =>
+      cause instanceof LetterheadError
+        ? cause
+        : invalid(invalidLetterhead, "Cannot read a letterhead part"),
+  });
