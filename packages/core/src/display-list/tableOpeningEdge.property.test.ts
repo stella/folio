@@ -35,6 +35,10 @@ import {
   tableFragmentMeasure,
   tableRowsHeight,
 } from "../layout-engine/measure/tableFragmentRows";
+import {
+  intersectBands,
+  type VisibleBand,
+} from "../layout-engine/measure/tableVisibleBand";
 import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   CellBorderSpec,
@@ -540,7 +544,41 @@ const displayCells = (
   return cells;
 };
 
-/** Every block region a page holds, inside clip groups too. */
+/** Every block region a page holds, cut to the clip groups around it. */
+const shownBlockBands = (
+  primitives: readonly DisplayPrimitive[],
+  regions: readonly DisplayHitRegion[],
+  clip: VisibleBand | undefined = undefined,
+  found = new Map<string, VisibleBand>(),
+): Map<string, VisibleBand> => {
+  for (const region of regions) {
+    const blockId = region.model?.blockId;
+    if (blockId !== undefined && !found.has(blockId)) {
+      const band = {
+        top: region.rect.yPx,
+        bottom: region.rect.yPx + region.rect.heightPx,
+      };
+      found.set(blockId, clip ? intersectBands(band, clip) : band);
+    }
+    shownBlockBands([], region.children, clip, found);
+  }
+  for (const primitive of primitives) {
+    if (primitive.kind === "clipGroup") {
+      const own = {
+        top: primitive.rect.yPx,
+        bottom: primitive.rect.yPx + primitive.rect.heightPx,
+      };
+      shownBlockBands(
+        primitive.children,
+        primitive.regions,
+        clip ? intersectBands(own, clip) : own,
+        found,
+      );
+    }
+  }
+  return found;
+};
+
 /** Every line region a page paints, by the id of the line it holds. */
 const lineRegions = ({
   primitives,
@@ -671,6 +709,8 @@ type PaintedPage = {
   readonly displayed: Map<string, DisplayCell>;
   readonly painted: Map<string, FakeElement>;
   readonly lines: Map<string, DisplayRect>;
+  /** Each block's part the page shows, inside its clip groups. */
+  readonly shownLines: Map<string, VisibleBand>;
   /** The page's selection box of the line whose text starts at `pmStart`. */
   readonly selectLine: (pmStart: number) => SelectionRect | undefined;
 };
@@ -729,18 +769,6 @@ const hiddenRowStartsMerge = ({ columns, rows }: TableSpec): boolean => {
   );
 };
 
-/**
- * Whether a header row's merged cell covers a body row. A repeated header
- * paints that cell at its whole height over the body under it, where it
- * shares no edge with the rows the page shows. Excluded from the edge law
- * until a repeated header stops at the header rows; the fixed case below
- * marks the gap with `test.failing`.
- */
-const headerMergesIntoBody = ({ header, rows }: TableSpec): boolean =>
-  header &&
-  !(rows[0]?.hidden ?? true) &&
-  (rows[0]?.cells.some(({ rowSpan }) => rowSpan > 1) ?? false);
-
 /** Lays the table out and paints every page it spans in both painters. */
 const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
   withFakeTextMeasure(
@@ -784,6 +812,7 @@ const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
           bodyBottom: Math.max(...fragments.map(({ y, height }) => y + height)),
           displayed: displayCells(page.primitives, page.regions),
           painted,
+          shownLines: shownBlockBands(page.primitives, page.regions),
           lines: lineRegions({
             primitives: page.primitives,
             regions: page.regions,
@@ -899,7 +928,9 @@ const painterBottomBand = (cellEl: FakeElement): number => {
  * Every edge a page shows is painted exactly once, at the width the cells
  * meeting there declare. A shared edge belongs to the cell above: its bottom
  * when it declares one, else the lower cell's top (`tableCellPaintsTopEdge`).
- * At an opening, with nothing of the table above, the cell's own top.
+ * At an opening, with nothing of the table above, the cell's own top. A
+ * repeated header stops at its own rows, so a header cell that spans on into
+ * a shown body row shows no bottom.
  */
 const checkEdgesOnce = (spec: TableSpec, page: PaintedPage): void => {
   const { pageIndex, displayed, painted } = page;
@@ -948,7 +979,15 @@ const checkEdgesOnce = (spec: TableSpec, page: PaintedPage): void => {
     }
     const [upperKey, upper] = upperEntry;
     const upperEl = paintedEl(upperKey);
-    const upperBottom = edgeWidth(specCell(spec, upperKey)?.bottom);
+    const upperSpec = specCell(spec, upperKey);
+    const upperRow = Number(upperKey.split(":")[0]);
+    const headerRowCount = page.firstFragment.headerRowCount ?? 0;
+    const cutByHeader =
+      upperRow < headerRowCount &&
+      spec.rows
+        .slice(headerRowCount, upperRow + (upperSpec?.rowSpan ?? 1))
+        .some(({ hidden }) => !hidden);
+    const upperBottom = cutByHeader ? 0 : edgeWidth(upperSpec?.bottom);
     const expected = upperBottom > 0 ? upperBottom : lowerTop;
     const once = ({
       painter,
@@ -1950,6 +1989,11 @@ const HIDDEN_ROW_STARTS_MERGE: TableSpec = {
   ],
 };
 
+/**
+ * A header row whose merged cell holds the content of the body row it also
+ * covers: the repeated header is as tall as its own row, and the cell's
+ * content stays out of the body below it.
+ */
 const HEADER_MERGED_INTO_BODY: TableSpec = {
   columns: 1,
   header: true,
@@ -1973,6 +2017,61 @@ const HEADER_MERGED_INTO_BODY: TableSpec = {
       hidden: false,
       cantSplit: false,
       cells: [{ lines: 1, rowSpan: 1, top: 1, bottom: "none" }],
+    },
+  ],
+};
+
+/**
+ * A header row shorter than its merged cell: the repeated header shows the
+ * cell's first lines, and none below the header.
+ */
+const HEADER_SHORTER_THAN_MERGE: TableSpec = {
+  columns: 2,
+  header: true,
+  rows: [
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [{ lines: 8, rowSpan: 2, top: 1, bottom: 1 }, plain(2)],
+    },
+    { hidden: false, cantSplit: false, cells: [plain(1)] },
+    {
+      hidden: false,
+      cantSplit: true,
+      cells: [plain(8), plain(8)],
+    },
+    { hidden: false, cantSplit: false, cells: [plain(1), plain(1)] },
+  ],
+};
+
+/**
+ * The header's merged cell declares a bottom, which belongs to the end of
+ * its merge: the body row under the repeated header paints its own top.
+ */
+const HEADER_MERGE_WITH_BOTTOM: TableSpec = {
+  columns: 2,
+  header: true,
+  rows: [
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [
+        { lines: 1, rowSpan: 2, top: "none", bottom: 1 },
+        { lines: 1, rowSpan: 2, top: "none", bottom: "none" },
+      ],
+    },
+    {
+      hidden: false,
+      cantSplit: false,
+      cells: [
+        plain(1, { top: "none", bottom: "none" }),
+        plain(1, { top: "none", bottom: "none" }),
+      ],
+    },
+    {
+      hidden: false,
+      cantSplit: true,
+      cells: [plain(30, { top: 3 }), plain(30, { top: 3 })],
     },
   ],
 };
@@ -2123,10 +2222,7 @@ describe("table opening edge", () => {
     async () => {
       await assertProperty(
         fc.property(
-          tableArbitrary.filter(
-            (spec) =>
-              !hiddenRowStartsMerge(spec) && !headerMergesIntoBody(spec),
-          ),
+          tableArbitrary.filter((spec) => !hiddenRowStartsMerge(spec)),
           checkEdgeLaw,
         ),
         {
@@ -2141,16 +2237,10 @@ describe("table opening edge", () => {
   test(
     "every body line is painted once, inside its cell",
     async () => {
-      await assertProperty(
-        fc.property(
-          tableArbitrary.filter((spec) => !headerMergesIntoBody(spec)),
-          checkLinesOnce,
-        ),
-        {
-          numRuns: 150,
-          id: "table body line painted once inside its cell",
-        },
-      );
+      await assertProperty(fc.property(tableArbitrary, checkLinesOnce), {
+        numRuns: 150,
+        id: "table body line painted once inside its cell",
+      });
     },
     propertyTestTimeout(90_000),
   );
@@ -2194,10 +2284,7 @@ describe("table opening edge", () => {
     async () => {
       await assertProperty(
         fc.property(
-          tableArbitrary.filter(
-            (spec) =>
-              !hiddenRowStartsMerge(spec) && !headerMergesIntoBody(spec),
-          ),
+          tableArbitrary.filter((spec) => !hiddenRowStartsMerge(spec)),
           checkSlices,
         ),
         { numRuns: 150, id: "table slice openings and conservation" },
@@ -2474,18 +2561,49 @@ describe("table opening edge", () => {
     checkEdgeLaw(HIDDEN_ROW_STARTS_MERGE);
   });
 
-  test("the edge law excludes the header merge the failing case holds", () => {
-    expect(headerMergesIntoBody(HEADER_MERGED_INTO_BODY)).toBe(true);
+  test("a repeated header's merged cell leaves the body's edges", () => {
+    checkEdgeLaw(HEADER_MERGED_INTO_BODY);
   });
 
-  // Fails until a repeated header stops at the header rows; see
-  // `headerMergesIntoBody`.
-  test.failing(
-    "a repeated header's merged cell leaves the body's edges",
-    () => {
-      checkEdgeLaw(HEADER_MERGED_INTO_BODY);
-    },
-  );
+  test("a repeated header's merged cell shows none of its content below the header", () => {
+    for (const spec of [HEADER_MERGED_INTO_BODY, HEADER_SHORTER_THAN_MERGE]) {
+      let headerHeight = 0;
+      withFakeTextMeasure(
+        () => {
+          headerHeight = layOutTable(spec).measure.rows[0]?.height ?? 0;
+        },
+        { charWidth: fixedCharWidth(5) },
+      );
+      const repeats: number[] = [];
+      paintedPages(
+        spec,
+        ({ pageIndex, firstFragment, painted, shownLines }) => {
+          if ((firstFragment.headerRowCount ?? 0) === 0) {
+            return;
+          }
+          repeats.push(pageIndex);
+          const headerBottom = firstFragment.y + headerHeight;
+          for (const [blockId, band] of shownLines) {
+            if (
+              blockId.startsWith(`${cellId(0, 0)}-`) &&
+              band.bottom - band.top > EPSILON
+            ) {
+              expect(band.bottom).toBeLessThanOrEqual(headerBottom + EPSILON);
+            }
+          }
+          // The page painter clips a cell's content to its box.
+          expect(pxOf(painted.get(cellKey(0, 0))?.style["height"])).toBe(
+            headerHeight,
+          );
+        },
+      );
+      expect(repeats.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("a repeated header's merged cell shows no bottom where the header cuts it", () => {
+    checkEdgeLaw(HEADER_MERGE_WITH_BOTTOM);
+  });
 
   const SLICES_AT_INNER_ROW = {
     "a merged band's slice under repeated header rows shares their edge":

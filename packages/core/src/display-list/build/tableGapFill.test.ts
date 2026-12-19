@@ -237,6 +237,7 @@ describe("the gaps of one row", () => {
     return tableRowGapRects({
       rowCount: rows.length,
       rowIndex,
+      lastRow: rows.length - 1,
       rowTops,
       grid,
       placements: buildTableCellPlacements({
@@ -271,6 +272,7 @@ describe("the gaps of one row", () => {
     const gaps = tableRowGapRects({
       rowCount: 1,
       rowIndex: 0,
+      lastRow: 0,
       rowTops: [0, 40],
       grid,
       placements: buildTableCellPlacements({

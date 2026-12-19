@@ -5,6 +5,8 @@
  * these rules.
  */
 
+import { panic } from "better-result";
+
 import type { TableBlock, TableCell, TableRow } from "../types";
 import { isFloatingImageRun, isFloatingTextBoxBlock } from "../types";
 
@@ -79,6 +81,21 @@ export const tableRowPaintBottom = (
   }
   const lastTop = rowTops.length - 1;
   return rowTops[Math.min(lastTop, rowIndex + widestSpan)] ?? 0;
+};
+
+/**
+ * Row tops as a continuation's repeated header rows paint them. The header
+ * ends at its last row: a merged cell that spans on into the body stops
+ * there, since the page shows its own body rows below.
+ */
+export const repeatedHeaderRowTops = (
+  rowTops: readonly number[],
+  headerRowCount: number,
+): readonly number[] => {
+  const headerBottom =
+    rowTops[headerRowCount] ??
+    panic(`table header of ${String(headerRowCount)} rows is outside the rows`);
+  return rowTops.map((top) => Math.min(top, headerBottom));
 };
 
 /** The cell floats a text box or picture of its own out of its flow. */

@@ -15,6 +15,8 @@
  * engineering a gradient.
  */
 
+import { panic } from "better-result";
+
 import {
   TEXT_DIRECTION_FLOW_BY_TOKEN,
   type TextDirection,
@@ -66,7 +68,9 @@ import {
   type TableCellBorderInsets,
   tableCellNeighbourAbove,
   tableCellPaintsTopEdge,
+  tableCellShownRowSpan,
   type TableCellSideSegment,
+  tableCellSpansShownRowAfter,
 } from "../../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../../layout-engine/measure/tableFragmentBorderGeometry";
 import {
@@ -83,6 +87,7 @@ import { tableRowGapRects } from "../../layout-engine/measure/tableGapFill";
 import {
   intersectBands,
   isOutsideBand,
+  repeatedHeaderRowTops,
   tableHasFloatingCellContent,
   tableRowPaintBottom,
   type VisibleBand,
@@ -989,6 +994,11 @@ const paintCellBlocks = ({
   }
 };
 
+/** The rows one call paints: a continuation's repeated header, or body rows. */
+type TableBodyRows =
+  | { readonly kind: "repeatedHeader"; readonly headerRowCount: number }
+  | { readonly kind: "body"; readonly fromRow: number; readonly toRow: number };
+
 type PaintTableBodyOptions = {
   readonly composer: PageComposer;
   readonly floatingLayer: FloatingLayer;
@@ -997,9 +1007,7 @@ type PaintTableBodyOptions = {
   readonly measure: TablePlacedMeasure;
   readonly xPx: number;
   readonly yPx: number;
-  readonly fromRow: number;
-  readonly toRow: number;
-  readonly headerRowCount: number;
+  readonly rows: TableBodyRows;
   readonly context: BuildContext;
   readonly paintTextBox: PaintTextBox;
   /** What of this table the page shows, in page coordinates. */
@@ -1028,9 +1036,7 @@ const paintTableBody = ({
   measure,
   xPx,
   yPx,
-  fromRow,
-  toRow,
-  headerRowCount,
+  rows,
   context,
   paintTextBox,
   visibleBand,
@@ -1046,10 +1052,34 @@ const paintTableBody = ({
   const bordersSeparated = (block.cellSpacing ?? 0) > 0;
   // A rowSpan cell is as tall as the rows it covers, measured over the whole
   // table (not the fragment), matching `rowYPositions` in the painter.
-  const rowTops: number[] = [0];
+  const tableRowTops: number[] = [0];
   for (let rowIndex = 0; rowIndex < measure.rows.length; rowIndex += 1) {
-    rowTops.push((rowTops.at(-1) ?? 0) + (measure.rows[rowIndex]?.height ?? 0));
+    tableRowTops.push(
+      (tableRowTops.at(-1) ?? 0) + (measure.rows[rowIndex]?.height ?? 0),
+    );
   }
+  // `lastRow`: the row the call shows its merged cells down to.
+  const { fromRow, toRow, rowTops, lastRow } = (() => {
+    switch (rows.kind) {
+      case "repeatedHeader":
+        return {
+          fromRow: 0,
+          toRow: rows.headerRowCount,
+          rowTops: repeatedHeaderRowTops(tableRowTops, rows.headerRowCount),
+          lastRow: rows.headerRowCount - 1,
+        };
+      case "body":
+        return {
+          fromRow: rows.fromRow,
+          toRow: rows.toRow,
+          rowTops: tableRowTops,
+          lastRow: measure.rows.length - 1,
+        };
+      default:
+        rows satisfies never;
+        return panic("unhandled table rows");
+    }
+  })();
 
   const paintRow = (rowIndex: number, rowYPx: number): void => {
     const row = block.rows[rowIndex];
@@ -1107,6 +1137,7 @@ const paintTableBody = ({
     }
     const rects = tableRowGapRects({
       rowCount: block.rows.length,
+      lastRow,
       rowIndex,
       rowTops,
       grid,
@@ -1155,7 +1186,7 @@ const paintTableBody = ({
         column: placement.sourceColumn,
       };
 
-      const rowSpan = Math.max(1, Math.trunc(cell.rowSpan ?? 1));
+      const rowSpan = tableCellShownRowSpan({ cell, rowIndex, lastRow });
       const spanEnd = Math.min(rowTops.length - 1, rowIndex + rowSpan);
       const slotHeightPx =
         // SAFETY: both indices are inside `rowTops`, which has rows.length + 1 entries.
@@ -1269,7 +1300,7 @@ const paintTableBody = ({
                   placement.sourceColumn,
                 ),
               }),
-              bottom: true,
+              bottom: !tableCellSpansShownRowAfter(grid, cell, lastRow),
               left: drawLeft,
               right: true,
             },
@@ -1280,15 +1311,6 @@ const paintTableBody = ({
   };
 
   let cursorYPx = yPx;
-  for (let rowIndex = 0; rowIndex < headerRowCount; rowIndex += 1) {
-    const rowMeasure = measure.rows[rowIndex];
-    if (!rowMeasure) {
-      continue;
-    }
-    paintRow(rowIndex, cursorYPx);
-    cursorYPx += rowMeasure.height;
-  }
-
   for (let rowIndex = fromRow; rowIndex < toRow; rowIndex += 1) {
     const rowMeasure = measure.rows[rowIndex];
     if (!rowMeasure) {
@@ -1378,9 +1400,7 @@ export const paintTableBlock = ({
     measure,
     xPx,
     yPx,
-    fromRow: 0,
-    toRow: block.rows.length,
-    headerRowCount: 0,
+    rows: { kind: "body", fromRow: 0, toRow: block.rows.length },
     context,
     paintTextBox,
     visibleBand,
@@ -1448,9 +1468,7 @@ export const paintTableFragment = ({
       measure,
       xPx: fragment.x,
       yPx: fragment.y,
-      fromRow: 0,
-      toRow: 0,
-      headerRowCount,
+      rows: { kind: "repeatedHeader", headerRowCount },
       context,
       paintTextBox,
       visibleBand: undefined,
@@ -1471,9 +1489,11 @@ export const paintTableFragment = ({
       measure,
       xPx: fragment.x,
       yPx: fragment.y + headerHeightPx - topClipPx,
-      fromRow: fragment.fromRow,
-      toRow: fragment.toRow,
-      headerRowCount: 0,
+      rows: {
+        kind: "body",
+        fromRow: fragment.fromRow,
+        toRow: fragment.toRow,
+      },
       context,
       paintTextBox,
       visibleBand,

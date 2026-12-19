@@ -64,7 +64,9 @@ import {
   tableCellNeighbourAbove,
   tableCellPaintsTopEdge,
   type TableCellPlacements,
+  tableCellShownRowSpan,
   type TableCellSideSegment,
+  tableCellSpansShownRowAfter,
 } from "../layout-engine/measure/tableCellGrid";
 import { tableFragmentBottomBorders } from "../layout-engine/measure/tableFragmentBorderGeometry";
 import {
@@ -86,6 +88,7 @@ import {
   bandFromOrigin,
   intersectBands,
   isOutsideBand,
+  repeatedHeaderRowTops,
   tableHasFloatingCellContent,
   tableRowPaintBottom,
   type VisibleBand,
@@ -730,6 +733,7 @@ export function renderNestedTable(
       doc,
       rowYPositions,
       placed: measure,
+      lastRow: block.rows.length - 1,
       paintedAbove: (column) =>
         tablePlacedCellAbove({ measure, rowIndex, column }),
       bidi: block.bidi === true,
@@ -1323,7 +1327,9 @@ type RenderTableRowOptions = {
   totalRows: number;
   context: RenderContext;
   doc: Document;
-  rowYPositions?: number[];
+  rowYPositions?: readonly number[];
+  /** The row the call shows merged cells down to: a repeated header's last, else the table's. */
+  lastRow: number;
   /** The rows as placed: what the placement opens each cell under, and moves its content by. */
   placed: TablePlacedMeasure;
   /** What the page paints above the row's cell in `column`, for the edges it shows. */
@@ -1353,6 +1359,7 @@ function renderTableRow({
   doc,
   rowYPositions,
   placed,
+  lastRow,
   paintedAbove,
   bidi = false,
   centerSideOnGrid = false,
@@ -1386,6 +1393,7 @@ function renderTableRow({
   if (row.gapFill !== undefined && rowYPositions) {
     for (const rect of tableRowGapRects({
       rowCount: totalRows,
+      lastRow,
       rowIndex,
       rowTops: rowYPositions,
       grid: cellGrid,
@@ -1425,7 +1433,7 @@ function renderTableRow({
       left: cellLeft,
       width,
     } = placement;
-    const rowSpan = cell.rowSpan ?? 1;
+    const rowSpan = tableCellShownRowSpan({ cell, rowIndex, lastRow });
 
     // Calculate cell height - for spanning cells, use total height of spanned rows
     let cellHeight = rowMeasure.height;
@@ -1546,7 +1554,9 @@ function renderTableRow({
       }),
       borderFlags: {
         drawTop,
-        drawBottom: !paintBottomBorderSeparately,
+        drawBottom:
+          !paintBottomBorderSeparately &&
+          !tableCellSpansShownRowAfter(cellGrid, cell, lastRow),
         isLastRow,
         drawLeft: drawLeft && !centerSimpleLeft,
         drawRight: !centerSimpleRight,
@@ -1575,8 +1585,8 @@ function renderTableRow({
     cellEl.dataset["columnIndex"] = String(columnIndex);
 
     // Store rowSpan info for styling
-    if (rowSpan > 1) {
-      cellEl.dataset["rowSpan"] = String(rowSpan);
+    if ((cell.rowSpan ?? 1) > 1) {
+      cellEl.dataset["rowSpan"] = String(cell.rowSpan);
     }
 
     rowEl.append(cellEl);
@@ -1741,6 +1751,10 @@ export function renderTableFragment(
   const headerRowCount = fragment.headerRowCount ?? 0;
   let y = 0;
   if (headerRowCount > 0 && fragment.continuesFromPrev) {
+    const headerRowYPositions = repeatedHeaderRowTops(
+      rowYPositions,
+      headerRowCount,
+    );
     for (let hdrIdx = 0; hdrIdx < headerRowCount; hdrIdx++) {
       const hdrRow = block.rows[hdrIdx];
       const hdrRowMeasure = placed.rows[hdrIdx];
@@ -1761,7 +1775,8 @@ export function renderTableFragment(
         totalRows: block.rows.length,
         context,
         doc,
-        rowYPositions,
+        rowYPositions: headerRowYPositions,
+        lastRow: headerRowCount - 1,
         placed,
         paintedAbove: (column) =>
           tablePlacedCellAbove({ measure: placed, rowIndex: hdrIdx, column }),
@@ -1834,6 +1849,7 @@ export function renderTableFragment(
       context,
       doc,
       rowYPositions,
+      lastRow: block.rows.length - 1,
       placed,
       paintedAbove: (column) =>
         tablePlacedCellAbove({ measure: placed, rowIndex, column }),
