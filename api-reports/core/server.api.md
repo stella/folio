@@ -65,6 +65,28 @@ export type ApplyFolioAIEditsToBufferResult = FolioAIEditApplyResult & {
 export const applyFolioVersionDiffPrivacy: (diff: FolioVersionDiff, options: FolioVersionDiffPrivacyOptions) => FolioVersionDiff;
 
 // @public
+export const applyLetterhead: (input: ApplyLetterheadOptions) => Promise<Result<ApplyLetterheadResult, LetterheadError>>;
+
+// @public (undocumented)
+export type ApplyLetterheadOptions = {
+    document: Uint8Array;
+    letterhead: Uint8Array;
+    ifDocumentHasHeaders?: "skip-if-present" | "replace";
+};
+
+// @public (undocumented)
+export type ApplyLetterheadResult = {
+    docx: Uint8Array;
+    applied: boolean;
+    reason?: "document_has_headers" | "letterhead_has_no_headers";
+    copiedParts: {
+        headers: number;
+        footers: number;
+        media: number;
+    };
+};
+
+// @public
 export const applyTemplatePlan: (input: ApplyTemplatePlanArgs) => Promise<Result<ApplyTemplatePlanResult, TemplatePlanError>>;
 
 // @public (undocumented)
@@ -2212,6 +2234,23 @@ export const isSequentialFolioBlockId: (id: string) => boolean;
 
 // @public (undocumented)
 export const isSupportedFolioDocumentOperationVersion: (value: unknown) => value is typeof FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION;
+
+// @public (undocumented)
+export const LETTERHEAD_ERROR_CODES: {
+    readonly invalidDocument: "invalid_document";
+    readonly invalidLetterhead: "invalid_letterhead";
+    readonly unsupportedMultipleSections: "unsupported_multiple_sections";
+    readonly unsupportedLinkedMedia: "unsupported_linked_media";
+};
+
+// @public (undocumented)
+export class LetterheadError extends LetterheadErrorBase<{
+    code: LetterheadErrorCode;
+    message: string;
+}> {}
+
+// @public (undocumented)
+export type LetterheadErrorCode = (typeof LETTERHEAD_ERROR_CODES)[keyof typeof LETTERHEAD_ERROR_CODES];
 
 // @public (undocumented)
 export const normalizeFolioAIBlockText: (text: string) => string;
