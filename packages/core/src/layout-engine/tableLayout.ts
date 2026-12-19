@@ -30,6 +30,7 @@ import {
   snapRowBreak,
   tableBandHeight,
   tableBandRows,
+  tableGeometrySource,
 } from "./tableRowBreak";
 import type {
   FlowBlock,
@@ -159,6 +160,7 @@ export function layoutTable({
   // places it whole or splits it between whole lines (`tableRowBreak.ts`), and
   // every index below that starts a placement is a band's first row.
   const breakInfo = buildTableRowBreakInfo(block, measure);
+  const geometrySource = tableGeometrySource(block, measure);
   const bandEnd = (rowIndex: number): number =>
     breakInfo.bandEnds[rowIndex] ?? rowIndex + 1;
   const bandHeight = (rowIndex: number): number =>
@@ -326,7 +328,7 @@ export function layoutTable({
 
   // Each cell's lines in a band, flattened across its rows.
   const bandCellLines = (rowIndex: number) =>
-    bandCellLineBands(block, measure, rowIndex, bandEnd(rowIndex)).flat();
+    bandCellLineBands(geometrySource, rowIndex, bandEnd(rowIndex)).flat();
 
   const canSplitRow = (
     rowIndex: number,
@@ -396,7 +398,7 @@ export function layoutTable({
     rowIndex: number,
     band: { shownThrough: number; cut: number },
   ) =>
-    bandCellLineBands(block, measure, rowIndex, bandEnd(rowIndex)).map(
+    bandCellLineBands(geometrySource, rowIndex, bandEnd(rowIndex)).map(
       (cells) => cells.map((lines) => cellBandFromLines(lines, band)),
     );
 

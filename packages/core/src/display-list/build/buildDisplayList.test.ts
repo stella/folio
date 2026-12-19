@@ -1411,7 +1411,13 @@ describe("buildDisplayList: paint order", () => {
       if (background?.kind !== "rect" || clip?.kind !== "clipGroup") {
         throw new Error("Expected the cell background and a clipGroup");
       }
-      expect(clip.rect).toEqual(background.rect);
+      // The clip spans the cell's width, inside its 1px top and bottom
+      // border bands.
+      expect(clip.rect).toEqual({
+        ...background.rect,
+        yPx: background.rect.yPx + 1,
+        heightPx: background.rect.heightPx - 2,
+      });
       expect(clip.children.map(({ kind }) => kind)).toEqual(["rotateGroup"]);
       expect(primitives.some(({ kind }) => kind === "rotateGroup")).toBe(false);
     }, fakeMeasure);

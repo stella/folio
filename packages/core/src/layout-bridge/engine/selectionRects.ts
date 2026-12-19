@@ -20,6 +20,7 @@ import {
 } from "../../layout-engine/measure/measureHelpers";
 import { measurePositionedRun } from "../../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../../layout-engine/measure/measureTypes";
+import { tableCellContentBox } from "../../layout-engine/measure/tableCellContentBox";
 import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
@@ -28,11 +29,12 @@ import {
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
+  getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
+  type TableCellGrid,
   type TableCellPlacements,
 } from "../../layout-engine/measure/tableCellGrid";
 import {
-  tableCellAlignmentOffset,
   tableFragmentRowClips,
   tableRowsHeight,
 } from "../../layout-engine/measure/tableFragmentRows";
@@ -47,7 +49,6 @@ import type {
   ParagraphMeasure,
   TableBlock,
   TableCell,
-  TableCellMeasure,
   TableFragment,
   TableMeasure,
   TabRun,
@@ -113,20 +114,6 @@ export type CaretPosition = {
  */
 function runToFontStyle(run: TextRun | TabRun): FontStyle {
   return buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
-}
-
-/**
- * Find a block by its ID.
- */
-function getCellContentOffsetY(
-  cell: TableCell,
-  cellMeasure: TableCellMeasure,
-  rowHeight: number,
-): number {
-  return (
-    resolveTableCellPadding(cell).top +
-    tableCellAlignmentOffset(cell, cellMeasure.height, rowHeight)
-  );
 }
 
 function getCellContentOffsetX(cell: TableCell): number {
@@ -390,7 +377,10 @@ export function selectionToRects(
   const selTo = Math.max(from, to);
 
   const rects: SelectionRect[] = [];
-  const tableCellPlacements = new WeakMap<TableBlock, TableCellPlacements>();
+  const tableCellGrids = new WeakMap<
+    TableBlock,
+    { grid: TableCellGrid; placements: TableCellPlacements }
+  >();
 
   const blockIndices = indexBlocksById(blocks);
   // Walk through all pages and fragments
@@ -538,19 +528,22 @@ export function selectionToRects(
         const tableBlock = block as TableBlock;
         const tableMeasure = measure as TableMeasure;
         const tableFragment = fragment as TableFragment;
-        let cellPlacements = tableCellPlacements.get(tableBlock);
-        if (!cellPlacements) {
-          const cellGrid = buildTableCellGrid(
+        let cellGrid = tableCellGrids.get(tableBlock);
+        if (!cellGrid) {
+          const grid = buildTableCellGrid(
             tableBlock.rows,
             tableMeasure.columnWidths.length,
           );
-          cellPlacements = buildTableCellPlacements({
-            grid: cellGrid,
-            columnWidths: tableMeasure.columnWidths,
-            bidi: tableBlock.bidi === true,
-            cellSpacing: tableBlock.cellSpacing,
-          });
-          tableCellPlacements.set(tableBlock, cellPlacements);
+          cellGrid = {
+            grid,
+            placements: buildTableCellPlacements({
+              grid,
+              columnWidths: tableMeasure.columnWidths,
+              bidi: tableBlock.bidi === true,
+              cellSpacing: tableBlock.cellSpacing,
+            }),
+          };
+          tableCellGrids.set(tableBlock, cellGrid);
         }
 
         // Account for repeated header rows in continuation fragments
@@ -583,7 +576,7 @@ export function selectionToRects(
             if (!cell || !cellMeasure) {
               continue;
             }
-            const placement = cellPlacements.get(cell);
+            const placement = cellGrid.placements.get(cell);
             if (!placement) {
               continue;
             }
@@ -612,11 +605,20 @@ export function selectionToRects(
             );
             const contentOffsetY =
               spacing.top +
-              getCellContentOffsetY(
+              tableCellContentBox({
                 cell,
-                cellMeasure,
-                Math.max(0, slotHeight - spacing.top - spacing.bottom),
-              );
+                measuredHeight: cellMeasure.height,
+                boxHeight: Math.max(
+                  0,
+                  slotHeight - spacing.top - spacing.bottom,
+                ),
+                insets: getTableCellBorderInsets({
+                  grid: cellGrid.grid,
+                  cell,
+                  rowIndex,
+                  bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
+                }),
+              }).contentTop;
             const cellClip = rowClip?.cells?.[cellIndex] ?? rowClip;
             const clipTop = cellClip?.top ?? 0;
             const clipBottom = Math.min(
