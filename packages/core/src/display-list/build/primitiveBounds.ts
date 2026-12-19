@@ -103,7 +103,8 @@ const primitiveBounds = (
       const right = Math.min(children.right, xPx + widthPx);
       const top = Math.max(children.top, yPx);
       const bottom = Math.min(children.bottom, yPx + heightPx);
-      return left < right && top < bottom
+      // A rule along the clip keeps its zero width or height.
+      return left <= right && top <= bottom
         ? { left, right, top, bottom }
         : undefined;
     }

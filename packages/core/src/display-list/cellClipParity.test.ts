@@ -478,12 +478,9 @@ const paintHeadless = async (
 
 type Visible = { readonly displayList: number; readonly pagePainter: number };
 
-const visibleCopies = async (
-  body: string,
-  cellTextMode: CellTextMode = "interactive",
-): Promise<Visible> => {
-  const { list, pages } = await paint(body, cellTextMode);
-  const displayList = list.pages.reduce(
+/** The marked copies the display list leaves visible. */
+const markedCopiesShownBy = (list: DisplayList): number =>
+  list.pages.reduce(
     (sum, page) =>
       sum +
       marks(
@@ -493,6 +490,13 @@ const visibleCopies = async (
       ),
     0,
   );
+
+const visibleCopies = async (
+  body: string,
+  cellTextMode: CellTextMode = "interactive",
+): Promise<Visible> => {
+  const { list, pages } = await paint(body, cellTextMode);
+  const displayList = markedCopiesShownBy(list);
   let pagePainter = 0;
   for (const page of pages) {
     pagePainter += visibleInPainterCells(page, markedCopiesIn);
@@ -1180,6 +1184,7 @@ describe("both painters clip a line running past a cell's side", () => {
     {
       name: "a line inside the cell",
       body: twoCellRow(paragraph(text("Filler")), paragraph(BOLD_MARKED_TEXT)),
+      visible: 1,
     },
     {
       name: "a line past the cell's right side",
@@ -1190,6 +1195,7 @@ describe("both painters clip a line running past a cell's side", () => {
         ),
         paragraph(text("Next")),
       ),
+      visible: 0,
     },
     {
       name: "a line past the cell's left side",
@@ -1197,8 +1203,9 @@ describe("both painters clip a line running past a cell's side", () => {
         paragraph(text("Before")),
         indented('w:left="-1800"', BOLD_MARKED_TEXT),
       ),
+      visible: 0,
     },
-  ])("$name", async ({ body }) => {
+  ])("$name", async ({ body, visible }) => {
     const { list, pages } = await paint(body);
     const page = pages.at(0);
     const cell = page && markedCellOf(page);
@@ -1213,6 +1220,9 @@ describe("both painters clip a line running past a cell's side", () => {
     })
       ? 1
       : 0;
-    expect((await visibleCopies(body)).displayList).toBe(shownByPainter);
+    expect({
+      displayList: markedCopiesShownBy(list),
+      pagePainter: shownByPainter,
+    }).toEqual({ displayList: visible, pagePainter: visible });
   });
 });

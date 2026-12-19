@@ -98,7 +98,7 @@ export const createPageComposer = (): PageComposer => {
 
   const adopt = (painted: PageComposer): void => {
     const offset = primitives.length;
-    primitives.push(...painted.primitives());
+    for (const primitive of painted.primitives()) primitives.push(primitive);
     (open.at(-1)?.children ?? roots).push(
       ...painted.regions().map((adopted) => shiftedRegion(adopted, offset)),
     );

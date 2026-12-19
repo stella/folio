@@ -618,11 +618,11 @@ const paintCell = ({
   });
   // The page painter clips a cell's content across to the cell's box too, so
   // a line its indents carry past a side needs the clip a fitting row skips.
-  const contentBounds = isRotated
-    ? undefined
-    : primitivesBounds(contentComposer.primitives());
+  const contentBounds =
+    isRotated || contentBandPx
+      ? undefined
+      : primitivesBounds(contentComposer.primitives());
   if (
-    !contentBandPx &&
     contentBounds &&
     (contentBounds.left < box.xPx - CELL_OVERFLOW_EPSILON_PX ||
       contentBounds.right > box.xPx + box.widthPx + CELL_OVERFLOW_EPSILON_PX)
