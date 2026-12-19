@@ -14,8 +14,8 @@ const PT_TO_PX = 96 / 72;
 
 const spacingCase: fc.Arbitrary<ParagraphSpacing | undefined> = fc.oneof(
   fc.constant(undefined),
-  fc.constantFrom(1, 1.5, 2).map((line): ParagraphSpacing => ({
-    line,
+  fc.integer({ min: 240, max: 720 }).map((units): ParagraphSpacing => ({
+    line: units / 240,
     lineUnit: "multiplier",
     lineRule: "auto",
   })),
