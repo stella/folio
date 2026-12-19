@@ -3,6 +3,11 @@ import { findBodyPmAnchor } from "../layout-bridge/dom/findBodyPmSpans";
 import { readPaintedEnd, readPaintedStart } from "../utils/paintedPositions";
 import type { HiddenEditorTransactionUpdate } from "./hiddenEditorManager";
 
+// Only the existing run may contain precomposed Latin letters and
+// punctuation. An insertion must still be one printable ASCII glyph.
+// Combining sequences and bidirectional text wait for the full painter.
+const SIMPLE_LATIN_LINE = /^[ -~À-ÖØ-öø-ſ‘’“”„–—§]+$/u;
+
 const active = new WeakMap<HTMLElement, () => void>();
 
 // A resize or a manual layout can run before the scheduled transaction.
@@ -52,7 +57,7 @@ export const paintCommittedLine = (
     !next?.text ||
     !old?.text ||
     !old.sameMarkup(next) ||
-    !/^[ -~]+$/u.test(old.text)
+    !SIMPLE_LATIN_LINE.test(old.text)
   )
     return;
   const index = $from.parentOffset - 1;
@@ -93,6 +98,8 @@ export const paintCommittedLine = (
     run.textContent !== old.text ||
     readPaintedStart(run) !== start ||
     readPaintedEnd(run) !== start + old.text.length ||
+    // CSS uppercasing can expand one source letter to multiple glyphs.
+    run.style.textTransform ||
     run.style.opacity ||
     run.style.visibility ||
     run.hidden
