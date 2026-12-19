@@ -11,10 +11,13 @@ import { hashParagraphBlock } from "./cache";
 import {
   collectRequestedHyphenationDictionaries,
   configureHyphenationAssets,
+  getHyphenationDictionaryGeneration,
+  type HyphenateWord,
   HYPHENATION_DICTIONARY_IDS,
   hyphenationDictionaryFor,
   type HyphenationDictionaryId,
   hyphenationDictionaryStatus,
+  requestHyphenationDictionary,
   resetHyphenationDictionaries,
 } from "./hyphenationDictionaries";
 import { preloadHyphenationDictionaries } from "./hyphenationPreload";
@@ -197,6 +200,58 @@ describe("hyphenation dictionary assets", () => {
       new URL(`../../../assets/hyphenation/${id}.json`, import.meta.url),
       "utf8",
     ).then((json): unknown => JSON.parse(json));
+
+  test.each(["loaded", "failed"])(
+    "a superseded %s request leaves the active dictionary and generation alone",
+    async (status) => {
+      const first = Promise.withResolvers<HyphenateWord>();
+      const second = Promise.withResolvers<HyphenateWord>();
+      let attempts = 0;
+      const load = () => (++attempts === 1 ? first.promise : second.promise);
+      resetHyphenationDictionaries({
+        cs: load,
+        sk: load,
+        "en-gb": load,
+        "en-us": load,
+      });
+      const initial = getHyphenationDictionaryGeneration();
+      const earlier = requestHyphenationDictionary("cs");
+      configureHyphenationAssets({});
+      const latest = requestHyphenationDictionary("cs");
+      expect(latest).not.toBe(earlier);
+      expect(requestHyphenationDictionary("cs")).toBe(latest);
+
+      if (status === "failed") {
+        first.reject(new Error("previous source unavailable"));
+      } else {
+        first.resolve((word) => word);
+      }
+      expect((await earlier).status).toBe(status);
+      expect(hyphenationDictionaryStatus("cs")).toBe("loading");
+      expect(getHyphenationDictionaryGeneration()).toBe(initial);
+
+      second.resolve((word) => word);
+      const active = await latest;
+      expect(active.status).toBe("loaded");
+      expect(getHyphenationDictionaryGeneration()).toBe(initial + 1);
+      configureHyphenationAssets({});
+      expect(await requestHyphenationDictionary("cs")).toBe(active);
+      expect(attempts).toBe(2);
+    },
+  );
+
+  test("preloading picks up a new source while the previous read is pending", async () => {
+    const cs = await packaged("cs");
+    configureHyphenationAssets({ baseUrl: nowhere });
+    const earlier = preloadHyphenationDictionaries(["cs-CZ"]);
+    configureHyphenationAssets({ dictionaries: { cs } });
+    const latest = preloadHyphenationDictionaries(["cs-CZ"]);
+    expect((await earlier).isErr()).toBe(true);
+    expect((await latest).isOk()).toBe(true);
+    expect(findHyphenationBreaks(WORDS.cs, { locale: "cs-CZ" })).toEqual([
+      3, 5, 7, 10, 12, 14, 16, 18, 20, 23, 26,
+    ]);
+  });
 
   test("the packaged files are the pinned patterns", async () => {
     for (const id of HYPHENATION_DICTIONARY_IDS) {
