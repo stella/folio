@@ -271,7 +271,16 @@ describe("Update Fields command (F9)", () => {
               formatting: { gridSpan: 2 },
               content: [para("10000010", [run("5")])],
             },
-            { type: "tableCell", content: [para("10000011", [run("8")])] },
+            {
+              type: "tableCell",
+              content: [
+                {
+                  type: "blockSdt",
+                  properties: { sdtType: "richText", id: 12 },
+                  content: [para("10000011", [run("8")])],
+                },
+              ],
+            },
           ],
         },
         {

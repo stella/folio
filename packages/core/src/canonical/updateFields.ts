@@ -375,11 +375,16 @@ function collectParagraphLocations(
   const walkBlocks = (
     blocks: readonly BlockContent[],
     tableCell?: ParagraphLocation["tableCell"],
+    cellText?: string[],
   ): void => {
     for (const block of blocks) {
       switch (block.type) {
         case "paragraph":
           recordParagraph(block, tableCell);
+          if (cellText) {
+            const text = contentVisibleText(block.content).trim();
+            if (text) cellText.push(text);
+          }
           break;
         case "table": {
           const grid: (string | undefined)[][] = [];
@@ -387,19 +392,10 @@ function collectParagraphLocations(
             const gridRow: (string | undefined)[] = [];
             let col = row.formatting?.gridBefore ?? 0;
             for (const cell of row.cells) {
-              walkBlocks(cell.content, { table: block, row: r, col });
-              // A merged cell contributes only its leading value.
-              if (col < MAX_TABLE_GRID_COLUMNS) {
-                const cellText = cell.content
-                  .map((part) =>
-                    part.type === "paragraph"
-                      ? contentVisibleText(part.content).trim()
-                      : "",
-                  )
-                  .filter((t) => t.length > 0)
-                  .join(" ");
-                gridRow[col] = cellText;
-              }
+              // Wrappers share their cell's value. A nested table owns a new grid.
+              const parts: string[] = [];
+              walkBlocks(cell.content, { table: block, row: r, col }, parts);
+              if (col < MAX_TABLE_GRID_COLUMNS) gridRow[col] = parts.join(" ");
               col += Math.max(cell.formatting?.gridSpan ?? 1, 1);
             }
             grid.push(gridRow);
@@ -408,10 +404,8 @@ function collectParagraphLocations(
           break;
         }
         case "blockSdt":
-          walkBlocks(block.content, tableCell);
-          break;
         case "blockCustomXml":
-          walkBlocks(block.content, tableCell);
+          walkBlocks(block.content, tableCell, cellText);
           break;
         default:
           break;
