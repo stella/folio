@@ -59,6 +59,7 @@ test("the chrome follows the slot a repaint puts in place of the old one", async
             targetSelector=".layout-page-header"
             parentElement={parentElement}
             getActiveView={noView}
+            insertField={noop}
             onClose={noop}
           />
         </IntlProvider>,

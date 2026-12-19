@@ -78,7 +78,10 @@ const createEditorView = (
   props: DirectEditorProps,
 ): EditorView => new EditorView(mountNode, props);
 
+export type PageField = "PAGE" | "NUMPAGES";
+
 export type HeaderFooterEditorManager = {
+  insertPageField: (rId: string, field: PageField) => boolean;
   destroy: () => void;
   getView: (rId: string) => EditorView | null;
   listSlots: () => HeaderFooterPartKey[];
@@ -271,6 +274,17 @@ export const createHeaderFooterEditorManager = (
   return {
     destroy,
     getView: (rId) => mounted.get(rId)?.view ?? null,
+    insertPageField: (rId, field) => {
+      const part = mounted.get(rId);
+      const api = deps.getCanonicalApi?.();
+      if (!part || !api || deps.getReadOnly?.()) return false;
+      const inserted = api.insertField(
+        { instruction: ` ${field} \\* MERGEFORMAT `, displayText: "1" },
+        { view: part.view, story: { kind: part.kind, rId } },
+      );
+      if (inserted) part.view.focus();
+      return inserted;
+    },
     listSlots: () =>
       [...mounted.values()].map(({ kind, rId }) => ({
         kind,

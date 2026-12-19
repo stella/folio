@@ -38,8 +38,8 @@ import { redo, undo } from "prosemirror-history";
 import type { EditorView } from "prosemirror-view";
 import { useTranslations } from "use-intl";
 
+import type { PageField } from "@stll/folio-core/controller/headerFooterEditorManager";
 import { PAINTER_PAINTED_EVENT } from "@stll/folio-core/layout-painter/renderPage";
-import { schema } from "@stll/folio-core/prosemirror";
 import "prosemirror-view/style/prosemirror.css";
 
 import { useEqualState } from "../hooks/keepEqual";
@@ -63,9 +63,10 @@ export type InlineHeaderFooterEditorProps = {
   /**
    * Returns the persistent hidden HF EditorView the user is currently
    * editing. The chrome's ref methods (`getView`, `focus`, `undo`, `redo`)
-   * and the options menu's field inserts all route through this.
+   * route through this.
    */
   getActiveView: () => EditorView | null;
+  insertField: (field: PageField) => void;
   /** Callback when editing is cancelled (Escape / Close button) */
   onClose: () => void;
   /** Callback to remove the header/footer entirely */
@@ -135,6 +136,7 @@ const InlineHeaderFooterEditorComponent = forwardRef<
     targetSelector,
     parentElement,
     getActiveView,
+    insertField,
     onClose,
     onRemove,
   }: InlineHeaderFooterEditorProps,
@@ -327,7 +329,7 @@ const InlineHeaderFooterEditorComponent = forwardRef<
             optionsRef={optionsRef}
             onRemove={onRemove}
             onClose={handleClose}
-            getActiveView={getActiveView}
+            insertField={insertField}
           />
         </div>
       )}
@@ -342,7 +344,7 @@ const InlineHeaderFooterEditorComponent = forwardRef<
             optionsRef={optionsRef}
             onRemove={onRemove}
             onClose={handleClose}
-            getActiveView={getActiveView}
+            insertField={insertField}
           />
         </div>
       )}
@@ -366,7 +368,7 @@ function OptionsMenu({
   optionsRef,
   onRemove,
   onClose,
-  getActiveView,
+  insertField,
 }: {
   position: "header" | "footer";
   showOptions: boolean;
@@ -374,27 +376,9 @@ function OptionsMenu({
   optionsRef: React.RefObject<HTMLDivElement | null>;
   onRemove?: (() => void) | undefined;
   onClose: () => void;
-  getActiveView: () => EditorView | null;
+  insertField: InlineHeaderFooterEditorProps["insertField"];
 }) {
   const t = useTranslations("folio");
-  const insertField = (fieldType: "PAGE" | "NUMPAGES") => {
-    const view = getActiveView();
-    if (!view) {
-      return;
-    }
-    const { $from, from } = view.state.selection;
-    const marks = view.state.storedMarks || $from.marks();
-    const node = schema.nodes["field"]!.create({
-      fieldType,
-      instruction: ` ${fieldType} \\* MERGEFORMAT `,
-      fieldKind: "simple",
-      dirty: true,
-    });
-    const tr = view.state.tr.insert(from, node.mark(marks));
-    view.dispatch(tr);
-    view.focus();
-  };
-
   return (
     <div style={{ position: "relative" }} ref={optionsRef}>
       <button

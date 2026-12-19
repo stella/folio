@@ -376,6 +376,7 @@
               v-if="hfEdit"
               :edit="hfEdit"
               :get-view="getActiveHeaderFooterView"
+              :insert-page-field="insertHeaderFooterPageField"
               @close="handleHfSave"
               @remove="handleHfRemove"
             />
@@ -973,6 +974,7 @@ const {
   readDocument,
   readDocumentModel,
   getHeaderFooterView,
+  insertHeaderFooterPageField,
   syncHeaderFooterViews,
   openNoteStory,
   closeNoteStory,

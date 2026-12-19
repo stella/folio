@@ -70,6 +70,7 @@ import {
   OP_STORIES,
   type OpStory,
 } from "@stll/folio-core/controller/folioEditor";
+import type { PageField } from "@stll/folio-core/controller/headerFooterEditorManager";
 import {
   delegateAutocomplete,
   NO_AUTOCOMPLETE,
@@ -4744,6 +4745,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           : null,
       [activeHfRId],
     );
+    const insertActivePageField = useCallback(
+      (field: PageField) => {
+        if (activeHfRId)
+          pagedEditorRef.current?.insertHfPageField(activeHfRId, field);
+      },
+      [activeHfRId],
+    );
     const handleCanvasMouseDown = useCallback(
       (event: React.MouseEvent<HTMLDivElement>) => {
         containedHandler((e: React.MouseEvent<HTMLDivElement>) => {
@@ -5574,6 +5582,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                                   }
                                   parentElement={parentEl}
                                   getActiveView={getActiveHfView}
+                                  insertField={insertActivePageField}
                                   onClose={handleBodyClick}
                                   onRemove={handleRemoveHeaderFooter}
                                 />

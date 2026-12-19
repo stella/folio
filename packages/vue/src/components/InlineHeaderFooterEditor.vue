@@ -60,7 +60,10 @@ import {
   ref,
 } from "vue";
 
-import { schema } from "@stll/folio-core/prosemirror";
+import type {
+  HeaderFooterEditorManager,
+  PageField,
+} from "@stll/folio-core/controller/headerFooterEditorManager";
 
 import type { HfEditState } from "../composables/usePagesPointer";
 import { useTranslation } from "../i18n";
@@ -69,6 +72,7 @@ import { useFolioUI } from "../ui/folio-ui";
 const props = defineProps<{
   edit: HfEditState;
   getView: () => EditorView | null;
+  insertPageField: HeaderFooterEditorManager["insertPageField"];
 }>();
 
 const emit = defineEmits<{
@@ -96,21 +100,9 @@ const containerStyle = computed<CSSProperties>(() => ({
   zIndex: 10,
 }));
 
-const insertField = (fieldType: "PAGE" | "NUMPAGES"): void => {
+const insertField = (field: PageField): void => {
   showOptions.value = false;
-  const view = props.getView();
-  const field = schema.nodes["field"];
-  if (!view || !field) return;
-  const { $from, from } = view.state.selection;
-  const marks = view.state.storedMarks ?? $from.marks();
-  const node = field.create({
-    fieldType,
-    instruction: ` ${fieldType} \\* MERGEFORMAT `,
-    fieldKind: "simple",
-    dirty: true,
-  });
-  view.dispatch(view.state.tr.insert(from, node.mark(marks)));
-  view.focus();
+  if (props.edit.rId) props.insertPageField(props.edit.rId, field);
 };
 
 const handleEscape = (event: KeyboardEvent): void => {

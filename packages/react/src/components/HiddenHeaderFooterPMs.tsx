@@ -39,6 +39,7 @@ export type HfPartKind = HeaderFooterPartKind;
 export type HfPartKey = HeaderFooterPartKey;
 
 export type HiddenHeaderFooterPMsRef = {
+  insertPageField: HeaderFooterEditorManager["insertPageField"];
   getHostElement: () => HTMLElement | null;
   getView: (rId: string) => EditorView | null;
   listSlots: () => HfPartKey[];
@@ -172,6 +173,8 @@ export const HiddenHeaderFooterPMs: NamedExoticComponent<
         () => ({
           getHostElement: () => hostRef.current,
           getView: (rId) => managerRef.current?.getView(rId) ?? null,
+          insertPageField: (rId, field) =>
+            managerRef.current?.insertPageField(rId, field) ?? false,
           listSlots: () => managerRef.current?.listSlots() ?? [],
           sync: () => managerRef.current?.sync(),
         }),

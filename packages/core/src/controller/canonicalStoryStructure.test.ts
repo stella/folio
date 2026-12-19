@@ -149,7 +149,7 @@ const mount = async ({ shape, story }: StoryCase, suggesting = false) => {
     storyHost.remove();
     releaseDom();
   };
-  return { manager, view, projection, select, refused, dispose };
+  return { manager, parts, view, projection, select, refused, dispose };
 };
 
 const pressKey = (view: EditorView, key: string, shiftKey = false) =>
@@ -162,6 +162,69 @@ const pressKey = (view: EditorView, key: string, shiftKey = false) =>
     }),
   );
 const pressEnter = (view: EditorView) => pressKey(view, "Enter");
+
+describe("header and footer page fields", () => {
+  for (const storyCase of CASES) {
+    const { story, text, name } = storyCase;
+    if (
+      story === OP_STORIES.MAIN ||
+      (story.kind !== "header" && story.kind !== "footer")
+    )
+      continue;
+    for (const field of ["PAGE", "NUMPAGES"] as const) {
+      test(`${name} inserts ${field} at its caret, saves it and undoes it in one step`, async () => {
+        const editor = await mount(storyCase);
+        try {
+          const { api } = editor.manager;
+          const before = api.getCanonicalDocument();
+          const body =
+            api.getCanonicalStoryProjection(OP_STORIES.MAIN) ??
+            panic("Missing body");
+          const position = positionBefore(editor.view.state.doc, " text");
+          editor.select(position);
+          expect(editor.parts.insertPageField(story.rId, field)).toBe(true);
+          expect(editor.refused).toEqual([]);
+          const check = (doc: PMNode) => {
+            const node = doc.nodeAt(position);
+            expect(node?.type.name).toBe("field");
+            expect(node?.attrs["fieldType"]).toBe(field);
+            expect(node?.attrs["fieldKind"]).toBe("simple");
+            expect(doc.textContent).toBe(text);
+          };
+          check(editor.projection());
+          expect(editor.view.state.doc.eq(editor.projection())).toBe(true);
+          expect(
+            api.getCanonicalStoryProjection(OP_STORIES.MAIN)?.eq(body),
+          ).toBe(true);
+          const snapshot =
+            api.captureCanonicalSave() ?? panic("Missing story snapshot");
+          const saved = await serializeCanonicalSave({
+            snapshot,
+            options: { mode: "full" },
+          });
+          const reopened = createCanonicalSession(
+            await parseDocx(saved.buffer, {
+              preloadFonts: false,
+              detectVariables: false,
+            }),
+          ).unwrap();
+          check(reopened.projectStory(story).unwrap().doc);
+          expect(
+            api.applyCanonicalStoryHistory({
+              view: editor.view,
+              story,
+              direction: "undo",
+            }),
+          ).toBe(true);
+          expect(api.getCanonicalDocument()).toEqual(before);
+          expect(api.canUndo()).toBe(false);
+        } finally {
+          editor.dispose();
+        }
+      });
+    }
+  }
+});
 
 describe("story editor Enter and cut", () => {
   for (const storyCase of CASES) {

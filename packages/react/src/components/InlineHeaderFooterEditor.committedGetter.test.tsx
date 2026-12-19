@@ -63,6 +63,7 @@ test("the focus loop reads only the latest committed active-view getter", async 
           targetSelector=".layout-page-header"
           parentElement={parentElement}
           getActiveView={getter}
+          insertField={noop}
           onClose={noop}
         />
         {suspend && <Suspend />}
