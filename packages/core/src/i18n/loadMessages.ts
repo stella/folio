@@ -4,7 +4,7 @@ import { readRuntimeJsonAsset } from "../utils/runtimeJsonAsset";
 import { resolveFolioLocale } from "./locales";
 import type { FolioMessages } from "./messages";
 import { messages as english } from "./messages/en.gen";
-import { FOLIO_LOCALES, type FolioLocale } from "./messages/locales";
+import type { FolioLocale } from "./messages/locales";
 
 type TranslatedFolioLocale = Exclude<FolioLocale, "en">;
 
@@ -145,13 +145,14 @@ export const loadFolioMessages = (locale: string): Promise<FolioMessages> => {
   const cached = catalogs.get(resolved);
   if (cached !== undefined) return Promise.resolve(cached);
 
+  // Reconfiguration can replace this request before it settles.
   const pending = loadCatalog(resolved).then(
     (messages) => {
-      catalogs.set(resolved, messages);
+      if (catalogs.get(resolved) === pending) catalogs.set(resolved, messages);
       return messages;
     },
     (cause: unknown) => {
-      catalogs.delete(resolved);
+      if (catalogs.get(resolved) === pending) catalogs.delete(resolved);
       throw new FolioMessageCatalogError({
         message: `The ${resolved} message catalog could not be loaded.`,
         locale: resolved,
@@ -183,12 +184,10 @@ export const configureFolioMessageAssets = (
   options: FolioMessageAssetOptions,
 ): void => {
   assetOptions = options;
+  catalogs.clear();
 };
 
 /** Test seam: forget translated catalogs and asset configuration. */
 export const resetFolioMessageAssets = (): void => {
-  assetOptions = {};
-  for (const locale of FOLIO_LOCALES) {
-    if (locale !== "en") catalogs.delete(locale);
-  }
+  configureFolioMessageAssets({});
 };
