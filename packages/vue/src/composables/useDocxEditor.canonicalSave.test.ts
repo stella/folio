@@ -122,6 +122,12 @@ test.each(["buffer", "model", "dispose"] as const)(
         await createDocx(createEmptyDocument({ initialText: "Older" })),
       );
       await old.done;
+      if (next === "dispose") {
+        await editor.loadBuffer(fresh);
+        editor.loadDocument(
+          createEmptyDocument({ initialText: "After disposal" }),
+        );
+      }
       expect(editor.modelDocument.value).toBe(current);
       expect(editor.parseError.value).toBeNull();
       expect(errors).toEqual([]);

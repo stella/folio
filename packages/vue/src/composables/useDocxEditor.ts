@@ -1292,6 +1292,7 @@ export function useDocxEditor(
   let loadGeneration = 0;
 
   async function loadBuffer(buffer: DocxInput): Promise<void> {
+    if (destroyed) return;
     const generation = (loadGeneration += 1);
     parseError.value = null;
     isReady.value = false;
@@ -1312,6 +1313,7 @@ export function useDocxEditor(
   }
 
   function loadDocument(doc: Document): void {
+    if (destroyed) return;
     const generation = (loadGeneration += 1);
     parseError.value = null;
     // A host's document may hold reactive proxies; the model is its raw
