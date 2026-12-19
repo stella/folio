@@ -15,12 +15,6 @@ const pinnedScripts = EDIT_OPERATION_SCRIPTS.filter(
   ({ expectation }) => expectation === "pinned",
 );
 
-/** Reviewed expectations the saved result does not match yet, with the reason. */
-const KNOWN_DIFFERENCES: Readonly<Record<string, string>> = {
-  "delete-row-next-to-merge":
-    "the saved result keeps the merged cell's text in the surviving row",
-};
-
 const readExpectation = (id: string) =>
   Bun.file(path.join(FIXTURES_DIR, `${id}.expectation.json`)).json();
 
@@ -30,13 +24,8 @@ describe("saved edit structural expectations", () => {
     expect(expectationFiles).toEqual(
       pinnedScripts.map(({ id }) => `${id}.expectation.json`).toSorted(),
     );
-    const unpinned = Object.keys(KNOWN_DIFFERENCES).filter(
-      (id) => !pinnedScripts.some((script) => script.id === id),
-    );
-    expect(unpinned).toEqual([]);
   });
 
-  // Outside the known-difference tests, so a stale seed never passes as one.
   test("every reviewed expectation names its script and current seed", async () => {
     for (const script of pinnedScripts) {
       const fixture = await readExpectation(script.id);
@@ -52,18 +41,13 @@ describe("saved edit structural expectations", () => {
   });
 
   for (const script of pinnedScripts) {
-    const known = KNOWN_DIFFERENCES[script.id];
-    const run = known === undefined ? test : test.failing;
-    run(
-      `${script.id} matches its reviewed expectation${known === undefined ? "" : ` (known difference: ${known})`}`,
-      async () => {
-        const fixture = await readExpectation(script.id);
-        const seed = await Bun.file(
-          path.join(FIXTURES_DIR, script.seed),
-        ).arrayBuffer();
-        const saved = await runEditOperationScript(seed, script);
-        expect(await readEditStructure(saved)).toEqual(fixture.structure);
-      },
-    );
+    test(`${script.id} matches its reviewed expectation`, async () => {
+      const fixture = await readExpectation(script.id);
+      const seed = await Bun.file(
+        path.join(FIXTURES_DIR, script.seed),
+      ).arrayBuffer();
+      const saved = await runEditOperationScript(seed, script);
+      expect(await readEditStructure(saved)).toEqual(fixture.structure);
+    });
   }
 });
