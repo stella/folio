@@ -1,4 +1,6 @@
 import {
+  bunRules,
+  bunTestRules,
   library,
   type LibraryOptions,
   libraryRules,
@@ -85,6 +87,7 @@ export default library({
     typeAware: false,
   },
   rules: {
+    ...bunRules,
     "folio-editor-commands/command-owner-boundary": "error",
     "folio-editor-commands/run-formatting-lock-boundary": "error",
     "folio-editor-commands/node-markup-owner": "error",
@@ -192,6 +195,11 @@ export default library({
     ...(profile === "fixtures" ? [] : ["test/__fixtures__/**"]),
   ],
   overrides: [
+    {
+      // The .spec.ts suites use Playwright and .tear.ts uses Tear.
+      files: ["**/*.test.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"],
+      rules: bunTestRules,
+    },
     {
       // Boundary fixtures model CommonJS imports with `require` in TypeScript.
       files: ["test/__fixtures__/**"],
