@@ -1404,7 +1404,13 @@ type Slice = {
    */
   readonly lines: ReadonlyMap<
     string,
-    { readonly key: string; readonly top: number; readonly bottom: number }
+    {
+      readonly key: string;
+      readonly top: number;
+      readonly bottom: number;
+      /** The skip a float made the line take, besides any gap above it. */
+      readonly floatSkip: number;
+    }
   >;
   /** The lines pages before this slice's showed. */
   readonly shownBefore: ReadonlySet<string>;
@@ -1499,7 +1505,7 @@ const checkSlices = (spec: TableSpec): void => {
         (fragment.topClip ?? 0);
       const bandLines = new Map<
         string,
-        { key: string; top: number; bottom: number }
+        { key: string; top: number; bottom: number; floatSkip: number }
       >();
       for (const [key] of displayed) {
         const [rowIndex = -1, columnIndex = -1] = key.split(":").map(Number);
@@ -1519,6 +1525,8 @@ const checkSlices = (spec: TableSpec): void => {
               key,
               top: box.top - origin,
               bottom: box.bottom - origin,
+              floatSkip:
+                measuredLine(page, { key, line })?.floatSkipBefore ?? 0,
             });
           }
         }
@@ -1654,8 +1662,10 @@ const checkSlices = (spec: TableSpec): void => {
       // exactly what the rows down to its cell's bottom grew. A cell opening
       // here places its lines under its own top band instead. A float the
       // cut leaves in place may hold a line below it already, absorbing some
-      // of the growth, but no line moves past it. A cell wholly below the cut
-      // moves with the rows above it, and its alignment's share of its own.
+      // of the growth, but no line moves past it, and only at or below an
+      // unshown line a float held before. A cell wholly below the cut,
+      // floats included, moves with the rows above it, and its alignment's
+      // share of its own.
       if (previous) {
         const opens = new Set(
           (opening?.cells ?? []).map(({ rowIndex, column }) =>
@@ -1692,16 +1702,27 @@ const checkSlices = (spec: TableSpec): void => {
             from: cellRow,
             to: cellEnd,
           });
-          const growth =
-            cellTop < (slice.fragment.topClip ?? 0) - EPSILON
-              ? grewAbove + grewOwn
-              : grewAbove + alignedShare(specCell(spec, key)?.align, grewOwn);
+          const crossing =
+            cellTop < (slice.fragment.topClip ?? 0) - EPSILON ||
+            [...slice.shownBefore].some(
+              (shown) => slice.lines.get(shown)?.key === key,
+            );
+          const growth = crossing
+            ? grewAbove + grewOwn
+            : grewAbove + alignedShare(specCell(spec, key)?.align, grewOwn);
           const moved = top - was.top;
-          if (
-            specCell(spec, key)?.float === undefined
-              ? Math.abs(moved - growth) > EPSILON
-              : moved < -EPSILON || moved > growth + EPSILON
-          ) {
+          const floatHeld =
+            crossing &&
+            [...previous.lines].some(
+              ([heldId, held]) =>
+                held.key === key &&
+                held.floatSkip > EPSILON &&
+                held.top <= was.top + EPSILON &&
+                !slice.shownBefore.has(heldId),
+            ) &&
+            moved > -EPSILON &&
+            moved < growth + EPSILON;
+          if (Math.abs(moved - growth) > EPSILON && !floatHeld) {
             throw new Error(
               `${at}: unshown line ${id} moves ${moved.toFixed(3)}, its rows grew ${growth.toFixed(3)}`,
             );

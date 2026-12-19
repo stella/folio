@@ -9,6 +9,7 @@
 import { panic } from "better-result";
 
 import { paintsCssBorder } from "../../utils/borderCss";
+import { BREAK_OFFSET_EPSILON } from "../tableRowBreak";
 import {
   resolveTableCellPadding,
   type TableBlock,
@@ -200,9 +201,10 @@ export const tableFragmentOpening = ({
       )
         ? exactRowBorderDrop(block, rowIndex, grid)
         : 0;
-    // Only while the row keeps some height of its own: a row it would
-    // empty keeps the band, so a fragment never opens on nothing.
-    if (drop > 0 && measured - drop > 0) {
+    // Only while the row keeps more than the break tolerance of its own: a
+    // row it would empty keeps the band, so a fragment never opens on
+    // nothing, nor on less than a cut can land inside.
+    if (drop > 0 && measured - drop > BREAK_OFFSET_EPSILON) {
       heights.set(rowIndex, measured - drop);
     }
   } else {
