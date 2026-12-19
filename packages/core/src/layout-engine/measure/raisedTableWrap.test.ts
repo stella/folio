@@ -13,6 +13,7 @@ import {
   withFakeTextMeasure,
 } from "./__tests__/fakeTextMeasure";
 import { measureBlocks } from "./measureBlocks";
+import { NO_FIELD_VALUES } from "./measureParagraph";
 import {
   hasSettledRaisedTableWrap,
   settleBodyFloatingWrap,
@@ -64,6 +65,7 @@ test("inside tables and body wrapping follow the physical side of each page", ()
       measureBlocks(
         blocks,
         220,
+        NO_FIELD_VALUES,
         options.margins.top,
         {
           pageWidth: options.pageSize.w,
@@ -72,7 +74,6 @@ test("inside tables and body wrapping follow the physical side of each page", ()
           marginRight: options.margins.right,
           marginBottom: options.margins.bottom,
         },
-        undefined,
         inputs,
       );
     const result = settleBodyFloatingWrap({
@@ -103,6 +104,7 @@ const layOut = (blocks: FlowBlock[], height: number) => {
     measureBlocks(
       blocks,
       220,
+      NO_FIELD_VALUES,
       10,
       {
         pageWidth: 300,
@@ -111,7 +113,6 @@ const layOut = (blocks: FlowBlock[], height: number) => {
         marginRight: 40,
         marginBottom: 10,
       },
-      undefined,
       wrap,
     );
   return settleBodyFloatingWrap({
@@ -228,7 +229,7 @@ test.each([
           margins: { top: 10, bottom: 10, left: 40, right: 40 },
         };
         const measure = (inputs?: Parameters<typeof measureBlocks>[5]) =>
-          measureBlocks(blocks, 220, 10, undefined, undefined, inputs);
+          measureBlocks(blocks, 220, NO_FIELD_VALUES, 10, undefined, inputs);
         const { layout, measures } = settleBodyFloatingWrap({
           blocks,
           measures: measure(),

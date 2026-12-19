@@ -8,7 +8,7 @@ import {
 import { measuredLineBaseline } from "../lineFlow";
 import type { ParagraphBlock, ParagraphSpacing } from "../types";
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const PT_TO_PX = 96 / 72;
 
@@ -77,10 +77,12 @@ test(
           const plain = measureParagraph(
             block(markerSize, bodySize, undefined, spacing),
             600,
+            { fieldValues: NO_FIELD_VALUES },
           ).lines[0]!;
           const shifted = measureParagraph(
             block(markerSize, bodySize, shift, spacing),
             600,
+            { fieldValues: NO_FIELD_VALUES },
           ).lines[0]!;
           const growth = shifted.lineHeight - plain.lineHeight;
           const baselineMove =

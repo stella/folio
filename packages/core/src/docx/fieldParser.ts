@@ -23,6 +23,7 @@
  *   <w:r><w:fldChar w:fldCharType="end"/></w:r>
  */
 
+import { type FieldClock, zonedTime } from "../fields/fieldClock";
 import type {
   ComplexField,
   Field,
@@ -728,11 +729,10 @@ function toLetter(num: number): string {
  * - s, ss - Second
  * - AM/PM, am/pm - AM/PM indicator
  *
- * @param date - The date to format
- * @param format - The format string
- * @returns Formatted date string
+ * Calendar fields are read in the clock's time zone, never the process's.
  */
-export function formatDate(date: Date, format: string): string {
+export function formatDate(clock: FieldClock, format: string): string {
+  const date = zonedTime(clock);
   const months = [
     "January",
     "February",
@@ -774,8 +774,8 @@ export function formatDate(date: Date, format: string): string {
 
   const pad = (n: number) => n.toString().padStart(2, "0");
 
-  const hour12 = date.getHours() % 12 || 12;
-  const ampm = date.getHours() >= 12 ? "PM" : "AM";
+  const hour12 = date.hour % 12 || 12;
+  const ampm = date.hour >= 12 ? "PM" : "AM";
   // Single-pass token replacement prevents replacement text from being
   // interpreted as more tokens (`AM/PM` contains `M`, `Monday` contains `d`).
   return format.replace(
@@ -783,43 +783,43 @@ export function formatDate(date: Date, format: string): string {
     (token) => {
       switch (token) {
         case "yyyy":
-          return date.getFullYear().toString();
+          return date.year.toString();
         case "yy":
-          return (date.getFullYear() % 100).toString().padStart(2, "0");
-        // SAFETY: getMonth() returns 0-11, matching array indices.
+          return (date.year % 100).toString().padStart(2, "0");
+        // SAFETY: `month` is 1-12, so `month - 1` is an index of the array.
         case "MMMM":
-          return months[date.getMonth()]!;
+          return months[date.month - 1]!;
         case "MMM":
-          return shortMonths[date.getMonth()]!;
+          return shortMonths[date.month - 1]!;
         case "MM":
-          return pad(date.getMonth() + 1);
+          return pad(date.month);
         case "M":
-          return (date.getMonth() + 1).toString();
-        // SAFETY: getDay() returns 0-6, matching array indices.
+          return date.month.toString();
+        // SAFETY: `weekday` is 0-6, matching array indices.
         case "dddd":
-          return days[date.getDay()]!;
+          return days[date.weekday]!;
         case "ddd":
-          return shortDays[date.getDay()]!;
+          return shortDays[date.weekday]!;
         case "dd":
-          return pad(date.getDate());
+          return pad(date.day);
         case "d":
-          return date.getDate().toString();
+          return date.day.toString();
         case "hh":
           return pad(hour12);
         case "h":
           return hour12.toString();
         case "HH":
-          return pad(date.getHours());
+          return pad(date.hour);
         case "H":
-          return date.getHours().toString();
+          return date.hour.toString();
         case "mm":
-          return pad(date.getMinutes());
+          return pad(date.minute);
         case "m":
-          return date.getMinutes().toString();
+          return date.minute.toString();
         case "ss":
-          return pad(date.getSeconds());
+          return pad(date.second);
         case "s":
-          return date.getSeconds().toString();
+          return date.second.toString();
         case "AM/PM":
           return ampm;
         case "am/pm":

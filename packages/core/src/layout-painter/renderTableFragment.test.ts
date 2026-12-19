@@ -11,6 +11,7 @@ import type {
   TableMeasure,
 } from "../layout-engine/types";
 import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
+import { testPageFields } from "./__tests__/testPageFields";
 import type { PageGeometry } from "./anchoredImagePosition";
 import { PARAGRAPH_CLASS_NAMES } from "./renderParagraph";
 import { renderTableFragment, TABLE_CLASS_NAMES } from "./renderTable";
@@ -90,8 +91,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const renderContext: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 
@@ -1035,6 +1035,96 @@ describe("renderTableFragment bottom-to-top cell text", () => {
       expect(content?.style["transform"]).toBe(
         "translate(-50%, -50%) rotate(-90deg)",
       );
+    });
+  });
+
+  test("re-measures a rotated cell with its page's field text", () => {
+    const paragraph: ParagraphBlock = {
+      kind: "paragraph",
+      id: "para",
+      runs: [
+        { kind: "text", text: "Page " },
+        {
+          kind: "field",
+          fieldType: "PAGE",
+          fallback: "9",
+          pmStart: 6,
+          pmEnd: 7,
+        },
+      ],
+    };
+    // Layout evaluated the body field for page 2, where its row landed.
+    const paragraphMeasure: ParagraphMeasure = {
+      kind: "paragraph",
+      lines: [
+        {
+          fromRun: 0,
+          fromChar: 0,
+          toRun: 1,
+          toChar: 1,
+          width: 30,
+          ascent: 8,
+          descent: 2,
+          lineHeight: 12,
+          fieldText: new Map([[1, { type: "fixed", text: "2" }]]),
+        },
+      ],
+      totalHeight: 12,
+    };
+    const block: TableBlock = {
+      kind: "table",
+      id: "tbl",
+      rows: [
+        {
+          id: "row",
+          cells: [
+            {
+              id: "cell",
+              textDirection: "btLr",
+              blocks: [paragraph],
+            },
+          ],
+        },
+      ],
+      columnWidths: [100],
+    };
+    const measure: TableMeasure = {
+      kind: "table",
+      rows: [
+        {
+          cells: [{ blocks: [paragraphMeasure], width: 100, height: 80 }],
+          height: 80,
+        },
+      ],
+      columnWidths: [100],
+      totalWidth: 100,
+      totalHeight: 80,
+    };
+    const fragment: TableFragment = {
+      kind: "table",
+      blockId: "tbl",
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 80,
+      fromRow: 0,
+      toRow: 1,
+    };
+
+    withFakeTextMeasure(() => {
+      const tableEl = renderTableFragment(
+        fragment,
+        block,
+        measure,
+        {
+          ...renderContext,
+          ...testPageFields({ pageNumber: 2, totalPages: 2 }),
+        },
+        { document: fakeDocument },
+      ) as unknown as FakeElement;
+      const content = findByClass(tableEl, TABLE_CLASS_NAMES.cellContent).at(0);
+
+      expect(content?.textContent).toBe("Page 2");
     });
   });
 });

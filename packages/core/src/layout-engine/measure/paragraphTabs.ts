@@ -4,7 +4,7 @@
  */
 
 import { inlineImageBoundingBox } from "../../utils/rotationBoundingBox";
-import type { Run } from "../types";
+import type { FieldTextValues, Run } from "../types";
 import { isFloatingImageRun } from "../types";
 import { automaticRunGap } from "./automaticTextSpacing";
 import { measureMathRun } from "./mathRunMetrics";
@@ -26,7 +26,7 @@ import {
 export function measureInlineWidthAfterTab(
   runs: Run[],
   tabIndex: number,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues: FieldTextValues,
 ): number {
   let width = 0;
   for (let i = tabIndex + 1; i < runs.length; i++) {
@@ -150,7 +150,7 @@ export function canClampTabToRightEdge(
 export function measureDecimalPrefixWidthAfterTab(
   runs: Run[],
   tabIndex: number,
-  fieldValues?: ReadonlyMap<number, string>,
+  fieldValues: FieldTextValues,
 ): number | undefined {
   let width = 0;
   for (let i = tabIndex + 1; i < runs.length; i++) {

@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
 import { measuredLineBaseline } from "../lineFlow";
-import type { ImageRun, ParagraphBlock, ParagraphSpacing } from "../types";
+import type {
+  FieldTextValues,
+  ImageRun,
+  ParagraphBlock,
+  ParagraphSpacing,
+} from "../types";
 import {
   calculateEmptyParagraphMetrics,
   calculateTypographyMetrics,
 } from "./lineTypography";
 import { ptToPx } from "./measureHelpers";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import {
   getMeasureProvider,
   type MeasureProvider,
@@ -96,6 +101,7 @@ describe("line typography font-box baseline placement", () => {
               ],
             },
             400,
+            { fieldValues: NO_FIELD_VALUES },
           );
           expect(measured.lines).toHaveLength(2);
           const advance = single.lineHeight * multiplier;
@@ -124,7 +130,7 @@ describe("line typography font-box baseline placement", () => {
         } as const;
         const measure = (
           runs: ParagraphBlock["runs"],
-          fieldValues?: ReadonlyMap<number, string>,
+          fieldValues: FieldTextValues = NO_FIELD_VALUES,
         ) =>
           measureParagraph(
             {
@@ -140,13 +146,32 @@ describe("line typography font-box baseline placement", () => {
               runs,
             },
             400,
-            fieldValues === undefined ? undefined : { fieldValues },
+            { fieldValues },
           ).lines.at(0)?.textHeight;
         const text = measure([{ kind: "text", text: "7", fontSize: 12 }]);
         expect(text).toBeDefined();
         expect(measure([field])).toBe(text);
-        expect(measure([field], new Map([[1, "8"]]))).toBe(text);
-        expect(measure([field], new Map([[1, ""]]))).toBeUndefined();
+        // Without a fallback, only the given value can make the line text.
+        const unresolved = { ...field, fallback: "" };
+        expect(measure([unresolved])).toBeUndefined();
+        expect(
+          measure([unresolved], new Map([[1, { type: "fixed", text: "8" }]])),
+        ).toBe(text);
+        expect(
+          measure(
+            [unresolved],
+            new Map([[1, { type: "perPage", measureText: "88" }]]),
+          ),
+        ).toBe(text);
+        expect(
+          measure([field], new Map([[1, { type: "fixed", text: "" }]])),
+        ).toBeUndefined();
+        expect(
+          measure(
+            [field],
+            new Map([[1, { type: "perPage", measureText: "" }]]),
+          ),
+        ).toBeUndefined();
         expect(
           measure([{ ...field, resultShape: "checkbox" }]),
         ).toBeUndefined();
@@ -207,7 +232,9 @@ describe("line typography font-box baseline placement", () => {
         id: "font-box-p",
         runs: [{ kind: "text", text: "Hello world", fontSize: 12 }],
       };
-      const measured = measureParagraph(block, 400);
+      const measured = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const line = measured.lines.at(0);
       expect(line).toBeDefined();
       if (!line) {
@@ -250,6 +277,7 @@ describe("standalone inline picture spacing", () => {
         runs,
       },
       400,
+      { fieldValues: NO_FIELD_VALUES },
     ).lines.at(0);
     if (!line) throw new TypeError("Expected an image line");
     return line;

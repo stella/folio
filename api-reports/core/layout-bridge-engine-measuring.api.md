@@ -203,19 +203,19 @@ export type LineBreakProvider = {
 };
 
 // @public
-export function measureParagraph(block: ParagraphBlock, maxWidth: number, options?: MeasureParagraphOptions): ParagraphMeasure;
+export function measuredFieldValues(block: ParagraphBlock, measure: ParagraphMeasure): FieldTextValues;
+
+// @public
+export function measureParagraph(block: ParagraphBlock, maxWidth: number, options: MeasureParagraphOptions): ParagraphMeasure;
 
 // @public
 export type MeasureParagraphOptions = {
     floatingZones?: FloatingImageZone[];
     paragraphYOffset?: number;
-    fieldValues?: ReadonlyMap<number, string>;
+    fieldValues: FieldTextValues;
     allowEndTabOverflow?: boolean;
     widthMode?: "minimum-content" | "intrinsic-cell";
 };
-
-// @public
-export function measureParagraphs(blocks: ParagraphBlock[], maxWidth: number): ParagraphMeasure[];
 
 // @public (undocumented)
 export const measureRun: (text: string, style: FontStyle) => RunMeasurement;
@@ -228,6 +228,9 @@ export const measureTextWidth: (text: string, style: FontStyle) => number;
 
 // @public
 export const MIN_WRAP_SEGMENT_WIDTH = 24;
+
+// @public
+export const NO_FIELD_VALUES: FieldTextValues;
 
 // @public
 export function ptToPx(pt: number): number;

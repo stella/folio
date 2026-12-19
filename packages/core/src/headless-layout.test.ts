@@ -25,6 +25,7 @@ import { buildDisplayList } from "./display-list/build/buildDisplayList";
 import type { DisplayPrimitive } from "./display-list/types";
 import { createDocx } from "./docx/rezip";
 import { NAMESPACES } from "./docx/xmlParser";
+import { DEFAULT_FIELD_CLOCK } from "./fields/fieldClock";
 import { installHeadlessMeasureProvider } from "./fonts/headlessMeasure";
 import { layoutDocxHeadless } from "./headless-layout";
 import { installFixedWidthProvider } from "./layout-engine/measure/__tests__/fixedWidthProvider";
@@ -689,7 +690,10 @@ describe("layoutDocxHeadless furniture", () => {
     const bytes = await Bun.file(STORY_FIXTURE).arrayBuffer();
 
     const result = await layoutDocxHeadless(bytes, {
-      now: new Date("2026-01-01T00:00:00Z"),
+      clock: {
+        ...DEFAULT_FIELD_CLOCK,
+        instant: new Date("2026-01-01T00:00:00Z"),
+      },
     });
 
     expect(result.isErr()).toBe(false);
@@ -714,7 +718,10 @@ describe("layoutDocxHeadless furniture", () => {
     const bytes = await Bun.file(STORY_FIXTURE).arrayBuffer();
 
     const result = await layoutDocxHeadless(bytes, {
-      now: new Date("2026-01-01T00:00:00Z"),
+      clock: {
+        ...DEFAULT_FIELD_CLOCK,
+        instant: new Date("2026-01-01T00:00:00Z"),
+      },
     });
     expect(result.isErr()).toBe(false);
     if (result.isErr()) {

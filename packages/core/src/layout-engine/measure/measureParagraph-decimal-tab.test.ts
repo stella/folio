@@ -13,7 +13,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import { calculateTabWidth, type TabContext } from "./tabCalculator";
 
 describe("measureParagraph — decimal tab stop (PR #512 gemini HIGH)", () => {
@@ -36,7 +36,9 @@ describe("measureParagraph — decimal tab stop (PR #512 gemini HIGH)", () => {
         },
       };
 
-      const measure = measureParagraph(block, 400);
+      const measure = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const line = measure.lines.at(0);
       expect(line).toBeDefined();
 
@@ -82,7 +84,9 @@ describe("measureParagraph — decimal tab stop (PR #512 gemini HIGH)", () => {
         },
       };
 
-      const measure = measureParagraph(block, 400);
+      const measure = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const line = measure.lines.at(0);
       expect(line).toBeDefined();
 
@@ -121,7 +125,9 @@ describe("measureParagraph — decimal tab stop (PR #512 gemini HIGH)", () => {
         },
       };
 
-      const measure = measureParagraph(block, 400);
+      const measure = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const line = measure.lines.at(0);
       expect(line).toBeDefined();
       expect(Math.abs((line?.width ?? 0) - 200)).toBeLessThanOrEqual(0.5);
@@ -143,7 +149,9 @@ describe("measureParagraph — decimal tab stop (PR #512 gemini HIGH)", () => {
         },
       };
 
-      const line = measureParagraph(block, 400).lines.at(0);
+      const line = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      }).lines.at(0);
       // The stop (200px) plus ".5" (10px).
       expect(Math.abs((line?.width ?? 0) - 210)).toBeLessThanOrEqual(0.5);
     });
@@ -195,8 +203,12 @@ describe("measureInlineWidthAfterTab — formatting parity (PR #512 gemini mediu
         attrs: baseAttrs,
       };
 
-      const textMeasure = measureParagraph(textBlock, 400);
-      const fieldMeasure = measureParagraph(fieldBlock, 400);
+      const textMeasure = measureParagraph(textBlock, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
+      const fieldMeasure = measureParagraph(fieldBlock, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const textLine = textMeasure.lines.at(0);
       const fieldLine = fieldMeasure.lines.at(0);
       expect(textLine).toBeDefined();
@@ -246,8 +258,12 @@ describe("measureInlineWidthAfterTab — floating images (PR #512 codex P2)", ()
         attrs: baseAttrs,
       };
 
-      const a = measureParagraph(withFloat, 400);
-      const b = measureParagraph(withoutFloat, 400);
+      const a = measureParagraph(withFloat, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
+      const b = measureParagraph(withoutFloat, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const lineA = a.lines.at(0);
       const lineB = b.lines.at(0);
       expect(lineA).toBeDefined();
@@ -291,8 +307,12 @@ describe("measureInlineWidthAfterTab — floating images (PR #512 codex P2)", ()
         attrs: baseAttrs,
       };
 
-      const a = measureParagraph(withInlineImage, 400);
-      const b = measureParagraph(withoutImage, 400);
+      const a = measureParagraph(withInlineImage, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
+      const b = measureParagraph(withoutImage, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const lineA = a.lines.at(0);
       const lineB = b.lines.at(0);
       expect(lineA).toBeDefined();
@@ -338,8 +358,12 @@ describe("measureInlineWidthAfterTab — floating images (PR #512 codex P2)", ()
         attrs: baseAttrs,
       };
 
-      const a = measureParagraph(withBlockImage, 400);
-      const b = measureParagraph(withoutImage, 400);
+      const a = measureParagraph(withBlockImage, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
+      const b = measureParagraph(withoutImage, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      });
       const lineA = a.lines.at(0);
       const lineB = b.lines.at(0);
       expect(lineA).toBeDefined();

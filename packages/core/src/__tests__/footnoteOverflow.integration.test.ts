@@ -21,6 +21,7 @@ import {
   FOOTNOTE_SEPARATOR_HEIGHT,
   NOTE_SEPARATOR_WIDTH_FRACTION,
 } from "../layout-engine/types";
+import { testPageFields } from "../layout-painter/__tests__/testPageFields";
 import {
   calculateFootnoteAreaRenderHeight,
   footnoteAreaSeparatorWidthFraction,
@@ -179,7 +180,7 @@ describe("renderFootnoteArea overflow clamp", () => {
     const fn = makeParagraphFootnote(50);
     const pageEl = renderPage(
       { ...basePage, footnoteReservedHeight: reserved, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument, footnoteArea: [fn] },
     ) as unknown as FakeElement;
 
@@ -203,7 +204,7 @@ describe("renderFootnoteArea overflow clamp", () => {
         footnoteReservedHeight: reservedTooSmall,
         fragments: [],
       },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument, footnoteArea: footnotes },
     ) as unknown as FakeElement;
 
@@ -227,7 +228,7 @@ describe("renderFootnoteArea overflow clamp", () => {
     const fn = makeParagraphFootnote(oversized);
     const pageEl = renderPage(
       { ...basePage, footnoteReservedHeight: 0, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument, footnoteArea: [fn] },
     ) as unknown as FakeElement;
 
@@ -260,7 +261,7 @@ describe("footnote separator height parity", () => {
     const fn = makeParagraphFootnote(20);
     const pageEl = renderPage(
       { ...basePage, footnoteReservedHeight: 100, fragments: [] },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument, footnoteArea: [fn] },
     ) as unknown as FakeElement;
 
@@ -290,7 +291,7 @@ describe("footnote separator height parity", () => {
         footnoteSeparator,
         fragments: [],
       },
-      { pageNumber: 1, totalPages: 1, section: "body" },
+      { ...testPageFields(), section: "body" },
       { document: fakeDocument, footnoteArea: [fn] },
     ) as unknown as FakeElement;
 

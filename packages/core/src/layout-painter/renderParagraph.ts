@@ -9,8 +9,7 @@ import { panic } from "better-result";
 
 import { ommlToMathml } from "../docx/mathToMathml";
 import { parseXmlDocument } from "../docx/xmlParser";
-import { evaluateFieldInstruction } from "../fields/evaluateField";
-import type { FieldContext } from "../fields/fieldContext";
+import { lineFieldText, paintedFieldText } from "../fields/paintedFieldText";
 import { measuredLineBaseline } from "../layout-engine/measure";
 import {
   automaticRunGap,
@@ -1546,58 +1545,18 @@ function renderLineBreakRun(run: LineBreakRun, doc: Document): HTMLElement {
 }
 
 /**
- * Render a field run (PAGE, NUMPAGES, etc.)
- * Substitutes the field with actual values from context.
- */
-const EMPTY_BOOKMARK_PAGES: ReadonlyMap<string, number> = new Map();
-const EMPTY_BOOKMARK_TEXT: ReadonlyMap<string, string> = new Map();
-const EMPTY_SEQ_VALUES: ReadonlyMap<number, number> = new Map();
-
-/**
- * Resolve a field run to its display text against the painted page. Used by the
- * painter and by the tab-anchor width/text helpers so the width reserved for a
- * field after a tab and the text actually painted always agree. The instruction
- * drives evaluation; `fieldType` is the fallback when a node carries none.
- * Returns the cached fallback when no render context is available.
+ * A field run's text: the text its line was measured at. Used by the painter
+ * and by the tab-anchor width/text helpers, so the width reserved for a field
+ * after a tab and the text painted always agree. Without a render context the
+ * field paints its cached result.
  */
 function resolveFieldText(
   run: FieldRun,
   context: RenderContext | undefined,
 ): string {
-  const fallback = run.fallback ?? "";
-  if (run.fieldType === "OTHER" && run.pmStart === undefined) {
-    return fallback;
-  }
-  if (!context) {
-    return fallback;
-  }
-  const fieldContext: FieldContext = {
-    pageNumber: context.pageNumber,
-    ...(context.pageNumberFormat === undefined
-      ? {}
-      : { pageNumberFormat: context.pageNumberFormat }),
-    totalPages: context.totalPages,
-    bookmarkPages: context.bookmarkPages ?? EMPTY_BOOKMARK_PAGES,
-    bookmarkText: context.bookmarkText ?? EMPTY_BOOKMARK_TEXT,
-    seqValues: context.seqValues ?? EMPTY_SEQ_VALUES,
-    ...(context.section === "body" || context.runningStyle === undefined
-      ? {}
-      : { runningStyle: context.runningStyle }),
-    now: new Date(),
-    ...(context.sectionPages === undefined
-      ? {}
-      : { sectionPages: context.sectionPages }),
-  };
-  return evaluateFieldInstruction(
-    run.instruction || run.fieldType,
-    fieldContext,
-    {
-      fallback,
-      ...(run.pmStart === undefined ? {} : { instanceId: run.pmStart }),
-      ...(run.fldLock ? { locked: true } : {}),
-      ...(run.formula === undefined ? {} : { formula: run.formula }),
-    },
-  );
+  return context === undefined
+    ? (run.fallback ?? "")
+    : paintedFieldText(run, context.lineFields, context);
 }
 
 type RenderFieldRunOptions = {
@@ -2788,8 +2747,18 @@ export function renderLine(
   line: MeasuredLine,
   alignment: "left" | "center" | "right" | "justify" | undefined,
   doc: Document,
-  options?: RenderLineOptions,
+  lineOptions?: RenderLineOptions,
 ): HTMLElement {
+  const options: RenderLineOptions | undefined =
+    lineOptions?.context === undefined
+      ? lineOptions
+      : {
+          ...lineOptions,
+          context: {
+            ...lineOptions.context,
+            lineFields: lineFieldText(block, line),
+          },
+        };
   const lineEl = doc.createElement("div");
   lineEl.className = PARAGRAPH_CLASS_NAMES.line;
   lineEl.style.boxSizing = "content-box";

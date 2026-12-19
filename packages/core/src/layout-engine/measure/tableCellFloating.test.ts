@@ -15,7 +15,7 @@ import type {
 } from "../types";
 import { measureTableBlock } from "./measureBlocks";
 import { resetCanvasContext } from "./measureContainer";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
@@ -105,7 +105,7 @@ function cellTable(run: ImageRun): TableBlock {
 
 function laidOutCell(run: ImageRun) {
   const block = cellTable(run);
-  const measure = measureTableBlock(block, CELL_WIDTH);
+  const measure = measureTableBlock(block, CELL_WIDTH, NO_FIELD_VALUES);
   const cell = block.rows[0]!.cells[0]!;
   const cellMeasure = measure.rows[0]!.cells[0]!;
   const contentWidth = getTableCellContentWidth(cell, cellMeasure);
@@ -115,6 +115,7 @@ function laidOutCell(run: ImageRun) {
   );
   const paragraph = cell.blocks[0] as ParagraphBlock;
   const wrapped = measureParagraph(paragraph, contentWidth, {
+    fieldValues: NO_FIELD_VALUES,
     floatingZones: zones,
   });
   return { measure, cellMeasure, zones, wrapped };
@@ -145,7 +146,7 @@ test.each(["margin", "page", "paragraph"] as const)(
       runs: [{ kind: "text", text: "A preceding line" }],
     });
 
-    const cellMeasure = measureTableBlock(block, CELL_WIDTH)
+    const cellMeasure = measureTableBlock(block, CELL_WIDTH, NO_FIELD_VALUES)
       .rows.at(0)
       ?.cells.at(0);
     const preceding = cellMeasure?.blocks.at(0);

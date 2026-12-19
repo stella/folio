@@ -1,10 +1,15 @@
 import { parseFieldInstruction } from "../docx/fieldParser";
-import type { FlowBlock, ParagraphBlock } from "../layout-engine/types";
+import type {
+  FieldTextValues,
+  FlowBlock,
+  ParagraphBlock,
+} from "../layout-engine/types";
 import { evaluateField } from "./evaluateField";
+import { DEFAULT_FIELD_CLOCK } from "./fieldClock";
 import type { FieldContext } from "./fieldContext";
 
 type BookmarkTextInputs = {
-  fieldValues?: ReadonlyMap<number, string>;
+  fieldValues?: FieldTextValues;
   seqValues?: ReadonlyMap<number, number>;
 };
 
@@ -82,7 +87,7 @@ function bookmarkFieldText(
       ? undefined
       : inputs.fieldValues?.get(run.pmStart);
   if (resolved !== undefined) {
-    return resolved;
+    return resolved.type === "fixed" ? resolved.text : resolved.measureText;
   }
   if (run.pmStart === undefined || !inputs.seqValues?.has(run.pmStart)) {
     return run.fallback ?? "";
@@ -98,7 +103,8 @@ function bookmarkFieldText(
     bookmarkPages: EMPTY_STRING_NUMBER,
     bookmarkText: EMPTY_STRING_STRING,
     seqValues: inputs.seqValues ?? EMPTY_NUMBER_NUMBER,
-    now: new Date(0),
+    // SEQ reads no clock.
+    clock: DEFAULT_FIELD_CLOCK,
   };
   return evaluateField(parsed, context, {
     fallback: run.fallback ?? "",

@@ -1,5 +1,6 @@
 import type { EditorState } from "prosemirror-state";
 
+import type { NoteFieldInputs } from "../fields/resolveFieldValues";
 import type { FontAlternates } from "../fonts/fontAlternates";
 import { ParagraphBlockCache } from "../layout-bridge/convert/paragraphBlockCache";
 import type { FlowBlock, Measure } from "../layout-engine/types";
@@ -60,6 +61,11 @@ export type LayoutSession = {
   lastPmDoc: EditorState["doc"] | null;
   lastMeasureInputs: LayoutMeasureInputs | null;
   lastTemplatePreview: LayoutTemplatePreview;
+  /**
+   * What note fields read off the last painted layout: the next run measures
+   * notes with it, so an edit that moves no note lays them out once.
+   */
+  lastNoteFields: NoteFieldInputs | null;
   /** Body paragraph blocks kept from earlier layout runs, so an edit converts only what it changed. */
   paragraphBlocks: ParagraphBlockCache;
 };
@@ -70,5 +76,6 @@ export const createLayoutSession = (): LayoutSession => ({
   lastPmDoc: null,
   lastMeasureInputs: null,
   lastTemplatePreview: { entries: [], hidden: [], mode: "plain" },
+  lastNoteFields: null,
   paragraphBlocks: new ParagraphBlockCache(),
 });

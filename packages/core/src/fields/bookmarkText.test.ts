@@ -69,7 +69,7 @@ describe("buildBookmarkText", () => {
     ).toBe("Figure IV: Caption");
     expect(
       buildBookmarkText(blocks, {
-        fieldValues: new Map([[12, "V"]]),
+        fieldValues: new Map([[12, { type: "fixed", text: "V" }]]),
         seqValues: new Map([[12, 4]]),
       }).get("_Ref1"),
     ).toBe("Figure V: Caption");

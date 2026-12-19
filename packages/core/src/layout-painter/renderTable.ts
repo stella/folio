@@ -16,7 +16,10 @@ import {
   type TextDirectionFlow,
 } from "@stll/docx-core/model";
 
-import { measureParagraph } from "../layout-engine/measure";
+import {
+  measuredFieldValues,
+  measureParagraph,
+} from "../layout-engine/measure";
 import {
   type TableBorderSide,
   tableCellBorderBands,
@@ -411,6 +414,7 @@ function renderCellContent({
           paragraphMeasure,
         );
         paragraphMeasure = measureParagraph(paragraphBlock, contentWidth, {
+          fieldValues: measuredFieldValues(paragraphBlock, paragraphMeasure),
           floatingZones,
           paragraphYOffset: preview.contentTop,
         });

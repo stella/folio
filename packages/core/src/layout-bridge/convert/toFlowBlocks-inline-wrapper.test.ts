@@ -21,6 +21,7 @@ import {
   withFakeTextMeasure,
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import type { LayoutOptions, PageMargins } from "../../layout-engine/types";
 import { schema } from "../../prosemirror/schema";
 import type { InlineWrapperLayer } from "../../prosemirror/schema/marks";
@@ -106,7 +107,7 @@ describe("the glyph run a wrapped run paints", () => {
     withFakeTextMeasure(
       () => {
         const blocks = toFlowBlocks(wrapped(stack));
-        const measures = measureBlocks(blocks, CONTENT_WIDTH);
+        const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
         // Derived from the builder rather than imported: the painter owns the
         // type, and layout-bridge may not reach into that layer.
         const blockLookup: Parameters<

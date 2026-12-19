@@ -12,6 +12,7 @@ import type {
   ParagraphBlock,
   TabStop,
 } from "../layout-engine/types";
+import { testPageFields } from "./__tests__/testPageFields";
 import { renderLine } from "./renderParagraph";
 
 class FakeElement {
@@ -508,7 +509,7 @@ describe("renderLine right-tab flex anchor", () => {
       leftIndentPx: 0,
       contentWidthPx: 400,
       lineRightEdgePx: 400,
-      context: { pageNumber: 1, totalPages: 1, section: "header" },
+      context: { ...testPageFields(), section: "header" },
     }) as unknown as FakeElement;
 
     expect(lineEl.dataset["flexLine"]).toBeUndefined();
@@ -806,7 +807,7 @@ describe("renderLine right-tab flex anchor", () => {
     expect(lineEl.dataset["flexLine"]).toBeUndefined();
   });
 
-  test("uses cached fallback text for non-live fields even with render context", () => {
+  test("paints the cached result of a field its line does not carry", () => {
     const block: ParagraphBlock = {
       kind: "paragraph",
       id: "cached-pageref",
@@ -833,10 +834,8 @@ describe("renderLine right-tab flex anchor", () => {
     const lineEl = renderLine(block, line, undefined, fakeDocument, {
       availableWidth: 600,
       context: {
-        pageNumber: 1,
-        totalPages: 10,
+        ...testPageFields({ totalPages: 10 }),
         section: "body",
-        bookmarkPages: new Map([["_Toc1", 6]]),
       },
     }) as unknown as FakeElement;
 

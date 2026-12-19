@@ -15,9 +15,11 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { pointsToPixels } from "../utils/units";
+import { fieldCell, fieldTable } from "./__tests__/tableFieldRows";
 import { layoutDocument } from "./index";
 import { measureBlocks } from "./measure/measureBlocks";
 import { resetCanvasContext } from "./measure/measureContainer";
+import { NO_FIELD_VALUES } from "./measure/measureParagraph";
 import {
   bandCellLineBands,
   buildTableRowBreakInfo,
@@ -26,6 +28,7 @@ import {
   perCellRowCut,
   snapRowBreak,
   tableGeometrySource,
+  tableRowFieldLines,
 } from "./tableRowBreak";
 import type {
   FlowBlock,
@@ -1372,13 +1375,19 @@ describe("floating table placement", () => {
       runs: [{ kind: "text", text: "Anchor" }],
     };
     const blocks = [lead, table, anchor];
-    const measures = measureBlocks(blocks, 220, OPTIONS.margins.top, {
-      pageWidth: OPTIONS.pageSize.w,
-      pageHeight: OPTIONS.pageSize.h,
-      marginLeft: OPTIONS.margins.left,
-      marginRight: OPTIONS.margins.right,
-      marginBottom: OPTIONS.margins.bottom,
-    });
+    const measures = measureBlocks(
+      blocks,
+      220,
+      NO_FIELD_VALUES,
+      OPTIONS.margins.top,
+      {
+        pageWidth: OPTIONS.pageSize.w,
+        pageHeight: OPTIONS.pageSize.h,
+        marginLeft: OPTIONS.margins.left,
+        marginRight: OPTIONS.margins.right,
+        marginBottom: OPTIONS.margins.bottom,
+      },
+    );
     const measuredAnchor = measures.at(2);
     const layout = layoutDocument(blocks, measures, OPTIONS);
     const fragments = layout.pages.at(0)?.fragments;
@@ -3194,7 +3203,7 @@ describe("minimum-height table row pagination", () => {
     ) ?? [];
 
   const measureAndLayout = (blocks: FlowBlock[]) => {
-    const measures = measureBlocks(blocks, CONTENT_WIDTH);
+    const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
     const tableMeasure = measures.find(
       (measure): measure is TableMeasure => measure.kind === "table",
     );
@@ -3374,5 +3383,139 @@ describe("minimum-height table row pagination", () => {
     expect(pageTables(layout, 0)).toHaveLength(0);
     expect(pageTables(layout, 1)).toHaveLength(1);
     expect(pageTables(layout, 1).at(0)?.y).toBe(MARGIN);
+  });
+});
+
+describe("tableRowFieldLines", () => {
+  test.each([
+    {
+      leading: 10,
+      exactHeight: 45,
+      expected: [
+        "1: 5 to 15",
+        "2: 25 to 35",
+        "3: clippedAway",
+        "4: clippedAway",
+      ],
+    },
+    {
+      leading: -10,
+      exactHeight: 60,
+      expected: ["1: -5 to 25", "2: 15 to 45", "3: 35 to 65", "4: 55 to 85"],
+    },
+  ])(
+    "a fixed-height row clips away a line by its text, with $leading px leading",
+    ({ leading, exactHeight, expected }) => {
+      const { block, measure } = fieldTable("t", [
+        {
+          cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4], leading })],
+          exactHeight,
+        },
+      ]);
+      const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
+      expect(
+        [...lines].map(([{ pmStart }, line]) =>
+          line.kind === "line"
+            ? `${String(pmStart)}: ${String(line.text.top)} to ${String(line.text.bottom)}`
+            : `${String(pmStart)}: ${line.kind}`,
+        ),
+      ).toEqual([...expected]);
+    },
+  );
+
+  test("a fixed-height row clips away only the lines whose text lies below it", () => {
+    const { block, measure } = fieldTable("t", [
+      {
+        cells: [fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] })],
+        exactHeight: 50,
+      },
+    ]);
+    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
+    expect(
+      [...lines].map(([run, line]) =>
+        line.kind === "line"
+          ? [run.pmStart, line.text.top, line.text.bottom]
+          : [run.pmStart, line.kind],
+      ),
+    ).toEqual([
+      [1, 0, 20],
+      [2, 20, 40],
+      [3, 40, 60],
+      [4, "clippedAway"],
+    ]);
+  });
+
+  test("a fixed-height row clips away a line that only its bottom border band holds", () => {
+    const cell = fieldCell({ id: "a", pmStarts: [1, 2, 3, 4] });
+    const { block, measure } = fieldTable("t", [
+      {
+        cells: [
+          {
+            ...cell,
+            block: {
+              ...cell.block,
+              borders: {
+                bottom: { width: 24, color: "#000000", style: "solid" },
+              },
+            },
+          },
+        ],
+        exactHeight: 50,
+      },
+    ]);
+    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
+    expect([...lines].map(([run, line]) => [run.pmStart, line.kind])).toEqual([
+      [1, "line"],
+      [2, "line"],
+      [3, "clippedAway"],
+      [4, "clippedAway"],
+    ]);
+  });
+
+  test("places each field at its line's text, in its own cell", () => {
+    const { block, measure } = fieldTable("t", [
+      {
+        cells: [
+          fieldCell({ id: "a", pmStarts: [1, 2] }),
+          fieldCell({ id: "b", pmStarts: [3, 4], lineHeight: 30 }),
+        ],
+      },
+    ]);
+    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
+    expect(
+      [...lines].map(([run, line]) =>
+        line.kind === "line"
+          ? [run.pmStart, line.cellIndex, line.text.bottom]
+          : [run.pmStart, line.kind],
+      ),
+    ).toEqual([
+      [1, 0, 20],
+      [2, 0, 40],
+      [3, 1, 30],
+      [4, 1, 60],
+    ]);
+  });
+
+  test("places a field in a nested table below what precedes the table", () => {
+    const nested = fieldTable("inner", [
+      { cells: [fieldCell({ id: "inner-a", pmStarts: [10, 11, 12] })] },
+    ]);
+    const { block, measure } = fieldTable("outer", [
+      { cells: [fieldCell({ id: "a", pmStarts: [1, 2], after: nested })] },
+    ]);
+    const lines = tableRowFieldLines(tableGeometrySource(block, measure), 0);
+    expect(
+      [...lines].map(([run, line]) =>
+        line.kind === "line"
+          ? [run.pmStart, line.cellIndex, line.text.bottom]
+          : [run.pmStart, line.kind],
+      ),
+    ).toEqual([
+      [1, 0, 20],
+      [2, 0, 40],
+      [10, 0, 60],
+      [11, 0, 80],
+      [12, 0, 100],
+    ]);
   });
 });

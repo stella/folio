@@ -22,6 +22,7 @@ import {
   fakeDocument,
   type FakeElement,
 } from "./__tests__/fakeDom";
+import { testPageFields } from "./__tests__/testPageFields";
 import type { BlockLookup } from "./index";
 import {
   paragraphBoxEdgesMatch,
@@ -164,8 +165,7 @@ describe("paragraph box-edge grouping (ECMA-376 §17.3.1.24)", () => {
       spacing: { before: 24 },
     });
     const renderContext = {
-      pageNumber: 1,
-      totalPages: 1,
+      ...testPageFields(),
       section: "body" as const,
       contentWidth: 400,
     };
@@ -252,8 +252,7 @@ describe("paragraph box-edge grouping (ECMA-376 §17.3.1.24)", () => {
     ).toBe(0);
 
     const renderContext = {
-      pageNumber: 1,
-      totalPages: 1,
+      ...testPageFields(),
       section: "body" as const,
       contentWidth: 400,
     };

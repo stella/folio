@@ -4,12 +4,14 @@ import { convertCellBorderSpecToLayout } from "../../layout-bridge/convert/flowB
 import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import {
   tableCellBorderBands,
   tableCellBorderWidth,
 } from "../../layout-engine/measure/tableBorderBands";
 import type { TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
+import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import { computePageFingerprint } from "../../layout-painter/renderPage";
 import {
   renderTableFragment,
@@ -92,7 +94,7 @@ test("large-gap compound table borders reverse the two stroke widths", () => {
           },
         ],
       };
-      const measures = measureBlocks([table], contentWidth);
+      const measures = measureBlocks([table], contentWidth, NO_FIELD_VALUES);
       const measure = measures.at(0);
       if (measure?.kind !== "table")
         throw new Error("Expected a table measure");
@@ -116,7 +118,7 @@ test("large-gap compound table borders reverse the two stroke widths", () => {
         fragment,
         table,
         measure,
-        { pageNumber: 1, totalPages: 1, section: "body" },
+        { ...testPageFields(), section: "body" },
         { document: fakeDocument },
       );
       const cell = painted.querySelector<HTMLElement>(

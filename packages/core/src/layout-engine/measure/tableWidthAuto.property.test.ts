@@ -20,6 +20,7 @@ import {
 import type { TableBlock, TableWidthType } from "../types";
 import { resolveTableWidthPx } from "../types";
 import { measureTableBlock } from "./measureBlocks";
+import { NO_FIELD_VALUES } from "./measureParagraph";
 
 const TABLE_WIDTH_TYPES = [
   "auto",
@@ -71,10 +72,12 @@ describe("ST_TblWidth auto", () => {
     const autoFit = measureTableBlock(
       tableBlock(LEFTOVER_TWIPS, "auto"),
       CONTENT_WIDTH,
+      NO_FIELD_VALUES,
     );
     const pinned = measureTableBlock(
       tableBlock(LEFTOVER_TWIPS, "dxa"),
       CONTENT_WIDTH,
+      NO_FIELD_VALUES,
     );
 
     expect(autoFit.totalWidth).toBeLessThanOrEqual(CONTENT_WIDTH);
@@ -119,7 +122,11 @@ describe("ST_TblWidth auto", () => {
             widthType,
             CONTENT_WIDTH,
           );
-          const measured = measureTableBlock(block, CONTENT_WIDTH);
+          const measured = measureTableBlock(
+            block,
+            CONTENT_WIDTH,
+            NO_FIELD_VALUES,
+          );
 
           if (resolved === undefined) {
             expect(measured.totalWidth).toBeLessThanOrEqual(CONTENT_WIDTH);

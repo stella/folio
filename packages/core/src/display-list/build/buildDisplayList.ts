@@ -14,6 +14,8 @@
 
 import { headingLevelOf } from "@stll/docx-core/model";
 
+import { layoutPageFieldContext } from "../../fields/paintedFieldText";
+import { buildSectionPageCounts } from "../../fields/sectionPageCounts";
 import type { EmbeddedFont } from "../../fonts/embeddedFonts";
 import type {
   Fragment,
@@ -60,11 +62,7 @@ import {
   pageGeometryOf,
 } from "./floatingImages";
 import { FontTable } from "./fontTable";
-import {
-  fieldContextForPage,
-  type PageFurnitureInputs,
-  paintPageFurniture,
-} from "./furniture";
+import { type PageFurnitureInputs, paintPageFurniture } from "./furniture";
 import {
   ImageTable,
   paintImageFragment,
@@ -384,6 +382,8 @@ type BuildPageOptions = {
   readonly page: Page;
   readonly pageIndex: number;
   readonly totalPages: number;
+  /** Section index -> its page count, for `SECTIONPAGES`. */
+  readonly sectionPageCounts: ReadonlyMap<number, number>;
   readonly blockLookup: BlockLookup;
   readonly pageBackground: DisplayColor;
   readonly bookmarkTargets: ReadonlyMap<string, DisplayLinkTarget>;
@@ -424,6 +424,7 @@ const buildPage = ({
   page,
   pageIndex,
   totalPages,
+  sectionPageCounts,
   blockLookup,
   pageBackground,
   bookmarkTargets,
@@ -449,7 +450,12 @@ const buildPage = ({
     bookmarkTargets,
     story: { kind: "body" },
     pageIndex,
-    ...fieldContextForPage(page, totalPages, furniture),
+    ...layoutPageFieldContext({
+      page,
+      totalPages,
+      sectionPageCounts,
+      runningStyleReferences: furniture.runningStyleReferences,
+    }),
   };
 
   const entries = page.fragments.map((fragment) =>
@@ -733,6 +739,7 @@ export const createDisplayListBuilder = ({
     }
   }
 
+  const sectionPageCounts = buildSectionPageCounts(layout.pages);
   const built = new Map<number, DisplayPage>();
 
   const pageAt = (pageIndex: number): DisplayPage | undefined => {
@@ -751,6 +758,7 @@ export const createDisplayListBuilder = ({
       page,
       pageIndex,
       totalPages: layout.pages.length,
+      sectionPageCounts,
       blockLookup,
       pageBackground: pageBackground ?? DOC_CANVAS,
       bookmarkTargets,

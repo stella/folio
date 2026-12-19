@@ -20,7 +20,7 @@ import {
 import { preloadHyphenationDictionaries } from "./hyphenationPreload";
 import { findHyphenationBreaks } from "./lineBreaks";
 import { measureBlocks } from "./measureBlocks";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 
 const DICTIONARY_LOCALES = {
   cs: "cs-CZ",
@@ -59,7 +59,10 @@ const measureAtNarrowWidth = (blocks: readonly ParagraphBlock[]) => {
   withFakeTextMeasure(
     () => {
       for (const block of blocks) {
-        lines.push(...measureParagraph(block, 70).lines);
+        lines.push(
+          ...measureParagraph(block, 70, { fieldValues: NO_FIELD_VALUES })
+            .lines,
+        );
       }
     },
     { charWidth: fixedCharWidth(10) },
@@ -157,7 +160,7 @@ describe("hyphenation dictionaries", () => {
         for (let run = 0; run < 2; run += 1) {
           missingPerRun.push(
             collectRequestedHyphenationDictionaries(() =>
-              measureBlocks(blocks, 70),
+              measureBlocks(blocks, 70, NO_FIELD_VALUES),
             ).missing.size,
           );
         }

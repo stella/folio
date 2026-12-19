@@ -20,6 +20,7 @@ import {
   measureTableBlock,
   measureTextBoxBlock,
 } from "./measureBlocks";
+import { NO_FIELD_VALUES } from "./measureParagraph";
 
 const fakeMeasure = { charWidth: fixedCharWidth(5) };
 
@@ -55,7 +56,7 @@ const imageBlock: ImageBlock = {
 
 describe("measureBlock dispatch", () => {
   test("image block reports its own dimensions", () => {
-    const measure = measureBlock(imageBlock, 500);
+    const measure = measureBlock(imageBlock, 500, NO_FIELD_VALUES);
     expect(measure.kind).toBe("image");
     if (measure.kind === "image") {
       expect(measure.width).toBe(120);
@@ -64,21 +65,25 @@ describe("measureBlock dispatch", () => {
   });
 
   test("structural breaks map to matching measure kinds", () => {
-    expect(measureBlock({ kind: "pageBreak", id: "pb-1" }, 500).kind).toBe(
-      "pageBreak",
-    );
-    expect(measureBlock({ kind: "columnBreak", id: "cb-1" }, 500).kind).toBe(
-      "columnBreak",
-    );
-    expect(measureBlock({ kind: "sectionBreak", id: "sb-1" }, 500).kind).toBe(
-      "sectionBreak",
-    );
+    expect(
+      measureBlock({ kind: "pageBreak", id: "pb-1" }, 500, NO_FIELD_VALUES)
+        .kind,
+    ).toBe("pageBreak");
+    expect(
+      measureBlock({ kind: "columnBreak", id: "cb-1" }, 500, NO_FIELD_VALUES)
+        .kind,
+    ).toBe("columnBreak");
+    expect(
+      measureBlock({ kind: "sectionBreak", id: "sb-1" }, 500, NO_FIELD_VALUES)
+        .kind,
+    ).toBe("sectionBreak");
   });
 
   test("unknown block kind falls back to an empty paragraph measure", () => {
     const measure = measureBlock(
       { kind: "mystery" } as unknown as FlowBlock,
       500,
+      NO_FIELD_VALUES,
     );
     expect(measure.kind).toBe("paragraph");
     if (measure.kind === "paragraph") {
@@ -115,7 +120,7 @@ describe("text box fitting", () => {
         content: [para("before", "Before"), table, para("after", "After")],
       };
 
-      const measure = measureBlock(block, 500);
+      const measure = measureBlock(block, 500, NO_FIELD_VALUES);
       if (measure.kind !== "textBox") {
         throw new Error("Expected text box measure");
       }
@@ -145,11 +150,13 @@ describe("text box fitting", () => {
       const fittedMeasure = measureBlock(
         { ...fixed, id: "fitted", autoFit: "shape" },
         500,
+        NO_FIELD_VALUES,
       );
-      const fixedMeasure = measureBlock(fixed, 500);
+      const fixedMeasure = measureBlock(fixed, 500, NO_FIELD_VALUES);
       const largeMeasure = measureBlock(
         { ...fixed, id: "large", height: 1_000, autoFit: "shape" },
         500,
+        NO_FIELD_VALUES,
       );
 
       expect(fittedMeasure.kind).toBe("textBox");
@@ -183,6 +190,7 @@ describe("text box fitting", () => {
           content: [para("inner", "عنوان عربي")],
         },
         500,
+        NO_FIELD_VALUES,
       );
 
       expect(measure.kind).toBe("textBox");
@@ -216,6 +224,7 @@ describe("text box fitting", () => {
           ],
         },
         500,
+        NO_FIELD_VALUES,
       );
 
       expect(measure.kind).toBe("textBox");
@@ -238,7 +247,7 @@ describe("text box fitting", () => {
           content: [para("inner", "content")],
         };
 
-        const measure = measureBlock(textBox, 500);
+        const measure = measureBlock(textBox, 500, NO_FIELD_VALUES);
         expect(measure.kind).toBe("textBox");
         if (measure.kind === "textBox") {
           expect(measure.height).toBe(3);
@@ -266,7 +275,9 @@ describe("measureBlocks", () => {
           onMeasureBlockError: ({ message }) => errors.push(message),
         };
         // The callback's error surfaces as its own, not as a failed measure.
-        expect(() => measureBlocks([block], 500)).toThrow("callback failed");
+        expect(() => measureBlocks([block], 500, NO_FIELD_VALUES)).toThrow(
+          "callback failed",
+        );
         expect(errors).toEqual([]);
 
         // The block kept the measure taken before the callback threw: the
@@ -276,7 +287,7 @@ describe("measureBlocks", () => {
           onReuseMeasure: () => outcomes.push("reused"),
           onMeasureBlockError: ({ message }) => errors.push(message),
         };
-        const [measure] = measureBlocks([block], 500);
+        const [measure] = measureBlocks([block], 500, NO_FIELD_VALUES);
         expect(outcomes).toEqual(["reused"]);
         expect(errors).toEqual([]);
         expect(measure?.kind).toBe("paragraph");
@@ -295,7 +306,7 @@ describe("measureBlocks", () => {
         { kind: "pageBreak", id: "pb-1" },
         imageBlock,
       ];
-      const measures = measureBlocks(blocks, 500);
+      const measures = measureBlocks(blocks, 500, NO_FIELD_VALUES);
       expect(measures).toHaveLength(blocks.length);
       expect(measures.map((m) => m.kind)).toEqual([
         "image",
@@ -319,13 +330,19 @@ describe("measureBlocks", () => {
           },
         ],
       };
-      const measures = measureBlocks([table, para("body", "body")], 600, 0, {
-        pageWidth: 800,
-        pageHeight: 1_000,
-        marginLeft: 40,
-        marginRight: 160,
-        marginBottom: 40,
-      });
+      const measures = measureBlocks(
+        [table, para("body", "body")],
+        600,
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 800,
+          pageHeight: 1_000,
+          marginLeft: 40,
+          marginRight: 160,
+          marginBottom: 40,
+        },
+      );
       const bodyMeasure = measures.at(1);
       if (bodyMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
@@ -362,13 +379,19 @@ describe("measureBlocks", () => {
         };
         const contentWidth = 624;
         const body = para("body", "word ".repeat(30).trim());
-        const measures = measureBlocks([table, body], contentWidth, 96, {
-          pageWidth: 816,
-          pageHeight: 1_056,
-          marginLeft: 96,
-          marginRight: 96,
-          marginBottom: 96,
-        });
+        const measures = measureBlocks(
+          [table, body],
+          contentWidth,
+          NO_FIELD_VALUES,
+          96,
+          {
+            pageWidth: 816,
+            pageHeight: 1_056,
+            marginLeft: 96,
+            marginRight: 96,
+            marginBottom: 96,
+          },
+        );
         const bodyMeasure = measures.at(1);
         if (bodyMeasure?.kind !== "paragraph") {
           throw new Error("Expected paragraph measure");
@@ -396,13 +419,19 @@ describe("measureBlocks", () => {
           },
         ],
       };
-      const measures = measureBlocks([table, para("body", "body")], 600, 0, {
-        pageWidth: 800,
-        pageHeight: 1_000,
-        marginLeft: 40,
-        marginRight: 160,
-        marginBottom: 40,
-      });
+      const measures = measureBlocks(
+        [table, para("body", "body")],
+        600,
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 800,
+          pageHeight: 1_000,
+          marginLeft: 40,
+          marginRight: 160,
+          marginBottom: 40,
+        },
+      );
       const bodyMeasure = measures.at(1);
       if (bodyMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
@@ -421,7 +450,7 @@ describe("measureBlocks", () => {
         table,
         para("body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, 0, {
+      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
         pageWidth: 1_000,
         pageHeight: 1_000,
         marginLeft: 100,
@@ -450,7 +479,7 @@ describe("measureBlocks", () => {
         { kind: "columnBreak", id: "second-column" },
         para("second-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, 0, {
+      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
         pageWidth: 1_000,
         pageHeight: 1_000,
         marginLeft: 100,
@@ -484,6 +513,7 @@ describe("measureBlocks", () => {
       const measures = measureBlocks(
         [para("long-prefix", "x".repeat(500)), table, para("body", "body")],
         350,
+        NO_FIELD_VALUES,
         0,
         {
           pageWidth: 1_000,
@@ -515,7 +545,7 @@ describe("measureBlocks", () => {
         { kind: "columnBreak", id: "second-column" },
         para("second-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, 0, {
+      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
         pageWidth: 1_000,
         pageHeight: 1_000,
         marginLeft: 100,
@@ -542,16 +572,22 @@ describe("measureBlocks", () => {
         { kind: "columnBreak", id: "column-break" },
         para("second-body", "body"),
       ];
-      const measures = measureBlocks(blocks, [350, 350, 350, 350], 0, {
-        pageWidth: 1_000,
-        pageHeight: 1_000,
-        marginLeft: 100,
-        marginRight: 100,
-        marginBottom: 40,
-        contentLeft: [100, 100, 100, 550],
-        columnIndex: [0, 0, 0, 1],
-        columnCount: 2,
-      });
+      const measures = measureBlocks(
+        blocks,
+        [350, 350, 350, 350],
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 1_000,
+          pageHeight: 1_000,
+          marginLeft: 100,
+          marginRight: 100,
+          marginBottom: 40,
+          contentLeft: [100, 100, 100, 550],
+          columnIndex: [0, 0, 0, 1],
+          columnCount: 2,
+        },
+      );
       const firstBody = measures.at(1);
       const secondBody = measures.at(3);
       if (firstBody?.kind !== "paragraph" || secondBody?.kind !== "paragraph") {
@@ -572,7 +608,7 @@ describe("measureBlocks", () => {
         { kind: "columnBreak", id: "leave-second-column" },
         para("next-page-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, 0, {
+      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
         pageWidth: 1_000,
         pageHeight: 1_000,
         marginLeft: 100,
@@ -604,7 +640,7 @@ describe("measureBlocks", () => {
         { kind: "sectionBreak", id: "next-page-section", type: "nextPage" },
         para("next-section-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, 0, {
+      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
         pageWidth: 1_000,
         pageHeight: 1_000,
         marginLeft: 100,
@@ -631,7 +667,7 @@ describe("measureBlocks", () => {
         { kind: "pageBreak", id: "page-break" },
         para("next-page-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, 0, {
+      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
         pageWidth: 1_000,
         pageHeight: 1_000,
         marginLeft: 100,
@@ -658,7 +694,7 @@ describe("measureBlocks", () => {
         { kind: "sectionBreak", id: "continuous-section", type: "continuous" },
         para("continuous-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, 0, {
+      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
         pageWidth: 1_000,
         pageHeight: 1_000,
         marginLeft: 100,
@@ -691,24 +727,30 @@ describe("measureBlocks", () => {
         { kind: "sectionBreak", id: "margin-change", type: "continuous" },
         para("shared-page-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 600, [40, 40, 200], {
-        pageWidth: 800,
-        pageHeight: 1_000,
-        marginLeft: 40,
-        marginRight: 160,
-        marginBottom: 40,
-        contentLeft: 40,
-        physicalPage: {
+      const measures = measureBlocks(
+        blocks,
+        600,
+        NO_FIELD_VALUES,
+        [40, 40, 200],
+        {
           pageWidth: 800,
           pageHeight: 1_000,
-          marginTop: [40, 40, 40],
           marginLeft: 40,
           marginRight: 160,
           marginBottom: 40,
+          contentLeft: 40,
+          physicalPage: {
+            pageWidth: 800,
+            pageHeight: 1_000,
+            marginTop: [40, 40, 40],
+            marginLeft: 40,
+            marginRight: 160,
+            marginBottom: 40,
+          },
+          columnIndex: 0,
+          columnCount: 1,
         },
-        columnIndex: 0,
-        columnCount: 1,
-      });
+      );
       const bodyMeasure = measures.at(2);
       if (bodyMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
@@ -735,6 +777,7 @@ describe("measureBlocks", () => {
       const measures = measureBlocks(
         blocks,
         [350, 350, 350, 350, 350, 800],
+        NO_FIELD_VALUES,
         0,
         {
           pageWidth: 1_000,
@@ -779,14 +822,20 @@ describe("measureBlocks", () => {
         ],
       };
       const body = para("body", "x".repeat(100));
-      const measures = measureBlocks([table, body], [350, 350], 0, {
-        pageWidth: 1_000,
-        pageHeight: 1_000,
-        marginLeft: 100,
-        marginRight: 100,
-        marginBottom: 40,
-        contentLeft: [550, 550],
-      });
+      const measures = measureBlocks(
+        [table, body],
+        [350, 350],
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 1_000,
+          pageHeight: 1_000,
+          marginLeft: 100,
+          marginRight: 100,
+          marginBottom: 40,
+          contentLeft: [550, 550],
+        },
+      );
       const bodyMeasure = measures.at(1);
       if (bodyMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
@@ -815,6 +864,7 @@ describe("measureBlocks", () => {
       const measures = measureBlocks(
         [table, para("body", "body")],
         [350, 350],
+        NO_FIELD_VALUES,
         0,
         {
           pageWidth: 1_000,
@@ -855,6 +905,7 @@ describe("measureBlocks", () => {
       const measures = measureBlocks(
         [table, para("mark-only", "")],
         [350, 350],
+        NO_FIELD_VALUES,
         0,
         {
           pageWidth: 1_000,
@@ -903,6 +954,7 @@ describe("measureBlocks", () => {
       const measures = measureBlocks(
         [table, para("blank", ""), para("body", "body")],
         624,
+        NO_FIELD_VALUES,
         marginTop,
         {
           pageWidth: 816,
@@ -950,6 +1002,7 @@ describe("measureBlocks", () => {
       const measures = measureBlocks(
         [firstBand, secondBand, para("after", "after")],
         600,
+        NO_FIELD_VALUES,
       );
       const paragraphMeasure = measures.at(2);
       if (paragraphMeasure?.kind !== "paragraph") {
@@ -962,7 +1015,7 @@ describe("measureBlocks", () => {
 
   test("positions a paragraph-relative band from the top of its anchor paragraph", () => {
     withFakeTextMeasure(() => {
-      const probe = measureBlock(para("probe", "probe"), 600);
+      const probe = measureBlock(para("probe", "probe"), 600, NO_FIELD_VALUES);
       if (probe.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
       }
@@ -997,6 +1050,7 @@ describe("measureBlocks", () => {
           para("below", "below"),
         ],
         600,
+        NO_FIELD_VALUES,
       );
       const skips = [5, 6, 7].map((index) => {
         const measure = measures.at(index);
@@ -1016,7 +1070,7 @@ describe("measureBlocks", () => {
 
   test("keeps a page-pinned band in the page frame beside a paragraph-relative box", () => {
     withFakeTextMeasure(() => {
-      const probe = measureBlock(para("probe", "probe"), 600);
+      const probe = measureBlock(para("probe", "probe"), 600, NO_FIELD_VALUES);
       if (probe.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
       }
@@ -1065,6 +1119,7 @@ describe("measureBlocks", () => {
           box,
         ],
         600,
+        NO_FIELD_VALUES,
         96,
         {
           pageWidth: 792,
@@ -1087,7 +1142,7 @@ describe("measureBlocks", () => {
 
   test("moves an empty paragraph mark below a full-width band it overlaps", () => {
     withFakeTextMeasure(() => {
-      const probe = measureBlock(para("probe", "probe"), 600);
+      const probe = measureBlock(para("probe", "probe"), 600, NO_FIELD_VALUES);
       if (probe.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
       }
@@ -1108,6 +1163,7 @@ describe("measureBlocks", () => {
       const measures = measureBlocks(
         [para("host", "host"), band, para("mark", ""), para("after", "after")],
         600,
+        NO_FIELD_VALUES,
       );
       const mark = measures.at(2);
       const after = measures.at(3);
@@ -1123,7 +1179,7 @@ describe("measureBlocks", () => {
 
   test("wraps a paragraph-relative side text box from the top of its anchor paragraph", () => {
     withFakeTextMeasure(() => {
-      const probe = measureBlock(para("probe", "probe"), 600);
+      const probe = measureBlock(para("probe", "probe"), 600, NO_FIELD_VALUES);
       if (probe.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
       }
@@ -1152,6 +1208,7 @@ describe("measureBlocks", () => {
           para("below", "below"),
         ],
         600,
+        NO_FIELD_VALUES,
       );
       const offsets = [1, 3, 4].map((index) => {
         const measure = measures.at(index);
@@ -1193,6 +1250,7 @@ describe("measureBlocks", () => {
       const measures = measureBlocks(
         [anchor, para("after", "after")],
         600,
+        NO_FIELD_VALUES,
         96,
         {
           pageWidth: 792,
@@ -1241,6 +1299,7 @@ describe("measureBlocks", () => {
       const measures = measureBlocks(
         [left, right, para("body", "body")],
         600,
+        NO_FIELD_VALUES,
         96,
         {
           pageWidth: 792,
@@ -1278,13 +1337,19 @@ describe("measureBlocks", () => {
       markParagraphFrameTextBox(frame);
       setTextBoxGroupId(frame, "single-frame-set");
 
-      const measures = measureBlocks([frame, para("body", "body")], 600, 96, {
-        pageWidth: 792,
-        pageHeight: 1_056,
-        marginLeft: 96,
-        marginRight: 96,
-        marginBottom: 96,
-      });
+      const measures = measureBlocks(
+        [frame, para("body", "body")],
+        600,
+        NO_FIELD_VALUES,
+        96,
+        {
+          pageWidth: 792,
+          pageHeight: 1_056,
+          marginLeft: 96,
+          marginRight: 96,
+          marginBottom: 96,
+        },
+      );
       const bodyMeasure = measures.at(1);
       if (bodyMeasure?.kind !== "paragraph") {
         throw new Error("Expected body paragraph measure");
@@ -1311,7 +1376,7 @@ describe("measureBlocks", () => {
       };
       markParagraphFrameTextBox(frame);
 
-      const measure = measureTextBoxBlock(frame);
+      const measure = measureTextBoxBlock(frame, NO_FIELD_VALUES);
 
       expect(measure.width).toBe(60);
     }, fakeMeasure);
@@ -1345,13 +1410,19 @@ describe("measureBlocks", () => {
         ],
       };
 
-      const measures = measureBlocks([textBox, table], 600, 96, {
-        pageWidth: 792,
-        pageHeight: 1_056,
-        marginLeft: 96,
-        marginRight: 96,
-        marginBottom: 96,
-      });
+      const measures = measureBlocks(
+        [textBox, table],
+        600,
+        NO_FIELD_VALUES,
+        96,
+        {
+          pageWidth: 792,
+          pageHeight: 1_056,
+          marginLeft: 96,
+          marginRight: 96,
+          marginBottom: 96,
+        },
+      );
       const tableMeasure = measures.at(1);
       if (tableMeasure?.kind !== "table") {
         throw new Error("Expected table measure");
@@ -1382,13 +1453,19 @@ describe("measureBlocks", () => {
         para("narrow-section", "narrow body"),
       ];
 
-      const measures = measureBlocks(blocks, [720, 160, 160], [40, 40, 40], {
-        pageWidth: [800, 800, 800],
-        pageHeight: [1_000, 1_000, 1_000],
-        marginLeft: [40, 40, 40],
-        marginRight: [40, 600, 600],
-        marginBottom: [40, 40, 40],
-      });
+      const measures = measureBlocks(
+        blocks,
+        [720, 160, 160],
+        NO_FIELD_VALUES,
+        [40, 40, 40],
+        {
+          pageWidth: [800, 800, 800],
+          pageHeight: [1_000, 1_000, 1_000],
+          marginLeft: [40, 40, 40],
+          marginRight: [40, 600, 600],
+          marginBottom: [40, 40, 40],
+        },
+      );
       const bodyMeasure = measures.at(2);
       if (bodyMeasure?.kind !== "paragraph") {
         throw new Error("Expected body paragraph measure");
@@ -1442,16 +1519,22 @@ describe("measureBlocks", () => {
           para("body", "body"),
         ];
 
-        const measures = measureBlocks(blocks, [200, 300, 300], 0, {
-          pageWidth: 1_000,
-          pageHeight: 1_000,
-          marginLeft: 100,
-          marginRight: 100,
-          marginBottom: 40,
-          contentLeft: [100, 350, 350],
-          columnIndex: [0, 1, 1],
-          columnCount: 2,
-        });
+        const measures = measureBlocks(
+          blocks,
+          [200, 300, 300],
+          NO_FIELD_VALUES,
+          0,
+          {
+            pageWidth: 1_000,
+            pageHeight: 1_000,
+            marginLeft: 100,
+            marginRight: 100,
+            marginBottom: 40,
+            contentLeft: [100, 350, 350],
+            columnIndex: [0, 1, 1],
+            columnCount: 2,
+          },
+        );
         const bodyMeasure = measures.at(2);
         if (bodyMeasure?.kind !== "paragraph") {
           throw new Error("Expected paragraph measure");
@@ -1481,7 +1564,7 @@ describe("measureBlocks", () => {
         para("after", "after"),
       ];
 
-      const measures = measureBlocks(blocks, 600);
+      const measures = measureBlocks(blocks, 600, NO_FIELD_VALUES);
       const afterMeasure = measures.at(3);
       if (afterMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph after section break");
@@ -1498,7 +1581,11 @@ describe("measureBlocks", () => {
         id: "p-1",
         runs: [{ kind: "text", text: "hello world" }],
       };
-      const measures = measureBlocks([paragraph, paragraph], [500, 300]);
+      const measures = measureBlocks(
+        [paragraph, paragraph],
+        [500, 300],
+        NO_FIELD_VALUES,
+      );
       expect(measures).toHaveLength(2);
       // Both inputs are paragraphs measured against different widths; the
       // dispatch still produces a measure for each block.
@@ -1544,8 +1631,8 @@ describe("measureTableBlock row height", () => {
         ],
       });
 
-      const authored = measureTableBlock(build(false), 240);
-      const contextual = measureTableBlock(build(true), 240);
+      const authored = measureTableBlock(build(false), 240, NO_FIELD_VALUES);
+      const contextual = measureTableBlock(build(true), 240, NO_FIELD_VALUES);
       const authoredCell = authored.rows[0]!.cells[0]!;
       const contextualCell = contextual.rows[0]!.cells[0]!;
 
@@ -1584,7 +1671,7 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 240);
+      const measure = measureTableBlock(table, 240, NO_FIELD_VALUES);
 
       expect(measure.rows.map((row) => row.height)).toEqual([30, 30]);
       expect(measure.totalHeight).toBe(60);
@@ -1623,7 +1710,7 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 240);
+      const measure = measureTableBlock(table, 240, NO_FIELD_VALUES);
       const spanningCellHeight = measure.rows[0]!.cells[0]!.height;
 
       expect(measure.rows[0]!.height).toBe(20);
@@ -1720,8 +1807,12 @@ describe("measureTableBlock row height", () => {
           };
         };
 
-        const outerFirst = measureTableBlock(build(true), 200);
-        const innerFirst = measureTableBlock(build(false), 200);
+        const outerFirst = measureTableBlock(build(true), 200, NO_FIELD_VALUES);
+        const innerFirst = measureTableBlock(
+          build(false),
+          200,
+          NO_FIELD_VALUES,
+        );
         const expectedTotal = testCase.expectedRows.reduce(
           (sum, height) => sum + height,
           0,
@@ -1757,6 +1848,7 @@ describe("measureTableBlock row height", () => {
           ],
         },
         100,
+        NO_FIELD_VALUES,
       );
       expect(exactTail.rows.map((row) => row.height)).toEqual([13, 17, 23]);
 
@@ -1796,7 +1888,7 @@ describe("measureTableBlock row height", () => {
           ],
         };
 
-        const measure = measureTableBlock(table, 300);
+        const measure = measureTableBlock(table, 300, NO_FIELD_VALUES);
         expect(measure.rows.map((row) => row.height)).toEqual([20, 60, 40, 20]);
         expect(measure.totalHeight).toBe(140);
       }
@@ -1821,7 +1913,7 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 120);
+      const measure = measureTableBlock(table, 120, NO_FIELD_VALUES);
       const firstContentHeight = measure.rows[0]?.cells[0]?.height ?? 0;
       const secondContentHeight = measure.rows[1]?.cells[0]?.height ?? 0;
 
@@ -1852,7 +1944,7 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 120);
+      const measure = measureTableBlock(table, 120, NO_FIELD_VALUES);
       const cellHeight = measure.rows.at(0)?.cells.at(0)?.height;
 
       expect(measure.rows.at(0)?.height).toBe(cellHeight);
@@ -1890,7 +1982,7 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 120);
+      const measure = measureTableBlock(table, 120, NO_FIELD_VALUES);
       const contentHeight = measure.rows[1]?.cells[0]?.height ?? 0;
 
       expect(measure.rows[1]?.height).toBe(contentHeight + 2);
@@ -1929,7 +2021,7 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 240);
+      const measure = measureTableBlock(table, 240, NO_FIELD_VALUES);
       const row = measure.rows[0]!;
       const cellA = row.cells[0]!;
       const cellB = row.cells[1]!;
@@ -1983,7 +2075,7 @@ describe("measureTableBlock row height", () => {
       });
 
       for (const rule of ["atLeast", undefined] as const) {
-        const measure = measureTableBlock(build(rule), 120);
+        const measure = measureTableBlock(build(rule), 120, NO_FIELD_VALUES);
         const contentHeight = measure.rows[0]?.cells[0]?.height ?? 0;
         expect(contentHeight).toBeLessThan(tallMinHeight); // content is the shorter term
         expect(measure.rows[0]?.height).toBe(
@@ -2020,10 +2112,12 @@ describe("measureTableBlock row height", () => {
       };
 
       const withMinHeight =
-        measureTableBlock(withMin, 120).rows[0]?.height ?? 0;
-      const noMinHeight = measureTableBlock(noMin, 120).rows[0]?.height ?? 0;
+        measureTableBlock(withMin, 120, NO_FIELD_VALUES).rows[0]?.height ?? 0;
+      const noMinHeight =
+        measureTableBlock(noMin, 120, NO_FIELD_VALUES).rows[0]?.height ?? 0;
       const contentHeight =
-        measureTableBlock(noMin, 120).rows[0]?.cells[0]?.height ?? 0;
+        measureTableBlock(noMin, 120, NO_FIELD_VALUES).rows[0]?.cells[0]
+          ?.height ?? 0;
 
       expect(withMinHeight).toBe(contentHeight + 2 * border);
       expect(withMinHeight).toBe(noMinHeight);
@@ -2055,7 +2149,9 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      expect(measureTableBlock(table, 120).rows[0]?.height).toBe(exactHeight);
+      expect(
+        measureTableBlock(table, 120, NO_FIELD_VALUES).rows[0]?.height,
+      ).toBe(exactHeight);
     }, fakeMeasure);
   });
 
@@ -2087,11 +2183,15 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      expect(measureTableBlock(table, 120).rows.at(0)?.height).toBe(
-        authoredHeight + 20,
-      );
       expect(
-        measureTableBlock({ ...table, cellSpacing: 2 }, 120).rows.at(0)?.height,
+        measureTableBlock(table, 120, NO_FIELD_VALUES).rows.at(0)?.height,
+      ).toBe(authoredHeight + 20);
+      expect(
+        measureTableBlock(
+          { ...table, cellSpacing: 2 },
+          120,
+          NO_FIELD_VALUES,
+        ).rows.at(0)?.height,
       ).toBe(authoredHeight + 20 + 6);
     }, fakeMeasure);
   });
@@ -2122,7 +2222,9 @@ describe("measureTableBlock row height", () => {
       };
 
       expect(
-        measureTableBlock(table, 120).rows.map((row) => row.height),
+        measureTableBlock(table, 120, NO_FIELD_VALUES).rows.map(
+          (row) => row.height,
+        ),
       ).toEqual([exactHeight, exactHeight + 15]);
     }, fakeMeasure);
   });
@@ -2152,7 +2254,7 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 120);
+      const measure = measureTableBlock(table, 120, NO_FIELD_VALUES);
 
       expect(measure.rows).toHaveLength(2);
       expect(measure.rows[0]?.height).toBeGreaterThan(0);
@@ -2185,7 +2287,7 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 240);
+      const measure = measureTableBlock(table, 240, NO_FIELD_VALUES);
       const cell = measure.rows.at(0)?.cells.at(0);
       const firstMeasure = cell?.blocks.at(0);
       const secondMeasure = cell?.blocks.at(1);
@@ -2240,7 +2342,7 @@ describe("measureTableBlock row height", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 240);
+      const measure = measureTableBlock(table, 240, NO_FIELD_VALUES);
       const row = measure.rows[0];
       const cell = row?.cells[0];
       const paragraph = cell?.blocks[0];
@@ -2282,7 +2384,11 @@ describe("measureTableBlock preferred width", () => {
 
   test("preserves an autofit grid that exceeds the preferred dxa width", () => {
     withFakeTextMeasure(() => {
-      const measure = measureTableBlock(tableWithPreferredWidth("dxa"), 500);
+      const measure = measureTableBlock(
+        tableWithPreferredWidth("dxa"),
+        500,
+        NO_FIELD_VALUES,
+      );
 
       expect(measure.columnWidths).toEqual([60]);
       expect(measure.totalWidth).toBe(60);
@@ -2291,7 +2397,11 @@ describe("measureTableBlock preferred width", () => {
 
   test("uses dxa preferred-width semantics when the width type is omitted", () => {
     withFakeTextMeasure(() => {
-      const measure = measureTableBlock(tableWithPreferredWidth(), 500);
+      const measure = measureTableBlock(
+        tableWithPreferredWidth(),
+        500,
+        NO_FIELD_VALUES,
+      );
 
       expect(measure.columnWidths).toEqual([60]);
       expect(measure.totalWidth).toBe(60);
@@ -2302,7 +2412,7 @@ describe("measureTableBlock preferred width", () => {
     withFakeTextMeasure(() => {
       const table = tableWithPreferredWidth("dxa");
       table.layout = "fixed";
-      const measure = measureTableBlock(table, 500);
+      const measure = measureTableBlock(table, 500, NO_FIELD_VALUES);
 
       expect(measure.columnWidths).toEqual([50]);
       expect(measure.totalWidth).toBe(50);
@@ -2351,7 +2461,7 @@ describe("measureTableBlock AutoFit minimum content width", () => {
     "moves spare width to a word split across formatted runs",
     (autoFitTable) => {
       withFakeTextMeasure(() => {
-        const measure = measureTableBlock(autoFitTable, 120);
+        const measure = measureTableBlock(autoFitTable, 120, NO_FIELD_VALUES);
         expect(measure.columnWidths).toEqual([71, 49]);
         expect(measure.totalWidth).toBe(120);
       }, fakeMeasure);
@@ -2360,7 +2470,11 @@ describe("measureTableBlock AutoFit minimum content width", () => {
 
   test("a fixed grid keeps its authored widths", () => {
     withFakeTextMeasure(() => {
-      const measure = measureTableBlock({ ...table, layout: "fixed" }, 120);
+      const measure = measureTableBlock(
+        { ...table, layout: "fixed" },
+        120,
+        NO_FIELD_VALUES,
+      );
       expect(measure.columnWidths).toEqual([25, 95]);
     }, fakeMeasure);
   });
@@ -2393,7 +2507,9 @@ describe("measureTableBlock AutoFit minimum content width", () => {
       ],
     } satisfies TableBlock;
     withFakeTextMeasure(() => {
-      expect(measureTableBlock(outer, 200).columnWidths).toEqual([150, 100]);
+      expect(
+        measureTableBlock(outer, 200, NO_FIELD_VALUES).columnWidths,
+      ).toEqual([150, 100]);
     }, fakeMeasure);
   });
 });
@@ -2439,7 +2555,7 @@ describe("measureTableBlock AutoFit table indent", () => {
   });
 
   const secondCellLines = (table: TableBlock): string[] => {
-    const paragraph = measureTableBlock(table, 440)
+    const paragraph = measureTableBlock(table, 440, NO_FIELD_VALUES)
       .rows.at(0)
       ?.cells.at(1)
       ?.blocks.at(0);
@@ -2456,13 +2572,17 @@ describe("measureTableBlock AutoFit table indent", () => {
       const indented = indentedAutoFitTable();
       const unindented = indentedAutoFitTable({ indent: 0 });
 
-      expect(measureTableBlock(indented, 440).totalWidth).toBeCloseTo(392, 5);
+      expect(
+        measureTableBlock(indented, 440, NO_FIELD_VALUES).totalWidth,
+      ).toBeCloseTo(392, 5);
       expect(secondCellLines(indented)).toEqual([
         "Row 001 alpha beta gamma delta epsilon zeta eta theta iota",
         "kappa lambda mu",
       ]);
 
-      expect(measureTableBlock(unindented, 440).totalWidth).toBeCloseTo(440, 5);
+      expect(
+        measureTableBlock(unindented, 440, NO_FIELD_VALUES).totalWidth,
+      ).toBeCloseTo(440, 5);
       expect(secondCellLines(unindented)).toEqual([
         "Row 001 alpha beta gamma delta epsilon zeta eta theta iota kappa",
         "lambda mu",
@@ -2473,7 +2593,9 @@ describe("measureTableBlock AutoFit table indent", () => {
   test("uses the same inline budget to seed a missing automatic grid", () => {
     withFakeTextMeasure(() => {
       const table = indentedAutoFitTable({ columnWidths: [] });
-      expect(measureTableBlock(table, 440).columnWidths).toEqual([196, 196]);
+      expect(
+        measureTableBlock(table, 440, NO_FIELD_VALUES).columnWidths,
+      ).toEqual([196, 196]);
     }, fakeMeasure);
   });
 
@@ -2483,11 +2605,15 @@ describe("measureTableBlock AutoFit table indent", () => {
         measureTableBlock(
           indentedAutoFitTable({ justification: "center" }),
           440,
+          NO_FIELD_VALUES,
         ).totalWidth,
       ).toBeCloseTo(440, 5);
       expect(
-        measureTableBlock(indentedAutoFitTable({ justification: "right" }), 440)
-          .totalWidth,
+        measureTableBlock(
+          indentedAutoFitTable({ justification: "right" }),
+          440,
+          NO_FIELD_VALUES,
+        ).totalWidth,
       ).toBeCloseTo(440, 5);
     }, fakeMeasure);
   });
@@ -2519,7 +2645,7 @@ describe("measureTableBlock w:tblCellSpacing", () => {
 
   test("measures cell content inside the spaced cell box", () => {
     withFakeTextMeasure(() => {
-      const measure = measureTableBlock(spacedTable(), 500);
+      const measure = measureTableBlock(spacedTable(), 500, NO_FIELD_VALUES);
 
       expect(measure.rows[0]!.cells.map((cell) => cell.width)).toEqual([
         94, 94,
@@ -2530,7 +2656,7 @@ describe("measureTableBlock w:tblCellSpacing", () => {
 
   test("adds the spacing around each row's cell boxes to the row pitch", () => {
     withFakeTextMeasure(() => {
-      const measure = measureTableBlock(spacedTable(), 500);
+      const measure = measureTableBlock(spacedTable(), 500, NO_FIELD_VALUES);
 
       // A minimum-height row keeps its full box: 40 plus the spacing above and
       // below (doubled at the table edge). An exact row spends one unit of its
@@ -2544,7 +2670,7 @@ describe("measureTableBlock w:tblCellSpacing", () => {
     withFakeTextMeasure(() => {
       const table = spacedTable();
       delete table.cellSpacing;
-      const measure = measureTableBlock(table, 500);
+      const measure = measureTableBlock(table, 500, NO_FIELD_VALUES);
 
       expect(measure.rows.map((row) => row.height)).toEqual([40, 20, 40]);
       expect(measure.rows[0]!.cells.map((cell) => cell.width)).toEqual([
@@ -2581,7 +2707,7 @@ describe("measureTableBlock row grid offsets", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 180);
+      const measure = measureTableBlock(table, 180, NO_FIELD_VALUES);
 
       expect(measure.rows.at(0)?.cells.map((cell) => cell.width)).toEqual([
         60, 80,
@@ -2655,7 +2781,9 @@ describe("measureTableBlock w:noWrap column pinning", () => {
             },
           ],
         };
-        const cell = measureTableBlock(table, 500).rows.at(0)?.cells.at(0);
+        const cell = measureTableBlock(table, 500, NO_FIELD_VALUES)
+          .rows.at(0)
+          ?.cells.at(0);
         const child = cell?.blocks.at(0);
         expect(child?.kind === "table" && child.totalWidth).toBe(180);
       }
@@ -2663,8 +2791,8 @@ describe("measureTableBlock w:noWrap column pinning", () => {
   });
 
   const cellLineCount = (table: TableBlock): number => {
-    const paragraph = measureTableBlock(table, 500).rows[0]?.cells[0]
-      ?.blocks[0];
+    const paragraph = measureTableBlock(table, 500, NO_FIELD_VALUES).rows[0]
+      ?.cells[0]?.blocks[0];
     if (paragraph?.kind !== "paragraph") {
       throw new Error("Expected paragraph measure");
     }
@@ -2739,7 +2867,7 @@ describe("measureTableBlock floating cell content", () => {
         ],
       };
 
-      const measure = measureTableBlock(table, 200);
+      const measure = measureTableBlock(table, 200, NO_FIELD_VALUES);
       const paragraph = measure.rows.at(0)?.cells.at(0)?.blocks.at(0);
       if (paragraph?.kind !== "paragraph") {
         throw new Error("Expected anchor paragraph measure");
@@ -2768,7 +2896,11 @@ describe("measureBlocks error instrumentation", () => {
     try {
       withFakeTextMeasure(
         () => {
-          const measures = measureBlocks([para("p", "will throw")], 600);
+          const measures = measureBlocks(
+            [para("p", "will throw")],
+            600,
+            NO_FIELD_VALUES,
+          );
 
           // Pagination still gets a usable fallback measure instead of crashing.
           expect(measures).toHaveLength(1);
@@ -2810,7 +2942,12 @@ describe("measureBlocks error instrumentation", () => {
         };
         const after = para("after", "after");
 
-        const measures = measureBlocks([failing, band, after], 600, 96);
+        const measures = measureBlocks(
+          [failing, band, after],
+          600,
+          NO_FIELD_VALUES,
+          96,
+        );
         const fallback = measures.at(0);
         const afterMeasure = measures.at(2);
 

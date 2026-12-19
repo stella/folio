@@ -1251,7 +1251,27 @@ export type MeasuredLine = {
   discretionaryHyphen?: { runIndex: number };
   /** A cached pagination boundary occurs immediately before this line. */
   renderedPageBreakBefore?: boolean;
+  /**
+   * Run index -> the text each field run on the line was measured at. Every
+   * painter paints a field from here, so it draws exactly what was measured.
+   * Measurement sets it on every line that holds a field run.
+   */
+  fieldText?: ReadonlyMap<number, MeasuredFieldText>;
 };
+
+/**
+ * A field's text, evaluated once when its story is measured. A `fixed` field
+ * paints exactly that text: every body and note field, evaluated for the page
+ * its line lands on. A `perPage` field is a header or footer page number, page
+ * formula or running style reference, painted on many pages: it paints its own
+ * page's value and is measured at `measureText`, the widest any page shows.
+ */
+export type MeasuredFieldText =
+  | { readonly type: "fixed"; readonly text: string }
+  | { readonly type: "perPage"; readonly measureText: string };
+
+/** Field run `pmStart` -> its text, as one story's measurement is given it. */
+export type FieldTextValues = ReadonlyMap<number, MeasuredFieldText>;
 
 /**
  * Measurement result for a paragraph block.

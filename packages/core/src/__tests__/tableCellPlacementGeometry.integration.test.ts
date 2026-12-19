@@ -11,6 +11,7 @@ import type {
   TableFragment,
   TableMeasure,
 } from "../layout-engine/types";
+import { testPageFields } from "../layout-painter/__tests__/testPageFields";
 import {
   renderTableFragment,
   TABLE_CLASS_NAMES,
@@ -47,8 +48,7 @@ const fakeDocument = {
 } as unknown as Document;
 
 const renderContext: RenderContext = {
-  pageNumber: 1,
-  totalPages: 1,
+  ...testPageFields(),
   section: "body",
 };
 

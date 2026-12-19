@@ -31,10 +31,12 @@ import {
   resolveHeaderFooterFloatTop,
   resolveHeaderFooterTextBoxPosition,
 } from "../../layout-engine/measure/headerFooterPlacement";
+import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { measureSignature } from "../../layout-engine/measure/measureSignature";
 import { collapseStoryParagraphSpacing } from "../../layout-engine/measure/storyParagraphSpacing";
 import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
+  FieldTextValues,
   FlowBlock,
   HeaderFooterContent,
   ImageRun,
@@ -657,7 +659,14 @@ export type ConvertHeaderFooterOptions = {
   embeddedFontFamilyMap?: ReadonlyMap<string, string>;
   documentFontFacts?: ToFlowBlocksOptions["documentFontFacts"];
   mathPresentation?: ToFlowBlocksOptions["mathPresentation"];
+  /** Measures the story's blocks, its fields at the text `resolveFields` gave. */
   measureBlocks: MeasureBlocksFn;
+  /**
+   * Evaluates the story's fields once. Their text is measured and carried on
+   * each line for the painter; without it, every field keeps its cached
+   * result.
+   */
+  resolveFields?: (blocks: readonly FlowBlock[]) => FieldTextValues;
   /** Document-wide `w:defaultTabStop` in twips — forwarded to toFlowBlocks. */
   defaultTabStopTwips?: number;
   lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
@@ -918,7 +927,10 @@ function finalizeHeaderFooterContent(
   authoredBlocks: FlowBlock[],
   contentWidth: number,
   metrics: HeaderFooterMetrics,
-  options: { measureBlocks: MeasureBlocksFn; rId?: string },
+  options: Pick<
+    ConvertHeaderFooterOptions,
+    "measureBlocks" | "resolveFields" | "rId"
+  >,
 ): HeaderFooterContent | undefined {
   if (authoredBlocks.length === 0) {
     return undefined;
@@ -931,9 +943,15 @@ function finalizeHeaderFooterContent(
     blocks,
     metrics.section,
   );
+  const fieldValues =
+    options.resolveFields?.(blocksForMeasure) ?? NO_FIELD_VALUES;
   const measuredBlocks = collapseStoryParagraphSpacing({
     blocks: blocksForMeasure,
-    measures: options.measureBlocks(blocksForMeasure, contentWidth),
+    measures: options.measureBlocks(
+      blocksForMeasure,
+      contentWidth,
+      fieldValues,
+    ),
     flowHeightOf: getHeaderFooterFlowMeasureHeight,
   });
   const limited = limitHeaderFooterStory({

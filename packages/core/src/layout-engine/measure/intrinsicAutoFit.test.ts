@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ParagraphBlock, TableBlock, TableCell, TableRow } from "../types";
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
-import { measureParagraph } from "./measureParagraph";
+import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import { buildTableCellGrid } from "./tableCellGrid";
 import {
   expandAutoFitColumns,
@@ -66,12 +66,19 @@ describe("intrinsic autofit column distribution", () => {
   test("a fractional reduction below the unwrapped width breaks at a space", () => {
     withFakeTextMeasure(() => {
       const block = paragraph("label", "ID 001");
-      const line = measureParagraph(block, 400).lines.at(0);
+      const line = measureParagraph(block, 400, {
+        fieldValues: NO_FIELD_VALUES,
+      }).lines.at(0);
       if (!line) throw new TypeError("Expected a text line");
       const limit = line.width - 0.125;
-      expect(measureParagraph(block, limit).lines).toHaveLength(1);
       expect(
-        measureParagraph(block, limit, { widthMode: "intrinsic-cell" }).lines,
+        measureParagraph(block, limit, { fieldValues: NO_FIELD_VALUES }).lines,
+      ).toHaveLength(1);
+      expect(
+        measureParagraph(block, limit, {
+          fieldValues: NO_FIELD_VALUES,
+          widthMode: "intrinsic-cell",
+        }).lines,
       ).toHaveLength(2);
     });
   });

@@ -22,6 +22,7 @@ import {
   setTextCacheSize,
 } from "./cache";
 import { measureBlock } from "./measureBlocks";
+import { NO_FIELD_VALUES } from "./measureParagraph";
 
 test("paragraph cache evicts by retained bytes before reaching its entry limit", () => {
   clearParagraphMeasureCache();
@@ -118,7 +119,7 @@ test("replacing and clearing paragraph entries releases their accounted bytes", 
 });
 
 const measureParagraphBlock = (block: ParagraphBlock, width: number) => {
-  const measure = measureBlock(block, width);
+  const measure = measureBlock(block, width, NO_FIELD_VALUES);
   if (measure.kind !== "paragraph") {
     throw new Error("expected paragraph measure");
   }
@@ -389,6 +390,7 @@ test("paragraph cache is order-independent across distinct tab stops", () => {
             attrs: { tabs: [{ val: "start", pos: position }] },
           },
           400,
+          NO_FIELD_VALUES,
         );
         if (measure.kind !== "paragraph") {
           throw new Error("expected paragraph measure");
@@ -431,6 +433,7 @@ test("paragraph cache is order-independent across list paragraph mark sizes", ()
             },
           },
           60,
+          NO_FIELD_VALUES,
         );
         if (measure.kind !== "paragraph") {
           throw new Error("expected paragraph measure");

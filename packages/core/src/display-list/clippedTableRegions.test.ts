@@ -6,6 +6,7 @@ import {
   withFakeTextMeasure,
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
+import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import type {
   FlowBlock,
   PageMargins,
@@ -147,7 +148,7 @@ test("clipped table-row continuations keep editing regions", () => {
         ],
       };
       const blocks: FlowBlock[] = [table];
-      const measures = measureBlocks(blocks, 80);
+      const measures = measureBlocks(blocks, 80, NO_FIELD_VALUES);
       const blockLookup: BlockLookup = new Map([
         [String(table.id), { block: table, measure: measures[0]! }],
       ]);
