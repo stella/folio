@@ -38,6 +38,21 @@ export type SequencerOptions = {
 };
 
 /**
+ * The batch operations a sequencer and its clients run. They take them as an
+ * argument so a mutation test can break one for one sequencer or client: a
+ * module mock would replace it for every later test in the process.
+ */
+export type SequencingKernel = {
+  applyBatch: typeof applyBatch;
+  transformBatch: typeof transformBatch;
+};
+
+export const SEQUENCING_KERNEL: SequencingKernel = {
+  applyBatch,
+  transformBatch,
+};
+
+/**
  * Deterministic append-only authority; the caller supplies delivery and
  * storage. Every actor mints fresh ids only from the blocks the sequencer
  * leases it, and a batch introducing an id outside its actor's lease is
@@ -60,7 +75,15 @@ export const createSequencer = (
   readonly broadcasts: readonly SequencedBatch[];
   /** The lease table to persist with the journal. */
   readonly idLeases: IdLeaseState;
-} => {
+} => sequencerOver(document, { ...options, kernel: SEQUENCING_KERNEL });
+
+type KernelSequencerOptions = SequencerOptions & { kernel: SequencingKernel };
+
+/** `createSequencer` over the given kernel. */
+export const sequencerOver = (
+  document: Document,
+  options: KernelSequencerOptions,
+): ReturnType<typeof createSequencer> => {
   const valid = validateOpsDocument(document);
   if (valid.isErr()) {
     throw valid.error;
@@ -130,14 +153,14 @@ export const createSequencer = (
         }),
       );
     }
-    const transformed = transformBatch(
+    const transformed = options.kernel.transformBatch(
       validated.value,
       journal.slice(batch.baseRev),
     );
     if (transformed.isErr()) {
       return reject(transformed.error);
     }
-    const applied = applyBatch(current, transformed.value.ops);
+    const applied = options.kernel.applyBatch(current, transformed.value.ops);
     if (applied.isErr()) {
       return reject(
         new BatchRejection({

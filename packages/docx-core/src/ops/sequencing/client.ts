@@ -13,7 +13,7 @@ import {
   type DocumentOp,
 } from "../types";
 import { captureDocumentOp, restoreDocumentOp } from "../wire";
-import { applyBatch, inspectBatch } from "./applyBatch";
+import { inspectBatch } from "./applyBatch";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -22,8 +22,12 @@ import {
   validateDocumentBatch,
   validateSequencedBatch,
 } from "./envelope";
-import type { BatchAck, BatchReject } from "./sequencer";
-import { transformBatch } from "./transform";
+import {
+  type BatchAck,
+  type BatchReject,
+  SEQUENCING_KERNEL,
+  type SequencingKernel,
+} from "./sequencer";
 
 const PENDING_STATUSES = {
   QUEUED: "queued",
@@ -93,7 +97,13 @@ export const createClient = (
   readonly headRev: number;
   readonly pending: readonly DocumentBatch[];
   readonly notices: readonly ClientNotice[];
-} => {
+} => clientOver(document, SEQUENCING_KERNEL);
+
+/** `createClient` over the given kernel. */
+export const clientOver = (
+  document: Document,
+  kernel: SequencingKernel,
+): ReturnType<typeof createClient> => {
   const valid = validateOpsDocument(document);
   if (valid.isErr()) {
     throw valid.error;
@@ -198,13 +208,13 @@ export const createClient = (
       revision: headRev + 1,
       effects: entry.effects,
     };
-    const moved = transformBatch(entry.batch, leading, {
+    const moved = kernel.transformBatch(entry.batch, leading, {
       localEffects: entry.effects,
     });
     if (moved.isErr()) return Result.err(moved.error);
     // A rebased batch that does not apply where it rebased is dropped like
     // one that does not rebase.
-    const redone = applyBatch(fresh, moved.value.ops);
+    const redone = kernel.applyBatch(fresh, moved.value.ops);
     if (redone.isErr())
       return Result.err(
         new BatchRejection({
@@ -216,11 +226,11 @@ export const createClient = (
     let cursor = at;
     let carriedMine: SequencedBatch = mine;
     for (const lead of leading) {
-      const past = transformBatch(lead, [carriedMine], {
+      const past = kernel.transformBatch(lead, [carriedMine], {
         order: "before",
         localEffects: lead.effects,
       });
-      const next = transformBatch(carriedMine, [lead], {
+      const next = kernel.transformBatch(carriedMine, [lead], {
         localEffects: carriedMine.effects,
       });
       const afterMine = inspectBatch(cursor, carriedMine.ops);
@@ -261,7 +271,7 @@ export const createClient = (
       });
     // Later batches lose this one, cross `leading`, and take it back as
     // rebased: one that depends on it cannot lose it and is dropped.
-    const made = applyBatch(at, entry.batch.ops);
+    const made = kernel.applyBatch(at, entry.batch.ops);
     if (made.isErr())
       return panic(
         "Pending batch must replay in its original coordinate space.",
@@ -317,7 +327,7 @@ export const createClient = (
       documentAfter(original, leading) ??
       panic("The batches leading a pending run must apply in turn.");
     for (const [index, entry] of run.entries()) {
-      const made = applyBatch(cursor, entry.batch.ops);
+      const made = kernel.applyBatch(cursor, entry.batch.ops);
       if (made.isErr())
         return panic(
           "Pending batch must replay in its original coordinate space.",
@@ -403,7 +413,7 @@ export const createClient = (
     current = confirmed;
     const surviving: PendingEntry[] = [];
     for (const [index, entry] of entries.entries()) {
-      const applied = applyBatch(current, entry.batch.ops);
+      const applied = kernel.applyBatch(current, entry.batch.ops);
       if (applied.isErr()) {
         drop(
           entry,
@@ -455,7 +465,7 @@ export const createClient = (
         }),
       );
     }
-    const applied = applyBatch(current, batch.ops);
+    const applied = kernel.applyBatch(current, batch.ops);
     if (applied.isErr()) {
       return Result.err(
         new BatchRejection({
@@ -548,7 +558,7 @@ export const createClient = (
     const previousEntries = entries.slice();
     const noticesBefore = notices.length;
     const prefix = entries.slice(0, index);
-    const original = applyBatch(
+    const original = kernel.applyBatch(
       confirmed,
       prefix.flatMap(({ batch }) => batch.ops),
     );
@@ -640,7 +650,7 @@ export const createClient = (
           }),
         );
       }
-      const applied = applyBatch(confirmed, next.ops);
+      const applied = kernel.applyBatch(confirmed, next.ops);
       if (applied.isErr()) {
         return Result.err(
           new BatchRejection({

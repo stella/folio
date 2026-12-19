@@ -7,7 +7,7 @@ import { panic, Result } from "better-result";
  * and every concurrent batch the authority accepted commutes with the
  * journal tail it was rebased over.
  */
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { checkCoverageSample } from "../../../../../../test/property-coverage";
@@ -39,32 +39,37 @@ import {
   type TextPosition,
 } from "../../types";
 import { restoreDocumentOp } from "../../wire";
-import * as applyBatchModule from "../applyBatch";
 import { applyBatch } from "../applyBatch";
-import { type ClientDocumentChange, createClient } from "../client";
-import * as commentTransform from "../commentTransform";
+import {
+  type ClientDocumentChange,
+  clientOver,
+  type createClient,
+} from "../client";
 import {
   anchorPoints,
   isAnchoredComment,
   isCommentOp,
 } from "../commentTransform";
-import * as envelope from "../envelope";
 import {
   BATCH_REJECTION_REASONS,
+  BatchRejection,
   type BatchRejectionReason,
   type DocumentBatch,
   type SequencedBatch,
   validateDocumentBatch,
 } from "../envelope";
-import * as heldRevisions from "../heldRevisions";
-import * as inlineTransform from "../inlineTransform";
+import { PAIR_RULES, type PairRules } from "../pairRules";
 import { isInlineInsertion, sameParagraph } from "../points";
-import * as restoreTransform from "../restoreTransform";
 import { isBlockScoped } from "../scope";
-import { type BatchSubmission, createSequencer } from "../sequencer";
+import {
+  type BatchSubmission,
+  createSequencer,
+  sequencerOver,
+  SEQUENCING_KERNEL,
+  type SequencingKernel,
+} from "../sequencer";
 import * as trackedTransform from "../trackedTransform";
-import * as transformModule from "../transform";
-import { transformBatch } from "../transform";
+import { rebaseBatch } from "../transform";
 import {
   canonicalBase,
   compileCanonicalEdit,
@@ -75,6 +80,27 @@ import {
 } from "./canonicalEdits";
 
 const NUM_RUNS = 25;
+
+/**
+ * What a simulation runs, and the order-dependent pairs it declares:
+ * production's, or a copy a mutation test broke for that simulation alone.
+ */
+type Harness = {
+  kernel: SequencingKernel;
+  trackedOrderPair: typeof trackedTransform.trackedOrderPair;
+};
+
+const HONEST: Harness = {
+  kernel: SEQUENCING_KERNEL,
+  trackedOrderPair: trackedTransform.trackedOrderPair,
+};
+
+/** Production's kernel, rebasing under the given pair rules. */
+const kernelUnder = (rules: PairRules): SequencingKernel => ({
+  applyBatch,
+  transformBatch: (batch, over, options) =>
+    rebaseBatch(batch, over, { ...options, rules }),
+});
 
 type Step =
   | { type: "edit"; peer: number; seed: EditSeed }
@@ -173,29 +199,40 @@ const TRACKED_ORDER_KINDS = Object.values(trackedTransform.TRACKED_ORDER_PAIRS);
  * tail batches sequenced before the one it meets, in the document that one
  * applied to, where a tracked edit may extend a change already there.
  */
-const declaredOver = (
-  batch: DocumentBatch,
-  tail: readonly SequencedBatch[],
-  history: readonly Document[],
-): Set<trackedTransform.TrackedOrderPair> => {
+type DeclaredOverOptions = {
+  batch: DocumentBatch;
+  tail: readonly SequencedBatch[];
+  history: readonly Document[];
+  harness: Harness;
+};
+
+const declaredOver = ({
+  batch,
+  tail,
+  history,
+  harness: { kernel, trackedOrderPair },
+}: DeclaredOverOptions): Set<trackedTransform.TrackedOrderPair> => {
   const kinds = new Set<trackedTransform.TrackedOrderPair>();
   for (const [index, remote] of tail.entries()) {
-    const moved = transformBatch(batch, tail.slice(0, index));
+    const moved = kernel.transformBatch(batch, tail.slice(0, index));
     const source = history.at(remote.revision - 1);
     if (moved.isErr() || source === undefined) break;
     for (const [remoteIndex, remoteOp] of remote.ops.entries()) {
       const remotePrefix = remote.ops.slice(0, remoteIndex);
-      const remoteState = applyBatch(source, remotePrefix);
+      const remoteState = kernel.applyBatch(source, remotePrefix);
       if (remoteState.isErr()) break;
-      const local = transformBatch(moved.value, [
+      const local = kernel.transformBatch(moved.value, [
         { ...remote, ops: remotePrefix, effects: remoteState.value.effects },
       ]);
       if (local.isErr()) break;
       for (const [localIndex, localOp] of local.value.ops.entries()) {
         const localPrefix = local.value.ops.slice(0, localIndex);
-        const localState = applyBatch(remoteState.value.document, localPrefix);
+        const localState = kernel.applyBatch(
+          remoteState.value.document,
+          localPrefix,
+        );
         if (localState.isErr()) break;
-        const opposite = transformBatch(
+        const opposite = kernel.transformBatch(
           { ...remote, ops: [remoteOp], baseRev: local.value.baseRev },
           [
             {
@@ -208,11 +245,12 @@ const declaredOver = (
           { order: "before" },
         );
         if (opposite.isErr()) break;
-        for (const kind of trackedOrderPairs(
-          [localOp],
-          opposite.value.ops,
-          localState.value.document,
-        ))
+        for (const kind of trackedOrderPairs({
+          ops: [localOp],
+          others: opposite.value.ops,
+          document: localState.value.document,
+          trackedOrderPair,
+        }))
           kinds.add(kind);
       }
     }
@@ -225,11 +263,12 @@ const declaredOver = (
 const refusalContext = (
   batch: DocumentBatch,
   tail: readonly SequencedBatch[],
+  kernel: SequencingKernel,
 ) => {
   let local = batch.ops;
   for (const [index, remote] of tail.entries()) {
     const preceding = tail.slice(0, index);
-    const moved = transformBatch(batch, [...preceding, remote]);
+    const moved = kernel.transformBatch(batch, [...preceding, remote]);
     if (moved.isOk()) {
       local = moved.value.ops;
       continue;
@@ -238,7 +277,7 @@ const refusalContext = (
     for (const [remoteIndex, op] of remote.ops.entries()) {
       const prefixLength = remoteIndex + 1;
       const effects = remote.effects?.slice(0, prefixLength);
-      const prefix = transformBatch(batch, [
+      const prefix = kernel.transformBatch(batch, [
         ...preceding,
         {
           ...remote,
@@ -391,15 +430,23 @@ const noTally = (): Tally => ({
 
 // The declared order-dependent tracked pairs between a batch's operations
 // and some concurrent ones.
-const trackedOrderPairs = (
-  ops: readonly DocumentOp[],
-  others: readonly DocumentOp[],
-  document?: Document,
-): Set<trackedTransform.TrackedOrderPair> => {
+type TrackedOrderPairsOptions = {
+  ops: readonly DocumentOp[];
+  others: readonly DocumentOp[];
+  document: Document;
+  trackedOrderPair: Harness["trackedOrderPair"];
+};
+
+const trackedOrderPairs = ({
+  ops,
+  others,
+  document,
+  trackedOrderPair,
+}: TrackedOrderPairsOptions): Set<trackedTransform.TrackedOrderPair> => {
   const kinds = new Set<trackedTransform.TrackedOrderPair>();
   for (const op of restoredOps(ops))
     for (const other of restoredOps(others)) {
-      const kind = trackedTransform.trackedOrderPair(op, other, document);
+      const kind = trackedOrderPair(op, other, document);
       if (kind !== undefined) kinds.add(kind);
     }
   return kinds;
@@ -621,7 +668,7 @@ const namesRestorePair = (reason: {
 type RestorePairsOptions = {
   mine: readonly DocumentOp[];
   theirs: readonly DocumentOp[];
-  reason: Pick<envelope.BatchRejection, "opType" | "overType">;
+  reason: Pick<BatchRejection, "opType" | "overType">;
 };
 
 /** The refused restoration/positional-edit pair among two operation lists. */
@@ -673,15 +720,24 @@ const meetsTrackedDeletion = (
  * the result must be the authority's. Undefined when a step of that order is
  * refused, which leaves nothing to compare.
  */
-const commutes = (
-  history: readonly Document[],
-  batch: DocumentBatch,
-  tail: readonly SequencedBatch[],
-  result: Document,
-): boolean | undefined => {
+type CommutesOptions = {
+  history: readonly Document[];
+  batch: DocumentBatch;
+  tail: readonly SequencedBatch[];
+  result: Document;
+  kernel: SequencingKernel;
+};
+
+const commutes = ({
+  history,
+  batch,
+  tail,
+  result,
+  kernel,
+}: CommutesOptions): boolean | undefined => {
   const base = history.at(batch.baseRev);
   if (base === undefined) return undefined;
-  const first = applyBatch(base, batch.ops);
+  const first = kernel.applyBatch(base, batch.ops);
   if (first.isErr()) return undefined;
   let document = first.value.document;
   let mine: SequencedBatch = {
@@ -690,15 +746,15 @@ const commutes = (
     effects: first.value.effects,
   };
   for (const remote of tail) {
-    const moved = transformBatch(remote, [mine], { order: "before" });
+    const moved = kernel.transformBatch(remote, [mine], { order: "before" });
     if (moved.isErr()) return undefined;
-    const applied = applyBatch(document, moved.value.ops);
+    const applied = kernel.applyBatch(document, moved.value.ops);
     if (applied.isErr()) return undefined;
     document = applied.value.document;
-    const next = transformBatch(mine, [remote]);
+    const next = kernel.transformBatch(mine, [remote]);
     const at = history.at(remote.revision);
     if (next.isErr() || at === undefined) return undefined;
-    const placed = applyBatch(at, next.value.ops);
+    const placed = kernel.applyBatch(at, next.value.ops);
     if (placed.isErr()) return undefined;
     mine = {
       ...next.value,
@@ -709,9 +765,14 @@ const commutes = (
   return equalForStaleness(document, result);
 };
 
-const simulate = (peers: number, steps: readonly Step[]): Outcome => {
+const simulate = (
+  peers: number,
+  steps: readonly Step[],
+  harness: Harness = HONEST,
+): Outcome => {
+  const { kernel } = harness;
   const base = canonicalBase();
-  const sequencer = createSequencer(base);
+  const sequencer = sequencerOver(base, { kernel });
   const history: Document[] = [base];
   const team: Peer[] = Array.from({ length: peers }, (_, index) => {
     const actor = `actor-${index}`;
@@ -724,8 +785,8 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
         lease: granted.value,
         allocate: createEditorIntentIdAllocator(),
       },
-      client: createClient(base),
-      observer: createClient(base),
+      client: clientOver(base, kernel),
+      observer: clientOver(base, kernel),
       acknowledged: new Set(),
       undo: undefined,
     };
@@ -788,7 +849,7 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
       return;
     }
     outcome.enqueued.push(batch.opId);
-    const applied = applyBatch(before, queued.value.ops);
+    const applied = kernel.applyBatch(before, queued.value.ops);
     peer.undo = applied.isOk() ? applied.value.inverse : undefined;
     if (applied.isOk())
       changedBy.set(batch.opId, dependenciesIn(applied.value.effects));
@@ -820,7 +881,11 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
           type === DOCUMENT_OP_TYPES.INSERT_CONTENT ||
           type === DOCUMENT_OP_TYPES.JOIN_INLINE,
       );
-      const { local, remote: refusing, tracked } = refusalContext(batch, tail);
+      const {
+        local,
+        remote: refusing,
+        tracked,
+      } = refusalContext(batch, tail, kernel);
       const atRefusal = restoredOps(local);
       const remoteOps = restoredOps(refusing);
       if (notBySpan(result.reason.message) && namesRestorePair(result.reason))
@@ -852,7 +917,7 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
         const refusalSource =
           source === undefined
             ? undefined
-            : applyBatch(source, tracked.prefix).unwrap().document;
+            : kernel.applyBatch(source, tracked.prefix).unwrap().document;
         const ambiguous =
           [...trackedLocal, over].some(
             (op) =>
@@ -864,11 +929,7 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
               trackedTransform.fragmentedDeletionOverlap(op, over),
           );
         for (const op of ambiguous ? [] : trackedLocal) {
-          const kind = trackedTransform.trackedOrderPair(
-            op,
-            over,
-            refusalSource,
-          );
+          const kind = harness.trackedOrderPair(op, over, refusalSource);
           if (
             kind !== undefined &&
             named(op, over) &&
@@ -913,13 +974,19 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
       if ([batch, ...tail].some(({ ops }) => ops.some((op) => isCommentOp(op))))
         outcome.commentRebased += 1;
       if (meetsTrackedDeletion(batch, tail)) outcome.trackedPairs += 1;
-      const proven = commutes(history, batch, tail, sequencer.document);
+      const proven = commutes({
+        history,
+        batch,
+        tail,
+        result: sequencer.document,
+        kernel,
+      });
       if (proven === true) outcome.proven += 1;
       if (proven === false) {
         // Only a declared tracked pair may record other cuts, or leave
         // shared content to another deletion, in the other order; every
         // peer still reaches the authority's document by replay.
-        const declared = declaredOver(batch, tail, history);
+        const declared = declaredOver({ batch, tail, history, harness });
         if (declared.size === 0) outcome.diverged.push(batch.opId);
         for (const kind of declared) outcome.trackedOrder[kind] += 1;
       }
@@ -1095,13 +1162,13 @@ const simulate = (peers: number, steps: readonly Step[]): Outcome => {
       // An answer may bring several revisions: each change, and its
       // moves, apply where the one before it left the document.
       if (change.type === "replaced" && change.moves !== undefined) {
-        const moved = applyBatch(document, change.moves.ops);
+        const moved = kernel.applyBatch(document, change.moves.ops);
         if (moved.isErr())
           throw new Error(
             `A replacement's moves do not apply where it does: ${moved.error.message}`,
           );
       }
-      const applied = applyBatch(document, change.batch.ops);
+      const applied = kernel.applyBatch(document, change.batch.ops);
       if (applied.isErr()) throw applied.error;
       document = applied.value.document;
     }
@@ -1339,63 +1406,68 @@ const noCounts = (): Counts => ({
   resubmitted: 0,
 });
 
-const convergence = (
-  counts: Counts = noCounts(),
-  scenarios: fc.Arbitrary<Scenario> = scenarioArbitrary(),
-  // Whether every edit must be accepted, rather than refused with a type.
-  acceptAll = false,
-) =>
-  fc.asyncProperty(scenarios, async ([peers, steps]) => {
-    const outcome = simulate(peers, steps);
-    counts.rebased += outcome.rebased;
-    counts.proven += outcome.proven;
-    counts.scopedRebased += outcome.scopedRebased;
-    counts.commentRebased += outcome.commentRebased;
-    counts.trackedPairs += outcome.trackedPairs;
-    for (const kind of PAIR_KINDS) {
-      counts.pairs[kind].accepted += outcome.pairs[kind].accepted;
-      counts.pairs[kind].refused += outcome.pairs[kind].refused;
-    }
-    counts.typingRefusals.push(...outcome.typingRefusals);
-    counts.identifiedTypingRefusals.push(...outcome.identifiedTypingRefusals);
-    for (const kind of TRACKED_ORDER_KINDS)
-      counts.trackedOrder[kind] += outcome.trackedOrder[kind];
-    for (const kind of [...PAIR_KINDS, "other"] as const) {
-      counts.replaced[kind] += outcome.replaced[kind];
-      counts.rebasedChanges[kind] += outcome.rebasedChanges[kind];
-    }
-    counts.resubmitted += outcome.resubmitted;
-    // No declared tracked pair is refused.
-    expect(outcome.trackedRefusals).toEqual([]);
-    // A restoration meets an edit of its paragraph by its span alone.
-    expect(outcome.restoreRefusals).toEqual([]);
-    // A dropped batch takes with it only the batches that depend on it.
-    expect(outcome.independentDrops).toEqual([]);
-    // Every refusal is typed, and none is a wire, base or lease failure.
-    expect(outcome.rejected.filter((reason) => FORBIDDEN.has(reason))).toEqual(
-      [],
-    );
-    if (acceptAll) {
-      expect(outcome.rejected).toEqual([]);
-      expect(outcome.dropped).toEqual([]);
-    }
-    // Concurrent batches the authority accepted commute with what they were
-    // rebased over: the transform never accepts a pair it maps wrongly.
-    if (outcome.diverged.length > 0)
-      throw new Error(
-        `Accepted batches do not commute with their tail: ${outcome.diverged.join(", ")}`,
+/** The convergence property over a harness, production's or a broken one. */
+const convergenceOver =
+  (harness: Harness) =>
+  (
+    counts: Counts = noCounts(),
+    scenarios: fc.Arbitrary<Scenario> = scenarioArbitrary(),
+    // Whether every edit must be accepted, rather than refused with a type.
+    acceptAll = false,
+  ) =>
+    fc.asyncProperty(scenarios, async ([peers, steps]) => {
+      const outcome = simulate(peers, steps, harness);
+      counts.rebased += outcome.rebased;
+      counts.proven += outcome.proven;
+      counts.scopedRebased += outcome.scopedRebased;
+      counts.commentRebased += outcome.commentRebased;
+      counts.trackedPairs += outcome.trackedPairs;
+      for (const kind of PAIR_KINDS) {
+        counts.pairs[kind].accepted += outcome.pairs[kind].accepted;
+        counts.pairs[kind].refused += outcome.pairs[kind].refused;
+      }
+      counts.typingRefusals.push(...outcome.typingRefusals);
+      counts.identifiedTypingRefusals.push(...outcome.identifiedTypingRefusals);
+      for (const kind of TRACKED_ORDER_KINDS)
+        counts.trackedOrder[kind] += outcome.trackedOrder[kind];
+      for (const kind of [...PAIR_KINDS, "other"] as const) {
+        counts.replaced[kind] += outcome.replaced[kind];
+        counts.rebasedChanges[kind] += outcome.rebasedChanges[kind];
+      }
+      counts.resubmitted += outcome.resubmitted;
+      // No declared tracked pair is refused.
+      expect(outcome.trackedRefusals).toEqual([]);
+      // A restoration meets an edit of its paragraph by its span alone.
+      expect(outcome.restoreRefusals).toEqual([]);
+      // A dropped batch takes with it only the batches that depend on it.
+      expect(outcome.independentDrops).toEqual([]);
+      // Every refusal is typed, and none is a wire, base or lease failure.
+      expect(
+        outcome.rejected.filter((reason) => FORBIDDEN.has(reason)),
+      ).toEqual([]);
+      if (acceptAll) {
+        expect(outcome.rejected).toEqual([]);
+        expect(outcome.dropped).toEqual([]);
+      }
+      // Concurrent batches the authority accepted commute with what they were
+      // rebased over: the transform never accepts a pair it maps wrongly.
+      if (outcome.diverged.length > 0)
+        throw new Error(
+          `Accepted batches do not commute with their tail: ${outcome.diverged.join(", ")}`,
+        );
+      // No acknowledged edit is lost, and no edit vanishes unreported.
+      expect(new Set(outcome.sequenced).size).toBe(outcome.sequenced.length);
+      expect([...outcome.sequenced, ...outcome.dropped].toSorted()).toEqual(
+        outcome.enqueued.toSorted(),
       );
-    // No acknowledged edit is lost, and no edit vanishes unreported.
-    expect(new Set(outcome.sequenced).size).toBe(outcome.sequenced.length);
-    expect([...outcome.sequenced, ...outcome.dropped].toSorted()).toEqual(
-      outcome.enqueued.toSorted(),
-    );
-    const authority = await bytes(outcome.authority);
-    for (const document of outcome.documents) {
-      expect(equalForStaleness(document, outcome.authority)).toBe(true);
-      expect(await bytes(document)).toEqual(authority);
-    }
-  });
+      const authority = await bytes(outcome.authority);
+      for (const document of outcome.documents) {
+        expect(equalForStaleness(document, outcome.authority)).toBe(true);
+        expect(await bytes(document)).toEqual(authority);
+      }
+    });
+
+const convergence = convergenceOver(HONEST);
 
 const edit = (peer: number, seed: Omit<EditSeed, "suggest">): Step => ({
   type: "edit",
@@ -2461,39 +2533,31 @@ describe("canonical sequencing", () => {
   );
 
   test("a refused inline restoration cannot hide behind a sibling paragraph split", () => {
-    const original = { ...restoreTransform };
-    mock.module("../restoreTransform", () => ({
-      ...original,
-      transformRestorePair: (
-        ...args: Parameters<typeof original.transformRestorePair>
-      ) => {
-        const [op, over] = args;
-        if (
-          op.type === DOCUMENT_OP_TYPES.RESTORE_COMMENT_STATE &&
-          over.type === DOCUMENT_OP_TYPES.INSERT_CONTENT
-        )
-          return Result.err(
-            new envelope.BatchRejection({
-              reason: BATCH_REJECTION_REASONS.BLOCK_CONFLICT,
-              message:
-                "A concurrent operation changed a paragraph this operation addresses.",
-              opType: op.type,
-              overType: over.type,
-            }),
-          );
-        return original.transformRestorePair(...args);
-      },
-    }));
-    try {
-      const outcome = simulate(...commentUndoOverPasteSplit);
-      expect(
-        outcome.restoreRefusals.some((pair) =>
-          pair.includes("restoreCommentState and insertContent"),
-        ),
-      ).toBe(true);
-    } finally {
-      mock.module("../restoreTransform", () => original);
-    }
+    const kernel = kernelUnder({
+      ...PAIR_RULES,
+      transformRestorePair: (op, over) =>
+        op.type === DOCUMENT_OP_TYPES.RESTORE_COMMENT_STATE &&
+        over.type === DOCUMENT_OP_TYPES.INSERT_CONTENT
+          ? Result.err(
+              new BatchRejection({
+                reason: BATCH_REJECTION_REASONS.BLOCK_CONFLICT,
+                message:
+                  "A concurrent operation changed a paragraph this operation addresses.",
+                opType: op.type,
+                overType: over.type,
+              }),
+            )
+          : PAIR_RULES.transformRestorePair(op, over),
+    });
+    const outcome = simulate(...commentUndoOverPasteSplit, {
+      ...HONEST,
+      kernel,
+    });
+    expect(
+      outcome.restoreRefusals.some((pair) =>
+        pair.includes("restoreCommentState and insertContent"),
+      ),
+    ).toBe(true);
   });
 
   test("a comment dropping pending typing keeps an independent revision decision", async () => {
@@ -2535,29 +2599,25 @@ describe("canonical sequencing", () => {
     async () => {
       // The test-only break: sequenced formats record no cut run, so the
       // erase rebased over one leaves the run cut.
-      const original = { ...applyBatchModule };
-      mock.module("../applyBatch", () => ({
-        ...original,
-        applyBatch: (...args: Parameters<typeof original.applyBatch>) =>
-          original.applyBatch(...args).map((applied) =>
-            Object.assign({}, applied, {
-              effects: applied.effects.map((effect) =>
-                effect.type === DOCUMENT_OP_TYPES.SET_RUN_PROPS
-                  ? { type: DOCUMENT_OP_TYPES.SET_RUN_PROPS }
-                  : effect,
-              ),
-            }),
-          ),
-      }));
-      try {
-        const result = await checkExamples(convergence(), [
-          [formatInsideErase],
-        ]);
-        expect(result.failed).toBe(true);
-        expect(String(result.errorInstance)).toMatch(/do not commute/u);
-      } finally {
-        mock.module("../applyBatch", () => original);
-      }
+      const broken = convergenceOver({
+        ...HONEST,
+        kernel: {
+          ...SEQUENCING_KERNEL,
+          applyBatch: (document, ops) =>
+            applyBatch(document, ops).map((applied) =>
+              Object.assign({}, applied, {
+                effects: applied.effects.map((effect) =>
+                  effect.type === DOCUMENT_OP_TYPES.SET_RUN_PROPS
+                    ? { type: DOCUMENT_OP_TYPES.SET_RUN_PROPS }
+                    : effect,
+                ),
+              }),
+            ),
+        },
+      });
+      const result = await checkExamples(broken(), [[formatInsideErase]]);
+      expect(result.failed).toBe(true);
+      expect(String(result.errorInstance)).toMatch(/do not commute/u);
     },
     propertyTestTimeout(60_000),
   );
@@ -2754,32 +2814,24 @@ describe("canonical sequencing", () => {
       // The test-only break: no pending batch rebases over its own actor's
       // batch, which only a dropped batch's inverse is, so a drop takes
       // every later pending batch with it.
-      const original = { ...transformModule };
-      mock.module("../transform", () => ({
-        ...original,
-        transformBatch: (
-          ...args: Parameters<typeof original.transformBatch>
-        ) => {
-          const [batch, over] = args;
-          return over.some(({ actor }) => actor === batch.actor)
-            ? Result.err(
-                new envelope.BatchRejection({
-                  reason: BATCH_REJECTION_REASONS.UNSUPPORTED_PAIR,
-                  message: "Break: no rebase over an own batch.",
-                }),
-              )
-            : original.transformBatch(...args);
+      const broken = convergenceOver({
+        ...HONEST,
+        kernel: {
+          ...SEQUENCING_KERNEL,
+          transformBatch: (batch, over, options) =>
+            over.some(({ actor }) => actor === batch.actor)
+              ? Result.err(
+                  new BatchRejection({
+                    reason: BATCH_REJECTION_REASONS.UNSUPPORTED_PAIR,
+                    message: "Break: no rebase over an own batch.",
+                  }),
+                )
+              : SEQUENCING_KERNEL.transformBatch(batch, over, options),
         },
-      }));
-      try {
-        const result = await checkExamples(convergence(), [
-          [independentAfterDropped],
-        ]);
-        expect(result.failed).toBe(true);
-        expect(String(result.errorInstance)).toContain("dropped by");
-      } finally {
-        mock.module("../transform", () => original);
-      }
+      });
+      const result = await checkExamples(broken(), [[independentAfterDropped]]);
+      expect(result.failed).toBe(true);
+      expect(String(result.errorInstance)).toContain("dropped by");
     },
     propertyTestTimeout(60_000),
   );
@@ -2819,21 +2871,16 @@ describe("canonical sequencing", () => {
     async () => {
       // The test-only break: no operation holds a revision, so an undo that
       // puts a change back passes a concurrent decision of it.
-      const original = { ...heldRevisions };
-      mock.module("../heldRevisions", () => ({
-        ...original,
-        heldRevisionIds: () => [],
-      }));
-      try {
-        const result = await checkExamples(convergence(), [
-          [undoAgainstRepeatedDecision],
-        ]);
-        expect(result.failed).toBe(true);
-        // Caught by the commutation check, not by anything else.
-        expect(String(result.errorInstance)).toMatch(/do not commute/u);
-      } finally {
-        mock.module("../heldRevisions", () => original);
-      }
+      const broken = convergenceOver({
+        ...HONEST,
+        kernel: kernelUnder({ ...PAIR_RULES, heldRevisionIds: () => [] }),
+      });
+      const result = await checkExamples(broken(), [
+        [undoAgainstRepeatedDecision],
+      ]);
+      expect(result.failed).toBe(true);
+      // Caught by the commutation check, not by anything else.
+      expect(String(result.errorInstance)).toMatch(/do not commute/u);
       // Without the break the same scenario passes.
       await assertExamples(convergence(), [[undoAgainstRepeatedDecision]]);
     },
@@ -2917,23 +2964,18 @@ describe("canonical sequencing", () => {
       // The test-only break: an inline insertion pair always takes the
       // later side's tie-break, so at one gap both orders put the other
       // insertion first.
-      const original = { ...inlineTransform };
-      mock.module("../inlineTransform", () => ({
-        ...original,
-        transformInlinePair: (
-          pair: Parameters<typeof original.transformInlinePair>[0],
-        ) => original.transformInlinePair({ ...pair, order: "after" }),
-      }));
-      try {
-        const result = await checkExamples(convergence(), [
-          [sameParagraphTyping],
-        ]);
-        expect(result.failed).toBe(true);
-        // Caught by the commutation check, not by anything else.
-        expect(String(result.errorInstance)).toMatch(/do not commute/u);
-      } finally {
-        mock.module("../inlineTransform", () => original);
-      }
+      const broken = convergenceOver({
+        ...HONEST,
+        kernel: kernelUnder({
+          ...PAIR_RULES,
+          transformInlinePair: (pair) =>
+            PAIR_RULES.transformInlinePair({ ...pair, order: "after" }),
+        }),
+      });
+      const result = await checkExamples(broken(), [[sameParagraphTyping]]);
+      expect(result.failed).toBe(true);
+      // Caught by the commutation check, not by anything else.
+      expect(String(result.errorInstance)).toMatch(/do not commute/u);
       // Without the break the same scenario passes.
       await assertExamples(convergence(), [[sameParagraphTyping]]);
     },
@@ -2946,21 +2988,14 @@ describe("canonical sequencing", () => {
       // The test-only break: no pair is declared order-dependent, so the two
       // adjacent suggesting erases, accepted in the authority's order, no
       // longer have a declared reason to differ in the other order.
-      const original = { ...trackedTransform };
-      mock.module("../trackedTransform", () => ({
-        ...original,
+      const broken = convergenceOver({
+        ...HONEST,
         trackedOrderPair: () => undefined,
-      }));
-      try {
-        const result = await checkExamples(convergence(), [
-          [adjacentSuggestedErases],
-        ]);
-        expect(result.failed).toBe(true);
-        // Caught by the commutation check, not by anything else.
-        expect(String(result.errorInstance)).toMatch(/do not commute/u);
-      } finally {
-        mock.module("../trackedTransform", () => original);
-      }
+      });
+      const result = await checkExamples(broken(), [[adjacentSuggestedErases]]);
+      expect(result.failed).toBe(true);
+      // Caught by the commutation check, not by anything else.
+      expect(String(result.errorInstance)).toMatch(/do not commute/u);
       // Without the break the same scenario passes.
       await assertExamples(convergence(), [[adjacentSuggestedErases]]);
     },
@@ -2972,19 +3007,14 @@ describe("canonical sequencing", () => {
     async () => {
       // The test-only break: no operation counts as a table structure edit,
       // so the footprint check lets two edits of one table's rows through.
-      const original = { ...envelope };
-      mock.module("../envelope", () => ({
-        ...original,
-        TABLE_EXCLUSIVE_OP_TYPES: {},
-      }));
-      try {
-        const result = await checkExamples(convergence(), [[concurrentRows]]);
-        expect(result.failed).toBe(true);
-        // Caught by the commutation check, not by anything else.
-        expect(String(result.errorInstance)).toMatch(/do not commute/u);
-      } finally {
-        mock.module("../envelope", () => original);
-      }
+      const broken = convergenceOver({
+        ...HONEST,
+        kernel: kernelUnder({ ...PAIR_RULES, isTableExclusive: () => false }),
+      });
+      const result = await checkExamples(broken(), [[concurrentRows]]);
+      expect(result.failed).toBe(true);
+      // Caught by the commutation check, not by anything else.
+      expect(String(result.errorInstance)).toMatch(/do not commute/u);
       // Without the break the same scenario passes.
       await assertExamples(convergence(), [[concurrentRows]]);
     },
@@ -2996,19 +3026,17 @@ describe("canonical sequencing", () => {
     async () => {
       // The test-only break: a comment's anchor no longer moves over a
       // concurrent text or structure operation.
-      const original = { ...commentTransform };
-      mock.module("../commentTransform", () => ({
-        ...original,
-        moveCommentAnchor: ({ op }: { op: DocumentOp }) => Result.ok([op]),
-      }));
-      try {
-        const result = await checkExamples(convergence(), [[commentOverErase]]);
-        expect(result.failed).toBe(true);
-        // Caught by the commutation check, not by anything else.
-        expect(String(result.errorInstance)).toMatch(/do not commute/u);
-      } finally {
-        mock.module("../commentTransform", () => original);
-      }
+      const broken = convergenceOver({
+        ...HONEST,
+        kernel: kernelUnder({
+          ...PAIR_RULES,
+          moveCommentAnchor: ({ op }) => Result.ok([op]),
+        }),
+      });
+      const result = await checkExamples(broken(), [[commentOverErase]]);
+      expect(result.failed).toBe(true);
+      // Caught by the commutation check, not by anything else.
+      expect(String(result.errorInstance)).toMatch(/do not commute/u);
       // Without the break the same scenario passes.
       await assertExamples(convergence(), [[commentOverErase]]);
     },

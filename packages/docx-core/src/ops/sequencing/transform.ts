@@ -14,7 +14,6 @@ import { sameStory } from "./address";
 import {
   anchorPoints,
   isAnchoredComment,
-  moveCommentAnchor,
   passCommentAnchor,
 } from "./commentTransform";
 import {
@@ -24,8 +23,7 @@ import {
   type SequencedBatch,
   type SequencedOpEffect,
 } from "./envelope";
-import { heldRevisionIds } from "./heldRevisions";
-import { transformInlinePair } from "./inlineTransform";
+import { PAIR_RULES, type PairRules } from "./pairRules";
 import {
   insertionWidth,
   isInlineInsertion,
@@ -164,6 +162,7 @@ type PairOptions = {
   over: DocumentOp;
   effect: SequencedOpEffect | undefined;
   order: "before" | "after";
+  rules: PairRules;
 };
 const gapOf = ({ offset, zeroWidthBefore }: TextPosition): Gap => ({
   offset,
@@ -254,11 +253,13 @@ const rejoinedOverFormat = ({
  * insertion's sequenced effect names as bordering it.
  * Undefined for every other pair.
  */
-const decisionOverEdit = (
-  op: DocumentOp,
-  over: DocumentOp,
-  effect: SequencedOpEffect | undefined,
-): Result<readonly DocumentOp[], BatchRejection> | undefined => {
+const decisionOverEdit = ({
+  op,
+  over,
+  effect,
+  rules: { heldRevisionIds },
+}: Omit<PairOptions, "order">):
+  Result<readonly DocumentOp[], BatchRejection> | undefined => {
   if (op.type !== DOCUMENT_OP_TYPES.RESOLVE_REVISION) return undefined;
   switch (over.type) {
     case DOCUMENT_OP_TYPES.INSERT_TEXT:
@@ -357,8 +358,9 @@ const transformRestoredOp = ({
   over,
   effect,
   order,
+  rules,
 }: PairOptions): Result<readonly DocumentOp[], BatchRejection> => {
-  const scoped = transformByFootprint({ op, over, effect, order });
+  const scoped = transformByFootprint({ op, over, effect, order, rules });
   if (scoped !== undefined) return scoped;
   const story = operationStory(op);
   const overStory = operationStory(over);
@@ -371,11 +373,11 @@ const transformRestoredOp = ({
   if (!sameStory(story, overStory)) return Result.ok([op]);
   if (independent(op, over)) return Result.ok([op]);
   // A decision names its revisions, not positions.
-  const decided = decisionOverEdit(op, over, effect);
+  const decided = decisionOverEdit({ op, over, effect, rules });
   if (decided !== undefined) return decided;
   // A range or point comment moves like text; text moves past its reference.
   if (isAnchoredComment(op))
-    return moveCommentAnchor({ op, over, effect, order });
+    return rules.moveCommentAnchor({ op, over, effect, order });
   if (isAnchoredComment(over))
     return passCommentAnchor({ op, over, effect, order });
   if (
@@ -401,7 +403,7 @@ const transformRestoredOp = ({
       "Overlapping a potentially fragmented tracked deletion requires source-bound revision identities.",
     );
   // Inline insertions, and inline record splits and joins.
-  const inline = transformInlinePair({ op, over, effect, order });
+  const inline = rules.transformInlinePair({ op, over, effect, order });
   if (inline !== undefined) return inline;
   if (
     op.type === DOCUMENT_OP_TYPES.RESOLVE_REVISION &&
@@ -843,12 +845,20 @@ const paragraphsOverlap = (
 ): boolean =>
   left.some((id) => right.some((other) => idKey(id) === idKey(other)));
 
+type InlineDecisionPair = {
+  decision: DocumentOp;
+  edit: DocumentOp;
+  effect: SequencedOpEffect | undefined;
+  rules: PairRules;
+};
+
 /** Whether the decision and an inline edit or a paragraph split or join can cross each other unchanged. */
-const passesInlineDecision = (
-  decision: DocumentOp,
-  edit: DocumentOp,
-  effect: SequencedOpEffect | undefined,
-): boolean => {
+const passesInlineDecision = ({
+  decision,
+  edit,
+  effect,
+  rules: { heldRevisionIds },
+}: InlineDecisionPair): boolean => {
   if (
     decision.type !== DOCUMENT_OP_TYPES.RESOLVE_REVISION ||
     effect?.type !== "touchedBlocks" ||
@@ -908,6 +918,7 @@ type DecisionScopeAfterEdit = {
   edit: DocumentOp;
   decisionScope: SequencedOpEffect | undefined;
   editEffect: SequencedOpEffect | undefined;
+  rules: PairRules;
 };
 
 /** Structural edits still run their ordinary transform, even with disjoint scope. */
@@ -916,6 +927,7 @@ const retainedDecisionScope = ({
   edit,
   decisionScope,
   editEffect,
+  rules: { heldRevisionIds },
 }: DecisionScopeAfterEdit): SequencedOpEffect | undefined => {
   if (
     decision.type !== DOCUMENT_OP_TYPES.RESOLVE_REVISION ||
@@ -942,12 +954,18 @@ const retainedDecisionScope = ({
   return decisionScope;
 };
 
-/** Rebase an atomic batch over an ordered journal tail. */
-export const transformBatch = (
+type RebaseOptions = TransformOptions & { rules: PairRules };
+
+/**
+ * `transformBatch` under the given pair rules. Production rebases under
+ * `PAIR_RULES`; a mutation test passes a copy with one rule broken.
+ */
+export const rebaseBatch = (
   batch: DocumentBatch,
   over: readonly SequencedBatch[],
-  options: TransformOptions = {},
+  options: RebaseOptions,
 ): Result<DocumentBatch, BatchRejection> => {
+  const { rules } = options;
   for (const candidate of [batch, ...over]) {
     const invalid = candidate.ops.find(
       (op) =>
@@ -984,11 +1002,12 @@ export const transformBatch = (
           const mapped: typeof ops = [];
           for (const candidate of local) {
             if (
-              passesInlineDecision(
-                candidate.op,
-                remoteOp,
-                candidate.decisionScope,
-              )
+              passesInlineDecision({
+                decision: candidate.op,
+                edit: remoteOp,
+                effect: candidate.decisionScope,
+                rules,
+              })
             ) {
               mapped.push(candidate);
               continue;
@@ -998,6 +1017,7 @@ export const transformBatch = (
               over: remoteOp,
               effect: remoteEffect,
               order,
+              rules,
             });
             if (transformed.isErr()) return transformed;
             const retained = retainedDecisionScope({
@@ -1005,6 +1025,7 @@ export const transformBatch = (
               edit: remoteOp,
               decisionScope: candidate.decisionScope,
               editEffect: remoteEffect,
+              rules,
             });
             for (const transformedOp of transformed.value)
               mapped.push({ op: transformedOp, decisionScope: retained });
@@ -1025,13 +1046,19 @@ export const transformBatch = (
         for (const remoteOp of remote) {
           const mapped =
             decidedElsewhere(remoteOp, op, remoteEffect) ||
-            passesInlineDecision(op, remoteOp, decisionScope)
+            passesInlineDecision({
+              decision: op,
+              edit: remoteOp,
+              effect: decisionScope,
+              rules,
+            })
               ? Result.ok([remoteOp])
               : transformOp({
                   op: remoteOp,
                   over: op,
                   effect: undefined,
                   order: order === "after" ? "before" : "after",
+                  rules,
                 });
           if (mapped.isErr()) return mapped;
           reciprocal.push(...mapped.value);
@@ -1147,3 +1174,11 @@ export const transformBatch = (
     ops: captured,
   });
 };
+
+/** Rebase an atomic batch over an ordered journal tail. */
+export const transformBatch = (
+  batch: DocumentBatch,
+  over: readonly SequencedBatch[],
+  options: TransformOptions = {},
+): Result<DocumentBatch, BatchRejection> =>
+  rebaseBatch(batch, over, { ...options, rules: PAIR_RULES });
