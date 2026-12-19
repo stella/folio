@@ -10,9 +10,11 @@ import {
 import { hashParagraphBlock } from "./cache";
 import { preloadHyphenationDictionaries } from "./hyphenationPreload";
 import {
+  defaultLineBreakProvider,
   resetLineBreakProvider,
   setLineBreakProvider,
 } from "./lineBreakProvider";
+import { createWordChunker, findMaxFittingLength } from "./lineFitting";
 import {
   buildFontString,
   buildRunFontStyle,
@@ -1171,6 +1173,65 @@ describe("measureParagraph cross-run line breaking", () => {
       expect(lines[1]?.toChar).toBe(text.length);
       expect(lines[1]?.width).toBe(width("efgh"));
     }, fakeMeasure);
+  });
+
+  test("a narrow fit probes short prefixes and can retry without consuming text", () => {
+    let measured = 0;
+    withFakeTextMeasure(
+      () => {
+        const text = "a".repeat(4096);
+        const nextEnd = createWordChunker(text, style);
+        expect(nextEnd(4, false)).toBe(0);
+        expect(nextEnd(24, true)).toBe(3);
+        expect(nextEnd(16, true)).toBe(5);
+        expect(findMaxFittingLength(text, style, 24)).toBe(3);
+        expect(measured).toBeGreaterThan(0);
+        expect(measured).toBeLessThan(128);
+      },
+      {
+        charWidth: () => {
+          measured += 1;
+          return 8;
+        },
+      },
+    );
+  });
+
+  test("segments each oversized word once across all emergency wraps", () => {
+    const text = "a".repeat(257);
+    const requests: string[] = [];
+    try {
+      setLineBreakProvider({
+        ...defaultLineBreakProvider,
+        findGraphemeBreaks(value, policy) {
+          requests.push(value);
+          return defaultLineBreakProvider.findGraphemeBreaks(value, policy);
+        },
+      });
+      withFakeTextMeasure(
+        () => {
+          for (const capacity of [1, 3, 8, 17, 64]) {
+            requests.length = 0;
+            const { lines } = measureParagraph(
+              paragraph([{ kind: "text", text }]),
+              capacity * 8,
+              { fieldValues: NO_FIELD_VALUES },
+            );
+            expect(requests).toEqual([text]);
+            expect(lines).toHaveLength(Math.ceil(text.length / capacity));
+            for (const [index, line] of lines.entries()) {
+              expect(line.fromChar).toBe(index * capacity);
+              expect(line.toChar).toBe(
+                Math.min(text.length, (index + 1) * capacity),
+              );
+            }
+          }
+        },
+        { charWidth: fixedCharWidth(8) },
+      );
+    } finally {
+      resetLineBreakProvider();
+    }
   });
 
   test("hard-breaks long words only at grapheme boundaries", () => {
