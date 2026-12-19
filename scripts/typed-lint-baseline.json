@@ -131,9 +131,6 @@
   "packages/core/src/ai-edits/retired-comment-receipts.ts": {
     "typescript(no-unnecessary-condition) c22da467ac002a78": 1
   },
-  "packages/core/src/ai-edits/reviewerOptions.ts": {
-    "typescript(no-unsafe-assignment) 9092f1a70ba1cad9": 1
-  },
   "packages/core/src/ai-edits/snapshot.ts": {
     "typescript(no-unnecessary-condition) 0b26083919672d57": 1,
     "typescript(no-unnecessary-condition) 594ee7aa9fcf1b44": 1,

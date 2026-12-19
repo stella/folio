@@ -1717,6 +1717,7 @@ export type FolioDocxReviewerOptions = {
     author?: string;
     password?: string | undefined;
     session?: HeadlessReviewerSession;
+    reservedRevisionIds?: readonly number[];
 };
 
 // @public (undocumented)

@@ -32,6 +32,7 @@ import {
   sectionPropertiesAt,
   sectionResolutionPatch,
   type SequencedBatch,
+  sourceRevisionIds,
   storyBody,
   storyLacksClosingParagraph,
   type StoryParts,
@@ -284,6 +285,12 @@ export type FolioDocxReviewerOptions = {
    * on it; what the session cannot express throws a `CanonicalSessionError`.
    */
   session?: HeadlessReviewerSession;
+  /**
+   * Revision ids a host still references from earlier review sessions.
+   * Automatic batch allocation skips these and ids already issued in this
+   * session. An explicit revisionStamp remains caller-controlled.
+   */
+  reservedRevisionIds?: readonly number[];
 };
 
 /**
@@ -1623,7 +1630,17 @@ export class FolioDocxReviewer {
   /** This document's comment ids: loaded, created, and never reissued. */
   private readonly commentIds: CommentIdAllocator;
 
+  private readonly revisionHistory = { ids: new Set<number>(), next: 1 };
+
+  private reserveRevisions(ids: Iterable<number>): void {
+    for (const id of ids) {
+      this.revisionHistory.ids.add(id);
+      this.revisionHistory.next = Math.max(this.revisionHistory.next, id + 1);
+    }
+  }
+
   private constructor(args: {
+    reservedRevisionIds?: Iterable<number> | undefined;
     baseDocument: Document;
     originalBuffer: ArrayBuffer;
     state: EditorState;
@@ -1640,6 +1657,8 @@ export class FolioDocxReviewer {
     this.originalBuffer = args.originalBuffer;
     this.state = args.state;
     this.author = args.author;
+    this.reserveRevisions(sourceRevisionIds(args.baseDocument) ?? []);
+    this.reserveRevisions(args.reservedRevisionIds ?? []);
     this.engine = this.canonicalEngine(args.engine.session);
     this.commentIds = args.commentIds?.clone() ?? createCommentIdAllocator();
     seedCommentAllocator(
@@ -2039,6 +2058,7 @@ export class FolioDocxReviewer {
       // The model at load; the readers follow the session from here on.
       baseDocument: readModel(session.document),
       originalBuffer: parsed.originalBuffer ?? buffer,
+      reservedRevisionIds: options.reservedRevisionIds,
       // No paragraph id or bidi pass: the projection is what the editor shows.
       state: canonicalReviewerState(session),
       author: options.author ?? "AI",
@@ -2062,6 +2082,7 @@ export class FolioDocxReviewer {
       operations: new CanonicalPublicOperations({
         session,
         undoLimit: FOLIO_DOCUMENT_OPERATION_UNDO_LIMIT,
+        revisionHistory: this.revisionHistory,
         getState: (story) => {
           if (story === OP_STORIES.MAIN) return this.state;
           const projected = session.projectStory(story);
@@ -2088,6 +2109,7 @@ export class FolioDocxReviewer {
     const created = this.engine.session.fork();
     if (created.isErr()) throw created.error;
     const copy = new FolioDocxReviewer({
+      reservedRevisionIds: this.revisionHistory.ids,
       baseDocument: document,
       originalBuffer: this.originalBuffer,
       state: canonicalReviewerState(created.value),
@@ -2691,6 +2713,13 @@ export class FolioDocxReviewer {
         ? { restagesSuggestions }
         : { pendingSuggestionIds: activeBefore }),
     });
+    if (result.status === "committed") {
+      for (const operation of result.applied) {
+        this.reserveRevisions(operation.revisionIds ?? []);
+        if (operation.revisionId !== undefined)
+          this.reserveRevisions([operation.revisionId]);
+      }
+    }
     if (batch.mode === "suggested") {
       const activeSuggestionIds = this.activeSuggestionIds();
       for (const id of activeBefore) activeSuggestionIds.add(id);
