@@ -25,15 +25,16 @@ import {
   type TextPosition,
 } from "../../types";
 import { applyBatch } from "../applyBatch";
-import { clientOver } from "../client";
+import { clientOver } from "../clientOver";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
   type DocumentBatch,
   type SequencedBatch,
 } from "../envelope";
+import { SEQUENCING_KERNEL } from "../kernel";
 import { isBlockScoped } from "../scope";
-import { sequencerOver, SEQUENCING_KERNEL } from "../sequencer";
+import { sequencerOver } from "../sequencerOver";
 import { transformBatch } from "../transform";
 import { canonicalBase } from "./canonicalEdits";
 

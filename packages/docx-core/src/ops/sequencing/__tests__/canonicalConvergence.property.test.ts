@@ -40,11 +40,8 @@ import {
 } from "../../types";
 import { restoreDocumentOp } from "../../wire";
 import { applyBatch } from "../applyBatch";
-import {
-  type ClientDocumentChange,
-  clientOver,
-  type createClient,
-} from "../client";
+import { type ClientDocumentChange, type createClient } from "../client";
+import { clientOver } from "../clientOver";
 import {
   anchorPoints,
   isAnchoredComment,
@@ -58,18 +55,14 @@ import {
   type SequencedBatch,
   validateDocumentBatch,
 } from "../envelope";
+import { SEQUENCING_KERNEL, type SequencingKernel } from "../kernel";
 import { PAIR_RULES, type PairRules } from "../pairRules";
 import { isInlineInsertion, sameParagraph } from "../points";
+import { rebaseBatch } from "../rebase";
 import { isBlockScoped } from "../scope";
-import {
-  type BatchSubmission,
-  createSequencer,
-  sequencerOver,
-  SEQUENCING_KERNEL,
-  type SequencingKernel,
-} from "../sequencer";
+import { type BatchSubmission, createSequencer } from "../sequencer";
+import { sequencerOver } from "../sequencerOver";
 import * as trackedTransform from "../trackedTransform";
-import { rebaseBatch } from "../transform";
 import {
   canonicalBase,
   compileCanonicalEdit,
