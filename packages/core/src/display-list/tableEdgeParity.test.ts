@@ -6,9 +6,14 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import { layoutPageFieldContext } from "../fields/paintedFieldText";
 import { installHeadlessMeasureProvider } from "../fonts/headlessMeasure";
 import { layoutDocxHeadless } from "../headless-layout";
@@ -21,7 +26,12 @@ import {
   getMeasureProvider,
   setMeasureProvider,
 } from "../layout-engine/measure/measureProvider";
-import type { CellBorderSpec, TableBlock } from "../layout-engine/types";
+import type {
+  CellBorders,
+  CellBorderSpec,
+  TableBlock,
+  TableCell,
+} from "../layout-engine/types";
 import {
   fakeDocument,
   type FakeElement,
@@ -684,7 +694,10 @@ describe("turned table cells on both painters", () => {
 });
 
 /** Lays out and paints one table built from blocks, with fixed-width text. */
-const paintBlock = (block: TableBlock): Painted => {
+const paintBlock = (
+  block: TableBlock,
+  cellTextMode: CellTextMode = "interactive",
+): Painted => {
   let painted: Painted | undefined;
   withFakeTextMeasure(() => {
     const pageSize = { w: 480, h: 640 };
@@ -706,6 +719,7 @@ const paintBlock = (block: TableBlock): Painted => {
     const list = buildDisplayList({
       layout,
       blockLookup: new Map([[String(block.id), { block, measure }]]),
+      cellTextMode,
     });
     const tableEl = renderTableFragment(
       fragment,
@@ -893,4 +907,192 @@ describe("non-painting table edges on both painters", () => {
       insetsAt(painted, { pageIndex: 0, key: cellKey(0, 0), side: "top" }),
     ).toEqual(NO_EDGE);
   });
+});
+
+const SIDE_EDGE_WIDTHS = [0, 0.5, 1, 2, 6] as const;
+
+type EdgeWidth = (typeof SIDE_EDGE_WIDTHS)[number];
+
+type CellPlacementScenario = {
+  readonly top: EdgeWidth;
+  readonly bottom: EdgeWidth;
+  readonly left: EdgeWidth;
+  readonly right: EdgeWidth;
+  /** The side edges beside a merged cell's second row. */
+  readonly lowerLeft: EdgeWidth;
+  readonly lowerRight: EdgeWidth;
+  readonly sideAlignment: "inside" | "gridCenter";
+  /** `merged`: the cell spans two rows, so its side edges paint per row. */
+  readonly span: "single" | "merged";
+  readonly direction: "horizontal" | "btLr" | "tbRl";
+};
+
+const edgeWidthArbitrary = fc.constantFrom(...SIDE_EDGE_WIDTHS);
+
+const cellPlacementArbitrary = fc.record({
+  top: edgeWidthArbitrary,
+  bottom: edgeWidthArbitrary,
+  left: edgeWidthArbitrary,
+  right: edgeWidthArbitrary,
+  lowerLeft: edgeWidthArbitrary,
+  lowerRight: edgeWidthArbitrary,
+  sideAlignment: fc.constantFrom("inside", "gridCenter"),
+  span: fc.constantFrom("single", "merged"),
+  direction: fc.constantFrom("horizontal", "btLr", "tbRl"),
+}) satisfies fc.Arbitrary<CellPlacementScenario>;
+
+/** Solid edges of the given widths; a `0` edge is left out. */
+const solidEdges = (
+  widths: Partial<Record<EdgeSide, EdgeWidth>>,
+): CellBorders => {
+  const edges: CellBorders = {};
+  for (const side of ["top", "left", "bottom", "right"] as const) {
+    const width = widths[side];
+    if (width !== undefined && width !== 0) {
+      edges[side] = { style: "solid", width, color: "#000000" };
+    }
+  }
+  return edges;
+};
+
+const plainCell = (id: string): TableCell => ({
+  id,
+  blocks: [
+    { kind: "paragraph", id: `${id}-line`, runs: [{ kind: "text", text: id }] },
+  ],
+});
+
+const placementTable = (scenario: CellPlacementScenario): TableBlock => {
+  const upper = solidEdges({
+    top: scenario.top,
+    left: scenario.left,
+    right: scenario.right,
+  });
+  const lower = solidEdges({
+    left: scenario.lowerLeft,
+    right: scenario.lowerRight,
+    bottom: scenario.bottom,
+  });
+  const cellEdges = solidEdges({
+    top: scenario.top,
+    left: scenario.left,
+    right: scenario.right,
+    bottom: scenario.bottom,
+  });
+  const subject: TableCell = {
+    id: "subject",
+    ...(scenario.direction === "horizontal"
+      ? {}
+      : { textDirection: scenario.direction }),
+    blocks: [
+      {
+        kind: "paragraph",
+        id: "subject-line",
+        runs: [{ kind: "text", text: "Turned" }],
+      },
+    ],
+    ...(scenario.span === "merged"
+      ? { rowSpan: 2, borders: cellEdges, rowBorders: [upper, lower] }
+      : { borders: cellEdges }),
+  };
+  return {
+    kind: "table",
+    id: "placement",
+    columnWidths: [120, 80],
+    ...(scenario.sideAlignment === "gridCenter"
+      ? { sideBorderAlignment: "gridCenter" }
+      : {}),
+    rows: [
+      { id: "upper", cells: [subject, plainCell("beside")] },
+      {
+        id: "lower",
+        cells:
+          scenario.span === "merged"
+            ? [plainCell("below")]
+            : [plainCell("under"), plainCell("below")],
+      },
+    ],
+  };
+};
+
+/** Where the display list starts a cell's first glyph run, from the cell's corner. */
+const displayContentLeft = ({
+  rect,
+  primitives,
+}: DisplayCell): number | undefined => {
+  for (const primitive of primitives) {
+    switch (primitive.kind) {
+      case "glyphRun":
+        return primitive.xPx - rect.xPx;
+      case "clipGroup":
+      case "opacityGroup":
+      case "rotateGroup": {
+        const found = displayContentLeft({
+          rect,
+          primitives: primitive.children,
+        });
+        if (found !== undefined) return found;
+        break;
+      }
+      case "rect":
+      case "line":
+      case "polygon":
+      case "polyline":
+      case "image":
+        break;
+      default:
+        primitive satisfies never;
+        return expect.unreachable("unhandled display primitive");
+    }
+  }
+  return undefined;
+};
+
+describe("cell content placement on both painters", () => {
+  test(
+    "both painters place a cell's content from the same edge bands, however each edge is painted",
+    () => {
+      assertProperty(
+        fc.property(cellPlacementArbitrary, (scenario) => {
+          const { displayCell, cellEl } = paintedCellAt(
+            paintBlock(placementTable(scenario), "print"),
+            cellKey(0, 0),
+          );
+          if (scenario.direction === "horizontal") {
+            expect(displayContentLeft(displayCell)).toBeCloseTo(
+              painterTurnCenter(cellEl).x,
+              6,
+            );
+            return;
+          }
+          const displayList = displayTurnCenter(displayCell);
+          const pagePainter = painterTurnCenter(cellEl);
+          expect(displayList?.x).toBeCloseTo(pagePainter.x, 6);
+          expect(displayList?.y).toBeCloseTo(pagePainter.y, 6);
+        }),
+        {
+          numRuns: 120,
+          id: "table cell content placement agrees across painters",
+          // A turned cell whose side rules the page painter draws as
+          // separate elements centred on the grid lines.
+          examples: [
+            [
+              {
+                top: 0,
+                bottom: 0,
+                left: 2,
+                right: 6,
+                lowerLeft: 2,
+                lowerRight: 6,
+                sideAlignment: "gridCenter",
+                span: "single",
+                direction: "btLr",
+              },
+            ],
+          ],
+        },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
 });

@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import { paintsCssBorder } from "../../utils/borderCss";
 import type { CellBorderSpec, TableBlock, TableCell, TableRow } from "../types";
 import { resolveTableCellPadding } from "../types";
-import { tableCellBorderWidth } from "./tableBorderBands";
+import { tableCellBorderWidth, tableCellEdgeInset } from "./tableBorderBands";
 import { startsInBand, type VisibleBand } from "./tableVisibleBand";
 
 export type TableCellGrid = {
@@ -527,6 +527,42 @@ export const getTableCellBorderInsets = ({
   return {
     top: paintsTop ? tableCellBorderWidth(effectiveCellTopBorder(cell)) : 0,
     bottom: tableCellBorderWidth(effectiveCellBottomBorder(cell)),
+  };
+};
+
+/**
+ * The bands a cell's side edges take inside its box, whichever element paints
+ * each edge: the cell itself, a merged cell's per-row segment (its first row
+ * stands for the cell) or a rule centred on the grid line. Content placement
+ * reads them, so it cannot depend on how a painter draws the edge.
+ */
+export type TableCellSideInsets = {
+  readonly left: number;
+  readonly right: number;
+};
+
+type TableCellSideInsetsOptions = {
+  readonly cell: TableCell;
+  /** No neighbour on the left owns the shared edge, so the cell shows its own. */
+  readonly drawLeft: boolean;
+  readonly sideSegments: readonly TableCellSideSegment[] | undefined;
+};
+
+export const getTableCellSideInsets = ({
+  cell,
+  drawLeft,
+  sideSegments,
+}: TableCellSideInsetsOptions): TableCellSideInsets => {
+  const first = sideSegments?.at(0);
+  if (first) {
+    return {
+      left: first.drawLeft ? tableCellEdgeInset(first.left) : 0,
+      right: tableCellEdgeInset(first.right),
+    };
+  }
+  return {
+    left: drawLeft ? tableCellEdgeInset(cell.borders?.left) : 0,
+    right: tableCellEdgeInset(cell.borders?.right),
   };
 };
 

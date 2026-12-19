@@ -2,4 +2,4 @@
 "@stll/folio-core": patch
 ---
 
-The page painter turns a cell's rotated content (`w:textDirection` `btLr` or `tbRl`) about the centre between its edge bands, however each band is painted, as the display list does, rather than about the centre of the padding box inside its CSS borders.
+Both painters place a table cell's content from the same edge bands, whichever element paints each edge: a turned cell's content (`w:textDirection` `btLr` or `tbRl`) turns about the centre between them, and horizontal content starts after the left one, including beside side rules centred on the grid line and a merged cell's per-row side edges.

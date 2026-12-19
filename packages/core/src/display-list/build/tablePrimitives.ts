@@ -32,7 +32,10 @@ import {
   tableCellBorderHatch,
   tableCellEdgeInset,
 } from "../../layout-engine/measure/tableBorderBands";
-import { tableCellContentBox } from "../../layout-engine/measure/tableCellContentBox";
+import {
+  tableCellContentBox,
+  tableCellTurnCentre,
+} from "../../layout-engine/measure/tableCellContentBox";
 import {
   getTableCellFloatingImages,
   type ResolveTableCellFloatingPosition,
@@ -53,6 +56,7 @@ import {
   effectiveCellTopBorder,
   getSourceCellAt,
   getTableCellBorderInsets,
+  getTableCellSideInsets,
   getTableCellSpacingInsetsY,
   type TableCellBorderInsets,
   tableCellNeighbourAbove,
@@ -167,13 +171,6 @@ type CellBox = {
   readonly heightPx: number;
 };
 
-type BorderWidths = {
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-  readonly left: number;
-};
-
 const strokeFor = (
   border: CellBorderSpec | undefined,
   context: BuildContext,
@@ -212,9 +209,9 @@ function paintBorderEdge(
     label = `table cell ${side} border`,
     centerSideOnGrid = false,
   }: PaintBorderEdgeOptions,
-): number {
+): void {
   const width = tableCellEdgeInset(border);
-  if (width <= 0) return 0;
+  if (width <= 0) return;
   const strokeBand = tableCellBorderBands(border);
   const hatch = tableCellBorderHatch(border);
   const bands = [];
@@ -227,7 +224,7 @@ function paintBorderEdge(
     }
   } else {
     let stroke = strokeFor(border, context, label);
-    if (!stroke) return 0;
+    if (!stroke) return;
     const dash = tableCellBorderDash(border);
     if (hatch) {
       stroke = {
@@ -276,7 +273,6 @@ function paintBorderEdge(
       ...(hatch === undefined ? {} : { hatch: hatch.hatch }),
     });
   }
-  return width;
 }
 
 /** Content within this of its box still fits: measurement rounding, not overflow. */
@@ -384,20 +380,18 @@ const paintCell = ({
   const borders = cell.borders;
   const topBorder = effectiveCellTopBorder(cell);
   const bottomBorder = effectiveCellBottomBorder(cell);
-  const topWidth = paintBorderEdge(primitives, {
+  paintBorderEdge(primitives, {
     side: "top",
     border: sides.top ? topBorder : undefined,
     box,
     context,
   });
-  const bottomWidth = paintBorderEdge(primitives, {
+  paintBorderEdge(primitives, {
     side: "bottom",
     border: sides.bottom ? bottomBorder : undefined,
     box,
     context,
   });
-  let leftWidth = 0;
-  let rightWidth = 0;
   if (sideSegments && sideSegments.length > 0) {
     for (const segment of sideSegments) {
       const segBox: CellBox = {
@@ -406,34 +400,30 @@ const paintCell = ({
         widthPx: box.widthPx,
         heightPx: segment.height,
       };
-      const segLeft = paintBorderEdge(primitives, {
+      paintBorderEdge(primitives, {
         side: "left",
         border: segment.drawLeft ? segment.left : undefined,
         box: segBox,
         context,
         centerSideOnGrid,
       });
-      const segRight = paintBorderEdge(primitives, {
+      paintBorderEdge(primitives, {
         side: "right",
         border: segment.right,
         box: segBox,
         context,
         centerSideOnGrid,
       });
-      if (segment === sideSegments[0]) {
-        leftWidth = segLeft;
-        rightWidth = segRight;
-      }
     }
   } else {
-    leftWidth = paintBorderEdge(primitives, {
+    paintBorderEdge(primitives, {
       side: "left",
       border: sides.left ? borders?.left : undefined,
       box,
       context,
       centerSideOnGrid,
     });
-    rightWidth = paintBorderEdge(primitives, {
+    paintBorderEdge(primitives, {
       side: "right",
       border: borders?.right,
       box,
@@ -441,12 +431,11 @@ const paintCell = ({
       centerSideOnGrid,
     });
   }
-  const widths: BorderWidths = {
-    top: topWidth,
-    bottom: bottomWidth,
-    left: leftWidth,
-    right: rightWidth,
-  };
+  const sideInsets = getTableCellSideInsets({
+    cell,
+    drawLeft: sides.left,
+    sideSegments,
+  });
 
   const padding = resolveTableCellPadding(cell);
   const directionMode = cellTextDirectionMode(cell.textDirection);
@@ -491,11 +480,17 @@ const paintCell = ({
         return measure;
       })
     : cellMeasure.blocks;
-  const originXPx = box.xPx + (box.widthPx + widths.left - widths.right) / 2;
-  const originYPx = box.yPx + (box.heightPx + widths.top - widths.bottom) / 2;
+  const turnCentre = tableCellTurnCentre({
+    boxWidth: box.widthPx,
+    boxHeight: box.heightPx,
+    insets: borderInsets,
+    sideInsets,
+  });
+  const originXPx = box.xPx + turnCentre.x;
+  const originYPx = box.yPx + turnCentre.y;
   const contentXPx = isRotated
     ? originXPx - contentWidthPx / 2
-    : box.xPx + widths.left + collapsedLeftInsetPx + padding.left;
+    : box.xPx + sideInsets.left + collapsedLeftInsetPx + padding.left;
   // A turned cell's content height runs across the cell's width.
   const contentHeightPx = isRotated
     ? measureCellContentHeight(cell.blocks, blockMeasures)

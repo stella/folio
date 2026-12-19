@@ -29,7 +29,10 @@ import {
   tableCellBorderHatch,
   tableCellEdgeInset,
 } from "../layout-engine/measure/tableBorderBands";
-import { tableCellContentBox } from "../layout-engine/measure/tableCellContentBox";
+import {
+  tableCellContentBox,
+  tableCellTurnCentre,
+} from "../layout-engine/measure/tableCellContentBox";
 import {
   buildTableCellFloatingZones,
   getTableCellContentWidth,
@@ -51,12 +54,14 @@ import {
   effectiveCellTopBorder,
   getSourceCellAt,
   getTableCellBorderInsets,
+  getTableCellSideInsets,
   getTableCellSpacingInsetsY,
   type TableCellBorderInsets,
   type TableCellGrid,
   tableCellNeighbourAbove,
   tableCellPaintsTopEdge,
   type TableCellPlacements,
+  type TableCellSideInsets,
   type TableCellSideSegment,
   type TableRowAbove,
   tableRowAbove,
@@ -867,32 +872,25 @@ function authoredEdgeGradient({
 }
 
 /**
- * How a painted edge moves an absolutely positioned child's origin (the
- * padding box): a CSS border moves the padding box itself, a background band
- * widens the padding inside it.
+ * Paints a cell edge and returns the CSS border it set, which moves an
+ * absolutely positioned child's origin (the padding box). A background band
+ * widens the padding inside it instead, so it returns `0`.
  */
-type AppliedBorder = {
-  readonly cssBorderPx: number;
-  readonly bandPx: number;
-};
-
-const NO_APPLIED_BORDER: AppliedBorder = { cssBorderPx: 0, bandPx: 0 };
-
 function applyBorder(
   el: HTMLElement,
   { side, border, paddingPx = 0 }: CellBorderPaintOptions,
-): AppliedBorder {
+): number {
   const props = BORDER_BOX_SIDES[side];
   if (!border || !paintsCssBorder(border.style)) {
     el.style[props.border] = "none";
-    return NO_APPLIED_BORDER;
+    return 0;
   }
   const horizontal = side === "top" || side === "bottom";
   const widthPx = tableCellEdgeInset(border);
   const gradient = authoredEdgeGradient({ border, horizontal, widthPx });
   if (gradient === undefined) {
     el.style[props.border] = borderStrokeToCss(border);
-    return { cssBorderPx: widthPx, bandPx: 0 };
+    return widthPx;
   }
   // CSS rounds border widths, so reserve the precise stroke band in the
   // border box with padding and paint the strokes on top of the cell fill.
@@ -913,7 +911,7 @@ function applyBorder(
     el.style.backgroundSize,
     horizontal ? `100% ${widthPx}px` : `${widthPx}px 100%`,
   );
-  return { cssBorderPx: 0, bandPx: widthPx };
+  return 0;
 }
 
 type CellDiagonalDirection =
@@ -991,6 +989,8 @@ type RenderTableCellOptions = {
   rowHeight: number;
   /** The border bands layout reserved in the box (`getTableCellBorderInsets`). */
   borderInsets: TableCellBorderInsets;
+  /** The side edge bands (`getTableCellSideInsets`), however this painter draws them. */
+  sideInsets: TableCellSideInsets;
   borderFlags: {
     drawTop: boolean;
     drawBottom: boolean;
@@ -1018,6 +1018,7 @@ function renderTableCell({
   width,
   rowHeight,
   borderInsets,
+  sideInsets,
   borderFlags,
   sideSegments,
   collapsedLeftInsetPx = 0,
@@ -1053,10 +1054,8 @@ function renderTableCell({
   const bottomBorder = effectiveCellBottomBorder(cell);
   const paintSideSegments =
     sideSegments !== undefined && sideSegments.length > 0;
-  let appliedTop = NO_APPLIED_BORDER;
-  let appliedBottom = NO_APPLIED_BORDER;
-  let appliedLeft = NO_APPLIED_BORDER;
-  let appliedRight = NO_APPLIED_BORDER;
+  let topCssBorderPx = 0;
+  let leftCssBorderPx = 0;
   if (cell.borders || cell.rowBorders) {
     // Collapse shared borders to avoid double-thick lines.
     // Strategy: "bottom wins" for rows, "right wins" for columns.
@@ -1066,14 +1065,14 @@ function renderTableCell({
     // own the shared edge. This also preserves partial boxes that begin inside
     // a table instead of limiting those sides to the table perimeter.
     if (borderFlags.drawTop) {
-      appliedTop = applyBorder(cellEl, {
+      topCssBorderPx = applyBorder(cellEl, {
         side: "top",
         border: topBorder,
         paddingPx: padTop,
       });
     }
     if (borderFlags.drawBottom) {
-      appliedBottom = applyBorder(cellEl, {
+      applyBorder(cellEl, {
         side: "bottom",
         border: bottomBorder,
         paddingPx: padBottom,
@@ -1081,14 +1080,14 @@ function renderTableCell({
     }
     if (!paintSideSegments) {
       if (borderFlags.drawLeft) {
-        appliedLeft = applyBorder(cellEl, {
+        leftCssBorderPx = applyBorder(cellEl, {
           side: "left",
           border: cell.borders?.left,
           paddingPx: effectivePadLeft,
         });
       }
       if (borderFlags.drawRight !== false) {
-        appliedRight = applyBorder(cellEl, {
+        applyBorder(cellEl, {
           side: "right",
           border: cell.borders?.right,
           paddingPx: padRight,
@@ -1137,29 +1136,17 @@ function renderTableCell({
   // floating layers and page-anchored floats all place from it; absolutely
   // positioned children measure from the padding box, inside the CSS borders.
   const contentOrigin = {
-    x: appliedLeft.cssBorderPx + appliedLeft.bandPx + effectivePadLeft,
+    x: sideInsets.left + effectivePadLeft,
     y: contentBox.contentTop,
   };
-  const contentLeftInPaddingBox = contentOrigin.x - appliedLeft.cssBorderPx;
-  const contentTopInPaddingBox = contentOrigin.y - appliedTop.cssBorderPx;
-  // Turned content centres between the edge bands, wherever each band is
-  // painted (CSS border or background), as the display list turns it.
-  const turnCenter = {
-    x:
-      (width +
-        appliedLeft.cssBorderPx +
-        appliedLeft.bandPx -
-        appliedRight.cssBorderPx -
-        appliedRight.bandPx) /
-      2,
-    y:
-      (rowHeight +
-        appliedTop.cssBorderPx +
-        appliedTop.bandPx -
-        appliedBottom.cssBorderPx -
-        appliedBottom.bandPx) /
-      2,
-  };
+  const contentLeftInPaddingBox = contentOrigin.x - leftCssBorderPx;
+  const contentTopInPaddingBox = contentOrigin.y - topCssBorderPx;
+  const turnCenter = tableCellTurnCentre({
+    boxWidth: width,
+    boxHeight: rowHeight,
+    insets: borderInsets,
+    sideInsets,
+  });
   const contentBand =
     visibleBand && cellTextRotation === 0
       ? bandFromOrigin(visibleBand, contentBox.contentTop)
@@ -1188,8 +1175,8 @@ function renderTableCell({
     renderedContent.content.style.left = `${contentLeftInPaddingBox}px`;
     renderedContent.content.style.top = `${contentTopInPaddingBox}px`;
   } else {
-    renderedContent.content.style.left = `${turnCenter.x - appliedLeft.cssBorderPx}px`;
-    renderedContent.content.style.top = `${turnCenter.y - appliedTop.cssBorderPx}px`;
+    renderedContent.content.style.left = `${turnCenter.x - leftCssBorderPx}px`;
+    renderedContent.content.style.top = `${turnCenter.y - topCssBorderPx}px`;
     renderedContent.content.style.transform = `translate(-50%, -50%) rotate(${cellTextRotation}deg)`;
   }
   // The cell box itself clips nothing: the content element alone is clipped,
@@ -1554,6 +1541,7 @@ function renderTableRow({
         rowIndex,
         bordersSeparated,
       }),
+      sideInsets: getTableCellSideInsets({ cell, drawLeft, sideSegments }),
       borderFlags: {
         drawTop,
         drawBottom: !paintBottomBorderSeparately,
