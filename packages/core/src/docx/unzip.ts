@@ -51,7 +51,10 @@ import {
   detectDocxContainerType,
   DOCX_CONTAINER_TYPES,
 } from "./encryption/containerFormat";
-import { openDocxBuffer } from "./encryption/openEncryptedDocx";
+import {
+  DOCX_ENCRYPTION_ERROR_CODES,
+  DocxEncryptionError,
+} from "./encryption/errors";
 import { moveToStandardPartPaths } from "./mainDocumentPart";
 import { detectRasterMimeType, RASTER_MIME_TYPES } from "./rasterMime";
 
@@ -337,10 +340,22 @@ export async function unzipDocx(
   }
 
   const containerType = detectDocxContainerType(buffer);
-  const zipBuffer =
-    containerType === DOCX_CONTAINER_TYPES.ZIP
-      ? buffer
-      : await openDocxBuffer(buffer, { password: options.password });
+  let zipBuffer = buffer;
+  if (containerType !== DOCX_CONTAINER_TYPES.ZIP) {
+    const reader = await Result.tryPromise({
+      try: () => import("./encryption/openEncryptedDocx"),
+      catch: (cause: unknown) =>
+        new DocxEncryptionError({
+          code: DOCX_ENCRYPTION_ERROR_CODES.DECRYPTION_FAILED,
+          message: "Failed to load the encrypted document reader.",
+          cause,
+        }),
+    });
+    if (reader.isErr()) throw reader.error;
+    zipBuffer = await reader.value.openDocxBuffer(buffer, {
+      password: options.password,
+    });
+  }
   if (zipBuffer.byteLength > limits.maxInputBytes) {
     throw new DocxSecurityError(
       "DOCX file exceeds the maximum allowed size",
