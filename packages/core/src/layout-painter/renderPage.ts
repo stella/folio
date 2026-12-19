@@ -46,6 +46,7 @@ import {
   fragmentMeasureSignature,
   measureSignature,
 } from "../layout-engine/measure/measureSignature";
+import type { TableFragmentOpening } from "../layout-engine/measure/measureTypes";
 import { hasSettledRaisedTableWrap } from "../layout-engine/measure/raisedTableWrap";
 import { noteSpaceBefore } from "../layout-engine/measure/storyParagraphSpacing";
 import { resolveTableInlineOffset } from "../layout-engine/measure/tableInlinePlacement";
@@ -2663,44 +2664,7 @@ function computePageFingerprintInternal(
         fp += `,hr:${frag.headerRowCount}`;
       }
       if (frag.opening !== undefined) {
-        const { cells, cellsAbove, gaps, rows } = frag.opening;
-        for (const [tag, list] of [
-          ["op", cells],
-          ["oa", cellsAbove],
-        ] as const) {
-          for (const { rowIndex, column, rowAbove } of list) {
-            switch (rowAbove.kind) {
-              case "row":
-                fp += `,${tag}:${rowIndex}.${column}:${rowAbove.rowIndex}`;
-                break;
-              case "opensFragment":
-                fp += `,${tag}:${rowIndex}.${column}:${rowAbove.kind}`;
-                break;
-              default:
-                rowAbove satisfies never;
-                return panic("unhandled table row above");
-            }
-          }
-        }
-        for (const { rowIndex, cellIndex, anchor, by } of gaps) {
-          switch (anchor.kind) {
-            case "line":
-              fp += `,gl:${rowIndex}.${cellIndex}:${anchor.block}.${anchor.line}+${by}`;
-              break;
-            case "block":
-              fp += `,gb:${rowIndex}.${cellIndex}:${anchor.block}+${by}`;
-              break;
-            case "end":
-              fp += `,ge:${rowIndex}.${cellIndex}+${by}`;
-              break;
-            default:
-              anchor satisfies never;
-              return panic("unhandled table gap anchor");
-          }
-        }
-        for (const row of rows) {
-          fp += `:${row.rowIndex}=${row.height}`;
-        }
+        fp += tableOpeningFingerprint(frag.opening);
       }
       if (frag.topClip !== undefined) {
         fp += `,tc:${frag.topClip}`;
@@ -2742,6 +2706,58 @@ function computePageFingerprintInternal(
   }
 
   return parts.join("|");
+}
+
+/** A table fragment's opening, with the openings of the tables nested in it. */
+function tableOpeningFingerprint({
+  cells,
+  cellsAbove,
+  gaps,
+  rows,
+  nested,
+}: TableFragmentOpening): string {
+  let fp = "";
+  for (const [tag, list] of [
+    ["op", cells],
+    ["oa", cellsAbove],
+  ] as const) {
+    for (const { rowIndex, column, rowAbove } of list) {
+      switch (rowAbove.kind) {
+        case "row":
+          fp += `,${tag}:${rowIndex}.${column}:${rowAbove.rowIndex}`;
+          break;
+        case "opensFragment":
+          fp += `,${tag}:${rowIndex}.${column}:${rowAbove.kind}`;
+          break;
+        default:
+          rowAbove satisfies never;
+          return panic("unhandled table row above");
+      }
+    }
+  }
+  for (const { rowIndex, cellIndex, anchor, by } of gaps) {
+    switch (anchor.kind) {
+      case "line":
+        fp += `,gl:${rowIndex}.${cellIndex}:${anchor.block}.${anchor.line}+${by}`;
+        break;
+      case "block":
+        fp += `,gb:${rowIndex}.${cellIndex}:${anchor.block}+${by}`;
+        break;
+      case "end":
+        fp += `,ge:${rowIndex}.${cellIndex}+${by}`;
+        break;
+      default:
+        anchor satisfies never;
+        return panic("unhandled table gap anchor");
+    }
+  }
+  for (const row of rows) {
+    fp += `:${row.rowIndex}=${row.height}`;
+  }
+  for (const [blockId, opening] of nested) {
+    fp += `,nt:${blockId}{${tableOpeningFingerprint(opening)}}`;
+  }
+  return fp;
 }
 
 function computeAnnotationFingerprint(
