@@ -50,8 +50,8 @@
     "test:tear": "tear test src/__tests__/lock.tear.ts --seed 20260901 --runs 100"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
-    "@stll/agent-input": "0.5.1",
+    "@modelcontextprotocol/server": "2.5.0",
+    "@stll/agent-input": "0.6.3",
     "@stll/docx-core": "workspace:^",
     "@stll/folio-agents": "workspace:^",
     "@stll/folio-core": "workspace:^",
@@ -61,9 +61,9 @@
   },
   "devDependencies": {
     "@anomaly/tear": "0.3.1",
-    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/client": "2.5.0",
     "@stll/utf8-boundaries": "workspace:*",
-    "playwright-core": "1.65.2"
+    "playwright-core": "1.66.0"
   },
   "peerDependencies": {
     "playwright-core": ">=1.50.0",
