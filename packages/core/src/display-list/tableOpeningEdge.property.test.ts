@@ -289,6 +289,46 @@ const tableArbitrary: fc.Arbitrary<TableSpec> = fc.oneof(
   { arbitrary: splitBandArbitrary, weight: 1 },
 );
 
+/** The height `fixedCharWidth` text measures each line of a cell at. */
+const LINE_HEIGHT = 16.865234375;
+
+/**
+ * An exact row whose lines run past it by under half a pixel, right above a
+ * row with a line of its own: measurement rounding to a painter, yet the
+ * overrun lies over the row below.
+ */
+const slightOverrunArbitrary: fc.Arbitrary<TableSpec> = fc
+  .record({
+    lines: fc.constantFrom(
+      ...Array.from({ length: 12 }, (_, index) => index + 1).filter((lines) => {
+        const overrun = (lines * LINE_HEIGHT) % 1;
+        return overrun > 10 * EPSILON && overrun < 0.5;
+      }),
+    ),
+    belowExact: fc.option(fc.integer({ min: 1, max: 40 }), { nil: undefined }),
+    belowLines: fc.integer({ min: 1, max: 4 }),
+    after: fc.array(rowArbitrary(1), { maxLength: 2 }),
+  })
+  .map(({ lines, belowExact, belowLines, after }) => ({
+    columns: 1 as const,
+    header: false,
+    rows: [
+      {
+        hidden: false,
+        cantSplit: false,
+        exact: Math.floor(lines * LINE_HEIGHT),
+        cells: [plain(lines, { top: "none", bottom: "none" })],
+      },
+      {
+        hidden: false,
+        cantSplit: false,
+        exact: belowExact,
+        cells: [plain(belowLines, { top: "none", bottom: "none" })],
+      },
+      ...after,
+    ],
+  }));
+
 const solid = (width: number): CellBorderSpec => ({
   width,
   color: "#000000",
@@ -714,7 +754,10 @@ type PaintedPage = {
   /** Each block's part the page shows, inside its clip groups. */
   readonly shownLines: Map<string, VisibleBand>;
   /** The page's selection box of the line whose text starts at `pmStart`. */
-  readonly selectLine: (pmStart: number) => SelectionRect | undefined;
+  /** What selecting a line paints on this page, in page coordinates. */
+  readonly selectLine: (
+    pmStart: number,
+  ) => readonly Pick<SelectionRect, "y" | "height">[];
   /** The display list's regions, primitives and clip groups. */
   readonly regions: readonly DisplayHitRegion[];
   readonly primitives: readonly DisplayPrimitive[];
@@ -850,19 +893,13 @@ const paintedPages = (spec: TableSpec, check: (page: PaintedPage) => void) => {
             regions: page.regions,
             lineIds: lineIdsOf(placedTable),
           }),
-          selectLine: (pmStart) => {
-            const rect = selectionToRects(
-              layout,
-              blocks,
-              measures,
-              pmStart,
-              pmStart + 2,
-              [pageIndex],
-            ).at(0);
-            return (
-              rect && { ...rect, y: rect.y - getPageTop(layout, pageIndex) }
-            );
-          },
+          selectLine: (pmStart) =>
+            selectionToRects(layout, blocks, measures, pmStart, pmStart + 2, [
+              pageIndex,
+            ]).map(({ y, height }) => ({
+              y: y - getPageTop(layout, pageIndex),
+              height,
+            })),
           regions: page.regions,
           primitives: page.primitives,
           painterTables,
@@ -1160,13 +1197,14 @@ const checkLinesOnce = (spec: TableSpec): void => {
         const box = lineBox(page, { key, line, rect });
         // An exact-height row's box may clip the line, selection with it.
         if (showsLine(page, box) && !spansExactRow(spec, key)) {
-          const selected = page.selectLine(lineStarts.get(id) ?? -1);
+          const selected = page.selectLine(lineStarts.get(id) ?? -1).at(0);
           if (
             selected === undefined ||
+            Math.abs(selected.y - box.top) > EPSILON ||
             Math.abs(selected.y + selected.height - box.bottom) > EPSILON
           ) {
             throw new Error(
-              `page ${String(pageIndex)}: line ${id} ends at ${box.bottom.toFixed(3)}, selection ends it at ${selected === undefined ? "none" : (selected.y + selected.height).toFixed(3)}`,
+              `page ${String(pageIndex)}: line ${id} spans ${box.top.toFixed(3)} to ${box.bottom.toFixed(3)}, selection highlights ${selected === undefined ? "none" : `${selected.y.toFixed(3)} to ${(selected.y + selected.height).toFixed(3)}`}`,
             );
           }
         }
@@ -2209,6 +2247,50 @@ const checkSplitRowRegions = (spec: TableSpec): void => {
   });
 };
 
+/**
+ * Selecting a body line highlights exactly what the page shows of it: nothing
+ * of a line its exact-height row or the page's slice hides, the shown part of
+ * one it cuts, and the whole of every other line.
+ */
+const checkSelectionInCells = (spec: TableSpec): void => {
+  paintedPages(spec, (page) => {
+    const lineIds = lineIdsOf(page.placedTable);
+    const visible = [...visibleLines(page, lineIds)];
+    for (const [start, id] of lineIds) {
+      // Selection draws no highlight in a repeated header row.
+      if (spec.header && id.startsWith("c0x")) {
+        continue;
+      }
+      const bands = (
+        rects: readonly { readonly top: number; readonly bottom: number }[],
+      ): string =>
+        rects
+          .filter(({ top, bottom }) => bottom - top > 2 * EPSILON)
+          .toSorted((a, b) => a.top - b.top)
+          .map(({ top, bottom }) => `${top.toFixed(2)}-${bottom.toFixed(2)}`)
+          .join(", ");
+      const shown = bands(
+        visible
+          .filter((line) => line.start === start)
+          .map(({ visible: { yPx, heightPx } }) => ({
+            top: yPx,
+            bottom: yPx + heightPx,
+          })),
+      );
+      const selected = bands(
+        page
+          .selectLine(start)
+          .map(({ y, height }) => ({ top: y, bottom: y + height })),
+      );
+      if (selected !== shown) {
+        throw new Error(
+          `page ${String(page.pageIndex)}: line ${id} shows [${shown}], selection highlights [${selected}]`,
+        );
+      }
+    }
+  });
+};
+
 /** The table features each sampled spec reaches once laid out. */
 const reachedFeatures = (spec: TableSpec): Set<string> => {
   const reached = new Set<string>();
@@ -2582,6 +2664,26 @@ const NO_HEIGHT_ROW_AT_SLICE_TOP: TableSpec = {
   ],
 };
 
+/** Six lines run 0.19 px past their exact row, over the 1 px row below it. */
+const SLIGHT_OVERRUN_ABOVE_HAIRLINE_ROW: TableSpec = {
+  columns: 1,
+  header: false,
+  rows: [
+    {
+      hidden: false,
+      cantSplit: false,
+      exact: 101,
+      cells: [plain(6, { top: "none", bottom: "none" })],
+    },
+    {
+      hidden: false,
+      cantSplit: false,
+      exact: 1,
+      cells: [plain(1, { top: "none", bottom: "none" })],
+    },
+  ],
+};
+
 describe("table opening edge", () => {
   test(
     "every cell paints the top band its content is placed below",
@@ -2652,6 +2754,35 @@ describe("table opening edge", () => {
         numRuns: 150,
         id: "table split row hit regions",
       });
+    },
+    propertyTestTimeout(90_000),
+  );
+
+  test(
+    "an exact row whose lines barely overrun it keeps them off the row below",
+    async () => {
+      await assertProperty(
+        fc.property(slightOverrunArbitrary, checkSplitRowRegions),
+        { numRuns: 60, id: "table slight exact row overrun" },
+      );
+    },
+    propertyTestTimeout(60_000),
+  );
+
+  test("a 1 px row below an exact row's slight overrun takes its own clicks", () => {
+    checkSplitRowRegions(SLIGHT_OVERRUN_ABOVE_HAIRLINE_ROW);
+  });
+
+  test(
+    "selection stays inside what the page shows of its cell",
+    async () => {
+      await assertProperty(
+        fc.property(
+          fc.oneof(tableArbitrary, slightOverrunArbitrary),
+          checkSelectionInCells,
+        ),
+        { numRuns: 150, id: "table selection stays inside its cell" },
+      );
     },
     propertyTestTimeout(90_000),
   );

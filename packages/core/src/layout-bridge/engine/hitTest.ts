@@ -26,6 +26,7 @@ import {
   tableCellShownRowSpan,
 } from "../../layout-engine/measure/tableCellGrid";
 import {
+  tableCellShownBand,
   tableFragmentMeasure,
   tableFragmentRowClips,
   tablePlacedCellContentBox,
@@ -33,7 +34,6 @@ import {
 } from "../../layout-engine/measure/tableFragmentRows";
 import {
   bandFromOrigin,
-  intersectBands,
   isTextOutsideBand,
   type VisibleBand,
 } from "../../layout-engine/measure/tableVisibleBand";
@@ -670,7 +670,7 @@ export function hitTestTableCell(
       rowIndex,
       rowIndex + rowSpan,
     );
-    const { contentTop, clip } = tablePlacedCellContentBox({
+    const contentBox = tablePlacedCellContentBox({
       measure: tableMeasure,
       grid: cellGrid,
       cell,
@@ -679,28 +679,27 @@ export function hitTestTableCell(
       boxHeight: Math.max(0, slotHeight - cellSpacing.top - cellSpacing.bottom),
       bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
     });
+    const { contentTop } = contentBox;
     const cellLocalY =
       localY - rowTop + clipOffset - cellSpacing.top - contentTop;
-    // What of the cell's content this page shows: its box, which an exact
-    // row height can cut, and the page's slice of a cut row or cell.
     const rowClip = isClickOnHeader
       ? undefined
       : tableFragmentRowClips(tableFragment, tableMeasure)?.[
           rowIndex - tableFragment.fromRow
         ];
-    const cellClip = rowClip?.cells?.[colIndex] ?? rowClip;
-    const box = bandFromOrigin(clip, contentTop);
     const paragraph = cellParagraphAt({
       cell,
       cellMeasure,
       contentWidth: cellContentWidth,
-      shown:
-        cellClip === undefined
-          ? box
-          : intersectBands(
-              bandFromOrigin(cellClip, cellSpacing.top + contentTop),
-              box,
-            ),
+      shown: bandFromOrigin(
+        tableCellShownBand({
+          contentBox,
+          rowClip,
+          cellIndex: colIndex,
+          boxTop: cellSpacing.top,
+        }),
+        contentTop,
+      ),
       y: Math.max(0, cellLocalY),
     });
 

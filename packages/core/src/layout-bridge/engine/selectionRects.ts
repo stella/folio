@@ -33,11 +33,17 @@ import {
   type TableCellPlacements,
 } from "../../layout-engine/measure/tableCellGrid";
 import {
+  tableCellShownBand,
   tableFragmentMeasure,
   tableFragmentRowClips,
   tablePlacedCellContentBox,
   tableRowsHeight,
 } from "../../layout-engine/measure/tableFragmentRows";
+import {
+  bandFromOrigin,
+  intersectBands,
+  type VisibleBand,
+} from "../../layout-engine/measure/tableVisibleBand";
 import { resolveTableCellPadding } from "../../layout-engine/types";
 import type {
   FlowBlock,
@@ -336,6 +342,26 @@ function charOffsetToX(
 const CLIP_EDGE_TOLERANCE_PX = 0.01;
 
 /**
+ * What `shown` leaves of a line, or nothing of one it only touches: that line
+ * belongs to the other page. A line within rounding of it stays whole.
+ */
+const shownLineBand = (
+  line: VisibleBand,
+  shown: VisibleBand,
+): VisibleBand | undefined => {
+  if (
+    line.bottom <= shown.top + CLIP_EDGE_TOLERANCE_PX ||
+    line.top >= shown.bottom - CLIP_EDGE_TOLERANCE_PX
+  ) {
+    return undefined;
+  }
+  return line.top >= shown.top - CLIP_EDGE_TOLERANCE_PX &&
+    line.bottom <= shown.bottom + CLIP_EDGE_TOLERANCE_PX
+    ? line
+    : intersectBands(line, shown);
+};
+
+/**
  * Convert a ProseMirror selection range to screen rectangles.
  *
  * @param layout - The document layout.
@@ -592,28 +618,27 @@ export function selectionToRects(
               rowIndex,
               rowIndex + Math.max(1, cell.rowSpan ?? 1),
             );
-            const contentOffsetY =
-              spacing.top +
-              tablePlacedCellContentBox({
-                measure: tableMeasure,
-                grid: cellGrid.grid,
-                cell,
-                rowIndex,
-                measuredHeight: cellMeasure.height,
-                boxHeight: Math.max(
-                  0,
-                  slotHeight - spacing.top - spacing.bottom,
-                ),
-                bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
-              }).contentTop;
-            const cellClip = rowClip?.cells?.[cellIndex] ?? rowClip;
-            const clipTop = cellClip?.top ?? 0;
-            const clipBottom = Math.min(
-              cellClip?.bottom ?? slotHeight,
-              slotHeight,
+            const contentBox = tablePlacedCellContentBox({
+              measure: tableMeasure,
+              grid: cellGrid.grid,
+              cell,
+              rowIndex,
+              measuredHeight: cellMeasure.height,
+              boxHeight: Math.max(0, slotHeight - spacing.top - spacing.bottom),
+              bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
+            });
+            const contentOffsetY = spacing.top + contentBox.contentTop;
+            const shown = bandFromOrigin(
+              tableCellShownBand({
+                contentBox,
+                rowClip,
+                cellIndex,
+                boxTop: spacing.top,
+              }),
+              -spacing.top,
             );
             // A cell this fragment shows no line of selects nothing here.
-            if (clipBottom - clipTop <= CLIP_EDGE_TOLERANCE_PX) {
+            if (shown.bottom - shown.top <= CLIP_EDGE_TOLERANCE_PX) {
               continue;
             }
 
@@ -713,13 +738,12 @@ export function selectionToRects(
                       lineY,
                     isFirstLine: index === 0,
                   });
-                  const clippedLineY = contentOffsetY + blockY + lineY;
-                  // A line the band's cut only touches belongs to the other page.
-                  if (
-                    clippedLineY + line.lineHeight <=
-                      clipTop + CLIP_EDGE_TOLERANCE_PX ||
-                    clippedLineY >= clipBottom - CLIP_EDGE_TOLERANCE_PX
-                  ) {
+                  const lineTop = contentOffsetY + blockY + lineY;
+                  const lineBand = shownLineBand(
+                    { top: lineTop, bottom: lineTop + line.lineHeight },
+                    shown,
+                  );
+                  if (lineBand === undefined) {
                     continue;
                   }
 
@@ -728,13 +752,13 @@ export function selectionToRects(
                     y:
                       tableFragment.y +
                       rowTop +
-                      clippedLineY -
+                      lineBand.top -
                       bandShift +
                       pageTopY,
                     width: isEmptyLine
                       ? EMPTY_PARAGRAPH_SLIVER_WIDTH
                       : Math.max(1, Math.abs(endX - startX)),
-                    height: line.lineHeight,
+                    height: lineBand.bottom - lineBand.top,
                     pageIndex,
                   });
                 }

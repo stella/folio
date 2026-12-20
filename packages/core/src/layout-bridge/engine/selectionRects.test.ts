@@ -494,6 +494,103 @@ describe("selection rect geometry", () => {
     expect(selectionToRects(layout, [block], [measure], 1, 6)).toEqual([]);
   });
 
+  // The fixture's cell holds five 20px lines.
+  const exactRowRects = ({
+    rowHeights,
+    edit = () => undefined,
+  }: {
+    rowHeights: readonly number[];
+    edit?: (table: { block: TableBlock; measure: TableMeasure }) => void;
+  }) => {
+    const { layout, block, measure } = clippedTableFixture();
+    const height = rowHeights.reduce((sum, row) => sum + row, 0);
+    const [row] = block.rows;
+    const [rowMeasure] = measure.rows;
+    if (!row || !rowMeasure) {
+      throw new Error("expected a table row");
+    }
+    block.rows = rowHeights.map((rowHeight, index) => ({
+      ...(index === 0 ? row : { id: `row-${String(index)}`, cells: [] }),
+      heightRule: "exact",
+      height: rowHeight,
+    }));
+    measure.rows = rowHeights.map((rowHeight, index) => ({
+      cells: index === 0 ? rowMeasure.cells : [],
+      height: rowHeight,
+    }));
+    measure.totalHeight = height;
+    layout.pages[0]!.fragments = [
+      {
+        kind: "table",
+        blockId: "table",
+        x: 0,
+        y: 0,
+        width: 100,
+        height,
+        fromRow: 0,
+        toRow: rowHeights.length,
+      },
+    ];
+    edit({ block, measure });
+    return selectionToRects(layout, [block], [measure], 0, 6).map(
+      ({ y, height: rectHeight }) => ({ y, height: rectHeight }),
+    );
+  };
+
+  test("selects nothing of the lines an exact-height row hides", () => {
+    expect(exactRowRects({ rowHeights: [40] })).toEqual([
+      { y: 0, height: 20 },
+      { y: 20, height: 20 },
+    ]);
+  });
+
+  test("selects the shown part of a line an exact-height row cuts", () => {
+    expect(exactRowRects({ rowHeights: [30] })).toEqual([
+      { y: 0, height: 20 },
+      { y: 20, height: 10 },
+    ]);
+  });
+
+  test("selects a merged cell's lines down to the last row it spans", () => {
+    expect(
+      exactRowRects({
+        rowHeights: [30, 20],
+        edit: ({ block }) => {
+          block.rows[0]!.cells[0]!.rowSpan = 2;
+        },
+      }),
+    ).toEqual([
+      { y: 0, height: 20 },
+      { y: 20, height: 20 },
+      { y: 40, height: 10 },
+    ]);
+  });
+
+  test("selects a line below a nested table down to the exact-height row's end", () => {
+    expect(
+      exactRowRects({
+        rowHeights: [50],
+        edit: ({ block, measure }) => {
+          const cellMeasure = measure.rows[0]!.cells[0]!;
+          block.rows[0]!.cells[0]!.blocks.unshift({
+            kind: "table",
+            id: "nested",
+            rows: [],
+            columnWidths: [80],
+          });
+          cellMeasure.blocks.unshift({
+            kind: "table",
+            rows: [],
+            columnWidths: [80],
+            totalWidth: 80,
+            totalHeight: 40,
+          });
+          cellMeasure.height = 140;
+        },
+      }),
+    ).toEqual([{ y: 40, height: 10 }]);
+  });
+
   test("selection rect clipping advances over nested cell blocks", () => {
     const block: TableBlock = {
       kind: "table",
