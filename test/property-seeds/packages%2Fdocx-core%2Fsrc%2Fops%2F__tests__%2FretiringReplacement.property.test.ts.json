@@ -1,0 +1,11 @@
+{
+  "a direct replacement retiring comments gives the accepted suggestion": [
+    {
+      "seed": -2077962539,
+      "path": "55:0:0:1:0:0:1:0:3:1:0:1:0:0:0:5:0:2:2:2:2",
+      "digest": "df334102",
+      "note": "Text replacing a range while retiring a comment whose end mark stood at the range's end goes where the range stood.",
+      "date": "2026-12-20"
+    }
+  ]
+}

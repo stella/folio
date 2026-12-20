@@ -2129,7 +2129,11 @@ const withComments = (
   return { ...document, package: { ...document.package, document: body } };
 };
 
-const withoutAnchors = (
+/**
+ * The nodes with every anchor of the comments `ids` removed, and the
+ * revision records left holding nothing dropped with them.
+ */
+export const withoutAnchors = (
   nodes: readonly InlineNode[],
   ids: ReadonlySet<number>,
 ): readonly InlineNode[] => {
