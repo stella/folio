@@ -1112,3 +1112,80 @@ test("a tracked replacement taking back its own insertion still marks the retire
       comments: [],
     });
 });
+
+test("accepting a row deletion retires the comment whose reference an insertion in the row's footnote held", () => {
+  const INFO = { author: "B", date: "2026-12-20T00:00:00Z" };
+  const row = (paraId: string, content: ParagraphContent[]) => ({
+    type: "tableRow" as const,
+    cells: [
+      {
+        type: "tableCell" as const,
+        content: [{ type: "paragraph" as const, paraId, content }],
+      },
+    ],
+  });
+  const document: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: PARA_ID,
+            content: [
+              { type: "commentRangeStart", id: 1 },
+              run("keep"),
+              { type: "commentRangeEnd", id: 1 },
+            ],
+          },
+          {
+            type: "table",
+            rows: [
+              row("00000002", [run("stays")]),
+              {
+                ...row("00000003", [
+                  {
+                    type: "run",
+                    content: [{ type: "footnoteRef", id: 5 }],
+                  },
+                ]),
+                structuralChange: {
+                  type: "tableRowDeletion",
+                  info: { id: 60, ...INFO },
+                },
+              },
+            ],
+          },
+        ],
+        comments: [{ id: 1, author: "A", anchorKind: "range", content: [] }],
+      },
+      footnotes: [
+        {
+          type: "footnote",
+          id: 5,
+          content: [
+            {
+              type: "paragraph",
+              paraId: "00000004",
+              content: [
+                {
+                  type: "insertion",
+                  info: { id: 61, ...INFO },
+                  content: [run("x"), { type: "commentReference", id: 1 }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  };
+  const accepted = applyDocumentOp(document, {
+    type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+    story: OP_STORIES.MAIN,
+    revisionIds: [60],
+    decision: REVISION_DECISIONS.ACCEPT,
+  }).unwrap().document;
+  expect(accepted.package.footnotes ?? []).toEqual([]);
+  expect(anchoredText(accepted)).toBe("keep\nstays");
+  expect(accepted.package.document.comments ?? []).toEqual([]);
+});
