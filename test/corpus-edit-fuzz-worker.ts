@@ -30,6 +30,7 @@ import {
   describeMismatches,
   diffStructure,
 } from "./consumer-scenarios/support/structure-signature.ts";
+import { blocksOfStory } from "./consumer-scenarios/support/targets.ts";
 import type {
   EditFailure,
   EditStep,
@@ -511,7 +512,7 @@ export const runEditWorker = async (
     const reviewer = await openReviewer(original);
     const steps: EditStep[] = [];
     for (let index = 0; index < 3; index += 1) {
-      const operation = randomOperation(reviewer.getContent(), mode, random, {
+      const operation = randomOperation(blocksOfStory(reviewer), mode, random, {
         types: TYPES,
       });
       if (!operation) break;

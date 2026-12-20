@@ -35,7 +35,7 @@ const NOT_CONTENT = "notContent";
 type Classification = typeof CONTENT | typeof NOT_CONTENT;
 
 /** Every inline node of the schema, content or not, with why when not. */
-export const INLINE_NODE_CONTENT = {
+export const INLINE_NODE_CONTENT: Readonly<Record<string, Classification>> = {
   text: CONTENT,
   tab: CONTENT,
   hardBreak: CONTENT,
@@ -64,10 +64,10 @@ export const INLINE_NODE_CONTENT = {
   rangeAnchor: NOT_CONTENT,
   // A cache of where layout last broke the page.
   renderedPageBreak: NOT_CONTENT,
-} as const satisfies Record<string, Classification>;
+} as const;
 
 /** Every mark of the schema, content or not, with why when not. */
-export const MARK_CONTENT = {
+export const MARK_CONTENT: Readonly<Record<string, Classification>> = {
   insertion: CONTENT,
   deletion: CONTENT,
   comment: CONTENT,
@@ -109,7 +109,7 @@ export const MARK_CONTENT = {
   inlineWrapper: NOT_CONTENT,
   // Which source run the text came from.
   runIdentity: NOT_CONTENT,
-} as const satisfies Record<string, Classification>;
+} as const;
 
 const NODE_CLASSES = new Map<string, Classification>(
   Object.entries(INLINE_NODE_CONTENT),

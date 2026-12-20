@@ -17,6 +17,9 @@ import { mergedFindCollision } from "../support/operations.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
 
+/** Generation reads only ids and text: no snapshot stands behind these blocks. */
+const UNREAD_HASH = "0".repeat(32);
+
 const probeMergedFind = async (find: string) => {
   const fixture = await packDocument(
     fromMarkdown(
@@ -129,11 +132,13 @@ test("duplicate-find collision generation names a unique pre-batch occurrence", 
       id: "first",
       kind: "paragraph",
       text: `${find} begins here.`,
+      contentHash: UNREAD_HASH,
     } as const;
     const next = {
       id: "next",
       kind: "paragraph",
       text: `${find} follows there.`,
+      contentHash: UNREAD_HASH,
     } as const;
     const operations = mergedFindCollision([first, next]);
     assert.ok(operations);
@@ -152,8 +157,18 @@ test("duplicate-find collision generation names a unique pre-batch occurrence", 
   }
   assert.equal(
     mergedFindCollision([
-      { id: "first", kind: "paragraph", text: "Repeated Repeated words." },
-      { id: "next", kind: "paragraph", text: "Repeated follows." },
+      {
+        id: "first",
+        kind: "paragraph",
+        text: "Repeated Repeated words.",
+        contentHash: UNREAD_HASH,
+      },
+      {
+        id: "next",
+        kind: "paragraph",
+        text: "Repeated follows.",
+        contentHash: UNREAD_HASH,
+      },
     ]),
     null,
   );
