@@ -4,8 +4,8 @@
  * `w:id` on a comment, a bookmark, a protected range and a tracked change all
  * come from one counter in Word: of the corpus packages carrying more than one
  * of those kinds, almost none repeats a value across them, which separate
- * counters starting at zero could not produce. `commentIdAllocator.ts` states
- * the same rule. The save-time deduplication allocated the lowest free integer
+ * counters starting at zero could not produce. docx-core `sharedSpaceIds`
+ * states the same rule. The save-time deduplication allocated the lowest free integer
  * while reserving only revision ids, so renumbering a duplicated `w:ins` in a
  * commented document could hand it a live comment's id.
  *

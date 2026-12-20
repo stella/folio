@@ -138,11 +138,6 @@ import {
   getHeaderFooterText,
 } from "../docx/storyPlainText";
 import { expectCharacterStyleMarkAttrs } from "../prosemirror/attrs";
-import {
-  type CommentIdAllocator,
-  createCommentIdAllocator,
-  seedCommentAllocator,
-} from "../prosemirror/commentIdAllocator";
 import { commentThreadIds } from "../prosemirror/commentRecords";
 import { paragraphListReferences } from "../prosemirror/listInstanceReferences";
 import { MAX_LIST_LEVEL } from "../prosemirror/listMarker";
@@ -1646,8 +1641,6 @@ export class FolioDocxReviewer {
     WeakRef<{ document: ReadonlyDocument; reviewer: FolioDocxReviewer }>
   >();
   private readonly engine: FolioReviewerEngine;
-  /** This document's comment ids: loaded, created, and never reissued. */
-  private readonly commentIds: CommentIdAllocator;
 
   private readonly revisionHistory = { ids: new Set<number>(), next: 1 };
 
@@ -1671,8 +1664,6 @@ export class FolioDocxReviewer {
     loadedMainCommentIds?: ReadonlySet<number>;
     /** Paragraph ids minted when the document was opened. */
     positionalParaIds?: ReadonlySet<string>;
-    /** The comment ids of the document this reviewer copies. */
-    commentIds?: CommentIdAllocator;
   }) {
     this.loadedDocument = args.baseDocument;
     this.positionalParaIds = args.positionalParaIds ?? new Set();
@@ -1683,14 +1674,6 @@ export class FolioDocxReviewer {
     this.reserveRevisions(sourceIdsTakenForRevisions(args.baseDocument) ?? []);
     this.reserveRevisions(args.reservedRevisionIds ?? []);
     this.engine = this.canonicalEngine(args.engine.session);
-    this.commentIds = args.commentIds?.clone() ?? createCommentIdAllocator();
-    seedCommentAllocator(
-      this.commentIds,
-      args.baseDocument.package.document.comments,
-      {
-        state: args.state,
-      },
-    );
     this.loadedMainCommentIds = new Set(
       args.loadedMainCommentIds ?? anchoredCommentIdsInProseDoc(args.state.doc),
     );

@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 
-import { mintRevisionId } from "../../plugins/revisionIds";
+import { isTrackedRevisionAncestorArray } from "../../attrs";
 import type { TrackedRevisionAncestor } from "../../schema/marks";
 
 type ClipboardRevision = {
@@ -18,7 +18,7 @@ const CLIPBOARD_REVISION_ATTRIBUTES = [
   "style",
 ] as const;
 
-export const authorFromClipboardRevision = (cite: string | null): string => {
+const authorFromClipboardRevision = (cite: string | null): string => {
   if (!cite) return "";
   const address = cite.startsWith("mailto:")
     ? cite.slice("mailto:".length)
@@ -27,15 +27,47 @@ export const authorFromClipboardRevision = (cite: string | null): string => {
   return decoded.isOk() ? decoded.value : address;
 };
 
+/** Every revision id the clipboard's own markup names, its ancestries included. */
+const carriedRevisionIds = (root: HTMLElement): Set<number> => {
+  const carried = new Set<number>();
+  for (const element of root.querySelectorAll<HTMLElement>(
+    "[data-revision-id]",
+  ))
+    carried.add(Number.parseInt(element.dataset["revisionId"] ?? "", 10));
+  for (const element of root.querySelectorAll<HTMLElement>(
+    "[data-revision-ancestors]",
+  )) {
+    const ancestors = Result.try((): unknown =>
+      JSON.parse(element.dataset["revisionAncestors"] ?? ""),
+    );
+    if (ancestors.isOk() && isTrackedRevisionAncestorArray(ancestors.value))
+      for (const { revisionId } of ancestors.value) carried.add(revisionId);
+  }
+  return carried;
+};
+
+/**
+ * Give each `ins` and `del` of pasted HTML its own revision id. The ids are
+ * the paste's: the session gives every pasted revision a document id when the
+ * paste lands, one per clipboard id, so they need only be distinct from each
+ * other and from every id the clipboard's markup already names.
+ */
 export const prepareClipboardTrackedRevisions = (root: HTMLElement): void => {
   const elements = Array.from(root.querySelectorAll("ins, del"));
+  const carried = carriedRevisionIds(root);
+  let nextId = 1;
+  const pasteRevisionId = (): number => {
+    while (carried.has(nextId)) nextId += 1;
+    carried.add(nextId);
+    return nextId;
+  };
   const revisionsByElement = new Map<Element, ClipboardRevision>();
   for (const element of elements) {
     const type =
       element.tagName.toLowerCase() === "ins" ? "insertion" : "deletion";
     revisionsByElement.set(element, {
       type,
-      revisionId: mintRevisionId(),
+      revisionId: pasteRevisionId(),
       author: authorFromClipboardRevision(element.getAttribute("cite")),
       date: element.getAttribute("datetime"),
     });

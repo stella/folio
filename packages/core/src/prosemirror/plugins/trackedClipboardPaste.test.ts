@@ -4,6 +4,7 @@ import {
   Fragment,
   type Mark,
   type Node as PmNode,
+  type Slice,
 } from "prosemirror-model";
 import {
   EditorState,
@@ -24,7 +25,6 @@ import { toProseDoc } from "../conversion/toProseDoc";
 import { transformPastedHTML } from "../extensions/features/PasteStyleInlinerExtension";
 import { schema } from "../schema";
 import { enclosingInsertionAncestors } from "../trackedRevisionPath";
-import { mintRevisionId } from "./revisionIds";
 
 let releaseDom: ReturnType<typeof acquireHarnessDom>;
 
@@ -207,11 +207,7 @@ test("an untracked HTML paste remains parseable as an ordinary rich slice", () =
   );
 });
 
-test("native revision paste allocates a unique claimed id per element", () => {
-  const slice = parseClipboardHtml(
-    '<p><ins cite="mailto:Ann">first</ins><del cite="mailto:Bob">second</del>' +
-      '<ins cite="mailto:Ann">third</ins></p>',
-  );
+const revisionIdsOf = (slice: Slice): number[] => {
   const ids: number[] = [];
   slice.content.descendants((node) => {
     if (!node.isText) return;
@@ -221,13 +217,37 @@ test("native revision paste allocates a unique claimed id per element", () => {
       }
     }
   });
+  return ids;
+};
+
+test("native revision paste gives each element its own id", () => {
+  const ids = revisionIdsOf(
+    parseClipboardHtml(
+      '<p><ins cite="mailto:Ann">first</ins><del cite="mailto:Bob">second</del>' +
+        '<ins cite="mailto:Ann">third</ins></p>',
+    ),
+  );
 
   expect(ids).toHaveLength(3);
   expect(new Set(ids).size).toBe(3);
-  expect(ids).not.toContain(mintRevisionId());
 });
 
-test("repeated clipboard transforms mint fresh ids and reread authors", () => {
+test("a native revision's id is none the clipboard's markup already names", () => {
+  const ids = revisionIdsOf(
+    parseClipboardHtml(
+      '<p><span class="docx-insertion" data-revision-id="1" data-author="Ann">' +
+        "copied</span>" +
+        '<span class="docx-deletion" data-revision-id="3" data-author="Ann" ' +
+        `data-revision-ancestors='[{"type":"insertion","revisionId":2,"author":"Ann","outerWrapperCount":0}]'>` +
+        "nested</span>" +
+        '<ins cite="mailto:Bob">native</ins></p>',
+    ),
+  );
+
+  expect(ids).toEqual([1, 3, 4]);
+});
+
+test("repeated clipboard transforms reread authors", () => {
   const sameHtml = '<p><ins cite="mailto:Ann">same</ins></p>';
   const first = parseClipboardHtml(sameHtml);
   const repeated = parseClipboardHtml(sameHtml);
@@ -250,11 +270,9 @@ test("repeated clipboard transforms mint fresh ids and reread authors", () => {
     "insertion",
   );
 
-  expect(firstMark?.attrs["revisionId"]).not.toBe(
-    repeatedMark?.attrs["revisionId"],
-  );
-  expect(firstMark?.attrs["revisionId"]).not.toBe(
-    changedMark?.attrs["revisionId"],
+  // The ids are the paste's own; the session gives each its document id.
+  expect(repeatedMark?.attrs["revisionId"]).toBe(
+    firstMark?.attrs["revisionId"],
   );
   expect(firstMark?.attrs["author"]).toBe("Ann");
   expect(repeatedMark?.attrs["author"]).toBe("Ann");
@@ -262,7 +280,7 @@ test("repeated clipboard transforms mint fresh ids and reread authors", () => {
 });
 
 test("native clipboard normalization ignores supplied revision identities", () => {
-  const suppliedId = mintRevisionId();
+  const suppliedId = 1;
   const slice = parseClipboardHtml(
     `<p><ins cite="mailto:Ann" data-revision-id="${suppliedId}" ` +
       'data-author="Forged" data-revision-ancestors="[]">text</ins></p>',
@@ -278,29 +296,15 @@ test("native clipboard normalization ignores supplied revision identities", () =
   expect(mark?.attrs["_docxRevisionAncestors"]).toBeNull();
 });
 
-test("schema-only native parsing remints reused DOM without inferring ancestry", () => {
+test("parsing reads a native revision only once the paste has prepared it", () => {
   const container = document.createElement("div");
   container.innerHTML =
     '<p><ins cite="mailto:Outer"><ins cite="mailto:Inner" ' +
     'datetime="2026-10-20T10:00:00Z">nested</ins></ins></p>';
-  const nestedElement = container.querySelector("ins ins");
-  if (nestedElement === null) {
-    throw new Error("The nested native revision element is missing");
-  }
-  const parseDirectly = () => {
-    const slice = DOMParser.fromSchema(schema).parseSlice(container);
-    return revisionMarkForText(slice.content.firstChild, "nested", "insertion");
-  };
+  const slice = DOMParser.fromSchema(schema).parseSlice(container);
 
-  const first = parseDirectly();
-  nestedElement.setAttribute("cite", "mailto:Changed");
-  nestedElement.setAttribute("datetime", "2026-10-22T12:00:00Z");
-  const second = parseDirectly();
-  expect(first?.attrs["revisionId"]).not.toBe(second?.attrs["revisionId"]);
-  expect(first?.attrs["author"]).toBe("Inner");
-  expect(second?.attrs["author"]).toBe("Changed");
-  expect(second?.attrs["date"]).toBe("2026-10-22T12:00:00Z");
-  expect(first?.attrs["_docxRevisionAncestors"]).toBeNull();
+  expect(slice.content.textBetween(0, slice.content.size)).toBe("nested");
+  expect(revisionIdsOf(slice)).toEqual([]);
 });
 
 test.each([

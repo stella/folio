@@ -6,6 +6,7 @@ import type { OpStory } from "@stll/docx-core/ops";
 
 import { CanonicalSessionError } from "../canonical/canonicalSession";
 import { retainMarkupViewSource } from "../prosemirror/conversion/markupViewSource";
+import { transformPastedHTML } from "../prosemirror/extensions/features/PasteStyleInlinerExtension";
 import {
   adoptNativeSelection,
   isCompositionKeyDown,
@@ -185,6 +186,8 @@ export const createCanonicalStoryEditor = ({
       }
     },
     props: {
+      // A story reads pasted markup as the body does, its revisions included.
+      transformPastedHTML,
       handleKeyDown: (view: EditorView, event: KeyboardEvent): boolean =>
         boundary.handleKeyDown(view, event),
       handleTextInput: (

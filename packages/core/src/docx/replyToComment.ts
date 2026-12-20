@@ -9,12 +9,11 @@
  * {@link applyReplyThreadMarkers}, so no anchor work is needed here.
  */
 
-import { setDocumentBodyComments } from "@stll/docx-core/model";
+import { panic } from "better-result";
 
-import {
-  type CommentIdAllocator,
-  createCommentIdAllocator,
-} from "../prosemirror/commentIdAllocator";
+import { setDocumentBodyComments } from "@stll/docx-core/model";
+import { freshCommentId } from "@stll/docx-core/ops";
+
 import type { Comment, Document } from "../types/document";
 import { deterministicHexId } from "../utils/hexId";
 import { commentTextParagraph } from "./commentTextParagraph";
@@ -68,18 +67,15 @@ export type CreateReplyOptions = {
   comments: readonly Comment[];
   parentCommentId: number;
   input: CreateCommentReplyInput;
-  /**
-   * The document's comment ids. The reply's id is the next of them, above
-   * every comment in `comments`.
-   */
-  commentIds: CommentIdAllocator;
+  /** The reply's id, which the document's owner of the shared id space issued. */
+  id: number;
 };
 
 export const createReply = ({
   comments,
   parentCommentId,
   input,
-  commentIds,
+  id,
 }: CreateReplyOptions): Comment | null => {
   const parent = comments.find((comment) => comment.id === parentCommentId);
   if (!parent) {
@@ -99,9 +95,6 @@ export const createReply = ({
     return null;
   }
 
-  for (const { id } of comments) {
-    commentIds.seedAbove(id);
-  }
   const used = usedParaIds(comments);
   // The root's last paragraph must carry a paraId so the reply can reference it
   // via `w15:paraIdParent`; a doc authored without paraIds gets one now.
@@ -112,7 +105,6 @@ export const createReply = ({
     );
   }
 
-  const id = commentIds.next();
   const replyParagraph = commentTextParagraph(input.text);
   replyParagraph.paraId = freshParaId(used, `comment:${String(id)}`);
 
@@ -138,12 +130,15 @@ export const replyToComment = (
   input: CreateCommentReplyInput,
 ): Comment | null => {
   const comments = doc.package.document.comments ?? [];
-  // The document's comments are its comment ids: the reply takes the next.
+  const id = freshCommentId(doc);
+  // A package can name ids only as far as its parse limits allow, far
+  // fewer than the id space holds.
+  if (id.isErr()) return panic(id.error.message);
   const reply = createReply({
     comments,
     parentCommentId,
     input,
-    commentIds: createCommentIdAllocator(),
+    id: id.value,
   });
   if (!reply) {
     return null;

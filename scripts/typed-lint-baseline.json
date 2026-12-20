@@ -1290,9 +1290,6 @@
     "typescript(no-unnecessary-condition) 39b224e7d608f179": 1,
     "typescript(no-unnecessary-condition) a7c2b1a371a08580": 1
   },
-  "packages/core/src/prosemirror/commentOps.ts": {
-    "typescript(no-unnecessary-condition) 8d554a53e2d9caf0": 1
-  },
   "packages/core/src/prosemirror/commentRecords.ts": {
     "typescript(no-unsafe-assignment) 1490a1464822f726": 1,
     "typescript(restrict-template-expressions) 4a1b929c0ef5305b": 1

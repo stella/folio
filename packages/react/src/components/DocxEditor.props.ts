@@ -69,6 +69,7 @@ import type {
   FolioDocumentOperationUndoHandle,
   FolioDocumentOperationUndoResult,
 } from "@stll/folio-core/server";
+import type { CanonicalCommentResult } from "@stll/folio-core/types/canonicalComments";
 import type { Comment } from "@stll/folio-core/types/content";
 import type {
   Document,
@@ -777,6 +778,14 @@ export type DocxEditorRef = {
       text: string,
     ) => ReturnType<FolioEditor["applyCanonicalComment"]> | { status: "stale" };
   } | null;
+  /**
+   * Reply to comment `parentId` in the document's thread. The editing session
+   * issues the reply's id from the document's shared id space.
+   */
+  replyToComment: (
+    parentId: number,
+    input: { author: string; text: string },
+  ) => CanonicalCommentResult | { status: "unmounted" };
   /**
    * The plain text of the current selection, or `""` when the editor has no
    * view or the selection is collapsed.

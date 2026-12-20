@@ -2101,12 +2101,6 @@ const { exposed } = useDocxEditorRefApi({
     passageHighlightRange.value = range;
   },
   author: () => props.author,
-  // Mint during the held operation, then publish applied comments after commit.
-  createAIEditComment: (text, author) =>
-    commentManagement.createComment(text, undefined, author),
-  publishAIEditComments: (nextComments) => {
-    commentManagement.appendComments(nextComments);
-  },
   getComments: () =>
     commentManagement.comments.value.map((comment) => structuredClone(comment)),
   setComments: (nextComments) => {

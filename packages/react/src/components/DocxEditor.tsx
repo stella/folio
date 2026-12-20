@@ -1204,7 +1204,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 
     const {
       comments: legacyComments,
-      createComment,
       commentsRef,
       getCommentsDirty,
       setCommentsDirty,
@@ -4224,6 +4223,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         },
         setCommentsPanelOpen: commentsPanel.invoke,
         openCommentComposer: composer.invoke,
+        replyToComment: (parentId, { author: replyAuthor, text }) =>
+          applyCanonicalComment({
+            type: "create",
+            text,
+            author: replyAuthor,
+            anchor: { kind: "reply", parentId },
+          }) ?? { status: "unmounted" },
         captureCommentSelection: () =>
           captureBodyCommentSelection({
             author,
@@ -4419,7 +4425,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         loadBuffer,
         updateComments,
         replaceComments,
-        createComment,
+        applyCanonicalComment,
         commentsRef,
         getCommentsDirty,
         setCommentsDirty,

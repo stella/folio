@@ -1,18 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { createEmptyDocument } from "@stll/folio-core";
-import { validateFolioDocumentModel } from "@stll/folio-core/docx/modelValidation";
-import { createCommentIdAllocator } from "@stll/folio-core/prosemirror/commentIdAllocator";
 import type { Comment } from "@stll/folio-core/types/content";
 
 import {
   collectCommentIdsFromSources,
-  createComment,
   pruneOrphanedComments,
 } from "./commentsHelpers";
-
-// OOXML decimal IDs must fit the signed 32-bit range consumers read.
-const MAX_COMMENT_ID = 2 ** 31 - 1;
 
 function makeComment(id: number, parentId?: number): Comment {
   return {
@@ -254,78 +247,5 @@ describe("pruneOrphanedComments", () => {
         new Set([1]),
       ),
     ).toEqual([anchoredParent, unparsedReplyA, unparsedReplyB]);
-  });
-});
-
-/**
- * Adopting an externally-assigned OOXML comment id (ports upstream docx-editor
- * 05f2ab84, adapted to folio's `createComment` factory). A comment can adopt a
- * supplied id, and the document's ids are seeded above it so a later mint can
- * never re-issue it.
- */
-describe("createComment: document model", () => {
-  test("creates a comment the document model accepts, so it saves", () => {
-    const document = createEmptyDocument({ initialText: "Clause." });
-    const comment = createComment({
-      commentIds: createCommentIdAllocator(),
-      text: "Review this paragraph",
-      author: "Reviewer",
-    });
-    document.package.document.comments = [comment];
-
-    expect(validateFolioDocumentModel(document).issues).toEqual([]);
-    expect(comment.content.at(0)).not.toHaveProperty("formatting");
-  });
-});
-
-describe("createComment: external comment id adoption", () => {
-  test("creates bounded IDs outside adopted IDs at the upper boundary", () => {
-    const commentIds = createCommentIdAllocator();
-    createComment({
-      commentIds,
-      text: "Existing maximum",
-      author: "Reviewer",
-      id: MAX_COMMENT_ID,
-    });
-    const ids = Array.from(
-      { length: 12 },
-      () => createComment({ commentIds, text: "Note", author: "Reviewer" }).id,
-    );
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const id of ids) {
-      expect(Number.isInteger(id)).toBe(true);
-      expect(id).toBeGreaterThan(0);
-      expect(id).toBeLessThan(MAX_COMMENT_ID);
-    }
-  });
-  test("adopts a supplied commentId instead of minting one", () => {
-    const comment = createComment({
-      commentIds: createCommentIdAllocator(),
-      text: "Please confirm the carve-out.",
-      author: "CLM",
-      id: 9999,
-    });
-    expect(comment.id).toBe(9999);
-  });
-
-  test("mints the document's next ids when none is supplied", () => {
-    const commentIds = createCommentIdAllocator();
-    const first = createComment({ commentIds, text: "a", author: "CLM" }).id;
-    const second = createComment({ commentIds, text: "b", author: "CLM" }).id;
-    expect([first, second]).toEqual([1, 2]);
-  });
-
-  test("seeds the document's ids above an adopted id", () => {
-    const commentIds = createCommentIdAllocator();
-    createComment({ commentIds, text: "note", author: "CLM", id: 5000 });
-    expect(commentIds.next()).toBe(5001);
-  });
-
-  test("a document's ids do not depend on another document's", () => {
-    const other = createCommentIdAllocator();
-    other.seedAbove(MAX_COMMENT_ID - 1);
-    other.next();
-    const commentIds = createCommentIdAllocator();
-    expect(createComment({ commentIds, text: "a", author: "CLM" }).id).toBe(1);
   });
 });

@@ -1,8 +1,6 @@
 import type { FolioCommentAnchor } from "@stll/folio-core/ai-edits/read";
 import { APPLY_MODE_RULE } from "@stll/folio-core/ai-edits/reviewerOptions";
 import type { FolioUndefinedReferencePolicy } from "@stll/folio-core/ai-edits/undefinedReferences";
-import { createReply } from "@stll/folio-core/docx/replyToComment";
-import { createCommentIdAllocator } from "@stll/folio-core/prosemirror/commentIdAllocator";
 import type {
   FolioAIEditApplyMode,
   FolioAIEditApplyResult,
@@ -30,6 +28,7 @@ import {
   STRING_OPTION_RULE,
   valueRule,
 } from "@stll/folio-core/strict-options";
+import type { CanonicalCommentResult } from "@stll/folio-core/types/canonicalComments";
 import type { Comment } from "@stll/folio-core/types/content";
 
 import {
@@ -89,6 +88,11 @@ export type FolioAgentEditorRefLike = {
   scrollToBlock(blockId: string, snapshot?: FolioAIEditSnapshot): boolean;
   /** `DocxEditorRef.getTotalPages`. */
   getTotalPages(): number;
+  /** `DocxEditorRef.replyToComment`: the editor's session issues the reply's id. */
+  replyToComment(
+    parentId: number,
+    input: { author: string; text: string },
+  ): CanonicalCommentResult | { status: "unmounted" };
   /**
    * `DocxEditorRef.getTrackedChanges`. When present, `getChanges()` maps its
    * output to {@link FolioAgentChange} (same mapping as the reviewer
@@ -174,6 +178,7 @@ const EDITOR_REF_METHODS = {
   undoDocumentOperations: "optional",
   scrollToBlock: "required",
   getTotalPages: "required",
+  replyToComment: "required",
   getTrackedChanges: "optional",
   getCommentAnchors: "optional",
   getSelectionText: "optional",
@@ -242,21 +247,9 @@ export const createEditorRefBridge = (
   const undoDocumentOperations = ref.undoDocumentOperations?.bind(ref);
   const mode = options.mode ?? "tracked-changes";
 
-  const replyToDecodedComment = (commentId: number, text: string): boolean => {
-    const comments = getComments();
-    // The host's comments are the document's: the reply takes the next id.
-    const reply = createReply({
-      comments,
-      parentCommentId: commentId,
-      input: { author, text },
-      commentIds: createCommentIdAllocator(),
-    });
-    if (!reply) {
-      return false;
-    }
-    setComments([...comments, reply]);
-    return true;
-  };
+  // The editor's session issues the reply's id; none crosses the bridge.
+  const replyToDecodedComment = (commentId: number, text: string): boolean =>
+    ref.replyToComment(commentId, { author, text }).status === "applied";
 
   const resolveDecodedComment = (
     commentId: number,
