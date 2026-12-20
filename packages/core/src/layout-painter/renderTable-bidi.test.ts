@@ -8,6 +8,7 @@ import type {
 } from "../layout-engine/types";
 import { testPageFields } from "./__tests__/testPageFields";
 import {
+  readTableResizeHandle,
   renderNestedTable,
   renderTableFragment,
   TABLE_CLASS_NAMES,
@@ -465,4 +466,34 @@ describe("renderNestedTable row justification", () => {
       expect(rows[1]?.style["left"]).toBe(secondLeft);
     },
   );
+});
+
+test("split-page resize handles report the entire grid independent of host zoom", () => {
+  const { block, measure, fragment } = buildTwoColumnTable(true);
+  block.rows.push(structuredClone(block.rows[0]!));
+  measure.rows.push(structuredClone(measure.rows[0]!));
+  measure.totalHeight *= 2;
+  const table = renderTableFragment(
+    { ...fragment, pmStart: 17, fromRow: 1, toRow: 2 },
+    block,
+    measure,
+    renderContext,
+    { document: fakeDocument },
+  );
+  table.style.transform = "scale(2)";
+  for (const element of Array.from(table.children)) {
+    if (element.className === TABLE_CLASS_NAMES.tableEdgeHandleRight) {
+      expect(readTableResizeHandle(element)).toEqual({
+        pmStart: 17,
+        axis: "column",
+        index: 0,
+        edge: true,
+        bidi: true,
+        columnWidths: [100, 150],
+        rowHeights: [20, 20],
+      });
+      return;
+    }
+  }
+  throw new Error("Missing edge handle.");
 });

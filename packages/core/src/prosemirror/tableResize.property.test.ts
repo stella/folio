@@ -14,7 +14,11 @@ import { serializeTableFormatting } from "../docx/serializer/tableSerializer";
 import { expectTableAttrs, expectTableCellAttrs } from "./attrs";
 import { tableAttrsToFormatting } from "./conversion/fromProseDoc";
 import { schema } from "./schema";
-import { columnResizeCommand, rightEdgeResizeCommand } from "./tableResize";
+import {
+  columnResizeCommand,
+  rightEdgeResizeCommand,
+  tableGridResizeCommand,
+} from "./tableResize";
 
 let releaseDom: ReturnType<typeof acquireHarnessDom>;
 beforeAll(() => {
@@ -234,3 +238,58 @@ test(
   },
   propertyTestTimeout(20_000),
 );
+
+test("whole-grid resizing follows vertical merges and rejects invalid vectors atomically", () => {
+  const cell = (rowspan: number) =>
+    schema.node("tableCell", { rowspan }, schema.node("paragraph"));
+  const doc = schema.node(
+    "doc",
+    null,
+    schema.node("table", null, [
+      schema.node("tableRow", null, [cell(2), cell(1)]),
+      schema.node("tableRow", null, [cell(1)]),
+    ]),
+  );
+  const state = EditorState.create({ doc });
+  for (const columnWidths of [
+    [900],
+    [900, 1100, 1200],
+    [299, 900],
+    [900, 1.5],
+    [900, NaN],
+    [Infinity, 900],
+    [Number.MAX_SAFE_INTEGER, 900],
+  ]) {
+    expect(
+      tableGridResizeCommand({
+        pmStart: 0,
+        columnWidths,
+        rowHeights: [500, 500],
+      })(state, () => panic("Unexpected resize")),
+    ).toBe(false);
+  }
+  for (const rowHeights of [[900], [199, 900], [NaN, 900], [900, 900.5]]) {
+    expect(
+      tableGridResizeCommand({
+        pmStart: 0,
+        columnWidths: [900, 1200],
+        rowHeights,
+      })(state, () => panic("Unexpected resize")),
+    ).toBe(false);
+  }
+  expect(
+    tableGridResizeCommand({ pmStart: 1, columnWidths: [900, 1200] })(state),
+  ).toBe(false);
+  let resized = doc;
+  expect(
+    tableGridResizeCommand({ pmStart: 0, columnWidths: [900, 1200] })(
+      state,
+      (tr) => {
+        resized = tr.doc;
+      },
+    ),
+  ).toBe(true);
+  expect(expectTableCellAttrs(resized.child(0).child(1).child(0)).width).toBe(
+    1200,
+  );
+});
