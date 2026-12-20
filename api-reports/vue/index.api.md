@@ -395,6 +395,7 @@ export type DocxEditorProps = {
         total: number;
     }) => void;
     showOutline?: boolean;
+    outlinePresentation?: "responsive" | "pinned";
     outlineDepth?: OutlineDepth;
     onOutlineDepthChange?: (depth: OutlineDepth) => void;
     showPrintButton?: boolean;

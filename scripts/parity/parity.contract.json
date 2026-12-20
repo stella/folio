@@ -64,6 +64,7 @@
       "onSlashMenuChange",
       "onSlashMenuKeyAction",
       "outlineDepth",
+      "outlinePresentation",
       "pageRenderer",
       "password",
       "placeholder",
@@ -92,6 +93,7 @@
       "accessibleName": "React requires an accessible name for its paged editor root; the matching Vue prop and root semantics are deferred."
     },
     "pairedNotes": {
+      "outlinePresentation": "Both adapters allow the host to pin a column for a single heading and retain responsive placement by default.",
       "outlineDepth": "Both adapters apply the shared heading-depth filter, default to two levels, and forward selector changes through onOutlineDepthChange; the host can control and persist the value.",
       "components": "Both wired with the full ten-primitive contract and real defaults. Vue uses monolithic, data-driven primitives where React uses compound parts, while preserving the same host-override capability. DatePickerPopover is consumed by the shared-controller-backed content-control overlay in both adapters; Button renders the Vue dropdown items. Dialog, Select, Menu, Popover, Input, Checkbox, ColorPicker, and OutlineRail remain threaded through their documented chrome consumers.",
       "featureFlags": "Both wired. Each adapter passes the flags with the canonical session's save snapshot to the shared serializeCanonicalSave, which decides between the selective patch and a full repack, and marks the saved package as the session's save baseline (markCanonicalSaved) once the snapshot is still current. Vue threads props.featureFlags into useDocxEditor via a getter and reads it on each save.",

@@ -9,6 +9,7 @@ import {
   COMMENTS_TRACK_WIDTH,
   type CommentsPresentation,
   computePanelLayout,
+  outlinePanelRequest,
   type OutlinePresentation,
   overlayAfterLayout,
   PANEL_METRICS,
@@ -210,4 +211,28 @@ describe("an opened outline", () => {
       overlayAfterLayout("comments", { outline: "rail", comments: "drawer" }),
     ).toBe("comments");
   });
+});
+
+test("host-pinned outlines keep a readable track without opening a drawer", () => {
+  expect(outlinePanelRequest(true, 1)).toBe("absent");
+  expect(outlinePanelRequest(true, 2)).toBe("available");
+  expect(outlinePanelRequest(false, 2, "pinned")).toBe("absent");
+  expect(outlinePanelRequest(true, 0, "pinned")).toBe("absent");
+  for (const availableWidth of [375, 920, 1800]) {
+    const outline = outlinePanelRequest(true, 1, "pinned");
+    const layout = computePanelLayout({
+      availableWidth,
+      pageWidth: 816,
+      comments: "open",
+      outline: requestedOutline("outline", outline),
+    });
+    expect(layout.outline).toBe("column");
+    expect(layout.outlineTrackWidth).toBe(
+      Math.min(availableWidth / 2, PANEL_METRICS.outlineColumnWidth),
+    );
+    expect(overlayAfterLayout("outline", layout)).toBe("none");
+    expect(layout.comments).toBe(
+      availableWidth >= layout.thresholds.wide ? "column" : "drawer",
+    );
+  }
 });

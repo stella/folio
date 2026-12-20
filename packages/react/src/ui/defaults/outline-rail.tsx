@@ -130,7 +130,7 @@ export function DefaultOutlineRail({
     scrollContainerRef,
   });
 
-  if (items.length < 2) {
+  if (items.length === 0) {
     return null;
   }
 

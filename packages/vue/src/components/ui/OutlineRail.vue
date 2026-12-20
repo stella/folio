@@ -1,6 +1,6 @@
 <template>
   <ol
-    v-if="items.length >= 2"
+    v-if="items.length > 0"
     ref="listRef"
     :aria-label="ariaLabel"
     :class="

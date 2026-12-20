@@ -101,6 +101,7 @@ import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { getPageTextFromLayout } from "@stll/folio-core/paged-layout/pageText";
 import type { ScrollToParaIdOptions } from "@stll/folio-core/paged-layout/paragraphFlash";
 import { getPageSize } from "@stll/folio-core/paged-layout/sectionGeometry";
+import { outlinePanelRequest } from "@stll/folio-core/panel-layout";
 // ProseMirror editor
 import {
   applyFormatMarks,
@@ -603,6 +604,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       onScrollTopChange,
       onPagesChange,
       showOutline: showOutlineProp = true,
+      outlinePresentation,
       outlineDepth: outlineDepthProp,
       onOutlineDepthChange,
       onPrint,
@@ -1364,8 +1366,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       pageWidth:
         (widestLaidOutPageWidth ?? getPageSize(effectiveSectionProperties).w) *
         zoom,
-      outline:
-        showOutline && outlineHeadings.length > 1 ? "available" : "absent",
+      outline: outlinePanelRequest(
+        showOutline,
+        outlineHeadings.length,
+        outlinePresentation,
+      ),
       comments: showCommentsSidebar ? "open" : "closed",
       scrollContainer,
     });
@@ -5345,7 +5350,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                         <Suspense fallback={outlinePlaceholder}>
                           <DocumentOutline
                             headings={visibleOutlineHeadings}
-                            available={outlineHeadings.length > 1}
+                            available
                             outlineDepth={outlineDepth}
                             onOutlineDepthChange={handleOutlineDepthChange}
                             scrollContainerRef={scrollContainerRef}

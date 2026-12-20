@@ -292,6 +292,8 @@ export type DocxEditorProps = {
   onPagesChange?: (pages: { current: number; total: number }) => void;
   /** Whether to show the document outline when headings exist (default: true). Its column, rail, or drawer presentation follows the available editor width. */
   showOutline?: boolean;
+  /** Keep a column beside the page even for one heading. Defaults to responsive. */
+  outlinePresentation?: "responsive" | "pinned";
   /** Maximum heading depth shown in the outline. Defaults to 2 (Heading 1–2). */
   outlineDepth?: OutlineDepth;
   /** Called when the outline depth selector changes. */

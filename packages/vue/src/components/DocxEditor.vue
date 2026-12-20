@@ -206,7 +206,7 @@
           panelLayout.outline === 'expanded'
         "
         :headings="visibleOutlineHeadings"
-        :available="outlineHeadings.length > 1"
+        available
         :outline-depth="outlineDepth"
         @outline-depth-change="handleOutlineDepthChange"
         :get-scroll-container="() => editorScrollRef"
@@ -586,6 +586,7 @@ import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { twipsToPixels } from "@stll/folio-core/paged-layout/sectionGeometry";
 import {
   computePanelLayout,
+  outlinePanelRequest,
   overlayAfterLayout,
   PANEL_METRICS,
   type PanelOverlay,
@@ -1497,9 +1498,11 @@ const widestPageWidthPx = computed(() => {
 const outlineRequest = computed(() =>
   requestedOutline(
     panelOverlay.value,
-    showOutline.value && outlineHeadings.value.length > 1
-      ? "available"
-      : "absent",
+    outlinePanelRequest(
+      showOutline.value,
+      outlineHeadings.value.length,
+      props.outlinePresentation,
+    ),
   ),
 );
 const panelLayout = computed(() =>
