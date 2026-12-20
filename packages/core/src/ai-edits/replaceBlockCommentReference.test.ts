@@ -1,6 +1,6 @@
 /**
  * A whole-block replacement names for retirement only the comments whose
- * reference mark its block holds (`rangeCommentIdsRetiredWithBlock`), so
+ * reference mark its block holds (`blockCommentRetirement`), so
  * the edit never refuses one whose mark stands in a later paragraph or that
  * has none. Such a comment, holding only the replaced words, still retires
  * as any comment left with no words does.
