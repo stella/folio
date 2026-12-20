@@ -934,6 +934,8 @@ export const standingAnchorDeletions = (
   story: OpStory,
   ids: readonly number[],
 ): DeleteRangeOp[] => {
+  // A replacement naming no comment is the common case: no story walk.
+  if (ids.length === 0) return [];
   const owned = new Set(ids);
   return storyParagraphs(storyBody(document, story))
     .flatMap(({ paragraph }) =>
