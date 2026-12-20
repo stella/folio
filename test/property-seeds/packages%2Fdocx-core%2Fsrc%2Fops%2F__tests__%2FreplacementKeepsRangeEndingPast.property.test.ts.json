@@ -12,7 +12,7 @@
       "seed": -625934310,
       "path": "652:2:2",
       "digest": "bfd22a5a",
-      "counterexample": "[{\"drawn\":{\"paragraphs\":[[{\"text\":\"cde\"},{\"text\":\"ab\",\"struck\":\"A\"},{\"text\":\"f\",\"struck\":\"A\"}],[{\"text\":\"f\"},{\"text\":\"cde\",\"struck\":\"A\"},{\"text\":\"cde\",\"struck\":\"A\"}],[{\"text\":\"f\",\"struck\":\"B\"}]],\"ranges\":[{\"start\":{\"paragraph\":1,\"at\":0},\"end\":{\"paragraph\":2,\"at\":0}},{\"start\":{\"paragraph\":0,\"at\":1},\"end\":{\"paragraph\":1,\"at\":0}}],\"replaced\":{\"paragraph\":1,\"from\":0,\"to\":3,\"fromCut\":0,\"toCut\":0},\"author\":\"A\",\"blockers\":[]},\"from\":{\"paragraph\":1,\"at\":0,\"past\":false},\"to\":{\"paragraph\":1,\"at\":1,\"past\":false}}]",
+      "counterexample": "[{\"drawn\":{\"paragraphs\":[[{\"text\":\"cde\"},{\"text\":\"ab\",\"struck\":\"A\"},{\"text\":\"f\",\"struck\":\"A\"}],[{__proto__:null,\"text\":\"f\"},{__proto__:null,\"text\":\"cde\",\"struck\":\"A\"},{\"text\":\"cde\",\"struck\":\"A\"}],[{__proto__:null,\"text\":\"f\",\"struck\":\"B\"}]],\"ranges\":[{\"start\":{\"paragraph\":1,\"at\":0},\"end\":{\"paragraph\":2,\"at\":0}},{\"start\":{\"paragraph\":0,\"at\":1},\"end\":{\"paragraph\":1,\"at\":0}}],\"replaced\":{\"paragraph\":1,\"from\":0,\"to\":3,\"fromCut\":0,\"toCut\":0},\"author\":\"A\",\"blockers\":[]},\"from\":{\"paragraph\":1,\"at\":0,\"past\":false},\"to\":{\"paragraph\":1,\"at\":1,\"past\":false}}]",
       "note": "#4818: Adjacent ranges share a paragraph boundary before previously struck text.",
       "date": "2026-12-20"
     }
