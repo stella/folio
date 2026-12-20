@@ -526,6 +526,29 @@
 
     <span class="divider" />
 
+    <ToolbarEditButton
+      :gate="gate"
+      data-testid="toolbar-toggle-ruler"
+      :title="t('ruler.toggle')"
+      :aria-label="t('ruler.toggle')"
+      :aria-pressed="rulerVisible"
+      :class="{ active: rulerVisible }"
+      @activate="$emit('toggle-ruler')"
+    >
+      <svg
+        aria-hidden="true"
+        width="20"
+        height="20"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linejoin="round"
+      >
+        <rect x="2" y="7" width="20" height="10" rx="1.5" />
+        <path d="M6 7v4m3-4v2m3-2v4m3-4v2m3-2v4" />
+      </svg>
+    </ToolbarEditButton>
     <!-- 15. Side panels -->
     <button
       v-if="outlineDrawer"
@@ -730,6 +753,7 @@ const props = withDefaults(
     readOnly?: ToolbarReadOnly | null;
     /** Whether the comments sidebar is currently open — drives the
       active state on the comments toolbar button. */
+    rulerVisible?: boolean;
     commentsSidebarOpen?: boolean;
     outlineDrawer?: boolean;
     outlineDrawerOpen?: boolean;
@@ -785,6 +809,7 @@ const emit = defineEmits<{
   (e: "zoom-in"): void;
   (e: "zoom-out"): void;
   (e: "zoom-set", level: number): void;
+  (e: "toggle-ruler"): void;
   (e: "toggle-sidebar"): void;
   (e: "apply-style", styleId: string): void;
   (e: "mode-change", mode: EditorMode): void;

@@ -143,7 +143,8 @@ const pressInSession = (
   const [type, ...rest] = structureFor(state, key);
   expect(rest).toEqual([]);
   if (type === undefined) return { state, document: undefined, type };
-  if (type === "deleteTable") return panic("Tab does not delete a table.");
+  if (type === "deleteTable" || type === "addRowBelow")
+    return panic("No table in the Tab fixture.");
   const commit = prepareCanonicalStructure(
     session,
     state,

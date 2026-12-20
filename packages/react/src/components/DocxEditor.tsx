@@ -76,11 +76,21 @@ import {
   NO_AUTOCOMPLETE,
 } from "@stll/folio-core/controller/hiddenEditorApi";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
+import {
+  captureBodyCommentSelection,
+  currentCommentRange,
+  hostHandlesExternalLink,
+} from "@stll/folio-core/controller/hostActions";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
+import {
+  findHeaderFooterOnPage,
+  headerFooterPageSelector,
+} from "@stll/folio-core/layout-bridge/dom/findHfPmSpans";
 import { findPageNumberAtEditorPosition } from "@stll/folio-core/layout-engine/pmPageIndex";
 import type { Layout } from "@stll/folio-core/layout-engine/types";
+import { visibleCustomContextMenuItems } from "@stll/folio-core/managers/customContextMenuItems";
 import {
   DEFAULT_KEYBOARD_SHORTCUT_SCOPE,
   historyShortcutOwner,
@@ -158,6 +168,10 @@ import {
   type RulerParagraphEdit,
 } from "@stll/folio-core/prosemirror/commands/rulerParagraph";
 import {
+  commentTextSelection,
+  resolveCommentCreationRange,
+} from "@stll/folio-core/prosemirror/commentSelection";
+import {
   executeEditorCommand,
   executeFirstEditorCommand,
 } from "@stll/folio-core/prosemirror/executeEditorCommand";
@@ -176,7 +190,6 @@ import {
   findPreviousChange,
 } from "@stll/folio-core/prosemirror/projectionReview";
 import { findAIEditRevisionRange } from "@stll/folio-core/prosemirror/revisionRangeQueries";
-import { selectionBounds } from "@stll/folio-core/prosemirror/selectionBounds";
 import {
   findSuggestionRange,
   getSuggestions,
@@ -232,7 +245,7 @@ import type {
 import { FolioUIOverridesProvider } from "../ui/folio-ui-context";
 import { preloadDefaultPrimitives } from "../ui/lazy-defaults";
 import { containedHandler } from "../utils/contained-handler";
-import { resolveCommentCreationRange } from "./commentAnchors";
+import { toolbarSelectionToRestore } from "./commentAnchors";
 import {
   countOpenCommentThreads,
   EMPTY_ANCHOR_POSITIONS,
@@ -247,7 +260,6 @@ import type { FindMatch } from "./dialogs/findReplaceUtils";
 import { createDefaultFindOptions } from "./dialogs/findReplaceUtils";
 import type { ImagePropertiesData } from "./dialogs/ImagePropertiesDialog";
 import { useFindReplace as useFindReplaceState } from "./dialogs/useFindReplace";
-import { DocumentOutline } from "./DocumentOutline";
 import type {
   DocxEditorProps,
   DocxEditorRef,
@@ -278,6 +290,7 @@ import { InlineHeaderFooterEditor } from "./InlineHeaderFooterEditor";
 import type { InlineHeaderFooterEditorRef } from "./InlineHeaderFooterEditor";
 import { PanelScrim } from "./panelDrawer";
 import type { OutlineToggleState } from "./PanelToggles";
+import { printImagesReady, snapshotPrintPages } from "./printPages";
 import {
   detectActiveTrackedChange,
   detectImageContext,
@@ -290,7 +303,6 @@ import {
   areSelectionFormattingEqual,
   mapHexToHighlightName,
 } from "./toolbarUtils";
-import { HyperlinkPopup } from "./ui/HyperlinkPopup";
 import { getBuiltinTableStyle } from "./ui/table-styles";
 import type { TableStylePreset } from "./ui/table-styles";
 import { Tooltip } from "./ui/Tooltip";
@@ -323,6 +335,18 @@ const horizontalRulerPlaceholder = (
 const CommentsSidebar = lazy(() =>
   import("./CommentsSidebar").then((m) => ({
     default: m.CommentsSidebar,
+  })),
+);
+
+const HyperlinkPopup = lazy(() =>
+  import("./ui/HyperlinkPopup").then((m) => ({
+    default: m.HyperlinkPopup,
+  })),
+);
+
+const DocumentOutline = lazy(() =>
+  import("./DocumentOutline").then((m) => ({
+    default: m.DocumentOutline,
   })),
 );
 
@@ -557,6 +581,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       showMarginGuides = false,
       marginGuideColor,
       showRuler: showRulerProp = false,
+      onShowRulerChange,
       rulerUnit = "inch",
       initialZoom = 1,
       enableWheelZoom = true,
@@ -606,9 +631,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       showTemplateDirectives = false,
       onSlashMenuChange,
       onSlashMenuKeyAction,
+      onExternalLink,
+      onContextMenuRequest,
       customContextMenuItems,
       onCustomContextAction,
       comments: commentsProp,
+      onCommentsPanelOpenChange,
       onCommentsChange,
       collaboration,
       plugins,
@@ -678,12 +706,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // Set-numbering-value dialog state
     const [numberingValueDialogOpen, setNumberingValueDialogOpen] =
       useState(false);
-    // Ruler visibility — seeded from the prop, then user-driven via the toolbar toggle.
-    const [rulerVisible, setRulerVisible] = useState(showRulerProp);
-    const toggleRuler = useCallback(
-      () => setRulerVisible((visible) => !visible),
-      [],
-    );
+    const [localRuler, setRulerVisible] = useState(showRulerProp);
+    const rulerVisible = onShowRulerChange ? showRulerProp : localRuler;
+    const toggleRuler = useCallback(() => {
+      if (onShowRulerChange) onShowRulerChange(!showRulerProp);
+      else setRulerVisible((current) => !current);
+    }, [onShowRulerChange, showRulerProp]);
     // Document outline sidebar state
     const [showOutline, setShowOutline] = useState(showOutlineProp);
     const [outlineHeadings, setHeadingInfos] = useEqualState<HeadingInfo[]>([]);
@@ -1056,7 +1084,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // renders, dialogs included, lives under the container element.
     const shortcutRoots = useMemo(() => [containerRef], []);
     // Save the last known selection for restoring after toolbar interactions
-    const lastSelectionRef = useRef<{ from: number; to: number } | null>(null);
+    const lastSelectionRef = useRef<TextSelection | null>(null);
+    const [contextComment, setContextComment] =
+      useEqualState<TextSelection | null>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const editorContentRef = useRef<HTMLDivElement>(null);
     const [editorContentElement, setEditorContentElement] =
@@ -1130,7 +1160,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 
     const {
       contextMenu,
-      openMenu: openContextMenu,
+      openMenu: openBuiltInMenu,
       closeMenu: closeContextMenu,
     } = useContextMenu({ pagedEditorRef });
     // Keep history.state accessible in stable callbacks without stale closures
@@ -1288,6 +1318,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       hfEditPosition,
       setHfEditPosition,
       hfEditIsFirstPage,
+      hfEditPageNumber,
       headerContent,
       footerContent,
       firstPageHeaderContent,
@@ -1334,12 +1365,31 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       comments: showCommentsSidebar ? "open" : "closed",
       scrollContainer,
     });
+    const outlinePlaceholder = useMemo(
+      () => (
+        <div
+          aria-hidden="true"
+          style={{ width: panelLayout.outlineTrackWidth, flexShrink: 0 }}
+        />
+      ),
+      [panelLayout.outlineTrackWidth],
+    );
     const commentsSurface = ((): "column" | "drawer" | null => {
       if (panelLayout.comments === "column") return "column";
       if (panelLayout.comments === "drawer" && panelOverlay === "comments")
         return "drawer";
       return null;
     })();
+    const commentsOpen = commentsSurface !== null;
+    const reportCommentsPanel = useEffectEvent((open: boolean) =>
+      onCommentsPanelOpenChange?.(open),
+    );
+    useEffect(() => {
+      reportCommentsPanel(commentsOpen);
+    }, [commentsOpen]);
+    const [commentsPanel] = useState(() =>
+      createRequiredCallbackSlot<[boolean], void>(() => {}),
+    );
     const { activeId: activeHeadingId, markJumped: markHeadingJumped } =
       useActiveHeading(
         scrollContainer,
@@ -1386,17 +1436,39 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       () => getActiveEditorStory().view,
       [getActiveEditorStory],
     );
+    const readCanonicalStory = useCallback(
+      (activeStory: ActiveEditorStoryTarget): OpStory | null => {
+        if (activeStory.type === "note" && activeNoteStory) {
+          return { kind: activeNoteStory.kind, id: activeNoteStory.noteId };
+        }
+        if (
+          activeStory.type === "headerFooter" &&
+          hfEditPosition &&
+          activeHfRId
+        ) {
+          return { kind: hfEditPosition, rId: activeHfRId };
+        }
+        // While a non-body view is mounting, never redirect its edit to the body.
+        return activeStory.type === "body" &&
+          !hfEditPosition &&
+          !activeNoteStory
+          ? OP_STORIES.MAIN
+          : null;
+      },
+      [activeHfRId, activeNoteStory, hfEditPosition],
+    );
+    const [canonicalStoryCallback] = useState(() =>
+      createRequiredCallbackSlot(readCanonicalStory),
+    );
+    useLayoutEffect(() => {
+      canonicalStoryCallback.commit(readCanonicalStory);
+    }, [canonicalStoryCallback, readCanonicalStory]);
+    const canonicalStoryFor = canonicalStoryCallback.invoke;
     const readStoryReviewLocks = useCallback(
       (activeStory: ActiveEditorStoryTarget, { from, to }: ReviewRange) => {
         if (!activeStory.view) return;
-        let story: OpStory = OP_STORIES.MAIN;
-        if (activeStory.type === "note") {
-          if (!activeNoteStory) return;
-          story = { kind: activeNoteStory.kind, id: activeNoteStory.noteId };
-        } else if (activeStory.type === "headerFooter") {
-          if (!hfEditPosition || !activeHfRId) return;
-          story = { kind: hfEditPosition, rId: activeHfRId };
-        }
+        const story = canonicalStoryFor(activeStory);
+        if (story === null) return;
         const held = canonicalReviewHeldRevisionIds({
           editor: getCanonicalApi(),
           state: activeStory.view.state,
@@ -1405,7 +1477,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         });
         return { accept: held.accept.size > 0, reject: held.reject.size > 0 };
       },
-      [activeHfRId, activeNoteStory, getCanonicalApi, hfEditPosition],
+      [canonicalStoryFor, getCanonicalApi],
     );
 
     // Helper to focus the active editor
@@ -1459,6 +1531,36 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       [handleHeaderFooterDoubleClick],
     );
 
+    const openHeaderFooter: DocxEditorRef["openHeaderFooter"] = (
+      position,
+      pageNumber,
+    ) => {
+      if (!canEditHeaderFooter || readOnly) return false;
+      const slot = findHeaderFooterOnPage(
+        editorContentRef.current,
+        position,
+        pageNumber,
+      );
+      if (!slot || !pagedEditorRef.current?.getHfView(slot.rId)) return false;
+      // The inline editor currently owns only first/default parts. Never
+      // open a different section's part for an even or unlinked page.
+      const first = hasTitlePg && pageNumber === 1;
+      const header = first ? activeFirstHeaderRId : activeHeaderRId;
+      const footer = first ? activeFirstFooterRId : activeFooterRId;
+      if (slot.rId !== (position === "header" ? header : footer)) return false;
+      handleHeaderFooterStoryOpen(position, pageNumber);
+      return true;
+    };
+    const [headerFooterCallback] = useState(() =>
+      createRequiredCallbackSlot<
+        Parameters<DocxEditorRef["openHeaderFooter"]>,
+        boolean
+      >(() => false),
+    );
+    useLayoutEffect(() => {
+      headerFooterCallback.commit(openHeaderFooter);
+    });
+
     // Find/Replace hook
     const findReplace = useFindReplaceState();
     const { openFind, openReplace } = findReplace;
@@ -1469,7 +1571,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // Hyperlink handlers (popup state, navigation, etc.)
     const {
       hyperlinkPopupData,
-      handleHyperlinkClick,
+      handleHyperlinkClick: openHyperlinkPopup,
       handleHyperlinkPopupNavigate,
       handleHyperlinkPopupCopy,
       handleHyperlinkPopupEdit,
@@ -1479,6 +1581,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       getActiveEditorView,
       focusActiveEditor,
     });
+
+    const handleHyperlinkClick = useCallback<typeof openHyperlinkPopup>(
+      (data) => {
+        if (hostHandlesExternalLink(data, onExternalLink)) {
+          handleHyperlinkPopupClose();
+          return;
+        }
+        openHyperlinkPopup(data);
+      },
+      [onExternalLink, handleHyperlinkPopupClose, openHyperlinkPopup],
+    );
 
     const {
       imagePositionOpen,
@@ -1632,7 +1745,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       return cleanup;
     }, [onFontsLoadedCallback]);
 
-    // Handle document change
+    // Find needs notification, not ownership of a full document copy.
+    const scheduleFindOnChange = useRef<(() => void) | null>(null);
+
     /**
      * Take a change: hold the editor's document model as the document state
      * and hand the host one copy of it it owns. A document built outside the
@@ -1660,7 +1775,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           if (change.model) pushDocument(change.model);
           if (change.forHost) {
             cancelBuiltChangeNotification();
-            onChange?.(change.forHost);
+            onChange?.(change.forHost());
+            scheduleFindOnChange.current?.();
           }
           if (!change.model) return;
         }
@@ -1894,10 +2010,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         if (timer !== null) clearTimeout(timer);
         timer = setTimeout(() => refreshFindRef.current(), 200);
       };
-      const unsubscribe = editor.on("docChange", schedule);
+      scheduleFindOnChange.current = schedule;
       const unsubscribeLayout = editor.on("layoutComplete", schedule);
       return () => {
-        unsubscribe();
+        scheduleFindOnChange.current = null;
         unsubscribeLayout();
         if (timer !== null) clearTimeout(timer);
       };
@@ -1920,10 +2036,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         // Save selection for restoring after toolbar interactions
         const activeStory = getActiveEditorStory();
         const { view } = activeStory;
-        if (view) {
-          const { from, to } = view.state.selection;
-          lastSelectionRef.current = { from, to };
-        }
+        const bodySelection =
+          activeStory.type === "body" ? view?.state.selection : null;
+        lastSelectionRef.current =
+          bodySelection instanceof TextSelection && !bodySelection.empty
+            ? bodySelection
+            : null;
 
         // Also check table context from ProseMirror
         let pmTableCtx: TableContextInfo | null = null;
@@ -2112,16 +2230,18 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           };
         });
 
-        // Update floating comment button position
+        // The comment session currently anchors selections in the body only.
+        const commentSelection =
+          bodySelection && commentTextSelection(bodySelection);
         if (
-          view &&
+          commentSelection &&
           selectionState.hasSelection &&
           !isAddingComment &&
           !readOnly
         ) {
           const container = scrollContainerRef.current;
           const parentEl = editorContentRef.current;
-          const { from: selFrom } = view.state.selection;
+          const { from: selFrom } = commentSelection;
           const top = findSelectionYPosition(container, parentEl, selFrom);
           if (top !== null && container && parentEl) {
             const pagesEl = container.querySelector(".paged-editor__pages");
@@ -2134,12 +2254,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
               ? pageEl.getBoundingClientRect().right - parentRect.left + 12
               : parentRect.width / 2 + 408;
             const left = Math.max(16, Math.min(rawLeft, parentRect.width - 16));
-            const { from, to } = selectionBounds(view.state.selection);
-            if (from !== to) {
-              setFloatingCommentBtn({ top, left, from, to });
-            } else {
-              setFloatingCommentBtn(null);
-            }
+            const { from, to } = commentSelection;
+            setFloatingCommentBtn({ top, left, from, to });
+          } else {
+            setFloatingCommentBtn(null);
           }
         } else {
           setFloatingCommentBtn(null);
@@ -2175,8 +2293,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         return;
       }
 
-      const pages = containerRef.current?.querySelector(".paged-editor__pages");
-      if (!pages) {
+      const pages = containerRef.current?.querySelector<HTMLElement>(
+        ".paged-editor__pages",
+      );
+      const layout = pagedEditorRef.current?.getLayout();
+      const snapshot =
+        pages && layout ? snapshotPrintPages(pages, layout.pages) : null;
+      if (!snapshot) {
         toast(t("printRedirect"));
         return;
       }
@@ -2203,18 +2326,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       ]
         .map((node) => node.outerHTML)
         .join("\n");
-      const pagesCloneRaw = pages.cloneNode(true);
-      if (!(pagesCloneRaw instanceof HTMLElement)) {
-        return;
-      }
-      const pagesClone = pagesCloneRaw;
-      const overlays = pagesClone.querySelectorAll(
-        ".selection-overlay, .layout-selection-overlay, .image-selection-overlay",
-      );
-      for (const node of overlays) {
-        node.remove();
-      }
-
       printDocument.open();
       printDocument.write(`<!doctype html>
 <html>
@@ -2223,6 +2334,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     ${styles}
     <style>
       @page { margin: 0; }
+      ${snapshot.css}
       html, body {
         margin: 0;
         background: white;
@@ -2250,7 +2362,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       }
     </style>
   </head>
-  <body>${pagesClone.outerHTML}</body>
+  <body>${snapshot.pages.outerHTML}</body>
 </html>`);
       printDocument.close();
 
@@ -2286,7 +2398,15 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 
       void (async () => {
         await waitForFrameLoad();
-        await waitForFonts();
+        const [, ready] = await Promise.all([
+          waitForFonts(),
+          printImagesReady(printDocument),
+        ]);
+        if (!ready && !cleanupState.isCleanedUp) {
+          cleanup();
+          toast(t("printRedirect"));
+          return;
+        }
         if (cleanupState.isCleanedUp) {
           return;
         }
@@ -2625,6 +2745,49 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       ],
     );
 
+    const captureContextComment = useCallback(() => {
+      const active = getActiveEditorStory();
+      setContextComment(
+        active.type === "body" && !readOnly
+          ? commentTextSelection(active.view.state.selection)
+          : null,
+      );
+    }, [getActiveEditorStory, readOnly, setContextComment]);
+    const openContextMenu = useCallback<typeof openBuiltInMenu>(
+      (anchor, options) => {
+        if (onContextMenuRequest) {
+          const { type, view } = getActiveEditorStory();
+          const selection = view?.state.selection;
+          if (
+            onContextMenuRequest({
+              x: anchor.x,
+              y: anchor.y,
+              position: options.pointer?.position ?? null,
+              story: type,
+              readOnly,
+              selection:
+                selection instanceof TextSelection &&
+                !selection.empty &&
+                options.hasSelectionOverride !== false
+                  ? { from: selection.from, to: selection.to }
+                  : null,
+            }) === "handled"
+          ) {
+            closeContextMenu();
+            return;
+          }
+        }
+        openBuiltInMenu(anchor, options);
+      },
+      [
+        onContextMenuRequest,
+        getActiveEditorStory,
+        readOnly,
+        closeContextMenu,
+        openBuiltInMenu,
+      ],
+    );
+
     // Context menu handler
     const handleEditorContextMenu = useCallback(
       (e: React.MouseEvent) => {
@@ -2632,9 +2795,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         if (e.defaultPrevented) return;
         e.preventDefault();
         e.stopPropagation();
+        captureContextComment();
         openContextMenu({ x: e.clientX, y: e.clientY }, { pointer: null });
       },
-      [openContextMenu],
+      [captureContextComment, openContextMenu],
     );
 
     // Handle formatting action from toolbar
@@ -2645,34 +2809,16 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           return;
         }
 
-        // Focus editor first to ensure we can dispatch commands
+        const wasFocused = view.hasFocus();
+        const saved = lastSelectionRef.current;
         view.focus();
-
-        // Restore selection if it was lost during toolbar interaction
-        // This happens when user clicks on dropdown menus (font picker, style picker, etc.)
-        // Only restore for the body editor — HF editor manages its own selection
-        const isBodyEditor = view === pagedEditorRef.current?.getView();
-        const { from, to } = view.state.selection;
-        const savedSelection = lastSelectionRef.current;
-
-        if (
-          isBodyEditor &&
-          savedSelection &&
-          (from !== savedSelection.from || to !== savedSelection.to)
-        ) {
-          // Selection was lost (focus moved to dropdown portal) - restore it
-          try {
-            const tr = view.state.tr.setSelection(
-              TextSelection.create(
-                view.state.doc,
-                savedSelection.from,
-                savedSelection.to,
-              ),
-            );
-            view.dispatch(tr);
-          } catch {
-            // If restoration fails (e.g., positions are invalid after doc change), continue with current selection
-          }
+        if (view === pagedEditorRef.current?.getView()) {
+          const restore = toolbarSelectionToRestore(
+            view.state,
+            saved,
+            wasFocused,
+          );
+          if (restore) view.dispatch(view.state.tr.setSelection(restore));
         }
 
         // Handle simple toggle actions
@@ -2990,6 +3136,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       }) => {
         const activeStory = getActiveEditorStory();
         const { view } = activeStory;
+        captureContextComment();
         openContextMenu(
           { x: data.x, y: data.y },
           {
@@ -3006,31 +3153,32 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           },
         );
       },
-      [getActiveEditorStory, openContextMenu, readStoryReviewLocks],
+      [
+        captureContextComment,
+        getActiveEditorStory,
+        openContextMenu,
+        readStoryReviewLocks,
+      ],
     );
 
-    const handleContextMenuClose = closeContextMenu;
+    const handleContextMenuClose = useCallback(() => {
+      setContextComment(null);
+      closeContextMenu();
+    }, [closeContextMenu, setContextComment]);
 
     const contextMenuItems = useMemo((): TextContextMenuItem[] => {
       const isMac =
         typeof navigator !== "undefined" && navigator.platform.includes("Mac");
       const mod = isMac ? "⌘" : "Ctrl";
-      if (readOnly) {
-        return [
-          { action: "copy", label: t("copy"), shortcut: `${mod}+C` },
-          {
-            action: "selectAll",
-            label: t("selectAll"),
-            shortcut: `${mod}+A`,
-          },
-        ];
-      }
       const items: TextContextMenuItem[] = [];
       // Host-provided entries lead the menu — they're the surface-specific
       // primary actions (e.g. the Template Studio's "Make field").
-      const custom = (customContextMenuItems ?? []).filter(
-        (item) => !item.requiresSelection || contextMenu.hasSelection,
-      );
+      const custom = visibleCustomContextMenuItems(customContextMenuItems, {
+        isOpen: contextMenu.isOpen,
+        hasSelection: contextMenu.hasSelection,
+        readOnly,
+        selectionRange: contextMenu.selectionRange,
+      });
       for (const [index, item] of custom.entries()) {
         items.push({
           action: `custom:${item.id}`,
@@ -3039,6 +3187,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           ...(item.icon === undefined ? {} : { icon: item.icon }),
           dividerAfter: index === custom.length - 1,
         });
+      }
+      if (readOnly) {
+        return [
+          ...items,
+          { action: "copy", label: t("copy"), shortcut: `${mod}+C` },
+          {
+            action: "selectAll",
+            label: t("selectAll"),
+            shortcut: `${mod}+A`,
+          },
+        ];
       }
       items.push(
         { action: "cut", label: t("cut"), shortcut: `${mod}+X` },
@@ -3057,7 +3216,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           dividerAfter: !contextMenu.hasSelection && !contextMenu.cursorInTable,
         },
       );
-      if (contextMenu.hasSelection) {
+      if (contextComment && contextMenu.hasSelection) {
         items.push({
           action: "addComment",
           label: t("comment"),
@@ -3127,6 +3286,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       });
       return items;
     }, [
+      contextComment,
+      contextMenu.isOpen,
+      contextMenu.selectionRange,
       contextMenu.hasSelection,
       contextMenu.cursorInTable,
       contextMenu.trackedChange,
@@ -3139,6 +3301,51 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     const { from: contextSelectionFrom, to: contextSelectionTo } =
       contextMenu.selectionRange;
     const contextTrackedChange = contextMenu.trackedChange;
+    const startCommentDraft = useCallback(
+      (range: { from: number; to: number }, fallbackY?: number) => {
+        if (
+          readOnly ||
+          isAddingComment ||
+          getActiveEditorStory().type !== "body"
+        )
+          return false;
+        const y = findSelectionYPosition(
+          scrollContainerRef.current,
+          editorContentRef.current,
+          range.from,
+        );
+        setCommentSelectionRange(range);
+        setAddCommentYPosition(
+          y ??
+            fallbackY ??
+            getFallbackCommentYPosition(scrollContainerRef.current),
+        );
+        setShowCommentsSidebar(true);
+        setIsAddingComment(true);
+        setFloatingCommentBtn(null);
+        return true;
+      },
+      [
+        readOnly,
+        isAddingComment,
+        getActiveEditorStory,
+        setCommentSelectionRange,
+        setAddCommentYPosition,
+        setShowCommentsSidebar,
+        setIsAddingComment,
+        setFloatingCommentBtn,
+      ],
+    );
+    const [composer] = useState(() => createRequiredCallbackSlot(() => false));
+    useLayoutEffect(() => {
+      composer.commit(() => {
+        const active = getActiveEditorStory();
+        if (active.type !== "body" || hfEditPosition || activeNoteStory)
+          return false;
+        const range = currentCommentRange(active.view);
+        return range !== null && startCommentDraft(range);
+      });
+    });
     const handleContextMenuAction = useCallback(
       async (action: TextContextAction) => {
         const view = getActiveEditorView();
@@ -3149,7 +3356,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         // Focus the hidden PM so clipboard operations target the right element
         focusActiveEditor();
 
-        if (readOnly && action !== "copy" && action !== "selectAll") {
+        if (
+          readOnly &&
+          action !== "copy" &&
+          action !== "selectAll" &&
+          (!action.startsWith("custom:") ||
+            !contextMenuItems.some((item) => item.action === action))
+        ) {
           return;
         }
 
@@ -3323,29 +3536,16 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
             break;
           // Comment — same flow as floating comment button
           case "addComment": {
-            // Use the stored selection range from when the context menu opened,
-            // because right-click may collapse the PM selection to a cursor
-            const { from, to } =
-              contextSelectionFrom !== contextSelectionTo
-                ? { from: contextSelectionFrom, to: contextSelectionTo }
-                : selectionBounds(view.state.selection);
-            if (from === to) {
+            if (
+              !contextComment ||
+              view !== pagedEditorRef.current?.getView() ||
+              contextComment.$from.doc !== view.state.doc
+            )
               break;
-            }
-            // Compute Y position BEFORE dispatching — dispatch triggers re-layout
-            // which rebuilds page DOM and invalidates the old span elements
-            const yPos = findSelectionYPosition(
-              scrollContainerRef.current,
-              editorContentRef.current,
-              from,
-            );
-            const commentY =
-              yPos ?? getFallbackCommentYPosition(scrollContainerRef.current);
-            setCommentSelectionRange({ from, to });
-            setAddCommentYPosition(commentY);
-            setShowCommentsSidebar(true);
-            setIsAddingComment(true);
-            setFloatingCommentBtn(null);
+            startCommentDraft({
+              from: contextComment.from,
+              to: contextComment.to,
+            });
             break;
           }
           case "acceptChange": {
@@ -3388,6 +3588,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         getActiveEditorView,
         extensionManager,
         focusActiveEditor,
+        contextMenuItems,
+        contextComment,
         onCustomContextAction,
         onCopy,
         onCut,
@@ -3396,11 +3598,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         contextSelectionFrom,
         contextSelectionTo,
         contextTrackedChange,
-        setAddCommentYPosition,
-        setCommentSelectionRange,
-        setFloatingCommentBtn,
-        setIsAddingComment,
-        setShowCommentsSidebar,
+        startCommentDraft,
         t,
       ],
     );
@@ -3597,6 +3795,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         },
         getEditorRef: () => pagedEditorRef.current,
         getEditor: () => pagedEditorRef.current?.getEditor() ?? null,
+        observeCanonicalSaves: (mirror, onAcknowledged) =>
+          pagedEditorRef.current
+            ?.getEditor()
+            .observeCanonicalSaves(mirror, () => {
+              setCommentsDirty(false);
+              onAcknowledged?.();
+            }) ?? null,
         save: handleSave,
         setZoom: setZoomWithViewportAnchor,
         getZoom: () => zoomRef.current,
@@ -4105,6 +4310,19 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           const view = pagedEditorRef.current?.getView();
           return view ? getTrackedChangesFromDoc(view.state.doc) : [];
         },
+        setCommentsPanelOpen: commentsPanel.invoke,
+        openCommentComposer: composer.invoke,
+        captureCommentSelection: () =>
+          captureBodyCommentSelection({
+            author,
+            getEditor: getCanonicalApi,
+            getActiveBody: () => {
+              const active = getActiveEditorStory();
+              return readOnlyReason === null && active.type === "body"
+                ? active.view
+                : null;
+            },
+          }),
         getCommentAnchors: () => {
           const view = pagedEditorRef.current?.getView();
           return view ? getCommentAnchorsFromDoc(view.state.doc) : [];
@@ -4162,9 +4380,18 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         getAnonymizationMatches: () =>
           pagedEditorRef.current?.getEditor()?.getAnonymizationHighlights()
             .matches ?? NO_ANONYMIZATION_HIGHLIGHTS.matches,
-        insertField: (field) =>
-          getActiveEditorStory().type === "body" &&
-          (pagedEditorRef.current?.getEditor()?.insertField(field) ?? false),
+        openHeaderFooter: headerFooterCallback.invoke,
+        insertField: (field, options) => {
+          const editor = pagedEditorRef.current?.getEditor();
+          const active = getActiveEditorStory();
+          const story = canonicalStoryFor(active);
+          if (!editor || story === null || !active.view) return false;
+          if (story === OP_STORIES.MAIN) return editor.insertField(field);
+          return (
+            options?.target === "active" &&
+            editor.insertField(field, { story, view: active.view })
+          );
+        },
         updateFields: () =>
           pagedEditorRef.current?.getEditor().updateFields() ??
           Promise.resolve(false),
@@ -4273,6 +4500,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         openFind,
         openReplace,
         getCanonicalApi,
+        commentsPanel,
+        composer,
+        author,
         loadParsedDocument,
         loadBuffer,
         updateComments,
@@ -4280,7 +4510,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         createComment,
         commentsRef,
         getCommentsDirty,
+        setCommentsDirty,
         getActiveEditorStory,
+        canonicalStoryFor,
+        headerFooterCallback,
         refreshBodyHistoryAvailability,
       ],
     );
@@ -4667,6 +4900,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       setVisibleCommentAuthors,
       visibleCommentAuthorSet.size,
     ]);
+    useLayoutEffect(() => {
+      commentsPanel.commit((open) => {
+        if (open !== commentsOpen) toggleComments();
+      });
+    });
     const openCommentThreadCount = useMemo(
       () => countOpenCommentThreads(comments),
       [comments],
@@ -5198,26 +5436,28 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   >
                     {panelLayout.outline !== "none" &&
                       panelLayout.outline !== "drawer" && (
-                        <DocumentOutline
-                          headings={visibleOutlineHeadings}
-                          available={outlineHeadings.length > 1}
-                          outlineDepth={outlineDepth}
-                          onOutlineDepthChange={handleOutlineDepthChange}
-                          scrollContainerRef={scrollContainerRef}
-                          docSize={
-                            editorController?.getView()?.state.doc.content
-                              .size ?? 0
-                          }
-                          activeId={activeHeadingId}
-                          onJump={handleOutlineJump}
-                          surface={panelLayout.outline}
-                          width={panelLayout.outlineTrackWidth}
-                          expanded={panelOverlay === "outline"}
-                          onExpand={toggleOutlineOverlay}
-                          {...(panelLayout.outline === "expanded"
-                            ? { onClose: closePanelOverlay }
-                            : {})}
-                        />
+                        <Suspense fallback={outlinePlaceholder}>
+                          <DocumentOutline
+                            headings={visibleOutlineHeadings}
+                            available={outlineHeadings.length > 1}
+                            outlineDepth={outlineDepth}
+                            onOutlineDepthChange={handleOutlineDepthChange}
+                            scrollContainerRef={scrollContainerRef}
+                            docSize={
+                              editorController?.getView()?.state.doc.content
+                                .size ?? 0
+                            }
+                            activeId={activeHeadingId}
+                            onJump={handleOutlineJump}
+                            surface={panelLayout.outline}
+                            width={panelLayout.outlineTrackWidth}
+                            expanded={panelOverlay === "outline"}
+                            onExpand={toggleOutlineOverlay}
+                            {...(panelLayout.outline === "expanded"
+                              ? { onClose: closePanelOverlay }
+                              : {})}
+                          />
+                        </Suspense>
                       )}
                     {/* Editor container - this is the scroll container (toolbar is above, not inside) */}
                     <div
@@ -5362,6 +5602,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                             hfEditMode={
                               canEditHeaderFooter ? hfEditPosition : null
                             }
+                            activeHeaderFooterPageNumber={hfEditPageNumber}
                             activeHeaderFooterRId={
                               canEditHeaderFooter ? activeHfRId : null
                             }
@@ -5429,6 +5670,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 
                           {/* Floating "add comment" button — appears on right edge of page at selection */}
                           {floatingCommentBtn !== null &&
+                            !hfEditPosition &&
+                            !activeNoteStory &&
                             !isAddingComment &&
                             !readOnly && (
                               <Tooltip
@@ -5451,43 +5694,22 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                                     e.stopPropagation();
                                     const view =
                                       pagedEditorRef.current?.getView();
-                                    if (!view) {
-                                      setFloatingCommentBtn(null);
-                                      return;
-                                    }
-                                    const capturedRange = {
-                                      from: floatingCommentBtn.from,
-                                      to: floatingCommentBtn.to,
-                                    };
-                                    const currentSelection =
-                                      view.state.selection;
                                     const safeRange =
-                                      resolveCommentCreationRange({
-                                        docSize: view.state.doc.content.size,
-                                        capturedRange,
-                                        currentRange: {
-                                          from: currentSelection.from,
-                                          to: currentSelection.to,
-                                        },
-                                        savedRange: lastSelectionRef.current,
-                                      });
+                                      view && view === getActiveEditorView()
+                                        ? resolveCommentCreationRange(
+                                            view.state.selection,
+                                            floatingCommentBtn,
+                                          )
+                                        : null;
                                     if (!safeRange) {
                                       setCommentSelectionRange(null);
                                       setFloatingCommentBtn(null);
                                       return;
                                     }
-                                    setCommentSelectionRange(safeRange);
-                                    const yPos = findSelectionYPosition(
-                                      scrollContainerRef.current,
-                                      editorContentRef.current,
-                                      safeRange.from,
+                                    startCommentDraft(
+                                      safeRange,
+                                      floatingCommentBtn.top,
                                     );
-                                    setAddCommentYPosition(
-                                      yPos ?? floatingCommentBtn.top,
-                                    );
-                                    setShowCommentsSidebar(true);
-                                    setIsAddingComment(true);
-                                    setFloatingCommentBtn(null);
                                   }}
                                   style={{
                                     position: "absolute",
@@ -5576,11 +5798,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                                 <InlineHeaderFooterEditor
                                   ref={hfEditorRef}
                                   position={hfEditPosition}
-                                  targetSelector={
-                                    hfEditPosition === "header"
-                                      ? ".layout-page-header"
-                                      : ".layout-page-footer"
-                                  }
+                                  targetSelector={headerFooterPageSelector(
+                                    hfEditPosition,
+                                    hfEditPageNumber,
+                                  )}
                                   parentElement={parentEl}
                                   getActiveView={getActiveHfView}
                                   insertField={insertActivePageField}
@@ -5648,15 +5869,19 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
               )}
 
               {/* Hyperlink popup */}
-              <HyperlinkPopup
-                data={hyperlinkPopupData}
-                onNavigate={handleHyperlinkPopupNavigate}
-                onCopy={handleHyperlinkPopupCopy}
-                onEdit={handleHyperlinkPopupEdit}
-                onRemove={handleHyperlinkPopupRemove}
-                onClose={handleHyperlinkPopupClose}
-                readOnly={readOnly}
-              />
+              {hyperlinkPopupData && (
+                <Suspense fallback={null}>
+                  <HyperlinkPopup
+                    data={hyperlinkPopupData}
+                    onNavigate={handleHyperlinkPopupNavigate}
+                    onCopy={handleHyperlinkPopupCopy}
+                    onEdit={handleHyperlinkPopupEdit}
+                    onRemove={handleHyperlinkPopupRemove}
+                    onClose={handleHyperlinkPopupClose}
+                    readOnly={readOnly}
+                  />
+                </Suspense>
+              )}
 
               {/* Right-click context menu */}
               {contextMenu.isOpen && (

@@ -380,8 +380,6 @@
   },
   "packages/core/src/controller/canonicalClipboard.ts": {
     "typescript(no-unnecessary-condition) 177cedda6b9b19d3": 1,
-    "typescript(no-unnecessary-condition) 414d33f6e2fb6cd2": 1,
-    "typescript(no-unnecessary-condition) 8994558a35dac7f8": 2,
     "typescript(no-unnecessary-condition) 9a758127ae74d3cf": 1,
     "typescript(no-unnecessary-condition) 9b6dcdd60d3ae3f4": 1,
     "typescript(no-unnecessary-condition) 9cb056ac408ab74b": 1
@@ -1901,7 +1899,6 @@
     "typescript(no-unnecessary-condition) 21d9decb39f5d740": 1
   },
   "packages/core/src/prosemirror/tableResize.ts": {
-    "typescript(no-unnecessary-condition) 7cd82ccef20b3f2b": 1,
     "typescript(strict-boolean-expressions) 211f8d39409b30da": 1
   },
   "packages/core/src/prosemirror/tableRunIn.ts": {
@@ -2344,7 +2341,6 @@
     "typescript(no-deprecated) e590946cb912cfcb": 1,
     "typescript(no-unnecessary-condition) 11d396be01bbba91": 1,
     "typescript(no-unnecessary-condition) 161a63943e3e6933": 1,
-    "typescript(no-unnecessary-condition) 4ce3716e6beac72c": 1,
     "typescript(no-unnecessary-condition) 91ae6b40039fd647": 1,
     "typescript(no-unnecessary-condition) fbfd7ab863ded155": 1,
     "typescript(no-unnecessary-condition) ffb7505b630e26e6": 2,
@@ -2506,12 +2502,10 @@
     "typescript(no-unnecessary-condition) 227aaf92bf8957bb": 1
   },
   "packages/vue/src/composables/usePagesPointer.ts": {
-    "typescript(no-unnecessary-condition) 676656545988d1fb": 1,
     "typescript(no-unnecessary-condition) 6bb5f00e47475dcf": 1,
     "typescript(prefer-nullish-coalescing) 66681599b8b3e940": 1,
     "typescript(prefer-nullish-coalescing) a9a5d598d3d481ea": 1,
-    "typescript(prefer-nullish-coalescing) c49df3e87b063e27": 1,
-    "typescript(restrict-plus-operands) 25adce8b3af8fcf5": 1
+    "typescript(prefer-nullish-coalescing) c49df3e87b063e27": 1
   },
   "packages/vue/src/composables/usePortalClass.ts": {
     "typescript(no-unnecessary-type-conversion) a5d4a07050b1d5f8": 1

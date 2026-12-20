@@ -218,7 +218,10 @@ test("a reactive document a host loads is held raw, so the host's copies can clo
 });
 
 /** Mounts a Vue editor in the legacy session, loaded with `text`. */
-const mountDefaultEditor = async (text: string) => {
+const mountDefaultEditor = async (
+  text: string,
+  notifications: "callback" | "events-only" = "callback",
+) => {
   const container = document.createElement("div");
   const hidden = document.createElement("div");
   const pages = document.createElement("div");
@@ -233,7 +236,9 @@ const mountDefaultEditor = async (text: string) => {
         holder.editor = useDocxEditor({
           hiddenContainer: shallowRef(hidden),
           pagesContainer: shallowRef(pages),
-          onChange: (changed) => changes.push(changed),
+          ...(notifications === "callback"
+            ? { onChange: (changed: Document) => changes.push(changed) }
+            : {}),
           onError: (error) => panic(error.message),
         });
         return () => h("div");
@@ -293,6 +298,34 @@ test("a replacement reports its first measured page even with the same page coun
     ]);
   } finally {
     scope.stop();
+    unmount();
+  }
+});
+
+test("the composable copies settled edits only when a consumer listens", async () => {
+  const { adapter, unmount } = await mountDefaultEditor("Body", "events-only");
+  const counter = countDocumentCopies();
+  try {
+    const view = adapter.editorView.value ?? panic("Expected the body view");
+    typeInto(view.dom, "N");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(counter.copies()).toBe(0);
+    const received: Document[] = [];
+    const stop = adapter.editor.on("docChange", (doc) => received.push(doc));
+    typeInto(view.dom, "O");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(counter.copies()).toBe(1);
+    expect(received).toHaveLength(1);
+    expect(received[0]).toEqual(
+      readModel(adapter.modelDocument.value ?? panic("Expected a model")),
+    );
+    stop();
+    typeInto(view.dom, "P");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(counter.copies()).toBe(1);
+    expect(view.state.doc.textContent).toContain("NOP");
+  } finally {
+    counter.stop();
     unmount();
   }
 });

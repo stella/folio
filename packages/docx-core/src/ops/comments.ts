@@ -893,10 +893,10 @@ export class ParagraphView {
    * the view retires: the nearest gap after `gap`, else before it, between
    * the same content and inside the same ranges the view keeps, so the
    * words read and anchor alike once those comments go. None when every
-   * such gap is inside a retired range, which accepting the words would
-   * keep.
+   * such gap is inside a retired range, unless the caller can track the
+   * retirement of those anchors with the inserted words.
    */
-  standingGap(gap: Gap): Gap | undefined {
+  standingGap(gap: Gap, retireBlocked?: (id: number) => void): Gap | undefined {
     const starts = new Map<number, Gap>();
     const ends = new Map<number, Gap>();
     for (const { node, before } of this.all) {
@@ -950,6 +950,13 @@ export class ParagraphView {
         (previous === undefined || compareGaps(at, previous) > 0)
       )
         previous = at;
+    }
+    // With no equivalent gap outside a retiring range, the replacement
+    // must own its anchors. Moving the text instead would change which
+    // surviving comments cover it and affect the next edit to those words.
+    if (!next && !previous && retireBlocked) {
+      for (const id of around.filter(this.isRetired)) retireBlocked(id);
+      return gap;
     }
     return next ?? previous;
   }

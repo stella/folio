@@ -119,6 +119,7 @@ const imageActions = (view: EditorView) =>
 const contextMenus = (view: EditorView) =>
   withSetup(() =>
     useContextMenus({
+      readOnly: ref(false),
       editorView: shallowRef(view),
       selectedImage: shallowRef(selection(view)),
       showImageProperties: ref(false),

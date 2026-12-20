@@ -186,6 +186,7 @@ import {
   type CanonicalRoomEditor,
   openCanonicalRoomEditor,
 } from "./canonicalRoomEditor";
+import { observeSessionSaves } from "./canonicalSaveObserver";
 import {
   prepareCanonicalAutoformat,
   prepareCanonicalCommands,
@@ -762,6 +763,8 @@ export const createHiddenEditorManager = (
       editorSession.type !== "canonical"
     )
       return false;
+    if (target && (target.view === view || target.view.isDestroyed))
+      return false;
     const { state } = target?.view ?? view;
     const { session } = editorSession;
     if (state.selection instanceof CellSelection) {
@@ -775,6 +778,7 @@ export const createHiddenEditorManager = (
       refuse(projection.error.message, projection.error.ground);
       return false;
     }
+    if (target && !state.doc.eq(projection.value.doc)) return false;
     const range = canonicalSelectionRange(state);
     const from = projection.value.addressAt(range.from);
     if (from.isErr()) {
@@ -1441,15 +1445,18 @@ export const createHiddenEditorManager = (
       if (!view || deps.getReadOnly() || editorSession.type !== "canonical")
         return;
       syncCanonicalMode();
-      if (type === "deleteTable") {
-        const command = deps
-          .getExtensionManager()
-          ?.getCommand("deleteTable")?.();
+      if (type === "deleteTable" || type === "addRowBelow") {
+        const command = deps.getExtensionManager()?.getCommand(type)?.();
         // A host without the table extension has no table command.
         if (command === undefined)
-          refuse("Deleting the table is unavailable.", {
-            condition: CANONICAL_CONDITION.invalidRequest,
-          });
+          refuse(
+            type === "deleteTable"
+              ? "Deleting the table is unavailable."
+              : "Adding a table row is unavailable.",
+            {
+              condition: CANONICAL_CONDITION.invalidRequest,
+            },
+          );
         else executeCanonicalCommand(command);
         return;
       }
@@ -2256,6 +2263,31 @@ export const createHiddenEditorManager = (
         session.version !== canonicalSaved.version
       );
     },
+    observeCanonicalSaves: (mirror, onAcknowledged) => {
+      if (
+        !view ||
+        isDestroying ||
+        editorSession.type !== "canonical" ||
+        editorSession.session.isComposing
+      )
+        return null;
+      const { session } = editorSession;
+      const owner = view;
+      return observeSessionSaves({
+        session,
+        onCommit: mirror.onCommit,
+        onError: mirror.onError,
+        isActive: () =>
+          !isDestroying &&
+          view === owner &&
+          editorSession.type === "canonical" &&
+          editorSession.session === session,
+        markSaved: (version) => {
+          api.markCanonicalSaved(version);
+          onAcknowledged?.();
+        },
+      });
+    },
     captureCanonicalSave: () =>
       editorSession.type === "canonical"
         ? editorSession.session.captureSaveSnapshot()
@@ -2337,7 +2369,7 @@ export const createHiddenEditorManager = (
           }
         : null,
     canonicalOperations: {
-      applyCanonicalSectionProperties: (patch) => {
+      applyCanonicalSectionProperties: (patch, target) => {
         ensureView();
         const fail = (message: string, ground: CanonicalRefusalGround) => {
           refuse(message, ground);
@@ -2359,12 +2391,35 @@ export const createHiddenEditorManager = (
           return fail("Section properties cannot change during composition.", {
             condition: CANONICAL_CONDITION.composing,
           });
-        const prepared = session.prepareOperations(view.state, [
-          createCanonicalSectionPropertiesOperation(
-            readModel(session.document),
-            patch,
-          ),
-        ]);
+        if (target && target.revision !== api.getCanonicalCommittedVersion()) {
+          return fail("The selected section is no longer current.", {
+            condition: CANONICAL_CONDITION.stale,
+          });
+        }
+        const final = createCanonicalSectionPropertiesOperation(
+          readModel(session.document),
+          patch,
+        );
+        const section =
+          target === undefined ? final.sectionIndex : target.section;
+        if (
+          section !== "all" &&
+          (!Number.isInteger(section) ||
+            section < 0 ||
+            section > final.sectionIndex)
+        ) {
+          return fail("The section index is outside the document.", {
+            condition: CANONICAL_CONDITION.invalidRequest,
+          });
+        }
+        const operations =
+          section === "all"
+            ? Array.from(
+                { length: final.sectionIndex + 1 },
+                (_, sectionIndex) => ({ ...final, sectionIndex }),
+              )
+            : [{ ...final, sectionIndex: section }];
+        const prepared = session.prepareOperations(view.state, operations);
         if (prepared.isErr())
           return fail(prepared.error.message, prepared.error.ground);
         let failure: { message: string; ground: CanonicalRefusalGround } = {
@@ -2626,20 +2681,23 @@ export const createHiddenEditorManager = (
         syncCanonicalMode();
         const session = editorSession.session;
         let prepared;
-        if (type === "deleteTable") {
+        if (type === "deleteTable" || type === "addRowBelow") {
           // The table command, run against the story's own selection.
-          const command = deps
-            .getExtensionManager()
-            ?.getCommand("deleteTable")?.();
+          const command = deps.getExtensionManager()?.getCommand(type)?.();
           const intents =
             command === undefined
               ? undefined
               : getCanonicalCommandIntents(command, storyView.state);
           // A host without the table extension has no table command.
           if (intents === undefined) {
-            refuse("Deleting the table is unavailable.", {
-              condition: CANONICAL_CONDITION.invalidRequest,
-            });
+            refuse(
+              type === "deleteTable"
+                ? "Deleting the table is unavailable."
+                : "Adding a table row is unavailable.",
+              {
+                condition: CANONICAL_CONDITION.invalidRequest,
+              },
+            );
             return false;
           }
           prepared = prepareCanonicalCommands(

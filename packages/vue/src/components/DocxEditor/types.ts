@@ -223,11 +223,13 @@ export type DocxEditorProps = {
   /** Color for margin guides (default: '#c0c0c0') */
   marginGuideColor?: string;
   /**
-   * Whether the rulers start visible (default: false). Seeds the toolbar's
-   * ruler toggle; users show/hide the rulers at runtime (like Word's
-   * View > Ruler).
+   * Whether the horizontal and vertical rulers start visible (default: false).
+   * Seeds the initial state of the toolbar's ruler toggle; users show/hide the
+   * rulers at runtime from there.
    */
   showRuler?: boolean;
+  /** When supplied, showRuler is controlled and toolbar toggles request the next value. */
+  onShowRulerChange?: (visible: boolean) => void;
   /** Measurement unit shown on the rulers (default: 'inch'). */
   rulerUnit?: "inch" | "cm";
   /** Initial zoom level (default: 1.0) */
@@ -338,6 +340,8 @@ export type DocxEditorProps = {
   onFindResultChange?: (result: FindResult | null) => void;
   /** Fires whenever the comments array changes (controlled and uncontrolled). */
   onCommentsChange?: (comments: Comment[]) => void;
+  /** Initial visibility and changes of the actual comments column or drawer. */
+  onCommentsPanelOpenChange?: (open: boolean) => void;
   /** Callback with the parsed document's editing compatibility report. */
   onCompatibilityChange?: (compatibility: DocxCompatibility) => void;
   /**
@@ -438,8 +442,26 @@ export type DocxEditorProps = {
    */
   onSlashMenuKeyAction?:
     ((action: TemplateSlashMenuKeyAction) => boolean) | undefined;
+  /** Return "handled" to replace the entire text menu, or "default" for built-in actions. */
+  onContextMenuRequest?: (request: {
+    x: number;
+    y: number;
+    position: number | null;
+    story: "body" | "headerFooter" | "note" | "none";
+    readOnly: boolean;
+    selection: { from: number; to: number } | null;
+  }) => "handled" | "default";
+  /** Receives a validated external URL before the built-in link popup opens. */
+  onExternalLink?: (link: {
+    anchorEl: HTMLAnchorElement;
+    href: string;
+    displayText: string;
+    tooltip?: string;
+  }) => "handled" | "default";
   /**
-   * Host-provided text context-menu entries, appended after the built-ins.
+   * Host-provided text context-menu entries, shown before the built-ins.
+   * In read-only or viewing mode, an item needs both `allowInReadOnly: true`
+   * and `requiresSelection: true`, with a non-empty selection at menu open.
    * `requiresSelection` items only render when text is selected. Selecting one
    * fires `onCustomContextAction` with the item id and the selection range
    * captured when the menu opened (right-click can collapse the live PM
@@ -450,6 +472,7 @@ export type DocxEditorProps = {
         id: string;
         label: string;
         requiresSelection?: boolean;
+        allowInReadOnly?: boolean;
         icon?: VNodeChild;
       }[]
     | undefined;
@@ -514,6 +537,8 @@ export type DocxEditorRef = {
   getEditorRef: () => PagedEditorRef | null;
   /** The headless editor controller (Seam 6), or null before the editor mounts. */
   getEditor: () => FolioEditor | null;
+  /** Start a worker mirror from a detached snapshot. Acknowledge only after storage succeeds. */
+  observeCanonicalSaves: FolioEditor["observeCanonicalSaves"];
   /** Save the document to buffer. Pass { selective: false } to force full repack. */
   save: (options?: FolioSaveOptions) => Promise<ArrayBuffer | null>;
   /** Set zoom level */
@@ -703,6 +728,21 @@ export type DocxEditorRef = {
    * ProseMirror `state.doc`. Empty array before the editor view mounts.
    */
   getCommentAnchors: () => FolioCommentAnchor[];
+  /** Opens or dismisses the comments column or drawer using the editor's current layout. */
+  setCommentsPanelOpen: (open: boolean) => void;
+  /** Open the native comment draft for the current editable body text selection.
+   * Returns false if unavailable or a draft is already open. */
+  openCommentComposer: () => boolean;
+  /**
+   * Capture a nonempty body text selection. Moving the caret preserves the target.
+   * Another commit, document, or active story makes the captured action stale.
+   * Use getEditor().applyCanonicalComment to reply or update by comment id.
+   */
+  captureCommentSelection: () => {
+    create: (
+      text: string,
+    ) => ReturnType<FolioEditor["applyCanonicalComment"]> | { status: "stale" };
+  } | null;
   /**
    * The plain text of the current selection, or `""` when the editor has no
    * view or the selection is collapsed.
@@ -737,11 +777,23 @@ export type DocxEditorRef = {
   /** Every occurrence of the `anonymizationTerms`, as text positions. */
   getAnonymizationMatches: () => readonly FolioAnonymizationMatch[];
   /**
-   * Insert a field in place of the body selection: one undo step, a tracked
-   * insertion when suggesting. False when nothing was inserted, as while a
-   * header, footer or note is being edited.
+   * Open the existing header or footer on a painted, one-based page.
+   * Returns false when unavailable or read-only. Wait for the next render
+   * before inserting into the newly active story.
    */
-  insertField: (field: FolioFieldInsertion) => boolean;
+  openHeaderFooter: (
+    position: "header" | "footer",
+    pageNumber: number,
+  ) => boolean;
+  /**
+   * Replace the body selection in one undo step, tracked when suggesting.
+   * Pass `{ target: "active" }` to use a header, footer or note being edited.
+   * Returns false when the selected story is unavailable or not editable.
+   */
+  insertField: (
+    field: FolioFieldInsertion,
+    options?: { target: "body" | "active" },
+  ) => boolean;
   /**
    * Recompute unlocked main-story fields on demand and write their results as
    * one undo step, tracked when suggesting. Resolves to false if no edit was made.

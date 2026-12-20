@@ -371,6 +371,7 @@ export type DocxEditorProps = {
     showMarginGuides?: boolean;
     marginGuideColor?: string;
     showRuler?: boolean;
+    onShowRulerChange?: (visible: boolean) => void;
     rulerUnit?: "inch" | "cm";
     initialZoom?: number;
     enableWheelZoom?: boolean;
@@ -412,6 +413,7 @@ export type DocxEditorProps = {
     comments?: Comment_2[];
     onFindResultChange?: (result: FindResult | null) => void;
     onCommentsChange?: (comments: Comment_2[]) => void;
+    onCommentsPanelOpenChange?: (open: boolean) => void;
     onCompatibilityChange?: (compatibility: DocxCompatibility) => void;
     onCanonicalHistory?: (effect: CanonicalHistoryEffect) => void;
     onCanonicalHistoryDrop?: (drop: CanonicalHistoryDrop) => void;
@@ -428,10 +430,28 @@ export type DocxEditorProps = {
     showTemplateDirectives?: boolean | undefined;
     onSlashMenuChange?: ((state: TemplateSlashMenuState) => void) | undefined;
     onSlashMenuKeyAction?: ((action: TemplateSlashMenuKeyAction) => boolean) | undefined;
+    onContextMenuRequest?: (request: {
+        x: number;
+        y: number;
+        position: number | null;
+        story: "body" | "headerFooter" | "note" | "none";
+        readOnly: boolean;
+        selection: {
+            from: number;
+            to: number;
+        } | null;
+    }) => "handled" | "default";
+    onExternalLink?: (link: {
+        anchorEl: HTMLAnchorElement;
+        href: string;
+        displayText: string;
+        tooltip?: string;
+    }) => "handled" | "default";
     customContextMenuItems?: readonly {
         id: string;
         label: string;
         requiresSelection?: boolean;
+        allowInReadOnly?: boolean;
         icon?: VNodeChild;
     }[] | undefined;
     onCustomContextAction?: ((id: string, selectionRange: {
@@ -449,6 +469,7 @@ export type DocxEditorRef = {
     hasPendingChanges: () => boolean;
     getEditorRef: () => PagedEditorRef | null;
     getEditor: () => FolioEditor | null;
+    observeCanonicalSaves: FolioEditor["observeCanonicalSaves"];
     save: (options?: FolioSaveOptions) => Promise<ArrayBuffer | null>;
     setZoom: (zoom: number) => void;
     getZoom: () => number;
@@ -503,13 +524,23 @@ export type DocxEditorRef = {
     scrollToSuggestion: (suggestionId: string) => boolean;
     getTrackedChanges: () => FolioReviewChange[];
     getCommentAnchors: () => FolioCommentAnchor[];
+    setCommentsPanelOpen: (open: boolean) => void;
+    openCommentComposer: () => boolean;
+    captureCommentSelection: () => {
+        create: (text: string) => ReturnType<FolioEditor["applyCanonicalComment"]> | {
+            status: "stale";
+        };
+    } | null;
     getSelectionText: () => string;
     getPageText: (page: number) => string | null;
     getTargetPage: (target: FolioDocumentNavigationTarget, snapshot?: FolioAIEditSnapshot) => number | null;
     getPositionPage: (position: TextPosition) => number | null;
     autocomplete: FolioAutocompleteApi;
     getAnonymizationMatches: () => readonly FolioAnonymizationMatch[];
-    insertField: (field: FolioFieldInsertion) => boolean;
+    openHeaderFooter: (position: "header" | "footer", pageNumber: number) => boolean;
+    insertField: (field: FolioFieldInsertion, options?: {
+        target: "body" | "active";
+    }) => boolean;
     updateFields: () => Promise<boolean>;
     getBlockRect: (blockId: string) => BlockRect | null;
     getBlockRects: (blockIds: readonly string[]) => ReadonlyMap<string, BlockRect>;

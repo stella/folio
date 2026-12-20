@@ -106,7 +106,7 @@ const documentWithFootnote = (): Document => {
 
 const mountEditor = async (
   source: Document,
-  options: { showRuler?: boolean } = {},
+  options: { showRuler?: boolean; notifications?: "events-only" } = {},
 ) => {
   const container = document.createElement("div");
   document.body.append(container);
@@ -128,7 +128,7 @@ const mountEditor = async (
           documentBuffer={bytes}
           showToolbar={false}
           {...(options.showRuler ? { showRuler: true } : {})}
-          onChange={onChange}
+          {...(options.notifications === "events-only" ? {} : { onChange })}
         />
       </IntlProvider>,
     ),
@@ -163,6 +163,41 @@ const expectHostOwnsCopy = (
     editor().getDocument()?.package.document.content.length,
   ).toBeGreaterThan(0);
 };
+
+test("settled edits copy the latest model only when the host listens", async () => {
+  const mounted = await mountEditor(
+    createEmptyDocument({ initialText: "Start" }),
+    {
+      notifications: "events-only",
+    },
+  );
+  const counter = countDocumentCopies();
+  try {
+    const view =
+      mounted.ref().getEditorRef()?.getView() ?? panic("Expected a view");
+    const editor = mounted.ref().getEditor() ?? panic("Expected a controller");
+    await act(async () => typeInto(view, "N"));
+    await act(settle);
+    expect(counter.copies()).toBe(0);
+    const received: Document[] = [];
+    const stop = editor.on("docChange", recordChanges(received));
+    await act(async () => typeInto(view, "O"));
+    await act(settle);
+    expect(counter.copies()).toBe(1);
+    expect(received).toHaveLength(1);
+    expect(JSON.stringify(received[0]?.package.document.content)).toContain(
+      "NO",
+    );
+    stop();
+    await act(async () => typeInto(view, "P"));
+    await act(settle);
+    expect(counter.copies()).toBe(1);
+    expect(view.state.doc.textContent).toContain("NOP");
+  } finally {
+    counter.stop();
+    await mounted.unmount();
+  }
+});
 
 test("typing in the body copies the document once, when the edit settles", async () => {
   const mounted = await mountEditor(

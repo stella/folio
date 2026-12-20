@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { EditorState, TextSelection } from "prosemirror-state";
 import type { Transaction } from "prosemirror-state";
 
+import { acquireHarnessDom } from "../../../../../../test/harnessDom";
 import { expectParagraphFlowBlock } from "../../../../../../test/paragraphBlock";
 import { requireNodeType } from "../../../../../../test/schemaTypes";
 import { toFlowBlocks } from "../../../layout-bridge/convert/toFlowBlocks";
@@ -27,15 +28,6 @@ const paragraphDomAttrs = (
   return domSpec[1];
 };
 
-class FakeParagraphElement {
-  readonly dataset: Record<string, string>;
-  readonly style = {};
-
-  constructor(dataset: Record<string, string>) {
-    this.dataset = dataset;
-  }
-}
-
 const parseParagraphDomAttrs = (dataset: Record<string, string>) => {
   const getAttrs = requireNodeType(schema, "paragraph").spec.parseDOM?.at(
     0,
@@ -44,25 +36,13 @@ const parseParagraphDomAttrs = (dataset: Record<string, string>) => {
     panic("ParagraphExtension must define parseDOM[0].getAttrs");
   }
 
-  const originalElement = globalThis.HTMLElement;
-  Object.defineProperty(globalThis, "HTMLElement", {
-    configurable: true,
-    value: FakeParagraphElement,
-  });
-
+  const release = acquireHarnessDom();
   try {
-    return getAttrs(
-      new FakeParagraphElement(dataset) as unknown as HTMLElement,
-    );
+    const paragraph = document.createElement("p");
+    Object.assign(paragraph.dataset, dataset);
+    return getAttrs(paragraph);
   } finally {
-    if (originalElement) {
-      Object.defineProperty(globalThis, "HTMLElement", {
-        configurable: true,
-        value: originalElement,
-      });
-    } else {
-      Reflect.deleteProperty(globalThis, "HTMLElement");
-    }
+    release();
   }
 };
 

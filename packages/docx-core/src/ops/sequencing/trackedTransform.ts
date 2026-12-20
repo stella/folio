@@ -70,6 +70,28 @@ export const fragmentedDeletionOverlap = (
 };
 
 /**
+ * A split strictly inside a tracked deletion would need a second revision
+ * identity. Neither operation binds a leased id to that new fragment.
+ * At either edge the deletion still fits in a single paragraph.
+ */
+export const splitInsideTrackedDeletion = (
+  op: DocumentOp,
+  over: DocumentOp,
+): boolean => {
+  const split = op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK ? op : over;
+  const deletion = op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK ? over : op;
+  return (
+    split.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
+    deletion.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
+    deletion.revision !== undefined &&
+    sameParagraph(deletion.from, split.at) &&
+    sameParagraph(deletion.to, split.at) &&
+    deletion.from.offset < split.at.offset &&
+    split.at.offset < deletion.to.offset
+  );
+};
+
+/**
  * The positions an operation is rebased by, where its transform maps them
  * by paragraph and offset.
  */
@@ -375,6 +397,7 @@ export const trackedOrderPair = (
     return undefined;
   if (
     fragmentedDeletionOverlap(op, over) ||
+    splitInsideTrackedDeletion(op, over) ||
     zeroWidthSpanOverlap(op, over) ||
     zeroWidthSpanOverlap(over, op)
   )

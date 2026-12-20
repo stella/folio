@@ -12,6 +12,7 @@
 import { panic } from "better-result";
 import type { Node as PMNode } from "prosemirror-model";
 import type { Command, EditorState, Transaction } from "prosemirror-state";
+import { TableMap } from "prosemirror-tables";
 import type { EditorView } from "prosemirror-view";
 
 import {
@@ -126,6 +127,7 @@ type GridResizeOptions = {
   widths: number[];
   firstColumn: number;
   lastColumn: number;
+  setTableWidth?: boolean;
 };
 
 const gridResize = ({
@@ -134,6 +136,7 @@ const gridResize = ({
   widths,
   firstColumn,
   lastColumn,
+  setTableWidth,
 }: GridResizeOptions): Transaction => {
   const tr = state.tr;
   tr.setNodeMarkup(
@@ -141,6 +144,12 @@ const gridResize = ({
     undefined,
     mergeTableAttrs(node, {
       columnWidths: widths,
+      ...(setTableWidth
+        ? {
+            width: widths.reduce((total, width) => total + width, 0),
+            widthType: "dxa",
+          }
+        : {}),
       _originalFormatting: {
         ...expectTableAttrs(node)._originalFormatting,
         layout: "fixed",
@@ -148,11 +157,19 @@ const gridResize = ({
     }),
   );
 
+  // A vertically merged cell consumes columns in rows where it has no node.
+  const grid = TableMap.get(node);
+  const columns = new Map<number, number>();
+  grid.map.forEach((offset, index) => {
+    if (!columns.has(offset)) columns.set(offset, index % grid.width);
+  });
   let rowOffset = tablePos + 1;
   node.forEach((row) => {
     let cellOffset = rowOffset + 1;
-    let cellColumn = 0;
+
     row.forEach((cell) => {
+      const cellColumn =
+        columns.get(cellOffset - tablePos - 1) ?? panic("Missing grid cell.");
       const { colspan } = expectTableCellAttrs(cell);
       if (!Number.isInteger(colspan) || colspan < 1) {
         panic("A resized table cell must span a positive number of columns.");
@@ -182,7 +199,6 @@ const gridResize = ({
         );
       }
       cellOffset += cell.nodeSize;
-      cellColumn = endColumn;
     });
     rowOffset += row.nodeSize;
   });
@@ -235,6 +251,79 @@ export const columnResizeCommand = (opts: {
     });
   });
 
+function setMinimumHeight(
+  tr: Transaction,
+  row: PMNode,
+  position: number,
+  height: number,
+) {
+  tr.setNodeMarkup(position, undefined, {
+    ...row.attrs,
+    height,
+    heightRule: "atLeast",
+  });
+}
+
+function validSizes(values: readonly number[], count: number, minimum: number) {
+  if (count === 0 || values.length !== count) return false;
+  let sum = 0;
+  for (const value of values) {
+    if (!Number.isSafeInteger(value) || value < minimum) return false;
+    sum += value;
+  }
+  return Number.isSafeInteger(sum);
+}
+
+export type TableGridResize = { pmStart: number } & (
+  | { columnWidths: readonly number[]; rowHeights?: readonly number[] }
+  | { columnWidths?: readonly number[]; rowHeights: readonly number[] }
+);
+
+/** Apply whole-table measurements in twips as a single undoable edit. */
+export const tableGridResizeCommand = ({
+  pmStart,
+  columnWidths,
+  rowHeights,
+}: TableGridResize): Command =>
+  resizeCommand(pmStart, (state, table) => {
+    if (pmStart !== table.tablePos || (!columnWidths && !rowHeights))
+      return null;
+    if (
+      columnWidths &&
+      !validSizes(
+        columnWidths,
+        TableMap.get(table.node).width,
+        MIN_CELL_WIDTH_TWIPS,
+      )
+    )
+      return null;
+    if (
+      rowHeights &&
+      !validSizes(rowHeights, table.node.childCount, MIN_ROW_HEIGHT_TWIPS)
+    )
+      return null;
+    const tr = columnWidths
+      ? gridResize({
+          state,
+          table,
+          widths: [...columnWidths],
+          firstColumn: 0,
+          lastColumn: columnWidths.length - 1,
+          setTableWidth: true,
+        })
+      : state.tr;
+    if (rowHeights)
+      table.node.forEach((row, offset, index) => {
+        setMinimumHeight(
+          tr,
+          row,
+          pmStart + 1 + offset,
+          rowHeights[index] ?? panic("Missing row height."),
+        );
+      });
+    return tr;
+  });
+
 /** A row resize: the row's `height`, at least that tall. */
 export const rowResizeCommand = (opts: {
   pmStart: number;
@@ -243,22 +332,11 @@ export const rowResizeCommand = (opts: {
 }): Command =>
   resizeCommand(opts.pmStart, (state, { node, tablePos }) => {
     const tr = state.tr;
-    let rowOffset = tablePos + 1;
-    let idx = 0;
-    let found = false;
-    node.forEach((row) => {
-      if (idx === opts.rowIdx) {
-        found = true;
-        tr.setNodeMarkup(tr.mapping.map(rowOffset), undefined, {
-          ...row.attrs,
-          height: opts.newHeight,
-          heightRule: "atLeast",
-        });
-      }
-      rowOffset += row.nodeSize;
-      idx++;
+    node.forEach((row, offset, index) => {
+      if (index === opts.rowIdx)
+        setMinimumHeight(tr, row, tablePos + 1 + offset, opts.newHeight);
     });
-    return found ? tr : null;
+    return tr.docChanged ? tr : null;
   });
 
 /** A right-edge resize, including cells that span the resized column. */
@@ -279,5 +357,6 @@ export const rightEdgeResizeCommand = (opts: {
       widths,
       firstColumn: colIdx,
       lastColumn: colIdx,
+      setTableWidth: true,
     });
   });

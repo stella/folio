@@ -94,27 +94,33 @@ export function readFontSetSignature(
   let loadedFaces = 0;
   let loadedFaceIdSum = 0;
   for (const face of fontSet) {
-    if (face.status !== "loaded" || !isLayoutFontFamily(face.family)) {
-      continue;
-    }
+    if (face.status !== "loaded") continue;
+    const id = measuredFaceId(face);
+    if (id === undefined) continue;
     loadedFaces += 1;
-    loadedFaceIdSum += fontFaceId(face);
+    loadedFaceIdSum += id;
   }
   return `${loadedFaces}:${loadedFaceIdSum}`;
 }
 
 const NO_FONT_SET_SIGNATURE = "none";
-const fontFaceIds = new WeakMap<LayoutFontSetFace, number>();
+const fontFaceIds = new WeakMap<
+  LayoutFontSetFace,
+  { family: string; id: number }
+>();
 let nextFontFaceId = 1;
 
-const fontFaceId = (face: LayoutFontSetFace): number => {
+// Measured families only grow. Cache a positive match until the browser's
+// family descriptor changes. A previously unrelated face may become relevant
+// on the next measurement, so never cache a miss.
+const measuredFaceId = (face: LayoutFontSetFace): number | undefined => {
+  const { family } = face;
   const known = fontFaceIds.get(face);
-  if (known !== undefined) {
-    return known;
-  }
+  if (known?.family === family) return known.id;
+  if (!isLayoutFontFamily(family)) return undefined;
   const id = nextFontFaceId;
   nextFontFaceId += 1;
-  fontFaceIds.set(face, id);
+  fontFaceIds.set(face, { family, id });
   return id;
 };
 

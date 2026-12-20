@@ -21,10 +21,32 @@ import { findPositionInSpan } from "./clickToPositionDom";
 
 export type HfSlotKind = "header" | "footer";
 
+function slotClassSelector(kind: HfSlotKind): string {
+  return kind === "header" ? ".layout-page-header" : ".layout-page-footer";
+}
+
+export function headerFooterPageSelector(
+  kind: HfSlotKind,
+  pageNumber: number,
+): string {
+  return `[data-page-number="${pageNumber}"] ${slotClassSelector(kind)}`;
+}
+
+/** Scope a programmatic edit to one rendered instance of a shared part. */
+export function findHeaderFooterOnPage(
+  container: ParentNode | null,
+  kind: HfSlotKind,
+  pageNumber: number,
+) {
+  if (!container || !Number.isSafeInteger(pageNumber) || pageNumber < 1)
+    return null;
+  return findHfSlotForTarget(
+    container.querySelector(headerFooterPageSelector(kind, pageNumber)),
+  );
+}
+
 function slotSelector(kind: HfSlotKind, rId: string): string {
-  return kind === "header"
-    ? `.layout-page-header[data-rid="${rId}"]`
-    : `.layout-page-footer[data-rid="${rId}"]`;
+  return `${slotClassSelector(kind)}[data-rid="${rId}"]`;
 }
 
 function associatedSlotSelector(kind: HfSlotKind, rId: string): string {

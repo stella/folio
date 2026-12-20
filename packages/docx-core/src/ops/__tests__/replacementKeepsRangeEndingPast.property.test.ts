@@ -484,19 +484,6 @@ const touchedSegments = (drawn: Case) => {
 };
 
 /**
- * Every word the replacement takes was already struck: in its author's view
- * it takes no standing words, so the direct edit there differs in kind from
- * the tracked one, which strikes nothing new.
- */
-const replacesOnlyStruck = ([drawn]: [Case]): boolean => {
-  const touched = touchedSegments(drawn);
-  return (
-    touched.length > 0 &&
-    touched.every(({ segment: { struck } }) => struck !== undefined)
-  );
-};
-
-/**
  * The replacement takes whole a deletion of another author's in a range
  * whose every other segment, its author's struck words aside, it also takes
  * whole: the direct edit removes that deletion and so empties the range,
@@ -530,12 +517,6 @@ const OTHERS_DELETION_IN_RANGE_REPLACED = {
   family: "replacement taking another author's deletion in a range",
   fingerprint: "bcb334e39cded98d",
   matches: takesOthersDeletionInRange,
-} as const satisfies KnownPropertyFailure<[Case]>;
-
-const ONLY_STRUCK_REPLACED = {
-  family: "replacement of struck words only",
-  fingerprint: "bcb334e39cded98d",
-  matches: replacesOnlyStruck,
 } as const satisfies KnownPropertyFailure<[Case]>;
 
 /**
@@ -804,11 +785,6 @@ const checkKeepsRange = (drawn: Case, reached: Reached): void => {
   expect(commentIds(rejected)).toEqual(commentIds(restored));
 };
 
-const KEEPS_RANGE_FAILURES = [
-  ONLY_STRUCK_REPLACED,
-  OTHERS_DELETION_IN_RANGE_REPLACED,
-] as const;
-
 test(
   "a replacement keeps a comment whose range opens among the replaced words and ends past them, and retires one opening before them that keeps nothing else, directly and accepted",
   async () => {
@@ -819,10 +795,9 @@ test(
       {
         id: "replacement keeps a range ending past it",
         numRuns: 300,
-        expectedFailures: [...KEEPS_RANGE_FAILURES],
+        expectedFailures: [OTHERS_DELETION_IN_RANGE_REPLACED],
         examples: [
-          // A replacement of the author's struck words only: the known
-          // family, reached in every run.
+          // Replacing only the author’s struck words must agree with insertion in the accepted view.
           [
             {
               paragraphs: [
@@ -1159,7 +1134,7 @@ test(
     checkCoverageSample(
       fc.property(drawnCase, (drawn) => {
         // A case a known family matches proves nothing here.
-        fc.pre(!KEEPS_RANGE_FAILURES.some(({ matches }) => matches([drawn])));
+        fc.pre(!takesOthersDeletionInRange([drawn]));
         checkKeepsRange(drawn, reached);
       }),
       COVERAGE_RUNS,
@@ -1560,6 +1535,86 @@ const checkLaws = (lawCase: LawCase, shapes: LawShapes): void => {
     expect(layoutOf(accepted, true)).toEqual(layoutOf(direct, true));
   }
 };
+
+test("crossing comment ranges keep the direct result across earlier deletions and reference positions", () => {
+  for (const author of AUTHORS) {
+    for (const reference of [undefined, "last"] as const) {
+      for (const struck of [undefined, ...AUTHORS]) {
+        for (const past of [false, true]) {
+          const boundary = { paragraph: 1, at: 0 };
+          const drawn: Case = {
+            author,
+            paragraphs: [
+              [{ text: "left" }, { text: "before", struck: author }],
+              [
+                { text: "middle" },
+                { text: "after", ...(struck && { struck }) },
+              ],
+              [{ text: "right" }],
+            ],
+            ranges: [
+              { start: boundary, end: { paragraph: 2, at: 0 } },
+              {
+                start: { paragraph: 0, at: 1 },
+                end: boundary,
+                ...(reference && { reference }),
+              },
+            ],
+            replaced: { paragraph: 1, from: 0, to: 1, fromCut: 0, toCut: 0 },
+          };
+          checkLaws(
+            {
+              drawn,
+              from: { ...boundary, past },
+              to: { paragraph: 1, at: 1, past },
+            },
+            { across: 0, pastOpening: 0, blocked: 0 },
+          );
+        }
+      }
+    }
+  }
+});
+
+test("joined replacements cross a closing comment inside an earlier deletion", () => {
+  for (const author of AUTHORS) {
+    for (const reference of [undefined, "last"] as const) {
+      for (const struck of [undefined, author] as const) {
+        for (const past of [false, true]) {
+          const drawn: Case = {
+            author,
+            paragraphs: [
+              [
+                { text: "prefix", ...(struck && { struck }) },
+                { text: "body" },
+                { text: "old", struck: author },
+              ],
+              [{ text: "old", struck: author }],
+              [{ text: "suffix" }],
+            ],
+            ranges: [
+              {
+                start: { paragraph: 0, at: 0 },
+                end: { paragraph: 1, at: 0 },
+                ...(reference && { reference }),
+              },
+              { start: { paragraph: 0, at: 2 }, end: { paragraph: 2, at: 0 } },
+            ],
+            replaced: { paragraph: 0, from: 1, to: 3, fromCut: 0, toCut: 0 },
+          };
+          checkLaws(
+            {
+              drawn,
+              from: { paragraph: 0, at: 1, past: false },
+              to: { paragraph: 1, at: 0, past },
+            },
+            { across: 0, pastOpening: 0, blocked: 0 },
+          );
+        }
+      }
+    }
+  }
+});
 
 test(
   "a replacement over any stretch, accepted, gives the direct one, and rejected, restores the document",

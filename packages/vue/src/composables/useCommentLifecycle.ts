@@ -9,12 +9,11 @@
 import type { EditorView } from "prosemirror-view";
 import { type Ref, ref } from "vue";
 
-import { selectionBounds } from "@stll/folio-core/prosemirror/selectionBounds";
-
 import {
   type CommentMarkRange,
+  commentTextSelection,
   resolveCommentCreationRange,
-} from "./commentMarks";
+} from "@stll/folio-core/prosemirror/commentSelection";
 
 /** Right edge fallback offset when no page element is measurable. */
 const PAGE_RIGHT_FALLBACK_OFFSET = 408;
@@ -52,7 +51,7 @@ export type UseCommentLifecycleReturn = {
   /** Recompute the floating button from the current selection (call on select). */
   updateFloatingButton: () => void;
   /** Enter the add-comment flow for the captured / current selection. */
-  startAddComment: () => void;
+  startAddComment: (range?: CommentMarkRange) => boolean;
   /** Submit the typed comment text; returns false when it could not be applied. */
   handleAddComment: (text: string) => boolean;
   /** Abandon the in-progress comment and clear the pending highlight. */
@@ -66,10 +65,6 @@ export function useCommentLifecycle(
   const addCommentYPosition = ref<number | null>(null);
   const floatingCommentButton = ref<FloatingCommentButton | null>(null);
   const commentSelectionRange = ref<CommentMarkRange | null>(null);
-  // Last non-empty selection, so a submit still resolves a range after the
-  // selection collapsed (clicking the input, re-layout).
-  const lastSelectionRange = ref<CommentMarkRange | null>(null);
-
   /** Y of a PM position relative to the painted pages container (card space). */
   function anchorYInPages(pos: number): number | null {
     const view = options.editorView.value;
@@ -89,12 +84,12 @@ export function useCommentLifecycle(
       floatingCommentButton.value = null;
       return;
     }
-    const { from, to } = selectionBounds(view.state.selection);
-    if (from === to) {
+    const selection = commentTextSelection(view.state.selection);
+    if (!selection) {
       floatingCommentButton.value = null;
       return;
     }
-    lastSelectionRange.value = { from, to };
+    const { from, to } = selection;
 
     let coords: { top: number };
     try {
@@ -116,22 +111,18 @@ export function useCommentLifecycle(
     };
   }
 
-  function startAddComment(): void {
+  function startAddComment(range?: CommentMarkRange): boolean {
     const view = options.editorView.value;
-    if (!view) return;
+    if (!view || isAddingComment.value || options.readOnly.value) return false;
     const button = floatingCommentButton.value;
-    const selection = view.state.selection;
-    const safeRange = resolveCommentCreationRange({
-      docSize: view.state.doc.content.size,
-      capturedRange: button
-        ? { from: button.from, to: button.to }
-        : { from: 0, to: 0 },
-      currentRange: selectionBounds(selection),
-      savedRange: lastSelectionRange.value,
-    });
+    const safeRange =
+      range ??
+      (button
+        ? resolveCommentCreationRange(view.state.selection, button)
+        : null);
     if (!safeRange) {
       floatingCommentButton.value = null;
-      return;
+      return false;
     }
     commentSelectionRange.value = safeRange;
     addCommentYPosition.value =
@@ -139,6 +130,7 @@ export function useCommentLifecycle(
     options.showSidebar.value = true;
     isAddingComment.value = true;
     floatingCommentButton.value = null;
+    return true;
   }
 
   function resetAddCommentState(): void {

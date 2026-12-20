@@ -1,10 +1,15 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
-import { applyDocumentOps, type FormattingPatch } from "@stll/docx-core/ops";
+import {
+  applyDocumentOps,
+  DOCUMENT_OP_SCHEMA_VERSION,
+  type FormattingPatch,
+} from "@stll/docx-core/ops";
 
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -86,6 +91,16 @@ const sectionFixture = ({
   return source;
 };
 
+const numberedNotes = {
+  footnotePr: {
+    position: "beneathText",
+    numFmt: "decimal",
+    numStart: 9,
+    numRestart: "continuous",
+  },
+  endnotePr: { position: "sectEnd", numFmt: "upperRoman", numStart: 4 },
+} satisfies FormattingPatch<SectionProperties>;
+
 const notePatch = (
   kind: PatchKind,
   marginLeft: number,
@@ -100,13 +115,7 @@ const notePatch = (
     case "numbered":
       return {
         marginLeft,
-        footnotePr: {
-          position: "beneathText",
-          numFmt: "decimal",
-          numStart: 9,
-          numRestart: "continuous",
-        },
-        endnotePr: { position: "sectEnd", numFmt: "upperRoman", numStart: 4 },
+        ...numberedNotes,
       };
   }
 };
@@ -137,7 +146,7 @@ const assertNotePatch = ({
         expect(Object.hasOwn(after ?? {}, key)).toBe(false);
         break;
       case "numbered":
-        expect(after?.[key]).toStrictEqual(notePatch(kind, 0)[key]);
+        expect(after?.[key]).toStrictEqual(numberedNotes[key]);
         break;
     }
   }
@@ -253,7 +262,7 @@ const managerDeps = ({
   }) satisfies HiddenEditorManagerDeps;
 
 test("manager section patches refuse read-only and composition without changing model or journal", () => {
-  GlobalRegistrator.register();
+  const release = acquireHarnessDom();
   try {
     assertProperty(
       fc.property(
@@ -329,12 +338,12 @@ test("manager section patches refuse read-only and composition without changing 
       },
     );
   } finally {
-    GlobalRegistrator.unregister();
+    release();
   }
 });
 
 test("section API refuses teardown reentry with one typed refusal and no model mutation", () => {
-  GlobalRegistrator.register();
+  const release = acquireHarnessDom();
   const host = document.createElement("div");
   document.body.append(host);
   let invokeDuringDestroy: (() => void) | undefined;
@@ -376,6 +385,169 @@ test("section API refuses teardown reentry with one typed refusal and no model m
   } finally {
     manager.destroyView();
     host.remove();
-    GlobalRegistrator.unregister();
+    release();
+  }
+});
+
+test("section targets are revision-bound and all sections share a single undo step", () => {
+  const release = acquireHarnessDom();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const source = sectionFixture({
+    endpoints: 2,
+    finalPresence: "present",
+    notePresence: "present",
+  });
+  const manager = createHiddenEditorManager(
+    managerDeps({ host, source, readOnly: () => false, onRefusal: () => {} }),
+  );
+  const { api } = manager;
+  try {
+    manager.ensureView();
+    const before = api.getCanonicalDocument();
+    const revision = api.getCanonicalCommittedVersion();
+    if (!revision) panic("Missing session revision");
+    for (const section of [-1, 0.5, 3, NaN]) {
+      expect(
+        api.applyCanonicalSectionProperties(
+          { pageWidth: 9500 },
+          { section, revision },
+        ),
+      ).toMatchObject({
+        status: "refused",
+        ground: { condition: CANONICAL_CONDITION.invalidRequest },
+      });
+    }
+    expect(api.canUndo()).toBe(false);
+    const widths = () => {
+      const body = api.getCanonicalDocument()?.package.document;
+      return [
+        ...(body?.content.flatMap((block) =>
+          block.type === "paragraph" && block.sectionProperties
+            ? [block.sectionProperties.pageWidth]
+            : [],
+        ) ?? []),
+        body?.finalSectionProperties?.pageWidth,
+      ];
+    };
+    expect(
+      api.applyCanonicalSectionProperties(
+        { pageWidth: 9500 },
+        { section: 1, revision },
+      )?.status,
+    ).toBe("applied");
+    expect(widths()).toEqual([10000, 9500, 12240]);
+    expect(
+      api.applyCanonicalSectionProperties(
+        { pageWidth: 9900 },
+        { section: "all", revision },
+      )?.status,
+    ).toBe("refused");
+    const updated = api.getCanonicalCommittedVersion();
+    if (!updated) panic("Missing updated revision");
+    expect(
+      api.applyCanonicalSectionProperties(
+        { pageWidth: 9900 },
+        { section: "all", revision: updated },
+      ),
+    ).toEqual({ status: "applied", version: 2 });
+    expect(widths()).toEqual([9900, 9900, 9900]);
+    expect(api.undo()).toBe(true);
+    expect(widths()).toEqual([10000, 9500, 12240]);
+    expect(api.undo()).toBe(true);
+    expect(api.getCanonicalDocument()).toStrictEqual(before);
+    expect(api.redo()).toBe(true);
+    expect(api.redo()).toBe(true);
+    expect(widths()).toEqual([9900, 9900, 9900]);
+  } finally {
+    manager.destroyView();
+    host.remove();
+    release();
+  }
+});
+
+test("save mirrors detach snapshots, follow the journal and reject stale acknowledgements", async () => {
+  const release = acquireHarnessDom();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const source = sectionFixture({
+    endpoints: 1,
+    finalPresence: "present",
+    notePresence: "present",
+  });
+  const manager = createHiddenEditorManager(
+    managerDeps({ host, source, readOnly: () => false, onRefusal: () => {} }),
+  );
+  const { api } = manager;
+  const versions: number[] = [];
+  const failures: unknown[] = [];
+  const handlers = {
+    onCommit: ({ version }: { version: number }) => {
+      versions.push(version);
+    },
+    onError: (reason: unknown) => {
+      failures.push(reason);
+    },
+  };
+  try {
+    expect(api.observeCanonicalSaves(handlers)).toBeNull();
+    manager.ensureView();
+    const mirror =
+      api.observeCanonicalSaves(handlers) ?? panic("Expected save observer");
+    expect(mirror.schema satisfies typeof DOCUMENT_OP_SCHEMA_VERSION).toBe(
+      DOCUMENT_OP_SCHEMA_VERSION,
+    );
+    const failure = new Error("Mirror port disconnected");
+    const broken =
+      api.observeCanonicalSaves({
+        onCommit: () => {
+          throw failure;
+        },
+        onError: handlers.onError,
+      }) ?? panic("Expected second mirror");
+    const { snapshot } = mirror;
+    snapshot.document.package.document.content.length = 0;
+    expect(api.getCanonicalDocument()?.package.document.content.length).toBe(2);
+    expect(
+      api.applyCanonicalSectionProperties({ marginLeft: 1234 })?.status,
+    ).toBe("applied");
+    await Promise.resolve();
+    expect(failures).toEqual([failure]);
+    expect(broken.acknowledge(1)).toBe(false);
+    expect(mirror.acknowledge(snapshot.version)).toBe(false);
+    expect(api.hasCanonicalPendingChanges()).toBe(true);
+    const late =
+      api.observeCanonicalSaves(handlers) ?? panic("Expected updated snapshot");
+    expect(late.snapshot.version).toBe(1);
+    api.updateCanonicalInputLifecycle("beginComposition");
+    expect(late.acknowledge(1)).toBe(false);
+    expect(api.observeCanonicalSaves(handlers)).toBeNull();
+    api.updateCanonicalInputLifecycle("endComposition");
+    expect(late.acknowledge(1)).toBe(true);
+    expect(api.hasCanonicalPendingChanges()).toBe(false);
+    late.dispose();
+    expect(late.acknowledge(1)).toBe(false);
+    expect(api.undo()).toBe(true);
+    expect(api.redo()).toBe(true);
+    expect(versions).toEqual([1, 2, 3]);
+    expect(mirror.isCurrent(3)).toBe(true);
+    manager.destroyView();
+    expect(mirror.acknowledge(3)).toBe(false);
+    manager.ensureView();
+    expect(
+      api.applyCanonicalSectionProperties({ marginLeft: 1200 })?.status,
+    ).toBe("applied");
+    expect(api.undo()).toBe(true);
+    expect(api.redo()).toBe(true);
+    expect(api.captureCanonicalSave()?.version).toBe(3);
+    expect(mirror.acknowledge(3)).toBe(false);
+    expect(api.hasCanonicalPendingChanges()).toBe(true);
+    expect(versions).toEqual([1, 2, 3]);
+    expect(failures).toEqual([failure]);
+    mirror.dispose();
+  } finally {
+    manager.destroyView();
+    host.remove();
+    release();
   }
 });

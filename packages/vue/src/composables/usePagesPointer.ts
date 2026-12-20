@@ -26,8 +26,12 @@ import {
   type DocumentOp,
   removeCanonicalHeaderFooterOperations,
 } from "@stll/folio-core/canonical/canonicalOperations";
+import { hostHandlesExternalLink } from "@stll/folio-core/controller/hostActions";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
-import { clickToPositionInHfSlot } from "@stll/folio-core/layout-bridge/dom/findHfPmSpans";
+import {
+  clickToPositionInHfSlot,
+  findHeaderFooterOnPage,
+} from "@stll/folio-core/layout-bridge/dom/findHfPmSpans";
 import { findNoteStoryForTarget } from "@stll/folio-core/layout-bridge/dom/noteStoryDom";
 import {
   detectTableInsertHover,
@@ -35,6 +39,7 @@ import {
 } from "@stll/folio-core/layout-bridge/tableInsertHover";
 import type { Layout } from "@stll/folio-core/layout-engine";
 import { findImageElement } from "@stll/folio-core/layout-painter/imageLayout";
+import { bookmarkCaret } from "@stll/folio-core/prosemirror/bookmarkCaret";
 import {
   createCellDragTracker,
   findCellPosFromPmPos,
@@ -47,6 +52,7 @@ import {
 } from "@stll/folio-core/utils/headerFooter";
 import { readPaintedStart } from "@stll/folio-core/utils/paintedPositions";
 
+import type { DocxEditorProps } from "../components/DocxEditor/types";
 import {
   type ImageSelectionInfo,
   imageSelectionInfo,
@@ -91,6 +97,7 @@ export type HfEditState = {
 };
 
 export type UsePagesPointerOptions = {
+  onExternalLink?: DocxEditorProps["onExternalLink"];
   editorView: Ref<EditorView | null>;
   pagesRef: Ref<HTMLElement | null>;
   pagesViewportRef: Ref<HTMLElement | null>;
@@ -129,6 +136,10 @@ export type UsePagesPointerReturn = {
   handlePagesMouseMove: (event: MouseEvent) => void;
   handlePagesClick: (event: MouseEvent) => void;
   handlePagesDoubleClick: (event: MouseEvent) => void;
+  openHeaderFooter: (
+    position: "header" | "footer",
+    pageNumber: number,
+  ) => boolean;
   handleTableInsertClick: (event: MouseEvent) => void;
   clearTableInsertTimer: () => void;
   handleHfSave: () => void;
@@ -252,35 +263,12 @@ export function usePagesPointer(
   function navigateToBookmark(bookmarkName: string) {
     const view = opts.editorView.value;
     if (!view) return;
-    let targetPos: number | null = null;
-    view.state.doc.descendants((node, pos) => {
-      if (targetPos !== null) return false;
-      const raw: unknown = node.attrs["bookmarks"];
-      if (Array.isArray(raw)) {
-        const bookmarks: readonly unknown[] = raw;
-        for (const b of bookmarks) {
-          if (
-            b !== null &&
-            typeof b === "object" &&
-            "name" in b &&
-            b.name === bookmarkName
-          ) {
-            targetPos = pos;
-            return false;
-          }
-        }
-      }
-      return true;
-    });
-    if (targetPos === null) return;
-    scrollVisiblePositionIntoView(targetPos);
-    try {
-      setPmSelection(Math.min(targetPos + 1, view.state.doc.content.size));
-    } catch {
-      // Bookmark target may be a non-text selectable position; fall back to the
-      // start position so the click still moves the editor near the target.
-      setPmSelection(targetPos);
-    }
+    const caret = bookmarkCaret(view.state.doc, bookmarkName);
+    if (caret === null) return;
+    handleMouseUp();
+    dragAnchor = null;
+    setPmSelection(caret);
+    scrollVisiblePositionIntoView(caret);
   }
 
   /**
@@ -388,6 +376,21 @@ export function usePagesPointer(
     const hasRangeSelection =
       view && view.state.selection.from !== view.state.selection.to;
     if (hasRangeSelection) return;
+    const title = anchor.getAttribute("title");
+    const link = {
+      href,
+      displayText: anchor.textContent ?? "",
+      ...(title ? { tooltip: title } : {}),
+    };
+    if (
+      hostHandlesExternalLink(
+        { ...link, anchorEl: anchor },
+        opts.onExternalLink,
+      )
+    ) {
+      opts.hyperlinkPopupData.value = null;
+      return;
+    }
     // Compute popup position relative to the pages viewport so the popup
     // can render inside the scroll context — the browser then repositions
     // it on scroll via CSS alone, no JS listener needed.
@@ -399,15 +402,12 @@ export function usePagesPointer(
       clientY: linkRect.bottom,
       viewport: viewport.getBoundingClientRect(),
     });
-    const title = anchor.getAttribute("title");
     opts.hyperlinkPopupData.value = {
-      href,
-      displayText: anchor.textContent ?? "",
+      ...link,
       position: {
         top: position.top + 4,
         left: position.left,
       },
-      ...(title ? { tooltip: title } : {}),
     };
   }
 
@@ -469,12 +469,65 @@ export function usePagesPointer(
       rId ??= pickActiveHeaderFooterRId(resolution, position, isFirstPage);
     }
     if (!rId) return;
-    const activeRId = rId;
+    activateHeaderFooter({
+      position,
+      pageNumber,
+      rId,
+      isFirstPage,
+      hfEl,
+      event,
+    });
+  }
 
+  function openHeaderFooter(
+    position: "header" | "footer",
+    pageNumber: number,
+  ): boolean {
+    if (opts.readOnly.value || !opts.showHeaderFooterEditing.value)
+      return false;
+    const slot = findHeaderFooterOnPage(
+      opts.pagesRef.value,
+      position,
+      pageNumber,
+    );
+    if (!slot || !opts.getHfPmView(slot.rId)) return false;
+    const doc = opts.getDocument();
+    if (!doc?.package) return false;
+    const resolution = resolveHeaderFooterContent(doc.package);
+    const isFirstPage = resolution.hasTitlePg && pageNumber === 1;
+    if (
+      slot.rId !== pickActiveHeaderFooterRId(resolution, position, isFirstPage)
+    )
+      return false;
+    return activateHeaderFooter({
+      position,
+      pageNumber,
+      rId: slot.rId,
+      isFirstPage,
+      hfEl: slot.element,
+    });
+  }
+
+  function activateHeaderFooter({
+    position,
+    pageNumber,
+    rId: activeRId,
+    isFirstPage,
+    hfEl,
+    event,
+  }: {
+    position: "header" | "footer";
+    pageNumber: number;
+    rId: string;
+    isFirstPage: boolean;
+    hfEl: HTMLElement;
+    event?: MouseEvent;
+  }): boolean {
     // The inline editor is a sibling of the scaled pages, inside the
     // unscaled viewport; keep the painted rectangle's client-pixel dimensions.
     const viewport = opts.pagesViewportRef.value;
-    if (!viewport) return;
+    if (!viewport) return false;
+    opts.closeNoteStory();
     const elRect = hfEl.getBoundingClientRect();
     const vpRect = viewport.getBoundingClientRect();
     hfEdit.value = {
@@ -493,15 +546,22 @@ export function usePagesPointer(
       },
     };
     requestAnimationFrame(() => {
+      if (
+        hfEdit.value?.rId !== activeRId ||
+        hfEdit.value.pageNumber !== pageNumber
+      )
+        return;
       const view = opts.getHfPmView(activeRId);
       if (!view) return;
-      const pos = clickToPositionInHfSlot(
-        opts.pagesRef.value ?? hfEl,
-        position,
-        activeRId,
-        event.clientX,
-        event.clientY,
-      );
+      const pos = !event
+        ? null
+        : clickToPositionInHfSlot(
+            opts.pagesRef.value ?? hfEl,
+            position,
+            activeRId,
+            event.clientX,
+            event.clientY,
+          );
       if (pos !== null) {
         const clamped = Math.max(0, Math.min(pos, view.state.doc.content.size));
         view.dispatch(
@@ -512,6 +572,7 @@ export function usePagesPointer(
       }
       view.focus();
     });
+    return true;
   }
 
   // The session holds every story's edits; closing the editor saves nothing.
@@ -740,6 +801,7 @@ export function usePagesPointer(
     handlePagesMouseMove,
     handlePagesClick,
     handlePagesDoubleClick,
+    openHeaderFooter,
     handleTableInsertClick,
     clearTableInsertTimer,
     handleHfSave,

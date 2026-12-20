@@ -19,7 +19,6 @@ import {
   type Ref,
   ref,
   type ShallowRef,
-  type VNodeChild,
 } from "vue";
 
 import type { WrapType } from "@stll/folio-core/docx/wrapTypes";
@@ -27,6 +26,7 @@ import {
   findImageElement,
   type ImageLayoutTarget,
 } from "@stll/folio-core/layout-painter/imageLayout";
+import { visibleCustomContextMenuItems } from "@stll/folio-core/managers/customContextMenuItems";
 import {
   type ListNumberingMenuState,
   listNumberingMenuState,
@@ -42,6 +42,7 @@ import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditor
 import { getTableContext } from "@stll/folio-core/prosemirror/extensions/nodes/TableExtension";
 import { readPaintedStart } from "@stll/folio-core/utils/paintedPositions";
 
+import type { DocxEditorProps } from "../components/DocxEditor/types";
 import type {
   ImageContextMenuState,
   ImageContextMenuTextAction,
@@ -97,19 +98,14 @@ export type TextContextMenuState = {
   listNumbering: ListNumberingMenuState;
 };
 
-/**
- * One host-provided context-menu entry (the `customContextMenuItems` prop).
- * Structural mirror of React's `DocxEditorProps.customContextMenuItems` items;
- * `icon` is a Vue `VNodeChild` rather than a React node.
- */
-export type CustomContextMenuItem = {
-  id: string;
-  label: string;
-  requiresSelection?: boolean;
-  icon?: VNodeChild;
-};
+export type CustomContextMenuItem = NonNullable<
+  DocxEditorProps["customContextMenuItems"]
+>[number];
 
 export type UseContextMenusOptions = {
+  onContextMenuRequest?: DocxEditorProps["onContextMenuRequest"];
+  getActiveStory?: () => "body" | "headerFooter" | "note" | "none";
+  readOnly: Readonly<Ref<boolean>>;
   editorView: Ref<EditorView | null>;
   selectedImage: ShallowRef<ImageSelectionInfo | null>;
   showImageProperties: Ref<boolean>;
@@ -121,7 +117,7 @@ export type UseContextMenusOptions = {
   reportError: (error: Error) => void;
   setPmSelection: (anchor: number, head?: number) => void;
   resolvePos: (clientX: number, clientY: number) => number | null;
-  /** Host-injected menu entries, appended after the built-ins (lead the menu). */
+  /** Host-injected menu entries that lead the menu. */
   customContextMenuItems?: () => readonly CustomContextMenuItem[] | undefined;
   /**
    * Fires with the item id (menu-namespace stripped) and the selection range
@@ -141,7 +137,7 @@ export type UseContextMenusReturn = {
   contextMenu: Ref<TextContextMenuState>;
   imageContextMenu: Ref<ImageContextMenuState | null>;
   imageContextMenuTextActions: ComputedRef<ImageContextMenuTextAction[]>;
-  /** Host items to lead the text menu, already filtered by `requiresSelection`. */
+  /** Host items authorized for the current text menu. */
   customTextMenuItems: ComputedRef<CustomContextMenuItem[]>;
   handleContextMenu: (event: MouseEvent) => void;
   handleSelectedImageContextMenu: (event: MouseEvent) => void;
@@ -177,12 +173,13 @@ export function useContextMenus(
     to: 0,
   });
 
-  // Host menu entries to lead the text menu, filtered by `requiresSelection`
-  // against the current selection (mirrors React's DocxEditor menu build).
-  const customTextMenuItems = computed<CustomContextMenuItem[]>(() =>
-    (opts.customContextMenuItems?.() ?? []).filter(
-      (item) => !item.requiresSelection || contextMenu.value.hasSelection,
-    ),
+  const customTextMenuItems = computed(() =>
+    visibleCustomContextMenuItems(opts.customContextMenuItems?.(), {
+      isOpen: contextMenu.value.isOpen,
+      hasSelection: contextMenu.value.hasSelection,
+      readOnly: opts.readOnly.value,
+      selectionRange: capturedSelectionRange.value,
+    }),
   );
 
   // Cut / Copy / Paste / Delete items appended below the layout choices in
@@ -272,9 +269,9 @@ export function useContextMenus(
     // re-dispatching the same position would force a needless re-layout).
     // Mirrors React's PagedEditor: table ops and other caret-scoped
     // actions then operate on the cell/run the user actually clicked.
+    const clickPos = opts.resolvePos(event.clientX, event.clientY);
     {
       const { from, to } = view.state.selection;
-      const clickPos = opts.resolvePos(event.clientX, event.clientY);
       if (clickPos !== null && (clickPos < from || clickPos > to)) {
         try {
           opts.setPmSelection(clickPos);
@@ -284,8 +281,25 @@ export function useContextMenus(
       }
     }
 
-    const tableCtx = getTableContext(view.state);
     const { empty, from, to } = view.state.selection;
+    if (
+      opts.onContextMenuRequest?.({
+        x: event.clientX,
+        y: event.clientY,
+        position: clickPos,
+        story: opts.getActiveStory?.() ?? "body",
+        readOnly: opts.readOnly.value,
+        selection:
+          !empty && view.state.selection instanceof TextSelection
+            ? { from, to }
+            : null,
+      }) === "handled"
+    ) {
+      contextMenu.value.isOpen = false;
+      imageContextMenu.value = null;
+      return;
+    }
+    const tableCtx = getTableContext(view.state);
 
     // Snapshot the (post-caret-move) selection so a host `custom:` action can
     // recover the range even if the click collapsed it.
@@ -338,12 +352,18 @@ export function useContextMenus(
     // the captured snapshot (preferred when non-empty), otherwise the live
     // selection — mirrors React's DocxEditor `custom:` branch.
     if (action.startsWith("custom:")) {
+      const id = action.slice("custom:".length);
+      if (
+        opts.readOnly.value &&
+        !customTextMenuItems.value.some((item) => item.id === id)
+      )
+        return;
       const captured = capturedSelectionRange.value;
       const range =
         captured.from !== captured.to
           ? captured
           : { from: view.state.selection.from, to: view.state.selection.to };
-      opts.onCustomContextAction?.(action.slice("custom:".length), range);
+      opts.onCustomContextAction?.(id, range);
       view.focus();
       return;
     }

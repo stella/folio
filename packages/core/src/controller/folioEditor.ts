@@ -109,7 +109,7 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
       deps.getEditorApi()?.applyCanonicalStoryHistory(options) ?? false,
     applyCanonicalComment: (request) =>
       deps.getEditorApi()?.applyCanonicalComment(request) ?? null,
-    applyCanonicalSectionProperties: (patch) => {
+    applyCanonicalSectionProperties: (patch, target) => {
       const api = deps.getEditorApi();
       if (!api)
         return {
@@ -117,7 +117,7 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
           ground: { condition: CANONICAL_CONDITION.notReady },
           message: "The editor is not ready for section changes.",
         };
-      return api.applyCanonicalSectionProperties(patch);
+      return api.applyCanonicalSectionProperties(patch, target);
     },
     applyCanonicalOperations: (ops) =>
       deps.getEditorApi()?.applyCanonicalOperations(ops) ?? false,
@@ -143,6 +143,9 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
     },
     hasCanonicalPendingChanges: () =>
       deps.getEditorApi()?.hasCanonicalPendingChanges() ?? null,
+    observeCanonicalSaves: (mirror, onAcknowledged) =>
+      deps.getEditorApi()?.observeCanonicalSaves(mirror, onAcknowledged) ??
+      null,
     captureCanonicalSave: () =>
       deps.getEditorApi()?.captureCanonicalSave() ?? null,
     applyCanonicalDocumentOperations: (options) =>
@@ -202,7 +205,8 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
     getAnonymizationHighlights: () =>
       deps.getEditorApi()?.getAnonymizationHighlights() ??
       NO_ANONYMIZATION_HIGHLIGHTS,
-    insertField: (field) => deps.getEditorApi()?.insertField(field) ?? false,
+    insertField: (field, target) =>
+      deps.getEditorApi()?.insertField(field, target) ?? false,
     updateFields: () =>
       deps.getEditorApi()?.updateFields() ?? Promise.resolve(false),
 

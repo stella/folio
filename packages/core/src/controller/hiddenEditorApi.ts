@@ -16,7 +16,6 @@ import type { EditorView } from "prosemirror-view";
 import type {
   DocumentOp,
   FormattingPatch,
-  HeaderFooterStory,
   OpStory,
   TextPosition,
 } from "@stll/docx-core/ops";
@@ -53,6 +52,7 @@ import type {
   CanonicalStructureInput,
   createCanonicalInputBoundary,
 } from "./canonicalInput";
+import type { observeSessionSaves, SaveMirror } from "./canonicalSaveObserver";
 import { legacyEditorPositionAt } from "./textPositionLookup";
 
 /** The inline suggestion, and what painting it needs. */
@@ -147,6 +147,11 @@ export type HiddenEditorApi = {
   getCanonicalCommittedVersion: () => string | null;
   getCanonicalDocument: () => Document | null;
   captureCanonicalSave: () => CanonicalSaveSnapshot | null;
+  /** Detached starting snapshot and committed changes. Dispose when the mirror stops. */
+  observeCanonicalSaves: (
+    mirror: SaveMirror,
+    onAcknowledged?: () => void,
+  ) => ReturnType<typeof observeSessionSaves> | null;
   /** A save cannot acknowledge newer edits or an unfinished composition. */
   isCanonicalSaveCurrent: (version: number) => boolean;
   /**
@@ -185,9 +190,10 @@ export type HiddenEditorApi = {
   applyCanonicalComment: (
     request: CanonicalCommentRequest,
   ) => CanonicalCommentResult | null;
-  /** Apply a final-section patch to the canonical session. */
+  /** Defaults to the final section. An explicit target belongs to the committed revision it was read from. */
   applyCanonicalSectionProperties: (
     patch: FormattingPatch<SectionProperties>,
+    target?: { section: number | "all"; revision: string },
   ) => CanonicalSectionPropertiesResult | null;
   /**
    * Where the editor of a header, footer or note shows its text selection in
@@ -273,7 +279,7 @@ export type HiddenEditorApi = {
    */
   insertField: (
     field: FolioFieldInsertion,
-    target?: { story: HeaderFooterStory; view: EditorView },
+    target?: { story: Exclude<OpStory, "main">; view: EditorView },
   ) => boolean;
   /**
    * Recompute unlocked main-story fields on demand and write their results as
@@ -306,6 +312,7 @@ export type HiddenEditorApiDeps = {
   insertField?: HiddenEditorApi["insertField"];
   updateFields?: HiddenEditorApi["updateFields"];
   autocomplete?: HiddenEditorAutocomplete;
+  observeCanonicalSaves?: HiddenEditorApi["observeCanonicalSaves"];
   captureCanonicalSave?: HiddenEditorApi["captureCanonicalSave"];
   isCanonicalSaveCurrent?: HiddenEditorApi["isCanonicalSaveCurrent"];
   markCanonicalSaved?: HiddenEditorApi["markCanonicalSaved"];
@@ -395,6 +402,8 @@ export const createHiddenEditorApi = (
     getCanonicalComments: () => deps.getCanonicalComments?.() ?? null,
     getCanonicalCommittedVersion: () =>
       deps.getCanonicalCommittedVersion?.() ?? null,
+    observeCanonicalSaves: (mirror, onAcknowledged) =>
+      deps.observeCanonicalSaves?.(mirror, onAcknowledged) ?? null,
     captureCanonicalSave: () => deps.captureCanonicalSave?.() ?? null,
     isCanonicalSaveCurrent: (version) =>
       deps.isCanonicalSaveCurrent?.(version) ?? false,
@@ -437,8 +446,11 @@ export const createHiddenEditorApi = (
       deps.canonicalOperations?.applyCanonicalStoryHistory(options) ?? false,
     applyCanonicalComment: (request) =>
       deps.canonicalOperations?.applyCanonicalComment(request) ?? null,
-    applyCanonicalSectionProperties: (patch) =>
-      deps.canonicalOperations?.applyCanonicalSectionProperties(patch) ?? null,
+    applyCanonicalSectionProperties: (patch, target) =>
+      deps.canonicalOperations?.applyCanonicalSectionProperties(
+        patch,
+        target,
+      ) ?? null,
     applyCanonicalOperations: (ops) =>
       deps.canonicalOperations?.applyCanonicalOperations(ops) ?? false,
     getCanonicalStorySelection: (story) =>

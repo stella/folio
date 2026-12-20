@@ -9,6 +9,12 @@ import {
   isCanonicalJoinBoundary,
   measuredDeletionRange,
 } from "../canonical/canonicalSession";
+import { executeEditorCommand } from "../prosemirror/executeEditorCommand";
+import {
+  goToNextCell,
+  goToPrevCell,
+  isInTable,
+} from "../prosemirror/extensions/nodes/TableExtension";
 import { textCaretOf } from "../prosemirror/nativeSelection";
 import { tabKeyAction } from "../prosemirror/paragraphIndentStep";
 import {
@@ -146,6 +152,7 @@ export type CanonicalStructureInput =
   | "outdent"
   | "indentParagraphs"
   | "outdentParagraphs"
+  | "addRowBelow"
   | "deleteTable";
 
 type CanonicalInputOptions = {
@@ -428,6 +435,26 @@ export const createCanonicalInputBoundary = (
         options.updateFields();
         return true;
       }
+      const toStart =
+        (modifier && event.key === "Home") ||
+        (event.metaKey && event.key === "ArrowUp");
+      const toEnd =
+        (modifier && event.key === "End") ||
+        (event.metaKey && event.key === "ArrowDown");
+      if (!event.altKey && (toStart || toEnd)) {
+        event.preventDefault();
+        const { doc, selection, tr } = view.state;
+        const edge = toStart ? Selection.atStart(doc) : Selection.atEnd(doc);
+        const next = event.shiftKey
+          ? TextSelection.between(
+              selection.$anchor,
+              edge.$head,
+              toStart ? -1 : 1,
+            )
+          : edge;
+        view.dispatch(tr.setSelection(next).scrollIntoView());
+        return true;
+      }
       if (modifier && event.key.toLowerCase() === "a") {
         event.preventDefault();
         view.dispatch(
@@ -499,6 +526,13 @@ export const createCanonicalInputBoundary = (
         options.structure !== undefined
       ) {
         event.preventDefault();
+        if (isInTable(view.state)) {
+          const move = event.shiftKey ? goToPrevCell() : goToNextCell();
+          // Canonical row insertion already places the caret in the new row.
+          if (!executeEditorCommand(view, move) && !event.shiftKey)
+            options.structure("addRowBelow");
+          return true;
+        }
         // The keymap reads the same rule, so the two paths agree.
         const action = tabKeyAction(
           view.state,

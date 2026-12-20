@@ -1,5 +1,10 @@
 /** Range endpoints whose deletion would unbalance a previously balanced range. */
-import type { BlockContent, DocumentBody, Paragraph } from "../model/document";
+import type {
+  BlockContent,
+  DocumentBody,
+  Paragraph,
+  TrackedChangeInfo,
+} from "../model/document";
 import {
   asParagraphContent,
   childNodes,
@@ -12,6 +17,7 @@ import {
   rebuildNode,
 } from "./leaves";
 import { rangeBoundaryDefinitions } from "./rangeBoundaries";
+import { isOwnRecord } from "./revisionOwner";
 
 const BOUNDARY_SIDES = rangeBoundaryDefinitions();
 /** Bookmarks may be unpaired; comment and move ranges must remain balanced. */
@@ -32,12 +38,29 @@ const balancedRangeOf = (node: { type: string; id?: unknown }) => {
     : undefined;
 };
 
+type InsertionRun = { start: number; info: TrackedChangeInfo };
+
+const sameEdit = (
+  left: TrackedChangeInfo | undefined,
+  right: TrackedChangeInfo,
+) => left !== undefined && left.date === right.date && isOwnRecord(left, right);
+
 /**
  * One marker of a range: its side, how many leaves with content that stand
  * after the resolution come before it, and whether it stands or goes.
  */
-type Occurrence = { side: "start" | "end"; standingBefore: number } & (
-  { type: "standing" } | { type: "removed"; paragraph: Paragraph; path: string }
+type Occurrence = {
+  side: "start" | "end";
+  standingBefore: number;
+  insertion: InsertionRun | undefined;
+} & (
+  | { type: "standing" }
+  | {
+      type: "removed";
+      paragraph: Paragraph;
+      path: string;
+      owner: TrackedChangeInfo | undefined;
+    }
 );
 
 const wellFormed = (occurrences: readonly Occurrence[]): boolean => {
@@ -51,6 +74,7 @@ const wellFormed = (occurrences: readonly Occurrence[]): boolean => {
 
 type KeptDeletionBoundaryPathsOptions = {
   body: Pick<DocumentBody, "content">;
+  selected?: ReadonlySet<number>;
   removes: (leaf: LeafPlace, paragraph: Paragraph) => boolean;
 };
 
@@ -58,15 +82,25 @@ type KeptDeletionBoundaryPathsOptions = {
  * Source paths to retain, per paragraph. Paths identify occurrences even when
  * two positions hold the same immutable marker object. A complete
  * source-ordered group goes only when its standing markers stay balanced and
- * no content standing after the resolution lies between its ends, as when it
+ * no unrelated content standing after resolution lies between its ends, as when it
  * sits whole in removed content; malformed ranges are not repaired.
  */
 export const keptDeletionBoundaryPaths = ({
   body,
+  selected,
   removes,
 }: KeptDeletionBoundaryPathsOptions): Map<Paragraph, Set<string>> => {
   const ranges = new Map<string, Occurrence[]>();
+  const removedReferences = new Map<string, TrackedChangeInfo>();
+  const keptReferences = new Set<string>();
   let standingBefore = 0;
+  let insertion: InsertionRun | undefined;
+  const deletionOf = ({ ancestors }: LeafPlace) => {
+    for (const ancestor of ancestors)
+      if (ancestor.type === "deletion" && selected?.has(ancestor.info.id))
+        return ancestor.info;
+    return undefined;
+  };
   const record = (
     range: NonNullable<ReturnType<typeof balancedRangeOf>>,
     occurrence: Occurrence,
@@ -79,7 +113,12 @@ export const keptDeletionBoundaryPaths = ({
     for (const block of blocks) {
       const range = balancedRangeOf(block);
       if (range !== undefined) {
-        record(range, { type: "standing", side: range.side, standingBefore });
+        record(range, {
+          type: "standing",
+          side: range.side,
+          standingBefore,
+          insertion,
+        });
         continue;
       }
       switch (block.type) {
@@ -87,8 +126,25 @@ export const keptDeletionBoundaryPaths = ({
           for (const leaf of leafPlaces(block.content)) {
             const boundary = balancedRangeOf(leaf.node);
             if (boundary === undefined) {
-              if (coversContent(leaf.node) && !removes(leaf, block))
+              if (leaf.node.type === "commentReference") {
+                const key = `comment:${String(leaf.node.id)}`;
+                const info = deletionOf(leaf);
+                if (info && !removedReferences.has(key))
+                  removedReferences.set(key, info);
+                else keptReferences.add(key);
+              }
+              if (coversContent(leaf.node) && !removes(leaf, block)) {
+                const added =
+                  selected &&
+                  leaf.ancestors.find(
+                    (node) =>
+                      node.type === "insertion" && selected.has(node.info.id),
+                  );
+                if (added?.type !== "insertion") insertion = undefined;
+                else if (!sameEdit(insertion?.info, added.info))
+                  insertion = { start: standingBefore, info: added.info };
                 standingBefore += 1;
+              }
               continue;
             }
             record(
@@ -96,12 +152,19 @@ export const keptDeletionBoundaryPaths = ({
               removes(leaf, block)
                 ? {
                     type: "removed",
+                    owner: deletionOf(leaf),
                     side: boundary.side,
                     standingBefore,
+                    insertion,
                     paragraph: block,
                     path: leaf.path.join("."),
                   }
-                : { type: "standing", side: boundary.side, standingBefore },
+                : {
+                    type: "standing",
+                    side: boundary.side,
+                    standingBefore,
+                    insertion,
+                  },
             );
           }
           break;
@@ -132,8 +195,26 @@ export const keptDeletionBoundaryPaths = ({
   };
   visit(body.content);
   const kept = new Map<Paragraph, Set<string>>();
-  for (const occurrences of ranges.values()) {
+  for (const [key, occurrences] of ranges) {
     if (!wellFormed(occurrences)) continue;
+    // A replacement can own the complete thread even when the inserted
+    // words stand between its markers. Never infer ownership from a lone
+    // endpoint, a reused range id, or a reference that stays in the story.
+    const opening = occurrences.at(0);
+    const replacement = occurrences.at(1)?.insertion;
+    if (
+      occurrences.length === 2 &&
+      replacement &&
+      opening !== undefined &&
+      replacement.start <= opening.standingBefore &&
+      sameEdit(removedReferences.get(key), replacement.info) &&
+      !keptReferences.has(key) &&
+      occurrences.every(
+        (marker) =>
+          marker.type === "removed" && sameEdit(marker.owner, replacement.info),
+      )
+    )
+      continue;
     // Separate source-ordered pairs remain separate ranges even when they
     // share an ID. Nested duplicate endpoints stay one ambiguous group.
     let group: Occurrence[] = [];

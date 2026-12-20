@@ -6,6 +6,35 @@ import {
 } from "./folioEditorEvents";
 
 describe("createFolioEditorEmitter", () => {
+  test("builds a shared payload only when the matching channel has subscribers", () => {
+    const emitter = createFolioEditorEmitter();
+    let reads = 0;
+    const publish = () =>
+      emitter.emitLazy("selectionChange", () => {
+        reads += 1;
+        return { from: reads, to: reads };
+      });
+    const seen: FolioSelectionEvent[] = [];
+    emitter.on("docChange", () => {
+      reads += 1;
+    });
+    publish();
+    expect(reads).toBe(0);
+    const stop = emitter.on("selectionChange", (event) => {
+      seen.push(event);
+      stop();
+    });
+    emitter.on("selectionChange", (event) => seen.push(event));
+    publish();
+    publish();
+    emitter.clear();
+    publish();
+    expect(reads).toBe(2);
+    expect(seen).toHaveLength(3);
+    expect(seen[0]).toBe(seen[1]);
+    expect(seen[2]).toEqual({ from: 2, to: 2 });
+  });
+
   test("delivers an emitted payload to a subscriber", () => {
     const emitter = createFolioEditorEmitter();
     const seen: FolioSelectionEvent[] = [];

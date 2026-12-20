@@ -74,7 +74,11 @@ const producerChain = (length: number) => {
         zeroWidthBefore: 0,
       },
       to: { story: OP_STORIES.MAIN, blockId: "00000001", offset: index + 2 },
-      revision: { id: revisionId, author: "Reviewer" },
+      revision: {
+        id: revisionId,
+        author: "Reviewer",
+        date: "2026-01-01T00:00:00Z",
+      },
       newIds: {
         revision: Array.from({ length: 20 }, (_, n) => 1000 + index * 100 + n),
         control: Array.from({ length: 20 }, (_, n) => 2000 + index * 100 + n),
@@ -229,4 +233,52 @@ test("accepting the deletions that hold a comment's markers keeps them around th
       expected,
     ]);
   }
+});
+
+test("accepting another writer's insertion alongside a comment deletion keeps its range", () => {
+  const info = (id: number, author = "A") => ({
+    id,
+    author,
+    date: "2026-01-01T00:00:00Z",
+  });
+  const document: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: "00000001",
+            content: [
+              {
+                type: "deletion",
+                info: info(1),
+                content: [{ type: "commentRangeStart", id: 1 }, run("old")],
+              },
+              {
+                type: "insertion",
+                info: info(2, "B"),
+                content: [run("independent")],
+              },
+              {
+                type: "deletion",
+                info: info(3),
+                content: [
+                  { type: "commentRangeEnd", id: 1 },
+                  { type: "commentReference", id: 1 },
+                ],
+              },
+            ],
+          },
+        ],
+        comments: [{ id: 1, author: "R", anchorKind: "range", content: [] }],
+      },
+    },
+  };
+  const accepted = applyDocumentOp(document, {
+    type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+    story: OP_STORIES.MAIN,
+    revisionIds: [1, 2, 3],
+    decision: REVISION_DECISIONS.ACCEPT,
+  }).unwrap().document;
+  expect(accepted.package.document.comments?.map(({ id }) => id)).toEqual([1]);
 });

@@ -212,6 +212,13 @@ the transform accepts without commuting. Tracked changes apart from every
 concurrent cut commute, and so does a direct deletion strictly inside a
 tracked one that supplies no additional revision ids.
 
+A paragraph split strictly inside a tracked deletion refuses in either
+order. Replaying the deletion across the new paragraphs needs two distinct
+revision ids. Splitting the existing deletion needs a fresh id for its
+second fragment. Neither operation binds an id to that fragment, even if
+its allocation pool contains spare ids. A split at either endpoint leaves
+the deletion in one paragraph and remains a supported cut.
+
 A direct deletion overlapping a tracked deletion with a nonempty revision
 id pool refuses in both orders. Removing an earlier newly tracked fragment
 can shift the remaining supplied ids onto different source content when

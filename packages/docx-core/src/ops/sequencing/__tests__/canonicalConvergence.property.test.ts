@@ -36,6 +36,7 @@ import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   type InsertContentOp,
+  SECTION_BOUNDARY_POLICIES,
   type TextPosition,
 } from "../../types";
 import { restoreDocumentOp } from "../../wire";
@@ -52,6 +53,7 @@ import {
   BatchRejection,
   type BatchRejectionReason,
   type DocumentBatch,
+  EXCLUSIVE_PARTS,
   type SequencedBatch,
   validateDocumentBatch,
 } from "../envelope";
@@ -349,6 +351,8 @@ const cutsRecordsExactly = (op: DocumentOp): boolean =>
  * What a value depends on, anywhere in it: the paragraphs it names
  * (positions, block ids, created paragraphs and the blocks an effect records) and the tracked
  * changes it names or holds (a decision's revisions, a stamp, a wrapper).
+ * Section boundary and view changes share the document-wide sections part
+ * even when a split or join addresses entirely different paragraph ids.
  * Undefined names none.
  */
 const dependenciesIn = (value: unknown): string[] => {
@@ -360,6 +364,14 @@ const dependenciesIn = (value: unknown): string[] => {
     }
     if (typeof node !== "object" || node === null) return;
     for (const [key, child] of Object.entries(node)) {
+      if (
+        child !== undefined &&
+        (key === "sectionBoundary" ||
+          key === "firstSectionProperties" ||
+          key === "sectionView" ||
+          key === "sectionBoundaries")
+      )
+        ids.add(`part:${EXCLUSIVE_PARTS.SECTIONS}`);
       if (
         (/blockId$/iu.test(key) || key === "paraId") &&
         typeof child === "string"
@@ -649,7 +661,7 @@ const namesRestorePair = (reason: {
   opType?: string;
   overType?: string;
 }): boolean => {
-  const restorations: readonly string[] = new Set([
+  const restorations: ReadonlySet<string> = new Set([
     DOCUMENT_OP_TYPES.REPLACE_INLINE,
     DOCUMENT_OP_TYPES.RESTORE_COMMENT_STATE,
   ]);
@@ -1128,7 +1140,7 @@ const simulateUnder = (
     ).toBe(true);
     expect(
       peer.observer.pending.filter(({ opId }) => !peer.acknowledged.has(opId)),
-    ).toEqual(peer.client.pending);
+    ).toEqual([...peer.client.pending]);
     const facts = (client: ReturnType<typeof createClient>) =>
       client.notices.map(({ reason, ...notice }) => ({
         ...notice,
@@ -2123,6 +2135,30 @@ const PINNED: readonly Scenario[] = [
 ];
 
 describe("canonical sequencing", () => {
+  test("section edits share a part across disjoint paragraphs, ordinary joins do not", () => {
+    const join = {
+      type: DOCUMENT_OP_TYPES.JOIN_BLOCKS,
+      story: "main",
+      blockId: "10000000",
+      nextBlockId: "10000001",
+    } as const satisfies DocumentOp;
+    const split = {
+      type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+      at: { story: "main", blockId: "10000010", offset: 1 },
+      newBlockId: "10000011",
+      firstSectionProperties: {},
+    } as const satisfies DocumentOp;
+    const shared = new Set(dependenciesIn(split));
+    const removing = {
+      ...join,
+      sectionBoundary: SECTION_BOUNDARY_POLICIES.REMOVE,
+    } satisfies DocumentOp;
+    expect(dependenciesIn(join).filter((id) => shared.has(id))).toEqual([]);
+    expect(dependenciesIn(removing).filter((id) => shared.has(id))).toEqual([
+      `part:${EXCLUSIVE_PARTS.SECTIONS}`,
+    ]);
+  });
+
   test("dependency facts bind produced source revisions to their decisions", () => {
     const stamp = { id: 7, author: "Reviewer", date: "2026-01-01T00:00:00Z" };
     const produced = applyBatch(canonicalBase(), [
@@ -2524,7 +2560,7 @@ describe("canonical sequencing", () => {
     "buffered refusal attribution preserves the protocol for $name",
     async ({ scenario, dropped }) => {
       const outcome = simulate(...scenario);
-      expect(outcome.dropped).toEqual(dropped);
+      expect(outcome.dropped).toEqual([...dropped]);
       await assertProperty(convergence(noCounts(), fc.constant(scenario)), {
         numRuns: 1,
         id: "canonical sequencing refusal cause attribution",
@@ -2646,7 +2682,7 @@ describe("canonical sequencing", () => {
       await checkCoverageSample(convergence(counts), NUM_RUNS + PINNED.length, {
         map: (value, index) => {
           const pinned = PINNED[index];
-          return pinned === undefined ? value : [pinned];
+          return pinned === undefined ? value : ([pinned] satisfies [Scenario]);
         },
       });
       expect(counts.rebased).toBeGreaterThan(0);
@@ -2794,7 +2830,9 @@ describe("canonical sequencing", () => {
         {
           map: (value, index) => {
             const pinned = [trackedPending, concurrentSuggestedErases][index];
-            return pinned === undefined ? value : [pinned];
+            return pinned === undefined
+              ? value
+              : ([pinned] satisfies [Scenario]);
           },
         },
       );
@@ -2933,7 +2971,8 @@ describe("canonical sequencing", () => {
         convergence(counts, sameParagraphScenarioArbitrary),
         NUM_RUNS + 1,
         {
-          map: (value, index) => (index === 0 ? [sameParagraphTyping] : value),
+          map: (value, index) =>
+            index === 0 ? ([sameParagraphTyping] satisfies [Scenario]) : value,
         },
       );
       expect(

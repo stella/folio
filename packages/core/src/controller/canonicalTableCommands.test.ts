@@ -19,6 +19,7 @@ import {
   columnResizeCommand,
   rightEdgeResizeCommand,
   rowResizeCommand,
+  tableGridResizeCommand,
 } from "../prosemirror/tableResize";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
@@ -348,6 +349,7 @@ describe("table resizes in the canonical session", () => {
     const table = document.package.document.content[1];
     if (table?.type !== "table") return panic("No table.");
     table.columnWidths = [2400, 2400];
+    table.formatting = { width: { type: "dxa", value: 4800 } };
     return document;
   };
   const tablePosition = (state: EditorState) => {
@@ -375,6 +377,12 @@ describe("table resizes in the canonical session", () => {
       }),
     "right edge": (pmStart: number) =>
       rightEdgeResizeCommand({ pmStart, colIdx: 1, newWidth: 3600 }),
+    "full grid": (pmStart: number) =>
+      tableGridResizeCommand({
+        pmStart,
+        columnWidths: [2400, 3600],
+        rowHeights: [500, 900],
+      }),
     "row border": (pmStart: number) =>
       rowResizeCommand({ pmStart, rowIdx: 1, newHeight: 900 }),
   } as const;
@@ -405,9 +413,21 @@ describe("table resizes in the canonical session", () => {
       const commit = prepareCanonicalCommands(session, state, intents).unwrap();
       expect(commit.publish().isOk()).toBe(true);
       expect([
-        tableOf(readModel(session.document)),
+        withoutSource(tableOf(readModel(session.document))),
         grid(readModel(session.document)),
-      ]).toEqual([tableOf(expected), grid(expected)]);
+      ]).toEqual([withoutSource(tableOf(expected)), grid(expected)]);
+      if (name === "right edge" || name === "full grid") {
+        const saved = await serializeCanonicalSave({
+          snapshot: session.captureSaveSnapshot(),
+          featureFlags: { selectiveSave: true },
+        });
+        const reopened = await parseDocx(saved.buffer, { preloadFonts: false });
+        expect(grid(reopened)).toEqual([2400, 3600]);
+        expect(tableOf(reopened).table.width).toEqual({
+          type: "dxa",
+          value: 6000,
+        });
+      }
       const undone = session
         .prepareUndo(state.apply(commit.transaction))
         .unwrap();

@@ -12725,6 +12725,7 @@ const planSingleRecordResolution = (
       op.decision === REVISION_DECISIONS.ACCEPT
         ? keptDeletionBoundaryPaths({
             body: storyBody(document, op.story),
+            selected: ids,
             removes: ({ ancestors }) =>
               ancestors.some(
                 (ancestor) =>

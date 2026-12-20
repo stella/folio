@@ -275,6 +275,28 @@ const cellContentClipPath = ({
 /**
  * Options for rendering a table fragment
  */
+type TableResizeBoundary =
+  | { axis: "column"; index: number; edge: boolean; bidi: boolean }
+  | { axis: "row"; index: number; edge: boolean };
+
+const resizeHandles = new WeakMap<
+  EventTarget,
+  { pmStart: number; measure: TableMeasure; boundary: TableResizeBoundary }
+>();
+
+/** Logical whole-table dimensions in unzoomed CSS pixels, even on a split page.
+ * Divide pointer deltas by the host zoom before applying them to these values. */
+export function readTableResizeHandle(target: EventTarget | null) {
+  const handle = target && resizeHandles.get(target);
+  if (!handle) return null;
+  return {
+    pmStart: handle.pmStart,
+    ...handle.boundary,
+    columnWidths: [...handle.measure.columnWidths],
+    rowHeights: handle.measure.rows.map((row) => row.height),
+  };
+}
+
 export type RenderTableFragmentOptions = {
   document?: Document;
   pageGeometry?: PageGeometry;
@@ -1692,6 +1714,16 @@ export function renderTableFragment(
     }
     if (fragment.pmStart !== undefined) {
       writePaintedTableStart(handle, fragment.pmStart);
+      resizeHandles.set(handle, {
+        pmStart: fragment.pmStart,
+        measure,
+        boundary: {
+          axis: "column",
+          index: col,
+          edge: false,
+          bidi: !!block.bidi,
+        },
+      });
     }
     tableEl.append(handle);
   }
@@ -1898,6 +1930,11 @@ export function renderTableFragment(
       rowHandle.dataset["tableBlockId"] = String(fragment.blockId);
       if (fragment.pmStart !== undefined) {
         writePaintedTableStart(rowHandle, fragment.pmStart);
+        resizeHandles.set(rowHandle, {
+          pmStart: fragment.pmStart,
+          measure,
+          boundary: { axis: "row", index: rowIdx, edge: false },
+        });
       }
       tableEl.append(rowHandle);
     }
@@ -1919,6 +1956,11 @@ export function renderTableFragment(
     bottomHandle.dataset["isEdge"] = "bottom";
     if (fragment.pmStart !== undefined) {
       writePaintedTableStart(bottomHandle, fragment.pmStart);
+      resizeHandles.set(bottomHandle, {
+        pmStart: fragment.pmStart,
+        measure,
+        boundary: { axis: "row", index: block.rows.length - 1, edge: true },
+      });
     }
     tableEl.append(bottomHandle);
   }
@@ -1945,6 +1987,16 @@ export function renderTableFragment(
     rightHandle.dataset["isEdge"] = "right";
     if (fragment.pmStart !== undefined) {
       writePaintedTableStart(rightHandle, fragment.pmStart);
+      resizeHandles.set(rightHandle, {
+        pmStart: fragment.pmStart,
+        measure,
+        boundary: {
+          axis: "column",
+          index: block.bidi ? 0 : placed.columnWidths.length - 1,
+          edge: true,
+          bidi: !!block.bidi,
+        },
+      });
     }
     tableEl.append(rightHandle);
   }

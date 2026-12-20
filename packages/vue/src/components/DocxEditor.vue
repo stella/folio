@@ -89,6 +89,8 @@
         @zoom-in="zoomIn"
         @zoom-out="zoomOut"
         @zoom-set="setZoom"
+        :ruler-visible="rulerVisible"
+        @toggle-ruler="toggleRuler"
         @toggle-sidebar="toggleComments"
         @mode-change="setEditorMode"
         @toggle-track-changes="toggleTrackChanges"
@@ -484,7 +486,12 @@
             />
 
             <button
-              v-if="commentLifecycle.floatingCommentButton.value && !readOnly"
+              v-if="
+                commentLifecycle.floatingCommentButton.value &&
+                !readOnly &&
+                !hfEdit &&
+                !activeNoteStory
+              "
               type="button"
               class="docx-editor-vue__add-comment-btn"
               :style="{
@@ -555,6 +562,7 @@ import {
 import { resolveActiveEditorStory } from "@stll/folio-core/controller/activeEditorStory";
 import { watermarkOperations } from "@stll/folio-core/controller/canonicalWatermark";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
+import { currentCommentRange } from "@stll/folio-core/controller/hostActions";
 import { inspectDocxCompatibility } from "@stll/folio-core/docx/compatibility";
 import { findBodyPmAnchors } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
 import { HIDDEN_EDITOR_WRAPPER_CLASS } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
@@ -878,7 +886,20 @@ const passageHighlightRange = ref<{ from: number; to: number } | null>(null);
 // Ruler visibility — driven by the `showRuler` prop (default off). Renders the
 // horizontal + vertical rulers, gated additionally on `!readOnly` (matching
 // React, which hides the rulers in read-only mode).
-const rulerVisible = computed(() => props.showRuler ?? false);
+const localRuler = ref(props.showRuler ?? false);
+watch(
+  () => props.showRuler,
+  (visible) => {
+    localRuler.value = visible ?? false;
+  },
+);
+const rulerVisible = computed(() =>
+  props.onShowRulerChange ? (props.showRuler ?? false) : localRuler.value,
+);
+function toggleRuler() {
+  if (props.onShowRulerChange) props.onShowRulerChange(!rulerVisible.value);
+  else localRuler.value = !localRuler.value;
+}
 
 // ---- Chrome state -------------------------------------------------------
 const stateTick = ref(0);
@@ -1076,16 +1097,16 @@ watch(editorState, (next, prev) => {
   }
 });
 
-const activeEditorView = computed(
-  () =>
-    resolveActiveEditorStory({
-      bodyView: editorView.value,
-      headerFooterView: activeHeaderFooterRId.value
-        ? getHeaderFooterView(activeHeaderFooterRId.value)
-        : null,
-      noteView: getActiveNoteView(),
-    }).view,
+const activeStory = computed(() =>
+  resolveActiveEditorStory({
+    bodyView: editorView.value,
+    headerFooterView: activeHeaderFooterRId.value
+      ? getHeaderFooterView(activeHeaderFooterRId.value)
+      : null,
+    noteView: getActiveNoteView(),
+  }),
 );
+const activeEditorView = computed(() => activeStory.value.view);
 
 const activeNoteStoryLabel = computed(() => {
   const story = activeNoteStory.value;
@@ -1207,10 +1228,12 @@ const {
   handlePagesMouseMove,
   handlePagesClick,
   handlePagesDoubleClick,
+  openHeaderFooter,
   handleTableInsertClick,
   handleHfSave,
   handleHfRemove,
 } = usePagesPointer({
+  onExternalLink: (link) => props.onExternalLink?.(link) ?? "default",
   editorView,
   pagesRef,
   pagesViewportRef,
@@ -1306,6 +1329,9 @@ const {
   handleImageWrapSelect,
   handleContextMenuAction,
 } = useContextMenus({
+  getActiveStory: () => activeStory.value.type,
+  onContextMenuRequest: (request) =>
+    props.onContextMenuRequest?.(request) ?? "default",
   editorView: activeEditorView,
   selectedImage,
   showImageProperties,
@@ -1315,11 +1341,8 @@ const {
   reportError: reportEditorError,
   setPmSelection,
   resolvePos,
-  // Host `custom:` entries perform edits, so drop them in read-only mode —
-  // mirrors React, whose context-menu builder returns only copy/selectAll when
-  // readOnly and never surfaces the custom list.
-  customContextMenuItems: () =>
-    readOnly.value ? undefined : props.customContextMenuItems,
+  readOnly,
+  customContextMenuItems: () => props.customContextMenuItems,
   onCustomContextAction: (id, range) =>
     props.onCustomContextAction?.(id, range),
   onCopy: () => props.onCopy?.(),
@@ -1359,7 +1382,9 @@ const comments = commentManagement.comments;
 
 // Interactive add-comment flow: floating button, pending highlight, submit.
 const commentLifecycle = useCommentLifecycle({
-  editorView,
+  editorView: computed(() =>
+    hfEdit.value || activeNoteStory.value ? null : editorView.value,
+  ),
   pagesViewport: pagesViewportRef,
   pagesContainer: pagesRef,
   readOnly,
@@ -1493,6 +1518,11 @@ const commentsSurface = computed(() => {
     return "drawer";
   return null;
 });
+watch(
+  () => commentsSurface.value !== null,
+  (open) => props.onCommentsPanelOpenChange?.(open),
+  { immediate: true, flush: "post" },
+);
 const openCommentThreadCount = computed(
   () =>
     comments.value.filter(
@@ -2036,6 +2066,16 @@ watch(isReady, (ready) => {
 
 // ---- Imperative ref surface ---------------------------------------------
 const { exposed } = useDocxEditorRefApi({
+  openCommentComposer: () => {
+    const active = activeStory.value;
+    if (active.type !== "body" || hfEdit.value || activeNoteStory.value)
+      return false;
+    const range = currentCommentRange(active.view);
+    return range !== null && commentLifecycle.startAddComment(range);
+  },
+  setCommentsPanelOpen: (open) => {
+    if (open !== (commentsSurface.value !== null)) toggleComments();
+  },
   getReadOnlyReason: () => readOnlyReason.value,
   markupView: displayMode,
   editor,
@@ -2072,6 +2112,7 @@ const { exposed } = useDocxEditorRefApi({
   readDocumentModel,
   getDocument,
   getActiveView: () => activeEditorView.value,
+  openHeaderFooter,
   getActiveCanonicalStory: () => {
     const note = activeNoteStory.value;
     if (note) return { kind: note.kind, id: note.noteId };

@@ -4,6 +4,7 @@ import { CellSelection } from "prosemirror-tables";
 
 import {
   headingOutlineLevel,
+  isNumberingLevel,
   NO_PARAGRAPH_NUMBERING,
   paragraphNumberingReference,
   resolveParagraphNumbering,
@@ -131,6 +132,13 @@ const selectedParagraphs = (
   );
   return paragraphs;
 };
+
+const validPresetCounter = (
+  value: number | undefined,
+  maximum = Number.MAX_SAFE_INTEGER,
+) =>
+  value === undefined ||
+  (Number.isSafeInteger(value) && value >= 0 && value <= maximum);
 
 const effectiveNumbering = (paragraph: Paragraph | undefined) =>
   effectiveParagraphNumbering(
@@ -286,6 +294,19 @@ const isListParagraphStyleId = (
   return style?.name?.toLowerCase() === "list paragraph";
 };
 
+function newListTarget(document: Document, levels: ListLevel[]) {
+  const definitions = document.package.numbering;
+  const numId = maxOf(definitions?.nums.map((num) => num.numId) ?? [], 0) + 1;
+  const abstractNumId =
+    maxOf(definitions?.abstractNums.map((num) => num.abstractNumId) ?? [], -1) +
+    1;
+  return {
+    type: "new",
+    num: { numId, abstractNumId },
+    abstractNum: { abstractNumId, multiLevelType: "multilevel", levels },
+  } as const;
+}
+
 const numberingIntent = (
   session: CanonicalSession,
   positions: readonly ParagraphPosition[],
@@ -332,7 +353,6 @@ const numberingIntent = (
         level.lvlText === request.format.lvlText)
     );
   });
-  let numId: number;
   let ilvl = 0;
   let target: Extract<EditorIntent, { type: "setList" }>["target"];
   const unused =
@@ -347,19 +367,12 @@ const numberingIntent = (
     neighbor?.type === "paragraph" &&
     neighbor.formatting?.numPr?.kind === "reference"
   ) {
-    numId = neighbor.formatting.numPr.numId;
+    const numId = neighbor.formatting.numPr.numId;
     ilvl = neighbor.formatting.numPr.ilvl ?? 0;
     target = { type: "existing", numId };
   } else if (unused !== undefined) {
-    numId = unused;
-    target = { type: "existing", numId };
+    target = { type: "existing", numId: unused };
   } else {
-    numId = maxOf(definitions?.nums.map((num) => num.numId) ?? [], 0) + 1;
-    const abstractNumId =
-      maxOf(
-        definitions?.abstractNums.map((num) => num.abstractNumId) ?? [],
-        -1,
-      ) + 1;
     const levels = Array.from({ length: 9 }, (_, level): ListLevel => ({
       ilvl: level,
       start: level === 0 ? (request.start ?? 1) : 1,
@@ -381,11 +394,7 @@ const numberingIntent = (
         hangingIndent: true,
       },
     }));
-    target = {
-      type: "new",
-      num: { numId, abstractNumId },
-      abstractNum: { abstractNumId, multiLevelType: "multilevel", levels },
-    };
+    target = newListTarget(readModel(session.document), levels);
   }
   return {
     type: "setList",
@@ -871,6 +880,59 @@ export const prepareCanonicalCommands = (
         });
         break;
       }
+      case "setListPreset": {
+        const { levels, items } = command.preset;
+        if (
+          commands.length !== 1 ||
+          !items.length ||
+          !isNumberingLevel(levels.length - 1)
+        ) {
+          return refuse(
+            "Apply one list preset with one to nine levels to at least one paragraph.",
+            CANONICAL_CONDITION.invalidRequest,
+          );
+        }
+        const definition: ListLevel[] = [];
+        for (let ilvl = 0; ilvl < levels.length; ilvl++) {
+          const level = levels.at(ilvl);
+          if (
+            !level ||
+            !validPresetCounter(level.start) ||
+            !validPresetCounter(level.lvlRestart, ilvl)
+          ) {
+            return refuse(
+              "A list level needs valid start and restart values.",
+              CANONICAL_CONDITION.invalidRequest,
+            );
+          }
+          definition.push({ ...structuredClone(level), ilvl });
+        }
+        const seen = new Set<string>();
+        const targets = [];
+        for (const { paraId, ilvl } of items) {
+          const key = idKey(paraId);
+          if (seen.has(key) || !isNumberingLevel(ilvl) || !levels[ilvl])
+            return refuse(
+              "A list preset needs distinct paragraphs and defined levels.",
+              CANONICAL_CONDITION.invalidRequest,
+            );
+          seen.add(key);
+          const blockId = projection.paragraph(paraId)?.source.paraId;
+          if (!blockId)
+            return refuse(
+              "A list paragraph is no longer available.",
+              CANONICAL_CONDITION.stale,
+            );
+          targets.push({ at: { story, blockId, offset: 0 }, ilvl });
+        }
+        // Never mutate an existing definition: unselected paragraphs may still share it.
+        intents.push({
+          type: "setList",
+          target: newListTarget(readModel(session.document), definition),
+          items: targets,
+        });
+        break;
+      }
       case "toggleList": {
         const positions = paragraphPositions(projection, paragraphs);
         if (positions.isErr()) return positions;
@@ -1182,7 +1244,7 @@ export const prepareCanonicalStructure = (
   session: CanonicalSession,
   state: EditorState,
   story: OpStory,
-  type: Exclude<CanonicalStructureInput, "deleteTable">,
+  type: Exclude<CanonicalStructureInput, "deleteTable" | "addRowBelow">,
 ): Result<CanonicalCommit, CanonicalSessionError> => {
   // A page break ends a page of the main story: Word puts none in a header,
   // footer or note, whose text belongs to every page or to one note.

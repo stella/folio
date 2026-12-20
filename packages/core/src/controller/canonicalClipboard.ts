@@ -108,6 +108,7 @@ import {
 import {
   flattenClipboardStyleReferences,
   importClipboardStyles,
+  reconcileExternalClipboardStyles,
 } from "./canonicalClipboardResources";
 
 /** A refusal under the gap, rule or condition it belongs to. */
@@ -1356,10 +1357,11 @@ export const prepareCanonicalPaste = ({
     });
   let inline = true;
   let blocksOnly = true;
-  slice.content.forEach((node) => {
+  for (let i = 0; i < slice.content.childCount; i++) {
+    const node = slice.content.child(i);
     inline &&= node.isInline;
     blocksOnly &&= node.isBlock;
-  });
+  }
   if (!inline && !blocksOnly)
     return refuse(
       "Clipboard tables and embedded blocks require canonical table editing.",
@@ -1421,7 +1423,12 @@ export const prepareCanonicalPaste = ({
   const paragraphs = places.map(({ paragraph }) => paragraph);
   const tables = clipboardTables(blocks);
   if (moveTarget === undefined && (plain || sourceDocument === undefined)) {
-    flattenClipboardStyleReferences(paragraphs);
+    if (plain) {
+      flattenClipboardStyleReferences(paragraphs);
+      for (const paragraph of paragraphs) delete paragraph.formatting;
+    } else {
+      reconcileExternalClipboardStyles({ destination, paragraphs });
+    }
     // A table style named outside a package this paste can read is not ours.
     for (const table of tables) delete table.formatting?.styleId;
   }
@@ -2425,8 +2432,41 @@ export const prepareCanonicalPaste = ({
       packageResourcesOpOf({ before: destination, after: imported }),
     );
   }
-  const openStart = importedSlice.openStart === 0 ? 0 : 1;
-  const openEnd = importedSlice.openEnd === 0 ? 0 : 1;
+  const hasAuthoredParagraphFormatting = (
+    block: PastedBlock | undefined,
+  ): boolean =>
+    block?.type === "paragraph" &&
+    block.formatting !== undefined &&
+    Object.values(block.formatting).some((value) => value !== undefined);
+  const isEmptyTargetParagraph = (pos: number): boolean => {
+    const resolved = state.doc.resolve(pos);
+    return (
+      resolved.parent.type.name === "paragraph" &&
+      resolved.parent.content.size === 0
+    );
+  };
+  const closeEmptyEdges =
+    !plain &&
+    !inline &&
+    moveTarget === undefined &&
+    pasteTarget === undefined &&
+    !overCells;
+  const targetFromPos = pasteTarget ?? moveSource?.from ?? selectionRange.from;
+  const targetToPos = pasteTarget ?? moveSource?.to ?? selectionRange.to;
+  const openStart =
+    importedSlice.openStart === 0 ||
+    (closeEmptyEdges &&
+      hasAuthoredParagraphFormatting(blocks.at(0)) &&
+      isEmptyTargetParagraph(targetFromPos))
+      ? 0
+      : 1;
+  const openEnd =
+    importedSlice.openEnd === 0 ||
+    (closeEmptyEdges &&
+      hasAuthoredParagraphFormatting(blocks.at(-1)) &&
+      isEmptyTargetParagraph(targetToPos))
+      ? 0
+      : 1;
   // Without a table the blocks are paragraphs, pasted as one fragment.
   const topParagraphs = blocks.filter(
     (block): block is Paragraph => block.type === "paragraph",

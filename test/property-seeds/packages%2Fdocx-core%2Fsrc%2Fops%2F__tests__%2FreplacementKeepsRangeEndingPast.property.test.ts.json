@@ -7,6 +7,40 @@
       "counterexample": "[{\"drawn\":{\"paragraphs\":[[{\"text\":\"f\",\"struck\":\"B\"},{\"text\":\"f\"}],[{\"text\":\"ab\",\"struck\":\"B\"}]],\"ranges\":[{\"start\":{\"paragraph\":0,\"at\":1},\"end\":{\"paragraph\":1,\"at\":1}},{\"start\":{\"paragraph\":0,\"at\":2},\"end\":{\"paragraph\":1,\"at\":1},\"reference\":\"last\"}],\"replaced\":{\"paragraph\":0,\"from\":0,\"to\":2,\"fromCut\":0,\"toCut\":0},\"author\":\"B\",\"blockers\":[{\"paragraph\":1,\"at\":0}]},\"from\":{\"paragraph\":0,\"at\":0,\"past\":false},\"to\":{\"paragraph\":1,\"at\":0,\"past\":false}}]",
       "note": "Two overlapping comments meet a bookmark across a pending paragraph join.",
       "date": "2026-12-19"
+    },
+    {
+      "seed": -625934310,
+      "path": "652:2:2",
+      "digest": "bfd22a5a",
+      "counterexample": "[{\"drawn\":{\"paragraphs\":[[{\"text\":\"cde\"},{\"text\":\"ab\",\"struck\":\"A\"},{\"text\":\"f\",\"struck\":\"A\"}],[{__proto__:null,\"text\":\"f\"},{__proto__:null,\"text\":\"cde\",\"struck\":\"A\"},{\"text\":\"cde\",\"struck\":\"A\"}],[{__proto__:null,\"text\":\"f\",\"struck\":\"B\"}]],\"ranges\":[{\"start\":{\"paragraph\":1,\"at\":0},\"end\":{\"paragraph\":2,\"at\":0}},{\"start\":{\"paragraph\":0,\"at\":1},\"end\":{\"paragraph\":1,\"at\":0}}],\"replaced\":{\"paragraph\":1,\"from\":0,\"to\":3,\"fromCut\":0,\"toCut\":0},\"author\":\"A\",\"blockers\":[]},\"from\":{\"paragraph\":1,\"at\":0,\"past\":false},\"to\":{\"paragraph\":1,\"at\":1,\"past\":false}}]",
+      "note": "#4818: Adjacent ranges share a paragraph boundary before previously struck text.",
+      "date": "2026-12-20"
+    },
+    {
+      "seed": -776484758,
+      "path": "875:42:1:0",
+      "digest": "535370d1",
+      "counterexample": "[{\"drawn\":{\"paragraphs\":[[{__proto__:null,\"text\":\"f\",\"struck\":\"B\"},{\"text\":\"ab\"},{__proto__:null,\"text\":\"f\",\"struck\":\"B\"}],[{\"text\":\"ab\",\"struck\":\"B\"},{__proto__:null,\"text\":\"f\",\"struck\":\"B\"}],[{\"text\":\"ab\",\"struck\":\"A\"},{\"text\":\"cde\",\"struck\":\"B\"},{\"text\":\"ab\",\"struck\":\"B\"}]],\"ranges\":[{\"start\":{\"paragraph\":0,\"at\":1},\"end\":{\"paragraph\":1,\"at\":0}},{\"start\":{\"paragraph\":0,\"at\":2},\"end\":{\"paragraph\":2,\"at\":0},\"reference\":\"last\"}],\"replaced\":{\"paragraph\":2,\"from\":0,\"to\":2,\"fromCut\":1,\"toCut\":1},\"author\":\"B\",\"blockers\":[]},\"from\":{\"paragraph\":0,\"at\":0,\"past\":false},\"to\":{\"paragraph\":1,\"at\":0,\"past\":false}}]",
+      "note": "A prior deletion spans the joined seam across a closing comment marker.",
+      "date": "2026-12-20"
+    },
+    {
+      "seed": 202612205,
+      "path": "6866:40",
+      "digest": "3c62b808",
+      "counterexample": "[{\"drawn\":{\"paragraphs\":[[{__proto__:null,\"text\":\"cde\",\"struck\":\"B\"},{\"text\":\"f\",\"struck\":\"B\"},{__proto__:null,\"text\":\"f\",\"struck\":\"B\"}],[{__proto__:null,\"text\":\"ab\",\"struck\":\"A\"},{__proto__:null,\"text\":\"cde\"},{__proto__:null,\"text\":\"f\"}],[{__proto__:null,\"text\":\"f\",\"struck\":\"A\"}]],\"ranges\":[{\"start\":{\"paragraph\":1,\"at\":2},\"end\":{\"paragraph\":2,\"at\":0},\"reference\":\"last\"},{\"start\":{\"paragraph\":1,\"at\":3},\"end\":{\"paragraph\":2,\"at\":0},\"reference\":\"last\"}],\"replaced\":{\"paragraph\":2,\"from\":0,\"to\":1,\"fromCut\":0,\"toCut\":0,\"fromSide\":\"pastMarkers\"},\"author\":\"A\",\"blockers\":[{\"paragraph\":2,\"at\":0}]},\"from\":{\"paragraph\":1,\"at\":0,\"past\":false},\"to\":{\"paragraph\":2,\"at\":0,\"past\":false}}]",
+      "note": "A bookmark separates the joined seam from the end of an empty range.",
+      "date": "2026-12-20"
+    }
+  ],
+  "replacements in turn keep the direct comments": [
+    {
+      "seed": 202612205,
+      "path": "1550:19:3:3",
+      "digest": "6d218823",
+      "counterexample": "[{\"drawn\":{__proto__:null,\"paragraphs\":[[{\"text\":\"ab\",\"struck\":\"A\"},{__proto__:null,\"text\":\"cde\"}],[{__proto__:null,\"text\":\"cde\",\"struck\":\"B\"},{\"text\":\"ab\"},{__proto__:null,\"text\":\"ab\",\"struck\":\"B\"}],[{__proto__:null,\"text\":\"ab\",\"struck\":\"B\"},{\"text\":\"f\",\"struck\":\"B\"}]],\"ranges\":[{\"start\":{\"paragraph\":1,\"at\":0},\"end\":{\"paragraph\":1,\"at\":3}},{\"start\":{\"paragraph\":1,\"at\":2},\"end\":{\"paragraph\":2,\"at\":0},\"reference\":\"last\"}],\"replaced\":{\"paragraph\":1,\"from\":0,\"to\":2,\"fromCut\":2,\"toCut\":1},\"author\":\"B\"},\"steps\":[{\"paragraph\":1,\"start\":0.6,\"share\":1},{\"paragraph\":0,\"start\":0,\"share\":1},{\"paragraph\":1,\"start\":0,\"share\":0.7}],\"mode\":\"tracked\"}]",
+      "note": "Repeated edits beside the end of a surviving range after an earlier deletion.",
+      "date": "2026-12-20"
     }
   ]
 }

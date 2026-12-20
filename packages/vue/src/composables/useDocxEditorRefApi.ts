@@ -53,6 +53,7 @@ import {
   type FolioSaveOptions,
   OP_STORIES,
 } from "@stll/folio-core/controller/folioEditor";
+import { captureBodyCommentSelection } from "@stll/folio-core/controller/hostActions";
 import type { Layout } from "@stll/folio-core/layout-engine";
 import { findPageIndexContainingPmPos } from "@stll/folio-core/layout-engine";
 import { findPageNumberAtEditorPosition } from "@stll/folio-core/layout-engine/pmPageIndex";
@@ -154,6 +155,8 @@ export const applyWithStagedOperationComments = <
 };
 
 export type UseDocxEditorRefApiOptions = {
+  setCommentsPanelOpen: (open: boolean) => void;
+  openCommentComposer: () => boolean;
   getReadOnlyReason?: () => EditorReadOnlyReason | null;
   /** Headless controller handle (imperative API + events; Seam 6). */
   editor: FolioEditor;
@@ -164,7 +167,7 @@ export type UseDocxEditorRefApiOptions = {
    * host-facing save. Backs the doc side of `hasPendingChanges` (React's
    * `hasCanonicalPendingChanges` read).
    */
-  isDirty: Readonly<Ref<boolean>>;
+  isDirty: Ref<boolean>;
   /**
    * Comment-list dirty flag from useCommentManagement: comment mutations not yet
    * serialized. Backs the comment side of `hasPendingChanges` (React's
@@ -219,6 +222,7 @@ export type UseDocxEditorRefApiOptions = {
   readDocumentModel: () => ReadonlyDocument | null;
   getActiveView: () => EditorView | null;
   getActiveCanonicalStory?: () => OpStory;
+  openHeaderFooter: DocxEditorRef["openHeaderFooter"];
   closeNoteStory: () => void;
   getHeaderFooterView: (rId: string) => EditorView | null;
   insertHeaderFooterPageField: PagedEditorRef["insertHeaderFooterPageField"];
@@ -513,6 +517,12 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     },
     getEditorRef,
     getEditor: () => opts.editor,
+    observeCanonicalSaves: (mirror, onAcknowledged) =>
+      opts.editor.observeCanonicalSaves(mirror, () => {
+        opts.isDirty.value = false;
+        opts.clearCommentsDirty();
+        onAcknowledged?.();
+      }),
     // Threads `options.selective` into useDocxEditor.save (selective-save gate).
     save,
     setZoom: opts.setZoom,
@@ -888,6 +898,19 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
       const view = opts.editorView.value;
       return view ? getTrackedChangesFromDoc(view.state.doc) : [];
     },
+    setCommentsPanelOpen: opts.setCommentsPanelOpen,
+    openCommentComposer: opts.openCommentComposer,
+    captureCommentSelection: () =>
+      captureBodyCommentSelection({
+        author: opts.author(),
+        getEditor: () => opts.editor,
+        getActiveBody: () =>
+          opts.getReadOnlyReason?.() ||
+          opts.getActiveView() !== opts.editorView.value ||
+          (opts.getActiveCanonicalStory?.() ?? "main") !== "main"
+            ? null
+            : opts.editorView.value,
+      }),
     getCommentAnchors: () => {
       const view = opts.editorView.value;
       return view ? getCommentAnchorsFromDoc(view.state.doc) : [];
@@ -939,9 +962,19 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     autocomplete: opts.editor.autocomplete,
     getAnonymizationMatches: () =>
       opts.editor.getAnonymizationHighlights().matches,
-    insertField: (field) =>
-      opts.getActiveView() === opts.editorView.value &&
-      opts.editor.insertField(field),
+    openHeaderFooter: opts.openHeaderFooter,
+    insertField: (field, options) => {
+      const view = opts.getActiveView();
+      const story = opts.getActiveCanonicalStory?.() ?? OP_STORIES.MAIN;
+      if (!view) return false;
+      if (story === OP_STORIES.MAIN) {
+        return view === opts.editorView.value && opts.editor.insertField(field);
+      }
+      return (
+        options?.target === "active" &&
+        opts.editor.insertField(field, { story, view })
+      );
+    },
     updateFields: () => opts.editor.updateFields(),
     getBlockRect,
     getBlockRects,

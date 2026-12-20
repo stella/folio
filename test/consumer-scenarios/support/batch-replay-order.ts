@@ -592,6 +592,9 @@ export const sequentialGroups = ({
   // operation deleting each table whole.
   const deletedTables = new Set<number>();
   const wholeTableRemovals = new Map<number, string>();
+  // A cell identifies a table or row. Its opening boundary, not the cell,
+  // orders a removal against edits inside it in a back-to-front batch.
+  const tableRegions = new Map<string, { first: number; members: string[] }>();
   const tableRemovals = applied.filter(
     ({ type }) => type === "deleteTable" || type === "deleteTableRow",
   );
@@ -606,6 +609,15 @@ export const sequentialGroups = ({
       const blockId = blockIdOf(operation);
       const table = preRows.find(({ id }) => id === blockId)?.table;
       if (table === undefined) continue;
+      const removed = getFolioDocumentOperationRemovedBlockIds(originalBlocks, {
+        id: operation.id,
+        type:
+          operation.type === "deleteTable" ? "deleteTable" : "deleteTableRow",
+        blockId,
+      });
+      const first = preRows.findIndex(({ id }) => removed.has(id));
+      if (first >= 0)
+        tableRegions.set(operation.id, { first, members: [...removed] });
       const outer = table.outerTableIndex ?? table.tableIndex;
       if (table.tableIndex !== outer) continue;
       if (operation.type === "deleteTable") {
@@ -614,11 +626,6 @@ export const sequentialGroups = ({
         continue;
       }
       tablesWithRowRemovals.add(outer);
-      const removed = getFolioDocumentOperationRemovedBlockIds(originalBlocks, {
-        id: operation.id,
-        type: "deleteTableRow",
-        blockId,
-      });
       for (const id of removed) removedRowBlocks.add(id);
     }
     // A nested table does not determine whether its enclosing table survives.
@@ -843,7 +850,14 @@ export const sequentialGroups = ({
       let block = placedBlock;
       let inside = placedInside;
       let offset = placedOffset;
-      if (directCarrierDeletion !== undefined) {
+      const region = tableRegions.get(operation.id);
+      if (region) {
+        // Keep the table, row and first paragraph starts distinct even when
+        // all three are represented by the same first pre-state block.
+        block = region.first;
+        inside = operation.type === "deleteTable" ? -2 : -1;
+        offset = 0;
+      } else if (directCarrierDeletion !== undefined) {
         block = directCarrierDeletion.carrierIndex;
         inside = 0;
         offset = 0;
@@ -1037,9 +1051,8 @@ export const sequentialGroups = ({
         ...joinedSourcesTakenBy(operation),
       ];
     }
-    // Removing a table row or table takes its anchor with it.
     if (operation.type === "deleteTableRow" || operation.type === "deleteTable")
-      return [id];
+      return tableRegions.get(operation.id)?.members ?? [id];
     if (operation.type !== "mergeBlockWithNext") return [];
     const index = preRows.findIndex((row) => row.id === id);
     const row = preRows.at(index);

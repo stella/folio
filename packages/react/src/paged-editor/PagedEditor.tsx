@@ -204,6 +204,7 @@ import {
 import { FOLIO_INPUT_HIDDEN_ATTRIBUTE } from "@stll/folio-core/paged-layout/selectionViewportRect";
 import { resizeColumnPair } from "@stll/folio-core/paged-layout/tableColumnResize";
 import { tableInsertButtonOffset } from "@stll/folio-core/paged-layout/tableInsertButtonGeometry";
+import { bookmarkCaret } from "@stll/folio-core/prosemirror/bookmarkCaret";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "@stll/folio-core/prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/ExtensionManager";
@@ -272,11 +273,8 @@ import type { NoteStoryEditorRef } from "../components/NoteStoryEditor";
 import { structurallyEqual, useEqualState } from "../hooks/keepEqual";
 import { containedHandler } from "../utils/contained-handler";
 // Internal components
-import { AISuggestionRectsOverlay } from "./AISuggestionRectsOverlay";
 import type { AISuggestionRectGroup } from "./AISuggestionRectsOverlay";
-import { AnonymizationRectsOverlay } from "./AnonymizationRectsOverlay";
 import type { AnonymizationRectGroup } from "./AnonymizationRectsOverlay";
-import { AutocompleteCaretOverlay } from "./AutocompleteCaretOverlay";
 import type { AutocompleteCaretRect } from "./AutocompleteCaretOverlay";
 import { loadEmbeddedFontFaces, removeFontFaces } from "./embeddedFonts";
 import {
@@ -287,13 +285,8 @@ import type {
   HiddenProseMirrorRef,
   HiddenProseMirrorRemoteSelection,
 } from "./HiddenProseMirror";
-import { type FontDefinition, loadHostFontFaces } from "./hostFonts";
+import type { FontDefinition } from "./hostFonts";
 import type { ImageSelectionInfo } from "./ImageSelectionOverlay";
-import { PassageHighlightOverlay } from "./PassageHighlightOverlay";
-import {
-  type RemoteSelectionGeometry,
-  retainRemoteSelectionGeometry,
-} from "./remoteSelectionGeometry";
 import { SelectionOverlay } from "./SelectionOverlay";
 import type { DirectiveRectGroup } from "./TemplateDirectivesOverlay";
 import { useDragAutoScroll } from "./useDragAutoScroll";
@@ -303,6 +296,36 @@ import { useVisualLineNavigation } from "./useVisualLineNavigation";
 // =============================================================================
 // TYPES
 // =============================================================================
+
+const AISuggestionRectsOverlay = lazy(() =>
+  import("./AISuggestionRectsOverlay").then((m) => ({
+    default: m.AISuggestionRectsOverlay,
+  })),
+);
+
+const AnonymizationRectsOverlay = lazy(() =>
+  import("./AnonymizationRectsOverlay").then((m) => ({
+    default: m.AnonymizationRectsOverlay,
+  })),
+);
+
+const AutocompleteCaretOverlay = lazy(() =>
+  import("./AutocompleteCaretOverlay").then((m) => ({
+    default: m.AutocompleteCaretOverlay,
+  })),
+);
+
+const RemoteSelectionOverlay = lazy(() =>
+  import("./RemoteSelectionOverlay").then((m) => ({
+    default: m.RemoteSelectionOverlay,
+  })),
+);
+
+const PassageHighlightOverlay = lazy(() =>
+  import("./PassageHighlightOverlay").then((m) => ({
+    default: m.PassageHighlightOverlay,
+  })),
+);
 
 const TemplateDirectivesOverlay = lazy(() =>
   import("./TemplateDirectivesOverlay").then(
@@ -319,7 +342,7 @@ const ImageSelectionOverlay = lazy(() =>
 /**
  * A change to the editor's document. `model` is the editor's document model:
  * in a canonical session the session's own document, otherwise the document
- * built from the editor state; read it, never write it. `forHost` is a copy
+ * built from the editor state; read it, never write it. `forHost` returns the copy
  * of the model the host owns, made once the change settles: a change still in
  * progress (typing in a note) moves the model alone, and the host hears of it
  * when it settles, with no model left to move.
@@ -327,15 +350,18 @@ const ImageSelectionOverlay = lazy(() =>
 export type DocumentChange =
   | SettledDocumentChange
   | { model: ReadonlyDocument; forHost: null }
-  | { model: null; forHost: Document };
+  | { model: null; forHost: () => Document };
 
-type SettledDocumentChange = { model: ReadonlyDocument; forHost: Document };
+type SettledDocumentChange = {
+  model: ReadonlyDocument;
+  forHost: () => Document;
+};
 
-/** A settled change of `model`: the model and the host's one copy of it. */
-const settledChangeOf = (model: ReadonlyDocument): SettledDocumentChange => ({
-  model,
-  forHost: cloneDocumentWithParagraphPropertySources(model),
-});
+/** The callback and editor event share one copy, even if a callback subscribes during notification. */
+const hostCopyOf = (model: ReadonlyDocument) => {
+  let copy: Document | undefined;
+  return () => (copy ??= cloneDocumentWithParagraphPropertySources(model));
+};
 
 export type PagedEditorProps = {
   /** Accessible name announced for the editor or read-only document. */
@@ -468,6 +494,7 @@ export type PagedEditorProps = {
   hfEditMode?: "header" | "footer" | null;
   /** Relationship id of the active header/footer story. */
   activeHeaderFooterRId?: string | null;
+  activeHeaderFooterPageNumber?: number;
   /** Called when user clicks the body area while in HF editing mode. */
   onBodyClick?: () => void;
   /** Custom class name. */
@@ -804,15 +831,6 @@ const viewportStyles: CSSProperties = {
   backgroundColor: "transparent",
 };
 
-type RemoteSelectionOverlayProps = {
-  blocks: FlowBlock[];
-  layout: Layout;
-  measures: Measure[];
-  getPagesContainer: () => HTMLDivElement | null;
-  remoteSelection: HiddenProseMirrorRemoteSelection;
-  zoom: number;
-};
-
 type SelectionGeometryModule = typeof SelectionGeometry;
 
 let selectionGeometryPromise: Promise<SelectionGeometryModule> | null = null;
@@ -1146,23 +1164,6 @@ type LayoutInputSignatureOptions = {
   theme: DeepReadonly<Theme> | null | undefined;
 };
 
-const getPageOverlayOffset = (pagesContainer: HTMLDivElement, zoom: number) => {
-  const overlay = pagesContainer.parentElement?.querySelector(
-    '[data-testid="selection-overlay"]',
-  );
-  const firstPage = pagesContainer.querySelector(".layout-page");
-  if (!overlay || !firstPage) {
-    return null;
-  }
-
-  const overlayRect = overlay.getBoundingClientRect();
-  const pageRect = firstPage.getBoundingClientRect();
-  return {
-    x: (pageRect.left - overlayRect.left) / zoom,
-    y: (pageRect.top - overlayRect.top) / zoom,
-  };
-};
-
 function buildLayoutInputSignature(
   options: LayoutInputSignatureOptions,
 ): string {
@@ -1221,128 +1222,6 @@ function describeInvalidHighlightMarks(doc: EditorState["doc"]): string {
   visit(doc, "doc");
   return invalidHighlights.join("; ");
 }
-
-const RemoteSelectionOverlay = ({
-  blocks,
-  layout,
-  measures,
-  getPagesContainer,
-  remoteSelection,
-  zoom,
-}: RemoteSelectionOverlayProps) => {
-  const [geometry, setGeometry] = useEqualState<RemoteSelectionGeometry | null>(
-    null,
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    void loadSelectionGeometry().then(
-      ({ getCaretPosition, selectionToRects }) => {
-        if (cancelled) {
-          return undefined;
-        }
-        const pagesContainer = getPagesContainer();
-        const offset = pagesContainer
-          ? getPageOverlayOffset(pagesContainer, zoom)
-          : null;
-        if (!offset) {
-          setGeometry(null);
-          return undefined;
-        }
-
-        const from = Math.min(remoteSelection.anchor, remoteSelection.head);
-        const to = Math.max(remoteSelection.anchor, remoteSelection.head);
-        const nextSelectionRects = selectionToRects(
-          layout,
-          blocks,
-          measures,
-          from,
-          to,
-        ).map((rect) => ({
-          height: rect.height,
-          pageIndex: rect.pageIndex,
-          width: rect.width,
-          x: rect.x + offset.x,
-          y: rect.y + offset.y,
-        }));
-        const caretBase = getCaretPosition(
-          layout,
-          blocks,
-          measures,
-          remoteSelection.head,
-        );
-        const caretPosition = caretBase
-          ? {
-              ...caretBase,
-              x: caretBase.x + offset.x,
-              y: caretBase.y + offset.y,
-            }
-          : null;
-
-        setGeometry((previous) =>
-          retainRemoteSelectionGeometry(previous, {
-            caretPosition,
-            selectionRects: nextSelectionRects,
-          }),
-        );
-        return undefined;
-      },
-      () => {
-        if (!cancelled) {
-          setGeometry(null);
-        }
-        return undefined;
-      },
-    );
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    blocks,
-    layout,
-    measures,
-    getPagesContainer,
-    remoteSelection.anchor,
-    remoteSelection.head,
-    zoom,
-    setGeometry,
-  ]);
-
-  if (!geometry) {
-    return null;
-  }
-
-  const { caretPosition, selectionRects } = geometry;
-
-  return (
-    <>
-      <SelectionOverlay
-        blinkInterval={0}
-        caretColor={remoteSelection.color}
-        caretPosition={caretPosition}
-        caretWidth={2}
-        isFocused
-        selectionColor={`color-mix(in srgb, ${remoteSelection.color} 24%, transparent)`}
-        selectionRects={selectionRects}
-      />
-      {caretPosition && (
-        <div
-          className="pointer-events-none absolute z-20 rounded-sm px-1 py-0.5 text-[10px] leading-none shadow-sm"
-          data-peer={remoteSelection.peer}
-          style={{
-            backgroundColor: remoteSelection.color,
-            color: "var(--background)",
-            left: caretPosition.x,
-            top: Math.max(0, caretPosition.y - 18),
-          }}
-        >
-          {remoteSelection.name}
-        </div>
-      )}
-    </>
-  );
-};
 
 const pagesContainerStyles: CSSProperties = {
   position: "relative",
@@ -1635,6 +1514,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       onHeaderFooterDoubleClick,
       hfEditMode,
       activeHeaderFooterRId,
+      activeHeaderFooterPageNumber,
       onBodyClick,
       className,
       style,
@@ -2618,7 +2498,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const settledDocumentChange =
       useCallback((): SettledDocumentChange | null => {
         const model = hiddenPMRef.current?.readCanonicalDocument() ?? null;
-        return model === null ? null : settledChangeOf(model);
+        return model === null ? null : { model, forHost: hostCopyOf(model) };
       }, []);
 
     const flushDocumentChangeNotification = useCallback(() => {
@@ -2653,7 +2533,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           noteEditorRef.current?.sync();
           hfPMsRef.current?.sync();
           onDocumentChangeRef.current?.(change);
-          folioEmitterRef.current.emit("docChange", change.forHost);
+          folioEmitterRef.current.emitLazy("docChange", change.forHost);
         }
       };
       flush();
@@ -3738,9 +3618,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             hiddenPMRef.current?.readCanonicalDocument() ??
             documentModelRef.current;
           if (!settled) return;
-          const forHost = cloneDocumentWithParagraphPropertySources(settled);
+          const forHost = hostCopyOf(settled);
           onDocumentChangeRef.current?.({ model: null, forHost });
-          folioEmitterRef.current.emit("docChange", forHost);
+          folioEmitterRef.current.emitLazy("docChange", forHost);
         }, DOCUMENT_CHANGE_NOTIFY_DELAY_MS);
       },
       [cancelNoteChangeNotification],
@@ -3757,8 +3637,35 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       dragSurfaceModeRef.current = hfEditMode;
       dragAnchorRef.current = null;
       activeHfDragSurfaceRef.current = null;
-      activeHfPageNumberRef.current = null;
     }, [hfEditMode]);
+
+    useLayoutEffect(() => {
+      activeHfPageNumberRef.current = hfEditMode
+        ? (activeHeaderFooterPageNumber ?? null)
+        : null;
+      if (
+        !hfEditMode ||
+        !activeHeaderFooterRId ||
+        activeHeaderFooterPageNumber === undefined ||
+        activeHeaderFooterPageNumber < 1
+      )
+        return;
+      const view = hfPMsRef.current?.getView(activeHeaderFooterRId);
+      if (!view) return;
+      const { from, to } = view.state.selection;
+      setHfCaretSelection({
+        rId: activeHeaderFooterRId,
+        kind: hfEditMode,
+        pageNumber: activeHeaderFooterPageNumber,
+        from,
+        to,
+      });
+    }, [
+      hfEditMode,
+      activeHeaderFooterRId,
+      activeHeaderFooterPageNumber,
+      setHfCaretSelection,
+    ]);
 
     /**
      * Handle selection change from PM.
@@ -4790,9 +4697,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       ],
     );
 
-    /**
-     * Handle mouseup - end drag selection.
-     */
+    const stopSelectionDrag = useCallback(() => {
+      isDraggingRef.current = false;
+      isCellDraggingRef.current = false;
+      cellDragLastPmPosRef.current = null;
+      cellDragOverflowXRef.current = null;
+      cellDragContentEndRef.current = null;
+      activeHfDragSurfaceRef.current = null;
+      stopDragAutoScroll();
+    }, [stopDragAutoScroll]);
+
     const handleMouseUp = useCallback(() => {
       // A resize runs as a command in the view it started in: a header or
       // footer view directly, the body through the editor, which applies it
@@ -4865,15 +4779,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return;
       }
 
-      isDraggingRef.current = false;
-      isCellDraggingRef.current = false;
-      cellDragLastPmPosRef.current = null;
-      cellDragOverflowXRef.current = null;
-      cellDragContentEndRef.current = null;
-      activeHfDragSurfaceRef.current = null;
-      stopDragAutoScroll();
-      // Keep dragAnchorRef for potential shift-click extension
-    }, [stopDragAutoScroll]);
+      // Preserve the anchor for shift-click extension after an ordinary drag.
+      stopSelectionDrag();
+    }, [stopSelectionDrag]);
 
     // Add global mouse event listeners for drag selection
     useEffect(() => {
@@ -5156,31 +5064,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           e.preventDefault();
           const href = anchorEl.getAttribute("href") || "";
           if (href.startsWith("#")) {
-            // Internal bookmark — navigate within document
-            const bookmarkName = href.slice(1);
-            if (bookmarkName && hiddenPMRef.current) {
-              const view = hiddenPMRef.current.getView();
-              if (view) {
-                const targetPos = { value: null as number | null };
-                view.state.doc.descendants((node, pos) => {
-                  if (targetPos.value !== null) {
-                    return false;
-                  }
-                  if (node.type.name === "paragraph") {
-                    const bookmarks = node.attrs["bookmarks"] as
-                      { id: number; name: string }[] | undefined;
-                    if (bookmarks?.some((b) => b.name === bookmarkName)) {
-                      targetPos.value = pos;
-                      return false;
-                    }
-                  }
-                  return undefined;
-                });
-                if (targetPos.value !== null) {
-                  const tp = targetPos.value;
-                  scrollToPositionImpl(tp);
-                  hiddenPMRef.current.setSelection(tp + 1);
-                }
+            const editor = hiddenPMRef.current;
+            const view = editor?.getView();
+            if (editor && view) {
+              const caret = bookmarkCaret(view.state.doc, href.slice(1));
+              if (caret !== null) {
+                stopSelectionDrag();
+                dragAnchorRef.current = null;
+                cellDragAnchorPosRef.current = null;
+                editor.setSelection(caret);
+                scrollToPositionImpl(caret);
               }
             }
           } else if (onHyperlinkClick) {
@@ -5443,6 +5336,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         getPositionFromMouse,
         onHeaderFooterDoubleClick,
         onHyperlinkClick,
+        stopSelectionDrag,
         readOnly,
         hfEditMode,
         scrollToPositionImpl,
@@ -6337,7 +6231,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return;
       }
       const commit = lifecycle.beginReplacement();
-      void loadHostFontFaces(hostFonts).then(commit);
+      void import("./hostFonts")
+        .then(({ loadHostFontFaces }) => loadHostFontFaces(hostFonts))
+        .then(commit, (error: unknown) => {
+          commit([]);
+          onErrorRef.current?.(
+            error instanceof Error
+              ? error
+              : new Error("Cannot load host fonts", { cause: error }),
+          );
+        });
     }, [hostFonts]);
 
     // Re-layout when non-document layout inputs change (e.g., after HF editor save
@@ -6809,34 +6712,49 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
             {/* Anonymization highlights — paints on top of the
                 rendered pages so PII spans the wasm pipeline would
-                redact are visible inline. Always mounted, renders
-                nothing when no terms are pushed. */}
-            <AnonymizationRectsOverlay
-              groups={anonymizationRectGroups}
-              onTermClick={onAnonymizationTermClick}
-              selectedCanonical={selectedAnonymizationCanonical}
-              selectionSeq={anonymizationSelectionSeq}
-            />
+                redact are visible inline. Keep the cycle position across
+                repaints while the host supplies terms. */}
+            {anonymizationTerms !== undefined && (
+              <Suspense fallback={null}>
+                <AnonymizationRectsOverlay
+                  groups={anonymizationRectGroups}
+                  onTermClick={onAnonymizationTermClick}
+                  selectedCanonical={selectedAnonymizationCanonical}
+                  selectionSeq={anonymizationSelectionSeq}
+                />
+              </Suspense>
+            )}
 
             {/* Passage highlight — a persistent translucent wash over the
                 passage a consumer opened the document at (citation chip,
                 find-in-document, agent tool). Ephemeral view state pushed in
-                via the ref; renders nothing until a range is set. */}
-            <PassageHighlightOverlay rects={passageHighlightRects} />
+                via the ref. */}
+            {passageHighlightRects.length > 0 && (
+              <Suspense fallback={null}>
+                <PassageHighlightOverlay rects={passageHighlightRects} />
+              </Suspense>
+            )}
 
             {/* The hidden editor owns the autocomplete state; paint it
               over the paged canvas at the anchor's container coordinates. */}
-            <AutocompleteCaretOverlay
-              caret={autocompleteCaret}
-              text={autocompleteText}
-              isStreaming={autocompleteIsStreaming}
-            />
+            {autocompleteCaret && autocompleteText.length > 0 && (
+              <Suspense fallback={null}>
+                <AutocompleteCaretOverlay
+                  caret={autocompleteCaret}
+                  text={autocompleteText}
+                  isStreaming={autocompleteIsStreaming}
+                />
+              </Suspense>
+            )}
 
             {/* AI suggestion review — dotted severity underlines for
               pending suggestions plus the focused suggestion's in-text
-              diff. Always mounted, renders nothing until the host
-              pushes a suggestion list into the hidden editor. */}
-            <AISuggestionRectsOverlay groups={aiSuggestionRectGroups} />
+              diff. */}
+            {aiSuggestionRectGroups.length > 0 && (
+              <Suspense fallback={null}>
+                <AISuggestionRectsOverlay groups={aiSuggestionRectGroups} />
+              </Suspense>
+            )}
 
             {/* Template-directive widgets — rich chips over {{...}}
               markers in the template editor. Renders nothing when
@@ -6891,15 +6809,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             )}
             {layout &&
               remoteSelections.map((remoteSelection) => (
-                <RemoteSelectionOverlay
-                  key={remoteSelection.peer}
-                  blocks={blocks}
-                  layout={layout}
-                  measures={measures}
-                  getPagesContainer={getPagesContainer}
-                  remoteSelection={remoteSelection}
-                  zoom={zoom}
-                />
+                <Suspense fallback={null} key={remoteSelection.peer}>
+                  <RemoteSelectionOverlay
+                    blocks={blocks}
+                    layout={layout}
+                    measures={measures}
+                    getPagesContainer={getPagesContainer}
+                    remoteSelection={remoteSelection}
+                    zoom={zoom}
+                  />
+                </Suspense>
               ))}
 
             {/* Image selection overlay */}
