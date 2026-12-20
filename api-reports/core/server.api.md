@@ -1859,7 +1859,7 @@ export class FolioDocxReviewer {
     rejectChanges(targets: readonly (FolioReviewChange | number)[], options?: FolioRejectOptions): boolean;
     rejectSuggestion(suggestionId: string): boolean;
     replyTo(target: FolioReviewComment | number, input: FolioReviewReplyInput): FolioReviewCommentReply | null;
-    resolveChanges(revisionIds: readonly number[], resolution: "accept" | "reject"): FolioReviewDecision;
+    resolveChanges(revisionIds: readonly number[], resolution: "accept" | "reject", emptyCommentRanges?: "retire" | "keep-point"): FolioReviewDecision;
     resolveComment(commentId: string, options?: {
         resolved?: boolean;
     }): boolean;
@@ -2108,7 +2108,7 @@ export type FolioReviewDecision = {
     absorbedBlocks: readonly FolioAbsorbedBlock[];
 } | {
     status: "refused";
-    reason: "missing" | "locked" | "suggestion" | "ambiguous" | "unsupported";
+    reason: "missing" | "locked" | "suggestion" | "ambiguous" | "unsupported" | "comment-anchor";
 };
 
 // @public (undocumented)

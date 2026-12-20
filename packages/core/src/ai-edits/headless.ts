@@ -196,6 +196,7 @@ import {
   coveredCommentIdsInProseDoc,
   withoutLostCommentThreads,
 } from "./comment-lifecycle";
+import { decisionCommentPoints } from "./decisionCommentPoints";
 import { stagedFinalSectionProperties } from "./finalSectionReview";
 import {
   detachAbstractStyleLinks,
@@ -3626,11 +3627,20 @@ export class FolioDocxReviewer {
    * member of each named change. A refusal leaves the reviewer untouched.
    * For suggestions and the final section use acceptChange or rejectChange.
    * The receipt covers this decision only, before saving or reopening.
+   * By default ranges losing all text retire. With "keep-point" the decision
+   * retains a comment on a single removed revision at its exact body seam,
+   * or refuses the batch when that position cannot be established.
    */
   resolveChanges(
     revisionIds: readonly number[],
     resolution: "accept" | "reject",
+    emptyCommentRanges: "retire" | "keep-point" = "retire",
   ): FolioReviewDecision {
+    if (!["retire", "keep-point"].includes(emptyCommentRanges))
+      throw canonicalReviewerConditionRefusal(
+        CANONICAL_CONDITION.invalidRequest,
+        "Unknown empty comment range policy.",
+      );
     if (!Object.values(REVISION_DECISIONS).includes(resolution))
       throw canonicalReviewerConditionRefusal(
         CANONICAL_CONDITION.invalidRequest,
@@ -3676,13 +3686,31 @@ export class FolioDocxReviewer {
     // A sweep may resolve the unlocked subset. A selected batch must not.
     if ((prepared.value.lockHeld?.length ?? 0) > 0)
       return { status: "refused", reason: "locked" };
+    let commit = prepared.value;
+    if (emptyCommentRanges === "keep-point") {
+      const restore = decisionCommentPoints(this.baseDocument, commit);
+      if (!restore) return { status: "refused", reason: "comment-anchor" };
+      if (restore.length > 0) {
+        const staged = this.engine.session.prepareOps(
+          this.state,
+          [...commit.ops, ...restore],
+          commit.selection,
+        );
+        if (staged.isErr()) {
+          if (staged.error.ground.condition === CANONICAL_CONDITION.internal)
+            throw staged.error;
+          return { status: "refused", reason: "comment-anchor" };
+        }
+        commit = staged.value;
+      }
+    }
     const continuity = reviewContinuity(
       before,
-      trackedChangeGroups(prepared.value.bodyProjection.doc),
+      trackedChangeGroups(commit.bodyProjection.doc),
       targets,
     );
     if (!continuity) return { status: "refused", reason: "ambiguous" };
-    const result = this.publishResolution(prepared.value);
+    const result = this.publishResolution(commit);
     return {
       status: "resolved",
       changes: continuity,

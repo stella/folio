@@ -18,7 +18,13 @@ export type FolioReviewDecision =
     }
   | {
       status: "refused";
-      reason: "missing" | "locked" | "suggestion" | "ambiguous" | "unsupported";
+      reason:
+        | "missing"
+        | "locked"
+        | "suggestion"
+        | "ambiguous"
+        | "unsupported"
+        | "comment-anchor";
     };
 
 type Groups = ReturnType<typeof trackedChangeGroups>;
