@@ -278,6 +278,7 @@ import {
   sourceOnlyChanges,
   sourceOnlyChangesIn,
   sourceOnlyChangesOfCopy,
+  type SourceOnlyChangesOfDocument,
   unsupportedChangesInBody,
 } from "./unsupportedChanges";
 
@@ -1657,7 +1658,8 @@ export class FolioDocxReviewer {
     baseDocument: Document;
     originalBuffer: ArrayBuffer;
     /** The changes the package states that its model holds nowhere. */
-    sourceOnlyChanges: readonly SourceOnlyChange[];
+    /** Omitted for a copy that is read through its own document alone. */
+    sourceOnlyChanges?: SourceOnlyChangesOfDocument;
     state: EditorState;
     author: string;
     engine: FolioReviewerEngineSource;
@@ -1670,7 +1672,7 @@ export class FolioDocxReviewer {
     this.loadedDocument = args.baseDocument;
     this.positionalParaIds = args.positionalParaIds ?? new Set();
     this.originalBuffer = args.originalBuffer;
-    this.sourceOnlyChanges = args.sourceOnlyChanges;
+    this.sourceOnlyChanges = args.sourceOnlyChanges?.changes ?? [];
     this.state = args.state;
     this.author = args.author;
     this.reserveRevisions(sourceRevisionIds(args.baseDocument) ?? []);
@@ -2856,7 +2858,6 @@ export class FolioDocxReviewer {
     const saved = new FolioDocxReviewer({
       baseDocument: document,
       originalBuffer: this.originalBuffer,
-      sourceOnlyChanges: this.sourceOnlyChanges,
       state: canonicalReviewerState(created.value),
       author: this.author,
       engine: { type: "canonical", session: created.value },
@@ -4393,7 +4394,6 @@ export class FolioDocxReviewer {
       reviewer = new FolioDocxReviewer({
         baseDocument: readModel(closed.value.document),
         originalBuffer: this.originalBuffer,
-        sourceOnlyChanges: this.sourceOnlyChanges,
         state: canonicalReviewerState(closed.value),
         author: this.author,
         engine: { type: "canonical", session: closed.value },
@@ -4425,7 +4425,6 @@ export class FolioDocxReviewer {
     const copy = new FolioDocxReviewer({
       baseDocument: document,
       originalBuffer: this.originalBuffer,
-      sourceOnlyChanges: this.sourceOnlyChanges,
       state: canonicalReviewerState(created.value),
       author: this.author,
       engine: { type: "canonical", session: created.value },

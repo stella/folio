@@ -50,6 +50,7 @@ import type {
   ParagraphMarkChange,
   ParagraphMarkDeletion,
   ParagraphMarkPropertyChange,
+  ParagraphMarkRecord,
   ParagraphPropertyChange,
   PictureWatermark,
   PositionalTab,
@@ -186,6 +187,7 @@ export const FIELD_CHAR_CONTENT_RESERVED = {
   fldLock: toggle("w:fldChar@fldLock"),
   dirty: toggle("w:fldChar@dirty"),
   originalValue: NO_RESERVED_VALUE,
+  numberingChangeXml: NO_RESERVED_VALUE,
 } satisfies Record<RecordField<FieldCharContent>, ReservedValueDisposition>;
 
 export type ExhaustiveFieldCharContentReserved = ExhaustiveFields<
@@ -335,6 +337,7 @@ export const COMPLEX_FIELD_RESERVED = {
   fieldCode: NO_RESERVED_VALUE,
   fieldResult: NO_RESERVED_VALUE,
   formFieldDataXml: NO_RESERVED_VALUE,
+  numberingChangeXml: NO_RESERVED_VALUE,
   formatting: NO_RESERVED_VALUE,
   fldLock: toggle("w:fldChar@fldLock"),
   dirty: toggle("w:fldChar@dirty"),
@@ -1140,6 +1143,7 @@ export const PARAGRAPH_MARK_PROPERTY_CHANGE_RESERVED = {
   type: NO_RESERVED_VALUE,
   info: NO_RESERVED_VALUE,
   previousFormatting: NO_RESERVED_VALUE,
+  previousMarkRecords: NO_RESERVED_VALUE,
 } satisfies Record<
   RecordField<ParagraphMarkPropertyChange>,
   ReservedValueDisposition
@@ -1356,6 +1360,7 @@ export const PARAGRAPH_MARK_CHANGE_RESERVED = {
   awaitsFollower: NO_RESERVED_VALUE,
   emptiedCutPiece: NO_RESERVED_VALUE,
   deletion: NO_RESERVED_VALUE,
+  alsoRecorded: NO_RESERVED_VALUE,
 } satisfies Record<RecordField<ParagraphMarkChange>, ReservedValueDisposition>;
 
 export type ExhaustiveParagraphMarkChangeReserved = ExhaustiveFields<
@@ -1366,6 +1371,7 @@ export type ExhaustiveParagraphMarkChangeReserved = ExhaustiveFields<
 export const PARAGRAPH_MARK_DELETION_RESERVED = {
   info: NO_RESERVED_VALUE,
   kind: NO_RESERVED_VALUE,
+  alsoRecorded: NO_RESERVED_VALUE,
 } satisfies Record<
   RecordField<ParagraphMarkDeletion>,
   ReservedValueDisposition
@@ -1374,6 +1380,16 @@ export const PARAGRAPH_MARK_DELETION_RESERVED = {
 export type ExhaustiveParagraphMarkDeletionReserved = ExhaustiveFields<
   ParagraphMarkDeletion,
   keyof typeof PARAGRAPH_MARK_DELETION_RESERVED
+>;
+
+export const PARAGRAPH_MARK_RECORD_RESERVED = {
+  kind: NO_RESERVED_VALUE,
+  info: NO_RESERVED_VALUE,
+} satisfies Record<RecordField<ParagraphMarkRecord>, ReservedValueDisposition>;
+
+export type ExhaustiveParagraphMarkRecordReserved = ExhaustiveFields<
+  ParagraphMarkRecord,
+  keyof typeof PARAGRAPH_MARK_RECORD_RESERVED
 >;
 
 export const PARAGRAPH_RESERVED = {

@@ -39,6 +39,7 @@ const revision = {
   date: "2026-01-01T00:00:00Z",
   text: "A👍🏽B",
   blockId: "412DDC7F",
+  part: { type: "story", story: { type: "main" } },
 } as const satisfies Change;
 
 const reviewDocumentWithContent = (content: ParagraphContent[]): Document => {

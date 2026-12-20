@@ -186,6 +186,14 @@ export type SourceOnlyChange = {
   blocks: readonly object[] | null;
 };
 
+/**
+ * Source-only changes naming the blocks of the document they are handed over
+ * with. Only opening a package and copying its document make them.
+ */
+export type SourceOnlyChangesOfDocument = {
+  changes: readonly SourceOnlyChange[];
+};
+
 /** Those of `changes` a save of `body` still writes. */
 export const sourceOnlyChangesIn = (
   { content }: DocumentBody,
@@ -203,8 +211,8 @@ export const sourceOnlyChangesOfCopy = (
   changes: readonly SourceOnlyChange[],
   body: DocumentBody,
   copy: DocumentBody,
-): SourceOnlyChange[] =>
-  changes.map(({ change, blocks }) => ({
+): SourceOnlyChangesOfDocument => ({
+  changes: changes.map(({ change, blocks }) => ({
     change,
     blocks:
       blocks === null
@@ -215,7 +223,8 @@ export const sourceOnlyChangesOfCopy = (
               blocks.includes(held) ? copy.content.slice(at, at + 1) : [],
             ),
           ],
-  }));
+  })),
+});
 
 const holdsParagraph = (value: unknown, paraId: string): boolean => {
   if (typeof value !== "object" || value === null) return false;
@@ -231,11 +240,11 @@ const holdsParagraph = (value: unknown, paraId: string): boolean => {
 export const sourceOnlyChanges = async (
   docx: ArrayBuffer,
   document: Document,
-): Promise<SourceOnlyChange[]> => {
+): Promise<SourceOnlyChangesOfDocument> => {
   const body = document.package.document;
   const { content, finalSectionProperties } = body;
   const stated = sourceRevisionIds(document);
-  if (stated?.size === 0) return [];
+  if (stated?.size === 0) return { changes: [] };
   if (stated !== undefined) {
     const modelled = revisionIdsIn([
       content,
@@ -246,7 +255,7 @@ export const sourceOnlyChanges = async (
       document.package.endnotes,
       body.comments,
     ]);
-    if ([...stated].every((id) => modelled.has(id))) return [];
+    if ([...stated].every((id) => modelled.has(id))) return { changes: [] };
   }
   const zip = await readPackageForSave(docx);
   const read = async (path: string, part: FolioReviewPart) =>
@@ -264,15 +273,17 @@ export const sourceOnlyChanges = async (
     new Set(),
     await read("word/styles.xml", STYLES_PART),
   );
-  return [
-    ...inBody.map((change) => {
-      const { blockId } = change;
-      const block =
-        blockId === null
-          ? undefined
-          : content.find((candidate) => holdsParagraph(candidate, blockId));
-      return { change, blocks: block === undefined ? null : [block] };
-    }),
-    ...inStyles.map((change) => ({ change, blocks: null })),
-  ];
+  return {
+    changes: [
+      ...inBody.map((change) => {
+        const { blockId } = change;
+        const block =
+          blockId === null
+            ? undefined
+            : content.find((candidate) => holdsParagraph(candidate, blockId));
+        return { change, blocks: block === undefined ? null : [block] };
+      }),
+      ...inStyles.map((change) => ({ change, blocks: null })),
+    ],
+  };
 };
