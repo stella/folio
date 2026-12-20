@@ -4225,6 +4225,42 @@ const compileBlockMove = (
   });
 };
 
+/** The two ends of the text range an intent names, if it names one. */
+const rangeEndsOf = (
+  intent: EditorIntent,
+): { from: TextPosition; to: TextPosition } | undefined => {
+  switch (intent.type) {
+    case "replaceFragment":
+    case "pasteBlocks":
+    case "moveFragment":
+    case "moveBlocks":
+    case "replaceText":
+    case "formatRun":
+    case "insertAtom":
+    case "setHyperlink":
+    case "removeHyperlink":
+    case "insertHyperlink":
+      return { from: intent.from, to: intent.to };
+    case "splitParagraph":
+      return intent.to === undefined
+        ? undefined
+        : { from: intent.at, to: intent.to };
+    case "generateTOC":
+    case "table":
+    case "tableRow":
+    case "tableBlock":
+    case "insertParagraphs":
+    case "deleteParagraphs":
+    case "formatParagraph":
+    case "setList":
+    case "joinParagraphs":
+      return undefined;
+    default:
+      intent satisfies never;
+      return panic("Every editor intent names its range ends or none.");
+  }
+};
+
 /** Compile one batch; the caller applies it atomically and journals its exact inverse. */
 // An intent naming paragraphs of a text box through the story drawing it is
 // compiled in the box's own story; what it hands back names the package
@@ -4233,6 +4269,15 @@ export const compileEditorIntent = (
   document: Document,
   input: CompileEditorIntentOptions,
 ): Result<CompiledEditorIntent, DocumentOpRefusal> => {
+  const ends = rangeEndsOf(input.intent);
+  if (ends !== undefined && !sameStory(ends.from.story, ends.to.story))
+    return Result.err(
+      new DocumentOpRefusal({
+        reason: DOCUMENT_OP_REFUSAL_REASONS.CROSS_BLOCK_RANGE,
+        message: "A text range stays in one story.",
+        opType: DOCUMENT_OP_TYPES.DELETE_RANGE,
+      }),
+    );
   const routed = textBoxOfIntent(document, input.intent);
   if (routed === undefined) return compileInStory(document, input);
   const compiled = compileInStory(document, {

@@ -357,20 +357,26 @@ for (const mode of ["direct", "suggesting"] as const)
   });
 
 for (const mode of ["direct", "suggesting"] as const)
-  test(`a paragraph break over a caret whose end names another story refuses, ${mode}`, () => {
+  test(`an intent whose ends name two stories refuses as a range across them, ${mode}`, () => {
     const document = documentOf([run("ab")]);
-    expect(
-      compiled(
-        document,
-        {
-          type: "splitParagraph",
-          at: at(1),
-          to: { ...at(1), story: { kind: "footnote", id: 99 } },
-          newBlockId: "0000000A",
-        },
-        mode,
-      ),
-    ).toEqual({ refused: DOCUMENT_OP_REFUSAL_REASONS.CROSS_BLOCK_RANGE });
+    const elsewhere: TextPosition = {
+      ...at(1),
+      story: { kind: "footnote", id: 99 },
+    };
+    const intents: EditorIntent[] = [
+      {
+        type: "splitParagraph",
+        at: at(1),
+        to: elsewhere,
+        newBlockId: "0000000A",
+      },
+      { type: "replaceText", from: at(1), to: elsewhere, text: "x" },
+      { type: "replaceText", from: at(0), to: elsewhere, text: "" },
+    ];
+    for (const intent of intents)
+      expect(compiled(document, intent, mode)).toEqual({
+        refused: DOCUMENT_OP_REFUSAL_REASONS.CROSS_BLOCK_RANGE,
+      });
   });
 
 for (const mode of ["direct", "suggesting"] as const)
