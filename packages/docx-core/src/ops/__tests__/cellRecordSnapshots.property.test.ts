@@ -8,6 +8,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
 import type { ArbitraryValue } from "../../../../../test/arbitraryValue";
+import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -212,33 +213,41 @@ const stays = (kind: "inserted" | "deleted", decision: RevisionDecision) =>
   (kind === "inserted") === (decision === REVISION_DECISIONS.ACCEPT);
 
 describe("a cell record restated in its property change's snapshot", () => {
-  test("resolves all at once as the record stated once does", () => {
-    let resolvedRuns = 0;
-    assertProperty(
-      fc.property(tables, decisions, (shape, decision) => {
-        const restated = documentOf(tableOf(shape, true), shape.nested);
-        const once = documentOf(tableOf(shape, false), shape.nested);
-        const outcome = resolve(restated, revisionIdsOf(restated), decision);
-        expect(outcome).toStrictEqual(
-          resolve(once, revisionIdsOf(once), decision),
-        );
-        if (outcome.type === "refused") return;
-        resolvedRuns += 1;
-        expect(revisionIdsOf(outcome.document)).toEqual([]);
-        expect(paragraphsIn(outcome.document)).toEqual(
-          shape.rows.flatMap((row, rowIndex) =>
-            row.cells.flatMap(({ kind }, column) =>
-              (row.change === "none" || stays(row.change, decision)) &&
-              (kind === "plain" || stays(kind, decision))
-                ? [String(rowIndex * 8 + column)]
-                : [],
-            ),
+  /** `resolved` counts the cases the decision resolves rather than refuses. */
+  const atOnceLaw = (tally: { resolved: number }) =>
+    fc.property(tables, decisions, (shape, decision) => {
+      const restated = documentOf(tableOf(shape, true), shape.nested);
+      const once = documentOf(tableOf(shape, false), shape.nested);
+      const outcome = resolve(restated, revisionIdsOf(restated), decision);
+      expect(outcome).toStrictEqual(
+        resolve(once, revisionIdsOf(once), decision),
+      );
+      if (outcome.type === "refused") return;
+      tally.resolved += 1;
+      expect(revisionIdsOf(outcome.document)).toEqual([]);
+      expect(paragraphsIn(outcome.document)).toEqual(
+        shape.rows.flatMap((row, rowIndex) =>
+          row.cells.flatMap(({ kind }, column) =>
+            (row.change === "none" || stays(row.change, decision)) &&
+            (kind === "plain" || stays(kind, decision))
+              ? [String(rowIndex * 8 + column)]
+              : [],
           ),
-        );
-      }),
-      { id: "cell record copies resolve all at once", numRuns: 1_000 },
-    );
-    expect(resolvedRuns).toBeGreaterThan(0);
+        ),
+      );
+    });
+
+  test("resolves all at once as the record stated once does", () => {
+    assertProperty(atOnceLaw({ resolved: 0 }), {
+      id: "cell record copies resolve all at once",
+      numRuns: 1_000,
+    });
+  });
+
+  test("the generated tables mostly resolve rather than refuse", () => {
+    const tally = { resolved: 0 };
+    checkCoverageSample(atOnceLaw(tally), 200);
+    expect(tally.resolved).toBeGreaterThan(100);
   });
 
   test("resolves one change at a time in any order, none decided twice", () => {
