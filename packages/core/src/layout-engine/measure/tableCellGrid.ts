@@ -614,7 +614,7 @@ type BuildTableCellSideSegmentsOptions = {
  * box `[0, boxHeight]` so borders and shading share the exact same grid edges
  * with and without `w:tblCellSpacing`.
  */
-export const buildTableCellSideSegments = ({
+const buildTableCellSideSegments = ({
   cell,
   rowIndex,
   rowSpan,
@@ -759,14 +759,16 @@ type TableCellEdgeBandsOptions = {
   readonly sideSegments: readonly TableCellSideSegment[] | undefined;
 };
 
-export const getTableCellEdgeBands = ({
+const tableCellSideBands = ({
   cell,
-  insets,
   drawLeft,
   sideSegments,
-}: TableCellEdgeBandsOptions): TableCellEdgeBands => {
+}: Omit<TableCellEdgeBandsOptions, "insets">): Pick<
+  TableCellEdgeBands,
+  "left" | "right"
+> => {
   const first = sideSegments?.at(0);
-  const sides = first
+  return first
     ? {
         left: first.drawLeft ? tableCellEdgeInset(first.left) : 0,
         right: tableCellEdgeInset(first.right),
@@ -775,13 +777,16 @@ export const getTableCellEdgeBands = ({
         left: drawLeft ? tableCellEdgeInset(cell.borders?.left) : 0,
         right: tableCellEdgeInset(cell.borders?.right),
       };
-  return {
-    top: insets.top,
-    bottom: insets.bottom,
-    left: sides.left,
-    right: sides.right,
-  };
 };
+
+export const getTableCellEdgeBands = ({
+  insets,
+  ...sides
+}: TableCellEdgeBandsOptions): TableCellEdgeBands => ({
+  top: insets.top,
+  bottom: insets.bottom,
+  ...tableCellSideBands(sides),
+});
 
 type CollapsedInteriorLeftInsetOptions = {
   readonly bordersSeparated: boolean;
@@ -796,7 +801,7 @@ type CollapsedInteriorLeftInsetOptions = {
  * clears only the cell's own `w:left`/`w:insideV` width (never the left
  * neighbor's right border), and clears nothing in `w:bidiVisual` tables.
  */
-export const collapsedInteriorLeftBorderInset = ({
+const collapsedInteriorLeftBorderInset = ({
   bordersSeparated,
   isFirstColumn,
   drawLeft,
@@ -809,6 +814,106 @@ export const collapsedInteriorLeftBorderInset = ({
   return ownLeftBorder !== undefined && paintsCssBorder(ownLeftBorder.style)
     ? tableCellEdgeInset(ownLeftBorder)
     : 0;
+};
+
+const paintsBorder = (border: CellBorderSpec | undefined): boolean =>
+  border !== undefined && paintsCssBorder(border.style);
+
+type TableCellSidesOptions = {
+  readonly grid: TableCellGrid;
+  readonly cell: TableCell;
+  readonly placement: TableCellPlacement;
+  readonly columnCount: number;
+  readonly bidi: boolean;
+  readonly bordersSeparated: boolean;
+  readonly rowIndex: number;
+  readonly rowSpan: number;
+  /** Each row's top, at least for the rows the cell covers. */
+  readonly rowTops: readonly number[] | undefined;
+  readonly spacingTop: number;
+  readonly boxHeight: number;
+};
+
+export type TableCellSides = {
+  /** Whether the cell, not its left neighbour, draws the edge between them. */
+  readonly drawLeft: boolean;
+  /** One per row of a merged cell whose rows state their own borders. */
+  readonly sideSegments: readonly TableCellSideSegment[] | undefined;
+  /** What the content clears of a left edge the neighbour draws. */
+  readonly collapsedLeftInset: number;
+  /** Left edge of the cell's upright content, from the cell box's. */
+  readonly contentLeft: number;
+};
+
+/**
+ * Which side edges a cell draws and where its content starts beside them. Both
+ * painters and every reader of positions in a cell take them from here.
+ */
+export const tableCellSides = ({
+  grid,
+  cell,
+  placement: { sourceColumn, columnSpan },
+  columnCount,
+  bidi,
+  bordersSeparated,
+  rowIndex,
+  rowSpan,
+  rowTops,
+  spacingTop,
+  boxHeight,
+}: TableCellSidesOptions): TableCellSides => {
+  // Sides are visual: right to left, the logical last column is the leftmost.
+  const isFirstColumn = bidi
+    ? sourceColumn + columnSpan >= columnCount
+    : sourceColumn === 0;
+  const leftNeighborColumn = bidi
+    ? sourceColumn + columnSpan
+    : sourceColumn - 1;
+  const drawLeft =
+    bordersSeparated ||
+    isFirstColumn ||
+    !paintsBorder(
+      effectiveCellSideBorderAt(
+        grid,
+        getSourceCellAt(grid, rowIndex, leftNeighborColumn),
+        "right",
+        rowIndex,
+      ),
+    );
+  const sideSegments =
+    rowSpan > 1 && rowTops && cell.rowBorders !== undefined
+      ? buildTableCellSideSegments({
+          cell,
+          rowIndex,
+          rowSpan,
+          rowTops,
+          spacingTop,
+          boxHeight,
+          grid,
+          leftNeighborColumn,
+          isFirstColumn,
+          bordersSeparated,
+        })
+      : undefined;
+  const firstSegment = sideSegments?.at(0);
+  const collapsedLeftInset = collapsedInteriorLeftBorderInset({
+    bordersSeparated,
+    isFirstColumn,
+    drawLeft: firstSegment ? firstSegment.drawLeft : drawLeft,
+    bidi,
+    ownLeftBorder: firstSegment
+      ? firstSegment.left
+      : effectiveCellSideBorderAt(grid, cell, "left", rowIndex),
+  });
+  return {
+    drawLeft,
+    sideSegments,
+    collapsedLeftInset,
+    contentLeft:
+      tableCellSideBands({ cell, drawLeft, sideSegments }).left +
+      collapsedLeftInset +
+      resolveTableCellPadding(cell).left,
+  };
 };
 
 const firstAvailableColumn = (

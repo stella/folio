@@ -27,6 +27,8 @@ import {
 } from "../../layout-engine/measure/tableVisibleBand";
 import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
+  CellBorders,
+  CellBorderSpec,
   FlowBlock,
   Layout,
   Measure,
@@ -48,7 +50,13 @@ type CellSpec = {
   /** The words of each paragraph; none leaves it empty. */
   readonly paragraphs: readonly number[];
   readonly nested: TableSpec | undefined;
+  /** How far the nested table is wider than the cell leaves it. */
+  readonly overhang: number;
+  readonly indent: number;
   readonly align: "top" | "center" | "bottom";
+  /** Side border widths; a merged cell swaps them on its second row. */
+  readonly left: number;
+  readonly right: number;
 };
 
 type RowSpec = {
@@ -67,6 +75,8 @@ type TableSpec = {
   readonly padding: number;
 };
 
+const sideBorder = fc.constantFrom(0, 0, 1, 6);
+
 const tableArbitrary = (
   nested: fc.Arbitrary<TableSpec | undefined>,
   maxRows: number,
@@ -82,7 +92,11 @@ const tableArbitrary = (
                 maxLength: 3,
               }),
               nested,
+              overhang: fc.constantFrom(0, 0, 0, 60),
+              indent: fc.constantFrom(0, 0, 0, 0, 20, 400),
               align: fc.constantFrom("top", "center", "bottom"),
+              left: sideBorder,
+              right: sideBorder,
             }),
             { minLength: columns, maxLength: columns },
           ),
@@ -113,17 +127,31 @@ const outer = tableArbitrary(
   7,
 );
 
+/**
+ * How a story's table sits against the display list, which paints every nested
+ * table at its cell's left edge. A shifted one compares in all but its place
+ * across; one that may also pass its cell only compares its pages, since each
+ * then cuts other text.
+ */
+type PaintPlace = { readonly shifted: boolean; readonly overhangs: boolean };
+
+const AS_PAINTED: PaintPlace = { shifted: false, overhangs: false };
+
+const nestedPaintPlace = (
+  holder: PaintPlace,
+  { overhang, indent }: CellSpec,
+  { bidi }: TableSpec,
+): PaintPlace => ({
+  shifted: holder.shifted || bidi || indent > 0,
+  overhangs: holder.overhangs || overhang > 0 || indent > 0,
+});
+
 type Story = {
   readonly id: string;
   readonly start: number;
   readonly words: readonly string[];
   readonly header: boolean;
-  /**
-   * In a nested table the page aligns to its cell's right edge. The display
-   * list paints every nested table at the left one, so only the page and the
-   * height of this text compare with it.
-   */
-  readonly alignedRight: boolean;
+  readonly paint: PaintPlace;
 };
 
 type Built = { next: number; readonly stories: Story[] };
@@ -134,7 +162,7 @@ type BuildOptions = {
   readonly width: number;
   readonly built: Built;
   readonly inHeader: boolean;
-  readonly alignedRight: boolean;
+  readonly paint: PaintPlace;
 };
 
 /** Every word names its paragraph and its place in it. */
@@ -144,8 +172,8 @@ const buildParagraph = (
   {
     built,
     inHeader,
-    alignedRight,
-  }: Pick<BuildOptions, "built" | "inHeader" | "alignedRight">,
+    paint,
+  }: Pick<BuildOptions, "built" | "inHeader" | "paint">,
 ): ParagraphBlock => {
   const story = built.stories.length;
   const words = Array.from(
@@ -160,7 +188,7 @@ const buildParagraph = (
     start: pmStart + 1,
     words,
     header: inHeader,
-    alignedRight,
+    paint,
   });
   return {
     kind: "paragraph",
@@ -181,13 +209,22 @@ const buildParagraph = (
   };
 };
 
+const border = (width: number): CellBorderSpec | undefined =>
+  width > 0 ? { width, style: "solid", color: "#000000" } : undefined;
+
+const sideBorders = (leftWidth: number, rightWidth: number): CellBorders => {
+  const left = border(leftWidth);
+  const right = border(rightWidth);
+  return { ...(left ? { left } : {}), ...(right ? { right } : {}) };
+};
+
 const buildTable = ({
   spec,
   id,
   width,
   built,
   inHeader,
-  alignedRight,
+  paint,
 }: BuildOptions): TableBlock => {
   const pmStart = built.next;
   built.next += 1;
@@ -206,22 +243,26 @@ const buildTable = ({
       }
       const cellId = `${id}r${String(rowIndex)}c${String(cellIndex)}`;
       built.next += 1;
-      const options = { built, inHeader: header, alignedRight };
+      const options = { built, inHeader: header, paint };
       const [first = 0, ...rest] = cell.paragraphs;
       const blocks: FlowBlock[] = [
         buildParagraph(`${cellId}p0`, first, options),
       ];
       if (cell.nested) {
-        blocks.push(
-          buildTable({
+        blocks.push({
+          ...buildTable({
             ...options,
-            alignedRight: alignedRight || cell.nested.bidi,
+            paint: nestedPaintPlace(paint, cell, cell.nested),
             spec: cell.nested,
             id: `${cellId}t`,
-            // Inside the cell: past it, the click is the next cell's.
-            width: columnWidth - 2 * spec.padding - 4 * spec.cellSpacing,
+            width:
+              columnWidth -
+              2 * spec.padding -
+              4 * spec.cellSpacing +
+              cell.overhang,
           }),
-        );
+          indent: cell.indent,
+        });
       }
       for (const [index, count] of rest.entries()) {
         blocks.push(
@@ -236,7 +277,16 @@ const buildTable = ({
           blocks,
           verticalAlign: cell.align,
           padding: { top: pad, right: pad, bottom: pad, left: pad },
-          ...(cellIndex === 0 && covered ? { rowSpan: 2 } : {}),
+          borders: sideBorders(cell.left, cell.right),
+          ...(cellIndex === 0 && covered
+            ? {
+                rowSpan: 2,
+                rowBorders: [
+                  sideBorders(cell.left, cell.right),
+                  sideBorders(cell.right, cell.left),
+                ],
+              }
+            : {}),
         },
       ];
     });
@@ -302,7 +352,7 @@ const layOut = (spec: TableSpec, pageHeight: number): Document => {
     width,
     built,
     inHeader: false,
-    alignedRight: false,
+    paint: AS_PAINTED,
   });
   return layOutTable(table, { built, width, pageHeight });
 };
@@ -348,12 +398,14 @@ const checkPositions = (document: Document): void => {
         if (y + height / 2 >= getPageTop(layout, pageIndex) + page.size.h) {
           continue;
         }
-        // Nearer the character's leading edge, so it resolves to its start.
+        // Nearer the character's leading edge, so it resolves to its start,
+        // unless its cell cuts that edge off.
         const clicked = clickAt(document, {
           x: x + width / 4,
           y: y + height / 2,
         });
-        if (clicked !== position) {
+        const cut = start !== end && width < CHAR_WIDTH - EPSILON;
+        if (clicked !== position && !(cut && clicked === position + 1)) {
           throw new Error(`${at}: a click on it gives ${String(clicked)}`);
         }
       }
@@ -366,8 +418,23 @@ type PaintedWord = {
   readonly pageIndex: number;
   readonly x: number;
   readonly baseline: number;
-  readonly clip: VisibleBand;
+  readonly clip: Clip;
 };
+
+type Clip = VisibleBand & { readonly left: number; readonly right: number };
+
+const PAGE_CLIP: Clip = {
+  top: -Infinity,
+  bottom: Infinity,
+  left: -Infinity,
+  right: Infinity,
+};
+
+/** The part of a painted word its clips leave, across the page. */
+const shownAcross = ({ word, x, clip }: PaintedWord) => ({
+  left: Math.max(x, clip.left),
+  right: Math.min(x + word.length * CHAR_WIDTH, clip.right),
+});
 
 const paintedWords = ({
   layout,
@@ -383,14 +450,18 @@ const paintedWords = ({
   const painted: PaintedWord[] = [];
   const read = (
     primitives: readonly DisplayPrimitive[],
-    clip: VisibleBand,
+    clip: Clip,
     pageIndex: number,
   ): void => {
     for (const primitive of primitives) {
       if (primitive.kind === "clipGroup") {
-        const { yPx, heightPx } = primitive.rect;
-        const inner = { top: yPx, bottom: yPx + heightPx };
-        read(primitive.children, intersectBands(clip, inner), pageIndex);
+        const { xPx, yPx, widthPx, heightPx } = primitive.rect;
+        const inner = {
+          ...intersectBands(clip, { top: yPx, bottom: yPx + heightPx }),
+          left: Math.max(clip.left, xPx),
+          right: Math.min(clip.right, xPx + widthPx),
+        };
+        read(primitive.children, inner, pageIndex);
         continue;
       }
       if (primitive.kind !== "glyphRun") {
@@ -411,16 +482,21 @@ const paintedWords = ({
     layout,
     blockLookup,
   }).pages.entries()) {
-    read(page.primitives, { top: -Infinity, bottom: Infinity }, pageIndex);
+    read(page.primitives, PAGE_CLIP, pageIndex);
   }
   return painted;
 };
 
 const checkPaint = (document: Document): void => {
   const painted = paintedWords(document);
-  for (const { start, words, header, alignedRight } of document.stories) {
-    const sameX = (run: PaintedWord, rect: SelectionRect): boolean =>
-      alignedRight || near(run.x, rect.x);
+  for (const { start, words, header, paint } of document.stories) {
+    const sameX = (run: PaintedWord, rect: SelectionRect): boolean => {
+      const { left, right } = shownAcross(run);
+      return (
+        paint.shifted ||
+        (near(left, rect.x) && near(right, rect.x + rect.width))
+      );
+    };
     let position = start;
     for (const word of words) {
       const rects = rectsOf(document, position, position + word.length);
@@ -435,7 +511,8 @@ const checkPaint = (document: Document): void => {
           throw new Error(`${word}: selected where the page paints none of it`);
         }
       }
-      for (const run of shown) {
+      for (const run of paint.shifted && paint.overhangs ? [] : shown) {
+        const { left, right } = shownAcross(run);
         const onPage = rects.filter(
           (rect) => rect.pageIndex === run.pageIndex && sameX(run, rect),
         );
@@ -446,6 +523,7 @@ const checkPaint = (document: Document): void => {
             (fragment) => fragment.kind === "table" && fragment.fromRow > 0,
           );
         const visible =
+          (paint.shifted || right - left > EPSILON) &&
           run.baseline > run.clip.top + EPSILON &&
           run.baseline < run.clip.bottom - EPSILON;
         if (repeated || !visible) {
@@ -495,7 +573,17 @@ const reachedFeatures = (spec: TableSpec, pageHeight: number): Set<string> => {
       ) {
         reached.add("repeated header");
       }
-      for (const { id, start } of stories) {
+      for (const { id, start, words } of stories) {
+        const wordWidths = words
+          .slice(0, 1)
+          .flatMap((word) =>
+            rectsOf(document, start, start + word.length).map(
+              ({ width }) => width / word.length,
+            ),
+          );
+        if (wordWidths.some((width) => width < CHAR_WIDTH - EPSILON)) {
+          reached.add("cut across");
+        }
         const depth = id.split("t").length - 2;
         const shown = rectsOf(document, start, start + 1).length > 0;
         reached.add(`${shown ? "shown" : "hidden"} at depth ${String(depth)}`);
@@ -516,7 +604,11 @@ const pageHeightArbitrary = fc.integer({ min: 160, max: 420 });
 const textCell = (words: number, nested?: TableSpec): CellSpec => ({
   paragraphs: [words],
   nested,
+  overhang: 0,
+  indent: 0,
   align: "top",
+  left: 0,
+  right: 0,
 });
 
 const textRow = (cell: CellSpec, exact?: number): RowSpec => ({
@@ -565,7 +657,7 @@ const nestedTextX = ({
     width: COLUMN_WIDTH,
     built,
     inHeader: false,
-    alignedRight: false,
+    paint: AS_PAINTED,
   });
   const cell = outerTable.rows[0]?.cells[0] ?? panic("The table has a cell.");
   const nestedTable = cell.blocks.find((block) => block.kind === "table");
@@ -624,6 +716,7 @@ describe("text in table cells", () => {
         }
       }
       expect([...reached].toSorted()).toEqual([
+        "cut across",
         "hidden at depth 0",
         "hidden at depth 1",
         "hidden at depth 2",
@@ -668,6 +761,149 @@ describe("text in table cells", () => {
           const { x, free } = nestedTextX(placement);
           expect(x - plain.x).toBeCloseTo(
             placement.shift ?? (placement.share ?? 0) * free,
+            3,
+          );
+        },
+        { charWidth: fixedCharWidth(CHAR_WIDTH) },
+      );
+    },
+  );
+
+  test.each([
+    { name: "its own border", cells: [{ left: 6 }, {}] },
+    { name: "a border it shares", cells: [{}, { left: 6 }] },
+    { name: "its neighbour's border", cells: [{ right: 6 }, { left: 1 }] },
+  ])("a cell's text clears $name as the page paints it", ({ cells }) => {
+    checkTable(
+      tableOf([
+        {
+          ...textRow(textCell(0)),
+          cells: cells.map((sides) => ({ ...textCell(3), ...sides })),
+        },
+      ]),
+      400,
+    );
+  });
+
+  test("a cell cuts a nested table wider than it", () => {
+    const wide = {
+      ...textCell(
+        1,
+        tableOf([
+          { ...textRow(textCell(0)), cells: [textCell(24), textCell(24)] },
+        ]),
+      ),
+      overhang: 60,
+    };
+    checkTable(
+      tableOf([{ ...textRow(textCell(0)), cells: [wide, textCell(3)] }]),
+      400,
+    );
+  });
+
+  test("text of a nested table indented past its cell is not selected", () => {
+    withFakeTextMeasure(
+      () => {
+        const past = {
+          ...textCell(1, tableOf([textRow(textCell(2))])),
+          indent: 400,
+        };
+        const document = layOut(tableOf([textRow(past)]), 400);
+        const nested = document.stories[1] ?? panic("The table has text.");
+        expect(rectsOf(document, nested.start, nested.start + 5)).toEqual([]);
+      },
+      { charWidth: fixedCharWidth(CHAR_WIDTH) },
+    );
+  });
+
+  test("a click goes to a cell its holder shows, not a nearer cut one", () => {
+    withFakeTextMeasure(
+      () => {
+        const columns = {
+          ...textRow(textCell(0)),
+          cells: [textCell(1), textCell(1)],
+        };
+        // The spacing between the columns straddles the holder's right side.
+        const nested = tableOf([columns], { cellSpacing: 30 });
+        const document = layOut(
+          tableOf([textRow({ ...textCell(0, nested), overhang: 300 })]),
+          400,
+        );
+        const [, first, second] = document.stories;
+        if (!first || !second) {
+          panic("The nested table has two cells.");
+        }
+        expect(rectsOf(document, second.start, second.start + 1)).toEqual([]);
+        const [rect] = rectsOf(document, first.start, first.start + 1);
+        if (!rect) {
+          panic("The first cell is shown.");
+        }
+        expect(
+          clickAt(document, { x: MARGIN + COLUMN_WIDTH - 1, y: rect.y + 1 }),
+        ).toBe(first.start + first.words.join(" ").length);
+      },
+      { charWidth: fixedCharWidth(CHAR_WIDTH) },
+    );
+  });
+
+  test.each([
+    { name: "past its cell", indent: 400, cellSpacing: 0 },
+    { name: "but for its spacing", indent: COLUMN_WIDTH - 20, cellSpacing: 30 },
+  ])(
+    "a click beside a table cut off $name goes to the text shown",
+    ({ indent, cellSpacing }) => {
+      withFakeTextMeasure(
+        () => {
+          const past = {
+            ...textCell(1, tableOf([textRow(textCell(2))], { cellSpacing })),
+            indent,
+          };
+          const document = layOut(tableOf([textRow(past)]), 400);
+          const shown = document.stories[0] ?? panic("The cell has text.");
+          const [rect] = rectsOf(document, shown.start, shown.start + 1);
+          if (!rect) {
+            panic("The cell's text is shown.");
+          }
+          expect(
+            clickAt(document, {
+              x: rect.x + rect.width / 4,
+              y: rect.y + rect.height * 1.5,
+            }),
+          ).toBe(shown.start);
+        },
+        { charWidth: fixedCharWidth(CHAR_WIDTH) },
+      );
+    },
+  );
+
+  test.each([0, 1, 6])(
+    "an empty line at its cell's right side is selected beside a %d px border",
+    (left) => {
+      withFakeTextMeasure(
+        () => {
+          const built: Built = { next: 0, stories: [] };
+          const table = buildTable({
+            spec: tableOf([textRow({ ...textCell(0), left })]),
+            id: "t",
+            width: COLUMN_WIDTH,
+            built,
+            inHeader: false,
+            paint: AS_PAINTED,
+          });
+          const paragraph = table.rows[0]?.cells[0]?.blocks[0];
+          if (paragraph?.kind !== "paragraph") {
+            panic("The cell has a paragraph.");
+          }
+          paragraph.attrs = { alignment: "right" };
+          const document = layOutTable(table, {
+            built,
+            width: COLUMN_WIDTH,
+            pageHeight: 400,
+          });
+          const { start } = built.stories[0] ?? panic("The cell has a line.");
+          const [rect] = rectsOf(document, start - 1, start + 1);
+          expect((rect?.x ?? 0) + (rect?.width ?? 0)).toBeCloseTo(
+            MARGIN + COLUMN_WIDTH,
             3,
           );
         },

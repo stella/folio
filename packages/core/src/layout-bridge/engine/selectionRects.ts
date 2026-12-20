@@ -43,6 +43,7 @@ import { getPageTop } from "./hitTest";
 import { computeLinePmRange } from "./linePmRange";
 import {
   type PlacedCellParagraph,
+  type PlacedTableCell,
   type TableColumnsCache,
   tableParagraphsInRange,
 } from "./placedTable";
@@ -347,23 +348,35 @@ const positionX = (
   );
 };
 
+/**
+ * A zero-length line is either a genuinely empty paragraph (a caret-only
+ * line) or the blank row a trailing hard break leaves behind. The latter
+ * starts past the last run and `computeLinePmRange` resolves it to the
+ * paragraph START, so only a true empty paragraph draws a sliver, never the
+ * trailing break row, which would otherwise highlight whenever the selection
+ * merely crosses the paragraph start.
+ */
+const isEmptyParagraphLine = ({
+  block,
+  line,
+}: Pick<LineOnPage, "block" | "line">): boolean => {
+  const { pmStart, pmEnd } = computeLinePmRange(block, line);
+  const isTrailingBreakRow =
+    block.runs.length > 0 && line.fromRun >= block.runs.length;
+  return pmStart === pmEnd && !isTrailingBreakRow;
+};
+
+type SelectedSpan = { readonly x: number; readonly width: number };
+
 /** What a selection covers across a line; nothing when it covers none of it. */
 const selectedSpan = (
   onPage: LineOnPage,
   from: number,
   to: number,
-): { readonly x: number; readonly width: number } | undefined => {
+): SelectedSpan | undefined => {
   const { block, line } = onPage;
   const range = computeLinePmRange(block, line);
-  // A zero-length line is either a genuinely empty paragraph (a caret-only
-  // line) or the blank row a trailing hard break leaves behind. The latter
-  // starts past the last run and `computeLinePmRange` resolves it to the
-  // paragraph START, so only a true empty paragraph draws a sliver, never the
-  // trailing break row, which would otherwise highlight whenever the selection
-  // merely crosses the paragraph start (eigenpal/docx-editor#836).
-  const isTrailingBreakRow =
-    block.runs.length > 0 && line.fromRun >= block.runs.length;
-  const isEmptyLine = range.pmStart === range.pmEnd && !isTrailingBreakRow;
+  const isEmptyLine = isEmptyParagraphLine(onPage);
   const sliceFrom = Math.max(range.pmStart, from);
   const sliceTo = Math.min(range.pmEnd, to);
   if (!isEmptyLine && sliceFrom >= sliceTo) {
@@ -413,6 +426,25 @@ const shownLineBand = (
     line.bottom <= shown.bottom + CLIP_EDGE_TOLERANCE_PX
     ? line
     : intersectBands(line, shown);
+};
+
+/** What a cell's sides leave of a selected line; nothing without any width. */
+const cellSpan = (
+  onPage: LineOnPage,
+  { right: ownRight, shown: { left, right } }: PlacedTableCell,
+  { from, to }: { readonly from: number; readonly to: number },
+): SelectedSpan | undefined => {
+  const span = selectedSpan(onPage, from, to);
+  if (!span) {
+    return undefined;
+  }
+  // The sliver marking an empty line stands inside its own cell's side.
+  const start = isEmptyParagraphLine(onPage)
+    ? Math.min(span.x, ownRight - span.width)
+    : span.x;
+  const x = Math.max(start, left);
+  const width = Math.min(start + span.width, right) - x;
+  return width > CLIP_EDGE_TOLERANCE_PX ? { x, width } : undefined;
 };
 
 /**
@@ -540,7 +572,12 @@ export function selectionToRects(
               { top: onPage.top, bottom: onPage.top + line.lineHeight },
               paragraph.cell.shown,
             );
-            const span = band && selectedSpan(onPage, selFrom, selTo);
+            const span =
+              band &&
+              cellSpan(onPage, paragraph.cell, {
+                from: selFrom,
+                to: selTo,
+              });
             if (span) {
               rects.push({
                 ...span,

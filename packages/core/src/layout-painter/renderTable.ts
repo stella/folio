@@ -46,12 +46,8 @@ import {
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
-  buildTableCellSideSegments,
-  collapsedInteriorLeftBorderInset,
   effectiveCellBottomBorder,
-  effectiveCellSideBorderAt,
   effectiveCellTopBorder,
-  getSourceCellAt,
   getTableCellBorderInsets,
   getTableCellEdgeBands,
   getTableCellSpacingInsetsY,
@@ -62,6 +58,7 @@ import {
   tableCellPaintsTopEdge,
   type TableCellPlacements,
   tableCellShownRowSpan,
+  tableCellSides,
   type TableCellSideSegment,
   tableCellSpansShownRowAfter,
 } from "../layout-engine/measure/tableCellGrid";
@@ -987,7 +984,9 @@ type RenderTableCellOptions = {
     isLastCol: boolean;
   };
   sideSegments?: readonly TableCellSideSegment[];
-  collapsedLeftInsetPx?: number;
+  collapsedLeftInsetPx: number;
+  /** Left edge of upright content, from the cell box's (`tableCellSides`). */
+  contentLeft: number;
   keepUnwrapped: boolean;
   context: RenderContext;
   doc: Document;
@@ -1009,7 +1008,8 @@ function renderTableCell({
   edgeBands,
   borderFlags,
   sideSegments,
-  collapsedLeftInsetPx = 0,
+  collapsedLeftInsetPx,
+  contentLeft,
   keepUnwrapped,
   context,
   doc,
@@ -1124,7 +1124,7 @@ function renderTableCell({
   // floating layers and page-anchored floats all place from it; absolutely
   // positioned children measure from the padding box, inside the CSS borders.
   const contentOrigin = {
-    x: edgeBands.left + effectivePadLeft,
+    x: contentLeft,
     y: contentBox.contentTop,
   };
   const contentLeftInPaddingBox = contentOrigin.x - leftCssBorderPx;
@@ -1451,14 +1451,6 @@ function renderTableRow({
     }
 
     const isLastRow = rowIndex + rowSpan >= totalRows;
-    // Outer-border sides are visual: in RTL the logical last column is the
-    // visual first (leftmost), so swap which cell draws the left/right border.
-    const atLogicalStart = columnIndex === 0;
-    const atLogicalEnd = columnIndex + colSpan >= columnWidths.length;
-    const isFirstCol = bidi ? atLogicalEnd : atLogicalStart;
-    const isLastCol = bidi ? atLogicalStart : atLogicalEnd;
-    const leftNeighborColumn = bidi ? columnIndex + colSpan : columnIndex - 1;
-    const leftCell = getSourceCellAt(cellGrid, rowIndex, leftNeighborColumn);
     // Spaced cells share no edge, so each one paints all four of its own.
     const drawTop = tableCellPaintsTopEdge({
       bordersSeparated,
@@ -1468,12 +1460,6 @@ function renderTableRow({
         columnIndex,
       ),
     });
-    const drawLeft =
-      bordersSeparated ||
-      isFirstCol ||
-      !hasVisibleBorder(
-        effectiveCellSideBorderAt(cellGrid, leftCell, "right", rowIndex),
-      );
     const spacing = getTableCellSpacingInsetsY(
       cellSpacing,
       rowIndex,
@@ -1489,31 +1475,20 @@ function renderTableRow({
         }
       : undefined;
 
-    const sideSegments =
-      rowSpan > 1 && rowYPositions && cell.rowBorders !== undefined
-        ? buildTableCellSideSegments({
-            cell,
-            rowIndex,
-            rowSpan,
-            rowTops: rowYPositions,
-            spacingTop: spacing.top,
-            boxHeight,
-            grid: cellGrid,
-            leftNeighborColumn,
-            isFirstColumn: isFirstCol,
-            bordersSeparated,
-          })
-        : undefined;
-    const firstSegment = sideSegments?.[0];
-    const collapsedLeftInsetPx = collapsedInteriorLeftBorderInset({
-      bordersSeparated,
-      isFirstColumn: isFirstCol,
-      drawLeft: firstSegment ? firstSegment.drawLeft : drawLeft,
-      bidi,
-      ownLeftBorder: firstSegment
-        ? firstSegment.left
-        : effectiveCellSideBorderAt(cellGrid, cell, "left", rowIndex),
-    });
+    const { drawLeft, sideSegments, collapsedLeftInset, contentLeft } =
+      tableCellSides({
+        grid: cellGrid,
+        cell,
+        placement,
+        columnCount: columnWidths.length,
+        bidi,
+        bordersSeparated,
+        rowIndex,
+        rowSpan,
+        rowTops: rowYPositions,
+        spacingTop: spacing.top,
+        boxHeight,
+      });
     const centerSimpleLeft =
       centerSideOnGrid &&
       !bordersSeparated &&
@@ -1558,10 +1533,13 @@ function renderTableRow({
         isLastRow,
         drawLeft: drawLeft && !centerSimpleLeft,
         drawRight: !centerSimpleRight,
-        isLastCol,
+        isLastCol: bidi
+          ? columnIndex === 0
+          : columnIndex + colSpan >= columnWidths.length,
       },
       ...(sideSegments && sideSegments.length > 0 ? { sideSegments } : {}),
-      collapsedLeftInsetPx,
+      collapsedLeftInsetPx: collapsedLeftInset,
+      contentLeft,
       keepUnwrapped: keepCellUnwrapped(cell),
       context,
       doc,

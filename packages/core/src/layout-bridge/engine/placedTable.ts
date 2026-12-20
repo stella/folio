@@ -23,6 +23,7 @@ import {
   type TableCellGrid,
   type TableCellPlacements,
   tableCellShownRowSpan,
+  tableCellSides,
 } from "../../layout-engine/measure/tableCellGrid";
 import {
   nestedTableMeasure,
@@ -43,7 +44,6 @@ import {
   bandFromOrigin,
   type VisibleBand,
 } from "../../layout-engine/measure/tableVisibleBand";
-import { resolveTableCellPadding } from "../../layout-engine/types";
 import type {
   FlowBlock,
   ParagraphBlock,
@@ -53,6 +53,7 @@ import type {
   TableFragment,
   TableMeasure,
 } from "../../layout-engine/types";
+import type { HorizontalClipViewport } from "../../utils/paragraphInlineLayout";
 
 export type PlacedTableRow = {
   readonly rowIndex: number;
@@ -74,7 +75,7 @@ export type PlacedTable = {
   readonly repeatedHeader: readonly PlacedTableRow[];
   readonly rows: readonly PlacedTableRow[];
   /** What the cell holding a nested table shows; undefined on the page itself. */
-  readonly holderShown: VisibleBand | undefined;
+  readonly holderShown: ShownContent | undefined;
 };
 
 type TableColumns = Pick<PlacedTable, "grid" | "placements">;
@@ -183,6 +184,9 @@ export const placeTableFragment = ({
   };
 };
 
+/** A cell clips its content to its box's sides and to a band of its height. */
+export type ShownContent = VisibleBand & HorizontalClipViewport;
+
 export type PlacedTableCell = {
   readonly cell: TableCell;
   readonly cellIndex: number;
@@ -191,19 +195,78 @@ export type PlacedTableCell = {
   readonly contentLeft: number;
   readonly contentTop: number;
   readonly contentWidth: number;
+  /** The cell box's own right side, which a left border can push content past. */
+  readonly right: number;
   /** What the page shows of the cell's content, inside every cell holding it. */
-  readonly shown: VisibleBand;
+  readonly shown: ShownContent;
   readonly nested: TableNestedOpenings;
 };
 
 /**
- * What `holder` leaves of `band`. A band wholly outside it closes on the
+ * What `holder` leaves of `content`. Content wholly outside it closes on the
  * holder's nearer edge, so what hides a line always names a visible edge.
  */
-const bandWithin = (band: VisibleBand, holder: VisibleBand): VisibleBand => {
-  const clamp = (y: number): number =>
+const shownWithin = (
+  content: ShownContent,
+  holder: ShownContent,
+): ShownContent => {
+  const down = (y: number): number =>
     Math.min(Math.max(y, holder.top), holder.bottom);
-  return { top: clamp(band.top), bottom: clamp(band.bottom) };
+  const across = (x: number): number =>
+    Math.min(Math.max(x, holder.left), holder.right);
+  return {
+    top: down(content.top),
+    bottom: down(content.bottom),
+    left: across(content.left),
+    right: across(content.right),
+  };
+};
+
+/** Whether a holding cell leaves any width of what spans `left` to `right`. */
+const showsAcross = (
+  holder: ShownContent | undefined,
+  left: number,
+  right: number,
+): boolean =>
+  !holder || Math.min(right, holder.right) > Math.max(left, holder.left);
+
+/** Whether the cell holding a table shows any of the table's cells. */
+export const tableShows = ({
+  grid,
+  holderShown,
+  placements,
+  rows,
+}: PlacedTable): boolean =>
+  !holderShown ||
+  rows.some(
+    ({ rowIndex, left, top, height }) =>
+      Math.min(top + height, holderShown.bottom) >
+        Math.max(top, holderShown.top) &&
+      [...(grid.sourceCellsByRow.get(rowIndex)?.values() ?? [])].some(
+        (cell) => {
+          const placement = placements.get(cell);
+          const cellLeft = left + (placement?.left ?? 0);
+          return (
+            placement !== undefined &&
+            showsAcross(holderShown, cellLeft, cellLeft + placement.width)
+          );
+        },
+      ),
+  );
+
+/** Tops of the rows a cell covers, the first at 0. */
+const coveredRowTops = (
+  measure: TablePlacedMeasure,
+  rowIndex: number,
+  rowSpan: number,
+): number[] => {
+  const tops: number[] = [];
+  let top = 0;
+  for (let row = rowIndex; row <= rowIndex + rowSpan; row += 1) {
+    tops[row] = top;
+    top += measure.rows[row]?.height ?? 0;
+  }
+  return tops;
 };
 
 export const placedTableCell = (
@@ -228,17 +291,35 @@ export const placedTableCell = (
     block.rows.length,
   );
   const slotHeight = tableRowsHeight(measure, rowIndex, rowIndex + rowSpan);
+  const boxHeight = Math.max(0, slotHeight - spacing.top - spacing.bottom);
+  const bordersSeparated = (block.cellSpacing ?? 0) > 0;
   const contentBox = tablePlacedCellContentBox({
     measure,
     grid,
     cell,
     rowIndex,
     measuredHeight: cellMeasure.height,
-    boxHeight: Math.max(0, slotHeight - spacing.top - spacing.bottom),
-    bordersSeparated: (block.cellSpacing ?? 0) > 0,
+    boxHeight,
+    bordersSeparated,
+  });
+  const { contentLeft } = tableCellSides({
+    grid,
+    cell,
+    placement,
+    columnCount: measure.columnWidths.length,
+    bidi: block.bidi === true,
+    bordersSeparated,
+    rowIndex,
+    rowSpan,
+    rowTops:
+      rowSpan > 1 ? coveredRowTops(measure, rowIndex, rowSpan) : undefined,
+    spacingTop: spacing.top,
+    boxHeight,
   });
   const boxTop = row.top + spacing.top;
-  const shown = bandFromOrigin(
+  const boxLeft = row.left + placement.left;
+  const right = boxLeft + placement.width;
+  const band = bandFromOrigin(
     tableCellShownBand({
       contentBox,
       rowClip: row.clip,
@@ -247,15 +328,21 @@ export const placedTableCell = (
     }),
     -boxTop,
   );
+  const shown = {
+    ...band,
+    left: boxLeft,
+    right,
+  };
   return {
     cell,
     cellIndex,
     rowIndex,
     measure: cellMeasure,
-    contentLeft: row.left + placement.left + resolveTableCellPadding(cell).left,
+    contentLeft: boxLeft + contentLeft,
     contentTop: boxTop + contentBox.contentTop,
     contentWidth: getTableCellContentWidth(cell, cellMeasure),
-    shown: table.holderShown ? bandWithin(shown, table.holderShown) : shown,
+    right,
+    shown: table.holderShown ? shownWithin(shown, table.holderShown) : shown,
     nested: measure.opening?.nested ?? NO_NESTED_OPENINGS,
   };
 };
@@ -461,6 +548,7 @@ export const placedCellAt = (
   }
   let nearest: { cell: TableCell; origin: PlacedTableRow } | undefined;
   let nearestDistance = Infinity;
+  let nearestShows = false;
   for (const cell of new Set(
     table.grid.sourceCellsByRow.get(row.rowIndex)?.values(),
   )) {
@@ -472,11 +560,17 @@ export const placedCellAt = (
     }
     const left = origin.left + placement.left;
     const right = left + placement.width;
+    // A cell the holder cuts off whole takes a click only when all are.
+    const shows = showsAcross(table.holderShown, left, right);
+    if (nearestShows && !shows) {
+      continue;
+    }
     const distance =
       x >= left && x < right
         ? -1
         : Math.min(Math.abs(x - left), Math.abs(x - right));
-    if (distance < nearestDistance) {
+    if (distance < nearestDistance || (shows && !nearestShows)) {
+      nearestShows = shows;
       nearestDistance = distance;
       nearest = { cell, origin };
     }

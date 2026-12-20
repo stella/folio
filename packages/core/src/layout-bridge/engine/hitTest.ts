@@ -29,6 +29,7 @@ import {
   placedCellContent,
   type PlacedTableCell,
   placeTableFragment,
+  tableShows,
 } from "./placedTable";
 
 // =============================================================================
@@ -345,7 +346,7 @@ export type TableCellParagraphHit = {
   readonly contentWidth: number;
 };
 
-/** Keeps a click below a table inside its last row, whose end is exclusive. */
+/** Keeps a click past a row or cell inside it, whose end is exclusive. */
 const INSIDE_EDGE_PX = 0.01;
 
 /**
@@ -355,11 +356,18 @@ const INSIDE_EDGE_PX = 0.01;
  */
 const cellParagraphAt = (
   cell: PlacedTableCell,
-  point: Point,
+  { x: clickX, y: clickY }: Point,
 ): TableCellParagraphHit | undefined => {
+  // Text past the cell's sides is cut off, so a click there is at its edge.
+  const x = Math.max(
+    cell.shown.left,
+    Math.min(clickX, cell.shown.right - INSIDE_EDGE_PX),
+  );
   type CellLine = {
     readonly top: number;
     readonly bottom: number;
+    /** False for a table its cell cuts off whole. */
+    readonly isShown: boolean;
     /** The line for a click at `y`, which may lie above or below it. */
     readonly hit: (y: number) => TableCellParagraphHit | undefined;
   };
@@ -370,10 +378,11 @@ const cellParagraphAt = (
         {
           top,
           bottom,
+          isShown: tableShows(table),
           hit: (y) => {
             // The nearest row the page shows, not the nearest it lays out.
             const inside = {
-              x: point.x,
+              x,
               y: Math.max(
                 top,
                 cell.shown.top,
@@ -396,10 +405,11 @@ const cellParagraphAt = (
       return {
         top,
         bottom: top + line.lineHeight,
+        isShown: true,
         hit: (y) => ({
           block,
           measure,
-          localX: Math.max(0, point.x - cell.contentLeft),
+          localX: Math.max(0, x - cell.contentLeft),
           localY:
             (y >= top && y < top + line.lineHeight
               ? y
@@ -410,10 +420,11 @@ const cellParagraphAt = (
     });
   });
   const shownLines = lines.filter(
-    ({ top, bottom }) => !isTextOutsideBand(cell.shown, top, bottom),
+    ({ top, bottom, isShown }) =>
+      isShown && !isTextOutsideBand(cell.shown, top, bottom),
   );
   const candidates = shownLines.length > 0 ? shownLines : lines;
-  const y = Math.max(cell.contentTop, point.y);
+  const y = Math.max(cell.contentTop, clickY);
   let nearest: CellLine | undefined;
   let nearestDistance = Infinity;
   for (const line of candidates) {
