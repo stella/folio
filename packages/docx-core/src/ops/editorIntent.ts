@@ -51,7 +51,6 @@ import {
   commentRetirementCheck,
   freshCommentId,
   linksEmptiedByRetirement,
-  openSplitCommentIds,
   ParagraphView,
 } from "./comments";
 import {
@@ -61,13 +60,7 @@ import {
 import { packageIdOccupancy } from "./editorIntentCensus";
 import { combineEdits } from "./edits";
 import { structurallyEqual } from "./equality";
-import {
-  caretGapOf,
-  gapBeforeAll,
-  gapOf,
-  resolveGap,
-  ZERO_WIDTH_DEFAULTS,
-} from "./gaps";
+import { caretGapOf, gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
 /** One editor intent, compiled to direct or tracked document operations. */
 import {
   compileHyperlinkIntent,
@@ -105,7 +98,6 @@ import {
   isEmptyRecord,
   isParagraphContent,
   leafSpans,
-  partitionContent,
   rebuildNode,
   spanningRecords,
   zeroWidthLeavesAt,
@@ -3624,38 +3616,6 @@ const replacementSourceRunStart = (
   return { ...op.at, ...at };
 };
 
-type ReplacementPreservesOutsideContentOptions = {
-  paragraph: Paragraph;
-  from: TextPosition;
-  to: TextPosition;
-};
-
-const replacementPreservesOutsideContent = ({
-  paragraph,
-  from,
-  to,
-}: ReplacementPreservesOutsideContentOptions): boolean => {
-  const start = resolveGap({
-    paragraph,
-    position: from,
-    fallback: ZERO_WIDTH_DEFAULTS.AFTER_ALL,
-  });
-  const end = resolveGap({
-    paragraph,
-    position: to,
-    fallback: ZERO_WIDTH_DEFAULTS.BEFORE_ALL,
-  });
-  if (typeof start === "string" || typeof end === "string") return false;
-  const [before = [], , after = []] = partitionContent(paragraph.content, [
-    start,
-    end,
-  ]);
-  const preserved = (node: InlineNode) =>
-    isParagraphContent(node) &&
-    (isRangeBoundary(node) || node.type === "commentReference");
-  return before.every(preserved) && after.every(preserved);
-};
-
 /**
  * Where the caret lands once whole paragraphs go directly: at the start of the
  * paragraph that follows them, or, when they end their container, in the
@@ -6190,56 +6150,6 @@ const compileGeneralIntent = (
           if (op.type === DOCUMENT_OP_TYPES.INSERT_CONTENT)
             selection = replacementCaret(op.at, text);
         }
-        break;
-      }
-      const replacesWholeParagraph =
-        idKey(from.blockId) === idKey(to.blockId) &&
-        from.offset === 0 &&
-        to.offset === paragraphLength(paragraph) &&
-        paragraphLength(paragraph) > 0 &&
-        text.length > 0 &&
-        // Rewriting the paragraph keeps every range boundary in it.
-        (intent.retireCommentIds ?? []).length === 0 &&
-        gapOf(paragraph.content, from, ZERO_WIDTH_DEFAULTS.AFTER_ALL)
-          .zeroWidthBefore > 0 &&
-        replacementPreservesOutsideContent({ paragraph, from, to }) &&
-        openSplitCommentIds(paragraph).size === 0 &&
-        !(document.package.document.comments ?? []).some(
-          ({ parentId, anchorKind }) =>
-            parentId === undefined && anchorKind !== "range",
-        );
-      if (replacesWholeParagraph) {
-        // Text replacing a paragraph whose words are exactly a hyperlink's
-        // takes a copy of the link, as the exact-text rule gives it.
-        const words = paragraph.content.filter(
-          (node) => !isRangeBoundary(node) && node.type !== "commentReference",
-        );
-        const [link] = words;
-        const linked =
-          words.length === 1 &&
-          link?.type === "hyperlink" &&
-          link.children.every((child) => child.type === "run")
-            ? [withChildren(link, content)]
-            : content;
-        ops = [
-          {
-            type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
-            story: from.story,
-            blockId: from.blockId,
-            expected: paragraph.content,
-            content: [
-              ...paragraph.content.filter(
-                (node) => isParagraphContent(node) && isRangeBoundary(node),
-              ),
-              ...linked,
-              ...paragraph.content.filter(
-                (node) =>
-                  isParagraphContent(node) && node.type === "commentReference",
-              ),
-            ],
-          },
-        ];
-        selection = { ...from, offset: text.length, zeroWidthBefore: 0 };
         break;
       }
       ops = [];

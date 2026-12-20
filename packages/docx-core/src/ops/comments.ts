@@ -646,7 +646,7 @@ export const storyCommentAnchors = (
 };
 
 /** Opening markers with no matching end in the same paragraph. */
-export const openSplitCommentIds = (paragraph: Paragraph): Set<number> => {
+const openSplitCommentIds = (paragraph: Paragraph): Set<number> => {
   const starts = new Set<number>();
   const ends = new Set<number>();
   for (const { node } of leafSpans(paragraph.content)) {

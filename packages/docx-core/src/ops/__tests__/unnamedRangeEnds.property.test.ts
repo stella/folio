@@ -16,7 +16,9 @@ import type {
   InlineSdt,
   Paragraph,
   ParagraphContent,
+  Run,
 } from "../../model/document";
+import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { storyParagraphs } from "../blocks";
 import {
   allocateEditorIntentIds,
@@ -24,10 +26,22 @@ import {
   type EditorIntent,
 } from "../editorIntent";
 import { gapOf, ZERO_WIDTH_DEFAULTS } from "../gaps";
-import { isCommentAnchor, leafSpans, zeroWidthLeavesAt } from "../leaves";
+import {
+  type InlineNode,
+  isCommentAnchor,
+  leafSpans,
+  textsIn,
+  zeroWidthLeavesAt,
+} from "../leaves";
 import { paragraphLength } from "../offsets";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "../refusal";
-import { DOCUMENT_OP_TYPES, OP_STORIES, type TextPosition } from "../types";
+import { isRemovedRevisionNode } from "../review";
+import {
+  DOCUMENT_OP_TYPES,
+  OP_STORIES,
+  REVISION_DECISIONS,
+  type TextPosition,
+} from "../types";
 import { documentArbitrary } from "./documentArbitraries";
 
 const DATE = "2026-12-19T00:00:00Z";
@@ -172,7 +186,7 @@ const at = (offset: number, zeroWidthBefore?: number): TextPosition => ({
   ...(zeroWidthBefore === undefined ? {} : { zeroWidthBefore }),
 });
 
-const run = (text: string): ParagraphContent => ({
+const run = (text: string): Run => ({
   type: "run",
   content: [{ type: "text", text }],
 });
@@ -307,3 +321,345 @@ for (const mode of ["direct", "suggesting"] as const)
       DOCUMENT_OP_TYPES.REPLACE_INLINE,
     );
   });
+
+/**
+ * What a whole-paragraph replacement keeps of a paragraph, in order: each
+ * pending removed record's id and words, and each range boundary standing
+ * inside a link.
+ */
+const keptThroughReplacement = (content: readonly InlineNode[]): string[] =>
+  leafSpans(content).flatMap(({ node, ancestors }) =>
+    ancestors
+      .flatMap((record) =>
+        isRemovedRevisionNode(record)
+          ? [`${String(record.info.id)}:${textsIn([node]).join("")}`]
+          : [],
+      )
+      .concat(
+        ancestors.some(({ type }) => type === "hyperlink") &&
+          (node.type === "bookmarkStart" || node.type === "bookmarkEnd")
+          ? [`${node.type}:${String(node.id)}`]
+          : [],
+      ),
+  );
+
+const PIECES = [
+  "run",
+  "insertion",
+  "deletion",
+  "moveFrom",
+  "moveTo",
+  "formatted",
+  "linkedBookmark",
+] as const;
+
+type BookmarkedPieceArgs = {
+  text: string;
+  piece: (typeof PIECES)[number];
+  index: number;
+};
+
+const bookmarkedPiece = ({
+  text,
+  piece,
+  index,
+}: BookmarkedPieceArgs): ParagraphContent => {
+  const info = { id: 10 + index, author: "B", date: DATE };
+  switch (piece) {
+    case "run":
+      return run(text);
+    case "insertion":
+    case "deletion":
+    case "moveFrom":
+    case "moveTo":
+      return { type: piece, info, content: [run(text)] };
+    case "formatted":
+      return {
+        type: "run",
+        content: [{ type: "text", text }],
+        formatting: { bold: true },
+        propertyChanges: [
+          { type: "runPropertyChange", info, previousFormatting: {} },
+        ],
+      };
+    case "linkedBookmark":
+      return {
+        type: "hyperlink",
+        rId: "rId9",
+        href: "https://example.org",
+        children: [
+          run(text),
+          {
+            type: "bookmarkStart",
+            id: 10 + index,
+            name: `_Ref${String(10 + index)}`,
+          },
+          run(text),
+          { type: "bookmarkEnd", id: 10 + index },
+        ],
+      };
+    default:
+      piece satisfies never;
+      throw new TypeError(`Unknown piece ${String(piece)}`);
+  }
+};
+
+/**
+ * A paragraph opening with a bookmark, which an unnamed start stands after,
+ * then runs: some in pending records of every kind, some with a pending
+ * property change, some in a link holding a bookmark.
+ */
+const bookmarkedParagraphArbitrary = fc
+  .array(
+    fc.record({
+      text: fc.stringMatching(/^[a-e]{1,3}$/u),
+      piece: fc.constantFrom(...PIECES),
+    }),
+    { minLength: 1, maxLength: 5 },
+  )
+  .map((pieces) => {
+    const content: ParagraphContent[] = [
+      { type: "bookmarkStart", id: 1, name: "_Ref1" },
+    ];
+    for (const [index, { text, piece }] of pieces.entries())
+      content.push(bookmarkedPiece({ text, piece, index }));
+    content.push({ type: "bookmarkEnd", id: 1 });
+    return content;
+  });
+
+test(
+  "text replacing a whole paragraph from an unnamed start keeps the pending changes and nested boundaries it holds",
+  async () => {
+    await assertProperty(
+      fc.property(bookmarkedParagraphArbitrary, (content) => {
+        const document = documentOf(content);
+        const paragraph = storyParagraphs(document.package.document).at(
+          0,
+        )?.paragraph;
+        if (paragraph === undefined) return;
+        const result = compiled(
+          document,
+          {
+            type: "replaceText",
+            from: at(0),
+            to: at(paragraphLength(paragraph)),
+            text: "x",
+          },
+          "direct",
+        );
+        if (!("ops" in result))
+          throw new TypeError("The replacement was refused.");
+        const applied = applyDocumentOps(document, result.ops);
+        if (applied.isErr()) throw applied.error;
+        const after =
+          storyParagraphs(applied.value.document.package.document).at(0)
+            ?.paragraph.content ?? [];
+        expect(keptThroughReplacement(after)).toEqual(
+          keptThroughReplacement(content),
+        );
+        expect(textsIn(after).join("")).toContain("x");
+      }),
+      {
+        id: "text replacing a whole paragraph from an unnamed start keeps the pending changes and nested boundaries it holds",
+        numRuns: 200,
+      },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+/** The paragraph a direct replacement gives, or the accepted suggestion. */
+const replacedParagraph = (
+  document: Document,
+  intent: EditorIntent,
+  mode: "direct" | "accepted",
+) => {
+  const allocation = allocateEditorIntentIds(document, intent);
+  const result = compileEditorIntent(document, {
+    intent,
+    mode:
+      mode === "accepted"
+        ? {
+            type: "suggesting",
+            revision: { id: allocation.revisionId, author: "A", date: DATE },
+            newIds: allocation.newIds,
+          }
+        : { type: "editing", newIds: allocation.newIds },
+  });
+  if (result.isErr()) throw result.error;
+  const applied = applyDocumentOps(document, result.value.ops);
+  if (applied.isErr()) throw applied.error;
+  let current = applied.value.document;
+  if (mode === "accepted" && applied.value.revisions.length > 0) {
+    const accepted = applyDocumentOp(current, {
+      type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+      story: OP_STORIES.MAIN,
+      revisionIds: applied.value.revisions,
+      decision: REVISION_DECISIONS.ACCEPT,
+    });
+    if (accepted.isErr()) throw accepted.error;
+    current = accepted.value.document;
+  }
+  return storyParagraphs(current.package.document).at(0)?.paragraph.content;
+};
+
+const WORDS = ["run", "link", "wrappedLink"] as const;
+const BOOKMARK_CLOSES = ["afterFirst", "end", "none"] as const;
+
+const markedWord = (
+  word: (typeof WORDS)[number],
+  text: string,
+): ParagraphContent => {
+  switch (word) {
+    case "run":
+      return run(text);
+    case "link":
+      return {
+        type: "hyperlink",
+        rId: "rId9",
+        href: "https://example.org",
+        children: [run(text)],
+      };
+    case "wrappedLink":
+      return {
+        type: "hyperlink",
+        rId: "rId9",
+        href: "https://example.org",
+        children: [
+          {
+            type: "inlineWrapper",
+            kind: "smartTag",
+            element: "date",
+            content: [run(text)],
+          },
+        ],
+      };
+    default:
+      word satisfies never;
+      throw new TypeError(`Unknown word ${String(word)}`);
+  }
+};
+
+/**
+ * A paragraph opening with a bookmark, then words: runs, a link of runs or a
+ * link holding a wrapper; the bookmark closes after the first word, at the
+ * end, or in no paragraph here, and another may open and a comment reference
+ * may stand at the end.
+ */
+const markedWordsArbitrary = fc
+  .record({
+    words: fc.array(fc.constantFrom(...WORDS), { minLength: 1, maxLength: 3 }),
+    close: fc.constantFrom(...BOOKMARK_CLOSES),
+    opens: fc.boolean(),
+    referenced: fc.boolean(),
+  })
+  .map(({ words, close, opens, referenced }) => {
+    const end: ParagraphContent = { type: "bookmarkEnd", id: 1 };
+    const content: ParagraphContent[] = [
+      { type: "bookmarkStart", id: 1, name: "_Ref1" },
+    ];
+    for (const [index, word] of words.entries()) {
+      content.push(markedWord(word, "abc".slice(index, index + 1)));
+      if (index === 0 && close === "afterFirst") content.push(end);
+    }
+    if (close === "end") content.push(end);
+    if (opens) content.push({ type: "bookmarkStart", id: 2, name: "_Ref2" });
+    if (referenced) content.push({ type: "commentReference", id: 1 });
+    return content;
+  });
+
+test(
+  "text replacing a whole paragraph from an unnamed start gives the accepted suggestion",
+  async () => {
+    await assertProperty(
+      fc.property(markedWordsArbitrary, (content) => {
+        const document = documentOf(content);
+        const paragraph = storyParagraphs(document.package.document).at(
+          0,
+        )?.paragraph;
+        if (paragraph === undefined) return;
+        const intent: EditorIntent = {
+          type: "replaceText",
+          from: at(0),
+          to: at(paragraphLength(paragraph)),
+          text: "x",
+        };
+        expect(replacedParagraph(document, intent, "direct")).toEqual(
+          replacedParagraph(document, intent, "accepted"),
+        );
+      }),
+      {
+        id: "text replacing a whole paragraph from an unnamed start gives the accepted suggestion",
+        numRuns: 100,
+      },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
+for (const from of [at(0), at(0, 1)])
+  test(`text replacing a whole paragraph that opens with a bookmark keeps a pending deletion in it, from ${from.zeroWidthBefore === undefined ? "an unnamed" : "a named"} start`, () => {
+    const deletion: ParagraphContent = {
+      type: "deletion",
+      info: { id: 9, author: "B", date: DATE },
+      content: [run("old")],
+    };
+    const document = documentOf([
+      { type: "bookmarkStart", id: 1, name: "_Ref1" },
+      deletion,
+      run("abc"),
+      { type: "bookmarkEnd", id: 1 },
+    ]);
+    const result = compiled(
+      document,
+      { type: "replaceText", from, to: at(6), text: "x" },
+      "direct",
+    );
+    if (!("ops" in result)) throw new TypeError("The replacement was refused.");
+    const applied = applyDocumentOps(document, result.ops);
+    if (applied.isErr()) throw applied.error;
+    expect(
+      storyParagraphs(applied.value.document.package.document).at(0)?.paragraph
+        .content,
+    ).toEqual([
+      { type: "bookmarkStart", id: 1, name: "_Ref1" },
+      deletion,
+      run("x"),
+      { type: "bookmarkEnd", id: 1 },
+    ]);
+  });
+
+test("text replacing a whole paragraph that opens with a bookmark stays inside the control it is asked to", () => {
+  const control: InlineSdt = {
+    type: "inlineSdt",
+    properties: { sdtType: "richText", id: 42, tag: "clause" },
+    content: [run("abc")],
+  };
+  const document = documentOf([
+    { type: "bookmarkStart", id: 1, name: "_Ref1" },
+    control,
+    { type: "bookmarkEnd", id: 1 },
+  ]);
+  const result = compiled(
+    document,
+    {
+      type: "replaceText",
+      from: at(0),
+      to: at(3),
+      text: "x",
+      inside: { start: true, end: true },
+    },
+    "direct",
+  );
+  if (!("ops" in result)) throw new TypeError("The replacement was refused.");
+  const applied = applyDocumentOps(document, result.ops);
+  if (applied.isErr()) throw applied.error;
+  expect(
+    storyParagraphs(applied.value.document.package.document).at(0)?.paragraph
+      .content,
+  ).toEqual([
+    { type: "bookmarkStart", id: 1, name: "_Ref1" },
+    { ...control, content: [run("x")] },
+    { type: "bookmarkEnd", id: 1 },
+  ]);
+});
