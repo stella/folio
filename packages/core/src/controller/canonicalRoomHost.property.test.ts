@@ -360,7 +360,7 @@ const simulate = async ({
   fault: StoreFault | undefined;
   coverage: HostCoverage;
 }): Promise<void> => {
-  const room = await createRoomPeers(coverage);
+  const room = await createRoomPeers(coverage, peersCount);
   const store = createStore(fault);
   const refused = new Set<string>();
   const acked: RoomObservation["acked"][number][] = [];
@@ -695,7 +695,11 @@ test("peers of a served room converge on the stored journal across drops and hos
 
 test("the property catches a store that fences no append", async () => {
   const example = { peersCount: 3, readOnly: undefined, commands: STALE_HOST };
-  await simulate({ ...example, fault: undefined, coverage: emptyCoverage() });
+  const coverage = emptyCoverage();
+  await simulate({ ...example, fault: undefined, coverage });
+  // The example reaches the append the fault then lets through (#4834,
+  // adbb9b7660ca23a6: it once ran before the peers had joined).
+  expect(coverage.staleStepDowns).toBeGreaterThan(0);
   await expect(
     simulate({ ...example, fault: "unfenced", coverage: emptyCoverage() }),
   ).rejects.toThrow("Stale append");
