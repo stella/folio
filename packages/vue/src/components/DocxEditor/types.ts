@@ -439,7 +439,9 @@ export type DocxEditorProps = {
   onSlashMenuKeyAction?:
     ((action: TemplateSlashMenuKeyAction) => boolean) | undefined;
   /**
-   * Host-provided text context-menu entries, appended after the built-ins.
+   * Host-provided text context-menu entries, shown before the built-ins.
+   * In read-only or viewing mode, an item needs both `allowInReadOnly: true`
+   * and `requiresSelection: true`, with a non-empty selection at menu open.
    * `requiresSelection` items only render when text is selected. Selecting one
    * fires `onCustomContextAction` with the item id and the selection range
    * captured when the menu opened (right-click can collapse the live PM
@@ -450,6 +452,7 @@ export type DocxEditorProps = {
         id: string;
         label: string;
         requiresSelection?: boolean;
+        allowInReadOnly?: boolean;
         icon?: VNodeChild;
       }[]
     | undefined;

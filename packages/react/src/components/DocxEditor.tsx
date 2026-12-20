@@ -81,6 +81,7 @@ import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx
 import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
 import { findPageNumberAtEditorPosition } from "@stll/folio-core/layout-engine/pmPageIndex";
 import type { Layout } from "@stll/folio-core/layout-engine/types";
+import { visibleCustomContextMenuItems } from "@stll/folio-core/managers/customContextMenuItems";
 import {
   DEFAULT_KEYBOARD_SHORTCUT_SCOPE,
   historyShortcutOwner,
@@ -3015,22 +3016,15 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       const isMac =
         typeof navigator !== "undefined" && navigator.platform.includes("Mac");
       const mod = isMac ? "⌘" : "Ctrl";
-      if (readOnly) {
-        return [
-          { action: "copy", label: t("copy"), shortcut: `${mod}+C` },
-          {
-            action: "selectAll",
-            label: t("selectAll"),
-            shortcut: `${mod}+A`,
-          },
-        ];
-      }
       const items: TextContextMenuItem[] = [];
       // Host-provided entries lead the menu — they're the surface-specific
       // primary actions (e.g. the Template Studio's "Make field").
-      const custom = (customContextMenuItems ?? []).filter(
-        (item) => !item.requiresSelection || contextMenu.hasSelection,
-      );
+      const custom = visibleCustomContextMenuItems(customContextMenuItems, {
+        isOpen: contextMenu.isOpen,
+        hasSelection: contextMenu.hasSelection,
+        readOnly,
+        selectionRange: contextMenu.selectionRange,
+      });
       for (const [index, item] of custom.entries()) {
         items.push({
           action: `custom:${item.id}`,
@@ -3039,6 +3033,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           ...(item.icon === undefined ? {} : { icon: item.icon }),
           dividerAfter: index === custom.length - 1,
         });
+      }
+      if (readOnly) {
+        return [
+          ...items,
+          { action: "copy", label: t("copy"), shortcut: `${mod}+C` },
+          {
+            action: "selectAll",
+            label: t("selectAll"),
+            shortcut: `${mod}+A`,
+          },
+        ];
       }
       items.push(
         { action: "cut", label: t("cut"), shortcut: `${mod}+X` },
@@ -3127,6 +3132,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       });
       return items;
     }, [
+      contextMenu.isOpen,
+      contextMenu.selectionRange,
       contextMenu.hasSelection,
       contextMenu.cursorInTable,
       contextMenu.trackedChange,
@@ -3149,7 +3156,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         // Focus the hidden PM so clipboard operations target the right element
         focusActiveEditor();
 
-        if (readOnly && action !== "copy" && action !== "selectAll") {
+        if (
+          readOnly &&
+          action !== "copy" &&
+          action !== "selectAll" &&
+          (!action.startsWith("custom:") ||
+            !contextMenuItems.some((item) => item.action === action))
+        ) {
           return;
         }
 
@@ -3388,6 +3401,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         getActiveEditorView,
         extensionManager,
         focusActiveEditor,
+        contextMenuItems,
         onCustomContextAction,
         onCopy,
         onCut,

@@ -421,6 +421,7 @@ export type DocxEditorProps = {
         id: string;
         label: string;
         requiresSelection?: boolean;
+        allowInReadOnly?: boolean;
         icon?: ReactNode;
     }[] | undefined;
     onCustomContextAction?: ((id: string, selectionRange: {

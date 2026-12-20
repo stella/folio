@@ -432,6 +432,7 @@ export type DocxEditorProps = {
         id: string;
         label: string;
         requiresSelection?: boolean;
+        allowInReadOnly?: boolean;
         icon?: VNodeChild;
     }[] | undefined;
     onCustomContextAction?: ((id: string, selectionRange: {

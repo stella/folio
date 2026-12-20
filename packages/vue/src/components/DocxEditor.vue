@@ -1315,11 +1315,8 @@ const {
   reportError: reportEditorError,
   setPmSelection,
   resolvePos,
-  // Host `custom:` entries perform edits, so drop them in read-only mode —
-  // mirrors React, whose context-menu builder returns only copy/selectAll when
-  // readOnly and never surfaces the custom list.
-  customContextMenuItems: () =>
-    readOnly.value ? undefined : props.customContextMenuItems,
+  readOnly,
+  customContextMenuItems: () => props.customContextMenuItems,
   onCustomContextAction: (id, range) =>
     props.onCustomContextAction?.(id, range),
   onCopy: () => props.onCopy?.(),
