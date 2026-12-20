@@ -2,6 +2,7 @@ import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { sanitizeExternalUrl } from "../utils/urlSecurity";
+import type { ActiveEditorStoryTarget } from "./activeEditorStory";
 import type { FolioEditor } from "./folioEditor";
 
 export function currentCommentRange(view: EditorView) {
@@ -75,4 +76,16 @@ export function hostHandlesExternalLink(
       ...(link.tooltip ? { tooltip: link.tooltip } : {}),
     }) === "handled"
   );
+}
+
+type Story = ActiveEditorStoryTarget["type"];
+
+/** A caret can move while a menu is open. Offsets cannot cross a view, story or document change. */
+export function captureMenuTarget(view: EditorView, story: Story) {
+  const { doc } = view.state;
+  return (current: EditorView, active: Story) =>
+    active === story &&
+    view === current &&
+    !view.isDestroyed &&
+    current.state.doc === doc;
 }

@@ -37,13 +37,14 @@ test("read-only host dispatch requires a current selection action in an open men
     { id: "insert", label: "Insert", allowInReadOnly: true },
   ]);
   const requests: unknown[] = [];
+  let story: "body" | "headerFooter" = "headerFooter";
   let replaceMenu = true;
   let menus: UseContextMenusReturn | undefined;
   const app = createApp({
     setup() {
       menus = useContextMenus({
         readOnly,
-        getActiveStory: () => "headerFooter",
+        getActiveStory: () => story,
         onContextMenuRequest: (request) => {
           requests.push(request);
           return replaceMenu ? "handled" : "default";
@@ -102,6 +103,17 @@ test("read-only host dispatch requires a current selection action in an open men
     view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, 1, 4)));
     open();
     expect(ids()).toEqual(["inspect", "replace", "insert"]);
+    story = "body";
+    menu.handleContextMenuAction("custom:inspect");
+    expect(calls).toHaveLength(1);
+    story = "headerFooter";
+    view.dispatch(view.state.tr.insertText("NEW", 1));
+    menu.handleContextMenuAction("custom:inspect");
+    expect(calls).toHaveLength(1);
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 4)),
+    );
+    open();
     readOnly.value = true;
     items.value = [];
     menu.handleContextMenuAction("custom:inspect");

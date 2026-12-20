@@ -78,6 +78,7 @@ import {
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
 import {
   captureBodyCommentSelection,
+  captureMenuTarget,
   currentCommentRange,
   hostHandlesExternalLink,
 } from "@stll/folio-core/controller/hostActions";
@@ -1162,7 +1163,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       contextMenu,
       openMenu: openBuiltInMenu,
       closeMenu: closeContextMenu,
-    } = useContextMenu({ pagedEditorRef });
+    } = useContextMenu();
+    const menuTarget = useRef<ReturnType<typeof captureMenuTarget> | null>(
+      null,
+    );
     // Keep history.state accessible in stable callbacks without stale closures
     const resetFindResultRef = useRef<(() => void) | null>(null);
     const historyStateRef = useRef(history.state);
@@ -2646,10 +2650,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           : null,
       );
     }, [getActiveEditorStory, readOnly, setContextComment]);
-    const openContextMenu = useCallback<typeof openBuiltInMenu>(
+    const openContextMenu = useCallback<
+      (
+        anchor: Parameters<typeof openBuiltInMenu>[0],
+        options: Parameters<typeof openBuiltInMenu>[1],
+      ) => void
+    >(
       (anchor, options) => {
+        const { type, view } = getActiveEditorStory();
+        const opening = view?.state ?? null;
+        menuTarget.current = view ? captureMenuTarget(view, type) : null;
         if (onContextMenuRequest) {
-          const { type, view } = getActiveEditorStory();
           const selection = view?.state.selection;
           if (
             onContextMenuRequest({
@@ -2666,11 +2677,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   : null,
             }) === "handled"
           ) {
+            menuTarget.current = null;
             closeContextMenu();
             return;
           }
         }
-        openBuiltInMenu(anchor, options);
+        openBuiltInMenu(anchor, options, opening);
       },
       [
         onContextMenuRequest,
@@ -3055,6 +3067,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     );
 
     const handleContextMenuClose = useCallback(() => {
+      menuTarget.current = null;
       setContextComment(null);
       closeContextMenu();
     }, [closeContextMenu, setContextComment]);
@@ -3241,8 +3254,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     });
     const handleContextMenuAction = useCallback(
       async (action: TextContextAction) => {
-        const view = getActiveEditorView();
-        if (!view) {
+        const { view, type } = getActiveEditorStory();
+        if (!view || !menuTarget.current?.(view, type)) {
           return;
         }
 
@@ -3253,13 +3266,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           readOnly &&
           action !== "copy" &&
           action !== "selectAll" &&
-          (!action.startsWith("custom:") ||
-            !contextMenuItems.some((item) => item.action === action))
+          !action.startsWith("custom:")
         ) {
           return;
         }
 
         if (action.startsWith("custom:")) {
+          if (!contextMenuItems.some((item) => item.action === action)) return;
           const { from, to } =
             contextSelectionFrom !== contextSelectionTo
               ? { from: contextSelectionFrom, to: contextSelectionTo }
@@ -3478,7 +3491,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         // TextContextMenu calls onClose after onAction, so no need to close here
       },
       [
-        getActiveEditorView,
+        getActiveEditorStory,
         extensionManager,
         focusActiveEditor,
         contextMenuItems,

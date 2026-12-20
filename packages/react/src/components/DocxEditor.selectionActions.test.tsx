@@ -135,6 +135,16 @@ for (const mode of ["viewing", "readOnly"] as const) {
         expect.stringContaining("Copy"),
         expect.stringMatching(/Select All/i),
       ]);
+      await select(4);
+      await open();
+      const stale = itemAt(menuItems(), 0);
+      await act(async () => {
+        view.updateState(
+          view.state.apply(view.state.tr.insertText("other", 1)),
+        );
+        stale.click();
+      });
+      expect(calls).toHaveLength(1);
     } finally {
       await act(async () => root.unmount());
       container.remove();

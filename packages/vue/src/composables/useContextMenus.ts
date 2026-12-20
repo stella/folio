@@ -19,8 +19,10 @@ import {
   type Ref,
   ref,
   type ShallowRef,
+  watch,
 } from "vue";
 
+import { captureMenuTarget } from "@stll/folio-core/controller/hostActions";
 import type { WrapType } from "@stll/folio-core/docx/wrapTypes";
 import {
   findImageElement,
@@ -173,6 +175,15 @@ export function useContextMenus(
     to: 0,
   });
 
+  let menuTarget: ReturnType<typeof captureMenuTarget> | undefined;
+  watch(
+    () => contextMenu.value.isOpen,
+    (open) => {
+      if (!open) menuTarget = undefined;
+    },
+    { flush: "sync" },
+  );
+
   const customTextMenuItems = computed(() =>
     visibleCustomContextMenuItems(opts.customContextMenuItems?.(), {
       isOpen: contextMenu.value.isOpen,
@@ -282,12 +293,14 @@ export function useContextMenus(
     }
 
     const { empty, from, to } = view.state.selection;
+    const story = opts.getActiveStory?.() ?? "body";
+    const target = captureMenuTarget(view, story);
     if (
       opts.onContextMenuRequest?.({
         x: event.clientX,
         y: event.clientY,
         position: clickPos,
-        story: opts.getActiveStory?.() ?? "body",
+        story,
         readOnly: opts.readOnly.value,
         selection:
           !empty && view.state.selection instanceof TextSelection
@@ -303,6 +316,7 @@ export function useContextMenus(
 
     // Snapshot the (post-caret-move) selection so a host `custom:` action can
     // recover the range even if the click collapsed it.
+    menuTarget = target;
     capturedSelectionRange.value = { from, to };
 
     // Right-clicking outside an image clears any open image context menu
@@ -354,7 +368,7 @@ export function useContextMenus(
     if (action.startsWith("custom:")) {
       const id = action.slice("custom:".length);
       if (
-        opts.readOnly.value &&
+        !menuTarget?.(view, opts.getActiveStory?.() ?? "body") ||
         !customTextMenuItems.value.some((item) => item.id === id)
       )
         return;
