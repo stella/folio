@@ -285,6 +285,11 @@ import type {
   TextBoxAttrs,
 } from "../schema/nodes";
 import { parseShapeGeometryAdjustments } from "../shapeGeometryAdjustments";
+import {
+  type TableRowCell,
+  tableRowCells,
+  type VerticalMerge,
+} from "../tableRowCells";
 import { expectTextBoxAnchorAttrs } from "../textBoxAnchorAttrs";
 import { textBoxHostParagraph } from "../textBoxHostParagraph";
 import {
@@ -6507,35 +6512,21 @@ function restoreCarriedTableAttrs(table: Table, attrs: TableAttrs): void {
   if (attrs.carrierStack?.length) table.carrierStack = attrs.carrierStack;
 }
 
-type ActiveVerticalMerge = {
-  remainingRows: number;
-  colspan: number;
-  continuationCells?: TableCell[];
-};
-
 function convertPMTableRows(
   node: PMNode,
   documentCounts?: TrackedChangeCounts,
   styleResolver: StyleEngine | null = null,
 ): TableRow[] {
-  const rows: TableRow[] = [];
-  const activeVerticalMerges = new Map<number, ActiveVerticalMerge>();
-
-  // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node.forEach
-  node.forEach((rowNode) => {
-    if (rowNode.type.name === "tableRow") {
-      rows.push(
-        convertPMTableRow(
-          rowNode,
-          documentCounts,
-          activeVerticalMerges,
-          styleResolver,
-        ),
-      );
-    }
-  });
-
-  return rows;
+  const cells = tableRowCells(node);
+  const continuations: ContinuationCells = new Map();
+  return node.children.map((rowNode, index) =>
+    convertPMTableRow(rowNode, {
+      rowCells: cells[index] ?? [],
+      continuations,
+      documentCounts,
+      styleResolver,
+    }),
+  );
 }
 
 /**
@@ -6735,84 +6726,47 @@ const withOmittedGridSlots = (
   return next;
 };
 
+type TableRowContext = {
+  rowCells: readonly TableRowCell[];
+  continuations: ContinuationCells;
+  documentCounts: TrackedChangeCounts | undefined;
+  styleResolver: StyleEngine | null;
+};
+
 function convertPMTableRow(
   node: PMNode,
-  documentCounts?: TrackedChangeCounts,
-  activeVerticalMerges?: Map<number, ActiveVerticalMerge>,
-  styleResolver: StyleEngine | null = null,
+  { rowCells, continuations, documentCounts, styleResolver }: TableRowContext,
 ): TableRow {
   const attrs = expectTableRowAttrs(node);
   const cells: TableCell[] = [];
-  let gridColumn = 0;
-
-  const appendActiveVerticalMerges = (): void => {
-    if (!activeVerticalMerges) {
-      return;
-    }
-
-    let activeMerge = activeVerticalMerges.get(gridColumn);
-    while (activeMerge) {
-      const preservedCell = activeMerge.continuationCells?.shift();
-      cells.push(
-        preservedCell
-          ? continuationCellSpanning(preservedCell, activeMerge.colspan)
-          : createVerticalMergeContinuationCell(activeMerge.colspan),
-      );
-      activeMerge.remainingRows -= 1;
-      if (activeMerge.remainingRows <= 0) {
-        activeVerticalMerges.delete(gridColumn);
-      }
-      gridColumn += activeMerge.colspan;
-      activeMerge = activeVerticalMerges.get(gridColumn);
-    }
-  };
-
-  // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node.forEach
-  node.forEach((cellNode) => {
-    if (
-      cellNode.type.name === "tableCell" ||
-      cellNode.type.name === "tableHeader"
-    ) {
-      const cellAttrs = expectTableCellAttrs(cellNode);
-      const colspan = Math.max(cellAttrs.colspan, 1);
-      if (cellAttrs._omittedGridSlot) {
+  for (const cell of rowCells) {
+    switch (cell.type) {
+      case "own":
+        cells.push(
+          convertPMTableCell(cell.node, documentCounts, styleResolver),
+        );
+        break;
+      case "continued":
+        cells.push(continuedCell(cell, continuations));
+        break;
+      case "omitted": {
         // `w:gridBefore` and `w:gridAfter` describe absent grid positions,
         // not authored cells. The PM-only placeholder keeps TableMap
         // rectangular, while the row formatting carries the OOXML semantics.
         const placeholderIsEmpty =
-          cellNode.childCount === 1 &&
-          cellNode.child(0).type.name === "paragraph" &&
-          cellNode.child(0).content.size === 0;
+          cell.node.childCount === 1 &&
+          cell.node.child(0).type.name === "paragraph" &&
+          cell.node.child(0).content.size === 0;
         if (!placeholderIsEmpty) {
           panic("An omitted table grid slot acquired authored content");
         }
-        gridColumn += colspan;
-        return;
+        break;
       }
-      appendActiveVerticalMerges();
-      cells.push(convertPMTableCell(cellNode, documentCounts, styleResolver));
-      if (cellAttrs.rowspan > 1) {
-        const continuationCells =
-          cellAttrs._docxVMergeContinuationCells !== undefined &&
-          cellAttrs._docxVMergeContinuationCells !== null
-            ? restoreTableCellsWithParagraphPropertySources(
-                decodeTableCellParagraphSourcePayload(
-                  cellAttrs._docxVMergeContinuationCells,
-                ),
-              )
-            : undefined;
-        activeVerticalMerges?.set(gridColumn, {
-          remainingRows: cellAttrs.rowspan - 1,
-          colspan,
-          ...(continuationCells
-            ? { continuationCells: [...continuationCells] }
-            : {}),
-        });
-      }
-      gridColumn += colspan;
+      default:
+        cell satisfies never;
+        panic("Unknown table row cell");
     }
-  });
-  appendActiveVerticalMerges();
+  }
 
   const row: TableRow = { type: "tableRow", cells };
   const rowFormatting = withOmittedGridSlots(
@@ -6883,6 +6837,33 @@ function convertPMTableRow(
     };
   }
   return row;
+}
+
+/** The continuation cells of each vertical merge of one table. */
+type ContinuationCells = Map<VerticalMerge, readonly TableCell[]>;
+
+/** The cell a merge continues into a row: the package's own, or a new one. */
+function continuedCell(
+  { merge, index }: Extract<TableRowCell, { type: "continued" }>,
+  continuations: ContinuationCells,
+): TableCell {
+  let preserved = continuations.get(merge);
+  if (preserved === undefined) {
+    const payload = expectTableCellAttrs(
+      merge.node,
+    )._docxVMergeContinuationCells;
+    preserved =
+      payload === undefined || payload === null
+        ? []
+        : restoreTableCellsWithParagraphPropertySources(
+            decodeTableCellParagraphSourcePayload(payload),
+          );
+    continuations.set(merge, preserved);
+  }
+  const cell = preserved[index];
+  return cell
+    ? continuationCellSpanning(cell, merge.colspan)
+    : createVerticalMergeContinuationCell(merge.colspan);
 }
 
 /**

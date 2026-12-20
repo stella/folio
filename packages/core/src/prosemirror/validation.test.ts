@@ -362,6 +362,41 @@ describe("ProseMirror document validation", () => {
     });
   });
 
+  test.each([
+    { index: 2, valid: true },
+    { index: 3, valid: false },
+  ])(
+    "counts the cells a row continues from above for a bookmark at $index",
+    ({ index, valid }) => {
+      const cell = (rowspan: number) =>
+        schema.node("tableCell", { rowspan }, [schema.node("paragraph")]);
+      const bookmark = {
+        index,
+        marker: { type: "bookmarkStart", id: 1, name: "range" },
+      };
+      const result = validateProseMirrorDocument(
+        schema.node("doc", null, [
+          schema.node("table", null, [
+            schema.node("tableRow", null, [cell(2), cell(1)]),
+            schema.node("tableRow", { _bookmarks: [bookmark] }, [cell(1)]),
+          ]),
+        ]),
+      );
+
+      expect(result.valid).toBe(valid);
+      expect(result.valid ? [] : result.issues).toEqual(
+        valid
+          ? []
+          : [
+              {
+                path: "doc.content[0].content[1].tableRow.attrs._bookmarks[0].index",
+                message: "Expected a child position between 0 and 2.",
+              },
+            ],
+      );
+    },
+  );
+
   test("scans positioned bookmarks a constant number of times for a large table row", () => {
     const childCount = 256;
     const maxMarkerReadPasses = 3;

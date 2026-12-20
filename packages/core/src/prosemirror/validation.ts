@@ -56,6 +56,7 @@ import { isRunContentInlineNodeName } from "./runContentProjection";
 import { RUN_FORMATTING_MARK_NAMES } from "./runFormattingMarkNames";
 import { RUN_IDENTITY_MARK_NAME } from "./runIdentity";
 import { type ParagraphAttrs, PRESERVED_XML_LEVELS } from "./schema/nodes";
+import { type TableRowCell, tableRowCells } from "./tableRowCells";
 import { readTextBoxAnchorAttrs } from "./textBoxAnchorAttrs";
 
 const COMPLEX_FIELD_RESULT_MARK_NAMES = new Set([
@@ -229,6 +230,28 @@ export const bookmarkIssues = (
   return issues;
 };
 
+/**
+ * Where the children of a node stand among its source's children, which the
+ * positioned markers count. A table's are its rows; a row's are its cells.
+ */
+type MarkerPositions = {
+  count: number;
+  /** The position a child stands at, or `null` for one the source omits. */
+  positionOf: (index: number) => number | null;
+};
+
+const rowMarkerPositions = (
+  cells: readonly TableRowCell[],
+): MarkerPositions => {
+  const positions: (number | null)[] = [];
+  let count = 0;
+  for (const { type } of cells) {
+    if (type !== "continued") positions.push(type === "own" ? count : null);
+    if (type !== "omitted") count += 1;
+  }
+  return { count, positionOf: (index) => positions[index] ?? null };
+};
+
 const validateBookmarkBoundaryStructure = (
   doc: PMNode,
   issues: ProseMirrorDocumentValidationIssue[],
@@ -293,7 +316,13 @@ const validateBookmarkBoundaryStructure = (
     open.delete(id);
   };
 
-  const visit = (node: PMNode, path: string, paragraph: string): void => {
+  const visit = (
+    node: PMNode,
+    path: string,
+    paragraph: string,
+    /** The cells of a row node, in its table. */
+    rowCells?: () => readonly TableRowCell[],
+  ): void => {
     const paragraphAttrs =
       node.type.name === "paragraph" ? readParagraphAttrs(node) : null;
     const enclosingParagraph =
@@ -370,12 +399,16 @@ const validateBookmarkBoundaryStructure = (
       number,
       { marker: PositionedBookmarkMarker["marker"]; path: string }[]
     >();
+    const markerPositions: MarkerPositions =
+      rowCells !== undefined && positionedBookmarks.length > 0
+        ? rowMarkerPositions(rowCells())
+        : { count: node.childCount, positionOf: (index) => index };
     for (const [index, positioned] of positionedBookmarks.entries()) {
       const markerPath = `${path}.${node.type.name}.attrs._bookmarks[${index}]`;
-      if (positioned.index > node.childCount) {
+      if (positioned.index > markerPositions.count) {
         issues.push({
           path: `${markerPath}.index`,
-          message: `Expected a child position between 0 and ${node.childCount}.`,
+          message: `Expected a child position between 0 and ${markerPositions.count}.`,
         });
         continue;
       }
@@ -409,6 +442,12 @@ const validateBookmarkBoundaryStructure = (
       }
     };
 
+    let nextPosition = 0;
+    const visitMarkersUpTo = (position: number): void => {
+      for (; nextPosition <= position; nextPosition++)
+        visitPositionedBookmarks(nextPosition);
+    };
+
     // A table or row marker stands before the child whose index it records.
     // Bucketing once preserves authored order within that position while the
     // child walk stays linear in document-controlled children and markers.
@@ -423,12 +462,23 @@ const validateBookmarkBoundaryStructure = (
     } else {
       // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node.forEach
       node.forEach((child, _offset, index) => {
-        visitPositionedBookmarks(index);
-        if (!skip(child))
-          visit(child, `${path}.content[${index}]`, enclosingParagraph);
+        const position = markerPositions.positionOf(index);
+        if (position !== null) visitMarkersUpTo(position);
+        if (skip(child)) return;
+        const childPath = `${path}.content[${index}]`;
+        if (node.type.name !== "table") {
+          visit(child, childPath, enclosingParagraph);
+          return;
+        }
+        visit(
+          child,
+          childPath,
+          enclosingParagraph,
+          () => tableRowCells(node)[index] ?? [],
+        );
       });
+      visitMarkersUpTo(markerPositions.count);
     }
-    visitPositionedBookmarks(node.childCount);
 
     for (const { id, path: bookmarkPath } of openedAttrBookmarks) {
       registerEnd(id, bookmarkPath, enclosingParagraph);
