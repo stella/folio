@@ -5806,9 +5806,20 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // Initial Layout
     // =========================================================================
 
-    // Cancel a pending preview during the replacement commit, before the
-    // old asynchronous painter can deliver into the new document's host.
+    // Keep initial state creation passive so the hidden view can reuse the
+    // seed. Only cancellation needs to precede a replacement's first paint.
+    const pendingOpening = useRef<
+      { identity: string; cancel: () => void } | undefined
+    >(undefined);
     useLayoutEffect(() => {
+      if (!document || shouldCreateHiddenEditorView) return undefined;
+      return () => {
+        const opening = pendingOpening.current;
+        if (opening?.identity === documentIdentity) opening.cancel();
+      };
+    }, [document, documentIdentity, shouldCreateHiddenEditorView]);
+
+    useEffect(() => {
       if (
         !shouldCreateHiddenEditorView &&
         preHiddenInitialLayoutDoneRef.current &&
@@ -5878,6 +5889,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       };
 
       let cancelPreview: (() => void) | undefined;
+      const cancel = () => {
+        cancelled = true;
+        cancelPreview?.();
+      };
+      pendingOpening.current = { identity: documentIdentity, cancel };
       const start = () => {
         if (cancelled) return;
         const show = openingRef.current;
@@ -5903,8 +5919,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       );
 
       return () => {
-        cancelled = true;
-        cancelPreview?.();
+        cancel();
+        pendingOpening.current = undefined;
         pendingInitialFontWaitsRef.current.delete(fontWait);
         // A wait started again (or the body view's) takes the held change
         // over; with none in flight it runs now.
