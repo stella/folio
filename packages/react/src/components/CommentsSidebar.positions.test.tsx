@@ -66,6 +66,7 @@ const renderDrawer = async ({
   document.body.append(host);
   const root = createRoot(host);
   let selectedCommentId = activeCommentId ?? null;
+  let zoom = 1;
   // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- created once per mounted test root and reused across every render
   const activateComment = (commentId: number | null) => {
     selectedCommentId = commentId;
@@ -85,6 +86,7 @@ const renderDrawer = async ({
           activeCommentId={selectedCommentId}
           onCommentClick={activateComment}
           surface={surface}
+          zoom={zoom}
         />
       </IntlProvider>,
     );
@@ -95,7 +97,11 @@ const renderDrawer = async ({
   const sidebar = host.querySelector<HTMLElement>(".docx-comments-sidebar");
   if (!sidebar) throw new TypeError("The sidebar is not rendered.");
   setRect(sidebar, parentTop);
-  return { host, root, activateComment };
+  const zoomTo = async (next: number) => {
+    zoom = next;
+    await act(async () => render());
+  };
+  return { host, root, activateComment, zoomTo };
 };
 
 const measurePositions = async () => {
@@ -266,6 +272,41 @@ test.each([
   },
 );
 
+test("cards follow their anchors through a zoom", async () => {
+  const scrollElement = document.createElement("div");
+  setRect(scrollElement, 100);
+  const pages = document.createElement("div");
+  pages.className = "paged-editor__pages";
+  const anchor = document.createElement("span");
+  writeCommentAnchorIds(anchor, [comment.id]);
+  setRect(anchor, 300);
+  pages.append(anchor);
+  scrollElement.append(pages);
+  const { host, root, zoomTo } = await renderDrawer({
+    scrollElement,
+    anchorPositions: new Map(),
+    surface: "column",
+  });
+  try {
+    // Past the measurements a mount schedules.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 410));
+    });
+    const card = host.querySelector<HTMLElement>(".docx-comment-card");
+    expect(card?.style.top).toBe("200px");
+
+    // A zoom moves the anchor without a scroll or a resize.
+    setRect(anchor, 150);
+    await zoomTo(0.5);
+    await measurePositions();
+    expect(card?.style.top).toBe("50px");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    scrollElement.remove();
+  }
+});
+
 test("drawer expansion uses layout positions when the comment anchor is not rendered", async () => {
   const scrollElement = document.createElement("div");
   Object.defineProperty(scrollElement, "clientHeight", {
@@ -348,6 +389,7 @@ test("the comments column watches the scroll container once it mounts", async ()
           activeCommentId={null}
           onCommentClick={ignoreCommentClick}
           surface="column"
+          zoom={1}
         />
       </IntlProvider>,
     );

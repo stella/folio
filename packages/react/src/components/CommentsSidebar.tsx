@@ -129,6 +129,12 @@ export type CommentsSidebarProps = {
   /** Page width in pixels — used to position sidebar next to page edge */
   pageWidth?: number;
   /**
+   * The zoom the pages are shown at. A zoom moves the anchors on screen
+   * without resizing or scrolling anything the cards watch, so the cards
+   * measure their anchors again when it changes.
+   */
+  zoom: number;
+  /**
    * Where the column starts in the scroll content, from the panel layout's
    * numbers; null until the layout knows its width.
    */
@@ -227,6 +233,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
   isAddingComment = false,
   addCommentYPosition = null,
   pageWidth = 816,
+  zoom,
   columnStart = null,
   scrollContainer,
   anchorPositions,
@@ -629,10 +636,15 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     };
   }, [scrollContainer, updateCardPositions]);
 
-  // Recalculate positions after a card expand/collapse or add-comment toggle.
+  // Recalculate positions after a card expand/collapse, an add-comment toggle
+  // or a zoom.
   const measureCardsCommit = useEffectEvent(
     (
-      _layout: { expandedCard: string | null; isAddingComment: boolean },
+      _layout: {
+        expandedCard: string | null;
+        isAddingComment: boolean;
+        zoom: number;
+      },
       measure: () => void,
     ) => {
       const raf = requestAnimationFrame(measure);
@@ -642,10 +654,10 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
   useEffect(
     () =>
       measureCardsCommit(
-        { expandedCard, isAddingComment },
+        { expandedCard, isAddingComment, zoom },
         updateCardPositions,
       ),
-    [expandedCard, isAddingComment, updateCardPositions],
+    [expandedCard, isAddingComment, zoom, updateCardPositions],
   );
 
   // Watch the expanded card for size changes (reply textarea appearing, text wrapping, etc.)

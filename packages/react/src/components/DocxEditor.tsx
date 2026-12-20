@@ -4860,6 +4860,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
             isAddingComment={isAddingComment}
             addCommentYPosition={addCommentYPosition}
             topOffset={0}
+            zoom={zoom}
           />
         </Suspense>
       );
@@ -4883,6 +4884,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       panelLayout.commentsColumnStart,
       scrollContainer,
       visibleComments,
+      zoom,
     ]);
     const getActiveHfView = useCallback(
       () =>
