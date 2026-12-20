@@ -54,12 +54,8 @@ import {
 import {
   buildTableCellGrid,
   buildTableCellPlacements,
-  buildTableCellSideSegments,
-  collapsedInteriorLeftBorderInset,
   effectiveCellBottomBorder,
-  effectiveCellSideBorderAt,
   effectiveCellTopBorder,
-  getSourceCellAt,
   getTableCellBorderInsets,
   getTableCellEdgeBands,
   getTableCellSpacingInsetsY,
@@ -67,6 +63,7 @@ import {
   tableCellNeighbourAbove,
   tableCellPaintsTopEdge,
   tableCellShownRowSpan,
+  tableCellSides,
   type TableCellSideSegment,
   tableCellSpansShownRowAfter,
 } from "../../layout-engine/measure/tableCellGrid";
@@ -342,7 +339,8 @@ type PaintCellOptions = {
     readonly right: boolean;
   };
   readonly sideSegments?: readonly TableCellSideSegment[];
-  readonly collapsedLeftInsetPx?: number;
+  /** Left edge of upright content, from the cell box's (`tableCellSides`). */
+  readonly contentLeftPx: number;
   readonly centerSideOnGrid?: boolean;
 };
 
@@ -375,7 +373,7 @@ const paintCell = ({
   contentBandPx: lineBandPx,
   sides,
   sideSegments,
-  collapsedLeftInsetPx = 0,
+  contentLeftPx,
   centerSideOnGrid = false,
 }: PaintCellOptions): void => {
   const primitives: DisplayPrimitive[] = [];
@@ -497,8 +495,7 @@ const paintCell = ({
   const originYPx = box.yPx + turnCentre.y;
   // Where the cell's flow starts upright: its floats place from here even
   // when its text turns.
-  const flowLeftPx =
-    box.xPx + edgeBands.left + collapsedLeftInsetPx + padding.left;
+  const flowLeftPx = box.xPx + contentLeftPx;
   const contentXPx = isRotated ? originXPx - contentWidthPx / 2 : flowLeftPx;
   // The content box applies `w:vAlign`'s spare height, as the editor's caret
   // and the page painter place it.
@@ -1165,53 +1162,24 @@ const paintTableBody = ({
       );
       const heightPx = Math.max(0, slotHeightPx - spacing.top - spacing.bottom);
 
-      const atLogicalStart = placement.sourceColumn === 0;
-      const atLogicalEnd =
-        placement.sourceColumn + placement.columnSpan >=
-        measure.columnWidths.length;
-      const isFirstColumn = block.bidi === true ? atLogicalEnd : atLogicalStart;
-      const leftNeighborColumn =
-        block.bidi === true
-          ? placement.sourceColumn + placement.columnSpan
-          : placement.sourceColumn - 1;
-      const leftCell = getSourceCellAt(grid, rowIndex, leftNeighborColumn);
-
       const box = {
         xPx: xPx + placement.left,
         yPx: rowYPx + spacing.top,
         widthPx: placement.width,
         heightPx,
       };
-      const sideSegments =
-        rowSpan > 1 && cell.rowBorders !== undefined
-          ? buildTableCellSideSegments({
-              cell,
-              rowIndex,
-              rowSpan,
-              rowTops,
-              spacingTop: spacing.top,
-              boxHeight: heightPx,
-              grid,
-              leftNeighborColumn,
-              isFirstColumn,
-              bordersSeparated,
-            })
-          : undefined;
-      const drawLeft =
-        bordersSeparated ||
-        isFirstColumn ||
-        !hasVisibleBorder(
-          effectiveCellSideBorderAt(grid, leftCell, "right", rowIndex),
-        );
-      const firstSegment = sideSegments?.[0];
-      const collapsedLeftInsetPx = collapsedInteriorLeftBorderInset({
-        bordersSeparated,
-        isFirstColumn,
-        drawLeft: firstSegment ? firstSegment.drawLeft : drawLeft,
+      const { drawLeft, sideSegments, contentLeft } = tableCellSides({
+        grid,
+        cell,
+        placement,
+        columnCount: measure.columnWidths.length,
         bidi: block.bidi === true,
-        ownLeftBorder: firstSegment
-          ? firstSegment.left
-          : effectiveCellSideBorderAt(grid, cell, "left", rowIndex),
+        bordersSeparated,
+        rowIndex,
+        rowSpan,
+        rowTops,
+        spacingTop: spacing.top,
+        boxHeight: heightPx,
       });
       const centerSideOnGrid =
         block.sideBorderAlignment === "gridCenter" && !bordersSeparated;
@@ -1250,7 +1218,7 @@ const paintTableBody = ({
             ...(sideSegments && sideSegments.length > 0
               ? { sideSegments }
               : {}),
-            collapsedLeftInsetPx,
+            contentLeftPx: contentLeft,
             centerSideOnGrid,
             sides: {
               // The shared edge belongs to the upper / leading cell; the other

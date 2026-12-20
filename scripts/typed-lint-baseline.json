@@ -994,7 +994,7 @@
   },
   "packages/core/src/layout-bridge/engine/selectionRects.ts": {
     "typescript(no-unnecessary-condition) 246a552bd00f8b36": 1,
-    "typescript(no-unnecessary-condition) 4df5092ef9b6c491": 6,
+    "typescript(no-unnecessary-condition) 4df5092ef9b6c491": 4,
     "typescript(no-unnecessary-type-assertion) 07acb03a8dbe9de7": 2,
     "typescript(no-unnecessary-type-assertion) 0f7ca10cec5c4eaa": 2,
     "typescript(no-unnecessary-type-assertion) 695601f3aac482e8": 2
