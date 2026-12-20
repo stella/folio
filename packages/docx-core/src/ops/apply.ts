@@ -2963,6 +2963,16 @@ const replaceBlocks = (document: Document, op: ReplaceBlocksOp): Applied => {
         DOCUMENT_OP_REFUSAL_REASONS.SECTION_BOUNDARY,
         "An empty replacement cannot remove a section endpoint.",
       );
+    // Neither inverse of an empty replacement carries a section view.
+    if (
+      op.sectionView !== undefined &&
+      !structurallyEqual(op.sectionView.expected, op.sectionView.restore)
+    )
+      return refuse(
+        op,
+        DOCUMENT_OP_REFUSAL_REASONS.SECTION_BOUNDARY,
+        "An empty replacement preserves section metadata.",
+      );
   }
   const replaced = replaceParagraphs({
     document,
@@ -3022,15 +3032,6 @@ const replaceBlocks = (document: Document, op: ReplaceBlocksOp): Applied => {
             op,
             DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
             "An empty replacement must leave its story ending with a paragraph.",
-          );
-        if (
-          op.sectionView !== undefined &&
-          !structurallyEqual(op.sectionView.expected, op.sectionView.restore)
-        )
-          return refuse(
-            op,
-            DOCUMENT_OP_REFUSAL_REASONS.SECTION_BOUNDARY,
-            "Removing a paragraph through its enclosing block list preserves section metadata.",
           );
         const structural = applyTableOp(document, {
           type: DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS,
