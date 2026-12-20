@@ -285,7 +285,7 @@ import type {
   HiddenProseMirrorRef,
   HiddenProseMirrorRemoteSelection,
 } from "./HiddenProseMirror";
-import { type FontDefinition, loadHostFontFaces } from "./hostFonts";
+import type { FontDefinition } from "./hostFonts";
 import type { ImageSelectionInfo } from "./ImageSelectionOverlay";
 import { SelectionOverlay } from "./SelectionOverlay";
 import type { DirectiveRectGroup } from "./TemplateDirectivesOverlay";
@@ -6231,7 +6231,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return;
       }
       const commit = lifecycle.beginReplacement();
-      void loadHostFontFaces(hostFonts).then(commit);
+      void import("./hostFonts")
+        .then(({ loadHostFontFaces }) => loadHostFontFaces(hostFonts))
+        .then(commit, (error: unknown) => {
+          commit([]);
+          onErrorRef.current?.(
+            error instanceof Error
+              ? error
+              : new Error("Cannot load host fonts", { cause: error }),
+          );
+        });
     }, [hostFonts]);
 
     // Re-layout when non-document layout inputs change (e.g., after HF editor save

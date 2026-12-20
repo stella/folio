@@ -63,7 +63,7 @@ export const RemoteSelectionOverlay = ({
       : null;
     if (!offset) {
       setGeometry(null);
-      return undefined;
+      return;
     }
 
     const from = Math.min(remoteSelection.anchor, remoteSelection.head);
