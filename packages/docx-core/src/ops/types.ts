@@ -418,7 +418,8 @@ export type InsertTextOp = {
  * point falls inside; the slice's open ends then merge with the halves. A
  * slice that would merge two records that were separate is refused.
  * Absent `zeroWidthBefore` puts the point before the first zero-width child
- * at the offset that opens a range, after the others.
+ * at the offset that opens a range, after the others, and outside a link,
+ * content control or wrapper whose edge is there (`gapOf`, `insertion`).
  *
  * With `revision`, the inserted content is a tracked insertion, as for
  * {@link InsertTextOp}. It is refused inside tracked-removed content, and
@@ -630,8 +631,8 @@ export type SplitHalf = (typeof SPLIT_HALVES)[keyof typeof SPLIT_HALVES];
  * mark's tracked change and the pending property changes go with it; when the
  * second half is the new one, `newParagraph` states no property changes.
  * `firstMark` is the tracked change of the mark the split creates, which ends
- * the first half. Absent `zeroWidthBefore` keeps zero-width children that
- * open a range with the second half.
+ * the first half. Absent `zeroWidthBefore` stands where an insertion does
+ * (see {@link InsertContentOp}).
  *
  * A split inside a tracked change, a content control or a run with a tracked
  * property change continues it in the second half as a record of its own:

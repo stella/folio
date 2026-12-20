@@ -16,7 +16,7 @@ import { applyDocumentOps } from "./apply";
 import { type CompileIntent, nextCompoundMode } from "./compoundIntent";
 import type { EditorIntentMode } from "./editorIntent";
 import { structurallyEqual } from "./equality";
-import { resolveGap } from "./gaps";
+import { resolveGap, ZERO_WIDTH_DEFAULTS } from "./gaps";
 import { freshenIdentities } from "./identity";
 import { takeParagraphIds } from "./idLease";
 import { identityKeysIn, idKey, reservedIdentityKeysIn } from "./ids";
@@ -899,11 +899,15 @@ export const compileHyperlinkIntent = (
     const start = resolveGap({
       paragraph,
       position: from,
-      fallback: "insertion",
+      fallback: ZERO_WIDTH_DEFAULTS.INSERTION,
     });
     if (typeof start !== "object")
       return refuse("Invalid hyperlink range start.", start);
-    const end = resolveGap({ paragraph, position: to, fallback: "insertion" });
+    const end = resolveGap({
+      paragraph,
+      position: to,
+      fallback: ZERO_WIDTH_DEFAULTS.INSERTION,
+    });
     if (typeof end !== "object")
       return refuse("Invalid hyperlink range end.", end);
     if (

@@ -14,7 +14,8 @@ import {
 import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
-import { defaultInsertionGap, zeroWidthLeavesAt } from "../leaves";
+import { defaultInsertionGap } from "../gaps";
+import { zeroWidthLeavesAt } from "../leaves";
 import { OP_STORIES, type TextPosition } from "../types";
 
 const DATE = "2026-01-01T00:00:00Z";

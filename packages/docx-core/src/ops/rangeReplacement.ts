@@ -16,14 +16,13 @@ import {
   newlyExhaustedCommentIds,
   type ParagraphView,
 } from "./comments";
+import { caretGapOf, gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
 import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
 import { gapAfterInserted } from "./inline";
 import {
   asParagraphContent,
-  caretGapOf,
   childNodes,
   compareGaps,
-  defaultInsertionGap,
   type Gap,
   type InlineNode,
   isCommentAnchor,
@@ -171,10 +170,7 @@ export const rangeEndAfterDeletion = ({
   const caret = caretAt !== undefined;
   const end =
     idKey(source.paraId ?? "") === idKey(to.blockId)
-      ? (caretAt ?? {
-          offset: to.offset,
-          zeroWidthBefore: to.zeroWidthBefore ?? 0,
-        })
+      ? (caretAt ?? gapBeforeAll(to))
       : {
           offset: sourceLength,
           zeroWidthBefore: zeroWidthLeavesAt(source.content, sourceLength)
@@ -305,12 +301,7 @@ export const rangeEndAfterDeletion = ({
   }
   // Ranges opening before the replaced words (see the doc comment), from
   // where the deletion starts: an unstated gap begins past every marker.
-  const start = {
-    offset: from.offset,
-    zeroWidthBefore:
-      from.zeroWidthBefore ??
-      zeroWidthLeavesAt(source.content, from.offset).length,
-  };
+  const start = gapOf(source.content, from, ZERO_WIDTH_DEFAULTS.AFTER_ALL);
   const opensBefore = new Set(
     spans.flatMap(({ node, before: opening }) =>
       node.type === "commentRangeStart" && compareGaps(opening, start) < 0
@@ -464,11 +455,8 @@ const retiredAnchorsOutsideRange = (
     ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(to.blockId),
   );
   if (first < 0 || last < first) return [];
-  const fromGap = {
-    offset: from.offset,
-    zeroWidthBefore: from.zeroWidthBefore ?? 0,
-  };
-  const toGap = { offset: to.offset, zeroWidthBefore: to.zeroWidthBefore ?? 0 };
+  const fromGap = gapBeforeAll(from);
+  const toGap = gapBeforeAll(to);
   return paragraphs
     .flatMap(({ paragraph }, index) =>
       leafSpans(paragraph.content).flatMap(({ node, before, after }) => {
@@ -541,7 +529,7 @@ export const planTrackedReplacement = (
   const edges = [from, ...cuts, options.to];
   const sameGap = (left: TextPosition, right: TextPosition) =>
     left.offset === right.offset &&
-    (left.zeroWidthBefore ?? 0) === (right.zeroWidthBefore ?? 0);
+    gapBeforeAll(left).zeroWidthBefore === gapBeforeAll(right).zeroWidthBefore;
   const pieces = [];
   for (let index = edges.length - 1; index > 0; index -= 1) {
     const start = itemBefore(edges, index);
@@ -674,10 +662,11 @@ export const planTrackedReplacement = (
         "The replacement's source paragraph does not exist.",
         DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
       );
-    const gap =
-      at.zeroWidthBefore === undefined
-        ? defaultInsertionGap(source.paragraph.content, at.offset)
-        : { offset: at.offset, zeroWidthBefore: at.zeroWidthBefore };
+    const gap = gapOf(
+      source.paragraph.content,
+      at,
+      ZERO_WIDTH_DEFAULTS.INSERTION,
+    );
     const end = gapAfterInserted(gap, paragraph.content);
     if (paragraph.content.length > 0) {
       const inserted = plan.append({
@@ -740,17 +729,8 @@ export const planTrackedReplacement = (
   const cutDepth =
     toParagraph === undefined
       ? 0
-      : spanningRecords(
-          toParagraph.content,
-          [
-            {
-              offset: options.to.offset,
-              zeroWidthBefore: options.to.zeroWidthBefore ?? 0,
-            },
-          ],
-          0,
-          1,
-        ).length;
+      : spanningRecords(toParagraph.content, [gapBeforeAll(options.to)], 0, 1)
+          .length;
   if (
     cutDepth > 0 &&
     leadingFragment !== undefined &&

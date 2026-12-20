@@ -88,9 +88,9 @@ export {
   suggestionRevisionInfos,
   withoutPendingSuggestions,
 } from "./suggestions";
+export { defaultInsertionGap } from "./gaps";
 export {
   compareGaps,
-  defaultInsertionGap,
   inlineLeafSpans,
   isCommentAnchorCarrierType,
   revisionSpan,

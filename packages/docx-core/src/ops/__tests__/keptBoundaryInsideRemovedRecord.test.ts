@@ -87,14 +87,14 @@ const idsDated = (document: Document, second: number): number[] => {
 
 const insertAt = (
   document: Document,
-  offset: number,
+  gap: { offset: number; zeroWidthBefore?: number },
   content: ParagraphContent[],
   id: number,
   second: number,
 ): Document =>
   apply(document, {
     type: "insertContent",
-    at: { story: OP_STORIES.MAIN, blockId: "00000001", offset },
+    at: { story: OP_STORIES.MAIN, blockId: "00000001", ...gap },
     slice: { content, openStart: 0, openEnd: 0 },
     newIds: NEW_IDS,
     revision: revision(id, second),
@@ -123,14 +123,14 @@ test("a boundary kept inside a rejected insertion stands between the pieces of t
   // New text inside the link's insertion, then a bookmark end inside that.
   const inserted = insertAt(
     source,
-    1,
+    { offset: 1 },
     [text("b"), { type: "run", content: [{ type: "tab" }] }],
     5001,
     0,
   );
   const tracked = insertAt(
     inserted,
-    2,
+    { offset: 2 },
     [{ type: "bookmarkEnd", id: 1 }],
     5002,
     1,
@@ -205,8 +205,9 @@ test("a boundary kept beside a seam goes into the link a container's inner cut r
       },
     },
   };
-  // Text inside the link cuts it; a tab before that cuts the control; a
-  // bookmark end after the tab stands between the control's pieces.
+  // Text inside the link cuts it; a tab before that, after the empty
+  // wrapper, cuts the control; a bookmark end after the tab stands between
+  // the control's pieces.
   const typed = apply(source, {
     type: "insertText",
     at: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 0 },
@@ -214,10 +215,16 @@ test("a boundary kept beside a seam goes into the link a container's inner cut r
     newIds: NEW_IDS,
     revision: revision(5001, 0),
   });
-  const tabbed = insertAt(typed, 0, [tab], 5002, 1);
+  const tabbed = insertAt(
+    typed,
+    { offset: 0, zeroWidthBefore: 1 },
+    [tab],
+    5002,
+    1,
+  );
   const tracked = insertAt(
     tabbed,
-    1,
+    { offset: 1 },
     [{ type: "bookmarkEnd", id: 1 }],
     5003,
     2,

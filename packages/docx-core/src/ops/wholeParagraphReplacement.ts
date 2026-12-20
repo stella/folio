@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 
 import type { Document, TrackedChangeInfo } from "../model/document";
 import { sourceCommentAnchorsIn } from "./comments";
+import { gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
 import { idKey } from "./ids";
 import {
   childNodes,
@@ -9,7 +10,6 @@ import {
   isCommentAnchor,
   leafSpans,
   nestedRecords,
-  zeroWidthLeavesAt,
 } from "./leaves";
 import { selectedParagraphRuns } from "./plan";
 import type { DocumentOpRefusal } from "./refusal";
@@ -65,8 +65,8 @@ export const planWholeParagraphReplacement = ({
   if (first === undefined)
     return panic("A nonempty source prefix has its first host.");
   if (
-    from.zeroWidthBefore === undefined &&
-    zeroWidthLeavesAt(first.paragraph.content, 0).length > 0
+    gapOf(first.paragraph.content, from, ZERO_WIDTH_DEFAULTS.AFTER_ALL)
+      .zeroWidthBefore > 0
   )
     return Result.ok(null);
   // A pending insertion, words or break, goes with its host: the direct edit

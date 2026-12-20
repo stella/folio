@@ -35,6 +35,7 @@ import {
 import { contractViolation } from "./contract";
 import type { DocumentEdit } from "./edits";
 import { structurallyEqual } from "./equality";
+import { gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
 import { canonicalDeferredGroups } from "./identity";
 import { freshLeasedIds, ID_LEASE_KINDS, type IdLease } from "./idLease";
 import {
@@ -51,7 +52,6 @@ import {
   type CommentAnchorCarrier,
   compareGaps,
   coversContent,
-  defaultInsertionGap,
   type Gap,
   type InlineNode,
   isCommentAnchor,
@@ -267,7 +267,7 @@ const sliceBesideMarker = ({
     ({ paragraph: candidate }) =>
       idKey(candidate.paraId ?? "") === idKey(at.blockId),
   )?.paragraph;
-  const gap = { offset: at.offset, zeroWidthBefore: at.zeroWidthBefore ?? 0 };
+  const gap = gapBeforeAll(at);
   const across =
     paragraph === undefined
       ? 0
@@ -2809,20 +2809,16 @@ const create = (
         DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
       );
     const { fromParagraph, toParagraph, order } = boundaries;
-    const fromGap =
-      range.from.zeroWidthBefore === undefined
-        ? defaultInsertionGap(fromParagraph.content, range.from.offset)
-        : {
-            offset: range.from.offset,
-            zeroWidthBefore: range.from.zeroWidthBefore,
-          };
-    const toGap =
-      range.to.zeroWidthBefore === undefined
-        ? defaultInsertionGap(toParagraph.content, range.to.offset)
-        : {
-            offset: range.to.offset,
-            zeroWidthBefore: range.to.zeroWidthBefore,
-          };
+    const fromGap = gapOf(
+      fromParagraph.content,
+      range.from,
+      ZERO_WIDTH_DEFAULTS.INSERTION,
+    );
+    const toGap = gapOf(
+      toParagraph.content,
+      range.to,
+      ZERO_WIDTH_DEFAULTS.INSERTION,
+    );
     if (order > 0 || (order === 0 && compareGaps(fromGap, toGap) > 0))
       return fail(
         op,

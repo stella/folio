@@ -73,6 +73,7 @@ import {
 } from "../apply";
 import { storyParagraphs, withBodyContent } from "../blocks";
 import { contractViolation, normalizeForOps } from "../contract";
+import { defaultInsertionGap } from "../gaps";
 import {
   IDENTITY_SPACES,
   identityKeysIn,
@@ -86,7 +87,6 @@ import * as keptJoinsModule from "../keptJoins";
 import {
   childNodes,
   compareGaps,
-  defaultInsertionGap,
   type Gap,
   type InlineNode,
   isCommentAnchor,
@@ -1580,11 +1580,14 @@ describe("tracked operations and their resolution", () => {
       content: [],
       fresh: 268_435_456,
     } satisfies OpSeed;
-    const op = trackedOpFor(original, seed);
-    expect(op.type).toBe(DOCUMENT_OP_TYPES.INSERT_CONTENT);
-    if (op.type !== DOCUMENT_OP_TYPES.INSERT_CONTENT)
+    const generated = trackedOpFor(original, seed);
+    expect(generated.type).toBe(DOCUMENT_OP_TYPES.INSERT_CONTENT);
+    if (generated.type !== DOCUMENT_OP_TYPES.INSERT_CONTENT)
       panic("Expected inherited content insertion.");
-    expect(JSON.stringify(op.slice)).toContain('"commentRangeEnd"');
+    expect(JSON.stringify(generated.slice)).toContain('"commentRangeEnd"');
+    // Inside the control, after the comment boundary: an unnamed caret at
+    // the control's start stands outside it.
+    const op = { ...generated, at: { ...generated.at, zeroWidthBefore: 1 } };
 
     const tracked = applyDocumentOp(original, op);
     if (tracked.isErr()) throw tracked.error;

@@ -110,7 +110,7 @@ import {
 } from "./edits";
 import { equalForStaleness, structurallyEqual } from "./equality";
 import { firstSurvivorFields, takenOverMarkReleases } from "./firstSurvivor";
-import { resolveGap, type ZeroWidthDefault } from "./gaps";
+import { resolveGap, ZERO_WIDTH_DEFAULTS, type ZeroWidthDefault } from "./gaps";
 import { freshenIdentities, rebindRetainedIdentities } from "./identity";
 import {
   countKeys,
@@ -445,8 +445,16 @@ const locateRange = (
     return Result.err(located.error);
   }
   const { paragraph } = located.value;
-  const start = resolveGap({ paragraph, position: from, fallback: "afterAll" });
-  const end = resolveGap({ paragraph, position: to, fallback: "beforeAll" });
+  const start = resolveGap({
+    paragraph,
+    position: from,
+    fallback: ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+  });
+  const end = resolveGap({
+    paragraph,
+    position: to,
+    fallback: ZERO_WIDTH_DEFAULTS.BEFORE_ALL,
+  });
   const invalid = (reason: DocumentOpRefusalReason) =>
     Result.err(
       refusal(
@@ -822,7 +830,12 @@ const insertText = (document: Document, op: InsertTextOp): Applied => {
       "The text cannot be inserted.",
     );
   }
-  const located = locatePosition(document, op, op.at, "afterAll");
+  const located = locatePosition(
+    document,
+    op,
+    op.at,
+    ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+  );
   if (located.isErr()) {
     return Result.err(located.error);
   }
@@ -902,7 +915,12 @@ const insertContent = (document: Document, op: InsertContentOp): Applied => {
       "The slice holds a paragraph id the package already uses.",
     );
   }
-  const located = locatePosition(document, op, op.at, "insertion");
+  const located = locatePosition(
+    document,
+    op,
+    op.at,
+    ZERO_WIDTH_DEFAULTS.INSERTION,
+  );
   if (located.isErr()) {
     return Result.err(located.error);
   }
@@ -1321,7 +1339,12 @@ const splitInline = (document: Document, op: SplitInlineOp): Applied => {
       "A split cuts one level or more.",
     );
   }
-  const located = locatePosition(document, op, op.at, "beforeAll");
+  const located = locatePosition(
+    document,
+    op,
+    op.at,
+    ZERO_WIDTH_DEFAULTS.BEFORE_ALL,
+  );
   if (located.isErr()) {
     return Result.err(located.error);
   }
@@ -1372,7 +1395,12 @@ const joinInline = (document: Document, op: JoinInlineOp): Applied => {
       "A join merges one level or more.",
     );
   }
-  const located = locatePosition(document, op, op.at, "beforeAll");
+  const located = locatePosition(
+    document,
+    op,
+    op.at,
+    ZERO_WIDTH_DEFAULTS.BEFORE_ALL,
+  );
   if (located.isErr()) {
     return Result.err(located.error);
   }
@@ -2109,7 +2137,12 @@ const splitBlock = (document: Document, op: SplitBlockOp): Applied => {
       "A half is first or second.",
     );
   }
-  const located = locatePosition(document, op, op.at, "insertion");
+  const located = locatePosition(
+    document,
+    op,
+    op.at,
+    ZERO_WIDTH_DEFAULTS.INSERTION,
+  );
   if (located.isErr()) {
     return Result.err(located.error);
   }
