@@ -5879,7 +5879,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       const start = () => {
         if (cancelled) return;
         const show = openingRef.current;
-        if (!show || view || initialState.doc.childCount < 2) {
+        if (
+          !show ||
+          view ||
+          hiddenPMRef.current?.getView() ||
+          initialState.doc.childCount < 2
+        ) {
           runAfterFontWait();
           return;
         }
@@ -6035,6 +6040,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             runAfterFontWait();
             return;
           }
+          cancelViewPreview.current?.();
           const cancel = stageOpening({
             show,
             run: (compute) =>
@@ -6048,6 +6054,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           cancelViewPreview.current = () => {
             cancel();
             pendingInitialFontWaitsRef.current.delete(fontWait);
+            queueMicrotask(runLayoutInputDeferredByFontWait);
           };
         };
         void waitForInitialLayoutFonts(document, view.state.doc).then(
