@@ -105,6 +105,7 @@ const RoomEditor = ({
   const state = useSyncExternalStore(demo.subscribe, demo.getState);
 
   useEffect(() => {
+    globalThis.__folioPlayground = { getEditorRef: () => editorRef.current };
     globalThis.__folioCanonical = buildCanonicalBridge(() => editorRef.current);
     globalThis.__folioCanonicalReady = true;
     globalThis.__folioCanonicalRoom = buildCanonicalRoomBridge(
@@ -112,6 +113,7 @@ const RoomEditor = ({
       demo.status,
     );
     return () => {
+      globalThis.__folioPlayground = undefined;
       globalThis.__folioCanonicalReady = false;
       globalThis.__folioCanonical = undefined;
       globalThis.__folioCanonicalRoom = undefined;

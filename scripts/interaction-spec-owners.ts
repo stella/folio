@@ -52,6 +52,7 @@ export const INTERACTION_SPEC_OWNERS = {
       "packages/core/src/text-shaping.ts",
       "packages/core/src/hyphenation.ts",
       "packages/core/src/watermark/**",
+      "packages/core/src/utils/paintedScale.ts",
       "packages/fonts/**",
       "packages/react/src/paged-editor/**",
       "packages/react/src/styles/**",
@@ -70,6 +71,7 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/text-box-content.interactions.spec.ts",
       "tests/visual/typing-measure.interactions.spec.ts",
       "tests/visual/vue-*.interactions.spec.ts",
+      "tests/visual/zoom-overlays.interactions.spec.ts",
     ],
   },
   review: {

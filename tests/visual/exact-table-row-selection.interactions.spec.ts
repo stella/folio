@@ -5,6 +5,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import type {} from "../parity/canonicalBridge";
 import { reactPort, vuePort } from "../parity/canonicalInteractionAssertions";
 import { evaluateCanonicalLoad } from "../parity/canonicalLoadEvaluation";
+import { type Box, type Drawn, drawnWhen, type Line } from "./drawnSelection";
 
 const adapters = [
   {
@@ -102,89 +103,6 @@ const setZoom = async (page: Page, zoom: number): Promise<void> => {
   await expect.poll(paintedWidth).toBeCloseTo(unzoomed * zoom, 1);
 };
 
-type Box = { left: number; top: number; right: number; bottom: number };
-
-type Line = { text: string; pageIndex?: number };
-
-type Drawn = {
-  line: Box;
-  /** The bottom of the first table row. */
-  rowBottom: number;
-  carets: Box[];
-  highlights: Box[];
-  /** Where the browser's own caret stands: drawing moves it to ours. */
-  nativeCaretTop: number | null;
-};
-
-/**
- * One step reads everything. A redraw replaces carets and highlights, so one
- * found in one step and measured in the next measures as an empty box, and a
- * count says nothing about which selection was drawn.
- */
-const readDrawn = (
-  page: Page,
-  adapter: Adapter,
-  { text, pageIndex = 0 }: Line,
-): Promise<Drawn | null> =>
-  page.evaluate(
-    ({ caret, selection, wanted, index }) => {
-      const boxOf = (target: Element | Range): Box => {
-        const { left, top, right, bottom } = target.getBoundingClientRect();
-        return { left, top, right, bottom };
-      };
-      const boxesOf = (selector: string): Box[] =>
-        [...document.querySelectorAll(selector)].map(boxOf);
-      const sheet = document.querySelectorAll(".layout-page")[index];
-      const run = [...(sheet?.querySelectorAll("span") ?? [])].find(
-        (element) => element.textContent === wanted,
-      );
-      const row = document.querySelector(".layout-table-row");
-      if (!run || !row) return null;
-      const native = document.getSelection();
-      const range =
-        native && native.rangeCount > 0 ? native.getRangeAt(0) : null;
-      return {
-        line: boxOf(run),
-        rowBottom: boxOf(row).bottom,
-        carets: boxesOf(caret),
-        highlights: boxesOf(selection),
-        nativeCaretTop:
-          range && range.getClientRects().length > 0 ? boxOf(range).top : null,
-      };
-    },
-    {
-      caret: adapter.caret,
-      selection: adapter.selection,
-      wanted: text,
-      index: pageIndex,
-    },
-  );
-
-type DrawnWhenOptions = {
-  line: Line;
-  what: string;
-  holds: (drawn: Drawn) => boolean;
-};
-
-/** Waits for a picture that can only follow the new selection; returns it. */
-const drawnWhen = async (
-  page: Page,
-  adapter: Adapter,
-  { line, what, holds }: DrawnWhenOptions,
-): Promise<Drawn> => {
-  const last: { drawn?: Drawn } = {};
-  await expect
-    .poll(async () => {
-      const drawn = await readDrawn(page, adapter, line);
-      if (!drawn || !holds(drawn)) return drawn;
-      last.drawn = drawn;
-      return what;
-    })
-    .toBe(what);
-  if (!last.drawn) throw new TypeError(`Nothing was read for ${what}.`);
-  return last.drawn;
-};
-
 const onlyCaret = ({ carets }: Drawn): Box | null => {
   const [caret, ...others] = carets;
   return caret && others.length === 0 && caret.bottom > caret.top
@@ -231,6 +149,7 @@ const caretCutOff = (page: Page, adapter: Adapter): Promise<Drawn> =>
     holds: ({ carets, nativeCaretTop, rowBottom }) =>
       carets.length === 0 &&
       nativeCaretTop !== null &&
+      rowBottom !== null &&
       Math.abs(nativeCaretTop - rowBottom) <= 2,
   });
 
@@ -274,8 +193,10 @@ const selectUpFromHiddenLine = async (
   return highlightOver(page, adapter, { text: "E000" });
 };
 
-const belowRow = ({ highlights, rowBottom }: Drawn): Box[] =>
-  highlights.filter((box) => box.bottom > rowBottom + 1);
+const belowRow = ({ highlights, rowBottom }: Drawn): Box[] => {
+  if (rowBottom === null) throw new TypeError("The row is not painted.");
+  return highlights.filter((box) => box.bottom > rowBottom + 1);
+};
 
 /** Brings a page's copy of a line into view; whether a click there reaches it. */
 const showsLine = (
