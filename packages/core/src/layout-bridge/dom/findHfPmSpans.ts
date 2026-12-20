@@ -53,6 +53,27 @@ function associatedSlotSelector(kind: HfSlotKind, rId: string): string {
   return `[data-hf-slot-kind="${kind}"][data-hf-rid="${rId}"]`;
 }
 
+/** Without an explicit editing page, use a painted occurrence in the viewport. */
+export function visibleHfPage(
+  container: HTMLElement,
+  kind: HfSlotKind,
+  rId: string,
+  viewport: DOMRect,
+) {
+  for (const slot of container.querySelectorAll<HTMLElement>(
+    `${slotSelector(kind, rId)}, ${associatedSlotSelector(kind, rId)}`,
+  )) {
+    const rect = slot.getBoundingClientRect();
+    if (
+      rect.bottom > viewport.top &&
+      rect.top < viewport.bottom &&
+      rect.height > 0
+    )
+      return slot.closest<HTMLElement>(".layout-page");
+  }
+  return null;
+}
+
 function uniqueElements(elements: HTMLElement[]): HTMLElement[] {
   return Array.from(new Set(elements));
 }
@@ -156,6 +177,7 @@ export function findHfCaretSpan(
   kind: HfSlotKind,
   rId: string,
   pos: number,
+  paintedSpans?: readonly HTMLElement[],
 ): HfCaretSpanHit | null {
   if (!Number.isFinite(pos)) {
     return null;
@@ -164,7 +186,7 @@ export function findHfCaretSpan(
   if (exact) {
     return { element: exact, edge: "left" };
   }
-  const spans = findHfPmSpans(container, kind, rId);
+  const spans = paintedSpans ?? findHfPmSpans(container, kind, rId);
   let best: HfCaretSpanHit | null = null;
   for (const span of spans) {
     const start = readPaintedStart(span);

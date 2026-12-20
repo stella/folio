@@ -9,7 +9,10 @@ import {
   syncImeCaretAnchor,
 } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
 import { PAINTER_PAINTED_EVENT } from "@stll/folio-core/layout-painter/renderPage";
-import { HeaderFooterSelectionOverlay } from "@stll/folio-core/render-dom/HeaderFooterSelectionOverlay";
+import {
+  headerFooterSelectionForPaint,
+  HeaderFooterSelectionOverlay,
+} from "@stll/folio-core/render-dom/HeaderFooterSelectionOverlay";
 import type { HeaderFooterSelection } from "@stll/folio-core/render-dom/HeaderFooterSelectionOverlay";
 
 const props = defineProps<{
@@ -23,7 +26,11 @@ const props = defineProps<{
 const overlay = new HeaderFooterSelectionOverlay();
 const sync = (): void => {
   if (!props.pagesContainer) return;
-  overlay.sync(props.pagesContainer, props.selection, props.zoom);
+  overlay.sync(
+    props.pagesContainer,
+    headerFooterSelectionForPaint(props.selection, props.editorView),
+    props.zoom,
+  );
   const paintedCaret = props.pagesContainer.querySelector<HTMLElement>(
     "[data-testid='hf-caret']",
   );
@@ -70,9 +77,11 @@ watch(
   (hiddenContainer, _previous, onCleanup) => {
     if (!hiddenContainer) return;
     hiddenContainer.addEventListener("focusin", sync);
+    hiddenContainer.addEventListener("focusout", sync);
     hiddenContainer.addEventListener("compositionend", sync);
     onCleanup(() => {
       hiddenContainer.removeEventListener("focusin", sync);
+      hiddenContainer.removeEventListener("focusout", sync);
       hiddenContainer.removeEventListener("compositionend", sync);
     });
   },

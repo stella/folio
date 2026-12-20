@@ -206,7 +206,7 @@
           panelLayout.outline === 'expanded'
         "
         :headings="visibleOutlineHeadings"
-        :available="outlineHeadings.length > 1"
+        available
         :outline-depth="outlineDepth"
         @outline-depth-change="handleOutlineDepthChange"
         :get-scroll-container="() => editorScrollRef"
@@ -307,7 +307,13 @@
                 :editor-view="getActiveHeaderFooterView()"
                 :hidden-container="hiddenHfPmRef"
                 :pages-container="pagesRef"
-                :selection="activeHeaderFooterSelection"
+                :selection="
+                  readOnly &&
+                  activeHeaderFooterSelection?.from ===
+                    activeHeaderFooterSelection?.to
+                    ? null
+                    : activeHeaderFooterSelection
+                "
                 :zoom="zoom"
               />
 
@@ -570,6 +576,7 @@ import {
   clearAllCaches,
   resetCanvasContext,
 } from "@stll/folio-core/layout-bridge/engine/measuring";
+import { requestDocumentPrint } from "@stll/folio-core/layout-painter/requestDocumentPrint";
 import {
   getEditorReadOnlyReason,
   isTrackChangesMode,
@@ -585,6 +592,7 @@ import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { twipsToPixels } from "@stll/folio-core/paged-layout/sectionGeometry";
 import {
   computePanelLayout,
+  outlinePanelRequest,
   overlayAfterLayout,
   PANEL_METRICS,
   type PanelOverlay,
@@ -1019,6 +1027,7 @@ const {
   author: () => props.author,
   password: () => props.password,
   pageRenderer: () => props.pageRenderer,
+  openingPreview: () => props.onOpeningPreview,
   markupView: displayMode,
   showCommentHighlights: () => props.showCommentHighlights,
   altChunkMarkerText: () => t("contentNotDisplayed"),
@@ -1496,9 +1505,11 @@ const widestPageWidthPx = computed(() => {
 const outlineRequest = computed(() =>
   requestedOutline(
     panelOverlay.value,
-    showOutline.value && outlineHeadings.value.length > 1
-      ? "available"
-      : "absent",
+    outlinePanelRequest(
+      showOutline.value,
+      outlineHeadings.value.length,
+      props.outlinePresentation,
+    ),
   ),
 );
 const panelLayout = computed(() =>
@@ -2129,7 +2140,17 @@ const { exposed } = useDocxEditorRefApi({
   openFindReplace: () => {
     showFindReplace.value = true;
   },
-  onPrint: props.onPrint,
+  print: () => {
+    if (props.onPrint) {
+      props.onPrint();
+      return;
+    }
+    requestDocumentPrint({
+      pages: pagesRef.value,
+      getLayout: () => (isReady.value ? layout.value : null),
+      onFailure: () => showRefusalNotice(t("printRedirect")),
+    });
+  },
   onSave: props.onSave,
 });
 const activeHistoryAvailability = computed(() => {

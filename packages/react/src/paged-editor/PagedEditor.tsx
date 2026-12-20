@@ -88,6 +88,7 @@ import {
 } from "@stll/folio-core/controller/layoutScheduler";
 import { createLayoutSession } from "@stll/folio-core/controller/layoutSession";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
+import { stageOpening } from "@stll/folio-core/controller/stageOpening";
 import {
   PAGE_RENDERER,
   type PageRendererName,
@@ -238,7 +239,10 @@ import {
   rowResizeCommand,
 } from "@stll/folio-core/prosemirror/tableResize";
 import { findStartPosForParaId } from "@stll/folio-core/prosemirror/utils/findParagraphByParaId";
-import { resolveHeaderFooterSelectionGeometry } from "@stll/folio-core/render-dom/HeaderFooterSelectionOverlay";
+import {
+  headerFooterSelectionForPaint,
+  resolveHeaderFooterSelectionGeometry,
+} from "@stll/folio-core/render-dom/HeaderFooterSelectionOverlay";
 import type { CanonicalRefusalGround } from "@stll/folio-core/types/canonicalCapabilities";
 import type { Footnote } from "@stll/folio-core/types/content";
 // Types
@@ -419,6 +423,8 @@ export type PagedEditorProps = {
   zoom?: number;
   /** Show the effective body-content boundary for each page. */
   pageRenderer?: PageRendererName;
+  /** Optionally mount this inert first page outside the editor during initial layout. Removed automatically. Only eligible plain-text documents with an early page break receive a preview. */
+  onOpeningPreview?: (preview: HTMLDivElement) => void;
   /**
    * The review view the body is laid out for: All Markup lays out the authored
    * text, the other views the text they show (see `projectMarkupView`).
@@ -953,8 +959,7 @@ function HfCaretOverlay({
       const currentSurface = getSurface(rId);
       const cr = pagesContainer.getBoundingClientRect();
       const zoomDivisor = zoom !== 0 ? zoom : 1;
-      const geometry = resolveHeaderFooterSelectionGeometry(
-        pagesContainer,
+      const active = headerFooterSelectionForPaint(
         {
           rId,
           kind,
@@ -962,8 +967,15 @@ function HfCaretOverlay({
           to,
           ...(pageNumber === undefined ? {} : { pageNumber }),
         },
-        zoomDivisor,
+        currentSurface.editorView,
       );
+      const geometry = active
+        ? resolveHeaderFooterSelectionGeometry(
+            pagesContainer,
+            active,
+            zoomDivisor,
+          )
+        : { caret: null, ranges: [] };
       setCaretProjection({ caret: geometry.caret, pagesContainer });
       setRangeRects(geometry.ranges);
       if (geometry.caret) {
@@ -997,6 +1009,7 @@ function HfCaretOverlay({
     };
     pagesContainer.addEventListener(PAINTER_PAINTED_EVENT, onPainted);
     hiddenHost?.addEventListener("focusin", recompute);
+    hiddenHost?.addEventListener("focusout", scheduleRecompute);
     hiddenHost?.addEventListener("compositionend", scheduleRecompute);
     window.addEventListener("scroll", scheduleRecompute, true);
     return () => {
@@ -1005,6 +1018,7 @@ function HfCaretOverlay({
       }
       pagesContainer.removeEventListener(PAINTER_PAINTED_EVENT, onPainted);
       hiddenHost?.removeEventListener("focusin", recompute);
+      hiddenHost?.removeEventListener("focusout", scheduleRecompute);
       hiddenHost?.removeEventListener("compositionend", scheduleRecompute);
       window.removeEventListener("scroll", scheduleRecompute, true);
       resetImeCaretAnchor(hiddenHost);
@@ -1488,6 +1502,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       pageGap = DEFAULT_PAGE_GAP,
       zoom = 1,
       pageRenderer,
+      onOpeningPreview,
       markupView,
       showCommentHighlights = true,
       altChunkMarkerText,
@@ -1635,6 +1650,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // when parent passes unstable callback references
     const onSelectionChangeRef = useRef(onSelectionChange);
     const onSelectionTextChangeRef = useRef(onSelectionTextChange);
+    const cancelViewPreview = useRef<(() => void) | undefined>(undefined);
+    const openingRef = useRef(onOpeningPreview);
     const onEditorViewReadyRef = useRef(onEditorViewReady);
     const onDocumentChangeRef = useRef(onDocumentChange);
     const onPagesLayoutRef = useRef(onPagesLayout);
@@ -1644,6 +1661,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     useLayoutEffect(() => {
       onSelectionChangeRef.current = onSelectionChange;
       onSelectionTextChangeRef.current = onSelectionTextChange;
+      openingRef.current = onOpeningPreview;
       onEditorViewReadyRef.current = onEditorViewReady;
       onDocumentChangeRef.current = onDocumentChange;
       onPagesLayoutRef.current = onPagesLayout;
@@ -1652,6 +1670,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       onSelectionChange,
       onSelectionTextChange,
       onEditorViewReady,
+      onOpeningPreview,
       onDocumentChange,
       onPagesLayout,
       onError,
@@ -2260,7 +2279,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       return displayListPainterLoaderRef.current();
     }, []);
     const runLayoutPipeline = useCallback(
-      (state: EditorState, options: LayoutRunOptions = {}) => {
+      (
+        state: EditorState,
+        options: LayoutRunOptions = {},
+        preview?: typeof runLayoutPipelineCompute,
+      ) => {
         const displayListPagePainter =
           pageRenderer === PAGE_RENDERER.displayList
             ? readDisplayListPainter()
@@ -2270,7 +2293,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           !displayListPagePainter
         )
           return;
-        const outcome = runLayoutPipelineCompute(
+        const outcome = (preview ?? runLayoutPipelineCompute)(
           {
             contentWidth,
             columns,
@@ -2316,6 +2339,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           state,
           options,
         );
+        if (preview) return;
         if (outcome.blocks) {
           setBlocks(outcome.blocks);
         }
@@ -5782,6 +5806,19 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // Initial Layout
     // =========================================================================
 
+    // Keep initial state creation passive so the hidden view can reuse the
+    // seed. Only cancellation needs to precede a replacement's first paint.
+    const pendingOpening = useRef<
+      { identity: string; cancel: () => void } | undefined
+    >(undefined);
+    useLayoutEffect(() => {
+      if (!document || shouldCreateHiddenEditorView) return undefined;
+      return () => {
+        const opening = pendingOpening.current;
+        if (opening?.identity === documentIdentity) opening.cancel();
+      };
+    }, [document, documentIdentity, shouldCreateHiddenEditorView]);
+
     useEffect(() => {
       if (
         !shouldCreateHiddenEditorView &&
@@ -5851,13 +5888,39 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         runLayoutInputDeferredByFontWait();
       };
 
+      let cancelPreview: (() => void) | undefined;
+      const cancel = () => {
+        cancelled = true;
+        cancelPreview?.();
+      };
+      pendingOpening.current = { identity: documentIdentity, cancel };
+      const start = () => {
+        if (cancelled) return;
+        const show = openingRef.current;
+        if (
+          !show ||
+          view ||
+          hiddenPMRef.current?.getView() ||
+          initialState.doc.childCount < 2
+        ) {
+          runAfterFontWait();
+          return;
+        }
+        cancelPreview = stageOpening({
+          show,
+          run: (compute) => runLayoutPipeline(initialState, {}, compute),
+          finish: runAfterFontWait,
+          error: (error) => onErrorRef.current?.(error),
+        });
+      };
       void waitForInitialLayoutFonts(document, initialState.doc).then(
-        runAfterFontWait,
-        runAfterFontWait,
+        start,
+        start,
       );
 
       return () => {
-        cancelled = true;
+        cancel();
+        pendingOpening.current = undefined;
         pendingInitialFontWaitsRef.current.delete(fontWait);
         // A wait started again (or the body view's) takes the held change
         // over; with none in flight it runs now.
@@ -5985,9 +6048,36 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           runInitialLayout(currentView);
           runLayoutInputDeferredByFontWait();
         };
+        const start = () => {
+          const show = openingRef.current;
+          if (
+            !show ||
+            hiddenPMRef.current?.getView() !== view ||
+            view.state.doc.childCount < 2
+          ) {
+            runAfterFontWait();
+            return;
+          }
+          cancelViewPreview.current?.();
+          const cancel = stageOpening({
+            show,
+            run: (compute) =>
+              runLayoutPipelineRef.current(view.state, {}, compute),
+            finish: () => {
+              cancelViewPreview.current = undefined;
+              runAfterFontWait();
+            },
+            error: (error) => onErrorRef.current?.(error),
+          });
+          cancelViewPreview.current = () => {
+            cancel();
+            pendingInitialFontWaitsRef.current.delete(fontWait);
+            queueMicrotask(runLayoutInputDeferredByFontWait);
+          };
+        };
         void waitForInitialLayoutFonts(document, view.state.doc).then(
-          runAfterFontWait,
-          runAfterFontWait,
+          start,
+          start,
         );
 
         // Auto-focus the editor so the user can start typing immediately
@@ -6013,6 +6103,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const handleEditorViewDestroy = useCallback(() => {
+      cancelViewPreview.current?.();
+      cancelViewPreview.current = undefined;
       viewLayoutIdentityRef.current = null;
       onEditorViewReadyRef.current?.(null);
     }, []);
@@ -6800,13 +6892,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               and project the rects relative to the pages container. The
               `painter:painted` and `hfCaretSelection` change events both
               re-run the lookup. */}
-            {hfCaretSelection && (
-              <HfCaretOverlay
-                selection={hfCaretSelection}
-                getSurface={getHeaderFooterSurface}
-                zoom={zoom}
-              />
-            )}
+            {hfCaretSelection &&
+              (!readOnly || hfCaretSelection.from !== hfCaretSelection.to) && (
+                <HfCaretOverlay
+                  selection={hfCaretSelection}
+                  getSurface={getHeaderFooterSurface}
+                  zoom={zoom}
+                />
+              )}
             {layout &&
               remoteSelections.map((remoteSelection) => (
                 <Suspense fallback={null} key={remoteSelection.peer}>

@@ -145,6 +145,7 @@ export type UseDocxEditorOptions = {
     readOnly?: MaybeRefOrGetter<boolean>;
     pageGap?: number;
     pageRenderer?: MaybeRefOrGetter<PageRendererName | undefined>;
+    openingPreview?: () => ((preview: HTMLDivElement) => void) | undefined;
     markupView?: MaybeRefOrGetter<DisplayMode>;
     showCommentHighlights?: MaybeRefOrGetter<boolean>;
     altChunkMarkerText?: MaybeRefOrGetter<string>;

@@ -1,6 +1,6 @@
 <template>
   <ol
-    v-if="items.length >= 2"
+    v-if="items.length > 0"
     ref="listRef"
     :aria-label="ariaLabel"
     :class="
@@ -92,9 +92,10 @@ const itemClass = (item: OutlineItem) => {
 };
 
 watch(
-  activeIndex,
-  (index) => {
+  [activeIndex, () => props.items.length],
+  ([index, length]) => {
     if (!focusWithin.value && index >= 0) focusIndex.value = index;
+    else focusIndex.value = Math.max(0, Math.min(focusIndex.value, length - 1));
   },
   { immediate: true },
 );

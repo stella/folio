@@ -107,11 +107,30 @@ jobs:
           echo "stable=$version" >> "$GITHUB_OUTPUT"
 
       - name: Cache VS Code for the smoke test
+        id: editor-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: plugins/vscode/.vscode-test
           key: vscode-test-${{ runner.os }}-1.86.0-${{ steps.editor-version.outputs.stable }}
           restore-keys: vscode-test-${{ runner.os }}-1.86.0-
+
+      # The Electron downloader streams the archive to a child tar process.
+      # Use its Node runtime for cold downloads and reuse the verified cache in Bun.
+      - name: Prepare smoke test editors on a cache miss
+        if: steps.editor-cache.outputs.cache-hit != 'true'
+        working-directory: plugins/vscode
+        timeout-minutes: 5
+        env:
+          STABLE_VERSION: ${{ steps.editor-version.outputs.stable }}
+        run: |
+          node --input-type=module <<'JS'
+          import { downloadAndUnzipVSCode } from "@vscode/test-electron";
+          import { readFileSync } from "node:fs";
+          const floor = JSON.parse(readFileSync("package.json", "utf8")).devDependencies["@types/vscode"];
+          for (const version of [floor, process.env.STABLE_VERSION]) {
+            await downloadAndUnzipVSCode(version);
+          }
+          JS
 
       # Opens a .docx in a real VS Code with the built extension, types, saves,
       # and reverts (test/smoke).

@@ -78,6 +78,7 @@ import {
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
 import {
   captureBodyCommentSelection,
+  captureMenuTarget,
   currentCommentRange,
   hostHandlesExternalLink,
 } from "@stll/folio-core/controller/hostActions";
@@ -90,6 +91,7 @@ import {
 } from "@stll/folio-core/layout-bridge/dom/findHfPmSpans";
 import { findPageNumberAtEditorPosition } from "@stll/folio-core/layout-engine/pmPageIndex";
 import type { Layout } from "@stll/folio-core/layout-engine/types";
+import { requestDocumentPrint } from "@stll/folio-core/layout-painter/requestDocumentPrint";
 import { visibleCustomContextMenuItems } from "@stll/folio-core/managers/customContextMenuItems";
 import {
   DEFAULT_KEYBOARD_SHORTCUT_SCOPE,
@@ -99,6 +101,7 @@ import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { getPageTextFromLayout } from "@stll/folio-core/paged-layout/pageText";
 import type { ScrollToParaIdOptions } from "@stll/folio-core/paged-layout/paragraphFlash";
 import { getPageSize } from "@stll/folio-core/paged-layout/sectionGeometry";
+import { outlinePanelRequest } from "@stll/folio-core/panel-layout";
 // ProseMirror editor
 import {
   applyFormatMarks,
@@ -290,7 +293,6 @@ import { InlineHeaderFooterEditor } from "./InlineHeaderFooterEditor";
 import type { InlineHeaderFooterEditorRef } from "./InlineHeaderFooterEditor";
 import { PanelScrim } from "./panelDrawer";
 import type { OutlineToggleState } from "./PanelToggles";
-import { printImagesReady, snapshotPrintPages } from "./printPages";
 import {
   detectActiveTrackedChange,
   detectImageContext,
@@ -578,6 +580,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       showReviewControls = true,
       showHeaderFooterEditing = true,
       pageRenderer,
+      onOpeningPreview,
       showMarginGuides = false,
       marginGuideColor,
       showRuler: showRulerProp = false,
@@ -602,6 +605,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       onScrollTopChange,
       onPagesChange,
       showOutline: showOutlineProp = true,
+      outlinePresentation,
       outlineDepth: outlineDepthProp,
       onOutlineDepthChange,
       onPrint,
@@ -1162,7 +1166,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       contextMenu,
       openMenu: openBuiltInMenu,
       closeMenu: closeContextMenu,
-    } = useContextMenu({ pagedEditorRef });
+    } = useContextMenu();
+    const menuTarget = useRef<ReturnType<typeof captureMenuTarget> | null>(
+      null,
+    );
     // Keep history.state accessible in stable callbacks without stale closures
     const resetFindResultRef = useRef<(() => void) | null>(null);
     const historyStateRef = useRef(history.state);
@@ -1360,8 +1367,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       pageWidth:
         (widestLaidOutPageWidth ?? getPageSize(effectiveSectionProperties).w) *
         zoom,
-      outline:
-        showOutline && outlineHeadings.length > 1 ? "available" : "absent",
+      outline: outlinePanelRequest(
+        showOutline,
+        outlineHeadings.length,
+        outlinePresentation,
+      ),
       comments: showCommentsSidebar ? "open" : "closed",
       scrollContainer,
     });
@@ -2296,124 +2306,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       const pages = containerRef.current?.querySelector<HTMLElement>(
         ".paged-editor__pages",
       );
-      const layout = pagedEditorRef.current?.getLayout();
-      const snapshot =
-        pages && layout ? snapshotPrintPages(pages, layout.pages) : null;
-      if (!snapshot) {
-        toast(t("printRedirect"));
-        return;
-      }
-
-      const iframe = document.createElement("iframe");
-      iframe.style.position = "fixed";
-      iframe.style.width = "0";
-      iframe.style.height = "0";
-      iframe.style.border = "0";
-      iframe.style.opacity = "0";
-      iframe.style.pointerEvents = "none";
-      document.body.append(iframe);
-
-      const printDocument = iframe.contentDocument;
-      const printWindow = iframe.contentWindow;
-      if (!printDocument || !printWindow) {
-        iframe.remove();
-        toast(t("printRedirect"));
-        return;
-      }
-
-      const styles = [
-        ...document.querySelectorAll('style, link[rel="stylesheet"]'),
-      ]
-        .map((node) => node.outerHTML)
-        .join("\n");
-      printDocument.open();
-      printDocument.write(`<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    ${styles}
-    <style>
-      @page { margin: 0; }
-      ${snapshot.css}
-      html, body {
-        margin: 0;
-        background: white;
-      }
-      * {
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-      }
-      .paged-editor__pages {
-        display: block !important;
-        margin: 0 auto !important;
-        background: white !important;
-      }
-      .layout-page {
-        break-after: page;
-        page-break-after: always;
-        border: 0 !important;
-        box-shadow: none !important;
-        margin: 0 auto !important;
-        outline: 0 !important;
-      }
-      .layout-page:last-child {
-        break-after: auto;
-        page-break-after: auto;
-      }
-    </style>
-  </head>
-  <body>${snapshot.pages.outerHTML}</body>
-</html>`);
-      printDocument.close();
-
-      const cleanupState = { isCleanedUp: false };
-      const cleanup = () => {
-        if (cleanupState.isCleanedUp) {
-          return;
-        }
-        cleanupState.isCleanedUp = true;
-        iframe.remove();
-      };
-      printWindow.addEventListener("afterprint", cleanup, { once: true });
-      setTimeout(cleanup, 5 * 60 * 1000);
-
-      const waitForFrameLoad = async () =>
-        await new Promise<void>((resolve) => {
-          if (printDocument.readyState === "complete") {
-            resolve();
-            return;
-          }
-
-          iframe.addEventListener("load", () => resolve(), { once: true });
-          setTimeout(resolve, 1000);
-        });
-
-      const waitForFonts = async () =>
-        await Promise.race([
-          printDocument.fonts.ready.catch(() => undefined),
-          new Promise((resolve) => {
-            setTimeout(resolve, 1000);
-          }),
-        ]);
-
-      void (async () => {
-        await waitForFrameLoad();
-        const [, ready] = await Promise.all([
-          waitForFonts(),
-          printImagesReady(printDocument),
-        ]);
-        if (!ready && !cleanupState.isCleanedUp) {
-          cleanup();
-          toast(t("printRedirect"));
-          return;
-        }
-        if (cleanupState.isCleanedUp) {
-          return;
-        }
-        printWindow.focus();
-        printWindow.print();
-      })();
-    }, [onPrint, t]);
+      const editor = pagedEditorRef.current?.getEditor();
+      requestDocumentPrint({
+        pages,
+        getLayout: () =>
+          state.documentLoad.status === "ready" &&
+          editor === pagedEditorRef.current?.getEditor()
+            ? pagedEditorRef.current?.getLayout()
+            : null,
+        onFailure: () => toast(t("printRedirect")),
+      });
+    }, [onPrint, state.documentLoad.status, t]);
 
     useKeyboardShortcuts({
       pagedEditorRef,
@@ -2753,10 +2656,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           : null,
       );
     }, [getActiveEditorStory, readOnly, setContextComment]);
-    const openContextMenu = useCallback<typeof openBuiltInMenu>(
+    const openContextMenu = useCallback<
+      (
+        anchor: Parameters<typeof openBuiltInMenu>[0],
+        options: Parameters<typeof openBuiltInMenu>[1],
+      ) => void
+    >(
       (anchor, options) => {
+        const { type, view } = getActiveEditorStory();
+        const opening = view?.state ?? null;
+        menuTarget.current = view ? captureMenuTarget(view, type) : null;
         if (onContextMenuRequest) {
-          const { type, view } = getActiveEditorStory();
           const selection = view?.state.selection;
           if (
             onContextMenuRequest({
@@ -2773,11 +2683,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   : null,
             }) === "handled"
           ) {
+            menuTarget.current = null;
             closeContextMenu();
             return;
           }
         }
-        openBuiltInMenu(anchor, options);
+        openBuiltInMenu(anchor, options, opening);
       },
       [
         onContextMenuRequest,
@@ -3162,6 +3073,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     );
 
     const handleContextMenuClose = useCallback(() => {
+      menuTarget.current = null;
       setContextComment(null);
       closeContextMenu();
     }, [closeContextMenu, setContextComment]);
@@ -3348,8 +3260,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     });
     const handleContextMenuAction = useCallback(
       async (action: TextContextAction) => {
-        const view = getActiveEditorView();
-        if (!view) {
+        const { view, type } = getActiveEditorStory();
+        if (!view || !menuTarget.current?.(view, type)) {
           return;
         }
 
@@ -3360,13 +3272,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           readOnly &&
           action !== "copy" &&
           action !== "selectAll" &&
-          (!action.startsWith("custom:") ||
-            !contextMenuItems.some((item) => item.action === action))
+          !action.startsWith("custom:")
         ) {
           return;
         }
 
         if (action.startsWith("custom:")) {
+          if (!contextMenuItems.some((item) => item.action === action)) return;
           const { from, to } =
             contextSelectionFrom !== contextSelectionTo
               ? { from: contextSelectionFrom, to: contextSelectionTo }
@@ -3585,7 +3497,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         // TextContextMenu calls onClose after onAction, so no need to close here
       },
       [
-        getActiveEditorView,
+        getActiveEditorStory,
         extensionManager,
         focusActiveEditor,
         contextMenuItems,
@@ -5439,7 +5351,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                         <Suspense fallback={outlinePlaceholder}>
                           <DocumentOutline
                             headings={visibleOutlineHeadings}
-                            available={outlineHeadings.length > 1}
+                            available
                             outlineDepth={outlineDepth}
                             onOutlineDepthChange={handleOutlineDepthChange}
                             scrollContainerRef={scrollContainerRef}
@@ -5636,6 +5548,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                             {...(onSelectionTextChange !== undefined
                               ? { onSelectionTextChange }
                               : {})}
+                            {...(onOpeningPreview ? { onOpeningPreview } : {})}
                             onEditorViewReady={handleBodyViewReady}
                             externalPlugins={editorPlugins}
                             showTemplateDirectives={showTemplateDirectives}

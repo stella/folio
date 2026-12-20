@@ -1,13 +1,16 @@
+import { findCollapsedLineEdgeCaretTarget } from "../layout-bridge/dom/clickToPositionDom";
 import {
   findHfCaretSpan,
   findHfPmSpans,
   type HfSlotKind,
+  visibleHfPage,
 } from "../layout-bridge/dom/findHfPmSpans";
 import {
   createTextStreamRange,
   descendantTextNodes,
   totalTextLength,
 } from "../layout-bridge/dom/textStreamDom";
+import { getEditorScrollRoot } from "../paged-layout/editorScrollRoot";
 import { readPaintedEnd, readPaintedStart } from "../utils/paintedPositions";
 
 const CARET_CLASS = "folio-hf-selection-caret";
@@ -45,6 +48,20 @@ const relativeRect = (
   height: rect.height / zoom,
 });
 
+/** A range can remain highlighted while a toolbar owns focus. A caret cannot. */
+export function headerFooterSelectionForPaint(
+  selection: HeaderFooterSelection | null,
+  view: { editable: boolean; hasFocus: () => boolean } | null,
+) {
+  if (
+    selection &&
+    selection.from === selection.to &&
+    (!view?.editable || !view.hasFocus())
+  )
+    return null;
+  return selection;
+}
+
 /** Resolve a persistent header/footer PM selection against its painted DOM. */
 export const resolveHeaderFooterSelectionGeometry = (
   pagesContainer: HTMLElement,
@@ -53,18 +70,44 @@ export const resolveHeaderFooterSelectionGeometry = (
 ): HeaderFooterSelectionGeometry => {
   const containerRect = pagesContainer.getBoundingClientRect();
   const zoomDivisor = zoom === 0 ? 1 : zoom;
-  const pageScope: ParentNode = selection.pageNumber
-    ? (pagesContainer.querySelector(
+  const pageScope = (() => {
+    if (selection.pageNumber !== undefined)
+      return pagesContainer.querySelector<HTMLElement>(
         `.layout-page[data-page-number="${selection.pageNumber}"]`,
-      ) ?? pagesContainer)
-    : pagesContainer;
+      );
+    const root = getEditorScrollRoot(pagesContainer);
+    if (!root || root.clientHeight === 0) return pagesContainer;
+    return visibleHfPage(
+      pagesContainer,
+      selection.kind,
+      selection.rId,
+      root.getBoundingClientRect(),
+    );
+  })();
+  if (!pageScope) return { caret: null, ranges: [] };
 
   if (selection.from === selection.to) {
+    // A zero-size run shares its boundaries with visible text. Resolve it
+    // before exact anchors so its adjacent glyph box owns the caret and IME.
+    const spans = findHfPmSpans(pageScope, selection.kind, selection.rId);
+    const edge = findCollapsedLineEdgeCaretTarget(spans, selection.from);
+    if (edge) {
+      const { left, top, height } = edge.geometry;
+      return {
+        caret: {
+          x: (left - containerRect.left) / zoomDivisor,
+          y: (top - containerRect.top) / zoomDivisor,
+          height: height / zoomDivisor,
+        },
+        ranges: [],
+      };
+    }
     const hit = findHfCaretSpan(
       pageScope,
       selection.kind,
       selection.rId,
       selection.from,
+      spans,
     );
     if (!hit) {
       return { caret: null, ranges: [] };

@@ -1073,6 +1073,10 @@ export const getOwnedRevisionRanges = (doc: PMNode): OwnedRevisionRange[] => {
   return ranges;
 };
 
+/** Listed body changes together with the physical records each represents. */
+export const trackedChangeGroups = (doc: PMNode) =>
+  getTrackedChangeGroupsFromProjectedDoc(doc, blockStartIdsFromDoc(doc));
+
 /**
  * The members each physical id resolves with. A decision takes every record
  * under an id, so groups sharing one (a change a content control interrupts is
@@ -1102,10 +1106,7 @@ export const getTrackedChangeGroupsForIds = (
   ids: readonly number[],
 ): number[][] => {
   if (ids.length === 0) return [];
-  const groups = getTrackedChangeGroupsFromProjectedDoc(
-    doc,
-    blockStartIdsFromDoc(doc),
-  );
+  const groups = trackedChangeGroups(doc);
   const byId = membersById(groups);
   const out: number[][] = [];
   const taken = new Set<number>();
@@ -1120,10 +1121,7 @@ export const getTrackedChangeGroupsForIds = (
 
 /** Physical members of each listed revision, including repeated display IDs. */
 export const listedRevisionGroups = (doc: PMNode) => {
-  const groups = getTrackedChangeGroupsFromProjectedDoc(
-    doc,
-    blockStartIdsFromDoc(doc),
-  );
+  const groups = trackedChangeGroups(doc);
   const byId = membersById(groups);
   return groups.map(({ change: { id } }) => ({
     id,

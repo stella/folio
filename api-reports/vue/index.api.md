@@ -368,6 +368,7 @@ export type DocxEditorProps = {
     showReviewControls?: boolean;
     showHeaderFooterEditing?: boolean;
     pageRenderer?: PageRendererName;
+    onOpeningPreview?: (preview: HTMLDivElement) => void;
     showMarginGuides?: boolean;
     marginGuideColor?: string;
     showRuler?: boolean;
@@ -395,6 +396,7 @@ export type DocxEditorProps = {
         total: number;
     }) => void;
     showOutline?: boolean;
+    outlinePresentation?: "responsive" | "pinned";
     outlineDepth?: OutlineDepth;
     onOutlineDepthChange?: (depth: OutlineDepth) => void;
     showPrintButton?: boolean;

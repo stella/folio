@@ -86,6 +86,7 @@ import {
   type NoteEditorManager,
   type NoteStoryKey,
 } from "@stll/folio-core/controller/noteEditorManager";
+import { stageOpening } from "@stll/folio-core/controller/stageOpening";
 import {
   PAGE_RENDERER,
   type PageRendererName,
@@ -370,6 +371,7 @@ export type UseDocxEditorOptions = {
   pageGap?: number;
   /** Whether to paint each page's effective body-content boundary. Reactive. */
   pageRenderer?: MaybeRefOrGetter<PageRendererName | undefined>;
+  openingPreview?: () => ((preview: HTMLDivElement) => void) | undefined;
   /**
    * The review view the body is laid out for (`all-markup` by default). A view
    * other than All Markup lays out the text it shows. Reactive.
@@ -574,6 +576,7 @@ export function useDocxEditor(
     readOnly = false,
     pageGap = DEFAULT_PAGE_GAP,
     pageRenderer,
+    openingPreview,
     markupView = "all-markup",
     showCommentHighlights = true,
     altChunkMarkerText,
@@ -624,6 +627,7 @@ export function useDocxEditor(
   let destroyed = false;
   let initialFontWaitId = 0;
   let initialFontWaitPending = false;
+  let cancelPreview: (() => void) | undefined;
   const editorView = shallowRef<EditorView | null>(null);
   const editorState = shallowRef<EditorState | null>(null);
   const canonicalRoom = (): CanonicalRoomCollaboration | undefined =>
@@ -834,8 +838,9 @@ export function useDocxEditor(
   function runLayoutPipeline(
     state: EditorState,
     runOptions: LayoutRunOptions = {},
+    preview?: typeof runLayoutPipelineCompute,
   ): void {
-    if (initialFontWaitPending) {
+    if (initialFontWaitPending && !preview) {
       return;
     }
     const selectedRenderer = toValue(pageRenderer);
@@ -876,7 +881,7 @@ export function useDocxEditor(
     const hf = resolveHeaderFooterContent(plain?.package);
 
     try {
-      const outcome = runLayoutPipelineCompute<HfPmsHandle>(
+      const outcome = (preview ?? runLayoutPipelineCompute)<HfPmsHandle>(
         {
           contentWidth,
           columns,
@@ -924,7 +929,7 @@ export function useDocxEditor(
         state,
         runOptions,
       );
-      applyOutcome(outcome);
+      if (!preview) applyOutcome(outcome);
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       onError?.(error);
@@ -1106,6 +1111,23 @@ export function useDocxEditor(
     syncCoordinator.requestRender();
   }
 
+  function beginOpening(state: EditorState, finish: () => void) {
+    const show = openingPreview?.();
+    if (!show || state.doc.childCount < 2) {
+      finish();
+      return;
+    }
+    cancelPreview = stageOpening({
+      show,
+      run: (compute) => runLayoutPipeline(state, {}, compute),
+      finish: () => {
+        cancelPreview = undefined;
+        finish();
+      },
+      error: (error) => onError?.(error),
+    });
+  }
+
   function handleEditorViewReady(view: EditorView): void {
     editorView.value = view;
     editorState.value = view.state;
@@ -1113,6 +1135,7 @@ export function useDocxEditor(
 
     const model = docModel.value;
     const sequence = loadSequence;
+    cancelPreview?.();
     const waitId = ++initialFontWaitId;
     initialFontWaitPending = true;
     const runInitialLayout = () => {
@@ -1130,10 +1153,17 @@ export function useDocxEditor(
       runLayoutPipeline(view.state, { reason: "initial" });
       syncCoordinator.requestRender();
     };
-    void waitForInitialLayoutFonts(model, view.state.doc).then(
-      runInitialLayout,
-      runInitialLayout,
-    );
+    const start = () => {
+      if (
+        initialFontWaitId !== waitId ||
+        destroyed ||
+        loadSequence !== sequence ||
+        manager.getView() !== view
+      )
+        return;
+      beginOpening(view.state, runInitialLayout);
+    };
+    void waitForInitialLayoutFonts(model, view.state.doc).then(start, start);
 
     onEditorViewReady?.(view);
 
@@ -1204,6 +1234,7 @@ export function useDocxEditor(
   }
 
   function remountForNewDocument(): void {
+    cancelPreview?.();
     // A note edit's pending notice belongs to the document it was made in.
     cancelNoteChangeNotification();
     // A new document is a truly external swap: tear the view down and rebuild it
@@ -1269,9 +1300,20 @@ export function useDocxEditor(
         }
         runLayoutPipeline(initialState, { reason: "initial" });
       };
+      const start = () => {
+        if (
+          initialFontWaitId !== waitId ||
+          destroyed ||
+          loadSequence !== sequence ||
+          docModel.value !== model ||
+          manager.getView()
+        )
+          return;
+        beginOpening(initialState, runInitialLayout);
+      };
       void waitForInitialLayoutFonts(model, initialState.doc).then(
-        runInitialLayout,
-        runInitialLayout,
+        start,
+        start,
       );
     } catch (err) {
       onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -1522,6 +1564,7 @@ export function useDocxEditor(
     if (pagesContainer.value) {
       releaseDisplayPageResources(pagesContainer.value);
     }
+    cancelPreview?.();
     initialFontWaitId += 1;
     initialFontWaitPending = false;
     scheduler.dispose();

@@ -60,7 +60,7 @@ test("shrinking the outline keeps one valid tab stop and ArrowUp moves from it",
 
   try {
     for (const presentation of ["panel", "rail"] as const) {
-      for (const remainingCount of [2, 3, 4]) {
+      for (const remainingCount of [1, 2, 3, 4]) {
         await render(presentation, items);
         const initialButtons = container.querySelectorAll("button");
         await act(async () => initialButtons.item(5)?.focus());
@@ -81,8 +81,10 @@ test("shrinking the outline keeps one valid tab stop and ArrowUp moves from it",
           );
         });
 
-        expect(buttons.item(remainingCount - 2)?.tabIndex).toBe(0);
-        expect(document.activeElement).toBe(buttons.item(remainingCount - 2));
+        expect(buttons.item(Math.max(0, remainingCount - 2))?.tabIndex).toBe(0);
+        expect(document.activeElement).toBe(
+          buttons.item(Math.max(0, remainingCount - 2)),
+        );
         expect(
           [...buttons].filter((button) => button.tabIndex === 0),
         ).toHaveLength(1);

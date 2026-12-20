@@ -558,6 +558,19 @@ export type CollapsedLineEdgeCaretGeometry = {
   height: number;
 };
 
+const trailingSpaceAdvance = (span: HTMLElement, pmPos: number) => {
+  const start = readPaintedStart(span) ?? Number.NaN;
+  const end = readPaintedEnd(span) ?? Number.NaN;
+  const advance = Number(span.dataset["collapsedSpaceAdvance"]);
+  if (
+    !Number.isFinite(start) ||
+    !Number.isFinite(end) ||
+    !Number.isFinite(advance)
+  )
+    return 0;
+  return Math.max(0, Math.min(pmPos, end) - start) * advance;
+};
+
 /**
  * Resolve viewport geometry for a line-edge space span that the painter keeps
  * addressable but collapses to zero font size. Browser ranges inside those
@@ -575,6 +588,8 @@ export function getCollapsedLineEdgeCaretGeometry(
     return null;
   }
 
+  let advance =
+    isTrailing && pmPos !== undefined ? trailingSpaceAdvance(spanEl, pmPos) : 0;
   let sibling: Element | null = isTrailing
     ? spanEl.previousElementSibling
     : spanEl.nextElementSibling;
@@ -583,6 +598,15 @@ export function getCollapsedLineEdgeCaretGeometry(
     (sibling.getAttribute("data-collapsed-leading-spaces") === "true" ||
       sibling.getAttribute("data-collapsed-trailing-spaces") === "true")
   ) {
+    // Formatting may split trailing spaces into several zero-width runs
+    // with the same origin. Each keeps its own measured space width.
+    if (
+      isTrailing &&
+      pmPos !== undefined &&
+      sibling instanceof HTMLElement &&
+      sibling.dataset["collapsedTrailingSpaces"] === "true"
+    )
+      advance += trailingSpaceAdvance(sibling, pmPos);
     sibling = isTrailing
       ? sibling.previousElementSibling
       : sibling.nextElementSibling;
@@ -595,25 +619,13 @@ export function getCollapsedLineEdgeCaretGeometry(
     line?.getBoundingClientRect() ??
     spanRect;
   const lineRect = line?.getBoundingClientRect();
-  const pmStart = readPaintedStart(spanEl) ?? Number.NaN;
-  const pmEnd = readPaintedEnd(spanEl) ?? Number.NaN;
-  const storedSpaceAdvance = Number(spanEl.dataset["collapsedSpaceAdvance"]);
   const lineScale =
     line && line.offsetWidth > 0 && lineRect
       ? lineRect.width / line.offsetWidth
       : 1;
-  const trailingSpaceCount =
-    isTrailing &&
-    pmPos !== undefined &&
-    Number.isFinite(pmStart) &&
-    Number.isFinite(pmEnd)
-      ? Math.max(0, Math.min(pmPos, pmEnd) - pmStart)
-      : 0;
   const inlineDirection = spanRect.left <= anchorRect.left ? -1 : 1;
   const trailingAdvance =
-    Number.isFinite(storedSpaceAdvance) && lineScale > 0
-      ? trailingSpaceCount * storedSpaceAdvance * lineScale * inlineDirection
-      : 0;
+    lineScale > 0 ? advance * lineScale * inlineDirection : 0;
 
   return {
     left: spanRect.left + trailingAdvance,

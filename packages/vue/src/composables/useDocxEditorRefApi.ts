@@ -235,8 +235,7 @@ export type UseDocxEditorRefApiOptions = {
    */
   openFindReplace: () => void;
   search: UseFindReplaceReturn;
-  /** Optional host hook for print. */
-  onPrint?: (() => void) | undefined;
+  print: () => void;
   /** Optional host hook fired with the serialized `.docx` bytes after `save()`. */
   onSave?: ((buffer: ArrayBuffer) => void) | undefined;
 };
@@ -265,11 +264,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
   exposed: DocxEditorRef;
 } {
   const pendingSuggestionRegistry = new FolioPendingSuggestionRegistry();
-  function print(): void {
-    opts.onPrint?.();
-    window.print();
-  }
-
+  const { print } = opts;
   function save(options?: FolioSaveOptions): Promise<ArrayBuffer | null> {
     return saveDocumentForHost(
       {

@@ -60,7 +60,7 @@ export type PanelLayoutInput = {
   /** Width of the widest page at the current zoom. */
   pageWidth: number;
   /** Whether the document outline is absent, available, or explicitly opened. */
-  outline: "absent" | "available" | "expanded";
+  outline: "absent" | "available" | "expanded" | "pinned";
   /** Whether the user (or the auto-open) wants the comments shown. */
   comments: "closed" | "open";
 };
@@ -161,20 +161,35 @@ export const commentsColumnStart = (
     ),
   );
 
+/** An explicit host panel can navigate even a single heading. */
+export const outlinePanelRequest = (
+  visible: boolean,
+  headingCount: number,
+  presentation: "responsive" | "pinned" = "responsive",
+): PanelLayoutInput["outline"] => {
+  if (!visible || headingCount === 0) return "absent";
+  if (presentation === "pinned") return "pinned";
+  return headingCount > 1 ? "available" : "absent";
+};
+
 /** Decide each panel's presentation for the width the editor has. */
 export const computePanelLayout = (input: PanelLayoutInput): PanelLayout => {
+  const pinned = input.outline === "pinned";
   const { availableWidth } = input;
   const thresholds = panelLayoutThresholds(input);
   const page = pageTrackWidth(input.pageWidth);
   const comments = ((): CommentsPresentation => {
     if (input.comments === "closed") return "hidden";
     const requiredWidth =
-      input.outline === "expanded" ? thresholds.wide : thresholds.medium;
+      pinned || input.outline === "expanded"
+        ? thresholds.wide
+        : thresholds.medium;
     return availableWidth >= requiredWidth ? "column" : "drawer";
   })();
   const commentsGutter = comments === "column" ? COMMENTS_TRACK_WIDTH : 0;
   const outline = ((): OutlinePresentation => {
     if (input.outline === "absent") return "none";
+    if (pinned) return "column";
     if (input.outline === "expanded") return "expanded";
     const beside = page + commentsGutter;
     if (availableWidth >= thresholds.wide) return "column";
@@ -183,7 +198,7 @@ export const computePanelLayout = (input: PanelLayoutInput): PanelLayout => {
     return "drawer";
   })();
   const outlineTrackWidth =
-    outline === "expanded"
+    pinned || outline === "expanded"
       ? Math.min(
           PANEL_METRICS.outlineColumnWidth,
           Math.max(
@@ -226,7 +241,7 @@ export const requestedOutline = (
   overlay: PanelOverlay,
   outline: PanelLayoutInput["outline"],
 ): PanelLayoutInput["outline"] =>
-  overlay === "outline" && outline !== "absent" ? "expanded" : outline;
+  overlay === "outline" && outline === "available" ? "expanded" : outline;
 
 /** An overlay stays open only while its panel is still opened by it. */
 export const overlayAfterLayout = (

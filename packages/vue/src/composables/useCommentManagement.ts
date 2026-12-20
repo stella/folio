@@ -29,6 +29,7 @@ import {
 import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import { resolveCanonicalReviewRange } from "@stll/folio-core/controller/canonicalReview";
 import type { FolioEditor } from "@stll/folio-core/controller/folioEditor";
+import { cloneCommentsWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import {
   createCommentIdAllocator,
   seedCommentAllocator,
@@ -118,10 +119,7 @@ export function useCommentManagement(
   // The loaded document's comment ids; each load starts its own.
   let allocator = createCommentIdAllocator();
   const internalComments = ref<Comment[]>([]);
-  // Dirty flag for comment-only edits (see the return type doc). Not set inside
-  // `setComments`, which is also the load-seed path — only the user-driven
-  // mutation handlers below mark it, matching React (where the low-level comment
-  // setter is clean and only `replaceComments` sets `commentsDirtyRef`).
+  // Only edits made after the load count towards a pending save.
   const commentsDirty = ref(false);
 
   function markCommentsDirty(): void {
@@ -319,19 +317,14 @@ export function useCommentManagement(
     if (isControlled.value) return;
     const bodyComments = options.getDocument()?.package.document.comments;
     seedCommentAllocator(allocator, bodyComments, options.editorView.value);
-    // Reset to the loaded document's comments (empty when it has none) so a
-    // document swap does not leak the previous document's comments into the
-    // sidebar. Matches React, which clears comments on document reset.
-    const loaded = bodyComments && bodyComments.length > 0 ? bodyComments : [];
-    const view = options.editorView.value;
-    if (view && commentRecordsOf(view.state) !== null) {
-      // The loaded state brought its records; writing them is no edit.
-      const transaction = syncCommentRecords(view.state, loaded);
-      if (transaction) view.dispatch(transaction);
-      options.onCommentsChange(loaded);
-      return;
-    }
-    setComments(loaded);
+    // The records were loaded with the document. Before the canonical
+    // reader is ready, seed only the sidebar fallback. Writing the records
+    // back would submit a user edit, which a read-only session refuses.
+    const loaded = cloneCommentsWithParagraphPropertySources(
+      bodyComments ?? [],
+    );
+    internalComments.value = loaded;
+    options.onCommentsChange(loaded);
   }
 
   function handleReply(parentId: number, text: string): void {

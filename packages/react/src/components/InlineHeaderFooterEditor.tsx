@@ -36,6 +36,7 @@ import type { EditorView } from "prosemirror-view";
 import { useTranslations } from "use-intl";
 
 import type { PageField } from "@stll/folio-core/controller/headerFooterEditorManager";
+import { focusHeaderFooterOnEntry } from "@stll/folio-core/controller/headerFooterEntryFocus";
 import { PAINTER_PAINTED_EVENT } from "@stll/folio-core/layout-painter/renderPage";
 import "prosemirror-view/style/prosemirror.css";
 
@@ -198,38 +199,10 @@ const InlineHeaderFooterEditorComponent = forwardRef<
     getActiveViewRef.current = getActiveView;
   }, [getActiveView]);
 
-  // Move focus into the persistent HF view when the chrome mounts so typing
-  // starts immediately after double-click. A single focus() is unreliable: the
-  // HF view may not exist yet at mount (HiddenHeaderFooterPMs creates views in
-  // its own effect), AND entering edit mode triggers a relayout/repaint that
-  // re-grabs focus for the body PM — so a one-shot focus() gets stolen back and
-  // typing lands in the body. Keep nudging focus into the HF view across a short
-  // rAF window until it actually holds focus (or the window ends).
-  useEffect(() => {
-    const MAX_FOCUS_ATTEMPTS = 30;
-    let attempts = 0;
-    let rafId: number | null = null;
-    const tryFocus = () => {
-      const view = getActiveViewRef.current();
-      if (view && !view.hasFocus()) {
-        view.focus();
-      }
-      attempts++;
-      // Keep watching for the whole window, not just until the first successful
-      // focus: entering edit mode triggers a relayout/repaint that can clear or
-      // steal focus *after* it first lands, so re-focus on any frame where the
-      // HF view has lost it.
-      if (attempts < MAX_FOCUS_ATTEMPTS) {
-        rafId = requestAnimationFrame(tryFocus);
-      }
-    };
-    rafId = requestAnimationFrame(tryFocus);
-    return () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-      }
-    };
-  }, []);
+  useEffect(
+    () => focusHeaderFooterOnEntry(() => getActiveViewRef.current()),
+    [],
+  );
 
   const handleClose = useCallback(() => {
     onClose();

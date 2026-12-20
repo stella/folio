@@ -153,6 +153,27 @@ const open = async ({ fixture, lock, session }: OpenOptions) =>
     session,
   });
 
+for (const decision of ["accept", "reject"] as const)
+  test(`a selected ${decision} refuses both the held and the free change`, async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await createDocx(
+        `<w:p>${control("contentLocked", inserted(1, "locked"))}</w:p>${FREE_PARAGRAPH}`,
+      ),
+    );
+    const before = reviewer.getChanges();
+    expect(reviewer.resolveChanges([9, 1], decision)).toEqual({
+      status: "refused",
+      reason: "locked",
+    });
+    expect(reviewer.getChanges()).toEqual(before);
+    const reopened = await FolioDocxReviewer.fromBuffer(
+      await reviewer.toBuffer(),
+    );
+    expect(reopened.getChanges()).toEqual(before);
+    expect(reviewer.resolveChanges([9], decision).status).toBe("resolved");
+    expect(reviewer.getChanges().map(({ id }) => id)).toEqual([1]);
+  });
+
 describe("resolving tracked changes in a locked content control", () => {
   for (const session of SESSIONS)
     for (const fixture of FIXTURES)
@@ -281,4 +302,20 @@ describe("the mark of a paragraph holding a held change", () => {
       expect(xml).toContain(" next.");
       expect(content(xml)).toBe(before);
     });
+});
+
+test("a decision refuses ambiguous identities around an inline control before publication", async () => {
+  const reviewer = await FolioDocxReviewer.fromBuffer(
+    await createDocx(
+      `<w:p><w:ins w:id="3" ${DATE}>${run("one")}${control(null, run("middle"))}${run("two")}</w:ins></w:p>` +
+        FREE_PARAGRAPH,
+    ),
+  );
+  const initial = reviewer.getChanges();
+  expect(initial.map(({ id }) => id)).toEqual([3, 3, 3, 9]);
+  expect(reviewer.resolveChanges([9], "accept")).toEqual({
+    status: "refused",
+    reason: "ambiguous",
+  });
+  expect(reviewer.getChanges()).toEqual(initial);
 });

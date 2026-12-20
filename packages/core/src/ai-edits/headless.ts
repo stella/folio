@@ -28,6 +28,7 @@ import {
   reconcileDocumentPartRelationships,
   resolveSectionChange,
   resolveSectionChanges,
+  REVISION_DECISIONS,
   revisionInfosIn,
   sectionPropertiesAt,
   sectionResolutionPatch,
@@ -195,6 +196,7 @@ import {
   coveredCommentIdsInProseDoc,
   withoutLostCommentThreads,
 } from "./comment-lifecycle";
+import { decisionCommentPoints } from "./decisionCommentPoints";
 import { stagedFinalSectionProperties } from "./finalSectionReview";
 import {
   detachAbstractStyleLinks,
@@ -218,8 +220,10 @@ import {
   getTrackedChangesFromSnapshot,
   getTrackedChangeStatsFromDoc,
   listedRevisionGroups,
+  trackedChangeGroups,
 } from "./read";
 import { classifyResourceReference } from "./referenceClassification";
+import { type FolioReviewDecision, reviewContinuity } from "./reviewContinuity";
 import {
   ACCEPT_SUGGESTION_OPTIONS,
   APPLY_AI_EDITS_TO_BUFFER_OPTIONS,
@@ -2462,7 +2466,11 @@ export class FolioDocxReviewer {
         return { resolved: false, reason: "lockHeld" };
       throw error;
     }
-    const absorptions = prepared.value.touched.absorbed ?? [];
+    return this.publishResolution(prepared.value);
+  }
+
+  private publishResolution(commit: CanonicalCommit) {
+    const absorptions = commit.touched.absorbed ?? [];
     const sourceSnapshotForStory = (story: FolioEditableDocumentStoryHandle) =>
       this.pendingSuggestionSource(story);
     // A live proposal on an absorbed paragraph now lives in the survivor, and
@@ -2478,7 +2486,7 @@ export class FolioDocxReviewer {
             activeSuggestionIds: this.activeSuggestionIds(),
             sourceSnapshotForStory,
           });
-    this.publishOnSession(prepared.value);
+    this.publishOnSession(commit);
     absorption?.({
       sourceSnapshotForStory,
       activeSuggestionIds: this.activeSuggestionIds(),
@@ -2495,8 +2503,8 @@ export class FolioDocxReviewer {
         savedAbsorptions.get(canonicalJson(canonicalOpStory(story))) ?? [],
     });
     return {
-      resolved: true,
-      lockHeld: prepared.value.lockHeld ?? [],
+      resolved: true as const,
+      lockHeld: commit.lockHeld ?? [],
       absorbedBlocks: absorptions.map(({ absorbed, survivor }) => ({
         blockId: absorbed,
         survivorBlockId: survivor,
@@ -3612,6 +3620,102 @@ export class FolioDocxReviewer {
 
   private currentFinalSectionProperties(): SectionProperties | undefined {
     return this.baseDocument.package.document.finalSectionProperties;
+  }
+
+  /**
+   * Resolve ordinary body revisions in one commit, including every physical
+   * member of each named change. A refusal leaves the reviewer untouched.
+   * For suggestions and the final section use acceptChange or rejectChange.
+   * The receipt covers this decision only, before saving or reopening.
+   * By default ranges losing all text retire. With "keep-point" the decision
+   * retains a comment on a single removed revision at its exact body seam,
+   * or refuses the batch when that position cannot be established.
+   */
+  resolveChanges(
+    revisionIds: readonly number[],
+    resolution: "accept" | "reject",
+    emptyCommentRanges: "retire" | "keep-point" = "retire",
+  ): FolioReviewDecision {
+    if (!["retire", "keep-point"].includes(emptyCommentRanges))
+      throw canonicalReviewerConditionRefusal(
+        CANONICAL_CONDITION.invalidRequest,
+        "Unknown empty comment range policy.",
+      );
+    if (!Object.values(REVISION_DECISIONS).includes(resolution))
+      throw canonicalReviewerConditionRefusal(
+        CANONICAL_CONDITION.invalidRequest,
+        "Expected an accept or reject decision.",
+      );
+    if (revisionIds.length === 0)
+      return { status: "refused", reason: "missing" };
+    const owners = suggestionOwnersInStory(this.baseDocument, OP_STORIES.MAIN);
+    const before = trackedChangeGroups(this.state.doc);
+    const selected = new Set(revisionIds);
+    const targets = new Set<number>();
+    for (const { ids } of before) {
+      if (!ids.some((id) => selected.has(id))) continue;
+      for (const id of ids) {
+        if (owners.has(id)) return { status: "refused", reason: "suggestion" };
+        targets.add(id);
+      }
+    }
+    if ([...selected].some((id) => !targets.has(id)))
+      return { status: "refused", reason: "missing" };
+    if (
+      owners.size > 0 &&
+      ownedRevisionInside(
+        storyBody(this.baseDocument, OP_STORIES.MAIN).content,
+        targets,
+        owners,
+      ) !== undefined
+    )
+      return { status: "refused", reason: "suggestion" };
+    const prepared = this.engine.session.prepareResolve(this.state, {
+      revisionIds: [...selected],
+      resolution,
+    });
+    if (prepared.isErr()) {
+      if (prepared.error.ground.rule === CANONICAL_RULE.contentControlLock)
+        return { status: "refused", reason: "locked" };
+      if (prepared.error.reason === "noChange")
+        return { status: "refused", reason: "missing" };
+      if (prepared.error.ground.condition === CANONICAL_CONDITION.internal)
+        throw prepared.error;
+      return { status: "refused", reason: "unsupported" };
+    }
+    // A sweep may resolve the unlocked subset. A selected batch must not.
+    if ((prepared.value.lockHeld?.length ?? 0) > 0)
+      return { status: "refused", reason: "locked" };
+    let commit = prepared.value;
+    if (emptyCommentRanges === "keep-point") {
+      const restore = decisionCommentPoints(this.baseDocument, commit);
+      if (!restore) return { status: "refused", reason: "comment-anchor" };
+      if (restore.length > 0) {
+        const staged = this.engine.session.prepareOps(
+          this.state,
+          [...commit.ops, ...restore],
+          commit.selection,
+        );
+        if (staged.isErr()) {
+          if (staged.error.ground.condition === CANONICAL_CONDITION.internal)
+            throw staged.error;
+          return { status: "refused", reason: "comment-anchor" };
+        }
+        commit = staged.value;
+      }
+    }
+    const continuity = reviewContinuity(
+      before,
+      trackedChangeGroups(commit.bodyProjection.doc),
+      targets,
+    );
+    if (!continuity) return { status: "refused", reason: "ambiguous" };
+    const result = this.publishResolution(commit);
+    return {
+      status: "resolved",
+      changes: continuity,
+      absorbedBlocks: result.absorbedBlocks,
+    };
   }
 
   /**

@@ -7,6 +7,8 @@ import { afterAll, expect, test } from "bun:test";
 
 import type { Comment } from "@stll/folio-core/types/content";
 
+import { registerVueSfcLoader } from "../../test/vueSfcLoader";
+
 // Vue reads the DOM globals at import time, so it loads after registration.
 const { createApp, defineComponent, h, ref } = await import("vue");
 const { useCommentManagement } = await import("./useCommentManagement");
@@ -102,3 +104,86 @@ test("without a canonical session a comment thread change reports the document r
     harness.unmount();
   }
 });
+
+registerVueSfcLoader();
+const { renderAsync } = await import("../renderAsync");
+const { createDocx } = await import("@stll/folio-core/docx/rezip");
+const { parseDocx } = await import("@stll/folio-core/docx/parser");
+
+const commentedDocument = () =>
+  createDocx({
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: "10000001",
+            content: [
+              { type: "commentRangeStart", id: THREAD.id },
+              { type: "run", content: [{ type: "text", text: "Anchor" }] },
+              { type: "commentRangeEnd", id: THREAD.id },
+              { type: "commentReference", id: THREAD.id },
+            ],
+          },
+        ],
+        comments: [THREAD],
+      },
+    },
+  });
+
+for (const readOnly of [true, false]) {
+  test.each(["empty", "embedded", "controlled"] as const)(
+    `opening %s comments with readOnly=${readOnly} creates no edit`,
+    async (source) => {
+      const bytes =
+        source === "empty"
+          ? await createDocx({
+              package: {
+                document: { content: [{ type: "paragraph", content: [] }] },
+              },
+            })
+          : await commentedDocument();
+      const expected = source === "empty" ? [] : [THREAD.id];
+      const container = document.createElement("div");
+      document.body.append(container);
+      const errors: Error[] = [];
+      const edits: string[] = [];
+      const changes: number[][] = [];
+      let host: Awaited<ReturnType<typeof renderAsync>> | undefined;
+      try {
+        host = await renderAsync(bytes, container, {
+          readOnly,
+          showToolbar: false,
+          showRuler: false,
+          ...(source === "controlled"
+            ? {
+                comments:
+                  (await parseDocx(bytes)).package.document.comments ?? [],
+              }
+            : {}),
+          onError: (error) => errors.push(error),
+          onCanonicalHistory: (effect) => edits.push(effect),
+          onCommentsChange: (comments) =>
+            changes.push(comments.map(({ id }) => id)),
+        });
+        const opened =
+          host.getDocument() ?? panic("Expected the mounted document");
+        expect(
+          (opened.package.document.comments ?? []).map(({ id }) => id),
+        ).toEqual(expected);
+        const saved =
+          (await host.save()) ?? panic("Expected the mounted document to save");
+        const again = await parseDocx(saved);
+        expect(
+          (again.package.document.comments ?? []).map(({ id }) => id),
+        ).toEqual(expected);
+        if (source === "controlled") expect(changes).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(edits).toEqual([]);
+      } finally {
+        host?.destroy();
+        container.remove();
+      }
+    },
+  );
+}

@@ -1938,9 +1938,6 @@
   "packages/core/src/prosemirror/validation.ts": {
     "typescript(no-unnecessary-condition) e6552b02ffd92833": 1
   },
-  "packages/core/src/render-dom/HeaderFooterSelectionOverlay.ts": {
-    "typescript(strict-boolean-expressions) bad625d9b0adbcde": 1
-  },
   "packages/core/src/render-dom/resolveSidebarItemPositions.ts": {
     "typescript(prefer-nullish-coalescing) 41cd0512827236e9": 1
   },
@@ -2338,7 +2335,6 @@
     "typescript(consistent-return) 65a2b75eb6ef6f66": 1,
     "typescript(consistent-return) cf8a2e35f5b5b72b": 2,
     "typescript(consistent-return) e5b38929bb99c853": 1,
-    "typescript(no-deprecated) e590946cb912cfcb": 1,
     "typescript(no-unnecessary-condition) 11d396be01bbba91": 1,
     "typescript(no-unnecessary-condition) 161a63943e3e6933": 1,
     "typescript(no-unnecessary-condition) 91ae6b40039fd647": 1,
