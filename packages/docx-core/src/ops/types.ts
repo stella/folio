@@ -765,7 +765,8 @@ export type DeleteBlocksOp = {
  * `expected` is the paragraphs as they stand: they are found by `paraId` and
  * compared structurally (without the fields a relayout recomputes), so a
  * replacement authored against another state is refused rather than applied
- * over it. Paragraph insertion uses an anchored replacement as its inverse.
+ * over it. An inverse leaves out the paragraphs beside the change that the
+ * operation did not change.
  */
 export type ReplaceBlocksOp = {
   type: typeof DOCUMENT_OP_TYPES.REPLACE_BLOCKS;
@@ -791,8 +792,9 @@ export type ParagraphReviewFields = {
 /**
  * Set a paragraph's review fields exactly. `expected` is what they are now,
  * and `review` what they become; the inverse swaps the two. A new mark on a
- * paragraph that ends its container (the story body or a table cell) is
- * refused: there is no next paragraph to join it with.
+ * paragraph that ends its story is refused: there is no next paragraph to join
+ * it with. One that ends a table cell takes an inserted or deleted mark, which
+ * a tracked row gives its cells.
  */
 export type SetParagraphReviewOp = {
   type: typeof DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW;

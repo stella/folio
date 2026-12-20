@@ -196,6 +196,19 @@ test("block insertion satisfies L1–L7 and idempotent review", () => {
         )) {
           expect(byId.get(paragraph.paraId)).toBe(paragraph); // L6
         }
+        // A neighbour the insertion leaves alone is not in its inverse, so a
+        // concurrent edit of it survives the undo.
+        const added = op.blocks.map(({ paraId }) => paraId);
+        for (const { inverse } of [tracked, direct])
+          expect(
+            inverse.flatMap((undone) =>
+              undone.type === DOCUMENT_OP_TYPES.REPLACE_BLOCKS
+                ? [...undone.expected, ...undone.blocks].map(
+                    ({ paraId }) => paraId,
+                  )
+                : [undone.type],
+            ),
+          ).toEqual(added);
         const body = tracked.document.package.document;
         expect(
           storyParagraphs(body).filter(

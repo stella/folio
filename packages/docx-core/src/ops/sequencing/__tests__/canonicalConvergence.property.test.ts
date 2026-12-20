@@ -2118,6 +2118,28 @@ const decisionOverInsertion: Scenario = [
   ],
 ];
 
+/**
+ * Peer 1 inserts a paragraph after one peer 0 joins away, which refuses the
+ * insertion, and types in the paragraph that follows it (seed 902562861): the
+ * insertion never changed that paragraph, so the typing is kept.
+ */
+const typingBesideRefusedInsertion: Scenario = [
+  4,
+  [
+    edit(1, { kind: "insertParagraph", a: 80_698, b: 0 }),
+    edit(1, { kind: "type", a: 59_539, b: 0 }),
+    edit(0, { kind: "join", a: 23_973, b: 0 }),
+    { type: "deliver", seed: 0 },
+    edit(0, { kind: "type", a: 0, b: 0 }),
+    { type: "submit", peer: 0 },
+    edit(0, { kind: "type", a: 0, b: 0 }),
+    edit(0, { kind: "type", a: 0, b: 0 }),
+    { type: "deliver", seed: 0 },
+    { type: "deliver", seed: 0 },
+    edit(0, { kind: "type", a: 0, b: 0 }),
+  ],
+];
+
 const PINNED: readonly Scenario[] = [
   concurrentRows,
   commentOverErase,
@@ -2132,6 +2154,7 @@ const PINNED: readonly Scenario[] = [
   formatInsideErase,
   concurrentNotes,
   decisionOverInsertion,
+  typingBesideRefusedInsertion,
 ];
 
 describe("canonical sequencing", () => {
@@ -2882,6 +2905,16 @@ describe("canonical sequencing", () => {
     expect(outcome.dropped).toEqual(["edit-11"]);
     expect(outcome.sequenced).toContain("edit-12");
     expect(outcome.independentDrops).toEqual([]);
+    for (const document of outcome.documents)
+      expect(equalForStaleness(document, outcome.authority)).toBe(true);
+  });
+
+  test("typing beside a refused paragraph insertion is kept", () => {
+    const outcome = simulate(...typingBesideRefusedInsertion);
+    expect(outcome.dropped).toEqual(["edit-10"]);
+    expect(outcome.sequenced).toContain("edit-11");
+    expect(outcome.independentDrops).toEqual([]);
+    expect(outcome.diverged).toEqual([]);
     for (const document of outcome.documents)
       expect(equalForStaleness(document, outcome.authority)).toBe(true);
   });

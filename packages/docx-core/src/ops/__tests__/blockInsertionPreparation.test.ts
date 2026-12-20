@@ -148,7 +148,11 @@ test.each(["tail", "afterWithFollower", "before"])(
         )
           throw new Error("Missing draft or tracked validation");
         expect(draft.expected).toEqual(tracked.expected);
-        expect(tracked.blocks).toEqual(inverse.expected);
+        // An insertion at the end changes its anchor, whose mark the new
+        // paragraph takes; another one's inverse leaves the anchor out.
+        expect(inverse.expected).toEqual(
+          tail ? tracked.blocks : tracked.blocks.slice(0, 1),
+        );
         expect(draft.blocks).not.toEqual(tracked.blocks);
       }
     } finally {
