@@ -322,3 +322,16 @@ test("Home with Ctrl, Cmd or Alt is left to its own command", () => {
   expect(calls).toEqual([]);
   expect(view.state.selection.from).toBe(12);
 });
+
+test("Home and End of an input method are left to the browser", () => {
+  const { view, text } = navigationRig([createNativeNavigationPlugin()]);
+  const { calls } = stubLineBoundary(text);
+  const leavesBoth = (init: KeyboardEventInit) => {
+    for (const key of ["Home", "End"])
+      expect(keyDown(view, key, init).defaultPrevented).toBe(false);
+  };
+  leavesBoth({ isComposing: true });
+  leavesBoth({ keyCode: 229 });
+  expect(calls).toEqual([]);
+  expect(view.state.selection.from).toBe(12);
+});

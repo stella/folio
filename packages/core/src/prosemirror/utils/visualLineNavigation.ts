@@ -32,6 +32,8 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../../utils/paintedPositions";
+import { isNavigationKey } from "../nativeSelection";
+import { getTemplateSlashMenu } from "../plugins/templateSlashMenu";
 
 const CONTENT_LINE_SELECTOR = ".layout-page-content .layout-line";
 const PM_SPAN_SELECTOR = `span${PAINTED_RANGE_SELECTOR}`;
@@ -374,7 +376,8 @@ const handleLineEdgeKey = ({
  * Handle PM ArrowUp / ArrowDown with visual-line awareness + sticky
  * X, and Home / End against the painted line. Returns true if the event
  * was handled and PM should not run its default behaviour. Mutates
- * `state` so consecutive presses keep the same sticky X.
+ * `state` so consecutive presses keep the same sticky X. A key that belongs
+ * to an input method or to the open slash menu is left alone.
  *
  * @internal
  */
@@ -389,6 +392,8 @@ export function handleVisualLineKeyDown(
     return false;
   if (event.ctrlKey || event.metaKey || (lineEdge && event.altKey))
     return false;
+  if (!isNavigationKey(event)) return false;
+  if (getTemplateSlashMenu(view.state).active) return false;
   if (!container) return false;
 
   const allLines = Array.from(

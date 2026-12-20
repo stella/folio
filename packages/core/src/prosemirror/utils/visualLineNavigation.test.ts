@@ -388,6 +388,51 @@ describe("handleVisualLineKeyDown", () => {
 
     expect(view.state.selection.from).toBe(19);
   });
+
+  test("keeps the column through a short line and back", () => {
+    // "one two three four" wrapped with a short line in the middle.
+    const container = buildContainer([
+      { text: "one two ", pmStart: 1, left: CONTENT_LEFT },
+      { text: "t", pmStart: 9, left: CONTENT_LEFT },
+      { text: "hree four", pmStart: 10, left: CONTENT_LEFT },
+    ]);
+    const state = createVisualLineState();
+    const view = createView();
+    placeCaret(view, 5);
+
+    const heads = (
+      ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"] as const
+    ).map((key) => {
+      handleVisualLineKeyDown(state, view, arrow(key), container);
+      return view.state.selection.head;
+    });
+
+    expect(heads).toEqual([10, 14, 10, 5]);
+  });
+
+  test("leaves the keys of an input method to the browser", () => {
+    const container = buildContainer(WRAPPED_LINES);
+    const keys: Partial<KeyboardEvent>[] = [
+      { isComposing: true },
+      { keyCode: 229 },
+    ];
+    for (const key of ["ArrowUp", "ArrowDown", "Home", "End"] as const) {
+      for (const sign of keys) {
+        const view = createView();
+        placeCaret(view, 11);
+        const { state } = view;
+        expect(
+          handleVisualLineKeyDown(
+            createVisualLineState(),
+            view,
+            { ...arrow("ArrowDown"), key, ...sign },
+            container,
+          ),
+        ).toBe(false);
+        expect(view.state).toBe(state);
+      }
+    }
+  });
 });
 
 const lineKey = (

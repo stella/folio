@@ -88,6 +88,7 @@ import {
 } from "@stll/folio-core/controller/layoutScheduler";
 import { createLayoutSession } from "@stll/folio-core/controller/layoutSession";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
+import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import { stageOpening } from "@stll/folio-core/controller/stageOpening";
 import {
   PAGE_RENDERER,
@@ -231,7 +232,6 @@ import type {
   TemplatePreviewHiddenRange,
   TemplatePreviewValues,
 } from "@stll/folio-core/prosemirror/plugins/templatePreviewValues";
-import { getTemplateSlashMenu } from "@stll/folio-core/prosemirror/plugins/templateSlashMenu";
 import { singletonManager } from "@stll/folio-core/prosemirror/schema";
 import {
   clampRowResizeDelta,
@@ -2053,9 +2053,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           queuedInputBeforeHiddenEditorRef.current.length > 0
         ) {
           applyPendingHiddenEditorInput(view);
-        }
-        if (getTemplateSlashMenu(view.state).active) {
-          return false;
         }
         return handlePMKeyDown(view, event);
       },
@@ -5680,14 +5677,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         }
 
         if (readOnly) {
-          const modifier = e.metaKey || e.ctrlKey;
-          const selectionGesture =
-            (modifier && e.key.toLowerCase() === "a") ||
-            (e.shiftKey &&
-              /^(?:Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/u.test(
-                e.key,
-              ));
-          if (selectionGesture) {
+          if (isReadOnlySelectionKey(e)) {
             const view = hiddenPMRef.current?.getView();
             const handled =
               view?.someProp("handleKeyDown", (handler) =>

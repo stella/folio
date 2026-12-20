@@ -3,7 +3,10 @@ import type { Node } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import { schema } from "../prosemirror/schema";
-import { handleReadOnlySelectionKeyDown } from "./readOnlySelection";
+import {
+  handleReadOnlySelectionKeyDown,
+  isReadOnlySelectionKey,
+} from "./readOnlySelection";
 
 const selectionHarness = (text: string) => {
   const doc = schema.node("doc", null, [
@@ -126,4 +129,22 @@ test("read-only horizontal selection leaves RTL visual arrows native", () => {
   expect(handleReadOnlySelectionKeyDown(harness.view, event)).toBe(false);
   expect(event.defaultPrevented).toBe(false);
   expect(harness.state.selection.empty).toBe(true);
+});
+
+test("every key that extends a selection reaches a read-only page", () => {
+  for (const key of [
+    "ArrowLeft",
+    "ArrowRight",
+    "ArrowUp",
+    "ArrowDown",
+    "Home",
+    "End",
+  ]) {
+    expect(isReadOnlySelectionKey(keyEvent(key, { shiftKey: true }))).toBe(
+      true,
+    );
+    expect(isReadOnlySelectionKey(keyEvent(key, {}))).toBe(false);
+  }
+  expect(isReadOnlySelectionKey(keyEvent("a", { ctrlKey: true }))).toBe(true);
+  expect(isReadOnlySelectionKey(keyEvent("a", {}))).toBe(false);
 });

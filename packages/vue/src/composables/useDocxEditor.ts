@@ -162,6 +162,7 @@ import type { DocxInput } from "@stll/folio-core/utils/docxInput";
 import { resolveHeaderFooterContent } from "@stll/folio-core/utils/headerFooter";
 
 import { rawDocument } from "../utils/rawDocument";
+import { useVisualLineNavigation } from "./useVisualLineNavigation";
 
 // ============================================================================
 // CONSTANTS (mirror React PagedEditor.tsx)
@@ -699,6 +700,7 @@ export function useDocxEditor(
     ];
   }
 
+  const { handlePMKeyDown } = useVisualLineNavigation(pagesContainer);
   const emitter = createFolioEditorEmitter();
   const syncCoordinator = new LayoutSelectionGate();
   const session = createLayoutSession();
@@ -1043,7 +1045,7 @@ export function useDocxEditor(
         to: state.selection.to,
       });
     },
-    onKeyDown: () => false,
+    onKeyDown: handlePMKeyDown,
     onCopy: () => onCopy?.(),
     onCut: () => onCut?.(),
     onPaste: () => onPaste?.(),
