@@ -364,6 +364,8 @@ export type DocxEditorProps = {
   comments?: Comment[];
   /** Fires whenever the comments array changes (controlled and uncontrolled). */
   onCommentsChange?: (comments: Comment[]) => void;
+  /** Initial visibility and changes of the actual comments column or drawer. */
+  onCommentsPanelOpenChange?: (open: boolean) => void;
   /** Callback with the parsed document's editing compatibility report. */
   onCompatibilityChange?: (compatibility: DocxCompatibility) => void;
   /**
@@ -753,6 +755,18 @@ export type DocxEditorRef = {
    * ProseMirror `state.doc`. Empty array before the editor view mounts.
    */
   getCommentAnchors: () => FolioCommentAnchor[];
+  /** Opens or dismisses the comments column or drawer using the editor's current layout. */
+  setCommentsPanelOpen: (open: boolean) => void;
+  /**
+   * Capture a nonempty body text selection. Moving the caret preserves the target.
+   * Another commit, document, or active story makes the captured action stale.
+   * Use getEditor().applyCanonicalComment to reply or update by comment id.
+   */
+  captureCommentSelection: () => {
+    create: (
+      text: string,
+    ) => ReturnType<FolioEditor["applyCanonicalComment"]> | { status: "stale" };
+  } | null;
   /**
    * The plain text of the current selection, or `""` when the editor has no
    * view or the selection is collapsed.

@@ -620,6 +620,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       customContextMenuItems,
       onCustomContextAction,
       comments: commentsProp,
+      onCommentsPanelOpenChange,
       onCommentsChange,
       collaboration,
       plugins,
@@ -1355,6 +1356,16 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         return "drawer";
       return null;
     })();
+    const commentsOpen = commentsSurface !== null;
+    const reportCommentsPanel = useEffectEvent((open: boolean) =>
+      onCommentsPanelOpenChange?.(open),
+    );
+    useEffect(() => {
+      reportCommentsPanel(commentsOpen);
+    }, [commentsOpen]);
+    const [commentsPanel] = useState(() =>
+      createRequiredCallbackSlot<[boolean], void>(() => {}),
+    );
     const { activeId: activeHeadingId, markJumped: markHeadingJumped } =
       useActiveHeading(
         scrollContainer,
@@ -4250,6 +4261,39 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           const view = pagedEditorRef.current?.getView();
           return view ? getTrackedChangesFromDoc(view.state.doc) : [];
         },
+        setCommentsPanelOpen: commentsPanel.invoke,
+        captureCommentSelection: () => {
+          const active = getActiveEditorStory();
+          const api = getCanonicalApi();
+          if (readOnlyReason !== null || active.type !== "body" || !api)
+            return null;
+          const { selection, doc } = active.view.state;
+          if (!(selection instanceof TextSelection) || selection.empty)
+            return null;
+          const version = api.getCanonicalCommittedVersion();
+          if (version === null) return null;
+          const { from, to } = selection;
+          return {
+            create: (text: string) => {
+              const current = getActiveEditorStory();
+              if (
+                current.type !== "body" ||
+                current.view !== active.view ||
+                current.view.state.doc !== doc ||
+                getCanonicalApi() !== api ||
+                api.getCanonicalCommittedVersion() !== version
+              ) {
+                return { status: "stale" } as const;
+              }
+              return api.applyCanonicalComment({
+                type: "create",
+                author,
+                text,
+                anchor: { kind: "selection", from, to, story: "main" },
+              });
+            },
+          };
+        },
         getCommentAnchors: () => {
           const view = pagedEditorRef.current?.getView();
           return view ? getCommentAnchorsFromDoc(view.state.doc) : [];
@@ -4427,6 +4471,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         openFind,
         openReplace,
         getCanonicalApi,
+        commentsPanel,
+        author,
         loadParsedDocument,
         loadBuffer,
         updateComments,
@@ -4824,6 +4870,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       setVisibleCommentAuthors,
       visibleCommentAuthorSet.size,
     ]);
+    useLayoutEffect(() => {
+      commentsPanel.commit((open) => {
+        if (open !== commentsOpen) toggleComments();
+      });
+    });
     const openCommentThreadCount = useMemo(
       () => countOpenCommentThreads(comments),
       [comments],

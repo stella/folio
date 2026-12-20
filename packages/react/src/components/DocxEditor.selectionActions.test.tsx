@@ -116,6 +116,7 @@ for (const mode of ["viewing", "readOnly"] as const) {
         });
       };
       await select(4);
+      expect(editor.current?.captureCommentSelection()).toBeNull();
       await open();
       const items = menuItems();
       expect(items.map((item) => item.textContent)).toEqual([
@@ -249,6 +250,101 @@ test("a host can replace or decline the text menu and external link popup", asyn
     anchor.href = "#section";
     await act(async () => anchor.click());
     expect(links).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+function panelProbe() {
+  const panels: boolean[] = [];
+  return { panels, onPanel: (open: boolean) => panels.push(open) };
+}
+
+test("comments panel follows host state and captured actions use the opening range and stable IDs", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  const { panels, onPanel } = panelProbe();
+  try {
+    await act(async () => {
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <DocxEditor
+            ref={editor}
+            accessibleName="Document editor"
+            document={createEmptyDocument({ initialText: "Hello" })}
+            showToolbar={false}
+            onCommentsPanelOpenChange={onPanel}
+          />
+        </IntlProvider>,
+      );
+    });
+    await act(async () => {
+      editor.current?.ensureEditorView({ focus: false });
+    });
+    const held = editor.current;
+    const api = held?.getEditor();
+    if (!api || !held) throw new TypeError("Missing canonical editor.");
+    expect(held.captureCommentSelection()).toBeNull();
+    await act(async () => {
+      api.setSelection(1, 4);
+    });
+    const action = held.captureCommentSelection();
+    const stale = held.captureCommentSelection();
+    await act(async () => {
+      api.setSelection(5);
+    });
+    await act(async () => {
+      const result = action?.create("Review");
+      expect(result?.status).toBe("applied");
+      if (result?.status !== "applied" || result.commentId === undefined)
+        throw new TypeError("Missing comment.");
+      expect(
+        held
+          .getCommentAnchors()
+          .find((anchor) => anchor.commentId === result.commentId)?.quote,
+      ).toBe("Hel");
+      expect(stale?.create("Late")).toEqual({ status: "stale" });
+      const reply = api.applyCanonicalComment({
+        type: "create",
+        text: "Reply",
+        author: "Editor",
+        anchor: { kind: "reply", parentId: result.commentId },
+      });
+      expect(reply?.status).toBe("applied");
+      if (reply?.status !== "applied" || reply.commentId === undefined)
+        throw new TypeError("Missing reply.");
+      const original = reply.comments
+        .find((comment) => comment.id === reply.commentId)
+        ?.content.at(0);
+      if (!original) throw new TypeError("Missing reply paragraph.");
+      expect(
+        api.applyCanonicalComment({
+          type: "update",
+          id: reply.commentId,
+          content: [
+            {
+              ...original,
+              content: [
+                { type: "run", content: [{ type: "text", text: "Updated" }] },
+              ],
+            },
+          ],
+        })?.status,
+      ).toBe("applied");
+    });
+    await import("./CommentsSidebar");
+    await act(async () => held.setCommentsPanelOpen(true));
+    await act(async () => held.setCommentsPanelOpen(true));
+    await act(async () => held.setCommentsPanelOpen(false));
+    expect(panels).toEqual([false, true, false]);
+    expect(api.getCanonicalComments()?.length).toBe(2);
   } finally {
     await act(async () => root.unmount());
     container.remove();

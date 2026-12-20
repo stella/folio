@@ -401,6 +401,7 @@ export type DocxEditorProps = {
     onReadonlyEditAttempt?: (reason: EditorReadOnlyReason) => void;
     comments?: Comment_2[];
     onCommentsChange?: (comments: Comment_2[]) => void;
+    onCommentsPanelOpenChange?: (open: boolean) => void;
     onCompatibilityChange?: (compatibility: DocxCompatibility) => void;
     onEditorViewReady?: (view: EditorView | null) => void;
     onCanonicalHistory?: (effect: CanonicalHistoryEffect) => void;
@@ -510,6 +511,12 @@ export type DocxEditorRef = {
     scrollToSuggestion: (suggestionId: string) => boolean;
     getTrackedChanges: () => FolioReviewChange[];
     getCommentAnchors: () => FolioCommentAnchor[];
+    setCommentsPanelOpen: (open: boolean) => void;
+    captureCommentSelection: () => {
+        create: (text: string) => ReturnType<FolioEditor["applyCanonicalComment"]> | {
+            status: "stale";
+        };
+    } | null;
     getSelectionText: () => string;
     getPageText: (page: number) => string | null;
     getTargetPage: (target: FolioDocumentNavigationTarget, snapshot?: FolioAIEditSnapshot) => number | null;
