@@ -203,8 +203,8 @@ export const RUN_PROPERTY_OWNERS = {
   /**
    * The snapshot inside the paragraph mark's `w:rPrChange`
    * (`CT_ParaRPrOriginal`). The mark's record reads its `w:specVanish`
-   * (`ParagraphMarkPropertyChange.previousFormatting.runInWithNext`); the
-   * mark revisions it can hold have no record and are kept as markup.
+   * (`ParagraphMarkPropertyChange.previousFormatting.runInWithNext`) and the
+   * mark revisions it states (`previousMarkRecords`).
    */
   paragraphMarkOriginal: "paragraphMarkOriginal",
   /**
@@ -268,6 +268,26 @@ const OWNED_BY_A_SIBLING_RECORD = {
     specVanish: ownedElsewhere({
       container: "run-properties",
       child: "specVanish",
+      reader: "paragraphParser#parseParagraphMarkPropertyChange",
+    }),
+    ins: ownedElsewhere({
+      container: "run-properties",
+      child: "ins",
+      reader: "paragraphParser#parseParagraphMarkPropertyChange",
+    }),
+    del: ownedElsewhere({
+      container: "run-properties",
+      child: "del",
+      reader: "paragraphParser#parseParagraphMarkPropertyChange",
+    }),
+    moveFrom: ownedElsewhere({
+      container: "run-properties",
+      child: "moveFrom",
+      reader: "paragraphParser#parseParagraphMarkPropertyChange",
+    }),
+    moveTo: ownedElsewhere({
+      container: "run-properties",
+      child: "moveTo",
       reader: "paragraphParser#parseParagraphMarkPropertyChange",
     }),
   },
@@ -991,6 +1011,7 @@ function parseFieldChar(element: XmlElement): FieldCharContent {
     if (original !== null) {
       content.originalValue = original;
     }
+    content.numberingChangeXml = captureVerbatimXml(numberingChange);
   }
   return content;
 }

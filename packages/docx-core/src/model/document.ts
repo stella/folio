@@ -18,6 +18,11 @@ export {
   MAX_TABLE_GEOMETRY_HISTORY_LENGTH,
   MAX_TABLE_PICTURE_ID,
 } from "./formatting";
+export {
+  paragraphMarkDeletionRecords,
+  paragraphMarkOf,
+  paragraphMarkRecords,
+} from "./paragraphMarkRecords";
 export { gridColumnsInRows, MAX_TABLE_GRID_COLUMNS } from "./tableGridLimits";
 export {
   tableReviewGeometry,
@@ -383,6 +388,7 @@ export type {
   ParagraphContent,
   Paragraph,
   ParagraphMarkFormatting,
+  ParagraphMarkRecord,
   ParagraphMarkPropertyChange,
   ParagraphMarkChange,
   ParagraphMarkChangeKind,

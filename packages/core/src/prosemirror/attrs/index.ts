@@ -1695,7 +1695,22 @@ export const readFieldAttrs = (
     "field.attrs.formFieldDataXml",
     issues,
   );
+  optionalString(
+    attrs,
+    "numberingChangeXml",
+    "field.attrs.numberingChangeXml",
+    issues,
+  );
   if (attrs["fieldKind"] === "simple") {
+    if (
+      attrs["numberingChangeXml"] !== undefined &&
+      attrs["numberingChangeXml"] !== null
+    ) {
+      issues.push({
+        path: "field.attrs.numberingChangeXml",
+        message: "Simple fields have no end character to carry numbering.",
+      });
+    }
     if (
       attrs["fieldResultIsFallback"] !== undefined &&
       attrs["fieldResultIsFallback"] !== null

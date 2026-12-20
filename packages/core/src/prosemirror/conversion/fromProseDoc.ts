@@ -2496,6 +2496,16 @@ function convertPMParagraph(
     paragraph.markPropertyChange = {
       ...change,
       info: withoutReviewProvenance(change.info),
+      ...(change.previousMarkRecords === undefined
+        ? {}
+        : {
+            previousMarkRecords: change.previousMarkRecords.map(
+              ({ kind, info }) => ({
+                kind,
+                info: withoutReviewProvenance(info),
+              }),
+            ),
+          }),
     };
   }
 
@@ -5590,6 +5600,9 @@ function createFieldFromNode(
     }
     if (attrs.formFieldDataXml !== undefined) {
       complex.formFieldDataXml = attrs.formFieldDataXml;
+    }
+    if (attrs.numberingChangeXml !== undefined) {
+      complex.numberingChangeXml = attrs.numberingChangeXml;
     }
     return complex;
   }

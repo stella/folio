@@ -148,11 +148,13 @@ export {
   type FolioReviewComment,
   type FolioReviewCommentFilter,
   type FolioReviewCommentReply,
+  type FolioReviewPart,
   type FolioReviewReplyInput,
   type FolioRevisionStamp,
   type FolioReviewerRepackReason,
   type FolioReviewerSaveOptions,
   type FolioReviewerSaveResult,
+  type FolioUnsupportedReviewChange,
 } from "./ai-edits/headless";
 export type { FolioReviewDecision } from "./ai-edits/reviewContinuity";
 export {

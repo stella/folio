@@ -463,6 +463,7 @@ for (const entry of STORIES) {
         resolved: 0,
         skipped: [1, 2].map((id) => ({
           id,
+          part: { type: "story", story: entry.handle },
           reason: "contentControlLock",
           message: expect.any(String),
         })),

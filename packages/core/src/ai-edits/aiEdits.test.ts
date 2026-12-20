@@ -353,6 +353,7 @@ describe("Folio AI edit operations", () => {
         date: "2026-07-16",
         text: "Merged content",
         blockId: "merge-origin",
+        part: { type: "story", story: { type: "main" } },
       },
     ]);
   });
@@ -4630,6 +4631,7 @@ describe("Folio AI edit operations", () => {
         date: expect.any(String),
         text,
         blockId: expect.any(String),
+        part: { type: "story", story: { type: "main" } },
       })),
     );
 
@@ -4805,6 +4807,7 @@ describe("Folio AI edit operations", () => {
         date: expect.any(String),
         text,
         blockId: expect.any(String),
+        part: { type: "story", story: { type: "main" } },
       })),
     );
 

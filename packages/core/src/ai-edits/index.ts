@@ -21,8 +21,10 @@ export {
   type FolioCommentAnchor,
   type FolioReviewChange,
   type FolioReviewChangeKind,
+  type FolioReviewPart,
   type FolioReviewResolution,
   type FolioReviewResolutionSkip,
+  type FolioUnsupportedReviewChange,
 } from "./read";
 export {
   createFolioAIEditSnapshot,

@@ -17,4 +17,6 @@ export const toAgentChange = (change: FolioReviewChange): FolioAgentChange => ({
   author: change.author,
   text: change.text,
   blockId: change.blockId,
+  part: change.part,
+  ...(change.type === "unsupported" && { element: change.element }),
 });

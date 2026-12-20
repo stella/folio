@@ -224,6 +224,13 @@ export type FolioAgentChange = {
   author: string;
   text: string;
   blockId: string | null;
+  /** The part of the document it stands in. */
+  part: FolioReviewChange["part"];
+  /**
+   * The element recording an `unsupported` change, which no decision
+   * reaches: the document keeps it as it is.
+   */
+  element?: string;
 };
 
 /** Filter for {@link FOLIO_AGENT_TOOL_NAMES.readComments}. */

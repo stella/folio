@@ -18,6 +18,7 @@ import {
   type TrackedChangeInfo,
 } from "../model/document";
 import { maxOf } from "../model/extremes";
+import { paragraphMarkRecords } from "../model/paragraphMarkRecords";
 import {
   type PreservedCommentRangeMarker,
   preservedCommentRangeMarker,
@@ -2909,8 +2910,10 @@ const revisionRange = (
     if (
       paragraph.propertyChanges?.some(({ info }) => info.id === revisionId) ||
       paragraph.markPropertyChange?.info.id === revisionId ||
-      paragraph.pPrMark?.info.id === revisionId ||
-      paragraph.pPrMark?.deletion?.info.id === revisionId
+      (paragraph.pPrMark !== undefined &&
+        paragraphMarkRecords(paragraph.pPrMark).some(
+          ({ info }) => info.id === revisionId,
+        ))
     ) {
       const start = leaves.at(0)?.before ?? { offset: 0, zeroWidthBefore: 0 };
       const end = leaves.at(-1)?.after ?? start;

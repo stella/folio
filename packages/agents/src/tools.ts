@@ -835,7 +835,8 @@ export const FOLIO_AGENT_TOOL_REGISTRY: {
     name: FOLIO_AGENT_TOOL_NAMES.readChanges,
     description:
       "Read pending tracked changes awaiting human review. Use this to see the effect " +
-      "of edits already suggested via `suggest_changes` before proposing more.",
+      "of edits already suggested via `suggest_changes` before proposing more. " +
+      "A change of type `unsupported` stays in the document as it is.",
     inputSchema: {
       type: "object",
       properties: {},

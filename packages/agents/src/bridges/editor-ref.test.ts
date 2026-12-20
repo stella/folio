@@ -307,10 +307,21 @@ describe("createEditorRefBridge: getChanges", () => {
       date: "2026-05-15T00:00:00Z",
       text: "inserted text",
       blockId: "block-1",
+      part: { type: "story", story: { type: "main" } },
+    };
+    const unsupported: FolioReviewChange = {
+      id: 8,
+      type: "unsupported",
+      element: "w:rPrChange",
+      author: "Reviewer",
+      date: null,
+      text: "",
+      blockId: null,
+      part: { type: "styles" },
     };
     const ref: FolioAgentEditorRefLike = {
       ...baseRef(),
-      getTrackedChanges: () => [change],
+      getTrackedChanges: () => [change, unsupported],
     };
     const bridge = createEditorRefBridge({
       ref,
@@ -326,6 +337,16 @@ describe("createEditorRefBridge: getChanges", () => {
         author: "AI Reviewer",
         text: "inserted text",
         blockId: "block-1",
+        part: { type: "story", story: { type: "main" } },
+      },
+      {
+        id: "8",
+        type: "unsupported",
+        element: "w:rPrChange",
+        author: "Reviewer",
+        text: "",
+        blockId: null,
+        part: { type: "styles" },
       },
     ]);
   });

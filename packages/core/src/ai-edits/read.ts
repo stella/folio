@@ -100,15 +100,31 @@ export const FOLIO_REVIEW_CHANGE_KINDS: Readonly<{
   cellPropertiesChanged: "cellPropertiesChanged",
 } as const satisfies Record<FolioReviewChangeKind, FolioReviewChangeKind>);
 
-/** A tracked change discovered in the document body. */
-export type FolioReviewChange = {
+/** A story of the document, named as a reader or an edit addresses it. */
+export type FolioDocumentStoryHandle =
+  | { type: "main" }
+  | { type: "header"; relationshipId: string }
+  | { type: "footer"; relationshipId: string }
+  | { type: "footnote"; noteId: number }
+  | { type: "endnote"; noteId: number };
+
+/** The part of the document a tracked change stands in. */
+export type FolioReviewPart =
+  { type: "story"; story: FolioDocumentStoryHandle } | { type: "styles" };
+
+/** The document body as a {@link FolioReviewPart}. */
+export const FOLIO_BODY_PART: FolioReviewPart = Object.freeze({
+  type: "story",
+  story: Object.freeze({ type: "main" }),
+});
+
+type ReviewChangeRecord = {
   /**
    * The tracked-change revision id — the OOXML `w:id` carried on the
    * revision marker. A text replacement produces two changes (a deletion side
    * and an insertion side) with distinct ids.
    */
   id: number;
-  type: FolioReviewChangeKind;
   author: string;
   /** ISO date the change was authored, or `null` when the source omitted it. */
   date: string | null;
@@ -120,20 +136,51 @@ export type FolioReviewChange = {
    * which has no snapshot block.
    */
   blockId: string | null;
+  part: FolioReviewPart;
+};
+
+/**
+ * A tracked change the document states and folio keeps, but cannot accept or
+ * reject: a save writes it back as it was.
+ */
+export type FolioUnsupportedReviewChange = ReviewChangeRecord & {
+  type: "unsupported";
+  /** The element that records it, such as `w:numberingChange`. */
+  element: string;
+};
+
+/** A tracked change of the document. */
+export type FolioReviewChange =
+  | (ReviewChangeRecord & { type: FolioReviewChangeKind })
+  | FolioUnsupportedReviewChange;
+
+/** A change read from a projection, before the part it stands in is named. */
+type ProjectedReviewChange = Omit<ReviewChangeRecord, "part"> & {
+  type: FolioReviewChangeKind;
 };
 
 /** A tracked change an accept-all or reject-all left pending, and why. */
 export type FolioReviewResolutionSkip = {
   /** The change's revision id, as {@link FolioReviewChange.id}. */
   id: number;
-  /**
-   * `contentControlLock`: resolving it would change the content of a content
-   * control whose `w:lock` is `contentLocked` or `sdtContentLocked`, or remove
-   * one whose lock is `sdtLocked` or `sdtContentLocked`.
-   */
-  reason: "contentControlLock";
+  /** The part of the document it stands in. */
+  part: FolioReviewPart;
   message: string;
-};
+} & (
+  | {
+      /**
+       * Resolving it would change the content of a content control whose
+       * `w:lock` is `contentLocked` or `sdtContentLocked`, or remove one whose
+       * lock is `sdtLocked` or `sdtContentLocked`.
+       */
+      reason: "contentControlLock";
+    }
+  | {
+      /** See {@link FolioUnsupportedReviewChange}. */
+      reason: "unsupported";
+      element: string;
+    }
+);
 
 /** What an accept-all or reject-all did. */
 export type FolioReviewResolution = {
@@ -215,7 +262,7 @@ type RowRevisionScope = {
   /** The run revision the row's marker wrote (`insertion` for `w:trPr/w:ins`). */
   kind: "insertion" | "deletion";
   /** The row's own change, which the folded run marks belong to. */
-  change: FolioReviewChange;
+  change: ProjectedReviewChange;
   /** The row change's key among the grouped changes. */
   key: string;
 };
@@ -394,7 +441,7 @@ const getTrackedChangeGroupsFromProjectedDoc = (
 ): TrackedChangeGroup[] => {
   const insertionType = doc.type.schema.marks["insertion"];
   const deletionType = doc.type.schema.marks["deletion"];
-  const grouped = new Map<string, FolioReviewChange>();
+  const grouped = new Map<string, ProjectedReviewChange>();
   const inlineRanges = new Map<string, InlineChangeRange>();
   const lastInlineGroupByPath = new Map<string, string>();
   const transparentInlineEnds = new Map<number, number>();
@@ -500,7 +547,7 @@ const getTrackedChangeGroupsFromProjectedDoc = (
             candidate: carrier,
           })
         ) {
-          fold(rowScope.key, [carrier.id]);
+          fold(rowScope.key, [carrier.id, ...(carrier.alsoIds ?? [])]);
           return;
         }
         // The boxes one tracked run held are lifted out as standalone boxes
@@ -509,6 +556,7 @@ const getTrackedChangeGroupsFromProjectedDoc = (
           node.type.name === "textBox"
             ? `textBox:${carrier.type}:${String(carrier.id)}`
             : `node:${String(pos)}:${carrier.type}:${String(carrier.id)}:${String(carrierIndex)}`;
+        if (carrier.alsoIds !== undefined) fold(key, carrier.alsoIds);
         const existing = grouped.get(key);
         if (existing) {
           existing.text += carrier.text;
@@ -573,7 +621,7 @@ const getTrackedChangeGroupsFromProjectedDoc = (
         const revisionId = marker.revisionId;
         const author = "author" in marker ? marker.author : undefined;
         const date = "date" in marker ? marker.date : undefined;
-        const change: FolioReviewChange = {
+        const change: ProjectedReviewChange = {
           id: revisionId,
           type: kind,
           author: typeof author === "string" ? author : "",
@@ -1020,7 +1068,7 @@ const getTrackedChangeGroupsFromProjectedDoc = (
       continue;
     }
     const group = {
-      change: { ...change },
+      change: { ...change, part: FOLIO_BODY_PART },
       ids: [
         change.id,
         ...[...(foldedIds.get(key) ?? [])].filter((id) => id !== change.id),
@@ -1037,18 +1085,22 @@ const getTrackedChangeGroupsFromProjectedDoc = (
 const getTrackedChangesFromProjectedDoc = (
   doc: PMNode,
   blockStarts: ReadonlyMap<number, string> | null,
+  part: FolioReviewPart = FOLIO_BODY_PART,
 ): FolioReviewChange[] =>
-  getTrackedChangeGroupsFromProjectedDoc(doc, blockStarts).map(
-    ({ change }) => change,
+  getTrackedChangeGroupsFromProjectedDoc(doc, blockStarts).map(({ change }) =>
+    // Each group holds a change of its own, read for this call.
+    Object.assign(change, { part }),
   );
 
 /** Read revisions from the exact immutable document that produced a snapshot. */
 export const getTrackedChangesFromSnapshot = (
   snapshot: FolioAIEditSnapshot,
+  part: FolioReviewPart = FOLIO_BODY_PART,
 ): FolioReviewChange[] =>
   getTrackedChangesFromProjectedDoc(
     sourceDocumentOf(snapshot),
     blockStartIdsFromSnapshot(snapshot),
+    part,
   );
 
 /**

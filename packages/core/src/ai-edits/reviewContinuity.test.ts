@@ -5,6 +5,7 @@ import { createDocx } from "../docx/rezip";
 import { hyperlink, run } from "../docx/server/build";
 import type { Insertion, Paragraph } from "../types/document";
 import { FolioDocxReviewer } from "./headless";
+import { FOLIO_BODY_PART } from "./read";
 import { reviewContinuity } from "./reviewContinuity";
 
 const insert = (id: number, content: Insertion["content"]): Insertion => ({
@@ -134,6 +135,7 @@ test("a successor can change display id but cannot split, merge, or borrow anoth
       date: null,
       text: "same",
       blockId: null,
+      part: FOLIO_BODY_PART,
     },
   });
   const targets = new Set<number>();

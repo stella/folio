@@ -1,0 +1,425 @@
+/**
+ * The change list against what the file states. Wherever a tracked change
+ * stands, a plain save keeps it, the list shows it, and once every change is
+ * decided the list, the skipped changes, the saved file and the reopened
+ * document name the same ones. The file's records are counted in its XML, so
+ * a place the reader does not know fails here instead of reading as nothing.
+ */
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { ZipArchive } from "@stll/docx-core/zip";
+
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
+import { buildRawPackage, SECTION } from "../__tests__/documentShapes";
+import { FolioDocxReviewer } from "./headless";
+
+const BY = `w:author="Reviewer" w:date="2026-01-01T00:00:00Z"`;
+const record = (name: string, id: number, inner = "") =>
+  `<w:${name} w:id="${id}" ${BY}>${inner}</w:${name}>`;
+const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
+const struck = (text: string) => `<w:r><w:delText>${text}</w:delText></w:r>`;
+const paragraph = (inner: string, properties = "") =>
+  `<w:p>${properties === "" ? "" : `<w:pPr>${properties}</w:pPr>`}${inner}</w:p>`;
+
+const WIDTH = `<w:tblW w:w="4000" w:type="dxa"/>`;
+const GRID = `<w:gridCol w:w="2000"/><w:gridCol w:w="2000"/>`;
+type TableMarkup = {
+  table?: string;
+  grid?: string;
+  exceptions?: string;
+  row?: string;
+  cell?: string;
+};
+const cell = (properties: string) =>
+  `<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/>${properties}</w:tcPr>${paragraph(run("Cell"))}</w:tc>`;
+const table = ({
+  table: own = "",
+  grid = "",
+  exceptions = "",
+  row = "",
+  cell: first = "",
+}: TableMarkup) =>
+  `<w:tbl><w:tblPr>${WIDTH}${own}</w:tblPr><w:tblGrid>${GRID}${grid}</w:tblGrid>` +
+  `<w:tr>${exceptions}${row === "" ? "" : `<w:trPr>${row}</w:trPr>`}${cell(first)}${cell("")}</w:tr>` +
+  `<w:tr>${cell("")}${cell("")}</w:tr></w:tbl>${paragraph(run("After"))}`;
+
+const field = (end: string) =>
+  `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> LISTNUM </w:instrText></w:r>` +
+  `<w:r><w:fldChar w:fldCharType="end">${end}</w:fldChar></w:r>`;
+const equation = (inner: string) =>
+  `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r>${inner}<m:t>x</m:t></m:r></m:oMath>`;
+const numbering = (inner: string) =>
+  `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/>${inner}</w:numPr>`;
+
+const WML = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const NUMBERING_PART = {
+  path: "word/numbering.xml",
+  contentType:
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
+  relationshipType: "numbering",
+  relationshipId: "rIdNumbering",
+  body:
+    `<w:numbering xmlns:w="${WML}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>` +
+    `<w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>` +
+    `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`,
+};
+
+/** What one place adds to the document, given the ids its records take. */
+type Place = (
+  id: number,
+  other: number,
+) => { body: string } | { style: string };
+
+const PLACES_WITH_TWO: ReadonlySet<string> = new Set([
+  "move",
+  "mark formatting over an earlier insertion",
+  "earlier numbering, inserted",
+]);
+
+const PLACES = {
+  insertion: (id) => ({ body: paragraph(record("ins", id, run("New"))) }),
+  deletion: (id) => ({ body: paragraph(record("del", id, struck("Old"))) }),
+  move: (id, other) => ({
+    body:
+      paragraph(
+        `<w:moveFromRangeStart w:id="${id + 50}" w:name="move${id}" ${BY}/>${record("moveFrom", id, run("Moved"))}<w:moveFromRangeEnd w:id="${id + 50}"/>${run("Left")}`,
+      ) +
+      paragraph(
+        `<w:moveToRangeStart w:id="${id + 51}" w:name="move${id}" ${BY}/>${record("moveTo", other, run("Moved"))}<w:moveToRangeEnd w:id="${id + 51}"/>${run("Right")}`,
+      ),
+  }),
+  "run formatting": (id) => ({
+    body: paragraph(
+      `<w:r><w:rPr><w:b/>${record("rPrChange", id, "<w:rPr/>")}</w:rPr><w:t>Bold</w:t></w:r>`,
+    ),
+  }),
+  "paragraph formatting": (id) => ({
+    body: paragraph(
+      run("Centred"),
+      `<w:jc w:val="center"/>${record("pPrChange", id, "<w:pPr/>")}`,
+    ),
+  }),
+  "inserted mark": (id) => ({
+    body:
+      paragraph(run("Split"), `<w:rPr>${record("ins", id)}</w:rPr>`) +
+      paragraph(run("here")),
+  }),
+  "deleted mark": (id) => ({
+    body:
+      paragraph(run("Join"), `<w:rPr>${record("del", id)}</w:rPr>`) +
+      paragraph(run("here")),
+  }),
+  "mark formatting over an earlier insertion": (id, other) => ({
+    body:
+      paragraph(
+        run("Was"),
+        `<w:rPr><w:b/>${record("rPrChange", id, `<w:rPr>${record("ins", other)}</w:rPr>`)}</w:rPr>`,
+      ) + paragraph(run("added")),
+  }),
+  "inserted numbering": (id) => ({
+    body: paragraph(run("Item"), numbering(record("ins", id))),
+  }),
+  "changed numbering": (id) => ({
+    body: paragraph(
+      run("Item"),
+      numbering(
+        `<w:numberingChange w:id="${id}" ${BY} w:original="%1:1:0:."/>`,
+      ),
+    ),
+  }),
+  "earlier numbering, inserted": (id, other) => ({
+    body: paragraph(
+      run("Item"),
+      record(
+        "pPrChange",
+        id,
+        `<w:pPr>${numbering(record("ins", other))}</w:pPr>`,
+      ),
+    ),
+  }),
+  "a field's numbering": (id) => ({
+    body: paragraph(
+      run("See ") +
+        field(`<w:numberingChange w:id="${id}" ${BY} w:original="%1:1:0:."/>`),
+    ),
+  }),
+  "an equation's formatting": (id) => ({
+    body: paragraph(
+      equation(`<w:rPr>${record("ins", id)}<w:i/></w:rPr>`) + run(" holds"),
+    ),
+  }),
+  "an equation's run": (id) => ({
+    body: paragraph(
+      `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">${record("del", id, `<m:r><m:t>y</m:t></m:r>`)}</m:oMath>${run(" holds")}`,
+    ),
+  }),
+  "table formatting": (id) => ({
+    body: table({
+      table: record("tblPrChange", id, `<w:tblPr>${WIDTH}</w:tblPr>`),
+    }),
+  }),
+  "table grid": (id) => ({
+    body: table({
+      grid: `<w:tblGridChange w:id="${id}"><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="3000"/></w:tblGrid></w:tblGridChange>`,
+    }),
+  }),
+  "table exceptions": (id) => ({
+    body: table({
+      exceptions: `<w:tblPrEx>${WIDTH}${record("tblPrExChange", id, "<w:tblPrEx/>")}</w:tblPrEx>`,
+    }),
+  }),
+  "row formatting": (id) => ({
+    body: table({
+      row: `<w:cantSplit/>${record("trPrChange", id, "<w:trPr/>")}`,
+    }),
+  }),
+  "inserted row": (id) => ({ body: table({ row: record("ins", id) }) }),
+  "deleted row": (id) => ({ body: table({ row: record("del", id) }) }),
+  "cell formatting": (id) => ({
+    body: table({
+      cell: `<w:noWrap/>${record("tcPrChange", id, `<w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>`)}`,
+    }),
+  }),
+  "inserted cell": (id) => ({ body: table({ cell: record("cellIns", id) }) }),
+  "deleted cell": (id) => ({ body: table({ cell: record("cellDel", id) }) }),
+  "section formatting": (id) => ({
+    body: paragraph(
+      run("Section"),
+      `<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>${record("sectPrChange", id, "<w:sectPr/>")}</w:sectPr>`,
+    ),
+  }),
+  "custom XML tags": (id) => ({
+    body: paragraph(
+      `${run("A")}<w:customXmlInsRangeStart w:id="${id}" ${BY}/><w:customXmlInsRangeEnd w:id="${id}"/>${run("B")}`,
+    ),
+  }),
+  "custom XML tags between blocks": (id) => ({
+    body: `<w:customXmlInsRangeStart w:id="${id}" ${BY}/><w:customXmlInsRangeEnd w:id="${id}"/>${paragraph(run("After"))}`,
+  }),
+  "custom XML tags inside a row": (id) => ({
+    body: table({}).replace(
+      "</w:tc>",
+      `</w:tc><w:customXmlInsRangeStart w:id="${id}" ${BY}/><w:customXmlInsRangeEnd w:id="${id}"/>`,
+    ),
+  }),
+  "custom XML tags between rows": (id) => ({
+    body: table({}).replace(
+      "</w:tr>",
+      `</w:tr><w:customXmlInsRangeStart w:id="${id}" ${BY}/><w:customXmlInsRangeEnd w:id="${id}"/>`,
+    ),
+  }),
+  "an insertion holding nothing": (id) => ({
+    body: paragraph(run("Text") + record("ins", id)),
+  }),
+  "a style's run formatting": (id) => ({
+    style: `<w:rPr><w:b/>${record("rPrChange", id, "<w:rPr/>")}</w:rPr>`,
+  }),
+  "a style's paragraph formatting": (id) => ({
+    style: `<w:pPr><w:jc w:val="center"/>${record("pPrChange", id, "<w:pPr/>")}</w:pPr>`,
+  }),
+} as const satisfies Record<string, Place>;
+type PlaceName = keyof typeof PLACES;
+// SAFETY: `PLACES` is a literal of this module, so its keys are its names.
+const PLACE_NAMES = Object.keys(PLACES) as PlaceName[];
+/**
+ * The places the model holds. An insertion of nothing stands in the source
+ * alone: a save that copies its paragraph keeps it and one that writes the
+ * whole body anew does not, so it is stated beside no other change.
+ */
+const HELD_PLACE_NAMES = PLACE_NAMES.filter(
+  (name) => name !== "an insertion holding nothing",
+);
+
+const FIRST_ID = 1000;
+const ID_STEP = 100;
+
+const open = async (names: readonly PlaceName[]) => {
+  const bodies: string[] = [];
+  const styles: string[] = [];
+  for (const [at, name] of names.entries()) {
+    const id = FIRST_ID + at * ID_STEP;
+    const place: Place = PLACES[name];
+    const added = place(id, id + 1);
+    if ("body" in added) bodies.push(added.body);
+    else
+      styles.push(
+        `<w:style w:type="paragraph" w:styleId="S${at}"><w:name w:val="S${at}"/>${added.style}</w:style>`,
+      );
+  }
+  const bytes = await buildRawPackage({
+    body: `${paragraph(run("Start"))}${bodies.join("")}${paragraph(run("End"))}${SECTION()}`,
+    styles: `<w:styles xmlns:w="${WML}">${styles.join("")}</w:styles>`,
+    parts: [NUMBERING_PART],
+  });
+  return await FolioDocxReviewer.fromBuffer(bytes.slice().buffer);
+};
+
+const RECORD =
+  /<w:(?:ins|del|moveFrom|moveTo|[a-zA-Z]+Change|cell(?:Ins|Del|Merge)|customXml[a-zA-Z]+RangeStart) [^>]*?w:id="(\d+)"/gu;
+const statedIn = async (saved: ArrayBuffer): Promise<number[]> => {
+  const zip = await ZipArchive.read(saved);
+  const parts = await Promise.all(
+    ["word/document.xml", "word/styles.xml"].map(
+      async (path) => (await zip.entry(path)?.text()) ?? "",
+    ),
+  );
+  return parts
+    .flatMap((xml) => [...xml.matchAll(RECORD)].map(([, id]) => Number(id)))
+    .toSorted((left, right) => left - right);
+};
+const listedIds = (reviewer: FolioDocxReviewer): number[] =>
+  reviewer
+    .getChanges()
+    .map(({ id }) => id)
+    .toSorted((left, right) => left - right);
+
+const DECISIONS = ["acceptAll", "rejectAll"] as const;
+
+/** What every document owes once it was asked to decide everything. */
+const checkDecided = async (
+  names: readonly PlaceName[],
+  decide: (typeof DECISIONS)[number],
+) => {
+  const reviewer = await open(names);
+  const { skipped } = reviewer[decide]();
+  const left = skipped
+    .map(({ id }) => id)
+    .toSorted((first, second) => first - second);
+  const saved = await reviewer.toBuffer();
+  expect(await statedIn(saved)).toEqual(left);
+  expect(listedIds(reviewer)).toEqual(left);
+  expect(listedIds(await FolioDocxReviewer.fromBuffer(saved))).toEqual(left);
+  // Nothing left to decide: asking again changes nothing and says the same.
+  expect(reviewer[decide]()).toMatchObject({ resolved: 0, skipped });
+};
+
+type Decision = { at: number; accept: boolean };
+
+/** What the list owes after each single decision, saved or not. */
+const checkOneByOne = async (
+  names: readonly PlaceName[],
+  decisions: readonly Decision[],
+) => {
+  const reviewer = await open(names);
+  for (const { at, accept } of decisions) {
+    const changes = reviewer.getChanges();
+    const change = changes.at(at % Math.max(changes.length, 1));
+    if (change === undefined) break;
+    const decided = accept
+      ? reviewer.acceptChange(change)
+      : reviewer.rejectChange(change);
+    if (!decided) expect(reviewer.getChanges()).toEqual(changes);
+    if (change.type === "unsupported") expect(decided).toBe(false);
+  }
+  const saved = await reviewer.toBuffer();
+  const listed = listedIds(reviewer);
+  const stated = await statedIn(saved);
+  // A change can have several records and is listed by one of them, so the
+  // list names a part of what is stated, and nothing only when that is nothing.
+  expect(stated).toEqual(expect.arrayContaining(listed));
+  expect(listed.length === 0).toBe(stated.length === 0);
+  expect(listedIds(await FolioDocxReviewer.fromBuffer(saved))).toEqual(listed);
+};
+
+describe("a tracked change, wherever it stands", () => {
+  test.each(PLACE_NAMES)("is listed and kept by a save: %s", async (name) => {
+    const reviewer = await open([name]);
+    const stated = [FIRST_ID, FIRST_ID + 1].slice(
+      0,
+      PLACES_WITH_TWO.has(name) ? 2 : 1,
+    );
+    expect(await statedIn(await reviewer.toBuffer())).toEqual(stated);
+    expect(listedIds(reviewer)).toContain(FIRST_ID);
+  });
+
+  describe.each(DECISIONS)("%s", (decide) => {
+    test.each(PLACE_NAMES)("leaves only what it reports: %s", (name) =>
+      checkDecided([name], decide),
+    );
+  });
+});
+
+test.each(["original", "final"] as const)(
+  "the %s view lists the changes left in it",
+  async (view) => {
+    const reviewer = await open([
+      "insertion",
+      "an equation's formatting",
+      "an insertion holding nothing",
+    ]);
+    const inEquation = FIRST_ID + ID_STEP;
+    const holdingNothing = FIRST_ID + 2 * ID_STEP;
+    expect(
+      reviewer
+        .readReviewedStory({ view })
+        ?.changes.map(({ id, type }) => [id, type]),
+    ).toEqual([[inEquation, "unsupported"]]);
+    // Only the source package states the insertion holding nothing, so the
+    // reviewer lists it, as it does every change still pending.
+    expect(listedIds(reviewer)).toEqual([FIRST_ID, inEquation, holdingNothing]);
+  },
+);
+
+test("a fork lists what its own save writes", async () => {
+  const fork = (
+    await open(["insertion", "an insertion holding nothing"])
+  ).fork();
+  const [insertion] = fork.getChanges();
+  expect(insertion !== undefined && fork.acceptChange(insertion)).toBe(true);
+  const saved = await fork.toBuffer();
+  expect(await statedIn(saved)).toEqual([FIRST_ID + ID_STEP]);
+  expect(listedIds(fork)).toEqual([FIRST_ID + ID_STEP]);
+});
+
+test("a tracked rejection refuses a change no decision reaches", async () => {
+  const reviewer = await open(["insertion", "an equation's formatting"]);
+  const before = reviewer.getChanges();
+  expect(
+    reviewer.rejectChanges([FIRST_ID, FIRST_ID + ID_STEP], { mode: "tracked" }),
+  ).toBe(false);
+  expect(reviewer.getChanges()).toEqual(before);
+});
+
+describe("tracked changes in many places at once", () => {
+  test(
+    "are listed as the file states them after any single decisions",
+    async () => {
+      await assertProperty(
+        fc.asyncProperty(
+          fc.array(fc.constantFrom(...HELD_PLACE_NAMES), {
+            minLength: 1,
+            maxLength: 5,
+          }),
+          fc.array(fc.record({ at: fc.nat(9), accept: fc.boolean() }), {
+            maxLength: 6,
+          }),
+          checkOneByOne,
+        ),
+        { id: "stated changes stay listed until decided", numRuns: 150 },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test(
+    "leave only what is reported",
+    async () => {
+      await assertProperty(
+        fc.asyncProperty(
+          fc.array(fc.constantFrom(...HELD_PLACE_NAMES), {
+            minLength: 1,
+            maxLength: 6,
+          }),
+          fc.constantFrom(...DECISIONS),
+          checkDecided,
+        ),
+        { id: "stated changes are decided or reported", numRuns: 150 },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+});

@@ -1880,7 +1880,11 @@ const setParagraphProps = (
           stampInfo(revision),
           paragraph,
         );
-      else if (sameMarkFormatting(formatting, pendingMark.previousFormatting))
+      else if (
+        // A snapshot holding tracked changes is kept for their decision.
+        pendingMark.previousMarkRecords === undefined &&
+        sameMarkFormatting(formatting, pendingMark.previousFormatting)
+      )
         delete next.markPropertyChange;
       else
         next.markPropertyChange = {

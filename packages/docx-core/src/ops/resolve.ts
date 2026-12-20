@@ -159,6 +159,12 @@ import {
 } from "./offsets";
 import { findStoryParagraph } from "./paragraphLocator";
 import {
+  leadingMarkIds,
+  markWithEarlierRecords,
+  selectMarkRecords,
+  statesMarkRecordsAgain,
+} from "./paragraphMarkRecords";
+import {
   getParagraphPropertySnapshot,
   registerParagraphPropertySnapshot,
   registerStatedParagraphFormatting,
@@ -12153,6 +12159,9 @@ const settleTwoRecordMarks = (
       review.pPrMark = {
         kind: mark.deletion.kind ?? "del",
         info: mark.deletion.info,
+        ...(mark.deletion.alsoRecorded === undefined
+          ? {}
+          : { alsoRecorded: mark.deletion.alsoRecorded }),
         ...(mark.resolutionJoin === undefined
           ? {}
           : {
@@ -12270,7 +12279,7 @@ const selectParagraphRevisions = (
 export const planRevisionResolution = (
   options: RevisionResolutionPlanOptions,
 ): Result<RevisionResolutionPlan, DocumentOpRefusal> => {
-  const planned = planRevisionResolutionSteps(options);
+  const planned = planThroughEarlierMarkRecords(options);
   const { document, op, applyOps } = options;
   if (
     planned.isErr() ||
@@ -12290,6 +12299,97 @@ export const planRevisionResolution = (
     edit: combineEdits(document, [edit, carried.value]),
     receiverEffects,
   });
+};
+
+/**
+ * Paragraph marks whose formatting change records earlier tracked changes are
+ * decided in turn, as their changes one at a time are: the copies of what is
+ * decided go from the snapshots left pending, then every other change is
+ * resolved, then the rejected formatting changes bring their earlier records
+ * back, and those selected too are resolved last.
+ */
+const planThroughEarlierMarkRecords = (
+  options: RevisionResolutionPlanOptions,
+): Result<RevisionResolutionPlan, DocumentOpRefusal> => {
+  const { document, op, applyOps } = options;
+  const paragraphs = storyParagraphs(storyBody(document, op.story)).map(
+    ({ paragraph }) => paragraph,
+  );
+  if (!paragraphs.some(statesMarkRecordsAgain))
+    return planRevisionResolutionSteps(options);
+  const selection = selectMarkRecords(paragraphs, op);
+  if (selection.isErr()) return Result.err(selection.error);
+  const { first, restoring, last, settled } = selection.value;
+  const edits: DocumentEdit[] = [];
+  const receiverEffects: ResolutionReceiverEffect[] = [];
+  let current = document;
+  const apply = (
+    reviews: readonly { paragraph: Paragraph; next: ParagraphReviewFields }[],
+  ): DocumentOpRefusal | undefined => {
+    if (reviews.length === 0) return undefined;
+    const edit = applyOps(
+      current,
+      reviews.map(({ paragraph, next }) => ({
+        type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW,
+        story: op.story,
+        blockId: paragraph.paraId ?? "",
+        expected: reviewFieldsOf(paragraph),
+        review: next,
+      })),
+    );
+    if (edit.isErr()) return edit.error;
+    edits.push(edit.value);
+    current = edit.value.document;
+    return undefined;
+  };
+  const resolve = (
+    revisionIds: readonly number[],
+  ): DocumentOpRefusal | undefined => {
+    if (revisionIds.length === 0) return undefined;
+    const plan = planRevisionResolutionSteps({
+      ...options,
+      document: current,
+      op: { ...op, revisionIds },
+    });
+    if (plan.isErr()) return plan.error;
+    edits.push(plan.value.edit);
+    receiverEffects.push(...plan.value.receiverEffects);
+    current = plan.value.edit.document;
+    return undefined;
+  };
+  const unsettled =
+    apply(
+      settled.map(({ paragraph, next }) => ({
+        paragraph,
+        next: reviewFieldsOf(next),
+      })),
+    ) ?? resolve(first);
+  if (unsettled !== undefined) return Result.err(unsettled);
+  const restored: { paragraph: Paragraph; next: ParagraphReviewFields }[] = [];
+  const resolution = createResolution(new Set(restoring), op.decision);
+  for (const { paragraph } of storyParagraphs(storyBody(current, op.story))) {
+    const next = resolveParagraphReview(paragraph, resolution, false);
+    if (next === undefined) continue;
+    const mark = markWithEarlierRecords({ paragraph, op });
+    if (mark.isErr()) return Result.err(mark.error);
+    if (mark.value !== undefined) next.pPrMark = mark.value;
+    restored.push({ paragraph, next });
+  }
+  const unrestored = apply(restored);
+  if (unrestored !== undefined) return Result.err(unrestored);
+  const undecided =
+    last.size === 0
+      ? undefined
+      : resolve(
+          leadingMarkIds(
+            storyParagraphs(storyBody(current, op.story)).map(
+              ({ paragraph }) => paragraph,
+            ),
+            last,
+          ),
+        );
+  if (undecided !== undefined) return Result.err(undecided);
+  return Result.ok({ edit: combineEdits(document, edits), receiverEffects });
 };
 
 const planRevisionResolutionSteps = (

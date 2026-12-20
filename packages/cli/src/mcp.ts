@@ -51,6 +51,7 @@ import {
   type ToolDefinition,
   type ToolOutcome,
 } from "./mcp-kit";
+import { changePartName } from "./output";
 import {
   FILE_SUGGEST_CHANGES_OPTIONS,
   FOLIO_FILE_TOOLS,
@@ -589,17 +590,20 @@ const CHANGE_LINE_KEYS: ReadonlySet<string> = new Set([
   "text",
   "author",
   "date",
+  "part",
 ]);
 
 /** One tracked change as a line: `12 insertion [blockId] "text" author`, then any other fields. */
 const changeLine = (change: unknown): string => {
   const row = recordOf(change);
+  const part = changePartName(row["part"]);
   const extra = Object.entries(row)
     .filter(([key]) => !CHANGE_LINE_KEYS.has(key))
     .map(([key, value]) => `${key}=${JSON.stringify(value)}`);
   return [
     String(row["id"]),
     String(row["type"]),
+    ...(part === null ? [] : [`in ${part}`]),
     ...(typeof row["blockId"] === "string" ? [`[${row["blockId"]}]`] : []),
     JSON.stringify(row["text"] ?? ""),
     ...(typeof row["author"] === "string" ? [row["author"]] : []),
@@ -707,6 +711,7 @@ const compactWrite = (
         ...base,
         resolved: result["resolved"],
         remaining: result["remaining"],
+        ...(result["skipped"] !== undefined && { skipped: result["skipped"] }),
       };
     case "compare_documents":
       return { ...base, ...result };
