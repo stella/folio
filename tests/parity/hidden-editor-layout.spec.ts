@@ -1,3 +1,4 @@
+import { WINDOW_SLACK } from "../../packages/core/src/prosemirror/plugins/hiddenEditorLayoutWindow";
 import { buildScrollRootDocument } from "../support/scrollRootDocument";
 import {
   ensureLiveView,
@@ -7,8 +8,11 @@ import {
 } from "./parity-fixture";
 
 const FILLER_PAGES = 80;
-/** The blocks the selection reaches, and the block before and after them. */
-const MOST_LAID_OUT_BLOCKS = 4;
+/**
+ * A caret's one block, and at most {@link WINDOW_SLACK} blocks either side of
+ * it: the window keeps its slack when it moves.
+ */
+const MOST_LAID_OUT_BLOCKS = 1 + 2 * WINDOW_SLACK;
 const EDITOR = ".paged-editor__hidden-pm > .ProseMirror";
 const BLOCKS = `${EDITOR} > *`;
 
