@@ -12246,6 +12246,7 @@ const selectParagraphRevisions = (
       }
   for (const id of markerDeletionsDecidedWith({
     document,
+    story: op.story,
     body,
     paragraphs,
     ids,

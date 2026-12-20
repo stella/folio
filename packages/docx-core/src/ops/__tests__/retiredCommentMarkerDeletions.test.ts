@@ -437,6 +437,84 @@ test("a marker deletion in a content-locked control stays, so the lock refuses n
   }
 });
 
+test("a marker deletion in a content-locked row or cell stays", () => {
+  const flat = documentOf(
+    [deletion(10, "A", [start(1), run("Alpha"), mark(1)])],
+    [deletion(11, "A", [end(1)]), run("Held")],
+  );
+  for (const [lock, stays] of [
+    ["sdtLocked", false],
+    ["contentLocked", true],
+    ["sdtContentLocked", true],
+  ] as const) {
+    const held = {
+      contentControls: [{ sdtType: "richText" as const, lock }],
+    };
+    for (const [onRow, onCell] of [
+      [held, {}],
+      [{}, held],
+    ]) {
+      const pending: Document = {
+        package: {
+          ...flat.package,
+          document: {
+            ...flat.package.document,
+            content: flat.package.document.content.map((inner, index) =>
+              index === 1 && inner.type === "paragraph"
+                ? {
+                    type: "table" as const,
+                    rows: [
+                      {
+                        type: "tableRow" as const,
+                        ...onRow,
+                        cells: [
+                          {
+                            type: "tableCell" as const,
+                            ...onCell,
+                            content: [inner],
+                          },
+                        ],
+                      },
+                    ],
+                  }
+                : inner,
+            ),
+          },
+        },
+      };
+      const { document } = decide(pending, [10], "reject");
+      expect(JSON.stringify(document).includes('"deletion"')).toBe(stays);
+    }
+  }
+});
+
+test("a range end between blocks stands for its comment", () => {
+  const flat = documentOf(
+    [deletion(10, "A", [start(1), run("One"), mark(1)])],
+    [deletion(11, "A", [end(1), start(2)]), run("Kept"), mark(2)],
+  );
+  const pending: Document = {
+    package: {
+      ...flat.package,
+      document: {
+        ...flat.package.document,
+        content: [...flat.package.document.content, end(2)],
+      },
+    },
+  };
+  for (const [decision, kept] of [
+    ["reject", [1, 2]],
+    ["accept", [2]],
+  ] as const) {
+    const { document } = decide(pending, [10], decision);
+    expect(commentIds(document)).toEqual([...kept]);
+    const left = JSON.stringify(document.package.document.content);
+    expect(left.includes('"deletion"')).toBe(false);
+    for (const anchor of [start(2), end(2), mark(2)])
+      expect(left).toContain(JSON.stringify(anchor));
+  }
+});
+
 test("accepting a mark's deletion never takes both range ends of a comment that stands", () => {
   const ofMark = deletion(10, "A", [start(1), run("One"), mark(1)]);
   for (const tail of [

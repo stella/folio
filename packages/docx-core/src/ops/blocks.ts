@@ -20,7 +20,6 @@ import {
   type TaggedErrorClass,
 } from "better-result";
 
-import { locksContent } from "../model/contentControlLock";
 import type {
   BlockContent,
   Document,
@@ -115,28 +114,6 @@ export const storyParagraphs = (body: DocumentBody): ParagraphLocation[] => {
   const out: ParagraphLocation[] = [];
   collectParagraphs(body.content, [], out);
   return out;
-};
-
-/** Whether a block content control holding the list locks its content. */
-export const inContentLockedBlock = (
-  body: DocumentBody,
-  list: ParagraphLocation["list"],
-): boolean => {
-  let blocks: readonly BlockContent[] = body.content;
-  for (const step of list) {
-    const block = blocks[step.block];
-    if (step.kind === "tableCell") {
-      if (block?.type !== "table") return panic("A cell step names no table.");
-      blocks = block.rows[step.row]?.cells[step.cell]?.content ?? [];
-      continue;
-    }
-    if (block?.type !== "blockSdt" && block?.type !== "blockCustomXml")
-      return panic("A block step names no container.");
-    if (block.type === "blockSdt" && locksContent(block.properties.lock))
-      return true;
-    blocks = block.content;
-  }
-  return false;
 };
 
 const sameStep = (left: BlockListStep, right: BlockListStep): boolean => {

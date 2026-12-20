@@ -24,7 +24,7 @@ import {
 } from "../xml/preservedCommentRangeMarkers";
 import {
   blockListAt,
-  inContentLockedBlock,
+  descendBlockList,
   type ParagraphLocation,
   replaceParagraphs,
   sameBlockList,
@@ -991,6 +991,7 @@ const onlyRangeMarkersIn = (
 
 type MarkerDeletionsDecidedWithOptions = {
   document: Document;
+  story: OpStory;
   body: DocumentBody;
   paragraphs: readonly ParagraphLocation[];
   ids: ReadonlySet<number>;
@@ -1010,6 +1011,7 @@ type MarkerDeletionsDecidedWithOptions = {
  */
 export const markerDeletionsDecidedWith = ({
   document,
+  story,
   body,
   paragraphs,
   ids,
@@ -1072,7 +1074,22 @@ export const markerDeletionsDecidedWith = ({
     }
   };
   for (const { paragraph, list } of paragraphs)
-    visit(paragraph.content, [], inContentLockedBlock(body, list));
+    visit(
+      paragraph.content,
+      [],
+      descendBlockList(body.content, list).controls.some(({ lock }) =>
+        locksContent(lock),
+      ),
+    );
+  if (markers.length === 0) return [];
+  // No deletion holds a range marker between blocks, so it stands.
+  for (const { node, betweenBlocks } of storyAnchors(
+    story,
+    body,
+    keptParagraphAnchorFacts,
+  ).anchors)
+    if (betweenBlocks === true && isCommentAnchor(node))
+      standingRanges.add(node.id);
   return markers.flatMap(({ info, comments }) => {
     const isDecidedHere = (comment: number): boolean =>
       decided.get(comment)?.has(info.suggestionId) === true;
