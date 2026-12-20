@@ -428,7 +428,7 @@ const bookmarkedParagraphArbitrary = fc
   });
 
 test(
-  "text replacing a whole paragraph from an unnamed start keeps the pending changes and nested boundaries it holds",
+  "text replacing a whole paragraph from an unnamed start keeps the pending deletions and nested boundaries it holds",
   async () => {
     await assertProperty(
       fc.property(bookmarkedParagraphArbitrary, (content) => {
@@ -460,7 +460,7 @@ test(
         expect(textsIn(after).join("")).toContain("x");
       }),
       {
-        id: "text replacing a whole paragraph from an unnamed start keeps the pending changes and nested boundaries it holds",
+        id: "text replacing a whole paragraph from an unnamed start keeps the pending deletions and nested boundaries it holds",
         numRuns: 200,
       },
     );
