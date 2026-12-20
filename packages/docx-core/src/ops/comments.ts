@@ -1,6 +1,7 @@
 /** Semantic comment definitions and anchors, with narrow exact-state inverses. */
 import { panic, Result } from "better-result";
 
+import { locksContent } from "../model/contentControlLock";
 import {
   type BlockContent,
   type Comment,
@@ -23,6 +24,8 @@ import {
 } from "../xml/preservedCommentRangeMarkers";
 import {
   blockListAt,
+  descendBlockList,
+  type ParagraphLocation,
   replaceParagraphs,
   sameBlockList,
   storyParagraphs,
@@ -961,6 +964,145 @@ export const standingAnchorDeletions = (
       ),
     )
     .toReversed();
+};
+
+/**
+ * The comments whose range markers are all a deletion holds, bare or in
+ * transparent wrappers; undefined when it holds anything that shows.
+ */
+const onlyRangeMarkersIn = (
+  nodes: readonly InlineNode[],
+): number[] | undefined => {
+  const ids: number[] = [];
+  for (const node of nodes) {
+    if (node.type === "commentRangeStart" || node.type === "commentRangeEnd") {
+      ids.push(node.id);
+      continue;
+    }
+    const held =
+      node.type === "inlineWrapper"
+        ? onlyRangeMarkersIn(node.content)
+        : undefined;
+    if (held === undefined) return undefined;
+    ids.push(...held);
+  }
+  return ids.length === 0 ? undefined : ids;
+};
+
+type MarkerDeletionsDecidedWithOptions = {
+  document: Document;
+  story: OpStory;
+  body: DocumentBody;
+  paragraphs: readonly ParagraphLocation[];
+  ids: ReadonlySet<number>;
+};
+
+/**
+ * The deletions holding only range markers of comments whose reference marks
+ * the deletions `ids` names hold. Retiring a comment strikes its markers
+ * outside the replaced range on their own; such a record shows nothing, so
+ * no reader lists it, and it is decided with the mark. The comments both
+ * records name link them, in an opened file too.
+ *
+ * A record marking two comments waits until no pending deletion holds either
+ * mark, and for a comment that stands, until one of its range ends does, so
+ * accepting takes no range whole. One another suggestion holds stays, as does
+ * one in a content-locked control: the lock would refuse the whole decision.
+ */
+export const markerDeletionsDecidedWith = ({
+  document,
+  story,
+  body,
+  paragraphs,
+  ids,
+}: MarkerDeletionsDecidedWithOptions): number[] => {
+  if ((document.package.document.comments ?? []).length === 0) return [];
+  // The suggestions deciding each comment's mark; undefined is none.
+  const decided = new Map<number, Set<string | undefined>>();
+  // The comments whose marks a pending deletion or move source still holds.
+  const pending = new Set<number>();
+  const standingRanges = new Set<number>();
+  const markers: { info: TrackedChangeInfo; comments: number[] }[] = [];
+  // `owners` names what decides the deletions around a node, and is
+  // undefined once a deletion or a move's source around it stays pending:
+  // that keeps what it holds struck.
+  const visit = (
+    nodes: readonly InlineNode[],
+    owners: readonly (string | undefined)[] | undefined,
+    locked: boolean,
+  ): void => {
+    for (const node of nodes) {
+      if (node.type === "run") continue;
+      if (node.type === "commentReference") {
+        if (owners === undefined) pending.add(node.id);
+        if (owners === undefined || owners.length === 0) continue;
+        const known = decided.get(node.id) ?? new Set();
+        for (const owner of owners) known.add(owner);
+        decided.set(node.id, known);
+        continue;
+      }
+      if (
+        node.type === "commentRangeStart" ||
+        node.type === "commentRangeEnd"
+      ) {
+        if (owners?.length === 0) standingRanges.add(node.id);
+        continue;
+      }
+      if (node.type !== "deletion") {
+        const struck = node.type === "moveFrom" && !ids.has(node.info.id);
+        visit(
+          nestedRecords(node) ?? [],
+          struck ? undefined : owners,
+          locked ||
+            (node.type === "inlineSdt" && locksContent(node.properties.lock)),
+        );
+        continue;
+      }
+      const comments = onlyRangeMarkersIn(node.content);
+      if (comments !== undefined) {
+        if (!locked && !ids.has(node.info.id))
+          markers.push({ info: node.info, comments });
+        continue;
+      }
+      visit(
+        node.content,
+        owners !== undefined && ids.has(node.info.id)
+          ? [...owners, node.info.suggestionId]
+          : undefined,
+        locked,
+      );
+    }
+  };
+  for (const { paragraph, list } of paragraphs)
+    visit(
+      paragraph.content,
+      [],
+      descendBlockList(body.content, list).controls.some(({ lock }) =>
+        locksContent(lock),
+      ),
+    );
+  if (markers.length === 0) return [];
+  // No deletion holds a range marker between blocks, so it stands.
+  for (const { node, betweenBlocks } of storyAnchors(
+    story,
+    body,
+    keptParagraphAnchorFacts,
+  ).anchors)
+    if (betweenBlocks === true && isCommentAnchor(node))
+      standingRanges.add(node.id);
+  return markers.flatMap(({ info, comments }) => {
+    const isDecidedHere = (comment: number): boolean =>
+      decided.get(comment)?.has(info.suggestionId) === true;
+    return comments.some(isDecidedHere) &&
+      comments.every(
+        (comment) =>
+          !pending.has(comment) &&
+          (isDecidedHere(comment) ||
+            (!decided.has(comment) && standingRanges.has(comment))),
+      )
+      ? [info.id]
+      : [];
+  });
 };
 
 /** Source anchor presence also sees records inside atomic field results. */

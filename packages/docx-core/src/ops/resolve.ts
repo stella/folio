@@ -62,7 +62,12 @@ import {
   updateBlockList,
   withBodyContent,
 } from "./blocks";
-import { newlyExhaustedCommentIds, retireThreads, TAKE_BACK } from "./comments";
+import {
+  markerDeletionsDecidedWith,
+  newlyExhaustedCommentIds,
+  retireThreads,
+  TAKE_BACK,
+} from "./comments";
 import { planContiguousResolutionJoins } from "./contiguousResolutionJoins";
 import {
   acceptCopyOriginAncestor,
@@ -12206,15 +12211,17 @@ const settleTwoRecordMarks = (
 };
 
 /**
- * Select decisions before expanding their dependent property changes. A
- * deferred join still owns its id for save and undo, but only the outstanding
- * table or follower deletion can now determine whether the break goes.
+ * Select decisions before expanding the records that depend on them: property
+ * changes, and deletions holding only a retired comment's markers. A deferred
+ * join still owns its id for save and undo, but only the outstanding table or
+ * follower deletion can now determine whether the break goes.
  */
 const selectParagraphRevisions = (
   document: Document,
   op: ResolveRevisionOp,
 ): ResolveRevisionOp => {
-  const paragraphs = storyParagraphs(storyBody(document, op.story));
+  const body = storyBody(document, op.story);
+  const paragraphs = storyParagraphs(body);
   const ids = new Set(op.revisionIds);
   let changed = false;
   for (const {
@@ -12237,6 +12244,16 @@ const selectParagraphRevisions = (
         ids.add(info.id);
         changed = true;
       }
+  for (const id of markerDeletionsDecidedWith({
+    document,
+    story: op.story,
+    body,
+    paragraphs,
+    ids,
+  })) {
+    ids.add(id);
+    changed = true;
+  }
   return changed ? { ...op, revisionIds: [...ids] } : op;
 };
 
