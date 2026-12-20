@@ -5,7 +5,7 @@
       "path": "75:1:0:0:3:13:1:1:9:1:1:12:4:13:15:20:23:9:1:28:28:26:26:26:26:26:26",
       "digest": "0651f1e3",
       "counterexample": "[2,9,[{\"type\":\"replace\",\"block\":0,\"from\":23,\"length\":8,\"text\":\"QZ QZ\"},{\"type\":\"replace\",\"block\":0,\"from\":3,\"length\":14,\"text\":\"\"},{\"type\":\"replace\",\"block\":0,\"from\":7,\"length\":1,\"text\":\"\"},{\"type\":\"replace\",\"block\":0,\"from\":0,\"length\":1,\"text\":\"\"}]]",
-      "note": "Removing the author's last inserted word from a range between earlier pending deletions leaves no visible coverage.",
+      "note": "#4830: Removing the author's last inserted word from a range between earlier pending deletions leaves no visible coverage.",
       "date": "2026-12-20"
     }
   ]
