@@ -8,7 +8,6 @@
  * of rectangles that cover the selected text across all pages and fragments.
  */
 
-import { getHeaderRowsHeight } from "../../layout-engine/index";
 import { measuredLineContentOffset } from "../../layout-engine/lineFlow";
 import { automaticRunGap } from "../../layout-engine/measure/automaticTextSpacing";
 import { measureMathRun } from "../../layout-engine/measure/mathRunMetrics";
@@ -20,31 +19,9 @@ import {
 import { measurePositionedRun } from "../../layout-engine/measure/measureProvider";
 import type { FontStyle } from "../../layout-engine/measure/measureTypes";
 import {
-  buildTableCellFloatingZones,
-  getTableCellContentWidth,
-  getTableCellFloatingImages,
-} from "../../layout-engine/measure/tableCellFloating";
-import { walkTableCellFlow } from "../../layout-engine/measure/tableCellFlow";
-import {
-  buildTableCellGrid,
-  buildTableCellPlacements,
-  getTableCellSpacingInsetsY,
-  type TableCellGrid,
-  type TableCellPlacements,
-} from "../../layout-engine/measure/tableCellGrid";
-import {
-  tableCellShownBand,
-  tableFragmentMeasure,
-  tableFragmentRowClips,
-  tablePlacedCellContentBox,
-  tableRowsHeight,
-} from "../../layout-engine/measure/tableFragmentRows";
-import {
-  bandFromOrigin,
   intersectBands,
   type VisibleBand,
 } from "../../layout-engine/measure/tableVisibleBand";
-import { resolveTableCellPadding } from "../../layout-engine/types";
 import type {
   FlowBlock,
   Layout,
@@ -53,8 +30,6 @@ import type {
   ParagraphBlock,
   ParagraphFragment,
   ParagraphMeasure,
-  TableBlock,
-  TableCell,
   TabRun,
   TextRun,
 } from "../../layout-engine/types";
@@ -66,6 +41,11 @@ import { inlineImageBoundingBox } from "../../utils/rotationBoundingBox";
 import { indexBlocksById } from "./blockIndex";
 import { getPageTop } from "./hitTest";
 import { computeLinePmRange } from "./linePmRange";
+import {
+  type PlacedCellParagraph,
+  type TableColumnsCache,
+  tableParagraphsInRange,
+} from "./placedTable";
 
 /**
  * Width (px) of the highlight sliver painted for an empty paragraph the
@@ -118,10 +98,6 @@ export type CaretPosition = {
  */
 function runToFontStyle(run: TextRun | TabRun): FontStyle {
   return buildRunFontStyle(run, DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE);
-}
-
-function getCellContentOffsetX(cell: TableCell): number {
-  return resolveTableCellPadding(cell).left;
 }
 
 /** Clamp a projected PM position to the run's own end position. */
@@ -338,6 +314,83 @@ function charOffsetToX(
 // MAIN FUNCTIONS
 // =============================================================================
 
+type LineOnPage = {
+  readonly fragment: { readonly x: number; readonly width: number };
+  readonly block: ParagraphBlock;
+  readonly line: MeasuredLine;
+  readonly top: number;
+  readonly isFirstLine: boolean;
+};
+
+/** Where a position falls across its line. */
+const positionX = (
+  { fragment, block, line, top, isFirstLine }: LineOnPage,
+  position: number,
+): number => {
+  const { indentLeft, indentRight } =
+    resolvePhysicalParagraphInlineLayout(block);
+  const { paintStartXPx } = resolveParagraphLineGeometryForBlock({
+    fragment,
+    block,
+    line,
+    lineTopYPx: top,
+    isFirstLine,
+  });
+  return (
+    paintStartXPx +
+    charOffsetToX(
+      block,
+      line,
+      pmPosToCharOffset(block, line, position),
+      Math.max(0, fragment.width - indentLeft - indentRight),
+    )
+  );
+};
+
+/** What a selection covers across a line; nothing when it covers none of it. */
+const selectedSpan = (
+  onPage: LineOnPage,
+  from: number,
+  to: number,
+): { readonly x: number; readonly width: number } | undefined => {
+  const { block, line } = onPage;
+  const range = computeLinePmRange(block, line);
+  // A zero-length line is either a genuinely empty paragraph (a caret-only
+  // line) or the blank row a trailing hard break leaves behind. The latter
+  // starts past the last run and `computeLinePmRange` resolves it to the
+  // paragraph START, so only a true empty paragraph draws a sliver, never the
+  // trailing break row, which would otherwise highlight whenever the selection
+  // merely crosses the paragraph start (eigenpal/docx-editor#836).
+  const isTrailingBreakRow =
+    block.runs.length > 0 && line.fromRun >= block.runs.length;
+  const isEmptyLine = range.pmStart === range.pmEnd && !isTrailingBreakRow;
+  const sliceFrom = Math.max(range.pmStart, from);
+  const sliceTo = Math.min(range.pmEnd, to);
+  if (!isEmptyLine && sliceFrom >= sliceTo) {
+    return undefined;
+  }
+  const startX = positionX(onPage, sliceFrom);
+  const endX = positionX(onPage, sliceTo);
+  return {
+    x: Math.min(startX, endX),
+    width: isEmptyLine
+      ? EMPTY_PARAGRAPH_SLIVER_WIDTH
+      : Math.max(1, Math.abs(endX - startX)),
+  };
+};
+
+const cellLine = (
+  { block, measure, top, cell }: PlacedCellParagraph,
+  line: MeasuredLine,
+  index: number,
+): LineOnPage => ({
+  fragment: { x: cell.contentLeft, width: cell.contentWidth },
+  block,
+  line,
+  top: top + measuredLineContentOffset(measure.lines, 0, index),
+  isFirstLine: index === 0,
+});
+
 /** Rounding between a band's cut and the line edge it was snapped to. */
 const CLIP_EDGE_TOLERANCE_PX = 0.01;
 
@@ -350,6 +403,7 @@ const shownLineBand = (
   shown: VisibleBand,
 ): VisibleBand | undefined => {
   if (
+    shown.bottom - shown.top <= CLIP_EDGE_TOLERANCE_PX ||
     line.bottom <= shown.top + CLIP_EDGE_TOLERANCE_PX ||
     line.top >= shown.bottom - CLIP_EDGE_TOLERANCE_PX
   ) {
@@ -389,10 +443,7 @@ export function selectionToRects(
   const selTo = Math.max(from, to);
 
   const rects: SelectionRect[] = [];
-  const tableCellGrids = new WeakMap<
-    TableBlock,
-    { grid: TableCellGrid; placements: TableCellPlacements }
-  >();
+  const columns: TableColumnsCache = new WeakMap();
 
   const blockIndices = indexBlocksById(blocks);
   for (const pageIndex of pageIndices ?? layout.pages.keys()) {
@@ -420,12 +471,6 @@ export function selectionToRects(
         const paragraphBlock = block as ParagraphBlock;
         const paragraphMeasure = measure as ParagraphMeasure;
         const paragraphFragment = fragment as ParagraphFragment;
-        const { indentLeft, indentRight } =
-          resolvePhysicalParagraphInlineLayout(paragraphBlock);
-        const availableWidth = Math.max(
-          0,
-          fragment.width - indentLeft - indentRight,
-        );
 
         // Find lines that intersect with selection
         const intersectingLines = findLinesInRange(
@@ -443,330 +488,68 @@ export function selectionToRects(
           ) {
             continue;
           }
-
-          const range = computeLinePmRange(paragraphBlock, line);
-          if (range.pmStart === undefined || range.pmEnd === undefined) {
-            continue;
+          const top =
+            fragment.y +
+            measuredLineContentOffset(
+              paragraphMeasure.lines,
+              paragraphFragment.fromLine,
+              index,
+            );
+          const span = selectedSpan(
+            {
+              fragment: paragraphFragment,
+              block: paragraphBlock,
+              line,
+              top,
+              isFirstLine: index === 0 && !paragraphFragment.continuesFromPrev,
+            },
+            selFrom,
+            selTo,
+          );
+          if (span) {
+            rects.push({
+              ...span,
+              y: top + pageTopY,
+              height: line.lineHeight,
+              pageIndex,
+            });
           }
-
-          // Calculate overlap with selection. A zero-length line is either a
-          // genuinely empty paragraph (a caret-only line) or the blank row a
-          // trailing hard break leaves behind. The latter starts past the last
-          // run and `computeLinePmRange` resolves it to the paragraph START, so
-          // only a true empty paragraph draws a sliver — never the trailing
-          // break row, which would otherwise highlight whenever the selection
-          // merely crosses the paragraph start (eigenpal/docx-editor#836).
-          const isTrailingBreakRow =
-            paragraphBlock.runs.length > 0 &&
-            line.fromRun >= paragraphBlock.runs.length;
-          const isEmptyLine =
-            range.pmStart === range.pmEnd && !isTrailingBreakRow;
-          const sliceFrom = Math.max(range.pmStart, selFrom);
-          const sliceTo = Math.min(range.pmEnd, selTo);
-          if (!isEmptyLine && sliceFrom >= sliceTo) {
-            continue;
-          }
-
-          // Convert PM positions to character offsets
-          const charOffsetFrom = pmPosToCharOffset(
-            paragraphBlock,
-            line,
-            sliceFrom,
-          );
-          const charOffsetTo = pmPosToCharOffset(paragraphBlock, line, sliceTo);
-
-          // Get X coordinates for selection bounds
-          const startX = charOffsetToX(
-            paragraphBlock,
-            line,
-            charOffsetFrom,
-            availableWidth,
-          );
-          const endX = charOffsetToX(
-            paragraphBlock,
-            line,
-            charOffsetTo,
-            availableWidth,
-          );
-
-          // Calculate line Y offset within fragment
-          const lineOffset = measuredLineContentOffset(
-            paragraphMeasure.lines,
-            paragraphFragment.fromLine,
-            index,
-          );
-          const lineGeometry = resolveParagraphLineGeometryForBlock({
-            fragment: paragraphFragment,
-            block: paragraphBlock,
-            line,
-            lineTopYPx: fragment.y + lineOffset,
-            isFirstLine: index === 0 && !paragraphFragment.continuesFromPrev,
-          });
-
-          // Create selection rectangle
-          const rectX = lineGeometry.paintStartXPx + Math.min(startX, endX);
-          const rectWidth = isEmptyLine
-            ? EMPTY_PARAGRAPH_SLIVER_WIDTH
-            : Math.max(1, Math.abs(endX - startX));
-          const rectY = fragment.y + lineOffset;
-
-          rects.push({
-            x: rectX,
-            y: rectY + pageTopY,
-            width: rectWidth,
-            height: line.lineHeight,
-            pageIndex,
-          });
         }
       }
 
       // Handle table fragments
       if (fragment.kind === "table") {
         const blockIndex = blockIndices.get(fragment.blockId) ?? -1;
-        if (blockIndex === -1) {
-          continue;
-        }
-
         const block = blocks[blockIndex];
         const measure = measures[blockIndex];
-        if (!block || block.kind !== "table") {
+        if (block?.kind !== "table" || measure?.kind !== "table") {
           continue;
         }
-        if (!measure || measure.kind !== "table") {
-          continue;
-        }
-
-        const tableBlock = block;
-        const tableFragment = fragment;
-        const tableMeasure = tableFragmentMeasure({
-          fragment: tableFragment,
-          block: tableBlock,
-          measure,
-        });
-        let cellGrid = tableCellGrids.get(tableBlock);
-        if (!cellGrid) {
-          const grid = buildTableCellGrid(
-            tableBlock.rows,
-            tableMeasure.columnWidths.length,
-          );
-          cellGrid = {
-            grid,
-            placements: buildTableCellPlacements({
-              grid,
-              columnWidths: tableMeasure.columnWidths,
-              bidi: tableBlock.bidi === true,
-              cellSpacing: tableBlock.cellSpacing,
-            }),
-          };
-          tableCellGrids.set(tableBlock, cellGrid);
-        }
-
-        // Account for repeated header rows in continuation fragments
-        const hdrCount = tableFragment.headerRowCount ?? 0;
-        const headerOffset =
-          hdrCount > 0 && tableFragment.continuesFromPrev
-            ? getHeaderRowsHeight(tableMeasure, hdrCount)
-            : 0;
-
-        // Walk through visible rows (start after header offset). A split
-        // band shifts every row up by what the previous page showed.
-        const bandShift = tableFragment.topClip ?? 0;
-        const rowClips = tableFragmentRowClips(tableFragment, tableMeasure);
-        let rowY = headerOffset;
-        for (
-          let rowIndex = tableFragment.fromRow;
-          rowIndex < tableFragment.toRow && rowIndex < tableBlock.rows.length;
-          rowIndex++
-        ) {
-          const row = tableBlock.rows[rowIndex];
-          const rowMeasure = tableMeasure.rows[rowIndex];
-          if (!row || !rowMeasure) {
-            continue;
+        for (const paragraph of tableParagraphsInRange(
+          { fragment, block, measure, columns },
+          { from: selFrom, to: selTo },
+        )) {
+          for (const { line, index } of findLinesInRange(
+            paragraph.block,
+            paragraph.measure,
+            selFrom,
+            selTo,
+          )) {
+            const onPage = cellLine(paragraph, line, index);
+            const band = shownLineBand(
+              { top: onPage.top, bottom: onPage.top + line.lineHeight },
+              paragraph.cell.shown,
+            );
+            const span = band && selectedSpan(onPage, selFrom, selTo);
+            if (span) {
+              rects.push({
+                ...span,
+                y: band.top + pageTopY,
+                height: band.bottom - band.top,
+                pageIndex,
+              });
+            }
           }
-          const rowClip = rowClips?.[rowIndex - tableFragment.fromRow];
-
-          for (let cellIndex = 0; cellIndex < row.cells.length; cellIndex++) {
-            const cell = row.cells[cellIndex];
-            const cellMeasure = rowMeasure.cells[cellIndex];
-            if (!cell || !cellMeasure) {
-              continue;
-            }
-            const placement = cellGrid.placements.get(cell);
-            if (!placement) {
-              continue;
-            }
-            const contentWidth = getTableCellContentWidth(cell, cellMeasure);
-            const floatingImages = getTableCellFloatingImages(
-              cell,
-              cellMeasure,
-              contentWidth,
-            );
-            const floatingZones = buildTableCellFloatingZones(
-              floatingImages,
-              contentWidth,
-            );
-            const contentOffsetX = getCellContentOffsetX(cell);
-            const spacing = getTableCellSpacingInsetsY(
-              tableBlock.cellSpacing,
-              rowIndex,
-              cell.rowSpan ?? 1,
-              tableBlock.rows.length,
-            );
-            // A merged cell is as tall as every row it covers.
-            const slotHeight = tableRowsHeight(
-              tableMeasure,
-              rowIndex,
-              rowIndex + Math.max(1, cell.rowSpan ?? 1),
-            );
-            const contentBox = tablePlacedCellContentBox({
-              measure: tableMeasure,
-              grid: cellGrid.grid,
-              cell,
-              rowIndex,
-              measuredHeight: cellMeasure.height,
-              boxHeight: Math.max(0, slotHeight - spacing.top - spacing.bottom),
-              bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
-            });
-            const contentOffsetY = spacing.top + contentBox.contentTop;
-            const shown = bandFromOrigin(
-              tableCellShownBand({
-                contentBox,
-                rowClip,
-                cellIndex,
-                boxTop: spacing.top,
-              }),
-              -spacing.top,
-            );
-            // A cell this fragment shows no line of selects nothing here.
-            if (shown.bottom - shown.top <= CLIP_EDGE_TOLERANCE_PX) {
-              continue;
-            }
-
-            // Stack the cell's blocks as every other reader does, so spacing
-            // the cell flow collapses moves no selection line.
-            const rowTop = rowY;
-            walkTableCellFlow(
-              {
-                blocks: cell.blocks,
-                measures: cellMeasure.blocks,
-                gaps: cellMeasure.gaps,
-                wrap: { kind: "measured", width: contentWidth },
-                floatingZones,
-              },
-              (step) => {
-                if (
-                  step.kind === "missing" ||
-                  step.block.kind !== "paragraph" ||
-                  step.measure.kind !== "paragraph"
-                ) {
-                  return;
-                }
-                const paragraphBlock = step.block;
-                const paragraphMeasure = step.measure;
-                const blockY = step.placement.contentTop;
-                const { indentLeft, indentRight } =
-                  resolvePhysicalParagraphInlineLayout(paragraphBlock);
-                const availableWidth = Math.max(
-                  0,
-                  contentWidth - indentLeft - indentRight,
-                );
-
-                // Find lines that intersect with selection
-                const intersectingLines = findLinesInRange(
-                  paragraphBlock,
-                  paragraphMeasure,
-                  selFrom,
-                  selTo,
-                );
-
-                for (const { line, index } of intersectingLines) {
-                  const range = computeLinePmRange(paragraphBlock, line);
-
-                  // Only a true empty paragraph draws a sliver — not the blank row
-                  // a trailing hard break leaves behind (eigenpal/docx-editor#836).
-                  const isTrailingBreakRow =
-                    paragraphBlock.runs.length > 0 &&
-                    line.fromRun >= paragraphBlock.runs.length;
-                  const isEmptyLine =
-                    range.pmStart === range.pmEnd && !isTrailingBreakRow;
-                  const sliceFrom = Math.max(range.pmStart, selFrom);
-                  const sliceTo = Math.min(range.pmEnd, selTo);
-                  if (!isEmptyLine && sliceFrom >= sliceTo) {
-                    continue;
-                  }
-
-                  const charOffsetFrom = pmPosToCharOffset(
-                    paragraphBlock,
-                    line,
-                    sliceFrom,
-                  );
-                  const charOffsetTo = pmPosToCharOffset(
-                    paragraphBlock,
-                    line,
-                    sliceTo,
-                  );
-
-                  const startX = charOffsetToX(
-                    paragraphBlock,
-                    line,
-                    charOffsetFrom,
-                    availableWidth,
-                  );
-                  const endX = charOffsetToX(
-                    paragraphBlock,
-                    line,
-                    charOffsetTo,
-                    availableWidth,
-                  );
-                  const lineY = measuredLineContentOffset(
-                    paragraphMeasure.lines,
-                    0,
-                    index,
-                  );
-                  const lineGeometry = resolveParagraphLineGeometryForBlock({
-                    fragment: {
-                      x: tableFragment.x + placement.left + contentOffsetX,
-                      width: contentWidth,
-                    },
-                    block: paragraphBlock,
-                    line,
-                    lineTopYPx:
-                      tableFragment.y +
-                      rowTop +
-                      contentOffsetY +
-                      blockY +
-                      lineY,
-                    isFirstLine: index === 0,
-                  });
-                  const lineTop = contentOffsetY + blockY + lineY;
-                  const lineBand = shownLineBand(
-                    { top: lineTop, bottom: lineTop + line.lineHeight },
-                    shown,
-                  );
-                  if (lineBand === undefined) {
-                    continue;
-                  }
-
-                  rects.push({
-                    x: lineGeometry.paintStartXPx + Math.min(startX, endX),
-                    y:
-                      tableFragment.y +
-                      rowTop +
-                      lineBand.top -
-                      bandShift +
-                      pageTopY,
-                    width: isEmptyLine
-                      ? EMPTY_PARAGRAPH_SLIVER_WIDTH
-                      : Math.max(1, Math.abs(endX - startX)),
-                    height: lineBand.bottom - lineBand.top,
-                    pageIndex,
-                  });
-                }
-              },
-            );
-          }
-
-          rowY += rowMeasure.height;
         }
       }
 

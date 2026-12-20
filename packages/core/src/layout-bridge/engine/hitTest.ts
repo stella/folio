@@ -5,39 +5,11 @@
  * Used by the paged editor to translate user clicks into PM positions.
  */
 
-import { getHeaderRowsHeight } from "../../layout-engine/index";
 import {
   measuredLineContentOffset,
   measuredLineRangeHeight,
 } from "../../layout-engine/lineFlow";
-import {
-  buildTableCellFloatingZones,
-  getTableCellContentWidth,
-  getTableCellFloatingImages,
-} from "../../layout-engine/measure/tableCellFloating";
-import {
-  type PlacedTableCellMeasure,
-  walkTableCellFlow,
-} from "../../layout-engine/measure/tableCellFlow";
-import {
-  buildTableCellGrid,
-  buildTableCellPlacements,
-  getTableCellSpacingInsetsY,
-  tableCellShownRowSpan,
-} from "../../layout-engine/measure/tableCellGrid";
-import {
-  tableCellShownBand,
-  tableFragmentMeasure,
-  tableFragmentRowClips,
-  tablePlacedCellContentBox,
-  tableRowsHeight,
-} from "../../layout-engine/measure/tableFragmentRows";
-import {
-  bandFromOrigin,
-  isTextOutsideBand,
-  type VisibleBand,
-} from "../../layout-engine/measure/tableVisibleBand";
-import { resolveTableCellPadding } from "../../layout-engine/types";
+import { isTextOutsideBand } from "../../layout-engine/measure/tableVisibleBand";
 import type {
   FlowBlock,
   Fragment,
@@ -48,11 +20,16 @@ import type {
   ParagraphFragment,
   ParagraphMeasure,
   TableBlock,
-  TableCell,
   TableFragment,
   TableMeasure,
 } from "../../layout-engine/types";
 import { indexBlocksById } from "./blockIndex";
+import {
+  placedCellAt,
+  placedCellContent,
+  type PlacedTableCell,
+  placeTableFragment,
+} from "./placedTable";
 
 // =============================================================================
 // TYPES
@@ -361,78 +338,82 @@ export function hitTestImageFragment(
 export type TableCellParagraphHit = {
   readonly block: ParagraphBlock;
   readonly measure: ParagraphMeasure;
-  /** The click's height in the paragraph, inside the line it resolves to. */
+  /** The click, from the paragraph's left edge and inside the line it hits. */
+  readonly localX: number;
   readonly localY: number;
+  /** Width of the content area holding the paragraph. */
+  readonly contentWidth: number;
 };
 
-type CellParagraphAtOptions = {
-  readonly cell: TableCell;
-  readonly cellMeasure: PlacedTableCellMeasure;
-  readonly contentWidth: number;
-  /** What of the content the page shows. */
-  readonly shown: VisibleBand;
-  /** The click, from the cell's content top. */
-  readonly y: number;
-};
+/** Keeps a click below a table inside its last row, whose end is exclusive. */
+const INSIDE_EDGE_PX = 0.01;
 
 /**
- * The cell line a click at `y` lands in, laid out as every reader lays the
- * cell out. Only a line the page shows can take it: a click past them goes
- * to the nearest, and a cell showing none here goes to its nearest line.
+ * The line a click lands in, in the cell or a table nested in it. Only a line
+ * the page shows can take it: a click past them goes to the nearest, and a
+ * cell showing none here goes to its nearest line.
  */
-const cellParagraphAt = ({
-  cell,
-  cellMeasure,
-  contentWidth,
-  shown,
-  y,
-}: CellParagraphAtOptions): TableCellParagraphHit | undefined => {
+const cellParagraphAt = (
+  cell: PlacedTableCell,
+  point: Point,
+): TableCellParagraphHit | undefined => {
   type CellLine = {
-    readonly block: ParagraphBlock;
-    readonly measure: ParagraphMeasure;
-    readonly paragraphTop: number;
     readonly top: number;
     readonly bottom: number;
+    /** The line for a click at `y`, which may lie above or below it. */
+    readonly hit: (y: number) => TableCellParagraphHit | undefined;
   };
-  const lines: CellLine[] = [];
-  walkTableCellFlow(
-    {
-      blocks: cell.blocks,
-      measures: cellMeasure.blocks,
-      gaps: cellMeasure.gaps,
-      wrap: { kind: "measured", width: contentWidth },
-      floatingZones: buildTableCellFloatingZones(
-        getTableCellFloatingImages(cell, cellMeasure, contentWidth),
-        contentWidth,
-      ),
-    },
-    (step) => {
-      if (
-        step.kind === "missing" ||
-        step.block.kind !== "paragraph" ||
-        step.measure.kind !== "paragraph"
-      ) {
-        return;
-      }
-      const { block, measure, placement } = step;
-      for (const [index, line] of measure.lines.entries()) {
-        const top =
-          placement.contentTop +
-          measuredLineContentOffset(measure.lines, 0, index);
-        lines.push({
+  const lines = placedCellContent(cell).flatMap((content): CellLine[] => {
+    if (content.kind === "table") {
+      const { table, top, bottom } = content;
+      return [
+        {
+          top,
+          bottom,
+          hit: (y) => {
+            // The nearest row the page shows, not the nearest it lays out.
+            const inside = {
+              x: point.x,
+              y: Math.max(
+                top,
+                cell.shown.top,
+                Math.min(
+                  y,
+                  Math.min(bottom, cell.shown.bottom) - INSIDE_EDGE_PX,
+                ),
+              ),
+            };
+            const inner = placedCellAt(table, inside);
+            return inner && cellParagraphAt(inner, inside);
+          },
+        },
+      ];
+    }
+    const { block, measure, top: paragraphTop } = content;
+    return measure.lines.map((line, index) => {
+      const top =
+        paragraphTop + measuredLineContentOffset(measure.lines, 0, index);
+      return {
+        top,
+        bottom: top + line.lineHeight,
+        hit: (y) => ({
           block,
           measure,
-          paragraphTop: placement.contentTop,
-          top,
-          bottom: top + line.lineHeight,
-        });
-      }
-    },
-  );
+          localX: Math.max(0, point.x - cell.contentLeft),
+          localY:
+            (y >= top && y < top + line.lineHeight
+              ? y
+              : top + line.lineHeight / 2) - paragraphTop,
+          contentWidth: cell.contentWidth,
+        }),
+      };
+    });
+  });
   const shownLines = lines.filter(
-    ({ top, bottom }) => !isTextOutsideBand(shown, top, bottom),
+    ({ top, bottom }) => !isTextOutsideBand(cell.shown, top, bottom),
   );
   const candidates = shownLines.length > 0 ? shownLines : lines;
+  const y = Math.max(cell.contentTop, point.y);
   let nearest: CellLine | undefined;
   let nearestDistance = Infinity;
   for (const line of candidates) {
@@ -446,15 +427,7 @@ const cellParagraphAt = ({
       nearestDistance = distance;
     }
   }
-  if (nearest === undefined) {
-    return undefined;
-  }
-  const lineY = nearestDistance < 0 ? y : (nearest.top + nearest.bottom) / 2;
-  return {
-    block: nearest.block,
-    measure: nearest.measure,
-    localY: lineY - nearest.paragraphTop,
-  };
+  return nearest?.hit(y);
 };
 
 /**
@@ -507,213 +480,28 @@ export function hitTestTableCell(
       continue;
     }
 
-    const tableBlock = block;
-    const tableMeasure = tableFragmentMeasure({
+    const table = placeTableFragment({
       fragment: tableFragment,
-      block: tableBlock,
+      block,
       measure,
     });
-
-    // Calculate local position within table
-    const localX = pagePoint.x - tableFragment.x;
-    const localY = pagePoint.y - tableFragment.y;
-
-    // Account for repeated header rows in continuation fragments
-    const headerRowCount = tableFragment.headerRowCount ?? 0;
-    const headerHeight =
-      headerRowCount > 0 && tableFragment.continuesFromPrev
-        ? getHeaderRowsHeight(tableMeasure, headerRowCount)
-        : 0;
-
-    // Find row at localY
-    let rowY = 0;
-    let rowIndex = -1;
-
-    if (tableMeasure.rows.length === 0 || tableBlock.rows.length === 0) {
+    const cell = placedCellAt(table, pagePoint);
+    if (!cell) {
       continue;
     }
-
-    // If click is within the repeated header area, map to the original header rows
-    if (headerHeight > 0 && localY < headerHeight) {
-      let hdrY = 0;
-      for (let h = 0; h < headerRowCount && h < tableMeasure.rows.length; h++) {
-        // SAFETY: h is bounded by tableMeasure.rows.length
-        const hdrRowMeasure = tableMeasure.rows[h]!;
-        if (localY >= hdrY && localY < hdrY + hdrRowMeasure.height) {
-          rowIndex = h;
-          break;
-        }
-        hdrY += hdrRowMeasure.height;
-      }
-      if (rowIndex === -1) {
-        rowIndex = 0;
-      }
-    } else {
-      // Adjust localY to skip past repeated header rows
-      const adjustedLocalY =
-        localY - headerHeight + (tableFragment.topClip ?? 0);
-      for (
-        let r = tableFragment.fromRow;
-        r < tableFragment.toRow && r < tableMeasure.rows.length;
-        r++
-      ) {
-        // SAFETY: r is bounded by tableMeasure.rows.length
-        const rowMeasure = tableMeasure.rows[r]!;
-        if (
-          adjustedLocalY >= rowY &&
-          adjustedLocalY < rowY + rowMeasure.height
-        ) {
-          rowIndex = r;
-          break;
-        }
-        rowY += rowMeasure.height;
-      }
-    }
-
-    // If no row found, use last row
-    if (rowIndex === -1) {
-      rowIndex = Math.min(
-        tableFragment.toRow - 1,
-        tableMeasure.rows.length - 1,
-      );
-      if (rowIndex < tableFragment.fromRow) {
-        continue;
-      }
-    }
-
-    const cellGrid = buildTableCellGrid(
-      tableBlock.rows,
-      tableMeasure.columnWidths.length,
-    );
-    const cellPlacements = buildTableCellPlacements({
-      grid: cellGrid,
-      columnWidths: tableMeasure.columnWidths,
-      bidi: tableBlock.bidi === true,
-      cellSpacing: tableBlock.cellSpacing,
-    });
-    // The cells this row shows: its own and any merged cell from an earlier
-    // row this fragment paints, which owns the click beside it.
-    const lowestOriginRow =
-      headerHeight > 0 && rowIndex < headerRowCount ? 0 : tableFragment.fromRow;
-    let hit: { cell: TableCell; rowIndex: number } | undefined;
-    let cellLeft = 0;
-    let nearestDistance = Infinity;
-    for (const cell of new Set(
-      cellGrid.sourceCellsByRow.get(rowIndex)?.values(),
-    )) {
-      const placement = cellPlacements.get(cell);
-      const origin = tableBlock.rows.findIndex(
-        (row, r) => r >= lowestOriginRow && row.cells.includes(cell),
-      );
-      if (!placement || origin < 0 || origin > rowIndex) {
-        continue;
-      }
-      const right = placement.left + placement.width;
-      const distance =
-        localX >= placement.left && localX < right
-          ? -1
-          : Math.min(
-              Math.abs(localX - placement.left),
-              Math.abs(localX - right),
-            );
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        hit = { cell, rowIndex: origin };
-        cellLeft = placement.left;
-      }
-      if (distance < 0) {
-        break;
-      }
-    }
-
-    if (!hit) {
-      continue;
-    }
-    rowIndex = hit.rowIndex;
-    const cell = hit.cell;
-    const colIndex = tableBlock.rows[rowIndex]?.cells.indexOf(cell) ?? -1;
-    const cellMeasure = tableMeasure.rows[rowIndex]?.cells[colIndex];
-    if (!cellMeasure) {
-      continue;
-    }
-
-    // The found row's top: within the repeated headers, or below them from fromRow.
-    const isClickOnHeader = headerHeight > 0 && rowIndex < headerRowCount;
-    const rowTop = isClickOnHeader
-      ? tableRowsHeight(tableMeasure, 0, rowIndex)
-      : headerHeight +
-        tableRowsHeight(tableMeasure, tableFragment.fromRow, rowIndex);
-
-    // `cellLeft` is the physical cell start, including any grid-before width.
-    // Expose content-relative geometry so click mapping uses the same box as
-    // measurement and painting.
-    const { left: padLeft } = resolveTableCellPadding(cell);
-    const cellLocalX = localX - cellLeft - padLeft;
-    const cellContentWidth = getTableCellContentWidth(cell, cellMeasure);
-    const clipOffset = isClickOnHeader ? 0 : (tableFragment.topClip ?? 0);
-    // A repeated header shows its cells only down to its own last row.
-    const rowSpan = tableCellShownRowSpan({
-      cell,
-      rowIndex,
-      lastRow: isClickOnHeader
-        ? headerRowCount - 1
-        : tableBlock.rows.length - 1,
-    });
-    const cellSpacing = getTableCellSpacingInsetsY(
-      tableBlock.cellSpacing,
-      rowIndex,
-      rowSpan,
-      tableBlock.rows.length,
-    );
-    const slotHeight = tableRowsHeight(
-      tableMeasure,
-      rowIndex,
-      rowIndex + rowSpan,
-    );
-    const contentBox = tablePlacedCellContentBox({
-      measure: tableMeasure,
-      grid: cellGrid,
-      cell,
-      rowIndex,
-      measuredHeight: cellMeasure.height,
-      boxHeight: Math.max(0, slotHeight - cellSpacing.top - cellSpacing.bottom),
-      bordersSeparated: (tableBlock.cellSpacing ?? 0) > 0,
-    });
-    const { contentTop } = contentBox;
-    const cellLocalY =
-      localY - rowTop + clipOffset - cellSpacing.top - contentTop;
-    const rowClip = isClickOnHeader
-      ? undefined
-      : tableFragmentRowClips(tableFragment, tableMeasure)?.[
-          rowIndex - tableFragment.fromRow
-        ];
-    const paragraph = cellParagraphAt({
-      cell,
-      cellMeasure,
-      contentWidth: cellContentWidth,
-      shown: bandFromOrigin(
-        tableCellShownBand({
-          contentBox,
-          rowClip,
-          cellIndex: colIndex,
-          boxTop: cellSpacing.top,
-        }),
-        contentTop,
-      ),
-      y: Math.max(0, cellLocalY),
-    });
+    const paragraph = cellParagraphAt(cell, pagePoint);
 
     return {
       fragment: tableFragment,
-      block: tableBlock,
-      measure: tableMeasure,
+      block,
+      measure: table.measure,
       pageIndex: pageHit.pageIndex,
-      rowIndex,
-      colIndex,
+      rowIndex: cell.rowIndex,
+      colIndex: cell.cellIndex,
       ...(paragraph !== undefined ? { paragraph } : {}),
-      cellLocalX: Math.max(0, cellLocalX),
-      cellContentWidth,
-      cellLocalY: Math.max(0, cellLocalY),
+      cellLocalX: Math.max(0, pagePoint.x - cell.contentLeft),
+      cellContentWidth: cell.contentWidth,
+      cellLocalY: Math.max(0, pagePoint.y - cell.contentTop),
     };
   }
 
