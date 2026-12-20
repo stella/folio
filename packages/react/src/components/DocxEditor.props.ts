@@ -760,6 +760,9 @@ export type DocxEditorRef = {
   getCommentAnchors: () => FolioCommentAnchor[];
   /** Opens or dismisses the comments column or drawer using the editor's current layout. */
   setCommentsPanelOpen: (open: boolean) => void;
+  /** Open the native comment draft for the current editable body text selection.
+   * Returns false if unavailable or a draft is already open. */
+  openCommentComposer: () => boolean;
   /**
    * Capture a nonempty body text selection. Moving the caret preserves the target.
    * Another commit, document, or active story makes the captured action stale.

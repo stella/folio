@@ -159,6 +159,7 @@
       "loadDocument",
       "loadDocumentBuffer",
       "loadPendingSuggestions",
+      "openCommentComposer",
       "openFind",
       "openPrintPreview",
       "openReplace",

@@ -78,6 +78,7 @@ import {
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
 import {
   captureBodyCommentSelection,
+  currentCommentRange,
   hostHandlesExternalLink,
 } from "@stll/folio-core/controller/hostActions";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
@@ -3282,6 +3283,51 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     const { from: contextSelectionFrom, to: contextSelectionTo } =
       contextMenu.selectionRange;
     const contextTrackedChange = contextMenu.trackedChange;
+    const startCommentDraft = useCallback(
+      (range: { from: number; to: number }, fallbackY?: number) => {
+        if (
+          readOnly ||
+          isAddingComment ||
+          getActiveEditorStory().type !== "body"
+        )
+          return false;
+        const y = findSelectionYPosition(
+          scrollContainerRef.current,
+          editorContentRef.current,
+          range.from,
+        );
+        setCommentSelectionRange(range);
+        setAddCommentYPosition(
+          y ??
+            fallbackY ??
+            getFallbackCommentYPosition(scrollContainerRef.current),
+        );
+        setShowCommentsSidebar(true);
+        setIsAddingComment(true);
+        setFloatingCommentBtn(null);
+        return true;
+      },
+      [
+        readOnly,
+        isAddingComment,
+        getActiveEditorStory,
+        setCommentSelectionRange,
+        setAddCommentYPosition,
+        setShowCommentsSidebar,
+        setIsAddingComment,
+        setFloatingCommentBtn,
+      ],
+    );
+    const [composer] = useState(() => createRequiredCallbackSlot(() => false));
+    useLayoutEffect(() => {
+      composer.commit(() => {
+        const active = getActiveEditorStory();
+        if (active.type !== "body" || hfEditPosition || activeNoteStory)
+          return false;
+        const range = currentCommentRange(active.view);
+        return range !== null && startCommentDraft(range);
+      });
+    });
     const handleContextMenuAction = useCallback(
       async (action: TextContextAction) => {
         const view = getActiveEditorView();
@@ -3478,21 +3524,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
               contextComment.$from.doc !== view.state.doc
             )
               break;
-            const { from, to } = contextComment;
-            // Compute Y position BEFORE dispatching — dispatch triggers re-layout
-            // which rebuilds page DOM and invalidates the old span elements
-            const yPos = findSelectionYPosition(
-              scrollContainerRef.current,
-              editorContentRef.current,
-              from,
-            );
-            const commentY =
-              yPos ?? getFallbackCommentYPosition(scrollContainerRef.current);
-            setCommentSelectionRange({ from, to });
-            setAddCommentYPosition(commentY);
-            setShowCommentsSidebar(true);
-            setIsAddingComment(true);
-            setFloatingCommentBtn(null);
+            startCommentDraft({
+              from: contextComment.from,
+              to: contextComment.to,
+            });
             break;
           }
           case "acceptChange": {
@@ -3545,11 +3580,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         contextSelectionFrom,
         contextSelectionTo,
         contextTrackedChange,
-        setAddCommentYPosition,
-        setCommentSelectionRange,
-        setFloatingCommentBtn,
-        setIsAddingComment,
-        setShowCommentsSidebar,
+        startCommentDraft,
         t,
       ],
     );
@@ -4262,6 +4293,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           return view ? getTrackedChangesFromDoc(view.state.doc) : [];
         },
         setCommentsPanelOpen: commentsPanel.invoke,
+        openCommentComposer: composer.invoke,
         captureCommentSelection: () =>
           captureBodyCommentSelection({
             author,
@@ -4451,6 +4483,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         openReplace,
         getCanonicalApi,
         commentsPanel,
+        composer,
         author,
         loadParsedDocument,
         loadBuffer,
@@ -5653,18 +5686,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                                       setFloatingCommentBtn(null);
                                       return;
                                     }
-                                    setCommentSelectionRange(safeRange);
-                                    const yPos = findSelectionYPosition(
-                                      scrollContainerRef.current,
-                                      editorContentRef.current,
-                                      safeRange.from,
+                                    startCommentDraft(
+                                      safeRange,
+                                      floatingCommentBtn.top,
                                     );
-                                    setAddCommentYPosition(
-                                      yPos ?? floatingCommentBtn.top,
-                                    );
-                                    setShowCommentsSidebar(true);
-                                    setIsAddingComment(true);
-                                    setFloatingCommentBtn(null);
                                   }}
                                   style={{
                                     position: "absolute",

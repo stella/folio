@@ -4,6 +4,14 @@ import type { EditorView } from "prosemirror-view";
 import { sanitizeExternalUrl } from "../utils/urlSecurity";
 import type { FolioEditor } from "./folioEditor";
 
+export function currentCommentRange(view: EditorView) {
+  if (view.isDestroyed || view.composing || !view.editable) return null;
+  const { selection, doc } = view.state;
+  if (!(selection instanceof TextSelection) || selection.empty) return null;
+  const { from, to } = selection;
+  return doc.textBetween(from, to) ? { from, to } : null;
+}
+
 type CaptureOptions = {
   author: string;
   getActiveBody: () => EditorView | null;
@@ -19,11 +27,12 @@ export function captureBodyCommentSelection({
   const view = getActiveBody();
   const api = getEditor();
   if (!view || !api) return null;
-  const { selection, doc } = view.state;
-  if (!(selection instanceof TextSelection) || selection.empty) return null;
+  const range = currentCommentRange(view);
+  if (!range) return null;
+  const { doc } = view.state;
   const version = api.getCanonicalCommittedVersion();
   if (version === null) return null;
-  const { from, to } = selection;
+  const { from, to } = range;
   return {
     create: (text: string) => {
       if (

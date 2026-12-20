@@ -562,6 +562,7 @@ import {
 import { resolveActiveEditorStory } from "@stll/folio-core/controller/activeEditorStory";
 import { watermarkOperations } from "@stll/folio-core/controller/canonicalWatermark";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
+import { currentCommentRange } from "@stll/folio-core/controller/hostActions";
 import { inspectDocxCompatibility } from "@stll/folio-core/docx/compatibility";
 import { findBodyPmAnchors } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
 import { HIDDEN_EDITOR_WRAPPER_CLASS } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
@@ -2065,6 +2066,13 @@ watch(isReady, (ready) => {
 
 // ---- Imperative ref surface ---------------------------------------------
 const { exposed } = useDocxEditorRefApi({
+  openCommentComposer: () => {
+    const active = activeStory.value;
+    if (active.type !== "body" || hfEdit.value || activeNoteStory.value)
+      return false;
+    const range = currentCommentRange(active.view);
+    return range !== null && commentLifecycle.startAddComment(range);
+  },
   setCommentsPanelOpen: (open) => {
     if (open !== (commentsSurface.value !== null)) toggleComments();
   },

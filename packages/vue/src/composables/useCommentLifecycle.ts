@@ -51,7 +51,7 @@ export type UseCommentLifecycleReturn = {
   /** Recompute the floating button from the current selection (call on select). */
   updateFloatingButton: () => void;
   /** Enter the add-comment flow for the captured / current selection. */
-  startAddComment: () => void;
+  startAddComment: (range?: CommentMarkRange) => boolean;
   /** Submit the typed comment text; returns false when it could not be applied. */
   handleAddComment: (text: string) => boolean;
   /** Abandon the in-progress comment and clear the pending highlight. */
@@ -111,21 +111,26 @@ export function useCommentLifecycle(
     };
   }
 
-  function startAddComment(): void {
+  function startAddComment(range?: CommentMarkRange): boolean {
     const view = options.editorView.value;
-    if (!view || options.readOnly.value) return;
+    if (!view || isAddingComment.value || options.readOnly.value) return false;
     const button = floatingCommentButton.value;
-    if (!button) return;
-    const safeRange = resolveCommentCreationRange(view.state.selection, button);
+    const safeRange =
+      range ??
+      (button
+        ? resolveCommentCreationRange(view.state.selection, button)
+        : null);
     if (!safeRange) {
       floatingCommentButton.value = null;
-      return;
+      return false;
     }
     commentSelectionRange.value = safeRange;
-    addCommentYPosition.value = anchorYInPages(safeRange.from) ?? button.top;
+    addCommentYPosition.value =
+      anchorYInPages(safeRange.from) ?? button?.top ?? null;
     options.showSidebar.value = true;
     isAddingComment.value = true;
     floatingCommentButton.value = null;
+    return true;
   }
 
   function resetAddCommentState(): void {

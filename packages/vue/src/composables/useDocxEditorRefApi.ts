@@ -156,6 +156,7 @@ export const applyWithStagedOperationComments = <
 
 export type UseDocxEditorRefApiOptions = {
   setCommentsPanelOpen: (open: boolean) => void;
+  openCommentComposer: () => boolean;
   getReadOnlyReason?: () => EditorReadOnlyReason | null;
   /** Headless controller handle (imperative API + events; Seam 6). */
   editor: FolioEditor;
@@ -898,6 +899,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
       return view ? getTrackedChangesFromDoc(view.state.doc) : [];
     },
     setCommentsPanelOpen: opts.setCommentsPanelOpen,
+    openCommentComposer: opts.openCommentComposer,
     captureCommentSelection: () =>
       captureBodyCommentSelection({
         author: opts.author(),

@@ -514,6 +514,7 @@ export type DocxEditorRef = {
     getTrackedChanges: () => FolioReviewChange[];
     getCommentAnchors: () => FolioCommentAnchor[];
     setCommentsPanelOpen: (open: boolean) => void;
+    openCommentComposer: () => boolean;
     captureCommentSelection: () => {
         create: (text: string) => ReturnType<FolioEditor["applyCanonicalComment"]> | {
             status: "stale";

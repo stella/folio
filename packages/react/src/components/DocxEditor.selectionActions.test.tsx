@@ -117,6 +117,7 @@ for (const mode of ["viewing", "readOnly"] as const) {
       };
       await select(4);
       expect(editor.current?.captureCommentSelection()).toBeNull();
+      expect(editor.current?.openCommentComposer()).toBe(false);
       await open();
       const items = menuItems();
       expect(items.map((item) => item.textContent)).toEqual([
@@ -307,6 +308,7 @@ test("comments panel follows host state and captured actions use the opening ran
     const held = editor.current;
     const api = held?.getEditor();
     if (!api || !held) throw new TypeError("Missing canonical editor.");
+    expect(held.openCommentComposer()).toBe(false);
     expect(held.captureCommentSelection()).toBeNull();
     await act(async () => {
       api.setSelection(1, 4);
@@ -361,6 +363,24 @@ test("comments panel follows host state and captured actions use the opening ran
     await act(async () => held.setCommentsPanelOpen(false));
     expect(panels).toEqual([false, true, false]);
     expect(api.getCanonicalComments()?.length).toBe(2);
+    await act(async () => api.setSelection(1, 4));
+    await act(async () => {
+      expect(held.openCommentComposer()).toBe(true);
+    });
+    expect(held.openCommentComposer()).toBe(false);
+    const draft = document.querySelector<HTMLTextAreaElement>(
+      '[data-folio-comments-surface] textarea[placeholder="Add a comment..."]',
+    );
+    if (!draft) throw new TypeError("Expected the native comment composer.");
+    expect(api.getCanonicalComments()?.length).toBe(2);
+    await act(async () => {
+      draft.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+    });
+    expect(draft.isConnected).toBe(false);
+    expect(api.getCanonicalComments()?.length).toBe(2);
+    expect(panels).toEqual([false, true, false, true]);
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -410,6 +430,11 @@ test("controlled ruler waits for the host while the initial-only mode still togg
     await act(async () => button.click());
   };
   try {
+    await Promise.all([
+      import("./DocxEditorToolbar"),
+      import("./ui/HorizontalRuler"),
+      import("./ui/VerticalRuler"),
+    ]);
     await render(false, true);
     expect(ruler()).toBeNull();
     await toggle();
