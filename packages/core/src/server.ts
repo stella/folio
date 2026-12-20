@@ -154,6 +154,7 @@ export {
   type FolioReviewerSaveOptions,
   type FolioReviewerSaveResult,
 } from "./ai-edits/headless";
+export type { FolioReviewDecision } from "./ai-edits/reviewContinuity";
 export {
   applyFolioVersionDiffPrivacy,
   compareDocxVersions,
