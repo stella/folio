@@ -19,8 +19,8 @@ import {
   storyBody,
   storyParagraphs,
 } from "./blocks";
-import { newlyExhaustedCommentIds } from "./comments";
-import { combineEditEffects, type DocumentEdit } from "./edits";
+import { newlyExhaustedCommentIds, retireThreads } from "./comments";
+import { combineEditEffects, combineEdits, type DocumentEdit } from "./edits";
 import { structurallyEqual } from "./equality";
 import { freshenIdentities } from "./identity";
 import { idKey } from "./ids";
@@ -847,25 +847,22 @@ const withExhaustedCommentsRetired = ({
   ExhaustedCommentsRetirement,
   DocumentOpRefusal
 > => {
-  const exhaustedCommentIds = newlyExhaustedCommentIds(before, edit.document);
-  if (exhaustedCommentIds.length === 0)
-    return Result.ok({ edit, modified: [] });
-  const retired = applyOps(
-    edit.document,
-    exhaustedCommentIds.map((id) => ({
-      type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
-      id,
-      scope: "thread" as const,
-    })),
-  );
+  const retired = retireThreads({
+    document: edit.document,
+    ids: newlyExhaustedCommentIds(before, edit.document),
+    applyOps,
+  });
   if (retired.isErr()) return Result.err(retired.error);
+  if (retired.value.edits.length === 0)
+    return Result.ok({ edit, modified: [] });
+  const retirement = combineEdits(edit.document, retired.value.edits);
   return Result.ok({
     edit: {
-      document: retired.value.document,
-      inverse: [...retired.value.inverse, ...edit.inverse],
-      touched: retired.value.touched,
+      document: retirement.document,
+      inverse: [...retirement.inverse, ...edit.inverse],
+      touched: retirement.touched,
     },
-    modified: retired.value.touched.modified,
+    modified: retirement.touched.modified,
   });
 };
 

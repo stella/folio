@@ -213,10 +213,12 @@ for (const mode of ["direct", "suggesting"] as const)
       { type: "commentReference", id: 1 },
       run("z"),
     ]);
+    // The range takes the reference mark, as a replacement naming the
+    // comment must (`commentsKeepingReferences`).
     const replace = (from: TextPosition): EditorIntent => ({
       type: "replaceText",
       from,
-      to: at(5),
+      to: at(6),
       text: "x",
       retireCommentIds: [1],
     });

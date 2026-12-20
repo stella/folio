@@ -18,17 +18,19 @@ type Adapter = (typeof ADAPTERS)[number];
 type Metrics = { minified: number; gzip: number; docxOps: number };
 
 const BUDGETS = {
-  // Sized from React 3,866/1,211/854 kB and Vue 3,765/1,188/854 kB
-  // (minified/gzip/ops, 2026-12-19), measured with openings for nested tables
-  // a page cuts through, which took Vue 0.1 kB past the previous ceiling. The
-  // ceilings keep about 25/8/20 kB of room, so an ordinary fix needs no edit
-  // here (queued pull requests that each raise these lines drop one
-  // another's merge groups) and a large eager addition still fails. A
-  // ratchet lowers them to measured plus that room, never to measured. When
-  // CI exceeds one, raise it with the reason and delta, or move the addition
-  // out of the eager graph.
-  react: { minified: 3_891_000, gzip: 1_224_000, docxOps: 872_000 },
-  vue: { minified: 3_790_000, gzip: 1_196_000, docxOps: 872_000 },
+  // Sized from React 3,879/1,224/866 kB and Vue 3,782/1,196/866 kB
+  // (minified/gzip/ops, 2026-12-20), measured with comment retirement owned
+  // by one module: main measured React 1,223.9 kB gzip, 0.1 kB under its
+  // ceiling, and the change added 0.4 kB, so both gzip ceilings moved to
+  // measured plus 8 kB. The ceilings aim for about 25/8/20 kB of room
+  // (minified keeps 8 to 12 kB and ops 6 kB until a change needs more), so an
+  // ordinary fix needs no edit here (queued pull requests that each raise
+  // these lines drop one another's merge groups) and a large eager addition
+  // still fails. A ratchet lowers them to measured plus that room, never to
+  // measured. When CI exceeds one, raise it with the reason and delta, or
+  // move the addition out of the eager graph.
+  react: { minified: 3_891_000, gzip: 1_232_000, docxOps: 872_000 },
+  vue: { minified: 3_790_000, gzip: 1_204_000, docxOps: 872_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

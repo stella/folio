@@ -8,6 +8,7 @@ import type {
   TrackedChangeInfo,
 } from "../model/document";
 import { isPreservedClosingAnnotationMarker } from "../xml/preservedAnnotationMarkers";
+import { applyDocumentOps } from "./apply";
 import { storyBody, storyParagraphs } from "./blocks";
 import {
   acceptedViewOf,
@@ -15,7 +16,8 @@ import {
   gapExits,
   newlyExhaustedCommentIds,
   ParagraphView,
-  withoutAnchors,
+  retireThreads,
+  standingAnchorDeletions,
 } from "./comments";
 import { caretGapOf, gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
 import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
@@ -53,7 +55,6 @@ import {
 } from "./revisionOwner";
 import { identitySlots } from "./slots";
 import {
-  type DeleteRangeOp,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   type InlineSlice,
@@ -247,40 +248,16 @@ export const rangeEndAfterDeletion = ({
     );
   const offset =
     paragraphLength(target) - (sourceLength - cut.offset - retiredWidth);
-  // The outermost wrapper around a retired anchor that retiring leaves as
-  // an empty leaf (`withoutAnchors`), if any.
-  const emptiedWrapper = (ancestors: readonly InlineNode[]) =>
-    ancestors.find((ancestor) => {
-      const kept = withoutAnchors([ancestor], retiredIds).at(0);
-      return kept !== undefined && childNodes(kept)?.length === 0;
-    });
   // The zero-width leaves that stand at the gap's offset after it: those
   // past the cut that land on its offset once the retired anchors before
   // them are gone, up to the first unit that stays. A wrapper retiring
-  // empties stands where its first leaf did.
-  const emptied = new Set(
-    sourceSpans
-      .filter(
-        ({ node, before: leafStart }) =>
-          isRetired(node) && compareGaps(cut, leafStart) > 0,
-      )
-      .flatMap(({ ancestors }) => emptiedWrapper(ancestors) ?? []),
-  );
+  // empties goes with them (`withoutAnchors`).
   let following = 0;
   let retiredSoFar = 0;
-  for (const {
-    node,
-    ancestors,
-    before: leafStart,
-    after: leafEnd,
-  } of pastCut) {
+  for (const { node, before: leafStart, after: leafEnd } of pastCut) {
     if (leafStart.offset - retiredSoFar !== cut.offset) break;
     if (isRetired(node)) {
       retiredSoFar += leafEnd.offset - leafStart.offset;
-      const wrapper = emptiedWrapper(ancestors);
-      if (wrapper === undefined || emptied.has(wrapper)) continue;
-      emptied.add(wrapper);
-      following += 1;
       continue;
     }
     if (leafStart.offset !== leafEnd.offset) break;
@@ -533,62 +510,6 @@ type PlanTrackedReplacementOptions = PlanTrackedReplaceOptions & {
   };
 };
 
-/** Owned comment anchors outside the replaced text, newest first. */
-const retiredAnchorsOutsideRange = (
-  document: Document,
-  from: TextPosition,
-  to: TextPosition,
-  ids: readonly number[],
-): DeleteRangeOp[] => {
-  if (ids.length === 0) return [];
-  const owned = new Set(ids);
-  const paragraphs = storyParagraphs(storyBody(document, from.story));
-  const first = paragraphs.findIndex(
-    ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(from.blockId),
-  );
-  const last = paragraphs.findIndex(
-    ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(to.blockId),
-  );
-  const fromParagraph = paragraphs.at(first)?.paragraph;
-  if (first < 0 || last < first || fromParagraph === undefined) return [];
-  const fromGap = gapOf(
-    fromParagraph.content,
-    from,
-    ZERO_WIDTH_DEFAULTS.AFTER_ALL,
-  );
-  const toGap = gapBeforeAll(to);
-  return paragraphs
-    .flatMap(({ paragraph }, index) =>
-      leafSpans(paragraph.content).flatMap(({ node, before, after }) => {
-        if (!isCommentAnchor(node) || !owned.has(node.id)) return [];
-        const selected =
-          index >= first &&
-          index <= last &&
-          (index !== first || compareGaps(fromGap, before) <= 0) &&
-          (index !== last || compareGaps(after, toGap) <= 0);
-        return selected
-          ? []
-          : [
-              {
-                type: DOCUMENT_OP_TYPES.DELETE_RANGE,
-                from: {
-                  story: from.story,
-                  blockId: paragraph.paraId ?? "",
-                  ...before,
-                },
-                to: {
-                  story: from.story,
-                  blockId: paragraph.paraId ?? "",
-                  ...after,
-                },
-                deletesCommentAnchors: [node.id],
-              } as const,
-            ];
-      }),
-    )
-    .toReversed();
-};
-
 /**
  * Plan the replacement with its deletion cut at the supplied source gaps.
  * Every piece draws revision ids from the same pool.
@@ -667,10 +588,12 @@ export const planTrackedReplacement = (
       if (moved.isErr()) return Result.err(moved.error);
     }
   }
-  for (const anchor of retiredAnchorsOutsideRange(
-    document,
-    from,
-    to,
+  // The retired comments' anchors the range's deletion left standing, read
+  // after it: the pieces may take back the author's own insertions and
+  // shift what follows.
+  for (const anchor of standingAnchorDeletions(
+    plan.document(),
+    from.story,
     options.retireCommentIds ?? [],
   )) {
     const deleted = plan.append({ ...anchor, revision });
@@ -778,11 +701,9 @@ export const planTrackedReplacement = (
     const unique = [...candidates].flatMap(([id, missing]) =>
       missing.size === 0 ? [id] : [],
     );
-    // A collapsed exclusion includes every anchor in the story.
-    for (const anchor of retiredAnchorsOutsideRange(
+    for (const anchor of standingAnchorDeletions(
       plan.document(),
-      from,
-      from,
+      from.story,
       unique,
     )) {
       const deleted = plan.append({ ...anchor, revision });
@@ -926,12 +847,13 @@ export const planTrackedReplacement = (
         op.type === DOCUMENT_OP_TYPES.DELETE_RANGE && op.revision === undefined,
     )
   ) {
-    for (const id of newlyExhaustedCommentIds(document, plan.document()))
-      plan.ops.push({
-        type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
-        id,
-        scope: "thread",
-      });
+    const retired = retireThreads({
+      document: plan.document(),
+      ids: newlyExhaustedCommentIds(document, plan.document()),
+      applyOps: applyDocumentOps,
+    });
+    if (retired.isErr()) return Result.err(retired.error);
+    plan.ops.push(...retired.value.ops);
   }
   return Result.ok(plan.ops);
 };

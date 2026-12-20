@@ -49,9 +49,10 @@ import {
   type AcceptedView,
   acceptedViewOf,
   commentRetirementCheck,
+  commentsKeepingReferences,
   freshCommentId,
-  linksEmptiedByRetirement,
   ParagraphView,
+  retireThreads,
 } from "./comments";
 import {
   isCustomXmlProperties,
@@ -4443,6 +4444,24 @@ const compileInStory = (
   input: CompileEditorIntentOptions,
 ): Result<CompiledEditorIntent, DocumentOpRefusal> => {
   const { intent, mode } = input;
+  if (intent.type === "replaceText" && intent.retireCommentIds !== undefined) {
+    const check = commentsKeepingReferences(
+      document,
+      intent.from,
+      intent.to,
+      intent.retireCommentIds,
+    );
+    // The compile refuses a range that does not resolve for that reason.
+    const kept = check.type === "resolved" ? check.kept : [];
+    if (kept.length > 0)
+      return Result.err(
+        new DocumentOpRefusal({
+          reason: DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
+          message: `A replacement retires a comment only with its reference mark, which comment ${kept.join(", ")} keeps outside the replaced text: leave it out of retireCommentIds, or widen the range to take the mark.`,
+          opType: DOCUMENT_OP_TYPES.DELETE_RANGE,
+        }),
+      );
+  }
   if (
     mode.type === "editing" &&
     intent.type === "replaceText" &&
@@ -6289,9 +6308,6 @@ const compileGeneralIntent = (
                 ...allocationFields,
                 from: { story: from.story, blockId, ...segment.from },
                 to: { story: from.story, blockId, ...segment.to },
-                ...(intent.retireCommentIds === undefined
-                  ? {}
-                  : { deletesCommentAnchors: intent.retireCommentIds }),
               });
             }
           }
@@ -6377,27 +6393,21 @@ const compileGeneralIntent = (
               "Whole-host replacement must retire its selected source paragraphs.",
             );
           const retires = commentRetirementCheck(document, afterDeletion);
-          const expired = (document.package.document.comments ?? [])
-            .filter(
+          const cleaned = retireThreads({
+            document: afterDeletion,
+            ids: (document.package.document.comments ?? []).flatMap(
               ({ id, parentId }) =>
                 parentId === undefined &&
                 ownership.commentIds.has(id) &&
-                retires(id),
-            )
-            .map(
-              ({ id }) =>
-                ({
-                  type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
-                  id,
-                  scope: "thread",
-                }) as const,
-            );
-          if (expired.length > 0) {
-            const cleaned = applyDocumentOps(afterDeletion, expired);
-            if (cleaned.isErr()) return Result.err(cleaned.error);
-            ops.push(...expired);
-            afterDeletion = cleaned.value.document;
-          }
+                retires(id)
+                  ? [id]
+                  : [],
+            ),
+            applyOps: applyDocumentOps,
+          });
+          if (cleaned.isErr()) return Result.err(cleaned.error);
+          ops.push(...cleaned.value.ops);
+          afterDeletion = cleaned.value.document;
         }
         at = rangeEndAfterDeletion({
           before: document,
@@ -6788,35 +6798,28 @@ const finishInStory = ({
     // A thread whose every covered character the direct edit removed goes
     // with it, as a deleted block's does: the save drops an exhausted thread,
     // so keeping it would show a comment the reopened file no longer has.
+    // So does one whose reference mark the edit took, added content or not
+    // for a comment a replacement names (`commentsKeepingReferences`).
     const beforeRetirement = current;
     const retiredIds = new Set<number>();
-    let retires = commentRetirementCheck(document, current);
+    const named = new Set(
+      intent.type === "replaceText" ? (intent.retireCommentIds ?? []) : [],
+    );
+    let retires = commentRetirementCheck(document, current, named);
     for (const { id, parentId } of document.package.document.comments ?? []) {
       if (parentId !== undefined || !retires(id)) continue;
-      const retire = {
-        type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
-        id,
-        scope: "thread",
-      } as const;
-      const retired = applyDocumentOp(current, retire);
+      const retired = retireThreads({
+        document: current,
+        ids: [id],
+        applyOps: applyDocumentOps,
+      });
       if (retired.isErr()) return Result.err(retired.error);
-      compact.push(retire);
-      steps.push(retired.value);
+      if (retired.value.edits.length === 0) continue;
+      compact.push(...retired.value.ops);
+      steps.push(...retired.value.edits);
       current = retired.value.document;
-      retires = commentRetirementCheck(document, current);
+      retires = commentRetirementCheck(document, current, named);
       retiredIds.add(id);
-    }
-    for (const removal of linksEmptiedByRetirement({
-      before: beforeRetirement,
-      after: current,
-      story,
-      retired: retiredIds,
-    })) {
-      const removed = applyDocumentOp(current, removal);
-      if (removed.isErr()) return Result.err(removed.error);
-      compact.push(removal);
-      steps.push(removed.value);
-      current = removed.value.document;
     }
     // The caret stands after the leaves before it; the retired threads'
     // markers among them are gone.
@@ -7483,7 +7486,7 @@ const continuation = (
   // `pastEndedComments`): it meets the last of them and the leaf after it,
   // so a link ending before them is one the text takes a copy of. The
   // comment goes with the words a direct edit took, and with it the link
-  // piece holding only its start (`linksEmptiedByRetirement`).
+  // piece holding only its start (`retireThreads`).
   const passedEnd =
     caret !== undefined || containers.length === 0
       ? end

@@ -394,7 +394,7 @@ export {
   gapOutsideExhaustedComments,
   isCommentExhausted,
   orphanRootCommentIds,
-  rangeCommentIdsOpenedInBlock,
+  blockCommentRetirement,
   survivingComments,
   withoutCommentThreads,
   type CommentExhaustionInput,

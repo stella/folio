@@ -23,6 +23,7 @@ import {
   BATCH_ANNOTATION_KINDS,
   type BatchBlockAccess,
   type BatchOrderAddress,
+  blockCommentRetirement,
   type BlockInsertionPoint,
   combineRecordedRevisions,
   compileEditorIntent,
@@ -73,7 +74,6 @@ import {
   paragraphsThroughTextBoxes,
   paragraphVisibleTextRuns,
   pendingSuggestionIdsIn,
-  rangeCommentIdsOpenedInBlock,
   type RecordedRevisionIds,
   retainsBoundariesOnTableSideDeletion,
   revisionSpan,
@@ -3657,19 +3657,29 @@ const commentsRetiredBetween = (
   );
 };
 
-/** Range threads whose source range starts in one paragraph. */
+/**
+ * Range threads whose source range starts in one paragraph and whose
+ * reference mark it holds, with the block's whole range
+ * (`blockCommentRetirement`): the only comments a whole-block replacement
+ * names for retirement, and the range that takes their marks.
+ */
 const rangeCommentsAnchoredInBlock = (
   document: Document,
   doc: PMNode,
   story: OpStory,
   blockId: string,
-): number[] => {
-  const opened = rangeCommentIdsOpenedInBlock(document, story, blockId);
+) => {
+  const retirement = blockCommentRetirement(document, story, blockId);
   // Coverage elsewhere projects the whole editor document: skip it when no
   // range starts here.
-  if (opened.length === 0) return [];
+  if (retirement === undefined) return undefined;
   const coveredElsewhere = rangeCommentIdsCoveredOutsideBlock(doc, blockId);
-  return opened.filter((id) => !coveredElsewhere.has(id));
+  const commentIds = retirement.commentIds.filter(
+    (id) => !coveredElsewhere.has(id),
+  );
+  return commentIds.length === 0
+    ? undefined
+    : { commentIds, from: retirement.from, to: retirement.to };
 };
 
 /** The node after `$pos` past any block-level range boundaries, if any. */
@@ -8275,32 +8285,6 @@ export class CanonicalPublicOperations {
           panic(`Unknown resolved operation ${unreachable}`);
         }
       }
-      if (
-        batch.mode === "direct" &&
-        resolvedOperation.retireCommentIds !== undefined
-      ) {
-        for (const id of resolvedOperation.retireCommentIds) {
-          if (
-            !(nextDocument.package.document.comments ?? []).some(
-              (comment) => comment.id === id,
-            )
-          )
-            continue;
-          const compiledRetirement = compileCanonicalComments({
-            document: nextDocument,
-            idLease,
-            command: { type: "delete", id },
-          });
-          if (compiledRetirement.isErr())
-            return declined({
-              reason: "unsupportedBlock",
-              message: compiledRetirement.error.message,
-              refusal: compiledRetirement.error.ground,
-            });
-          nextDocument = compiledRetirement.value.document;
-          operationOps.push(...compiledRetirement.value.ops);
-        }
-      }
       // A pending mark already joins these paragraphs and there are no
       // surviving words for the requested separator. The merge is satisfied
       // without emitting an edit, so it must not reject an atomic batch.
@@ -11155,7 +11139,7 @@ export class CanonicalPublicOperations {
     const intents: EditorIntent[] = [];
     const normalizations: FolioAIEditNormalization[] = [];
     let deletionSpans: PreparedOperation["deletionSpans"];
-    let retireCommentIds: number[] | undefined;
+    let blockRetirement: ReturnType<typeof rangeCommentsAnchoredInBlock>;
     if (intent.type === "replaceText") {
       // The shared plan, as the default engine writes it: the direct edit
       // writes the smallest change, a redline cuts its changes for the reader
@@ -11259,22 +11243,21 @@ export class CanonicalPublicOperations {
           changeStart === 0 && changeEnd === replacementSource.source.length
         );
       })();
-      if (operation.type === "replaceBlock" && wholeSourceChange) {
-        const document = readModel(this.options.session.document);
-        const ids = rangeCommentsAnchoredInBlock(
-          document,
+      if (operation.type === "replaceBlock" && wholeSourceChange)
+        blockRetirement = rangeCommentsAnchoredInBlock(
+          readModel(this.options.session.document),
           state.doc,
           story,
           operation.blockId,
         );
-        if (ids.length > 0) retireCommentIds = ids;
-      }
       // Keep repeated tabs and breaks in place. A replacement that changes
-      // the separators passes them to the editor as inline elements.
-      const separated = cutAroundRepeatedSeparators(
-        replacementSource.source,
-        planned,
-      );
+      // the separators passes them to the editor as inline elements. One
+      // retiring comments takes the block whole in one change, so it takes
+      // every reference mark it names.
+      const separated =
+        blockRetirement === undefined
+          ? cutAroundRepeatedSeparators(replacementSource.source, planned)
+          : planned;
       const changes = separated.map((change) => ({
         start: start + change.start,
         end: start + change.end,
@@ -11437,6 +11420,10 @@ export class CanonicalPublicOperations {
           return refusal("unsupportedBlock", undefined, INVALID_REQUEST);
         replacementChanges = whole;
       }
+      // A block replacement retires comments only as one change taking the
+      // block whole; one placed in pieces names none, and each piece that
+      // takes a reference mark retires its comment.
+      if (replacementChanges.length !== 1) blockRetirement = undefined;
       if (tracked && !suggested)
         deletionSpans = replacementChanges.filter(
           (span) => span.from < span.to,
@@ -11592,7 +11579,12 @@ export class CanonicalPublicOperations {
         // The direct diff writes new text at the first removed character.
         // When that character is inside a control, delete the tail outside
         // it first so the replacement can continue the original control.
-        if (!tracked && change.text !== "" && gap.from < gap.to) {
+        if (
+          !tracked &&
+          blockRetirement === undefined &&
+          change.text !== "" &&
+          gap.from < gap.to
+        ) {
           const sourceHolder = projection.value.doc.resolve(gap.from);
           if (
             sourceHolder.parent.type.name === "sdt" &&
@@ -11622,21 +11614,24 @@ export class CanonicalPublicOperations {
         // same ranges the direct form retires. An insertion takes the caret's
         // gap.
         const replacementEdges =
-          retireCommentIds === undefined
+          blockRetirement === undefined
             ? ({ start: "afterMarkers", end: "beforeMarkers" } as const)
             : ({ start: "beforeMarkers", end: "afterMarkers" } as const);
         const edges = gap.from < gap.to ? replacementEdges : undefined;
         const caret =
-          edges === undefined && retireCommentIds === undefined
+          edges === undefined && blockRetirement === undefined
             ? projection.value.acceptedCaretAt(gap.from)
             : undefined;
         const changeFrom =
           caret ??
-          (retireCommentIds === undefined
+          (blockRetirement === undefined
             ? projection.value.addressAt(gap.from, edges?.start)
-            : Result.ok({ story, blockId, offset: 0, zeroWidthBefore: 0 }));
+            : Result.ok(blockRetirement.from));
         const changeTo =
-          caret ?? projection.value.addressAt(gap.to, edges?.end);
+          caret ??
+          (blockRetirement === undefined
+            ? projection.value.addressAt(gap.to, edges?.end)
+            : Result.ok(blockRetirement.to));
         if (changeFrom.isErr() || changeTo.isErr())
           return refusal("unsupportedBlock", undefined, INVALID_REQUEST);
         // A replacement of exactly a content control's text goes in the
@@ -11674,7 +11669,9 @@ export class CanonicalPublicOperations {
           from: changeFrom.value,
           to: changeTo.value,
           text: change.text,
-          ...(retireCommentIds === undefined ? {} : { retireCommentIds }),
+          ...(blockRetirement === undefined
+            ? {}
+            : { retireCommentIds: blockRetirement.commentIds }),
           ...(sources === undefined ? {} : { formattingSources: sources }),
           ...(Object.keys(inside).length === 0 ? {} : { inside }),
           // Dropped formatting writes the words with none of their own.
@@ -11799,7 +11796,9 @@ export class CanonicalPublicOperations {
       from: range.from,
       to: claimedTo,
       ...(deletionSpans !== undefined && { deletionSpans }),
-      ...(retireCommentIds === undefined ? {} : { retireCommentIds }),
+      ...(blockRetirement === undefined
+        ? {}
+        : { retireCommentIds: blockRetirement.commentIds }),
     });
   }
 }

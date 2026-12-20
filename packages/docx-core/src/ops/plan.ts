@@ -1125,12 +1125,21 @@ export const appendTrackedDeletion = ({
         type: DOCUMENT_OP_TYPES.DELETE_RANGE,
         from: positionOf(at, segment.from),
         to: positionOf(at, segment.to),
-        ...(options.retireCommentIds === undefined
-          ? {}
-          : { deletesCommentAnchors: options.retireCommentIds }),
       } satisfies DeleteRangeOp;
+      // Only a tracked segment holds the anchors this replacement owns
+      // (`replacementDeletionSegments`). Directly, owning them would retire
+      // their threads whole, taking anchors before the segments still to
+      // come; the edit retires those threads once all of them are done.
       const appended = plan.append(
-        segment.plan === "tracked" ? { ...op, revision } : op,
+        segment.plan === "tracked"
+          ? {
+              ...op,
+              revision,
+              ...(options.retireCommentIds === undefined
+                ? {}
+                : { deletesCommentAnchors: options.retireCommentIds }),
+            }
+          : op,
       );
       if (appended.isErr()) return appended;
       // The preflight already applied this exact direct deletion to the

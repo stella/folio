@@ -84,7 +84,10 @@ const replaced = (document: Document, intent: EditorIntent, mode: Mode) => {
     if (accepted.isErr()) throw accepted.error;
     result = accepted.value.document;
   }
-  return { text: anchoredText(result) };
+  return {
+    text: anchoredText(result),
+    comments: (result.package.document.comments ?? []).map(({ id }) => id),
+  };
 };
 
 const run = (text: string): ParagraphContent => ({
@@ -249,9 +252,20 @@ test(
               ? chosen.closing + (end % (length - chosen.closing + 1))
               : from + 1 + (end % (length - from));
           fc.pre(from < to);
+          // A replacement names only comments whose reference mark it
+          // takes; naming any other is refused.
+          const referenceTaken = (id: number) =>
+            spans.some(
+              ({ node, before, after }) =>
+                node.type === "commentReference" &&
+                node.id === id &&
+                before.offset >= from &&
+                after.offset <= to,
+            );
           const candidates = comments
             .map((_, index) => index + 1)
             .filter((id) => {
+              if (!referenceTaken(id)) return false;
               if (retirement === "any") return true;
               const { opening, closing } = extent(id);
               return opening >= from && closing <= to;
@@ -267,18 +281,28 @@ test(
             text,
             retireCommentIds,
           });
-          // Where the two modes remove the same anchors, the text goes to
-          // the same place among those that stay.
-          const deleted = replaced(document, intent(""), "direct");
-          const suggestedDeletion = replaced(document, intent(""), "accepted");
-          fc.pre(
-            "text" in deleted &&
-              "text" in suggestedDeletion &&
-              deleted.text === suggestedDeletion.text,
-          );
-          const direct = replaced(document, intent(MARK), "direct");
-          expect(direct).not.toHaveProperty("refused");
-          expect(direct).toEqual(replaced(document, intent(MARK), "accepted"));
+          for (const text of ["", MARK])
+            expect(replaced(document, intent(text), "direct")).toEqual(
+              replaced(document, intent(text), "accepted"),
+            );
+          const kept = comments
+            .map((_, index) => index + 1)
+            .find((id) => !referenceTaken(id));
+          if (kept !== undefined)
+            for (const mode of ["direct", "accepted"] as const)
+              expect(
+                replaced(
+                  document,
+                  {
+                    type: "replaceText",
+                    from: at(from),
+                    to: at(to),
+                    text: MARK,
+                    retireCommentIds: [...retireCommentIds, kept],
+                  },
+                  mode,
+                ),
+              ).toEqual({ refused: "invalidOperation" });
         },
       ),
       {
@@ -318,13 +342,13 @@ test("text replacing a commented stretch while retiring its comment goes where t
       {
         type: "replaceText",
         from: at(2),
-        to: at(5),
+        to: at(6),
         text: "x",
         retireCommentIds: [1],
       },
       "direct",
     ),
-  ).toEqual({ text: "pqxz" });
+  ).toEqual({ text: "pqxz", comments: [] });
 });
 
 test("text replacing a commented stretch while retiring its comment stays out of the next comment", () => {
@@ -362,7 +386,7 @@ test("text replacing a commented stretch while retiring its comment stays out of
       {
         type: "replaceText",
         from: at(2),
-        to: at(5),
+        to: at(6),
         text: "x",
         retireCommentIds: [1],
       },
@@ -370,52 +394,11 @@ test("text replacing a commented stretch while retiring its comment stays out of
     ),
   ).toEqual({
     text: "pqx<commentRangeStart:2>z<commentRangeEnd:2>",
+    comments: [2],
   });
 });
 
-test("text replacing words while retiring a comment that ends past them follows the ends there", () => {
-  const document: Document = {
-    package: {
-      document: {
-        content: [
-          {
-            type: "paragraph",
-            paraId: PARA_ID,
-            content: [
-              { type: "commentRangeStart", id: 1 },
-              run("pq"),
-              { type: "commentRangeStart", id: 2 },
-              run("abc"),
-              { type: "commentRangeEnd", id: 1 },
-              { type: "commentReference", id: 1 },
-              { type: "commentRangeEnd", id: 2 },
-            ],
-          },
-        ],
-        comments: [1, 2].map((id) => ({
-          id,
-          author: "A",
-          anchorKind: "range" as const,
-          content: [],
-        })),
-      },
-    },
-  };
-  const intent: EditorIntent = {
-    type: "replaceText",
-    from: at(2),
-    to: at(5),
-    text: "x",
-    retireCommentIds: [2],
-  };
-  const expected = {
-    text: "<commentRangeStart:1>pq<commentRangeEnd:1><commentReference:1>x",
-  };
-  expect(replaced(document, intent, "accepted")).toEqual(expected);
-  expect(replaced(document, intent, "direct")).toEqual(expected);
-});
-
-test("text replacing a comment's reference while retiring it, when the comment keeps words, stays out of the next comment", () => {
+test("text replacing a comment's reference while retiring it stays out of the next comment, and the comment goes whole", () => {
   const document: Document = {
     package: {
       document: {
@@ -452,7 +435,8 @@ test("text replacing a comment's reference while retiring it, when the comment k
     retireCommentIds: [1],
   };
   const expected = {
-    text: "<commentRangeStart:1>bX<commentRangeStart:2><commentRangeEnd:1>c<commentRangeEnd:2>",
+    text: "bX<commentRangeStart:2>c<commentRangeEnd:2>",
+    comments: [2],
   };
   expect(replaced(document, intent, "accepted")).toEqual(expected);
   expect(replaced(document, intent, "direct")).toEqual(expected);
@@ -494,16 +478,430 @@ test("text replacing words into a tracked deletion while retiring a comment goes
   const intent = (text: string): EditorIntent => ({
     type: "replaceText",
     from: at(1),
-    to: at(3),
+    to: at(5),
     text,
     retireCommentIds: [1],
   });
-  expect(replaced(document, intent("X"), "accepted")).toEqual({
+  const expected = {
     text: "<commentRangeStart:2>zbc<commentRangeEnd:2>X",
+    comments: [2],
+  };
+  expect(replaced(document, intent("X"), "accepted")).toEqual(expected);
+  expect(replaced(document, intent("X"), "direct")).toEqual(expected);
+});
+
+test("a direct replacement retiring a comment drops a link the retirement empties", () => {
+  const document: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: PARA_ID,
+            content: [
+              run("pq"),
+              { type: "commentRangeStart", id: 1 },
+              run("ab"),
+              {
+                type: "hyperlink",
+                rId: "rId9",
+                href: "https://example.org",
+                children: [
+                  { type: "commentRangeEnd", id: 1 },
+                  { type: "commentReference", id: 1 },
+                ],
+              },
+              run("z"),
+            ],
+          },
+        ],
+        comments: [{ id: 1, author: "A", anchorKind: "range", content: [] }],
+      },
+    },
+  };
+  for (const text of ["", "x"]) {
+    const intent: EditorIntent = {
+      type: "replaceText",
+      from: at(2),
+      to: at(5),
+      text,
+      retireCommentIds: [1],
+    };
+    const expected = { text: `pq${text}z`, comments: [] };
+    expect(replaced(document, intent, "accepted")).toEqual(expected);
+    expect(replaced(document, intent, "direct")).toEqual(expected);
+  }
+});
+
+test("a direct deletion retiring a thread drops a link its reply's markers leave empty", () => {
+  const document: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: PARA_ID,
+            content: [
+              run("pq"),
+              { type: "commentRangeStart", id: 1 },
+              { type: "commentRangeStart", id: 2 },
+              run("ab"),
+              { type: "commentRangeEnd", id: 1 },
+              { type: "commentReference", id: 1 },
+              {
+                type: "hyperlink",
+                rId: "rId9",
+                href: "https://example.org",
+                children: [
+                  { type: "commentRangeEnd", id: 2 },
+                  { type: "commentReference", id: 2 },
+                ],
+              },
+              run("z"),
+            ],
+          },
+        ],
+        comments: [
+          { id: 1, author: "A", anchorKind: "range", content: [] },
+          { id: 2, author: "B", anchorKind: "range", parentId: 1, content: [] },
+        ],
+      },
+    },
+  };
+  const intent: EditorIntent = {
+    type: "replaceText",
+    from: at(2),
+    to: at(6),
+    text: "",
+    retireCommentIds: [1, 2],
+  };
+  expect(replaced(document, intent, "direct")).toEqual({
+    text: "pqz",
+    comments: [],
   });
-  const deleted = replaced(document, intent(""), "direct");
-  if (!("text" in deleted)) throw new TypeError("The deletion was refused.");
-  expect(replaced(document, intent("X"), "direct")).toEqual({
-    text: `${deleted.text}X`,
+});
+
+test("a direct deletion retiring a comment it holds part of removes the whole comment", () => {
+  const document: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: PARA_ID,
+            content: [
+              run("bd"),
+              { type: "commentRangeStart", id: 1 },
+              run("acd"),
+              { type: "commentRangeEnd", id: 1 },
+              { type: "commentReference", id: 1 },
+              run("bb"),
+            ],
+          },
+        ],
+        comments: [{ id: 1, author: "A", anchorKind: "range", content: [] }],
+      },
+    },
+  };
+  const intent: EditorIntent = {
+    type: "replaceText",
+    from: at(3),
+    to: at(7),
+    text: "",
+    retireCommentIds: [1],
+  };
+  const expected = { text: "bdab", comments: [] };
+  expect(replaced(document, intent, "accepted")).toEqual(expected);
+  expect(replaced(document, intent, "direct")).toEqual(expected);
+});
+
+test("a replacement retiring a comment that held nothing removes its entry in both modes", () => {
+  const document: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: PARA_ID,
+            content: [
+              { type: "commentRangeStart", id: 3 },
+              { type: "commentRangeEnd", id: 3 },
+              run("a"),
+              run("a"),
+              { type: "commentRangeStart", id: 1 },
+              { type: "commentRangeStart", id: 2 },
+              { type: "commentRangeEnd", id: 1 },
+              { type: "commentReference", id: 1 },
+              { type: "commentRangeEnd", id: 2 },
+              run("a"),
+            ],
+          },
+        ],
+        comments: [1, 2, 3].map((id) => ({
+          id,
+          author: "A",
+          anchorKind: "range" as const,
+          content: [],
+        })),
+      },
+    },
+  };
+  for (const text of ["", "X"]) {
+    const intent: EditorIntent = {
+      type: "replaceText",
+      from: at(0),
+      to: at(3),
+      text,
+      retireCommentIds: [1],
+    };
+    const expected = {
+      text: `<commentRangeStart:3><commentRangeEnd:3><commentRangeStart:2><commentRangeEnd:2>${text}a`,
+      comments: [2, 3],
+    };
+    expect(replaced(document, intent, "accepted")).toEqual(expected);
+    expect(replaced(document, intent, "direct")).toEqual(expected);
+  }
+});
+
+test("a replacement naming a comment whose reference mark it does not take refuses in both modes", () => {
+  const paragraphOf = (content: ParagraphContent[]): Document => ({
+    package: {
+      document: {
+        content: [{ type: "paragraph", paraId: PARA_ID, content }],
+        comments: [1, 2].map((id) => ({
+          id,
+          author: "A",
+          anchorKind: "range" as const,
+          content: [],
+        })),
+      },
+    },
   });
+  const cases = [
+    // No reference mark at all.
+    {
+      document: paragraphOf([
+        run("ab"),
+        { type: "commentRangeStart", id: 1 },
+        run("cd"),
+        { type: "commentRangeEnd", id: 1 },
+        run("ef"),
+      ]),
+      from: 2,
+      to: 4,
+    },
+    // The mark stands past the words the range takes.
+    {
+      document: paragraphOf([
+        run("pq"),
+        { type: "commentRangeStart", id: 1 },
+        run("abc"),
+        { type: "commentRangeEnd", id: 1 },
+        { type: "commentReference", id: 1 },
+      ]),
+      from: 2,
+      to: 5,
+    },
+    // A pending deletion holds the mark: neither edit nor accepting takes it.
+    {
+      document: paragraphOf([
+        run("pq"),
+        { type: "commentRangeStart", id: 1 },
+        run("abc"),
+        { type: "commentRangeEnd", id: 1 },
+        {
+          type: "deletion",
+          info: { id: 300, author: "B", date: "2026-12-20T00:00:00Z" },
+          content: [{ type: "commentReference", id: 1 }],
+        },
+      ]),
+      from: 2,
+      to: 6,
+    },
+  ];
+  for (const { document, from, to } of cases)
+    for (const mode of ["direct", "accepted"] as const)
+      expect(
+        replaced(
+          document,
+          {
+            type: "replaceText",
+            from: at(from),
+            to: at(to),
+            text: "x",
+            retireCommentIds: [1],
+          },
+          mode,
+        ),
+      ).toEqual({ refused: "invalidOperation" });
+});
+
+test("a replacement retiring some of the comments it reaches keeps the markers of the others", () => {
+  const document: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: PARA_ID,
+            content: [
+              run("a"),
+              { type: "commentRangeStart", id: 1 },
+              { type: "commentRangeStart", id: 2 },
+              { type: "commentRangeStart", id: 3 },
+              { type: "commentRangeEnd", id: 1 },
+              { type: "commentReference", id: 1 },
+              { type: "commentRangeEnd", id: 2 },
+              { type: "commentReference", id: 2 },
+              { type: "commentRangeEnd", id: 3 },
+              { type: "commentReference", id: 3 },
+            ],
+          },
+        ],
+        comments: [1, 2, 3].map((id) => ({
+          id,
+          author: "A",
+          anchorKind: "range" as const,
+          content: [],
+        })),
+      },
+    },
+  };
+  const intent: EditorIntent = {
+    type: "replaceText",
+    from: at(0),
+    to: at(3),
+    text: "",
+    retireCommentIds: [1, 2],
+  };
+  const expected = {
+    text: "<commentRangeStart:3><commentRangeEnd:3><commentReference:3>",
+    comments: [3],
+  };
+  expect(replaced(document, intent, "direct")).toEqual(expected);
+  expect(replaced(document, intent, "accepted")).toEqual(expected);
+});
+
+/** One paragraph holding `content`, and comment 1. */
+const withComment = (content: ParagraphContent[]): Document => ({
+  package: {
+    document: {
+      content: [{ type: "paragraph", paraId: PARA_ID, content }],
+      comments: [{ id: 1, author: "A", anchorKind: "range", content: [] }],
+    },
+  },
+});
+
+test("a direct replacement retires a comment it names whose reference mark was added content", () => {
+  const document = withComment([
+    { type: "commentRangeStart", id: 1 },
+    run("keep"),
+    { type: "commentRangeEnd", id: 1 },
+    {
+      type: "insertion",
+      info: { id: 300, author: "B", date: "2026-12-20T00:00:00Z" },
+      content: [run("abc"), { type: "commentReference", id: 1 }],
+    },
+  ]);
+  expect(
+    replaced(
+      document,
+      {
+        type: "replaceText",
+        from: at(4),
+        to: at(8),
+        text: "X",
+        retireCommentIds: [1],
+      },
+      "direct",
+    ),
+  ).toEqual({ text: "keepX", comments: [] });
+});
+
+test("a replacement taking a comment's reference mark in a field result retires the comment, named or not", () => {
+  const content: ParagraphContent[] = [
+    { type: "commentRangeStart", id: 1 },
+    run("keep"),
+    { type: "commentRangeEnd", id: 1 },
+    {
+      type: "simpleField",
+      instruction: " REF target ",
+      fieldType: "REF",
+      content: [run("f"), { type: "commentReference", id: 1 }],
+    },
+    run("z"),
+  ];
+  const document = withComment(content);
+  const end = paragraphLength({ type: "paragraph", paraId: PARA_ID, content });
+  for (const retire of [{}, { retireCommentIds: [1] }])
+    for (const mode of ["direct", "accepted"] as const)
+      expect(
+        replaced(
+          document,
+          {
+            type: "replaceText",
+            from: at(4),
+            to: at(end),
+            text: "X",
+            ...retire,
+          },
+          mode,
+        ),
+      ).toEqual({ text: "keepX", comments: [] });
+});
+
+test("a replacement naming a comment refuses for its range when the range does not resolve, and a reversed one takes no mark", () => {
+  const document = withComment([
+    { type: "commentRangeStart", id: 1 },
+    run("keep"),
+    { type: "commentRangeEnd", id: 1 },
+    { type: "commentReference", id: 1 },
+  ]);
+  const naming = (from: TextPosition, to: TextPosition): EditorIntent => ({
+    type: "replaceText",
+    from,
+    to,
+    text: "X",
+    retireCommentIds: [1],
+  });
+  for (const mode of ["direct", "accepted"] as const) {
+    expect(
+      replaced(
+        document,
+        naming({ ...at(0), blockId: "0000FFFF" }, at(5)),
+        mode,
+      ),
+    ).toEqual({ refused: "blockNotFound" });
+    expect(replaced(document, naming(at(5), at(0)), mode)).toEqual({
+      refused: "invalidOperation",
+    });
+  }
+});
+
+test("a tracked replacement taking back its own insertion still marks the retired comment's anchors past it", () => {
+  const document = withComment([
+    {
+      type: "insertion",
+      info: { id: 300, author: "A", date: "2026-12-20T00:00:00Z" },
+      content: [run("abc")],
+    },
+    { type: "commentRangeStart", id: 1 },
+    run("def"),
+    { type: "commentReference", id: 1 },
+    run("ghi"),
+    { type: "commentRangeEnd", id: 1 },
+    run("jkl"),
+  ]);
+  const intent: EditorIntent = {
+    type: "replaceText",
+    from: at(0),
+    to: at(7),
+    text: "X",
+    retireCommentIds: [1],
+  };
+  for (const mode of ["direct", "accepted"] as const)
+    expect(replaced(document, intent, mode)).toEqual({
+      text: "Xghijkl",
+      comments: [],
+    });
 });
