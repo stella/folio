@@ -1,5 +1,10 @@
 /** Range endpoints whose deletion would unbalance a previously balanced range. */
-import type { BlockContent, DocumentBody, Paragraph } from "../model/document";
+import type {
+  BlockContent,
+  DocumentBody,
+  Paragraph,
+  TrackedChangeInfo,
+} from "../model/document";
 import {
   asParagraphContent,
   childNodes,
@@ -12,6 +17,7 @@ import {
   rebuildNode,
 } from "./leaves";
 import { rangeBoundaryDefinitions } from "./rangeBoundaries";
+import { isOwnRecord } from "./revisionOwner";
 
 const BOUNDARY_SIDES = rangeBoundaryDefinitions();
 /** Bookmarks may be unpaired; comment and move ranges must remain balanced. */
@@ -32,6 +38,13 @@ const balancedRangeOf = (node: { type: string; id?: unknown }) => {
     : undefined;
 };
 
+type InsertionRun = { start: number; info: TrackedChangeInfo };
+
+const sameEdit = (
+  left: TrackedChangeInfo | undefined,
+  right: TrackedChangeInfo,
+) => left !== undefined && left.date === right.date && isOwnRecord(left, right);
+
 /**
  * One marker of a range: its side, how many leaves with content that stand
  * after the resolution come before it, and whether it stands or goes.
@@ -39,9 +52,15 @@ const balancedRangeOf = (node: { type: string; id?: unknown }) => {
 type Occurrence = {
   side: "start" | "end";
   standingBefore: number;
-  originalBefore: number;
+  insertion: InsertionRun | undefined;
 } & (
-  { type: "standing" } | { type: "removed"; paragraph: Paragraph; path: string }
+  | { type: "standing" }
+  | {
+      type: "removed";
+      paragraph: Paragraph;
+      path: string;
+      owner: TrackedChangeInfo | undefined;
+    }
 );
 
 const wellFormed = (occurrences: readonly Occurrence[]): boolean => {
@@ -55,7 +74,7 @@ const wellFormed = (occurrences: readonly Occurrence[]): boolean => {
 
 type KeptDeletionBoundaryPathsOptions = {
   body: Pick<DocumentBody, "content">;
-  inserts?: (leaf: LeafPlace) => boolean;
+  selected?: ReadonlySet<number>;
   removes: (leaf: LeafPlace, paragraph: Paragraph) => boolean;
 };
 
@@ -63,19 +82,25 @@ type KeptDeletionBoundaryPathsOptions = {
  * Source paths to retain, per paragraph. Paths identify occurrences even when
  * two positions hold the same immutable marker object. A complete
  * source-ordered group goes only when its standing markers stay balanced and
- * no content standing after the resolution lies between its ends, as when it
+ * no unrelated content standing after resolution lies between its ends, as when it
  * sits whole in removed content; malformed ranges are not repaired.
  */
 export const keptDeletionBoundaryPaths = ({
   body,
-  inserts,
+  selected,
   removes,
 }: KeptDeletionBoundaryPathsOptions): Map<Paragraph, Set<string>> => {
   const ranges = new Map<string, Occurrence[]>();
-  const removedReferences = new Set<string>();
+  const removedReferences = new Map<string, TrackedChangeInfo>();
   const keptReferences = new Set<string>();
   let standingBefore = 0;
-  let originalBefore = 0;
+  let insertion: InsertionRun | undefined;
+  const deletionOf = ({ ancestors }: LeafPlace) => {
+    for (const ancestor of ancestors)
+      if (ancestor.type === "deletion" && selected?.has(ancestor.info.id))
+        return ancestor.info;
+    return undefined;
+  };
   const record = (
     range: NonNullable<ReturnType<typeof balancedRangeOf>>,
     occurrence: Occurrence,
@@ -92,7 +117,7 @@ export const keptDeletionBoundaryPaths = ({
           type: "standing",
           side: range.side,
           standingBefore,
-          originalBefore,
+          insertion,
         });
         continue;
       }
@@ -102,14 +127,23 @@ export const keptDeletionBoundaryPaths = ({
             const boundary = balancedRangeOf(leaf.node);
             if (boundary === undefined) {
               if (leaf.node.type === "commentReference") {
-                const references = removes(leaf, block)
-                  ? removedReferences
-                  : keptReferences;
-                references.add(`comment:${String(leaf.node.id)}`);
+                const key = `comment:${String(leaf.node.id)}`;
+                const info = deletionOf(leaf);
+                if (info && !removedReferences.has(key))
+                  removedReferences.set(key, info);
+                else keptReferences.add(key);
               }
               if (coversContent(leaf.node) && !removes(leaf, block)) {
+                const added =
+                  selected &&
+                  leaf.ancestors.find(
+                    (node) =>
+                      node.type === "insertion" && selected.has(node.info.id),
+                  );
+                if (added?.type !== "insertion") insertion = undefined;
+                else if (!sameEdit(insertion?.info, added.info))
+                  insertion = { start: standingBefore, info: added.info };
                 standingBefore += 1;
-                if (!inserts?.(leaf)) originalBefore += 1;
               }
               continue;
             }
@@ -118,9 +152,10 @@ export const keptDeletionBoundaryPaths = ({
               removes(leaf, block)
                 ? {
                     type: "removed",
+                    owner: deletionOf(leaf),
                     side: boundary.side,
                     standingBefore,
-                    originalBefore,
+                    insertion,
                     paragraph: block,
                     path: leaf.path.join("."),
                   }
@@ -128,7 +163,7 @@ export const keptDeletionBoundaryPaths = ({
                     type: "standing",
                     side: boundary.side,
                     standingBefore,
-                    originalBefore,
+                    insertion,
                   },
             );
           }
@@ -165,12 +200,19 @@ export const keptDeletionBoundaryPaths = ({
     // A replacement can own the complete thread even when the inserted
     // words stand between its markers. Never infer ownership from a lone
     // endpoint, a reused range id, or a reference that stays in the story.
+    const opening = occurrences.at(0);
+    const replacement = occurrences.at(1)?.insertion;
     if (
       occurrences.length === 2 &&
-      occurrences.at(0)?.originalBefore === occurrences.at(1)?.originalBefore &&
-      removedReferences.has(key) &&
+      replacement &&
+      opening !== undefined &&
+      replacement.start <= opening.standingBefore &&
+      sameEdit(removedReferences.get(key), replacement.info) &&
       !keptReferences.has(key) &&
-      occurrences.every(({ type }) => type === "removed")
+      occurrences.every(
+        (marker) =>
+          marker.type === "removed" && sameEdit(marker.owner, replacement.info),
+      )
     )
       continue;
     // Separate source-ordered pairs remain separate ranges even when they

@@ -230,3 +230,51 @@ test("accepting the deletions that hold a comment's markers keeps them around th
     ]);
   }
 });
+
+test("accepting another writer's insertion alongside a comment deletion keeps its range", () => {
+  const info = (id: number, author = "A") => ({
+    id,
+    author,
+    date: "2026-01-01T00:00:00Z",
+  });
+  const document: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: "00000001",
+            content: [
+              {
+                type: "deletion",
+                info: info(1),
+                content: [{ type: "commentRangeStart", id: 1 }, run("old")],
+              },
+              {
+                type: "insertion",
+                info: info(2, "B"),
+                content: [run("independent")],
+              },
+              {
+                type: "deletion",
+                info: info(3),
+                content: [
+                  { type: "commentRangeEnd", id: 1 },
+                  { type: "commentReference", id: 1 },
+                ],
+              },
+            ],
+          },
+        ],
+        comments: [{ id: 1, author: "R", anchorKind: "range", content: [] }],
+      },
+    },
+  };
+  const accepted = applyDocumentOp(document, {
+    type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+    story: OP_STORIES.MAIN,
+    revisionIds: [1, 2, 3],
+    decision: REVISION_DECISIONS.ACCEPT,
+  }).unwrap().document;
+  expect(accepted.package.document.comments?.map(({ id }) => id)).toEqual([1]);
+});

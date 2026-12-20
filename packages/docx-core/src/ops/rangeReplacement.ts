@@ -779,14 +779,38 @@ export const planTrackedReplacement = (
         }
       : {}),
   });
-  for (const anchor of retiredAnchorsOutsideRange(
-    plan.document(),
-    from,
-    from,
-    blocked,
-  )) {
-    const deleted = plan.append({ ...anchor, revision });
-    if (deleted.isErr()) return Result.err(deleted.error);
+  if (blocked.length > 0) {
+    // Implicit ownership requires a single unambiguous range and reference.
+    const candidates = new Map(
+      blocked.map((id) => [
+        id,
+        new Set(["commentRangeStart", "commentRangeEnd", "commentReference"]),
+      ]),
+    );
+    for (const { paragraph } of storyParagraphs(
+      storyBody(plan.document(), from.story),
+    )) {
+      for (const { node } of leafSpans(paragraph.content)) {
+        if (
+          isCommentAnchor(node) &&
+          !candidates.get(node.id)?.delete(node.type)
+        )
+          candidates.delete(node.id);
+      }
+    }
+    const unique = [...candidates].flatMap(([id, missing]) =>
+      missing.size === 0 ? [id] : [],
+    );
+    // A collapsed exclusion includes every anchor in the story.
+    for (const anchor of retiredAnchorsOutsideRange(
+      plan.document(),
+      from,
+      from,
+      unique,
+    )) {
+      const deleted = plan.append({ ...anchor, revision });
+      if (deleted.isErr()) return Result.err(deleted.error);
+    }
   }
   const sectionBreaks: SetSectionEndpointOp[] = [];
   for (const paragraph of replacement.paragraphs) {
