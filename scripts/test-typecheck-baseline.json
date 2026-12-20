@@ -660,9 +660,6 @@
   "packages/core/src/controller/canonicalSectionRemovalSave.property.test.ts": {
     "TS2353": 2
   },
-  "packages/core/src/controller/canonicalSections.test.ts": {
-    "TS2769": 1
-  },
   "packages/core/src/controller/canonicalSeedContent.property.test.ts": {
     "TS2322": 1,
     "TS2375": 2,
@@ -1821,9 +1818,6 @@
   "packages/docx-core/src/ops/__tests__/deleteRangeKeepsRangesWellFormed.test.ts": {
     "TS2741": 1
   },
-  "packages/docx-core/src/ops/__tests__/deletionBoundarySelection.test.ts": {
-    "TS2741": 1
-  },
   "packages/docx-core/src/ops/__tests__/directEditCommentRetirement.test.ts": {
     "TS2322": 1
   },
@@ -2112,11 +2106,6 @@
     "TS2322": 2,
     "TS2345": 4,
     "TS2769": 1
-  },
-  "packages/docx-core/src/ops/sequencing/__tests__/canonicalConvergence.property.test.ts": {
-    "TS2339": 2,
-    "TS2740": 1,
-    "TS2769": 5
   },
   "packages/docx-core/src/ops/sequencing/__tests__/runtime.property.test.ts": {
     "TS2379": 2,

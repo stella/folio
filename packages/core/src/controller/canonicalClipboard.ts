@@ -1357,10 +1357,11 @@ export const prepareCanonicalPaste = ({
     });
   let inline = true;
   let blocksOnly = true;
-  slice.content.forEach((node) => {
+  for (let i = 0; i < slice.content.childCount; i++) {
+    const node = slice.content.child(i);
     inline &&= node.isInline;
     blocksOnly &&= node.isBlock;
-  });
+  }
   if (!inline && !blocksOnly)
     return refuse(
       "Clipboard tables and embedded blocks require canonical table editing.",

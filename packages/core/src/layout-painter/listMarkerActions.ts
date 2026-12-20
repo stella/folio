@@ -56,7 +56,7 @@ export function bindListMarkerActions(
       if ("key" in event && event.key !== "Enter" && event.key !== " ") return;
       stop(event);
       if (
-        ("repeat" in event && event.repeat) ||
+        ("repeat" in event && event.repeat === true) ||
         !root.contains(marker) ||
         owner.getAttribute("data-para-id") !== id
       )

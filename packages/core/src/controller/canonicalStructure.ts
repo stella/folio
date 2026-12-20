@@ -886,7 +886,8 @@ export const prepareCanonicalCommands = (
           );
         }
         const definition: ListLevel[] = [];
-        for (const [ilvl, level] of levels.entries()) {
+        for (let ilvl = 0; ilvl < levels.length; ilvl++) {
+          const level = levels.at(ilvl);
           if (
             !level ||
             (level.start !== undefined &&

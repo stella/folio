@@ -150,7 +150,10 @@ export const reconcileExternalClipboardStyles = ({
       .map((style) => style.styleId),
   );
   for (const { format, styleId } of hints) {
-    const hint = styleId && parseExternalBuiltInStyleHint(styleId);
+    const hint =
+      styleId === undefined
+        ? undefined
+        : parseExternalBuiltInStyleHint(styleId);
     if (hint && hint.kind === "heading" && format.outlineLevel === undefined) {
       const level = headingOutlineLevel(hint.level);
       if (level !== undefined) format.outlineLevel = level;

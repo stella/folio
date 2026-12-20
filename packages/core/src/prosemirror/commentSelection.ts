@@ -5,12 +5,16 @@ export function commentTextSelection(
   selection: Selection,
 ): TextSelection | null {
   if (!(selection instanceof TextSelection) || selection.empty) return null;
+  return containsText(selection) ? selection : null;
+}
+
+function containsText(selection: TextSelection): boolean {
   let found = false;
   selection.$from.doc.nodesBetween(selection.from, selection.to, (node) => {
     if (node.isText) found = true;
     return !found;
   });
-  return found ? selection : null;
+  return found;
 }
 
 export type CommentMarkRange = { from: number; to: number };

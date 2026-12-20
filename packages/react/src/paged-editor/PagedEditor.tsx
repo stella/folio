@@ -3772,7 +3772,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       if (
         !hfEditMode ||
         !activeHeaderFooterRId ||
-        !activeHeaderFooterPageNumber
+        activeHeaderFooterPageNumber === undefined ||
+        activeHeaderFooterPageNumber < 1
       )
         return;
       const view = hfPMsRef.current?.getView(activeHeaderFooterRId);

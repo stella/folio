@@ -30,13 +30,7 @@ export function snapshotPrintPages(
     },
   ] of layout.entries()) {
     const sheet = sheets.item(index);
-    if (
-      !sheet ||
-      !Number.isFinite(w) ||
-      !Number.isFinite(h) ||
-      w <= 0 ||
-      h <= 0
-    )
+    if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0)
       return null;
     const size = `${w}px ${h}px`;
     const name = rules.get(size) ?? `folio-sheet-${rules.size}`;

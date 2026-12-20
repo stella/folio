@@ -1450,7 +1450,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       (activeStory: ActiveEditorStoryTarget, { from, to }: ReviewRange) => {
         if (!activeStory.view) return;
         const story = canonicalStoryFor(activeStory);
-        if (!story) return;
+        if (story === null) return;
         const held = canonicalReviewHeldRevisionIds({
           editor: getCanonicalApi(),
           state: activeStory.view.state,
@@ -2730,7 +2730,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     const captureContextComment = useCallback(() => {
       const active = getActiveEditorStory();
       setContextComment(
-        active.type === "body" && active.view && !readOnly
+        active.type === "body" && !readOnly
           ? commentTextSelection(active.view.state.selection)
           : null,
       );
@@ -4367,7 +4367,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           const editor = pagedEditorRef.current?.getEditor();
           const active = getActiveEditorStory();
           const story = canonicalStoryFor(active);
-          if (!editor || !story || !active.view) return false;
+          if (!editor || story === null || !active.view) return false;
           if (story === OP_STORIES.MAIN) return editor.insertField(field);
           return (
             options?.target === "active" &&
