@@ -1,5 +1,12 @@
 # @stll/folio-agents
 
+## 0.21.3
+
+### Patch Changes
+
+- Updated dependencies [[`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`18ac867`](https://github.com/stella/folio/commit/18ac86715aed36cd734413aed71fcab71b53cad9), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`0eb54ab`](https://github.com/stella/folio/commit/0eb54ab075ca5802498d0119fcdbdafc81da983a), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`1c5836c`](https://github.com/stella/folio/commit/1c5836c4ef9a5e69536d545bf34d76d5287f2a99), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`d43222c`](https://github.com/stella/folio/commit/d43222c666eb38f583d388e9c05b39f8b5646306), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`16fa2e6`](https://github.com/stella/folio/commit/16fa2e6b02887360308d6a708b21f7d70dc6415e)]:
+  - @stll/folio-core@0.98.0
+
 ## 0.21.2
 
 ### Patch Changes

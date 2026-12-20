@@ -1,5 +1,39 @@
 # @stll/folio-react
 
+## 0.48.0
+
+### Minor Changes
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Pass `{ target: "active" }` to `insertField` to insert at the current header, footer or note selection. By default the command still requires a body selection.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose a detached save snapshot and ordered commit subscription with revision-checked acknowledgement.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open a rendered header or footer with `openHeaderFooter(position, pageNumber)`. Keep the caret and editor controls on the chosen page when the part repeats.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow host context-menu actions on selected text in viewing and read-only modes when both `requiresSelection` and `allowInReadOnly` are true. The callback receives the range captured when the menu opened.
+
+### Patch Changes
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Navigate internal links to text positions for paragraph, inline and block bookmarks in both editors.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open a native comment draft from a host toolbar for the current body text selection.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose comments panel visibility and a captured body-selection action that refuses stale comment targets.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow hosts to handle external link clicks and replace the text context menu. Declining a request preserves the built-in actions.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow controlled ruler visibility. Print off-screen pages at their individual paper sizes and wait for images to decode.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose matching Vue menu, link, ruler and comment controls. Both adapters share external URL handling and captured comment selection validation.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep floating comment actions on their original body text selections. Respect the focused editor's current selection when applying formatting.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Index bookmark targets by block and table row, reuse measured font identities, and reduce work when updating long documents. Skip copying settled edits when no host callback or editor event listener needs the document.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose the clicked anchor alongside the validated URL so host link menus can follow the link during scrolling.
+- Updated dependencies [[`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`18ac867`](https://github.com/stella/folio/commit/18ac86715aed36cd734413aed71fcab71b53cad9), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`0eb54ab`](https://github.com/stella/folio/commit/0eb54ab075ca5802498d0119fcdbdafc81da983a), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`1c5836c`](https://github.com/stella/folio/commit/1c5836c4ef9a5e69536d545bf34d76d5287f2a99), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`d43222c`](https://github.com/stella/folio/commit/d43222c666eb38f583d388e9c05b39f8b5646306), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`16fa2e6`](https://github.com/stella/folio/commit/16fa2e6b02887360308d6a708b21f7d70dc6415e)]:
+  - @stll/folio-core@0.98.0
+
 ## 0.47.0
 
 ### Minor Changes
