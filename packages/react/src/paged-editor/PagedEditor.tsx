@@ -469,6 +469,7 @@ export type PagedEditorProps = {
   hfEditMode?: "header" | "footer" | null;
   /** Relationship id of the active header/footer story. */
   activeHeaderFooterRId?: string | null;
+  activeHeaderFooterPageNumber?: number;
   /** Called when user clicks the body area while in HF editing mode. */
   onBodyClick?: () => void;
   /** Custom class name. */
@@ -1636,6 +1637,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       onHeaderFooterDoubleClick,
       hfEditMode,
       activeHeaderFooterRId,
+      activeHeaderFooterPageNumber,
       onBodyClick,
       className,
       style,
@@ -3758,8 +3760,34 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       dragSurfaceModeRef.current = hfEditMode;
       dragAnchorRef.current = null;
       activeHfDragSurfaceRef.current = null;
-      activeHfPageNumberRef.current = null;
     }, [hfEditMode]);
+
+    useLayoutEffect(() => {
+      activeHfPageNumberRef.current = hfEditMode
+        ? (activeHeaderFooterPageNumber ?? null)
+        : null;
+      if (
+        !hfEditMode ||
+        !activeHeaderFooterRId ||
+        !activeHeaderFooterPageNumber
+      )
+        return;
+      const view = hfPMsRef.current?.getView(activeHeaderFooterRId);
+      if (!view) return;
+      const { from, to } = view.state.selection;
+      setHfCaretSelection({
+        rId: activeHeaderFooterRId,
+        kind: hfEditMode,
+        pageNumber: activeHeaderFooterPageNumber,
+        from,
+        to,
+      });
+    }, [
+      hfEditMode,
+      activeHeaderFooterRId,
+      activeHeaderFooterPageNumber,
+      setHfCaretSelection,
+    ]);
 
     /**
      * Handle selection change from PM.

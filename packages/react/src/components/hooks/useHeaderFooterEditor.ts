@@ -44,6 +44,7 @@ type UseHeaderFooterEditorReturn = {
   setHfEditPosition: (pos: "header" | "footer" | null) => void;
   /** Whether the current HF edit targets the first page */
   hfEditIsFirstPage: boolean;
+  hfEditPageNumber: number;
 
   /** Resolved header/footer content for the active document */
   headerContent: HeaderFooter | null;
@@ -97,6 +98,7 @@ export const useHeaderFooterEditor = ({
   const [hfEditPosition, setHfEditPosition] = useState<
     "header" | "footer" | null
   >(null);
+  const [hfEditPageNumber, setHfEditPageNumber] = useState(1);
   const [hfEditIsFirstPage, setHfEditIsFirstPage] = useState(false);
 
   // -------------------------------------------------------------------------
@@ -165,6 +167,7 @@ export const useHeaderFooterEditor = ({
             ? firstPageHeaderContent
             : firstPageFooterContent;
       }
+      setHfEditPageNumber(pageNumber ?? 1);
       setHfEditIsFirstPage(isFirstPage);
       if (hf) {
         setHfEditPosition(position);
@@ -240,6 +243,7 @@ export const useHeaderFooterEditor = ({
     hfEditPosition,
     setHfEditPosition,
     hfEditIsFirstPage,
+    hfEditPageNumber,
     headerContent,
     footerContent,
     firstPageHeaderContent,

@@ -126,6 +126,7 @@
       "focus",
       "getCommentAnchors",
       "getAnonymizationMatches",
+      "openHeaderFooter",
       "insertField",
       "updateFields",
       "getBlockRect",

@@ -742,6 +742,15 @@ export type DocxEditorRef = {
   /** Every occurrence of the `anonymizationTerms`, as text positions. */
   getAnonymizationMatches: () => readonly FolioAnonymizationMatch[];
   /**
+   * Open the existing header or footer on a painted, one-based page.
+   * Returns false when unavailable or read-only. Wait for the next render
+   * before inserting into the newly active story.
+   */
+  openHeaderFooter: (
+    position: "header" | "footer",
+    pageNumber: number,
+  ) => boolean;
+  /**
    * Replace the body selection in one undo step, tracked when suggesting.
    * Pass `{ target: "active" }` to use a header, footer or note being edited.
    * Returns false when the selected story is unavailable or not editable.

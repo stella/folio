@@ -27,7 +27,10 @@ import {
   removeCanonicalHeaderFooterOperations,
 } from "@stll/folio-core/canonical/canonicalOperations";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
-import { clickToPositionInHfSlot } from "@stll/folio-core/layout-bridge/dom/findHfPmSpans";
+import {
+  clickToPositionInHfSlot,
+  findHeaderFooterOnPage,
+} from "@stll/folio-core/layout-bridge/dom/findHfPmSpans";
 import { findNoteStoryForTarget } from "@stll/folio-core/layout-bridge/dom/noteStoryDom";
 import {
   detectTableInsertHover,
@@ -130,6 +133,10 @@ export type UsePagesPointerReturn = {
   handlePagesMouseMove: (event: MouseEvent) => void;
   handlePagesClick: (event: MouseEvent) => void;
   handlePagesDoubleClick: (event: MouseEvent) => void;
+  openHeaderFooter: (
+    position: "header" | "footer",
+    pageNumber: number,
+  ) => boolean;
   handleTableInsertClick: (event: MouseEvent) => void;
   clearTableInsertTimer: () => void;
   handleHfSave: () => void;
@@ -447,12 +454,65 @@ export function usePagesPointer(
       rId ??= pickActiveHeaderFooterRId(resolution, position, isFirstPage);
     }
     if (!rId) return;
-    const activeRId = rId;
+    activateHeaderFooter({
+      position,
+      pageNumber,
+      rId,
+      isFirstPage,
+      hfEl,
+      event,
+    });
+  }
 
+  function openHeaderFooter(
+    position: "header" | "footer",
+    pageNumber: number,
+  ): boolean {
+    if (opts.readOnly.value || !opts.showHeaderFooterEditing.value)
+      return false;
+    const slot = findHeaderFooterOnPage(
+      opts.pagesRef.value,
+      position,
+      pageNumber,
+    );
+    if (!slot || !opts.getHfPmView(slot.rId)) return false;
+    const doc = opts.getDocument();
+    if (!doc?.package) return false;
+    const resolution = resolveHeaderFooterContent(doc.package);
+    const isFirstPage = resolution.hasTitlePg && pageNumber === 1;
+    if (
+      slot.rId !== pickActiveHeaderFooterRId(resolution, position, isFirstPage)
+    )
+      return false;
+    return activateHeaderFooter({
+      position,
+      pageNumber,
+      rId: slot.rId,
+      isFirstPage,
+      hfEl: slot.element,
+    });
+  }
+
+  function activateHeaderFooter({
+    position,
+    pageNumber,
+    rId: activeRId,
+    isFirstPage,
+    hfEl,
+    event,
+  }: {
+    position: "header" | "footer";
+    pageNumber: number;
+    rId: string;
+    isFirstPage: boolean;
+    hfEl: HTMLElement;
+    event?: MouseEvent;
+  }): boolean {
     // The inline editor is a sibling of the scaled pages, inside the
     // unscaled viewport; keep the painted rectangle's client-pixel dimensions.
     const viewport = opts.pagesViewportRef.value;
-    if (!viewport) return;
+    if (!viewport) return false;
+    opts.closeNoteStory();
     const elRect = hfEl.getBoundingClientRect();
     const vpRect = viewport.getBoundingClientRect();
     hfEdit.value = {
@@ -471,15 +531,22 @@ export function usePagesPointer(
       },
     };
     requestAnimationFrame(() => {
+      if (
+        hfEdit.value?.rId !== activeRId ||
+        hfEdit.value.pageNumber !== pageNumber
+      )
+        return;
       const view = opts.getHfPmView(activeRId);
       if (!view) return;
-      const pos = clickToPositionInHfSlot(
-        opts.pagesRef.value ?? hfEl,
-        position,
-        activeRId,
-        event.clientX,
-        event.clientY,
-      );
+      const pos = !event
+        ? null
+        : clickToPositionInHfSlot(
+            opts.pagesRef.value ?? hfEl,
+            position,
+            activeRId,
+            event.clientX,
+            event.clientY,
+          );
       if (pos !== null) {
         const clamped = Math.max(0, Math.min(pos, view.state.doc.content.size));
         view.dispatch(
@@ -490,6 +557,7 @@ export function usePagesPointer(
       }
       view.focus();
     });
+    return true;
   }
 
   // The session holds every story's edits; closing the editor saves nothing.
@@ -718,6 +786,7 @@ export function usePagesPointer(
     handlePagesMouseMove,
     handlePagesClick,
     handlePagesDoubleClick,
+    openHeaderFooter,
     handleTableInsertClick,
     clearTableInsertTimer,
     handleHfSave,

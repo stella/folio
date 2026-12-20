@@ -219,6 +219,7 @@ export type UseDocxEditorRefApiOptions = {
   readDocumentModel: () => ReadonlyDocument | null;
   getActiveView: () => EditorView | null;
   getActiveCanonicalStory?: () => OpStory;
+  openHeaderFooter: DocxEditorRef["openHeaderFooter"];
   closeNoteStory: () => void;
   getHeaderFooterView: (rId: string) => EditorView | null;
   insertHeaderFooterPageField: PagedEditorRef["insertHeaderFooterPageField"];
@@ -945,6 +946,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     autocomplete: opts.editor.autocomplete,
     getAnonymizationMatches: () =>
       opts.editor.getAnonymizationHighlights().matches,
+    openHeaderFooter: opts.openHeaderFooter,
     insertField: (field, options) => {
       const view = opts.getActiveView();
       const story = opts.getActiveCanonicalStory?.() ?? OP_STORIES.MAIN;

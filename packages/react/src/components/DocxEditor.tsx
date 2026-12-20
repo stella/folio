@@ -79,6 +79,10 @@ import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hidden
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
+import {
+  findHeaderFooterOnPage,
+  headerFooterPageSelector,
+} from "@stll/folio-core/layout-bridge/dom/findHfPmSpans";
 import { findPageNumberAtEditorPosition } from "@stll/folio-core/layout-engine/pmPageIndex";
 import type { Layout } from "@stll/folio-core/layout-engine/types";
 import { visibleCustomContextMenuItems } from "@stll/folio-core/managers/customContextMenuItems";
@@ -1289,6 +1293,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       hfEditPosition,
       setHfEditPosition,
       hfEditIsFirstPage,
+      hfEditPageNumber,
       headerContent,
       footerContent,
       firstPageHeaderContent,
@@ -1387,7 +1392,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       () => getActiveEditorStory().view,
       [getActiveEditorStory],
     );
-    const canonicalStoryFor = useCallback(
+    const readCanonicalStory = useCallback(
       (activeStory: ActiveEditorStoryTarget): OpStory | null => {
         if (activeStory.type === "note" && activeNoteStory) {
           return { kind: activeNoteStory.kind, id: activeNoteStory.noteId };
@@ -1408,6 +1413,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       },
       [activeHfRId, activeNoteStory, hfEditPosition],
     );
+    const [canonicalStoryCallback] = useState(() =>
+      createRequiredCallbackSlot(readCanonicalStory),
+    );
+    useLayoutEffect(() => {
+      canonicalStoryCallback.commit(readCanonicalStory);
+    }, [canonicalStoryCallback, readCanonicalStory]);
+    const canonicalStoryFor = canonicalStoryCallback.invoke;
     const readStoryReviewLocks = useCallback(
       (activeStory: ActiveEditorStoryTarget, { from, to }: ReviewRange) => {
         if (!activeStory.view) return;
@@ -1474,6 +1486,36 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       },
       [handleHeaderFooterDoubleClick],
     );
+
+    const openHeaderFooter: DocxEditorRef["openHeaderFooter"] = (
+      position,
+      pageNumber,
+    ) => {
+      if (!canEditHeaderFooter || readOnly) return false;
+      const slot = findHeaderFooterOnPage(
+        editorContentRef.current,
+        position,
+        pageNumber,
+      );
+      if (!slot || !pagedEditorRef.current?.getHfView(slot.rId)) return false;
+      // The inline editor currently owns only first/default parts. Never
+      // open a different section's part for an even or unlinked page.
+      const first = hasTitlePg && pageNumber === 1;
+      const header = first ? activeFirstHeaderRId : activeHeaderRId;
+      const footer = first ? activeFirstFooterRId : activeFooterRId;
+      if (slot.rId !== (position === "header" ? header : footer)) return false;
+      handleHeaderFooterStoryOpen(position, pageNumber);
+      return true;
+    };
+    const [headerFooterCallback] = useState(() =>
+      createRequiredCallbackSlot<
+        Parameters<DocxEditorRef["openHeaderFooter"]>,
+        boolean
+      >(() => false),
+    );
+    useLayoutEffect(() => {
+      headerFooterCallback.commit(openHeaderFooter);
+    });
 
     // Find/Replace hook
     const findReplace = useFindReplaceState();
@@ -4198,6 +4240,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         getAnonymizationMatches: () =>
           pagedEditorRef.current?.getEditor()?.getAnonymizationHighlights()
             .matches ?? NO_ANONYMIZATION_HIGHLIGHTS.matches,
+        openHeaderFooter: headerFooterCallback.invoke,
         insertField: (field, options) => {
           const editor = pagedEditorRef.current?.getEditor();
           const active = getActiveEditorStory();
@@ -4327,6 +4370,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         setCommentsDirty,
         getActiveEditorStory,
         canonicalStoryFor,
+        headerFooterCallback,
         refreshBodyHistoryAvailability,
       ],
     );
@@ -5408,6 +5452,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                             hfEditMode={
                               canEditHeaderFooter ? hfEditPosition : null
                             }
+                            activeHeaderFooterPageNumber={hfEditPageNumber}
                             activeHeaderFooterRId={
                               canEditHeaderFooter ? activeHfRId : null
                             }
@@ -5622,11 +5667,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                                 <InlineHeaderFooterEditor
                                   ref={hfEditorRef}
                                   position={hfEditPosition}
-                                  targetSelector={
-                                    hfEditPosition === "header"
-                                      ? ".layout-page-header"
-                                      : ".layout-page-footer"
-                                  }
+                                  targetSelector={headerFooterPageSelector(
+                                    hfEditPosition,
+                                    hfEditPageNumber,
+                                  )}
                                   parentElement={parentEl}
                                   getActiveView={getActiveHfView}
                                   insertField={insertActivePageField}

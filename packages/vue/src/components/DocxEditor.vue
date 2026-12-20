@@ -1207,6 +1207,7 @@ const {
   handlePagesMouseMove,
   handlePagesClick,
   handlePagesDoubleClick,
+  openHeaderFooter,
   handleTableInsertClick,
   handleHfSave,
   handleHfRemove,
@@ -2069,6 +2070,7 @@ const { exposed } = useDocxEditorRefApi({
   readDocumentModel,
   getDocument,
   getActiveView: () => activeEditorView.value,
+  openHeaderFooter,
   getActiveCanonicalStory: () => {
     const note = activeNoteStory.value;
     if (note) return { kind: note.kind, id: note.noteId };

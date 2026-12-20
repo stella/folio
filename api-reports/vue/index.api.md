@@ -511,6 +511,7 @@ export type DocxEditorRef = {
     getPositionPage: (position: TextPosition) => number | null;
     autocomplete: FolioAutocompleteApi;
     getAnonymizationMatches: () => readonly FolioAnonymizationMatch[];
+    openHeaderFooter: (position: "header" | "footer", pageNumber: number) => boolean;
     insertField: (field: FolioFieldInsertion, options?: {
         target: "body" | "active";
     }) => boolean;
