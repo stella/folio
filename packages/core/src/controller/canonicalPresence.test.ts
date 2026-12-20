@@ -73,7 +73,7 @@ const withPresence = (
 });
 
 test("a peer's selection moves only once the edit that moves it is shown", async () => {
-  const room = await createRoomPeers(emptyRoomCoverage());
+  const room = await createRoomPeers(emptyRoomCoverage(), 3);
   const memory = createCanonicalMemoryRoom({
     document: room.base,
     snapshot: room.snapshot,

@@ -235,7 +235,11 @@ const simulate = async ({
   coverage: TabCoverage;
 }): Promise<void> => {
   const browser = createBrowser();
-  const room = await createRoomPeers(coverage);
+  const room = await createRoomPeers(
+    coverage,
+    // Each tab joins once, and once more for each time it is killed.
+    peersCount + commands.filter(({ type }) => type === "kill").length,
+  );
   const faulty = journalFault?.();
   const slots: (Slot | undefined)[] = [];
   const errors: CanonicalTabRoomError[] = [];

@@ -288,7 +288,7 @@ const run = async (
     coverage: YjsCoverage;
   },
 ): Promise<void> => {
-  const room = await createRoomPeers(coverage);
+  const room = await createRoomPeers(coverage, peersCount);
   const authorityErrors: CanonicalYjsRoomError[] = [];
   const serve = (): CanonicalYjsAuthority =>
     serveCanonicalYjsRoom({

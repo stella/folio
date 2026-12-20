@@ -115,8 +115,13 @@ const recordingAcks = (
   ...(transport.presence === undefined ? {} : { presence: transport.presence }),
 });
 
-/** The seed document, the room's base, and every peer's bookkeeping. */
-export const createRoomPeers = async (coverage: RoomCoverage) => {
+/**
+ * The seed document, the room's base, and every peer's bookkeeping, for up to
+ * `joins` calls of `join`. Their documents are parsed here: a join then waits
+ * for nothing but its transport, so the commands a property runs, not the
+ * machine's speed, decide when a peer has joined.
+ */
+export const createRoomPeers = async (coverage: RoomCoverage, joins = 0) => {
   const bytes = await peerSeed();
   const parse = () =>
     parseDocx(bytes, { preloadFonts: false, detectVariables: false });
@@ -125,6 +130,7 @@ export const createRoomPeers = async (coverage: RoomCoverage) => {
   const { document: base, snapshot } = await FolioDocxReviewer.openRoomBase(
     bytes.slice().buffer,
   );
+  const documents = await Promise.all(Array.from({ length: joins }, parse));
   const batches = new Map<string, BatchMeta>();
   const acked = new Map<string, number>();
   const typed = new Map<number, number>();
@@ -144,7 +150,9 @@ export const createRoomPeers = async (coverage: RoomCoverage) => {
     alive?: () => boolean;
   }): Promise<RoomPeer> => {
     const actor = `actor-${index}`;
-    const document = await parse();
+    const document = documents.pop();
+    if (document === undefined)
+      return panic("The room opened fewer documents than its peers join with.");
     const refused = new Set<string>();
     const events: CanonicalCollaborationEvent[] = [];
     let ops = 0;
