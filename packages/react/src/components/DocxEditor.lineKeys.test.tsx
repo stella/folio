@@ -7,11 +7,14 @@ import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
 import { afterAll, beforeAll, test } from "bun:test";
+import type { EditorView } from "prosemirror-view";
 import { IntlProvider } from "use-intl";
 
 import {
+  checkLineKeysAfterLoad,
   checkLineKeysAfterTyping,
   installEqualLetters,
+  type LineKeyEditor,
 } from "@stll/folio-core/__tests__/typedLineKeys";
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
@@ -34,7 +37,15 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-test("a key right after a typed letter lands where it does after the redraw", async () => {
+type MountedEditor = {
+  view: EditorView;
+  pages: HTMLElement;
+  editor: DocxEditorRef;
+};
+
+const withEditor = async (
+  use: (mounted: MountedEditor) => Promise<void>,
+): Promise<void> => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -56,18 +67,36 @@ test("a key right after a typed letter lands where it does after the redraw", as
         </IntlProvider>,
       );
     });
+    const mounted = editor.current ?? panic("Expected a mounted editor");
     const view =
-      editor.current?.getEditor()?.getView() ?? panic("Expected a body view");
+      mounted.getEditor()?.getView() ?? panic("Expected a body view");
     const pages =
       container.querySelector<HTMLElement>(".paged-editor") ??
       panic("Expected the page surface");
-    await checkLineKeysAfterTyping({
-      view,
-      pages,
-      step: async (step) => await act(async () => step()),
-    });
+    await use({ view, pages, editor: mounted });
   } finally {
     await act(async () => root.unmount());
     container.remove();
   }
-});
+};
+
+const inOneTask: LineKeyEditor["step"] = async (step) =>
+  await act(async () => step());
+
+test("a key right after a typed letter lands where it does after the redraw", () =>
+  withEditor(({ view, pages }) =>
+    checkLineKeysAfterTyping({ view, pages, step: inOneTask }),
+  ));
+
+test("Down in a second document starts from its own caret", () =>
+  withEditor(({ view, pages, editor }) =>
+    checkLineKeysAfterLoad({
+      view,
+      pages,
+      step: inOneTask,
+      load: async () => {
+        await act(async () => editor.loadDocument(createEmptyDocument()));
+        return editor.getEditor()?.getView() ?? panic("Expected a body view");
+      },
+    }),
+  ));

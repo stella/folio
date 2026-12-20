@@ -121,11 +121,8 @@ export type LineKeyEditor = {
   step: <Result>(step: () => Result) => Promise<Result>;
 };
 
-export const checkLineKeysAfterTyping = async ({
-  view,
-  pages,
-  step,
-}: LineKeyEditor): Promise<void> => {
+/** Typing, keys, caret moves and the redraw wait for one body view. */
+const lineKeyDriver = ({ view, pages, step }: LineKeyEditor) => {
   const input = (inputType: string, data: string | null = null) =>
     view.dom.dispatchEvent(
       new InputEvent("beforeinput", {
@@ -183,14 +180,26 @@ export const checkLineKeysAfterTyping = async ({
       await step(() => new Promise((resolve) => setTimeout(resolve, 4)));
     expect(painted()).toEqual(current());
   };
+  const typeLines = async (lines: readonly string[]) => {
+    await step(() => {
+      for (const [index, line] of lines.entries()) {
+        if (index > 0) input("insertParagraph");
+        input("insertText", line);
+      }
+    });
+    await redrawn();
+  };
+  return { input, press, placeCaret, painted, current, redrawn, typeLines };
+};
 
-  await step(() => {
-    for (const [index, line] of LINES.entries()) {
-      if (index > 0) input("insertParagraph");
-      input("insertText", line);
-    }
-  });
-  await redrawn();
+export const checkLineKeysAfterTyping = async (
+  editor: LineKeyEditor,
+): Promise<void> => {
+  const { step, pages, view } = editor;
+  const { input, press, placeCaret, painted, current, redrawn, typeLines } =
+    lineKeyDriver(editor);
+
+  await typeLines(LINES);
 
   for (const { name, key, caret, lands } of KEYS) {
     const lines = () => pages.querySelectorAll(LINE_SELECTOR).length;
@@ -227,4 +236,31 @@ export const checkLineKeysAfterTyping = async ({
     await takeBack();
     await redrawn();
   }
+};
+
+/**
+ * Down keeps its column across moves in one document and starts from its own
+ * caret in a second one. The first document leaves a column (the end of a long
+ * line) at the very place the second document's caret then stands, on the
+ * same line, at another column.
+ */
+export const checkLineKeysAfterLoad = async ({
+  load,
+  ...first
+}: LineKeyEditor & {
+  /** Loads an empty document and resolves to the body view showing it. */
+  load: () => Promise<EditorView>;
+}): Promise<void> => {
+  const before = lineKeyDriver(first);
+  await before.typeLines(["MMMMMMMM", "MM", "MMMMMMMM"]);
+  await first.step(() => before.placeCaret([0, 8]));
+  expect(await first.step(() => before.press("ArrowDown"))).toEqual([1, 2]);
+  expect(await first.step(() => before.press("ArrowDown"))).toEqual([2, 8]);
+
+  const view = await load();
+  const after = lineKeyDriver({ ...first, view });
+  await after.typeLines(Array.from({ length: 4 }, () => "MMMMMMMM"));
+  // The position the first document's last step left, one column in.
+  await first.step(() => after.placeCaret([2, 2]));
+  expect(await first.step(() => after.press("ArrowDown"))).toEqual([3, 2]);
 };

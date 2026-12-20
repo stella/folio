@@ -5,6 +5,7 @@ import { getCaretPositionFromDom } from "./clickToPositionDom";
 
 class FakeHTMLElement {
   dataset: Record<string, string> = {};
+  readonly style: { height?: string } = {};
   readonly childNodes: unknown[] = [];
   private first: unknown;
   private readonly rect: Partial<DOMRect>;

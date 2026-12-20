@@ -134,7 +134,7 @@ describe("createPaintedClipReader", () => {
       page.className = "layout-page";
       page.getBoundingClientRect = () =>
         new DOMRect(0, 0, 800 * zoom, 1000 * zoom);
-      Object.defineProperty(page, "offsetHeight", { value: 1000 });
+      page.style.height = "1000px";
       const { run, content } = paintCell({
         box: { left: 100, top: 200, width: 80, height: 40 },
         holder: page,
@@ -297,7 +297,7 @@ const paintCopy = ({ top, scale = 1, run: runBox, span }: PageOptions) => {
   run.dataset["pmEnd"] = String(span[1]);
   placed(run, runBox);
   page.getBoundingClientRect = () => new DOMRect(0, 0, 400, 1000 * scale);
-  Object.defineProperty(page, "offsetHeight", { value: 1000 });
+  page.style.height = "1000px";
   return { page, run };
 };
 

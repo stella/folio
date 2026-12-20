@@ -6,6 +6,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import {
+  checkLineKeysAfterLoad,
   checkLineKeysAfterTyping,
   installEqualLetters,
   type LineKeyEditor,
@@ -26,7 +27,9 @@ afterAll(async () => {
 });
 
 const withEditor = async (
-  use: (editor: LineKeyEditor) => Promise<void> | void,
+  use: (
+    editor: LineKeyEditor & { loaded: ReturnType<typeof useDocxEditor> },
+  ) => Promise<void> | void,
 ): Promise<void> => {
   const container = document.createElement("div");
   const hidden = document.createElement("div");
@@ -51,7 +54,7 @@ const withEditor = async (
     const editor = holder.editor ?? panic("Expected mounted Vue editor");
     await editor.loadBuffer(await createDocx(createEmptyDocument()));
     const view = editor.editorView.value ?? panic("Expected body editor view");
-    await use({ view, pages, step: async (step) => step() });
+    await use({ view, pages, step: async (step) => step(), loaded: editor });
   } finally {
     app.unmount();
     container.remove();
@@ -62,6 +65,17 @@ const withEditor = async (
 
 test("a key right after a typed letter lands where it does after the redraw", () =>
   withEditor(checkLineKeysAfterTyping));
+
+test("Down in a second document starts from its own caret", () =>
+  withEditor(({ loaded, ...editor }) =>
+    checkLineKeysAfterLoad({
+      ...editor,
+      load: async () => {
+        await loaded.loadBuffer(await createDocx(createEmptyDocument()));
+        return loaded.editorView.value ?? panic("Expected body editor view");
+      },
+    }),
+  ));
 
 test("a key of an input method stays with it", () =>
   withEditor(({ view }) => {
