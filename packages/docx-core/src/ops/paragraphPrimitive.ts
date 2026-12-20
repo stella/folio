@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 
-import type { Document, Paragraph } from "../model/document";
+import {
+  type Document,
+  finalizeParagraphFormatting,
+  type Paragraph,
+} from "../model/document";
 import { hasIllegalXmlCharacters } from "../serialize/xmlEscape";
 import { endsItsContainer, type ParagraphLocation, storyBody } from "./blocks";
 import type { DocumentEditEffects } from "./edits";
@@ -24,6 +28,7 @@ import {
   leafSpans,
   textsIn,
 } from "./leaves";
+import { itemBefore } from "./listItems";
 import { cloneModel } from "./modelClone";
 import { automaticNoteMarkRuns } from "./noteMarks";
 import {
@@ -286,6 +291,58 @@ export const validateBlockReplacement = ({
   return Result.ok(undefined);
 };
 
+/**
+ * The paragraphs `op` changes and what they were, without the unchanged ones
+ * before and after them, which a concurrent edit may change meanwhile. A
+ * replacement that only adds paragraphs is undone by an empty one. The whole
+ * replacement is kept where the empty one would be refused or not be undone
+ * exactly, and where paragraphs were only removed, which go back beside one.
+ */
+const changedSpan = (
+  { blocks, sectionBoundaries, sectionView }: ReplaceBlocksOp,
+  before: readonly Paragraph[],
+): {
+  expected: readonly Paragraph[];
+  blocks: readonly Paragraph[];
+} => {
+  const whole = { expected: blocks, blocks: before };
+  const shortest = Math.min(before.length, blocks.length);
+  let leading = 0;
+  while (
+    leading < shortest &&
+    structurallyEqual(before[leading], blocks[leading])
+  )
+    leading += 1;
+  let trailing = 0;
+  while (
+    trailing < shortest - leading &&
+    structurallyEqual(
+      itemBefore(before, before.length - trailing),
+      itemBefore(blocks, blocks.length - trailing),
+    )
+  )
+    trailing += 1;
+  const span = {
+    expected: blocks.slice(leading, blocks.length - trailing),
+    blocks: before.slice(leading, before.length - trailing),
+  };
+  if (span.expected.length === 0) return whole;
+  if (span.blocks.length > 0) return span;
+  const removable =
+    sectionBoundaries === undefined &&
+    sectionView === undefined &&
+    (trailing > 0 || span.expected.at(-1)?.pPrMark === undefined) &&
+    span.expected.every(
+      (paragraph) =>
+        paragraph.sectionProperties === undefined &&
+        !(
+          Object.hasOwn(paragraph, "formatting") &&
+          finalizeParagraphFormatting(paragraph.formatting) === undefined
+        ),
+    );
+  return removable ? span : whole;
+};
+
 /** The primitive inverse and touched IDs of a nonempty block replacement. */
 export const nonemptyBlockReplacementEffects = (
   op: ReplaceBlocksOp,
@@ -295,8 +352,7 @@ export const nonemptyBlockReplacementEffects = (
     {
       type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
       story: op.story,
-      expected: op.blocks,
-      blocks: before,
+      ...changedSpan(op, before),
       ...(op.sectionBoundaries === SECTION_BOUNDARY_POLICIES.REPLACE
         ? { sectionBoundaries: SECTION_BOUNDARY_POLICIES.REPLACE }
         : {}),
