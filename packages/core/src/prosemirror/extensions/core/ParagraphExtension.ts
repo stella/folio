@@ -526,7 +526,20 @@ const paragraphNodeSpec: NodeSpec = {
         const alignmentFromStyle = parseParagraphAlignment(
           element.dataset["alignmentFromStyle"],
         );
-        const styleId = element.dataset["styleId"];
+        const styleId =
+          element.dataset["styleId"] ??
+          Array.from(element.classList).find((name) =>
+            /^Mso[a-z0-9]+$/iu.test(name),
+          );
+        // Word writes one-based outline levels in its inline CSS dialect.
+        const wordLevel =
+          /(?:^|;)\s*mso-outline-level\s*:\s*([1-9])\s*(?:;|$)/iu.exec(
+            element.getAttribute("style") ?? "",
+          )?.[1];
+        const outlineLevel =
+          wordLevel === undefined
+            ? undefined
+            : headingOutlineLevel(Number(wordLevel) - 1);
         const tableOfContentsLevel = Number(
           element.dataset["tableOfContentsLevel"],
         );
@@ -562,6 +575,7 @@ const paragraphNodeSpec: NodeSpec = {
           ...(alignment ? { alignment } : {}),
           ...(alignmentFromStyle ? { alignmentFromStyle } : {}),
           ...(styleId ? { styleId } : {}),
+          ...(outlineLevel === undefined ? {} : { outlineLevel }),
           ...(pastedHtmlList ? { _pastedHtmlList: pastedHtmlList } : {}),
           ...(Number.isSafeInteger(tableOfContentsLevel) &&
           tableOfContentsLevel > 0

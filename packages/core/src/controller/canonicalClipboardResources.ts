@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 
 import {
   BODY_TEXT_OUTLINE_LEVEL,
+  headingLevelOf,
+  headingOutlineLevel,
   isThemeColor,
   NO_PARAGRAPH_NUMBERING,
   themeColorSlot,
@@ -12,6 +14,12 @@ import {
   DocumentOpRefusal,
 } from "@stll/docx-core/ops";
 
+import {
+  BUILT_IN_STYLE_NAME,
+  type BuiltInStyleIndex,
+  createBuiltInStyleIndex,
+  normalizeStyleName,
+} from "../docx/builtInStyles";
 import { visitParagraphRuns } from "../docx/paragraphTraversal";
 import { resolveStyleInheritance } from "../docx/styleParser";
 import { resolveParagraphBodyRunFormatting } from "../prosemirror/runStyleFormatting";
@@ -63,6 +71,119 @@ export const flattenClipboardStyleReferences = (
   visitReferences(paragraphs, (key, _value, owner) => {
     if (STYLE_REFERENCE_FIELDS.has(key)) Reflect.deleteProperty(owner, key);
   });
+};
+
+type BuiltInStyleName =
+  (typeof BUILT_IN_STYLE_NAME)[keyof typeof BUILT_IN_STYLE_NAME];
+
+const BUILT_IN_NAME_BY_NORMALIZED = new Map<string, BuiltInStyleName>(
+  Object.values(BUILT_IN_STYLE_NAME).map((name) => [
+    normalizeStyleName(name),
+    name,
+  ]),
+);
+
+const MSO_CLASS_PREFIX = /^mso/u;
+const WORD_CXSP_SUFFIX = /cxsp(?:first|middle|last)$/u;
+const EXTERNAL_HEADING_NAME = /^heading(?<level>[1-9])$/u;
+const EXTERNAL_TOC_NAME = /^toc(?<level>[1-9])$/u;
+
+type ExternalBuiltInStyleHint =
+  | { readonly kind: "heading"; readonly level: number }
+  | { readonly kind: "toc"; readonly level: number }
+  | { readonly kind: "builtIn"; readonly name: BuiltInStyleName };
+
+/** Recognise Word HTML `Mso*` classes and built-in style names without adopting custom styles. */
+const parseExternalBuiltInStyleHint = (
+  styleId: string,
+): ExternalBuiltInStyleHint | undefined => {
+  const normalized = normalizeStyleName(styleId)
+    .replace(MSO_CLASS_PREFIX, "")
+    .replace(WORD_CXSP_SUFFIX, "");
+  const heading = EXTERNAL_HEADING_NAME.exec(normalized)?.groups?.["level"];
+  if (heading !== undefined)
+    return { kind: "heading", level: Number.parseInt(heading, 10) - 1 };
+  const toc = EXTERNAL_TOC_NAME.exec(normalized)?.groups?.["level"];
+  if (toc !== undefined)
+    return { kind: "toc", level: Number.parseInt(toc, 10) };
+  const name = BUILT_IN_NAME_BY_NORMALIZED.get(normalized);
+  return name === undefined ? undefined : { kind: "builtIn", name };
+};
+
+const nearestHeadingStyleId = (
+  outlineLevel: number,
+  index: BuiltInStyleIndex,
+): string | undefined => {
+  for (let level = outlineLevel; level >= 0; level -= 1) {
+    const styleId = index.styleIdForHeadingLevel(level);
+    if (styleId !== undefined) return styleId;
+  }
+  return undefined;
+};
+
+type ReconcileExternalClipboardStylesOptions = {
+  destination: Document;
+  paragraphs: readonly Paragraph[];
+};
+
+/** External paste imports the destination's built-in styles, never foreign definitions. */
+export const reconcileExternalClipboardStyles = ({
+  destination,
+  paragraphs,
+}: ReconcileExternalClipboardStylesOptions): void => {
+  const hints = paragraphs.flatMap((paragraph) => {
+    const format = paragraph.formatting;
+    if (!format || (!format.styleId && format.outlineLevel === undefined))
+      return [];
+    return [{ format, styleId: format.styleId }];
+  });
+  flattenClipboardStyleReferences(paragraphs);
+  if (!hints.length) return;
+  const styles = destination.package.styles;
+  const index = createBuiltInStyleIndex(
+    styles?.styles ?? [],
+    styles?.docDefaults,
+  );
+  const local = new Set(
+    styles?.styles
+      .filter((style) => style.type === "paragraph")
+      .map((style) => style.styleId),
+  );
+  for (const { format, styleId } of hints) {
+    const hint = styleId && parseExternalBuiltInStyleHint(styleId);
+    if (hint && hint.kind === "heading" && format.outlineLevel === undefined) {
+      const level = headingOutlineLevel(hint.level);
+      if (level !== undefined) format.outlineLevel = level;
+    }
+    const heading = headingLevelOf(format.outlineLevel);
+    const known = styleId !== undefined && local.has(styleId);
+    const localHeading = known
+      ? (headingLevelOf(index.outlineLevelOf(styleId)) ??
+        index.headingLevelFromNameOf(styleId))
+      : undefined;
+    if (heading !== undefined) {
+      const target =
+        localHeading === heading
+          ? styleId
+          : nearestHeadingStyleId(heading, index);
+      if (target !== undefined) format.styleId = target;
+      continue;
+    }
+    if (
+      known &&
+      (index.builtInNameOf(styleId) !== undefined ||
+        (localHeading !== undefined && format.outlineLevel === undefined))
+    ) {
+      format.styleId = styleId;
+      continue;
+    }
+    if (!hint || hint.kind === "heading") continue;
+    const target =
+      hint.kind === "toc"
+        ? index.styleIdForTableOfContentsLevel(hint.level)
+        : index.styleIdForBuiltInName(hint.name);
+    if (target !== undefined) format.styleId = target;
+  }
 };
 
 const refused = (message: string) =>
