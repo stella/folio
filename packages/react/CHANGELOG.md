@@ -1,5 +1,21 @@
 # @stll/folio-react
 
+## 0.49.0
+
+### Minor Changes
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add an optional opening preview for plain text followed by a forced page break. Hosts can mount the inert page outside the editor until full layout begins.
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow hosts to pin the document outline beside the page, including documents with one heading. The responsive default is unchanged.
+
+### Patch Changes
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep custom context actions bound to the document and story that opened the menu, including when a pointer press moves the caret.
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Print all committed pages at their authored sizes independent of viewport zoom. Vue editor print commands now honor the host print override and isolate the document from surrounding UI.
+- Updated dependencies [[`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be), [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be), [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be), [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be), [`5fe28f6`](https://github.com/stella/folio/commit/5fe28f60d05ec026dd279924b7f52aa00e75f383), [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be), [`bf39a86`](https://github.com/stella/folio/commit/bf39a865d50f202f2d344cc810dff7ce2705e476), [`bf39a86`](https://github.com/stella/folio/commit/bf39a865d50f202f2d344cc810dff7ce2705e476), [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be), [`022d78c`](https://github.com/stella/folio/commit/022d78c1e45030d193ec61ea1d21f1c683d31500), [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be)]:
+  - @stll/folio-core@0.99.0
+
 ## 0.48.0
 
 ### Minor Changes
