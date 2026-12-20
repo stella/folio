@@ -1,0 +1,12 @@
+{
+  "two blocks a batch puts beside pending joins read as the two put one at a time in batch order": [
+    {
+      "seed": 1915026928,
+      "path": "185:5:6",
+      "digest": "cc221143",
+      "counterexample": "[{\"states\":[\"emptied\",\"joined\",\"emptied\"],\"insertions\":[{\"side\":\"before\",\"anchor\":2},{\"side\":\"after\",\"anchor\":0}]}]",
+      "note": "An insertion after an empty anchor joins an earlier inserted heading past an intermediate paragraph with words. Both orders copy the heading.",
+      "date": "2026-12-20"
+    }
+  ]
+}

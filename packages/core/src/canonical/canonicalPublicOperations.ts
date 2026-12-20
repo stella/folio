@@ -4049,7 +4049,11 @@ const insertionIntentsAsItRuns = ({
       // pending join even when the anchor originally stood alone.
       (!inheritsFrom.followsAnchor ||
         (producer(reached) !== undefined &&
-          !paragraphHoldsContentOnceAccepted(source))) &&
+          // A joined paragraph between the named anchor and the inserted
+          // survivor can keep words of its own. Only an insertion directly
+          // after the named paragraph with words copies that paragraph.
+          (!inheritsFrom.namesSource ||
+            !paragraphHoldsContentOnceAccepted(source)))) &&
       paragraphHoldsContentOnceAccepted(reached) &&
       joinRunsWordsOn(at.blocks, at.index, insertedLater)
     )
