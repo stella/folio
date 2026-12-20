@@ -10,10 +10,9 @@ import {
   ID_LEASE_KINDS,
   type IdLease,
   OP_STORIES,
-  packageHoldsRevisionId,
   paragraphsThroughTextBoxes,
   type ReplaceInlineOp,
-  sourceRevisionIds,
+  sharedSpaceTaken,
 } from "@stll/docx-core/ops";
 
 import {
@@ -1198,7 +1197,9 @@ export function updateFieldOps({
   }
 
   // Emit ReplaceInlineOps against the original document.
-  const sourceIds = sourceRevisionIds(document);
+  // Revisions share their id space with comments and annotations, the
+  // opened package's among them whether or not the model kept them.
+  const idTaken = sharedSpaceTaken(document);
   let from = 1;
   const allocation = { exhausted: false };
   const revision = (id: number): TrackedChangeInfo => ({
@@ -1234,9 +1235,7 @@ export function updateFieldOps({
             kind: ID_LEASE_KINDS.REVISION,
             count: 2,
             from,
-            taken: (id) =>
-              sourceIds?.has(id) === true ||
-              packageHoldsRevisionId(document.package, id),
+            taken: idTaken,
           });
           if (removed === undefined || added === undefined) {
             allocation.exhausted = true;

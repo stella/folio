@@ -9,6 +9,43 @@ export type CensusIds = {
   paragraphs: ReadonlySet<string>;
 };
 
+const MARKER_TYPES = new Set([
+  "bookmarkStart",
+  "bookmarkEnd",
+  "commentRangeStart",
+  "commentRangeEnd",
+  "commentReference",
+  "moveFromRangeStart",
+  "moveFromRangeEnd",
+  "moveToRangeStart",
+  "moveToRangeEnd",
+]);
+
+/**
+ * The ids of every bookmark, comment mark and move range marker in `value`,
+ * read by a plain walk: they share the revision id space.
+ */
+export const annotationMarkerIds = (value: unknown): Set<number> => {
+  const ids = new Set<number>();
+  const seen = new Set<object>();
+  const visit = (node: unknown): void => {
+    if (typeof node !== "object" || node === null || seen.has(node)) return;
+    seen.add(node);
+    if (
+      "type" in node &&
+      typeof node.type === "string" &&
+      MARKER_TYPES.has(node.type) &&
+      "id" in node &&
+      typeof node.id === "number"
+    )
+      ids.add(node.id);
+    const children = node instanceof Map ? node.values() : Object.values(node);
+    for (const child of children) visit(child);
+  };
+  visit(value);
+  return ids;
+};
+
 /** Ids beside each held one, and the low ids an allocation tries first. */
 const probes = (held: ReadonlySet<number>): number[] => [
   ...new Set([

@@ -14,6 +14,13 @@ import { TaggedError, type TaggedErrorClass } from "better-result";
 import type { Node as PmNode } from "prosemirror-model";
 
 import { MAX_REVISION_ID } from "@stll/docx-core/model";
+import { annotationMarkerId } from "@stll/docx-core/ops";
+
+import {
+  bookmarkMarkerFromAttrs,
+  readBookmarkBoundaryAttrs,
+} from "../bookmarkBoundaryAttrs";
+import { readCommentReferenceAttrs } from "../commentReferenceAttrs";
 
 /**
  * Next id to hand out. Starts at 1 (0 is the serializer's "unusable metadata"
@@ -158,14 +165,38 @@ export function seedRevisionIdsAbove(maxId: number): void {
   if (maxId >= counter) counter = maxId + 1;
 }
 
+/** Node attrs holding annotation markers in the model's shape. */
+const MARKER_ATTR_KEYS = ["marker", "markers", "_bookmarks"] as const;
+
 /** Node attrs that carry a revision id directly (`revisionId` field). */
 const DIRECT_REVISION_ATTR_KEYS = ["trIns", "trDel"] as const;
 
 /**
- * The highest id in `doc` from any part of the annotation space.
- *
- * Preserve the editor's conservative annotation seeding: revisions reserve
- * comment and bookmark ids too, although OOXML defines separate id spaces.
+ * The model marker of a node that spells its own: a bookmark boundary at
+ * either level, or a comment reference. Every other marker node carries the
+ * model's.
+ */
+const spelledMarkerOf = (node: PmNode): unknown => {
+  switch (node.type.name) {
+    case "bookmarkBoundary":
+    case "blockBookmarkBoundary": {
+      const bookmark = readBookmarkBoundaryAttrs(node);
+      return bookmark.ok ? bookmarkMarkerFromAttrs(bookmark.value) : undefined;
+    }
+    case "commentReference": {
+      const reference = readCommentReferenceAttrs(node);
+      return reference.ok
+        ? { type: "commentReference", id: reference.value.commentId }
+        : undefined;
+    }
+    default:
+      return undefined;
+  }
+};
+
+/**
+ * The highest id in `doc` from any part of the annotation space: revisions,
+ * comments, bookmarks and move ranges draw their `w:id` from one space.
  */
 const visitAnnotationIds = (
   doc: PmNode,
@@ -185,6 +216,16 @@ const visitAnnotationIds = (
     }
   };
 
+  // A comment or move range end, a range anchor's markers and a table's or
+  // row's bookmarks sit in these attrs in the model's own shape: read with
+  // docx-core's reader, they count what its package index does. Only these
+  // attrs are walked; the projection property binds the list to the index.
+  const considerMarkers = (value: unknown): void => {
+    if (typeof value !== "object" || value === null) return;
+    consider(annotationMarkerId(value));
+    for (const child of Object.values(value)) considerMarkers(child);
+  };
+
   const considerMetadata = (value: unknown): void => {
     if (typeof value !== "object" || value === null) return;
     for (const [key, child] of Object.entries(value)) {
@@ -202,11 +243,19 @@ const visitAnnotationIds = (
       considerMetadata(mark.attrs["changes"]);
     }
 
-    if (node.type.name === "bookmarkBoundary") {
-      consider(node.attrs["id"]);
-    }
-
     const attrs = node.attrs;
+    consider(annotationMarkerId(spelledMarkerOf(node)));
+    for (const key of MARKER_ATTR_KEYS) considerMarkers(attrs[key]);
+    // A paragraph's own bookmark starts: `{ id, name }`, no marker type.
+    const bookmarks: unknown = attrs["bookmarks"];
+    if (Array.isArray(bookmarks))
+      for (const bookmark of bookmarks)
+        if (
+          typeof bookmark === "object" &&
+          bookmark !== null &&
+          "id" in bookmark
+        )
+          consider(bookmark.id);
     considerMetadata(attrs["_propertyChanges"]);
 
     considerMetadata(attrs["pPrMark"]);

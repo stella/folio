@@ -11,7 +11,7 @@
 
 import { Result } from "better-result";
 
-import { sourceRevisionIds } from "@stll/docx-core/ops";
+import { sourceIdCensus } from "@stll/docx-core/ops";
 
 import { readPackageForSave } from "../docx/mainDocumentPart";
 import { paraIdAttribute } from "../docx/paraIdAttribute";
@@ -252,7 +252,7 @@ export const sourceOnlyChanges = async (
 ): Promise<SourceOnlyChangesOfDocument> => {
   const body = document.package.document;
   const { content, finalSectionProperties } = body;
-  const stated = sourceRevisionIds(document);
+  const stated = sourceIdCensus(document)?.revisionIds;
   if (stated?.size === 0) return { changes: [] };
   if (stated !== undefined) {
     const modelled = revisionIdsIn([

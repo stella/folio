@@ -13,6 +13,7 @@ import {
   sameBlockList,
   storyParagraphs,
 } from "./blocks";
+import { sharedSpaceTaken } from "./editorIntentCensus";
 import { gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
 import {
   freshLeasedIds,
@@ -246,18 +247,22 @@ export const allocateCommentAnchorIds = (
     [IDENTITY_SPACES.REVISION]: ID_LEASE_KINDS.REVISION,
     [IDENTITY_SPACES.CONTROL]: ID_LEASE_KINDS.CONTROL,
   };
-  // A leased author's pools are the lowest leased ids no record carries.
+  // Revisions share their space with comments, the model's markers and the
+  // opened package's records and annotations.
+  const sharedTaken = sharedSpaceTaken(document);
+  // A pool is the lowest ids no record carries: leased ones for a leased
+  // author, those above every id the package holds otherwise.
   const pool = (space: IdentitySpace, count: number): number[] =>
-    lease === undefined
-      ? Array.from({ length: count }, (_, index) => first[space] + index)
-      : freshLeasedIds({
-          lease,
-          kind: leaseKind[space],
-          count,
-          taken: (id) =>
-            taken.has(`${space}:${id}`) ||
-            (space === IDENTITY_SPACES.REVISION && id === op.comment.id),
-        });
+    freshLeasedIds({
+      lease,
+      kind: leaseKind[space],
+      count,
+      from: lease === undefined ? first[space] : 1,
+      taken: (id) =>
+        taken.has(`${space}:${id}`) ||
+        (space === IDENTITY_SPACES.REVISION &&
+          (id === op.comment.id || sharedTaken(id))),
+    });
   const attempt = (counts: { revision: number; control: number }) =>
     applyDocumentOp(document, {
       ...op,
@@ -744,11 +749,10 @@ export const createTrackedPlan = ({
   countEveryPiece = false,
   deletionRevision,
 }: TrackedPlanOptions): TrackedPlan => {
-  const pool = availableIds({
-    document,
-    space: IDENTITY_SPACES.REVISION,
-    candidates: [...new Set(newIds?.revision)],
-  }).filter((id) => id !== revision.id);
+  const revisionTaken = sharedSpaceTaken(document);
+  const pool = [...new Set(newIds?.revision)].filter(
+    (id) => id !== revision.id && !revisionTaken(id),
+  );
   let taken = 0;
   let remaining = pool.length;
   let stampUsed = false;

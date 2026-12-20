@@ -23,16 +23,14 @@ import {
   paragraphMarkOwnRecords,
 } from "../model/paragraphMarkRecords";
 import { storyParagraphs } from "./blocks";
-import { packageIdOccupancy } from "./editorIntentCensus";
+import { packageIdOccupancy, sharedSpaceTaken } from "./editorIntentCensus";
 import { structurallyEqual } from "./equality";
 import {
   freshLeasedIds,
   ID_KIND_LIMITS,
   ID_LEASE_KINDS,
   type IdLease,
-  sourceRevisionIds,
 } from "./idLease";
-import { packageMoveRangeCensus } from "./ids";
 import {
   asParagraphContent,
   type InlineNode,
@@ -709,12 +707,7 @@ const freshRevisionIds = (
   lease: IdLease | undefined,
 ): number[] => {
   if (count === 0) return [];
-  const occupied = packageIdOccupancy(document.package).revisions;
-  const commentIds = new Set(
-    (document.package.document.comments ?? []).map(({ id }) => id),
-  );
-  const sourceRevisions = sourceRevisionIds(document);
-  const moveRangeIds = packageMoveRangeCensus(document.package).ids;
+  const occupied = packageIdOccupancy(document).revisions;
   const kind = ID_LEASE_KINDS.REVISION;
   return freshLeasedIds({
     lease,
@@ -724,13 +717,9 @@ const freshRevisionIds = (
       lease === undefined
         ? occupied.occupiedPrefixEnd(ID_KIND_LIMITS[kind])
         : 1,
-    // Comments, move ranges and revisions share the annotation id space a
-    // reader checks; a source wrapper the parser coalesced keeps its id.
-    taken: (id) =>
-      occupied.has(id) ||
-      commentIds.has(id) ||
-      moveRangeIds.has(id) ||
-      sourceRevisions?.has(id) === true,
+    // Comments, the model's markers and the opened package's records and
+    // annotations share the space revisions draw from.
+    taken: sharedSpaceTaken(document),
   });
 };
 

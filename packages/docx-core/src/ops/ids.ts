@@ -1046,6 +1046,68 @@ export const identityKeysOutside = (
 export const packageReservedKeyIndex: (pkg: DocxPackage) => IdentityKeyIndex =
   keyIndex(sharedReservedCensus, ownReservedKeys, (pkg) => pkg);
 
+/**
+ * The model's annotation markers: they draw their ids from the space
+ * revisions do, and a range's two ends, or a comment's marks, share one.
+ */
+const ANNOTATION_MARKER_TYPES: ReadonlySet<string> = new Set([
+  "bookmarkStart",
+  "bookmarkEnd",
+  "commentRangeStart",
+  "commentRangeEnd",
+  "commentReference",
+  "moveFromRangeStart",
+  "moveFromRangeEnd",
+  "moveToRangeStart",
+  "moveToRangeEnd",
+]);
+
+/** The key of annotation id `id`; never a revision's or a control's. */
+const annotationKey = (id: number): string => `annotation:${id}`;
+
+export const annotationSequence: IdentityKeySequence = {
+  keyOf: annotationKey,
+  numberOf: (key) =>
+    key.startsWith("annotation:")
+      ? Number(key.slice("annotation:".length))
+      : undefined,
+};
+
+const annotationIdOf = (type: unknown, id: unknown): number | undefined =>
+  typeof type === "string" &&
+  ANNOTATION_MARKER_TYPES.has(type) &&
+  typeof id === "number"
+    ? id
+    : undefined;
+
+/**
+ * The id `value` holds when it is an annotation marker as the model writes
+ * one. A projection holding these markers reads its ids with this, so it
+ * counts exactly what {@link packageAnnotationKeyIndex} counts.
+ */
+export const annotationMarkerId = (value: unknown): number | undefined =>
+  typeof value === "object" && value !== null && "type" in value
+    ? annotationIdOf(value.type, "id" in value ? value.id : undefined)
+    : undefined;
+
+const ownAnnotationKeys: OwnKeys = (entries) => {
+  const id = annotationIdOf(fieldOf(entries, "type"), fieldOf(entries, "id"));
+  return id === undefined
+    ? EMPTY_CENSUS
+    : { keys: [annotationKey(id)], shareable: true };
+};
+
+/**
+ * How many annotation markers of a package carry each id. Counted, never
+ * held unique: a range's ends repeat their id by design.
+ */
+export const packageAnnotationKeyIndex: (pkg: DocxPackage) => IdentityKeyIndex =
+  keyIndex(
+    censusWalker(ownAnnotationKeys, "shared"),
+    ownAnnotationKeys,
+    storiesOf,
+  );
+
 const ownParagraphKeys: OwnKeys = (entries) => {
   const id = paragraphIdOf(entries);
   return { keys: id === undefined ? NO_KEYS : [idKey(id)], shareable: true };

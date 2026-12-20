@@ -229,9 +229,11 @@ export {
   idLeaseRemaining,
   introducedDocumentIds,
   introducedIds,
-  keepSourceRevisionIds,
+  keepSourceIdCensus,
   leasedIdCensus,
-  sourceRevisionIds,
+  sourceIdCensus,
+  sourceIdsTakenForRevisions,
+  type SourceIdCensus,
   trimIdLease,
   type IdBlock,
   type IdLease,
@@ -379,12 +381,15 @@ export {
 } from "./tablePictureMove";
 
 export {
+  annotationMarkerId,
   idKey,
   packageDrawingIdentities,
   packageHoldsRevisionId,
   packageParagraphIds,
   paragraphIdsIn,
 } from "./ids";
+
+export { sharedSpaceIds, sharedSpaceTaken } from "./editorIntentCensus";
 
 export {
   commentAnchorSequence,

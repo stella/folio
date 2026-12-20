@@ -79,7 +79,7 @@ import {
   retainsBoundariesOnTableSideDeletion,
   revisionSpan,
   type RunPropsPatch,
-  sourceRevisionIds,
+  sharedSpaceIds,
   SPLIT_HALVES,
   type TableInsertionPoint,
   type TextPosition,
@@ -6913,10 +6913,10 @@ export class CanonicalPublicOperations {
     let batchLease = session.idLease;
     if (!session.isComposing && options.revisionStamp === undefined) {
       // The package's physical wrappers may be distinct ids that the
-      // parser coalesced into one logical change.
+      // parser coalesced into one logical change, and its annotations may
+      // be ones the reader did not keep.
       const document = readModel(session.document);
-      const taken = new Set(leasedIdCensus(document).revision);
-      for (const id of sourceRevisionIds(document) ?? []) taken.add(id);
+      const taken = sharedSpaceIds(document);
       for (const currentStory of documentStories(document)) {
         const currentProjection = session.projectStory(currentStory);
         if (currentProjection.isOk())

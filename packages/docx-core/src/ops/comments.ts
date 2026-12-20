@@ -37,6 +37,7 @@ import {
   withoutCommentBoundaries,
 } from "./commentBoundaries";
 import { contractViolation } from "./contract";
+import { sharedSpaceIds } from "./editorIntentCensus";
 import type { DocumentEdit } from "./edits";
 import { structurallyEqual } from "./equality";
 import { gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
@@ -2009,6 +2010,13 @@ export const freshCommentId = (
     )
       continue;
     const id = Number(key.slice(key.lastIndexOf(":") + 1));
+    maximum = Math.max(maximum, id);
+    taken.add(id);
+  }
+  // Bookmarks, move ranges and pending cut references share the space, and
+  // so do the opened package's records and annotations, whether or not the
+  // model kept them.
+  for (const id of sharedSpaceIds(document)) {
     maximum = Math.max(maximum, id);
     taken.add(id);
   }

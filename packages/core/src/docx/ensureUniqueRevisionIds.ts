@@ -16,6 +16,7 @@
  * so a fallback's ids are reserved but never counted as a repeat.
  */
 
+import type { SourceIdCensus } from "@stll/docx-core/ops";
 import { scanStreamingXmlElements } from "@stll/docx-core/xml";
 import { readDocxZip } from "@stll/docx-core/zip";
 
@@ -24,6 +25,7 @@ import {
   revisionCutAttributes,
   type RevisionCutRecord,
 } from "./reviewResolutionProvenance";
+import { ANNOTATION_ELEMENT_NAMES } from "./revisionIdNormalization";
 import { spliceXml } from "./selectiveXmlPatch";
 import {
   getLocalName,
@@ -72,9 +74,16 @@ type RevisionId = {
   cuts: RevisionCutRecord["cuts"];
 };
 
-/** Every revision record id a part carries, in document order. */
-const revisionIdsIn = (xml: string): RevisionId[] | undefined => {
+type PartIds = {
+  revisions: RevisionId[];
+  /** The ids of its annotations, kept apart from `revisions`. */
+  annotations: number[];
+};
+
+/** Every revision record id and annotation id a part carries, in document order. */
+const idsIn = (xml: string): PartIds | undefined => {
   const out: RevisionId[] = [];
+  const annotations: number[] = [];
   const fallbacks = new WeakSet<XmlElement>();
   const scanned = scanStreamingXmlElements(
     xml,
@@ -85,8 +94,9 @@ const revisionIdsIn = (xml: string): RevisionId[] | undefined => {
         (localName === "Fallback" &&
           getNamespaceUri(element) === MC_NAMESPACE_URI);
       if (inFallback) fallbacks.add(element);
+      const isAnnotation = ANNOTATION_ELEMENT_NAMES.has(localName);
       if (
-        !REVISION_RECORDS.has(localName) ||
+        (!REVISION_RECORDS.has(localName) && !isAnnotation) ||
         !WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(element) ?? "")
       )
         return;
@@ -100,6 +110,10 @@ const revisionIdsIn = (xml: string): RevisionId[] | undefined => {
           continue;
         const value = Number(element.attributes?.[name]);
         if (!Number.isInteger(value)) continue;
+        if (isAnnotation) {
+          annotations.push(value);
+          break;
+        }
         out.push({
           start: span.start,
           end: span.end,
@@ -111,15 +125,17 @@ const revisionIdsIn = (xml: string): RevisionId[] | undefined => {
       }
     },
   );
-  return scanned.status === "scanned" ? out : undefined;
+  return scanned.status === "scanned"
+    ? { revisions: out, annotations }
+    : undefined;
 };
 
 /**
- * A start tag naming a revision record under any prefix. A part none matches
- * holds no record, so it needs no scan.
+ * A start tag naming a revision record or an annotation under any prefix. A
+ * part none matches holds no id of either, so it needs no scan.
  */
-const REVISION_RECORD_TAG = new RegExp(
-  `<(?:[^\\s/>:]+:)?(?:${[...REVISION_RECORDS].join("|")})[\\s/>]`,
+const ID_TAG = new RegExp(
+  `<(?:[^\\s/>:]+:)?(?:${[...REVISION_RECORDS, ...ANNOTATION_ELEMENT_NAMES].join("|")})[\\s/>]`,
   "u",
 );
 
@@ -128,8 +144,11 @@ export type PackageRevisionIdUpdates = {
   /** The rewritten text of each part that repeats an id, by path. */
   updates: Map<string, string>;
   reminted: number;
-  /** Every physical revision id claimed by the package. */
-  ids: ReadonlySet<number>;
+  /**
+   * The package's ids: those its revision records claim, and those its
+   * annotations reserve, apart.
+   */
+  census: SourceIdCensus;
 };
 
 /** The story parts of `paths`, the body first, then the rest in a fixed order. */
@@ -153,19 +172,22 @@ export const uniqueRevisionIdUpdates = (
 ): PackageRevisionIdUpdates | undefined => {
   const ids = new Map<string, RevisionId[]>();
   const taken = new Set<number>();
+  const annotationIds = new Set<number>();
   for (const path of storyPartsInOrder(partTexts.keys())) {
     // SAFETY: the path is a key of `partTexts`
     const xml = partTexts.get(path)!;
-    if (!REVISION_RECORD_TAG.test(xml)) continue;
-    const found = revisionIdsIn(xml);
+    if (!ID_TAG.test(xml)) continue;
+    const found = idsIn(xml);
     if (found === undefined) return undefined;
-    if (found.length === 0) continue;
-    ids.set(path, found);
-    for (const { value } of found) taken.add(value);
+    for (const id of found.annotations) annotationIds.add(id);
+    if (found.revisions.length === 0) continue;
+    ids.set(path, found.revisions);
+    for (const { value } of found.revisions) taken.add(value);
   }
   let next = 1;
+  // An annotation's id is reserved: a renumbered record never takes it.
   const fresh = (): number => {
-    while (taken.has(next)) next += 1;
+    while (taken.has(next) || annotationIds.has(next)) next += 1;
     taken.add(next);
     return next;
   };
@@ -193,7 +215,11 @@ export const uniqueRevisionIdUpdates = (
     updates.set(path, patched);
     reminted += remintedInPart;
   }
-  return { updates, reminted, ids: taken };
+  return {
+    updates,
+    reminted,
+    census: { revisionIds: taken, annotationIds },
+  };
 };
 
 export type EnsureUniqueRevisionIdsResult = {
