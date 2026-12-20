@@ -9,6 +9,7 @@ import type {
   Layout,
   Measure,
 } from "@stll/folio-core/layout-engine/types";
+import { paintedScale } from "@stll/folio-core/utils/paintedScale";
 
 import { useEqualState } from "../hooks/keepEqual";
 import type { HiddenProseMirrorRemoteSelection } from "./HiddenProseMirror";
@@ -20,7 +21,6 @@ import { SelectionOverlay } from "./SelectionOverlay";
 
 type SharedOverlayProps = {
   getPagesContainer: () => HTMLDivElement | null;
-  zoom: number;
 };
 
 type RemoteSelectionOverlayProps = SharedOverlayProps & {
@@ -35,20 +35,21 @@ type RemoteSelectionOverlaysProps = SharedOverlayProps & {
   remoteSelections: readonly HiddenProseMirrorRemoteSelection[];
 };
 
-const getPageOverlayOffset = (pagesContainer: HTMLDivElement, zoom: number) => {
+const getPageOverlayOffset = (pagesContainer: HTMLDivElement) => {
   const overlay = pagesContainer.parentElement?.querySelector(
     '[data-testid="selection-overlay"]',
   );
   const firstPage = pagesContainer.querySelector(".layout-page");
-  if (!overlay || !firstPage) {
+  const scale = paintedScale(pagesContainer);
+  if (!overlay || !firstPage || scale === undefined) {
     return null;
   }
 
   const overlayRect = overlay.getBoundingClientRect();
   const pageRect = firstPage.getBoundingClientRect();
   return {
-    x: (pageRect.left - overlayRect.left) / zoom,
-    y: (pageRect.top - overlayRect.top) / zoom,
+    x: (pageRect.left - overlayRect.left) / scale,
+    y: (pageRect.top - overlayRect.top) / scale,
   };
 };
 
@@ -59,7 +60,6 @@ export const RemoteSelectionOverlays = ({
   measures,
   getPagesContainer,
   remoteSelections,
-  zoom,
 }: RemoteSelectionOverlaysProps) => {
   const positions = useMemo(
     () => readLayoutPositions(layout, blocks, measures),
@@ -71,7 +71,6 @@ export const RemoteSelectionOverlays = ({
       getPagesContainer={getPagesContainer}
       positions={positions}
       remoteSelection={remoteSelection}
-      zoom={zoom}
     />
   ));
 };
@@ -80,7 +79,6 @@ const RemoteSelectionOverlay = ({
   positions,
   getPagesContainer,
   remoteSelection,
-  zoom,
 }: RemoteSelectionOverlayProps) => {
   const [geometry, setGeometry] = useEqualState<RemoteSelectionGeometry | null>(
     null,
@@ -88,9 +86,7 @@ const RemoteSelectionOverlay = ({
 
   useEffect(() => {
     const pagesContainer = getPagesContainer();
-    const offset = pagesContainer
-      ? getPageOverlayOffset(pagesContainer, zoom)
-      : null;
+    const offset = pagesContainer ? getPageOverlayOffset(pagesContainer) : null;
     if (!offset) {
       setGeometry(null);
       return;
@@ -128,7 +124,6 @@ const RemoteSelectionOverlay = ({
     getPagesContainer,
     remoteSelection.anchor,
     remoteSelection.head,
-    zoom,
     setGeometry,
   ]);
 

@@ -22,6 +22,7 @@ import {
   calculateResizedImageDimensions,
   type ImageResizeHandle,
 } from "@stll/folio-core/utils/imageResize";
+import { paintedScale } from "@stll/folio-core/utils/paintedScale";
 
 // =============================================================================
 // TYPES
@@ -54,8 +55,6 @@ export type ImageSelectionInfo = {
 export type ImageSelectionOverlayProps = {
   /** Info about the currently selected image, or null if no image selected */
   imageInfo: ImageSelectionInfo | null;
-  /** Zoom level */
-  zoom: number;
   /** Whether the editor is focused */
   isFocused: boolean;
   /** Callback when image is resized */
@@ -188,7 +187,6 @@ function applyDragGhostTheme(
 
 export function ImageSelectionOverlay({
   imageInfo,
-  zoom,
   isFocused,
   onResize,
   onResizeStart,
@@ -219,7 +217,6 @@ export function ImageSelectionOverlay({
   const onDragStartRef = useRef(onDragStart);
   const onDragEndRef = useRef(onDragEnd);
   const imageInfoRef = useRef(imageInfo);
-  const zoomRef = useRef(zoom);
   useLayoutEffect(() => {
     onResizeRef.current = onResize;
     onResizeStartRef.current = onResizeStart;
@@ -229,7 +226,6 @@ export function ImageSelectionOverlay({
     onDragEndRef.current = onDragEnd;
 
     imageInfoRef.current = imageInfo;
-    zoomRef.current = zoom;
   }, [
     onResize,
     onResizeStart,
@@ -238,7 +234,6 @@ export function ImageSelectionOverlay({
     onDragStart,
     onDragEnd,
     imageInfo,
-    zoom,
   ]);
 
   // Update overlay position when imageInfo or layout changes
@@ -255,18 +250,23 @@ export function ImageSelectionOverlay({
       return;
     }
     const parent = offsetParent;
+    const scale = paintedScale(parent);
+    if (scale === undefined) {
+      setOverlayRect(null);
+      return;
+    }
 
     const parentRect = parent.getBoundingClientRect();
     const imageRect = imageInfo.element.getBoundingClientRect();
 
     // Calculate position relative to the overlay's positioning parent
     setOverlayRect({
-      left: (imageRect.left - parentRect.left) / zoom,
-      top: (imageRect.top - parentRect.top) / zoom,
-      width: imageRect.width / zoom,
-      height: imageRect.height / zoom,
+      left: (imageRect.left - parentRect.left) / scale,
+      top: (imageRect.top - parentRect.top) / scale,
+      width: imageRect.width / scale,
+      height: imageRect.height / scale,
     });
-  }, [imageInfo, zoom]);
+  }, [imageInfo]);
 
   // Update position on mount and when dependencies change
   useEffect(() => {
@@ -334,9 +334,12 @@ export function ImageSelectionOverlay({
       onResizeStartRef.current?.();
 
       const handleMouseMove = (moveEvent: MouseEvent) => {
-        const currentZoom = zoomRef.current;
-        const deltaX = (moveEvent.clientX - startX) / currentZoom;
-        const deltaY = (moveEvent.clientY - startY) / currentZoom;
+        const viewport = overlayRef.current?.offsetParent;
+        const scale =
+          viewport instanceof HTMLElement ? paintedScale(viewport) : undefined;
+        if (scale === undefined) return;
+        const deltaX = (moveEvent.clientX - startX) / scale;
+        const deltaY = (moveEvent.clientY - startY) / scale;
         const dims = calculateResizedImageDimensions({
           handle,
           deltaX,
