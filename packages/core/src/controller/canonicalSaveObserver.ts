@@ -73,5 +73,5 @@ export const observeSessionSaves = ({
       return true;
     },
     dispose,
-  };
+  } as const;
 };

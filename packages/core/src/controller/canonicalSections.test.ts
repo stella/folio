@@ -3,7 +3,11 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
-import { applyDocumentOps, type FormattingPatch } from "@stll/docx-core/ops";
+import {
+  applyDocumentOps,
+  DOCUMENT_OP_SCHEMA_VERSION,
+  type FormattingPatch,
+} from "@stll/docx-core/ops";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
@@ -490,6 +494,9 @@ test("save mirrors detach snapshots, follow the journal and reject stale acknowl
     manager.ensureView();
     const mirror =
       api.observeCanonicalSaves(handlers) ?? panic("Expected save observer");
+    expect(mirror.schema satisfies typeof DOCUMENT_OP_SCHEMA_VERSION).toBe(
+      DOCUMENT_OP_SCHEMA_VERSION,
+    );
     const failure = new Error("Mirror port disconnected");
     const broken =
       api.observeCanonicalSaves({
