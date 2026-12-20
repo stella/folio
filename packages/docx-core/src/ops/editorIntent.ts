@@ -51,7 +51,6 @@ import {
   commentRetirementCheck,
   freshCommentId,
   linksEmptiedByRetirement,
-  openSplitCommentIds,
   ParagraphView,
 } from "./comments";
 import {
@@ -61,13 +60,7 @@ import {
 import { packageIdOccupancy } from "./editorIntentCensus";
 import { combineEdits } from "./edits";
 import { structurallyEqual } from "./equality";
-import {
-  caretGapOf,
-  gapBeforeAll,
-  gapOf,
-  resolveGap,
-  ZERO_WIDTH_DEFAULTS,
-} from "./gaps";
+import { caretGapOf, gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
 /** One editor intent, compiled to direct or tracked document operations. */
 import {
   compileHyperlinkIntent,
@@ -105,7 +98,6 @@ import {
   isEmptyRecord,
   isParagraphContent,
   leafSpans,
-  partitionContent,
   rebuildNode,
   spanningRecords,
   zeroWidthLeavesAt,
@@ -188,7 +180,12 @@ import { isOwnRecord, isSameAuthorRecord } from "./revisionOwner";
 import { formattingEquals, runsMergeable } from "./runMerge";
 import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { identitySlots } from "./slots";
-import { findStoryBody, type StoryAddress, textBoxStoriesIn } from "./stories";
+import {
+  findStoryBody,
+  sameStory,
+  type StoryAddress,
+  textBoxStoriesIn,
+} from "./stories";
 import {
   columnDeletionTakesTable,
   tableEditCopyIdentityDemand,
@@ -1592,10 +1589,9 @@ const placeAnchoredBlocks = (
     // markers between their gaps, which the clear must take.
     const source = paragraphAt(document, intent.from);
     const caretAt =
-      source !== undefined &&
-      idKey(intent.from.blockId) === idKey(intent.to.blockId)
-        ? caretGapOf(source.content, intent.from, intent.to)
-        : undefined;
+      source === undefined
+        ? undefined
+        : caretGapOf(source.content, intent.from, intent.to);
     const cleared =
       caretAt !== undefined
         ? Result.ok({
@@ -2888,10 +2884,19 @@ type SplitAtOptions = {
   newHalf: SplitHalf;
   /** The revision and identity fields of the split and of the first half's properties. */
   fields: { revision?: RevisionStamp; newIds?: NewIds };
+  /**
+   * The properties of the prompt controls the break replaces whole, which it
+   * may split once none of their content stands: only the range boundaries
+   * and comment references a deletion keeps in place.
+   */
+  wholePrompts: ReadonlySet<SdtProperties>;
 };
 
 /**
- * The ops of a split at `at`. The mark the split creates ends the first half,
+ * The ops of a split at `at`, refused inside an inline content control, which
+ * lives in one paragraph, other than a prompt the break replaces whole. The
+ * check reads the gap the split uses, in the document it splits. The mark the
+ * split creates ends the first half,
  * which starts a logical paragraph of its own and takes the surviving mark's
  * properties; the paragraph's own mark ends the second, which keeps its
  * properties. Where the second half is the new paragraph, the first keeps
@@ -2905,7 +2910,31 @@ const splitAtOps = ({
   newBlockId,
   newHalf,
   fields,
-}: SplitAtOptions): (SplitBlockOp | SetParagraphPropsOp)[] => {
+  wholePrompts,
+}: SplitAtOptions): Result<
+  (SplitBlockOp | SetParagraphPropsOp)[],
+  DocumentOpRefusal
+> => {
+  const blocked = inlineControlsAroundNodes(document, at).findLast(
+    (control) =>
+      !(
+        wholePrompts.has(control.properties) &&
+        leafSpans(control.content).every(
+          ({ node, ancestors }) =>
+            (isParagraphContent(node) &&
+              (isRangeBoundary(node) || node.type === "commentReference")) ||
+            ancestors.some(isRemovedRevisionNode),
+        )
+      ),
+  );
+  if (blocked !== undefined)
+    return Result.err(
+      new DocumentOpRefusal({
+        reason: DOCUMENT_OP_REFUSAL_REASONS.INSIDE_INLINE_CONTROL,
+        message: `A paragraph break cannot go inside the content control ${inlineControlLabel(blocked)}: it lives in one paragraph.`,
+        opType: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+      }),
+    );
   const split = {
     type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
     at,
@@ -2914,7 +2943,9 @@ const splitAtOps = ({
     ...fields,
   } as const;
   if (newHalf === SPLIT_HALVES.FIRST)
-    return [{ ...split, newParagraph: splitParagraphFields(document, at) }];
+    return Result.ok([
+      { ...split, newParagraph: splitParagraphFields(document, at) },
+    ]);
   const paragraph = paragraphAt(document, at);
   const survivor = createParagraphMarkOwnerLookup(document)(at);
   const own = paragraph?.formatting;
@@ -2925,8 +2956,8 @@ const splitAtOps = ({
   const existing = paragraphPropertiesOf(own);
   const desired = paragraphPropertiesOf(survivor?.formatting);
   if (survivor === undefined || structurallyEqual(existing, desired))
-    return [madeSecond];
-  return [
+    return Result.ok([madeSecond]);
+  return Result.ok([
     madeSecond,
     {
       type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
@@ -2942,7 +2973,7 @@ const splitAtOps = ({
           : EMPTY_PROPERTY_SETS.KEEP,
       ...(fields.revision === undefined ? {} : { revision: fields.revision }),
     },
-  ];
+  ]);
 };
 
 /** A compound intent consumes one identity pool across its sequential plans. */
@@ -3624,38 +3655,6 @@ const replacementSourceRunStart = (
   return { ...op.at, ...at };
 };
 
-type ReplacementPreservesOutsideContentOptions = {
-  paragraph: Paragraph;
-  from: TextPosition;
-  to: TextPosition;
-};
-
-const replacementPreservesOutsideContent = ({
-  paragraph,
-  from,
-  to,
-}: ReplacementPreservesOutsideContentOptions): boolean => {
-  const start = resolveGap({
-    paragraph,
-    position: from,
-    fallback: ZERO_WIDTH_DEFAULTS.AFTER_ALL,
-  });
-  const end = resolveGap({
-    paragraph,
-    position: to,
-    fallback: ZERO_WIDTH_DEFAULTS.BEFORE_ALL,
-  });
-  if (typeof start === "string" || typeof end === "string") return false;
-  const [before = [], , after = []] = partitionContent(paragraph.content, [
-    start,
-    end,
-  ]);
-  const preserved = (node: InlineNode) =>
-    isParagraphContent(node) &&
-    (isRangeBoundary(node) || node.type === "commentReference");
-  return before.every(preserved) && after.every(preserved);
-};
-
 /**
  * Where the caret lands once whole paragraphs go directly: at the start of the
  * paragraph that follows them, or, when they end their container, in the
@@ -4226,6 +4225,42 @@ const compileBlockMove = (
   });
 };
 
+/** The two ends of the text range an intent names, if it names one. */
+const rangeEndsOf = (
+  intent: EditorIntent,
+): { from: TextPosition; to: TextPosition } | undefined => {
+  switch (intent.type) {
+    case "replaceFragment":
+    case "pasteBlocks":
+    case "moveFragment":
+    case "moveBlocks":
+    case "replaceText":
+    case "formatRun":
+    case "insertAtom":
+    case "setHyperlink":
+    case "removeHyperlink":
+    case "insertHyperlink":
+      return { from: intent.from, to: intent.to };
+    case "splitParagraph":
+      return intent.to === undefined
+        ? undefined
+        : { from: intent.at, to: intent.to };
+    case "generateTOC":
+    case "table":
+    case "tableRow":
+    case "tableBlock":
+    case "insertParagraphs":
+    case "deleteParagraphs":
+    case "formatParagraph":
+    case "setList":
+    case "joinParagraphs":
+      return undefined;
+    default:
+      intent satisfies never;
+      return panic("Every editor intent names its range ends or none.");
+  }
+};
+
 /** Compile one batch; the caller applies it atomically and journals its exact inverse. */
 // An intent naming paragraphs of a text box through the story drawing it is
 // compiled in the box's own story; what it hands back names the package
@@ -4234,6 +4269,15 @@ export const compileEditorIntent = (
   document: Document,
   input: CompileEditorIntentOptions,
 ): Result<CompiledEditorIntent, DocumentOpRefusal> => {
+  const ends = rangeEndsOf(input.intent);
+  if (ends !== undefined && !sameStory(ends.from.story, ends.to.story))
+    return Result.err(
+      new DocumentOpRefusal({
+        reason: DOCUMENT_OP_REFUSAL_REASONS.CROSS_BLOCK_RANGE,
+        message: "A text range stays in one story.",
+        opType: DOCUMENT_OP_TYPES.DELETE_RANGE,
+      }),
+    );
   const routed = textBoxOfIntent(document, input.intent);
   if (routed === undefined) return compileInStory(document, input);
   const compiled = compileInStory(document, {
@@ -5786,10 +5830,7 @@ const compileGeneralIntent = (
         );
       }
       // Ends that select nothing name one gap: both name it from here on.
-      const named =
-        idKey(from.blockId) === idKey(to.blockId)
-          ? caretGapOf(paragraph.content, from, to)
-          : undefined;
+      const named = caretGapOf(paragraph.content, from, to);
       if (named !== undefined) {
         from = { ...from, zeroWidthBefore: named.zeroWidthBefore };
         to = { ...to, zeroWidthBefore: named.zeroWidthBefore };
@@ -5843,10 +5884,7 @@ const compileGeneralIntent = (
       );
       if (replacement.isErr()) return Result.err(replacement.error);
       const content = replacement.value;
-      const caretAt =
-        idKey(from.blockId) === idKey(to.blockId)
-          ? caretGapOf(paragraph.content, from, to)
-          : undefined;
+      const caretAt = caretGapOf(paragraph.content, from, to);
       const typed =
         caretAt === undefined || text === ""
           ? undefined
@@ -6192,53 +6230,6 @@ const compileGeneralIntent = (
         }
         break;
       }
-      const replacesWholeParagraph =
-        idKey(from.blockId) === idKey(to.blockId) &&
-        from.offset === 0 &&
-        to.offset === paragraphLength(paragraph) &&
-        paragraphLength(paragraph) > 0 &&
-        text.length > 0 &&
-        gapBeforeAll(from).zeroWidthBefore > 0 &&
-        replacementPreservesOutsideContent({ paragraph, from, to }) &&
-        openSplitCommentIds(paragraph).size === 0 &&
-        !(document.package.document.comments ?? []).some(
-          ({ parentId, anchorKind }) =>
-            parentId === undefined && anchorKind !== "range",
-        );
-      if (replacesWholeParagraph) {
-        // Text replacing a paragraph whose words are exactly a hyperlink's
-        // takes a copy of the link, as the exact-text rule gives it.
-        const words = paragraph.content.filter(
-          (node) => !isRangeBoundary(node) && node.type !== "commentReference",
-        );
-        const [link] = words;
-        const linked =
-          words.length === 1 &&
-          link?.type === "hyperlink" &&
-          link.children.every((child) => child.type === "run")
-            ? [withChildren(link, content)]
-            : content;
-        ops = [
-          {
-            type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
-            story: from.story,
-            blockId: from.blockId,
-            expected: paragraph.content,
-            content: [
-              ...paragraph.content.filter(
-                (node) => isParagraphContent(node) && isRangeBoundary(node),
-              ),
-              ...linked,
-              ...paragraph.content.filter(
-                (node) =>
-                  isParagraphContent(node) && node.type === "commentReference",
-              ),
-            ],
-          },
-        ];
-        selection = { ...from, offset: text.length, zeroWidthBefore: 0 };
-        break;
-      }
       ops = [];
       let survivorId = from.blockId;
       const joinedProperties: {
@@ -6448,34 +6439,27 @@ const compileGeneralIntent = (
       break;
     }
     case "splitParagraph": {
-      const enclosing = inlineControlsAroundNodes(
-        document,
-        intent.to ?? intent.at,
+      const { to } = intent;
+      const wholePrompts = new Set(
+        to === undefined ? [] : wholePromptsCovered(document, intent.at, to),
       );
-      const blocked = enclosing.findLast(
-        (control) =>
-          !(
-            intent.to !== undefined &&
-            coversWholeInlinePrompt(document, intent.at, intent.to, control)
-          ),
-      );
-      if (blocked !== undefined)
-        return Result.err(
-          new DocumentOpRefusal({
-            reason: DOCUMENT_OP_REFUSAL_REASONS.INSIDE_INLINE_CONTROL,
-            message: `A paragraph break cannot go inside the content control ${inlineControlLabel(blocked)}: it lives in one paragraph.`,
-            opType: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
-          }),
-        );
       const newHalf = intent.newHalf ?? SPLIT_HALVES.FIRST;
-      if (intent.to === undefined) {
-        const split = splitAtOps({
+      // A range that selects nothing is a caret: the break goes at the gap
+      // its ends name, with nothing to delete first.
+      const caret =
+        to === undefined ? undefined : caretPositionOf(document, intent.at, to);
+      if (to === undefined || caret !== undefined) {
+        const at = caret ?? intent.at;
+        const planned = splitAtOps({
           document,
-          at: intent.at,
+          at,
           newBlockId: intent.newBlockId,
           newHalf,
           fields: tracked,
+          wholePrompts,
         });
+        if (planned.isErr()) return Result.err(planned.error);
+        const split = planned.value;
         if (mode.type === "suggesting") {
           const plan = createTrackedPlan({
             document,
@@ -6488,7 +6472,7 @@ const compileGeneralIntent = (
           }
           ops = plan.ops;
         } else ops = split;
-        selection = { ...intent.at, offset: 0, zeroWidthBefore: 0 };
+        selection = { ...at, offset: 0, zeroWidthBefore: 0 };
         break;
       }
       if (mode.type === "suggesting") {
@@ -6501,7 +6485,7 @@ const compileGeneralIntent = (
           document,
           options: {
             from: intent.at,
-            to: intent.to,
+            to,
             revision: mode.revision,
             newIds: mode.newIds,
           },
@@ -6512,15 +6496,18 @@ const compileGeneralIntent = (
           before: document,
           after: plan.document(),
           from: intent.at,
-          to: intent.to,
+          to,
         });
-        for (const op of splitAtOps({
+        const planned = splitAtOps({
           document: plan.document(),
           at,
           newBlockId: intent.newBlockId,
           newHalf,
           fields: { newIds: mode.newIds, revision: mode.revision },
-        })) {
+          wholePrompts,
+        });
+        if (planned.isErr()) return Result.err(planned.error);
+        for (const op of planned.value) {
           const split = plan.append(op);
           if (split.isErr()) return Result.err(split.error);
         }
@@ -6532,7 +6519,7 @@ const compileGeneralIntent = (
         intent: {
           type: "replaceText",
           from: intent.at,
-          to: intent.to,
+          to,
           text: "",
         },
         mode,
@@ -6540,16 +6527,16 @@ const compileGeneralIntent = (
       if (deletion.isErr()) return deletion;
       const deleted = applyDocumentOps(document, deletion.value.ops);
       if (deleted.isErr()) return Result.err(deleted.error);
-      ops = [
-        ...deletion.value.ops,
-        ...splitAtOps({
-          document: deleted.value.document,
-          at: deletion.value.selection,
-          newBlockId: intent.newBlockId,
-          newHalf,
-          fields: allocationFields,
-        }),
-      ];
+      const planned = splitAtOps({
+        document: deleted.value.document,
+        at: deletion.value.selection,
+        newBlockId: intent.newBlockId,
+        newHalf,
+        fields: allocationFields,
+        wholePrompts,
+      });
+      if (planned.isErr()) return Result.err(planned.error);
+      ops = [...deletion.value.ops, ...planned.value];
       selection = {
         ...deletion.value.selection,
         offset: 0,
@@ -7039,39 +7026,66 @@ const inlineControlLabel = (control: InlineSdt): string => {
   return id === undefined ? "here" : `with id ${String(id)}`;
 };
 
-/**
- * Whether `from..to` covers all non-boundary content of an inline prompt
- * control (`w:showingPlcHdr`), so a paragraph break replacing it removes the
- * prompt rather than splitting inside it.
- */
-const coversWholeInlinePrompt = (
+/** The gap `from..to` names when it selects nothing, in one paragraph. */
+const caretPositionOf = (
   document: Document,
   from: TextPosition,
   to: TextPosition,
-  control: InlineSdt,
-): boolean => {
-  if (
-    control.properties.showingPlaceholder !== true ||
-    idKey(from.blockId) !== idKey(to.blockId)
-  )
-    return false;
+): TextPosition | undefined => {
   const paragraph = paragraphAt(document, from);
-  if (paragraph === undefined) return false;
+  const caret =
+    paragraph === undefined
+      ? undefined
+      : caretGapOf(paragraph.content, from, to);
+  return caret === undefined ? undefined : { ...to, ...caret };
+};
+
+/**
+ * The properties of the inline prompt controls (`w:showingPlcHdr`) whose
+ * non-boundary content `from..to` covers whole, so a paragraph break
+ * replacing one removes the prompt rather than splitting inside it.
+ */
+const wholePromptsCovered = (
+  document: Document,
+  from: TextPosition,
+  to: TextPosition,
+): SdtProperties[] => {
+  const paragraph =
+    sameStory(from.story, to.story) && idKey(from.blockId) === idKey(to.blockId)
+      ? paragraphAt(document, from)
+      : undefined;
+  if (paragraph === undefined) return [];
   const spans = leafSpans(paragraph.content);
-  const contentSpans = spans.filter(
-    ({ ancestors, node }) =>
-      ancestors.includes(control) &&
-      !(isParagraphContent(node) && isRangeBoundary(node)),
+  const startGap = gapOf(
+    paragraph.content,
+    from,
+    ZERO_WIDTH_DEFAULTS.AFTER_ALL,
   );
-  const first = contentSpans.at(0);
-  const last = contentSpans.at(-1);
-  if (first === undefined || last === undefined) return true;
-  const startGap: Gap = gapBeforeAll(from);
-  const endGap: Gap = gapBeforeAll(to);
-  return (
-    compareGaps(startGap, first.before) <= 0 &&
-    compareGaps(endGap, last.after) >= 0
+  const endGap = gapBeforeAll(to);
+  const prompts = new Set(
+    spans.flatMap(({ ancestors }) =>
+      ancestors.filter(
+        (ancestor): ancestor is InlineSdt =>
+          ancestor.type === "inlineSdt" &&
+          ancestor.properties.showingPlaceholder === true,
+      ),
+    ),
   );
+  return [...prompts].flatMap((control) => {
+    const contentSpans = spans.filter(
+      ({ ancestors, node }) =>
+        ancestors.includes(control) &&
+        !(isParagraphContent(node) && isRangeBoundary(node)),
+    );
+    const first = contentSpans.at(0);
+    const last = contentSpans.at(-1);
+    return first === undefined ||
+      last === undefined ||
+      (compareGaps(startGap, first.before) <= 0 &&
+        compareGaps(endGap, last.after) >= 0)
+      ? [control.properties]
+      : [];
+  });
 };
 
 type StrikeInsideControlOptions = {

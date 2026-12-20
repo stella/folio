@@ -20,6 +20,7 @@ import type { Document, ParagraphContent } from "../../model/document";
 import { applyDocumentOps } from "../apply";
 import { storyBody, storyParagraphs } from "../blocks";
 import { structurallyEqual } from "../equality";
+import { gapBeforeAll } from "../gaps";
 import { idKey, slotKey } from "../ids";
 import {
   compareGaps,
@@ -177,11 +178,6 @@ export const restoredSpan = (
   };
 };
 
-const gapOf = ({ offset, zeroWidthBefore }: TextPosition): Gap => ({
-  offset,
-  zeroWidthBefore: zeroWidthBefore ?? 0,
-});
-
 type RestoreMapping = {
   span: RestoredSpan;
   emptyGap: Gap | undefined;
@@ -203,7 +199,7 @@ const pastSpan = (
   point: TextPosition,
   { span, emptyGap, keptEdges }: RestoreMapping,
 ): TextPosition | undefined => {
-  const gap = gapOf(point);
+  const gap = gapBeforeAll(point);
   if (
     compareGaps(gap, span.from) === 0 &&
     compareGaps(span.from, span.to) === 0
@@ -234,8 +230,8 @@ const reaches = (
   to: TextPosition,
   span: RestoredSpan,
 ): boolean =>
-  compareGaps(gapOf(from), span.to) < 0 &&
-  compareGaps(span.from, gapOf(to)) < 0;
+  compareGaps(gapBeforeAll(from), span.to) < 0 &&
+  compareGaps(span.from, gapBeforeAll(to)) < 0;
 
 /** Whether two addresses name one paragraph, ids compared as the footprint compares them. */
 const oneParagraph = (

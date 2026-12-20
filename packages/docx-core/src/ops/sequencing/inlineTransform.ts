@@ -24,6 +24,11 @@
  */
 import { Result } from "better-result";
 
+import {
+  compareGapsWithoutParagraph,
+  gapBeforeAll,
+  namesZeroWidthLeaf,
+} from "../gaps";
 import { identityKeysIn } from "../ids";
 import {
   type DeleteRangeOp,
@@ -39,7 +44,6 @@ import {
   type SequencedOpEffect,
 } from "./envelope";
 import {
-  compareGapsAtOffset,
   insertionWidth,
   isInlineInsertion,
   mapPoint,
@@ -85,7 +89,7 @@ const comparePositions = (
   right: TextPosition,
 ): -1 | 0 | 1 | undefined => {
   if (left.offset !== right.offset) return left.offset < right.offset ? -1 : 1;
-  return compareGapsAtOffset(left, right);
+  return compareGapsWithoutParagraph(left, right);
 };
 
 /** A point past an insertion at or before it. */
@@ -98,14 +102,14 @@ const past = (point: TextPosition, over: InsertContentOp): TextPosition =>
           ? {}
           : {
               zeroWidthBefore:
-                point.zeroWidthBefore - (over.at.zeroWidthBefore ?? 0),
+                point.zeroWidthBefore - gapBeforeAll(over.at).zeroWidthBefore,
             }),
       }
     : { ...point, offset: point.offset + insertionWidth(over) };
 
 /** Whether a range's ends name zero-width leaves. */
 const namesZeroWidth = (op: DeleteRangeOp): boolean =>
-  (op.from.zeroWidthBefore ?? 0) !== 0 || (op.to.zeroWidthBefore ?? 0) !== 0;
+  namesZeroWidthLeaf(op.from) || namesZeroWidthLeaf(op.to);
 
 /** Ranges whose preconditions or stamps need the range unchanged. */
 const structural = (op: DeleteRangeOp | SetRunPropsOp): boolean =>
@@ -133,12 +137,12 @@ const within = (
     const start =
       range.from.zeroWidthBefore === undefined &&
       point.offset === range.from.offset &&
-      (point.zeroWidthBefore ?? 0) !== 0
+      namesZeroWidthLeaf(point)
         ? -1
         : comparePositions(point, range.from);
     const end = comparePositions(point, {
       ...range.to,
-      zeroWidthBefore: range.to.zeroWidthBefore ?? 0,
+      zeroWidthBefore: gapBeforeAll(range.to).zeroWidthBefore,
     });
     return start === undefined || end === undefined
       ? undefined
@@ -197,8 +201,7 @@ const rangeOverInsertion = (
     );
   if (
     op.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
-    (namesZeroWidth(op) ||
-      ((at.zeroWidthBefore ?? 0) !== 0 && touches && !op.revision))
+    (namesZeroWidth(op) || (namesZeroWidthLeaf(at) && touches && !op.revision))
   )
     return refusal(
       op,
@@ -296,7 +299,7 @@ const pointOverInsertion = (
   const tie =
     sameParagraph(op.at, over.at) &&
     op.at.offset === over.at.offset &&
-    compareGapsAtOffset(op.at, over.at) === 0;
+    compareGapsWithoutParagraph(op.at, over.at) === 0;
   const seam = isSeamJoin(op);
   // Two insertions putting in one identified record (an inverse and a redo
   // of one removal) leave the record twice, or once under a fresh id taken
@@ -337,7 +340,7 @@ const pointOverInsertion = (
   if (
     op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK &&
     sameParagraph(op.at, over.at) &&
-    ((op.at.zeroWidthBefore ?? 0) !== 0 || (over.at.zeroWidthBefore ?? 0) !== 0)
+    (namesZeroWidthLeaf(op.at) || namesZeroWidthLeaf(over.at))
   )
     return refusal(
       op,
@@ -414,7 +417,7 @@ const insertionOverRange = (
       : undefined;
   if (inside && (op.revision || op.at.zeroWidthBefore === undefined))
     return refuse("Splitting this deletion requires new revision identities.");
-  if (touches && (op.at.zeroWidthBefore ?? 0) !== 0)
+  if (touches && namesZeroWidthLeaf(op.at))
     return refuse(
       "Tracked deletion and zero-width boundaries require an unchanged range.",
     );

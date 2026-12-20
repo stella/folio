@@ -166,10 +166,7 @@ export const rangeEndAfterDeletion = ({
     panic("A successful range deletion must select a paragraph.");
   const sourceLength = paragraphLength(source);
   // A range that selects nothing is a caret, at the gap its ends name.
-  const caretAt =
-    idKey(from.blockId) === idKey(to.blockId)
-      ? caretGapOf(source.content, from, to)
-      : undefined;
+  const caretAt = caretGapOf(source.content, from, to);
   const caret = caretAt !== undefined;
   const end =
     idKey(source.paraId ?? "") === idKey(to.blockId)
@@ -552,8 +549,13 @@ const retiredAnchorsOutsideRange = (
   const last = paragraphs.findIndex(
     ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(to.blockId),
   );
-  if (first < 0 || last < first) return [];
-  const fromGap = gapBeforeAll(from);
+  const fromParagraph = paragraphs.at(first)?.paragraph;
+  if (first < 0 || last < first || fromParagraph === undefined) return [];
+  const fromGap = gapOf(
+    fromParagraph.content,
+    from,
+    ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+  );
   const toGap = gapBeforeAll(to);
   return paragraphs
     .flatMap(({ paragraph }, index) =>

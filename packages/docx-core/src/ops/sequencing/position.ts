@@ -27,8 +27,8 @@ const apartFromEdges = (
 ):
   | { plain: TextPosition; zeroWidthBefore: number; covered?: TextPosition }
   | undefined => {
-  const zeroWidthBefore = point.zeroWidthBefore ?? 0;
-  if (zeroWidthBefore === 0) return undefined;
+  const { zeroWidthBefore } = point;
+  if (zeroWidthBefore === undefined || zeroWidthBefore === 0) return undefined;
   const plain = { ...point, zeroWidthBefore: 0 };
   if (op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK)
     return op.at.blockId !== point.blockId || op.at.offset !== point.offset

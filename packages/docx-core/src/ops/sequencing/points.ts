@@ -1,4 +1,9 @@
 /** Moving one text position across one foreign operation. */
+import {
+  compareGapsWithoutParagraph,
+  gapBeforeAll,
+  namesZeroWidthLeaf,
+} from "../gaps";
 import { paragraphIdsIn } from "../ids";
 import { compareGaps, leafSpans } from "../leaves";
 import { contentWidth } from "../offsets";
@@ -41,23 +46,6 @@ export const insertionWidth = (op: InsertContentOp): number =>
   contentWidth(op.slice.content);
 
 /**
- * How two gaps at one offset compare: by their zero-width leaves when both
- * name them; an absent count is the gap before every zero-width leaf only
- * where the other names none either. Undefined when that cannot be told.
- */
-export const compareGapsAtOffset = (
-  left: TextPosition,
-  right: TextPosition,
-): -1 | 0 | 1 | undefined => {
-  const mine = left.zeroWidthBefore;
-  const theirs = right.zeroWidthBefore;
-  if (mine === undefined || theirs === undefined)
-    return (mine ?? 0) === 0 && (theirs ?? 0) === 0 ? 0 : undefined;
-  if (mine === theirs) return 0;
-  return mine < theirs ? -1 : 1;
-};
-
-/**
  * A point past an inline insertion at its own offset: after the inserted
  * units, before the zero-width leaves the insertion point had after it.
  */
@@ -70,7 +58,8 @@ const pastInsertion = (
     return moved;
   return {
     ...moved,
-    zeroWidthBefore: point.zeroWidthBefore - (over.at.zeroWidthBefore ?? 0),
+    zeroWidthBefore:
+      point.zeroWidthBefore - gapBeforeAll(over.at).zeroWidthBefore,
   };
 };
 
@@ -87,7 +76,7 @@ const mapInsertion = (
   if (!sameParagraph(point, over.at) || point.offset < over.at.offset)
     return point;
   if (point.offset > over.at.offset) return pastInsertion(point, over);
-  const gap = compareGapsAtOffset(point, over.at);
+  const gap = compareGapsWithoutParagraph(point, over.at);
   if (gap === undefined) return undefined;
   if (gap < 0 || (gap === 0 && order === "before")) return point;
   return pastInsertion(point, over);
@@ -138,7 +127,7 @@ export const mapPoint = (
     if (!sameParagraph(point, over.from)) return point;
     if (over.revision) return point;
     if (
-      (point.zeroWidthBefore ?? 0) !== 0 &&
+      namesZeroWidthLeaf(point) &&
       point.offset >= over.from.offset &&
       point.offset <= over.to.offset
     )
@@ -154,15 +143,12 @@ export const mapPoint = (
       offset === over.from.offset &&
       effect?.type === DOCUMENT_OP_TYPES.DELETE_RANGE &&
       effect.keptMark !== undefined &&
-      compareGaps(
-        { offset: point.offset, zeroWidthBefore: point.zeroWidthBefore ?? 0 },
-        effect.keptMark,
-      ) > 0
+      compareGaps(gapBeforeAll(point), effect.keptMark) > 0
     )
       return {
         ...point,
         offset,
-        zeroWidthBefore: (over.from.zeroWidthBefore ?? 0) + 1,
+        zeroWidthBefore: gapBeforeAll(over.from).zeroWidthBefore + 1,
       };
     return offset === over.from.offset &&
       point.zeroWidthBefore !== undefined &&
@@ -177,11 +163,7 @@ export const mapPoint = (
       (effect?.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK
         ? effect.newHalf
         : undefined);
-    if (
-      !half ||
-      (point.zeroWidthBefore ?? 0) !== 0 ||
-      (over.at.zeroWidthBefore ?? 0) !== 0
-    )
+    if (!half || namesZeroWidthLeaf(point) || namesZeroWidthLeaf(over.at))
       return undefined;
     const second =
       point.offset > over.at.offset ||
