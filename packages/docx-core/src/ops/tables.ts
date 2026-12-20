@@ -55,7 +55,7 @@ import {
   tableRemovalAddress,
 } from "./tableLocation";
 import { rangeEndsReachingPast } from "./tableRowRemoval";
-import { permitsRestoredCellFinalMark, trackTableRows } from "./tableTracking";
+import { permitsRestoredFinalMark, trackTableRows } from "./tableTracking";
 import {
   type DeleteTableOp,
   DOCUMENT_OP_TYPES,
@@ -300,7 +300,7 @@ const commitBlocks = ({
       paragraph.pPrMark !== undefined &&
       beforeById.has(idKey(paragraph.paraId ?? "")) &&
       endsItsContainer(body, location) &&
-      !permitsRestoredCellFinalMark({ body, location, opType: op.type }) &&
+      !permitsRestoredFinalMark({ body, location, opType: op.type }) &&
       !structurallyEqual(
         paragraph.pPrMark,
         afterById.get(idKey(paragraph.paraId ?? ""))?.pPrMark,
@@ -427,7 +427,7 @@ const commitBlocks = ({
     if (
       paragraph.pPrMark !== undefined &&
       endsItsContainer(nextBody, location) &&
-      !permitsRestoredCellFinalMark({
+      !permitsRestoredFinalMark({
         body: nextBody,
         location,
         opType: op.type,

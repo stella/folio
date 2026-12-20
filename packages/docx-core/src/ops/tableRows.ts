@@ -57,7 +57,7 @@ import {
   rowsWithRow,
 } from "./tableRowRemoval";
 import { applyTableOp } from "./tables";
-import { permitsRestoredCellFinalMark, trackTableRows } from "./tableTracking";
+import { permitsRestoredFinalMark, trackTableRows } from "./tableTracking";
 import {
   type DeleteRowOp,
   DOCUMENT_OP_TYPES,
@@ -192,7 +192,7 @@ const commitRows = ({
     if (
       mark !== undefined &&
       endsItsContainer(body, paragraphLocation) &&
-      !permitsRestoredCellFinalMark({
+      !permitsRestoredFinalMark({
         body,
         location: paragraphLocation,
         opType: op.type,
