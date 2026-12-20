@@ -180,6 +180,11 @@ export const VACUOUS_CHECKED_IN_FLOWS: Readonly<
   // accept and comment reply find nothing to act on; the table batch at the
   // end is what the flow guards.
   "suggested-table-row-beside-replaced-paragraph.json": [6, 7],
+  // The recorded atomic table batch is refused whole for an alignment edit
+  // that changes nothing. The direct and accepted tracked replays compared
+  // after each step leave that edit out, so there both tables land and the
+  // last step deletes the paragraph between them.
+  "issue-4630-pending-deletion-before-table.json": [1],
 };
 
 /**
