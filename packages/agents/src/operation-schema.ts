@@ -950,7 +950,8 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
             "By default only the first paragraph gets `styleId` / `numbering` / " +
             "`alignment` / `spacing` / `inheritFormatting` and later ones use body formatting; " +
             'set `formattingScope: "allParagraphs"` to format every paragraph alike, for ' +
-            "example several list items. Prefer one paragraph per operation otherwise.",
+            "example several list items. Prefer one paragraph per operation otherwise: " +
+            "several operations after the same block keep the order you list them in.",
         },
         textFormat: MARKDOWN_INSERTION_TEXT_FORMAT_JSON_SCHEMA,
         inheritFormatting: {

@@ -13,6 +13,7 @@ import type { Bench } from "tinybench";
 import { editorTransactionBench } from "./editor-transaction.bench";
 import { lineBreakBench } from "./line-break.bench";
 import { markdownBench } from "./markdown.bench";
+import { operationBatchBench } from "./operation-batch.bench";
 import { parseBench } from "./parse.bench";
 import { proseMirrorBench } from "./prosemirror.bench";
 import { toBenchmarkRow } from "./report";
@@ -35,6 +36,10 @@ const GROUPS: readonly Group[] = [
   {
     name: "editor · one many-step transaction → plugin stack (folio)",
     make: editorTransactionBench,
+  },
+  {
+    name: "operations · one batch of mixed edits → document (folio)",
+    make: operationBatchBench,
   },
 ];
 
