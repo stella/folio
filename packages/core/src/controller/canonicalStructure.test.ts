@@ -1929,7 +1929,7 @@ test("list presets scope new levels to stable paragraph identities and undo toge
   const session = createCanonicalSession(seed()).unwrap();
   let state = EditorState.create({ schema, doc: session.projection.doc });
   const levels = [
-    { numFmt: "decimal", lvlText: "%1." },
+    { numFmt: "decimal", lvlText: "%1.", start: 0, lvlRestart: 0 },
     { numFmt: "lowerLetter", lvlText: "%1.%2)" },
   ] as const;
   const first = { paraId: "12345678", ilvl: 0 };
@@ -1952,6 +1952,14 @@ test("list presets scope new levels to stable paragraph identities and undo toge
   expect(
     prepare({ items: [first], levels: [{ ...levels[0], start: -1 }] }).isErr(),
   ).toBe(true);
+  for (const lvlRestart of [-1, 0.5, 1]) {
+    expect(
+      prepare({
+        items: [first],
+        levels: [{ ...levels[0], lvlRestart }],
+      }).isErr(),
+    ).toBe(true);
+  }
   const original = session.document;
   state = accept(
     session,
@@ -1963,6 +1971,12 @@ test("list presets scope new levels to stable paragraph identities and undo toge
     paragraphNumberingReference({ numId: 1, ilvl: 1 }),
   ]);
   const shared = session.document;
+  expect(
+    shared.package.numbering?.abstractNums.at(0)?.levels.at(0),
+  ).toMatchObject({
+    start: 0,
+    lvlRestart: 0,
+  });
   state = select(state, 1);
   state = accept(
     session,

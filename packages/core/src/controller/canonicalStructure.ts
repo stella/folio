@@ -133,6 +133,13 @@ const selectedParagraphs = (
   return paragraphs;
 };
 
+const validPresetCounter = (
+  value: number | undefined,
+  maximum = Number.MAX_SAFE_INTEGER,
+) =>
+  value === undefined ||
+  (Number.isSafeInteger(value) && value >= 0 && value <= maximum);
+
 const effectiveNumbering = (paragraph: Paragraph | undefined) =>
   effectiveParagraphNumbering(
     paragraphNumberingSourcesFromBoundary({
@@ -890,12 +897,8 @@ export const prepareCanonicalCommands = (
           const level = levels.at(ilvl);
           if (
             !level ||
-            (level.start !== undefined &&
-              (!Number.isSafeInteger(level.start) || level.start < 0)) ||
-            (level.lvlRestart !== undefined &&
-              (!Number.isInteger(level.lvlRestart) ||
-                level.lvlRestart < 0 ||
-                level.lvlRestart > ilvl))
+            !validPresetCounter(level.start) ||
+            !validPresetCounter(level.lvlRestart, ilvl)
           ) {
             return refuse(
               "A list level needs valid start and restart values.",
