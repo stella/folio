@@ -15,7 +15,7 @@ import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
 import { itemAt } from "../../../../test/itemAt";
 import { DocxEditor } from "./DocxEditor";
-import type { DocxEditorRef } from "./DocxEditor.props";
+import type { DocxEditorProps, DocxEditorRef } from "./DocxEditor.props";
 
 const previousActEnvironment = Reflect.get(
   globalThis,
@@ -139,3 +139,118 @@ for (const mode of ["viewing", "readOnly"] as const) {
     }
   });
 }
+
+function createMenuProbe() {
+  const menus: Parameters<
+    NonNullable<DocxEditorProps["onContextMenuRequest"]>
+  >[0][] = [];
+  const links: string[] = [];
+  const policy = { handled: true };
+  const onContextMenuRequest: DocxEditorProps["onContextMenuRequest"] = (
+    data,
+  ) => {
+    menus.push(data);
+    return policy.handled ? "handled" : "default";
+  };
+  const onExternalLink: DocxEditorProps["onExternalLink"] = (data) => {
+    links.push(data.href);
+    return policy.handled ? "handled" : "default";
+  };
+  return { menus, links, policy, onContextMenuRequest, onExternalLink };
+}
+
+test("a host can replace or decline the text menu and external link popup", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const editor = createRef<DocxEditorRef>();
+  const { views, onEditorViewReady } = createProbe();
+  const { menus, links, policy, onContextMenuRequest, onExternalLink } =
+    createMenuProbe();
+  try {
+    await act(async () => {
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <DocxEditor
+            ref={editor}
+            accessibleName="Document editor"
+            document={createEmptyDocument({ initialText: "Hello" })}
+            showToolbar={false}
+            onEditorViewReady={onEditorViewReady}
+            onContextMenuRequest={onContextMenuRequest}
+            onExternalLink={onExternalLink}
+          />
+        </IntlProvider>,
+      );
+    });
+    await act(async () => {
+      editor.current?.ensureEditorView({ focus: false });
+    });
+    const view = itemAt(views, -1);
+    await act(async () => {
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 4)),
+      );
+    });
+    await import("./TextContextMenu");
+    const open = () =>
+      act(async () => {
+        view.dom.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            clientX: 12,
+            clientY: 9,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    await open();
+    expect(menus).toEqual([
+      {
+        x: 12,
+        y: 9,
+        position: null,
+        story: "body",
+        readOnly: false,
+        selection: { from: 1, to: 4 },
+      },
+    ]);
+    expect(menuItems()).toHaveLength(0);
+    policy.handled = false;
+    await open();
+    expect(menuItems().length).toBeGreaterThan(0);
+    await act(async () => {
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)),
+      );
+    });
+    const pages = container.querySelector(".paged-editor__pages");
+    expect(pages).not.toBeNull();
+    const anchor = document.createElement("a");
+    anchor.textContent = "Link";
+    anchor.href = "https://example.org/doc";
+    pages?.append(anchor);
+    policy.handled = true;
+    await act(async () => anchor.click());
+    expect(links).toEqual(["https://example.org/doc"]);
+    const popupLink = () =>
+      document.querySelector(
+        '[role="presentation"] a[href="https://example.org/doc"]',
+      );
+    expect(popupLink()).toBeNull();
+    policy.handled = false;
+    await import("./ui/HyperlinkPopup");
+    await act(async () => anchor.click());
+    expect(popupLink()).not.toBeNull();
+    anchor.href = "#section";
+    await act(async () => anchor.click());
+    expect(links).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

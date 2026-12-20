@@ -227,6 +227,7 @@ import {
   pointsToHalfPoints,
   twipsToPixels,
 } from "@stll/folio-core/utils/units";
+import { sanitizeExternalUrl } from "@stll/folio-core/utils/urlSecurity";
 
 import { useEqualState } from "../hooks/keepEqual";
 import { useDocumentHistory } from "../hooks/useHistory";
@@ -614,6 +615,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       showTemplateDirectives = false,
       onSlashMenuChange,
       onSlashMenuKeyAction,
+      onExternalLink,
+      onContextMenuRequest,
       customContextMenuItems,
       onCustomContextAction,
       comments: commentsProp,
@@ -1141,7 +1144,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 
     const {
       contextMenu,
-      openMenu: openContextMenu,
+      openMenu: openBuiltInMenu,
       closeMenu: closeContextMenu,
     } = useContextMenu({ pagedEditorRef });
     // Keep history.state accessible in stable callbacks without stale closures
@@ -1533,7 +1536,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // Hyperlink handlers (popup state, navigation, etc.)
     const {
       hyperlinkPopupData,
-      handleHyperlinkClick,
+      handleHyperlinkClick: openHyperlinkPopup,
       handleHyperlinkPopupNavigate,
       handleHyperlinkPopupCopy,
       handleHyperlinkPopupEdit,
@@ -1543,6 +1546,27 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       getActiveEditorView,
       focusActiveEditor,
     });
+
+    const handleHyperlinkClick = useCallback<typeof openHyperlinkPopup>(
+      (data) => {
+        if (onExternalLink) {
+          const href = sanitizeExternalUrl(data.href);
+          if (
+            href &&
+            onExternalLink({
+              href,
+              displayText: data.displayText,
+              ...(data.tooltip ? { tooltip: data.tooltip } : {}),
+            }) === "handled"
+          ) {
+            handleHyperlinkPopupClose();
+            return;
+          }
+        }
+        openHyperlinkPopup(data);
+      },
+      [onExternalLink, handleHyperlinkPopupClose, openHyperlinkPopup],
+    );
 
     const {
       imagePositionOpen,
@@ -2699,6 +2723,40 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           : null,
       );
     }, [getActiveEditorStory, readOnly]);
+    const openContextMenu = useCallback<typeof openBuiltInMenu>(
+      (anchor, options) => {
+        if (onContextMenuRequest) {
+          const { type, view } = getActiveEditorStory();
+          const selection = view?.state.selection;
+          if (
+            onContextMenuRequest({
+              x: anchor.x,
+              y: anchor.y,
+              position: options.pointer?.position ?? null,
+              story: type,
+              readOnly,
+              selection:
+                selection instanceof TextSelection &&
+                !selection.empty &&
+                options.hasSelectionOverride !== false
+                  ? { from: selection.from, to: selection.to }
+                  : null,
+            }) === "handled"
+          ) {
+            closeContextMenu();
+            return;
+          }
+        }
+        openBuiltInMenu(anchor, options);
+      },
+      [
+        onContextMenuRequest,
+        getActiveEditorStory,
+        readOnly,
+        closeContextMenu,
+        openBuiltInMenu,
+      ],
+    );
 
     // Context menu handler
     const handleEditorContextMenu = useCallback(

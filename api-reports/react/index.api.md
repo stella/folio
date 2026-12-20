@@ -417,6 +417,22 @@ export type DocxEditorProps = {
     showTemplateDirectives?: boolean | undefined;
     onSlashMenuChange?: ((state: TemplateSlashMenuState) => void) | undefined;
     onSlashMenuKeyAction?: ((action: TemplateSlashMenuKeyAction) => boolean) | undefined;
+    onContextMenuRequest?: (request: {
+        x: number;
+        y: number;
+        position: number | null;
+        story: "body" | "headerFooter" | "note" | "none";
+        readOnly: boolean;
+        selection: {
+            from: number;
+            to: number;
+        } | null;
+    }) => "handled" | "default";
+    onExternalLink?: (link: {
+        href: string;
+        displayText: string;
+        tooltip?: string;
+    }) => "handled" | "default";
     customContextMenuItems?: readonly {
         id: string;
         label: string;

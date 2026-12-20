@@ -467,6 +467,21 @@ export type DocxEditorProps = {
    */
   onSlashMenuKeyAction?:
     ((action: TemplateSlashMenuKeyAction) => boolean) | undefined;
+  /** Return "handled" to replace the entire text menu, or "default" for built-in actions. */
+  onContextMenuRequest?: (request: {
+    x: number;
+    y: number;
+    position: number | null;
+    story: "body" | "headerFooter" | "note" | "none";
+    readOnly: boolean;
+    selection: { from: number; to: number } | null;
+  }) => "handled" | "default";
+  /** Receives a validated external URL before the built-in link popup opens. */
+  onExternalLink?: (link: {
+    href: string;
+    displayText: string;
+    tooltip?: string;
+  }) => "handled" | "default";
   /**
    * Host-provided text context-menu entries, shown before the built-ins.
    * In read-only or viewing mode, an item needs both `allowInReadOnly: true`
