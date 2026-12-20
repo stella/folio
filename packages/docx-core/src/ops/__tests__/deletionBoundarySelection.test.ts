@@ -74,7 +74,11 @@ const producerChain = (length: number) => {
         zeroWidthBefore: 0,
       },
       to: { story: OP_STORIES.MAIN, blockId: "00000001", offset: index + 2 },
-      revision: { id: revisionId, author: "Reviewer" },
+      revision: {
+        id: revisionId,
+        author: "Reviewer",
+        date: "2026-01-01T00:00:00Z",
+      },
       newIds: {
         revision: Array.from({ length: 20 }, (_, n) => 1000 + index * 100 + n),
         control: Array.from({ length: 20 }, (_, n) => 2000 + index * 100 + n),

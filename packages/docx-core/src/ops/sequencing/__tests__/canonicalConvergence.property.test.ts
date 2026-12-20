@@ -661,7 +661,7 @@ const namesRestorePair = (reason: {
   opType?: string;
   overType?: string;
 }): boolean => {
-  const restorations: readonly string[] = new Set([
+  const restorations: ReadonlySet<string> = new Set([
     DOCUMENT_OP_TYPES.REPLACE_INLINE,
     DOCUMENT_OP_TYPES.RESTORE_COMMENT_STATE,
   ]);
@@ -1140,7 +1140,7 @@ const simulateUnder = (
     ).toBe(true);
     expect(
       peer.observer.pending.filter(({ opId }) => !peer.acknowledged.has(opId)),
-    ).toEqual(peer.client.pending);
+    ).toEqual([...peer.client.pending]);
     const facts = (client: ReturnType<typeof createClient>) =>
       client.notices.map(({ reason, ...notice }) => ({
         ...notice,
@@ -2560,7 +2560,7 @@ describe("canonical sequencing", () => {
     "buffered refusal attribution preserves the protocol for $name",
     async ({ scenario, dropped }) => {
       const outcome = simulate(...scenario);
-      expect(outcome.dropped).toEqual(dropped);
+      expect(outcome.dropped).toEqual([...dropped]);
       await assertProperty(convergence(noCounts(), fc.constant(scenario)), {
         numRuns: 1,
         id: "canonical sequencing refusal cause attribution",
@@ -2682,7 +2682,7 @@ describe("canonical sequencing", () => {
       await checkCoverageSample(convergence(counts), NUM_RUNS + PINNED.length, {
         map: (value, index) => {
           const pinned = PINNED[index];
-          return pinned === undefined ? value : [pinned];
+          return pinned === undefined ? value : ([pinned] satisfies [Scenario]);
         },
       });
       expect(counts.rebased).toBeGreaterThan(0);
@@ -2830,7 +2830,9 @@ describe("canonical sequencing", () => {
         {
           map: (value, index) => {
             const pinned = [trackedPending, concurrentSuggestedErases][index];
-            return pinned === undefined ? value : [pinned];
+            return pinned === undefined
+              ? value
+              : ([pinned] satisfies [Scenario]);
           },
         },
       );
@@ -2969,7 +2971,8 @@ describe("canonical sequencing", () => {
         convergence(counts, sameParagraphScenarioArbitrary),
         NUM_RUNS + 1,
         {
-          map: (value, index) => (index === 0 ? [sameParagraphTyping] : value),
+          map: (value, index) =>
+            index === 0 ? ([sameParagraphTyping] satisfies [Scenario]) : value,
         },
       );
       expect(
