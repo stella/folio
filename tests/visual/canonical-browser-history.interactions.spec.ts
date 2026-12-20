@@ -99,6 +99,38 @@ test("canonical evaluation waits for a mid-sequence navigation to mount", async 
   ).toBe(0);
 });
 
+test("snapshot evaluation waits for the mounted bridge to permit reads", async ({
+  page,
+}) => {
+  await page.goto("/?session=canonical");
+  await evaluateCanonicalPage(page, () =>
+    page.evaluate(() => {
+      const bridge = globalThis.__folioCanonical;
+      if (!bridge) throw new TypeError("Missing canonical bridge");
+      const canSnapshot = bridge.canSnapshot;
+      // Model a pending native flush without relying on wall-clock timing.
+      const snapshot = bridge.snapshot;
+      let ready = false;
+      let pending = true;
+      bridge.canSnapshot = () => {
+        ready = !pending && canSnapshot();
+        pending = false;
+        return ready;
+      };
+      bridge.snapshot = () => {
+        if (!ready) throw new TypeError("Snapshot before native flush");
+        return snapshot();
+      };
+    }),
+  );
+  const current = await evaluateCanonicalPage(
+    page,
+    () => page.evaluate(() => globalThis.__folioCanonical?.snapshot()),
+    "snapshot",
+  );
+  expect(current?.active).toBe(true);
+});
+
 test("canonical evaluation reports a failed mid-sequence navigation", async ({
   page,
 }) => {

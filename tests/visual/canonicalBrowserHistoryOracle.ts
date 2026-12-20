@@ -22,20 +22,17 @@ import {
   type BrowserInputAction,
 } from "./browserInputTrace";
 import { driveCanonicalBrowserInput } from "./canonicalBrowserInputDriver";
-import {
-  evaluateCanonicalPage,
-  waitForCanonicalPageReady,
-} from "./canonicalPageNavigation";
+import { evaluateCanonicalPage } from "./canonicalPageNavigation";
 import { assertCanonicalInputTimersSettled } from "./canonicalTimerProbe";
 
 const MODIFIER = process.platform === "darwin" ? "Meta" : "Control";
 const snapshot = async (page: Page) => {
   // An ended IME composition commits after the native flush settles; the
   // canonical document refuses snapshots until then (canSnapshot is false).
-  await waitForCanonicalPageReady(page);
-  await page.waitForFunction(() => globalThis.__folioCanonical?.canSnapshot());
-  const current = await evaluateCanonicalPage(page, () =>
-    page.evaluate(() => globalThis.__folioCanonical?.snapshot()),
+  const current = await evaluateCanonicalPage(
+    page,
+    () => page.evaluate(() => globalThis.__folioCanonical?.snapshot()),
+    "snapshot",
   );
   expect(current?.active).toBe(true);
   expect(

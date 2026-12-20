@@ -59,7 +59,10 @@ export const observeCanonicalPageNavigation = (page: Page) => {
 };
 
 /** Wait for the current document, including standalone instrumentation fixtures. */
-const waitForCanonicalDocumentReady = async (page: Page) => {
+const waitForCanonicalDocumentReady = async (
+  page: Page,
+  requirement: "document" | "bridge" | "snapshot",
+) => {
   const owner = observeCanonicalPageNavigation(page);
   for (;;) {
     if (owner.current.status === "failed")
@@ -85,7 +88,17 @@ const waitForCanonicalDocumentReady = async (page: Page) => {
       await owner.current.load.promise;
     }
     await page.waitForLoadState("load");
-    await page.waitForFunction(() => document.readyState === "complete");
+    // Check the whole precondition in one browser turn. Separate probes
+    // can observe different documents or different composition states.
+    await page.waitForFunction((required) => {
+      if (document.readyState !== "complete") return false;
+      if (required === "document") return true;
+      if (globalThis.__folioCanonicalReady !== true) return false;
+      return (
+        required === "bridge" ||
+        globalThis.__folioCanonical?.canSnapshot() === true
+      );
+    }, requirement);
     // A request may start while readiness is being awaited. Observe its load
     // before invoking the callback; never retry an interrupted evaluation.
     if (owner.current.status === "settled") return;
@@ -93,21 +106,15 @@ const waitForCanonicalDocumentReady = async (page: Page) => {
 };
 
 /** Wait for both the current document and the playground's mounted bridge. */
-export const waitForCanonicalPageReady = async (page: Page) => {
-  const owner = observeCanonicalPageNavigation(page);
-  for (;;) {
-    await waitForCanonicalDocumentReady(page);
-    await page.waitForFunction(() => globalThis.__folioCanonicalReady === true);
-    if (owner.current.status === "settled") return;
-  }
-};
+export const waitForCanonicalPageReady = (page: Page) =>
+  waitForCanonicalDocumentReady(page, "bridge");
 
 /** Instrumentation preconditions do not depend on the playground bridge. */
 export const evaluateCanonicalDocument = async <T>(
   page: Page,
   evaluate: () => Promise<T>,
 ) => {
-  await waitForCanonicalDocumentReady(page);
+  await waitForCanonicalDocumentReady(page, "document");
   return evaluate();
 };
 
@@ -115,7 +122,8 @@ export const evaluateCanonicalDocument = async <T>(
 export const evaluateCanonicalPage = async <T>(
   page: Page,
   evaluate: () => Promise<T>,
+  requirement: "bridge" | "snapshot" = "bridge",
 ) => {
-  await waitForCanonicalPageReady(page);
+  await waitForCanonicalDocumentReady(page, requirement);
   return evaluate();
 };
