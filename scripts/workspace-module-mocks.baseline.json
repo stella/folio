@@ -8,7 +8,6 @@
   "packages/core/src/controller/canonicalTabRoom.property.test.ts": 2,
   "packages/core/src/controller/layoutPipeline.test.ts": 2,
   "packages/core/src/docx/mainDocumentPart.test.ts": 2,
-  "packages/core/src/docx/xmlStructureLimits.test.ts": 1,
   "packages/docx-core/src/ops/__tests__/blockDeletionAcceptance.property.test.ts": 4,
   "packages/docx-core/src/ops/__tests__/pendingPropertyChangeDirectEdit.test.ts": 2,
   "packages/docx-core/src/ops/__tests__/review.property.test.ts": 8,
