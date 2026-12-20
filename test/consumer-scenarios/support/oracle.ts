@@ -993,6 +993,8 @@ type ModelRow = {
    * inside the rows and cells the batch adds to the table around it.
    */
   inCell?: boolean;
+  /** A deleted cell paragraph can still name a structural removal of its region. */
+  removedBy?: "deleteBlock" | "tableRegion";
   /** A block of a table row the batch deletes, rather than one emptied alone. */
   rowDeleted?: boolean;
   /**
@@ -1942,6 +1944,7 @@ const removeTableRows = (
   const newlyRemoved = removedRows.filter((row) => !row.removed);
   for (const row of removedRows) {
     row.removed = true;
+    row.removedBy = "tableRegion";
     if (row.pre) model.deletedBlockIds.add(row.pre.id);
   }
   for (const survivor of newlyRemoved) {
@@ -1996,7 +1999,13 @@ const tableRemovalTarget = (model: Model, blockId: unknown): ModelRow => {
   const row = model.rows.find((candidate) => candidate.pre?.id === blockId);
   if (!row)
     throw new Error(`Table removal anchor ${String(blockId)} is absent`);
-  if (row.removed && row.outsidePreState !== true)
+  // Block deletion composes with the removal of its containing table, row or
+  // column. A second structural removal still cannot use the retired region.
+  if (
+    row.removed &&
+    row.removedBy !== "deleteBlock" &&
+    row.outsidePreState !== true
+  )
     throw new Error(
       `Table removal anchor ${String(blockId)} was already removed`,
     );
@@ -3673,6 +3682,7 @@ export const EXPECTATIONS = {
   deleteBlock: (model, operation) => {
     const row = target(model, operation["blockId"]);
     row.removed = true;
+    row.removedBy = "deleteBlock";
     // The text boxes drawn in the paragraph go with it once the deletion
     // resolves; the suggested live view still lists their paragraphs.
     if (model.mode === "suggested") {

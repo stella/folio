@@ -22,6 +22,7 @@ import {
 import { openReviewer, packDocument } from "../support/documents.ts";
 import { restate } from "../support/metamorphic.ts";
 import {
+  applyChecked,
   markDeletedIds,
   type Row,
   wordsDeletedIds,
@@ -888,6 +889,49 @@ test("a block after a paragraph joining an emptied final one replays ahead of it
 
 const TABLE_BETWEEN =
   "Alpha.\n\n| Term | Value |\n| --- | --- |\n| A | B |\n\nOmega.";
+
+test("a removal runs at the table or row boundary regardless of which cell names it", async () => {
+  const fixture = await packDocument(fromMarkdown(TABLE_BETWEEN));
+  const rows = (await openReviewer(fixture)).getContent() as Row[];
+  const cells = rows.filter(({ table }) => table !== undefined);
+  const first = cells.at(0);
+  assert.ok(first);
+  for (const type of ["deleteTable", "deleteTableRow"] as const) {
+    for (const anchor of cells) {
+      if (
+        type === "deleteTableRow" &&
+        first.table?.rowIndex !== anchor.table?.rowIndex
+      )
+        continue;
+      const deletion = {
+        id: "paragraph",
+        type: "deleteBlock" as const,
+        blockId: first.id,
+      };
+      const removal = { id: "structure", type, blockId: anchor.id };
+      for (const applied of [
+        [deletion, removal],
+        [removal, deletion],
+      ]) {
+        const groups = sequentialGroups({
+          applied,
+          preRows: rows,
+          mode: "direct",
+        });
+        assert.deepEqual(groups, [[deletion], [removal]]);
+        await compareWithReplay(fixture, "direct", applied);
+        const result = await applyChecked(
+          await openReviewer(fixture),
+          applied.map(({ type: kind, blockId }) => ({ type: kind, blockId })),
+          "direct",
+          type,
+        );
+        assert.equal(result.applied.length, 2);
+        assert.deepEqual(result.issues, []);
+      }
+    }
+  }
+});
 
 test("blocks put beside a table from a cell replay in one gap, as the batch names them", async () => {
   const fixture = await packDocument(fromMarkdown(TABLE_BETWEEN));
