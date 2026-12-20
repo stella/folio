@@ -60,7 +60,8 @@ export const tableRowCells = (
     for (const node of row.children) {
       const colspan = spanOf(node, "colspan");
       continueMerges();
-      if (node.attrs["_omittedGridSlot"]) {
+      const omittedSlot: unknown = node.attrs["_omittedGridSlot"];
+      if (omittedSlot === "before" || omittedSlot === "after") {
         cells.push({ type: "omitted", node });
       } else {
         cells.push({ type: "own", node });
