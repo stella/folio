@@ -107,16 +107,16 @@ test("revision allocation honors real records, pending reservations, and lease b
   const intent = { type: "replaceText", from: at, to: at, text: "y" } as const;
   const allocate = createEditorIntentIdAllocator();
   const source = document(1, [2]);
-  expect(allocate(source, intent).revisionId).toBe(3);
+  expect(allocate(source, intent).unwrap().revisionId).toBe(3);
 
   const retired = document(3, [1, 2]);
-  expect(allocate(retired, intent).revisionId).toBe(4);
+  expect(allocate(retired, intent).unwrap().revisionId).toBe(4);
   expect(
     allocate(retired, intent, {
       blocks: [{ kind: "revision", start: 5, end: 7 }],
-    }),
+    }).unwrap(),
   ).toMatchObject({ revisionId: 5, newIds: { revision: [6] } });
 
-  expect(allocate(document(3, [1]), intent).revisionId).toBe(2);
-  expect(allocate(source, intent).revisionId).toBe(3);
+  expect(allocate(document(3, [1]), intent).unwrap().revisionId).toBe(2);
+  expect(allocate(source, intent).unwrap().revisionId).toBe(3);
 });

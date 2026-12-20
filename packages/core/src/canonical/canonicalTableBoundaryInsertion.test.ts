@@ -127,7 +127,7 @@ for (const leasing of ["unleased", "leased"] as const)
       const allocationLease = session.idLease;
       const leased =
         allocationLease === undefined ? {} : { idLease: allocationLease };
-      const tableIds = allocate(before, tableIntent, allocationLease);
+      const tableIds = allocate(before, tableIntent, allocationLease).unwrap();
       const compileMode =
         mode === "editing"
           ? { type: "editing" as const, newIds: tableIds.newIds, ...leased }
@@ -176,7 +176,7 @@ for (const leasing of ["unleased", "leased"] as const)
         afterTable,
         paragraphIntent,
         allocationLease,
-      );
+      ).unwrap();
       const compiledParagraph = compileEditorIntent(afterTable, {
         intent: paragraphIntent,
         mode:

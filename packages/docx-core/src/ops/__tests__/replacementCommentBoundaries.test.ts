@@ -105,7 +105,7 @@ const replace = (
     to: at(to),
     text,
   };
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode: tracked
@@ -236,7 +236,7 @@ test.each([
       to: at(21),
       text: "at once",
     };
-    const ids = allocateEditorIntentIds(document, intent);
+    const ids = allocateEditorIntentIds(document, intent).unwrap();
     const compiled = (tracked: boolean) => {
       const result = applyDocumentOps(
         document,
@@ -343,7 +343,7 @@ test("comments ending at a content control's end go with the words a replacement
     to: at(3),
     text: "new",
   };
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = (tracked: boolean) =>
     applyDocumentOps(
       document,
@@ -421,7 +421,10 @@ test("a replacement stays before independently deleted words in the same comment
       to: at(to),
       text,
     };
-    const { revisionId, newIds } = allocateEditorIntentIds(document, intent);
+    const { revisionId, newIds } = allocateEditorIntentIds(
+      document,
+      intent,
+    ).unwrap();
     const compiled = compileEditorIntent(document, {
       intent,
       mode: {

@@ -240,7 +240,11 @@ test.each(["before", "after"] as const)(
       const lease = {
         blocks: [{ kind: "paragraph", start, end: start + 8 }],
       } as const;
-      const ids = createEditorIntentIdAllocator()(document, intent, lease);
+      const ids = createEditorIntentIdAllocator()(
+        document,
+        intent,
+        lease,
+      ).unwrap();
       return compileEditorIntent(document, {
         intent,
         mode: { type: "editing", idLease: lease, newIds: ids.newIds },
@@ -282,7 +286,11 @@ for (const side of ["beforeTable", "afterTable"] as const)
             { kind: "control", start, end: start + 8 },
           ],
         } as const;
-        const ids = createEditorIntentIdAllocator()(document, intent, lease);
+        const ids = createEditorIntentIdAllocator()(
+          document,
+          intent,
+          lease,
+        ).unwrap();
         return compileEditorIntent(document, {
           intent,
           mode:

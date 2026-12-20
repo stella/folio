@@ -95,7 +95,7 @@ for (const side of ["beforeTable", "afterTable"] as const)
           );
         const ids = createEditorIntentIdAllocator({
           reservedBlockIds: session.reservedBlockIds,
-        })(before, intent, idLease);
+        })(before, intent, idLease).unwrap();
         return compileEditorIntent(before, {
           intent,
           mode: {

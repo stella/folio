@@ -189,7 +189,7 @@ const replace = ({
     to: at(to),
     text,
   } as const;
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode: {

@@ -171,7 +171,7 @@ const producer = ({ container, side, words, pending }: Scenario) => {
     },
     paragraphs: words.map((word) => paragraph("00000000", word)),
   } as const satisfies EditorIntent;
-  const ids = createEditorIntentIdAllocator()(before, intent);
+  const ids = createEditorIntentIdAllocator()(before, intent).unwrap();
   const compiled = compileEditorIntent(before, {
     intent,
     mode: {

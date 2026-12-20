@@ -49,7 +49,7 @@ const DATE = "2026-12-19T00:00:00Z";
 type Mode = "direct" | "suggesting";
 
 const compiled = (document: Document, intent: EditorIntent, mode: Mode) => {
-  const allocation = allocateEditorIntentIds(document, intent);
+  const allocation = allocateEditorIntentIds(document, intent).unwrap();
   const result = compileEditorIntent(document, {
     intent,
     mode:
@@ -654,7 +654,7 @@ const replacedParagraph = (
   intent: EditorIntent,
   mode: "direct" | "accepted",
 ) => {
-  const allocation = allocateEditorIntentIds(document, intent);
+  const allocation = allocateEditorIntentIds(document, intent).unwrap();
   const result = compileEditorIntent(document, {
     intent,
     mode:

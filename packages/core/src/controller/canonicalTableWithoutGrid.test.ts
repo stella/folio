@@ -297,7 +297,7 @@ describe("column operations on a table whose file states no widths", () => {
       count: 2,
     } as const;
     const intent = { type: "table", operation } as const;
-    const ids = createEditorIntentIdAllocator()(loaded, intent);
+    const ids = createEditorIntentIdAllocator()(loaded, intent).unwrap();
     const compiled = compileEditorIntent(loaded, {
       intent,
       mode: {

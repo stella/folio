@@ -54,7 +54,7 @@ const anchoredText = (document: Document): string =>
 
 /** The edit applied directly, or suggested and then accepted. */
 const replaced = (document: Document, intent: EditorIntent, mode: Mode) => {
-  const allocation = allocateEditorIntentIds(document, intent);
+  const allocation = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode:

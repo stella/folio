@@ -295,7 +295,7 @@ test("compiled chains declare their actual receiver across containers and select
             nextBlockId:
               paragraphs.at(index + 1)?.paraId ?? panic("A successor exists."),
           } as const;
-          const allocation = allocateEditorIntentIds(document, intent);
+          const allocation = allocateEditorIntentIds(document, intent).unwrap();
           const compiled = compileEditorIntent(document, {
             intent,
             mode: {

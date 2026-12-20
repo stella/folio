@@ -170,7 +170,7 @@ const assertCompiledReplacement = (
   intent: Extract<EditorIntent, { type: "replaceText" }>,
 ) => {
   const before = structuredClone(document);
-  const allocation = allocateEditorIntentIds(document, intent);
+  const allocation = allocateEditorIntentIds(document, intent).unwrap();
   const direct = compileEditorIntent(document, {
     intent,
     mode: { type: "editing", newIds: allocation.newIds },

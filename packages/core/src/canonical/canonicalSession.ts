@@ -2704,37 +2704,45 @@ class CanonicalSession {
   private intentMode(
     document: Document,
     intent: EditorIntent,
-  ): EditorIntentMode {
+  ): Result<EditorIntentMode, DocumentOpRefusal> {
     const leased =
       this.leased === undefined ? {} : { idLease: this.leased.lease };
     if (
       this.mode.type === "editing" &&
       !this.intentNeedsIdentityIds(document, intent)
     )
-      return {
+      return Result.ok({
         type: "editing",
         reservedBlockIds: this.allocatedBlockIds,
         ...leased,
-      };
-    const ids = this.allocateIntentIds(document, intent, this.leased?.lease);
-    return this.mode.type === "editing"
-      ? {
-          type: "editing",
-          newIds: ids.newIds,
-          reservedBlockIds: this.allocatedBlockIds,
-          ...leased,
-        }
-      : {
-          type: "suggesting",
-          reservedBlockIds: this.allocatedBlockIds,
-          ...leased,
-          revision: {
-            id: ids.revisionId,
-            author: this.mode.author,
-            date: new Date().toISOString(),
+      });
+    const allocated = this.allocateIntentIds(
+      document,
+      intent,
+      this.leased?.lease,
+    );
+    if (allocated.isErr()) return allocated;
+    const ids = allocated.value;
+    return Result.ok(
+      this.mode.type === "editing"
+        ? {
+            type: "editing",
+            newIds: ids.newIds,
+            reservedBlockIds: this.allocatedBlockIds,
+            ...leased,
+          }
+        : {
+            type: "suggesting",
+            reservedBlockIds: this.allocatedBlockIds,
+            ...leased,
+            revision: {
+              id: ids.revisionId,
+              author: this.mode.author,
+              date: new Date().toISOString(),
+            },
+            newIds: ids.newIds,
           },
-          newIds: ids.newIds,
-        };
+    );
   }
 
   private intentNeedsIdentityIds(
@@ -3269,12 +3277,11 @@ class CanonicalSession {
             ),
           }),
     } as const satisfies EditorIntent;
+    const mode = this.intentMode(this.currentDocument, intent);
+    if (mode.isErr()) return refuseOp(mode.error);
     const compiled = this.requireMutationOps().compileEditorIntent(
       this.currentDocument,
-      {
-        intent,
-        mode: this.intentMode(this.currentDocument, intent),
-      },
+      { intent, mode: mode.value },
     );
     if (compiled.isErr()) {
       return compiled.error.reason === DOCUMENT_OP_REFUSAL_REASONS.NO_CHANGE
@@ -3488,9 +3495,11 @@ class CanonicalSession {
       ops.push(rehoming);
     }
     for (const intent of placed) {
+      const mode = this.intentMode(document, intent);
+      if (mode.isErr()) return intentRefusal(mode.error);
       const compiled = this.requireMutationOps().compileEditorIntent(document, {
         intent,
-        mode: this.intentMode(document, intent),
+        mode: mode.value,
         firstBlockId: this.nextBlockId,
       });
       if (compiled.isErr()) return intentRefusal(compiled.error);
@@ -4180,18 +4189,19 @@ class CanonicalSession {
           },
           this.leased?.lease,
         );
+        if (allocation.isErr()) return refuseOp(allocation.error);
         const next = {
           ...op,
           ...(this.mode.type === "suggesting"
             ? {
                 revision: {
-                  id: allocation.revisionId,
+                  id: allocation.value.revisionId,
                   author: this.mode.author,
                   date: new Date().toISOString(),
                 },
               }
             : {}),
-          newIds: allocation.newIds,
+          newIds: allocation.value.newIds,
         } as const;
         if (ops.length > 1) {
           const applied = this.requireMutationOps().applyDocumentOp(

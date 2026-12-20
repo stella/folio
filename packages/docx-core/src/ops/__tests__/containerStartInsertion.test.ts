@@ -337,7 +337,7 @@ const INTENTS = [
 for (const intent of INTENTS)
   test(`the ${intent.type} intent compiles to one insertion at the list's start`, () => {
     const source = bodySource();
-    const ids = createEditorIntentIdAllocator()(source, intent);
+    const ids = createEditorIntentIdAllocator()(source, intent).unwrap();
     const { ops } = compileEditorIntent(source, {
       intent,
       mode: { type: "editing", newIds: ids.newIds },

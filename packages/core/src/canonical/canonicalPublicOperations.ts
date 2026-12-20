@@ -1,5 +1,6 @@
 /** Public batches compile against the read projection; only the canonical journal publishes. */
 import {
+  type InferOk,
   panic,
   Result,
   TaggedError,
@@ -5633,6 +5634,10 @@ type PublicOperationStaging = ReturnType<
 >;
 type VerifiedOperation = Parameters<PublicOperationStaging["append"]>[0];
 
+type IntentAllocation = InferOk<
+  ReturnType<ReturnType<typeof createEditorIntentIdAllocator>>
+>;
+
 type CompilePublicIntentsOptions = {
   document: Document;
   intents: readonly EditorIntent[];
@@ -5652,9 +5657,7 @@ type CompilePublicIntentsOptions = {
   idLease: IdLease | undefined;
   /** A window-owned paragraph allocation, independent of the session revision lease. */
   paragraphAllocationLease?: IdLease;
-  allocations?: readonly ReturnType<
-    ReturnType<typeof createEditorIntentIdAllocator>
-  >[];
+  allocations?: readonly IntentAllocation[];
   verifyOperation?: PublicOperationStaging["apply"];
   /** The story the intents edit. */
   story: OpStory;
@@ -5812,22 +5815,22 @@ const compilePublicIntents = ({
   // A split's new half takes the id allocated here, not the one it resolved
   // with: a later intent naming that half names the allocated one.
   const allocated = new Map<string, string>();
-  const allocations: ReturnType<
-    ReturnType<typeof createEditorIntentIdAllocator>
-  >[] = [];
+  const allocations: IntentAllocation[] = [];
   for (const [intentIndex, sourceIntent] of intents.entries()) {
     const paragraphLease =
       sourceIntent.type === "insertParagraphs"
         ? paragraphAllocationLease
         : undefined;
-    const ids =
-      admittedAllocations === undefined
-        ? allocate(
-            document,
-            sourceIntent,
-            idLease ?? allocatorLeaseForParagraphs(paragraphLease),
-          )
-        : admittedAllocations.at(intentIndex);
+    let ids = admittedAllocations?.at(intentIndex);
+    if (admittedAllocations === undefined) {
+      const allocation = allocate(
+        document,
+        sourceIntent,
+        idLease ?? allocatorLeaseForParagraphs(paragraphLease),
+      );
+      if (allocation.isErr()) return Result.err(allocation.error);
+      ids = allocation.value;
+    }
     if (ids === undefined) panic("An admitted intent lost its allocation.");
     allocations.push(ids);
     const compilerLease = idLease ?? paragraphLease;
@@ -11031,7 +11034,20 @@ export class CanonicalPublicOperations {
       return refusal("noopOperation");
     let intent: EditorIntent;
     switch (operation.type) {
-      case "splitBlock":
+      case "splitBlock": {
+        const allocated = createEditorIntentIdAllocator({
+          reservedBlockIds: this.options.session.reservedBlockIds,
+        })(
+          readModel(this.options.session.document),
+          { type: "splitParagraph", at: from.value, to: to.value },
+          this.options.session.idLease,
+        );
+        if (allocated.isErr())
+          return refusal(
+            "missingBlock",
+            allocated.error.message,
+            groundForDocumentOpRefusal(allocated.error.reason),
+          );
         // The first half keeps the paragraph's identity, as the default
         // engine's split does.
         intent = {
@@ -11039,19 +11055,10 @@ export class CanonicalPublicOperations {
           at: from.value,
           to: to.value,
           newHalf: "second",
-          newBlockId: createEditorIntentIdAllocator({
-            reservedBlockIds: this.options.session.reservedBlockIds,
-          })(
-            readModel(this.options.session.document),
-            {
-              type: "splitParagraph",
-              at: from.value,
-              to: to.value,
-            },
-            this.options.session.idLease,
-          ).newBlockId,
+          newBlockId: allocated.value.newBlockId,
         };
         break;
+      }
       case "mergeBlockWithNext": {
         const next = projection.value.nextParagraphInContainer(blockId);
         // The block exists; it ends its container, so there is nothing to

@@ -583,7 +583,42 @@ type CompiledEditorIntent = {
 /** A split's paragraph identity is allocated with its other fresh identities. */
 type EditorIntentAllocation = EditorIntent | SplitParagraphIntent;
 
-const intentEndpoints = (intent: EditorIntentAllocation) => {
+/** A run of paragraphs an intent edits in one story, cut at the offsets. */
+type IntentRange = {
+  story: OpStory;
+  fromId: string;
+  toId: string;
+  fromOffset?: number | undefined;
+  toOffset?: number | undefined;
+};
+
+/**
+ * The paragraph runs an intent edits: one, or a list's paragraphs one by one,
+ * since a list may span stories.
+ */
+const intentRanges = (
+  intent: EditorIntentAllocation,
+): Result<readonly [IntentRange, ...IntentRange[]], DocumentOpRefusal> => {
+  if (intent.type !== "setList") return Result.ok([intentRange(intent)]);
+  const [first, ...rest] = intent.items.map(({ at }): IntentRange => ({
+    story: at.story,
+    fromId: at.blockId,
+    toId: at.blockId,
+  }));
+  return first === undefined
+    ? Result.err(
+        new DocumentOpRefusal({
+          reason: DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
+          message: "A list intent must address a paragraph.",
+          opType: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
+        }),
+      )
+    : Result.ok([first, ...rest]);
+};
+
+const intentRange = (
+  intent: Exclude<EditorIntentAllocation, { type: "setList" }>,
+): IntentRange => {
   switch (intent.type) {
     case "table":
     case "tableRow":
@@ -642,19 +677,6 @@ const intentEndpoints = (intent: EditorIntentAllocation) => {
         fromOffset: intent.at.offset,
         toOffset: intent.at.offset,
       };
-    case "setList": {
-      const first = intent.items.at(0);
-      const last = intent.items.at(-1);
-      if (first === undefined || last === undefined)
-        panic("List allocation requires a paragraph.");
-      return {
-        story: first.at.story,
-        fromId: first.at.blockId,
-        toId: last.at.blockId,
-        fromOffset: undefined,
-        toOffset: undefined,
-      };
-    }
     case "splitParagraph":
       return {
         story: intent.at.story,
@@ -715,6 +737,13 @@ type AllocationRange = {
   toKey: string;
 };
 
+/** The identities an intent's edit may take, bounded by the edit. */
+type EditorIntentIds = {
+  revisionId: number;
+  newBlockId: string;
+  newIds: { revision: number[]; control: number[] };
+};
+
 /**
  * Cache only immutable document versions; never retain a retired version
  * strongly. A new paragraph identity avoids `reservedBlockIds`, the ones
@@ -751,14 +780,7 @@ export const createEditorIntentIdAllocator = ({
     document: Document,
     requested: EditorIntentAllocation,
     lease?: IdLease,
-  ): {
-    revisionId: number;
-    newBlockId: string;
-    newIds: {
-      revision: number[];
-      control: number[];
-    };
-  } => {
+  ): Result<EditorIntentIds, DocumentOpRefusal> => {
     // Demand is counted where the intent is compiled: an intent naming a text
     // box's paragraphs through the story drawing it, in the box's own story.
     const routed = textBoxOfIntent(document, requested);
@@ -766,12 +788,20 @@ export const createEditorIntentIdAllocator = ({
       routed === undefined
         ? requested
         : addressedTo(requested, routed.story, routed.box);
+    const ranges = intentRanges(intent);
+    if (ranges.isErr()) return Result.err(ranges.error);
+    const stories = ranges.value.map(({ story }) => story);
+    if (intent.type === "moveFragment" || intent.type === "moveBlocks")
+      stories.push(intent.target.story);
+    if (stories.some((story) => findStoryBody(document, story) === undefined))
+      return Result.err(
+        new DocumentOpRefusal({
+          reason: DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
+          message: "The intent addresses a story the document lacks.",
+          opType: undefined,
+        }),
+      );
     const census = packageIdOccupancy(document.package);
-    const { story, fromId, toId, fromOffset, toOffset } =
-      intentEndpoints(intent);
-    const body = storyBody(document, story);
-    const fromKey = idKey(fromId);
-    const toKey = idKey(toId);
     // Every selected leaf may start a deletion segment; ancestors may be cut
     // at both endpoints. Table and whole-paragraph insertion demand is
     // computed below from the table or inserted paragraphs.
@@ -780,23 +810,29 @@ export const createEditorIntentIdAllocator = ({
     const selected =
       intent.type === "table" || intent.type === "insertParagraphs"
         ? []
-        : paragraphsBetween({ body, fromKey, toKey });
-    for (const { paragraph } of selected) {
+        : ranges.value.flatMap(
+            ({ story, fromId, toId, fromOffset, toOffset }) => {
+              const fromKey = idKey(fromId);
+              const toKey = idKey(toId);
+              return paragraphsBetween({
+                body: storyBody(document, story),
+                fromKey,
+                toKey,
+              }).map(({ paragraph }) => {
+                const blockId = idKey(paragraph.paraId ?? "");
+                return {
+                  paragraph,
+                  from: blockId === fromKey ? fromOffset : undefined,
+                  to: blockId === toKey ? toOffset : undefined,
+                };
+              });
+            },
+          );
+    for (const { paragraph, from, to } of selected) {
       demand += PARAGRAPH_REVISION_DEMAND;
-      const blockId = idKey(paragraph.paraId ?? "");
       for (const span of leafSpans(paragraph.content)) {
-        if (
-          blockId === fromKey &&
-          fromOffset !== undefined &&
-          span.after.offset < fromOffset
-        )
-          continue;
-        if (
-          blockId === toKey &&
-          toOffset !== undefined &&
-          span.before.offset > toOffset
-        )
-          continue;
+        if (from !== undefined && span.after.offset < from) continue;
+        if (to !== undefined && span.before.offset > to) continue;
         demand += leafRevisionDemand(span.ancestors.length);
       }
     }
@@ -1083,7 +1119,7 @@ export const createEditorIntentIdAllocator = ({
       taken: (id) => taken(formatParaId(id)),
     }).at(0);
     const newBlockId = formatParaId(paragraph ?? ID_KIND_LIMITS.paragraph);
-    return {
+    return Result.ok({
       revisionId: revision.at(0) ?? MAX_REVISION_ID + 1,
       newBlockId,
       newIds: {
@@ -1094,7 +1130,7 @@ export const createEditorIntentIdAllocator = ({
           ID_LEASE_KINDS.CONTROL,
         ),
       },
-    };
+    });
   };
 };
 
@@ -1103,14 +1139,8 @@ export const allocateEditorIntentIds: (
   document: Document,
   intent: EditorIntentAllocation,
   lease?: IdLease,
-) => {
-  revisionId: number;
-  newBlockId: string;
-  newIds: {
-    revision: number[];
-    control: number[];
-  };
-} = createEditorIntentIdAllocator();
+) => Result<EditorIntentIds, DocumentOpRefusal> =
+  createEditorIntentIdAllocator();
 
 /**
  * Right-affine translation: a visible gap follows retained deleted content at
@@ -6654,6 +6684,9 @@ const finishInStory = ({
   editedSeams,
   handedBack,
 }: FinishInStoryOptions): Result<CompiledEditorIntent, DocumentOpRefusal> => {
+  const ranges = intentRanges(intent);
+  if (ranges.isErr()) return Result.err(ranges.error);
+  const { story } = ranges.value[0];
   // Simulate direct pieces in order: each consumes its own pool, and later
   // pieces must not reuse identities created by an earlier piece.
   if (mode.type === "editing") {
@@ -6666,7 +6699,6 @@ const finishInStory = ({
     const replacesSourceContent =
       intent.type === "replaceText" &&
       ops.some((op) => op.type === DOCUMENT_OP_TYPES.DELETE_RANGE);
-    const { story } = intentEndpoints(intent);
     for (const input of ops) {
       const op = filterNewIds(
         input,
@@ -6877,7 +6909,7 @@ const finishInStory = ({
       ...cutPieceHandoffs({
         before: document,
         after: cut.value.document,
-        story: intentEndpoints(intent).story,
+        story,
       }),
     ];
     return Result.ok({ ops: ops.map(captureDocumentOp), selection });

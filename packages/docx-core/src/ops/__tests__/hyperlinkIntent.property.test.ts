@@ -164,7 +164,7 @@ test("hyperlink intents have exact inverses and refuse unrepresentable suggestio
             candidate.type === "removeHyperlink"
               ? { ...candidate, hyperlinkStyleId: styleId }
               : candidate;
-          const ids = allocateEditorIntentIds(document, intent);
+          const ids = allocateEditorIntentIds(document, intent).unwrap();
           const direct = compileEditorIntent(document, {
             intent,
             mode: { type: "editing", newIds: ids.newIds },

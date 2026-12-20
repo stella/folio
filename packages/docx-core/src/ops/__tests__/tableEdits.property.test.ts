@@ -340,7 +340,10 @@ describe("semantic table edit properties", () => {
               column: 0,
             },
           } as const;
-          const allocation = allocateEditorIntentIds(f.document, intent);
+          const allocation = allocateEditorIntentIds(
+            f.document,
+            intent,
+          ).unwrap();
           const direct = compileEditorIntent(f.document, {
             intent,
             mode: { type: "editing", newIds: allocation.newIds },
@@ -888,7 +891,10 @@ describe("semantic table edit properties", () => {
                 operation = trailingInsert();
             }
             const intent = { type: "table", operation } as const;
-            const allocation = allocateEditorIntentIds(document, intent);
+            const allocation = allocateEditorIntentIds(
+              document,
+              intent,
+            ).unwrap();
             const revision = {
               id: allocation.revisionId,
               author: "Reviewer",

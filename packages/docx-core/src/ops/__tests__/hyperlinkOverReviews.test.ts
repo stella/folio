@@ -33,7 +33,7 @@ const linked = (from: number, to: number): HyperlinkEditorIntent => ({
 
 /** Apply the intent the way an editor does, with the ids it asks for, and undo it. */
 const applied = (document: Document, intent: HyperlinkEditorIntent) => {
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode: { type: "editing", newIds: ids.newIds },

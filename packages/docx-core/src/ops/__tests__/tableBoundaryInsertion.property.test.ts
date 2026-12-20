@@ -147,7 +147,7 @@ test(
             ),
           } as const satisfies EditorIntent;
           const allocate = createEditorIntentIdAllocator();
-          const ids = allocate(before, intent);
+          const ids = allocate(before, intent).unwrap();
           const compiled = compileEditorIntent(before, {
             intent,
             mode: { type: "editing", newIds: ids.newIds },
@@ -239,7 +239,7 @@ for (const pending of [false, true])
         },
       ],
     } as const satisfies EditorIntent;
-    const ids = createEditorIntentIdAllocator()(before, intent);
+    const ids = createEditorIntentIdAllocator()(before, intent).unwrap();
     const compiled = compileEditorIntent(before, {
       intent,
       mode: {
@@ -517,7 +517,7 @@ for (const boundary of [
         },
       ],
     } as const satisfies EditorIntent;
-    const ids = createEditorIntentIdAllocator()(before, intent);
+    const ids = createEditorIntentIdAllocator()(before, intent).unwrap();
     const compiled = compileEditorIntent(before, {
       intent,
       mode: {
@@ -564,7 +564,7 @@ test("a pending-table insertion keeps a nonempty rejected mark refused until its
       },
     ],
   } as const satisfies EditorIntent;
-  const ids = createEditorIntentIdAllocator()(pending, intent);
+  const ids = createEditorIntentIdAllocator()(pending, intent).unwrap();
   const compiled = compileEditorIntent(pending, {
     intent,
     mode: {

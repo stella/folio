@@ -231,7 +231,7 @@ test.each(["table", "row", "paragraph", "block", "equation"] as const)(
       right: 2,
     } as const;
     const intent = { type: "table", operation } as const;
-    const ids = createEditorIntentIdAllocator()(original, intent);
+    const ids = createEditorIntentIdAllocator()(original, intent).unwrap();
     const { ops } = compileEditorIntent(original, {
       intent,
       mode: {
@@ -402,7 +402,7 @@ test("a moved nested table keeps proofing endpoints that cross rows", () => {
         right: 2,
       },
     } as const;
-    const ids = createEditorIntentIdAllocator()(document, intent);
+    const ids = createEditorIntentIdAllocator()(document, intent).unwrap();
     return compileEditorIntent(document, {
       intent,
       mode: {
@@ -634,7 +634,7 @@ test.each(["plain", "hyperlink", "bidi", "control", "editor-cut"] as const)(
       right: 2,
     } as const;
     const intent = { type: "table", operation } as const;
-    const ids = createEditorIntentIdAllocator()(original, intent);
+    const ids = createEditorIntentIdAllocator()(original, intent).unwrap();
     const { ops } = compileEditorIntent(original, {
       intent,
       mode: {
@@ -807,7 +807,7 @@ test.each([
       right: 2,
     } as const;
     const intent = { type: "table", operation } as const;
-    const ids = createEditorIntentIdAllocator()(original, intent);
+    const ids = createEditorIntentIdAllocator()(original, intent).unwrap();
     const compiled = compileEditorIntent(original, {
       intent,
       mode: {
@@ -1212,7 +1212,7 @@ test.each([
       right: 2,
     } as const;
     const intent = { type: "table", operation } as const;
-    const ids = createEditorIntentIdAllocator()(original, intent);
+    const ids = createEditorIntentIdAllocator()(original, intent).unwrap();
     const compiled = compileEditorIntent(original, {
       intent,
       mode: {
@@ -1480,7 +1480,7 @@ test.each([
       const { revisionId, newIds } = createEditorIntentIdAllocator()(
         document,
         intent,
-      );
+      ).unwrap();
       const { ops } = compileEditorIntent(document, {
         intent,
         mode: {
@@ -1750,7 +1750,7 @@ test("a moved nested table keeps an earlier native inline move independently rev
   const { revisionId, newIds } = createEditorIntentIdAllocator()(
     original,
     intent,
-  );
+  ).unwrap();
   const { ops } = compileEditorIntent(original, {
     intent,
     mode: {
@@ -1865,7 +1865,7 @@ test("a moved nested table keeps the formatting identity handed off by an earlie
     const { revisionId, newIds } = createEditorIntentIdAllocator()(
       document,
       intent,
-    );
+    ).unwrap();
     const { ops } = compileEditorIntent(document, {
       intent,
       mode: {

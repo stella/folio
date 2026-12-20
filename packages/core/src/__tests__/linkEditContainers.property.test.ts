@@ -244,7 +244,7 @@ const legacySetLink = (
 };
 
 const canonicalEdit = (document: Document, intent: EditorIntent) => {
-  const ids = createEditorIntentIdAllocator()(document, intent);
+  const ids = createEditorIntentIdAllocator()(document, intent).unwrap();
   return compileEditorIntent(document, {
     intent,
     mode: { type: "editing", newIds: ids.newIds },

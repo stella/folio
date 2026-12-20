@@ -415,7 +415,7 @@ const compiled = (
   intent: EditorIntent,
   suggesting: boolean,
 ) => {
-  const ids = createEditorIntentIdAllocator()(document, intent);
+  const ids = createEditorIntentIdAllocator()(document, intent).unwrap();
   return compileEditorIntent(document, {
     intent,
     mode: suggesting

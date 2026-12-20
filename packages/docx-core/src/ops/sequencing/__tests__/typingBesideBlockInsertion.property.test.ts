@@ -110,7 +110,7 @@ const typing = (
     kind === "type"
       ? { type: "replaceText", from: at, to: at, text: "xy" }
       : { type: "insertAtom", from: at, to: at, atom: { type: "tab" } };
-  const allocation = createEditorIntentIdAllocator()(document, intent);
+  const allocation = createEditorIntentIdAllocator()(document, intent).unwrap();
   const mode: EditorIntentMode = suggest
     ? {
         type: "suggesting",

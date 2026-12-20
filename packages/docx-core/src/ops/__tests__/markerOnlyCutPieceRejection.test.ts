@@ -129,7 +129,7 @@ const fixture = ({
     from: at,
     to: at,
     text: "typed",
-  });
+  }).unwrap();
   const operation = {
     type: DOCUMENT_OP_TYPES.INSERT_CONTENT,
     at,

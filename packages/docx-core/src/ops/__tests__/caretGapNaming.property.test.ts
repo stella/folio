@@ -139,7 +139,7 @@ const typed = (document: Document, { from, to, text, mode }: Typed) => {
     to: { story: OP_STORIES.MAIN, blockId: PARA_ID, ...to },
     text,
   };
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode:

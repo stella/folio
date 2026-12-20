@@ -111,7 +111,7 @@ describe("typing over a selection beside one's own deletions", () => {
                   to: at(to),
                   text: "é",
                 } as const;
-                const ids = allocateEditorIntentIds(document, intent);
+                const ids = allocateEditorIntentIds(document, intent).unwrap();
                 const label = JSON.stringify({ first, second, now, from, to });
                 const compiled = compileEditorIntent(document, {
                   intent,

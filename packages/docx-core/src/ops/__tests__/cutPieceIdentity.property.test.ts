@@ -156,7 +156,7 @@ test("a replacement keeps the id of another reviewer's record it cuts, in every 
                 openStart: 1,
                 openEnd: 1,
               };
-        const allocation = allocateEditorIntentIds(original, intent);
+        const allocation = allocateEditorIntentIds(original, intent).unwrap();
         const direct = applyDocumentOps(
           original,
           compileEditorIntent(original, {
@@ -276,7 +276,7 @@ test("a record struck whole takes no id from a piece cut off an alike record aft
     to: { ...from, offset: 2 },
     text: "new",
   };
-  const allocation = allocateEditorIntentIds(original, intent);
+  const allocation = allocateEditorIntentIds(original, intent).unwrap();
   const direct = applyDocumentOps(
     original,
     compileEditorIntent(original, {

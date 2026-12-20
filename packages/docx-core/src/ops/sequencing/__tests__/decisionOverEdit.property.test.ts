@@ -210,7 +210,7 @@ const directEdit = (
       return exhaustive;
     }
   }
-  const allocation = createEditorIntentIdAllocator()(document, intent);
+  const allocation = createEditorIntentIdAllocator()(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode: { type: "editing", newIds: allocation.newIds },

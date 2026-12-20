@@ -67,7 +67,7 @@ test("one move preserves two footnotes referenced from separate paragraphs and u
     openStart: 1,
     openEnd: 1,
   } as const satisfies EditorIntent;
-  const allocation = allocateEditorIntentIds(document, intent);
+  const allocation = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode: { type: "editing", newIds: allocation.newIds },

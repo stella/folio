@@ -274,7 +274,7 @@ for (const { container, placement } of directContexts)
         at: { type: "afterTable", blockId: "30000011" },
         paragraphs: [captured],
       } as const satisfies EditorIntent;
-      const ids = createEditorIntentIdAllocator()(source, intent);
+      const ids = createEditorIntentIdAllocator()(source, intent).unwrap();
       const compiled = compileEditorIntent(source, {
         intent,
         mode: { type: "editing", newIds: ids.newIds },

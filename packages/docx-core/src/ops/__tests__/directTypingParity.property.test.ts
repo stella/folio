@@ -87,7 +87,10 @@ test("plain typing and general replacement agree on the operation, application, 
         const mode = {
           type: "editing",
           ...(supplyIds
-            ? { newIds: allocateEditorIntentIds(document, intent).newIds }
+            ? {
+                newIds: allocateEditorIntentIds(document, intent).unwrap()
+                  .newIds,
+              }
             : {}),
         } as const;
         const direct = compileEditorIntent(document, {

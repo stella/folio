@@ -715,7 +715,7 @@ export const compileCanonicalEdit = (
     intent.type === "splitParagraph"
       ? { type: intent.type, at: intent.at }
       : intent;
-  const allocation = author.allocate(document, request, author.lease);
+  const allocation = author.allocate(document, request, author.lease).unwrap();
   const compiled =
     intent.type === "splitParagraph"
       ? { ...intent, newBlockId: allocation.newBlockId }
