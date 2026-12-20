@@ -314,6 +314,122 @@ test(
   propertyTestTimeout(60_000),
 );
 
+/** `document` with comment `ids`' reference marks each in another author's pending insertion. */
+const withInsertedReferences = (
+  document: Document,
+  ids: ReadonlySet<number>,
+): Document => ({
+  package: {
+    ...document.package,
+    document: {
+      ...document.package.document,
+      content: document.package.document.content.map((block) =>
+        block.type === "paragraph"
+          ? {
+              ...block,
+              content: block.content.map((node): ParagraphContent =>
+                node.type === "commentReference" && ids.has(node.id)
+                  ? {
+                      type: "insertion",
+                      info: {
+                        id: 400 + node.id,
+                        author: "B",
+                        date: "2026-12-20T00:00:00Z",
+                      },
+                      content: [node],
+                    }
+                  : node,
+              ),
+            }
+          : block,
+      ),
+    },
+  },
+});
+
+test(
+  "a replacement taking reference marks another author inserted gives the accepted suggestion",
+  async () => {
+    await assertProperty(
+      fc.property(
+        fc.array(fc.stringMatching(/^[a-e]{1,3}$/u), {
+          minLength: 1,
+          maxLength: 4,
+        }),
+        fc.array(
+          fc.record({
+            start: fc.nat(),
+            end: fc.nat(),
+            inserted: fc.boolean(),
+            wrapper: fc.constantFrom(...WRAPPERS),
+          }),
+          { minLength: 1, maxLength: 3 },
+        ),
+        fc.nat(),
+        fc.nat(),
+        fc.nat(),
+        (texts, comments, start, end, retiring) => {
+          const document = withInsertedReferences(
+            commentedDocument(
+              texts,
+              comments.map((seed) => ({
+                start: seed.start,
+                end: seed.end,
+                reference: true,
+                wrapper: seed.wrapper,
+              })),
+            ),
+            new Set(
+              comments.flatMap(({ inserted }, index) =>
+                inserted ? [index + 1] : [],
+              ),
+            ),
+          );
+          const paragraph = storyParagraphs(document.package.document).at(
+            0,
+          )?.paragraph;
+          if (paragraph === undefined) return;
+          const length = paragraphLength(paragraph);
+          const from = start % length;
+          const to = from + 1 + (end % (length - from));
+          const spans = leafSpans(paragraph.content);
+          const taken = comments
+            .map((_, index) => index + 1)
+            .filter((id) =>
+              spans.some(
+                ({ node, before, after }) =>
+                  node.type === "commentReference" &&
+                  node.id === id &&
+                  before.offset >= from &&
+                  after.offset <= to,
+              ),
+            );
+          const retireCommentIds = taken.filter(
+            (_, index) => (retiring >> index) & 1,
+          );
+          for (const text of ["", MARK]) {
+            const intent: EditorIntent = {
+              type: "replaceText",
+              from: at(from),
+              to: at(to),
+              text,
+              retireCommentIds,
+            };
+            expect(replaced(document, intent, "direct")).toEqual(
+              replaced(document, intent, "accepted"),
+            );
+          }
+        },
+      ),
+      {
+        id: "a replacement taking reference marks another author inserted gives the accepted suggestion",
+        numRuns: 200,
+      },
+    );
+  },
+  propertyTestTimeout(60_000),
+);
+
 test("text replacing a commented stretch while retiring its comment goes where the stretch stood", () => {
   const document: Document = {
     package: {
@@ -792,7 +908,7 @@ const withComment = (content: ParagraphContent[]): Document => ({
   },
 });
 
-test("a direct replacement retires a comment it names whose reference mark was added content", () => {
+test("a replacement retires a comment it names whose reference mark was added content, in both modes", () => {
   const document = withComment([
     { type: "commentRangeStart", id: 1 },
     run("keep"),
@@ -803,19 +919,124 @@ test("a direct replacement retires a comment it names whose reference mark was a
       content: [run("abc"), { type: "commentReference", id: 1 }],
     },
   ]);
-  expect(
-    replaced(
-      document,
-      {
-        type: "replaceText",
-        from: at(4),
-        to: at(8),
-        text: "X",
-        retireCommentIds: [1],
+  for (const mode of ["direct", "accepted"] as const)
+    expect(
+      replaced(
+        document,
+        {
+          type: "replaceText",
+          from: at(4),
+          to: at(8),
+          text: "X",
+          retireCommentIds: [1],
+        },
+        mode,
+      ),
+    ).toEqual({ text: "keepX", comments: [] });
+});
+
+test("rejecting the insertion that holds a retired comment's reference keeps the mark and the comment", () => {
+  const document = withComment([
+    { type: "commentRangeStart", id: 1 },
+    run("keep"),
+    { type: "commentRangeEnd", id: 1 },
+    {
+      type: "insertion",
+      info: { id: 300, author: "B", date: "2026-12-20T00:00:00Z" },
+      content: [run("abc"), { type: "commentReference", id: 1 }],
+    },
+  ]);
+  const intent: EditorIntent = {
+    type: "replaceText",
+    from: at(4),
+    to: at(8),
+    text: "X",
+    retireCommentIds: [1],
+  };
+  const allocation = allocateEditorIntentIds(document, intent);
+  const compiled = compileEditorIntent(document, {
+    intent,
+    mode: {
+      type: "suggesting",
+      revision: {
+        id: allocation.revisionId,
+        author: "A",
+        date: "2026-12-20T00:00:00Z",
       },
-      "direct",
-    ),
-  ).toEqual({ text: "keepX", comments: [] });
+      newIds: allocation.newIds,
+    },
+  }).unwrap();
+  const suggested = applyDocumentOps(document, compiled.ops).unwrap().document;
+  const rejected = applyDocumentOp(suggested, {
+    type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+    story: OP_STORIES.MAIN,
+    revisionIds: [300],
+    decision: REVISION_DECISIONS.REJECT,
+  }).unwrap().document;
+  expect(anchoredText(rejected)).toBe(
+    "<commentRangeStart:1>keep<commentRangeEnd:1><commentReference:1>X",
+  );
+  expect(
+    (rejected.package.document.comments ?? []).map(({ id }) => id),
+  ).toEqual([1]);
+});
+
+test("accepting a row deletion retires the comment whose reference an insertion in the row held", () => {
+  const INFO = { author: "B", date: "2026-12-20T00:00:00Z" };
+  const row = (paraId: string, content: ParagraphContent[]) => ({
+    type: "tableRow" as const,
+    cells: [
+      {
+        type: "tableCell" as const,
+        content: [{ type: "paragraph" as const, paraId, content }],
+      },
+    ],
+  });
+  const document: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: PARA_ID,
+            content: [
+              { type: "commentRangeStart", id: 1 },
+              run("keep"),
+              { type: "commentRangeEnd", id: 1 },
+            ],
+          },
+          {
+            type: "table",
+            rows: [
+              row("00000002", [run("stays")]),
+              {
+                ...row("00000003", [
+                  {
+                    type: "insertion",
+                    info: { id: 61, ...INFO },
+                    content: [run("x"), { type: "commentReference", id: 1 }],
+                  },
+                ]),
+                structuralChange: {
+                  type: "tableRowDeletion",
+                  info: { id: 60, ...INFO },
+                },
+              },
+            ],
+          },
+        ],
+        comments: [{ id: 1, author: "A", anchorKind: "range", content: [] }],
+      },
+    },
+  };
+  const accepted = applyDocumentOp(document, {
+    type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+    story: OP_STORIES.MAIN,
+    revisionIds: [60],
+    decision: REVISION_DECISIONS.ACCEPT,
+  }).unwrap().document;
+  expect(anchoredText(accepted)).toBe("keep\nstays");
+  expect(accepted.package.document.comments ?? []).toEqual([]);
 });
 
 test("a replacement taking a comment's reference mark in a field result retires the comment, named or not", () => {
