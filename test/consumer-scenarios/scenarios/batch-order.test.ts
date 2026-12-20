@@ -896,6 +896,11 @@ test("a removal runs at the table or row boundary regardless of which cell names
   const cells = rows.filter(({ table }) => table !== undefined);
   const first = cells.at(0);
   assert.ok(first);
+  const deletion: FolioDocumentOperation = {
+    id: "paragraph",
+    type: "deleteBlock",
+    blockId: first.id,
+  };
   for (const type of ["deleteTable", "deleteTableRow"] as const) {
     for (const anchor of cells) {
       if (
@@ -903,11 +908,6 @@ test("a removal runs at the table or row boundary regardless of which cell names
         first.table?.rowIndex !== anchor.table?.rowIndex
       )
         continue;
-      const deletion = {
-        id: "paragraph",
-        type: "deleteBlock" as const,
-        blockId: first.id,
-      };
       const removal = { id: "structure", type, blockId: anchor.id };
       for (const applied of [
         [deletion, removal],
