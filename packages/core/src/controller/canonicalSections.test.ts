@@ -87,6 +87,16 @@ const sectionFixture = ({
   return source;
 };
 
+const numberedNotes = {
+  footnotePr: {
+    position: "beneathText",
+    numFmt: "decimal",
+    numStart: 9,
+    numRestart: "continuous",
+  },
+  endnotePr: { position: "sectEnd", numFmt: "upperRoman", numStart: 4 },
+} satisfies FormattingPatch<SectionProperties>;
+
 const notePatch = (
   kind: PatchKind,
   marginLeft: number,
@@ -101,13 +111,7 @@ const notePatch = (
     case "numbered":
       return {
         marginLeft,
-        footnotePr: {
-          position: "beneathText",
-          numFmt: "decimal",
-          numStart: 9,
-          numRestart: "continuous",
-        },
-        endnotePr: { position: "sectEnd", numFmt: "upperRoman", numStart: 4 },
+        ...numberedNotes,
       };
   }
 };
@@ -138,7 +142,7 @@ const assertNotePatch = ({
         expect(Object.hasOwn(after ?? {}, key)).toBe(false);
         break;
       case "numbered":
-        expect(after?.[key]).toStrictEqual(notePatch(kind, 0)[key]);
+        expect(after?.[key]).toStrictEqual(numberedNotes[key]);
         break;
     }
   }

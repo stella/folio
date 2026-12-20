@@ -216,6 +216,14 @@ test("canonical edits save and reopen the canonical text and paragraph identity"
       endnotePr: { numStart: 4 },
     });
     expect(editor.current?.hasPendingChanges()).toBe(true);
+    const toolbarButton = document.createElement("button");
+    container.append(toolbarButton);
+    await act(async () => {
+      view.focus();
+      toolbarButton.focus();
+    });
+    expect(document.activeElement).toBe(toolbarButton);
+    expect(view.hasFocus()).toBe(false);
     await act(async () => {
       expect(editor.current?.undo()).toBe(true);
     });
