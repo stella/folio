@@ -9,6 +9,7 @@ import {
   measureTableBlock,
 } from "@stll/folio-core/layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "@stll/folio-core/layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "@stll/folio-core/layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   ImageBlock,
@@ -62,7 +63,7 @@ describe("measureBlocks floating text-box bands", () => {
       };
 
       const measures = measureBlocks(
-        [before, band, after],
+        resolveEffectiveParagraphSpacingTree([before, band, after]),
         500,
         NO_FIELD_VALUES,
         96,
@@ -116,7 +117,7 @@ describe("measureBlocks floating text-box bands", () => {
       };
 
       const measures = measureBlocks(
-        [before, band, after],
+        resolveEffectiveParagraphSpacingTree([before, band, after]),
         200,
         NO_FIELD_VALUES,
         96,
@@ -158,7 +159,12 @@ describe("measureBlocks floating text-box bands", () => {
         runs: [{ kind: "text", text: "after" }],
       };
 
-      const measures = measureBlocks([band, after], 500, NO_FIELD_VALUES, 96);
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree([band, after]),
+        500,
+        NO_FIELD_VALUES,
+        96,
+      );
       const bandMeasure = measures.at(0);
       const afterMeasure = measures.at(1);
 
@@ -200,7 +206,7 @@ describe("measureBlocks floating text-box bands", () => {
       };
 
       const measures = measureBlocks(
-        [before, band, after],
+        resolveEffectiveParagraphSpacingTree([before, band, after]),
         [500, 500, 500],
         NO_FIELD_VALUES,
         [96, 144, 144],
@@ -264,7 +270,7 @@ describe("measureBlocks floating text-box bands", () => {
       };
 
       const measures = measureBlocks(
-        [bandA, mid, bandB, after],
+        resolveEffectiveParagraphSpacingTree([bandA, mid, bandB, after]),
         500,
         NO_FIELD_VALUES,
         96,
@@ -315,7 +321,7 @@ describe("measureBlocks floating text-box bands", () => {
       };
 
       const measures = measureBlocks(
-        [before, pageBreak, band, after],
+        resolveEffectiveParagraphSpacingTree([before, pageBreak, band, after]),
         200,
         NO_FIELD_VALUES,
         96,
@@ -363,7 +369,12 @@ describe("measureBlocks floating text-box bands", () => {
       };
 
       const measures = measureBlocks(
-        [before, sectionBreak, band, after],
+        resolveEffectiveParagraphSpacingTree([
+          before,
+          sectionBreak,
+          band,
+          after,
+        ]),
         200,
         NO_FIELD_VALUES,
         96,
@@ -407,7 +418,12 @@ describe("measureBlocks floating text-box bands", () => {
       };
 
       const measures = measureBlocks(
-        [before, sectionBreak, band, after],
+        resolveEffectiveParagraphSpacingTree([
+          before,
+          sectionBreak,
+          band,
+          after,
+        ]),
         200,
         NO_FIELD_VALUES,
         96,
@@ -449,7 +465,7 @@ describe("measureBlocks floating text-box bands", () => {
       };
 
       const measures = measureBlocks(
-        [band, pageBreak, after],
+        resolveEffectiveParagraphSpacingTree([band, pageBreak, after]),
         200,
         NO_FIELD_VALUES,
         96,
@@ -507,7 +523,12 @@ describe("measureBlocks floating text-box bands", () => {
       };
 
       const measures = measureBlocks(
-        [before, floatImagePara, band, after],
+        resolveEffectiveParagraphSpacingTree([
+          before,
+          floatImagePara,
+          band,
+          after,
+        ]),
         200,
         NO_FIELD_VALUES,
         96,
@@ -572,13 +593,13 @@ describe("measureBlocks floating text-box bands", () => {
       };
 
       const tableMeasure = measureBlocks(
-        [band, table],
+        resolveEffectiveParagraphSpacingTree([band, table]),
         200,
         NO_FIELD_VALUES,
         96,
       ).at(1);
       const imageMeasure = measureBlocks(
-        [band, image],
+        resolveEffectiveParagraphSpacingTree([band, image]),
         200,
         NO_FIELD_VALUES,
         96,
