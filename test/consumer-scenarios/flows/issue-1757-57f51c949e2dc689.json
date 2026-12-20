@@ -27,7 +27,7 @@
           "find": "Launch ",
           "replace": "revised",
           "precondition": {
-            "blockTextHash": "hrit6rr"
+            "blockContentHash": "19a8eca16913c02e90c4b9715ccaecfc"
           }
         },
         {

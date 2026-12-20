@@ -88,6 +88,10 @@ import {
 
 import { SUGGESTED_SUPPORTED_OPERATION_TYPES } from "../ai-edits/applyTypes";
 import { BatchClaims } from "../ai-edits/batch-claims";
+import {
+  blockContentHash,
+  editingBookmarksOf,
+} from "../ai-edits/blockContentHash";
 import { describeCharacterSplit } from "../ai-edits/character-boundaries";
 import {
   buildCleanBlockText,
@@ -145,7 +149,6 @@ import { rangeCommentIdsCoveredOutsideBlock } from "../ai-edits/read";
 import { addRetiredCommentReceipts } from "../ai-edits/retired-comment-receipts";
 import {
   collectNoteReferenceLabels,
-  hashFolioAIBlockContent,
   hashFolioAIBlockText,
 } from "../ai-edits/snapshot";
 import {
@@ -7203,18 +7206,14 @@ export class CanonicalPublicOperations {
         : undefined;
       const paragraph = projected.value.paragraph(operation.blockId);
       if (anchor === undefined || paragraph === undefined) return false;
-      const hash = hashFolioAIBlockContent(
-        buildCleanBlockText(paragraph.node, paragraph.start - 1, {
-          fieldResults: "text",
-          noteReferences: (batchNoteReferences ??= collectNoteReferenceLabels(
-            state.doc,
-          )),
-        }).text,
+      const hash = blockContentHash(
+        paragraph.node,
+        editingBookmarksOf(projected.value.doc),
       );
       return (
-        hash === anchor.textHash &&
+        hash === anchor.contentHash &&
         (operation.precondition === undefined ||
-          hash === operation.precondition.blockTextHash)
+          hash === operation.precondition.blockContentHash)
       );
     };
     // The landing ones, each named where it lands (`placements`).
@@ -9924,13 +9923,17 @@ export class CanonicalPublicOperations {
           ...(ground === undefined ? {} : { ground }),
         }),
       );
-    const fillerHash = hashFolioAIBlockContent("");
+    const filler = state.doc.nodeAt(control.before + 1);
+    const fillerHash =
+      filler === null
+        ? panic("An empty control holds its filler paragraph.")
+        : blockContentHash(filler, editingBookmarksOf(state.doc));
     if (
       operation.precondition &&
-      fillerHash !== operation.precondition.blockTextHash
+      fillerHash !== operation.precondition.blockContentHash
     )
       return refusal("preconditionFailed");
-    if (fillerHash !== anchor.textHash) return refusal("changedBlock");
+    if (fillerHash !== anchor.contentHash) return refusal("changedBlock");
     const beside = besideEmptyControl({
       operation,
       control,
@@ -10087,10 +10090,16 @@ export class CanonicalPublicOperations {
             : { ground: pendingRefusal.canonicalRefusal }),
         }),
       );
-    const hash = hashFolioAIBlockContent(clean.text);
-    if (operation.precondition && hash !== operation.precondition.blockTextHash)
+    const hash = blockContentHash(
+      paragraph.node,
+      editingBookmarksOf(state.doc),
+    );
+    if (
+      operation.precondition &&
+      hash !== operation.precondition.blockContentHash
+    )
       return refusal("preconditionFailed");
-    if (hash !== anchor.textHash) return refusal("changedBlock");
+    if (hash !== anchor.contentHash) return refusal("changedBlock");
     // A paragraph put in the cell of a row or cell pending deletion goes with
     // it once that deletion is accepted, as text written there would
     // (`pendingDeletion`): the requested place does not survive acceptance.

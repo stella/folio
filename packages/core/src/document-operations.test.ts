@@ -74,7 +74,7 @@ describe("document operation contract", () => {
         splitTableCell: ["direct", "tracked-changes"],
         deleteNote: ["direct", "tracked-changes"],
       },
-      preconditions: ["blockTextHash"],
+      preconditions: ["blockContentHash"],
       batchPreconditions: ["documentVersion"],
       stories: ["main", "header", "footer", "footnote", "endnote"],
     });
@@ -238,7 +238,9 @@ describe("document operation contract", () => {
     expect(Object.keys(FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE)).toEqual(
       getFolioDocumentOperationCapabilities().operationTypes,
     );
-    expect(FOLIO_DOCUMENT_OPERATION_PRECONDITIONS).toEqual(["blockTextHash"]);
+    expect(FOLIO_DOCUMENT_OPERATION_PRECONDITIONS).toEqual([
+      "blockContentHash",
+    ]);
     expect(FOLIO_DOCUMENT_OPERATION_BATCH_MODES).toEqual([
       "best-effort",
       "atomic",
@@ -290,7 +292,9 @@ describe("document operation contract", () => {
           blockId: "0304003A",
           find: "Heading",
           replace: "Intro",
-          precondition: { blockTextHash: "h123" },
+          precondition: {
+            blockContentHash: "12300000000000000000000000000000",
+          },
         },
       ],
       mode: "tracked-changes",
@@ -302,7 +306,9 @@ describe("document operation contract", () => {
     const operation = batch.operations.at(0);
     expect(operation).toBeDefined();
     expect(Object.isFrozen(operation)).toBe(true);
-    expect(operation?.precondition).toEqual({ blockTextHash: "h123" });
+    expect(operation?.precondition).toEqual({
+      blockContentHash: "12300000000000000000000000000000",
+    });
     expect(Object.isFrozen(operation?.precondition)).toBe(true);
   });
 
@@ -1122,7 +1128,9 @@ describe("document operation contract", () => {
           blockId: "a",
           find: "old",
           replace: "new",
-          precondition: { blockTextHash: "h123" },
+          precondition: {
+            blockContentHash: "12300000000000000000000000000000",
+          },
         },
         {
           id: "range",
@@ -1224,12 +1232,12 @@ describe("document operation contract", () => {
             id: "1",
             type: "deleteBlock",
             blockId: "a",
-            precondition: { blockTextHash: "not-a-hash" },
+            precondition: { blockContentHash: "not-a-hash" },
           },
         ],
       },
-      "$.operations[0].precondition.blockTextHash",
-      "expected a normalized block text hash",
+      "$.operations[0].precondition.blockContentHash",
+      "expected a block content hash (32 lowercase hexadecimal digits)",
     ],
     [
       { version: 1, operations: [{ id: "1", type: "unknown", blockId: "a" }] },

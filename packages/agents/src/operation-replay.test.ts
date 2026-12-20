@@ -369,7 +369,7 @@ describe("a replay beside new operations", () => {
       type: "insertAfterBlock",
       blockId: first,
       text: "Later.",
-      precondition: { blockTextHash: "h0" },
+      precondition: { blockContentHash: "00000000000000000000000000000000" },
     };
     expect(
       summaryOf(suggest(bridge, [stale])).skipped.map(({ id }) => id),

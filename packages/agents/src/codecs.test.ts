@@ -40,14 +40,14 @@ describe("boundary codecs", () => {
         type: "headingSection",
         story: "main",
         headingBlockId: "block-3",
-        headingTextHash: "habc123",
+        headingContentHash: "abc12300000000000000000000000000",
         headingLevel: 2,
       }),
     ).toEqual({
       type: "headingSection",
       story: "main",
       headingBlockId: "block-3",
-      headingTextHash: "habc123",
+      headingContentHash: "abc12300000000000000000000000000",
       headingLevel: 2,
     });
     expect(
@@ -55,7 +55,7 @@ describe("boundary codecs", () => {
         type: "headingSection",
         story: "header",
         headingBlockId: "block-3",
-        headingTextHash: "habc123",
+        headingContentHash: "abc12300000000000000000000000000",
         headingLevel: 2,
       }),
     ).toBeNull();
@@ -64,7 +64,7 @@ describe("boundary codecs", () => {
         type: "headingSection",
         story: "main",
         headingBlockId: "block-3",
-        headingTextHash: "habc123",
+        headingContentHash: "abc12300000000000000000000000000",
         headingLevel: 0,
       }),
     ).toBeNull();
@@ -73,7 +73,7 @@ describe("boundary codecs", () => {
         type: "headingSection",
         story: "main",
         headingBlockId: "block-3",
-        headingTextHash: "not-a-hash",
+        headingContentHash: "not-a-hash",
         headingLevel: 2,
       }),
     ).toBeNull();

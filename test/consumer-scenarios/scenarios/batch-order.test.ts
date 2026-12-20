@@ -262,14 +262,14 @@ test("restate refuses replaceBlock forms whose formatting semantics cannot becom
     blockId: "block",
     text: "Replacement.",
   };
-  const textHashOf = () => undefined;
+  const contentHashOf = () => undefined;
 
   assert.equal(
     restate({
       operation: { ...base, styleId: "Heading1" },
       preRows,
       rows,
-      textHashOf,
+      contentHashOf,
     }),
     null,
   );
@@ -278,12 +278,12 @@ test("restate refuses replaceBlock forms whose formatting semantics cannot becom
       operation: { ...base, preserveFormatting: false },
       preRows,
       rows,
-      textHashOf,
+      contentHashOf,
     }),
     null,
   );
   assert.equal(
-    restate({ operation: base, preRows, rows, textHashOf })?.type,
+    restate({ operation: base, preRows, rows, contentHashOf })?.type,
     "replaceRange",
   );
 });

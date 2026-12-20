@@ -97,7 +97,7 @@
           "find": "Deposit",
           "replace": "",
           "precondition": {
-            "blockTextHash": "he5cbrm"
+            "blockContentHash": "b3704cd34c18a09c5ca78151cf019620"
           }
         }
       ]
@@ -191,7 +191,7 @@
           "find": "remarks",
           "replace": "revised",
           "precondition": {
-            "blockTextHash": "hlum93w"
+            "blockContentHash": "f992cf1d37087ff113ae30904024e408"
           }
         },
         {

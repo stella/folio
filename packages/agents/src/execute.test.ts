@@ -226,7 +226,7 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
         id: "edit-header",
         type: "replaceInBlock",
         blockId: block.blockId,
-        precondition: { blockTextHash: block.blockTextHash },
+        precondition: { blockContentHash: block.blockContentHash },
         find: "Draft",
         replace: "Final",
       },
@@ -551,7 +551,7 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
     if (!heading) {
       throw new Error("expected a heading block");
     }
-    let receivedPrecondition: { blockTextHash: string } | undefined;
+    let receivedPrecondition: { blockContentHash: string } | undefined;
     const bridge = {
       ...reviewerBridge,
       applyDocumentOperations: (
@@ -590,7 +590,7 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
     };
 
     expect(receivedPrecondition).toEqual({
-      blockTextHash: reviewer.snapshot().anchors[heading.id]?.textHash,
+      blockContentHash: reviewer.snapshot().anchors[heading.id]?.contentHash,
     });
     expect(result.skipped[0]?.reason).toContain("re-read the document");
     expect(result.issues).toEqual([]);
@@ -608,8 +608,8 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
     if (!heading) {
       throw new Error("expected a block containing 'Heading'");
     }
-    expect(heading.blockTextHash).toMatch(/^h[0-9a-z]+$/);
-    const staleBlockTextHash = heading.blockTextHash;
+    expect(heading.blockContentHash).toMatch(/^[0-9a-f]{32}$/);
+    const staleBlockContentHash = heading.blockContentHash;
 
     // Someone else edits the block between the read above and the apply
     // below — exactly the gap a precondition stamped fresh at apply time
@@ -643,7 +643,7 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
               blockId: heading.blockId,
               find: "Renamed",
               replace: "Changed again",
-              precondition: { blockTextHash: staleBlockTextHash },
+              precondition: { blockContentHash: staleBlockContentHash },
             },
           ],
         },
@@ -664,7 +664,7 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
     if (!freshHeading) {
       throw new Error("expected the block to still exist");
     }
-    expect(freshHeading.blockTextHash).not.toBe(staleBlockTextHash);
+    expect(freshHeading.blockContentHash).not.toBe(staleBlockContentHash);
     const freshResult = expectOk(
       executeFolioToolCall(
         FOLIO_AGENT_TOOL_NAMES.suggestChanges,
@@ -675,7 +675,7 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
               blockId: freshHeading.blockId,
               find: "Renamed",
               replace: "Changed again",
-              precondition: { blockTextHash: freshHeading.blockTextHash },
+              precondition: { blockContentHash: freshHeading.blockContentHash },
             },
           ],
         },

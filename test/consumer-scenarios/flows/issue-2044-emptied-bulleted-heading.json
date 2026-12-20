@@ -40,7 +40,7 @@
           "find": "Scope",
           "replace": "amended",
           "precondition": {
-            "blockTextHash": "h3wo069"
+            "blockContentHash": "be63863f1ef2a5b1ffc502082677fc78"
           }
         },
         {

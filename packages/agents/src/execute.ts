@@ -6,9 +6,7 @@ import {
 } from "@stll/folio-core/ai-edits/scoped-reading";
 import {
   createFolioAITextRangeHandle,
-  hashFolioAIBlockText,
   isFolioAIContentBlock,
-  normalizeFolioAIBlockText,
 } from "@stll/folio-core/ai-edits/snapshot";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -17,6 +15,7 @@ import {
 import type {
   FolioAIBlock,
   FolioAIEditNormalization,
+  FolioAIEditSnapshot,
   FolioAITextRangeHandle,
   FolioDocumentOperation,
   FolioDocumentOperationBatch,
@@ -83,65 +82,64 @@ const VALID_TOOL_NAMES: readonly string[] = Object.values(
   FOLIO_AGENT_TOOL_NAMES,
 );
 
+type Anchors = FolioAIEditSnapshot["anchors"];
+
 /**
- * The same normalized-text hash the core snapshot/apply machinery uses for
- * `precondition.blockTextHash` (see `hashFolioAIBlockText` /
- * `normalizeFolioAIBlockText`). Computed straight from a block's `text`
- * rather than looked up from `snapshot.anchors` so every read path (main
- * document, a section, a find_text match) can attach it without threading
- * the anchors map around — it is defined to produce the exact same value.
+ * The content hash the snapshot recorded for an editable block, which a
+ * caller echoes as `precondition.blockContentHash`. It covers more than the
+ * text, so it is read from the anchor, never recomputed from `text`.
  */
-const blockTextHashOf = (text: string): string =>
-  hashFolioAIBlockText(normalizeFolioAIBlockText(text));
+const blockContentHashOf = (anchors: Anchors, blockId: string): string =>
+  (Object.hasOwn(anchors, blockId) ? anchors[blockId] : undefined)
+    ?.contentHash ?? panic("An editable snapshot block has an anchor.");
 
 /**
  * A snapshot block as a `read_document` / `read_section` row. The authored
  * numbering state and effective list reference stay separate; the display
  * label carries the number the reader sees. Absent references stay omitted.
  */
-const toAgentBlock = (block: FolioAIBlock): FolioAgentBlock => {
-  const fields = {
-    blockId: block.id,
-    text: block.text,
-    blockTextHash: blockTextHashOf(block.text),
-  };
-  switch (block.kind) {
-    case "paragraph":
-    case "heading":
-    case "listItem":
-      return {
-        ...fields,
-        kind: block.kind,
-        ...(block.displayLabel !== undefined && {
-          displayLabel: block.displayLabel,
-        }),
-        ...(block.headingLevel !== undefined && {
-          headingLevel: block.headingLevel,
-        }),
-        statedNumbering: block.statedNumbering,
-        ...(block.listReference !== undefined && {
-          listReference: block.listReference,
-        }),
-      };
-    case "diagnostic":
-      return {
-        ...fields,
-        kind: block.kind,
-        ...(block.displayLabel !== undefined && {
-          displayLabel: block.displayLabel,
-        }),
-        ...(block.headingLevel !== undefined && {
-          headingLevel: block.headingLevel,
-        }),
-      };
-    default: {
-      const unreachable: never = block;
-      return panic("Unhandled agent snapshot block kind", {
-        block: unreachable,
-      });
+const toAgentBlock =
+  (anchors: Anchors) =>
+  (block: FolioAIBlock): FolioAgentBlock => {
+    const fields = { blockId: block.id, text: block.text };
+    switch (block.kind) {
+      case "paragraph":
+      case "heading":
+      case "listItem":
+        return {
+          ...fields,
+          blockContentHash: blockContentHashOf(anchors, block.id),
+          kind: block.kind,
+          ...(block.displayLabel !== undefined && {
+            displayLabel: block.displayLabel,
+          }),
+          ...(block.headingLevel !== undefined && {
+            headingLevel: block.headingLevel,
+          }),
+          statedNumbering: block.statedNumbering,
+          ...(block.listReference !== undefined && {
+            listReference: block.listReference,
+          }),
+        };
+      case "diagnostic":
+        return {
+          ...fields,
+          kind: block.kind,
+          ...(block.displayLabel !== undefined && {
+            displayLabel: block.displayLabel,
+          }),
+          ...(block.headingLevel !== undefined && {
+            headingLevel: block.headingLevel,
+          }),
+        };
+      default: {
+        const unreachable: never = block;
+        return panic("Unhandled agent snapshot block kind", {
+          block: unreachable,
+        });
+      }
     }
-  }
-};
+  };
 
 /** `find_text` requires a short `query` and caps how much of a large match set it returns in one call. */
 const MAX_QUERY_LENGTH = 1_000;
@@ -211,8 +209,9 @@ const readDocument = (
   // The snapshot carries the document's blank paragraphs so operations and the
   // comparison can address them. A model reading the document wants its
   // content, not a line per blank line.
-  const blocks = bridge.snapshot().blocks.filter(isFolioAIContentBlock);
-  return ok(blocks.map(toAgentBlock));
+  const snapshot = bridge.snapshot();
+  const blocks = snapshot.blocks.filter(isFolioAIContentBlock);
+  return ok(blocks.map(toAgentBlock(snapshot.anchors)));
 };
 
 const getDocumentOutline = (
@@ -282,7 +281,8 @@ const readSection = (
     );
   }
 
-  const resolved = readFolioDocumentSection(bridge.snapshot(), handle);
+  const snapshot = bridge.snapshot();
+  const resolved = readFolioDocumentSection(snapshot, handle);
   if (resolved.status === "missing") {
     return fail(
       "The section no longer exists; run get_document_outline again.",
@@ -313,7 +313,7 @@ const readSection = (
   return ok({
     handle,
     heading: resolved.section.heading,
-    blocks: selected.map(toAgentBlock),
+    blocks: selected.map(toAgentBlock(snapshot.anchors)),
     totalBlocks: resolved.section.blocks.length,
     truncated: hasMore,
     ...(hasMore &&
@@ -342,11 +342,12 @@ const readStory = (
     parsed.type === "header" || parsed.type === "footer"
       ? bridge.forStory?.(parsed)
       : undefined;
-  return ok(
-    scoped
-      ? { ...story, blocks: scoped.snapshot().blocks.map(toAgentBlock) }
-      : story,
-  );
+  if (scoped === undefined || scoped === null) return ok(story);
+  const snapshot = scoped.snapshot();
+  return ok({
+    ...story,
+    blocks: snapshot.blocks.map(toAgentBlock(snapshot.anchors)),
+  });
 };
 
 const CONTEXT_RADIUS = 40;
@@ -401,6 +402,7 @@ type FindTextMatches<TMatch = FolioAgentTextMatch> = {
 
 type FindTextMatchesOptions = {
   blocks: FolioAIBlock[];
+  anchors: Anchors;
   query: string;
   matchCase: boolean;
   wholeWord: boolean;
@@ -412,6 +414,7 @@ type FindTextMatchesOptions = {
 
 const findTextMatches = ({
   blocks,
+  anchors,
   query,
   matchCase,
   wholeWord,
@@ -423,8 +426,11 @@ const findTextMatches = ({
   let totalMatches = 0;
   const expression = spaceTolerantExpression(query, matchCase);
   for (const block of blocks) {
+    // A diagnostic stands for content folio cannot edit: no range in it can
+    // be addressed.
+    if (block.kind === "diagnostic") continue;
     let occurrence = 0;
-    let blockTextHash: string | undefined;
+    let blockContentHash: string | undefined;
     for (const match of block.text.matchAll(expression)) {
       const at = match.index;
       const matchedText = match[0];
@@ -467,12 +473,12 @@ const findTextMatches = ({
           block.text.length,
           at + matchedText.length + CONTEXT_RADIUS,
         );
-        blockTextHash ??= blockTextHashOf(block.text);
+        blockContentHash ??= blockContentHashOf(anchors, block.id);
         matches.push({
           type: "main",
           story: { type: "main" },
           blockId: block.id,
-          blockTextHash,
+          blockContentHash,
           range,
           occurrenceInBlock: occurrence,
           context: sliceText({
@@ -574,7 +580,8 @@ const findText = (
   }
 
   const scope = args["scope"];
-  let blocks = bridge.snapshot().blocks.filter(isFolioAIContentBlock);
+  const snapshot = bridge.snapshot();
+  let blocks = snapshot.blocks.filter(isFolioAIContentBlock);
   let getTargetPage:
     ((target: FolioAITextRangeHandle) => number | null) | undefined;
   let pageFilter: number | undefined;
@@ -591,7 +598,7 @@ const findText = (
           "find_text's section scope requires a handle from get_document_outline.",
         );
       }
-      const section = readFolioDocumentSection(bridge.snapshot(), handle);
+      const section = readFolioDocumentSection(snapshot, handle);
       if (section.status !== "found") {
         return fail(
           "The scoped section is stale or missing; run get_document_outline again.",
@@ -655,6 +662,7 @@ const findText = (
   }
   const { matches, totalMatches } = findTextMatches({
     blocks,
+    anchors: snapshot.anchors,
     query,
     matchCase: matchCase === true,
     wholeWord: wholeWord === true,
@@ -926,11 +934,11 @@ const withBlockSpaces = (
 };
 
 /**
- * Attach a `precondition.blockTextHash` guard to every operation before
+ * Attach a `precondition.blockContentHash` guard to every operation before
  * handing the batch to the bridge.
  *
  * When the caller (the model) already echoed a `precondition` on the
- * operation — sourced from a `blockTextHash` returned by an earlier
+ * operation — sourced from a `blockContentHash` returned by an earlier
  * `read_document` / `read_section` / `find_text` call — that is honored
  * as-is: it is the only signal that can catch a document edit made
  * BETWEEN that read and this apply call.
@@ -980,10 +988,12 @@ const applyOperations = (
       operation.type === "formatRange"
         ? operation.range.blockId
         : operation.blockId;
-    const blockTextHash = snapshot.anchors[blockId]?.textHash;
+    const blockContentHash = snapshot.anchors[blockId]?.contentHash;
     guardedOperations.push({
       ...operation,
-      ...(blockTextHash !== undefined && { precondition: { blockTextHash } }),
+      ...(blockContentHash !== undefined && {
+        precondition: { blockContentHash },
+      }),
     });
   }
   return summarizeApplyResult(

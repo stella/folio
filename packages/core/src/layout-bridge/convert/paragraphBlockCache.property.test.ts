@@ -34,9 +34,9 @@ import {
   hashParagraphBlock,
   serializeParagraphBlock,
 } from "../../layout-engine/measure/cache";
-import { contentHash128 } from "../../layout-engine/measure/contentHash";
 import type { FlowBlock } from "../../layout-engine/types";
 import type { Document } from "../../types/document";
+import { contentHash128 } from "../../utils/contentHash128";
 import type { ToFlowBlocksOptions } from "./flowConversionShared";
 import { ParagraphBlockCache } from "./paragraphBlockCache";
 import { toFlowBlocks } from "./toFlowBlocks";

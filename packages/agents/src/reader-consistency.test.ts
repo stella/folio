@@ -842,8 +842,8 @@ describe("readers agree on numbered headings and lists", () => {
       ({ text }) => text === "The Supplier delivers the goods.",
     );
     expect(body && Object.keys(body).sort()).toEqual([
+      "blockContentHash",
       "blockId",
-      "blockTextHash",
       "kind",
       "statedNumbering",
       "text",

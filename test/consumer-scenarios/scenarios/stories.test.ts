@@ -271,7 +271,7 @@ describe("operations aimed at every feature of the body", () => {
           ] as string;
           if (!supports(type, mode)) continue;
           const operation = GENERATORS[type]?.(
-            reviewer.getContent(),
+            blocksOfStory(reviewer),
             random,
             featurePicker(reviewer, feature, random),
           );
@@ -299,9 +299,9 @@ describe("operations aimed at every feature of the body", () => {
       const random = createRandom(mode.length * 151);
       for (const type of FEATURE_OPERATIONS) {
         const index = featureIndex(reviewer);
-        const blocks = reviewer
-          .getContent()
-          .filter((block) => index.inTextBox.has(block.id));
+        const blocks = blocksOfStory(reviewer).filter((block) =>
+          index.inTextBox.has(block.id),
+        );
         if (!supports(type, mode) || blocks.length === 0) continue;
         const pick = biasedPicker(random, { index, recent: [] });
         const operation = GENERATORS[type]?.(blocks, random, pick);

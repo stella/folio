@@ -685,14 +685,14 @@ type RestateOptions = {
   operation: AnyOperation;
   preRows: readonly Row[];
   rows: readonly Row[];
-  textHashOf: (blockId: string) => string | undefined;
+  contentHashOf: (blockId: string) => string | undefined;
   paragraphIdentities?: ReturnType<typeof createParagraphIdentityRemapping>;
 };
 export const restate = ({
   operation,
   preRows,
   rows,
-  textHashOf,
+  contentHashOf,
   paragraphIdentities,
 }: RestateOptions): AnyOperation | null => {
   const originalBlockId = blockIdOf(operation);
@@ -707,12 +707,12 @@ export const restate = ({
   const restated: AnyOperation = { ...operation };
   if (operation["blockId"] !== undefined) restated["blockId"] = blockId;
   const precondition = operation["precondition"] as
-    { blockTextHash?: string } | undefined;
-  if (precondition?.blockTextHash !== undefined) {
+    { blockContentHash?: string } | undefined;
+  if (precondition?.blockContentHash !== undefined) {
     // What a caller re-reading the document would send: the block's hash now.
     restated["precondition"] = {
       ...precondition,
-      blockTextHash: textHashOf(blockId),
+      blockContentHash: contentHashOf(blockId),
     };
   }
   // A batch resolves find against the document as read, before any edit.
@@ -2006,8 +2006,8 @@ export const startRelations = async ({
             `${context}: the story disappeared before sequential replay`,
           );
         const rows = snapshot.blocks as unknown as Row[];
-        const textHashOf = (blockId: string) =>
-          snapshot.anchors[blockId]?.textHash;
+        const contentHashOf = (blockId: string) =>
+          snapshot.anchors[blockId]?.contentHash;
         // In listed order a block id names the block as the operations before
         // left it: one they removed is gone, whichever block took its place.
         // A place in its text still follows that text.
@@ -2031,7 +2031,7 @@ export const startRelations = async ({
             operation,
             preRows,
             rows,
-            textHashOf,
+            contentHashOf,
             paragraphIdentities,
           }),
         );

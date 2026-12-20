@@ -23,7 +23,7 @@ type ReadBlock = {
   blockId: string;
   kind: string;
   text: string;
-  blockTextHash: string;
+  blockContentHash: string;
 };
 
 const CLI_FIXTURES: readonly FixtureName[] = [
@@ -92,7 +92,7 @@ describe("folio CLI", () => {
             type: "insertAfterBlock",
             blockId: target.blockId,
             text: "A sentence the CLI added.",
-            precondition: { blockTextHash: target.blockTextHash },
+            precondition: { blockContentHash: target.blockContentHash },
           },
         ];
         const suggested = await folio(

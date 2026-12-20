@@ -25,7 +25,7 @@
           "find": "are",
           "replace": "revised",
           "precondition": {
-            "blockTextHash": "h9s8pvs"
+            "blockContentHash": "53172b5113054f0c03d6f4e8a0b2f728"
           }
         }
       ],
@@ -62,7 +62,7 @@
           "find": "Price",
           "replace": "the Customer",
           "precondition": {
-            "blockTextHash": "higbosh"
+            "blockContentHash": "008a82f87e8981fd67f18b0ca00fb441"
           }
         }
       ]

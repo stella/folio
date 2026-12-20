@@ -17,7 +17,7 @@
           "find": "Agreement",
           "replace": "",
           "precondition": {
-            "blockTextHash": "hnqfstq"
+            "blockContentHash": "2ba2998a2d260d54f192ffe8645008cb"
           }
         }
       ]

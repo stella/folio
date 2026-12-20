@@ -16,20 +16,20 @@ import {
 import { FIXTURE_NAMES, FIXTURES, openReviewer } from "../support/documents.ts";
 import { assertHealthy, visibleState } from "../support/invariants.ts";
 import {
-  type Block,
   MISTAKES,
   type Mode,
   MODES,
   REFUSED_MISTAKES,
 } from "../support/operations.ts";
 import { createRandom } from "../support/random.ts";
+import { blocksOfStory } from "../support/targets.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
 type Row = {
   blockId: string;
   kind: string;
   text: string;
-  blockTextHash: string;
+  blockContentHash: string;
 };
 type SuggestResult = {
   applied: unknown[];
@@ -110,7 +110,7 @@ describe("agent tools", () => {
                 type: "insertAfterBlock",
                 blockId: target.blockId,
                 text: "An added sentence.",
-                precondition: { blockTextHash: target.blockTextHash },
+                precondition: { blockContentHash: target.blockContentHash },
               },
             ],
           }),
@@ -186,7 +186,7 @@ describe("model mistakes", () => {
         const reviewer = await openReviewer(await FIXTURES[fixture]());
         const persisted = persistedFor(reviewer, mode);
         const bridge = createReviewerBridge(reviewer, { mode });
-        const blocks = reviewer.getContent() as Block[];
+        const blocks = blocksOfStory(reviewer);
         // Ids the model read from an earlier version of this document.
         const staleIds = (await openReviewer(await FIXTURES.lists()))
           .getContent()

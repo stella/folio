@@ -768,7 +768,9 @@ describe("Folio AI edit operations", () => {
         text: "Payment one.",
       },
     ]);
-    expect(snapshot.anchors["seq-0001"]?.textHash).toMatch(/^h/u);
+    expect(snapshot.anchors["seq-0001"]?.contentHash).toMatch(
+      /^[0-9a-f]{32}$/u,
+    );
   });
 
   test("snapshots explicit page-break topology separately from clean text", () => {
@@ -1244,7 +1246,7 @@ describe("Folio AI edit operations", () => {
     expect(view.state.doc.child(1).textContent).toBe("Payment two.");
   });
 
-  test("does not over-reject when another block shares the same text hash", () => {
+  test("does not over-reject when another block shares the same content hash", () => {
     // The freshness gate must check the target block, not the
     // global count of matching hashes — a sibling with the same
     // text getting edited shouldn't skip an op on an unchanged
@@ -1396,8 +1398,8 @@ describe("Folio AI edit operations", () => {
       makeState([{ text: "Payment changed.", paraId: "AAAA0001" }]),
     );
     const currentSnapshot = createFolioAIEditSnapshot(view.state.doc);
-    const blockTextHash = originalSnapshot.anchors["AAAA0001"]?.textHash;
-    if (blockTextHash === undefined) {
+    const blockContentHash = originalSnapshot.anchors["AAAA0001"]?.contentHash;
+    if (blockContentHash === undefined) {
       throw new Error("expected the original block anchor");
     }
 
@@ -1412,7 +1414,7 @@ describe("Folio AI edit operations", () => {
           blockId: "AAAA0001",
           find: "Payment changed",
           replace: "Charge",
-          precondition: { blockTextHash },
+          precondition: { blockContentHash },
         },
       ],
       mode: "direct",
@@ -2781,7 +2783,7 @@ describe("Folio AI edit operations", () => {
     // The user accepts them sequentially. The first accept inserts
     // a paragraph (insertAfterBlock), shifting all subsequent
     // block PM positions; the panel must still be able to resolve
-    // ops 2 and 3 against the ORIGINAL snapshot via textHash
+    // ops 2 and 3 against the ORIGINAL snapshot via contentHash
     // lookup. A fresh-snapshot-per-accept approach would break op
     // 3 because block ids would have re-numbered.
     const view = makeView(
@@ -2815,7 +2817,7 @@ describe("Folio AI edit operations", () => {
     // Second op references "seq-0002" in the ORIGINAL snapshot
     // (which was Section 2). After the insertion above, a fresh
     // snapshot would call Section 2 "seq-0003" — but we use the
-    // original. The textHash lookup must find Section 2 at its
+    // original. The contentHash lookup must find Section 2 at its
     // shifted position.
     const r2 = applyFolioAIEditOperations({
       undefinedReferences: "refuse",
@@ -2866,7 +2868,7 @@ describe("Folio AI edit operations", () => {
     //
     //   1. Fallback block ids are sequential (seq-0001, seq-0002, ...). After
     //      an insertAfterBlock accept, every block below shifts +1.
-    //   2. The resolver looks up blocks by `textHash` (content
+    //   2. The resolver looks up blocks by `contentHash` (content
     //      hash), not by id position. So as long as the target
     //      block's CONTENT hasn't changed since snapshot time,
     //      its hash bucket is unchanged and the lookup succeeds —
@@ -6537,7 +6539,12 @@ describe("deleteBlock over inline content that is not text", () => {
     });
     const doc = schema.node("doc", null, [
       schema.node("paragraph", { paraId: "anchor" }, [
-        schema.node("bookmarkBoundary", null, null, [existingRevision]),
+        schema.node(
+          "bookmarkBoundary",
+          { type: "start", id: 0, name: "_Ref0" },
+          null,
+          [existingRevision],
+        ),
         schema.text("kept"),
       ]),
       schema.node("paragraph", { paraId: "target" }, schema.text("target")),

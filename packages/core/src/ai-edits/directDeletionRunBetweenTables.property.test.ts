@@ -407,7 +407,9 @@ describe("a direct batch beside a deletion run", () => {
           id: "delete-2",
           type: "deleteBlock",
           blockId: idOf(2),
-          precondition: { blockTextHash: "h0" },
+          precondition: {
+            blockContentHash: "00000000000000000000000000000000",
+          },
         },
         table("right", 2, "after"),
       ],

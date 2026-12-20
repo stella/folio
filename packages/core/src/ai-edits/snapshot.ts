@@ -52,6 +52,7 @@ import {
   type FolioBlockId,
 } from "../types/block-id";
 import type { TextFormatting } from "../types/document";
+import { blockContentHash, editingBookmarksOf } from "./blockContentHash";
 import { splitsSurrogatePair } from "./character-boundaries";
 import {
   buildCleanBlockText,
@@ -481,14 +482,6 @@ export const hashFolioAIBlockText = (text: string): string => {
   return `h${hash.toString(36)}`;
 };
 
-/**
- * The identity of a block's text: what a snapshot anchor records, and what an
- * engine compares an anchor or a precondition against. Whitespace runs collapse
- * and the ends trim, so a block reads the same however its spaces were typed.
- */
-export const hashFolioAIBlockContent = (text: string): string =>
-  hashFolioAIBlockText(normalizeFolioAIBlockText(text));
-
 const EMPTY_FOLIO_AI_BLOCK_STRUCTURAL_BOUNDARIES: readonly FolioAIBlockStructuralBoundary[] =
   Object.freeze([]);
 const EMPTY_FOLIO_AI_BLOCK_STRUCTURAL_BOUNDARY_HASH = hashFolioAIBlockText(
@@ -884,6 +877,7 @@ const createFolioAIEditSnapshotInternal = (
   // of editable content and zero-width markers that can normalize on save.
   // These snapshot-local ordinals are not editable paragraph anchors.
   let diagnosticIndex = 0;
+  const editingBookmarks = editingBookmarksOf(doc);
   doc.descendants((node, pos, _parent, index) => {
     while (pos >= (path.at(-1)?.end ?? Number.POSITIVE_INFINITY)) {
       path.pop();
@@ -984,8 +978,8 @@ const createFolioAIEditSnapshotInternal = (
     const structuralBoundaryHash =
       hashFolioAIBlockStructuralBoundaryProjection(structuralBoundaries);
     const normalizedText = normalizeFolioAIBlockText(text);
-    const textHash = hashFolioAIBlockContent(text);
-    hashCounts.set(textHash, (hashCounts.get(textHash) ?? 0) + 1);
+    const contentHash = blockContentHash(node, editingBookmarks);
+    hashCounts.set(contentHash, (hashCounts.get(contentHash) ?? 0) + 1);
 
     // Use the paragraph's Word `w14:paraId` (allocated by
     // `ParaIdAllocatorExtension` if the parsed DOCX didn't have one)
@@ -1100,7 +1094,7 @@ const createFolioAIEditSnapshotInternal = (
         to: pos + node.nodeSize,
         text,
         normalizedText,
-        textHash,
+        contentHash,
         structuralBoundaryHash,
       },
     });
@@ -1116,7 +1110,7 @@ const createFolioAIEditSnapshotInternal = (
     }
     anchors[draft.block.id] = {
       ...draft.anchor,
-      hashOccurrenceCount: hashCounts.get(draft.anchor.textHash) ?? 0,
+      hashOccurrenceCount: hashCounts.get(draft.anchor.contentHash) ?? 0,
     };
   }
 

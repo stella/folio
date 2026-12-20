@@ -298,7 +298,9 @@ describe("refusals leave the file untouched", () => {
               blockId: "10000002",
               find: "$50",
               replace: "$5",
-              precondition: { blockTextHash: "hstale" },
+              precondition: {
+                blockContentHash: "55555555555555555555555555555555",
+              },
             },
           ],
         }),

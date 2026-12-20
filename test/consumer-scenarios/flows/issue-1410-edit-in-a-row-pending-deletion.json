@@ -35,7 +35,7 @@
           "find": "months",
           "replace": "",
           "precondition": {
-            "blockTextHash": "h49bqt3"
+            "blockContentHash": "dad9f2770b7c26de4f492167b0fd1fcc"
           }
         }
       ],
@@ -66,7 +66,7 @@
           "find": "months",
           "replace": "revised",
           "precondition": {
-            "blockTextHash": "h3y1dyc"
+            "blockContentHash": "1f52b5d1ef0bd923223aac577b16b525"
           }
         }
       ]

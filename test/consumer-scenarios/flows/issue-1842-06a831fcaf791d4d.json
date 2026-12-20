@@ -64,7 +64,7 @@
           "find": "Period",
           "replace": "revised",
           "precondition": {
-            "blockTextHash": "hkhwncd"
+            "blockContentHash": "88453da04e245bc162e2c6a5ad8d32e7"
           }
         }
       ]

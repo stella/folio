@@ -105,20 +105,20 @@ type FolioAgentBlockFields = {
   displayLabel?: string;
   /** One-based heading level, on headings. */
   headingLevel?: number;
-  /**
-   * Normalized-text hash of this block at read time. Echo it back as
-   * `precondition.blockTextHash` on a `suggest_changes` / `add_comment`
-   * operation targeting this block so the apply call is guarded against
-   * edits made to the document between this read and that apply — without
-   * it, only same-call staleness within one `suggest_changes` batch is
-   * caught.
-   */
-  blockTextHash: string;
 };
 
 export type FolioAgentBlock =
   | (FolioAgentBlockFields & {
       kind: FolioAIParagraphBlock["kind"];
+      /**
+       * This block's content hash at read time (128 bits, 32 lowercase hex
+       * digits; not a digest): its text and everything else deleting or
+       * rewriting it would lose, such as images, fields, note references,
+       * comments and bookmarks. Echo it back as
+       * `precondition.blockContentHash` on an operation targeting this block,
+       * so the apply call is refused if the block changed since this read.
+       */
+      blockContentHash: string;
       /** Exact authored numbering state; `inherit` means no direct override. */
       statedNumbering: FolioAIParagraphBlock["statedNumbering"];
       /** Effective numbering instance and zero-based level, when in a list. */
@@ -132,8 +132,8 @@ export type FolioAgentTextMatch = {
   type?: "main";
   story?: { type: "main" };
   blockId: string;
-  /** Normalized-text hash of the whole containing block; see {@link FolioAgentBlock.blockTextHash}. */
-  blockTextHash: string;
+  /** Content hash of the whole containing block, as on a paragraph `FolioAgentBlock`. */
+  blockContentHash: string;
   /** Stable handle that can be passed directly to `show_in_document` or a range operation. */
   range: FolioAITextRangeHandle;
   /** 0-based index of this occurrence within its block. */

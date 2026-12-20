@@ -5,7 +5,6 @@ import { fromMarkdown } from "@stll/folio-core/markdown";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   FolioDocxReviewer,
-  hashFolioAIBlockText,
 } from "@stll/folio-core/server";
 
 import { openReviewer, packDocument } from "../support/documents.ts";
@@ -27,6 +26,8 @@ const probeMergedFind = async (find: string) => {
   const reviewer = await openReviewer(fixture);
   const first = reviewer.getContent().at(0);
   assert.ok(first);
+  const firstContentHash = reviewer.snapshot().anchors[first.id]?.contentHash;
+  assert.ok(firstContentHash);
   const before = relationCheckCount("batchSequential");
   // This seed selects the first batch even when relation depth is sampled.
   const relations = await startRelations({
@@ -52,7 +53,7 @@ const probeMergedFind = async (find: string) => {
           blockId: first.id,
           find,
           replace: "revised",
-          precondition: { blockTextHash: hashFolioAIBlockText(first.text) },
+          precondition: { blockContentHash: firstContentHash },
         },
       ],
     },

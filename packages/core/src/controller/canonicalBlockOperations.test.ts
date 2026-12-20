@@ -1051,7 +1051,9 @@ describe("a deletion beside an insertion the batch refuses", () => {
             type,
             blockId: "10000002",
             text: "Moved",
-            precondition: { blockTextHash: "h0stale" },
+            precondition: {
+              blockContentHash: "00000000000000000000000000000000",
+            },
           },
         ] as const satisfies readonly FolioDocumentOperation[];
         const run = await canonicalRun(source, operations, mode);

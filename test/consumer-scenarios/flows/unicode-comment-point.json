@@ -30,7 +30,7 @@
           "find": "🎉",
           "replace": "",
           "precondition": {
-            "blockTextHash": "hs2py72"
+            "blockContentHash": "cca83512de963c7c47baeb2dba0788f3"
           }
         }
       ]

@@ -15,10 +15,7 @@ import type { IdLease } from "@stll/docx-core/ops";
 
 import { itemAt } from "../../../../test/itemAt";
 import { FolioDocxReviewer } from "../ai-edits/headless";
-import {
-  createFolioAIEditSnapshot,
-  hashFolioAIBlockContent,
-} from "../ai-edits/snapshot";
+import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import type { FolioDocumentOperation } from "../document-operations";
 import { ensureParaIds } from "../docx/ensureParaIds";
 import { parseDocx } from "../docx/parser";
@@ -30,6 +27,9 @@ import {
   createCanonicalSession,
   publishCanonicalProjection,
 } from "./canonicalSession";
+
+/** A content hash no block has. */
+const STALE_CONTENT_HASH = "0".repeat(32);
 
 const TABLE = "| TBL a | TBL b |\n| --- | --- |\n| TBL c | TBL d |";
 
@@ -148,7 +148,7 @@ test.each(["deletion first", "table first"] as const)(
         blockId: next,
         position: "before",
         rows: [["Table term"]],
-        precondition: { blockTextHash: hashFolioAIBlockContent("Stale.") },
+        precondition: { blockContentHash: STALE_CONTENT_HASH },
       },
     ];
     const result = reviewer.applyOperations(

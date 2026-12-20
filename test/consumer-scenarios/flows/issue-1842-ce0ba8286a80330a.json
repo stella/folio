@@ -40,7 +40,7 @@
           "find": "updated",
           "replace": "revised",
           "precondition": {
-            "blockTextHash": "hhdwygq"
+            "blockContentHash": "571ee2d659b3c61380e2323de45bdcd4"
           }
         }
       ]

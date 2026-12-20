@@ -59,12 +59,13 @@ import {
   type Row,
 } from "../support/oracle.ts";
 import { compareTableGeometry } from "../support/table-oracle.ts";
+import { blocksOfStory } from "../support/targets.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
 
 const ALL_FIXTURES = { ...FIXTURES, ...COLLISION_FIXTURES };
-const blocksOf = (reviewer: Reviewer): Block[] =>
-  reviewer.getContent() as Block[];
+const blocksOf = (reviewer: Reviewer): readonly Block[] =>
+  blocksOfStory(reviewer);
 
 describe("the requested-outcome oracle", () => {
   test("decides, for every public operation type, what an applied receipt means", () => {

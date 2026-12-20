@@ -92,7 +92,7 @@
           "find": "Price",
           "replace": "the Customer",
           "precondition": {
-            "blockTextHash": "h3uv5ju"
+            "blockContentHash": "5a28c9c65e99f9fb2b82d966ca47206c"
           }
         },
         {
@@ -101,7 +101,7 @@
           "find": "Schedule",
           "replace": "",
           "precondition": {
-            "blockTextHash": "higbosh"
+            "blockContentHash": "008a82f87e8981fd67f18b0ca00fb441"
           }
         }
       ]

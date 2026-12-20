@@ -10,7 +10,6 @@
 import { expect, test } from "bun:test";
 
 import { FolioDocxReviewer } from "../ai-edits/headless";
-import { hashFolioAIBlockContent } from "../ai-edits/snapshot";
 import { buildBodySequenceDocx } from "../compare/__fixtures__/body-sequence";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -19,6 +18,9 @@ import {
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import type { Document } from "../types/document";
+
+/** A content hash no block has. */
+const STALE_CONTENT_HASH = "0".repeat(32);
 
 type Mode = "direct" | "tracked-changes";
 
@@ -328,7 +330,7 @@ test.each(["all", "refused", "nested", "added", "existing review"] as const)(
           id,
           type,
           blockId: anchor,
-          precondition: { blockTextHash: hashFolioAIBlockContent("Stale.") },
+          precondition: { blockContentHash: STALE_CONTENT_HASH },
         };
       return { id, type, blockId: anchor };
     });

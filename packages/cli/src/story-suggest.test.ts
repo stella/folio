@@ -47,7 +47,9 @@ test.each([header, footer])(
       const blockId = story.type === "header" ? "10000002" : "10000003";
       expect(dataOf(read.stdout)["result"]).toMatchObject({
         handle: story,
-        blocks: [{ blockId, text: "Draft", blockTextHash: expect.any(String) }],
+        blocks: [
+          { blockId, text: "Draft", blockContentHash: expect.any(String) },
+        ],
       });
       const version = dataOf(read.stdout)["fileVersion"];
       if (typeof version !== "string")

@@ -21,7 +21,7 @@
           "find": "the",
           "replace": "the Customer",
           "precondition": {
-            "blockTextHash": "hgk6fja"
+            "blockContentHash": "484a1008e1f25ef406307a5dac379372"
           }
         }
       ]
@@ -45,7 +45,7 @@
           "find": "schedule",
           "replace": "amended",
           "precondition": {
-            "blockTextHash": "hgk6fja"
+            "blockContentHash": "484a1008e1f25ef406307a5dac379372"
           }
         }
       ]

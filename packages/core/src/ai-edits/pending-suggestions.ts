@@ -54,7 +54,7 @@ export type FolioPendingSuggestionRecord = {
   anchor: {
     blockId: string;
     paraId: string | null;
-    originalTextHash: string;
+    originalContentHash: string;
     selectedTextHash?: string;
     startOffset?: number;
     endOffset?: number;
@@ -299,7 +299,7 @@ const reanchoredRecord = ({
     anchor: {
       blockId: survivor,
       paraId: survivor,
-      originalTextHash: anchor.textHash,
+      originalContentHash: anchor.contentHash,
       ...(recorded.selectedTextHash !== undefined && {
         selectedTextHash: recorded.selectedTextHash,
       }),
@@ -478,7 +478,7 @@ const currentSplitRecord = ({
     anchor: {
       blockId: block.id,
       paraId: getFolioParaIdFromBlockId(block.id),
-      originalTextHash: anchor.textHash,
+      originalContentHash: anchor.contentHash,
     },
   };
 };
@@ -500,7 +500,7 @@ type RangeProposalOptions = {
 const rangeProposal = ({
   record,
   blockId,
-  saved: { text, textHash },
+  saved: { text, contentHash },
   from,
   to,
   replace,
@@ -522,7 +522,7 @@ const rangeProposal = ({
   const anchor = {
     blockId,
     paraId: getFolioParaIdFromBlockId(blockId),
-    originalTextHash: textHash,
+    originalContentHash: contentHash,
   };
   if (text === "")
     return {
@@ -787,13 +787,13 @@ const placedRecord = ({
       type: before ? "insertBeforeBlock" : "insertAfterBlock",
       blockId: neighbour.id,
       ...(operation.precondition !== undefined && {
-        precondition: { blockTextHash: anchor.textHash },
+        precondition: { blockContentHash: anchor.contentHash },
       }),
     },
     anchor: {
       blockId: neighbour.id,
       paraId: getFolioParaIdFromBlockId(neighbour.id),
-      originalTextHash: anchor.textHash,
+      originalContentHash: anchor.contentHash,
     },
   };
 };
@@ -885,7 +885,7 @@ const parseRecord = (value: unknown): FolioPendingSuggestionRecord | null => {
         !Number.isSafeInteger(value["commentId"]))) ||
     typeof anchor["blockId"] !== "string" ||
     (anchor["paraId"] !== null && typeof anchor["paraId"] !== "string") ||
-    typeof anchor["originalTextHash"] !== "string"
+    typeof anchor["originalContentHash"] !== "string"
   ) {
     return null;
   }
@@ -932,7 +932,7 @@ const parseRecord = (value: unknown): FolioPendingSuggestionRecord | null => {
     anchor: {
       blockId: anchor["blockId"],
       paraId: anchor["paraId"],
-      originalTextHash: anchor["originalTextHash"],
+      originalContentHash: anchor["originalContentHash"],
       ...(typeof anchor["selectedTextHash"] === "string" && {
         selectedTextHash: anchor["selectedTextHash"],
       }),
@@ -1219,7 +1219,7 @@ export class FolioPendingSuggestionRegistry {
         anchor: {
           blockId,
           paraId: getFolioParaIdFromBlockId(blockId),
-          originalTextHash: anchor.textHash,
+          originalContentHash: anchor.contentHash,
           ...(range !== null && {
             selectedTextHash: range.selectedTextHash,
             startOffset: range.startOffset,
@@ -1451,7 +1451,7 @@ export class FolioPendingSuggestionRegistry {
         return { status: "stale", suggestionId, reason: "ambiguousAnchor" };
       }
       const anchor = snapshot.anchors[record.anchor.paraId];
-      if (!anchor || anchor.textHash !== record.anchor.originalTextHash) {
+      if (!anchor || anchor.contentHash !== record.anchor.originalContentHash) {
         return { status: "stale", suggestionId, reason: "textChanged" };
       }
       const { startOffset, endOffset, selectedTextHash } = record.anchor;

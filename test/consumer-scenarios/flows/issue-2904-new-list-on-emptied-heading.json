@@ -23,7 +23,7 @@
           "find": "Service",
           "replace": "",
           "precondition": {
-            "blockTextHash": "hqw5sjd"
+            "blockContentHash": "7cb0248ad80be5f7f498785a17617853"
           }
         }
       ]

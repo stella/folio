@@ -23,7 +23,7 @@ import { Result } from "better-result";
  * {@link FLUSH_POLL_MS} for up to `flushWaitMs` ({@link DEFAULT_FLUSH_WAIT_MS}).
  * Once the holder has saved and released, the writer takes the lease,
  * removes its request, and re-reads the file: its operations run on the
- * version the editor just saved (block ids and `blockTextHash`
+ * version the editor just saved (block ids and `blockContentHash`
  * preconditions decide whether they still apply). If the holder has not
  * released by the deadline, the writer removes its request and falls back
  * to the ordinary lease rules: an expired lease or one whose process exited

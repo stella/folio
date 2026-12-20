@@ -61,14 +61,14 @@ describe("parseAddCommentInput", () => {
     const result = parseAddCommentInput({
       blockId: "b1",
       text: "note",
-      precondition: { blockTextHash: "h1a2b3" },
+      precondition: { blockContentHash: "1a2b3000000000000000000000000000" },
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
       throw new Error("expected ok:true");
     }
     expect(result.operation).toMatchObject({
-      precondition: { blockTextHash: "h1a2b3" },
+      precondition: { blockContentHash: "1a2b3000000000000000000000000000" },
     });
   });
 
@@ -76,13 +76,13 @@ describe("parseAddCommentInput", () => {
     const result = parseAddCommentInput({
       blockId: "b1",
       text: "note",
-      precondition: { blockTextHash: "not-a-hash" },
+      precondition: { blockContentHash: "not-a-hash" },
     });
     expect(result.ok).toBe(false);
     if (result.ok) {
       throw new Error("expected ok:false");
     }
-    expect(result.error).toContain("precondition.blockTextHash");
+    expect(result.error).toContain("precondition.blockContentHash");
   });
 
   test("rejects non-object args", () => {
@@ -228,7 +228,9 @@ describe("parseSuggestChangesInput", () => {
           blockId: "b1",
           find: "Heading",
           replace: "Intro",
-          precondition: { blockTextHash: "h1a2b3" },
+          precondition: {
+            blockContentHash: "1a2b3000000000000000000000000000",
+          },
         },
       ],
     });
@@ -237,11 +239,11 @@ describe("parseSuggestChangesInput", () => {
       throw new Error("expected ok:true");
     }
     expect(result.operations[0]?.precondition).toEqual({
-      blockTextHash: "h1a2b3",
+      blockContentHash: "1a2b3000000000000000000000000000",
     });
   });
 
-  test("rejects a precondition with a malformed blockTextHash", () => {
+  test("rejects a precondition with a malformed blockContentHash", () => {
     const result = parseSuggestChangesInput({
       operations: [
         {
@@ -249,7 +251,7 @@ describe("parseSuggestChangesInput", () => {
           blockId: "b1",
           find: "Heading",
           replace: "Intro",
-          precondition: { blockTextHash: "not-a-hash" },
+          precondition: { blockContentHash: "not-a-hash" },
         },
       ],
     });
@@ -257,7 +259,7 @@ describe("parseSuggestChangesInput", () => {
     if (result.ok) {
       throw new Error("expected ok:false");
     }
-    expect(result.error).toContain("precondition.blockTextHash");
+    expect(result.error).toContain("precondition.blockContentHash");
   });
 
   test("a caller-supplied id is preserved instead of the auto-generated one", () => {

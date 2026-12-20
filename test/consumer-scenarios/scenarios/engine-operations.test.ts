@@ -27,7 +27,6 @@ import {
   toArrayBuffer,
 } from "../support/documents.ts";
 import {
-  type Block,
   coreBatch,
   GENERATORS,
   type Operation,
@@ -35,6 +34,7 @@ import {
 } from "../support/operations.ts";
 import { createRandom } from "../support/random.ts";
 import { settledText } from "../support/review.ts";
+import { blocksOfStory } from "../support/targets.ts";
 
 const ALL_FIXTURES = {
   ...FIXTURES,
@@ -126,7 +126,7 @@ describe("operations on the canonical reviewer", () => {
         for (const type of Object.keys(GENERATORS)) {
           if (!supports(type, mode)) continue;
           const canonical = await openOn(bytes, "canonical");
-          const blocks: Block[] = canonical.getContent();
+          const blocks = blocksOfStory(canonical);
           const operation = GENERATORS[type]?.(blocks, random);
           if (!operation) continue;
           const context = `${name} / ${mode}: ${JSON.stringify(operation)}`;

@@ -51,7 +51,7 @@ const SESSIONS = ["canonical"] as const;
 /**
  * The source writes no `w14:paraId`, so each engine mints its own block ids.
  * The fixture's operation is retargeted at the heading block the reviewer
- * names; its text-hash precondition still pins the paragraph it edits.
+ * names; its content-hash precondition still pins the paragraph it edits.
  */
 const readOperationFixture = (
   headingBlockId: string,
@@ -427,7 +427,7 @@ const CONTRACT_OPERATION_FIXTURES: Record<
     comment: { text: "Tighten the heading." },
     severity: "low",
     area: "Style",
-    precondition: { blockTextHash: "h1a2b3" },
+    precondition: { blockContentHash: "1a2b3000000000000000000000000000" },
   },
   replaceRange: {
     id: "op-replace-range",

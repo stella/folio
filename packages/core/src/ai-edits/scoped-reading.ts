@@ -12,15 +12,15 @@ const toSectionHandle = (
   headingBlockId: string,
   headingLevel: number,
 ): FolioDocumentSectionHandle | null => {
-  const headingTextHash = snapshot.anchors[headingBlockId]?.textHash;
-  if (headingTextHash === undefined) {
+  const headingContentHash = snapshot.anchors[headingBlockId]?.contentHash;
+  if (headingContentHash === undefined) {
     return null;
   }
   return {
     type: "headingSection",
     story: "main",
     headingBlockId,
-    headingTextHash,
+    headingContentHash,
     headingLevel,
   };
 };
@@ -74,7 +74,7 @@ export const readFolioDocumentSection = (
     return { status: "missing" };
   }
   if (
-    heading.handle.headingTextHash !== handle.headingTextHash ||
+    heading.handle.headingContentHash !== handle.headingContentHash ||
     heading.level !== handle.headingLevel
   ) {
     return { status: "stale" };

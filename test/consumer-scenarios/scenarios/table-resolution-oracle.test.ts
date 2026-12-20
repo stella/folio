@@ -26,6 +26,7 @@ import {
   type Row,
 } from "../support/oracle.ts";
 import { createRandom } from "../support/random.ts";
+import { blocksOfStory } from "../support/targets.ts";
 
 type CellLocation = {
   rowIndex: number;
@@ -59,7 +60,7 @@ describe("table operation source coordinates", () => {
     const random = createRandom(201);
     for (const type of Object.keys(GENERATORS)) {
       if (!supports(type, "tracked-changes")) continue;
-      const generated = GENERATORS[type]?.(reviewer.getContent(), random);
+      const generated = GENERATORS[type]?.(blocksOfStory(reviewer), random);
       if (!generated) continue;
       // The pinned sequence puts its paragraphs beside the tables it names
       // cells of, the placement it was recorded with.

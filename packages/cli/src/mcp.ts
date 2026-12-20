@@ -177,7 +177,7 @@ const MCP_ONLY_PROPERTIES: Readonly<
     formatting: {
       type: "boolean",
       description:
-        "Return each block's fields (kind, displayLabel, headingLevel, paragraph statedNumbering and listReference when applicable, blockTextHash, blockIdSource, tableCell) instead of `[id] text` lines. Diagnostic blocks omit paragraph numbering fields.",
+        "Return each block's fields (kind, displayLabel, headingLevel, paragraph statedNumbering and listReference when applicable, blockContentHash, blockIdSource, tableCell) instead of `[id] text` lines. Diagnostic blocks omit paragraph numbering fields.",
     },
   },
 };
@@ -579,7 +579,7 @@ const compactMatch = (match: unknown): unknown => {
   if (isRecord(row["range"])) {
     return { range: compactRange(row["range"]), context: row["context"] };
   }
-  const { blockTextHash: _hash, type: _type, ...rest } = row;
+  const { blockContentHash: _hash, type: _type, ...rest } = row;
   return rest;
 };
 

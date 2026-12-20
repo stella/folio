@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { contentHash128 } from "./contentHash";
+import { contentHash128 } from "./contentHash128";
 
 test("a string's hash is 32 hexadecimal digits, the same each time", () => {
   for (const text of ["", "a", "paragraph", "é€𝒜", "x".repeat(1000)]) {

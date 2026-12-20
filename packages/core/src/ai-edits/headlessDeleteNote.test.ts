@@ -140,14 +140,14 @@ const deleteNote = (
   ...markers: string[]
 ) => {
   const block = firstBlock(reviewer);
-  const blockTextHash = reviewer.snapshot().anchors[block.id]?.textHash;
-  if (blockTextHash === undefined) throw new Error("no anchor");
+  const blockContentHash = reviewer.snapshot().anchors[block.id]?.contentHash;
+  if (blockContentHash === undefined) throw new Error("no anchor");
   const operations = markers.map((marker, index): FolioDocumentOperation => ({
     id: `delete-${String(index)}`,
     type: "deleteNote",
     blockId: block.id,
     marker,
-    precondition: { blockTextHash },
+    precondition: { blockContentHash },
   }));
   const result = reviewer.applyDocumentOperations(
     { version: 1, mode, operations },

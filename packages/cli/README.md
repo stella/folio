@@ -18,22 +18,22 @@ Node.js 22 or later.
 
 ## Reading
 
-| Command    | Tool                   | Prints                                                 |
-| ---------- | ---------------------- | ------------------------------------------------------ |
-| `read`     | `read_document`        | Body blocks with ids, text, and `blockTextHash`, paged |
-| `outline`  | `get_document_outline` | Heading outline with section handles                   |
-| `section`  | `read_section`         | One section's blocks, by handle                        |
-| `stories`  | `list_stories`         | Header, footer, footnote, and endnote story handles    |
-| `story`    | `read_story`           | One story's text, by handle                            |
-| `find`     | `find_text`            | Exact matches with range handles and context           |
-| `comments` | `read_comments`        | Comment threads with replies and resolved state        |
-| `changes`  | `read_changes`         | Pending tracked changes                                |
+| Command    | Tool                   | Prints                                                    |
+| ---------- | ---------------------- | --------------------------------------------------------- |
+| `read`     | `read_document`        | Body blocks with ids, text, and `blockContentHash`, paged |
+| `outline`  | `get_document_outline` | Heading outline with section handles                      |
+| `section`  | `read_section`         | One section's blocks, by handle                           |
+| `stories`  | `list_stories`         | Header, footer, footnote, and endnote story handles       |
+| `story`    | `read_story`           | One story's text, by handle                               |
+| `find`     | `find_text`            | Exact matches with range handles and context              |
+| `comments` | `read_comments`        | Comment threads with replies and resolved state           |
+| `changes`  | `read_changes`         | Pending tracked changes                                   |
 
 ```sh
 folio read contract.docx --max-blocks 50
 folio find contract.docx --query "Termination" --whole-word
 # the handle is copied from `folio outline`
-folio section contract.docx --handle '{"type":"headingSection","story":"main","headingBlockId":"1A2B3C4D","headingTextHash":"h5f3a9c","headingLevel":1}'
+folio section contract.docx --handle '{"type":"headingSection","story":"main","headingBlockId":"1A2B3C4D","headingContentHash":"3f9a1c0e5b7d2f4a6c8e0b1d3f5a7c9e","headingLevel":1}'
 folio comments contract.docx --filter open --output text
 ```
 

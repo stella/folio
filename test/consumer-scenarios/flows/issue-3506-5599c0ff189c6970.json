@@ -38,7 +38,7 @@
           "find": "remarks",
           "replace": "revised",
           "precondition": {
-            "blockTextHash": "hlum93w"
+            "blockContentHash": "fe7ccad47670e25e6e4ef068b8235f99"
           }
         }
       ]

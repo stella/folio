@@ -39,7 +39,7 @@
           "find": " today",
           "replace": "the Customer",
           "precondition": {
-            "blockTextHash": "hcc24a1"
+            "blockContentHash": "d3c873a7fe9a9ddd0d6ceb24698a4986"
           }
         }
       ]

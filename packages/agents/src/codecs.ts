@@ -3,6 +3,7 @@ import type {
   FolioDocumentSectionHandle,
   FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
+import { CONTENT_HASH_128_PATTERN } from "@stll/folio-core/utils/contentHash128";
 
 import { FOLIO_TEXT_RANGE_JSON_SCHEMA } from "./operation-schema";
 import type { FolioAgentJsonObjectSchema } from "./types";
@@ -82,7 +83,7 @@ export const FOLIO_SECTION_HANDLE_JSON_SCHEMA: {
     readonly headingBlockId: {
       readonly type: "string";
     };
-    readonly headingTextHash: {
+    readonly headingContentHash: {
       readonly type: "string";
     };
     readonly headingLevel: {
@@ -95,7 +96,7 @@ export const FOLIO_SECTION_HANDLE_JSON_SCHEMA: {
     "type",
     "story",
     "headingBlockId",
-    "headingTextHash",
+    "headingContentHash",
     "headingLevel",
   ];
   readonly additionalProperties: false;
@@ -105,14 +106,14 @@ export const FOLIO_SECTION_HANDLE_JSON_SCHEMA: {
     type: { type: "string", enum: ["headingSection"] },
     story: { type: "string", enum: ["main"] },
     headingBlockId: { type: "string" },
-    headingTextHash: { type: "string" },
+    headingContentHash: { type: "string" },
     headingLevel: { type: "integer", minimum: 1, maximum: 9 },
   },
   required: [
     "type",
     "story",
     "headingBlockId",
-    "headingTextHash",
+    "headingContentHash",
     "headingLevel",
   ],
   additionalProperties: false,
@@ -145,7 +146,7 @@ export const FOLIO_SCOPED_HANDLE_JSON_SCHEMA: {
     readonly headingBlockId: {
       readonly type: "string";
     };
-    readonly headingTextHash: {
+    readonly headingContentHash: {
       readonly type: "string";
     };
     readonly headingLevel: {
@@ -174,7 +175,7 @@ export const FOLIO_SCOPED_HANDLE_JSON_SCHEMA: {
     relationshipId: { type: "string" },
     noteId: { type: "integer" },
     headingBlockId: { type: "string" },
-    headingTextHash: { type: "string" },
+    headingContentHash: { type: "string" },
     headingLevel: { type: "integer", minimum: 1, maximum: 9 },
   },
   required: ["type"],
@@ -198,14 +199,14 @@ export const decodeSectionHandle = (
     return null;
   }
   const headingBlockId = value["headingBlockId"];
-  const headingTextHash = value["headingTextHash"];
+  const headingContentHash = value["headingContentHash"];
   const headingLevel = value["headingLevel"];
   if (
     value["type"] !== "headingSection" ||
     value["story"] !== "main" ||
     !isNonEmptyString(headingBlockId) ||
-    !isNonEmptyString(headingTextHash) ||
-    !NORMALIZED_TEXT_HASH_PATTERN.test(headingTextHash) ||
+    !isNonEmptyString(headingContentHash) ||
+    !CONTENT_HASH_128_PATTERN.test(headingContentHash) ||
     typeof headingLevel !== "number" ||
     !Number.isInteger(headingLevel) ||
     headingLevel < 1 ||
@@ -217,7 +218,7 @@ export const decodeSectionHandle = (
     type: "headingSection",
     story: "main",
     headingBlockId,
-    headingTextHash,
+    headingContentHash,
     headingLevel,
   };
 };

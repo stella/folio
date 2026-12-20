@@ -24,13 +24,10 @@ import {
 } from "../support/documents.ts";
 import { labelsOf } from "../support/editor.ts";
 import { assertHealthy, assertReadersAgree } from "../support/invariants.ts";
-import {
-  type Block,
-  coreBatch,
-  randomOperation,
-} from "../support/operations.ts";
+import { coreBatch, randomOperation } from "../support/operations.ts";
 import { createRandom } from "../support/random.ts";
 import { bodyLayout, resolvedText, writtenLayout } from "../support/review.ts";
+import { blocksOfStory } from "../support/targets.ts";
 
 /** The fixture with its own pending changes accepted: the text both sides compare. */
 const settled = async (bytes: Uint8Array): Promise<Uint8Array> => {
@@ -52,7 +49,7 @@ const edited = async (bytes: Uint8Array, seed: number): Promise<Uint8Array> => {
   ];
   for (let step = 0; step < 4; step += 1) {
     const operation = randomOperation(
-      reviewer.getContent() as Block[],
+      blocksOfStory(reviewer),
       "direct",
       random,
       {

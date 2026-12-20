@@ -52,6 +52,7 @@ import {
   LINE_SPACING_RULE_VALUES,
   PARAGRAPH_ALIGNMENT_VALUES,
 } from "./types/documentEnumValues";
+import { CONTENT_HASH_128_PATTERN } from "./utils/contentHash128";
 import { isNoteReferenceMarker } from "./utils/noteReferenceLabels";
 
 export const FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION = 1 as const;
@@ -156,8 +157,8 @@ export const FOLIO_DOCUMENT_OPERATION_STORIES: readonly [
   "endnote",
 ] = Object.freeze(["main", "header", "footer", "footnote", "endnote"] as const);
 export const FOLIO_DOCUMENT_OPERATION_PRECONDITIONS: readonly [
-  "blockTextHash",
-] = Object.freeze(["blockTextHash"] as const);
+  "blockContentHash",
+] = Object.freeze(["blockContentHash"] as const);
 /**
  * Batch-level preconditions. `documentVersion` is an opaque host token (an
  * entity version id, a collaboration checkpoint) pinning the document the
@@ -1192,19 +1193,19 @@ const readOptionalPrecondition = (
     );
   }
   const preconditionPath = `${path}.precondition`;
-  assertAllowedKeys(candidate, preconditionPath, ["blockTextHash"]);
-  const blockTextHash = readString(
+  assertAllowedKeys(candidate, preconditionPath, ["blockContentHash"]);
+  const blockContentHash = readString(
     candidate,
-    "blockTextHash",
+    "blockContentHash",
     preconditionPath,
   );
-  if (!/^h[0-9a-z]+$/.test(blockTextHash)) {
+  if (!CONTENT_HASH_128_PATTERN.test(blockContentHash)) {
     return invalidBatch(
-      `${preconditionPath}.blockTextHash`,
-      "expected a normalized block text hash",
+      `${preconditionPath}.blockContentHash`,
+      "expected a block content hash (32 lowercase hexadecimal digits)",
     );
   }
-  return { blockTextHash };
+  return { blockContentHash };
 };
 
 const isReviewSeverity = (value: unknown): value is FolioAIEditSeverity =>

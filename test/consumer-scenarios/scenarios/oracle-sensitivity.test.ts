@@ -37,6 +37,7 @@ import {
   rowsOf,
 } from "../support/oracle.ts";
 import { createRandom } from "../support/random.ts";
+import { blocksOfStory } from "../support/targets.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
 const prototype = FolioDocxReviewer.prototype;
@@ -304,7 +305,7 @@ test("oracle sensitivity: style clear across numbering states", async () => {
   const fixture = await styleNumberedDocument();
   const generator = GENERATORS["setBlockParagraphProperties"];
   assert.ok(generator);
-  const blocks = (await openReviewer(fixture)).getContent();
+  const blocks = blocksOfStory(await openReviewer(fixture));
   const generatedClearStates = new Set<string>();
   // Pin this seed range independently of the operation matrix's fixture seeds.
   for (let seed = 163_600; seed < 163_856; seed++) {

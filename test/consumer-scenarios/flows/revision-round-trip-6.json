@@ -30,7 +30,7 @@
           "find": "Launch",
           "replace": "amended",
           "precondition": {
-            "blockTextHash": "hrit6rr"
+            "blockContentHash": "5a0048ef70d9d9871d0d0f50599adb4a"
           }
         }
       ]

@@ -177,7 +177,12 @@ export type FolioAIBlockAnchor = {
   to: number;
   text: string;
   normalizedText: string;
-  textHash: string;
+  /**
+   * The block's content identity (`blockContentHash`): 128 bits as 32
+   * lowercase hexadecimal digits. Not a digest: it tells a stale read from a
+   * current one.
+   */
+  contentHash: string;
   /** Hash of zero-width structural boundaries in the clean block view. */
   structuralBoundaryHash: string;
   hashOccurrenceCount: number;
@@ -201,7 +206,7 @@ export type FolioAIEditReviewMeta = {
 };
 
 export type FolioAIEditPrecondition = {
-  blockTextHash: string;
+  blockContentHash: string;
 };
 
 /**
@@ -221,14 +226,15 @@ export type FolioAITextRangeHandle = {
 /**
  * Stable handle for the logical document section introduced by one heading.
  * The section runs until the next heading at the same or a higher level.
- * `headingTextHash` makes a renamed heading fail stale instead of silently
+ * `headingContentHash` makes a renamed heading fail stale instead of silently
  * resolving to content whose meaning may have changed.
  */
 export type FolioDocumentSectionHandle = {
   type: "headingSection";
   story: "main";
   headingBlockId: string;
-  headingTextHash: string;
+  /** The heading's `contentHash`: 128 bits as 32 lowercase hexadecimal digits. */
+  headingContentHash: string;
   /** One-based depth used to detect structural section-boundary changes. */
   headingLevel: number;
 };

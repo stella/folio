@@ -264,7 +264,9 @@ describe("flush handshake", () => {
             blockId: "10000003",
             find: "interest",
             replace: "a fee",
-            precondition: { blockTextHash: "hstale" },
+            precondition: {
+              blockContentHash: "55555555555555555555555555555555",
+            },
           },
         ],
       },
