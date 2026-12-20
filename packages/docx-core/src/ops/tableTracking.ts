@@ -513,12 +513,13 @@ export const permitsCellFinalMark = (
 };
 
 /**
- * A cell-final mark an exact inverse may write back. Resolving or
- * re-attributing a row's revision apart from its cells' final marks leaves
- * those marks without the row's stamp; the inverse of a later edit to the
- * cells or rows puts them back as they were.
+ * A container-final mark an exact inverse may write back, and so one the edit
+ * may remove. An opened file can end any container with a pending mark, and
+ * resolving or re-attributing a row's revision apart from its cells' final
+ * marks leaves those without the row's stamp; the inverse of a later edit puts
+ * them back as they were.
  */
-export const permitsRestoredCellFinalMark = ({
+export const permitsRestoredFinalMark = ({
   body,
   location,
   opType,
@@ -526,16 +527,12 @@ export const permitsRestoredCellFinalMark = ({
   body: DocumentBody;
   location: ParagraphLocation;
   opType: DocumentOp["type"];
-}): boolean => {
-  if (permitsCellFinalMark(body, location)) return true;
-  const mark = location.paragraph.pPrMark;
-  return (
-    (opType === DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS ||
-      opType === DOCUMENT_OP_TYPES.SET_TABLE_ROWS) &&
-    location.list.some((step) => step.kind === "tableCell") &&
-    (mark?.kind === "ins" || mark?.kind === "del")
-  );
-};
+}): boolean =>
+  permitsCellFinalMark(body, location) ||
+  ((opType === DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS ||
+    opType === DOCUMENT_OP_TYPES.SET_TABLE_ROWS) &&
+    location.paragraph.pPrMark !== undefined &&
+    endsItsContainer(body, location));
 
 /** Newly stamped table, row, cell and grid ids, including nested tables. */
 type StampedTableRevisionIdsOptions = {

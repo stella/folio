@@ -1096,8 +1096,8 @@ export type DeleteTableOp = {
 /**
  * Exact structural inverse for table edits. The addressed paragraph stays in
  * the edited list or a descendant. Unrelated edits in that list make it stale.
- * Section boundaries and story-final marks are preserved; cell-ending marks
- * are exact model data, including after independent row resolution.
+ * Section boundaries are preserved; a mark on the paragraph that ends a story
+ * or cell is exact model data, including after independent row resolution.
  */
 export type SetContainerBlocksOp = {
   type: typeof DOCUMENT_OP_TYPES.SET_CONTAINER_BLOCKS;
