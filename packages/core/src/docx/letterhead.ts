@@ -491,7 +491,7 @@ const apply = async ({
     (ifDocumentHasHeaders !== "generated-footer" ||
       existing.length !== 1 ||
       footer.family !== "footer" ||
-      footer.type !== "default")
+      footer.type !== parseHeaderFooterType(null))
   )
     return skipped("document_has_headers");
 

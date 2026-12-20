@@ -91,5 +91,5 @@ export const RESERVED_VALUE_READERS = {
   /** `w15:commentEx@done` and the comment's parent. */
   comments: `${CORE}/docx/commentParser.ts#parseComments`,
   /** A header or footer reference's `@w:type`, which names a slot rather than a default. */
-  headerFooterType: `${CORE}/docx/sectionParser.ts#getDefaultSectionProperties`,
+  headerFooterType: `${CORE}/docx/headerFooterRefParser.ts#parseHeaderFooterType`,
 } as const;
