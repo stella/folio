@@ -153,10 +153,8 @@ export const separatesEarlierCellRecord = (
  */
 export const withMergeStatedInSnapshots = (cell: TableCell): TableCell => {
   const vMerge = cell.formatting?.vMerge;
-  let changed = false;
   const propertyChanges = cell.propertyChanges?.map((change) => {
     if (change.previousFormatting?.vMerge === vMerge) return change;
-    changed = true;
     const { previousFormatting, ...rest } = change;
     const { vMerge: _earlier, ...formatting } = previousFormatting ?? {};
     if (vMerge !== undefined)
@@ -165,9 +163,12 @@ export const withMergeStatedInSnapshots = (cell: TableCell): TableCell => {
       ? rest
       : { ...rest, previousFormatting: formatting };
   });
-  return changed && propertyChanges !== undefined
-    ? { ...cell, propertyChanges }
-    : cell;
+  return propertyChanges === undefined ||
+    propertyChanges.every(
+      (change, index) => change === cell.propertyChanges?.[index],
+    )
+    ? cell
+    : { ...cell, propertyChanges };
 };
 
 type MergeDecision = {
@@ -264,14 +265,15 @@ export const withCellRecordsSettled = (
   table: Table,
   decision: CellRecordDecision,
 ): Table => {
-  let changed = false;
   const rows = table.rows.map((row) => {
     const cells = row.cells.map((cell) =>
       withCellRecordSettled(cell, decision),
     );
-    if (cells.every((cell, index) => cell === row.cells[index])) return row;
-    changed = true;
-    return { ...row, cells };
+    return cells.every((cell, index) => cell === row.cells[index])
+      ? row
+      : { ...row, cells };
   });
-  return changed ? { ...table, rows } : table;
+  return rows.every((row, index) => row === table.rows[index])
+    ? table
+    : { ...table, rows };
 };
