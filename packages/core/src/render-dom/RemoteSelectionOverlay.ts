@@ -29,14 +29,17 @@ export const resolveRemoteSelectionOverlayGeometry = (
   renderedDomContext: RenderedDomContext,
   selections: readonly RemoteSelection[],
 ): RemoteSelectionOverlayGeometry[] =>
-  selections.map((selection) => ({
-    caret: renderedDomContext.getCoordinatesForPosition(selection.head),
-    rects: renderedDomContext.getRectsForRange(
-      Math.min(selection.anchor, selection.head),
-      Math.max(selection.anchor, selection.head),
-    ),
-    selection,
-  }));
+  selections.map((selection) => {
+    const result = renderedDomContext.getCoordinatesForPosition(selection.head);
+    return {
+      caret: result.type === "shown" ? result.caret : null,
+      rects: renderedDomContext.getRectsForRange(
+        Math.min(selection.anchor, selection.head),
+        Math.max(selection.anchor, selection.head),
+      ),
+      selection,
+    };
+  });
 
 const setBox = (element: HTMLElement, rect: RenderedDomRect): void => {
   element.style.left = `${rect.x}px`;

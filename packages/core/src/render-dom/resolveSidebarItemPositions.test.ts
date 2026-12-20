@@ -6,7 +6,7 @@ import { resolveSidebarItemPositions } from "./resolveSidebarItemPositions";
 describe("resolveSidebarItemPositions", () => {
   test("uses rendered DOM geometry when semantic anchors are unavailable", () => {
     const renderedDomContext: RenderedDomContext = {
-      getCoordinatesForPosition: () => null,
+      getCoordinatesForPosition: () => ({ type: "notFound" }),
       findElementsForRange: () => [],
       getRectsForRange: () => [{ x: 0, y: 120, width: 10, height: 12 }],
       getContainerOffset: () => ({ x: 0, y: 20 }),

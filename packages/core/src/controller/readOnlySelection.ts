@@ -10,6 +10,16 @@ type ReadOnlySelectionKeyEvent = Pick<
   "altKey" | "ctrlKey" | "key" | "metaKey" | "preventDefault" | "shiftKey"
 >;
 
+/** Whether a key on a read-only page selects text, so the editor gets it. */
+export const isReadOnlySelectionKey = (
+  event: Pick<KeyboardEvent, "ctrlKey" | "key" | "metaKey" | "shiftKey">,
+): boolean =>
+  ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a") ||
+  (event.shiftKey &&
+    /^(?:Arrow(?:Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/u.test(
+      event.key,
+    ));
+
 type TextPositionInDirectionOptions = {
   view: ReadOnlySelectionView;
   head: number;

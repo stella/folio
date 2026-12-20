@@ -5,8 +5,10 @@
  */
 
 import {
-  findCollapsedLineEdgeCaretTarget,
-  findParagraphGapCaretTarget,
+  collapsedCarets,
+  gapCarets,
+  type PaintedCaret,
+  resolvePaintedCaret,
 } from "../layout-bridge/dom/clickToPositionDom";
 import {
   findBodyEmptyRuns,
@@ -18,14 +20,27 @@ import {
   measurePaintedSpanRange,
   totalTextLength,
 } from "../layout-bridge/dom/textStreamDom";
+import type { CaretLookup } from "../layout-bridge/engine/selectionRects";
 import { closestHtmlElement } from "../utils/domGuards";
+import { createPaintedClipReader, shownPart } from "../utils/paintedCellClip";
 import { readPaintedEnd, readPaintedStart } from "../utils/paintedPositions";
+
+const DEFAULT_LINE_HEIGHT_PX = 16;
 
 export type RenderedDomPoint = {
   x: number;
   y: number;
   height: number;
 };
+
+export type RenderedDomPointResult = CaretLookup<
+  { readonly caret: RenderedDomPoint },
+  {
+    /** The nearest visible edge, for placing what only sits beside the line. */
+    readonly x: number;
+    readonly y: number;
+  }
+>;
 
 export type RenderedDomRect = {
   x: number;
@@ -35,15 +50,73 @@ export type RenderedDomRect = {
 };
 
 export type RenderedDomContext = {
-  getCoordinatesForPosition(pmPos: number): RenderedDomPoint | null;
+  getCoordinatesForPosition(pmPos: number): RenderedDomPointResult;
   findElementsForRange(from: number, to: number): Element[];
   getRectsForRange(from: number, to: number): RenderedDomRect[];
   getContainerOffset(): { x: number; y: number };
 };
 
-const lineHeightFor = (element: Element, zoom: number): number => {
-  const line = closestHtmlElement(element, ".layout-line");
-  return line ? line.getBoundingClientRect().height / zoom : 16;
+const lineHeightAt = (element: Element, zoom: number): number =>
+  closestHtmlElement(element, ".layout-line")?.getBoundingClientRect().height ??
+  DEFAULT_LINE_HEIGHT_PX * zoom;
+
+const lineEdgeCarets = function* (
+  spans: readonly HTMLElement[],
+  pmPos: number,
+  zoom: number,
+): Generator<PaintedCaret> {
+  for (const { element, left, top } of collapsedCarets(spans, pmPos)) {
+    yield { element, left, top, height: lineHeightAt(element, zoom) };
+  }
+};
+
+const textCarets = function* (
+  spans: readonly HTMLElement[],
+  pmPos: number,
+  zoom: number,
+): Generator<PaintedCaret> {
+  for (const element of spans) {
+    const pmStart = readPaintedStart(element) ?? Number.NaN;
+    const pmEnd = readPaintedEnd(element) ?? Number.NaN;
+    const isTab = element.classList.contains("layout-run-tab");
+    if (!(pmPos >= pmStart && (isTab ? pmPos < pmEnd : pmPos <= pmEnd))) {
+      continue;
+    }
+    const textNodes = isTab ? [] : descendantTextNodes(element);
+    const charIndex = Math.min(
+      Math.max(0, pmPos - pmStart),
+      totalTextLength(textNodes),
+    );
+    const anchor =
+      textNodes.length === 0
+        ? element
+        : createTextStreamRange(element, charIndex, charIndex);
+    if (!anchor) {
+      continue;
+    }
+    const { left, top } = anchor.getBoundingClientRect();
+    yield { element, left, top, height: lineHeightAt(element, zoom) };
+  }
+};
+
+const emptyRunCarets = function* (
+  container: HTMLElement,
+  pmPos: number,
+  zoom: number,
+): Generator<PaintedCaret> {
+  for (const element of findBodyEmptyRuns(container)) {
+    const paragraph = closestHtmlElement(element, ".layout-paragraph");
+    if (!paragraph) {
+      continue;
+    }
+    const pmStart = readPaintedStart(paragraph) ?? Number.NaN;
+    const pmEnd = readPaintedEnd(paragraph) ?? Number.NaN;
+    if (pmPos < pmStart || pmPos > pmEnd) {
+      continue;
+    }
+    const { left, top } = element.getBoundingClientRect();
+    yield { element, left, top, height: lineHeightAt(element, zoom) };
+  }
 };
 
 export class RenderedDomContextImpl implements RenderedDomContext {
@@ -55,87 +128,27 @@ export class RenderedDomContextImpl implements RenderedDomContext {
     this.#zoom = zoom > 0 ? zoom : 1;
   }
 
-  getCoordinatesForPosition(pmPos: number): RenderedDomPoint | null {
-    const containerRect = this.#pagesContainer.getBoundingClientRect();
-    const spans = findBodyPmSpans(this.#pagesContainer);
-    const collapsedTarget = findCollapsedLineEdgeCaretTarget(spans, pmPos);
-    if (collapsedTarget) {
-      return {
-        x: (collapsedTarget.geometry.left - containerRect.left) / this.#zoom,
-        y: (collapsedTarget.geometry.top - containerRect.top) / this.#zoom,
-        height: lineHeightFor(collapsedTarget.span, this.#zoom),
-      };
+  getCoordinatesForPosition(pmPos: number): RenderedDomPointResult {
+    const pages = this.#pagesContainer;
+    const zoom = this.#zoom;
+    const containerRect = pages.getBoundingClientRect();
+    const spans = findBodyPmSpans(pages);
+    const painted = resolvePaintedCaret([
+      () => lineEdgeCarets(spans, pmPos, zoom),
+      () => textCarets(spans, pmPos, zoom),
+      () => gapCarets(pages, pmPos),
+      () => emptyRunCarets(pages, pmPos, zoom),
+    ]);
+    if (!painted) {
+      return { type: "notFound" };
     }
-
-    for (const span of spans) {
-      const pmStart = readPaintedStart(span) ?? Number.NaN;
-      const pmEnd = readPaintedEnd(span) ?? Number.NaN;
-      const containsPosition = span.classList.contains("layout-run-tab")
-        ? pmPos >= pmStart && pmPos < pmEnd
-        : pmPos >= pmStart && pmPos <= pmEnd;
-      if (!containsPosition) {
-        continue;
-      }
-
-      const spanRect = span.getBoundingClientRect();
-      if (span.classList.contains("layout-run-tab")) {
-        return {
-          x: (spanRect.left - containerRect.left) / this.#zoom,
-          y: (spanRect.top - containerRect.top) / this.#zoom,
-          height: lineHeightFor(span, this.#zoom),
-        };
-      }
-
-      const textNodes = descendantTextNodes(span);
-      if (textNodes.length === 0) {
-        return {
-          x: (spanRect.left - containerRect.left) / this.#zoom,
-          y: (spanRect.top - containerRect.top) / this.#zoom,
-          height: lineHeightFor(span, this.#zoom),
-        };
-      }
-
-      const charIndex = Math.min(
-        Math.max(0, pmPos - pmStart),
-        totalTextLength(textNodes),
-      );
-      const range = createTextStreamRange(span, charIndex, charIndex);
-      if (!range) continue;
-      const rangeRect = range.getBoundingClientRect();
-      return {
-        x: (rangeRect.left - containerRect.left) / this.#zoom,
-        y: (rangeRect.top - containerRect.top) / this.#zoom,
-        height: lineHeightFor(span, this.#zoom),
-      };
-    }
-
-    const gapTarget = findParagraphGapCaretTarget(this.#pagesContainer, pmPos);
-    if (gapTarget) {
-      return {
-        x: (gapTarget.geometry.left - containerRect.left) / this.#zoom,
-        y: (gapTarget.geometry.top - containerRect.top) / this.#zoom,
-        height: gapTarget.geometry.height / this.#zoom,
-      };
-    }
-
-    for (const emptyRun of findBodyEmptyRuns(this.#pagesContainer)) {
-      const paragraph = closestHtmlElement(emptyRun, ".layout-paragraph");
-      if (!paragraph) {
-        continue;
-      }
-      const pmStart = readPaintedStart(paragraph) ?? Number.NaN;
-      const pmEnd = readPaintedEnd(paragraph) ?? Number.NaN;
-      if (pmPos < pmStart || pmPos > pmEnd) {
-        continue;
-      }
-      const rect = emptyRun.getBoundingClientRect();
-      return {
-        x: (rect.left - containerRect.left) / this.#zoom,
-        y: (rect.top - containerRect.top) / this.#zoom,
-        height: lineHeightFor(emptyRun, this.#zoom),
-      };
-    }
-    return null;
+    const place = {
+      x: (painted.left - containerRect.left) / zoom,
+      y: (painted.top - containerRect.top) / zoom,
+    };
+    return painted.type === "shown"
+      ? { type: "shown", caret: { ...place, height: painted.height / zoom } }
+      : { type: "hidden", ...place };
   }
 
   findElementsForRange(from: number, to: number): Element[] {
@@ -149,6 +162,7 @@ export class RenderedDomContextImpl implements RenderedDomContext {
   getRectsForRange(from: number, to: number): RenderedDomRect[] {
     const containerRect = this.#pagesContainer.getBoundingClientRect();
     const rects: RenderedDomRect[] = [];
+    const clipOf = createPaintedClipReader();
     for (const element of this.findElementsForRange(from, to)) {
       if (!(element instanceof HTMLElement)) {
         continue;
@@ -157,12 +171,15 @@ export class RenderedDomContextImpl implements RenderedDomContext {
       if (measurement.type === "outside") continue;
       const measuredRects =
         measurement.type === "element" ? [measurement.rect] : measurement.rects;
+      const clip = clipOf(element);
       for (const rect of measuredRects) {
+        const part = shownPart(rect, clip);
+        if (!part) continue;
         rects.push({
-          x: (rect.left - containerRect.left) / this.#zoom,
-          y: (rect.top - containerRect.top) / this.#zoom,
-          width: rect.width / this.#zoom,
-          height: rect.height / this.#zoom,
+          x: (part.left - containerRect.left) / this.#zoom,
+          y: (part.top - containerRect.top) / this.#zoom,
+          width: (part.right - part.left) / this.#zoom,
+          height: (part.bottom - part.top) / this.#zoom,
         });
       }
     }

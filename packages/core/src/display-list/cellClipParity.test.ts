@@ -290,11 +290,59 @@ const markedCopiesIn: CountShown = (element) =>
 const floatedPictureIn: CountShown = (element) =>
   element.className === LAYOUT_IMAGE_CLASSES.cellFloatingImage ? 1 : 0;
 
+/**
+ * Whoever draws over a cell reads the mark on its content instead of the
+ * clip, so the mark is the clip, and a cell without one cuts nothing.
+ */
+const expectMarkIsClip = ({
+  content,
+  top,
+  clip,
+  contentHeight,
+  turn,
+}: {
+  content: FakeElement;
+  /** Where the content starts in the cell's border box. */
+  top: number;
+  clip: Rect;
+  contentHeight: number;
+  turn: number;
+}): void => {
+  const { shownTop, shownBottom, shownContent } = content.dataset;
+  if (turn !== 0) {
+    expect(shownContent).toBe("turned");
+    return;
+  }
+  if (shownContent === undefined) {
+    expect(clip.top).toBeLessThanOrEqual(0.01);
+    expect(clip.bottom).toBeGreaterThanOrEqual(contentHeight - 0.02);
+    return;
+  }
+  expect(shownContent).toBe("upright");
+  expect(Number(shownTop)).toBeCloseTo(top + clip.top, 3);
+  expect(Number(shownBottom)).toBeCloseTo(top + clip.bottom, 3);
+};
+
+/** What a reader of the page cuts by: the painted clips, or only their marks. */
+type CutBy = "clips" | "marks";
+
 const visibleInPainterCells = (
   element: FakeElement,
   count: CountShown,
   origin: Point = { x: 0, y: 0 },
   clip: Rect = EVERYWHERE,
+): number => {
+  const visible = visibleCutBy("clips", element, count, origin, clip);
+  expect(visibleCutBy("marks", element, count, origin, clip)).toBe(visible);
+  return visible;
+};
+
+const visibleCutBy = (
+  cutBy: CutBy,
+  element: FakeElement,
+  count: CountShown,
+  origin: Point,
+  clip: Rect,
 ): number => {
   const at = {
     x: origin.x + offsetOf(element, "left"),
@@ -303,7 +351,7 @@ const visibleInPainterCells = (
   if (element.className !== TABLE_CLASS_NAMES.cell) {
     let visible = 0;
     for (const child of element.children) {
-      visible += visibleInPainterCells(child, count, at, clip);
+      visible += visibleCutBy(cutBy, child, count, at, clip);
     }
     return visible;
   }
@@ -351,15 +399,19 @@ const visibleInPainterCells = (
       0,
     );
     const sizedHeight = pxOf(child.style["height"]) ?? contentHeight;
-    const ownClip =
+    const painted = clipPathRect(child, contentWidth, sizedHeight);
+    const paintedClip =
       child.style["overflow"] === "hidden"
-        ? intersect(clipPathRect(child, contentWidth, sizedHeight), {
+        ? intersect(painted, {
             left: 0,
             right: contentWidth,
             top: 0,
             bottom: sizedHeight,
           })
-        : clipPathRect(child, contentWidth, sizedHeight);
+        : painted;
+    const isUnmarked =
+      cutBy === "marks" && child.dataset["shownContent"] === undefined;
+    const ownClip = isUnmarked ? EVERYWHERE : paintedClip;
     const turn = turnOf(child);
     // A turned element is centred on the padding box, then turned about its
     // centre; an upright one sits at its `left` and `top`.
@@ -377,12 +429,20 @@ const visibleInPainterCells = (
       x: topLeft.x + contentWidth / 2,
       y: topLeft.y + sizedHeight / 2,
     };
+    expectMarkIsClip({
+      content: child,
+      top: topLeft.y - at.y,
+      clip: clipPathRect(child, contentWidth, sizedHeight),
+      contentHeight,
+      turn,
+    });
     const onPage = (local: Point): Point =>
       rotated({ x: topLeft.x + local.x, y: topLeft.y + local.y }, turn, center);
     let y = 0;
     for (const block of child.children) {
       if (holdsCell(block) && turn === 0) {
-        visible += visibleInPainterCells(
+        visible += visibleCutBy(
+          cutBy,
           block,
           count,
           { x: topLeft.x, y: topLeft.y + y },
@@ -1234,6 +1294,63 @@ describe("both painters clip a line running past a cell's side", () => {
       displayList: markedCopiesShownBy(list),
       pagePainter: shownByPainter,
     }).toEqual({ displayList: visible, pagePainter: visible });
+    const content = cell.children.find(
+      (child) => child.className === TABLE_CLASS_NAMES.cellContent,
+    );
+    if (visible === 0) {
+      expect(content?.dataset["shownContent"]).toBe("upright");
+    }
+  });
+});
+
+/** A 96 px first cell that does not widen for its content. */
+const fixedTwoCellRow = (first: string): string =>
+  twoCellRow(first, paragraph(text("Next"))).replace(
+    "<w:tblGrid>",
+    '<w:tblPr><w:tblW w:w="5440" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>',
+  );
+
+describe("the page painter marks the cells whose sides cut content", () => {
+  test.each([
+    {
+      name: "a line inside the cell",
+      cell: paragraph(text("Filler")),
+      mark: undefined,
+    },
+    {
+      name: "a hanging indent inside the cell",
+      cell: indented('w:left="300" w:hanging="300"', text("Filler")),
+      mark: undefined,
+    },
+    {
+      name: "a first-line indent that pushes the line past the side",
+      cell: indented('w:firstLine="1500"', text("Fi")),
+      mark: "upright",
+    },
+    {
+      name: "a right-to-left line hung past its start side",
+      cell: '<w:p><w:pPr><w:bidi/><w:ind w:right="900" w:hanging="900"/></w:pPr><w:r><w:rPr><w:rtl/></w:rPr><w:t>Fi</w:t></w:r></w:p>',
+      mark: "upright",
+    },
+    {
+      name: "a box floating in a nested table",
+      cell:
+        table(tableRow(paragraph(floatingTextBox(paragraph(text("Box")))))) +
+        paragraph(""),
+      mark: "upright",
+    },
+  ])("$name", async ({ cell, mark }) => {
+    const { pages } = await paint(fixedTwoCellRow(cell));
+    const firstContent = (element: FakeElement): FakeElement | undefined =>
+      element.className === TABLE_CLASS_NAMES.cellContent
+        ? element
+        : element.children
+            .map((child) => firstContent(child))
+            .find((content) => content !== undefined);
+    const page = pages.at(0);
+    if (!page) throw new Error("Expected a page");
+
+    expect(firstContent(page)?.dataset["shownContent"]).toBe(mark);
   });
 });
 

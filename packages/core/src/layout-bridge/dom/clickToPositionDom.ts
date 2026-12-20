@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { getEditorScrollRoot } from "../../paged-layout/editorScrollRoot";
 /**
  * DOM-based Click-to-Position Mapping
@@ -16,6 +18,13 @@ import {
   queryHtmlElement,
 } from "../../utils/domGuards";
 import {
+  clipCaret,
+  type ClippedCaret,
+  createPaintedClipReader,
+  shownPart,
+} from "../../utils/paintedCellClip";
+import { paintedPageScale } from "../../utils/paintedPageScale";
+import {
   hasPaintedRange,
   hasPaintedStart,
   PAINTED_RANGE_SELECTOR,
@@ -23,6 +32,7 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../../utils/paintedPositions";
+import type { CaretLookup, CaretPosition } from "../engine/selectionRects";
 import { nearestLine } from "./nearestLine";
 import {
   descendantTextNodes,
@@ -512,6 +522,7 @@ export function getSelectionRectsFromDom(
     ? Array.from(pages.values()).flatMap((page) => htmlQueryAll(page, selector))
     : htmlQueryAll(container, selector);
 
+  const clipOf = createPaintedClipReader();
   for (const spanEl of spans) {
     const measurement = measurePaintedSpanRange(spanEl, from, to);
     if (measurement.type === "outside") continue;
@@ -521,12 +532,15 @@ export function getSelectionRectsFromDom(
       : 0;
     const clientRects =
       measurement.type === "element" ? [measurement.rect] : measurement.rects;
+    const clip = clipOf(spanEl);
     for (const clientRect of clientRects) {
+      const part = shownPart(clientRect, clip);
+      if (!part) continue;
       rects.push({
-        x: clientRect.left - overlayRect.left,
-        y: clientRect.top - overlayRect.top,
-        width: clientRect.width,
-        height: clientRect.height,
+        x: part.left - overlayRect.left,
+        y: part.top - overlayRect.top,
+        width: part.right - part.left,
+        height: part.bottom - part.top,
         pageIndex,
       });
     }
@@ -535,19 +549,35 @@ export function getSelectionRectsFromDom(
   return rects;
 }
 
+/** A painted position's caret, in overlay coordinates. */
+export type DomCaretResult = CaretLookup<
+  { readonly caret: CaretPosition },
+  {
+    /** The nearest visible edge, for scrolling and input methods. */
+    readonly x: number;
+    readonly y: number;
+    readonly pageIndex: number;
+  }
+>;
+
 /**
- * Get caret position from DOM for a PM position.
- *
- * @param container - The pages container element
- * @param pmPos - ProseMirror position
- * @param overlayRect - Bounding rect of the selection overlay
- * @returns Caret position in overlay coordinates, or null
+ * Where an input method opens for a caret: at the caret, or at the nearest
+ * visible edge when its cell cuts it off.
  */
-export type DomCaretPosition = {
-  x: number;
-  y: number;
-  height: number;
-  pageIndex: number;
+export const domCaretPlace = (
+  result: DomCaretResult,
+): { readonly x: number; readonly y: number } | null => {
+  switch (result.type) {
+    case "shown":
+      return result.caret;
+    case "hidden":
+      return result;
+    case "notFound":
+      return null;
+    default:
+      result satisfies never;
+      return panic("Unhandled painted caret result");
+  }
 };
 
 export type CollapsedLineEdgeCaretGeometry = {
@@ -710,18 +740,21 @@ const getPaintedSpanCaretGeometry = (
   };
 };
 
+type GapBoundary = { span: HTMLElement; boundaryPos: number };
+
 /**
  * Map an unpainted inline position inside a paragraph to the nearest painted
  * span boundary. Inline metadata and folded fields occupy ProseMirror
  * positions without emitting glyphs; their carets belong at the adjacent text
- * slot, not at the paragraph box's physical edge.
+ * slot, not at the paragraph box's physical edge. A row split across pages
+ * paints its paragraphs on each, so every nearest boundary counts.
  */
-export function findParagraphGapCaretTarget(
+const nearestGapBoundaries = (
   container: ParentNode,
   pmPos: number,
-): CollapsedLineEdgeCaretTarget | null {
-  let best:
-    { span: HTMLElement; boundaryPos: number; distance: number } | undefined;
+): GapBoundary[] => {
+  let nearest: GapBoundary[] = [];
+  let shortest = Number.POSITIVE_INFINITY;
   for (const paragraph of htmlQueryAll(
     container,
     ".layout-page-content .layout-paragraph",
@@ -739,171 +772,170 @@ export function findParagraphGapCaretTarget(
       if (!Number.isFinite(spanStart) || !Number.isFinite(spanEnd)) continue;
       const boundaryPos = pmPos < spanStart ? spanStart : spanEnd;
       const distance = Math.abs(boundaryPos - pmPos);
-      if (!best || distance < best.distance) {
-        best = { span, boundaryPos, distance };
+      if (distance > shortest) continue;
+      if (distance < shortest) {
+        shortest = distance;
+        nearest = [];
       }
+      nearest.push({ span, boundaryPos });
     }
   }
-  if (!best) return null;
-  return {
-    span: best.span,
-    geometry: getPaintedSpanCaretGeometry(best.span, best.boundaryPos),
-  };
-}
+  return nearest;
+};
 
+/** A caret as painted, before any cell cuts it, and what it was read from. */
+export type PaintedCaret = CollapsedLineEdgeCaretGeometry & {
+  element: HTMLElement;
+};
+
+/**
+ * The caret the page shows, from the first source that paints the position.
+ * A row one page cuts can show the line on the next, so a shown caret wins
+ * within a source. A hidden one still ends the search: the later sources only
+ * stand in for text that is not painted.
+ */
+export const resolvePaintedCaret = (
+  sources: readonly (() => Iterable<PaintedCaret>)[],
+): (ClippedCaret & { readonly element: HTMLElement }) | null => {
+  const clipOf = createPaintedClipReader();
+  for (const carets of sources) {
+    let hidden: (ClippedCaret & { readonly element: HTMLElement }) | undefined;
+    for (const { element, ...line } of carets()) {
+      const caret = { ...clipCaret(line, clipOf(element)), element };
+      if (caret.type === "shown") {
+        return caret;
+      }
+      hidden ??= caret;
+    }
+    if (hidden) {
+      return hidden;
+    }
+  }
+  return null;
+};
+
+/** An element's own height as the zoomed page shows it, turned or not. */
+const paintedHeightOf = (element: HTMLElement): number =>
+  element.offsetHeight * paintedPageScale(element);
+
+const lineHeightAt = (element: Element): number => {
+  const line = closestHtmlElement(element, ".layout-line");
+  return line ? paintedHeightOf(line) : 16;
+};
+
+export const collapsedCarets = function* (
+  spans: readonly HTMLElement[],
+  pmPos: number,
+): Generator<PaintedCaret> {
+  for (const span of spans) {
+    const target = findCollapsedLineEdgeCaretTarget([span], pmPos);
+    if (target) yield { ...target.geometry, element: span };
+  }
+};
+
+const textCarets = function* (
+  spans: readonly HTMLElement[],
+  pmPos: number,
+): Generator<PaintedCaret> {
+  for (const element of spans) {
+    const pmStart = readPaintedStart(element) ?? Number.NaN;
+    const pmEnd = readPaintedEnd(element) ?? Number.NaN;
+    // A tab holds only the position at its start: the one at its end belongs
+    // to the next run.
+    const isTab = element.classList.contains("layout-run-tab");
+    if (!(pmPos >= pmStart && (isTab ? pmPos < pmEnd : pmPos <= pmEnd))) {
+      continue;
+    }
+    const textNodes = isTab ? [] : descendantTextNodes(element);
+    if (textNodes.length === 0) {
+      const { left, top } = element.getBoundingClientRect();
+      yield { element, left, top, height: lineHeightAt(element) };
+      continue;
+    }
+    const charIndex = paintedTextOffset({
+      pmStart,
+      pmEnd,
+      pmPosition: pmPos,
+      textLength: totalTextLength(textNodes),
+    });
+    const boundary = textBoundaryAt(textNodes, charIndex, "start");
+    if (!boundary) {
+      continue;
+    }
+    const range = element.ownerDocument.createRange();
+    range.setStart(boundary.node, boundary.offset);
+    range.setEnd(boundary.node, boundary.offset);
+    const { left, top, height } = range.getBoundingClientRect();
+    yield { element, left, top, height: height || lineHeightAt(element) };
+  }
+};
+
+export const gapCarets = function* (
+  container: HTMLElement,
+  pmPos: number,
+): Generator<PaintedCaret> {
+  for (const { span, boundaryPos } of nearestGapBoundaries(container, pmPos)) {
+    yield { ...getPaintedSpanCaretGeometry(span, boundaryPos), element: span };
+  }
+};
+
+const paragraphCarets = function* (
+  container: HTMLElement,
+  pmPos: number,
+): Generator<PaintedCaret> {
+  for (const paragraph of htmlQueryAll(container, ".layout-paragraph")) {
+    const pmStart = readPaintedStart(paragraph) ?? Number.NaN;
+    const pmEnd = readPaintedEnd(paragraph) ?? Number.NaN;
+    if (!(pmPos >= pmStart && pmPos <= pmEnd)) {
+      continue;
+    }
+    const emptyRun = paragraph.querySelector(".layout-empty-run");
+    const element = emptyRun instanceof HTMLElement ? emptyRun : paragraph;
+    const { left, top } = element.getBoundingClientRect();
+    const line = closestHtmlElement(element, ".layout-line") ?? element;
+    const height = paintedHeightOf(line);
+    yield { element, left, top, height };
+  }
+};
+
+/**
+ * Get a ProseMirror position's caret from the painted pages.
+ *
+ * @param container - The pages container element
+ * @param pmPos - ProseMirror position
+ * @param overlayRect - Bounding rect of the selection overlay
+ */
 export function getCaretPositionFromDom(
   container: HTMLElement,
   pmPos: number,
   overlayRect: DOMRect,
-): DomCaretPosition | null {
+): DomCaretResult {
   // Find span containing this position
   // Scope the query to body content. Headers and footers go through a
   // separate ProseMirror document whose positions also start at 1, so an
-  // HF span can carry the same `data-pm-start` as a body run — without the
+  // HF span can carry the same `data-pm-start` as a body run; without the
   // scope, body selections paint phantom rects on HF text and clicks in
   // body coords could resolve to HF positions.
   const spans = htmlQueryAll(
     container,
     `.layout-page-content span${PAINTED_RANGE_SELECTOR}`,
   );
-
-  const collapsedTarget = findCollapsedLineEdgeCaretTarget(spans, pmPos);
-  if (collapsedTarget) {
-    const pageEl = closestHtmlElement(collapsedTarget.span, ".layout-page");
-    const pageIndex = pageEl
-      ? Number(pageEl.dataset["pageNumber"] || 1) - 1
-      : 0;
-    return {
-      x: collapsedTarget.geometry.left - overlayRect.left,
-      y: collapsedTarget.geometry.top - overlayRect.top,
-      height: collapsedTarget.geometry.height,
-      pageIndex,
-    };
+  const painted = resolvePaintedCaret([
+    () => collapsedCarets(spans, pmPos),
+    () => textCarets(spans, pmPos),
+    () => gapCarets(container, pmPos),
+    () => paragraphCarets(container, pmPos),
+  ]);
+  if (!painted) {
+    return { type: "notFound" };
   }
-
-  for (const spanEl of spans) {
-    const pmStart = readPaintedStart(spanEl) ?? Number.NaN;
-    const pmEnd = readPaintedEnd(spanEl) ?? Number.NaN;
-
-    // Special handling for tab spans - use exclusive end to avoid boundary conflicts
-    // Tab at [5,6) means position 6 belongs to the next run, not the tab
-    if (spanEl.classList.contains("layout-run-tab")) {
-      if (pmPos >= pmStart && pmPos < pmEnd) {
-        const spanRect = spanEl.getBoundingClientRect();
-        const pageEl = closestHtmlElement(spanEl, ".layout-page");
-        const pageIndex = pageEl
-          ? Number(pageEl.dataset["pageNumber"] || 1) - 1
-          : 0;
-        const lineEl = closestHtmlElement(spanEl, ".layout-line");
-        const lineHeight = lineEl ? lineEl.offsetHeight : 16;
-
-        // Position caret at start of tab (only position within tab)
-        return {
-          x: spanRect.left - overlayRect.left,
-          y: spanRect.top - overlayRect.top,
-          height: lineHeight,
-          pageIndex,
-        };
-      }
-      continue; // Skip to next span
-    }
-
-    // For text runs, use inclusive range
-    if (pmPos >= pmStart && pmPos <= pmEnd) {
-      const textNodes = descendantTextNodes(spanEl);
-      if (textNodes.length === 0) {
-        // No text - use span bounds
-        const spanRect = spanEl.getBoundingClientRect();
-        const pageEl = closestHtmlElement(spanEl, ".layout-page");
-        const pageIndex = pageEl
-          ? Number(pageEl.dataset["pageNumber"] || 1) - 1
-          : 0;
-        const lineEl = closestHtmlElement(spanEl, ".layout-line");
-        const lineHeight = lineEl ? lineEl.offsetHeight : 16;
-
-        return {
-          x: spanRect.left - overlayRect.left,
-          y: spanRect.top - overlayRect.top,
-          height: lineHeight,
-          pageIndex,
-        };
-      }
-
-      const charIndex = paintedTextOffset({
-        pmStart,
-        pmEnd,
-        pmPosition: pmPos,
-        textLength: totalTextLength(textNodes),
-      });
-      const boundary = textBoundaryAt(textNodes, charIndex, "start");
-      if (!boundary) {
-        continue;
-      }
-
-      const ownerDoc = spanEl.ownerDocument;
-
-      const range = ownerDoc.createRange();
-      range.setStart(boundary.node, boundary.offset);
-      range.setEnd(boundary.node, boundary.offset);
-
-      const rangeRect = range.getBoundingClientRect();
-      const pageEl = closestHtmlElement(spanEl, ".layout-page");
-      const pageIndex = pageEl
-        ? Number(pageEl.dataset["pageNumber"] || 1) - 1
-        : 0;
-      const lineEl = closestHtmlElement(spanEl, ".layout-line");
-      const lineHeight = lineEl ? lineEl.offsetHeight : 16;
-
-      return {
-        x: rangeRect.left - overlayRect.left,
-        y: rangeRect.top - overlayRect.top,
-        height: rangeRect.height || lineHeight,
-        pageIndex,
-      };
-    }
-  }
-
-  const gapTarget = findParagraphGapCaretTarget(container, pmPos);
-  if (gapTarget) {
-    const pageEl = closestHtmlElement(gapTarget.span, ".layout-page");
-    const pageIndex = pageEl
-      ? Number(pageEl.dataset["pageNumber"] || 1) - 1
-      : 0;
-    return {
-      x: gapTarget.geometry.left - overlayRect.left,
-      y: gapTarget.geometry.top - overlayRect.top,
-      height: gapTarget.geometry.height,
-      pageIndex,
-    };
-  }
-
-  // Check empty paragraphs
-  const paragraphs = htmlQueryAll(container, ".layout-paragraph");
-  for (const pEl of paragraphs) {
-    const pStart = readPaintedStart(pEl) ?? Number.NaN;
-    const pEnd = readPaintedEnd(pEl) ?? Number.NaN;
-
-    if (pmPos >= pStart && pmPos <= pEnd) {
-      const emptyRun = pEl.querySelector(".layout-empty-run");
-      const targetEl = emptyRun || pEl;
-      const rect = targetEl.getBoundingClientRect();
-
-      const pageEl = closestHtmlElement(pEl, ".layout-page");
-      const pageIndex = pageEl
-        ? Number(pageEl.dataset["pageNumber"] || 1) - 1
-        : 0;
-      const lineCandidate = targetEl.closest(".layout-line") ?? targetEl;
-      const lineHeight =
-        lineCandidate instanceof HTMLElement ? lineCandidate.offsetHeight : 16;
-
-      return {
-        x: rect.left - overlayRect.left,
-        y: rect.top - overlayRect.top,
-        height: lineHeight,
-        pageIndex,
-      };
-    }
-  }
-
-  return null;
+  const page = closestHtmlElement(painted.element, ".layout-page");
+  const place = {
+    x: painted.left - overlayRect.left,
+    y: painted.top - overlayRect.top,
+    pageIndex: page ? Number(page.dataset["pageNumber"] || 1) - 1 : 0,
+  };
+  return painted.type === "shown"
+    ? { type: "shown", caret: { ...place, height: painted.height } }
+    : { type: "hidden", ...place };
 }

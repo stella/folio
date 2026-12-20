@@ -97,7 +97,7 @@ type ScrollEditorElementOptions = {
   /** Space to leave between the target and the visible root edge. */
   margin?: number;
   /** Measured target range when only part of the element should be revealed. */
-  rect?: DOMRectReadOnly;
+  rect?: Pick<DOMRectReadOnly, "left" | "top" | "right" | "bottom">;
 };
 
 /** Scroll only the marked root, including when the target is inside a scaled viewport. */
@@ -125,7 +125,7 @@ export const scrollEditorElementIntoView = (
       top = targetTop - margin;
       break;
     case "center":
-      top = targetTop - (root.clientHeight - targetRect.height) / 2;
+      top = (targetTop + targetBottom - root.clientHeight) / 2;
       break;
     case "end":
       top = targetBottom - root.clientHeight + margin;

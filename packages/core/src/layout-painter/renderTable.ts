@@ -74,6 +74,7 @@ import {
 } from "../layout-engine/measure/tableFragmentRows";
 import { tableRowGapRects } from "../layout-engine/measure/tableGapFill";
 import {
+  nestedTableRowOffset,
   resolveTableInlineOffset,
   resolveTableInlinePlacement,
 } from "../layout-engine/measure/tableInlinePlacement";
@@ -103,10 +104,12 @@ import {
 import { LAYOUT_IMAGE_CLASSES } from "../render-dom/imageClassNames";
 import { paintedStrokeWidth, paintsCssBorder } from "../utils/borderCss";
 import { diagonalHatchGradient } from "../utils/diagonalHatch";
+import { writePaintedCellClip } from "../utils/paintedCellClip";
 import {
   writePaintedRange,
   writePaintedTableStart,
 } from "../utils/paintedPositions";
+import { resolveParagraphLineGeometryForBlock } from "../utils/paragraphInlineLayout";
 import { repeatingStrokeGradient } from "../utils/repeatingStrokeGradient";
 import { applySanitizedImageSrc } from "../utils/sanitizeImageSrc";
 import {
@@ -959,6 +962,78 @@ function renderCellDiagonalBorder({
   return line;
 }
 
+/** Rounding between measured lengths. */
+const CUT_EPSILON_PX = 0.01;
+
+type CellContentPassesSidesOptions = {
+  readonly cell: TableCell;
+  readonly cellMeasure: PlacedTableCellMeasure;
+  /** Left edge of the content, from the cell box's. */
+  readonly left: number;
+  /** Width of the cell box. */
+  readonly width: number;
+};
+
+/**
+ * Whether the cell's sides may cut its content: a line, inline box or nested
+ * table placed past them, or content a nested table floats, which the cell
+ * holding the table clips. It may say so of content that fits; a reader then
+ * measures the cell once more than it needs.
+ */
+const cellContentPassesSides = ({
+  cell,
+  cellMeasure,
+  left,
+  width,
+}: CellContentPassesSidesOptions): boolean => {
+  const contentWidth = getTableCellContentWidth(cell, cellMeasure);
+  if (left < 0 || left + contentWidth > width + CUT_EPSILON_PX) {
+    return true;
+  }
+  return cell.blocks.some((block, index) => {
+    const measure = cellMeasure.blocks[index];
+    if (block.kind === "paragraph" && measure?.kind === "paragraph") {
+      return measure.lines.some((line, lineIndex) => {
+        const { alignment, paintStartXPx, textWidthPx } =
+          resolveParagraphLineGeometryForBlock({
+            fragment: { x: left, width: contentWidth },
+            block,
+            line,
+            lineTopYPx: 0,
+            isFirstLine: lineIndex === 0,
+          });
+        const lineWidth =
+          alignment === "justify"
+            ? Math.max(line.width, textWidthPx)
+            : line.width;
+        return (
+          paintStartXPx < -CUT_EPSILON_PX ||
+          paintStartXPx + lineWidth > width + CUT_EPSILON_PX
+        );
+      });
+    }
+    if (block.kind === "table" && measure?.kind === "table") {
+      if (tableHasFloatingCellContent(block)) {
+        return true;
+      }
+      return block.rows.some(({ justification }) => {
+        const rowLeft =
+          left +
+          nestedTableRowOffset({
+            table: block,
+            rowJustification: justification,
+            frameWidth: contentWidth,
+            tableWidth: measure.totalWidth,
+          });
+        return (
+          rowLeft < 0 || rowLeft + measure.totalWidth > width + CUT_EPSILON_PX
+        );
+      });
+    }
+    return true;
+  });
+};
+
 /**
  * Render a single table cell
  */
@@ -1170,6 +1245,22 @@ function renderTableCell({
   // The cell box itself clips nothing: the content element alone is clipped,
   // to the band the display list clips to, so the cell's own floating
   // layers paint above it unclipped.
+  const shownBand = contentClip
+    ? intersectBands(contentBox.clip, contentClip)
+    : contentBox.clip;
+  if (
+    contentClip !== undefined ||
+    cellTextRotation !== 0 ||
+    contentOrigin.y < shownBand.top ||
+    contentOrigin.y + cellMeasure.height - padTop - padBottom >
+      shownBand.bottom + CUT_EPSILON_PX ||
+    cellContentPassesSides({ cell, cellMeasure, left: contentOrigin.x, width })
+  ) {
+    writePaintedCellClip(renderedContent.content, {
+      band: shownBand,
+      content: cellTextRotation === 0 ? "upright" : "turned",
+    });
+  }
   renderedContent.content.style.clipPath = cellContentClipPath({
     placement:
       cellTextRotation === 0
@@ -1183,9 +1274,7 @@ function renderTableCell({
             centerX: turnCenter.x,
             centerY: turnCenter.y,
           },
-    band: contentClip
-      ? intersectBands(contentBox.clip, contentClip)
-      : contentBox.clip,
+    band: shownBand,
     cellWidth: width,
   });
   cellEl.append(renderedContent.content);

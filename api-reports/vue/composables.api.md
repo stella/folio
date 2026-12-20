@@ -355,7 +355,7 @@ entries: TrackedChangeEntry[];
 }>;
 
 // @public (undocumented)
-export function useVisualLineNavigation(pagesContainer: Ref<HTMLElement | null>): UseVisualLineNavigationReturn;
+export function useVisualLineNavigation(pagesContainer: Ref<HTMLElement | null>, finishLayout: () => void): UseVisualLineNavigationReturn;
 
 // @public (undocumented)
 export type UseVisualLineNavigationReturn = {

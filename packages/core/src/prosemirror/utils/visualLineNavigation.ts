@@ -12,7 +12,7 @@
  * @internal
  */
 import type { Node as PmNode } from "prosemirror-model";
-import { Selection, TextSelection } from "prosemirror-state";
+import { type Plugin, Selection, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { findCollapsedLineEdgeCaretTarget } from "../../layout-bridge/dom/clickToPositionDom";
@@ -32,6 +32,8 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../../utils/paintedPositions";
+import { isNavigationKey } from "../nativeSelection";
+import { getTemplateSlashMenu } from "../plugins/templateSlashMenu";
 
 const CONTENT_LINE_SELECTOR = ".layout-page-content .layout-line";
 const PM_SPAN_SELECTOR = `span${PAINTED_RANGE_SELECTOR}`;
@@ -50,6 +52,12 @@ type VisualLineStep = {
   stickyX: number;
   lineIndex: number;
   pmPos: number;
+  /**
+   * The plugin list of the editor state the step was taken in. A transaction
+   * keeps it; a new state (another document loaded, the editor reconfigured)
+   * has its own, and a step from another document's pages must not steer it.
+   */
+  setup: readonly Plugin[];
 };
 
 /** @internal */
@@ -239,9 +247,9 @@ export function findPositionOnLineAtClientX(
 
 type ResolveStepOptions = {
   state: VisualLineState;
+  view: EditorView;
   container: HTMLElement;
   allLines: readonly HTMLElement[];
-  pmPos: number;
 };
 
 /**
@@ -251,12 +259,16 @@ type ResolveStepOptions = {
  */
 const resolveVisualLineStep = ({
   state,
+  view,
   container,
   allLines,
-  pmPos,
 }: ResolveStepOptions): VisualLineStep | null => {
+  // The head is where the caret is painted: for a shift-extended selection
+  // `from` is the fixed end, which would step down from the wrong line.
+  const pmPos = view.state.selection.head;
+  const setup = view.state.plugins;
   const remembered = state.step;
-  if (remembered?.pmPos === pmPos) {
+  if (remembered?.pmPos === pmPos && remembered.setup === setup) {
     const rememberedLine = allLines[remembered.lineIndex];
     if (rememberedLine && lineCarriesPosition(rememberedLine, pmPos))
       return remembered;
@@ -267,7 +279,7 @@ const resolveVisualLineStep = ({
   const lineIndex = allLines.indexOf(currentLine);
   if (lineIndex === -1) return null;
   const stickyX = getCaretClientX(container, pmPos);
-  return stickyX === null ? null : { stickyX, lineIndex, pmPos };
+  return stickyX === null ? null : { stickyX, lineIndex, pmPos, setup };
 };
 
 type VerticalSelectionOptions = {
@@ -334,13 +346,8 @@ const handleLineEdgeKey = ({
   container: HTMLElement;
   allLines: HTMLElement[];
 }): boolean => {
-  const { head, anchor } = view.state.selection;
-  const step = resolveVisualLineStep({
-    state,
-    container,
-    allLines,
-    pmPos: head,
-  });
+  const { anchor } = view.state.selection;
+  const step = resolveVisualLineStep({ state, view, container, allLines });
   if (!step) return false;
   const line = allLines[step.lineIndex];
   if (!line) return false;
@@ -366,15 +373,31 @@ const handleLineEdgeKey = ({
   state.step =
     stickyX === null
       ? null
-      : { stickyX, lineIndex: step.lineIndex, pmPos: selection.head };
+      : {
+          stickyX,
+          lineIndex: step.lineIndex,
+          pmPos: selection.head,
+          setup: step.setup,
+        };
   return true;
+};
+
+/** The pages a key is resolved against. */
+export type NavigablePages = {
+  container: HTMLElement | null;
+  /**
+   * Runs a pending layout. A key can follow a typed letter before its redraw,
+   * and the painted lines then still carry the positions from before it.
+   */
+  finishLayout: () => void;
 };
 
 /**
  * Handle PM ArrowUp / ArrowDown with visual-line awareness + sticky
  * X, and Home / End against the painted line. Returns true if the event
  * was handled and PM should not run its default behaviour. Mutates
- * `state` so consecutive presses keep the same sticky X.
+ * `state` so consecutive presses keep the same sticky X. A key that belongs
+ * to an input method or to the open slash menu is left alone.
  *
  * @internal
  */
@@ -382,14 +405,17 @@ export function handleVisualLineKeyDown(
   state: VisualLineState,
   view: EditorView,
   event: KeyboardEvent,
-  container: HTMLElement | null,
+  { container, finishLayout }: NavigablePages,
 ): boolean {
   const lineEdge = event.key === "Home" || event.key === "End";
   if (event.key !== "ArrowUp" && event.key !== "ArrowDown" && !lineEdge)
     return false;
   if (event.ctrlKey || event.metaKey || (lineEdge && event.altKey))
     return false;
+  if (!isNavigationKey(event)) return false;
+  if (getTemplateSlashMenu(view.state).active) return false;
   if (!container) return false;
+  finishLayout();
 
   const allLines = Array.from(
     container.querySelectorAll<HTMLElement>(CONTENT_LINE_SELECTOR),
@@ -398,15 +424,8 @@ export function handleVisualLineKeyDown(
   if (lineEdge)
     return handleLineEdgeKey({ state, view, event, container, allLines });
 
-  // The head is where the caret is painted: for a shift-extended selection
-  // `from` is the fixed end, which would step down from the wrong line.
-  const { head, anchor } = view.state.selection;
-  const step = resolveVisualLineStep({
-    state,
-    container,
-    allLines,
-    pmPos: head,
-  });
+  const { anchor } = view.state.selection;
+  const step = resolveVisualLineStep({ state, view, container, allLines });
   if (!step) return false;
 
   const targetIndex =
@@ -433,6 +452,7 @@ export function handleVisualLineKeyDown(
     stickyX: step.stickyX,
     lineIndex: targetIndex,
     pmPos: selection.head,
+    setup: step.setup,
   };
 
   scrollIntoViewIfNeeded(targetLine);

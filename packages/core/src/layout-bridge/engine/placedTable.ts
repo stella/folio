@@ -38,10 +38,7 @@ import {
   type TableRowsInFlow,
   tableRowsInFlow,
 } from "../../layout-engine/measure/tableFragmentRows";
-import {
-  resolveTableInlineOffset,
-  resolveTableInlinePlacement,
-} from "../../layout-engine/measure/tableInlinePlacement";
+import { nestedTableRowOffset } from "../../layout-engine/measure/tableInlinePlacement";
 import {
   bandFromOrigin,
   type VisibleBand,
@@ -397,23 +394,6 @@ export type PlacedCellContent =
     };
 
 /**
- * How far right of the cell's content a nested table's row starts. The page
- * places the table with auto margins, which a table wider than its cell
- * leaves at nothing, and each row from the table.
- */
-const nestedRowOffset = (
-  row: Parameters<typeof resolveTableInlineOffset>[0],
-): number => {
-  const { rowJustification: _, ...table } = row;
-  const tableOffset = resolveTableInlineOffset(table);
-  const painted =
-    resolveTableInlinePlacement(row.table).alignment === "left"
-      ? tableOffset
-      : Math.max(0, tableOffset);
-  return painted + resolveTableInlineOffset(row) - tableOffset;
-};
-
-/**
  * A cell's paragraphs and nested tables, in order, stacked as every reader
  * stacks them, so spacing the cell flow collapses moves no line.
  */
@@ -462,7 +442,7 @@ export const placedCellContent = (
               toRow: block.rows.length,
               leftOf: (rowIndex) =>
                 placed.contentLeft +
-                nestedRowOffset({
+                nestedTableRowOffset({
                   table: block,
                   rowJustification: block.rows[rowIndex]?.justification,
                   frameWidth: contentWidth,

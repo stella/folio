@@ -23,6 +23,11 @@ import {
 import type { SelectionRect } from "../layout-bridge/engine/selectionRects";
 import type { FlowBlock, Layout, Measure } from "../layout-engine/types";
 import {
+  createPaintedClipReader,
+  type PaintedClipReader,
+  shownPart,
+} from "../utils/paintedCellClip";
+import {
   PAINTED_RANGE_SELECTOR,
   readPaintedEnd,
   readPaintedStart,
@@ -69,15 +74,38 @@ const pageIndexOf = (el: Element): number => {
   return raw ? Number(raw) - 1 : 0;
 };
 
+type DomRectsForRangeOptions = {
+  pmSpans: readonly HTMLElement[];
+  overlayRect: DOMRect;
+  zoom: number;
+  clipOf: PaintedClipReader;
+  from: number;
+  to: number;
+};
+
 /** Real painted-DOM rects for a PM range via `Range.getClientRects`. */
-const domRectsForRange = (
-  pmSpans: HTMLElement[],
-  overlayRect: DOMRect,
-  zoom: number,
-  from: number,
-  to: number,
-): SelectionRect[] => {
+const domRectsForRange = ({
+  pmSpans,
+  overlayRect,
+  zoom,
+  clipOf,
+  from,
+  to,
+}: DomRectsForRangeOptions): SelectionRect[] => {
   const rects: SelectionRect[] = [];
+  const addShown = (spanEl: HTMLElement, rect: DOMRect): void => {
+    const part = shownPart(rect, clipOf(spanEl));
+    if (!part) {
+      return;
+    }
+    rects.push({
+      x: (part.left - overlayRect.left) / zoom,
+      y: (part.top - overlayRect.top) / zoom,
+      width: (part.right - part.left) / zoom,
+      height: (part.bottom - part.top) / zoom,
+      pageIndex: pageIndexOf(spanEl),
+    });
+  };
   for (const spanEl of pmSpans) {
     const pmStart = readPaintedStart(spanEl) ?? Number.NaN;
     const pmEnd = readPaintedEnd(spanEl) ?? Number.NaN;
@@ -85,14 +113,7 @@ const domRectsForRange = (
       continue;
     }
     if (spanEl.classList.contains("layout-run-tab")) {
-      const spanRect = spanEl.getBoundingClientRect();
-      rects.push({
-        x: (spanRect.left - overlayRect.left) / zoom,
-        y: (spanRect.top - overlayRect.top) / zoom,
-        width: spanRect.width / zoom,
-        height: spanRect.height / zoom,
-        pageIndex: pageIndexOf(spanEl),
-      });
+      addShown(spanEl, spanEl.getBoundingClientRect());
       continue;
     }
     const textNodes = descendantTextNodes(spanEl);
@@ -106,15 +127,8 @@ const domRectsForRange = (
     }
     const range = createTextStreamRange(spanEl, startChar, endChar);
     if (!range) continue;
-    const pageIndex = pageIndexOf(spanEl);
     for (const rect of Array.from(range.getClientRects())) {
-      rects.push({
-        x: (rect.left - overlayRect.left) / zoom,
-        y: (rect.top - overlayRect.top) / zoom,
-        width: rect.width / zoom,
-        height: rect.height / zoom,
-        pageIndex,
-      });
+      addShown(spanEl, rect);
     }
   }
   return rects;
@@ -320,17 +334,19 @@ export const projectRangesToRects = async <T extends ProjectableRange>(
     return spans;
   };
 
+  const clipOf = createPaintedClipReader();
   const result: ProjectedRange<T>[] = [];
   const fallback: T[] = [];
   for (const range of ranges) {
     const story = range.story ?? OP_STORIES.MAIN;
-    const rects = domRectsForRange(
-      spansOf(story),
+    const rects = domRectsForRange({
+      pmSpans: spansOf(story),
       overlayRect,
       zoom,
-      range.from,
-      range.to,
-    );
+      clipOf,
+      from: range.from,
+      to: range.to,
+    });
     if (rects.length > 0) {
       result.push({ range, rects });
     } else if (story === OP_STORIES.MAIN) {

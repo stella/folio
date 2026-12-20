@@ -81,6 +81,11 @@ export type LayoutScheduler = {
    * paints once while still honoring the max-latency cap.
    */
   schedule: (paint?: () => (() => void) | undefined) => void;
+  /**
+   * Run a pending pass now, for a reader that needs the pages to show the
+   * current state. Does nothing when no pass is pending or one is running.
+   */
+  flush: () => void;
   /** Cancel any pending timer/frame. Call on teardown. */
   dispose: () => void;
 };
@@ -98,26 +103,55 @@ export const createLayoutScheduler = <TState>(
   const clock = config.clock;
   let lastRunAt: number | null = null;
   let pending: PendingLayoutRequest | null = null;
+  let running = false;
 
-  const flushPending = (): void => {
+  /** Stop waiting for the pending pass and hand it over. */
+  const takePending = (): PendingLayoutRequest | null => {
+    const request = pending;
+    pending = null;
+    if (!request) {
+      return null;
+    }
+    if (request.timerId !== null) {
+      clock.clearTimer(request.timerId);
+    }
+    if (request.rafId !== null) {
+      clock.cancelFrame(request.rafId);
+    }
+    request.paint?.clear();
+    return request;
+  };
+
+  const run = (): void => {
+    if (!takePending()) {
+      return;
+    }
+    running = true;
+    try {
+      runPass();
+    } finally {
+      running = false;
+    }
+  };
+
+  const runPass = (): void => {
+    lastRunAt = clock.now();
+    const state = config.readState();
+    if (state === null) {
+      return;
+    }
+    config.runLayout(state, {
+      reason: "transaction",
+      measure: LAYOUT_MEASURE.incremental,
+    });
+  };
+
+  const requestRun = (): void => {
     if (!pending || pending.rafId !== null) {
       return;
     }
     pending.timerId = null;
     const request = pending;
-    const run = () => {
-      pending = null;
-      request.paint?.clear();
-      lastRunAt = clock.now();
-      const state = config.readState();
-      if (state === null) {
-        return;
-      }
-      config.runLayout(state, {
-        reason: "transaction",
-        measure: LAYOUT_MEASURE.incremental,
-      });
-    };
     // A committed line can present on this frame. Keep the existing frame
     // deadline if a second edit invalidates it before the browser paints.
     request.rafId = clock.requestFrame(() => {
@@ -139,7 +173,7 @@ export const createLayoutScheduler = <TState>(
       elapsedMs >= config.maxDelayMs
         ? 0
         : Math.min(config.debounceMs, config.maxDelayMs - elapsedMs);
-    request.timerId = clock.setTimer(flushPending, delayMs);
+    request.timerId = clock.setTimer(requestRun, delayMs);
   };
 
   return {
@@ -160,26 +194,20 @@ export const createLayoutScheduler = <TState>(
         config.leadingFrame &&
         (lastRunAt === null || clock.now() - lastRunAt >= config.maxDelayMs)
       ) {
-        flushPending();
+        requestRun();
         const clear = paint?.();
         if (clear) next.paint = { clear, phase: "current" };
         return;
       }
       armTimer(next);
     },
+    flush() {
+      if (!running) {
+        run();
+      }
+    },
     dispose() {
-      if (!pending) {
-        return;
-      }
-      if (pending.timerId !== null) {
-        clock.clearTimer(pending.timerId);
-      }
-      if (pending.rafId !== null) {
-        clock.cancelFrame(pending.rafId);
-      }
-      const { paint } = pending;
-      pending = null;
-      paint?.clear();
+      takePending();
     },
   };
 };

@@ -116,6 +116,7 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/html-paste-equivalence.interactions.spec.ts",
       "tests/visual/ime-replacement.interactions.spec.ts",
       "tests/visual/interactions.spec.ts",
+      "tests/visual/line-keys.interactions.spec.ts",
     ],
   },
   saving: {

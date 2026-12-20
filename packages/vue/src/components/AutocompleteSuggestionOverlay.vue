@@ -99,11 +99,12 @@ const syncProjection = (): void => {
   }
 
   const context = createRenderedDomContext(pagesContainer, props.zoom);
-  const coordinates = context.getCoordinatesForPosition(anchor);
-  if (!coordinates) {
+  const result = context.getCoordinatesForPosition(anchor);
+  if (result.type !== "shown") {
     projection.value = null;
     return;
   }
+  const { caret: coordinates } = result;
 
   const offset = context.getContainerOffset();
   const maxWidth = resolveMaxWidth({

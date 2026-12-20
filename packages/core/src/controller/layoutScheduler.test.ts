@@ -183,6 +183,64 @@ describe("layoutScheduler", () => {
     expect(rig.ids()).toEqual([2]);
   });
 
+  test.each([false, true])(
+    "flush runs a pending pass at once and only once (leading frame: %p)",
+    (leadingFrame) => {
+      const { fake, runs, scheduler, view } = makeRig({ leadingFrame });
+      let cleared = 0;
+      scheduler.schedule(() => () => {
+        cleared += 1;
+      });
+      view.state = { id: 1 };
+      scheduler.flush();
+      expect(runs.map(({ state }) => state.id)).toEqual([1]);
+      expect(cleared).toBe(leadingFrame ? 1 : 0);
+      fake.fireTimers();
+      fake.fireFrames();
+      scheduler.flush();
+      expect(runs).toHaveLength(1);
+    },
+  );
+
+  test("flush does nothing without a pending pass or after dispose", () => {
+    const { fake, runs, scheduler } = makeRig();
+    scheduler.flush();
+    scheduler.schedule();
+    scheduler.dispose();
+    scheduler.flush();
+    fake.fireTimers();
+    fake.fireFrames();
+    expect(runs).toEqual([]);
+  });
+
+  test("flush from inside a pass leaves an edit made there to its own pass", () => {
+    const fake = makeFakeClock();
+    let depth = 0;
+    let runs = 0;
+    const scheduler = createLayoutScheduler({
+      readState: () => ({ id: runs }),
+      runLayout: () => {
+        depth += 1;
+        expect(depth).toBe(1);
+        runs += 1;
+        if (runs === 1) {
+          scheduler.schedule();
+          scheduler.flush();
+        }
+        depth -= 1;
+      },
+      debounceMs: 32,
+      maxDelayMs: 96,
+      clock: fake.clock,
+    });
+    scheduler.schedule();
+    scheduler.flush();
+    expect(runs).toBe(1);
+    fake.fireTimers();
+    fake.fireFrames();
+    expect(runs).toBe(2);
+  });
+
   test("dispose cancels a pending run", () => {
     const rig = makeRig();
 

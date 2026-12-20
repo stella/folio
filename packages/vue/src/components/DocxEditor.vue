@@ -569,6 +569,7 @@ import { resolveActiveEditorStory } from "@stll/folio-core/controller/activeEdit
 import { watermarkOperations } from "@stll/folio-core/controller/canonicalWatermark";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
 import { currentCommentRange } from "@stll/folio-core/controller/hostActions";
+import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import { inspectDocxCompatibility } from "@stll/folio-core/docx/compatibility";
 import { findBodyPmAnchors } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
 import { HIDDEN_EDITOR_WRAPPER_CLASS } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
@@ -1274,17 +1275,7 @@ const {
 
 function handleReadOnlyPagesKeyDown(event: KeyboardEvent): void {
   if (!readOnly.value || event.defaultPrevented) return;
-  const selectAll =
-    (event.metaKey || event.ctrlKey) &&
-    !event.altKey &&
-    event.key.toLowerCase() === "a";
-  const extendSelection =
-    event.shiftKey &&
-    !event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    (event.key === "ArrowLeft" || event.key === "ArrowRight");
-  if (!selectAll && !extendSelection) return;
+  if (!isReadOnlySelectionKey(event)) return;
   const view = editorView.value;
   if (!view) return;
   const handled = view.someProp("handleKeyDown", (handler) =>

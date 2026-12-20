@@ -53,6 +53,13 @@ export const isCompositionKeyDown = (event: KeyboardEvent): boolean =>
 /** Keys whose caret move the browser makes itself. */
 const NAVIGATION_KEY = /^(?:Arrow|Home$|End$|Page)/u;
 
+/** Whether a key moves the caret, rather than belonging to an input method. */
+export const isNavigationKey = (event: KeyboardEvent): boolean =>
+  NAVIGATION_KEY.test(event.key) &&
+  !isCompositionKeyDown(event) &&
+  // oxlint-disable-next-line typescript/no-deprecated -- key code 229 can be the only sign of an input method's key
+  event.keyCode !== 229;
+
 /** Home or End alone or with Shift; with Ctrl, Cmd or Alt they mean more. */
 const isLineEdgeKey = (event: KeyboardEvent): boolean =>
   (event.key === "Home" || event.key === "End") &&
@@ -84,8 +91,7 @@ export const createNativeNavigationPlugin = (): Plugin =>
       const global = owner.defaultView;
       let navigating = false;
       const keydown = (event: KeyboardEvent) => {
-        navigating =
-          !isCompositionKeyDown(event) && NAVIGATION_KEY.test(event.key);
+        navigating = isNavigationKey(event);
         // A key the editor's own handlers took is theirs.
         if (!navigating || event.defaultPrevented || !isLineEdgeKey(event))
           return;

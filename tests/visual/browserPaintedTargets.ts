@@ -164,12 +164,13 @@ export const resolvePaintedDragTarget = (
       const positions = planned();
       if (!positions) return { type: "absent" } as const;
       const coordinate = (position: number) => {
-        const caret = getCaretPositionFromDom(
+        const result = getCaretPositionFromDom(
           document.body,
           position,
           new DOMRect(),
         );
-        if (!caret) return null;
+        if (result.type !== "shown") return null;
+        const { caret } = result;
         const y = caret.y + caret.height / 2;
         for (const offset of [0, 0.25, -0.25, 0.5, -0.5]) {
           const x = caret.x + offset;

@@ -58,6 +58,9 @@ describe("findPositionOnLineAtClientX", () => {
  * ranges inside the text stream) to exercise the real geometry. Character
  * advance is uniform, so a client X maps to a character offset exactly.
  */
+/** These pages are painted once, for the state under test. */
+const finishLayout = () => undefined;
+
 const CHAR_WIDTH = 8;
 const LINE_HEIGHT = 18;
 const SPACE_ADVANCE = 4;
@@ -338,7 +341,10 @@ describe("handleVisualLineKeyDown", () => {
 
     placeCaret(view, WRAP_BOUNDARY);
     expect(
-      handleVisualLineKeyDown(state, view, arrow("ArrowDown"), container),
+      handleVisualLineKeyDown(state, view, arrow("ArrowDown"), {
+        container,
+        finishLayout,
+      }),
     ).toBe(true);
     const firstStep = view.state.selection.from;
     expect(firstStep).toBe(14);
@@ -347,7 +353,10 @@ describe("handleVisualLineKeyDown", () => {
     // key the handler sees: the next step must start from where the caret is.
     placeCaret(view, WRAP_BOUNDARY);
     expect(
-      handleVisualLineKeyDown(state, view, arrow("ArrowDown"), container),
+      handleVisualLineKeyDown(state, view, arrow("ArrowDown"), {
+        container,
+        finishLayout,
+      }),
     ).toBe(true);
 
     expect(view.state.selection.from).toBe(firstStep);
@@ -359,11 +368,17 @@ describe("handleVisualLineKeyDown", () => {
     const view = createView();
 
     placeCaret(view, WRAP_BOUNDARY);
-    handleVisualLineKeyDown(state, view, arrow("ArrowDown"), container);
+    handleVisualLineKeyDown(state, view, arrow("ArrowDown"), {
+      container,
+      finishLayout,
+    });
 
     // Second character of line 1, far left of the column the step above kept.
     placeCaret(view, 10);
-    handleVisualLineKeyDown(state, view, arrow("ArrowDown"), container);
+    handleVisualLineKeyDown(state, view, arrow("ArrowDown"), {
+      container,
+      finishLayout,
+    });
 
     expect(view.state.selection.from).toBe(16);
   });
@@ -379,14 +394,68 @@ describe("handleVisualLineKeyDown", () => {
     const view = createView();
 
     placeCaret(view, WRAP_BOUNDARY);
-    handleVisualLineKeyDown(state, view, arrow("ArrowDown"), container);
+    handleVisualLineKeyDown(state, view, arrow("ArrowDown"), {
+      container,
+      finishLayout,
+    });
     // The indented line starts right of the sticky column, so the step lands on
     // its first position — the same position that ends the line above.
     expect(view.state.selection.from).toBe(WRAP_BOUNDARY);
 
-    handleVisualLineKeyDown(state, view, arrow("ArrowDown"), container);
+    handleVisualLineKeyDown(state, view, arrow("ArrowDown"), {
+      container,
+      finishLayout,
+    });
 
     expect(view.state.selection.from).toBe(19);
+  });
+
+  test("keeps the column through a short line and back", () => {
+    // "one two three four" wrapped with a short line in the middle.
+    const container = buildContainer([
+      { text: "one two ", pmStart: 1, left: CONTENT_LEFT },
+      { text: "t", pmStart: 9, left: CONTENT_LEFT },
+      { text: "hree four", pmStart: 10, left: CONTENT_LEFT },
+    ]);
+    const state = createVisualLineState();
+    const view = createView();
+    placeCaret(view, 5);
+
+    const heads = (
+      ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"] as const
+    ).map((key) => {
+      handleVisualLineKeyDown(state, view, arrow(key), {
+        container,
+        finishLayout,
+      });
+      return view.state.selection.head;
+    });
+
+    expect(heads).toEqual([10, 14, 10, 5]);
+  });
+
+  test("leaves the keys of an input method to the browser", () => {
+    const container = buildContainer(WRAPPED_LINES);
+    const keys: Partial<KeyboardEvent>[] = [
+      { isComposing: true },
+      { keyCode: 229 },
+    ];
+    for (const key of ["ArrowUp", "ArrowDown", "Home", "End"] as const) {
+      for (const sign of keys) {
+        const view = createView();
+        placeCaret(view, 11);
+        const { state } = view;
+        expect(
+          handleVisualLineKeyDown(
+            createVisualLineState(),
+            view,
+            { ...arrow("ArrowDown"), key, ...sign },
+            { container, finishLayout },
+          ),
+        ).toBe(false);
+        expect(view.state).toBe(state);
+      }
+    }
   });
 });
 
@@ -416,23 +485,19 @@ describe("handleVisualLineKeyDown: Home and End", () => {
 
     placeCaret(view, 5);
     expect(
-      handleVisualLineKeyDown(
-        createVisualLineState(),
-        view,
-        lineKey("Home"),
+      handleVisualLineKeyDown(createVisualLineState(), view, lineKey("Home"), {
         container,
-      ),
+        finishLayout,
+      }),
     ).toBe(true);
     expect(view.state.selection.head).toBe(1);
 
     placeCaret(view, 5);
     expect(
-      handleVisualLineKeyDown(
-        createVisualLineState(),
-        view,
-        lineKey("End"),
+      handleVisualLineKeyDown(createVisualLineState(), view, lineKey("End"), {
         container,
-      ),
+        finishLayout,
+      }),
     ).toBe(true);
     expect(view.state.selection.head).toBe(WRAP_BOUNDARY);
   });
@@ -442,21 +507,17 @@ describe("handleVisualLineKeyDown: Home and End", () => {
     const view = createView();
 
     placeCaret(view, 12);
-    handleVisualLineKeyDown(
-      createVisualLineState(),
-      view,
-      lineKey("Home"),
+    handleVisualLineKeyDown(createVisualLineState(), view, lineKey("Home"), {
       container,
-    );
+      finishLayout,
+    });
     expect(view.state.selection.head).toBe(WRAP_BOUNDARY);
 
     placeCaret(view, 12);
-    handleVisualLineKeyDown(
-      createVisualLineState(),
-      view,
-      lineKey("End"),
+    handleVisualLineKeyDown(createVisualLineState(), view, lineKey("End"), {
       container,
-    );
+      finishLayout,
+    });
     expect(view.state.selection.head).toBe(15);
   });
 
@@ -469,7 +530,7 @@ describe("handleVisualLineKeyDown: Home and End", () => {
       createVisualLineState(),
       view,
       lineKey("End", { shiftKey: true }),
-      container,
+      { container, finishLayout },
     );
     expect(view.state.selection.anchor).toBe(10);
     expect(view.state.selection.head).toBe(15);
@@ -481,8 +542,14 @@ describe("handleVisualLineKeyDown: Home and End", () => {
     const view = createView();
 
     placeCaret(view, 12);
-    handleVisualLineKeyDown(state, view, lineKey("Home"), container);
-    handleVisualLineKeyDown(state, view, arrow("ArrowDown"), container);
+    handleVisualLineKeyDown(state, view, lineKey("Home"), {
+      container,
+      finishLayout,
+    });
+    handleVisualLineKeyDown(state, view, arrow("ArrowDown"), {
+      container,
+      finishLayout,
+    });
     expect(view.state.selection.head).toBe(15);
   });
 
@@ -501,7 +568,7 @@ describe("handleVisualLineKeyDown: Home and End", () => {
           createVisualLineState(),
           view,
           lineKey("Home", modifiers),
-          container,
+          { container, finishLayout },
         ),
       ).toBe(false);
     expect(view.state.selection.head).toBe(12);

@@ -105,3 +105,20 @@ export const resolveTableInlineOffset = ({
   }
   return placement.offset;
 };
+
+/**
+ * How far right of the cell's content a nested table's row starts. The page
+ * places the table with auto margins, which a table wider than its cell
+ * leaves at nothing, and each row from the table.
+ */
+export const nestedTableRowOffset = (
+  row: Parameters<typeof resolveTableInlineOffset>[0],
+): number => {
+  const { rowJustification: _, ...table } = row;
+  const tableOffset = resolveTableInlineOffset(table);
+  const painted =
+    resolveTableInlinePlacement(row.table).alignment === "left"
+      ? tableOffset
+      : Math.max(0, tableOffset);
+  return painted + resolveTableInlineOffset(row) - tableOffset;
+};

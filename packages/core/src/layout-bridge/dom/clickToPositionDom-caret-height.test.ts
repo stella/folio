@@ -5,6 +5,7 @@ import { getCaretPositionFromDom } from "./clickToPositionDom";
 
 class FakeHTMLElement {
   dataset: Record<string, string> = {};
+  readonly style: { height?: string } = {};
   readonly childNodes: unknown[] = [];
   private first: unknown;
   private readonly rect: Partial<DOMRect>;
@@ -342,7 +343,7 @@ describe("getCaretPositionFromDom caret height", () => {
 
     const caret = getCaretPositionFromDom(buildContainer(), 3, rect({}));
 
-    expect(caret?.height).toBe(18);
+    expect(caret).toMatchObject({ type: "shown", caret: { height: 18 } });
   });
 
   test("anchors a caret after an unpainted inline prefix to the first painted text slot", () => {
@@ -352,7 +353,10 @@ describe("getCaretPositionFromDom caret height", () => {
       rect({}),
     );
 
-    expect(caret).toEqual({ x: 70, y: 30, height: 36, pageIndex: 0 });
+    expect(caret).toEqual({
+      type: "shown",
+      caret: { x: 70, y: 30, height: 36, pageIndex: 0 },
+    });
   });
 
   test.each(["empty", "tab"] as const)(
@@ -364,9 +368,8 @@ describe("getCaretPositionFromDom caret height", () => {
       );
 
       expect(context.getCoordinatesForPosition(11)).toEqual({
-        x: 35,
-        y: 15,
-        height: 18,
+        type: "shown",
+        caret: { x: 35, y: 15, height: 18 },
       });
     },
   );
@@ -376,7 +379,7 @@ describe("getCaretPositionFromDom caret height", () => {
 
     const caret = getCaretPositionFromDom(buildContainer(), 3, rect({}));
 
-    expect(caret?.height).toBe(80);
+    expect(caret).toMatchObject({ type: "shown", caret: { height: 80 } });
   });
 
   test("anchors collapsed trailing-space carets to the visible run", () => {
@@ -387,7 +390,10 @@ describe("getCaretPositionFromDom caret height", () => {
       rect({}),
     );
 
-    expect(caret).toEqual({ x: 34, y: 20, height: 18, pageIndex: 0 });
+    expect(caret).toEqual({
+      type: "shown",
+      caret: { x: 34, y: 20, height: 18, pageIndex: 0 },
+    });
   });
 
   test("prefers collapsed trailing-space geometry at the shared run boundary", () => {
@@ -398,14 +404,20 @@ describe("getCaretPositionFromDom caret height", () => {
       rect({}),
     );
 
-    expect(caret).toEqual({ x: 30, y: 20, height: 18, pageIndex: 0 });
+    expect(caret).toEqual({
+      type: "shown",
+      caret: { x: 30, y: 20, height: 18, pageIndex: 0 },
+    });
   });
 
   test("advances through adjacent collapsed runs at each run's own width", () => {
     const container = buildCollapsedTrailingSpaceContainer();
     for (const [offset, x] of [30, 34, 38, 41, 44].entries()) {
       const caret = getCaretPositionFromDom(container, 6 + offset, rect({}));
-      expect(caret).toEqual({ x, y: 20, height: 18, pageIndex: 0 });
+      expect(caret).toEqual({
+        type: "shown",
+        caret: { x, y: 20, height: 18, pageIndex: 0 },
+      });
     }
   });
 
@@ -417,6 +429,9 @@ describe("getCaretPositionFromDom caret height", () => {
       rect({}),
     );
 
-    expect(caret).toEqual({ x: 10, y: 20, height: 18, pageIndex: 0 });
+    expect(caret).toEqual({
+      type: "shown",
+      caret: { x: 10, y: 20, height: 18, pageIndex: 0 },
+    });
   });
 });
