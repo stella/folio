@@ -323,6 +323,9 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> =
            * line is a change a reader sees, and a document that has one where
            * another does not differs. It is applied like any other insertion,
            * with a tracked paragraph mark, so rejecting closes it away.
+           *
+           * Several `insertAfterBlock` operations after one anchor in a batch
+           * keep the order they are listed in.
            */
           text: string;
           /** Parse the text as Markdown instead of plain insertion text. */

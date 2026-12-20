@@ -1,14 +1,18 @@
 /**
  * A bookmark between a table's rows, or between a row's cells, has nowhere in
- * the schema to stand. The node carries it in `_bookmarks`, addressed by child
- * index, and that index has to follow the children as they come and go. Every
- * change to them passes here, whichever path made it.
+ * the schema to stand. The node carries it in `_bookmarks`, addressed by the
+ * row's index in the table or the cell's in the row, and that index has to
+ * follow the children as they come and go. A row's index counts the cells a
+ * merge continues into it too, which are no children. Every change to them
+ * passes here, whichever path made it.
  */
 
-import type { Node as PMNode } from "prosemirror-model";
+import type { Node as PMNode, ResolvedPos } from "prosemirror-model";
 import { Plugin, PluginKey } from "prosemirror-state";
 import type { EditorState, Transaction } from "prosemirror-state";
 import { Mapping } from "prosemirror-transform";
+
+import { tableRowCells } from "../../prosemirror/tableRowCells";
 
 type PositionedBookmark = { index: number; marker: unknown };
 
@@ -35,31 +39,65 @@ const childIndexAt = (node: PMNode, nodePosition: number, at: number) => {
   return index;
 };
 
+/**
+ * The marker index on either side of each child, and the last one there is. A
+ * continued cell takes an index and no child; a filler is a child without one.
+ */
+const markerIndexes = ($node: ResolvedPos, node: PMNode) => {
+  const before: number[] = [];
+  const after: number[] = [];
+  let count = 0;
+  const cells =
+    node.type.spec["tableRole"] === "row"
+      ? (tableRowCells($node.parent)[$node.index()] ?? [])
+      : node.children.map(() => ({ type: "own" }) as const);
+  for (const { type } of cells) {
+    if (type !== "continued") before.push(count);
+    if (type !== "omitted") count += 1;
+    if (type !== "continued") after.push(count);
+  }
+  return { before, after, count };
+};
+
 const followingIndex = ({
-  source,
-  sourcePosition,
+  $source,
+  $node,
   node,
-  position,
   index,
   mapping,
 }: {
-  source: PMNode | null | undefined;
-  sourcePosition: number;
+  $source: ResolvedPos;
+  $node: ResolvedPos;
   node: PMNode;
-  position: number;
   index: number;
   mapping: Mapping;
 }): number => {
-  if (!source || source.type !== node.type || index > source.childCount) {
-    return Math.min(index, node.childCount);
-  }
-  // After the last child it stays after the last child, whatever that is now.
-  if (index === source.childCount) return node.childCount;
-  let boundary = sourcePosition + 1;
-  for (let child = 0; child < index; child += 1) {
+  const source = $source.nodeAfter;
+  const to = markerIndexes($node, node);
+  if (!source || source.type !== node.type) return Math.min(index, to.count);
+  const from = markerIndexes($source, source);
+  // After the last cell it stays after the last cell, whatever that is now.
+  if (index >= from.count) return to.count;
+  const passed = from.after.filter((end) => end <= index).length;
+  let boundary = $source.pos + 1;
+  for (let child = 0; child < passed; child += 1) {
     boundary += source.child(child).nodeSize;
   }
-  return childIndexAt(node, position, mapping.map(boundary, -1));
+  const behind = index - (from.after[passed - 1] ?? 0);
+  const ahead = (from.before[passed] ?? from.count) - index;
+  const { pos, deletedBefore } = mapping.mapResult(boundary, -1);
+  // Continued cells can stand in its gap. It keeps its distance from the cell
+  // before it or, right after a continued cell or with that cell gone, from
+  // the cell after it.
+  if (deletedBefore || (behind > 0 && ahead === 0)) {
+    const child = childIndexAt(node, $node.pos, mapping.map(boundary, 1));
+    return Math.max((to.before[child] ?? to.count) - ahead, 0);
+  }
+  const child = childIndexAt(node, $node.pos, pos);
+  return Math.min(
+    (to.after[child - 1] ?? 0) + behind,
+    to.before[child] ?? to.count,
+  );
 };
 
 const repairChanged = ({
@@ -81,19 +119,21 @@ const repairChanged = ({
 }): void => {
   // Only what the transaction changed: a document's other tables cost nothing.
   after.forEach((child, childOffset, index) => {
-    if (child === before.maybeChild(index) || child.isTextblock) return;
+    if (child.isTextblock) return;
+    const unchanged = child === before.maybeChild(index);
+    // A row can gain or lose a continued cell without a change of its own.
+    if (unchanged && child.type.spec["tableRole"] !== "row") return;
     const position = offset + childOffset;
     const bookmarks = positionedBookmarksOf(child);
     if (bookmarks) {
-      const sourcePosition = back.map(position, 1);
-      const source = sourceDoc.nodeAt(sourcePosition);
+      const $source = sourceDoc.resolve(back.map(position, 1));
+      const $node = tr.doc.resolve(position);
       const repaired = bookmarks.map((bookmark) => ({
         ...bookmark,
         index: followingIndex({
-          source,
-          sourcePosition,
+          $source,
+          $node,
           node: child,
-          position,
           index: bookmark.index,
           mapping,
         }),
@@ -102,6 +142,7 @@ const repairChanged = ({
         tr.setNodeAttribute(position, "_bookmarks", repaired);
       }
     }
+    if (unchanged) return;
     repairChanged({
       before: before.maybeChild(index) ?? child.type.create(),
       after: child,
