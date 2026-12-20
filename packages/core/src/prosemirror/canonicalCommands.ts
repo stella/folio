@@ -15,6 +15,7 @@ import type {
   BlockContent,
   ColorValue,
   EmphasisMark,
+  ListLevel,
   PreservedMarkup,
   ShadingProperties,
   TextEffect,
@@ -47,6 +48,23 @@ export type CanonicalTableEdit = WithoutTableTarget<
     { type: "setCellProps" | "setRowProps" | "setTableProps" }
   >
 >;
+
+/** Levels are ordered from zero. The host chooses each paragraph's level. */
+export type ListPreset = {
+  levels: readonly Pick<
+    ListLevel,
+    | "numFmt"
+    | "lvlText"
+    | "start"
+    | "suffix"
+    | "lvlJc"
+    | "pPr"
+    | "rPr"
+    | "lvlRestart"
+    | "isLgl"
+  >[];
+  items: readonly { paraId: string; ilvl: number }[];
+};
 
 /** Command meaning before canonical positions are resolved by the session. */
 export type CanonicalCommandIntent =
@@ -91,6 +109,7 @@ export type CanonicalCommandIntent =
     }
   | { type: "formatRun"; from: number; to: number; patch: RunPropsPatch }
   | { type: "formatParagraph"; at: number; patch: ParagraphPropsPatch }
+  | { type: "setListPreset"; preset: ListPreset }
   | { type: "toggleList"; kind: "bullet" | "decimal" }
   | {
       type: "changeListLevel";
@@ -312,3 +331,10 @@ export const withCanonicalStartParagraphFormatting = (
     if (paragraph.type.name !== "paragraph") return [];
     return canonicalParagraphFormatting(state, patch(paragraph));
   });
+
+/** Only the canonical owner can allocate a definition and update its references together. */
+export const applyListPreset = (preset: ListPreset): Command =>
+  withCanonicalCommand(
+    () => false,
+    () => [{ type: "setListPreset", preset }],
+  );

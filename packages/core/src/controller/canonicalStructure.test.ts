@@ -38,7 +38,10 @@ import { parseDocx } from "../docx/parser";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { expectParagraphAttrs } from "../prosemirror/attrs";
-import { getCanonicalCommandIntents } from "../prosemirror/canonicalCommands";
+import {
+  applyListPreset,
+  getCanonicalCommandIntents,
+} from "../prosemirror/canonicalCommands";
 import { collectPairedBookmarkIds } from "../prosemirror/conversion/toProseDoc";
 import { directionToAuthoredBidi } from "../prosemirror/paragraphDirection";
 import { schema, singletonManager } from "../prosemirror/schema";
@@ -1920,4 +1923,64 @@ test("notes inserted in one batch take disjoint fresh identities", () => {
   expect(inserted).toHaveLength(4);
   expect(new Set(inserted).size).toBe(4);
   expect(inserted.filter((id) => bodyIds.has(id))).toEqual([]);
+});
+
+test("list presets scope new levels to stable paragraph identities and undo together", () => {
+  const session = createCanonicalSession(seed()).unwrap();
+  let state = EditorState.create({ schema, doc: session.projection.doc });
+  const levels = [
+    { numFmt: "decimal", lvlText: "%1." },
+    { numFmt: "lowerLetter", lvlText: "%1.%2)" },
+  ] as const;
+  const first = { paraId: "12345678", ilvl: 0 };
+  const second = { paraId: "00000001", ilvl: 1 };
+  const prepare = (preset: Parameters<typeof applyListPreset>[0]) => {
+    const commands =
+      getCanonicalCommandIntents(applyListPreset(preset), state) ??
+      panic("Missing preset command.");
+    return prepareCanonicalCommands(session, state, commands);
+  };
+  for (const items of [
+    [],
+    [first, first],
+    [{ ...first, ilvl: 2 }],
+    [first, { ...second, paraId: "FFFFFFFF" }],
+  ]) {
+    expect(prepare({ items, levels }).isErr()).toBe(true);
+  }
+  expect(prepare({ items: [first], levels: [] }).isErr()).toBe(true);
+  expect(
+    prepare({ items: [first], levels: [{ ...levels[0], start: -1 }] }).isErr(),
+  ).toBe(true);
+  const original = session.document;
+  state = accept(
+    session,
+    state,
+    prepare({ levels, items: [first, second] }).unwrap(),
+  );
+  expect(paragraphs(session).map((p) => p.formatting?.numPr)).toEqual([
+    paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    paragraphNumberingReference({ numId: 1, ilvl: 1 }),
+  ]);
+  const shared = session.document;
+  state = select(state, 1);
+  state = accept(
+    session,
+    state,
+    prepare({
+      levels: [{ numFmt: "bullet", lvlText: "•" }],
+      items: [{ ...second, ilvl: 0 }],
+    }).unwrap(),
+  );
+  expect(paragraphs(session).map((p) => p.formatting?.numPr)).toEqual([
+    paragraphNumberingReference({ numId: 1, ilvl: 0 }),
+    paragraphNumberingReference({ numId: 2, ilvl: 0 }),
+  ]);
+  expect(session.document.package.numbering?.abstractNums.at(0)).toEqual(
+    shared.package.numbering?.abstractNums.at(0),
+  );
+  state = accept(session, state, session.prepareUndo(state).unwrap());
+  expect(session.document).toEqual(shared);
+  accept(session, state, session.prepareUndo(state).unwrap());
+  expect(session.document).toEqual(original);
 });
