@@ -147,6 +147,9 @@ export const beginTrackedInsertionCompilation: (input: TrackedBatchOptions) => T
 export type BlockBoundary = Exclude<Boundary, CommentAnchor_2>;
 
 // @public
+export const blockCommentRetirement: (document: Document_2, story: OpStory, blockId: string) => BlockCommentRetirement | undefined;
+
+// @public
 export const blockControlHolding: (blocks: readonly BlockContent[], blockId: string) => {
     control: BlockSdt;
     paragraphs: Paragraph[];
@@ -1408,9 +1411,6 @@ export const preservedCommentRangeMarkersAt: (children: readonly PreservedChild[
 export const PROPERTY_REVIEW_POLICIES: Readonly<{
     readonly APPEND: "append";
 }>;
-
-// @public
-export const rangeCommentIdsOpenedInBlock: (document: Document_2, story: OpStory, blockId: string) => number[];
 
 // @public
 export const reconcileDocumentPartRelationships: (document: Document_2) => Document_2;
