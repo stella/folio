@@ -270,6 +270,52 @@ test("packaged consumer mounts, lays out via the worker, and logs no errors", as
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 
+  const journal = await page.evaluate(() => {
+    const ref = globalThis.__folioSmoke?.getEditorRef();
+    const editor = ref?.getEditor();
+    const revision = editor?.getCanonicalCommittedVersion();
+    if (!ref || !editor || !revision) throw new Error("Missing editor session");
+    const versions: number[] = [];
+    const mirror = ref.observeCanonicalSaves({
+      onCommit: (batch) => versions.push(batch.version),
+      onError: (reason) => {
+        throw reason;
+      },
+    });
+    if (!mirror) throw new Error("Missing save observer");
+    try {
+      const initial = mirror.snapshot.version;
+      const edit = editor.applyCanonicalSectionProperties(
+        { marginLeft: 1237 },
+        { section: "all", revision },
+      );
+      const stale = editor.applyCanonicalSectionProperties(
+        { marginLeft: 1238 },
+        { section: "all", revision },
+      );
+      return {
+        edit: edit?.status,
+        stale: stale?.status,
+        versions: versions.map((version) => version - initial),
+        acknowledgedStale: mirror.acknowledge(initial),
+        dirty: ref.hasPendingChanges(),
+        acknowledged: mirror.acknowledge(initial + 1),
+        pending: ref.hasPendingChanges(),
+      };
+    } finally {
+      mirror.dispose();
+    }
+  });
+  expect(journal).toEqual({
+    edit: "applied",
+    stale: "refused",
+    versions: [1],
+    acknowledgedStale: false,
+    dirty: true,
+    acknowledged: true,
+    pending: false,
+  });
+
   // --- Console net: the whole-session assertions. ---------------------------
   const errorLevel = messages.filter((m) => m.level === "error");
   expect(errorLevel, `console error(s): ${JSON.stringify(errorLevel)}`).toEqual(
