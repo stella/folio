@@ -739,6 +739,67 @@ describe("resolve_changes", () => {
   });
 });
 
+describe("resolve_changes with a change the document keeps", () => {
+  const KEPT = {
+    id: 900,
+    part: { type: "styles" },
+    reason: "unsupported",
+    element: "w:rPrChange",
+    message: expect.any(String),
+  };
+
+  beforeEach(async () => {
+    const zip = await ZipArchive.read(await readFile(file));
+    const styles = await zip.entry("word/styles.xml")?.text();
+    if (styles === undefined) throw new Error("The fixture has styles.");
+    zip.set(
+      "word/styles.xml",
+      styles.replace(
+        '<w:name w:val="Normal"/>',
+        '<w:name w:val="Normal"/><w:rPr><w:b/><w:rPrChange w:id="900" w:author="Other Author"><w:rPr/></w:rPrChange></w:rPr>',
+      ),
+    );
+    await writeFile(file, await zip.generate({ compression: "store" }));
+  });
+
+  test("counts it as remaining and says why", async () => {
+    (await write("suggest_changes", REPLACE_FIFTY)).unwrap();
+    const all = (
+      await write("resolve_changes", { action: "accept", all: true })
+    ).unwrap();
+    expect(all["result"]).toEqual({
+      action: "accept",
+      resolved: 2,
+      remaining: 1,
+      skipped: [KEPT],
+    });
+    expect((await reopen(file)).getChanges()).toMatchObject([
+      { id: 900, type: "unsupported", part: { type: "styles" } },
+    ]);
+  });
+
+  test("does not call the document free of changes when it is all there is", async () => {
+    const before = await versionOf(file);
+    const all = await write("resolve_changes", { action: "reject", all: true });
+    expect(all.isErr() && all.error).toMatchObject({
+      code: "operation_rejected",
+      message:
+        "No pending tracked change can be resolved; nothing was written.",
+      details: { skipped: [KEPT] },
+    });
+    const one = await write("resolve_changes", {
+      action: "reject",
+      ids: ["900"],
+    });
+    expect(one.isErr() && one.error).toMatchObject({
+      code: "operation_rejected",
+      message:
+        "Change 900 is kept as it is and cannot be resolved; nothing was written.",
+    });
+    expect(await versionOf(file)).toBe(before);
+  });
+});
+
 describe("resolve_changes --tracked", () => {
   test("records each rejection as the author's reversing change", async () => {
     (

@@ -192,6 +192,7 @@ export type ComplexField = WritableRecord & {
     fldLock?: boolean;
     dirty?: boolean;
     formFieldDataXml?: string;
+    numberingChangeXml?: string;
     fieldResultIsFallback?: boolean;
 };
 
@@ -562,6 +563,7 @@ export type FieldCharContent = WritableRecord & {
     fldLock?: boolean;
     dirty?: boolean;
     originalValue?: string;
+    numberingChangeXml?: string;
 };
 
 // @public
@@ -1370,6 +1372,7 @@ export type ParagraphFormatting = WritableRecord & OwnFieldPresence<{
 export type ParagraphMarkChange = WritableRecord & {
     kind: ParagraphMarkChangeKind;
     info: TrackedChangeInfo;
+    alsoRecorded?: ParagraphMarkRecord[];
     resolutionJoin?: number | undefined;
     splitDate?: string | undefined;
     handsOverProperties?: true;
@@ -1388,17 +1391,34 @@ export type ParagraphMarkChangeKind = (typeof PARAGRAPH_MARK_CHANGE_KINDS)[numbe
 export type ParagraphMarkDeletion = WritableRecord & {
     info: TrackedChangeInfo;
     kind?: "moveFrom" | undefined;
+    alsoRecorded?: ParagraphMarkRecord[];
 };
 
 // @public
+export const paragraphMarkDeletionRecords: (input: ParagraphMarkChange) => ParagraphMarkRecord[];
+
+// @public
 export type ParagraphMarkFormatting = WritableRecord & Pick<ParagraphFormatting, "runProperties" | "runInWithNext">;
+
+// @public
+export const paragraphMarkOf: (records: readonly ParagraphMarkRecord[]) => ParagraphMarkChange | undefined;
 
 // @public
 export type ParagraphMarkPropertyChange = WritableRecord & {
     type: "paragraphMarkPropertyChange";
     info: PropertyChangeInfo;
     previousFormatting?: ParagraphMarkFormatting;
+    previousMarkRecords?: ParagraphMarkRecord[];
 };
+
+// @public
+export type ParagraphMarkRecord = WritableRecord & {
+    kind: ParagraphMarkChangeKind;
+    info: TrackedChangeInfo;
+};
+
+// @public
+export const paragraphMarkRecords: (mark: ParagraphMarkChange) => ParagraphMarkRecord[];
 
 // @public
 export const paragraphNumberingFromSlots: (input: {

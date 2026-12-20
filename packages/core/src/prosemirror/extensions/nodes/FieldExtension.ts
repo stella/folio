@@ -43,6 +43,7 @@ const createFieldAttrs = () => ({
   // than authored content (see `ComplexField.fieldResultIsFallback`).
   fieldResultIsFallback: { default: null },
   formFieldDataXml: { default: null },
+  numberingChangeXml: { default: null },
   _docxEmptyResultRuns: { default: null },
   _docxFieldCode: { default: null },
 });
@@ -85,6 +86,7 @@ const readFieldDomAttrs = (dom: HTMLElement) => {
     dirty: statedFlag(dom.dataset["dirty"]),
     fieldResultIsFallback: statedFlag(dom.dataset["fieldResultIsFallback"]),
     formFieldDataXml: dom.dataset["formFieldDataXml"] ?? null,
+    numberingChangeXml: dom.dataset["numberingChangeXml"] ?? null,
     _docxEmptyResultRuns: emptyResultRuns,
     _docxFieldCode: readFieldCode(dom.dataset["fieldCode"]),
   };
@@ -99,6 +101,7 @@ const getFieldDomAttrs = (node: PMNode) => {
     dirty,
     fieldResultIsFallback,
     formFieldDataXml,
+    numberingChangeXml,
     _docxEmptyResultRuns,
     _docxFieldCode,
   } = expectFieldAttrs(node);
@@ -115,6 +118,9 @@ const getFieldDomAttrs = (node: PMNode) => {
     ...(formFieldDataXml === undefined
       ? {}
       : { "data-form-field-data-xml": formFieldDataXml }),
+    ...(numberingChangeXml === undefined
+      ? {}
+      : { "data-numbering-change-xml": numberingChangeXml }),
     ...(_docxEmptyResultRuns === undefined
       ? {}
       : { "data-empty-result-runs": JSON.stringify(_docxEmptyResultRuns) }),

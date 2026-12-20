@@ -210,6 +210,7 @@ const visitAnnotationIds = (
     considerMetadata(attrs["_propertyChanges"]);
 
     considerMetadata(attrs["pPrMark"]);
+    considerMetadata(attrs["_markPropertyChange"]);
     for (const key of DIRECT_REVISION_ATTR_KEYS) considerMetadata(attrs[key]);
     considerMetadata(attrs["cellMarker"]);
   });

@@ -30,7 +30,9 @@ import type {
   ParagraphContent,
   ParagraphFormatting,
   ParagraphMarkChange,
+  ParagraphMarkDeletion,
   ParagraphMarkPropertyChange,
+  ParagraphMarkRecord,
   ParagraphPropertyChange,
   RecordField,
   Relationship,
@@ -254,9 +256,17 @@ export const trackedChangeInfo: Validator = object({
   suggestionId: optional(string),
 } satisfies RecordFields<TrackedChangeInfo>);
 
+const paragraphMarkRecordList = array(
+  object({
+    kind: literal("moveFrom", "moveTo", "ins", "del"),
+    info: trackedChangeInfo,
+  } satisfies RecordFields<ParagraphMarkRecord>),
+);
+
 const paragraphMarkChangeShape = object({
   kind: literal("moveFrom", "moveTo", "ins", "del"),
   info: trackedChangeInfo,
+  alsoRecorded: optional(paragraphMarkRecordList),
   resolutionJoin: optional(natural),
   survivor: optional(literal("first")),
   takenOverMark: optional(natural),
@@ -265,7 +275,13 @@ const paragraphMarkChangeShape = object({
   joinsPastTables: optional(literal(true, "awaitingTables")),
   awaitsFollower: optional(literal(true)),
   emptiedCutPiece: optional(literal("before", "after")),
-  deletion: optional(object({ info: trackedChangeInfo })),
+  deletion: optional(
+    object({
+      info: trackedChangeInfo,
+      kind: optional(literal("moveFrom")),
+      alsoRecorded: optional(paragraphMarkRecordList),
+    } satisfies RecordFields<ParagraphMarkDeletion>),
+  ),
 } satisfies RecordFields<ParagraphMarkChange>);
 
 export const paragraphMarkChange: Validator = (value) =>
@@ -294,6 +310,7 @@ const paragraphMarkPropertyChange: Validator = object({
   previousFormatting: optional(
     properties({ runProperties, runInWithNext: boolean }),
   ),
+  previousMarkRecords: optional(paragraphMarkRecordList),
 } satisfies RecordFields<ParagraphMarkPropertyChange>);
 
 const runContentKinds = {
@@ -315,6 +332,7 @@ const runContentKinds = {
     fldLock: optional(boolean),
     dirty: optional(boolean),
     originalValue: optional(string),
+    numberingChangeXml: optional(string),
   },
   instrText: { type: string, text: string },
   softHyphen: { type: string },
@@ -464,6 +482,7 @@ const inlineContentKinds = {
     fldLock: optional(boolean),
     dirty: optional(boolean),
     formFieldDataXml: optional(string),
+    numberingChangeXml: optional(string),
     fieldResultIsFallback: optional(boolean),
   },
   inlineSdt: { type: string, properties: present, content: inlines },

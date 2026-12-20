@@ -300,6 +300,8 @@ const isParagraphMarkChangeKind = (
 
 export type FolioNodeRevisionCarrier = {
   id: number;
+  /** Further records of the same change, decided with it under any id. */
+  alsoIds?: readonly number[];
   type: FolioNodeRevisionKind;
   author: string;
   date: string | null;
@@ -388,6 +390,16 @@ const appendPropertyCarriers = ({
   }
 };
 
+const alsoRecordedIds = ({
+  alsoRecorded = [],
+}: Pick<ParagraphMarkChange, "alsoRecorded">): Pick<
+  FolioNodeRevisionCarrier,
+  "alsoIds"
+> =>
+  alsoRecorded.length === 0
+    ? {}
+    : { alsoIds: alsoRecorded.map(({ info }) => info.id) };
+
 /**
  * Read revision records stored on ProseMirror node attributes and return the
  * exact range the shared accept/reject command requires for each carrier.
@@ -447,6 +459,7 @@ export const getFolioNodeRevisionCarriers = (
       if (metadata) {
         carriers.push({
           ...metadata,
+          ...alsoRecordedIds(paragraphMark),
           type: paragraphMarkKind,
           text: paragraphText,
           from: nodePos + node.nodeSize - 1,
@@ -458,9 +471,10 @@ export const getFolioNodeRevisionCarriers = (
       const deletionMetadata = isObjectRecord(deletion)
         ? propertyRevisionMetadata(deletion["info"])
         : null;
-      if (deletionMetadata) {
+      if (deletion && deletionMetadata) {
         carriers.push({
           ...deletionMetadata,
+          ...alsoRecordedIds(deletion),
           type: "paragraphMarkDeleted",
           text: paragraphText,
           from: nodePos + node.nodeSize - 1,

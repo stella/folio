@@ -10,6 +10,7 @@ import type {
   TableRow,
   TableStructuralChangeInfo,
 } from "../model/document";
+import { selectRestatedRecords } from "./restatedRecords";
 
 type StatesRevision<Value> = Value extends readonly (infer Item)[]
   ? StatesRevision<Item>
@@ -99,14 +100,16 @@ export const selectRestatedCellRecords = (
     for (const { propertyChanges, structuralChange } of row.cells) {
       if (propertyChanges === undefined || structuralChange === undefined)
         continue;
-      const copies = propertyChanges.flatMap(({ previousStructuralChange }) =>
-        restates(structuralChange, previousStructuralChange)
-          ? idOf(previousStructuralChange)
-          : [],
+      selectRestatedRecords(
+        {
+          own: [structuralChange],
+          earlier: propertyChanges.flatMap(
+            ({ previousStructuralChange }) => previousStructuralChange ?? [],
+          ),
+          restates,
+        },
+        ids,
       );
-      const stated = [structuralChange.info.id, ...copies];
-      if (stated.some((id) => ids.has(id)))
-        for (const id of stated) ids.add(id);
     }
 };
 

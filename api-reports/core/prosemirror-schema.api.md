@@ -177,11 +177,13 @@ export type FieldAttrs = CommonFieldAttrs & ({
     fieldKind: "simple";
     fieldResultIsFallback?: never;
     formFieldDataXml?: never;
+    numberingChangeXml?: never;
     _docxFieldCode?: never;
 } | {
     fieldKind: "complex";
     fieldResultIsFallback?: boolean;
     formFieldDataXml?: string;
+    numberingChangeXml?: string;
     _docxFieldCode?: {
         instruction: string;
         runs: Run[];

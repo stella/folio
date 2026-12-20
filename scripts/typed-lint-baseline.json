@@ -86,10 +86,7 @@
     "typescript(no-unnecessary-condition) cab3d91dd3a91b8a": 1,
     "typescript(no-unnecessary-condition) cd7b0da27f583ae4": 1,
     "typescript(no-unnecessary-type-assertion) 3c2c8837ebdbc124": 1,
-    "typescript(no-unsafe-argument) 8aa5c7890492cd41": 1,
-    "typescript(no-unsafe-assignment) 63418cf4fd2dde77": 1,
-    "typescript(no-unsafe-member-access) 18131bc7579819d3": 1,
-    "typescript(no-unsafe-member-access) 8aa5c7890492cd41": 1
+    "typescript(no-unsafe-assignment) 63418cf4fd2dde77": 1
   },
   "packages/core/src/ai-edits/newListNumbering.ts": {
     "typescript(no-unnecessary-condition) 0b0d2a7ea8ba9347": 1

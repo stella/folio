@@ -142,6 +142,8 @@ export type FieldCharContent = WritableRecord & {
    * field has no `separate` run.
    */
   originalValue?: string;
+  /** That `w:numberingChange`, verbatim: a tracked change of its own. */
+  numberingChangeXml?: string;
 };
 
 /**
@@ -625,6 +627,8 @@ export type ComplexField = WritableRecord & {
   dirty?: boolean;
   /** Captured `w:ffData` on the begin field character, including form state. */
   formFieldDataXml?: string;
+  /** Captured `w:numberingChange` on the end field character. */
+  numberingChangeXml?: string;
   /**
    * `fieldResult` is a display fallback the reader synthesized (e.g. a legacy
    * `FORMCHECKBOX` with no cached result run), not content this
@@ -2604,6 +2608,12 @@ export type ParagraphMarkChangeKind =
 export type ParagraphMarkChange = WritableRecord & {
   kind: ParagraphMarkChangeKind;
   info: TrackedChangeInfo;
+  /**
+   * Further records that also say the break was added, or also that it was
+   * removed (`w:ins` beside `w:moveTo`, `w:del` beside `w:moveFrom`). The
+   * break is added or removed once, so they are decided with this one.
+   */
+  alsoRecorded?: ParagraphMarkRecord[];
   /** Exact source-cut depth for rejection; absent in ordinary imported revisions. */
   resolutionJoin?: number | undefined;
   /**
@@ -2697,17 +2707,30 @@ export type ParagraphMarkDeletion = WritableRecord & {
    * for a deletion, written `w:del`.
    */
   kind?: "moveFrom" | undefined;
+  /** Further records of the same removal, as {@link ParagraphMarkChange.alsoRecorded}. */
+  alsoRecorded?: ParagraphMarkRecord[];
 };
 
 /** Run properties belonging to the paragraph mark. */
 export type ParagraphMarkFormatting = WritableRecord &
   Pick<ParagraphFormatting, "runProperties" | "runInWithNext">;
 
+/** One tracked change of a paragraph mark, as its properties state it. */
+export type ParagraphMarkRecord = WritableRecord & {
+  kind: ParagraphMarkChangeKind;
+  info: TrackedChangeInfo;
+};
+
 /** Previous run properties of a paragraph mark (`w:pPr/w:rPr/w:rPrChange`). */
 export type ParagraphMarkPropertyChange = WritableRecord & {
   type: "paragraphMarkPropertyChange";
   info: PropertyChangeInfo;
   previousFormatting?: ParagraphMarkFormatting;
+  /**
+   * The tracked changes the mark had then, in source order. One of the kind
+   * the mark still has is that change stated again under another id.
+   */
+  previousMarkRecords?: ParagraphMarkRecord[];
 };
 
 export const REVIEW_CARRIERS = {

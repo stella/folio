@@ -80,13 +80,30 @@ const renderComments = (comments: readonly unknown[]): string[] => {
   return lines;
 };
 
+/**
+ * The part of the document a change stands in, as a person reads it: `null`
+ * for the body, where a change is expected to be.
+ */
+export const changePartName = (part: unknown): string | null => {
+  if (!isRecord(part)) return null;
+  const story = part["story"];
+  if (!isRecord(story)) return text(part["type"]);
+  if (story["type"] === "main") return null;
+  return [story["type"], story["relationshipId"] ?? story["noteId"]]
+    .map(String)
+    .join(" ");
+};
+
 const renderChanges = (changes: readonly unknown[]): string[] =>
-  changes
-    .filter(isRecord)
-    .map(
-      (change) =>
-        `#${String(change["id"])} ${text(change["type"])} by ${text(change["author"])}: ${text(change["text"])}`,
-    );
+  changes.filter(isRecord).map((change) => {
+    const part = changePartName(change["part"]);
+    const place = part === null ? "" : ` in ${part}`;
+    const what =
+      typeof change["element"] === "string"
+        ? `${change["element"]}, kept as it is`
+        : text(change["text"]);
+    return `#${String(change["id"])} ${text(change["type"])}${place} by ${text(change["author"])}: ${what}`;
+  });
 
 const renderMatches = (matches: readonly unknown[]): string[] =>
   matches

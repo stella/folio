@@ -94,7 +94,10 @@ export function findAIEditRevisionRange(
 
   state.doc.descendants((node, pos) => {
     for (const carrier of getFolioNodeRevisionCarriers(node, pos)) {
-      if (idSet.has(carrier.id)) {
+      if (
+        idSet.has(carrier.id) ||
+        carrier.alsoIds?.some((id) => idSet.has(id)) === true
+      ) {
         includeRange(carrier.from, carrier.to);
       }
     }

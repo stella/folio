@@ -952,7 +952,7 @@ export type FolioDocumentStory = {
     text: string;
 };
 
-// @public (undocumented)
+// @public
 export type FolioDocumentStoryHandle = {
     type: "main";
 } | {
@@ -1050,14 +1050,9 @@ export type FolioResolveReviewedStoryOptions = {
 };
 
 // @public
-export type FolioReviewChange = {
-    id: number;
+export type FolioReviewChange = (ReviewChangeRecord & {
     type: FolioReviewChangeKind;
-    author: string;
-    date: string | null;
-    text: string;
-    blockId: string | null;
-};
+}) | FolioUnsupportedReviewChange;
 
 // @public (undocumented)
 export type FolioReviewChangeKind = "insertion" | "deletion" | "formatting" | "rowInserted" | "rowDeleted" | "cellInserted" | "cellDeleted" | "cellMerged" | FolioNodeRevisionKind;
@@ -1075,6 +1070,14 @@ export type FolioReviewedStory = {
 export type FolioReviewedView = (typeof FOLIO_REVIEWED_VIEWS)[number];
 
 // @public
+export type FolioReviewPart = {
+    type: "story";
+    story: FolioDocumentStoryHandle;
+} | {
+    type: "styles";
+};
+
+// @public
 export type FolioReviewResolution = {
     resolved: number;
     skipped: FolioReviewResolutionSkip[];
@@ -1084,9 +1087,14 @@ export type FolioReviewResolution = {
 // @public
 export type FolioReviewResolutionSkip = {
     id: number;
-    reason: "contentControlLock";
+    part: FolioReviewPart;
     message: string;
-};
+} & ({
+    reason: "contentControlLock";
+} | {
+    reason: "unsupported";
+    element: string;
+});
 
 // @public
 export type FolioRevisionStamp = {
@@ -1096,6 +1104,12 @@ export type FolioRevisionStamp = {
 
 // @public
 export type FolioUndefinedReferencePolicy = "refuse" | "keep";
+
+// @public
+export type FolioUnsupportedReviewChange = ReviewChangeRecord & {
+    type: "unsupported";
+    element: string;
+};
 
 // @public
 export type FolioWordDiffOptions = {

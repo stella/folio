@@ -21,6 +21,8 @@ import type {
   FolioAIEditApplyMode,
   FolioDocxReviewer,
   FolioRejectOptions,
+  FolioReviewChange,
+  FolioReviewResolution,
 } from "@stll/folio-core/server";
 
 import { expandBatchOperations, type ExpandedBatch } from "./batch-operations";
@@ -339,6 +341,25 @@ const unresolvable =
       }),
     });
 
+type SkippedChange = FolioReviewResolution["skipped"][number];
+
+const nothingResolvedMessage = (skipped: readonly SkippedChange[]): string => {
+  if (skipped.length === 0)
+    return "The document has no pending tracked changes; nothing was written.";
+  if (skipped.every(({ reason }) => reason === "contentControlLock"))
+    return "Every pending tracked change is held by a locked content control; nothing was written.";
+  return "No pending tracked change can be resolved; nothing was written.";
+};
+
+/** How many changes the document still states: those listed, and those skipped in a part the list does not read. */
+const changesLeft = (
+  listed: readonly FolioReviewChange[],
+  skipped: readonly SkippedChange[],
+): number =>
+  new Set(
+    [...listed, ...skipped].map(({ id, part }) => JSON.stringify([id, part])),
+  ).size;
+
 const isResolveAction = (value: unknown): value is ResolveChangeAction =>
   value === "accept" || value === "reject";
 
@@ -383,6 +404,7 @@ const resolveChanges = async ({
   const { reviewer } = opened.value;
 
   let resolved: number | readonly string[];
+  let skipped: FolioReviewResolution["skipped"] = [];
   if (all === true) {
     const resolution = Result.try({
       try: () =>
@@ -393,21 +415,21 @@ const resolveChanges = async ({
     });
     if (resolution.isErr()) return Result.err(resolution.error);
     const count = resolution.value.resolved;
+    ({ skipped } = resolution.value);
     if (count === 0) {
       return Result.err(
         cliError({
           code: FOLIO_CLI_ERROR_CODES.operationRejected,
-          message:
-            resolution.value.skipped.length > 0
-              ? "Every pending tracked change is held by a locked content control; nothing was written."
-              : "The document has no pending tracked changes; nothing was written.",
+          message: nothingResolvedMessage(skipped),
+          ...(skipped.length > 0 && { details: { skipped } }),
         }),
       );
     }
     resolved = count;
   } else {
     const selected = idList ?? [];
-    const known = new Set(reviewer.getChanges().map(({ id }) => String(id)));
+    const changes = reviewer.getChanges();
+    const known = new Set(changes.map(({ id }) => String(id)));
     const missing = selected.filter((id) => !known.has(id));
     if (missing.length > 0) {
       return Result.err(
@@ -416,6 +438,18 @@ const resolveChanges = async ({
           message: `No pending change with id ${missing.join(", ")}.`,
           hint: "Take ids from folio changes.",
           details: { missing },
+        }),
+      );
+    }
+    const unsupported = changes.filter(
+      ({ id, type }) => type === "unsupported" && selected.includes(String(id)),
+    );
+    if (unsupported.length > 0) {
+      return Result.err(
+        cliError({
+          code: FOLIO_CLI_ERROR_CODES.operationRejected,
+          message: `Change ${unsupported.map(({ id }) => id).join(", ")} is kept as it is and cannot be resolved; nothing was written.`,
+          details: { unsupported },
         }),
       );
     }
@@ -447,7 +481,12 @@ const resolveChanges = async ({
   if (saved.isErr()) return Result.err(saved.error);
   return Result.ok({
     ...saved.value,
-    result: { action, resolved, remaining: reviewer.getChanges().length },
+    result: {
+      action,
+      resolved,
+      remaining: changesLeft(reviewer.getChanges(), skipped),
+      ...(skipped.length > 0 && { skipped }),
+    },
     receipts: [],
   });
 };

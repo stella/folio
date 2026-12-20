@@ -20,12 +20,14 @@ import {
 import {
   finalizeParagraphFormatting,
   PARAGRAPH_MARK_CHANGE_KINDS,
+  paragraphMarkRecords,
 } from "@stll/docx-core/model";
 import { SEQUENCE_CHILDREN } from "@stll/docx-core/schema";
 
 import {
   type ModeledParagraphFormattingEmission,
   modelParagraphFormattingEmission,
+  replayableNumberingChangeXml,
   serializeParagraphPropertySet,
 } from "../../internal/paragraphFormattingSerialization";
 import type {
@@ -37,6 +39,7 @@ import type {
   ParagraphContent,
   ParagraphFormatting,
   ParagraphMarkChange,
+  ParagraphMarkChangeKind,
   ParagraphMarkPropertyChange,
   ParagraphPropertyChange,
   PreservedInline,
@@ -97,7 +100,10 @@ import {
 import { serializeRun, serializeShapeTextBody } from "./runSerializer";
 import { serializeSdtWrapper } from "./sdtPropertiesSerializer";
 import { serializeSectionProperties } from "./sectionPropertiesSerializer";
-import { serializeTextFormatting } from "./textFormattingSerializer";
+import {
+  type OwnedRunPropertyChild,
+  serializeTextFormatting,
+} from "./textFormattingSerializer";
 import { serializeTrackedChangeAttributes } from "./trackedChangeAttributes";
 
 // ============================================================================
@@ -108,25 +114,49 @@ import { serializeTrackedChangeAttributes } from "./trackedChangeAttributes";
  * Serialize paragraph formatting properties to w:pPr XML
  */
 function serializeParagraphMarkChange(mark: ParagraphMarkChange): string {
-  const attrs = serializeTrackedChangeAttributes(mark.info);
-  const own = `<w:${mark.kind} ${attrs}${serializeParagraphMarkResolutionJoin(mark)}/>`;
-  if (mark.deletion === undefined) return own;
-  // The schema orders the mark's records ins, del, moveFrom, moveTo.
-  const deletion = `<w:${mark.deletion.kind ?? "del"} ${serializeTrackedChangeAttributes(mark.deletion.info)}/>`;
-  return mark.kind === "moveTo" ? deletion + own : own + deletion;
+  return paragraphMarkRecords(mark)
+    .toSorted(
+      (left, right) =>
+        MARK_RECORD_RANKS[left.kind] - MARK_RECORD_RANKS[right.kind],
+    )
+    .map(({ kind, info }) => {
+      const join =
+        info === mark.info ? serializeParagraphMarkResolutionJoin(mark) : "";
+      return `<w:${kind} ${serializeTrackedChangeAttributes(info)}${join}/>`;
+    })
+    .join("");
 }
+
+/** The order the schema gives the records of a mark. */
+const MARK_RECORD_RANKS = {
+  ins: 0,
+  del: 1,
+  moveFrom: 2,
+  moveTo: 3,
+} as const satisfies Record<ParagraphMarkChangeKind, number>;
 
 const serializeParagraphMarkPropertyChange = ({
   info,
   previousFormatting,
+  previousMarkRecords = [],
 }: ParagraphMarkPropertyChange): string => {
   const { runProperties, runInWithNext } = previousFormatting ?? {};
-  const previous = serializeTextFormatting(
-    runProperties,
-    runInWithNext === undefined
+  const previous = serializeTextFormatting(runProperties, [
+    ...previousMarkRecords.map(
+      ({ kind, info: earlier }): OwnedRunPropertyChild => [
+        kind,
+        `<w:${kind} ${serializeTrackedChangeAttributes(earlier)}/>`,
+      ],
+    ),
+    ...(runInWithNext === undefined
       ? []
-      : [["specVanish", serializeOnOffElement(runInWithNext, "specVanish")]],
-  );
+      : [
+          [
+            "specVanish",
+            serializeOnOffElement(runInWithNext, "specVanish"),
+          ] satisfies OwnedRunPropertyChild,
+        ]),
+  ]);
   return `<w:rPrChange ${serializeTrackedChangeAttributes(info)}${serializePreviousRunProperties(runProperties)}>${previous || "<w:rPr/>"}</w:rPrChange>`;
 };
 
@@ -766,7 +796,14 @@ function serializeComplexField(field: ComplexField): string {
   }
 
   // End field character
-  parts.push(`<w:r>${rPrXml}<w:fldChar w:fldCharType="end"/></w:r>`);
+  const numberingChange = replayableNumberingChangeXml(
+    field.numberingChangeXml,
+  );
+  parts.push(
+    numberingChange === null
+      ? `<w:r>${rPrXml}<w:fldChar w:fldCharType="end"/></w:r>`
+      : `<w:r>${rPrXml}<w:fldChar w:fldCharType="end">${numberingChange}</w:fldChar></w:r>`,
+  );
 
   return parts.join("");
 }

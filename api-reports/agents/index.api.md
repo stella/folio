@@ -174,6 +174,8 @@ export type FolioAgentChange = {
     author: string;
     text: string;
     blockId: string | null;
+    part: FolioReviewChange["part"];
+    element?: string;
 };
 
 // @public

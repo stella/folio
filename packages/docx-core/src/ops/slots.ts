@@ -10,9 +10,11 @@
 
 import type {
   Paragraph,
+  ParagraphMarkRecord,
   ParagraphPropertyChange,
   RunPropertyChange,
 } from "../model/document";
+import { paragraphMarkRecords } from "../model/paragraphMarkRecords";
 import { IDENTITY_SPACES, type IdentitySlot } from "./ids";
 import type { InlineNode } from "./leaves";
 
@@ -31,11 +33,15 @@ export const identitySlots = (record: IdentifiedRecord): IdentitySlot[] => {
         revision(change.info.id),
       );
       if (record.pPrMark !== undefined)
-        out.push(revision(record.pPrMark.info.id));
-      if (record.pPrMark?.deletion !== undefined)
-        out.push(revision(record.pPrMark.deletion.info.id));
+        for (const { info } of paragraphMarkRecords(record.pPrMark))
+          out.push(revision(info.id));
       if (record.markPropertyChange !== undefined)
-        out.push(revision(record.markPropertyChange.info.id));
+        out.push(
+          revision(record.markPropertyChange.info.id),
+          ...(record.markPropertyChange.previousMarkRecords ?? []).map(
+            ({ info }) => revision(info.id),
+          ),
+        );
       return out;
     }
     case "run":
@@ -117,6 +123,17 @@ export const withInlineIdentity = (
   }
 };
 
+/** A mark's records carrying the ids that start at `from`. */
+const withMarkRecordIds = (
+  records: readonly ParagraphMarkRecord[],
+  ids: readonly number[],
+  from: number,
+): ParagraphMarkRecord[] =>
+  records.map(({ kind, info }, index) => ({
+    kind,
+    info: Object.assign({}, info, { id: ids[from + index] ?? info.id }),
+  }));
+
 /** The same paragraph carrying other ids on its own tracked changes, slot for slot. */
 export const withParagraphIdentity = (
   paragraph: Paragraph,
@@ -129,19 +146,35 @@ export const withParagraphIdentity = (
   }
   if (paragraph.pPrMark !== undefined) {
     const at = changes?.length ?? 0;
-    const { deletion } = paragraph.pPrMark;
+    const { deletion, alsoRecorded } = paragraph.pPrMark;
+    const deletionAt = at + 1 + (alsoRecorded?.length ?? 0);
     next.pPrMark = {
       ...paragraph.pPrMark,
       info: {
         ...paragraph.pPrMark.info,
         id: ids[at] ?? paragraph.pPrMark.info.id,
       },
+      ...(alsoRecorded === undefined
+        ? {}
+        : { alsoRecorded: withMarkRecordIds(alsoRecorded, ids, at + 1) }),
       ...(deletion === undefined
         ? {}
         : {
             deletion: {
               ...deletion,
-              info: { ...deletion.info, id: ids[at + 1] ?? deletion.info.id },
+              info: {
+                ...deletion.info,
+                id: ids[deletionAt] ?? deletion.info.id,
+              },
+              ...(deletion.alsoRecorded === undefined
+                ? {}
+                : {
+                    alsoRecorded: withMarkRecordIds(
+                      deletion.alsoRecorded,
+                      ids,
+                      deletionAt + 1,
+                    ),
+                  }),
             },
           }),
     };
@@ -150,11 +183,21 @@ export const withParagraphIdentity = (
     const change = paragraph.markPropertyChange;
     const at =
       (changes?.length ?? 0) +
-      (paragraph.pPrMark === undefined ? 0 : 1) +
-      (paragraph.pPrMark?.deletion === undefined ? 0 : 1);
+      (paragraph.pPrMark === undefined
+        ? 0
+        : paragraphMarkRecords(paragraph.pPrMark).length);
     next.markPropertyChange = {
       ...change,
       info: { ...change.info, id: ids[at] ?? change.info.id },
+      ...(change.previousMarkRecords === undefined
+        ? {}
+        : {
+            previousMarkRecords: withMarkRecordIds(
+              change.previousMarkRecords,
+              ids,
+              at + 1,
+            ),
+          }),
     };
   }
   return next;

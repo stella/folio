@@ -24,6 +24,7 @@ import {
   SCHEME_COLOR_VALUE_BY_THEME_COLOR,
 } from "@stll/docx-core/model";
 
+import { replayableNumberingChangeXml } from "../../internal/paragraphFormattingSerialization";
 import type {
   BlockContent,
   BreakContent,
@@ -245,7 +246,12 @@ function serializeFieldChar(content: FieldCharContent): string {
     ...fieldStateAttributes(content),
   ];
 
-  return `<w:fldChar ${attrs.join(" ")}/>`;
+  const numberingChange = replayableNumberingChangeXml(
+    content.numberingChangeXml,
+  );
+  return numberingChange === null
+    ? `<w:fldChar ${attrs.join(" ")}/>`
+    : `<w:fldChar ${attrs.join(" ")}>${numberingChange}</w:fldChar>`;
 }
 
 /**

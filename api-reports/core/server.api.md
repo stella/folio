@@ -1690,7 +1690,7 @@ export type FolioDocumentStory = {
     text: string;
 };
 
-// @public (undocumented)
+// @public
 export type FolioDocumentStoryHandle = {
     type: "main";
 } | {
@@ -2053,19 +2053,14 @@ export type FolioResolveReviewedStoryOptions = {
 };
 
 // @public
-export type FolioReviewChange = {
-    id: number;
+export type FolioReviewChange = (ReviewChangeRecord & {
     type: FolioReviewChangeKind;
-    author: string;
-    date: string | null;
-    text: string;
-    blockId: string | null;
-};
+}) | FolioUnsupportedReviewChange;
 
 // @public
 export type FolioReviewChangeFilter = {
     author?: string;
-    type?: FolioReviewChangeKind;
+    type?: FolioReviewChange["type"];
 };
 
 // @public (undocumented)
@@ -2146,6 +2141,14 @@ export type FolioReviewerSaveResult = {
 };
 
 // @public
+export type FolioReviewPart = {
+    type: "story";
+    story: FolioDocumentStoryHandle;
+} | {
+    type: "styles";
+};
+
+// @public
 export type FolioReviewReplyInput = {
     text: string;
     author?: string;
@@ -2163,9 +2166,14 @@ export type FolioReviewResolution = {
 // @public
 export type FolioReviewResolutionSkip = {
     id: number;
-    reason: "contentControlLock";
+    part: FolioReviewPart;
     message: string;
-};
+} & ({
+    reason: "contentControlLock";
+} | {
+    reason: "unsupported";
+    element: string;
+});
 
 // @public
 export type FolioRevisionStamp = {
@@ -2188,6 +2196,12 @@ export type FolioStoryDiff = {
     revisedStory: FolioDocumentStoryHandle | null;
     changes: FolioBlockDiff[];
     summaryCounts: FolioVersionDiffSummaryCounts;
+};
+
+// @public
+export type FolioUnsupportedReviewChange = ReviewChangeRecord & {
+    type: "unsupported";
+    element: string;
 };
 
 // @public

@@ -14,6 +14,7 @@ import { panic } from "better-result";
 
 import {
   PARAGRAPH_MARK_CHANGE_KINDS,
+  paragraphMarkOf,
   REVIEW_CARRIERS,
 } from "@stll/docx-core/model";
 import { paragraphKeptCutsFromChanges } from "@stll/docx-core/ops";
@@ -32,6 +33,7 @@ import type {
   ParagraphFormatting,
   ParagraphMarkChange,
   ParagraphMarkPropertyChange,
+  ParagraphMarkRecord,
   ParagraphPropertyChange,
   RelationshipMap,
   Run,
@@ -465,27 +467,14 @@ export function parseParagraphPropertyChanges(
   return changes.length > 0 ? changes : undefined;
 }
 
-/** The mark records that add a break, a moved paragraph's first. */
-const ADDED_MARK_KINDS: readonly ParagraphMarkChange["kind"][] = [
-  "moveTo",
-  "ins",
-];
-
-/** The mark records that remove a break, a moved paragraph's first. */
-const REMOVED_MARK_KINDS: readonly ParagraphMarkChange["kind"][] = [
-  "moveFrom",
-  "del",
-];
-
 /**
  * Parse `<w:pPr><w:rPr><w:ins/>` or `<w:del/>` — the OOXML paragraph-mark
  * tracked-change marker (ECMA-376 §17.13.5). Returns undefined when none is
  * present.
  *
  * An added mark (`w:ins` or `w:moveTo`) is the mark's own record, and a
- * `w:del` or `w:moveFrom` beside it is a later removal of that break: both
- * records stand on the mark, and neither is dropped. Without an added record
- * the mark is the first removal found, `moveFrom` before `del`.
+ * `w:del` or `w:moveFrom` beside it is a later removal of that break. Every
+ * record stands on the mark, those saying the same thing twice included.
  */
 function parseParagraphMarkChange(
   pPr: XmlElement | null,
@@ -501,40 +490,50 @@ function parseParagraphMarkChange(
   if (!rPr) {
     return undefined;
   }
-  const records = new Map<ParagraphMarkChange["kind"], XmlElement>();
-  // Driven by the kinds themselves, so a kind the model gains cannot be one
-  // the parser silently drops.
-  for (const kind of PARAGRAPH_MARK_CHANGE_KINDS) {
-    const element = findChildByNamespaceUri(
-      rPr,
-      WORDPROCESSINGML_NAMESPACE_URIS,
-      kind,
-    );
-    if (element) records.set(kind, element);
-  }
-  const added = ADDED_MARK_KINDS.find((kind) => records.has(kind));
-  const kind =
-    added ?? REMOVED_MARK_KINDS.find((removed) => records.has(removed));
-  const element = kind === undefined ? undefined : records.get(kind);
-  if (kind === undefined || element === undefined) return undefined;
-  const removal =
-    added === undefined
-      ? undefined
-      : (records.get("del") ?? records.get("moveFrom"));
-  return {
-    kind,
-    info: parseTrackedChangeInfo(element),
-    ...parseParagraphMarkResolutionJoin(element),
-    ...(removal === undefined
-      ? {}
-      : {
-          deletion: {
-            info: parseTrackedChangeInfo(removal),
-            ...(records.has("del") ? {} : { kind: "moveFrom" as const }),
-          },
-        }),
-  };
+  const records = markRecordElements(rPr).map((element) => ({
+    element,
+    record: parseMarkRecord(element),
+  }));
+  const mark = paragraphMarkOf(records.map(({ record }) => record));
+  const own = records.find(({ record }) => record.info === mark?.info);
+  return mark === undefined || own === undefined
+    ? undefined
+    : { ...mark, ...parseParagraphMarkResolutionJoin(own.element.source) };
 }
+
+const isMarkChangeKind = (name: string): name is ParagraphMarkRecord["kind"] =>
+  PARAGRAPH_MARK_CHANGE_KINDS.some((kind) => kind === name);
+
+type MarkRecordElement = {
+  kind: ParagraphMarkRecord["kind"];
+  source: XmlElement;
+};
+
+/**
+ * Every mark revision run properties state, repeats included, in source order.
+ * Driven by the kinds themselves, so a kind the model gains cannot be one the
+ * parser silently drops.
+ */
+const markRecordElements = (
+  properties: XmlElement | null,
+): MarkRecordElement[] =>
+  getChildElements(properties).flatMap((source) => {
+    const kind = getLocalName(source.name);
+    const namespace = getNamespaceUri(source);
+    return isMarkChangeKind(kind) &&
+      (namespace === undefined ||
+        WORDPROCESSINGML_NAMESPACE_URIS.has(namespace))
+      ? [{ kind, source }]
+      : [];
+  });
+
+const parseMarkRecord = ({
+  kind,
+  source,
+}: MarkRecordElement): ParagraphMarkRecord => ({
+  kind,
+  info: parseTrackedChangeInfo(source),
+});
 
 export const parseParagraphMarkPropertyChange = (
   pPr: XmlElement,
@@ -557,11 +556,14 @@ export const parseParagraphMarkPropertyChange = (
   const runInWithNext = parseOnOffChild(previous, "w", "specVanish");
   const info = parsePropertyChangeInfo(change);
   const type = "paragraphMarkPropertyChange";
+  const records = markRecordElements(previous).map(parseMarkRecord);
+  const earlier = records.length === 0 ? {} : { previousMarkRecords: records };
   if (runProperties === undefined && runInWithNext === undefined)
-    return { type, info };
+    return { type, info, ...earlier };
   return {
     type,
     info,
+    ...earlier,
     previousFormatting: {
       ...(runProperties === undefined ? {} : { runProperties }),
       ...(runInWithNext === undefined ? {} : { runInWithNext }),
@@ -2007,6 +2009,7 @@ const PARAGRAPH_CONTENT_HANDLERS = {
     let hasFieldSeparate = false;
     let hasFieldEnd = false;
     let endOriginalValue: string | undefined;
+    let endNumberingChangeXml: string | undefined;
     let instrText = "";
 
     for (const content of run.content) {
@@ -2021,6 +2024,7 @@ const PARAGRAPH_CONTENT_HANDLERS = {
           if (content.originalValue !== undefined) {
             endOriginalValue = content.originalValue;
           }
+          endNumberingChangeXml = content.numberingChangeXml;
         }
       } else if (content.type === "instrText") {
         instrText += content.text;
@@ -2264,6 +2268,9 @@ const PARAGRAPH_CONTENT_HANDLERS = {
         };
         if (scan.complexFieldDataXml !== undefined) {
           complexField.formFieldDataXml = scan.complexFieldDataXml;
+        }
+        if (endNumberingChangeXml !== undefined) {
+          complexField.numberingChangeXml = endNumberingChangeXml;
         }
         if (resultIsFallback) {
           complexField.fieldResultIsFallback = true;

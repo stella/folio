@@ -26,6 +26,7 @@ import {
   type TrackedChangeInfo,
   type TrackedRunContent,
 } from "../model/document";
+import { paragraphMarkRecords } from "../model/paragraphMarkRecords";
 import {
   acceptCopyOriginAncestor,
   addCopyOriginAncestorsInNodes,
@@ -124,10 +125,16 @@ const revisionInfosOf = (paragraph: Paragraph): TrackedChangeInfo[] => {
   const out: TrackedChangeInfo[] = [];
   for (const change of paragraph.propertyChanges ?? []) out.push(change.info);
   if (paragraph.markPropertyChange !== undefined)
-    out.push(paragraph.markPropertyChange.info);
-  if (paragraph.pPrMark !== undefined) out.push(paragraph.pPrMark.info);
-  if (paragraph.pPrMark?.deletion !== undefined)
-    out.push(paragraph.pPrMark.deletion.info);
+    out.push(
+      paragraph.markPropertyChange.info,
+      ...(paragraph.markPropertyChange.previousMarkRecords ?? []).map(
+        ({ info }) => info,
+      ),
+    );
+  if (paragraph.pPrMark !== undefined)
+    out.push(
+      ...paragraphMarkRecords(paragraph.pPrMark).map(({ info }) => info),
+    );
   const visit = (nodes: readonly InlineNode[]): void => {
     for (const node of nodes) {
       if (isTrackedWrapper(node)) out.push(node.info);

@@ -2483,6 +2483,13 @@ function paragraphFormattingToAttrs(
     attrs._markPropertyChange = {
       ...change,
       info: suggestedRevisionInfo(change.info),
+      ...(change.previousMarkRecords === undefined
+        ? {}
+        : {
+            previousMarkRecords: change.previousMarkRecords.map(
+              ({ kind, info }) => ({ kind, info: suggestedRevisionInfo(info) }),
+            ),
+          }),
     };
   }
 
@@ -4029,6 +4036,10 @@ function convertField(
           : null,
       formFieldDataXml:
         field.type === "complexField" ? (field.formFieldDataXml ?? null) : null,
+      numberingChangeXml:
+        field.type === "complexField"
+          ? (field.numberingChangeXml ?? null)
+          : null,
       _docxEmptyResultRuns: emptyResultRuns ?? null,
       _docxFieldCode:
         field.type === "complexField" && field.fieldCode.length > 0

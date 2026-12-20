@@ -740,6 +740,7 @@ export type FieldAttrs = CommonFieldAttrs &
         fieldKind: "simple";
         fieldResultIsFallback?: never;
         formFieldDataXml?: never;
+        numberingChangeXml?: never;
         _docxFieldCode?: never;
       }
     | {
@@ -748,6 +749,8 @@ export type FieldAttrs = CommonFieldAttrs &
         fieldResultIsFallback?: boolean;
         /** Captured `w:ffData` on a complex field's begin character. */
         formFieldDataXml?: string;
+        /** Captured `w:numberingChange` on a complex field's end character. */
+        numberingChangeXml?: string;
         /** Source code runs; valid only while the instruction still matches. */
         _docxFieldCode?: { instruction: string; runs: Run[] };
       }

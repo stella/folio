@@ -28,7 +28,7 @@ import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import type { HeadlessReviewerSession } from "../types/canonicalCapabilities";
-import { FolioDocxReviewer, type FolioReviewChangeKind } from "./headless";
+import { FolioDocxReviewer } from "./headless";
 
 const SESSIONS = [
   "canonical",
@@ -143,16 +143,13 @@ type Step = {
 };
 
 /**
- * The suggestions and the accepted change, with the kind of change accepted;
- * `null` when that change does not exist.
+ * The suggestions and the accepted change; `null` when that change does not
+ * exist.
  */
 const suggest = async (
   bytes: Uint8Array,
   { session, deleted, accept }: Step,
-): Promise<{
-  reviewer: FolioDocxReviewer;
-  accepted: FolioReviewChangeKind;
-} | null> => {
+): Promise<{ reviewer: FolioDocxReviewer } | null> => {
   const reviewer = await open(bytes, session);
   const first = apply({
     reviewer,
@@ -191,7 +188,7 @@ const suggest = async (
   const change = reviewer.getChanges().at(accept);
   if (change === undefined) return null;
   expect(reviewer.acceptChange(change)).toBe(true);
-  return { reviewer, accepted: change.type };
+  return { reviewer };
 };
 
 /**

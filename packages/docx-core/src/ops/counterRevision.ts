@@ -18,6 +18,10 @@ import type {
   RunPropertyChange,
   TrackedChangeInfo,
 } from "../model/document";
+import {
+  paragraphMarkDeletionRecords,
+  paragraphMarkOwnRecords,
+} from "../model/paragraphMarkRecords";
 import { storyParagraphs } from "./blocks";
 import { packageIdOccupancy } from "./editorIntentCensus";
 import { structurallyEqual } from "./equality";
@@ -35,6 +39,7 @@ import {
   nestedRecords,
   withNestedRecords,
 } from "./leaves";
+import { onlyEarlierMarkRecords } from "./paragraphMarkRecords";
 import {
   getParagraphPropertySnapshot,
   registerParagraphPropertySnapshot,
@@ -497,8 +502,16 @@ const reversedReview = (
   const joinChange = (paragraph.propertyChanges ?? []).find(
     ({ resolvesWith }) => resolvesWith !== undefined,
   );
-  if (mark !== undefined && targets.has(mark.info.id)) {
+  const isTarget = ({ info: { id } }: { info: TrackedChangeInfo }): boolean =>
+    targets.has(id);
+  if (mark !== undefined && paragraphMarkOwnRecords(mark).some(isTarget)) {
     const { id } = mark.info;
+    if (onlyEarlierMarkRecords(paragraph).length > 0)
+      refuse(
+        walk,
+        id,
+        `The paragraph mark of change ${String(id)} records an earlier change; resolve it without tracking.`,
+      );
     if (mark.deletion !== undefined)
       refuse(
         walk,
@@ -527,11 +540,21 @@ const reversedReview = (
         id,
         `The paragraph mark of change ${String(id)} records how its split resolves; resolve it without tracking.`,
       );
-    walk.reversed.add(id);
+    for (const { info } of paragraphMarkOwnRecords(mark))
+      walk.reversed.add(info.id);
     review.pPrMark = reversedMark(mark, walk.info());
+    if (review.markPropertyChange?.previousMarkRecords !== undefined) {
+      // Every record left there is this change stated again.
+      const { previousMarkRecords, ...kept } = review.markPropertyChange;
+      for (const { info } of previousMarkRecords) walk.reversed.add(info.id);
+      review.markPropertyChange = kept;
+    }
     changed = true;
   }
-  if (mark?.deletion !== undefined && targets.has(mark.deletion.info.id))
+  if (
+    mark?.deletion !== undefined &&
+    paragraphMarkDeletionRecords(mark).some(isTarget)
+  )
     refuse(
       walk,
       mark.deletion.info.id,
@@ -566,6 +589,12 @@ const reversedReview = (
   }
   const markProperties = paragraph.markPropertyChange;
   if (markProperties !== undefined && targets.has(markProperties.info.id)) {
+    if (onlyEarlierMarkRecords(paragraph).length > 0)
+      refuse(
+        walk,
+        markProperties.info.id,
+        `Change ${String(markProperties.info.id)} records an earlier change of the paragraph mark; resolve it without tracking.`,
+      );
     walk.reversed.add(markProperties.info.id);
     review.markPropertyChange = paragraphMarkPropertyChange(
       walk.info(),

@@ -304,7 +304,8 @@ const NUMBERING_CHANGE_ROOT_NAME: ReadonlySet<string> = new Set([
 const NUMBERING_INSERTION_ROOT_NAME: ReadonlySet<string> = new Set(["ins"]);
 const WORDPROCESSINGML_NAMESPACE: ReadonlySet<string> = new Set([NAMESPACES.w]);
 
-const replayableNumberingChangeXml = createCapturedXmlSanitizer({
+/** A captured `w:numberingChange`, of a paragraph or of a field, as it is written back. */
+export const replayableNumberingChangeXml = createCapturedXmlSanitizer({
   allowedLocalNames: NUMBERING_CHANGE_ROOT_NAME,
   allowedNamespaceUris: WORDPROCESSINGML_NAMESPACE,
   inheritedNamespaceScope: OOXML_NAMESPACE_SCOPE,

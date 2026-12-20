@@ -145,6 +145,8 @@ const PARAGRAPH_MARK_FIELDS = {
   emptiedCutPiece: { type: "private", attribute: "emptiedCutPiece" },
   // A later deletion of an added mark is its own w:del beside it.
   deletion: { type: "ooxml" },
+  // Further records of the same addition or removal are elements beside it.
+  alsoRecorded: { type: "ooxml" },
 } as const satisfies Record<
   RecordField<ParagraphMarkChange>,
   { type: "ooxml" } | { type: "private"; attribute: string }

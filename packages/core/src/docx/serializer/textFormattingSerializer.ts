@@ -103,7 +103,7 @@ type ExhaustiveTextFormatting = ExhaustiveFields<
  * as markup rather than as a field. Naming each one means the schema decides
  * where it goes, exactly as it does for the modelled children.
  */
-type OwnedRunPropertyChild = readonly [
+export type OwnedRunPropertyChild = readonly [
   name: DeclaredChild<"run-properties">,
   xml: string,
 ];
