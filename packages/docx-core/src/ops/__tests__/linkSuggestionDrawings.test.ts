@@ -77,7 +77,7 @@ const paragraphContent = (document: Document): ParagraphContent[] => {
 };
 
 const suggested = (document: Document) => {
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   return compileEditorIntent(document, {
     intent,
     mode: {
@@ -93,7 +93,7 @@ const suggested = (document: Document) => {
 };
 
 const direct = (document: Document): Document => {
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode: { type: "editing", newIds: ids.newIds },

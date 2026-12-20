@@ -448,7 +448,7 @@ describe("a canonical reviewer's save gives back what it reads", () => {
           { kind: "revision", start: 2, end: 26 },
         ],
       },
-    );
+    ).unwrap();
     expect(allocation.revisionId).toBe(3);
     expect(allocation.newIds.revision).not.toContain(2);
   });

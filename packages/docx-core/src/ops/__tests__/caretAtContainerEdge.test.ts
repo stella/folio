@@ -71,7 +71,7 @@ const INTENTS: readonly EditorIntent[] = [
 ];
 
 const edited = (document: Document, intent: EditorIntent, tracked: boolean) => {
-  const allocation = allocateEditorIntentIds(document, intent);
+  const allocation = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode: tracked

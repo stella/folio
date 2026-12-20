@@ -86,7 +86,7 @@ const intent: HyperlinkEditorIntent = {
 };
 
 const compiled = (document: Document, kind: "editing" | "suggesting") => {
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   return compileEditorIntent(document, {
     intent,
     mode:

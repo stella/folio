@@ -59,7 +59,7 @@ test("moving a selected bookmark transfers its pair once and restores exactly on
     openStart: 1,
     openEnd: 1,
   } as const satisfies EditorIntent;
-  const allocation = allocateEditorIntentIds(document, intent);
+  const allocation = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode: { type: "editing", newIds: allocation.newIds },
@@ -209,7 +209,7 @@ test("generated mixed range transfers retain one original pair through suggested
       openStart: 1,
       openEnd: 1,
     } as const satisfies EditorIntent;
-    const allocation = allocateEditorIntentIds(document, intent);
+    const allocation = allocateEditorIntentIds(document, intent).unwrap();
     for (const mode of [
       { type: "editing", newIds: allocation.newIds },
       {

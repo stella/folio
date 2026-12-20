@@ -58,7 +58,7 @@ const replace = (
     to: { story: OP_STORIES.MAIN, ...to },
     text,
   };
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const { ops } = compileEditorIntent(document, {
     intent,
     mode: tracked

@@ -65,7 +65,7 @@ type Outcome = {
 /** The operation applied directly and suggested, through the compiler. */
 const outcomes = (document: Document, operation: TableIntentOperation) => {
   const intent = { type: "table", operation } as const;
-  const allocation = allocateEditorIntentIds(document, intent);
+  const allocation = allocateEditorIntentIds(document, intent).unwrap();
   const run = (mode: Parameters<typeof compileEditorIntent>[1]["mode"]) => {
     const compiled = compileEditorIntent(document, { intent, mode });
     if (compiled.isErr()) throw compiled.error;

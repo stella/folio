@@ -98,7 +98,7 @@ const compile = (
   intent: EditorIntent,
   revision?: number,
 ) => {
-  const ids = createEditorIntentIdAllocator()(document, intent);
+  const ids = createEditorIntentIdAllocator()(document, intent).unwrap();
   return compileEditorIntent(document, {
     intent,
     mode:

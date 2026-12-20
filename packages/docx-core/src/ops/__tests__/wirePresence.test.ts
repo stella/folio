@@ -779,7 +779,7 @@ test("generated split marks transport source cut depths without losing independe
         at: { story: OP_STORIES.MAIN, blockId: "00000001", offset },
         newBlockId: "00000002",
       } as const satisfies EditorIntent;
-      const allocation = allocateEditorIntentIds(document, intent);
+      const allocation = allocateEditorIntentIds(document, intent).unwrap();
       const compiled = compileEditorIntent(document, {
         intent,
         mode: {

@@ -590,7 +590,7 @@ describe("document operations", () => {
             to: { ...at, offset: texts.join("").length - (partial ? 1 : 0) },
             patch: { bold: true },
           } as const satisfies EditorIntent;
-          const allocation = allocateEditorIntentIds(original, intent);
+          const allocation = allocateEditorIntentIds(original, intent).unwrap();
           const plan = compileEditorIntent(original, {
             intent,
             mode: {
@@ -645,7 +645,10 @@ describe("document operations", () => {
             },
             patch: { underline: { style: "single" } },
           } as const satisfies EditorIntent;
-          const laterIds = allocateEditorIntentIds(edit.document, laterIntent);
+          const laterIds = allocateEditorIntentIds(
+            edit.document,
+            laterIntent,
+          ).unwrap();
           const laterPlan = compileEditorIntent(edit.document, {
             intent: laterIntent,
             mode: {
@@ -796,7 +799,7 @@ describe("document operations", () => {
                 underline: { style: index % 2 === 0 ? "single" : "double" },
               },
             } as const satisfies EditorIntent;
-            const ids = allocateEditorIntentIds(document, intent);
+            const ids = allocateEditorIntentIds(document, intent).unwrap();
             const compiled = compileEditorIntent(document, {
               intent,
               mode: {
@@ -902,7 +905,7 @@ describe("document operations", () => {
               text: "X",
               runPropsPatch,
             } as const satisfies EditorIntent);
-        const allocation = allocateEditorIntentIds(document, intent);
+        const allocation = allocateEditorIntentIds(document, intent).unwrap();
         const outcomes = [
           { type: "editing", newIds: allocation.newIds } as const,
           {
@@ -1157,7 +1160,7 @@ describe("document operations", () => {
                 to: physicalPositionAtEditorOffset(tracked, position(to)),
               };
             }
-            const ids = allocateEditorIntentIds(tracked, suggested);
+            const ids = allocateEditorIntentIds(tracked, suggested).unwrap();
             if (
               intent.type === "splitParagraph" &&
               suggested.type === "splitParagraph"
@@ -1399,7 +1402,7 @@ describe("document operations", () => {
       openStart: 1,
       openEnd: 1,
     } as const satisfies EditorIntent;
-    const allocation = allocateEditorIntentIds(original, intent);
+    const allocation = allocateEditorIntentIds(original, intent).unwrap();
     const move = compileEditorIntent(original, {
       intent,
       mode: { type: "editing", newIds: allocation.newIds },
@@ -1587,7 +1590,7 @@ describe("document operations", () => {
           openStart,
           openEnd,
         } as const satisfies EditorIntent;
-        const allocation = allocateEditorIntentIds(original, intent);
+        const allocation = allocateEditorIntentIds(original, intent).unwrap();
         const plan = compileEditorIntent(original, {
           intent,
           mode: { type: "editing", newIds: allocation.newIds },
@@ -1679,7 +1682,7 @@ describe("document operations", () => {
               ]
             : [copied],
         } as const satisfies EditorIntent;
-        const allocation = allocateEditorIntentIds(original, intent);
+        const allocation = allocateEditorIntentIds(original, intent).unwrap();
         const snapshot = structuredClone(original);
         const plan = compileEditorIntent(original, {
           intent,
@@ -1773,7 +1776,7 @@ describe("document operations", () => {
             openStart,
             openEnd,
           } as const satisfies EditorIntent;
-          const allocation = allocateEditorIntentIds(document, intent);
+          const allocation = allocateEditorIntentIds(document, intent).unwrap();
           const outcomes = [
             { type: "editing", newIds: allocation.newIds } as const,
             {
@@ -2157,7 +2160,10 @@ describe("document operations", () => {
               openStart: step.openStart,
               openEnd: step.openEnd,
             } as const satisfies EditorIntent;
-            const allocation = allocateEditorIntentIds(document, intent);
+            const allocation = allocateEditorIntentIds(
+              document,
+              intent,
+            ).unwrap();
             const before = document;
             const snapshot = structuredClone(before);
             const path = `word/media/clipboard-step${stepIndex}.png`;
@@ -2419,7 +2425,7 @@ describe("document operations", () => {
               },
             ],
           } as const satisfies EditorIntent;
-          const allocation = allocateEditorIntentIds(document, intent);
+          const allocation = allocateEditorIntentIds(document, intent).unwrap();
           const mode = tracked
             ? ({
                 type: "suggesting",
@@ -2578,7 +2584,10 @@ describe("document operations", () => {
                 },
               ],
             } as const satisfies EditorIntent;
-            const allocation = allocateEditorIntentIds(document, intent);
+            const allocation = allocateEditorIntentIds(
+              document,
+              intent,
+            ).unwrap();
             const mode = tracked
               ? ({
                   type: "suggesting",
@@ -2913,7 +2922,7 @@ describe("document operations", () => {
               };
             })(),
           );
-          const allocation = allocateEditorIntentIds(document, intent);
+          const allocation = allocateEditorIntentIds(document, intent).unwrap();
           for (const mode of [
             { type: "editing", newIds: allocation.newIds },
             {
@@ -3005,7 +3014,7 @@ describe("document operations", () => {
         const initialAllocation = allocateEditorIntentIds(document, {
           type: "splitParagraph",
           at,
-        });
+        }).unwrap();
         const length = paragraphLogicalText(paragraph).length;
         expect(startsInsideControl(paragraph)).toBe(false);
         const intents: EditorIntent[] = [
@@ -3092,7 +3101,7 @@ describe("document operations", () => {
           });
         }
         for (const intent of intents) {
-          const allocation = allocateEditorIntentIds(document, intent);
+          const allocation = allocateEditorIntentIds(document, intent).unwrap();
           const direct = compileEditorIntent(document, {
             intent,
             mode: { type: "editing", newIds: allocation.newIds },

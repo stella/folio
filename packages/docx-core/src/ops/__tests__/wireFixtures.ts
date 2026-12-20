@@ -424,7 +424,7 @@ export const tableBoundaryWireCases = () =>
           },
         ],
       } as const satisfies EditorIntent;
-      const ids = createEditorIntentIdAllocator()(before, intent);
+      const ids = createEditorIntentIdAllocator()(before, intent).unwrap();
       const compiled = compileEditorIntent(before, {
         intent,
         mode:

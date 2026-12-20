@@ -89,7 +89,7 @@ test("a bookmark beside a seam with only a marker across it stays outside the co
     to: { story: OP_STORIES.MAIN, blockId: PARA_ID, offset: 1 },
     href: "https://n.example/",
   };
-  const ids = allocateEditorIntentIds(original, intent);
+  const ids = allocateEditorIntentIds(original, intent).unwrap();
   const compiled = compileEditorIntent(original, {
     intent,
     mode: {

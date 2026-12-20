@@ -86,7 +86,7 @@ const replace = (
     to: at(to),
     text,
   };
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const compiled = compileEditorIntent(document, {
     intent,
     mode: tracked
@@ -140,7 +140,7 @@ test("a split over every commented character puts its break where the words were
     to: at(4),
     newBlockId: "22222222",
   };
-  const ids = allocateEditorIntentIds(source, intent);
+  const ids = allocateEditorIntentIds(source, intent).unwrap();
   const compiled = compileEditorIntent(source, {
     intent,
     mode: { type: "editing", newIds: ids.newIds },

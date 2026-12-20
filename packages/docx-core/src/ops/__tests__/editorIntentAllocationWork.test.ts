@@ -8,6 +8,7 @@ import {
 } from "../editorIntent";
 import { formatParaId } from "../idLease";
 import { findStoryParagraph } from "../paragraphLocator";
+import { DOCUMENT_OP_REFUSAL_REASONS } from "../refusal";
 import { DOCUMENT_OP_TYPES, OP_STORIES } from "../types";
 
 const paragraph = (paraId: string | undefined, leaves = 1): Paragraph => ({
@@ -63,13 +64,17 @@ test("structural demand skips the generic selection and single endpoints use ind
 
   const walks = spyOn(blocks, "storyParagraphs");
   try {
-    expect(allocate(document, insert).newIds.revision).toHaveLength(14);
-    expect(allocate(document, replaceAt(anchor)).newIds.revision).toHaveLength(
-      12,
+    expect(allocate(document, insert).unwrap().newIds.revision).toHaveLength(
+      14,
     );
+    expect(
+      allocate(document, replaceAt(anchor)).unwrap().newIds.revision,
+    ).toHaveLength(12);
     expect(walks.mock.calls.some(([seen]) => seen === body)).toBe(false);
 
-    expect(createEditorIntentIdAllocator()(document, table).newIds).toEqual({
+    expect(
+      createEditorIntentIdAllocator()(document, table).unwrap().newIds,
+    ).toEqual({
       revision: [2],
       control: [],
     });
@@ -79,12 +84,13 @@ test("structural demand skips the generic selection and single endpoints use ind
     walks.mockRestore();
   }
 
-  expect(() =>
-    allocate(document, {
-      ...insert,
-      story: { kind: "header", rId: "rIdMissing" },
-    }),
-  ).toThrow("An operation must address an existing document story.");
+  const missing = allocate(document, {
+    ...insert,
+    story: { kind: "header", rId: "rIdMissing" },
+  });
+  expect(missing.isErr() && missing.error.reason).toBe(
+    DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
+  );
 });
 
 test("allocation keeps the first document-order match and the missing-endpoint budget", () => {
@@ -97,10 +103,12 @@ test("allocation keeps the first document-order match and the missing-endpoint b
   ]);
 
   expect(
-    allocate(document, replaceAt("000000aA")).newIds.revision,
+    allocate(document, replaceAt("000000aA")).unwrap().newIds.revision,
   ).toHaveLength(20);
-  expect(allocate(document, replaceAt("")).newIds.revision).toHaveLength(12);
-  expect(allocate(document, replaceAt("000000AB")).newIds).toEqual({
+  expect(
+    allocate(document, replaceAt("")).unwrap().newIds.revision,
+  ).toHaveLength(12);
+  expect(allocate(document, replaceAt("000000AB")).unwrap().newIds).toEqual({
     revision: [2],
     control: [1],
   });

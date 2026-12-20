@@ -160,7 +160,7 @@ const compileEdit = (
       return exhaustive;
     }
   }
-  const allocation = peer.allocate(document, request, peer.lease);
+  const allocation = peer.allocate(document, request, peer.lease).unwrap();
   const intent: EditorIntent =
     request.type === "splitParagraph"
       ? { ...request, newBlockId: allocation.newBlockId }

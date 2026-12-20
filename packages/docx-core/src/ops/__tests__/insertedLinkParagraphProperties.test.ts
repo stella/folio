@@ -53,7 +53,7 @@ const applied = (
   kind: "editing" | "suggesting",
 ) => {
   const document = original();
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const mode: EditorIntentMode =
     kind === "editing"
       ? { type: "editing", newIds: ids.newIds }

@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { type InferOk, panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
@@ -216,7 +216,7 @@ type CompileOptions = {
   document: Document;
   intent: EditorIntent;
   mode: "editing" | "suggesting";
-  allocation?: ReturnType<typeof allocateEditorIntentIds>;
+  allocation?: InferOk<ReturnType<typeof allocateEditorIntentIds>>;
   refusals: Map<DocumentOpRefusalReason, number>;
   author?: string;
 };
@@ -228,7 +228,8 @@ const compile = ({
   refusals,
   author = "Editor",
 }: CompileOptions) => {
-  const allocation = supplied ?? allocateEditorIntentIds(document, intent);
+  const allocation =
+    supplied ?? allocateEditorIntentIds(document, intent).unwrap();
   const result = compileEditorIntent(document, {
     intent,
     mode:
@@ -316,7 +317,7 @@ test("generated same-author insertion bursts preserve exact authored seams", () 
             : { type: "replaceText", from: at, to: at, text: "a" };
           // Fresh IDs are caller input. Both modes consume one authoritative
           // allocation; their pending revisions occupy different package IDs.
-          const allocation = allocateEditorIntentIds(tracked, intent);
+          const allocation = allocateEditorIntentIds(tracked, intent).unwrap();
           const edited = compile({
             document: direct,
             intent,
@@ -433,7 +434,7 @@ test("generated replacement preserves authored hyperlink cuts after emptying an 
             to: position({ offset: 1 }),
             text: replacementText,
           } as const satisfies EditorIntent;
-          const allocation = allocateEditorIntentIds(original, intent);
+          const allocation = allocateEditorIntentIds(original, intent).unwrap();
           const refusals = new Map<DocumentOpRefusalReason, number>();
           const direct = compile({
             document: original,
@@ -711,7 +712,7 @@ test("generated retained source identities survive a later pending formatting ac
           to: position({ offset: deletedLength }),
           text: "",
         };
-        const allocation = allocateEditorIntentIds(original, deletion);
+        const allocation = allocateEditorIntentIds(original, deletion).unwrap();
         const directDeleted = compile({
           document: original,
           intent: deletion,
@@ -741,7 +742,7 @@ test("generated retained source identities survive a later pending formatting ac
         const formattingAllocation = allocateEditorIntentIds(
           trackedDeleted.document,
           trackedFormatting,
-        );
+        ).unwrap();
         const direct = compile({
           document: directDeleted.document,
           intent: directFormatting,
@@ -1022,7 +1023,7 @@ test("generated nested replacements preserve reviewed source seams in every reso
           to,
           text: "paste",
         } as const;
-        const allocation = allocateEditorIntentIds(original, intent);
+        const allocation = allocateEditorIntentIds(original, intent).unwrap();
         const direct = compile({
           document: original,
           intent,
@@ -1199,7 +1200,7 @@ test("generated comment-bearing replacements share the planned anchor policy", (
           to: position({ offset: before + 1 + after }),
           text: "edited",
         };
-        const allocation = allocateEditorIntentIds(original, intent);
+        const allocation = allocateEditorIntentIds(original, intent).unwrap();
         const direct = compile({
           document: original,
           intent,
@@ -1308,7 +1309,7 @@ test("generated replacements preserve input affinity around zero-width leaves", 
           to: position({ blockId, offset: to }),
           text: "edited",
         };
-        const allocation = allocateEditorIntentIds(original, intent);
+        const allocation = allocateEditorIntentIds(original, intent).unwrap();
         const direct = compile({
           document: original,
           intent,
@@ -1429,7 +1430,7 @@ test("generated provenance-bearing cuts capture exact inverse source state", () 
           type: "splitParagraph",
           at,
           newBlockId: "00000003",
-        });
+        }).unwrap();
         const makeOp = () => {
           switch (kind) {
             case "insert":
@@ -1543,7 +1544,7 @@ test("generated replacement retains prior removed revisions and visible inserted
           to: position({ offset: to }),
           text: "edited",
         };
-        const allocation = allocateEditorIntentIds(original, intent);
+        const allocation = allocateEditorIntentIds(original, intent).unwrap();
         const direct = compile({
           document: original,
           intent,
@@ -1721,7 +1722,7 @@ test("generated paragraph cut depths preserve authored wrappers and deferred spl
           at: position({ offset: cut }),
           newBlockId: "00000003",
         };
-        const allocation = allocateEditorIntentIds(original, intent);
+        const allocation = allocateEditorIntentIds(original, intent).unwrap();
         const direct = compile({
           document: original,
           intent,
@@ -1937,7 +1938,7 @@ test("generated compound intents reserve source IDs before additional action sta
               to: position({ offset: 1, blockId: finalId }),
               patch: { bold: true },
             };
-        const allocation = allocateEditorIntentIds(original, intent);
+        const allocation = allocateEditorIntentIds(original, intent).unwrap();
         const direct = compile({
           document: original,
           intent,

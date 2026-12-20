@@ -530,7 +530,7 @@ test.each([
             mode: { type: "editing" },
           });
           if (direct.isErr()) throw direct.error;
-          const ids = allocateEditorIntentIds(document, intent);
+          const ids = allocateEditorIntentIds(document, intent).unwrap();
           const planned = compileEditorIntent(document, {
             intent,
             mode: {
@@ -610,7 +610,7 @@ test.each(["splitGrouped", "joinGrouped"] as const)(
         story: OP_STORIES.MAIN,
         blockId: firstTracked.blockId,
         nextBlockId: nextTracked.paragraphs.at(0)?.paraId ?? "",
-      });
+      }).unwrap();
       const trackedPlan = compileEditorIntent(tracked, {
         intent: {
           type: "joinParagraphs",
@@ -642,7 +642,7 @@ test.each(["splitGrouped", "joinGrouped"] as const)(
           tracked,
           at(trackedGroup.blockId, 1),
         ),
-      });
+      }).unwrap();
       const directPlan = compileEditorIntent(direct, {
         intent: {
           type: "splitParagraph",
@@ -741,11 +741,11 @@ test("intent identity demand excludes unrelated paragraph leaves", () => {
     at: at("00000001", 2),
     newBlockId: "00000003",
   } as const;
-  const small = allocateEditorIntentIds(documentOf([target]), intent);
+  const small = allocateEditorIntentIds(documentOf([target]), intent).unwrap();
   const large = allocateEditorIntentIds(
     documentOf([target, unrelated]),
     intent,
-  );
+  ).unwrap();
   expect(large.newIds.revision?.length).toBe(small.newIds.revision?.length);
   expect(large.newIds.control?.length).toBe(small.newIds.control?.length);
 });
@@ -771,7 +771,7 @@ test("a range across a range boundary between paragraphs joins them around it", 
     to: at("00000002", 3),
     text: "",
   } as const;
-  const allocation = allocateEditorIntentIds(document, intent);
+  const allocation = allocateEditorIntentIds(document, intent).unwrap();
   const applied = (
     mode: Parameters<typeof compileEditorIntent>[1]["mode"],
   ): AppliedDocumentOp => {

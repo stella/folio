@@ -137,7 +137,7 @@ const allocateTrackedMerge = (document: Document, blockId = ownerId) => {
   const { revisionId, newIds } = createEditorIntentIdAllocator()(
     document,
     intent,
-  );
+  ).unwrap();
   const { ops } = compileEditorIntent(document, {
     intent,
     mode: {

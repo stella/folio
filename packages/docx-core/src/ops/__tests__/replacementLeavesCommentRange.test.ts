@@ -119,7 +119,7 @@ const replaceWords = ({
     to: at(start + length),
     text: "new",
   };
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const { ops } = compileEditorIntent(document, {
     intent,
     mode: tracked
@@ -662,7 +662,7 @@ const replaceSpan = (
     to: { story: OP_STORIES.MAIN, ...to },
     text: "new",
   };
-  const ids = allocateEditorIntentIds(document, intent);
+  const ids = allocateEditorIntentIds(document, intent).unwrap();
   const { ops } = compileEditorIntent(document, {
     intent,
     mode: tracked

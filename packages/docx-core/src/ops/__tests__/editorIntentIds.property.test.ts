@@ -160,12 +160,12 @@ describe("editor intent identity allocation", () => {
       to: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 1 },
       text: "x",
     } as const;
-    const first = allocate(document, intent);
+    const first = allocate(document, intent).unwrap();
     const firstReads = unrelatedContentReads;
     expect(firstReads).toBeGreaterThanOrEqual(1_999);
     expect(first.newIds.revision?.length ?? 0).toBeLessThanOrEqual(16);
     expect(first.newIds.control?.length ?? 0).toBeLessThanOrEqual(16);
-    const second = allocate(document, intent);
+    const second = allocate(document, intent).unwrap();
     expect(unrelatedContentReads).toBe(firstReads);
     expect(second).toEqual(first);
     // An immutable edit retains the census of every untouched paragraph.
@@ -179,7 +179,7 @@ describe("editor intent identity allocation", () => {
         },
       },
     };
-    allocate(updated, intent);
+    allocate(updated, intent).unwrap();
     expect(unrelatedContentReads).toBe(firstReads);
     for (const mode of [
       { type: "editing", newIds: first.newIds },
@@ -220,7 +220,7 @@ describe("editor intent identity allocation", () => {
         from: at,
         to: at,
         text: "x",
-      });
+      }).unwrap();
       expect(ids.newIds.revision?.length ?? 0).toBeLessThanOrEqual(24);
       expect(ids.newIds.control?.length ?? 0).toBeLessThanOrEqual(24);
     }
@@ -258,8 +258,8 @@ describe("editor intent identity allocation", () => {
           } as const;
           const allocate = createEditorIntentIdAllocator();
           let current = generated;
-          expect(allocate(current, intent)).toEqual(
-            createEditorIntentIdAllocator()(current, intent),
+          expect(allocate(current, intent).unwrap()).toEqual(
+            createEditorIntentIdAllocator()(current, intent).unwrap(),
           );
           for (const change of changes) {
             const replacement: Paragraph = {
@@ -281,13 +281,16 @@ describe("editor intent identity allocation", () => {
               ],
             };
             current = replaceMainParagraph(current, replacement);
-            expect(allocate(current, intent)).toEqual(
-              createEditorIntentIdAllocator()(current, intent),
+            expect(allocate(current, intent).unwrap()).toEqual(
+              createEditorIntentIdAllocator()(current, intent).unwrap(),
             );
-            const candidate = createEditorIntentIdAllocator()(current, intent);
+            const candidate = createEditorIntentIdAllocator()(
+              current,
+              intent,
+            ).unwrap();
             current = replaceHeaderIdentities(current, candidate);
-            expect(allocate(current, intent)).toEqual(
-              createEditorIntentIdAllocator()(current, intent),
+            expect(allocate(current, intent).unwrap()).toEqual(
+              createEditorIntentIdAllocator()(current, intent).unwrap(),
             );
           }
         },
@@ -391,7 +394,7 @@ describe("editor intent identity allocation", () => {
             packageParagraphIds(document.package).map(idKey),
           );
           for (const intent of intents) {
-            const ids = allocateEditorIntentIds(document, intent);
+            const ids = allocateEditorIntentIds(document, intent).unwrap();
             expect(paragraphIds.has(idKey(ids.newBlockId))).toBe(false);
             const revision = [ids.revisionId, ...(ids.newIds.revision ?? [])];
             const control = ids.newIds.control ?? [];
@@ -495,7 +498,7 @@ describe("editor intent identity allocation", () => {
                     blockId: paraIdOf(runs.length),
                   },
                 } as const);
-          const ids = allocateEditorIntentIds(document, intent);
+          const ids = allocateEditorIntentIds(document, intent).unwrap();
           const compiled = compileEditorIntent(document, {
             intent,
             mode: {

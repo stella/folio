@@ -142,7 +142,7 @@ test("TOC identities are package-wide, deterministic and exact under inverse", (
         ).toStrictEqual(applied.document);
         // A suggestion with the ids its allocation names records what it
         // inserts, and its inverse is exact.
-        const allocation = allocateEditorIntentIds(document, intent);
+        const allocation = allocateEditorIntentIds(document, intent).unwrap();
         const suggested = compileEditorIntent(document, {
           intent,
           mode: {

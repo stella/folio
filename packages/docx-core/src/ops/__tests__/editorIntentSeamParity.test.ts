@@ -78,7 +78,7 @@ const intentsFor = (document: Document) => {
   const splitAllocation = allocateEditorIntentIds(document, {
     type: "splitParagraph",
     at,
-  });
+  }).unwrap();
   return [
     {
       type: "formatParagraph",
@@ -179,7 +179,7 @@ type DiagnosticStage =
 for (const intent of intentsFor(source())) {
   test(`editor intent ${intent.type} has direct and accepted seam parity`, () => {
     const original = source();
-    const allocation = allocateEditorIntentIds(original, intent);
+    const allocation = allocateEditorIntentIds(original, intent).unwrap();
     const directPlan = compileEditorIntent(original, {
       intent,
       mode: { type: "editing", newIds: allocation.newIds },
@@ -381,7 +381,7 @@ test("a direct replacement continues the wrapper the range boundaries it keeps s
       to: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 2 },
       text: "edited",
     };
-    const allocation = allocateEditorIntentIds(document, intent);
+    const allocation = allocateEditorIntentIds(document, intent).unwrap();
     const compiled = (
       mode: Parameters<typeof compileEditorIntent>[1]["mode"],
     ) =>
@@ -476,7 +476,7 @@ test("a direct replacement continues the container the comment anchors its delet
         to: { story: OP_STORIES.MAIN, blockId: "00000001", offset: 1 },
         text: "edited",
       };
-      const allocation = allocateEditorIntentIds(document, intent);
+      const allocation = allocateEditorIntentIds(document, intent).unwrap();
       const compiled = (
         mode: Parameters<typeof compileEditorIntent>[1]["mode"],
       ) =>

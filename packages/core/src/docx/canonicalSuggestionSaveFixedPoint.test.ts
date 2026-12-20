@@ -28,7 +28,7 @@ import { serializeDocument } from "./serializer/documentSerializer";
 import { buildStructuralDocumentPatch } from "./structuralXmlPatch";
 
 const apply = (document: Document, intent: EditorIntent) => {
-  const ids = createEditorIntentIdAllocator()(document, intent);
+  const ids = createEditorIntentIdAllocator()(document, intent).unwrap();
   const planned = compileEditorIntent(document, {
     intent,
     mode: {
@@ -48,7 +48,7 @@ const apply = (document: Document, intent: EditorIntent) => {
 };
 
 const applyWithInverse = (document: Document, intent: EditorIntent) => {
-  const ids = createEditorIntentIdAllocator()(document, intent);
+  const ids = createEditorIntentIdAllocator()(document, intent).unwrap();
   const planned = compileEditorIntent(document, {
     intent,
     mode: { type: "editing", newIds: ids.newIds },
@@ -118,7 +118,7 @@ test.each(["absent", "empty", "bold"] as const)(
     const splitIds = createEditorIntentIdAllocator()(deleted, {
       type: "splitParagraph",
       at: at(first.paraId, 1),
-    });
+    }).unwrap();
     const split = apply(deleted, {
       type: "splitParagraph",
       at: at(first.paraId, 1),
@@ -459,7 +459,10 @@ test.each(["body", "cell"] as const)(
       blockId: "00000011",
       nextBlockId: "00000012",
     } as const;
-    const ids = createEditorIntentIdAllocator()(repeated.document, intent);
+    const ids = createEditorIntentIdAllocator()(
+      repeated.document,
+      intent,
+    ).unwrap();
     const plan = compileEditorIntent(repeated.document, {
       intent,
       mode: {

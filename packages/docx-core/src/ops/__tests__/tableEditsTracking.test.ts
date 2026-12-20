@@ -506,7 +506,7 @@ describe("tracked table edits", () => {
           } as const;
           // The public allocator must supply the extra merge records as well
           // as each row's property record and any inserted column cells.
-          const allocation = allocateEditorIntentIds(baseline, intent);
+          const allocation = allocateEditorIntentIds(baseline, intent).unwrap();
           const directPlan = compileEditorIntent(baseline, {
             intent,
             mode: { type: "editing", newIds: allocation.newIds },

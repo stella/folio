@@ -61,7 +61,11 @@ const suggested = ({
   intent,
   serial,
 }: CompileOptions) => {
-  const allocated = createEditorIntentIdAllocator()(document, intent, lease);
+  const allocated = createEditorIntentIdAllocator()(
+    document,
+    intent,
+    lease,
+  ).unwrap();
   return compileEditorIntent(document, {
     intent,
     mode: {

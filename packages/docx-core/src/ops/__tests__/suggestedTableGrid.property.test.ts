@@ -132,7 +132,7 @@ const law = (reached: Map<Operation, number>) =>
         type: "table",
         operation: operationOf(operation, column),
       } as const;
-      const allocation = allocateEditorIntentIds(document, intent);
+      const allocation = allocateEditorIntentIds(document, intent).unwrap();
       const compiled = compileEditorIntent(document, {
         intent,
         mode: {

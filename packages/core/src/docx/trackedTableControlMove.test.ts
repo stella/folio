@@ -121,7 +121,7 @@ test("tracked table moves give nested controls unique IDs and restore their auth
             },
           ];
         const original = await read(await createDocx(documentWith(content)));
-        const ids = allocate(original, intent);
+        const ids = allocate(original, intent).unwrap();
         expect(ids.newIds.control).toHaveLength(depth);
         const compiled = compileEditorIntent(original, {
           intent,
@@ -212,7 +212,7 @@ test("an inline control with opaque behavior remains outside the tracked move sc
       content: [{ type: "run", content: [{ type: "text", text: "Bound" }] }],
     },
   ]);
-  const ids = allocate(original, intent);
+  const ids = allocate(original, intent).unwrap();
   expect(ids.newIds.control).toHaveLength(0);
   const result = compileEditorIntent(original, {
     intent,
@@ -239,7 +239,7 @@ test.each([
         content: [{ type: "run", content: [{ type: "text", text: "Moved" }] }],
       },
     ]);
-    const ids = allocate(original, intent);
+    const ids = allocate(original, intent).unwrap();
     const result = applyDocumentOp(original, {
       ...operation,
       newBlockIds: ["00000004"],
@@ -280,7 +280,7 @@ test.each([
       source.package.footnotes = [{ type: kind, id: noteId, content }];
     else source.package.endnotes = [{ type: kind, id: noteId, content }];
     const original = await read(await createDocx(source));
-    const ids = allocate(original, intent);
+    const ids = allocate(original, intent).unwrap();
     const compiled = compileEditorIntent(original, {
       intent,
       mode: {
@@ -373,7 +373,7 @@ test("a tracked move keeps both control copies bound to the same saved custom XM
     '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXmlProps" Target="itemProps1.xml"/></Relationships>',
   );
   const original = await read((await seed.generate()).buffer);
-  const ids = allocate(original, intent);
+  const ids = allocate(original, intent).unwrap();
   expect(ids.newIds.control).toHaveLength(1);
   const compiled = compileEditorIntent(original, {
     intent,
@@ -445,7 +445,7 @@ test("tracked table merges keep a block content control and restore its ID after
     { type: "paragraph", paraId: "00000005", content: [] },
   ];
   const original = await read(await createDocx(source));
-  const ids = allocate(original, intent);
+  const ids = allocate(original, intent).unwrap();
   expect(ids.newIds.control).toHaveLength(2);
   const compiled = compileEditorIntent(original, {
     intent,
