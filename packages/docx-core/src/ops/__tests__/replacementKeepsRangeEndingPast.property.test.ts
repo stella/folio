@@ -15,9 +15,7 @@ import assert from "node:assert/strict";
 
 import { checkCoverageSample } from "../../../../../test/property-coverage";
 import {
-  assertKnownProperty,
   assertProperty,
-  type KnownPropertyFailure,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import type { Document, ParagraphContent } from "../../model/document";
@@ -458,67 +456,6 @@ const drawnCase = fc.oneof(
   { weight: 1, arbitrary: guardCaseArbitrary },
 );
 
-/** The segments of the replaced paragraph the replacement takes words of. */
-const touchedSegments = (drawn: Case) => {
-  const { paragraph, from, to, fromCut, toCut } = drawn.replaced;
-  const segments = drawn.paragraphs[paragraph] ?? [];
-  const startOf = (index: number) =>
-    segments
-      .slice(0, index)
-      .map(({ text }) => text)
-      .join("").length;
-  const first = startOf(from) + fromCut;
-  const last = startOf(to) + toCut;
-  return segments.flatMap((piece, at) =>
-    startOf(at) < last && startOf(at) + piece.text.length > first
-      ? [
-          {
-            segment: piece,
-            at,
-            whole:
-              startOf(at) >= first && startOf(at) + piece.text.length <= last,
-          },
-        ]
-      : [],
-  );
-};
-
-/**
- * The replacement takes whole a deletion of another author's in a range
- * whose every other segment, its author's struck words aside, it also takes
- * whole: the direct edit removes that deletion and so empties the range,
- * while the tracked one leaves it to its author, still holding the range.
- */
-const takesOthersDeletionInRange = ([drawn]: [Case]): boolean => {
-  const { paragraph } = drawn.replaced;
-  const taken = touchedSegments(drawn).filter(({ whole }) => whole);
-  const takes = (index: number, at: number) =>
-    index === paragraph && taken.some((piece) => piece.at === at);
-  return drawn.ranges.some(({ start, end }) => {
-    const held = drawn.paragraphs.flatMap((pieces, index) =>
-      pieces.flatMap((piece, at) =>
-        compare(start, { paragraph: index, at }) <= 0 &&
-        compare({ paragraph: index, at: at + 1 }, end) <= 0 &&
-        piece.struck !== drawn.author
-          ? [{ segment: piece, index, at }]
-          : [],
-      ),
-    );
-    return (
-      held.some(
-        ({ segment: { struck } }) =>
-          struck !== undefined && struck !== drawn.author,
-      ) && held.every(({ index, at }) => takes(index, at))
-    );
-  });
-};
-
-const OTHERS_DELETION_IN_RANGE_REPLACED = {
-  family: "replacement taking another author's deletion in a range",
-  fingerprint: "bcb334e39cded98d",
-  matches: takesOthersDeletionInRange,
-} as const satisfies KnownPropertyFailure<[Case]>;
-
 /**
  * Whether a leaf is absent from the view `author`'s deletions leave once
  * accepted: struck by them, or a marker of a comment that retires.
@@ -788,14 +725,13 @@ const checkKeepsRange = (drawn: Case, reached: Reached): void => {
 test(
   "a replacement keeps a comment whose range opens among the replaced words and ends past them, and retires one opening before them that keeps nothing else, directly and accepted",
   async () => {
-    await assertKnownProperty(
+    await assertProperty(
       fc.property(drawnCase, (drawn) =>
         checkKeepsRange(drawn, { among: 0, before: 0, guard: 0 }),
       ),
       {
         id: "replacement keeps a range ending past it",
         numRuns: 300,
-        expectedFailures: [OTHERS_DELETION_IN_RANGE_REPLACED],
         examples: [
           // Replacing only the author’s struck words must agree with insertion in the accepted view.
           [
@@ -1133,8 +1069,6 @@ test(
     const reached = { among: 0, before: 0, guard: 0 };
     checkCoverageSample(
       fc.property(drawnCase, (drawn) => {
-        // A case a known family matches proves nothing here.
-        fc.pre(!takesOthersDeletionInRange([drawn]));
         checkKeepsRange(drawn, reached);
       }),
       COVERAGE_RUNS,
