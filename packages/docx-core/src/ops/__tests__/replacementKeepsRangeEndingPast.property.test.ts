@@ -484,19 +484,6 @@ const touchedSegments = (drawn: Case) => {
 };
 
 /**
- * Every word the replacement takes was already struck: in its author's view
- * it takes no standing words, so the direct edit there differs in kind from
- * the tracked one, which strikes nothing new.
- */
-const replacesOnlyStruck = ([drawn]: [Case]): boolean => {
-  const touched = touchedSegments(drawn);
-  return (
-    touched.length > 0 &&
-    touched.every(({ segment: { struck } }) => struck !== undefined)
-  );
-};
-
-/**
  * The replacement takes whole a deletion of another author's in a range
  * whose every other segment, its author's struck words aside, it also takes
  * whole: the direct edit removes that deletion and so empties the range,
@@ -530,12 +517,6 @@ const OTHERS_DELETION_IN_RANGE_REPLACED = {
   family: "replacement taking another author's deletion in a range",
   fingerprint: "bcb334e39cded98d",
   matches: takesOthersDeletionInRange,
-} as const satisfies KnownPropertyFailure<[Case]>;
-
-const ONLY_STRUCK_REPLACED = {
-  family: "replacement of struck words only",
-  fingerprint: "bcb334e39cded98d",
-  matches: replacesOnlyStruck,
 } as const satisfies KnownPropertyFailure<[Case]>;
 
 /**
@@ -804,11 +785,6 @@ const checkKeepsRange = (drawn: Case, reached: Reached): void => {
   expect(commentIds(rejected)).toEqual(commentIds(restored));
 };
 
-const KEEPS_RANGE_FAILURES = [
-  ONLY_STRUCK_REPLACED,
-  OTHERS_DELETION_IN_RANGE_REPLACED,
-] as const;
-
 test(
   "a replacement keeps a comment whose range opens among the replaced words and ends past them, and retires one opening before them that keeps nothing else, directly and accepted",
   async () => {
@@ -819,10 +795,9 @@ test(
       {
         id: "replacement keeps a range ending past it",
         numRuns: 300,
-        expectedFailures: [...KEEPS_RANGE_FAILURES],
+        expectedFailures: [OTHERS_DELETION_IN_RANGE_REPLACED],
         examples: [
-          // A replacement of the author's struck words only: the known
-          // family, reached in every run.
+          // Replacing only the author’s struck words must agree with insertion in the accepted view.
           [
             {
               paragraphs: [
@@ -1159,7 +1134,7 @@ test(
     checkCoverageSample(
       fc.property(drawnCase, (drawn) => {
         // A case a known family matches proves nothing here.
-        fc.pre(!KEEPS_RANGE_FAILURES.some(({ matches }) => matches([drawn])));
+        fc.pre(!takesOthersDeletionInRange([drawn]));
         checkKeepsRange(drawn, reached);
       }),
       COVERAGE_RUNS,
