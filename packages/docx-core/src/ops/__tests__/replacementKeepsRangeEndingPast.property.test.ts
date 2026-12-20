@@ -1550,6 +1550,45 @@ test("joined replacements cross a closing comment inside an earlier deletion", (
   }
 });
 
+// A stretch across paragraphs that empties a range ending past an
+// earlier deletion in the next paragraph, where a range that held
+// only struck words opens and blocks the gap past the end: the
+// words go past the end, and accepting retires both ranges.
+const EMPTIED_ACROSS = {
+  drawn: {
+    paragraphs: [
+      [{ text: "cde", struck: "A" }, { text: "f" }],
+      [
+        { text: "f", struck: "A" },
+        { text: "cde", struck: "A" },
+      ],
+      [{ text: "ab" }],
+    ],
+    ranges: [
+      {
+        start: { paragraph: 0, at: 1 },
+        end: { paragraph: 1, at: 1 },
+      },
+      {
+        start: { paragraph: 1, at: 0 },
+        end: { paragraph: 2, at: 0 },
+        reference: "last",
+      },
+    ],
+    replaced: {
+      paragraph: 2,
+      from: 0,
+      to: 1,
+      fromCut: 1,
+      toCut: 0,
+    },
+    author: "A",
+    blockers: [],
+  },
+  from: { paragraph: 0, at: 0, past: false },
+  to: { paragraph: 1, at: 0, past: false },
+} satisfies LawCase;
+
 test(
   "a replacement over any stretch, accepted, gives the direct one, and rejected, restores the document",
   async () => {
@@ -1596,6 +1635,7 @@ test(
               to: { paragraph: 1, at: 2, past: false },
             },
           ],
+          [EMPTIED_ACROSS],
         ],
       },
     );
@@ -1617,3 +1657,22 @@ test(
   },
   propertyTestTimeout(60_000),
 );
+
+test("a replacement across paragraphs that empties a range puts its words past the range's end, and accepting it retires both ranges", () => {
+  checkLaws(EMPTIED_ACROSS, { across: 0, pastOpening: 0, blocked: 0 });
+  const { document } = build(EMPTIED_ACROSS.drawn);
+  const pending = replace({
+    blockId: paraId(0),
+    toBlockId: paraId(1),
+    from: { offset: 0, zeroWidthBefore: 0 },
+    to: { offset: 0, zeroWidthBefore: 0 },
+    document,
+    author: "A",
+  });
+  expect(layoutOf(pending).at(1)).toBe(
+    "deletion:A(commentRangeStart:1)|deletion:A(f)|commentRangeEnd:0|insertion:A(new)|commentReference:0|deletion:A(cde)",
+  );
+  const accepted = accept(pending, revisionsBy(pending, "A"));
+  expect(layoutOf(accepted)).toEqual(["new", "ab"]);
+  expect(commentIds(accepted)).toEqual([]);
+});
