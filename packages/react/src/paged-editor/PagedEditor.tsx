@@ -5806,7 +5806,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // Initial Layout
     // =========================================================================
 
-    useEffect(() => {
+    // Cancel a pending preview during the replacement commit, before the
+    // old asynchronous painter can deliver into the new document's host.
+    useLayoutEffect(() => {
       if (
         !shouldCreateHiddenEditorView &&
         preHiddenInitialLayoutDoneRef.current &&

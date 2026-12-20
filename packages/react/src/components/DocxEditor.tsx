@@ -2306,13 +2306,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       const pages = containerRef.current?.querySelector<HTMLElement>(
         ".paged-editor__pages",
       );
-      const editor = pagedEditorRef.current;
+      const editor = pagedEditorRef.current?.getEditor();
       requestDocumentPrint({
         pages,
         getLayout: () =>
           state.documentLoad.status === "ready" &&
-          editor === pagedEditorRef.current
-            ? editor?.getLayout()
+          editor === pagedEditorRef.current?.getEditor()
+            ? pagedEditorRef.current?.getLayout()
             : null,
         onFailure: () => toast(t("printRedirect")),
       });

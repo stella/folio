@@ -94,9 +94,32 @@ export async function printDocumentPages(
   };
   const deadline = setTimeout(cleanup, 5 * 60 * 1000);
   try {
+    // CSS-connected faces follow their stylesheets. FontFaceSet.add rejects
+    // those faces, but programmatically registered faces need both sets.
+    for (const face of owner.fonts) {
+      try {
+        target.fonts.add(face);
+      } catch (error) {
+        if (!(
+          typeof error === "object" &&
+          error !== null &&
+          "name" in error &&
+          error.name === "InvalidModificationError"
+        ))
+          throw error;
+      }
+    }
     const styles = Array.from(
-      owner.querySelectorAll('style, link[rel="stylesheet"]'),
+      owner.querySelectorAll<HTMLStyleElement | HTMLLinkElement>(
+        'style, link[rel="stylesheet"]',
+      ),
       (node) => {
+        if (
+          node.disabled ||
+          node.sheet?.disabled ||
+          node.hasAttribute("disabled")
+        )
+          return Promise.resolve(true);
         const copy = target.importNode(node, true);
         if (node.tagName !== "LINK") {
           target.head.append(copy);

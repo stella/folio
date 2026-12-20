@@ -225,7 +225,16 @@ const buildCollapsedTrailingSpaceContainer = (): HTMLElement => {
   container.append(page);
   page.append(content);
   content.append(line);
-  line.append(visible, spaces);
+  const following = new FakeHTMLElement(["layout-run-text"], {
+    left: 30,
+    top: 70,
+  });
+  following.dataset["pmStart"] = "8";
+  following.dataset["pmEnd"] = "10";
+  following.dataset["collapsedTrailingSpaces"] = "true";
+  following.dataset["collapsedSpaceAdvance"] = "3";
+  following.firstChild = { nodeType: 3, length: 2 };
+  line.append(visible, spaces, following);
 
   return container as unknown as HTMLElement;
 };
@@ -392,14 +401,12 @@ describe("getCaretPositionFromDom caret height", () => {
     expect(caret).toEqual({ x: 30, y: 20, height: 18, pageIndex: 0 });
   });
 
-  test("advances once for every collapsed trailing space", () => {
-    const caret = getCaretPositionFromDom(
-      buildCollapsedTrailingSpaceContainer(),
-      8,
-      rect({}),
-    );
-
-    expect(caret).toEqual({ x: 38, y: 20, height: 18, pageIndex: 0 });
+  test("advances through adjacent collapsed runs at each run's own width", () => {
+    const container = buildCollapsedTrailingSpaceContainer();
+    for (const [offset, x] of [30, 34, 38, 41, 44].entries()) {
+      const caret = getCaretPositionFromDom(container, 6 + offset, rect({}));
+      expect(caret).toEqual({ x, y: 20, height: 18, pageIndex: 0 });
+    }
   });
 
   test("keeps collapsed leading-space geometry at the shared run boundary", () => {

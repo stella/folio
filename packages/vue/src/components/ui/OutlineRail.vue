@@ -92,9 +92,10 @@ const itemClass = (item: OutlineItem) => {
 };
 
 watch(
-  activeIndex,
-  (index) => {
+  [activeIndex, () => props.items.length],
+  ([index, length]) => {
     if (!focusWithin.value && index >= 0) focusIndex.value = index;
+    else focusIndex.value = Math.max(0, Math.min(focusIndex.value, length - 1));
   },
   { immediate: true },
 );

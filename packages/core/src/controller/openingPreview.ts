@@ -63,10 +63,13 @@ export function paintOpening(
     const doc = openingPrefix(state.doc);
     if (!doc) return {};
 
+    const session = createLayoutSession();
+    if (deps.session.embeddedFontFamilyMap)
+      session.embeddedFontFamilyMap = deps.session.embeddedFontFamilyMap;
     const result = runLayoutPipelineWithPainter(
       {
         ...deps,
-        session: createLayoutSession(),
+        session,
         syncCoordinator: new LayoutSelectionGate(),
         pagesContainer: target,
         hyphenationReadiness: {

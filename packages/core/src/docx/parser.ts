@@ -1393,11 +1393,11 @@ async function buildMediaMap(
     let metafileSvg: string | null = null;
     if (isReferenced && remainingEmfPreviewBytes > 0) {
       if (mimeType === EMF_MIME_TYPE) {
-        const { renderEmfSvg } = await import("./metafileSvg");
-        metafileSvg = renderEmfSvg(data);
+        const renderer = await import("./metafileSvg").catch(() => null);
+        metafileSvg = renderer?.renderEmfSvg(data) ?? null;
       } else if (WMF_MIME_TYPES.has(mimeType)) {
-        const { renderWmfSvg } = await import("./wmfSvg");
-        metafileSvg = renderWmfSvg(data);
+        const renderer = await import("./wmfSvg").catch(() => null);
+        metafileSvg = renderer?.renderWmfSvg(data) ?? null;
       }
     }
     if (metafileSvg) {

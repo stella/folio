@@ -42,6 +42,15 @@ for (const kind of ["header", "footer"] as const) {
         spaces.getBoundingClientRect = () =>
           new DOMRect(leading ? 40 : 100, y + 36, 0, 0);
         line.append(...(leading ? [spaces, run] : [run, spaces]));
+        if (!leading) {
+          const next = document.createElement("span");
+          next.dataset["pmStart"] = "5";
+          next.dataset["pmEnd"] = "7";
+          next.dataset["collapsedSpaceAdvance"] = "3";
+          next.dataset["collapsedTrailingSpaces"] = "true";
+          next.getBoundingClientRect = spaces.getBoundingClientRect;
+          line.append(next);
+        }
         slot.append(line);
         page.append(slot);
         pages.append(page);
@@ -58,7 +67,10 @@ for (const kind of ["header", "footer"] as const) {
         slot.getBoundingClientRect = () =>
           new DOMRect(30, (index + 1) * 200, 400, 50);
       }
-      for (const pos of [3, 4, 5]) {
+      const positions =
+        edge === "leading" ? [15, 15, 15] : [45, 49, 53, 56, 59];
+      for (const [offset, x] of positions.entries()) {
+        const pos = 3 + offset;
         const selection = {
           kind,
           rId: "shared",
@@ -87,7 +99,7 @@ for (const kind of ["header", "footer"] as const) {
         ).toBeNull();
         expect(geometry).toEqual({
           caret: {
-            x: edge === "leading" ? 15 : 45 + (pos - 3) * 4,
+            x,
             y: 192,
             height: 16,
           },
