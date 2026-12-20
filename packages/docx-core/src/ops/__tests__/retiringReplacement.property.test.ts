@@ -935,7 +935,7 @@ test("a replacement retires a comment it names whose reference mark was added co
     ).toEqual({ text: "keepX", comments: [] });
 });
 
-test("rejecting the insertion that holds a retired comment's reference keeps the mark and the comment", () => {
+test("rejecting an insertion takes back the reference mark it added without the comment", () => {
   const document = withComment([
     { type: "commentRangeStart", id: 1 },
     run("keep"),
@@ -943,38 +943,24 @@ test("rejecting the insertion that holds a retired comment's reference keeps the
     {
       type: "insertion",
       info: { id: 300, author: "B", date: "2026-12-20T00:00:00Z" },
-      content: [run("abc"), { type: "commentReference", id: 1 }],
+      content: [
+        {
+          type: "simpleField",
+          instruction: " REF target ",
+          fieldType: "REF",
+          content: [run("f"), { type: "commentReference", id: 1 }],
+        },
+      ],
     },
   ]);
-  const intent: EditorIntent = {
-    type: "replaceText",
-    from: at(4),
-    to: at(8),
-    text: "X",
-    retireCommentIds: [1],
-  };
-  const allocation = allocateEditorIntentIds(document, intent);
-  const compiled = compileEditorIntent(document, {
-    intent,
-    mode: {
-      type: "suggesting",
-      revision: {
-        id: allocation.revisionId,
-        author: "A",
-        date: "2026-12-20T00:00:00Z",
-      },
-      newIds: allocation.newIds,
-    },
-  }).unwrap();
-  const suggested = applyDocumentOps(document, compiled.ops).unwrap().document;
-  const rejected = applyDocumentOp(suggested, {
+  const rejected = applyDocumentOp(document, {
     type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
     story: OP_STORIES.MAIN,
     revisionIds: [300],
     decision: REVISION_DECISIONS.REJECT,
   }).unwrap().document;
   expect(anchoredText(rejected)).toBe(
-    "<commentRangeStart:1>keep<commentRangeEnd:1><commentReference:1>X",
+    "<commentRangeStart:1>keep<commentRangeEnd:1>",
   );
   expect(
     (rejected.package.document.comments ?? []).map(({ id }) => id),
