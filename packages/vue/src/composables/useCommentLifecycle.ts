@@ -14,6 +14,7 @@ import {
   commentTextSelection,
   resolveCommentCreationRange,
 } from "@stll/folio-core/prosemirror/commentSelection";
+import { paintedScale } from "@stll/folio-core/utils/paintedScale";
 
 /** Right edge fallback offset when no page element is measurable. */
 const PAGE_RIGHT_FALLBACK_OFFSET = 408;
@@ -65,13 +66,15 @@ export function useCommentLifecycle(
   const addCommentYPosition = ref<number | null>(null);
   const floatingCommentButton = ref<FloatingCommentButton | null>(null);
   const commentSelectionRange = ref<CommentMarkRange | null>(null);
-  /** Y of a PM position relative to the painted pages container (card space). */
+  /** Y of a PM position in page coordinates, as the comment cards take it. */
   function anchorYInPages(pos: number): number | null {
     const view = options.editorView.value;
     const pages = options.pagesContainer.value;
-    if (!view || !pages) return null;
+    const scale = pages ? paintedScale(pages) : undefined;
+    if (!view || !pages || scale === undefined) return null;
     try {
-      return view.coordsAtPos(pos).top - pages.getBoundingClientRect().top;
+      const { top } = view.coordsAtPos(pos);
+      return (top - pages.getBoundingClientRect().top) / scale;
     } catch {
       return null;
     }
@@ -125,8 +128,7 @@ export function useCommentLifecycle(
       return false;
     }
     commentSelectionRange.value = safeRange;
-    addCommentYPosition.value =
-      anchorYInPages(safeRange.from) ?? button?.top ?? null;
+    addCommentYPosition.value = anchorYInPages(safeRange.from);
     options.showSidebar.value = true;
     isAddingComment.value = true;
     floatingCommentButton.value = null;

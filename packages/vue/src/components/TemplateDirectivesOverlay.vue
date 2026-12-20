@@ -317,10 +317,9 @@ async function project(): Promise<void> {
     caretPos.value = null;
     return;
   }
-  const nextGutter = measureDirectiveGutter(pagesContainer, props.zoom);
+  const nextGutter = measureDirectiveGutter(pagesContainer);
   const projected = await projectRangesToRects<DirectiveRange>(scanned, {
     pagesContainer,
-    zoom: props.zoom,
     layout: props.layout,
     blocks: props.blocks,
     measures: props.measures,

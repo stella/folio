@@ -78,7 +78,6 @@ export const useSelectionSync = (
         pagesContainer,
         state: view.state,
         markupView: opts.markupView.value,
-        zoom: opts.zoom.value,
         zIndex: Z_INDEX.selectionOverlay,
       });
 

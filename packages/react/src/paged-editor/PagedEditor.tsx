@@ -973,11 +973,7 @@ function HfCaretOverlay({
         currentSurface.editorView,
       );
       const geometry = active
-        ? resolveHeaderFooterSelectionGeometry(
-            pagesContainer,
-            active,
-            zoomDivisor,
-          )
+        ? resolveHeaderFooterSelectionGeometry(pagesContainer, active)
         : { caret: null, ranges: [] };
       setCaretProjection({ caret: geometry.caret, pagesContainer });
       setRangeRects(geometry.ranges);
@@ -3037,7 +3033,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       }
       void projectRangesToRects(highlights.shown, {
         pagesContainer,
-        zoom,
         layout,
         blocks,
         measures,
@@ -3062,7 +3057,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layout,
       blocks,
       measures,
-      zoom,
       setAnonymizationRectGroups,
     ]);
 
@@ -3188,11 +3182,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         setDirectiveGutter(null);
         return;
       }
-      setDirectiveGutter(measureDirectiveGutter(pagesContainer, zoom));
+      setDirectiveGutter(measureDirectiveGutter(pagesContainer));
       void (async () => {
         const projected = await projectRangesToRects(ranges, {
           pagesContainer,
-          zoom,
           layout,
           blocks,
           measures,
@@ -3209,7 +3202,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layout,
       blocks,
       measures,
-      zoom,
       setDirectiveProjection,
       setDirectiveGutter,
     ]);
@@ -3239,7 +3231,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             to: suggestion.range.to,
             suggestion,
           })),
-          { pagesContainer, zoom, layout, blocks, measures },
+          { pagesContainer, layout, blocks, measures },
         );
         if (!isCurrentRequest()) {
           return;
@@ -3268,7 +3260,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layout,
       blocks,
       measures,
-      zoom,
       setAiSuggestionRectGroups,
     ]);
 
@@ -3286,7 +3277,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       void (async () => {
         const projected = await projectRangesToRects([range], {
           pagesContainer,
-          zoom,
           layout,
           blocks,
           measures,
@@ -3301,7 +3291,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layout,
       blocks,
       measures,
-      zoom,
       setPassageHighlightRects,
     ]);
 
@@ -6133,13 +6122,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
     // Re-paint anonymization overlay whenever a fresh layout lands;
     // selectionToRects needs the latest layout/blocks/measures to
-    // place rectangles correctly after a doc edit or zoom change.
+    // place rectangles correctly after a doc edit. A zoom scales them with
+    // the pages.
     useEffect(() => {
       updateAnonymizationOverlay();
     }, [updateAnonymizationOverlay]);
 
     // Re-paint the template-directive overlay on every fresh layout
-    // (initial paint, doc edit, zoom) so chips track the markers.
+    // (initial paint, doc edit) so chips track the markers.
     useEffect(() => {
       updateDirectivesOverlay();
     }, [updateDirectivesOverlay]);
@@ -6150,8 +6140,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       updateAISuggestionsOverlay();
     }, [updateAISuggestionsOverlay]);
 
-    // Re-project the passage highlight on every fresh layout (initial paint,
-    // zoom change) so it tracks reflow while it is set.
+    // Re-project the passage highlight on every fresh layout so it tracks
+    // reflow while it is set.
     useEffect(() => {
       updatePassageHighlightOverlay();
     }, [updatePassageHighlightOverlay]);

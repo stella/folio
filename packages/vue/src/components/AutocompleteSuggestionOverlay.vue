@@ -14,6 +14,7 @@ import type { FolioAutocompleteState } from "@stll/folio-core/controller/autocom
 import type { FolioEditor } from "@stll/folio-core/controller/folioEditor";
 import type { LayoutSelectionGate } from "@stll/folio-core/paged-layout/LayoutSelectionGate";
 import { createRenderedDomContext } from "@stll/folio-core/render-dom/RenderedDomContext";
+import { paintedScale } from "@stll/folio-core/utils/paintedScale";
 
 import type { AutocompleteCaretRect } from "./AutocompleteCaretOverlay.types";
 import AutocompleteCaretOverlay from "./AutocompleteCaretOverlay.vue";
@@ -45,23 +46,22 @@ type ResolveMaxWidthOptions = {
   pagesContainer: HTMLElement;
   x: number;
   y: number;
-  zoom: number;
 };
 
 const resolveMaxWidth = ({
   pagesContainer,
   x,
   y,
-  zoom,
 }: ResolveMaxWidthOptions): number | undefined => {
-  const safeZoom = zoom > 0 ? zoom : 1;
+  const scale = paintedScale(pagesContainer);
+  if (scale === undefined) return undefined;
   const containerRect = pagesContainer.getBoundingClientRect();
   for (const page of pagesContainer.querySelectorAll<HTMLElement>(
     ".layout-page",
   )) {
     const pageRect = page.getBoundingClientRect();
-    const pageTop = (pageRect.top - containerRect.top) / safeZoom;
-    const pageBottom = (pageRect.bottom - containerRect.top) / safeZoom;
+    const pageTop = (pageRect.top - containerRect.top) / scale;
+    const pageBottom = (pageRect.bottom - containerRect.top) / scale;
     if (y < pageTop || y > pageBottom) {
       continue;
     }
@@ -70,7 +70,7 @@ const resolveMaxWidth = ({
       return undefined;
     }
     const contentRect = content.getBoundingClientRect();
-    const contentRight = (contentRect.right - containerRect.left) / safeZoom;
+    const contentRight = (contentRect.right - containerRect.left) / scale;
     return Math.max(MIN_GHOST_WIDTH, contentRight - x);
   }
   return undefined;
@@ -98,7 +98,7 @@ const syncProjection = (): void => {
     return;
   }
 
-  const context = createRenderedDomContext(pagesContainer, props.zoom);
+  const context = createRenderedDomContext(pagesContainer);
   const result = context.getCoordinatesForPosition(anchor);
   if (result.type !== "shown") {
     projection.value = null;
@@ -111,7 +111,6 @@ const syncProjection = (): void => {
     pagesContainer,
     x: coordinates.x,
     y: coordinates.y,
-    zoom: props.zoom,
   });
   projection.value = {
     caret: {

@@ -36,7 +36,7 @@ function scheduleSync() {
     const overlay = overlayRef.value;
     if (!view || !pagesContainer || !overlay) return;
     if (!props.syncCoordinator.isSafeToRender()) return;
-    syncDecorations(view, pagesContainer, overlay, props.zoom);
+    syncDecorations(view, pagesContainer, overlay);
   });
 }
 
@@ -64,7 +64,6 @@ function syncDecorations(
   view: EditorView,
   pagesContainer: HTMLElement,
   overlay: HTMLElement,
-  zoom: number,
 ) {
   const decorations = collectDecorations(view.state);
   if (decorations.length === 0) {
@@ -72,7 +71,7 @@ function syncDecorations(
     return;
   }
 
-  const ctx = createRenderedDomContext(pagesContainer, zoom);
+  const ctx = createRenderedDomContext(pagesContainer);
   const offset = ctx.getContainerOffset();
   const fragment = document.createDocumentFragment();
 

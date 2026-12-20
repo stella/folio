@@ -131,7 +131,6 @@ async function project(): Promise<void> {
   }
   const projected = await projectRangesToRects(highlights.shown, {
     pagesContainer,
-    zoom: props.zoom,
     layout: props.layout,
     blocks: props.blocks,
     measures: props.measures,
