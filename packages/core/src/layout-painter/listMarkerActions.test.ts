@@ -100,6 +100,41 @@ test("marker actions use the painted paragraph id for pointer and keyboard input
     expect(last.hasAttribute("role")).toBe(false);
     last.click();
     expect(calls).toHaveLength(4);
+    root.setAttribute("aria-hidden", "true");
+    const controls = document.createElement("div");
+    let pressed = false;
+    const stop = bindListMarkerActions(
+      root,
+      (paraId) => ({
+        label: paraId,
+        pressed,
+        activate: () => {
+          pressed = !pressed;
+        },
+      }),
+      controls,
+    );
+    expect(root.querySelector('[tabindex="0"]')).toBeNull();
+    const external =
+      controls.querySelector("button") ??
+      panic("Missing accessible marker control.");
+    external.click();
+    expect(external.getAttribute("aria-pressed")).toBe("true");
+    const paragraph =
+      root.querySelector<HTMLElement>("[data-para-id]") ??
+      panic("Missing paragraph.");
+    await new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        observer.disconnect();
+        resolve();
+      });
+      observer.observe(controls, { childList: true });
+      paragraph.dataset["paraId"] = "00000003";
+    });
+    expect(controls.textContent).toBe("00000003");
+    stop();
+    expect(controls.childElementCount).toBe(0);
+
     root.remove();
   } finally {
     setMeasureProvider(installed);
