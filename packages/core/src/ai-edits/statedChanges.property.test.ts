@@ -52,6 +52,29 @@ const field = (end: string) =>
   `<w:r><w:fldChar w:fldCharType="end">${end}</w:fldChar></w:r>`;
 const equation = (inner: string) =>
   `<m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"><m:r>${inner}<m:t>x</m:t></m:r></m:oMath>`;
+const link = (inner: string) =>
+  `<w:hyperlink w:anchor="terms">${inner}</w:hyperlink>`;
+const pageField = (deleted: boolean) =>
+  `<w:r><w:fldChar w:fldCharType="begin"/></w:r>` +
+  `<w:r><w:${deleted ? "delInstrText" : "instrText"} xml:space="preserve"> PAGE </w:${deleted ? "delInstrText" : "instrText"}></w:r>` +
+  `<w:r><w:fldChar w:fldCharType="separate"/></w:r>${deleted ? struck("1") : run("1")}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+/**
+ * One change over a link as a save writes it: a piece before the link, one in
+ * it and one after, each an element with an id of its own.
+ */
+const acrossLink = (name: "ins" | "del", id: number) => {
+  const text = name === "del" ? struck : run;
+  const piece = (at: number, inner: string) =>
+    `<w:${name} w:id="${id + at}" ${BY} xmlns:folio="urn:stella:folio:review-history:1" ` +
+    `folio:splitResolutionJoins="{&quot;version&quot;:2,&quot;value&quot;:{&quot;piece&quot;:${at},&quot;pieces&quot;:3}}">${inner}</w:${name}>`;
+  // An authored paragraph id, as a saved paragraph has, keeps its source.
+  const paraId = id.toString(16).toUpperCase().padStart(8, "0");
+  return (
+    `<w:p xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" w14:paraId="${paraId}">` +
+    `${piece(0, text("Before "))}${link(piece(1, text("linked")))}` +
+    `${piece(2, text(" after ") + pageField(name === "del"))}</w:p>`
+  );
+};
 const numbering = (inner: string) =>
   `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/>${inner}</w:numPr>`;
 
@@ -74,10 +97,11 @@ type Place = (
   other: number,
 ) => { body: string } | { style: string };
 
-const PLACES_WITH_TWO: ReadonlySet<string> = new Set([
-  "move",
-  "mark formatting over an earlier insertion",
-  "earlier numbering, inserted",
+/** The places stating more than one record, with how many they state. */
+const RECORDS_OF_PLACE: ReadonlyMap<string, number> = new Map([
+  ["move", 2],
+  ["mark formatting over an earlier insertion", 2],
+  ["earlier numbering, inserted", 2],
 ]);
 
 const PLACES = {
@@ -91,6 +115,22 @@ const PLACES = {
       paragraph(
         `<w:moveToRangeStart w:id="${id + 51}" w:name="move${id}" ${BY}/>${record("moveTo", other, run("Moved"))}<w:moveToRangeEnd w:id="${id + 51}"/>${run("Right")}`,
       ),
+  }),
+  "an insertion inside a link": (id) => ({
+    body: paragraph(
+      run("See ") + link(record("ins", id, run("terms"))) + pageField(false),
+    ),
+  }),
+  "a deletion inside a link": (id) => ({
+    body: paragraph(
+      run("See ") + link(record("del", id, struck("terms"))) + pageField(false),
+    ),
+  }),
+  "an insertion across a link": (id) => ({
+    body: acrossLink("ins", id),
+  }),
+  "a deletion across a link": (id) => ({
+    body: acrossLink("del", id),
   }),
   "run formatting": (id) => ({
     body: paragraph(
@@ -259,7 +299,13 @@ const open = async (names: readonly PlaceName[]) => {
 };
 
 const RECORD =
-  /<w:(?:ins|del|moveFrom|moveTo|[a-zA-Z]+Change|cell(?:Ins|Del|Merge)|customXml[a-zA-Z]+RangeStart) [^>]*?w:id="(\d+)"/gu;
+  /<w:(?:ins|del|moveFrom|moveTo|[a-zA-Z]+Change|cell(?:Ins|Del|Merge)|customXml[a-zA-Z]+RangeStart) ([^>]*)>/gu;
+const RECORD_ID = /\bw:id="(\d+)"/u;
+/**
+ * A change a save writes around a link is several elements, each with an id;
+ * the pieces after the first are that one change.
+ */
+const LATER_PIECE = /splitResolutionJoins="[^"]*piece&quot;:[1-9]/u;
 const statedIn = async (saved: ArrayBuffer): Promise<number[]> => {
   const zip = await ZipArchive.read(saved);
   const parts = await Promise.all(
@@ -268,7 +314,14 @@ const statedIn = async (saved: ArrayBuffer): Promise<number[]> => {
     ),
   );
   return parts
-    .flatMap((xml) => [...xml.matchAll(RECORD)].map(([, id]) => Number(id)))
+    .flatMap((xml) =>
+      [...xml.matchAll(RECORD)].flatMap(([, attributes = ""]) => {
+        const id = RECORD_ID.exec(attributes)?.[1];
+        return id === undefined || LATER_PIECE.test(attributes)
+          ? []
+          : [Number(id)];
+      }),
+    )
     .toSorted((left, right) => left - right);
 };
 const listedIds = (reviewer: FolioDocxReviewer): number[] =>
@@ -328,12 +381,13 @@ const checkOneByOne = async (
 describe("a tracked change, wherever it stands", () => {
   test.each(PLACE_NAMES)("is listed and kept by a save: %s", async (name) => {
     const reviewer = await open([name]);
-    const stated = [FIRST_ID, FIRST_ID + 1].slice(
-      0,
-      PLACES_WITH_TWO.has(name) ? 2 : 1,
+    const stated = Array.from(
+      { length: RECORDS_OF_PLACE.get(name) ?? 1 },
+      (_, at) => FIRST_ID + at,
     );
     expect(await statedIn(await reviewer.toBuffer())).toEqual(stated);
     expect(listedIds(reviewer)).toContain(FIRST_ID);
+    expect(stated).toEqual(expect.arrayContaining(listedIds(reviewer)));
   });
 
   describe.each(DECISIONS)("%s", (decide) => {

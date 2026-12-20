@@ -32,7 +32,9 @@ export const keepSourceRevisionIds = (
   ids: ReadonlySet<number> | undefined,
 ): void => {
   const buffer = document.originalBuffer;
-  if (buffer !== undefined && ids !== undefined && ids.size > 0)
+  // An empty census is kept too: it says the package holds no record, where
+  // none says it was not counted.
+  if (buffer !== undefined && ids !== undefined)
     physicalRevisionIds.set(buffer, ids);
 };
 

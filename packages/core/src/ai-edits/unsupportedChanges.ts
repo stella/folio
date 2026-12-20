@@ -14,6 +14,7 @@ import { Result } from "better-result";
 import { sourceRevisionIds } from "@stll/docx-core/ops";
 
 import { readPackageForSave } from "../docx/mainDocumentPart";
+import { parseSplitResolutionPiece } from "../docx/reviewResolutionProvenance";
 import { REVISION_ELEMENT_NAMES } from "../docx/revisionIdNormalization";
 import { serializeDocumentBody } from "../docx/serializer/documentSerializer";
 import { parseTrackedChangeInfo } from "../docx/trackedChangeInfo";
@@ -69,6 +70,9 @@ const recordsIn = (
 ): FolioUnsupportedReviewChange[] => {
   if (!RECORD_TAG.test(xml)) return [];
   const out: FolioUnsupportedReviewChange[] = [];
+  // A change written around a lifted link is several elements, the later ones
+  // with ids of their own; a reader rebuilds the one change of the first.
+  const firstPieceIds = new Map<string, number>();
   const visit = (parent: XmlElement, parentBlockId: string | null): void => {
     for (const element of getChildElements(parent)) {
       const name = getLocalName(element.name);
@@ -82,8 +86,13 @@ const recordsIn = (
           : parentBlockId;
       if (isWord && RECORD_NAMES.has(name)) {
         const { id, author, date } = parseTrackedChangeInfo(element);
+        const piece = parseSplitResolutionPiece(element)?.piece;
+        if (piece === 0) firstPieceIds.set(name, id);
         out.push({
-          id,
+          id:
+            piece === undefined || piece === 0
+              ? id
+              : (firstPieceIds.get(name) ?? id),
           type: "unsupported",
           element: `w:${name}`,
           author,

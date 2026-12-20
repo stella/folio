@@ -101,6 +101,9 @@ test("headless review adopts a proposal carried by one of several run property c
       paraId: "10000001",
     },
   ];
+  // As opening a package records it: the records it states.
+  document.originalBuffer = new ArrayBuffer(0);
+  ops.keepSourceRevisionIds(document, new Set([11, 12]));
   const session = createCanonicalSession(document).unwrap();
   using open = spyOn(
     canonicalRoom,
