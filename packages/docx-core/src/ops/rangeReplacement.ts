@@ -166,10 +166,7 @@ export const rangeEndAfterDeletion = ({
     panic("A successful range deletion must select a paragraph.");
   const sourceLength = paragraphLength(source);
   // A range that selects nothing is a caret, at the gap its ends name.
-  const caretAt =
-    idKey(from.blockId) === idKey(to.blockId)
-      ? caretGapOf(source.content, from, to)
-      : undefined;
+  const caretAt = caretGapOf(source.content, from, to);
   const caret = caretAt !== undefined;
   const end =
     idKey(source.paraId ?? "") === idKey(to.blockId)

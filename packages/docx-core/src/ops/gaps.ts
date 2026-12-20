@@ -6,6 +6,7 @@
  * position stands (`gapOwnership.test.ts` keeps them from doing it elsewhere).
  */
 import type { Paragraph } from "../model/document";
+import { idKey } from "./ids";
 import {
   type Gap,
   type InlineNode,
@@ -19,6 +20,7 @@ import {
   DOCUMENT_OP_REFUSAL_REASONS,
   type DocumentOpRefusalReason,
 } from "./refusal";
+import { sameStory } from "./stories";
 import type { TextPosition } from "./types";
 
 const isHighSurrogate = (code: number): boolean =>
@@ -186,7 +188,8 @@ export const compareGapsWithoutParagraph = (
 
 /**
  * The gap two ends of a selection in one paragraph stand at when they select
- * nothing, or `undefined` when they select something. An end that names no
+ * nothing, or `undefined` when they select something: ends naming two
+ * stories or paragraphs always do. An end that names no
  * gap stands where a deletion takes it, a start after the zero-width leaves at
  * its offset and an end before them, so with one end unnamed the two meet or
  * cross: the caret stands at the gap the other end names. With neither named
@@ -194,10 +197,19 @@ export const compareGapsWithoutParagraph = (
  */
 export const caretGapOf = (
   items: readonly InlineNode[],
-  from: GapPosition,
-  to: GapPosition,
+  from: GapPosition & Partial<Pick<TextPosition, "story" | "blockId">>,
+  to: GapPosition & Partial<Pick<TextPosition, "story" | "blockId">>,
 ): Gap | undefined => {
-  if (from.offset !== to.offset) return undefined;
+  if (
+    from.offset !== to.offset ||
+    (from.story !== undefined &&
+      to.story !== undefined &&
+      !sameStory(from.story, to.story)) ||
+    (from.blockId !== undefined &&
+      to.blockId !== undefined &&
+      idKey(from.blockId) !== idKey(to.blockId))
+  )
+    return undefined;
   if (
     from.zeroWidthBefore !== undefined &&
     to.zeroWidthBefore !== undefined &&

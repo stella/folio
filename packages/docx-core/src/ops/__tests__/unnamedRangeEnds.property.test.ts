@@ -357,6 +357,53 @@ for (const mode of ["direct", "suggesting"] as const)
   });
 
 for (const mode of ["direct", "suggesting"] as const)
+  test(`a paragraph break over a caret whose end names another story refuses, ${mode}`, () => {
+    const document = documentOf([run("ab")]);
+    expect(
+      compiled(
+        document,
+        {
+          type: "splitParagraph",
+          at: at(1),
+          to: { ...at(1), story: { kind: "footnote", id: 99 } },
+          newBlockId: "0000000A",
+        },
+        mode,
+      ),
+    ).toEqual({ refused: DOCUMENT_OP_REFUSAL_REASONS.CROSS_BLOCK_RANGE });
+  });
+
+for (const mode of ["direct", "suggesting"] as const)
+  test(`a paragraph break over a whole prompt holding a comment reference and closing a bookmark replaces the prompt, ${mode}`, () => {
+    const document = documentOf([
+      { type: "bookmarkStart", id: 3, name: "_Ref3" },
+      run("a"),
+      {
+        type: "inlineSdt",
+        properties: { sdtType: "richText", id: 7, showingPlaceholder: true },
+        content: [
+          { type: "commentReference", id: 1 },
+          run("Enter"),
+          { type: "bookmarkEnd", id: 3 },
+        ],
+      },
+      run("b"),
+    ]);
+    expect(
+      compiled(
+        document,
+        {
+          type: "splitParagraph",
+          at: at(1),
+          to: at(7),
+          newBlockId: "0000000A",
+        },
+        mode,
+      ),
+    ).not.toHaveProperty("refused");
+  });
+
+for (const mode of ["direct", "suggesting"] as const)
   test(`text replacing a whole paragraph from its unnamed start replaces it as from the named start, ${mode}`, () => {
     const document = documentOf([
       { type: "commentRangeStart", id: 1 },

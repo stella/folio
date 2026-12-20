@@ -180,7 +180,12 @@ import { isOwnRecord, isSameAuthorRecord } from "./revisionOwner";
 import { formattingEquals, runsMergeable } from "./runMerge";
 import { sectionReferenceCarry } from "./sectionReferenceCarry";
 import { identitySlots } from "./slots";
-import { findStoryBody, type StoryAddress, textBoxStoriesIn } from "./stories";
+import {
+  findStoryBody,
+  sameStory,
+  type StoryAddress,
+  textBoxStoriesIn,
+} from "./stories";
 import {
   columnDeletionTakesTable,
   tableEditCopyIdentityDemand,
@@ -1584,10 +1589,9 @@ const placeAnchoredBlocks = (
     // markers between their gaps, which the clear must take.
     const source = paragraphAt(document, intent.from);
     const caretAt =
-      source !== undefined &&
-      idKey(intent.from.blockId) === idKey(intent.to.blockId)
-        ? caretGapOf(source.content, intent.from, intent.to)
-        : undefined;
+      source === undefined
+        ? undefined
+        : caretGapOf(source.content, intent.from, intent.to);
     const cleared =
       caretAt !== undefined
         ? Result.ok({
@@ -2882,7 +2886,8 @@ type SplitAtOptions = {
   fields: { revision?: RevisionStamp; newIds?: NewIds };
   /**
    * The properties of the prompt controls the break replaces whole, which it
-   * may split once none of their content stands.
+   * may split once none of their content stands: only the range boundaries
+   * and comment references a deletion keeps in place.
    */
   wholePrompts: ReadonlySet<SdtProperties>;
 };
@@ -2916,7 +2921,8 @@ const splitAtOps = ({
         wholePrompts.has(control.properties) &&
         leafSpans(control.content).every(
           ({ node, ancestors }) =>
-            (isParagraphContent(node) && isRangeBoundary(node)) ||
+            (isParagraphContent(node) &&
+              (isRangeBoundary(node) || node.type === "commentReference")) ||
             ancestors.some(isRemovedRevisionNode),
         )
       ),
@@ -5779,10 +5785,7 @@ const compileGeneralIntent = (
         );
       }
       // Ends that select nothing name one gap: both name it from here on.
-      const named =
-        idKey(from.blockId) === idKey(to.blockId)
-          ? caretGapOf(paragraph.content, from, to)
-          : undefined;
+      const named = caretGapOf(paragraph.content, from, to);
       if (named !== undefined) {
         from = { ...from, zeroWidthBefore: named.zeroWidthBefore };
         to = { ...to, zeroWidthBefore: named.zeroWidthBefore };
@@ -5836,10 +5839,7 @@ const compileGeneralIntent = (
       );
       if (replacement.isErr()) return Result.err(replacement.error);
       const content = replacement.value;
-      const caretAt =
-        idKey(from.blockId) === idKey(to.blockId)
-          ? caretGapOf(paragraph.content, from, to)
-          : undefined;
+      const caretAt = caretGapOf(paragraph.content, from, to);
       const typed =
         caretAt === undefined || text === ""
           ? undefined
@@ -6987,10 +6987,7 @@ const caretPositionOf = (
   from: TextPosition,
   to: TextPosition,
 ): TextPosition | undefined => {
-  const paragraph =
-    idKey(from.blockId) === idKey(to.blockId)
-      ? paragraphAt(document, to)
-      : undefined;
+  const paragraph = paragraphAt(document, from);
   const caret =
     paragraph === undefined
       ? undefined
@@ -7009,7 +7006,7 @@ const wholePromptsCovered = (
   to: TextPosition,
 ): SdtProperties[] => {
   const paragraph =
-    idKey(from.blockId) === idKey(to.blockId)
+    sameStory(from.story, to.story) && idKey(from.blockId) === idKey(to.blockId)
       ? paragraphAt(document, from)
       : undefined;
   if (paragraph === undefined) return [];
