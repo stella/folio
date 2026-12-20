@@ -552,6 +552,8 @@ export type DocxEditorRef = {
   getEditorRef: () => PagedEditorRef | null;
   /** The headless editor controller (Seam 6), or null before the editor mounts. */
   getEditor: () => FolioEditor | null;
+  /** Start a worker mirror from a detached snapshot. Acknowledge only after storage succeeds. */
+  observeCanonicalSaves: FolioEditor["observeCanonicalSaves"];
   /** Save the document to buffer. Pass { selective: false } to force full repack. */
   save: (options?: FolioSaveOptions) => Promise<ArrayBuffer | null>;
   /** Set zoom level */

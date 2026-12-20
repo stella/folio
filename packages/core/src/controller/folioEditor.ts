@@ -143,6 +143,9 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
     },
     hasCanonicalPendingChanges: () =>
       deps.getEditorApi()?.hasCanonicalPendingChanges() ?? null,
+    observeCanonicalSaves: (mirror, onAcknowledged) =>
+      deps.getEditorApi()?.observeCanonicalSaves(mirror, onAcknowledged) ??
+      null,
     captureCanonicalSave: () =>
       deps.getEditorApi()?.captureCanonicalSave() ?? null,
     applyCanonicalDocumentOperations: (options) =>

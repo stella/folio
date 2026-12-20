@@ -1,5 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
+import { itemAt } from "../../../../test/itemAt";
+
 GlobalRegistrator.register();
 
 import { act, createRef } from "react";
@@ -308,6 +310,17 @@ test.each(["immediate", "deferred"] as const)(
       await act(async () => editor.current?.loadDocumentBuffer(bytes));
       await act(async () => editor.current?.ensureEditorView({ focus: false }));
 
+      const mirrored: number[] = [];
+      const mirror =
+        editor.current?.observeCanonicalSaves({
+          onCommit: ({ version }) => {
+            mirrored.push(version);
+          },
+          onError: (reason) => {
+            panic("Unexpected mirror failure", reason);
+          },
+        }) ?? panic("Expected canonical save mirror");
+
       const created = await act(
         async () =>
           editor.current?.getEditor()?.applyCanonicalComment({
@@ -330,6 +343,12 @@ test.each(["immediate", "deferred"] as const)(
         created.comments,
       );
       expect(changes.at(-1)).toEqual(created.comments);
+      const committed = itemAt(mirrored, -1);
+      expect(mirror.acknowledge(mirror.snapshot.version)).toBe(false);
+      expect(editor.current?.hasPendingChanges()).toBe(true);
+      expect(mirror.acknowledge(committed)).toBe(true);
+      expect(editor.current?.hasPendingChanges()).toBe(false);
+      mirror.dispose();
       // New array identity without a host value change must not undo creation.
       controlledComments = [...controlledComments];
       await act(async () => root.render(renderEditor()));

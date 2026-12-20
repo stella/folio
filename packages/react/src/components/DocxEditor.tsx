@@ -3597,6 +3597,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         },
         getEditorRef: () => pagedEditorRef.current,
         getEditor: () => pagedEditorRef.current?.getEditor() ?? null,
+        observeCanonicalSaves: (mirror, onAcknowledged) =>
+          pagedEditorRef.current
+            ?.getEditor()
+            .observeCanonicalSaves(mirror, () => {
+              setCommentsDirty(false);
+              onAcknowledged?.();
+            }) ?? null,
         save: handleSave,
         setZoom: setZoomWithViewportAnchor,
         getZoom: () => zoomRef.current,
@@ -4280,6 +4287,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         createComment,
         commentsRef,
         getCommentsDirty,
+        setCommentsDirty,
         getActiveEditorStory,
         refreshBodyHistoryAvailability,
       ],

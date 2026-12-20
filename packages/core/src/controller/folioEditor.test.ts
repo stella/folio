@@ -77,6 +77,7 @@ const createFakeApi = (): { api: HiddenEditorApi; calls: Call[] } => {
     getCanonicalComments: () => null,
     getCanonicalCommittedVersion: () => null,
     getCanonicalDocument: () => null,
+    observeCanonicalSaves: () => null,
     captureCanonicalSave: () => null,
     isCanonicalSaveCurrent: () => false,
     markCanonicalSaved: () => {},

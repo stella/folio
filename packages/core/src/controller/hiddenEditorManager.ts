@@ -186,6 +186,7 @@ import {
   type CanonicalRoomEditor,
   openCanonicalRoomEditor,
 } from "./canonicalRoomEditor";
+import { observeSessionSaves } from "./canonicalSaveObserver";
 import {
   prepareCanonicalAutoformat,
   prepareCanonicalCommands,
@@ -2255,6 +2256,31 @@ export const createHiddenEditorManager = (
         canonicalSaved?.session !== session ||
         session.version !== canonicalSaved.version
       );
+    },
+    observeCanonicalSaves: (mirror, onAcknowledged) => {
+      if (
+        !view ||
+        isDestroying ||
+        editorSession.type !== "canonical" ||
+        editorSession.session.isComposing
+      )
+        return null;
+      const { session } = editorSession;
+      const owner = view;
+      return observeSessionSaves({
+        session,
+        onCommit: mirror.onCommit,
+        onError: mirror.onError,
+        isActive: () =>
+          !isDestroying &&
+          view === owner &&
+          editorSession.type === "canonical" &&
+          editorSession.session === session,
+        markSaved: (version) => {
+          api.markCanonicalSaved(version);
+          onAcknowledged?.();
+        },
+      });
     },
     captureCanonicalSave: () =>
       editorSession.type === "canonical"

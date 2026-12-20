@@ -454,3 +454,75 @@ test("section targets are revision-bound and all sections share a single undo st
     release();
   }
 });
+
+test("save mirrors detach snapshots, follow the journal and reject stale acknowledgements", () => {
+  const release = acquireHarnessDom();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const source = sectionFixture({
+    endpoints: 1,
+    finalPresence: "present",
+    notePresence: "present",
+  });
+  const manager = createHiddenEditorManager(
+    managerDeps({ host, source, readOnly: () => false, onRefusal: () => {} }),
+  );
+  const { api } = manager;
+  const versions: number[] = [];
+  const failures: unknown[] = [];
+  const handlers = {
+    onCommit: ({ version }: { version: number }) => {
+      versions.push(version);
+    },
+    onError: (reason: unknown) => {
+      failures.push(reason);
+    },
+  };
+  try {
+    expect(api.observeCanonicalSaves(handlers)).toBeNull();
+    manager.ensureView();
+    const mirror =
+      api.observeCanonicalSaves(handlers) ?? panic("Expected save observer");
+    const { snapshot } = mirror;
+    snapshot.document.package.document.content.length = 0;
+    expect(api.getCanonicalDocument()?.package.document.content.length).toBe(2);
+    expect(
+      api.applyCanonicalSectionProperties({ marginLeft: 1234 })?.status,
+    ).toBe("applied");
+    expect(mirror.acknowledge(snapshot.version)).toBe(false);
+    expect(api.hasCanonicalPendingChanges()).toBe(true);
+    const late =
+      api.observeCanonicalSaves(handlers) ?? panic("Expected updated snapshot");
+    expect(late.snapshot.version).toBe(1);
+    api.updateCanonicalInputLifecycle("beginComposition");
+    expect(late.acknowledge(1)).toBe(false);
+    expect(api.observeCanonicalSaves(handlers)).toBeNull();
+    api.updateCanonicalInputLifecycle("endComposition");
+    expect(late.acknowledge(1)).toBe(true);
+    expect(api.hasCanonicalPendingChanges()).toBe(false);
+    late.dispose();
+    expect(late.acknowledge(1)).toBe(false);
+    expect(api.undo()).toBe(true);
+    expect(api.redo()).toBe(true);
+    expect(versions).toEqual([1, 2, 3]);
+    expect(mirror.isCurrent(3)).toBe(true);
+    manager.destroyView();
+    expect(mirror.acknowledge(3)).toBe(false);
+    manager.ensureView();
+    expect(
+      api.applyCanonicalSectionProperties({ marginLeft: 1200 })?.status,
+    ).toBe("applied");
+    expect(api.undo()).toBe(true);
+    expect(api.redo()).toBe(true);
+    expect(api.captureCanonicalSave()?.version).toBe(3);
+    expect(mirror.acknowledge(3)).toBe(false);
+    expect(api.hasCanonicalPendingChanges()).toBe(true);
+    expect(versions).toEqual([1, 2, 3]);
+    expect(failures).toEqual([]);
+    mirror.dispose();
+  } finally {
+    manager.destroyView();
+    host.remove();
+    release();
+  }
+});

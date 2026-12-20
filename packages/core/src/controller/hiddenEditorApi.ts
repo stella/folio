@@ -53,6 +53,7 @@ import type {
   CanonicalStructureInput,
   createCanonicalInputBoundary,
 } from "./canonicalInput";
+import type { observeSessionSaves, SaveMirror } from "./canonicalSaveObserver";
 import { legacyEditorPositionAt } from "./textPositionLookup";
 
 /** The inline suggestion, and what painting it needs. */
@@ -147,6 +148,11 @@ export type HiddenEditorApi = {
   getCanonicalCommittedVersion: () => string | null;
   getCanonicalDocument: () => Document | null;
   captureCanonicalSave: () => CanonicalSaveSnapshot | null;
+  /** Detached starting snapshot and committed changes. Dispose when the mirror stops. */
+  observeCanonicalSaves: (
+    mirror: SaveMirror,
+    onAcknowledged?: () => void,
+  ) => ReturnType<typeof observeSessionSaves> | null;
   /** A save cannot acknowledge newer edits or an unfinished composition. */
   isCanonicalSaveCurrent: (version: number) => boolean;
   /**
@@ -307,6 +313,7 @@ export type HiddenEditorApiDeps = {
   insertField?: HiddenEditorApi["insertField"];
   updateFields?: HiddenEditorApi["updateFields"];
   autocomplete?: HiddenEditorAutocomplete;
+  observeCanonicalSaves?: HiddenEditorApi["observeCanonicalSaves"];
   captureCanonicalSave?: HiddenEditorApi["captureCanonicalSave"];
   isCanonicalSaveCurrent?: HiddenEditorApi["isCanonicalSaveCurrent"];
   markCanonicalSaved?: HiddenEditorApi["markCanonicalSaved"];
@@ -396,6 +403,8 @@ export const createHiddenEditorApi = (
     getCanonicalComments: () => deps.getCanonicalComments?.() ?? null,
     getCanonicalCommittedVersion: () =>
       deps.getCanonicalCommittedVersion?.() ?? null,
+    observeCanonicalSaves: (mirror, onAcknowledged) =>
+      deps.observeCanonicalSaves?.(mirror, onAcknowledged) ?? null,
     captureCanonicalSave: () => deps.captureCanonicalSave?.() ?? null,
     isCanonicalSaveCurrent: (version) =>
       deps.isCanonicalSaveCurrent?.(version) ?? false,

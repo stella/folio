@@ -449,6 +449,7 @@ export type DocxEditorRef = {
     hasPendingChanges: () => boolean;
     getEditorRef: () => PagedEditorRef | null;
     getEditor: () => FolioEditor | null;
+    observeCanonicalSaves: FolioEditor["observeCanonicalSaves"];
     save: (options?: FolioSaveOptions) => Promise<ArrayBuffer | null>;
     setZoom: (zoom: number) => void;
     getZoom: () => number;

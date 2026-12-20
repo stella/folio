@@ -164,7 +164,7 @@ export type UseDocxEditorRefApiOptions = {
    * host-facing save. Backs the doc side of `hasPendingChanges` (React's
    * `hasCanonicalPendingChanges` read).
    */
-  isDirty: Readonly<Ref<boolean>>;
+  isDirty: Ref<boolean>;
   /**
    * Comment-list dirty flag from useCommentManagement: comment mutations not yet
    * serialized. Backs the comment side of `hasPendingChanges` (React's
@@ -513,6 +513,12 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     },
     getEditorRef,
     getEditor: () => opts.editor,
+    observeCanonicalSaves: (mirror, onAcknowledged) =>
+      opts.editor.observeCanonicalSaves(mirror, () => {
+        opts.isDirty.value = false;
+        opts.clearCommentsDirty();
+        onAcknowledged?.();
+      }),
     // Threads `options.selective` into useDocxEditor.save (selective-save gate).
     save,
     setZoom: opts.setZoom,
