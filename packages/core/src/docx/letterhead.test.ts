@@ -322,6 +322,40 @@ describe("applyLetterhead", () => {
     );
   });
 
+  test("numbers header and footer parts around occupied names and relationship sidecars", async () => {
+    const occupied = {
+      "word/Header1.xml": `<w:hdr xmlns:w="${W_NS}"/>`,
+      "word/_rels/header2.xml.rels": `<Relationships xmlns="${RELS_NS}"/>`,
+      "word/footer1.xml": `<w:ftr xmlns:w="${W_NS}"/>`,
+    };
+    const applied = await applyLetterhead({
+      document: await makePlainDocument({ extraParts: occupied }),
+      letterhead: await makeLetterhead({ includeEven: true }),
+    });
+    if (applied.isErr()) throw applied.error;
+    const zip = await readDocxZip(applied.value.docx);
+    const rels = parseRelationships(
+      (await zip.entry("word/_rels/document.xml.rels")?.text()) ?? "",
+    );
+    const parts = [...rels.values()]
+      .filter(({ type }) => type === HEADER_REL || type === FOOTER_REL)
+      .map(({ target }) => target)
+      .sort();
+    expect(parts).toEqual([
+      "footer2.xml",
+      "header3.xml",
+      "header4.xml",
+      "header5.xml",
+    ]);
+    const originals = await Promise.all(
+      Object.keys(occupied).map((part) => zip.entry(part)?.text()),
+    );
+    expect(originals).toEqual(Object.values(occupied));
+    expect(await zip.entry("word/_rels/header3.xml.rels")?.text()).toContain(
+      "media/letterhead_1.png",
+    );
+  });
+
   test("copies each distinct story once, keeping literal hyperlink targets and custom media types", async () => {
     const source = await readDocxZip(
       await makeLetterhead({ includeFirst: false }),
@@ -357,7 +391,7 @@ describe("applyLetterhead", () => {
     });
     const zip = await readDocxZip(applied.value.docx);
     const relationships = parseRelationships(
-      (await zip.entry("word/_rels/header_lh_1.xml.rels")?.text()) ?? "",
+      (await zip.entry("word/_rels/header1.xml.rels")?.text()) ?? "",
     );
     expect(relationships.get("ext")?.target).toBe(link);
     const manifest = readContentTypes(

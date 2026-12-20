@@ -514,7 +514,7 @@ const apply = async ({
       const partRoot = source.rootOf(story, header ? "hdr" : "ftr");
       for (const style of collectReferencedStyleIds(partRoot))
         styles.add(style);
-      const destination = writer.allocate(`${ref.family}_lh_`, "xml");
+      const destination = writer.allocate(ref.family, "xml");
       target.zip.set(
         destination,
         getNamespaceUri(target.root) === getNamespaceUri(partRoot)
