@@ -320,7 +320,7 @@ const ImageSelectionOverlay = lazy(() =>
 /**
  * A change to the editor's document. `model` is the editor's document model:
  * in a canonical session the session's own document, otherwise the document
- * built from the editor state; read it, never write it. `forHost` is a copy
+ * built from the editor state; read it, never write it. `forHost` returns the copy
  * of the model the host owns, made once the change settles: a change still in
  * progress (typing in a note) moves the model alone, and the host hears of it
  * when it settles, with no model left to move.
@@ -328,15 +328,18 @@ const ImageSelectionOverlay = lazy(() =>
 export type DocumentChange =
   | SettledDocumentChange
   | { model: ReadonlyDocument; forHost: null }
-  | { model: null; forHost: Document };
+  | { model: null; forHost: () => Document };
 
-type SettledDocumentChange = { model: ReadonlyDocument; forHost: Document };
+type SettledDocumentChange = {
+  model: ReadonlyDocument;
+  forHost: () => Document;
+};
 
-/** A settled change of `model`: the model and the host's one copy of it. */
-const settledChangeOf = (model: ReadonlyDocument): SettledDocumentChange => ({
-  model,
-  forHost: cloneDocumentWithParagraphPropertySources(model),
-});
+/** The callback and editor event share one copy, even if a callback subscribes during notification. */
+const hostCopyOf = (model: ReadonlyDocument) => {
+  let copy: Document | undefined;
+  return () => (copy ??= cloneDocumentWithParagraphPropertySources(model));
+};
 
 export type PagedEditorProps = {
   /** Accessible name announced for the editor or read-only document. */
@@ -2621,7 +2624,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const settledDocumentChange =
       useCallback((): SettledDocumentChange | null => {
         const model = hiddenPMRef.current?.readCanonicalDocument() ?? null;
-        return model === null ? null : settledChangeOf(model);
+        return model === null ? null : { model, forHost: hostCopyOf(model) };
       }, []);
 
     const flushDocumentChangeNotification = useCallback(() => {
@@ -2656,7 +2659,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           noteEditorRef.current?.sync();
           hfPMsRef.current?.sync();
           onDocumentChangeRef.current?.(change);
-          folioEmitterRef.current.emit("docChange", change.forHost);
+          folioEmitterRef.current.emitLazy("docChange", change.forHost);
         }
       };
       flush();
@@ -3741,9 +3744,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             hiddenPMRef.current?.readCanonicalDocument() ??
             documentModelRef.current;
           if (!settled) return;
-          const forHost = cloneDocumentWithParagraphPropertySources(settled);
+          const forHost = hostCopyOf(settled);
           onDocumentChangeRef.current?.({ model: null, forHost });
-          folioEmitterRef.current.emit("docChange", forHost);
+          folioEmitterRef.current.emitLazy("docChange", forHost);
         }, DOCUMENT_CHANGE_NOTIFY_DELAY_MS);
       },
       [cancelNoteChangeNotification],

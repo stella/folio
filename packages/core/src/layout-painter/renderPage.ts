@@ -122,7 +122,7 @@ import {
 } from "./anchoredImagePosition";
 import type { BlockLookup } from "./index";
 import { appendPageLayers, insertPageLayer } from "./pagePaintLayers";
-import { applyPageShellStyles } from "./pageShellStyles";
+import { applyPageShellStyles, pageShellStyles } from "./pageShellStyles";
 import { paintedImageSource } from "./previewSvg";
 import { reconcileRenderedContent } from "./reconcileRenderedContent";
 import { renderFragment } from "./renderFragment";
@@ -3069,6 +3069,8 @@ function headerFooterContentFingerprint(
  */
 function computeOptionsHash(options: RenderPageOptions): string {
   const parts: string[] = [];
+  if (options.backgroundColor !== undefined)
+    parts.push(`background:${options.backgroundColor}`);
   if (options.embeddedFontFamilyMap) {
     parts.push(
       `embedded-fonts:${embeddedFontFingerprint(options.embeddedFontFamilyMap)}`,
@@ -3202,6 +3204,37 @@ function computeFieldContextHash(options: RenderPageOptions): string {
   return parts.join("|");
 }
 
+/** Resolve the shell style once per run of equal-sized pages. No state survives this paint. */
+function virtualPageShells(options: RenderPageOptions) {
+  let previous:
+    | {
+        width: number;
+        height: number;
+        styles: ReturnType<typeof pageShellStyles>;
+      }
+    | undefined;
+  return (page: Page, index: number): HTMLElement => {
+    const doc = options.document ?? document;
+    const { w: width, h: height } = page.size;
+    if (!previous || previous.width !== width || previous.height !== height) {
+      previous = {
+        width,
+        height,
+        styles: pageShellStyles(width, height, options),
+      };
+    }
+    const shell = doc.createElement("div");
+    shell.className = options.pageClassName ?? PAGE_CLASS_NAMES.page;
+    shell.dataset["pageNumber"] = String(page.number);
+    shell.dataset["pageIndex"] = String(index);
+    Object.assign(shell.style, previous.styles);
+    if (options.pageBorders) syncPageBorderOverlay(shell, page, options, doc);
+    if (options.showMarginGuides)
+      syncPageMarginGuideOverlay(shell, page, options, doc);
+    return shell;
+  };
+}
+
 /**
  * Apply standard container styles for the pages wrapper.
  */
@@ -3291,6 +3324,17 @@ export function renderPages(
       if (!data.rendered) {
         prev.fingerprint = null;
         prev.renderFingerprint = null;
+        // The options hash covers the background and font policy. With no
+        // overlays, an unpainted shell depends only on page size and number.
+        // The new page is already in the data map for its eventual paint.
+        if (
+          !options.pageBorders &&
+          !options.showMarginGuides &&
+          oldPage.size.w === page.size.w &&
+          oldPage.size.h === page.size.h &&
+          oldPage.number === page.number
+        )
+          continue;
         applyPageStyles(prev.element, page.size.w, page.size.h, options);
         syncPageBorderOverlay(
           prev.element,
@@ -3381,16 +3425,10 @@ export function renderPages(
 
     // Handle new pages (document grew)
     if (pages.length > prevShells.length) {
-      const doc = options.document ?? document;
+      const createShell = virtualPageShells(options);
       for (let i = prevShells.length; i < pages.length; i++) {
         const page = pages[i]!; // SAFETY: i < pages.length
-        const pageEl = doc.createElement("div");
-        pageEl.className = options.pageClassName ?? PAGE_CLASS_NAMES.page;
-        pageEl.dataset["pageNumber"] = String(page.number);
-        pageEl.dataset["pageIndex"] = String(i);
-        applyPageStyles(pageEl, page.size.w, page.size.h, options);
-        syncPageBorderOverlay(pageEl, page, options, doc);
-        syncPageMarginGuideOverlay(pageEl, page, options, doc);
+        const pageEl = createShell(page, i);
         container.append(pageEl);
 
         prevShells.push({
@@ -3416,14 +3454,6 @@ export function renderPages(
         removeRenderedPage(shell);
       }
       prevShells.length = pages.length;
-    }
-
-    // Update indices in data map (they may have shifted)
-    for (let i = 0; i < prevShells.length; i++) {
-      const data = prevDataMap.get(prevShells[i]!.element); // SAFETY: i < prevShells.length
-      if (data) {
-        data.index = i;
-      }
     }
 
     // Update stored state with fresh options (blockLookup, footnotes, etc.)
@@ -3472,6 +3502,7 @@ export function renderPages(
 
   // Build all page shells
   const pageShells: HTMLElement[] = [];
+  const createShell = virtualPageShells(options);
 
   for (let i = 0; i < pages.length; i++) {
     const page = pages[i]!; // SAFETY: i < pages.length
@@ -3486,15 +3517,7 @@ export function renderPages(
       );
       pageEl = renderPage(page, context, pageOptions);
     } else {
-      // Large document: create lightweight shell with correct dimensions
-      const doc = options.document ?? document;
-      pageEl = doc.createElement("div");
-      pageEl.className = options.pageClassName ?? PAGE_CLASS_NAMES.page;
-      pageEl.dataset["pageNumber"] = String(page.number);
-      pageEl.dataset["pageIndex"] = String(i);
-      applyPageStyles(pageEl, page.size.w, page.size.h, options);
-      syncPageBorderOverlay(pageEl, page, options, doc);
-      syncPageMarginGuideOverlay(pageEl, page, options, doc);
+      pageEl = createShell(page, i);
     }
     container.insertBefore(pageEl, overlayBefore);
     pageShells.push(pageEl);

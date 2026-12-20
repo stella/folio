@@ -41,7 +41,15 @@ export type FolioEditorEmitter = {
   clear: () => void;
 };
 
-export const createFolioEditorEmitter = (): FolioEditorEmitter => {
+type EditorChannels = FolioEditorEmitter & {
+  /** Build one shared payload only if the event has subscribers. */
+  emitLazy: <K extends FolioEditorEventName>(
+    event: K,
+    read: () => FolioEditorEventMap[K],
+  ) => void;
+};
+
+export const createFolioEditorEmitter = (): EditorChannels => {
   // One listener set per event name. A mapped-type record (rather than a Map)
   // keeps the key↔payload correlation: indexing `channels[event]` by a generic
   // `K` resolves to `Set<FolioEditorEventListener<K>>`, so `on`/`emit` stay
@@ -54,6 +62,13 @@ export const createFolioEditorEmitter = (): FolioEditorEmitter => {
     layoutComplete: new Set(),
   };
 
+  const emit: FolioEditorEmitter["emit"] = (event, payload) => {
+    const listeners = channels[event];
+    if (listeners.size === 0) return;
+    // Unsubscribing during dispatch affects only subsequent events.
+    for (const listener of [...listeners]) listener(payload);
+  };
+
   return {
     on: (event, listener) => {
       channels[event].add(listener);
@@ -62,12 +77,9 @@ export const createFolioEditorEmitter = (): FolioEditorEmitter => {
       };
     },
 
-    emit: (event, payload) => {
-      // Snapshot so a listener that unsubscribes mid-emit doesn't perturb the
-      // iteration.
-      for (const listener of [...channels[event]]) {
-        listener(payload);
-      }
+    emit,
+    emitLazy: (event, read) => {
+      if (channels[event].size > 0) emit(event, read());
     },
 
     clear: () => {

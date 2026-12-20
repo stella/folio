@@ -653,8 +653,12 @@ export function useDocxEditor(
   // A settled change hands the host one copy of the model, in both sessions;
   // both change listeners are the host's, so they share it.
   const notifyHosts = (model: ReadonlyDocument) => {
+    if (!onChange) {
+      emitter.emitLazy("docChange", () => cloneForHost(model));
+      return;
+    }
     const forHosts = cloneForHost(model);
-    onChange?.(forHosts);
+    onChange(forHosts);
     emitter.emit("docChange", forHosts);
   };
   // ---- Long-lived controller singletons -----------------------------------

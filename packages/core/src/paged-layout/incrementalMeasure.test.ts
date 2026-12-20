@@ -7,13 +7,37 @@ import type {
   Measure,
   ParagraphBlock,
 } from "../layout-engine/types";
-import { tryBuildIncrementalMeasures } from "./incrementalMeasure";
+import {
+  findDirtyBlockIndexes,
+  tryBuildIncrementalMeasures,
+} from "./incrementalMeasure";
 
 type ParagraphSpec = {
   text: string;
 };
 
 describe("incremental paragraph measurement", () => {
+  test("visits both sides of hidden gaps once and discards a partial result on missing positions", () => {
+    const blocks = [0, 10, 20].map((pmStart): ParagraphBlock => ({
+      kind: "paragraph",
+      id: pmStart,
+      runs: [],
+      pmStart,
+      pmEnd: pmStart + 5,
+    }));
+    expect(findDirtyBlockIndexes(blocks, { from: 18, to: 7 })).toEqual([
+      0, 1, 2,
+    ]);
+    expect(findDirtyBlockIndexes(blocks, { from: 5, to: 5 })).toEqual([0]);
+    expect(findDirtyBlockIndexes(blocks, { from: 7, to: 7 })).toEqual([0, 1]);
+    expect(
+      findDirtyBlockIndexes(
+        [...blocks, { kind: "paragraph", id: 40, runs: [] }],
+        { from: 7, to: 7 },
+      ),
+    ).toEqual([]);
+  });
+
   test("bails out for unsupported layout features", () => {
     const previousBlocks = makeParagraphBlocks([{ text: "a" }, { text: "b" }]);
     const nextBlocks: FlowBlock[] = [

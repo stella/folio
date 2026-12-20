@@ -1,8 +1,11 @@
 import type { BlockId, FlowBlock, Page } from "../layout-engine/types";
 
-type BookmarkAnchor =
-  | { type: "block"; blockId: BlockId; names: string[] }
-  | { type: "tableRow"; blockId: BlockId; rowIndex: number; names: string[] };
+// A nested table or text box inside a cell belongs to the outer fragment's row.
+type Anchor = { blockId: BlockId; row?: number };
+type BookmarkIndex = {
+  blocks: Map<BlockId, string[]>;
+  tables: Map<BlockId, Map<number, string[]>>;
+};
 
 /**
  * Map each bookmark name to the 1-indexed page its anchoring paragraph lands on,
@@ -15,23 +18,26 @@ export function buildBookmarkPageMap(
   pages: readonly Page[],
   blocks: readonly FlowBlock[],
 ): Map<string, number> {
-  const anchors: BookmarkAnchor[] = [];
+  const index: BookmarkIndex = { blocks: new Map(), tables: new Map() };
   for (const block of blocks) {
-    collectBookmarkAnchors(block, block.id, anchors);
+    collectBookmarkAnchors(block, { blockId: block.id }, index);
   }
 
   const pageByBookmark = new Map<string, number>();
-  if (anchors.length === 0) {
-    return pageByBookmark;
-  }
+  if (index.blocks.size === 0 && index.tables.size === 0) return pageByBookmark;
 
   for (const page of pages) {
     for (const fragment of page.fragments) {
-      for (const anchor of anchors) {
-        if (!fragmentContainsAnchor(fragment, anchor)) {
-          continue;
-        }
-        assignBookmarkPage(pageByBookmark, anchor.names, page.logicalNumber);
+      const names = index.blocks.get(fragment.blockId);
+      if (names) assignBookmarkPage(pageByBookmark, names, page.logicalNumber);
+      if (fragment.kind !== "table") continue;
+
+      const rows = index.tables.get(fragment.blockId);
+      if (!rows) continue;
+      for (let row = fragment.fromRow; row < fragment.toRow; row++) {
+        const rowNames = rows.get(row);
+        if (rowNames)
+          assignBookmarkPage(pageByBookmark, rowNames, page.logicalNumber);
       }
     }
   }
@@ -41,95 +47,51 @@ export function buildBookmarkPageMap(
 
 function collectBookmarkAnchors(
   block: FlowBlock,
-  topLevelId: BlockId,
-  anchors: BookmarkAnchor[],
+  anchor: Anchor,
+  index: BookmarkIndex,
 ): void {
   if (block.kind === "paragraph") {
-    if (!block.bookmarks || block.bookmarks.length === 0) {
-      return;
+    if (!block.bookmarks || block.bookmarks.length === 0) return;
+    if (anchor.row === undefined) {
+      appendNames(index.blocks, anchor.blockId, block.bookmarks);
+    } else {
+      let rows = index.tables.get(anchor.blockId);
+      if (!rows) {
+        rows = new Map();
+        index.tables.set(anchor.blockId, rows);
+      }
+      appendNames(rows, anchor.row, block.bookmarks);
     }
-    anchors.push({
-      type: "block",
-      blockId: topLevelId,
-      names: [...block.bookmarks],
-    });
     return;
   }
 
   if (block.kind === "table") {
-    for (let rowIndex = 0; rowIndex < block.rows.length; rowIndex++) {
-      const row = block.rows[rowIndex];
-      if (!row) {
-        continue;
-      }
+    for (const [rowIndex, row] of block.rows.entries()) {
+      const cellAnchor =
+        anchor.row === undefined
+          ? { blockId: block.id, row: rowIndex }
+          : anchor;
       for (const cell of row.cells) {
         for (const child of cell.blocks) {
-          collectTableRowBookmarkAnchors(child, block.id, rowIndex, anchors);
+          collectBookmarkAnchors(child, cellAnchor, index);
         }
       }
     }
-    return;
-  }
-
-  if (block.kind === "textBox") {
+  } else if (block.kind === "textBox") {
     for (const child of block.content) {
-      collectBookmarkAnchors(child, topLevelId, anchors);
+      collectBookmarkAnchors(child, anchor, index);
     }
   }
 }
 
-function collectTableRowBookmarkAnchors(
-  block: FlowBlock,
-  tableId: BlockId,
-  rowIndex: number,
-  anchors: BookmarkAnchor[],
+function appendNames<K>(
+  index: Map<K, string[]>,
+  key: K,
+  names: readonly string[],
 ): void {
-  if (block.kind === "paragraph") {
-    if (!block.bookmarks || block.bookmarks.length === 0) {
-      return;
-    }
-    anchors.push({
-      type: "tableRow",
-      blockId: tableId,
-      rowIndex,
-      names: [...block.bookmarks],
-    });
-    return;
-  }
-
-  if (block.kind === "table") {
-    for (const row of block.rows) {
-      for (const cell of row.cells) {
-        for (const child of cell.blocks) {
-          collectTableRowBookmarkAnchors(child, tableId, rowIndex, anchors);
-        }
-      }
-    }
-    return;
-  }
-
-  if (block.kind === "textBox") {
-    for (const child of block.content) {
-      collectTableRowBookmarkAnchors(child, tableId, rowIndex, anchors);
-    }
-  }
-}
-
-function fragmentContainsAnchor(
-  fragment: Page["fragments"][number],
-  anchor: BookmarkAnchor,
-): boolean {
-  if (fragment.blockId !== anchor.blockId) {
-    return false;
-  }
-  if (anchor.type === "block") {
-    return true;
-  }
-  return (
-    fragment.kind === "table" &&
-    anchor.rowIndex >= fragment.fromRow &&
-    anchor.rowIndex < fragment.toRow
-  );
+  const existing = index.get(key);
+  if (!existing) index.set(key, [...names]);
+  else for (const name of names) existing.push(name);
 }
 
 function assignBookmarkPage(

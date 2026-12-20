@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 
+import { getMeasurementFont } from "../layout-engine/measure/measureHelpers";
 import { toProseDoc } from "../prosemirror";
 import { schema } from "../prosemirror/schema";
 import { createEmptyDocument } from "../utils/createDocument";
@@ -14,6 +15,25 @@ import {
 } from "./fontReadiness";
 
 describe("initial layout font loading", () => {
+  test("a loaded face can enter the measured set and change families without being replaced", () => {
+    const set = new ScriptedFontSet();
+    const face = set.faces.at(0);
+    if (!face) throw new TypeError("Expected a scripted font face");
+    const unloaded = readFontSetSignature(set);
+    const family = "Synthetic Descriptor Test";
+    Object.assign(face, { family, status: "loaded" });
+    expect(readFontSetSignature(set)).toBe(unloaded);
+    getMeasurementFont({ fontFamily: family, fontSize: 11 });
+    const measured = readFontSetSignature(set);
+    expect(measured).not.toBe(unloaded);
+    expect(readFontSetSignature(set)).toBe(measured);
+    getMeasurementFont({ fontFamily: "Calibri", fontSize: 11 });
+    Object.assign(face, { family: "Carlito" });
+    expect(readFontSetSignature(set)).not.toBe(measured);
+    Object.assign(face, { family: "Unrelated Descriptor Test" });
+    expect(readFontSetSignature(set)).toBe(unloaded);
+  });
+
   test("loads only document-driven font families plus metric-compatible fallbacks", () => {
     const document = createEmptyDocument({ initialText: "Hello" });
     const pmDoc = toProseDoc(document);

@@ -453,14 +453,77 @@ describe("renderPages watermark overlays", () => {
     restoreGlobals();
   });
 
-  test("removes a stale per-header watermark during an incremental rerender", () => {
+  function virtualHost() {
     const container = fakeDocument.createElement("div");
-    const options = {
-      document: fakeDocument as unknown as Document,
-      watermarkByHeaderRId,
-    };
+    // SAFETY: this test double implements the DOM calls the page painter uses.
+    const host = container as unknown as HTMLElement;
+    const options = { document: fakeDocument as unknown as Document };
+    return { container, host, options };
+  }
 
-    renderPages(makePages("h1"), container as unknown as HTMLElement, options);
+  test("new and appended shells follow portrait and landscape sections in order", () => {
+    const { container, host, options } = virtualHost();
+    const pages = makePages("h1");
+    const landscape = { ...makePage(9, "h1"), size: { w: 1056, h: 816 } };
+    renderPages([...pages, landscape, makePage(10, "h1")], host, options);
+    renderPages(
+      [...pages, landscape, makePage(10, "h1"), { ...landscape, number: 11 }],
+      host,
+      options,
+    );
+    expect(
+      container.children
+        .slice(-4)
+        .map(({ style, dataset }) => [
+          style["width"],
+          style["height"],
+          dataset["pageNumber"],
+          dataset["pageIndex"],
+        ]),
+    ).toEqual([
+      ["816px", "1056px", "8", "7"],
+      ["1056px", "816px", "9", "8"],
+      ["816px", "1056px", "10", "9"],
+      ["1056px", "816px", "11", "10"],
+    ]);
+  });
+
+  test("unpainted shells retain styles until geometry or paint options change", () => {
+    const { container, host, options } = virtualHost();
+    renderPages(makePages("h1"), host, options);
+    const shell = container.children.at(-1);
+    if (!shell) throw new TypeError("expected last page shell");
+    const writes: string[] = [];
+    shell.style = new Proxy(shell.style, {
+      set: (target, key, value) => {
+        writes.push(String(key));
+        return Reflect.set(target, key, value);
+      },
+    });
+    renderPages(makePages("h1"), host, options);
+    expect(writes).toEqual([]);
+
+    const pages = makePages("h1");
+    const last = pages.at(-1);
+    if (!last) throw new TypeError("expected last page");
+    last.size = { w: 1056, h: 816 };
+    renderPages(pages, host, options);
+    expect(shell.style["width"]).toBe("1056px");
+    expect(shell.style["height"]).toBe("816px");
+    renderPages(pages, host, { ...options, backgroundColor: "ivory" });
+    expect(container.children.at(-1)?.style["backgroundColor"]).toBe("ivory");
+    renderPages(pages, host, { ...options, showMarginGuides: true });
+    const guide = ":scope > .layout-page-margin-guide";
+    expect(container.children.at(-1)?.querySelector(guide)).toBeTruthy();
+    renderPages(pages, host, options);
+    expect(container.children.at(-1)?.querySelector(guide)).toBeNull();
+  });
+
+  test("removes a stale per-header watermark during an incremental rerender", () => {
+    const { container, host, options } = virtualHost();
+    const watermarked = { ...options, watermarkByHeaderRId };
+
+    renderPages(makePages("h1"), host, watermarked);
     const firstShell = container.children.at(0);
     if (!firstShell) {
       throw new TypeError("expected first page shell");
@@ -469,7 +532,7 @@ describe("renderPages watermark overlays", () => {
       firstShell.querySelector(":scope > .layout-page-watermark")?.textContent,
     ).toBe("DRAFT");
 
-    renderPages(makePages("h2"), container as unknown as HTMLElement, options);
+    renderPages(makePages("h2"), host, watermarked);
 
     expect(container.children.at(0)).toBe(firstShell);
     expect(

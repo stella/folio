@@ -36,47 +36,24 @@ export function findDirtyBlockIndexes(
   const indexes: number[] = [];
   const dirtyFrom = Math.min(dirtyRange.from, dirtyRange.to);
   const dirtyTo = Math.max(dirtyRange.from, dirtyRange.to);
-  const ranges: { start: number; end: number }[] = [];
+  let previousEnd: number | undefined;
+  let index = 0;
   for (const block of blocks) {
-    const blockStart = "pmStart" in block ? block.pmStart : undefined;
-    const blockEnd = "pmEnd" in block ? block.pmEnd : undefined;
-    if (blockStart === undefined || blockEnd === undefined) {
-      return [];
-    }
-    ranges.push({ start: blockStart, end: blockEnd });
-  }
+    const start = "pmStart" in block ? block.pmStart : undefined;
+    const end = "pmEnd" in block ? block.pmEnd : undefined;
+    if (start === undefined || end === undefined) return [];
 
-  for (const [i, { start, end }] of ranges.entries()) {
-    // A review view addresses a block from its first shown position to its
-    // last, so content it hides between two blocks, such as a paragraph it
-    // joins on, belongs to no block's range: an edit there may change either.
-    const previousEnd = ranges[i - 1]?.end;
-    const nextStart = ranges[i + 1]?.start;
-    if (
-      rangesTouch(start, end, dirtyFrom, dirtyTo) ||
-      insideGap(previousEnd, start, dirtyFrom, dirtyTo) ||
-      insideGap(end, nextStart, dirtyFrom, dirtyTo)
-    ) {
-      indexes.push(i);
-    }
+    // A review view may hide a joined paragraph between visible blocks.
+    // An edit inside that open gap affects both neighbors, but a block
+    // touching two dirty gaps must still be measured only once.
+    const gap =
+      previousEnd !== undefined && dirtyFrom < start && dirtyTo > previousEnd;
+    if (gap && indexes.at(-1) !== index - 1) indexes.push(index - 1);
+    if (gap || rangesTouch(start, end, dirtyFrom, dirtyTo)) indexes.push(index);
+    previousEnd = end;
+    index += 1;
   }
-
   return indexes;
-}
-
-/** Whether the dirty range reaches into the open gap between two blocks. */
-function insideGap(
-  gapStart: number | undefined,
-  gapEnd: number | undefined,
-  dirtyFrom: number,
-  dirtyTo: number,
-): boolean {
-  return (
-    gapStart !== undefined &&
-    gapEnd !== undefined &&
-    dirtyFrom < gapEnd &&
-    dirtyTo > gapStart
-  );
 }
 
 export function tryBuildIncrementalMeasures({

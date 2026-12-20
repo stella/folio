@@ -162,6 +162,40 @@ describe("buildBookmarkPageMap", () => {
     expect(map.get("second-row")).toBe(9);
   });
 
+  test("nested cells, repeated rows and duplicate names retain the first logical page", () => {
+    const nested: TableBlock = {
+      kind: "table",
+      id: "inner",
+      rows: [
+        {
+          id: "i",
+          cells: [{ id: "ic", blocks: [para("p", ["same", "inner"])] }],
+        },
+      ],
+    };
+    const table: TableBlock = {
+      kind: "table",
+      id: "outer",
+      rows: [
+        { id: "a", cells: [{ id: "ac", blocks: [para("q", ["same"])] }] },
+        {
+          id: "b",
+          cells: [{ id: "bc", blocks: [nested, para("r", ["after"])] }],
+        },
+      ],
+    };
+    const pages = [
+      { ...page(7, []), fragments: [tableFragment("outer", 0, 1)] },
+      { ...page(1, []), fragments: [tableFragment("outer", 0, 2)] },
+    ];
+
+    expect([...buildBookmarkPageMap(pages, [table])]).toEqual([
+      ["same", 7],
+      ["inner", 1],
+      ["after", 1],
+    ]);
+  });
+
   test("returns an empty map when no block carries a bookmark", () => {
     const blocks: FlowBlock[] = [para("a"), para("b")];
     const pages = [page(1, ["a", "b"])];

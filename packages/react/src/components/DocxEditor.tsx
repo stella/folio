@@ -1733,7 +1733,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       return cleanup;
     }, [onFontsLoadedCallback]);
 
-    // Handle document change
+    // Find needs notification, not ownership of a full document copy.
+    const scheduleFindOnChange = useRef<(() => void) | null>(null);
+
     /**
      * Take a change: hold the editor's document model as the document state
      * and hand the host one copy of it it owns. A document built outside the
@@ -1761,7 +1763,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           if (change.model) pushDocument(change.model);
           if (change.forHost) {
             cancelBuiltChangeNotification();
-            onChange?.(change.forHost);
+            onChange?.(change.forHost());
+            scheduleFindOnChange.current?.();
           }
           if (!change.model) return;
         }
@@ -1995,10 +1998,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         if (timer !== null) clearTimeout(timer);
         timer = setTimeout(() => refreshFindRef.current(), 200);
       };
-      const unsubscribe = editor.on("docChange", schedule);
+      scheduleFindOnChange.current = schedule;
       const unsubscribeLayout = editor.on("layoutComplete", schedule);
       return () => {
-        unsubscribe();
+        scheduleFindOnChange.current = null;
         unsubscribeLayout();
         if (timer !== null) clearTimeout(timer);
       };
