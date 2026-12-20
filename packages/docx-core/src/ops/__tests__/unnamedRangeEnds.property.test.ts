@@ -262,6 +262,52 @@ for (const mode of ["direct", "suggesting"] as const)
   });
 
 for (const mode of ["direct", "suggesting"] as const)
+  test(`a paragraph break over a control's last words, to an unnamed end before a range end, splits past the control where the range end takes it, ${mode}`, () => {
+    const control: InlineSdt = {
+      type: "inlineSdt",
+      properties: { sdtType: "richText", id: 42 },
+      content: [
+        { type: "commentRangeStart", id: 1 },
+        run("ab"),
+        { type: "commentRangeEnd", id: 1 },
+      ],
+    };
+    const document = documentOf([control, run("z")]);
+    const split = (to: TextPosition): EditorIntent => ({
+      type: "splitParagraph",
+      at: at(1),
+      to,
+      newBlockId: "0000000A",
+    });
+    const unnamed = compiled(document, split(at(2)), mode);
+    expect(unnamed).not.toHaveProperty("refused");
+    expect(unnamed).toEqual(compiled(document, split(at(2, 1)), mode));
+    if (mode === "direct" && "ops" in unnamed)
+      expect(
+        applyDocumentOps(document, unnamed.ops)
+          .unwrap()
+          .document.package.document.content.slice(0, 2),
+      ).toEqual([
+        {
+          type: "paragraph",
+          paraId: "0000000A",
+          content: [
+            {
+              type: "inlineSdt",
+              properties: control.properties,
+              content: [
+                { type: "commentRangeStart", id: 1 },
+                run("a"),
+                { type: "commentRangeEnd", id: 1 },
+              ],
+            },
+          ],
+        },
+        { type: "paragraph", paraId: PARA_ID, content: [run("z")] },
+      ]);
+  });
+
+for (const mode of ["direct", "suggesting"] as const)
   test(`text replacing a whole paragraph from its unnamed start replaces it as from the named start, ${mode}`, () => {
     const document = documentOf([
       { type: "commentRangeStart", id: 1 },
@@ -324,15 +370,26 @@ for (const mode of ["direct", "suggesting"] as const)
 
 /**
  * What a whole-paragraph replacement keeps of a paragraph, in order: each
- * pending removed record's id and words, and each range boundary standing
- * inside a link.
+ * pending removed record's kind, id, author, date and words, and whether
+ * those words are a link's, and each range boundary standing inside a link.
  */
 const keptThroughReplacement = (content: readonly InlineNode[]): string[] =>
   leafSpans(content).flatMap(({ node, ancestors }) =>
     ancestors
       .flatMap((record) =>
         isRemovedRevisionNode(record)
-          ? [`${String(record.info.id)}:${textsIn([node]).join("")}`]
+          ? [
+              [
+                record.type,
+                String(record.info.id),
+                record.info.author,
+                record.info.date ?? "",
+                ancestors.some(({ type }) => type === "hyperlink")
+                  ? "linked"
+                  : "unlinked",
+                textsIn([node]).join(""),
+              ].join(":"),
+            ]
           : [],
       )
       .concat(
@@ -351,20 +408,27 @@ const PIECES = [
   "moveTo",
   "formatted",
   "linkedBookmark",
+  "deletedLink",
 ] as const;
+const PIECE_AUTHORS = ["B", "C"] as const;
+const PIECE_DATES = [DATE, "2026-11-02T08:30:00Z"] as const;
 
 type BookmarkedPieceArgs = {
   text: string;
   piece: (typeof PIECES)[number];
   index: number;
+  author: (typeof PIECE_AUTHORS)[number];
+  date: (typeof PIECE_DATES)[number];
 };
 
 const bookmarkedPiece = ({
   text,
   piece,
   index,
+  author,
+  date,
 }: BookmarkedPieceArgs): ParagraphContent => {
-  const info = { id: 10 + index, author: "B", date: DATE };
+  const info = { id: 10 + index, author, date };
   switch (piece) {
     case "run":
       return run(text);
@@ -398,6 +462,19 @@ const bookmarkedPiece = ({
           { type: "bookmarkEnd", id: 10 + index },
         ],
       };
+    case "deletedLink":
+      return {
+        type: "deletion",
+        info,
+        content: [
+          {
+            type: "hyperlink",
+            rId: "rId9",
+            href: "https://example.org",
+            children: [run(text)],
+          },
+        ],
+      };
     default:
       piece satisfies never;
       throw new TypeError(`Unknown piece ${String(piece)}`);
@@ -406,14 +483,17 @@ const bookmarkedPiece = ({
 
 /**
  * A paragraph opening with a bookmark, which an unnamed start stands after,
- * then runs: some in pending records of every kind, some with a pending
- * property change, some in a link holding a bookmark.
+ * then runs: some in pending records of every kind, by either author and on
+ * either date, some with a pending property change, some in a link holding
+ * a bookmark, some a link pending deletion.
  */
 const bookmarkedParagraphArbitrary = fc
   .array(
     fc.record({
       text: fc.stringMatching(/^[a-e]{1,3}$/u),
       piece: fc.constantFrom(...PIECES),
+      author: fc.constantFrom(...PIECE_AUTHORS),
+      date: fc.constantFrom(...PIECE_DATES),
     }),
     { minLength: 1, maxLength: 5 },
   )
@@ -421,8 +501,8 @@ const bookmarkedParagraphArbitrary = fc
     const content: ParagraphContent[] = [
       { type: "bookmarkStart", id: 1, name: "_Ref1" },
     ];
-    for (const [index, { text, piece }] of pieces.entries())
-      content.push(bookmarkedPiece({ text, piece, index }));
+    for (const [index, piece] of pieces.entries())
+      content.push(bookmarkedPiece({ ...piece, index }));
     content.push({ type: "bookmarkEnd", id: 1 });
     return content;
   });

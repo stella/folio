@@ -2880,10 +2880,15 @@ type SplitAtOptions = {
   newHalf: SplitHalf;
   /** The revision and identity fields of the split and of the first half's properties. */
   fields: { revision?: RevisionStamp; newIds?: NewIds };
+  /** The properties of the prompt controls the break replaces whole, which it may split. */
+  wholePrompts: ReadonlySet<SdtProperties>;
 };
 
 /**
- * The ops of a split at `at`. The mark the split creates ends the first half,
+ * The ops of a split at `at`, refused inside an inline content control, which
+ * lives in one paragraph, other than a prompt the break replaces whole. The
+ * check reads the gap the split uses, in the document it splits. The mark the
+ * split creates ends the first half,
  * which starts a logical paragraph of its own and takes the surviving mark's
  * properties; the paragraph's own mark ends the second, which keeps its
  * properties. Where the second half is the new paragraph, the first keeps
@@ -2897,7 +2902,22 @@ const splitAtOps = ({
   newBlockId,
   newHalf,
   fields,
-}: SplitAtOptions): (SplitBlockOp | SetParagraphPropsOp)[] => {
+  wholePrompts,
+}: SplitAtOptions): Result<
+  (SplitBlockOp | SetParagraphPropsOp)[],
+  DocumentOpRefusal
+> => {
+  const blocked = inlineControlsAroundNodes(document, at).findLast(
+    ({ properties }) => !wholePrompts.has(properties),
+  );
+  if (blocked !== undefined)
+    return Result.err(
+      new DocumentOpRefusal({
+        reason: DOCUMENT_OP_REFUSAL_REASONS.INSIDE_INLINE_CONTROL,
+        message: `A paragraph break cannot go inside the content control ${inlineControlLabel(blocked)}: it lives in one paragraph.`,
+        opType: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+      }),
+    );
   const split = {
     type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
     at,
@@ -2906,7 +2926,9 @@ const splitAtOps = ({
     ...fields,
   } as const;
   if (newHalf === SPLIT_HALVES.FIRST)
-    return [{ ...split, newParagraph: splitParagraphFields(document, at) }];
+    return Result.ok([
+      { ...split, newParagraph: splitParagraphFields(document, at) },
+    ]);
   const paragraph = paragraphAt(document, at);
   const survivor = createParagraphMarkOwnerLookup(document)(at);
   const own = paragraph?.formatting;
@@ -2917,8 +2939,8 @@ const splitAtOps = ({
   const existing = paragraphPropertiesOf(own);
   const desired = paragraphPropertiesOf(survivor?.formatting);
   if (survivor === undefined || structurallyEqual(existing, desired))
-    return [madeSecond];
-  return [
+    return Result.ok([madeSecond]);
+  return Result.ok([
     madeSecond,
     {
       type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_PROPS,
@@ -2934,7 +2956,7 @@ const splitAtOps = ({
           : EMPTY_PROPERTY_SETS.KEEP,
       ...(fields.revision === undefined ? {} : { revision: fields.revision }),
     },
-  ];
+  ]);
 };
 
 /** A compound intent consumes one identity pool across its sequential plans. */
@@ -6361,34 +6383,22 @@ const compileGeneralIntent = (
       break;
     }
     case "splitParagraph": {
-      const enclosing = inlineControlsAroundNodes(
-        document,
-        splitPointOf(document, intent.at, intent.to),
+      const { to } = intent;
+      const wholePrompts = new Set(
+        to === undefined ? [] : wholePromptsCovered(document, intent.at, to),
       );
-      const blocked = enclosing.findLast(
-        (control) =>
-          !(
-            intent.to !== undefined &&
-            coversWholeInlinePrompt(document, intent.at, intent.to, control)
-          ),
-      );
-      if (blocked !== undefined)
-        return Result.err(
-          new DocumentOpRefusal({
-            reason: DOCUMENT_OP_REFUSAL_REASONS.INSIDE_INLINE_CONTROL,
-            message: `A paragraph break cannot go inside the content control ${inlineControlLabel(blocked)}: it lives in one paragraph.`,
-            opType: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
-          }),
-        );
       const newHalf = intent.newHalf ?? SPLIT_HALVES.FIRST;
-      if (intent.to === undefined) {
-        const split = splitAtOps({
+      if (to === undefined) {
+        const planned = splitAtOps({
           document,
           at: intent.at,
           newBlockId: intent.newBlockId,
           newHalf,
           fields: tracked,
+          wholePrompts,
         });
+        if (planned.isErr()) return Result.err(planned.error);
+        const split = planned.value;
         if (mode.type === "suggesting") {
           const plan = createTrackedPlan({
             document,
@@ -6414,7 +6424,7 @@ const compileGeneralIntent = (
           document,
           options: {
             from: intent.at,
-            to: intent.to,
+            to,
             revision: mode.revision,
             newIds: mode.newIds,
           },
@@ -6425,15 +6435,18 @@ const compileGeneralIntent = (
           before: document,
           after: plan.document(),
           from: intent.at,
-          to: intent.to,
+          to,
         });
-        for (const op of splitAtOps({
+        const planned = splitAtOps({
           document: plan.document(),
           at,
           newBlockId: intent.newBlockId,
           newHalf,
           fields: { newIds: mode.newIds, revision: mode.revision },
-        })) {
+          wholePrompts,
+        });
+        if (planned.isErr()) return Result.err(planned.error);
+        for (const op of planned.value) {
           const split = plan.append(op);
           if (split.isErr()) return Result.err(split.error);
         }
@@ -6445,7 +6458,7 @@ const compileGeneralIntent = (
         intent: {
           type: "replaceText",
           from: intent.at,
-          to: intent.to,
+          to,
           text: "",
         },
         mode,
@@ -6453,16 +6466,16 @@ const compileGeneralIntent = (
       if (deletion.isErr()) return deletion;
       const deleted = applyDocumentOps(document, deletion.value.ops);
       if (deleted.isErr()) return Result.err(deleted.error);
-      ops = [
-        ...deletion.value.ops,
-        ...splitAtOps({
-          document: deleted.value.document,
-          at: deletion.value.selection,
-          newBlockId: intent.newBlockId,
-          newHalf,
-          fields: allocationFields,
-        }),
-      ];
+      const planned = splitAtOps({
+        document: deleted.value.document,
+        at: deletion.value.selection,
+        newBlockId: intent.newBlockId,
+        newHalf,
+        fields: allocationFields,
+        wholePrompts,
+      });
+      if (planned.isErr()) return Result.err(planned.error);
+      ops = [...deletion.value.ops, ...planned.value];
       selection = {
         ...deletion.value.selection,
         offset: 0,
@@ -6930,25 +6943,6 @@ type Continuation = {
 };
 
 /**
- * Where a paragraph break over `at..to` goes once the range's content is
- * gone: at the caret an empty range stands at, else before the zero-width
- * leaves at the end's offset, as the deletion leaves its end.
- */
-const splitPointOf = (
-  document: Document,
-  at: TextPosition,
-  to: TextPosition | undefined,
-): TextPosition => {
-  if (to === undefined) return at;
-  const paragraph = paragraphAt(document, to);
-  const caret =
-    paragraph === undefined || idKey(at.blockId) !== idKey(to.blockId)
-      ? undefined
-      : caretGapOf(paragraph.content, at, to);
-  return { ...to, ...(caret ?? gapBeforeAll(to)) };
-};
-
-/**
  * Every inline content control a position stands inside, outermost first, with
  * its content on both sides. Empty at a control's edge or outside every
  * control.
@@ -6972,42 +6966,51 @@ const inlineControlLabel = (control: InlineSdt): string => {
 };
 
 /**
- * Whether `from..to` covers all non-boundary content of an inline prompt
- * control (`w:showingPlcHdr`), so a paragraph break replacing it removes the
- * prompt rather than splitting inside it.
+ * The properties of the inline prompt controls (`w:showingPlcHdr`) whose
+ * non-boundary content `from..to` covers whole, so a paragraph break
+ * replacing one removes the prompt rather than splitting inside it.
  */
-const coversWholeInlinePrompt = (
+const wholePromptsCovered = (
   document: Document,
   from: TextPosition,
   to: TextPosition,
-  control: InlineSdt,
-): boolean => {
-  if (
-    control.properties.showingPlaceholder !== true ||
-    idKey(from.blockId) !== idKey(to.blockId)
-  )
-    return false;
-  const paragraph = paragraphAt(document, from);
-  if (paragraph === undefined) return false;
+): SdtProperties[] => {
+  const paragraph =
+    idKey(from.blockId) === idKey(to.blockId)
+      ? paragraphAt(document, from)
+      : undefined;
+  if (paragraph === undefined) return [];
   const spans = leafSpans(paragraph.content);
-  const contentSpans = spans.filter(
-    ({ ancestors, node }) =>
-      ancestors.includes(control) &&
-      !(isParagraphContent(node) && isRangeBoundary(node)),
-  );
-  const first = contentSpans.at(0);
-  const last = contentSpans.at(-1);
-  if (first === undefined || last === undefined) return true;
   const startGap = gapOf(
     paragraph.content,
     from,
     ZERO_WIDTH_DEFAULTS.AFTER_ALL,
   );
   const endGap = gapBeforeAll(to);
-  return (
-    compareGaps(startGap, first.before) <= 0 &&
-    compareGaps(endGap, last.after) >= 0
+  const prompts = new Set(
+    spans.flatMap(({ ancestors }) =>
+      ancestors.filter(
+        (ancestor): ancestor is InlineSdt =>
+          ancestor.type === "inlineSdt" &&
+          ancestor.properties.showingPlaceholder === true,
+      ),
+    ),
   );
+  return [...prompts].flatMap((control) => {
+    const contentSpans = spans.filter(
+      ({ ancestors, node }) =>
+        ancestors.includes(control) &&
+        !(isParagraphContent(node) && isRangeBoundary(node)),
+    );
+    const first = contentSpans.at(0);
+    const last = contentSpans.at(-1);
+    return first === undefined ||
+      last === undefined ||
+      (compareGaps(startGap, first.before) <= 0 &&
+        compareGaps(endGap, last.after) >= 0)
+      ? [control.properties]
+      : [];
+  });
 };
 
 type StrikeInsideControlOptions = {
