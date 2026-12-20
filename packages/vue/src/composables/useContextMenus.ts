@@ -103,6 +103,8 @@ export type CustomContextMenuItem = NonNullable<
 >[number];
 
 export type UseContextMenusOptions = {
+  onContextMenuRequest?: DocxEditorProps["onContextMenuRequest"];
+  getActiveStory?: () => "body" | "headerFooter" | "note" | "none";
   readOnly: Readonly<Ref<boolean>>;
   editorView: Ref<EditorView | null>;
   selectedImage: ShallowRef<ImageSelectionInfo | null>;
@@ -267,9 +269,9 @@ export function useContextMenus(
     // re-dispatching the same position would force a needless re-layout).
     // Mirrors React's PagedEditor: table ops and other caret-scoped
     // actions then operate on the cell/run the user actually clicked.
+    const clickPos = opts.resolvePos(event.clientX, event.clientY);
     {
       const { from, to } = view.state.selection;
-      const clickPos = opts.resolvePos(event.clientX, event.clientY);
       if (clickPos !== null && (clickPos < from || clickPos > to)) {
         try {
           opts.setPmSelection(clickPos);
@@ -279,8 +281,25 @@ export function useContextMenus(
       }
     }
 
-    const tableCtx = getTableContext(view.state);
     const { empty, from, to } = view.state.selection;
+    if (
+      opts.onContextMenuRequest?.({
+        x: event.clientX,
+        y: event.clientY,
+        position: clickPos,
+        story: opts.getActiveStory?.() ?? "body",
+        readOnly: opts.readOnly.value,
+        selection:
+          !empty && view.state.selection instanceof TextSelection
+            ? { from, to }
+            : null,
+      }) === "handled"
+    ) {
+      contextMenu.value.isOpen = false;
+      imageContextMenu.value = null;
+      return;
+    }
+    const tableCtx = getTableContext(view.state);
 
     // Snapshot the (post-caret-move) selection so a host `custom:` action can
     // recover the range even if the click collapsed it.

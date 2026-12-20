@@ -26,6 +26,7 @@ import {
   type DocumentOp,
   removeCanonicalHeaderFooterOperations,
 } from "@stll/folio-core/canonical/canonicalOperations";
+import { hostHandlesExternalLink } from "@stll/folio-core/controller/hostActions";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
 import {
   clickToPositionInHfSlot,
@@ -51,6 +52,7 @@ import {
 } from "@stll/folio-core/utils/headerFooter";
 import { readPaintedStart } from "@stll/folio-core/utils/paintedPositions";
 
+import type { DocxEditorProps } from "../components/DocxEditor/types";
 import {
   type ImageSelectionInfo,
   imageSelectionInfo,
@@ -95,6 +97,7 @@ export type HfEditState = {
 };
 
 export type UsePagesPointerOptions = {
+  onExternalLink?: DocxEditorProps["onExternalLink"];
   editorView: Ref<EditorView | null>;
   pagesRef: Ref<HTMLElement | null>;
   pagesViewportRef: Ref<HTMLElement | null>;
@@ -373,6 +376,16 @@ export function usePagesPointer(
     const hasRangeSelection =
       view && view.state.selection.from !== view.state.selection.to;
     if (hasRangeSelection) return;
+    const title = anchor.getAttribute("title");
+    const link = {
+      href,
+      displayText: anchor.textContent ?? "",
+      ...(title ? { tooltip: title } : {}),
+    };
+    if (hostHandlesExternalLink(link, opts.onExternalLink)) {
+      opts.hyperlinkPopupData.value = null;
+      return;
+    }
     // Compute popup position relative to the pages viewport so the popup
     // can render inside the scroll context — the browser then repositions
     // it on scroll via CSS alone, no JS listener needed.
@@ -384,15 +397,12 @@ export function usePagesPointer(
       clientY: linkRect.bottom,
       viewport: viewport.getBoundingClientRect(),
     });
-    const title = anchor.getAttribute("title");
     opts.hyperlinkPopupData.value = {
-      href,
-      displayText: anchor.textContent ?? "",
+      ...link,
       position: {
         top: position.top + 4,
         left: position.left,
       },
-      ...(title ? { tooltip: title } : {}),
     };
   }
 

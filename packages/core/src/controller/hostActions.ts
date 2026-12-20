@@ -1,0 +1,63 @@
+import { TextSelection } from "prosemirror-state";
+import type { EditorView } from "prosemirror-view";
+
+import { sanitizeExternalUrl } from "../utils/urlSecurity";
+import type { FolioEditor } from "./folioEditor";
+
+type CaptureOptions = {
+  author: string;
+  getActiveBody: () => EditorView | null;
+  getEditor: () => FolioEditor | null;
+};
+
+/** Selection changes keep the captured range. A different story or revision invalidates it. */
+export function captureBodyCommentSelection({
+  author,
+  getActiveBody,
+  getEditor,
+}: CaptureOptions) {
+  const view = getActiveBody();
+  const api = getEditor();
+  if (!view || !api) return null;
+  const { selection, doc } = view.state;
+  if (!(selection instanceof TextSelection) || selection.empty) return null;
+  const version = api.getCanonicalCommittedVersion();
+  if (version === null) return null;
+  const { from, to } = selection;
+  return {
+    create: (text: string) => {
+      if (
+        getActiveBody() !== view ||
+        view.isDestroyed ||
+        view.state.doc !== doc ||
+        getEditor() !== api ||
+        api.getCanonicalCommittedVersion() !== version
+      )
+        return { status: "stale" } as const;
+      return api.applyCanonicalComment({
+        type: "create",
+        author,
+        text,
+        anchor: { kind: "selection", from, to, story: "main" },
+      });
+    },
+  };
+}
+
+type ExternalLink = { href: string; displayText: string; tooltip?: string };
+
+export function hostHandlesExternalLink(
+  link: ExternalLink,
+  handler: ((link: ExternalLink) => "handled" | "default") | undefined,
+) {
+  if (!handler) return false;
+  const href = sanitizeExternalUrl(link.href);
+  return (
+    !!href &&
+    handler({
+      href,
+      displayText: link.displayText,
+      ...(link.tooltip ? { tooltip: link.tooltip } : {}),
+    }) === "handled"
+  );
+}

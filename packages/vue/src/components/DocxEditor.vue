@@ -89,6 +89,8 @@
         @zoom-in="zoomIn"
         @zoom-out="zoomOut"
         @zoom-set="setZoom"
+        :ruler-visible="rulerVisible"
+        @toggle-ruler="toggleRuler"
         @toggle-sidebar="toggleComments"
         @mode-change="setEditorMode"
         @toggle-track-changes="toggleTrackChanges"
@@ -883,7 +885,20 @@ const passageHighlightRange = ref<{ from: number; to: number } | null>(null);
 // Ruler visibility — driven by the `showRuler` prop (default off). Renders the
 // horizontal + vertical rulers, gated additionally on `!readOnly` (matching
 // React, which hides the rulers in read-only mode).
-const rulerVisible = computed(() => props.showRuler ?? false);
+const localRuler = ref(props.showRuler ?? false);
+watch(
+  () => props.showRuler,
+  (visible) => {
+    localRuler.value = visible ?? false;
+  },
+);
+const rulerVisible = computed(() =>
+  props.onShowRulerChange ? (props.showRuler ?? false) : localRuler.value,
+);
+function toggleRuler() {
+  if (props.onShowRulerChange) props.onShowRulerChange(!rulerVisible.value);
+  else localRuler.value = !localRuler.value;
+}
 
 // ---- Chrome state -------------------------------------------------------
 const stateTick = ref(0);
@@ -1081,16 +1096,16 @@ watch(editorState, (next, prev) => {
   }
 });
 
-const activeEditorView = computed(
-  () =>
-    resolveActiveEditorStory({
-      bodyView: editorView.value,
-      headerFooterView: activeHeaderFooterRId.value
-        ? getHeaderFooterView(activeHeaderFooterRId.value)
-        : null,
-      noteView: getActiveNoteView(),
-    }).view,
+const activeStory = computed(() =>
+  resolveActiveEditorStory({
+    bodyView: editorView.value,
+    headerFooterView: activeHeaderFooterRId.value
+      ? getHeaderFooterView(activeHeaderFooterRId.value)
+      : null,
+    noteView: getActiveNoteView(),
+  }),
 );
+const activeEditorView = computed(() => activeStory.value.view);
 
 const activeNoteStoryLabel = computed(() => {
   const story = activeNoteStory.value;
@@ -1217,6 +1232,7 @@ const {
   handleHfSave,
   handleHfRemove,
 } = usePagesPointer({
+  onExternalLink: (link) => props.onExternalLink?.(link) ?? "default",
   editorView,
   pagesRef,
   pagesViewportRef,
@@ -1312,6 +1328,9 @@ const {
   handleImageWrapSelect,
   handleContextMenuAction,
 } = useContextMenus({
+  getActiveStory: () => activeStory.value.type,
+  onContextMenuRequest: (request) =>
+    props.onContextMenuRequest?.(request) ?? "default",
   editorView: activeEditorView,
   selectedImage,
   showImageProperties,
@@ -1498,6 +1517,11 @@ const commentsSurface = computed(() => {
     return "drawer";
   return null;
 });
+watch(
+  () => commentsSurface.value !== null,
+  (open) => props.onCommentsPanelOpenChange?.(open),
+  { immediate: true, flush: "post" },
+);
 const openCommentThreadCount = computed(
   () =>
     comments.value.filter(
@@ -2041,6 +2065,9 @@ watch(isReady, (ready) => {
 
 // ---- Imperative ref surface ---------------------------------------------
 const { exposed } = useDocxEditorRefApi({
+  setCommentsPanelOpen: (open) => {
+    if (open !== (commentsSurface.value !== null)) toggleComments();
+  },
   getReadOnlyReason: () => readOnlyReason.value,
   markupView: displayMode,
   editor,

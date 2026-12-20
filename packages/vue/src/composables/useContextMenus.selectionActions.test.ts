@@ -36,11 +36,18 @@ test("read-only host dispatch requires a current selection action in an open men
     { id: "replace", label: "Replace", requiresSelection: true },
     { id: "insert", label: "Insert", allowInReadOnly: true },
   ]);
+  const requests: unknown[] = [];
+  let replaceMenu = true;
   let menus: UseContextMenusReturn | undefined;
   const app = createApp({
     setup() {
       menus = useContextMenus({
         readOnly,
+        getActiveStory: () => "headerFooter",
+        onContextMenuRequest: (request) => {
+          requests.push(request);
+          return replaceMenu ? "handled" : "default";
+        },
         editorView: shallowRef(view),
         selectedImage: shallowRef(null),
         showImageProperties: ref(false),
@@ -61,6 +68,19 @@ test("read-only host dispatch requires a current selection action in an open men
     const menu = menus ?? panic("Expected the editor context menu");
     const open = () => menu.handleContextMenu(new MouseEvent("contextmenu"));
     const ids = () => menu.customTextMenuItems.value.map((item) => item.id);
+    open();
+    expect(menu.contextMenu.value.isOpen).toBe(false);
+    expect(requests).toEqual([
+      {
+        story: "headerFooter",
+        x: 0,
+        y: 0,
+        position: null,
+        selection: { from: 1, to: 4 },
+        readOnly: true,
+      },
+    ]);
+    replaceMenu = false;
     open();
     expect(ids()).toEqual(["inspect"]);
     for (const id of ["replace", "insert", "unknown"]) {

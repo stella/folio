@@ -53,6 +53,7 @@ import {
   type FolioSaveOptions,
   OP_STORIES,
 } from "@stll/folio-core/controller/folioEditor";
+import { captureBodyCommentSelection } from "@stll/folio-core/controller/hostActions";
 import type { Layout } from "@stll/folio-core/layout-engine";
 import { findPageIndexContainingPmPos } from "@stll/folio-core/layout-engine";
 import { findPageNumberAtEditorPosition } from "@stll/folio-core/layout-engine/pmPageIndex";
@@ -154,6 +155,7 @@ export const applyWithStagedOperationComments = <
 };
 
 export type UseDocxEditorRefApiOptions = {
+  setCommentsPanelOpen: (open: boolean) => void;
   getReadOnlyReason?: () => EditorReadOnlyReason | null;
   /** Headless controller handle (imperative API + events; Seam 6). */
   editor: FolioEditor;
@@ -895,6 +897,18 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
       const view = opts.editorView.value;
       return view ? getTrackedChangesFromDoc(view.state.doc) : [];
     },
+    setCommentsPanelOpen: opts.setCommentsPanelOpen,
+    captureCommentSelection: () =>
+      captureBodyCommentSelection({
+        author: opts.author(),
+        getEditor: () => opts.editor,
+        getActiveBody: () =>
+          opts.getReadOnlyReason?.() ||
+          opts.getActiveView() !== opts.editorView.value ||
+          (opts.getActiveCanonicalStory?.() ?? "main") !== "main"
+            ? null
+            : opts.editorView.value,
+      }),
     getCommentAnchors: () => {
       const view = opts.editorView.value;
       return view ? getCommentAnchorsFromDoc(view.state.doc) : [];

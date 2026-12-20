@@ -371,6 +371,7 @@ export type DocxEditorProps = {
     showMarginGuides?: boolean;
     marginGuideColor?: string;
     showRuler?: boolean;
+    onShowRulerChange?: (visible: boolean) => void;
     rulerUnit?: "inch" | "cm";
     initialZoom?: number;
     enableWheelZoom?: boolean;
@@ -412,6 +413,7 @@ export type DocxEditorProps = {
     comments?: Comment_2[];
     onFindResultChange?: (result: FindResult | null) => void;
     onCommentsChange?: (comments: Comment_2[]) => void;
+    onCommentsPanelOpenChange?: (open: boolean) => void;
     onCompatibilityChange?: (compatibility: DocxCompatibility) => void;
     onCanonicalHistory?: (effect: CanonicalHistoryEffect) => void;
     onCanonicalHistoryDrop?: (drop: CanonicalHistoryDrop) => void;
@@ -428,6 +430,22 @@ export type DocxEditorProps = {
     showTemplateDirectives?: boolean | undefined;
     onSlashMenuChange?: ((state: TemplateSlashMenuState) => void) | undefined;
     onSlashMenuKeyAction?: ((action: TemplateSlashMenuKeyAction) => boolean) | undefined;
+    onContextMenuRequest?: (request: {
+        x: number;
+        y: number;
+        position: number | null;
+        story: "body" | "headerFooter" | "note" | "none";
+        readOnly: boolean;
+        selection: {
+            from: number;
+            to: number;
+        } | null;
+    }) => "handled" | "default";
+    onExternalLink?: (link: {
+        href: string;
+        displayText: string;
+        tooltip?: string;
+    }) => "handled" | "default";
     customContextMenuItems?: readonly {
         id: string;
         label: string;
@@ -505,6 +523,12 @@ export type DocxEditorRef = {
     scrollToSuggestion: (suggestionId: string) => boolean;
     getTrackedChanges: () => FolioReviewChange[];
     getCommentAnchors: () => FolioCommentAnchor[];
+    setCommentsPanelOpen: (open: boolean) => void;
+    captureCommentSelection: () => {
+        create: (text: string) => ReturnType<FolioEditor["applyCanonicalComment"]> | {
+            status: "stale";
+        };
+    } | null;
     getSelectionText: () => string;
     getPageText: (page: number) => string | null;
     getTargetPage: (target: FolioDocumentNavigationTarget, snapshot?: FolioAIEditSnapshot) => number | null;

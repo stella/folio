@@ -76,6 +76,10 @@ import {
   NO_AUTOCOMPLETE,
 } from "@stll/folio-core/controller/hiddenEditorApi";
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
+import {
+  captureBodyCommentSelection,
+  hostHandlesExternalLink,
+} from "@stll/folio-core/controller/hostActions";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
@@ -227,7 +231,6 @@ import {
   pointsToHalfPoints,
   twipsToPixels,
 } from "@stll/folio-core/utils/units";
-import { sanitizeExternalUrl } from "@stll/folio-core/utils/urlSecurity";
 
 import { useEqualState } from "../hooks/keepEqual";
 import { useDocumentHistory } from "../hooks/useHistory";
@@ -1562,19 +1565,9 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 
     const handleHyperlinkClick = useCallback<typeof openHyperlinkPopup>(
       (data) => {
-        if (onExternalLink) {
-          const href = sanitizeExternalUrl(data.href);
-          if (
-            href &&
-            onExternalLink({
-              href,
-              displayText: data.displayText,
-              ...(data.tooltip ? { tooltip: data.tooltip } : {}),
-            }) === "handled"
-          ) {
-            handleHyperlinkPopupClose();
-            return;
-          }
+        if (hostHandlesExternalLink(data, onExternalLink)) {
+          handleHyperlinkPopupClose();
+          return;
         }
         openHyperlinkPopup(data);
       },
@@ -4269,38 +4262,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           return view ? getTrackedChangesFromDoc(view.state.doc) : [];
         },
         setCommentsPanelOpen: commentsPanel.invoke,
-        captureCommentSelection: () => {
-          const active = getActiveEditorStory();
-          const api = getCanonicalApi();
-          if (readOnlyReason !== null || active.type !== "body" || !api)
-            return null;
-          const { selection, doc } = active.view.state;
-          if (!(selection instanceof TextSelection) || selection.empty)
-            return null;
-          const version = api.getCanonicalCommittedVersion();
-          if (version === null) return null;
-          const { from, to } = selection;
-          return {
-            create: (text: string) => {
-              const current = getActiveEditorStory();
-              if (
-                current.type !== "body" ||
-                current.view !== active.view ||
-                current.view.state.doc !== doc ||
-                getCanonicalApi() !== api ||
-                api.getCanonicalCommittedVersion() !== version
-              ) {
-                return { status: "stale" } as const;
-              }
-              return api.applyCanonicalComment({
-                type: "create",
-                author,
-                text,
-                anchor: { kind: "selection", from, to, story: "main" },
-              });
+        captureCommentSelection: () =>
+          captureBodyCommentSelection({
+            author,
+            getEditor: getCanonicalApi,
+            getActiveBody: () => {
+              const active = getActiveEditorStory();
+              return readOnlyReason === null && active.type === "body"
+                ? active.view
+                : null;
             },
-          };
-        },
+          }),
         getCommentAnchors: () => {
           const view = pagedEditorRef.current?.getView();
           return view ? getCommentAnchorsFromDoc(view.state.doc) : [];
