@@ -1131,7 +1131,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
     {
       type: "object",
       description:
-        "Join one block with the block after it in the same container: a paragraph mark is deleted.",
+        "Join one block with the block after it in the same container: a paragraph mark is deleted. The joined paragraph keeps the next block's id and this block's id is retired, applied directly or accepted.",
       properties: {
         ...operationMetaProperties,
         ...suggestionIdProperty,
