@@ -3,7 +3,6 @@
   "packages/core/src/controller/canonicalComposition.property.test.ts": 2,
   "packages/core/src/controller/canonicalInput.test.ts": 2,
   "packages/core/src/controller/canonicalNativeFinal.property.test.ts": 2,
-  "packages/core/src/controller/canonicalSections.test.ts": 4,
   "packages/core/src/controller/canonicalStoryEditor.test.ts": 2,
   "packages/core/src/controller/contentControlWidgetController.test.ts": 2,
   "packages/core/src/controller/headerFooterEditorManager.test.ts": 2,

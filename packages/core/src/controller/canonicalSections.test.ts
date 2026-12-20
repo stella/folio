@@ -1,10 +1,11 @@
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 import { EditorState } from "prosemirror-state";
 
 import { applyDocumentOps, type FormattingPatch } from "@stll/docx-core/ops";
 
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -253,7 +254,7 @@ const managerDeps = ({
   }) satisfies HiddenEditorManagerDeps;
 
 test("manager section patches refuse read-only and composition without changing model or journal", () => {
-  GlobalRegistrator.register();
+  const release = acquireHarnessDom();
   try {
     assertProperty(
       fc.property(
@@ -329,12 +330,12 @@ test("manager section patches refuse read-only and composition without changing 
       },
     );
   } finally {
-    GlobalRegistrator.unregister();
+    release();
   }
 });
 
 test("section API refuses teardown reentry with one typed refusal and no model mutation", () => {
-  GlobalRegistrator.register();
+  const release = acquireHarnessDom();
   const host = document.createElement("div");
   document.body.append(host);
   let invokeDuringDestroy: (() => void) | undefined;
@@ -376,6 +377,80 @@ test("section API refuses teardown reentry with one typed refusal and no model m
   } finally {
     manager.destroyView();
     host.remove();
-    GlobalRegistrator.unregister();
+    release();
+  }
+});
+
+test("section targets are revision-bound and all sections share a single undo step", () => {
+  const release = acquireHarnessDom();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const source = sectionFixture({
+    endpoints: 2,
+    finalPresence: "present",
+    notePresence: "present",
+  });
+  const manager = createHiddenEditorManager(
+    managerDeps({ host, source, readOnly: () => false, onRefusal: () => {} }),
+  );
+  const { api } = manager;
+  try {
+    manager.ensureView();
+    const before = api.getCanonicalDocument();
+    const revision = api.getCanonicalCommittedVersion();
+    if (!revision) panic("Missing session revision");
+    for (const section of [-1, 0.5, 3, NaN]) {
+      expect(
+        api.applyCanonicalSectionProperties(
+          { pageWidth: 9500 },
+          { section, revision },
+        )?.status,
+      ).toBe("refused");
+    }
+    expect(api.canUndo()).toBe(false);
+    const widths = () => {
+      const body = api.getCanonicalDocument()?.package.document;
+      return [
+        ...(body?.content.flatMap((block) =>
+          block.type === "paragraph" && block.sectionProperties
+            ? [block.sectionProperties.pageWidth]
+            : [],
+        ) ?? []),
+        body?.finalSectionProperties?.pageWidth,
+      ];
+    };
+    expect(
+      api.applyCanonicalSectionProperties(
+        { pageWidth: 9500 },
+        { section: 1, revision },
+      )?.status,
+    ).toBe("applied");
+    expect(widths()).toEqual([10000, 9500, 12240]);
+    expect(
+      api.applyCanonicalSectionProperties(
+        { pageWidth: 9900 },
+        { section: "all", revision },
+      )?.status,
+    ).toBe("refused");
+    const updated = api.getCanonicalCommittedVersion();
+    if (!updated) panic("Missing updated revision");
+    expect(
+      api.applyCanonicalSectionProperties(
+        { pageWidth: 9900 },
+        { section: "all", revision: updated },
+      ),
+    ).toEqual({ status: "applied", version: 2 });
+    expect(widths()).toEqual([9900, 9900, 9900]);
+    expect(api.undo()).toBe(true);
+    expect(widths()).toEqual([10000, 9500, 12240]);
+    expect(api.undo()).toBe(true);
+    expect(api.getCanonicalDocument()).toStrictEqual(before);
+    expect(api.redo()).toBe(true);
+    expect(api.redo()).toBe(true);
+    expect(widths()).toEqual([9900, 9900, 9900]);
+  } finally {
+    manager.destroyView();
+    host.remove();
+    release();
   }
 });

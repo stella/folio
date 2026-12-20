@@ -2337,7 +2337,7 @@ export const createHiddenEditorManager = (
           }
         : null,
     canonicalOperations: {
-      applyCanonicalSectionProperties: (patch) => {
+      applyCanonicalSectionProperties: (patch, target) => {
         ensureView();
         const fail = (message: string, ground: CanonicalRefusalGround) => {
           refuse(message, ground);
@@ -2359,12 +2359,30 @@ export const createHiddenEditorManager = (
           return fail("Section properties cannot change during composition.", {
             condition: CANONICAL_CONDITION.composing,
           });
-        const prepared = session.prepareOperations(view.state, [
-          createCanonicalSectionPropertiesOperation(
-            readModel(session.document),
-            patch,
-          ),
-        ]);
+        const final = createCanonicalSectionPropertiesOperation(
+          readModel(session.document),
+          patch,
+        );
+        const section = target?.section ?? final.sectionIndex;
+        if (
+          (target && target.revision !== api.getCanonicalCommittedVersion()) ||
+          (section !== "all" &&
+            (!Number.isInteger(section) ||
+              section < 0 ||
+              section > final.sectionIndex))
+        ) {
+          return fail("The selected section is no longer current.", {
+            condition: CANONICAL_CONDITION.stale,
+          });
+        }
+        const operations =
+          section === "all"
+            ? Array.from(
+                { length: final.sectionIndex + 1 },
+                (_, sectionIndex) => ({ ...final, sectionIndex }),
+              )
+            : [{ ...final, sectionIndex: section }];
+        const prepared = session.prepareOperations(view.state, operations);
         if (prepared.isErr())
           return fail(prepared.error.message, prepared.error.ground);
         let failure: { message: string; ground: CanonicalRefusalGround } = {

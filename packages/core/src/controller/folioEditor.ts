@@ -109,7 +109,7 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
       deps.getEditorApi()?.applyCanonicalStoryHistory(options) ?? false,
     applyCanonicalComment: (request) =>
       deps.getEditorApi()?.applyCanonicalComment(request) ?? null,
-    applyCanonicalSectionProperties: (patch) => {
+    applyCanonicalSectionProperties: (patch, target) => {
       const api = deps.getEditorApi();
       if (!api)
         return {
@@ -117,7 +117,7 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
           ground: { condition: CANONICAL_CONDITION.notReady },
           message: "The editor is not ready for section changes.",
         };
-      return api.applyCanonicalSectionProperties(patch);
+      return api.applyCanonicalSectionProperties(patch, target);
     },
     applyCanonicalOperations: (ops) =>
       deps.getEditorApi()?.applyCanonicalOperations(ops) ?? false,

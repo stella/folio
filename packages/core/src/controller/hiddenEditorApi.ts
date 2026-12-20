@@ -185,9 +185,10 @@ export type HiddenEditorApi = {
   applyCanonicalComment: (
     request: CanonicalCommentRequest,
   ) => CanonicalCommentResult | null;
-  /** Apply a final-section patch to the canonical session. */
+  /** Defaults to the final section. An explicit target belongs to the committed revision it was read from. */
   applyCanonicalSectionProperties: (
     patch: FormattingPatch<SectionProperties>,
+    target?: { section: number | "all"; revision: string },
   ) => CanonicalSectionPropertiesResult | null;
   /**
    * Where the editor of a header, footer or note shows its text selection in
@@ -437,8 +438,11 @@ export const createHiddenEditorApi = (
       deps.canonicalOperations?.applyCanonicalStoryHistory(options) ?? false,
     applyCanonicalComment: (request) =>
       deps.canonicalOperations?.applyCanonicalComment(request) ?? null,
-    applyCanonicalSectionProperties: (patch) =>
-      deps.canonicalOperations?.applyCanonicalSectionProperties(patch) ?? null,
+    applyCanonicalSectionProperties: (patch, target) =>
+      deps.canonicalOperations?.applyCanonicalSectionProperties(
+        patch,
+        target,
+      ) ?? null,
     applyCanonicalOperations: (ops) =>
       deps.canonicalOperations?.applyCanonicalOperations(ops) ?? false,
     getCanonicalStorySelection: (story) =>
