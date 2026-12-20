@@ -57,6 +57,14 @@ import {
 import { selectedNativeTableMoves } from "./tableNativeMoves";
 import { CELL_GRID_FIELDS, restatedCell } from "./tablePropertyGeometry";
 import {
+  selectRestatedCellRecords,
+  separatesEarlierCellRecord,
+  tableRevisionIds,
+  withCellRecordsSettled,
+  withMergeDecided,
+  withMergeStatedInSnapshots,
+} from "./tableRevisionRecords";
+import {
   mergesRejoinAbove,
   removalOrphansAMerge,
   rowsWithoutInsertedRow,
@@ -124,6 +132,7 @@ export const withBelongingTableGeometry = (
   const sharedRangeEdits: DocumentOp[] = [];
   const uniqueCount = ids.size;
   const tables = tablesIn(document, op.story);
+  for (const table of tables) selectRestatedCellRecords(table, ids);
   const nativeMoves = selectedNativeTableMoves(tables, ids);
   const addNative = (moves: readonly TableGeometryNativeMove[]) => {
     const revisions = moves.flatMap(({ fromRevision, toRevision }) => [
@@ -201,7 +210,7 @@ export const withBelongingTableGeometry = (
     const geometry = grid?.geometryChange;
     const members = geometry?.revisionIds;
     if (grid === undefined || !Array.isArray(members)) continue;
-    const local = reachableOnTable(table);
+    const local = tableRevisionIds(table);
     let identities: Set<string> | undefined;
     const hasRevision = (id: number): boolean =>
       (identities ??= new Set(identityKeysIn(table))).has(
@@ -246,6 +255,19 @@ export const withBelongingTableGeometry = (
     // source ids. An independent inline decision would lose the handoff.
     for (const id of moves) ids.delete(id);
   }
+  const reject = op.decision === REVISION_DECISIONS.REJECT;
+  for (const table of tables) {
+    selectRestatedCellRecords(table, ids);
+    if (separatesEarlierCellRecord(table, { ids, reject }))
+      return Result.err(
+        new DocumentOpRefusal({
+          opType: op.type,
+          reason: DOCUMENT_OP_REFUSAL_REASONS.PENDING_TABLE_CHANGE,
+          message:
+            "Resolve the cell's own change together with the earlier one its property change records.",
+        }),
+      );
+  }
   return Result.ok({
     op:
       ids.size === uniqueCount && op.revisionIds.every((id) => ids.has(id))
@@ -256,36 +278,14 @@ export const withBelongingTableGeometry = (
   });
 };
 
-const propertyIds = (
-  changes: readonly { info: { id: number } }[] | undefined,
-): number[] => changes?.map(({ info }) => info.id) ?? [];
-const cellStructuralIds = (cell: TableCell): number[] =>
-  cell.structuralChange === undefined ? [] : [cell.structuralChange.info.id];
-
 /** Revision ids the table resolver can reach, including properties and cell marks. */
 export const reachableRowIds = (
   document: Document,
   story: OpStory,
 ): number[] => {
   const ids: number[] = [];
-  const append = (values: readonly number[]): void => {
-    for (const id of values) ids.push(id);
-  };
-  for (const table of tablesIn(document, story)) {
-    append(propertyIds(table.propertyChanges));
-    if (table.formatting?.gridChange !== undefined)
-      ids.push(table.formatting.gridChange.id);
-    for (const row of table.rows) {
-      append(propertyIds(row.propertyChanges));
-      append(propertyIds(row.tablePropertyExceptionChanges));
-      if (row.structuralChange !== undefined)
-        ids.push(row.structuralChange.info.id);
-      for (const cell of row.cells) {
-        append(propertyIds(cell.propertyChanges));
-        append(cellStructuralIds(cell));
-      }
-    }
-  }
+  for (const table of tablesIn(document, story))
+    for (const id of tableRevisionIds(table)) ids.push(id);
   return ids;
 };
 
@@ -532,10 +532,8 @@ const propertyCell = ({
     cell.structuralChange?.type === "tableCellMerge"
       ? cell.structuralChange
       : undefined;
-  const preserveMergeState =
-    mergeChange !== undefined && !ids.has(mergeChange.info.id)
-      ? cell.formatting?.vMerge
-      : undefined;
+  const mergePending =
+    mergeChange !== undefined && !ids.has(mergeChange.info.id);
   let priorFormatting: TableCellPropertyChange["previousFormatting"];
   let priorStructuralChange: TableCellPropertyChange["previousStructuralChange"];
   let removing = false;
@@ -569,13 +567,23 @@ const propertyCell = ({
   if (removing) {
     if (priorFormatting === undefined) delete next.formatting;
     else next.formatting = priorFormatting;
-    if (preserveMergeState !== undefined) {
-      next.formatting = { ...next.formatting, vMerge: preserveMergeState };
+    // The pending merge record decides the merge, not this change.
+    const vMerge = cell.formatting?.vMerge;
+    if (mergePending && next.formatting?.vMerge !== vMerge) {
+      const { vMerge: _earlier, ...formatting } = next.formatting ?? {};
+      if (vMerge !== undefined) next.formatting = { ...formatting, vMerge };
+      else if (Object.keys(formatting).length > 0) next.formatting = formatting;
+      else delete next.formatting;
     }
-    if (priorStructuralChange !== undefined)
+    // The snapshot's record stands again unless the cell's own is still
+    // pending, or is an insertion this decision rejects with its cell.
+    const own = cell.structuralChange;
+    if (
+      priorStructuralChange !== undefined &&
+      (own === undefined ||
+        (ids.has(own.info.id) && own.type !== "tableCellInsertion"))
+    )
       next.structuralChange = priorStructuralChange;
-    else if (mergeChange !== undefined && ids.has(mergeChange.info.id))
-      delete next.structuralChange;
   }
   return next;
 };
@@ -1232,28 +1240,10 @@ const resolveCellChanges = ({
         const change = cell.structuralChange;
         if (change === undefined || !ids.has(change.info.id)) return [cell];
         if (change.type === "tableCellMerge") {
-          const copy = { ...cell };
-          if (copy.structuralChange === change) delete copy.structuralChange;
-          // Rejected, the cell takes the merge recorded before the change;
-          // accepted, the revised merge it records when the cell states
-          // none of its own.
-          const merge = reject
-            ? change.verticalMergeOriginal
-            : change.verticalMerge;
-          if (
-            !reject &&
-            (merge === undefined || copy.formatting?.vMerge !== undefined)
-          )
-            return [copy];
-          const formatting = { ...copy.formatting };
-          if (merge === undefined) delete formatting.vMerge;
-          else formatting.vMerge = merge === "rest" ? "restart" : "continue";
-          const { formatting: _formatting, ...plain } = copy;
-          const settled: TableCell =
-            Object.keys(formatting).length === 0
-              ? plain
-              : { ...plain, formatting };
-          if (!reject) recordedMerges.set(settled, copy);
+          const { structuralChange: _decided, ...copy } = cell;
+          const settled = withMergeDecided({ cell, change, reject });
+          if (!reject && settled.formatting !== copy.formatting)
+            recordedMerges.set(settled, withMergeStatedInSnapshots(copy));
           return [settled];
         }
         if (
@@ -1449,7 +1439,8 @@ const marksInRemovedStructure = (
   // A nested table's paragraphs are in its own rows and in the outer cell
   // holding it: each paragraph is settled once, whichever removal reaches it.
   const settled = new Map<string, DocumentOp>();
-  for (const table of tablesIn(document, op.story)) {
+  for (const source of tablesIn(document, op.story)) {
+    const table = withCellRecordsSettled(source, { ids, reject });
     const kept = handedOn(table);
     const mergeRows = reject ? undefined : selectedMergeMembers(table, ids);
     for (const row of table.rows)
@@ -1672,7 +1663,7 @@ export const resolveTableRows = ({
   }
 
   for (const originalTable of tablesIn(current, op.story)) {
-    const originalIds = reachableOnTable(originalTable);
+    const originalIds = tableRevisionIds(originalTable);
     if (![...originalIds].some((id) => ids.has(id))) continue;
     const blockId = tableRowAnchor(originalTable.rows);
     const located =
@@ -1684,7 +1675,8 @@ export const resolveTableRows = ({
             blockId,
           }).map(({ table }) => table);
     if (located.isErr()) return Result.err(located.error);
-    const table = located.value;
+    const source = located.value;
+    const table = withCellRecordsSettled(source, { ids, reject });
     // A decision that takes every cell away takes the table with them, as
     // removing its last row does; no grid is left to describe.
     if (blockId !== undefined && removesEveryCell({ table, ids, reject })) {
@@ -1693,7 +1685,7 @@ export const resolveTableRows = ({
           type: DOCUMENT_OP_TYPES.SET_TABLE_ROWS,
           story: op.story,
           blockId,
-          expected: table.rows,
+          expected: source.rows,
           rows: [],
         },
       ]);
@@ -1748,14 +1740,14 @@ export const resolveTableRows = ({
         ? replaceUnaddressedTable({
             document: current,
             op,
-            source: table,
+            source,
             table: nextTable,
           })
         : Result.ok({
             type: DOCUMENT_OP_TYPES.SET_TABLE,
             story: op.story,
             blockId,
-            expected: table,
+            expected: source,
             table: nextTable,
           } as const);
     if (replacement.isErr()) return Result.err(replacement.error);
@@ -1776,25 +1768,6 @@ export const resolveTableRows = ({
   return Result.ok(combineEdits(document, edits));
 };
 
-const reachableOnTable = (table: Table): Set<number> =>
-  new Set([
-    ...propertyIds(table.propertyChanges),
-    ...(table.formatting?.gridChange === undefined
-      ? []
-      : [table.formatting.gridChange.id]),
-    ...table.rows.flatMap((row) => [
-      ...propertyIds(row.propertyChanges),
-      ...propertyIds(row.tablePropertyExceptionChanges),
-      ...(row.structuralChange === undefined
-        ? []
-        : [row.structuralChange.info.id]),
-      ...row.cells.flatMap((cell) => [
-        ...propertyIds(cell.propertyChanges),
-        ...cellStructuralIds(cell),
-      ]),
-    ]),
-  ]);
-
 /**
  * The table once every pending record of its grid, its properties, its rows'
  * properties and its cells is accepted or rejected, as resolving them does;
@@ -1802,18 +1775,19 @@ const reachableOnTable = (table: Table): Set<number> =>
  * resolving them refuses.
  */
 export const withTableRecordsResolved = (
-  table: Table,
+  source: Table,
   reject: boolean,
 ): Result<Table, "unsupported"> => {
   const rowIds = new Set(
-    table.rows.flatMap(({ structuralChange }) =>
+    source.rows.flatMap(({ structuralChange }) =>
       structuralChange === undefined ? [] : [structuralChange.info.id],
     ),
   );
   const ids = new Set(
-    [...reachableOnTable(table)].filter((id) => !rowIds.has(id)),
+    [...tableRevisionIds(source)].filter((id) => !rowIds.has(id)),
   );
-  if (ids.size === 0) return Result.ok(table);
+  if (ids.size === 0) return Result.ok(source);
+  const table = withCellRecordsSettled(source, { ids, reject });
   if (removesEveryCell({ table, ids, reject }))
     return Result.err("unsupported");
   const cells = resolveCellChanges({
