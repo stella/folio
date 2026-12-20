@@ -14,6 +14,7 @@ import type {
   TableCell,
   TableCellFormatting,
   TableRow,
+  TableStructuralChangeInfo,
 } from "../model/document";
 import {
   TABLE_CELL_VERTICAL_MERGES,
@@ -46,6 +47,17 @@ export const mergeOwnersContinuedBelow = (
   return owners;
 };
 
+type CellMergeRecord = Extract<
+  TableStructuralChangeInfo,
+  { type: "tableCellMerge" }
+>;
+/** Whether the record says the cell continued a vertical merge before it. */
+const recordsContinuation = (
+  record: TableStructuralChangeInfo | undefined,
+): record is CellMergeRecord =>
+  record?.type === "tableCellMerge" &&
+  record.verticalMergeOriginal === TABLE_CELL_VERTICAL_MERGES.CONTINUE;
+
 /**
  * The row after `rowIndex` once that row is removed, when the removed row
  * starts a vertical merge the next row continues: the merge then starts in
@@ -74,8 +86,12 @@ const withMergesHandedOn = (
     if (
       table.formatting?.gridChange?.geometryChange === undefined &&
       merge !== TABLE_CELL_VERTICAL_MERGES.CONTINUE &&
-      change?.type === "tableCellMerge" &&
-      change.verticalMergeOriginal === TABLE_CELL_VERTICAL_MERGES.CONTINUE &&
+      [
+        change,
+        ...(cell.propertyChanges ?? []).map(
+          ({ previousStructuralChange }) => previousStructuralChange,
+        ),
+      ].some(recordsContinuation) &&
       removed.some(
         (entry) =>
           entry.start === slot.start &&
@@ -91,10 +107,30 @@ const withMergesHandedOn = (
         ({ ownerRow, ownerIndex }) =>
           ownerRow === rowIndex + 1 && ownerIndex === index,
       );
-      const structuralChange = { ...change };
-      if (keepsContinuations) structuralChange.verticalMergeOriginal = "rest";
-      else delete structuralChange.verticalMergeOriginal;
-      return { ...cell, structuralChange };
+      const anchored = (
+        record: TableStructuralChangeInfo,
+      ): TableStructuralChangeInfo => {
+        if (!recordsContinuation(record)) return record;
+        const { verticalMergeOriginal: _removed, ...kept } = record;
+        return keepsContinuations
+          ? { ...kept, verticalMergeOriginal: "rest" }
+          : kept;
+      };
+      const propertyChanges = cell.propertyChanges?.map((property) =>
+        property.previousStructuralChange === undefined
+          ? property
+          : {
+              ...property,
+              previousStructuralChange: anchored(
+                property.previousStructuralChange,
+              ),
+            },
+      );
+      return {
+        ...cell,
+        ...(change === undefined ? {} : { structuralChange: anchored(change) }),
+        ...(propertyChanges === undefined ? {} : { propertyChanges }),
+      };
     }
     if (
       slot.ownerRow !== rowIndex ||
