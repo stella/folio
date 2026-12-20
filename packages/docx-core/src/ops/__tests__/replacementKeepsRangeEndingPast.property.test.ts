@@ -1601,6 +1601,46 @@ test("crossing comment ranges keep the direct result across earlier deletions an
   }
 });
 
+test("joined replacements cross a closing comment inside an earlier deletion", () => {
+  for (const author of AUTHORS) {
+    for (const reference of [undefined, "last"] as const) {
+      for (const struck of [undefined, author] as const) {
+        for (const past of [false, true]) {
+          const drawn: Case = {
+            author,
+            paragraphs: [
+              [
+                { text: "prefix", ...(struck && { struck }) },
+                { text: "body" },
+                { text: "old", struck: author },
+              ],
+              [{ text: "old", struck: author }],
+              [{ text: "suffix" }],
+            ],
+            ranges: [
+              {
+                start: { paragraph: 0, at: 0 },
+                end: { paragraph: 1, at: 0 },
+                ...(reference && { reference }),
+              },
+              { start: { paragraph: 0, at: 2 }, end: { paragraph: 2, at: 0 } },
+            ],
+            replaced: { paragraph: 0, from: 1, to: 3, fromCut: 0, toCut: 0 },
+          };
+          checkLaws(
+            {
+              drawn,
+              from: { paragraph: 0, at: 1, past: false },
+              to: { paragraph: 1, at: 0, past },
+            },
+            { across: 0, pastOpening: 0, blocked: 0 },
+          );
+        }
+      }
+    }
+  }
+});
+
 test(
   "a replacement over any stretch, accepted, gives the direct one, and rejected, restores the document",
   async () => {

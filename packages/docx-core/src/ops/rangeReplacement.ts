@@ -10,7 +10,7 @@ import type {
 import { isPreservedClosingAnnotationMarker } from "../xml/preservedAnnotationMarkers";
 import { storyBody, storyParagraphs } from "./blocks";
 import {
-  type AuthorView,
+  acceptedViewOf,
   authorViewOf,
   gapExits,
   newlyExhaustedCommentIds,
@@ -126,13 +126,12 @@ type RangeEndAfterDeletionOptions = {
  *   would then leave it empty and retire its comment. The gaps are tried in one order:
  *   those the rules above choose (`gapExits`), then the gap past the ended
  *   comments, then every boundary between the view's leaves, nearest
- *   first, and, across paragraphs, those of the paragraph where the
- *   replaced words began, nearest its end, where the joined paragraph has
- *   them. The boundary where the replaced words stood is in no such range,
+ *   first, including earlier paragraphs of a pending join. The boundary
+ *   where the replaced words stood is in no such range,
  *   which would have held them, so a gap is always found once the view
  *   holds any of those words. The first gap no such range encloses is
- *   taken, at a point outside the ranges of the comments the view retires
- *   (`ParagraphView.standingGap`).
+ *   taken, outside retiring ranges when possible. Otherwise the replacement
+ *   tracks their anchors (`ParagraphView.standingGap`).
  * - Tracked, the struck words keep every marker among them
  *   (`replacementDeletionSegments` ends a stretch at each), so rejecting
  *   restores each anchor exactly and accepting leaves the direct result.
@@ -309,85 +308,94 @@ export const rangeEndAfterDeletion = ({
     ...place,
   });
   if (placesText === undefined) return at(passed);
-  // The first gap of `candidates` in `within` no range that held nothing
-  // encloses, where it stands outside the ranges of the comments the view
-  // retires. Such a range encloses a gap once it opened before it, in the
-  // paragraph or an earlier one, and has not ended before it.
-  const settleIn = (
-    within: AuthorView,
+  // The replacement cannot make an empty range cover words. Index its
+  // boundaries once per paragraph, including ranges opened earlier.
+  const starts = new Map<number, Gap>();
+  const ends = new Map<number, Gap>();
+  for (const { node, before: marker } of view.paragraph.spans) {
+    if (node.type === "commentRangeStart" && view.heldNothing(node.id))
+      starts.set(node.id, marker);
+    if (node.type === "commentRangeEnd" && view.heldNothing(node.id))
+      ends.set(node.id, marker);
+  }
+  const open = [...view.openAtStart()].filter(view.heldNothing);
+  const ids = new Set([...starts.keys(), ...ends.keys(), ...open]);
+  const enclosed = (candidate: Gap) =>
+    [...ids].some((id) => {
+      const opening = starts.get(id);
+      const ending = ends.get(id);
+      return (
+        (opening === undefined
+          ? open.includes(id)
+          : compareGaps(opening, candidate) < 0) &&
+        (ending === undefined || compareGaps(ending, candidate) >= 0)
+      );
+    });
+  const settle = (
     candidates: readonly Gap[],
     space: "physical" | "accepted" = "physical",
   ) => {
-    const starts = new Map<number, Gap>();
-    const ends = new Map<number, Gap>();
-    for (const { node, before: marker } of within.paragraph.spans) {
-      if (node.type === "commentRangeStart" && within.heldNothing(node.id))
-        starts.set(node.id, marker);
-      if (node.type === "commentRangeEnd" && within.heldNothing(node.id))
-        ends.set(node.id, marker);
-    }
-    const open = [...within.openAtStart()].filter(within.heldNothing);
-    const ids = new Set([...starts.keys(), ...ends.keys(), ...open]);
-    const enclosed = (candidate: Gap) =>
-      [...ids].some((id) => {
-        const opening = starts.get(id);
-        const ending = ends.get(id);
-        return (
-          (opening === undefined
-            ? open.includes(id)
-            : compareGaps(opening, candidate) < 0) &&
-          (ending === undefined || compareGaps(ending, candidate) >= 0)
-        );
-      });
     for (const candidate of candidates) {
       if (enclosed(candidate)) continue;
       if (space === "accepted") return candidate;
-      const standing = within.paragraph.standingGap(candidate);
+      const standing = view.paragraph.standingGap(
+        candidate,
+        placesText.retireBlocked,
+      );
       if (standing !== undefined) return standing;
     }
     return undefined;
   };
-  const settle = (candidates: readonly Gap[]) => settleIn(view, candidates);
   if (idKey(from.blockId) !== idKey(to.blockId)) {
     const exact = settle([passed]);
     if (exact !== undefined) return at(exact);
-    // In a pending join the start of this paragraph and the end of the
-    // preceding one represent the same gap. A retiring range may block
-    // only one side. Try both before moving past any standing markers.
-    const endOf = (paragraph: Paragraph) => {
-      const length = paragraphLength(paragraph);
-      return {
-        offset: length,
-        zeroWidthBefore: zeroWidthLeavesAt(paragraph.content, length).length,
-      };
-    };
-    const leading = spans.at(0);
-    if (leading === undefined || compareGaps(leading.before, passed) >= 0) {
+    // A pending join is one paragraph in the accepted view. Compare the
+    // distance to both sides of an empty range in that same view, including
+    // the boundaries of earlier paragraphs which join into this one.
+    const nearby = boundariesNear(spans, gap);
+    const joined = settle(nearby, "accepted");
+    const rank = (point: Gap) =>
+      spans.filter(({ after: edge }) => compareGaps(edge, point) <= 0).length;
+    const reached = rank(gap);
+    const limit = joined ? Math.abs(rank(joined) - reached) : Infinity;
+    // The seam itself counts only once. Walk backwards only while a
+    // boundary can beat the nearest one in the last paragraph (ties go
+    // forward). Carry empty ranges back with us, without rescanning the
+    // whole story for every paragraph crossed.
+    if (reached + 1 < limit) {
       const current = run.findIndex(({ paragraph }) => paragraph === holder);
+      const accepted = acceptedViewOf(before, isGone);
+      const empty = new Set(open);
+      let distance = reached;
       for (let index = current - 1; index >= 0; index -= 1) {
         const blockId = run.at(index)?.paragraph.paraId;
         if (blockId === undefined) continue;
-        const paragraph = rangeParagraph(body, blockId)?.paragraph;
-        if (paragraph === undefined || paragraph === target) continue;
-        const prior = viewOf(paragraph);
-        const point = settleIn(prior, [endOf(paragraph)]);
-        if (point !== undefined)
-          return { story: from.story, blockId, ...point };
-        if (prior.paragraph.spans.length > 0) break;
+        const prior = rangeParagraph(body, blockId)?.paragraph;
+        if (!prior || prior === target) continue;
+        const previous = ParagraphView.of(prior.content, accepted, () =>
+          viewOf(prior).openAtStart(),
+        );
+        for (let i = previous.spans.length - 1; i >= 0; i -= 1) {
+          const span = previous.spans.at(i);
+          if (!span) continue;
+          const { node, before: point } = span;
+          if (node.type === "commentRangeEnd" && view.heldNothing(node.id))
+            empty.add(node.id);
+          if (node.type === "commentRangeStart") empty.delete(node.id);
+          if (empty.size === 0) {
+            const standing = previous.standingGap(
+              point,
+              placesText.retireBlocked,
+            );
+            if (standing) return { story: from.story, blockId, ...standing };
+          }
+          distance += 1;
+          if (distance + 1 >= limit) break;
+        }
+        if (distance + 1 >= limit) break;
       }
     }
-    const joined = settle(boundariesNear(spans, gap));
-    if (joined !== undefined) return at(joined);
-    const first = rangeParagraph(body, from.blockId)?.paragraph;
-    if (first === undefined || first === target) return at(passed);
-    const firstView = viewOf(first);
-    const began = settleIn(
-      firstView,
-      boundariesNear(firstView.paragraph.spans, endOf(first)),
-    );
-    return began === undefined
-      ? at(passed)
-      : { story: from.story, blockId: first.paraId ?? from.blockId, ...began };
+    return at(settle(nearby) ?? passed);
   }
   // Ranges opening before the replaced words (see the doc comment), from
   // where the deletion starts: an unstated gap begins past every marker.
@@ -406,9 +414,7 @@ export const rangeEndAfterDeletion = ({
   });
   // A range opening among the replaced words and still open past them
   // keeps its marker before the new words, so they stay past its opening.
-  const physical = settle(exits);
-  const desired = physical ?? settleIn(view, exits, "accepted");
-  const placed = desired ?? passed;
+  const placed = settle(exits, "accepted") ?? passed;
   const ended = new Set<number>();
   let crossesKept = false;
   for (const { node, before: marker } of spans) {
@@ -429,37 +435,6 @@ export const rangeEndAfterDeletion = ({
   const position =
     settle(crossesKept ? [passed, ...last] : [...exits, passed, ...last]) ??
     passed;
-  // A retired range from an earlier paragraph can cross the opening of a
-  // range emptied here. No physical gap then represents the accepted gap.
-  // Track the emptied range's anchors with the edit so rejecting restores
-  // them, while accepting cannot attach them to the replacement.
-  if (
-    !crossesKept &&
-    placesText.retireBlocked &&
-    physical === undefined &&
-    desired !== undefined
-  ) {
-    const closed = new Set(
-      spans.flatMap(({ node, before: marker }) =>
-        node.type === "commentRangeEnd" && compareGaps(marker, position) < 0
-          ? [node.id]
-          : [],
-      ),
-    );
-    for (const { node, before: opening } of spans) {
-      if (
-        node.type !== "commentRangeStart" ||
-        !opensBefore.has(node.id) ||
-        compareGaps(opening, desired) < 0 ||
-        compareGaps(opening, position) >= 0 ||
-        !view.covered(node.id) ||
-        view.survives(node.id)
-      )
-        continue;
-      if (closed.has(node.id)) continue;
-      placesText.retireBlocked(node.id);
-    }
-  }
   return at(position);
 };
 

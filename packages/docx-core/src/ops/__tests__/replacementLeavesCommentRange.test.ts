@@ -848,12 +848,13 @@ const deletedByA = (id: number, ...content: ParagraphContent[]) =>
 
 // Shapes on which the placement breaks a law: known to fail until the
 // placement reads every paragraph the words span from one view.
-const KNOWN_LAW_BREAKS: {
+type ReplacementScenario = {
   name: string;
   contents: ParagraphContent[][];
   tracked: Span;
   direct: Span;
-}[] = [
+};
+const KNOWN_LAW_BREAKS: ReplacementScenario[] = [
   {
     name: "over three paragraphs whose standing words sit in the middle one",
     contents: [
@@ -934,6 +935,17 @@ const KNOWN_LAW_BREAKS: {
       to: { blockId: IDS[0], offset: 1, zeroWidthBefore: 0 },
     },
   },
+];
+
+for (const { name, contents, tracked, direct } of KNOWN_LAW_BREAKS)
+  test.failing(
+    `a tracked replacement ${name}, accepted, gives the direct one and, rejected, restores the document`,
+    () => {
+      expectLaws(documentOf(...contents), { tracked, direct });
+    },
+  );
+
+const CROSSING_RANGES: ReplacementScenario[] = [
   {
     name: "ending past the opening of a range that crosses another inside a range of the author's struck words",
     contents: [
@@ -984,13 +996,10 @@ const KNOWN_LAW_BREAKS: {
   },
 ];
 
-for (const { name, contents, tracked, direct } of KNOWN_LAW_BREAKS)
-  test.failing(
-    `a tracked replacement ${name}, accepted, gives the direct one and, rejected, restores the document`,
-    () => {
-      expectLaws(documentOf(...contents), { tracked, direct });
-    },
-  );
+for (const { name, contents, tracked, direct } of CROSSING_RANGES)
+  test(`a tracked replacement ${name}, accepted, gives the direct one and, rejected, restores the document`, () => {
+    expectLaws(documentOf(...contents), { tracked, direct });
+  });
 
 test("a range marker inside the author's struck words stands where accepting them leaves it", () => {
   const endInside = documentOf([
