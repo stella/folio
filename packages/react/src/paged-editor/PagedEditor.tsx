@@ -204,6 +204,7 @@ import {
 import { FOLIO_INPUT_HIDDEN_ATTRIBUTE } from "@stll/folio-core/paged-layout/selectionViewportRect";
 import { resizeColumnPair } from "@stll/folio-core/paged-layout/tableColumnResize";
 import { tableInsertButtonOffset } from "@stll/folio-core/paged-layout/tableInsertButtonGeometry";
+import { bookmarkCaret } from "@stll/folio-core/prosemirror/bookmarkCaret";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "@stll/folio-core/prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/ExtensionManager";
@@ -4790,9 +4791,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       ],
     );
 
-    /**
-     * Handle mouseup - end drag selection.
-     */
+    const stopSelectionDrag = useCallback(() => {
+      isDraggingRef.current = false;
+      isCellDraggingRef.current = false;
+      cellDragLastPmPosRef.current = null;
+      cellDragOverflowXRef.current = null;
+      cellDragContentEndRef.current = null;
+      activeHfDragSurfaceRef.current = null;
+      stopDragAutoScroll();
+    }, [stopDragAutoScroll]);
+
     const handleMouseUp = useCallback(() => {
       // A resize runs as a command in the view it started in: a header or
       // footer view directly, the body through the editor, which applies it
@@ -4865,15 +4873,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return;
       }
 
-      isDraggingRef.current = false;
-      isCellDraggingRef.current = false;
-      cellDragLastPmPosRef.current = null;
-      cellDragOverflowXRef.current = null;
-      cellDragContentEndRef.current = null;
-      activeHfDragSurfaceRef.current = null;
-      stopDragAutoScroll();
-      // Keep dragAnchorRef for potential shift-click extension
-    }, [stopDragAutoScroll]);
+      // Preserve the anchor for shift-click extension after an ordinary drag.
+      stopSelectionDrag();
+    }, [stopSelectionDrag]);
 
     // Add global mouse event listeners for drag selection
     useEffect(() => {
@@ -5156,31 +5158,16 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           e.preventDefault();
           const href = anchorEl.getAttribute("href") || "";
           if (href.startsWith("#")) {
-            // Internal bookmark — navigate within document
-            const bookmarkName = href.slice(1);
-            if (bookmarkName && hiddenPMRef.current) {
-              const view = hiddenPMRef.current.getView();
-              if (view) {
-                const targetPos = { value: null as number | null };
-                view.state.doc.descendants((node, pos) => {
-                  if (targetPos.value !== null) {
-                    return false;
-                  }
-                  if (node.type.name === "paragraph") {
-                    const bookmarks = node.attrs["bookmarks"] as
-                      { id: number; name: string }[] | undefined;
-                    if (bookmarks?.some((b) => b.name === bookmarkName)) {
-                      targetPos.value = pos;
-                      return false;
-                    }
-                  }
-                  return undefined;
-                });
-                if (targetPos.value !== null) {
-                  const tp = targetPos.value;
-                  scrollToPositionImpl(tp);
-                  hiddenPMRef.current.setSelection(tp + 1);
-                }
+            const editor = hiddenPMRef.current;
+            const view = editor?.getView();
+            if (editor && view) {
+              const caret = bookmarkCaret(view.state.doc, href.slice(1));
+              if (caret !== null) {
+                stopSelectionDrag();
+                dragAnchorRef.current = null;
+                cellDragAnchorPosRef.current = null;
+                editor.setSelection(caret);
+                scrollToPositionImpl(caret);
               }
             }
           } else if (onHyperlinkClick) {
@@ -5443,6 +5430,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         getPositionFromMouse,
         onHeaderFooterDoubleClick,
         onHyperlinkClick,
+        stopSelectionDrag,
         readOnly,
         hfEditMode,
         scrollToPositionImpl,

@@ -35,6 +35,7 @@ import {
 } from "@stll/folio-core/layout-bridge/tableInsertHover";
 import type { Layout } from "@stll/folio-core/layout-engine";
 import { findImageElement } from "@stll/folio-core/layout-painter/imageLayout";
+import { bookmarkCaret } from "@stll/folio-core/prosemirror/bookmarkCaret";
 import {
   createCellDragTracker,
   findCellPosFromPmPos,
@@ -252,35 +253,12 @@ export function usePagesPointer(
   function navigateToBookmark(bookmarkName: string) {
     const view = opts.editorView.value;
     if (!view) return;
-    let targetPos: number | null = null;
-    view.state.doc.descendants((node, pos) => {
-      if (targetPos !== null) return false;
-      const raw: unknown = node.attrs["bookmarks"];
-      if (Array.isArray(raw)) {
-        const bookmarks: readonly unknown[] = raw;
-        for (const b of bookmarks) {
-          if (
-            b !== null &&
-            typeof b === "object" &&
-            "name" in b &&
-            b.name === bookmarkName
-          ) {
-            targetPos = pos;
-            return false;
-          }
-        }
-      }
-      return true;
-    });
-    if (targetPos === null) return;
-    scrollVisiblePositionIntoView(targetPos);
-    try {
-      setPmSelection(Math.min(targetPos + 1, view.state.doc.content.size));
-    } catch {
-      // Bookmark target may be a non-text selectable position; fall back to the
-      // start position so the click still moves the editor near the target.
-      setPmSelection(targetPos);
-    }
+    const caret = bookmarkCaret(view.state.doc, bookmarkName);
+    if (caret === null) return;
+    handleMouseUp();
+    dragAnchor = null;
+    setPmSelection(caret);
+    scrollVisiblePositionIntoView(caret);
   }
 
   /**
