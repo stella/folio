@@ -1561,6 +1561,46 @@ const checkLaws = (lawCase: LawCase, shapes: LawShapes): void => {
   }
 };
 
+test("crossing comment ranges keep the direct result across earlier deletions and reference positions", () => {
+  for (const author of AUTHORS) {
+    for (const reference of [undefined, "last"] as const) {
+      for (const struck of [undefined, ...AUTHORS]) {
+        for (const past of [false, true]) {
+          const boundary = { paragraph: 1, at: 0 };
+          const drawn: Case = {
+            author,
+            paragraphs: [
+              [{ text: "left" }, { text: "before", struck: author }],
+              [
+                { text: "middle" },
+                { text: "after", ...(struck && { struck }) },
+              ],
+              [{ text: "right" }],
+            ],
+            ranges: [
+              { start: boundary, end: { paragraph: 2, at: 0 } },
+              {
+                start: { paragraph: 0, at: 1 },
+                end: boundary,
+                ...(reference && { reference }),
+              },
+            ],
+            replaced: { paragraph: 1, from: 0, to: 1, fromCut: 0, toCut: 0 },
+          };
+          checkLaws(
+            {
+              drawn,
+              from: { ...boundary, past },
+              to: { paragraph: 1, at: 1, past },
+            },
+            { across: 0, pastOpening: 0, blocked: 0 },
+          );
+        }
+      }
+    }
+  }
+});
+
 test(
   "a replacement over any stretch, accepted, gives the direct one, and rejected, restores the document",
   async () => {

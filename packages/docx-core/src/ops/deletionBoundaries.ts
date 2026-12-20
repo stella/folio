@@ -36,7 +36,11 @@ const balancedRangeOf = (node: { type: string; id?: unknown }) => {
  * One marker of a range: its side, how many leaves with content that stand
  * after the resolution come before it, and whether it stands or goes.
  */
-type Occurrence = { side: "start" | "end"; standingBefore: number } & (
+type Occurrence = {
+  side: "start" | "end";
+  standingBefore: number;
+  originalBefore: number;
+} & (
   { type: "standing" } | { type: "removed"; paragraph: Paragraph; path: string }
 );
 
@@ -51,6 +55,7 @@ const wellFormed = (occurrences: readonly Occurrence[]): boolean => {
 
 type KeptDeletionBoundaryPathsOptions = {
   body: Pick<DocumentBody, "content">;
+  inserts?: (leaf: LeafPlace) => boolean;
   removes: (leaf: LeafPlace, paragraph: Paragraph) => boolean;
 };
 
@@ -63,10 +68,14 @@ type KeptDeletionBoundaryPathsOptions = {
  */
 export const keptDeletionBoundaryPaths = ({
   body,
+  inserts,
   removes,
 }: KeptDeletionBoundaryPathsOptions): Map<Paragraph, Set<string>> => {
   const ranges = new Map<string, Occurrence[]>();
+  const removedReferences = new Set<string>();
+  const keptReferences = new Set<string>();
   let standingBefore = 0;
+  let originalBefore = 0;
   const record = (
     range: NonNullable<ReturnType<typeof balancedRangeOf>>,
     occurrence: Occurrence,
@@ -79,7 +88,12 @@ export const keptDeletionBoundaryPaths = ({
     for (const block of blocks) {
       const range = balancedRangeOf(block);
       if (range !== undefined) {
-        record(range, { type: "standing", side: range.side, standingBefore });
+        record(range, {
+          type: "standing",
+          side: range.side,
+          standingBefore,
+          originalBefore,
+        });
         continue;
       }
       switch (block.type) {
@@ -87,8 +101,16 @@ export const keptDeletionBoundaryPaths = ({
           for (const leaf of leafPlaces(block.content)) {
             const boundary = balancedRangeOf(leaf.node);
             if (boundary === undefined) {
-              if (coversContent(leaf.node) && !removes(leaf, block))
+              if (leaf.node.type === "commentReference") {
+                const references = removes(leaf, block)
+                  ? removedReferences
+                  : keptReferences;
+                references.add(`comment:${String(leaf.node.id)}`);
+              }
+              if (coversContent(leaf.node) && !removes(leaf, block)) {
                 standingBefore += 1;
+                if (!inserts?.(leaf)) originalBefore += 1;
+              }
               continue;
             }
             record(
@@ -98,10 +120,16 @@ export const keptDeletionBoundaryPaths = ({
                     type: "removed",
                     side: boundary.side,
                     standingBefore,
+                    originalBefore,
                     paragraph: block,
                     path: leaf.path.join("."),
                   }
-                : { type: "standing", side: boundary.side, standingBefore },
+                : {
+                    type: "standing",
+                    side: boundary.side,
+                    standingBefore,
+                    originalBefore,
+                  },
             );
           }
           break;
@@ -132,8 +160,19 @@ export const keptDeletionBoundaryPaths = ({
   };
   visit(body.content);
   const kept = new Map<Paragraph, Set<string>>();
-  for (const occurrences of ranges.values()) {
+  for (const [key, occurrences] of ranges) {
     if (!wellFormed(occurrences)) continue;
+    // A replacement can own the complete thread even when the inserted
+    // words stand between its markers. Never infer ownership from a lone
+    // endpoint, a reused range id, or a reference that stays in the story.
+    if (
+      occurrences.length === 2 &&
+      occurrences.at(0)?.originalBefore === occurrences.at(1)?.originalBefore &&
+      removedReferences.has(key) &&
+      !keptReferences.has(key) &&
+      occurrences.every(({ type }) => type === "removed")
+    )
+      continue;
     // Separate source-ordered pairs remain separate ranges even when they
     // share an ID. Nested duplicate endpoints stay one ambiguous group.
     let group: Occurrence[] = [];

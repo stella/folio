@@ -82,7 +82,7 @@ type RangeEndAfterDeletionOptions = {
   from: TextPosition;
   to: TextPosition;
   /** Text goes there, tracked by `owner` or, without one, directly. */
-  placesText?: { owner?: RevisionOwner };
+  placesText?: { owner?: RevisionOwner; retireBlocked?: (id: number) => void };
 };
 
 /**
@@ -313,7 +313,11 @@ export const rangeEndAfterDeletion = ({
   // encloses, where it stands outside the ranges of the comments the view
   // retires. Such a range encloses a gap once it opened before it, in the
   // paragraph or an earlier one, and has not ended before it.
-  const settleIn = (within: AuthorView, candidates: readonly Gap[]) => {
+  const settleIn = (
+    within: AuthorView,
+    candidates: readonly Gap[],
+    space: "physical" | "accepted" = "physical",
+  ) => {
     const starts = new Map<number, Gap>();
     const ends = new Map<number, Gap>();
     for (const { node, before: marker } of within.paragraph.spans) {
@@ -337,6 +341,7 @@ export const rangeEndAfterDeletion = ({
       });
     for (const candidate of candidates) {
       if (enclosed(candidate)) continue;
+      if (space === "accepted") return candidate;
       const standing = within.paragraph.standingGap(candidate);
       if (standing !== undefined) return standing;
     }
@@ -401,7 +406,9 @@ export const rangeEndAfterDeletion = ({
   });
   // A range opening among the replaced words and still open past them
   // keeps its marker before the new words, so they stay past its opening.
-  const placed = settle(exits) ?? passed;
+  const physical = settle(exits);
+  const desired = physical ?? settleIn(view, exits, "accepted");
+  const placed = desired ?? passed;
   const ended = new Set<number>();
   let crossesKept = false;
   for (const { node, before: marker } of spans) {
@@ -419,10 +426,41 @@ export const rangeEndAfterDeletion = ({
       crossesKept = true;
   }
   const last = boundariesNear(spans, gap);
-  return at(
+  const position =
     settle(crossesKept ? [passed, ...last] : [...exits, passed, ...last]) ??
-      passed,
-  );
+    passed;
+  // A retired range from an earlier paragraph can cross the opening of a
+  // range emptied here. No physical gap then represents the accepted gap.
+  // Track the emptied range's anchors with the edit so rejecting restores
+  // them, while accepting cannot attach them to the replacement.
+  if (
+    !crossesKept &&
+    placesText.retireBlocked &&
+    physical === undefined &&
+    desired !== undefined
+  ) {
+    const closed = new Set(
+      spans.flatMap(({ node, before: marker }) =>
+        node.type === "commentRangeEnd" && compareGaps(marker, position) < 0
+          ? [node.id]
+          : [],
+      ),
+    );
+    for (const { node, before: opening } of spans) {
+      if (
+        node.type !== "commentRangeStart" ||
+        !opensBefore.has(node.id) ||
+        compareGaps(opening, desired) < 0 ||
+        compareGaps(opening, position) >= 0 ||
+        !view.covered(node.id) ||
+        view.survives(node.id)
+      )
+        continue;
+      if (closed.has(node.id)) continue;
+      placesText.retireBlocked(node.id);
+    }
+  }
+  return at(position);
 };
 
 /**
@@ -726,15 +764,30 @@ export const planTrackedReplacement = (
   // Tracking leaves selected content in place. The replacement follows it, as
   // the struck words come first in a redline; splitting moves the old mark to
   // the original half.
+  const blocked: number[] = [];
   let at = rangeEndAfterDeletion({
     before: document,
     after: plan.document(),
     from,
     to: options.to,
     ...(replacement.paragraphs.length > 0 || replacement.tail.content.length > 0
-      ? { placesText: { owner: options.revision } }
+      ? {
+          placesText: {
+            owner: options.revision,
+            retireBlocked: (id: number) => blocked.push(id),
+          },
+        }
       : {}),
   });
+  for (const anchor of retiredAnchorsOutsideRange(
+    plan.document(),
+    from,
+    from,
+    blocked,
+  )) {
+    const deleted = plan.append({ ...anchor, revision });
+    if (deleted.isErr()) return Result.err(deleted.error);
+  }
   const sectionBreaks: SetSectionEndpointOp[] = [];
   for (const paragraph of replacement.paragraphs) {
     const sourceBlockId = at.blockId;
