@@ -220,6 +220,8 @@ export type DocxEditorProps = {
    * long document.
    */
   pageRenderer?: PageRendererName;
+  /** Optionally mount this inert first page outside the editor during initial layout. Removed automatically. Only eligible plain-text documents with an early page break receive a preview. */
+  onOpeningPreview?: (preview: HTMLDivElement) => void;
   /** Whether to show page margin guides/boundaries (default: false) */
   showMarginGuides?: boolean;
   /** Color for margin guides (default: '#c0c0c0') */

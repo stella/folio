@@ -580,6 +580,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       showReviewControls = true,
       showHeaderFooterEditing = true,
       pageRenderer,
+      onOpeningPreview,
       showMarginGuides = false,
       marginGuideColor,
       showRuler: showRulerProp = false,
@@ -5547,6 +5548,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                             {...(onSelectionTextChange !== undefined
                               ? { onSelectionTextChange }
                               : {})}
+                            {...(onOpeningPreview ? { onOpeningPreview } : {})}
                             onEditorViewReady={handleBodyViewReady}
                             externalPlugins={editorPlugins}
                             showTemplateDirectives={showTemplateDirectives}

@@ -1021,6 +1021,7 @@ const {
   author: () => props.author,
   password: () => props.password,
   pageRenderer: () => props.pageRenderer,
+  openingPreview: () => props.onOpeningPreview,
   markupView: displayMode,
   showCommentHighlights: () => props.showCommentHighlights,
   altChunkMarkerText: () => t("contentNotDisplayed"),

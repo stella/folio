@@ -88,6 +88,7 @@ import {
 } from "@stll/folio-core/controller/layoutScheduler";
 import { createLayoutSession } from "@stll/folio-core/controller/layoutSession";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
+import { stageOpening } from "@stll/folio-core/controller/stageOpening";
 import {
   PAGE_RENDERER,
   type PageRendererName,
@@ -419,6 +420,8 @@ export type PagedEditorProps = {
   zoom?: number;
   /** Show the effective body-content boundary for each page. */
   pageRenderer?: PageRendererName;
+  /** Optionally mount this inert first page outside the editor during initial layout. Removed automatically. Only eligible plain-text documents with an early page break receive a preview. */
+  onOpeningPreview?: (preview: HTMLDivElement) => void;
   /**
    * The review view the body is laid out for: All Markup lays out the authored
    * text, the other views the text they show (see `projectMarkupView`).
@@ -1488,6 +1491,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       pageGap = DEFAULT_PAGE_GAP,
       zoom = 1,
       pageRenderer,
+      onOpeningPreview,
       markupView,
       showCommentHighlights = true,
       altChunkMarkerText,
@@ -1635,6 +1639,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     // when parent passes unstable callback references
     const onSelectionChangeRef = useRef(onSelectionChange);
     const onSelectionTextChangeRef = useRef(onSelectionTextChange);
+    const cancelViewPreview = useRef<(() => void) | undefined>(undefined);
+    const openingRef = useRef(onOpeningPreview);
     const onEditorViewReadyRef = useRef(onEditorViewReady);
     const onDocumentChangeRef = useRef(onDocumentChange);
     const onPagesLayoutRef = useRef(onPagesLayout);
@@ -1644,6 +1650,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     useLayoutEffect(() => {
       onSelectionChangeRef.current = onSelectionChange;
       onSelectionTextChangeRef.current = onSelectionTextChange;
+      openingRef.current = onOpeningPreview;
       onEditorViewReadyRef.current = onEditorViewReady;
       onDocumentChangeRef.current = onDocumentChange;
       onPagesLayoutRef.current = onPagesLayout;
@@ -1652,6 +1659,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       onSelectionChange,
       onSelectionTextChange,
       onEditorViewReady,
+      onOpeningPreview,
       onDocumentChange,
       onPagesLayout,
       onError,
@@ -2260,7 +2268,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       return displayListPainterLoaderRef.current();
     }, []);
     const runLayoutPipeline = useCallback(
-      (state: EditorState, options: LayoutRunOptions = {}) => {
+      (
+        state: EditorState,
+        options: LayoutRunOptions = {},
+        preview?: typeof runLayoutPipelineCompute,
+      ) => {
         const displayListPagePainter =
           pageRenderer === PAGE_RENDERER.displayList
             ? readDisplayListPainter()
@@ -2270,7 +2282,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           !displayListPagePainter
         )
           return;
-        const outcome = runLayoutPipelineCompute(
+        const outcome = (preview ?? runLayoutPipelineCompute)(
           {
             contentWidth,
             columns,
@@ -2316,6 +2328,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           state,
           options,
         );
+        if (preview) return;
         if (outcome.blocks) {
           setBlocks(outcome.blocks);
         }
@@ -5851,13 +5864,29 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         runLayoutInputDeferredByFontWait();
       };
 
+      let cancelPreview: (() => void) | undefined;
+      const start = () => {
+        if (cancelled) return;
+        const show = openingRef.current;
+        if (!show || view || initialState.doc.childCount < 2) {
+          runAfterFontWait();
+          return;
+        }
+        cancelPreview = stageOpening({
+          show,
+          run: (compute) => runLayoutPipeline(initialState, {}, compute),
+          finish: runAfterFontWait,
+          error: (error) => onErrorRef.current?.(error),
+        });
+      };
       void waitForInitialLayoutFonts(document, initialState.doc).then(
-        runAfterFontWait,
-        runAfterFontWait,
+        start,
+        start,
       );
 
       return () => {
         cancelled = true;
+        cancelPreview?.();
         pendingInitialFontWaitsRef.current.delete(fontWait);
         // A wait started again (or the body view's) takes the held change
         // over; with none in flight it runs now.
@@ -5985,9 +6014,34 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           runInitialLayout(currentView);
           runLayoutInputDeferredByFontWait();
         };
+        const start = () => {
+          const show = openingRef.current;
+          if (
+            !show ||
+            hiddenPMRef.current?.getView() !== view ||
+            view.state.doc.childCount < 2
+          ) {
+            runAfterFontWait();
+            return;
+          }
+          const cancel = stageOpening({
+            show,
+            run: (compute) =>
+              runLayoutPipelineRef.current(view.state, {}, compute),
+            finish: () => {
+              cancelViewPreview.current = undefined;
+              runAfterFontWait();
+            },
+            error: (error) => onErrorRef.current?.(error),
+          });
+          cancelViewPreview.current = () => {
+            cancel();
+            pendingInitialFontWaitsRef.current.delete(fontWait);
+          };
+        };
         void waitForInitialLayoutFonts(document, view.state.doc).then(
-          runAfterFontWait,
-          runAfterFontWait,
+          start,
+          start,
         );
 
         // Auto-focus the editor so the user can start typing immediately
@@ -6013,6 +6067,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     );
 
     const handleEditorViewDestroy = useCallback(() => {
+      cancelViewPreview.current?.();
+      cancelViewPreview.current = undefined;
       viewLayoutIdentityRef.current = null;
       onEditorViewReadyRef.current?.(null);
     }, []);

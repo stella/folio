@@ -368,6 +368,7 @@ export type DocxEditorProps = {
     showReviewControls?: boolean;
     showHeaderFooterEditing?: boolean;
     pageRenderer?: PageRendererName;
+    onOpeningPreview?: (preview: HTMLDivElement) => void;
     showMarginGuides?: boolean;
     marginGuideColor?: string;
     showRuler?: boolean;
