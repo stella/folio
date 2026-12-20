@@ -828,78 +828,88 @@ test.each(regressions)(
 );
 
 test(
-  "a pending whole deletion does not hide the preceding table from a divider deletion",
+  "a pending whole deletion does not hide the neighbouring table from a divider deletion",
   async () => {
     await assertProperty(
-      fc.asyncProperty(fc.integer({ min: 1, max: 3 }), async (length) => {
-        const removedTexts = Array.from(
-          { length },
-          (_, index) => `Earlier deletion ${String(index)}.`,
-        );
-        const source = fromMarkdown(
-          [
-            OPENING,
-            tableMarkdown("Before"),
-            ...removedTexts,
-            ANCHOR,
-            tableMarkdown("After"),
-            CLOSING,
-          ].join("\n\n"),
-        );
-        const bytes = (await ensureParaIds(await createDocx(source))).docx;
-        const reviewer = await FolioDocxReviewer.fromBuffer(
-          await toArrayBuffer(bytes),
-          {
-            session: "canonical",
-          },
-        );
-        const divider = blockIdOf(reviewer, ANCHOR);
-        const apply = (
-          target: FolioDocxReviewer,
-          mode: Mode,
-          blockIds: readonly string[],
-        ) =>
-          target.applyDocumentOperations(
-            {
-              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-              mode,
-              operations: blockIds.map((blockId) => ({
-                id: `delete-${blockId}`,
-                type: "deleteBlock",
-                blockId,
-              })),
-            },
-            { undefinedReferences: "refuse" },
+      fc.asyncProperty(
+        fc.integer({ min: 1, max: 3 }),
+        fc.constantFrom("before", "after"),
+        async (length, side) => {
+          const removedTexts = Array.from(
+            { length },
+            (_, index) => `Earlier deletion ${String(index)}.`,
           );
-        const removedIds = removedTexts.map((text) =>
-          blockIdOf(reviewer, text),
-        );
-        expect(
-          apply(reviewer, "tracked-changes", removedIds).applied,
-        ).toHaveLength(length);
-        const shape = (target: FolioDocxReviewer) =>
-          target
-            .toDocument()
-            .package.document.content.map((block) =>
-              block.type === "paragraph" ? block.paraId : block.type,
+          const source = fromMarkdown(
+            [
+              OPENING,
+              tableMarkdown("Before"),
+              ...(side === "before" ? removedTexts : []),
+              ANCHOR,
+              ...(side === "after" ? removedTexts : []),
+              tableMarkdown("After"),
+              CLOSING,
+            ].join("\n\n"),
+          );
+          const bytes = (await ensureParaIds(await createDocx(source))).docx;
+          const reviewer = await FolioDocxReviewer.fromBuffer(
+            await toArrayBuffer(bytes),
+            {
+              session: "canonical",
+            },
+          );
+          const divider = blockIdOf(reviewer, ANCHOR);
+          const apply = (
+            target: FolioDocxReviewer,
+            mode: Mode,
+            blockIds: readonly string[],
+          ) =>
+            target.applyDocumentOperations(
+              {
+                version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+                mode,
+                operations: blockIds.map((blockId) => ({
+                  id: `delete-${blockId}`,
+                  type: "deleteBlock",
+                  blockId,
+                })),
+              },
+              { undefinedReferences: "refuse" },
             );
-        for (const mode of ["direct", "tracked-changes"] as const) {
-          const target = reviewer.fork();
-          expect(apply(target, mode, [divider]).applied).toHaveLength(1);
-          expect(target.acceptAll().skipped).toEqual([]);
-          expect(shape(target).slice(1, -1)).toEqual([
-            "table",
-            divider,
-            "table",
-          ]);
+          const removedIds = removedTexts.map((text) =>
+            blockIdOf(reviewer, text),
+          );
           expect(
-            target.getContent().find(({ id }) => id === divider)?.text,
-          ).toBe("");
-        }
-      }),
+            apply(reviewer, "tracked-changes", removedIds).applied,
+          ).toHaveLength(length);
+          const shape = (target: FolioDocxReviewer) =>
+            target
+              .toDocument()
+              .package.document.content.map((block) =>
+                block.type === "paragraph" ? block.paraId : block.type,
+              );
+          for (const mode of ["direct", "tracked-changes"] as const) {
+            const target = reviewer.fork();
+            expect(apply(target, mode, [divider]).applied).toHaveLength(1);
+            expect(target.acceptAll().skipped).toEqual([]);
+            expect(shape(target).slice(1, -1)).toEqual([
+              "table",
+              divider,
+              "table",
+            ]);
+            expect(
+              target.getContent().find(({ id }) => id === divider)?.text,
+            ).toBe("");
+          }
+        },
+      ),
       {
-        id: "a pending whole deletion does not hide a preceding table",
-        numRuns: 6,
+        id: "a pending whole deletion does not hide a neighbouring table",
+        numRuns: 8,
+        // Both sides, whatever the draws.
+        examples: [
+          [1, "before"],
+          [1, "after"],
+        ],
       },
     );
   },

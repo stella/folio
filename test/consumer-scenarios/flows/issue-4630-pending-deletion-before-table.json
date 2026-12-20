@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "trackedChanges",
+  "mode": "direct",
+  "seed": 7977843,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3543227075,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "31617F9A",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 2119477609,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "31617F9A",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "setBlockParagraphProperties",
+          "blockId": "31617F9A",
+          "properties": {
+            "alignment": null
+          }
+        },
+        {
+          "type": "insertTable",
+          "blockId": "5E88C024",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 868504360,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "@3"
+        }
+      ]
+    }
+  ],
+  "swarm": [
+    "formatRange",
+    "insertAfterBlock",
+    "deleteBlock",
+    "splitBlock",
+    "setBlockParagraphProperties",
+    "insertTable",
+    "insertTableRow"
+  ],
+  "origin": "shrunk from splice+insert of ea6ff59df78b7622",
+  "title": "#4630 (045a9642464df046): keep the emptied paragraph between tables when a pending deletion takes the one after it"
+}

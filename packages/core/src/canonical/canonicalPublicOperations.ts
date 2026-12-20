@@ -10354,16 +10354,22 @@ export class CanonicalPublicOperations {
           const deletion = deletedByBatch
             ? projection.value.paragraph(id)
             : undefined;
-          const goesWhole = tracked
-            ? current.attrs["_sectionProperties"] == null &&
-              (goesWholeOnAcceptance(current) ||
+          // A pending deletion takes a paragraph whole in either mode, as
+          // `goesWithItsBreak` reads the paragraphs before this one.
+          const pendingTakes =
+            current.attrs["_sectionProperties"] == null &&
+            goesWholeOnAcceptance(current);
+          const goesWhole =
+            pendingTakes ||
+            (tracked
+              ? current.attrs["_sectionProperties"] == null &&
                 // The batch takes its words; a mark a pending deletion
                 // already takes goes with them.
-                (deletedByBatch &&
-                  (current.attrs["pPrMark"] == null ||
-                    markGoesWhenAccepted(current.attrs["pPrMark"]) ||
-                    addedMarkGoes)))
-            : deletion !== undefined && !marksSectionEnd(deletion);
+                deletedByBatch &&
+                (current.attrs["pPrMark"] == null ||
+                  markGoesWhenAccepted(current.attrs["pPrMark"]) ||
+                  addedMarkGoes)
+              : deletion !== undefined && !marksSectionEnd(deletion));
           if (!goesWhole) return settle(false);
           const known = settled.get(id);
           if (known !== undefined) return settle(known);
