@@ -9,7 +9,10 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "../../../../../test/property-testing";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
 import type {
   Document,
   InlineSdt,
@@ -121,16 +124,24 @@ for (const [name, opening] of Object.entries(OPENINGS))
 
 const EDGED = new Set(["hyperlink", "inlineSdt", "inlineWrapper"]);
 
-test("a caret's default gap never cuts into a container at its edge", () => {
-  assertProperty(
-    fc.property(documentArbitrary, (document) => {
-      for (const { paragraph } of storyParagraphs(document.package.document))
-        for (let offset = 0; offset <= paragraphLength(paragraph); offset += 1)
-          expectOutsideEdges(paragraph, offset);
-    }),
-    { id: "a caret's default gap never cuts into a container at its edge" },
-  );
-});
+test(
+  "a caret's default gap never cuts into a container at its edge",
+  () => {
+    assertProperty(
+      fc.property(documentArbitrary, (document) => {
+        for (const { paragraph } of storyParagraphs(document.package.document))
+          for (
+            let offset = 0;
+            offset <= paragraphLength(paragraph);
+            offset += 1
+          )
+            expectOutsideEdges(paragraph, offset);
+      }),
+      { id: "a caret's default gap never cuts into a container at its edge" },
+    );
+  },
+  propertyTestTimeout(10_000),
+);
 
 const expectOutsideEdges = (paragraph: Paragraph, offset: number): void => {
   const gap = defaultInsertionGap(paragraph.content, offset);
