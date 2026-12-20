@@ -1662,6 +1662,46 @@ test(
               to: { paragraph: 1, at: 2, past: false },
             },
           ],
+          // A stretch across paragraphs that empties a range ending past an
+          // earlier deletion in the next paragraph, where a range that held
+          // only struck words opens and blocks the gap past the end: the
+          // words go past the end, and accepting retires both ranges.
+          [
+            {
+              drawn: {
+                paragraphs: [
+                  [{ text: "cde", struck: "A" }, { text: "f" }],
+                  [
+                    { text: "f", struck: "A" },
+                    { text: "cde", struck: "A" },
+                  ],
+                  [{ text: "ab" }],
+                ],
+                ranges: [
+                  {
+                    start: { paragraph: 0, at: 1 },
+                    end: { paragraph: 1, at: 1 },
+                  },
+                  {
+                    start: { paragraph: 1, at: 0 },
+                    end: { paragraph: 2, at: 0 },
+                    reference: "last",
+                  },
+                ],
+                replaced: {
+                  paragraph: 2,
+                  from: 0,
+                  to: 1,
+                  fromCut: 1,
+                  toCut: 0,
+                },
+                author: "A",
+                blockers: [],
+              },
+              from: { paragraph: 0, at: 0, past: false },
+              to: { paragraph: 1, at: 0, past: false },
+            },
+          ],
         ],
       },
     );
