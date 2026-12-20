@@ -484,7 +484,12 @@
             />
 
             <button
-              v-if="commentLifecycle.floatingCommentButton.value && !readOnly"
+              v-if="
+                commentLifecycle.floatingCommentButton.value &&
+                !readOnly &&
+                !hfEdit &&
+                !activeNoteStory
+              "
               type="button"
               class="docx-editor-vue__add-comment-btn"
               :style="{
@@ -1357,7 +1362,9 @@ const comments = commentManagement.comments;
 
 // Interactive add-comment flow: floating button, pending highlight, submit.
 const commentLifecycle = useCommentLifecycle({
-  editorView,
+  editorView: computed(() =>
+    hfEdit.value || activeNoteStory.value ? null : editorView.value,
+  ),
   pagesViewport: pagesViewportRef,
   pagesContainer: pagesRef,
   readOnly,

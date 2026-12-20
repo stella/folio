@@ -1,49 +1,63 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
+import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 
-import { resolveCommentCreationRange } from "./commentAnchors";
+import {
+  commentTextSelection,
+  resolveCommentCreationRange,
+} from "@stll/folio-core/prosemirror/commentSelection";
+import { schema } from "@stll/folio-core/prosemirror/schema";
 
-describe("comment creation anchors", () => {
-  test("uses the selected range captured when the comment button was shown", () => {
-    expect(
-      resolveCommentCreationRange({
-        docSize: 100,
-        capturedRange: { from: 12, to: 18 },
-        currentRange: { from: 18, to: 18 },
-        savedRange: { from: 30, to: 40 },
-      }),
-    ).toEqual({ from: 12, to: 18 });
+import { toolbarSelectionToRestore } from "./commentAnchors";
+
+const story = () =>
+  schema.node("doc", null, [
+    schema.node("paragraph", null, [schema.text("Hello")]),
+  ]);
+
+test("formatting restores a lost selection only on toolbar blur in the original document", () => {
+  const doc = story();
+  const original = TextSelection.create(doc, 4, 1);
+  const collapsed = EditorState.create({
+    doc,
+    selection: TextSelection.create(doc, 5),
   });
-
-  test("does not create an anchor for a collapsed cursor", () => {
-    expect(
-      resolveCommentCreationRange({
-        docSize: 100,
-        capturedRange: { from: 18, to: 18 },
-        currentRange: { from: 18, to: 18 },
-        savedRange: null,
-      }),
-    ).toBeNull();
+  expect(toolbarSelectionToRestore(collapsed, original, false)).toBe(original);
+  expect(toolbarSelectionToRestore(collapsed, original, true)).toBeNull();
+  const moved = EditorState.create({
+    doc,
+    selection: TextSelection.create(doc, 2, 4),
   });
+  expect(toolbarSelectionToRestore(moved, original, false)).toBeNull();
+  expect(
+    toolbarSelectionToRestore(
+      EditorState.create({ doc: story() }),
+      original,
+      false,
+    ),
+  ).toBeNull();
+});
 
-  test("falls back to the last saved selection when toolbar focus collapsed the current selection", () => {
-    expect(
-      resolveCommentCreationRange({
-        docSize: 100,
-        capturedRange: { from: 18, to: 18 },
-        currentRange: { from: 18, to: 18 },
-        savedRange: { from: 30, to: 36 },
-      }),
-    ).toEqual({ from: 30, to: 36 });
-  });
+test("a floating comment action cannot follow a collapsed or moved selection", () => {
+  const doc = story();
+  const placement = { from: 1, to: 4 };
+  expect(
+    resolveCommentCreationRange(TextSelection.create(doc, 1, 4), placement),
+  ).toEqual(placement);
+  expect(
+    resolveCommentCreationRange(TextSelection.create(doc, 1), placement),
+  ).toBeNull();
+  expect(
+    resolveCommentCreationRange(TextSelection.create(doc, 2, 5), placement),
+  ).toBeNull();
+  expect(commentTextSelection(NodeSelection.create(doc, 0))).toBeNull();
+});
 
-  test("clamps stale ranges to the current document size", () => {
-    expect(
-      resolveCommentCreationRange({
-        docSize: 20,
-        capturedRange: { from: 12, to: 40 },
-        currentRange: { from: 12, to: 12 },
-        savedRange: null,
-      }),
-    ).toEqual({ from: 12, to: 20 });
-  });
+test("positions containing only inline atoms do not offer text comments", () => {
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", null, [
+      schema.node("bookmarkBoundary", { type: "start", name: "marker", id: 1 }),
+      schema.node("bookmarkBoundary", { type: "end", id: 1 }),
+    ]),
+  ]);
+  expect(commentTextSelection(TextSelection.create(doc, 1, 3))).toBeNull();
 });

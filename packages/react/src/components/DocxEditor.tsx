@@ -163,6 +163,10 @@ import {
   type RulerParagraphEdit,
 } from "@stll/folio-core/prosemirror/commands/rulerParagraph";
 import {
+  commentTextSelection,
+  resolveCommentCreationRange,
+} from "@stll/folio-core/prosemirror/commentSelection";
+import {
   executeEditorCommand,
   executeFirstEditorCommand,
 } from "@stll/folio-core/prosemirror/executeEditorCommand";
@@ -181,7 +185,6 @@ import {
   findPreviousChange,
 } from "@stll/folio-core/prosemirror/projectionReview";
 import { findAIEditRevisionRange } from "@stll/folio-core/prosemirror/revisionRangeQueries";
-import { selectionBounds } from "@stll/folio-core/prosemirror/selectionBounds";
 import {
   findSuggestionRange,
   getSuggestions,
@@ -237,7 +240,7 @@ import type {
 import { FolioUIOverridesProvider } from "../ui/folio-ui-context";
 import { preloadDefaultPrimitives } from "../ui/lazy-defaults";
 import { containedHandler } from "../utils/contained-handler";
-import { resolveCommentCreationRange } from "./commentAnchors";
+import { toolbarSelectionToRestore } from "./commentAnchors";
 import {
   countOpenCommentThreads,
   EMPTY_ANCHOR_POSITIONS,
@@ -1061,7 +1064,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // renders, dialogs included, lives under the container element.
     const shortcutRoots = useMemo(() => [containerRef], []);
     // Save the last known selection for restoring after toolbar interactions
-    const lastSelectionRef = useRef<{ from: number; to: number } | null>(null);
+    const lastSelectionRef = useRef<TextSelection | null>(null);
+    const [contextComment, setContextComment] = useState<TextSelection | null>(
+      null,
+    );
     const imageInputRef = useRef<HTMLInputElement>(null);
     const editorContentRef = useRef<HTMLDivElement>(null);
     const [editorContentElement, setEditorContentElement] =
@@ -1978,10 +1984,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         // Save selection for restoring after toolbar interactions
         const activeStory = getActiveEditorStory();
         const { view } = activeStory;
-        if (view) {
-          const { from, to } = view.state.selection;
-          lastSelectionRef.current = { from, to };
-        }
+        const bodySelection =
+          activeStory.type === "body" ? view?.state.selection : null;
+        lastSelectionRef.current =
+          bodySelection instanceof TextSelection && !bodySelection.empty
+            ? bodySelection
+            : null;
 
         // Also check table context from ProseMirror
         let pmTableCtx: TableContextInfo | null = null;
@@ -2170,16 +2178,18 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           };
         });
 
-        // Update floating comment button position
+        // The comment session currently anchors selections in the body only.
+        const commentSelection =
+          bodySelection && commentTextSelection(bodySelection);
         if (
-          view &&
+          commentSelection &&
           selectionState.hasSelection &&
           !isAddingComment &&
           !readOnly
         ) {
           const container = scrollContainerRef.current;
           const parentEl = editorContentRef.current;
-          const { from: selFrom } = view.state.selection;
+          const { from: selFrom } = commentSelection;
           const top = findSelectionYPosition(container, parentEl, selFrom);
           if (top !== null && container && parentEl) {
             const pagesEl = container.querySelector(".paged-editor__pages");
@@ -2192,12 +2202,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
               ? pageEl.getBoundingClientRect().right - parentRect.left + 12
               : parentRect.width / 2 + 408;
             const left = Math.max(16, Math.min(rawLeft, parentRect.width - 16));
-            const { from, to } = selectionBounds(view.state.selection);
-            if (from !== to) {
-              setFloatingCommentBtn({ top, left, from, to });
-            } else {
-              setFloatingCommentBtn(null);
-            }
+            const { from, to } = commentSelection;
+            setFloatingCommentBtn({ top, left, from, to });
+          } else {
+            setFloatingCommentBtn(null);
           }
         } else {
           setFloatingCommentBtn(null);
@@ -2683,6 +2691,15 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       ],
     );
 
+    const captureContextComment = useCallback(() => {
+      const active = getActiveEditorStory();
+      setContextComment(
+        active.type === "body" && active.view && !readOnly
+          ? commentTextSelection(active.view.state.selection)
+          : null,
+      );
+    }, [getActiveEditorStory, readOnly]);
+
     // Context menu handler
     const handleEditorContextMenu = useCallback(
       (e: React.MouseEvent) => {
@@ -2690,9 +2707,10 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         if (e.defaultPrevented) return;
         e.preventDefault();
         e.stopPropagation();
+        captureContextComment();
         openContextMenu({ x: e.clientX, y: e.clientY }, { pointer: null });
       },
-      [openContextMenu],
+      [captureContextComment, openContextMenu],
     );
 
     // Handle formatting action from toolbar
@@ -2703,34 +2721,16 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           return;
         }
 
-        // Focus editor first to ensure we can dispatch commands
+        const wasFocused = view.hasFocus();
+        const saved = lastSelectionRef.current;
         view.focus();
-
-        // Restore selection if it was lost during toolbar interaction
-        // This happens when user clicks on dropdown menus (font picker, style picker, etc.)
-        // Only restore for the body editor — HF editor manages its own selection
-        const isBodyEditor = view === pagedEditorRef.current?.getView();
-        const { from, to } = view.state.selection;
-        const savedSelection = lastSelectionRef.current;
-
-        if (
-          isBodyEditor &&
-          savedSelection &&
-          (from !== savedSelection.from || to !== savedSelection.to)
-        ) {
-          // Selection was lost (focus moved to dropdown portal) - restore it
-          try {
-            const tr = view.state.tr.setSelection(
-              TextSelection.create(
-                view.state.doc,
-                savedSelection.from,
-                savedSelection.to,
-              ),
-            );
-            view.dispatch(tr);
-          } catch {
-            // If restoration fails (e.g., positions are invalid after doc change), continue with current selection
-          }
+        if (view === pagedEditorRef.current?.getView()) {
+          const restore = toolbarSelectionToRestore(
+            view.state,
+            saved,
+            wasFocused,
+          );
+          if (restore) view.dispatch(view.state.tr.setSelection(restore));
         }
 
         // Handle simple toggle actions
@@ -3048,6 +3048,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       }) => {
         const activeStory = getActiveEditorStory();
         const { view } = activeStory;
+        captureContextComment();
         openContextMenu(
           { x: data.x, y: data.y },
           {
@@ -3064,10 +3065,18 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           },
         );
       },
-      [getActiveEditorStory, openContextMenu, readStoryReviewLocks],
+      [
+        captureContextComment,
+        getActiveEditorStory,
+        openContextMenu,
+        readStoryReviewLocks,
+      ],
     );
 
-    const handleContextMenuClose = closeContextMenu;
+    const handleContextMenuClose = useCallback(() => {
+      setContextComment(null);
+      closeContextMenu();
+    }, [closeContextMenu]);
 
     const contextMenuItems = useMemo((): TextContextMenuItem[] => {
       const isMac =
@@ -3119,7 +3128,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           dividerAfter: !contextMenu.hasSelection && !contextMenu.cursorInTable,
         },
       );
-      if (contextMenu.hasSelection) {
+      if (contextComment && contextMenu.hasSelection) {
         items.push({
           action: "addComment",
           label: t("comment"),
@@ -3189,6 +3198,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       });
       return items;
     }, [
+      contextComment,
       contextMenu.isOpen,
       contextMenu.selectionRange,
       contextMenu.hasSelection,
@@ -3393,15 +3403,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
             break;
           // Comment — same flow as floating comment button
           case "addComment": {
-            // Use the stored selection range from when the context menu opened,
-            // because right-click may collapse the PM selection to a cursor
-            const { from, to } =
-              contextSelectionFrom !== contextSelectionTo
-                ? { from: contextSelectionFrom, to: contextSelectionTo }
-                : selectionBounds(view.state.selection);
-            if (from === to) {
+            if (
+              !contextComment ||
+              view !== pagedEditorRef.current?.getView() ||
+              contextComment.$from.doc !== view.state.doc
+            )
               break;
-            }
+            const { from, to } = contextComment;
             // Compute Y position BEFORE dispatching — dispatch triggers re-layout
             // which rebuilds page DOM and invalidates the old span elements
             const yPos = findSelectionYPosition(
@@ -3459,6 +3467,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         extensionManager,
         focusActiveEditor,
         contextMenuItems,
+        contextComment,
         onCustomContextAction,
         onCopy,
         onCut,
@@ -5520,6 +5529,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 
                           {/* Floating "add comment" button — appears on right edge of page at selection */}
                           {floatingCommentBtn !== null &&
+                            !hfEditPosition &&
+                            !activeNoteStory &&
                             !isAddingComment &&
                             !readOnly && (
                               <Tooltip
@@ -5542,26 +5553,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                                     e.stopPropagation();
                                     const view =
                                       pagedEditorRef.current?.getView();
-                                    if (!view) {
-                                      setFloatingCommentBtn(null);
-                                      return;
-                                    }
-                                    const capturedRange = {
-                                      from: floatingCommentBtn.from,
-                                      to: floatingCommentBtn.to,
-                                    };
-                                    const currentSelection =
-                                      view.state.selection;
                                     const safeRange =
-                                      resolveCommentCreationRange({
-                                        docSize: view.state.doc.content.size,
-                                        capturedRange,
-                                        currentRange: {
-                                          from: currentSelection.from,
-                                          to: currentSelection.to,
-                                        },
-                                        savedRange: lastSelectionRef.current,
-                                      });
+                                      view && view === getActiveEditorView()
+                                        ? resolveCommentCreationRange(
+                                            view.state.selection,
+                                            floatingCommentBtn,
+                                          )
+                                        : null;
                                     if (!safeRange) {
                                       setCommentSelectionRange(null);
                                       setFloatingCommentBtn(null);
