@@ -526,16 +526,14 @@
 
     <span class="divider" />
 
-    <button
-      v-if="!readOnly"
-      type="button"
+    <ToolbarEditButton
+      :gate="gate"
       data-testid="toolbar-toggle-ruler"
       :title="t('ruler.toggle')"
       :aria-label="t('ruler.toggle')"
       :aria-pressed="rulerVisible"
       :class="{ active: rulerVisible }"
-      @mousedown.prevent
-      @click="$emit('toggle-ruler')"
+      @activate="$emit('toggle-ruler')"
     >
       <svg
         aria-hidden="true"
@@ -550,7 +548,7 @@
         <rect x="2" y="7" width="20" height="10" rx="1.5" />
         <path d="M6 7v4m3-4v2m3-2v4m3-4v2m3-2v4" />
       </svg>
-    </button>
+    </ToolbarEditButton>
     <!-- 15. Side panels -->
     <button
       v-if="outlineDrawer"
