@@ -110,6 +110,14 @@
       "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"comment\",\"a\":51365,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"deleteComment\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"submit\",\"peer\":0},{\"type\":\"deliver\",\"seed\":38709},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":3,\"seed\":{\"kind\":\"deleteRow\",\"a\":0,\"b\":2043,\"suggest\":true}},{\"type\":\"undo\",\"peer\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"deliver\",\"seed\":0}]]]",
       "note": "#4289: refuse concurrent table restructures and unnamed-block comment operations when body paragraphs may overlap.",
       "date": "2026-12-14"
+    },
+    {
+      "seed": -838690620,
+      "path": "52:8:7:6:6:6:6:6:6:6:8:6:6:6:6:6:7:7:7:7:10:10:11:2:19:21:21:23:24:25:26:25:25:25:25:25:25:25:25:25:25:25:25:25:25:25:26:26:28:27:45:42:43:42:42:42:42:43:42:44:44:44:41:41:41:41:41:41:41:41:41:41:41:41:43:43:43",
+      "digest": "f6f8166f",
+      "counterexample": "[[4,[{\"type\":\"edit\",\"peer\":2,\"seed\":{\"kind\":\"split\",\"a\":33756,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"type\",\"a\":1,\"b\":0,\"suggest\":false}},{\"type\":\"edit\",\"peer\":0,\"seed\":{\"kind\":\"replace\",\"a\":10428,\"b\":71221,\"suggest\":true}},{\"type\":\"edit\",\"peer\":1,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}},{\"type\":\"undo\",\"peer\":0},{\"type\":\"undo\",\"peer\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"deliver\",\"seed\":0},{\"type\":\"undo\",\"peer\":0},{\"type\":\"edit\",\"peer\":3,\"seed\":{\"kind\":\"type\",\"a\":0,\"b\":0,\"suggest\":false}}]]]",
+      "note": "#4815: keep revision ownership explicit when a paragraph split crosses a tracked deletion.",
+      "date": "2026-12-20"
     }
   ],
   "canonical sequencing same-paragraph convergence": [

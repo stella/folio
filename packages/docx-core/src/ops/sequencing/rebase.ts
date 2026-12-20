@@ -34,6 +34,7 @@ import {
 import { transformByFootprint } from "./scope";
 import {
   fragmentedDeletionOverlap,
+  splitInsideTrackedDeletion,
   zeroWidthSpanOverlap,
 } from "./trackedTransform";
 import type { TransformOptions } from "./transform";
@@ -393,6 +394,12 @@ const transformRestoredOp = ({
   // A direct deletion over a direct format inside it.
   const rejoined = rejoinedOverFormat({ op, over, effect });
   if (rejoined !== undefined) return rejoined;
+  if (splitInsideTrackedDeletion(op, over))
+    return refusal(
+      op,
+      over,
+      "A paragraph split inside a tracked deletion requires source-bound revision identities.",
+    );
   if (fragmentedDeletionOverlap(op, over))
     return refusal(
       op,

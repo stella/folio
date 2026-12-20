@@ -10,7 +10,7 @@ import {
   REVISION_DECISIONS,
 } from "../../types";
 import { applyBatch } from "../applyBatch";
-import type { DocumentBatch } from "../envelope";
+import { BATCH_REJECTION_REASONS, type DocumentBatch } from "../envelope";
 import {
   TRACKED_ORDER_PAIRS,
   type TrackedOrderPair,
@@ -138,3 +138,77 @@ test("a direct split away from a suggested split's gap commutes and is no tracke
   ).toBe(true);
   expect(trackedOrderPair(suggestedSplit, other, base)).toBeUndefined();
 });
+
+const suggestedDeletion = {
+  type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+  from: at(3),
+  to: at(6),
+  revision: { id: 11, author: "reviewer", date: "2026-01-02T00:00:00Z" },
+} satisfies DocumentOp;
+
+test("interior splits cannot reuse a tracked deletion's id across paragraphs in either order", () => {
+  for (const split of [
+    suggestedSplit,
+    {
+      type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+      at: at(4),
+      newBlockId: "00001001",
+      newHalf: "first",
+    } satisfies DocumentOp,
+  ]) {
+    for (const deletion of [
+      suggestedDeletion,
+      { ...suggestedDeletion, newIds: { revision: [], control: [] } },
+      { ...suggestedDeletion, newIds: { revision: [12], control: [] } },
+    ]) {
+      for (const [first, second] of [
+        [split, deletion],
+        [deletion, split],
+      ] as const) {
+        const applied = applyBatch(base, [first]).unwrap();
+        const moved = transformBatch(batch("second", second), [
+          { ...batch("first", first), revision: 1, effects: applied.effects },
+        ]);
+        expect(moved.isErr() ? moved.error.reason : moved.value.ops).toBe(
+          BATCH_REJECTION_REASONS.UNSUPPORTED_PAIR,
+        );
+        expect(trackedOrderPair(first, second, base)).toBeUndefined();
+      }
+    }
+  }
+});
+
+test.each([3, 6])(
+  "an edge split at %i keeps the deletion in one paragraph",
+  (offset) => {
+    const split = {
+      type: DOCUMENT_OP_TYPES.SPLIT_BLOCK,
+      at: at(offset),
+      newBlockId: "00001001",
+      newHalf: "first",
+    } satisfies DocumentOp;
+    for (const [first, second] of [
+      [split, suggestedDeletion],
+      [suggestedDeletion, split],
+    ] as const) {
+      expect(trackedOrderPair(first, second, base)).toBe(
+        TRACKED_ORDER_PAIRS.CUT_AT_TRACKED_CHANGE,
+      );
+      const document = inOrder(first, second, "after");
+      const rejected = applyBatch(document, [
+        {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story: OP_STORIES.MAIN,
+          revisionIds: [11],
+          decision: REVISION_DECISIONS.REJECT,
+        },
+      ]).unwrap().document;
+      expect(
+        equalForStaleness(
+          rejected,
+          applyBatch(base, [split]).unwrap().document,
+        ),
+      ).toBe(true);
+    }
+  },
+);
