@@ -14,12 +14,12 @@ import { Result } from "better-result";
 import { sourceRevisionIds } from "@stll/docx-core/ops";
 
 import { readPackageForSave } from "../docx/mainDocumentPart";
+import { paraIdAttribute } from "../docx/paraIdAttribute";
 import { parseSplitResolutionPiece } from "../docx/reviewResolutionProvenance";
 import { REVISION_ELEMENT_NAMES } from "../docx/revisionIdNormalization";
 import { serializeDocumentBody } from "../docx/serializer/documentSerializer";
 import { parseTrackedChangeInfo } from "../docx/trackedChangeInfo";
 import {
-  getAttribute,
   getChildElements,
   getLocalName,
   OOXML_NAMESPACE_SCOPE,
@@ -82,7 +82,7 @@ const recordsIn = (
       );
       const blockId =
         isWord && name === "p"
-          ? getAttribute(element, "w14", "paraId")
+          ? (paraIdAttribute(element) ?? null)
           : parentBlockId;
       if (isWord && RECORD_NAMES.has(name)) {
         const { id, author, date } = parseTrackedChangeInfo(element);
