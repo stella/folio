@@ -21,31 +21,33 @@ const adapters = [
   },
 ] as const;
 
+type Adapter = (typeof adapters)[number];
+
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 /** Lines 20pt tall in a 30pt row: the first shows, the second is cut. */
 const LINES = ["E000", "E001", "E002", "E003", "E004"];
 
-const line = (text: string): string =>
+const lineXml = (text: string): string =>
   `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="400" w:lineRule="exact"/></w:pPr><w:r><w:rPr><w:sz w:val="20"/></w:rPr><w:t>${text}</w:t></w:r></w:p>`;
 
-const EXACT_ROW = `<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="600" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${LINES.map(line).join("")}</w:tc></w:tr></w:tbl>`;
+const EXACT_ROW = `<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="600" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${LINES.map(lineXml).join("")}</w:tc></w:tr></w:tbl>`;
 
-const NESTED = `<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr><w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${line("NESTED")}</w:tc></w:tr></w:tbl>${line("OUTER")}</w:tc></w:tr></w:tbl>`;
+const NESTED = `<w:tbl><w:tblPr><w:tblW w:w="6000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="6000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="6000" w:type="dxa"/></w:tcPr><w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${lineXml("NESTED")}</w:tc></w:tr></w:tbl>${lineXml("OUTER")}</w:tc></w:tr></w:tbl>`;
 
 /** A row of 20pt lines that takes more than one page. */
 const SPLIT_LINES = Array.from(
   { length: 50 },
   (_, index) => `S${String(index).padStart(3, "0")}`,
 );
-const SPLIT_ROW = `<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${SPLIT_LINES.map(line).join("")}</w:tc></w:tr></w:tbl>`;
+const SPLIT_ROW = `<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${SPLIT_LINES.map(lineXml).join("")}</w:tc></w:tr></w:tbl>`;
 
 /** The row cuts only the space after its line: every letter still shows. */
 const CUT_SPACE = `<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:trPr><w:trHeight w:val="600" w:hRule="exact"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr><w:p><w:pPr><w:spacing w:before="0" w:after="2000" w:line="400" w:lineRule="exact"/></w:pPr><w:r><w:t>WHOLE</w:t></w:r></w:p><w:p/></w:tc></w:tr></w:tbl>`;
 
 /** An empty 20pt line under a full one, in a row that cuts nothing. */
-const EMPTY_LINE = `<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${line("ABOVE")}<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="400" w:lineRule="exact"/></w:pPr></w:p></w:tc></w:tr></w:tbl>`;
+const EMPTY_LINE = `<w:tbl><w:tblPr><w:tblW w:w="4000" w:type="dxa"/></w:tblPr><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="4000" w:type="dxa"/></w:tcPr>${lineXml("ABOVE")}<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="400" w:lineRule="exact"/></w:pPr></w:p></w:tc></w:tr></w:tbl>`;
 
 const documentWith = async (table: string): Promise<Buffer> => {
   const zip = new ZipArchive();
@@ -66,9 +68,10 @@ const documentWith = async (table: string): Promise<Buffer> => {
 
 const open = async (
   page: Page,
-  { port, table, first }: { port: number; table: string; first: string },
+  adapter: Adapter,
+  { table, first }: { table: string; first: string },
 ): Promise<void> => {
-  await page.goto(`http://localhost:${port}/?session=canonical`);
+  await page.goto(`http://localhost:${adapter.port}/?session=canonical`);
   await page.waitForFunction(() => globalThis.__folioCanonicalReady === true);
   const bytes = [...(await documentWith(table))];
   expect(await evaluateCanonicalLoad(page, bytes)).toBe(true);
@@ -80,34 +83,199 @@ const open = async (
     .getByText(first, { exact: true })
     .first()
     .click({ position: { x: 4, y: 4 } });
+  await caretOn(page, adapter, { text: first });
 };
 
-/** Zooms the page and lets the adapter's zoom animation end. */
-const setZoom = (page: Page, zoom: number): Promise<void> =>
-  page.evaluate(async (next) => {
+/** Zooms a page shown at 100% and waits until it is painted at that zoom. */
+const setZoom = async (page: Page, zoom: number): Promise<void> => {
+  const paintedWidth = (): Promise<number> =>
+    page
+      .locator(".layout-page")
+      .first()
+      .evaluate((sheet) => sheet.getBoundingClientRect().width);
+  const unzoomed = await paintedWidth();
+  await page.evaluate((next) => {
     const ref = globalThis.__folioPlayground?.getEditorRef();
     if (!ref) throw new Error("The editor ref is unavailable.");
     ref.setZoom(next);
-    for (let frame = 0; frame < 2; frame++) {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-    }
-    await Promise.all(
-      document
-        .getAnimations()
-        .filter((animation) => animation instanceof CSSTransition)
-        .map((animation) => animation.finished),
-    );
   }, zoom);
+  await expect.poll(paintedWidth).toBeCloseTo(unzoomed * zoom, 1);
+};
 
-type Span = { top: number; bottom: number };
+type Box = { left: number; top: number; right: number; bottom: number };
 
-const spansOf = (page: Page, selector: string): Promise<Span[]> =>
-  page.locator(selector).evaluateAll((elements) =>
-    elements.map((element) => {
-      const { top, bottom } = element.getBoundingClientRect();
-      return { top, bottom };
+type Line = { text: string; pageIndex?: number };
+
+type Drawn = {
+  line: Box;
+  /** The bottom of the first table row. */
+  rowBottom: number;
+  carets: Box[];
+  highlights: Box[];
+  /** Where the browser's own caret stands: drawing moves it to ours. */
+  nativeCaretTop: number | null;
+};
+
+/**
+ * One step reads everything. A redraw replaces carets and highlights, so one
+ * found in one step and measured in the next measures as an empty box, and a
+ * count says nothing about which selection was drawn.
+ */
+const readDrawn = (
+  page: Page,
+  adapter: Adapter,
+  { text, pageIndex = 0 }: Line,
+): Promise<Drawn | null> =>
+  page.evaluate(
+    ({ caret, selection, wanted, index }) => {
+      const boxOf = (target: Element | Range): Box => {
+        const { left, top, right, bottom } = target.getBoundingClientRect();
+        return { left, top, right, bottom };
+      };
+      const boxesOf = (selector: string): Box[] =>
+        [...document.querySelectorAll(selector)].map(boxOf);
+      const sheet = document.querySelectorAll(".layout-page")[index];
+      const run = [...(sheet?.querySelectorAll("span") ?? [])].find(
+        (element) => element.textContent === wanted,
+      );
+      const row = document.querySelector(".layout-table-row");
+      if (!run || !row) return null;
+      const native = document.getSelection();
+      const range =
+        native && native.rangeCount > 0 ? native.getRangeAt(0) : null;
+      return {
+        line: boxOf(run),
+        rowBottom: boxOf(row).bottom,
+        carets: boxesOf(caret),
+        highlights: boxesOf(selection),
+        nativeCaretTop:
+          range && range.getClientRects().length > 0 ? boxOf(range).top : null,
+      };
+    },
+    {
+      caret: adapter.caret,
+      selection: adapter.selection,
+      wanted: text,
+      index: pageIndex,
+    },
+  );
+
+type DrawnWhenOptions = {
+  line: Line;
+  what: string;
+  holds: (drawn: Drawn) => boolean;
+};
+
+/** Waits for a picture that can only follow the new selection; returns it. */
+const drawnWhen = async (
+  page: Page,
+  adapter: Adapter,
+  { line, what, holds }: DrawnWhenOptions,
+): Promise<Drawn> => {
+  const last: { drawn?: Drawn } = {};
+  await expect
+    .poll(async () => {
+      const drawn = await readDrawn(page, adapter, line);
+      if (!drawn || !holds(drawn)) return drawn;
+      last.drawn = drawn;
+      return what;
+    })
+    .toBe(what);
+  if (!last.drawn) throw new TypeError(`Nothing was read for ${what}.`);
+  return last.drawn;
+};
+
+const onlyCaret = ({ carets }: Drawn): Box | null => {
+  const [caret, ...others] = carets;
+  return caret && others.length === 0 && caret.bottom > caret.top
+    ? caret
+    : null;
+};
+
+const caretOn = (page: Page, adapter: Adapter, line: Line): Promise<Drawn> =>
+  drawnWhen(page, adapter, {
+    line,
+    what: `a caret on ${line.text}`,
+    holds: (drawn) => {
+      const caret = onlyCaret(drawn);
+      const middle = (drawn.line.top + drawn.line.bottom) / 2;
+      return caret !== null && caret.top < middle && caret.bottom > middle;
+    },
+  });
+
+/** The height of the caret once it stands under a line. */
+const caretHeightUnder = async (
+  page: Page,
+  adapter: Adapter,
+  line: Line,
+): Promise<number> => {
+  const caret = onlyCaret(
+    await drawnWhen(page, adapter, {
+      line,
+      what: `a caret under ${line.text}`,
+      holds: (drawn) => (onlyCaret(drawn)?.top ?? 0) >= drawn.line.bottom,
     }),
   );
+  if (!caret) throw new TypeError("The caret is not drawn.");
+  return caret.bottom - caret.top;
+};
+
+/**
+ * A caret its row cuts off. The same draw that leaves it out moves the native
+ * caret to the row's edge, so a caret not drawn yet does not pass for it.
+ */
+const caretCutOff = (page: Page, adapter: Adapter): Promise<Drawn> =>
+  drawnWhen(page, adapter, {
+    line: { text: "E000" },
+    what: "no caret, and the native one at the row's edge",
+    holds: ({ carets, nativeCaretTop, rowBottom }) =>
+      carets.length === 0 &&
+      nativeCaretTop !== null &&
+      Math.abs(nativeCaretTop - rowBottom) <= 2,
+  });
+
+const highlightOver = (
+  page: Page,
+  adapter: Adapter,
+  line: Line,
+): Promise<Drawn> =>
+  drawnWhen(page, adapter, {
+    line,
+    what: `a highlight over all of ${line.text}`,
+    holds: (drawn) =>
+      drawn.highlights.some(
+        (box) =>
+          box.left <= drawn.line.left + 1 &&
+          box.right >= drawn.line.right - 1 &&
+          box.top < drawn.line.bottom &&
+          box.bottom > drawn.line.top,
+      ),
+  });
+
+/**
+ * Selects from a hidden line up to the start of the first one. Only the last
+ * step highlights all of the first line, so that shows the whole selection is
+ * drawn; ending on a hidden line would show nothing new.
+ */
+const selectUpFromHiddenLine = async (
+  page: Page,
+  adapter: Adapter,
+  lines: number,
+): Promise<Drawn> => {
+  await page.keyboard.press("End");
+  for (let step = 0; step < lines; step++) {
+    await page.keyboard.press("ArrowDown");
+  }
+  await caretCutOff(page, adapter);
+  for (let step = 0; step < lines; step++) {
+    await page.keyboard.press("Shift+ArrowUp");
+  }
+  await page.keyboard.press("Shift+Home");
+  return highlightOver(page, adapter, { text: "E000" });
+};
+
+const belowRow = ({ highlights, rowBottom }: Drawn): Box[] =>
+  highlights.filter((box) => box.bottom > rowBottom + 1);
 
 /** Brings a page's copy of a line into view; whether a click there reaches it. */
 const showsLine = (
@@ -129,64 +297,25 @@ const showsLine = (
       return run.contains(hit);
     }, text);
 
-const expectCaretOn = async (
-  page: Page,
-  {
-    caret,
-    pageIndex,
-    text,
-  }: { caret: string; pageIndex: number; text: string },
-): Promise<void> => {
-  const run = page
-    .locator(".layout-page")
-    .nth(pageIndex)
-    .getByText(text, { exact: true })
-    .first();
-  await expect
-    .poll(async () => {
-      const box = await run.boundingBox();
-      const carets = await spansOf(page, caret);
-      if (!box) return "no line";
-      const middle = box.y + box.height / 2;
-      return carets.map(({ top, bottom }) => top < middle && bottom > middle);
-    })
-    .toEqual([true]);
-};
-
-const rowBottom = async (page: Page): Promise<number> => {
-  const box = await page.locator(".layout-table-row").first().boundingBox();
-  if (!box) throw new TypeError("The exact-height row is not painted.");
-  return box.y + box.height;
-};
-
 for (const adapter of adapters) {
   test(`selecting through an exact-height row highlights nothing below it [${adapter.name}]`, async ({
     page,
   }) => {
-    await open(page, { port: adapter.port, table: EXACT_ROW, first: "E000" });
-    await page.keyboard.press("Home");
-    for (const _ of LINES.slice(1)) {
-      await page.keyboard.press("Shift+ArrowDown");
-    }
-    const rects = page.locator(adapter.selection);
-    await expect(rects.first()).toBeVisible();
-    const boxes = await rects.evaluateAll((elements) =>
-      elements.map((element) => {
-        const { top, bottom } = element.getBoundingClientRect();
-        return { top, bottom };
-      }),
-    );
-    const bottom = await rowBottom(page);
-    expect(boxes.filter((box) => box.bottom > bottom + 1)).toEqual([]);
+    await open(page, adapter, { table: EXACT_ROW, first: "E000" });
+    const drawn = await selectUpFromHiddenLine(page, adapter, LINES.length - 1);
+    expect(belowRow(drawn)).toEqual([]);
   });
 
   test(`a caret on a line an exact-height row hides is not drawn below it [${adapter.name}]`, async ({
     page,
   }) => {
-    await open(page, { port: adapter.port, table: EXACT_ROW, first: "E000" });
+    await open(page, adapter, { table: EXACT_ROW, first: "E000" });
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowRight");
     for (const _ of LINES.slice(1, 4)) {
       await page.keyboard.press("ArrowDown");
     }
+    await caretCutOff(page, adapter);
     // Typing proves which line the caret is on.
     await page.keyboard.type("Q");
     await expect
@@ -195,97 +324,53 @@ for (const adapter of adapters) {
           () => globalThis.__folioCanonical?.snapshot()?.text ?? "",
         ),
       )
-      .toMatch(/E\d*Q/u);
-    const text = await page.evaluate(
-      () => globalThis.__folioCanonical?.snapshot()?.text ?? "",
-    );
-    const bottom = await rowBottom(page);
-    const carets = await page
-      .locator(adapter.caret)
-      .evaluateAll((elements) =>
-        elements.map((element) => element.getBoundingClientRect().bottom),
-      );
-    expect({
-      text,
-      below: carets.filter((caret) => caret > bottom + 1),
-    }).toEqual({ text, below: [] });
+      .toContain("EQ003");
+    // Another step shows that the caret was drawn again after the typing.
+    await page.keyboard.press("ArrowDown");
+    await caretCutOff(page, adapter);
   });
 
   test(`selecting text in a nested table highlights it [${adapter.name}]`, async ({
     page,
   }) => {
-    await open(page, { port: adapter.port, table: NESTED, first: "NESTED" });
+    await open(page, adapter, { table: NESTED, first: "NESTED" });
     await page.keyboard.press("Home");
     await page.keyboard.press("Shift+End");
-    const rects = page.locator(adapter.selection);
-    await expect(rects.first()).toBeVisible();
-    const boxes = await rects.evaluateAll((elements) =>
-      elements.map((element) => {
-        const { top, bottom, width } = element.getBoundingClientRect();
-        return { top, bottom, width };
-      }),
-    );
-    const text = await page
-      .locator(".layout-page")
-      .getByText("NESTED", { exact: true })
-      .first()
-      .boundingBox();
-    if (!text) throw new TypeError("The nested text is not painted.");
-    expect(
-      boxes.some(
-        (box) => box.top < text.y + text.height && box.bottom > text.y,
-      ),
-    ).toBe(true);
+    await highlightOver(page, adapter, { text: "NESTED" });
   });
 
   for (const zoom of [0.5, 1.5]) {
     test(`an exact-height row cuts its highlight and caret at ${zoom * 100}% zoom [${adapter.name}]`, async ({
       page,
     }) => {
-      await open(page, { port: adapter.port, table: EXACT_ROW, first: "E000" });
+      await open(page, adapter, { table: EXACT_ROW, first: "E000" });
       await setZoom(page, zoom);
-      await page.keyboard.press("Home");
-      await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("ArrowDown");
-      await expect(page.locator(adapter.caret)).toHaveCount(0);
-
-      for (const _ of LINES.slice(1, 3)) {
-        await page.keyboard.press("Shift+ArrowUp");
-      }
-      await expect(page.locator(adapter.selection).first()).toBeVisible();
-      const bottom = await rowBottom(page);
-      const boxes = await spansOf(page, adapter.selection);
-      expect(boxes.filter((box) => box.bottom > bottom + 1)).toEqual([]);
+      expect(belowRow(await selectUpFromHiddenLine(page, adapter, 2))).toEqual(
+        [],
+      );
     });
 
     test(`an empty line's caret scales with the page at ${zoom * 100}% zoom [${adapter.name}]`, async ({
       page,
     }) => {
-      await open(page, {
-        port: adapter.port,
-        table: EMPTY_LINE,
-        first: "ABOVE",
-      });
-      const caretHeights = async (): Promise<number[]> =>
-        (await spansOf(page, adapter.caret)).map(({ top, bottom }) =>
-          Math.round(bottom - top),
-        );
+      const above = { text: "ABOVE" };
+      await open(page, adapter, { table: EMPTY_LINE, first: above.text });
       await page.keyboard.press("ArrowDown");
-      await expect(page.locator(adapter.caret)).toHaveCount(1);
-      const [unzoomed = 0] = await caretHeights();
-      expect(unzoomed).toBeGreaterThan(0);
+      const unzoomed = await caretHeightUnder(page, adapter, above);
 
       await setZoom(page, zoom);
       await page.keyboard.press("ArrowUp");
+      await caretOn(page, adapter, above);
       await page.keyboard.press("ArrowDown");
-      await expect.poll(caretHeights).toEqual([Math.round(unzoomed * zoom)]);
+      const zoomed = await caretHeightUnder(page, adapter, above);
+      expect(Math.abs(zoomed - unzoomed * zoom)).toBeLessThan(1);
     });
   }
 
   test(`the caret shows on each page of a split row [${adapter.name}]`, async ({
     page,
   }) => {
-    await open(page, { port: adapter.port, table: SPLIT_ROW, first: "S000" });
+    await open(page, adapter, { table: SPLIT_ROW, first: "S000" });
     let lastOnFirst = 0;
     for (const [index, text] of SPLIT_LINES.entries()) {
       if (!(await showsLine(page, { pageIndex: 0, text }))) break;
@@ -302,44 +387,26 @@ for (const adapter of adapters) {
       .nth(0)
       .getByText(last, { exact: true })
       .click();
-    await expectCaretOn(page, {
-      caret: adapter.caret,
-      pageIndex: 0,
-      text: last,
-    });
+    await caretOn(page, adapter, { pageIndex: 0, text: last });
 
     await page.keyboard.press("ArrowDown");
-    await expectCaretOn(page, {
-      caret: adapter.caret,
-      pageIndex: 1,
-      text: next,
-    });
+    await caretOn(page, adapter, { pageIndex: 1, text: next });
   });
 
   test(`a row that cuts only space leaves the caret and highlight whole [${adapter.name}]`, async ({
     page,
   }) => {
-    await open(page, { port: adapter.port, table: CUT_SPACE, first: "WHOLE" });
-    await expectCaretOn(page, {
-      caret: adapter.caret,
-      pageIndex: 0,
-      text: "WHOLE",
-    });
+    await open(page, adapter, { table: CUT_SPACE, first: "WHOLE" });
     await page.keyboard.press("Home");
     await page.keyboard.press("Shift+End");
-    const run = await page
-      .locator(".layout-page")
-      .getByText("WHOLE", { exact: true })
-      .first()
-      .boundingBox();
-    if (!run) throw new TypeError("The line is not painted.");
-    await expect
-      .poll(async () =>
-        (await spansOf(page, adapter.selection)).map(({ top, bottom }) => [
-          Math.round(top - run.y),
-          Math.round(bottom - run.y - run.height),
-        ]),
-      )
-      .toEqual([[0, 0]]);
+    const { highlights, line } = await highlightOver(page, adapter, {
+      text: "WHOLE",
+    });
+    expect(
+      highlights.map(({ top, bottom }) => [
+        Math.round(top - line.top),
+        Math.round(bottom - line.bottom),
+      ]),
+    ).toEqual([[0, 0]]);
   });
 }
