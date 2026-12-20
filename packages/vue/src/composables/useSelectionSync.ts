@@ -1,7 +1,10 @@
 import type { EditorView } from "prosemirror-view";
 import { onScopeDispose, type Ref, type ShallowRef, watch } from "vue";
 
-import { getCaretPositionFromDom } from "@stll/folio-core/layout-bridge/dom/clickToPositionDom";
+import {
+  domCaretPlace,
+  getCaretPositionFromDom,
+} from "@stll/folio-core/layout-bridge/dom/clickToPositionDom";
 import {
   resetImeCaretAnchor,
   syncImeCaretAnchor,
@@ -91,14 +94,12 @@ export const useSelectionSync = (
             pagesRect,
           )
         : null;
+      const place = caret ? domCaretPlace(caret) : null;
       syncImeCaretAnchor({
         hiddenHost: opts.hiddenContainer.value,
         editorView: view,
-        visibleCaret: caret
-          ? {
-              left: pagesRect.left + caret.x,
-              top: pagesRect.top + caret.y,
-            }
+        visibleCaret: place
+          ? { left: pagesRect.left + place.x, top: pagesRect.top + place.y }
           : null,
       });
 

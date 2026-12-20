@@ -12,8 +12,8 @@ const rect = (values: Partial<DOMRect>): DOMRect =>
     y: values.top ?? 0,
     left: values.left ?? 0,
     top: values.top ?? 0,
-    right: values.right ?? 0,
-    bottom: values.bottom ?? 0,
+    right: values.right ?? (values.left ?? 0) + (values.width ?? 0),
+    bottom: values.bottom ?? (values.top ?? 0) + (values.height ?? 0),
     width: values.width ?? 0,
     height: values.height ?? 0,
     toJSON: () => values,
@@ -283,7 +283,10 @@ describe("getSelectionRectsFromDom", () => {
 
     const caret = getCaretPositionFromDom(container, 23, rect({}));
 
-    expect(caret).toEqual({ x: 40, y: 30, height: 16, pageIndex: 1 });
+    expect(caret).toEqual({
+      type: "shown",
+      caret: { x: 40, y: 30, height: 16, pageIndex: 1 },
+    });
     expect(rangeStart).toEqual({ node: middle, offset: 2 });
     expect(rangeEnd).toEqual({ node: middle, offset: 2 });
   });

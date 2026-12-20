@@ -97,19 +97,22 @@ export type CaretPosition = {
  * page lays it out but its cell cuts it off, so nothing draws it, and no
  * other way of finding the caret may.
  */
-export type CaretResult =
-  | {
-      readonly type: "shown";
-      readonly caret: CaretPosition;
-      readonly container: "page" | "tableCell";
-    }
-  | {
-      readonly type: "hidden";
-      readonly pageIndex: number;
-      /** The height its cell shows nearest the line, in container space. */
-      readonly y: number;
-    }
+export type CaretLookup<Shown, Hidden> =
+  | ({ readonly type: "shown" } & Shown)
+  | ({ readonly type: "hidden" } & Hidden)
   | { readonly type: "notFound" };
+
+export type CaretResult = CaretLookup<
+  {
+    readonly caret: CaretPosition;
+    readonly container: "page" | "tableCell";
+  },
+  {
+    readonly pageIndex: number;
+    /** The height its cell shows nearest the line, in container space. */
+    readonly y: number;
+  }
+>;
 
 // =============================================================================
 // HELPER FUNCTIONS

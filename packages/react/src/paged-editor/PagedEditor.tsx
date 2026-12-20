@@ -107,6 +107,8 @@ import type {
 import { templatePreviewDirtyRange } from "@stll/folio-core/layout-bridge/convert/templatePreviewFlow";
 import {
   clickToPositionDom,
+  domCaretPlace,
+  type DomCaretResult,
   getCaretPositionFromDom,
   getSelectionRectsFromDom,
   visibleSelectionPages,
@@ -2613,27 +2615,45 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * This uses the browser's text rendering to get precise pixel positions.
      */
     const getCaretFromDom = useCallback(
-      (pmPos: number, currentZoom: number = 1): CaretPosition | null => {
+      (pmPos: number, currentZoom: number = 1): DomCaretResult => {
         const pagesContainer = pagesContainerRef.current;
-        if (!pagesContainer) return null;
+        if (!pagesContainer) return { type: "notFound" };
         const overlay = pagesContainer.parentElement?.querySelector(
           '[data-testid="selection-overlay"]',
         );
-        if (!overlay) return null;
+        if (!overlay) return { type: "notFound" };
         const overlayRect = overlay.getBoundingClientRect();
-        const caret = getCaretPositionFromDom(
+        const result = getCaretPositionFromDom(
           pagesContainer,
           pmPos,
           overlayRect,
         );
-        return caret
-          ? {
-              x: caret.x / currentZoom,
-              y: caret.y / currentZoom,
-              height: caret.height / currentZoom,
-              pageIndex: caret.pageIndex,
-            }
-          : null;
+        switch (result.type) {
+          case "shown": {
+            const { x, y, height, pageIndex } = result.caret;
+            return {
+              type: "shown",
+              caret: {
+                x: x / currentZoom,
+                y: y / currentZoom,
+                height: height / currentZoom,
+                pageIndex,
+              },
+            };
+          }
+          case "hidden":
+            return {
+              type: "hidden",
+              x: result.x / currentZoom,
+              y: result.y / currentZoom,
+              pageIndex: result.pageIndex,
+            };
+          case "notFound":
+            return result;
+          default:
+            result satisfies never;
+            return panic("Unhandled painted caret result");
+        }
       },
       [],
     );
@@ -2654,6 +2674,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             zoom,
           )
         : null;
+      const place = domCaret ? domCaretPlace(domCaret) : null;
       const overlay = pagesContainerRef.current?.parentElement?.querySelector(
         '[data-testid="selection-overlay"]',
       );
@@ -2662,10 +2683,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         hiddenHost: hiddenPMRef.current?.getHostElement(),
         editorView: view,
         visibleCaret:
-          domCaret && overlayRect
+          place && overlayRect
             ? {
-                left: overlayRect.left + domCaret.x * zoom,
-                top: overlayRect.top + domCaret.y * zoom,
+                left: overlayRect.left + place.x * zoom,
+                top: overlayRect.top + place.y * zoom,
               }
             : null,
       });
@@ -2850,8 +2871,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           );
           // Use DOM-based caret positioning for accuracy
           const domCaret = getCaretFromDom(caretPos, zoom);
-          if (domCaret) {
-            setCaretPosition(domCaret);
+          const place = domCaretPlace(domCaret);
+          if (place) {
+            setCaretPosition(domCaret.type === "shown" ? domCaret.caret : null);
             const overlay =
               pagesContainerRef.current?.parentElement?.querySelector(
                 '[data-testid="selection-overlay"]',
@@ -2862,8 +2884,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               editorView: hiddenPMRef.current?.getView(),
               visibleCaret: overlayRect
                 ? {
-                    left: overlayRect.left + domCaret.x * zoom,
-                    top: overlayRect.top + domCaret.y * zoom,
+                    left: overlayRect.left + place.x * zoom,
+                    top: overlayRect.top + place.y * zoom,
                   }
                 : null,
             });

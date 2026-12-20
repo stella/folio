@@ -12,7 +12,7 @@ describe("resolveRemoteSelectionOverlayGeometry", () => {
       getContainerOffset: () => ({ x: 0, y: 0 }),
       getCoordinatesForPosition: (position) => {
         pointCalls.push(position);
-        return { x: position, y: 4, height: 12 };
+        return { type: "shown", caret: { x: position, y: 4, height: 12 } };
       },
       getRectsForRange: (from, to) => {
         rangeCalls.push([from, to]);

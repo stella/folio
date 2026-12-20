@@ -84,7 +84,7 @@ export class BodySelectionOverlay {
     }
 
     if (selection.empty) {
-      const caret = getCaretPositionFromDom(
+      const result = getCaretPositionFromDom(
         pagesContainer,
         visibleCaretPosition(
           projectMarkupView(state, markupView),
@@ -92,9 +92,10 @@ export class BodySelectionOverlay {
         ),
         pagesContainer.getBoundingClientRect(),
       );
-      if (!caret) {
+      if (result.type !== "shown") {
         return { type: "text" };
       }
+      const { caret } = result;
       const element = pagesContainer.ownerDocument.createElement("div");
       element.className = CARET_CLASS;
       element.dataset["folioCaretRect"] = "";

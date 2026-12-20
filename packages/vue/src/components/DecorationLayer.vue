@@ -80,8 +80,9 @@ function syncDecorations(
     if (from === to) {
       const dom = getWidgetDOM(decoration, view);
       if (!dom) continue;
-      const coords = ctx.getCoordinatesForPosition(from);
-      if (!coords) continue;
+      const result = ctx.getCoordinatesForPosition(from);
+      if (result.type !== "shown") continue;
+      const { caret: coords } = result;
       const wrapper = document.createElement("div");
       wrapper.style.cssText =
         `position:absolute;left:${coords.x + offset.x}px;top:${coords.y + offset.y}px;` +

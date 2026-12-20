@@ -57,8 +57,16 @@ export const resolveSidebarItemPositions = <T extends RenderedSidebarItem>({
       const rect = renderedDomContext
         .getRectsForRange(item.anchorPos, item.anchorPos + 1)
         .at(0);
-      if (rect) {
-        targetY = (rect.y + containerOffset.y) * zoom;
+      let anchorY = rect?.y;
+      if (anchorY === undefined) {
+        // A cell can cut the anchor's text off; its card stays at the edge.
+        const result = renderedDomContext.getCoordinatesForPosition(
+          item.anchorPos,
+        );
+        anchorY = result.type === "hidden" ? result.y : undefined;
+      }
+      if (anchorY !== undefined) {
+        targetY = (anchorY + containerOffset.y) * zoom;
       }
     }
     if (targetY === undefined) {

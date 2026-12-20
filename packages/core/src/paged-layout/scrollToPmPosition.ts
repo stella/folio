@@ -16,6 +16,7 @@
 
 import type { EditorView } from "prosemirror-view";
 
+import { getCollapsedLineEdgeCaretGeometry } from "../layout-bridge/dom/clickToPositionDom";
 import {
   findBodyPmAnchor,
   findBodyPmAnchors,
@@ -24,6 +25,12 @@ import {
   findPageShellForPmPos,
   renderPagesAround,
 } from "../layout-painter/renderPage";
+import {
+  clipCaret,
+  createPaintedClipReader,
+  nearestShownBox,
+  shownPart,
+} from "../utils/paintedCellClip";
 import { readPaintedEnd, readPaintedStart } from "../utils/paintedPositions";
 import {
   getEditorScrollRoot,
@@ -33,6 +40,43 @@ import { isValidPmScrollPosition } from "./scrollNavigation";
 
 /** Class on the pages container `PagedEditor` paints into. */
 export const PAGES_CONTAINER_CLASS = "paged-editor__pages";
+
+/**
+ * Scroll to the text at an anchor. A cell can cut it off: a row split across
+ * pages then shows it in another painted copy, and any other row leaves the
+ * view at the nearest visible edge.
+ */
+const scrollToShownText = (
+  pageContainer: HTMLElement,
+  anchor: HTMLElement,
+): void => {
+  const clipOf = createPaintedClipReader();
+  const clip = clipOf(anchor);
+  if (!clip) {
+    scrollEditorElementIntoView(anchor);
+    return;
+  }
+  const isShown = (element: HTMLElement): boolean => {
+    const rect = element.getBoundingClientRect();
+    const cut = clipOf(element);
+    if (rect.width > 0 && rect.height > 0) {
+      return shownPart(rect, cut) !== undefined;
+    }
+    // A line break or collapsed space has no area; its caret has a height.
+    const caret = getCollapsedLineEdgeCaretGeometry(element) ?? rect;
+    return clipCaret(caret, cut).type === "shown";
+  };
+  const start = readPaintedStart(anchor);
+  const shownCopy = isShown(anchor)
+    ? anchor
+    : findBodyPmAnchors(pageContainer).find(
+        (copy) => readPaintedStart(copy) === start && isShown(copy),
+      );
+  const target = shownCopy ?? anchor;
+  scrollEditorElementIntoView(target, {
+    rect: nearestShownBox(target.getBoundingClientRect(), clipOf(target)),
+  });
+};
 
 /** Scroll visible pages to a ProseMirror position. */
 export const scrollPagesToPmPosition = (
@@ -53,7 +97,7 @@ export const scrollPagesToPmPosition = (
     findBodyPmAnchor(pageContainer, pmPos) ??
     findAnchorContaining(pageContainer, pmPos);
   if (rendered) {
-    scrollEditorElementIntoView(rendered);
+    scrollToShownText(pageContainer, rendered);
     return;
   }
 
@@ -63,7 +107,8 @@ export const scrollPagesToPmPosition = (
   }
   const { element: shell } = shellHit;
   renderPagesAround(pageContainer, shell);
-  scrollEditorElementIntoView(
+  scrollToShownText(
+    pageContainer,
     findBodyPmAnchor(shell, pmPos) ??
       findAnchorContaining(shell, pmPos) ??
       findAnchorBefore(shell, pmPos) ??
