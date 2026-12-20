@@ -206,9 +206,9 @@ for (const mode of ["direct", "suggesting"] as const)
       text: "x",
       retireCommentIds: [1],
     });
-    expect(compiled(document, replace(at(2)), mode)).toEqual(
-      compiled(document, replace(at(2, 1)), mode),
-    );
+    const named = compiled(document, replace(at(2, 1)), mode);
+    expect(named).not.toHaveProperty("refused");
+    expect(compiled(document, replace(at(2)), mode)).toEqual(named);
   });
 
 for (const mode of ["direct", "suggesting"] as const)
