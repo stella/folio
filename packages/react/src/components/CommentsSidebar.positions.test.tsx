@@ -48,6 +48,8 @@ type RenderDrawerOptions = {
   activeCommentId?: number;
   surface?: "column" | "drawer";
   threadComments?: Comment[];
+  /** Where the sidebar's offset parent starts on screen; the scroll content's top by default. */
+  parentTop?: number;
 };
 
 const renderDrawer = async ({
@@ -56,6 +58,8 @@ const renderDrawer = async ({
   activeCommentId,
   surface = "drawer",
   threadComments = comments,
+  parentTop = scrollElement.getBoundingClientRect().top -
+    scrollElement.scrollTop,
 }: RenderDrawerOptions) => {
   scrollElement.setAttribute("data-folio-scroll", "");
   const host = document.createElement("div");
@@ -86,6 +90,11 @@ const renderDrawer = async ({
     );
   };
   await act(async () => render());
+  // happy-dom places nothing: the sidebar stands at the top of its offset
+  // parent, which starts at `parentTop`.
+  const sidebar = host.querySelector<HTMLElement>(".docx-comments-sidebar");
+  if (!sidebar) throw new TypeError("The sidebar is not rendered.");
+  setRect(sidebar, parentTop);
   return { host, root, activateComment };
 };
 
@@ -219,6 +228,43 @@ test("first positioned cards fade in before subsequent geometry moves animate", 
     scrollElement.remove();
   }
 });
+
+test.each([
+  { source: "its painted text", painted: true, top: "170px" },
+  // The layout's positions are already places in the sidebar's offset parent.
+  { source: "the layout", painted: false, top: "120px" },
+])(
+  "a card placed from $source stands level with it when the sidebar starts below the scroll content's top",
+  async ({ painted, top }) => {
+    const scrollElement = document.createElement("div");
+    setRect(scrollElement, 100);
+    const pages = document.createElement("div");
+    pages.className = "paged-editor__pages";
+    if (painted) {
+      const anchor = document.createElement("span");
+      writeCommentAnchorIds(anchor, [comment.id]);
+      setRect(anchor, 300);
+      pages.append(anchor);
+    }
+    scrollElement.append(pages);
+    // The ruler takes the top of the scroll content; the sidebar starts below.
+    const { host, root } = await renderDrawer({
+      scrollElement,
+      anchorPositions: new Map([["comment-1", 120]]),
+      surface: "column",
+      parentTop: 130,
+    });
+    try {
+      await measurePositions();
+      const card = host.querySelector<HTMLElement>(".docx-comment-card");
+      expect(card?.style.top).toBe(top);
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+      scrollElement.remove();
+    }
+  },
+);
 
 test("drawer expansion uses layout positions when the comment anchor is not rendered", async () => {
   const scrollElement = document.createElement("div");
