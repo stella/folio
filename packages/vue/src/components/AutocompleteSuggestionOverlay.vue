@@ -115,10 +115,10 @@ const syncProjection = (): void => {
   });
   projection.value = {
     caret: {
-      x: (coordinates.x + offset.x) * props.zoom,
-      y: (coordinates.y + offset.y) * props.zoom,
-      lineHeight: coordinates.height * props.zoom,
-      maxWidth: maxWidth === undefined ? undefined : maxWidth * props.zoom,
+      x: coordinates.x + offset.x,
+      y: coordinates.y + offset.y,
+      lineHeight: coordinates.height,
+      maxWidth,
     },
     text: suggestion.text,
     isStreaming: suggestion.status === "streaming",

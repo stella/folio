@@ -22,6 +22,7 @@
         :show-margin-guides="showMarginGuides"
         :initial-zoom="1"
         :collaboration="collaboration"
+        :plugins="editorPlugins"
         :anonymization-terms="anonymizationTerms"
         :on-copy="() => clipboardCallbackCounts.copy++"
         :on-cut="() => clipboardCallbackCounts.cut++"
@@ -46,6 +47,7 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 
 import {
+  createAICitationDecorationsPlugin,
   createEmptyDocument,
   createStellaStyleDocumentPreset,
   DocxEditor,
@@ -105,6 +107,8 @@ const editorMode = ref<EditorMode>(
 );
 const showMarginGuides = query.has("marginGuides");
 const marginGuideColor = query.get("marginGuideColor") ?? undefined;
+// As the React editor installs it; draws nothing until a test sets citations.
+const editorPlugins = [createAICitationDecorationsPlugin()];
 const optionalEditorProps = {
   ...(marginGuideColor === undefined ? {} : { marginGuideColor }),
 };

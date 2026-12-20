@@ -9,9 +9,8 @@
   Port of the React `TemplateDirectivesOverlay`. Directive ranges + caret come
   from the live editor state (via the `templateDirectives` plugin); rects are
   projected with core's `projectRangesToRects` and the gutter geometry with
-  `measureDirectiveGutter`. Both return unscaled (page-space) coordinates, so
-  every value is multiplied back by `zoom` at render time (the Vue pages carry
-  `transform: scale(zoom)`; this overlay does not).
+  `measureDirectiveGutter`. Both return page-space coordinates, and this overlay
+  sits inside the scaled wrapper of the pages.
 -->
 <template>
   <div
@@ -32,10 +31,10 @@
         :data-folio-block-id="band.blockId"
         :style="{
           position: 'absolute',
-          left: `${band.railX * zoom}px`,
-          top: `${segment.top * zoom}px`,
-          width: `${RAIL_WIDTH * zoom}px`,
-          height: `${Math.max(0, segment.bottom - segment.top) * zoom}px`,
+          left: `${band.railX}px`,
+          top: `${segment.top}px`,
+          width: `${RAIL_WIDTH}px`,
+          height: `${Math.max(0, segment.bottom - segment.top)}px`,
         }"
       />
     </template>
@@ -52,10 +51,10 @@
         :title="closerTitleFor(group.range)"
         :style="{
           position: 'absolute',
-          left: `${(rect.x - 1) * zoom}px`,
-          top: `${(rect.y + 1) * zoom}px`,
-          width: `${(rect.width + 2) * zoom}px`,
-          height: `${Math.max(0, rect.height - 2) * zoom}px`,
+          left: `${rect.x - 1}px`,
+          top: `${rect.y + 1}px`,
+          width: `${rect.width + 2}px`,
+          height: `${Math.max(0, rect.height - 2)}px`,
         }"
       />
     </template>
