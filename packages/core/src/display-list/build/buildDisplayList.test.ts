@@ -65,11 +65,7 @@ const buildLayout = (blocks: FlowBlock[]): Built => {
     }
   }
   return {
-    layout: layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
-      measures,
-      LAYOUT_OPTIONS,
-    ),
+    layout: layoutDocument(blocks, measures, LAYOUT_OPTIONS),
     blockLookup,
   };
 };
@@ -1215,11 +1211,7 @@ describe("buildDisplayList: paint order", () => {
             CONTENT_WIDTH,
             NO_FIELD_VALUES,
           );
-          const layout = layoutDocument(
-            resolveEffectiveParagraphSpacingTree(blocks),
-            measures,
-            LAYOUT_OPTIONS,
-          );
+          const layout = layoutDocument(blocks, measures, LAYOUT_OPTIONS);
           const blockLookup: BlockLookup = new Map();
           const measure = measures[0];
           if (measure)
@@ -2049,14 +2041,10 @@ describe("buildDisplayList: split table row visibility", () => {
       }
     }
     return {
-      layout: layoutDocument(
-        resolveEffectiveParagraphSpacingTree(blocks),
-        measures,
-        {
-          pageSize: shortPage,
-          margins,
-        },
-      ),
+      layout: layoutDocument(blocks, measures, {
+        pageSize: shortPage,
+        margins,
+      }),
       blockLookup,
     };
   };

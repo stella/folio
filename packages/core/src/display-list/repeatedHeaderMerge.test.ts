@@ -103,11 +103,7 @@ describe("table hit testing under a repeated header", () => {
         if (measure?.kind !== "table") {
           throw new Error("Expected the table measure");
         }
-        const layout = layoutDocument(
-          resolveEffectiveParagraphSpacingTree([TABLE]),
-          measures,
-          PAGE,
-        );
+        const layout = layoutDocument([TABLE], measures, PAGE);
         const list = buildDisplayList({
           layout,
           blockLookup: new Map([["t", { block: TABLE, measure }]]),

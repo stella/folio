@@ -94,7 +94,7 @@ import {
   settleFootnoteContinuation,
 } from "./layout-engine/footnoteContinuation";
 import { resolveSectionHeaderFooterRefs } from "./layout-engine/headerFooterRefs";
-import { layoutDocument } from "./layout-engine/index";
+import { layoutResolvedDocument } from "./layout-engine/layoutResolvedDocument";
 import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure/hyphenationDictionaries";
 import { preloadHyphenationDictionaries } from "./layout-engine/measure/hyphenationPreload";
 import { measureBlocks } from "./layout-engine/measure/measureBlocks";
@@ -877,7 +877,11 @@ export const layoutDocxHeadless = async (
         measures,
         layout: (bodyMeasures) => {
           const flow = spliceEndnoteAreas(blocks, bodyMeasures, endnoteAreas);
-          return layoutDocument(flow.blocks, flow.measures, layoutOptions);
+          return layoutResolvedDocument(
+            flow.blocks,
+            flow.measures,
+            layoutOptions,
+          );
         },
         measure: (inputs) =>
           pageGeometry.measure(
@@ -897,7 +901,7 @@ export const layoutDocxHeadless = async (
               continuationSeparator: footnoteContinuationSeparator,
               used: { carriedHeights: undefined, trailingPages: 0 },
               relayout: (carriedHeights, trailingPages) =>
-                layoutDocument(flow.blocks, flow.measures, {
+                layoutResolvedDocument(flow.blocks, flow.measures, {
                   ...layoutOptions,
                   ...(carriedHeights === undefined
                     ? {}

@@ -76,11 +76,7 @@ test.each([
       const measure = measures.at(0);
       if (measure?.kind !== "table")
         throw new Error("Expected a table measure");
-      const layout = layoutDocument(
-        resolveEffectiveParagraphSpacingTree([table]),
-        measures,
-        { pageSize, margins },
-      );
+      const layout = layoutDocument([table], measures, { pageSize, margins });
       const blockLookup = new Map([
         [String(table.id), { block: table, measure }],
       ]);

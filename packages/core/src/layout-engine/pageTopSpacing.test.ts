@@ -5,7 +5,6 @@ import {
   paragraphsFormBorderGroup,
 } from "../utils/paragraphGrouping";
 import { layoutDocument } from "./index";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import { balancedParagraphSectionHeight } from "./sectionLayout";
 import type {
   BlockId,
@@ -70,7 +69,7 @@ function layout(
   options: Partial<LayoutOptions> = {},
 ) {
   return layoutDocument(
-    resolveEffectiveParagraphSpacingTree(items.map((item) => item.block)),
+    items.map((item) => item.block),
     items.map((item) => item.measure),
     { ...OPTIONS, ...options },
   );

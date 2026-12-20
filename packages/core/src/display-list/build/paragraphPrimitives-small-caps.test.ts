@@ -38,11 +38,7 @@ const buildFrom = (blocks: FlowBlock[]): DisplayList => {
       blockLookup.set(String(block.id), { block, measure });
     }
   }
-  const layout: Layout = layoutDocument(
-    resolveEffectiveParagraphSpacingTree(blocks),
-    measures,
-    LAYOUT_OPTIONS,
-  );
+  const layout: Layout = layoutDocument(blocks, measures, LAYOUT_OPTIONS);
   return buildDisplayList({ layout, blockLookup });
 };
 

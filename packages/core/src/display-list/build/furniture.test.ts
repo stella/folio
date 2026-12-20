@@ -100,11 +100,7 @@ const buildLayout = (
     ...options,
   };
   return {
-    layout: layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
-      measures,
-      layoutOptions,
-    ),
+    layout: layoutDocument(blocks, measures, layoutOptions),
     blockLookup,
   };
 };
@@ -644,20 +640,14 @@ describe("footnote bodies", () => {
         carriedHeights: Map<number, number> | undefined,
         trailingPages: number,
       ) =>
-        layoutDocument(
-          resolveEffectiveParagraphSpacingTree(bodyBlocks),
-          bodyMeasures,
-          {
-            pageSize: shortPage,
-            margins: shortMargins,
-            footnoteHeightById: heightById,
-            footnoteHeadHeightById: headHeightById,
-            footnoteContinuation: { trailingPages },
-            ...(carriedHeights
-              ? { footnoteCarriedHeights: carriedHeights }
-              : {}),
-          },
-        );
+        layoutDocument(bodyBlocks, bodyMeasures, {
+          pageSize: shortPage,
+          margins: shortMargins,
+          footnoteHeightById: heightById,
+          footnoteHeadHeightById: headHeightById,
+          footnoteContinuation: { trailingPages },
+          ...(carriedHeights ? { footnoteCarriedHeights: carriedHeights } : {}),
+        });
       const { layout } = settleFootnoteContinuation({
         layout: runLayout(undefined, 0),
         contentById,

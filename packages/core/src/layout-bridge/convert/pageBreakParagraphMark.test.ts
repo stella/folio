@@ -54,7 +54,7 @@ const layout = (doc: PMNode): LaidOut => {
       }
       laidOut = {
         result: layoutDocument(
-          resolveEffectiveParagraphSpacingTree(blocks),
+          blocks,
           measureBlocks(
             resolveEffectiveParagraphSpacingTree(blocks),
             CONTENT_WIDTH,
@@ -181,7 +181,7 @@ describe("a page break before all of a paragraph's content", () => {
         () => {
           const blocks = toFlowBlocks(doc);
           const result = layoutDocument(
-            resolveEffectiveParagraphSpacingTree(blocks),
+            blocks,
             measureBlocks(
               resolveEffectiveParagraphSpacingTree(blocks),
               CONTENT_WIDTH,

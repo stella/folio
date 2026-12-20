@@ -11,7 +11,6 @@ import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
 import { recordTextBoxAnchorBlockId } from "./measure/textBoxAnchor";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   ImageBlock,
@@ -97,11 +96,7 @@ const paraMeasure: ParagraphMeasure = {
 };
 
 function textBoxFragments(blocks: FlowBlock[], measures: Measure[]) {
-  const layout = layoutDocument(
-    resolveEffectiveParagraphSpacingTree(blocks),
-    measures,
-    OPTIONS,
-  );
+  const layout = layoutDocument(blocks, measures, OPTIONS);
   return layout.pages[0]!.fragments;
 }
 
@@ -133,7 +128,7 @@ describe("topAndBottom band text box layout", () => {
     };
 
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([para("p1"), para("p2")]),
+      [para("p1"), para("p2")],
       [skippedMeasure, paraMeasure],
       OPTIONS,
     );
@@ -246,11 +241,7 @@ describe("topAndBottom band text box layout", () => {
     const second = { ...first, id: "second-column-box" };
     const columnMeasure = { ...boxMeasure, width: 120 };
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([
-        first,
-        { kind: "columnBreak", id: "next-column" },
-        second,
-      ]),
+      [first, { kind: "columnBreak", id: "next-column" }, second],
       [columnMeasure, { kind: "columnBreak" }, columnMeasure],
       {
         ...OPTIONS,
@@ -308,7 +299,7 @@ describe("topAndBottom band text box layout", () => {
     // relative object still uses the physical page as its coordinate frame.
     const FIRST_PAGE_TOP = 200;
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([banner("page"), para("p")]),
+      [banner("page"), para("p")],
       [boxMeasure, paraMeasure],
       {
         ...OPTIONS,
@@ -332,11 +323,7 @@ describe("topAndBottom band text box layout", () => {
       margins: MARGINS,
     };
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([
-        sectionBreak,
-        banner("page"),
-        para("p"),
-      ]),
+      [sectionBreak, banner("page"), para("p")],
       [{ kind: "sectionBreak" }, boxMeasure, paraMeasure],
       {
         ...OPTIONS,
@@ -428,11 +415,7 @@ describe("topAndBottom band text box layout", () => {
       bandSkipBefore: BOX_HEIGHT,
     };
 
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([imageBlock]),
-      [imageMeasure],
-      OPTIONS,
-    );
+    const layout = layoutDocument([imageBlock], [imageMeasure], OPTIONS);
     const imgFrag = layout.pages[0]?.fragments.find((f) => f.kind === "image");
 
     // Content top is MARGINS.top; the band skip pushes the image down by it.
@@ -459,10 +442,7 @@ describe("topAndBottom band text box layout", () => {
     });
     // The second image fits under the first one, but not below the band.
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([
-        image("first", contentHeight - 60),
-        image("second", 40),
-      ]),
+      [image("first", contentHeight - 60), image("second", 40)],
       [measured(contentHeight - 60), measured(40, 30)],
       OPTIONS,
     );

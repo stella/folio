@@ -68,11 +68,7 @@ const pagePrimitives = (blocks: FlowBlock[]): readonly DisplayPrimitive[] => {
     }
   }
   const list = buildDisplayList({
-    layout: layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
-      measures,
-      LAYOUT_OPTIONS,
-    ),
+    layout: layoutDocument(blocks, measures, LAYOUT_OPTIONS),
     blockLookup,
   });
   // Index 0 is always the page background rect; the body starts after it.

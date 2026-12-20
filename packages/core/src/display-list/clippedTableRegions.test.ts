@@ -158,14 +158,10 @@ test("clipped table-row continuations keep editing regions", () => {
         [String(table.id), { block: table, measure: measures[0]! }],
       ]);
       const list = buildDisplayList({
-        layout: layoutDocument(
-          resolveEffectiveParagraphSpacingTree(blocks),
-          measures,
-          {
-            pageSize: { w: 100, h: 100 },
-            margins,
-          },
-        ),
+        layout: layoutDocument(blocks, measures, {
+          pageSize: { w: 100, h: 100 },
+          margins,
+        }),
         blockLookup,
       });
       const pageIndex = list.pages.findIndex(

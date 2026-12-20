@@ -541,11 +541,7 @@ describe("display-list builder and PDF export integration", () => {
           blockLookup.set(String(block.id), { block, measure });
         }
         builtList = buildDisplayList({
-          layout: layoutDocument(
-            resolveEffectiveParagraphSpacingTree(blocks),
-            measures,
-            { pageSize, margins },
-          ),
+          layout: layoutDocument(blocks, measures, { pageSize, margins }),
           blockLookup,
           documentFeatures: { pageBorders: false, watermark: false },
         });

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -96,7 +95,7 @@ describe("paragraph fragment PM ranges", () => {
     ];
 
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
+      blocks,
       measures,
       makeLayoutOptions({
         pageSize: { w: 300, h: 80 },
@@ -129,7 +128,7 @@ describe("paragraph fragment PM ranges", () => {
     ];
 
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
+      blocks,
       measures,
       makeLayoutOptions({
         pageSize: { w: 300, h: 80 },

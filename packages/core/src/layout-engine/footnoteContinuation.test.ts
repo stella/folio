@@ -10,7 +10,6 @@ import {
   settleFootnoteContinuation,
 } from "./footnoteContinuation";
 import { layoutDocument } from "./index";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   Fragment,
@@ -319,29 +318,21 @@ describe("the layout's own pages for a note's rest", () => {
   const options = { pageSize: SIZE, margins: MARGINS };
 
   test("number on from the last body page", () => {
-    const { pages } = layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
-      measures,
-      {
-        ...options,
-        footnoteContinuation: { trailingPages: 2 },
-      },
-    );
+    const { pages } = layoutDocument(blocks, measures, {
+      ...options,
+      footnoteContinuation: { trailingPages: 2 },
+    });
     expect(pages.map((page) => page.number)).toEqual([1, 2, 3]);
     expect(pages.map((page) => page.logicalNumber)).toEqual([1, 2, 3]);
     expect(pages.map((page) => page.sectionPageNumber)).toEqual([1, 2, 3]);
   });
 
   test("a reference reserves at most a share of its page", () => {
-    const { pages } = layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
-      measures,
-      {
-        ...options,
-        footnoteHeightById: new Map([[1, 5000]]),
-        footnoteContinuation: { trailingPages: 0 },
-      },
-    );
+    const { pages } = layoutDocument(blocks, measures, {
+      ...options,
+      footnoteHeightById: new Map([[1, 5000]]),
+      footnoteContinuation: { trailingPages: 0 },
+    });
     expect(pages.length).toBe(1);
     expect(pages[0]?.footnoteReservedHeight).toBe(CONTENT * 0.75 + SEPARATOR);
   });
@@ -443,25 +434,17 @@ describe("a reference line whose note does not fit whole", () => {
       footnoteContinuation: { trailingPages: 0 },
     };
     return settleFootnoteContinuation({
-      layout: layoutDocument(
-        resolveEffectiveParagraphSpacingTree(body.blocks),
-        body.measures,
-        options,
-      ),
+      layout: layoutDocument(body.blocks, body.measures, options),
       contentById: notes,
       used: { carriedHeights: undefined, trailingPages: 0 },
       relayout: (carriedHeights, trailingPages) =>
-        layoutDocument(
-          resolveEffectiveParagraphSpacingTree(body.blocks),
-          body.measures,
-          {
-            ...options,
-            ...(carriedHeights === undefined
-              ? {}
-              : { footnoteCarriedHeights: carriedHeights }),
-            footnoteContinuation: { trailingPages },
-          },
-        ),
+        layoutDocument(body.blocks, body.measures, {
+          ...options,
+          ...(carriedHeights === undefined
+            ? {}
+            : { footnoteCarriedHeights: carriedHeights }),
+          footnoteContinuation: { trailingPages },
+        }),
     }).layout.pages;
   };
 

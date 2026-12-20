@@ -79,14 +79,10 @@ const layoutDoc = (content: BlockContent[]) => {
     CONTENT_WIDTH,
     NO_FIELD_VALUES,
   );
-  const layout = layoutDocument(
-    resolveEffectiveParagraphSpacingTree(blocks),
-    measures,
-    {
-      pageSize: PAGE_SIZE,
-      margins: PAGE_MARGINS,
-    },
-  );
+  const layout = layoutDocument(blocks, measures, {
+    pageSize: PAGE_SIZE,
+    margins: PAGE_MARGINS,
+  });
   return { pmDoc, blocks, measures, layout };
 };
 

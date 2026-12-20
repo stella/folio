@@ -80,12 +80,7 @@ test("inside tables and body wrapping follow the physical side of each page", ()
     const result = settleBodyFloatingWrap({
       blocks,
       measures: measure(),
-      layout: (measures) =>
-        layoutDocument(
-          resolveEffectiveParagraphSpacingTree(blocks),
-          measures,
-          options,
-        ),
+      layout: (measures) => layoutDocument(blocks, measures, options),
       measure,
     });
 
@@ -124,12 +119,7 @@ const layOut = (blocks: FlowBlock[], height: number) => {
   return settleBodyFloatingWrap({
     blocks,
     measures: measure(),
-    layout: (measures) =>
-      layoutDocument(
-        resolveEffectiveParagraphSpacingTree(blocks),
-        measures,
-        options,
-      ),
+    layout: (measures) => layoutDocument(blocks, measures, options),
     measure,
   });
 };
@@ -252,11 +242,7 @@ test.each([
           blocks,
           measures: measure(),
           layout: (bodyMeasures) =>
-            layoutDocument(
-              resolveEffectiveParagraphSpacingTree(blocks),
-              bodyMeasures,
-              options,
-            ),
+            layoutDocument(blocks, bodyMeasures, options),
           measure,
         });
         const result = measures.at(-1);

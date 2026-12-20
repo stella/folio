@@ -50,14 +50,10 @@ const buildParagraph = (
       const [measure] = measures;
       built.push(
         buildDisplayList({
-          layout: layoutDocument(
-            resolveEffectiveParagraphSpacingTree([block]),
-            measures,
-            {
-              pageSize: PAGE_SIZE,
-              margins: MARGINS,
-            },
-          ),
+          layout: layoutDocument([block], measures, {
+            pageSize: PAGE_SIZE,
+            margins: MARGINS,
+          }),
           blockLookup: new Map(
             measure === undefined ? [] : [["p", { block, measure }]],
           ),

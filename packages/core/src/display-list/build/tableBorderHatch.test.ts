@@ -70,11 +70,7 @@ test("a hatched table edge reserves a fixed four-pixel band across authored widt
       const paragraph = row?.cells.at(0)?.blocks.at(0);
       if (!row || paragraph?.kind !== "paragraph")
         throw new Error("Expected a measured cell paragraph");
-      const layout = layoutDocument(
-        resolveEffectiveParagraphSpacingTree([table]),
-        measures,
-        { pageSize, margins },
-      );
+      const layout = layoutDocument([table], measures, { pageSize, margins });
       const blockLookup = new Map([
         [String(table.id), { block: table, measure }],
       ]);

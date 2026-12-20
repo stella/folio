@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import { FOOTNOTE_SEPARATOR_HEIGHT } from "./types";
 import type {
   FlowBlock,
@@ -101,7 +100,7 @@ describe("footnote line-level reservation", () => {
       const reserved =
         noteHeight > 0 ? noteHeight + FOOTNOTE_SEPARATOR_HEIGHT : 0;
       const layout = layoutDocument(
-        resolveEffectiveParagraphSpacingTree([lead.block, next.block]),
+        [lead.block, next.block],
         [lead.measure, next.measure],
         {
           pageSize: {
@@ -143,16 +142,12 @@ describe("footnote line-level reservation", () => {
       totalHeight: 20,
     };
 
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([table]),
-      [tableMeasure],
-      {
-        pageSize: { w: 600, h: 100 },
-        margins: MARGINS,
-        pageGap: 0,
-        footnoteHeightById: new Map([[9, 30]]),
-      },
-    );
+    const layout = layoutDocument([table], [tableMeasure], {
+      pageSize: { w: 600, h: 100 },
+      margins: MARGINS,
+      pageGap: 0,
+      footnoteHeightById: new Map([[9, 30]]),
+    });
 
     expect(layout.pages[0]!.footnoteIds).toEqual([9]);
     expect(layout.pages[0]!.footnoteReservedHeight).toBeGreaterThanOrEqual(30);
@@ -183,16 +178,12 @@ describe("footnote line-level reservation", () => {
       totalHeight: 20,
     };
 
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([table]),
-      [tableMeasure],
-      {
-        pageSize: { w: 600, h: 100 },
-        margins: MARGINS,
-        pageGap: 0,
-        footnoteHeightById: new Map([[9, 30]]),
-      },
-    );
+    const layout = layoutDocument([table], [tableMeasure], {
+      pageSize: { w: 600, h: 100 },
+      margins: MARGINS,
+      pageGap: 0,
+      footnoteHeightById: new Map([[9, 30]]),
+    });
 
     expect(layout.pages[0]!.footnoteIds ?? []).toEqual([]);
     expect(layout.pages[0]!.footnoteReservedHeight ?? 0).toBe(0);
@@ -224,7 +215,7 @@ describe("footnote line-level reservation", () => {
     };
 
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([paragraph, table]),
+      [paragraph, table],
       [paragraphMeasure, tableMeasure],
       {
         pageSize: { w: 600, h: 60 },
@@ -267,11 +258,7 @@ describe("footnote line-level reservation", () => {
     const blocks: FlowBlock[] = [block];
     const measures: Measure[] = [measure];
 
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
-      measures,
-      layoutOptions,
-    );
+    const layout = layoutDocument(blocks, measures, layoutOptions);
 
     // All 5 lines must be on page 1 (50 px body + 30 px fn = 80 px ≤ 100).
     const page1 = layout.pages[0]!;
@@ -303,11 +290,7 @@ describe("footnote line-level reservation", () => {
       footnoteHeightById: new Map([[7, 40]]),
     };
 
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([block]),
-      [measure],
-      layoutOptions,
-    );
+    const layout = layoutDocument([block], [measure], layoutOptions);
 
     expect(layout.pages.length).toBeGreaterThanOrEqual(2);
     // Page 1 has no fn reservation (no fn-bearing line landed there).
@@ -332,7 +315,7 @@ describe("footnote line-level reservation", () => {
     );
 
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([firstColumn, reference]),
+      [firstColumn, reference],
       [firstColumnMeasure, referenceMeasure],
       {
         pageSize: { w: 600, h: 100 },
@@ -368,7 +351,7 @@ describe("footnote line-level reservation", () => {
     );
 
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([body, reference]),
+      [body, reference],
       [bodyMeasure, referenceMeasure],
       {
         pageSize: { w: 600, h: 100 },
@@ -387,17 +370,13 @@ describe("footnote line-level reservation", () => {
   test("returns a stable layout for a footnote taller than the page", () => {
     const { block, measure } = makePara(0, [textRun(1, "1", 99)], 1, 10);
 
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([block]),
-      [measure],
-      {
-        pageSize: { w: 600, h: 100 },
-        margins: MARGINS,
-        pageGap: 0,
-        columns: { count: 2, gap: 20 },
-        footnoteHeightById: new Map([[99, 200]]),
-      },
-    );
+    const layout = layoutDocument([block], [measure], {
+      pageSize: { w: 600, h: 100 },
+      margins: MARGINS,
+      pageGap: 0,
+      columns: { count: 2, gap: 20 },
+      footnoteHeightById: new Map([[99, 200]]),
+    });
 
     expect(layout.pages[0]!.footnoteIds).toEqual([99]);
     expect(layout.pages[0]!.footnoteReservedHeight).toBeGreaterThanOrEqual(200);
@@ -416,11 +395,7 @@ describe("footnote line-level reservation", () => {
       pageGap: 0,
     };
 
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([block]),
-      [measure],
-      layoutOptions,
-    );
+    const layout = layoutDocument([block], [measure], layoutOptions);
 
     expect(layout.pages.length).toBe(1);
     expect(layout.pages[0]!.footnoteReservedHeight).toBeUndefined();

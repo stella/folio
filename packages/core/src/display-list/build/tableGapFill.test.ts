@@ -88,11 +88,7 @@ const paint = (tableNode: PMNode) => {
     );
     const measure = measures.at(0);
     if (measure?.kind !== "table") throw new Error("Expected a table measure");
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([block]),
-      measures,
-      { pageSize, margins },
-    );
+    const layout = layoutDocument([block], measures, { pageSize, margins });
     const fragment = layout.pages.at(0)?.fragments.at(0);
     const page = buildDisplayList({
       layout,

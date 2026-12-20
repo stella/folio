@@ -50,7 +50,7 @@ const layOut = (doc: PMNode): Layout => {
     () => {
       const blocks = toFlowBlocks(doc);
       layout = layoutDocument(
-        resolveEffectiveParagraphSpacingTree(blocks),
+        blocks,
         measureBlocks(
           resolveEffectiveParagraphSpacingTree(blocks),
           CONTENT_WIDTH,

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -98,7 +97,7 @@ describe("footnote routing across split paragraphs", () => {
     };
 
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
+      [block as FlowBlock],
       [measure as Measure],
       layoutOptions,
     );
@@ -128,7 +127,7 @@ describe("footnote routing across split paragraphs", () => {
     };
 
     const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
+      [block as FlowBlock],
       [measure as Measure],
       layoutOptions,
     );

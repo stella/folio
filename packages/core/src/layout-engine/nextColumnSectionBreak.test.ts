@@ -14,7 +14,6 @@ import type { SectionStart } from "@stll/docx-core/model";
 
 import { layoutDocument } from "./index";
 import { calculateColumnLefts, calculateColumnWidths } from "./paginator";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import { normalizeSectionBreakType } from "./section-breaks";
 import type {
   FlowBlock,
@@ -144,17 +143,13 @@ const startOfIncomingSection = (
     incoming.measure,
   ];
 
-  const layout = layoutDocument(
-    resolveEffectiveParagraphSpacingTree(blocks),
-    measures,
-    {
-      pageSize: PAGE_SIZE,
-      margins: MARGINS,
-      finalPageSize: PAGE_SIZE,
-      finalMargins: MARGINS,
-      finalColumns: TWO_COLUMNS,
-    },
-  );
+  const layout = layoutDocument(blocks, measures, {
+    pageSize: PAGE_SIZE,
+    margins: MARGINS,
+    finalPageSize: PAGE_SIZE,
+    finalMargins: MARGINS,
+    finalColumns: TWO_COLUMNS,
+  });
 
   const pageIndex = layout.pages.findIndex((page) =>
     page.fragments.some(
@@ -250,14 +245,10 @@ describe("nextColumn", () => {
       incoming.measure,
     ];
 
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
-      measures,
-      {
-        pageSize: PAGE_SIZE,
-        margins: MARGINS,
-      },
-    );
+    const layout = layoutDocument(blocks, measures, {
+      pageSize: PAGE_SIZE,
+      margins: MARGINS,
+    });
 
     expect(layout.pages).toHaveLength(1);
     expect(
@@ -291,18 +282,14 @@ describe("nextColumn", () => {
     ];
     const incomingMargins = { ...MARGINS, left: 100, right: 100 };
 
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
-      measures,
-      {
-        pageSize: PAGE_SIZE,
-        margins: MARGINS,
-        columns: TWO_COLUMNS,
-        finalPageSize: PAGE_SIZE,
-        finalMargins: incomingMargins,
-        finalColumns: TWO_COLUMNS,
-      },
-    );
+    const layout = layoutDocument(blocks, measures, {
+      pageSize: PAGE_SIZE,
+      margins: MARGINS,
+      columns: TWO_COLUMNS,
+      finalPageSize: PAGE_SIZE,
+      finalMargins: incomingMargins,
+      finalColumns: TWO_COLUMNS,
+    });
     const page = layout.pages.at(0);
 
     expect(layout.pages).toHaveLength(1);
@@ -335,18 +322,14 @@ describe("nextColumn", () => {
     ];
     const incomingPageSize = { w: 1000, h: 800 };
 
-    const layout = layoutDocument(
-      resolveEffectiveParagraphSpacingTree(blocks),
-      measures,
-      {
-        pageSize: PAGE_SIZE,
-        margins: MARGINS,
-        columns: TWO_COLUMNS,
-        finalPageSize: incomingPageSize,
-        finalMargins: MARGINS,
-        finalColumns: TWO_COLUMNS,
-      },
-    );
+    const layout = layoutDocument(blocks, measures, {
+      pageSize: PAGE_SIZE,
+      margins: MARGINS,
+      columns: TWO_COLUMNS,
+      finalPageSize: incomingPageSize,
+      finalMargins: MARGINS,
+      finalColumns: TWO_COLUMNS,
+    });
 
     expect(layout.pages).toHaveLength(2);
     expect(layout.pages.at(1)?.size).toEqual(incomingPageSize);

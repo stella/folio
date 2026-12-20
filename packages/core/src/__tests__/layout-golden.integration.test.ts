@@ -71,11 +71,7 @@ function layoutOf(blocks: FlowBlock[]) {
     NO_FIELD_VALUES,
   );
   expect(measures).toHaveLength(blocks.length);
-  return layoutDocument(
-    resolveEffectiveParagraphSpacingTree(blocks),
-    measures,
-    LAYOUT_OPTIONS,
-  );
+  return layoutDocument(blocks, measures, LAYOUT_OPTIONS);
 }
 
 describe("golden layout: measure -> paginate", () => {

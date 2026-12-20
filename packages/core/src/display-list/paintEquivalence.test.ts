@@ -425,11 +425,7 @@ describe("determinism", () => {
               : [[String(block.id), { block, measure }] as const];
           }),
         );
-        const layout = layoutDocument(
-          resolveEffectiveParagraphSpacingTree(blocks),
-          measures,
-          LAYOUT_OPTIONS,
-        );
+        const layout = layoutDocument(blocks, measures, LAYOUT_OPTIONS);
 
         const first = buildDisplayList({
           layout,

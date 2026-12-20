@@ -50,7 +50,7 @@ const layOut = (doc: PMNode, columns?: LayoutOptions["columns"]): LaidOut => {
       laidOut = {
         blocks,
         layout: layoutDocument(
-          resolveEffectiveParagraphSpacingTree(blocks),
+          blocks,
           measureBlocks(
             resolveEffectiveParagraphSpacingTree(blocks),
             width,

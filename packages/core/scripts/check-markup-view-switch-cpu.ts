@@ -10,7 +10,7 @@ import { normalizeForOps, validateOpsDocument } from "@stll/docx-core/ops";
 
 import { remapMarkupViewBlocks } from "../src/layout-bridge/convert/markupViewFlow";
 import { toFlowBlocks } from "../src/layout-bridge/convert/toFlowBlocks";
-import { layoutDocument } from "../src/layout-engine/index";
+import { layoutResolvedDocument } from "../src/layout-engine/layoutResolvedDocument";
 import {
   fixedCharWidth,
   withFakeTextMeasure,
@@ -153,7 +153,7 @@ const layoutView = (projection: MarkupViewProjection) => {
   const blocks = resolveEffectiveParagraphSpacingTree(
     remapMarkupViewBlocks(toFlowBlocks(projection.doc), projection),
   );
-  return layoutDocument(
+  return layoutResolvedDocument(
     blocks,
     measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES),
     {

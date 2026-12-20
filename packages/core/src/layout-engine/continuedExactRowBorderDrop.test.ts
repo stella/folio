@@ -37,14 +37,10 @@ const layoutTwoRowTable = (
       throw new Error("Expected table measure");
     }
     row1MeasuredHeight = tableMeasure.rows[1]?.height ?? 0;
-    const result = layoutDocument(
-      resolveEffectiveParagraphSpacingTree([table]),
-      measures,
-      {
-        pageSize: { w: 300, h: pageHeight },
-        margins: { top: 20, right: 20, bottom: 20, left: 20 },
-      },
-    );
+    const result = layoutDocument([table], measures, {
+      pageSize: { w: 300, h: pageHeight },
+      margins: { top: 20, right: 20, bottom: 20, left: 20 },
+    });
     pages = result.pages;
   });
   return { pages, row1MeasuredHeight };

@@ -6,7 +6,6 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { layoutDocument } from "./index";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type { FlowBlock, Measure, ParagraphBlock } from "./types";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
@@ -115,16 +114,12 @@ describe("page-top paragraph spacing (properties)", () => {
     fc.assert(
       fc.property(draws, fc.constantFrom("keep", "drop"), (items, mode) => {
         const { blocks, measures } = build(items);
-        const layout = layoutDocument(
-          resolveEffectiveParagraphSpacingTree(blocks),
-          measures,
-          {
-            pageSize: { w: 200, h: 100 + 2 * TOP },
-            margins: { top: TOP, right: 10, bottom: TOP, left: 10 },
-            pageGap: 0,
-            paragraphStartBreakSpacing: mode,
-          },
-        );
+        const layout = layoutDocument(blocks, measures, {
+          pageSize: { w: 200, h: 100 + 2 * TOP },
+          margins: { top: TOP, right: 10, bottom: TOP, left: 10 },
+          pageGap: 0,
+          paragraphStartBreakSpacing: mode,
+        });
         for (const page of layout.pages.slice(1)) {
           const first = page.fragments.find(
             (fragment) => fragment.kind === "paragraph",

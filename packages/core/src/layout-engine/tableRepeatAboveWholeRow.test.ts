@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
 import { resetCanvasContext } from "./measure/measureContainer";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import { tableHeaderGroupStartForCompatibility } from "./tableHeaderCompatibility";
 import type {
   FlowBlock,
@@ -137,15 +136,11 @@ const pageTables = (
   { block, measure }: { block: TableBlock; measure: TableMeasure },
   compatibilityMode: number | undefined,
 ): TableFragment[][] =>
-  layoutDocument(
-    resolveEffectiveParagraphSpacingTree([block as FlowBlock]),
-    [measure as Measure],
-    {
-      ...PAGE,
-      tableHeaderGroupStart:
-        tableHeaderGroupStartForCompatibility(compatibilityMode),
-    },
-  ).pages.map((page) =>
+  layoutDocument([block as FlowBlock], [measure as Measure], {
+    ...PAGE,
+    tableHeaderGroupStart:
+      tableHeaderGroupStartForCompatibility(compatibilityMode),
+  }).pages.map((page) =>
     page.fragments.filter(
       (fragment): fragment is TableFragment => fragment.kind === "table",
     ),

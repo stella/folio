@@ -7,7 +7,6 @@ import { describe, expect, test } from "bun:test";
  */
 
 import { layoutDocument } from "./index";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   Measure,
@@ -74,17 +73,13 @@ const layoutTwoSections = (
   pageBreak("s1-break");
   push(...paragraph("s1-p2"));
 
-  return layoutDocument(
-    resolveEffectiveParagraphSpacingTree(blocks),
-    measures,
-    {
-      pageSize: PAGE_SIZE,
-      margins: MARGINS,
-      finalPageSize: PAGE_SIZE,
-      finalMargins: MARGINS,
-      sectionFirstPageMargins,
-    },
-  );
+  return layoutDocument(blocks, measures, {
+    pageSize: PAGE_SIZE,
+    margins: MARGINS,
+    finalPageSize: PAGE_SIZE,
+    finalMargins: MARGINS,
+    sectionFirstPageMargins,
+  });
 };
 
 describe("title page margins per section", () => {

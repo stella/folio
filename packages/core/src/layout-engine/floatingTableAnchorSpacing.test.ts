@@ -144,7 +144,7 @@ const anchorOffsets = ({
         )
       : [paragraphMeasure, tableMeasure, paragraphMeasure];
   const layout = layoutDocument(
-    resolveEffectiveParagraphSpacingTree(blocks),
+    blocks,
     measures,
     secondColumn ? { ...options, columns: { count: 2, gap: 20 } } : options,
   );

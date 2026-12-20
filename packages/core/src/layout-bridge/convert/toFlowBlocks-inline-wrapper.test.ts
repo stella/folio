@@ -124,11 +124,7 @@ describe("the glyph run a wrapped run paints", () => {
           }
         }
         const list = buildDisplayList({
-          layout: layoutDocument(
-            resolveEffectiveParagraphSpacingTree(blocks),
-            measures,
-            LAYOUT_OPTIONS,
-          ),
+          layout: layoutDocument(blocks, measures, LAYOUT_OPTIONS),
           blockLookup,
         });
         directions = (list.pages.at(0)?.primitives ?? [])

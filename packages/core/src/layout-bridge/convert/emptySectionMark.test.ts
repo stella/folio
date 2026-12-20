@@ -46,7 +46,7 @@ const layOut = (doc: PMNode): LaidOut => {
       laidOut = {
         blocks,
         layout: layoutDocument(
-          resolveEffectiveParagraphSpacingTree(blocks),
+          blocks,
           measureBlocks(
             resolveEffectiveParagraphSpacingTree(blocks),
             CONTENT_WIDTH,

@@ -5,7 +5,6 @@ import { parseTable } from "../../docx/tableParser";
 import { parseXmlDocument } from "../../docx/xmlParser";
 import { toFlowBlocks } from "../../layout-bridge/convert/toFlowBlocks";
 import { layoutDocument } from "../../layout-engine";
-import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   TableBlock,
   TableFragment,
@@ -92,14 +91,10 @@ function layoutTableFragments(doc: Document): {
     throw new Error("Expected a TableBlock");
   }
   const measure = buildUniformTableMeasure(tableBlock, 50);
-  const layout = layoutDocument(
-    resolveEffectiveParagraphSpacingTree([tableBlock]),
-    [measure],
-    {
-      pageSize: { w: 600, h: 200 },
-      margins: { top: 20, right: 20, bottom: 20, left: 20 },
-    },
-  );
+  const layout = layoutDocument([tableBlock], [measure], {
+    pageSize: { w: 600, h: 200 },
+    margins: { top: 20, right: 20, bottom: 20, left: 20 },
+  });
   const fragments = layout.pages.flatMap((page) =>
     page.fragments.filter(
       (fragment): fragment is TableFragment => fragment.kind === "table",

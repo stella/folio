@@ -65,7 +65,6 @@ import { applyTemplatePreviewToBlocks } from "../layout-bridge/convert/templateP
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import type { ToFlowBlocksOptions } from "../layout-bridge/convert/toFlowBlocks";
 import { WORD_UNSPECIFIED_FONT_SIZE } from "../layout-bridge/convert/wordFontSize";
-import { layoutDocument } from "../layout-engine";
 import type { ColumnLayout } from "../layout-engine";
 import {
   footnoteHeadHeights,
@@ -80,6 +79,7 @@ import {
   recordUnplacedField,
 } from "../layout-engine/layoutInstrumentation";
 import type { LayoutPhase } from "../layout-engine/layoutInstrumentation";
+import { layoutResolvedDocument } from "../layout-engine/layoutResolvedDocument";
 import {
   labelMeasureCachesFontSet,
   syncMeasureCachesToFontSet,
@@ -864,13 +864,13 @@ function runLayoutPipelineMeasured<THfPMs>(
     let endnoteAreas = prepareEndnotes();
     const paginateBody = (
       measures: Measure[],
-      nextLayoutOpts: Parameters<typeof layoutDocument>[2],
+      nextLayoutOpts: Parameters<typeof layoutResolvedDocument>[2],
     ): Layout => {
       if (endnoteAreas === undefined) {
-        return layoutDocument(bodyBlocks, measures, nextLayoutOpts);
+        return layoutResolvedDocument(bodyBlocks, measures, nextLayoutOpts);
       }
       const flow = spliceEndnoteAreas(bodyBlocks, measures, endnoteAreas);
-      return layoutDocument(flow.blocks, flow.measures, {
+      return layoutResolvedDocument(flow.blocks, flow.measures, {
         ...nextLayoutOpts,
         noteAreas: endnoteAreas.noteAreas,
       });
@@ -879,7 +879,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     // The misses of the resolution `stabilizedFieldValues` came from.
     let unplacedFields: readonly UnplacedField[] = [];
     const layoutWithNoteAreas = (
-      nextLayoutOpts: Parameters<typeof layoutDocument>[2],
+      nextLayoutOpts: Parameters<typeof layoutResolvedDocument>[2],
     ): Layout => {
       const settled = settleBodyFloatingWrap({
         blocks: bodyBlocks,
@@ -901,8 +901,8 @@ function runLayoutPipelineMeasured<THfPMs>(
     };
 
     const withFootnoteHeights = (
-      nextLayoutOpts: Parameters<typeof layoutDocument>[2],
-    ): Parameters<typeof layoutDocument>[2] => {
+      nextLayoutOpts: Parameters<typeof layoutResolvedDocument>[2],
+    ): Parameters<typeof layoutResolvedDocument>[2] => {
       if (!hasFootnotes) {
         return nextLayoutOpts;
       }
@@ -941,8 +941,10 @@ function runLayoutPipelineMeasured<THfPMs>(
     let footnoteContinuationSeparator: FootnoteSeparatorBand | undefined;
 
     // Common layout options for all passes
-    const buildLayoutOpts = (): Parameters<typeof layoutDocument>[2] => {
-      const nextLayoutOpts: Parameters<typeof layoutDocument>[2] = {
+    const buildLayoutOpts = (): Parameters<
+      typeof layoutResolvedDocument
+    >[2] => {
+      const nextLayoutOpts: Parameters<typeof layoutResolvedDocument>[2] = {
         ...pageGeometry.layoutOptions,
         ...resolvedDocumentSettings.layoutOptions,
         pageGap,
@@ -974,7 +976,8 @@ function runLayoutPipelineMeasured<THfPMs>(
     const layoutOpts = buildLayoutOpts();
     // The exact options the layout was produced with, reused if the field-
     // width stabilization pass re-lays-out below.
-    let layoutOptsUsed: Parameters<typeof layoutDocument>[2] = layoutOpts;
+    let layoutOptsUsed: Parameters<typeof layoutResolvedDocument>[2] =
+      layoutOpts;
 
     const prepareFootnotes = (
       footnotes: Parameters<typeof buildFootnoteContentMap>[0],
@@ -1036,7 +1039,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     };
 
     const relayoutWithCurrentMeasures = (
-      nextLayoutOpts: Parameters<typeof layoutDocument>[2],
+      nextLayoutOpts: Parameters<typeof layoutResolvedDocument>[2],
     ): void => {
       layoutOptsUsed = withFootnoteHeights(nextLayoutOpts);
       newLayout = layoutWithNoteAreas(layoutOptsUsed);
@@ -1119,7 +1122,7 @@ function runLayoutPipelineMeasured<THfPMs>(
         // Fields are measured against the page count, which the new layout
         // changes.
         relayout: (carriedHeights, trailingPages) => {
-          const next: Parameters<typeof layoutDocument>[2] = {
+          const next: Parameters<typeof layoutResolvedDocument>[2] = {
             ...layoutOptsUsed,
             footnoteContinuation: { trailingPages },
           };

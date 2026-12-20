@@ -382,14 +382,10 @@ const assertShape = (outer: TableShape, pageHeight: number): void => {
       if (measure?.kind !== "table") {
         throw new TypeError("A table block measures as a table.");
       }
-      const layout = layoutDocument(
-        resolveEffectiveParagraphSpacingTree([block]),
-        measures,
-        {
-          pageSize: { w: CELL_WIDTH * 3, h: pageHeight },
-          margins,
-        },
-      );
+      const layout = layoutDocument([block], measures, {
+        pageSize: { w: CELL_WIDTH * 3, h: pageHeight },
+        margins,
+      });
       const pageBottom = pageHeight - margins.bottom;
       const fragments = tableFragments(layout);
       const painters = [paintLegacy, paintDisplayList].map((paint) => ({
@@ -565,14 +561,10 @@ test("the first whole nested row of a continuation draws its top rule on both pa
       if (measure?.kind !== "table") {
         throw new TypeError("A table block measures as a table.");
       }
-      const layout = layoutDocument(
-        resolveEffectiveParagraphSpacingTree([outer]),
-        measures,
-        {
-          pageSize: { w: CELL_WIDTH * 2, h: 240 },
-          margins,
-        },
-      );
+      const layout = layoutDocument([outer], measures, {
+        pageSize: { w: CELL_WIDTH * 2, h: 240 },
+        margins,
+      });
       const continuation = tableFragments(layout).find(
         ([fragment]) => fragment.topClip !== undefined,
       );

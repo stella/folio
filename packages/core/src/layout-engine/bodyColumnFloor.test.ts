@@ -7,7 +7,6 @@ import { describe, expect, test } from "bun:test";
  */
 
 import { layoutDocument } from "./index";
-import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import type {
   FlowBlock,
   Layout,
@@ -54,7 +53,7 @@ const layOut = (
   finalMargins = margins,
 ): Layout =>
   layoutDocument(
-    resolveEffectiveParagraphSpacingTree(entries.map(([block]) => block)),
+    entries.map(([block]) => block),
     entries.map(([, measure]) => measure),
     {
       pageSize: PAGE_SIZE,

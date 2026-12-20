@@ -388,16 +388,12 @@ describe("section block measurement inputs", () => {
           columnCount: inputs.columnCounts,
         },
       );
-      const layout = layoutDocument(
-        resolveEffectiveParagraphSpacingTree(blocks),
-        measures,
-        {
-          pageSize: outgoingConfig.pageSize,
-          margins: outgoingConfig.margins,
-          finalPageSize: incomingConfig.pageSize,
-          finalMargins: incomingConfig.margins,
-        },
-      );
+      const layout = layoutDocument(blocks, measures, {
+        pageSize: outgoingConfig.pageSize,
+        margins: outgoingConfig.margins,
+        finalPageSize: incomingConfig.pageSize,
+        finalMargins: incomingConfig.margins,
+      });
       const bodyMeasure = measures.at(3);
       const tableMeasure = measures.at(2);
       const tableFragment = layout.pages
@@ -483,16 +479,12 @@ describe("section block measurement inputs", () => {
           columnCount: inputs.columnCounts,
         },
       );
-      const layout = layoutDocument(
-        resolveEffectiveParagraphSpacingTree(blocks),
-        measures,
-        {
-          pageSize: outgoingConfig.pageSize,
-          margins: outgoingConfig.margins,
-          finalPageSize: incomingConfig.pageSize,
-          finalMargins: incomingConfig.margins,
-        },
-      );
+      const layout = layoutDocument(blocks, measures, {
+        pageSize: outgoingConfig.pageSize,
+        margins: outgoingConfig.margins,
+        finalPageSize: incomingConfig.pageSize,
+        finalMargins: incomingConfig.margins,
+      });
       const pageBreakMeasure = measures.at(3);
       const tableMeasure = measures.at(4);
       const bodyMeasure = measures.at(5);
