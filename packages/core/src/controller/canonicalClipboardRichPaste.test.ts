@@ -85,7 +85,7 @@ const modelParagraphs = (document: Document): Paragraph[] =>
   );
 
 describe("canonical clipboard rich paste", () => {
-  test("Word HTML heading classes, built-in styles and empty target properties survive paste, DOCX reopen, undo and redo", async () => {
+  test("External HTML heading classes, built-in styles and empty target properties survive paste, DOCX reopen, undo and redo", async () => {
     const destination = makeDestination({
       paragraphs: [
         {
@@ -108,8 +108,8 @@ describe("canonical clipboard rich paste", () => {
     const slice = (() => {
       try {
         const container = document.createElement("div");
-        container.innerHTML = `<p class="extra MsoHeading1" style="text-align:left"><strong>Article One</strong></p>
-          <p style="mso-outline-level:4">Deep Heading</p>
+        container.innerHTML = `<p class="extra MsoUnknown MsoHeading1" style="text-align:left"><strong>Article One</strong></p>
+          <p style="vendor-outline-level:4">Deep Heading</p>
           <p data-style-id="CustomForeign" style="text-align:justify">Foreign Style</p>
           <p class="MsoQuote" style="text-align:right">Closing Quote</p>`;
         return DOMParser.fromSchema(schema).parseSlice(container);

@@ -19,6 +19,7 @@ import {
   type BuiltInStyleIndex,
   createBuiltInStyleIndex,
   normalizeStyleName,
+  paragraphStyleFromHtmlClass,
 } from "../docx/builtInStyles";
 import { visitParagraphRuns } from "../docx/paragraphTraversal";
 import { resolveStyleInheritance } from "../docx/styleParser";
@@ -83,7 +84,6 @@ const BUILT_IN_NAME_BY_NORMALIZED = new Map<string, BuiltInStyleName>(
   ]),
 );
 
-const MSO_CLASS_PREFIX = /^mso/u;
 const WORD_CXSP_SUFFIX = /cxsp(?:first|middle|last)$/u;
 const EXTERNAL_HEADING_NAME = /^heading(?<level>[1-9])$/u;
 const EXTERNAL_TOC_NAME = /^toc(?<level>[1-9])$/u;
@@ -93,13 +93,13 @@ type ExternalBuiltInStyleHint =
   | { readonly kind: "toc"; readonly level: number }
   | { readonly kind: "builtIn"; readonly name: BuiltInStyleName };
 
-/** Recognise Word HTML `Mso*` classes and built-in style names without adopting custom styles. */
+/** Recognise exported paragraph classes and built-in style names without adopting custom styles. */
 const parseExternalBuiltInStyleHint = (
   styleId: string,
 ): ExternalBuiltInStyleHint | undefined => {
-  const normalized = normalizeStyleName(styleId)
-    .replace(MSO_CLASS_PREFIX, "")
-    .replace(WORD_CXSP_SUFFIX, "");
+  const normalized = normalizeStyleName(
+    paragraphStyleFromHtmlClass(styleId) ?? styleId,
+  ).replace(WORD_CXSP_SUFFIX, "");
   const heading = EXTERNAL_HEADING_NAME.exec(normalized)?.groups?.["level"];
   if (heading !== undefined)
     return { kind: "heading", level: Number.parseInt(heading, 10) - 1 };

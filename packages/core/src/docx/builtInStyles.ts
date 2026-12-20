@@ -230,6 +230,39 @@ const CANONICAL_BY_NORMALIZED = new Map<string, BuiltInStyleName>(
   ]),
 );
 
+/** Only paragraph classes with a known document meaning can claim a pasted style. */
+const HTML_PARAGRAPH_STYLES = new Map(
+  (
+    [
+      ["MsoNormal", BUILT_IN_STYLE_NAME.normal],
+      ["MsoBodyText", BUILT_IN_STYLE_NAME.bodyText],
+      ["MsoTitle", BUILT_IN_STYLE_NAME.title],
+      ["MsoSubtitle", BUILT_IN_STYLE_NAME.subtitle],
+      ["MsoQuote", BUILT_IN_STYLE_NAME.quote],
+      ["MsoIntenseQuote", BUILT_IN_STYLE_NAME.intenseQuote],
+      ["MsoListParagraph", BUILT_IN_STYLE_NAME.listParagraph],
+      ["MsoTocHeading", BUILT_IN_STYLE_NAME.tocHeading],
+      ["MsoCaption", BUILT_IN_STYLE_NAME.caption],
+      ["MsoHeader", BUILT_IN_STYLE_NAME.header],
+      ["MsoFooter", BUILT_IN_STYLE_NAME.footer],
+      ["MsoFootnoteText", BUILT_IN_STYLE_NAME.footnoteText],
+      ["MsoEndnoteText", BUILT_IN_STYLE_NAME.endnoteText],
+    ] as const
+  ).map(([key, name]) => [normalizeStyleName(key), name] as const),
+);
+
+export const paragraphStyleFromHtmlClass = (name: string) => {
+  const key = normalizeStyleName(name).replace(
+    /cxsp(?:first|middle|last)$/u,
+    "",
+  );
+  const heading = /^msoheading([1-9])$/u.exec(key);
+  if (heading) return `Heading${heading[1]}`;
+  const toc = /^msotoc([1-9])$/u.exec(key);
+  if (toc) return `TOC${toc[1]}`;
+  return HTML_PARAGRAPH_STYLES.get(key);
+};
+
 const asBuiltInName = (normalized: string): BuiltInStyleName | undefined =>
   CANONICAL_BY_NORMALIZED.get(normalized);
 

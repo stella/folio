@@ -225,7 +225,7 @@ export type DocxEditorProps = {
   /**
    * Whether the horizontal and vertical rulers start visible (default: false).
    * Seeds the initial state of the toolbar's ruler toggle; users show/hide the
-   * rulers at runtime from there (like Word's View > Ruler).
+   * rulers at runtime from there.
    */
   showRuler?: boolean;
   /** When supplied, showRuler is controlled and toolbar toggles request the next value. */

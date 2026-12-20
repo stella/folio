@@ -16,7 +16,10 @@ import {
   mintBookmarkId,
   reserveProseBookmarkIds,
 } from "../../../docx/bookmarkIds";
-import { BUILT_IN_STYLE_NAME } from "../../../docx/builtInStyles";
+import {
+  BUILT_IN_STYLE_NAME,
+  paragraphStyleFromHtmlClass,
+} from "../../../docx/builtInStyles";
 import type { NumberingMap } from "../../../docx/numberingParser";
 import { PROSE_PARAGRAPH_SOURCE_TOKEN_ATTR } from "../../../docx/paragraphPropertySource";
 import { isStyleSourcedParagraphNumbering } from "../../../internal/paragraphFormattingSerialization";
@@ -528,18 +531,18 @@ const paragraphNodeSpec: NodeSpec = {
         );
         const styleId =
           element.dataset["styleId"] ??
-          Array.from(element.classList).find((name) =>
-            /^Mso[a-z0-9]+$/iu.test(name),
+          Array.from(element.classList, paragraphStyleFromHtmlClass).find(
+            (name) => name !== undefined,
           );
-        // Word writes one-based outline levels in its inline CSS dialect.
-        const wordLevel =
-          /(?:^|;)\s*mso-outline-level\s*:\s*([1-9])\s*(?:;|$)/iu.exec(
+        // Exporters can qualify the one-based outline-level declaration with a vendor name.
+        const exportedLevel =
+          /(?:^|;)\s*(?:[a-z]+-)?outline-level\s*:\s*([1-9])\s*(?:;|$)/iu.exec(
             element.getAttribute("style") ?? "",
           )?.[1];
         const outlineLevel =
-          wordLevel === undefined
+          exportedLevel === undefined
             ? undefined
-            : headingOutlineLevel(Number(wordLevel) - 1);
+            : headingOutlineLevel(Number(exportedLevel) - 1);
         const tableOfContentsLevel = Number(
           element.dataset["tableOfContentsLevel"],
         );
