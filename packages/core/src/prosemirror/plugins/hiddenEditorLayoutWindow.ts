@@ -28,7 +28,7 @@ export const HIDDEN_EDITOR_LAID_OUT_CLASS = "folio-hidden-laid-out";
  * Blocks laid out on each side of the selection's own when the window moves.
  * A caret then steps seven blocks either way before the window moves again.
  */
-const WINDOW_SLACK = 8;
+export const WINDOW_SLACK = 8;
 
 type LayoutWindow = {
   /** Index of the first top-level block laid out. */

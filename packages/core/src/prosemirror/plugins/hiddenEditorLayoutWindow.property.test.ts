@@ -8,10 +8,13 @@ import {
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import { schema } from "../schema";
-import { createHiddenEditorLayoutWindowPlugin } from "./hiddenEditorLayoutWindow";
+import {
+  createHiddenEditorLayoutWindowPlugin,
+  WINDOW_SLACK,
+} from "./hiddenEditorLayoutWindow";
 
 /** The widest a window may be beyond the selection's own blocks. */
-const MOST_BLOCKS_BEYOND = 16;
+const MOST_BLOCKS_BEYOND = 2 * WINDOW_SLACK;
 
 const plugin = createHiddenEditorLayoutWindowPlugin();
 
