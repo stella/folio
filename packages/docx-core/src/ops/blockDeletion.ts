@@ -19,7 +19,7 @@ import {
   storyBody,
   storyParagraphs,
 } from "./blocks";
-import { newlyExhaustedCommentIds, retireThreads } from "./comments";
+import { newlyExhaustedCommentIds, retireThreads, TAKE_BACK } from "./comments";
 import { combineEditEffects, combineEdits, type DocumentEdit } from "./edits";
 import { structurallyEqual } from "./equality";
 import { freshenIdentities } from "./identity";
@@ -849,7 +849,7 @@ const withExhaustedCommentsRetired = ({
 > => {
   const retired = retireThreads({
     document: edit.document,
-    ids: newlyExhaustedCommentIds(before, edit.document),
+    ids: newlyExhaustedCommentIds(before, edit.document, TAKE_BACK),
     applyOps,
   });
   if (retired.isErr()) return Result.err(retired.error);

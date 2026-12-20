@@ -53,6 +53,7 @@ import {
   freshCommentId,
   ParagraphView,
   retireThreads,
+  TAKE_BACK,
 } from "./comments";
 import {
   isCustomXmlProperties,
@@ -6422,7 +6423,11 @@ const compileGeneralIntent = (
             panic(
               "Whole-host replacement must retire its selected source paragraphs.",
             );
-          const retires = commentRetirementCheck(document, afterDeletion);
+          const retires = commentRetirementCheck(
+            document,
+            afterDeletion,
+            TAKE_BACK,
+          );
           const cleaned = retireThreads({
             document: afterDeletion,
             ids: (document.package.document.comments ?? []).flatMap(
@@ -6834,10 +6839,13 @@ const finishInStory = ({
     // for a comment a replacement names (`commentsKeepingReferences`).
     const beforeRetirement = current;
     const retiredIds = new Set<number>();
-    const named = new Set(
-      intent.type === "replaceText" ? (intent.retireCommentIds ?? []) : [],
-    );
-    let retires = commentRetirementCheck(document, current, named);
+    const loss = {
+      type: "takeBack",
+      named: new Set(
+        intent.type === "replaceText" ? (intent.retireCommentIds ?? []) : [],
+      ),
+    } as const;
+    let retires = commentRetirementCheck(document, current, loss);
     for (const { id, parentId } of document.package.document.comments ?? []) {
       if (parentId !== undefined || !retires(id)) continue;
       const retired = retireThreads({
@@ -6850,7 +6858,7 @@ const finishInStory = ({
       compact.push(...retired.value.ops);
       steps.push(...retired.value.edits);
       current = retired.value.document;
-      retires = commentRetirementCheck(document, current, named);
+      retires = commentRetirementCheck(document, current, loss);
       retiredIds.add(id);
     }
     // The caret stands after the leaves before it; the retired threads'

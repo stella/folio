@@ -18,6 +18,7 @@ import {
   ParagraphView,
   retireThreads,
   standingAnchorDeletions,
+  TAKE_BACK,
 } from "./comments";
 import { caretGapOf, gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
 import { identityKeysIn, type IdentitySlot, idKey, slotKey } from "./ids";
@@ -849,7 +850,7 @@ export const planTrackedReplacement = (
   ) {
     const retired = retireThreads({
       document: plan.document(),
-      ids: newlyExhaustedCommentIds(document, plan.document()),
+      ids: newlyExhaustedCommentIds(document, plan.document(), TAKE_BACK),
       applyOps: applyDocumentOps,
     });
     if (retired.isErr()) return Result.err(retired.error);
