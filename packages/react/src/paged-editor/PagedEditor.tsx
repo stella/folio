@@ -280,6 +280,7 @@ import { containedHandler } from "../utils/contained-handler";
 import type { AISuggestionRectGroup } from "./AISuggestionRectsOverlay";
 import type { AnonymizationRectGroup } from "./AnonymizationRectsOverlay";
 import type { AutocompleteCaretRect } from "./AutocompleteCaretOverlay";
+import { autocompleteCaretPosition } from "./autocompleteCaretPosition";
 import { loadEmbeddedFontFaces, removeFontFaces } from "./embeddedFonts";
 import {
   createHiddenEditorState,
@@ -319,9 +320,9 @@ const AutocompleteCaretOverlay = lazy(() =>
   })),
 );
 
-const RemoteSelectionOverlay = lazy(() =>
+const RemoteSelectionOverlays = lazy(() =>
   import("./RemoteSelectionOverlay").then((m) => ({
-    default: m.RemoteSelectionOverlay,
+    default: m.RemoteSelectionOverlays,
   })),
 );
 
@@ -1250,8 +1251,7 @@ const pagesContainerStyles: CSSProperties = {
 
 /**
  * Compute anchor Y positions for comments/tracked-changes sidebar.
- * Uses getCaretPosition for paragraphs/images; for table content, finds
- * the containing fragment and drills into rows for exact Y offset.
+ * A position without a caret uses its table row, or its fragment.
  * Returns a Map of "comment-{id}" / "revision-{revisionId}" → scroll-container Y.
  */
 function computeAnchorPositions(
@@ -1261,7 +1261,7 @@ function computeAnchorPositions(
   measures: Measure[],
   _renderedPageGap: number,
   options: { includeRevisions: boolean },
-  getCaretPosition: SelectionGeometryModule["getCaretPosition"],
+  readLayoutPositions: SelectionGeometryModule["readLayoutPositions"],
 ): Map<string, number> {
   const positions = new Map<string, number>();
   if (!state) {
@@ -1281,6 +1281,7 @@ function computeAnchorPositions(
   }
 
   const seen = new Set<string>();
+  const { caretAt } = readLayoutPositions(layout, blocks, measures);
   const contentOffset = VIEWPORT_PADDING_TOP;
 
   pmDoc.descendants((node, pos) => {
@@ -1302,10 +1303,13 @@ function computeAnchorPositions(
       }
       seen.add(key);
 
-      // Try exact position (paragraphs/images)
-      const caret = getCaretPosition(layout, blocks, measures, pos);
-      if (caret) {
-        positions.set(key, caret.y + contentOffset);
+      // The line itself, or the edge of the cell that hides it.
+      const anchor = caretAt(pos);
+      if (anchor.type !== "notFound") {
+        positions.set(
+          key,
+          (anchor.type === "shown" ? anchor.caret.y : anchor.y) + contentOffset,
+        );
         continue;
       }
 
@@ -2882,13 +2886,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                     return undefined;
                   }
 
-                  const caret = getCaretPosition(
+                  const result = getCaretPosition(
                     layout,
                     blocks,
                     measures,
                     caretPos,
                   );
-                  if (caret) {
+                  if (result.type === "shown") {
+                    const { caret } = result;
                     const fallbackCaret = {
                       ...caret,
                       x: caret.x + (pageRect.left - overlayRect.left) / zoom,
@@ -3076,7 +3081,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             return undefined;
           }
 
-          const caret = getCaretPosition(layout, blocks, measures, anchor);
+          const caret = autocompleteCaretPosition(
+            getCaretPosition(layout, blocks, measures, anchor),
+          );
           if (!isCurrentRequest()) {
             return undefined;
           }
@@ -6144,7 +6151,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
       let cancelled = false;
       void loadSelectionGeometry().then(
-        ({ getCaretPosition }) => {
+        ({ readLayoutPositions }) => {
           if (cancelled) {
             return undefined;
           }
@@ -6160,7 +6167,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                 includeRevisions:
                   anchorPositionMode === "comments-and-revisions",
               },
-              getCaretPosition,
+              readLayoutPositions,
             );
             onAnchorPositionsChange(positions);
           } catch {
@@ -6900,19 +6907,18 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                   zoom={zoom}
                 />
               )}
-            {layout &&
-              remoteSelections.map((remoteSelection) => (
-                <Suspense fallback={null} key={remoteSelection.peer}>
-                  <RemoteSelectionOverlay
-                    blocks={blocks}
-                    layout={layout}
-                    measures={measures}
-                    getPagesContainer={getPagesContainer}
-                    remoteSelection={remoteSelection}
-                    zoom={zoom}
-                  />
-                </Suspense>
-              ))}
+            {layout && remoteSelections.length > 0 && (
+              <Suspense fallback={null}>
+                <RemoteSelectionOverlays
+                  blocks={blocks}
+                  layout={layout}
+                  measures={measures}
+                  getPagesContainer={getPagesContainer}
+                  remoteSelections={remoteSelections}
+                  zoom={zoom}
+                />
+              </Suspense>
+            )}
 
             {/* Image selection overlay */}
             {!readOnly && imageOverlayRequested && (

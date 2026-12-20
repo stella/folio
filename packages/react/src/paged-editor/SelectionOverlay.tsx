@@ -240,9 +240,10 @@ export function useSelectionOverlay(
     }
     const { from, to } = pmSelection;
     if (from === to) {
+      const result = getCaretPosition(layout, blocks, measures, from);
       return {
         selectionRects: [],
-        caretPosition: getCaretPosition(layout, blocks, measures, from),
+        caretPosition: result.type === "shown" ? result.caret : null,
       };
     }
     return {

@@ -35,6 +35,8 @@ import {
   tablePlacedCellContentBox,
   type TablePlacedMeasure,
   tableRowsHeight,
+  type TableRowsInFlow,
+  tableRowsInFlow,
 } from "../../layout-engine/measure/tableFragmentRows";
 import {
   resolveTableInlineOffset,
@@ -80,12 +82,21 @@ export type PlacedTable = {
 
 type TableColumns = Pick<PlacedTable, "grid" | "placements">;
 
-/** One read's tables: every page of a long one shares its columns. */
-export type TableColumnsCache = WeakMap<TableBlock, TableColumns>;
+/**
+ * One read's tables: every page of a long one shares its columns, its rows
+ * before any opening and the positions each row holds.
+ */
+export type TableColumnsCache = WeakMap<TableBlock, SharedTable>;
+
+type SharedTable = {
+  readonly columns: TableColumns;
+  readonly inFlow: TableRowsInFlow;
+  readonly rowRanges: readonly PositionRange[];
+};
 
 const tableColumns = (
   block: TableBlock,
-  measure: TablePlacedMeasure,
+  measure: TableMeasure | TablePlacedMeasure,
 ): TableColumns => {
   const grid = buildTableCellGrid(block.rows, measure.columnWidths.length);
   return {
@@ -97,6 +108,30 @@ const tableColumns = (
       cellSpacing: block.cellSpacing,
     }),
   };
+};
+
+type SharedTableOptions = {
+  readonly block: TableBlock;
+  readonly measure: TableMeasure;
+  readonly columns: TableColumnsCache;
+};
+
+const sharedTable = ({
+  block,
+  measure,
+  columns,
+}: SharedTableOptions): SharedTable => {
+  const known = columns.get(block);
+  if (known) {
+    return known;
+  }
+  const shared = {
+    columns: tableColumns(block, measure),
+    inFlow: tableRowsInFlow(block, measure),
+    rowRanges: block.rows.map(rowRange),
+  };
+  columns.set(block, shared);
+  return shared;
 };
 
 type PlaceRowsOptions = {
@@ -147,19 +182,19 @@ export const placeTableFragment = ({
   measure: tableMeasure,
   columns = new WeakMap(),
 }: TableOnPage): PlacedTable => {
+  const shared = sharedTable({ block, measure: tableMeasure, columns });
   const measure = tableFragmentMeasure({
     fragment,
     block,
     measure: tableMeasure,
+    inFlow: shared.inFlow,
   });
-  const tableOnPageColumns = columns.get(block) ?? tableColumns(block, measure);
-  columns.set(block, tableOnPageColumns);
   const headerRowCount =
     fragment.continuesFromPrev === true ? (fragment.headerRowCount ?? 0) : 0;
   const headerHeight =
     headerRowCount > 0 ? getHeaderRowsHeight(measure, headerRowCount) : 0;
   return {
-    ...tableOnPageColumns,
+    ...shared.columns,
     block,
     measure,
     repeatedHeader: placeRows({
@@ -450,28 +485,36 @@ export const placedCellContent = (
 /** Editor positions, both ends included. */
 export type PositionRange = { readonly from: number; readonly to: number };
 
-/** Whether blocks in document order lie wholly outside `range`. */
-export const blocksOutsideRange = (
-  blocks: readonly FlowBlock[],
-  { from, to }: PositionRange,
-): boolean => {
+/** The positions of blocks in document order; open at an end they don't give. */
+const blocksRange = (blocks: readonly FlowBlock[]): PositionRange => {
   const first = blocks.at(0);
   const last = blocks.at(-1);
   // A section break takes no position.
-  const start = first?.kind === "sectionBreak" ? undefined : first?.pmStart;
-  const end = last?.kind === "sectionBreak" ? undefined : last?.pmEnd;
-  return (
-    (end !== undefined && end < from) || (start !== undefined && start > to)
-  );
+  const from = first?.kind === "sectionBreak" ? undefined : first?.pmStart;
+  const to = last?.kind === "sectionBreak" ? undefined : last?.pmEnd;
+  return { from: from ?? -Infinity, to: to ?? Infinity };
 };
 
-const rowsHoldRange = (
-  rows: TableBlock["rows"],
+const rangesMeet = (left: PositionRange, right: PositionRange): boolean =>
+  left.to >= right.from && left.from <= right.to;
+
+/** Whether blocks in document order lie wholly outside `range`. */
+export const blocksOutsideRange = (
+  blocks: readonly FlowBlock[],
   range: PositionRange,
-): boolean =>
-  rows.some(({ cells }) =>
-    cells.some(({ blocks }) => !blocksOutsideRange(blocks, range)),
-  );
+): boolean => !rangesMeet(blocksRange(blocks), range);
+
+/** The positions a row's cells hold; open at an end its blocks don't give. */
+const rowRange = ({ cells }: TableBlock["rows"][number]): PositionRange => {
+  let from = Infinity;
+  let to = -Infinity;
+  for (const { blocks } of cells) {
+    const range = blocksRange(blocks);
+    from = Math.min(from, range.from);
+    to = Math.max(to, range.to);
+  }
+  return { from, to };
+};
 
 export type PlacedCellParagraph = Extract<
   PlacedCellContent,
@@ -489,11 +532,17 @@ export const tableParagraphsInRange = (
   onPage: TableOnPage,
   range: PositionRange,
 ): PlacedCellParagraph[] => {
-  const { fragment, block } = onPage;
-  if (
-    blocksOutsideRange([block], range) ||
-    !rowsHoldRange(block.rows.slice(fragment.fromRow, fragment.toRow), range)
-  ) {
+  const { fragment, block, measure, columns = new WeakMap() } = onPage;
+  if (blocksOutsideRange([block], range)) {
+    return [];
+  }
+  const { rowRanges } = sharedTable({ block, measure, columns });
+  let held = false;
+  for (let row = fragment.fromRow; row < fragment.toRow && !held; row += 1) {
+    const positions = rowRanges[row];
+    held = positions !== undefined && rangesMeet(positions, range);
+  }
+  if (!held) {
     return [];
   }
   const paragraphs: PlacedCellParagraph[] = [];
@@ -518,7 +567,7 @@ export const tableParagraphsInRange = (
       }
     }
   };
-  visit(placeTableFragment(onPage));
+  visit(placeTableFragment({ ...onPage, columns }));
   return paragraphs;
 };
 

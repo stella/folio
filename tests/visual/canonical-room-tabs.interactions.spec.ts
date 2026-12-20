@@ -1,5 +1,7 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 
+import { ZipArchive } from "@stll/docx-core/zip";
+
 import { createDocx } from "../../packages/core/src/docx/rezip";
 import { createEmptyDocument } from "../../packages/core/src/utils/createDocument";
 import { createEmptyHeaderFooter } from "../../packages/core/src/utils/headerFooter";
@@ -341,5 +343,133 @@ for (const adapter of adapters) {
     await expectConverged([first, second]);
     expect((await roomBridge(first))?.notice).toBeUndefined();
     expect((await roomBridge(second))?.notice).toBeUndefined();
+  });
+}
+
+const WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const RELATIONSHIPS_NS =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+const paragraphXml = (text: string): string =>
+  `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`;
+
+const tableXml = (width: number, content: string): string =>
+  `<w:tbl><w:tblPr><w:tblW w:w="${String(width)}" w:type="dxa"/><w:jc w:val="center"/></w:tblPr><w:tblGrid><w:gridCol w:w="${String(width)}"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="${String(width)}" w:type="dxa"/></w:tcPr>${content}</w:tc></w:tr></w:tbl>`;
+
+/** A table whose cell holds text, a centred nested table and more text. */
+const nestedTableDocument = async (): Promise<number[]> => {
+  const zip = new ZipArchive();
+  zip.set(
+    "[Content_Types].xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+  );
+  zip.set(
+    "_rels/.rels",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${RELATIONSHIPS_NS}/officeDocument" Target="word/document.xml"/></Relationships>`,
+  );
+  const table = tableXml(
+    6000,
+    `${paragraphXml("Outer")}${tableXml(4000, paragraphXml("Nested"))}${paragraphXml("Below")}`,
+  );
+  zip.set(
+    "word/document.xml",
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${WORD_NS}"><w:body>${paragraphXml("Before")}${table}${paragraphXml("After")}</w:body></w:document>`,
+  );
+  return [...new Uint8Array(await zip.generate())];
+};
+
+type Box = { left: number; right: number; top: number; bottom: number };
+
+/** A peer's drawn caret and highlights, and the painted `text`, in viewport pixels. */
+const peerSelection = (page: Page, text: string) =>
+  page.evaluate((painted) => {
+    const boxOf = (element: Element): Box => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      return { left, right, top, bottom };
+    };
+    const label = document.querySelector(
+      ".folio-remote-selection-label, [data-peer]:not([class*='folio-remote'])",
+    );
+    // React draws a peer in an overlay of its own, right before its label.
+    const overlay =
+      label?.previousElementSibling?.matches(
+        '[data-testid="selection-overlay"]',
+      ) === true
+        ? label.previousElementSibling
+        : undefined;
+    const drawn = (vue: string, react: string): Box[] =>
+      [
+        ...(overlay
+          ? overlay.querySelectorAll(react)
+          : document.querySelectorAll(vue)),
+      ].map(boxOf);
+    const run = [...document.querySelectorAll(".layout-page span")].find(
+      (element) =>
+        element.childElementCount === 0 && element.textContent === painted,
+    );
+    return {
+      carets: drawn(".folio-remote-selection-caret", '[data-testid="caret"]'),
+      highlights: drawn(
+        ".folio-remote-selection-rect",
+        '[data-testid^="selection-rect-"]',
+      ),
+      text: run ? boxOf(run) : null,
+    };
+  }, text);
+
+for (const adapter of adapters) {
+  test(`a peer's caret and highlight show in a table cell and a nested one [${adapter.name}]`, async ({
+    context,
+  }, testInfo) => {
+    test.setTimeout(120_000);
+    await context.addInitScript(
+      (seed) => {
+        globalThis.__folioCanonicalRoomSeed = seed;
+      },
+      await nestedTableDocument(),
+    );
+    const room = `cells-${adapter.name.toLowerCase()}-${testInfo.testId}-${Date.now()}`;
+    const url = `http://localhost:${adapter.port}/?collaboration=1#${room}`;
+    const first = await openTab(context, url);
+    const second = await openTab(context, url);
+    await expectConverged([first, second]);
+
+    for (const [index, text] of ["Before", "Outer", "Nested"].entries()) {
+      const start = await paragraphStart(second, index);
+      await select(second, start);
+      await expect
+        .poll(
+          async () => {
+            const { carets, text: run } = await peerSelection(first, text);
+            return carets.some(
+              (caret) =>
+                run !== null &&
+                Math.abs(caret.left - run.left) <= 2 &&
+                caret.top < run.bottom &&
+                caret.bottom > run.top,
+            );
+          },
+          { message: `caret in ${text}`, timeout: JOIN_TIMEOUT },
+        )
+        .toBe(true);
+
+      await select(second, start, start + text.length);
+      await expect
+        .poll(
+          async () => {
+            const { highlights, text: run } = await peerSelection(first, text);
+            return highlights.some(
+              (highlight) =>
+                run !== null &&
+                Math.abs(highlight.left - run.left) <= 2 &&
+                Math.abs(highlight.right - run.right) <= 2 &&
+                highlight.top < run.bottom &&
+                highlight.bottom > run.top,
+            );
+          },
+          { message: `highlight over ${text}`, timeout: JOIN_TIMEOUT },
+        )
+        .toBe(true);
+    }
   });
 }

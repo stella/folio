@@ -339,22 +339,19 @@ export const projectRangesToRects = async <T extends ProjectableRange>(
   }
 
   if (fallback.length > 0 && layout && blocks.length > 0) {
-    const { selectionToRects } =
+    const { readLayoutPositions } =
       await import("../layout-bridge/engine/selectionRects");
+    const positions = readLayoutPositions(layout, blocks, measures);
     for (const range of fallback) {
-      const rects = selectionToRects(
-        layout,
-        blocks,
-        measures,
-        range.from,
-        range.to,
-      ).map((rect) => ({
-        height: rect.height,
-        pageIndex: rect.pageIndex,
-        width: rect.width,
-        x: rect.x + pageOffsetX,
-        y: rect.y + pageOffsetY,
-      }));
+      const rects = positions
+        .selectionRects(range.from, range.to)
+        .map((rect) => ({
+          height: rect.height,
+          pageIndex: rect.pageIndex,
+          width: rect.width,
+          x: rect.x + pageOffsetX,
+          y: rect.y + pageOffsetY,
+        }));
       if (rects.length > 0) {
         result.push({ range, rects });
       }

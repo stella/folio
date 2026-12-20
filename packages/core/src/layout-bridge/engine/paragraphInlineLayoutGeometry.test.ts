@@ -10,6 +10,7 @@ import type {
   TableBlock,
   TableMeasure,
 } from "../../layout-engine/types";
+import { shownCaret } from "./__tests__/shownCaret";
 import {
   clickToPositionInParagraph,
   clickToPositionInTableCell,
@@ -265,11 +266,11 @@ describe("bidi paragraph interaction geometry", () => {
       localX: 170,
       localY: 10,
     });
-    const caret = getCaretPosition(layout, [block], [measure], 0);
+    const caret = shownCaret(getCaretPosition(layout, [block], [measure], 0));
     const selection = selectionToRects(layout, [block], [measure], 0, 1);
 
     expect(click?.charOffset).toBe(1);
-    expect(caret?.x).toBe(150);
+    expect(caret.x).toBe(150);
     expect(selection[0]?.x).toBe(150);
   });
 
@@ -304,12 +305,12 @@ describe("bidi paragraph interaction geometry", () => {
       fragment.width,
       0,
     );
-    const caret = getCaretPosition(layout, [block], measures, 1);
+    const caret = shownCaret(getCaretPosition(layout, [block], measures, 1));
     const selection = selectionToRects(layout, [block], measures, 1, 5);
 
     expect(click?.charOffset).toBe(1);
     expect(directCaret?.x).toBe(30);
-    expect(caret?.x).toBe(30);
+    expect(caret.x).toBe(30);
     expect(selection[0]?.x).toBe(30);
   });
 
@@ -323,7 +324,7 @@ describe("bidi paragraph interaction geometry", () => {
     expect(getPositionRect(block, measure, 1, 0, 0, fragment.width, 0)?.x).toBe(
       expectedStart,
     );
-    expect(getCaretPosition(layout, [block], measures, 1)?.x).toBe(
+    expect(shownCaret(getCaretPosition(layout, [block], measures, 1)).x).toBe(
       expectedStart,
     );
     expect(selectionToRects(layout, [block], measures, 1, 5)[0]?.x).toBe(
