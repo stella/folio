@@ -196,6 +196,19 @@ export const expectPanelsDoNotOverlap = async (
   page: Page,
   state: PanelState,
 ): Promise<void> => {
+  // The host chooses tracks before the lazy panels mount. Measure the
+  // controls themselves, after their placeholders have been replaced.
+  const inlineOutline =
+    state.outline === "column" ||
+    state.outline === "rail" ||
+    state.outline === "expanded";
+  const inlineComments = state.comments === "column";
+  if (inlineOutline)
+    await expect(page.getByTestId("folio-outline")).toBeVisible();
+  if (inlineComments)
+    await expect(
+      page.locator('[data-folio-comments-surface="column"]'),
+    ).toBeVisible();
   const boxes = await readPanelBoxes(page);
   expect(boxes.pages.length).toBeGreaterThan(0);
   const ruler = page.getByTestId("folio-horizontal-ruler");
@@ -205,12 +218,8 @@ export const expectPanelsDoNotOverlap = async (
   if (boxes.comments) panels.push(["comments", boxes.comments]);
   for (const card of boxes.cards) panels.push(["comment card", card]);
 
-  expect(boxes.outline !== null).toBe(
-    state.outline === "column" ||
-      state.outline === "rail" ||
-      state.outline === "expanded",
-  );
-  expect(boxes.comments !== null).toBe(state.comments === "column");
+  expect(boxes.outline !== null).toBe(inlineOutline);
+  expect(boxes.comments !== null).toBe(inlineComments);
   if (boxes.outline) {
     if (state.outline === "expanded") {
       expect(boxes.outline.layoutWidth).toBeGreaterThanOrEqual(
