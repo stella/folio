@@ -273,11 +273,8 @@ import type { NoteStoryEditorRef } from "../components/NoteStoryEditor";
 import { structurallyEqual, useEqualState } from "../hooks/keepEqual";
 import { containedHandler } from "../utils/contained-handler";
 // Internal components
-import { AISuggestionRectsOverlay } from "./AISuggestionRectsOverlay";
 import type { AISuggestionRectGroup } from "./AISuggestionRectsOverlay";
-import { AnonymizationRectsOverlay } from "./AnonymizationRectsOverlay";
 import type { AnonymizationRectGroup } from "./AnonymizationRectsOverlay";
-import { AutocompleteCaretOverlay } from "./AutocompleteCaretOverlay";
 import type { AutocompleteCaretRect } from "./AutocompleteCaretOverlay";
 import { loadEmbeddedFontFaces, removeFontFaces } from "./embeddedFonts";
 import {
@@ -290,7 +287,6 @@ import type {
 } from "./HiddenProseMirror";
 import { type FontDefinition, loadHostFontFaces } from "./hostFonts";
 import type { ImageSelectionInfo } from "./ImageSelectionOverlay";
-import { PassageHighlightOverlay } from "./PassageHighlightOverlay";
 import {
   type RemoteSelectionGeometry,
   retainRemoteSelectionGeometry,
@@ -304,6 +300,30 @@ import { useVisualLineNavigation } from "./useVisualLineNavigation";
 // =============================================================================
 // TYPES
 // =============================================================================
+
+const AISuggestionRectsOverlay = lazy(() =>
+  import("./AISuggestionRectsOverlay").then((m) => ({
+    default: m.AISuggestionRectsOverlay,
+  })),
+);
+
+const AnonymizationRectsOverlay = lazy(() =>
+  import("./AnonymizationRectsOverlay").then((m) => ({
+    default: m.AnonymizationRectsOverlay,
+  })),
+);
+
+const AutocompleteCaretOverlay = lazy(() =>
+  import("./AutocompleteCaretOverlay").then((m) => ({
+    default: m.AutocompleteCaretOverlay,
+  })),
+);
+
+const PassageHighlightOverlay = lazy(() =>
+  import("./PassageHighlightOverlay").then((m) => ({
+    default: m.PassageHighlightOverlay,
+  })),
+);
 
 const TemplateDirectivesOverlay = lazy(() =>
   import("./TemplateDirectivesOverlay").then(
@@ -6829,34 +6849,49 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
             {/* Anonymization highlights — paints on top of the
                 rendered pages so PII spans the wasm pipeline would
-                redact are visible inline. Always mounted, renders
-                nothing when no terms are pushed. */}
-            <AnonymizationRectsOverlay
-              groups={anonymizationRectGroups}
-              onTermClick={onAnonymizationTermClick}
-              selectedCanonical={selectedAnonymizationCanonical}
-              selectionSeq={anonymizationSelectionSeq}
-            />
+                redact are visible inline. Keep the cycle position across
+                repaints while the host supplies terms. */}
+            {anonymizationTerms !== undefined && (
+              <Suspense fallback={null}>
+                <AnonymizationRectsOverlay
+                  groups={anonymizationRectGroups}
+                  onTermClick={onAnonymizationTermClick}
+                  selectedCanonical={selectedAnonymizationCanonical}
+                  selectionSeq={anonymizationSelectionSeq}
+                />
+              </Suspense>
+            )}
 
             {/* Passage highlight — a persistent translucent wash over the
                 passage a consumer opened the document at (citation chip,
                 find-in-document, agent tool). Ephemeral view state pushed in
-                via the ref; renders nothing until a range is set. */}
-            <PassageHighlightOverlay rects={passageHighlightRects} />
+                via the ref. */}
+            {passageHighlightRects.length > 0 && (
+              <Suspense fallback={null}>
+                <PassageHighlightOverlay rects={passageHighlightRects} />
+              </Suspense>
+            )}
 
             {/* The hidden editor owns the autocomplete state; paint it
               over the paged canvas at the anchor's container coordinates. */}
-            <AutocompleteCaretOverlay
-              caret={autocompleteCaret}
-              text={autocompleteText}
-              isStreaming={autocompleteIsStreaming}
-            />
+            {autocompleteCaret && autocompleteText.length > 0 && (
+              <Suspense fallback={null}>
+                <AutocompleteCaretOverlay
+                  caret={autocompleteCaret}
+                  text={autocompleteText}
+                  isStreaming={autocompleteIsStreaming}
+                />
+              </Suspense>
+            )}
 
             {/* AI suggestion review — dotted severity underlines for
               pending suggestions plus the focused suggestion's in-text
-              diff. Always mounted, renders nothing until the host
-              pushes a suggestion list into the hidden editor. */}
-            <AISuggestionRectsOverlay groups={aiSuggestionRectGroups} />
+              diff. */}
+            {aiSuggestionRectGroups.length > 0 && (
+              <Suspense fallback={null}>
+                <AISuggestionRectsOverlay groups={aiSuggestionRectGroups} />
+              </Suspense>
+            )}
 
             {/* Template-directive widgets — rich chips over {{...}}
               markers in the template editor. Renders nothing when

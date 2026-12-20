@@ -260,7 +260,6 @@ import type { FindMatch } from "./dialogs/findReplaceUtils";
 import { createDefaultFindOptions } from "./dialogs/findReplaceUtils";
 import type { ImagePropertiesData } from "./dialogs/ImagePropertiesDialog";
 import { useFindReplace as useFindReplaceState } from "./dialogs/useFindReplace";
-import { DocumentOutline } from "./DocumentOutline";
 import type {
   DocxEditorProps,
   DocxEditorRef,
@@ -304,7 +303,6 @@ import {
   areSelectionFormattingEqual,
   mapHexToHighlightName,
 } from "./toolbarUtils";
-import { HyperlinkPopup } from "./ui/HyperlinkPopup";
 import { getBuiltinTableStyle } from "./ui/table-styles";
 import type { TableStylePreset } from "./ui/table-styles";
 import { Tooltip } from "./ui/Tooltip";
@@ -337,6 +335,18 @@ const horizontalRulerPlaceholder = (
 const CommentsSidebar = lazy(() =>
   import("./CommentsSidebar").then((m) => ({
     default: m.CommentsSidebar,
+  })),
+);
+
+const HyperlinkPopup = lazy(() =>
+  import("./ui/HyperlinkPopup").then((m) => ({
+    default: m.HyperlinkPopup,
+  })),
+);
+
+const DocumentOutline = lazy(() =>
+  import("./DocumentOutline").then((m) => ({
+    default: m.DocumentOutline,
   })),
 );
 
@@ -696,11 +706,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // Set-numbering-value dialog state
     const [numberingValueDialogOpen, setNumberingValueDialogOpen] =
       useState(false);
-    const [localRuler, setLocalRuler] = useState(showRulerProp);
+    const [localRuler, setRulerVisible] = useState(showRulerProp);
     const rulerVisible = onShowRulerChange ? showRulerProp : localRuler;
     const toggleRuler = useCallback(() => {
       if (onShowRulerChange) onShowRulerChange(!showRulerProp);
-      else setLocalRuler((current) => !current);
+      else setRulerVisible((current) => !current);
     }, [onShowRulerChange, showRulerProp]);
     // Document outline sidebar state
     const [showOutline, setShowOutline] = useState(showOutlineProp);
@@ -1075,9 +1085,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     const shortcutRoots = useMemo(() => [containerRef], []);
     // Save the last known selection for restoring after toolbar interactions
     const lastSelectionRef = useRef<TextSelection | null>(null);
-    const [contextComment, setContextComment] = useState<TextSelection | null>(
-      null,
-    );
+    const [contextComment, setContextComment] =
+      useEqualState<TextSelection | null>(null);
     const imageInputRef = useRef<HTMLInputElement>(null);
     const editorContentRef = useRef<HTMLDivElement>(null);
     const [editorContentElement, setEditorContentElement] =
@@ -1356,6 +1365,15 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       comments: showCommentsSidebar ? "open" : "closed",
       scrollContainer,
     });
+    const outlinePlaceholder = useMemo(
+      () => (
+        <div
+          aria-hidden="true"
+          style={{ width: panelLayout.outlineTrackWidth, flexShrink: 0 }}
+        />
+      ),
+      [panelLayout.outlineTrackWidth],
+    );
     const commentsSurface = ((): "column" | "drawer" | null => {
       if (panelLayout.comments === "column") return "column";
       if (panelLayout.comments === "drawer" && panelOverlay === "comments")
@@ -2734,7 +2752,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           ? commentTextSelection(active.view.state.selection)
           : null,
       );
-    }, [getActiveEditorStory, readOnly]);
+    }, [getActiveEditorStory, readOnly, setContextComment]);
     const openContextMenu = useCallback<typeof openBuiltInMenu>(
       (anchor, options) => {
         if (onContextMenuRequest) {
@@ -3146,7 +3164,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     const handleContextMenuClose = useCallback(() => {
       setContextComment(null);
       closeContextMenu();
-    }, [closeContextMenu]);
+    }, [closeContextMenu, setContextComment]);
 
     const contextMenuItems = useMemo((): TextContextMenuItem[] => {
       const isMac =
@@ -5418,26 +5436,28 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   >
                     {panelLayout.outline !== "none" &&
                       panelLayout.outline !== "drawer" && (
-                        <DocumentOutline
-                          headings={visibleOutlineHeadings}
-                          available={outlineHeadings.length > 1}
-                          outlineDepth={outlineDepth}
-                          onOutlineDepthChange={handleOutlineDepthChange}
-                          scrollContainerRef={scrollContainerRef}
-                          docSize={
-                            editorController?.getView()?.state.doc.content
-                              .size ?? 0
-                          }
-                          activeId={activeHeadingId}
-                          onJump={handleOutlineJump}
-                          surface={panelLayout.outline}
-                          width={panelLayout.outlineTrackWidth}
-                          expanded={panelOverlay === "outline"}
-                          onExpand={toggleOutlineOverlay}
-                          {...(panelLayout.outline === "expanded"
-                            ? { onClose: closePanelOverlay }
-                            : {})}
-                        />
+                        <Suspense fallback={outlinePlaceholder}>
+                          <DocumentOutline
+                            headings={visibleOutlineHeadings}
+                            available={outlineHeadings.length > 1}
+                            outlineDepth={outlineDepth}
+                            onOutlineDepthChange={handleOutlineDepthChange}
+                            scrollContainerRef={scrollContainerRef}
+                            docSize={
+                              editorController?.getView()?.state.doc.content
+                                .size ?? 0
+                            }
+                            activeId={activeHeadingId}
+                            onJump={handleOutlineJump}
+                            surface={panelLayout.outline}
+                            width={panelLayout.outlineTrackWidth}
+                            expanded={panelOverlay === "outline"}
+                            onExpand={toggleOutlineOverlay}
+                            {...(panelLayout.outline === "expanded"
+                              ? { onClose: closePanelOverlay }
+                              : {})}
+                          />
+                        </Suspense>
                       )}
                     {/* Editor container - this is the scroll container (toolbar is above, not inside) */}
                     <div
@@ -5849,15 +5869,19 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
               )}
 
               {/* Hyperlink popup */}
-              <HyperlinkPopup
-                data={hyperlinkPopupData}
-                onNavigate={handleHyperlinkPopupNavigate}
-                onCopy={handleHyperlinkPopupCopy}
-                onEdit={handleHyperlinkPopupEdit}
-                onRemove={handleHyperlinkPopupRemove}
-                onClose={handleHyperlinkPopupClose}
-                readOnly={readOnly}
-              />
+              {hyperlinkPopupData && (
+                <Suspense fallback={null}>
+                  <HyperlinkPopup
+                    data={hyperlinkPopupData}
+                    onNavigate={handleHyperlinkPopupNavigate}
+                    onCopy={handleHyperlinkPopupCopy}
+                    onEdit={handleHyperlinkPopupEdit}
+                    onRemove={handleHyperlinkPopupRemove}
+                    onClose={handleHyperlinkPopupClose}
+                    readOnly={readOnly}
+                  />
+                </Suspense>
+              )}
 
               {/* Right-click context menu */}
               {contextMenu.isOpen && (
