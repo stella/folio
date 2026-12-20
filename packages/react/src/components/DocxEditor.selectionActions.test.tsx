@@ -5,6 +5,7 @@ GlobalRegistrator.register();
 import { act, createRef } from "react";
 import { createRoot } from "react-dom/client";
 
+import { panic } from "better-result";
 import { afterAll, expect, test } from "bun:test";
 import { TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
@@ -466,3 +467,70 @@ test("controlled ruler waits for the host while the initial-only mode still togg
     container.remove();
   }
 });
+
+for (const [action, label] of [
+  ["paste", /^Paste(?! without)/i],
+  ["pasteAsPlainText", /^Paste without formatting/i],
+] as const)
+  test(`a ${action} from the menu says so when the clipboard cannot be read`, async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const editor = createRef<DocxEditorRef>();
+    const { views, onEditorViewReady } = createProbe();
+    const clipboard = navigator.clipboard;
+    const denied = () => Promise.reject(new DOMException("Denied"));
+    const read = clipboard.read;
+    const readText = clipboard.readText;
+    clipboard.read = denied;
+    clipboard.readText = denied;
+    try {
+      await act(async () => {
+        root.render(
+          <IntlProvider
+            locale="en"
+            timeZone="UTC"
+            messages={getFolioMessages("en")}
+          >
+            <DocxEditor
+              accessibleName="Document editor"
+              ref={editor}
+              document={createEmptyDocument({ initialText: "Hello" })}
+              onEditorViewReady={onEditorViewReady}
+              showToolbar={false}
+            />
+          </IntlProvider>,
+        );
+      });
+      await act(async () => {
+        editor.current?.ensureEditorView({ focus: false });
+      });
+      const view = itemAt(views, -1);
+      const before = view.state.doc;
+      await import("./TextContextMenu");
+      await act(async () => {
+        view.dom.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+      const item =
+        menuItems().find((button) => label.test(button.textContent ?? "")) ??
+        panic(`Expected the ${action} menu item`);
+      await act(async () => {
+        item.click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(
+        document.querySelector("[data-folio-toast]")?.textContent ?? null,
+      ).toBe(
+        "Couldn't read the clipboard. Check clipboard permissions and try again.",
+      );
+      expect(view.state.doc).toBe(before);
+    } finally {
+      clipboard.read = read;
+      clipboard.readText = readText;
+      document.querySelector("[data-folio-toast]")?.remove();
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });

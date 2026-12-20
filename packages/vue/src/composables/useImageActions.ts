@@ -86,14 +86,16 @@ export function useImageActions(
     const view = opts.editorView.value;
     const sel = selectedImage.value;
     if (!view || !sel) return;
-    if (applyImageWrapType(view, sel.pmPos, value)) view.focus();
+    if (applyImageWrapType(view, sel.pmPos, value).type === "applied")
+      view.focus();
   }
 
   function handleImageTransform(action: ImageTransformAction) {
     const view = opts.editorView.value;
     const sel = selectedImage.value;
     if (!view || !sel) return;
-    if (applyImageTransform(view, sel.pmPos, action)) view.focus();
+    if (applyImageTransform(view, sel.pmPos, action).type === "applied")
+      view.focus();
   }
 
   return {

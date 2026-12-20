@@ -18,6 +18,7 @@ import type {
   RefObject,
 } from "react";
 
+import { panic, Result } from "better-result";
 /**
  * DocxEditor Component
  *
@@ -29,6 +30,7 @@ import type {
  * - Loading states
  */
 // Paginated editor
+import type { Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { useTranslations } from "use-intl";
 
@@ -62,6 +64,7 @@ import {
   resolveCanonicalReviewRange,
   type ReviewRange,
 } from "@stll/folio-core/controller/canonicalReview";
+import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
 import {
   FOLIO_DOCX_SERIALIZATION_MODE,
@@ -75,7 +78,6 @@ import {
   delegateAutocomplete,
   NO_AUTOCOMPLETE,
 } from "@stll/folio-core/controller/hiddenEditorApi";
-import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
 import {
   captureBodyCommentSelection,
   captureMenuTarget,
@@ -175,6 +177,12 @@ import {
   resolveCommentCreationRange,
 } from "@stll/folio-core/prosemirror/commentSelection";
 import {
+  dispatchDocumentEdit,
+  type DocumentEditOutcome,
+  refuseDocumentEdit,
+  refuseWithoutEditor,
+} from "@stll/folio-core/prosemirror/documentEdit";
+import {
   executeEditorCommand,
   executeFirstEditorCommand,
 } from "@stll/folio-core/prosemirror/executeEditorCommand";
@@ -211,6 +219,7 @@ import type {
   FootnoteProperties,
   SectionProperties,
 } from "@stll/folio-core/types/document";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 import {
   readModel,
   type ReadonlyDocument,
@@ -404,6 +413,47 @@ function isDisplayMode(value: unknown): value is DisplayMode {
 // ============================================================================
 
 // Comment helpers live in ./commentsHelpers; comment ids are per document (useFolioComments).
+
+/** What a paste from the context menu reads from the clipboard. */
+type MenuClipboard =
+  { type: "rich"; html: string; text: string } | { type: "text"; text: string };
+
+/**
+ * Read the clipboard for a paste from the context menu: its rich content, or
+ * only its text where the browser reads no more. Rejects when neither reads.
+ */
+const readMenuClipboard = async (): Promise<MenuClipboard> => {
+  let items: ClipboardItems;
+  try {
+    items = await navigator.clipboard.read();
+  } catch {
+    return { type: "text", text: await navigator.clipboard.readText() };
+  }
+  let html = "";
+  let text = "";
+  for (const item of items) {
+    if (item.types.includes("text/html")) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential reads from a shared clipboard item; html accumulates into one outer variable
+      html = await readBlobText(await item.getType("text/html"));
+    }
+    if (item.types.includes("text/plain")) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential reads from a shared clipboard item; text accumulates into one outer variable
+      text = await readBlobText(await item.getType("text/plain"));
+    }
+  }
+  return { type: "rich", html, text };
+};
+
+/** A content-control edit, or its refusal when no control matched. */
+const dispatchContentControlEdit = (
+  view: EditorView,
+  tr: Transaction | null,
+): DocumentEditOutcome =>
+  tr === null
+    ? refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.contentControl, {
+        condition: CANONICAL_CONDITION.invalidRequest,
+      })
+    : dispatchDocumentEdit(view, tr, DOCUMENT_EDIT_KIND.contentControl);
 
 function buildImagePropertiesData(
   ctx: EditorState["pmImageContext"],
@@ -861,7 +911,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         ground: { condition: CANONICAL_CONDITION.notReady },
         message: "The editor is not ready for section changes.",
       });
-      toast(canonicalRefusalNotice(error.ground, t));
+      toast(canonicalRefusalNotice(error.ground, t, error.edit));
       onError?.(error);
     }, [onError, t]);
 
@@ -3313,69 +3363,70 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
             if (readOnly) {
               return;
             }
-            // Use Clipboard API — document.execCommand('paste') is blocked in modern browsers
-            try {
-              const items = await navigator.clipboard.read();
-              let html = "";
-              let text = "";
-              for (const item of items) {
-                if (item.types.includes("text/html")) {
-                  // oxlint-disable-next-line no-await-in-loop -- sequential reads from a shared clipboard item; html accumulates into one outer variable
-                  html = await readBlobText(await item.getType("text/html"));
-                }
-                if (item.types.includes("text/plain")) {
-                  // oxlint-disable-next-line no-await-in-loop -- sequential reads from a shared clipboard item; text accumulates into one outer variable
-                  text = await readBlobText(await item.getType("text/plain"));
-                }
+            // Only a failed read is reported here; a failed paste propagates.
+            const read = await Result.tryPromise({
+              try: readMenuClipboard,
+              catch: (error: unknown) => error,
+            });
+            if (read.isErr()) {
+              toast(t("clipboardReadFailed"));
+              break;
+            }
+            // The read is async: the editor may have gone while it ran.
+            if (view.isDestroyed) break;
+            const payload = read.value;
+            switch (payload.type) {
+              case "rich": {
+                const dt = new DataTransfer();
+                if (payload.html) dt.items.add(payload.html, "text/html");
+                if (payload.text) dt.items.add(payload.text, "text/plain");
+                view.dom.dispatchEvent(
+                  new ClipboardEvent("paste", {
+                    clipboardData: dt,
+                    bubbles: true,
+                    cancelable: true,
+                  }),
+                );
+                break;
               }
-              const dt = new DataTransfer();
-              if (html) {
-                dt.items.add(html, "text/html");
-              }
-              if (text) {
-                dt.items.add(text, "text/plain");
-              }
-              const pasteEvent = new ClipboardEvent("paste", {
-                clipboardData: dt,
-                bubbles: true,
-                cancelable: true,
-              });
-              view.dom.dispatchEvent(pasteEvent);
-            } catch {
-              try {
-                const text = await navigator.clipboard.readText();
-                if (text && !view.isDestroyed) {
+              case "text":
+                if (
+                  payload.text &&
                   pastePlainTextSlice(
                     view,
-                    buildPlainTextSlice(text, view.state.schema),
-                  );
+                    buildPlainTextSlice(payload.text, view.state.schema),
+                  ).type === "applied"
+                )
                   onPaste?.();
-                }
-              } catch {
-                // Clipboard access denied
-              }
+                break;
+              default:
+                payload satisfies never;
+                panic("Unknown clipboard payload");
             }
             break;
           }
-          case "pasteAsPlainText":
-            try {
-              const text = await navigator.clipboard.readText();
-              // The clipboard read is async: bail if the editor unmounted while it
-              // was in flight rather than dispatching against a destroyed view.
-              if (text && !view.isDestroyed) {
-                // replaceSelection with a paragraph slice preserves line breaks;
-                // insertText would flatten them into one paragraph.
-                pastePlainTextSlice(
-                  view,
-                  buildPlainTextSlice(text, view.state.schema),
-                );
-                onPaste?.();
-              }
-            } catch {
-              // Surface the failure instead of leaving a dead menu action.
+          case "pasteAsPlainText": {
+            const read = await Result.tryPromise({
+              try: () => navigator.clipboard.readText(),
+              catch: (error: unknown) => error,
+            });
+            if (read.isErr()) {
               toast(t("clipboardReadFailed"));
+              break;
             }
+            // replaceSelection with a paragraph slice preserves line breaks;
+            // insertText would flatten them into one paragraph.
+            if (
+              read.value &&
+              !view.isDestroyed &&
+              pastePlainTextSlice(
+                view,
+                buildPlainTextSlice(read.value, view.state.schema),
+              ).type === "applied"
+            )
+              onPaste?.();
             break;
+          }
           case "delete": {
             const { from, to } = view.state.selection;
             if (from !== to)
@@ -3674,7 +3725,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       (error: Error) => {
         if (CanonicalSessionRefusalError.is(error))
           // The user reads the catalog's message; the error goes to onError.
-          toast(canonicalRefusalNotice(error.ground, t));
+          toast(canonicalRefusalNotice(error.ground, t, error.edit));
         onError?.(error);
       },
       [onError, t],
@@ -4352,9 +4403,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         },
         setContentControlContent: (filter, input, options = {}) => {
           const view = pagedEditorRef.current?.getView();
-          if (!view) {
-            return false;
-          }
+          if (!view)
+            return refuseWithoutEditor(DOCUMENT_EDIT_KIND.contentControl);
           const tr =
             typeof input === "string"
               ? setContentControlContentTr(view.state, filter, input, options)
@@ -4364,40 +4414,25 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
                   input,
                   options,
                 );
-          if (!tr) {
-            return false;
-          }
-          view.dispatch(tr);
-          return true;
+          return dispatchContentControlEdit(view, tr);
         },
         setContentControlValue: (filter, input, options = {}) => {
           const view = pagedEditorRef.current?.getView();
-          if (!view) {
-            return false;
-          }
-          const tr = setContentControlValueTr(
-            view.state,
-            filter,
-            input,
-            options,
+          if (!view)
+            return refuseWithoutEditor(DOCUMENT_EDIT_KIND.contentControl);
+          return dispatchContentControlEdit(
+            view,
+            setContentControlValueTr(view.state, filter, input, options),
           );
-          if (!tr) {
-            return false;
-          }
-          view.dispatch(tr);
-          return true;
         },
         removeContentControl: (filter, options = {}) => {
           const view = pagedEditorRef.current?.getView();
-          if (!view) {
-            return false;
-          }
-          const tr = removeContentControlTr(view.state, filter, options);
-          if (!tr) {
-            return false;
-          }
-          view.dispatch(tr);
-          return true;
+          if (!view)
+            return refuseWithoutEditor(DOCUMENT_EDIT_KIND.contentControl);
+          return dispatchContentControlEdit(
+            view,
+            removeContentControlTr(view.state, filter, options),
+          );
         },
       }),
       [
@@ -4999,11 +5034,14 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     );
     const closeInsertSymbol = useCallback(() => setShowInsertSymbol(false), []);
     const insertSymbol = useCallback(
-      (symbol: string) => {
+      (symbol: string): DocumentEditOutcome => {
         const view = getActiveEditorView();
-        if (view) {
-          view.dispatch(view.state.tr.insertText(symbol).scrollIntoView());
-        }
+        if (!view) return refuseWithoutEditor(DOCUMENT_EDIT_KIND.insertSymbol);
+        return dispatchDocumentEdit(
+          view,
+          view.state.tr.insertText(symbol).scrollIntoView(),
+          DOCUMENT_EDIT_KIND.insertSymbol,
+        );
       },
       [getActiveEditorView],
     );

@@ -10,7 +10,10 @@ import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
+import { type DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
+import { CANONICAL_CONDITION } from "@stll/folio-core/types/canonicalCapabilities";
 import type { Document as FolioDocument } from "@stll/folio-core/types/document";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 import { findInDocument } from "@stll/folio-core/utils/findReplace";
 import type { FindResult } from "@stll/folio-core/utils/findReplace";
 import { createFindQueryKey } from "@stll/folio-core/utils/findSearchKey";
@@ -31,6 +34,7 @@ import { InsertSymbolDialog } from "./InsertSymbolDialog";
 import { InsertTableDialog } from "./InsertTableDialog";
 import { PageSetupDialog } from "./PageSetupDialog";
 import { PasteSpecialDialog } from "./PasteSpecialDialog";
+import { getRecentSymbols } from "./recentSymbols";
 import { SetNumberingValueDialog } from "./SetNumberingValueDialog";
 import { SplitCellDialog } from "./SplitCellDialog";
 import { TablePropertiesDialog } from "./TablePropertiesDialog";
@@ -106,6 +110,16 @@ const keyedResult = (queryKey: string, result: FindResult) => ({
   result,
 });
 const noop = () => {};
+const applied = (): DocumentEditOutcome => ({ type: "applied" });
+const PICTURE_EDIT_OUTCOMES = {
+  applied: { type: "applied" },
+  unchanged: { type: "unchanged" },
+  refused: {
+    type: "refused",
+    edit: DOCUMENT_EDIT_KIND.pictureLayout,
+    reason: { condition: CANONICAL_CONDITION.stale },
+  },
+} as const satisfies Record<DocumentEditOutcome["type"], DocumentEditOutcome>;
 
 test("a canceled document pointer press dismisses the hyperlink popup", async () => {
   const container = document.createElement("div");
@@ -162,7 +176,7 @@ const formCases = [
     <ImagePositionDialog
       isOpen={isOpen}
       onClose={noop}
-      onApply={noop}
+      onApply={applied}
       currentData={imagePosition}
     />
   ),
@@ -170,7 +184,7 @@ const formCases = [
     <ImagePropertiesDialog
       isOpen={isOpen}
       onClose={noop}
-      onApply={noop}
+      onApply={applied}
       currentData={imageProperties}
     />
   ),
@@ -269,6 +283,43 @@ for (const [index, renderForm] of formCases.entries()) {
   });
 }
 
+const pictureDialogs = {
+  position: (onClose: () => void, onApply: () => DocumentEditOutcome) => (
+    <ImagePositionDialog
+      isOpen
+      onClose={onClose}
+      onApply={onApply}
+      currentData={imagePosition}
+    />
+  ),
+  properties: (onClose: () => void, onApply: () => DocumentEditOutcome) => (
+    <ImagePropertiesDialog
+      isOpen
+      onClose={onClose}
+      onApply={onApply}
+      currentData={imageProperties}
+    />
+  ),
+};
+
+for (const [dialogName, renderDialog] of Object.entries(pictureDialogs))
+  for (const [type, outcome] of Object.entries(PICTURE_EDIT_OUTCOMES))
+    test(`the picture ${dialogName} dialog ${type === "refused" ? "stays open on" : "closes on"} an edit ${type}`, async () => {
+      const container = document.createElement("div");
+      const root = createRoot(container);
+      const onClose = mock(() => {});
+      await act(async () =>
+        root.render(wrap(renderDialog(onClose, () => outcome))),
+      );
+      const apply =
+        [...container.querySelectorAll("button")].find(
+          (button) => button.textContent === "Apply",
+        ) ?? panic("Expected the apply button");
+      await act(async () => apply.click());
+      expect(onClose).toHaveBeenCalledTimes(type === "refused" ? 0 : 1);
+      await act(async () => root.unmount());
+    });
+
 test("source changes reset editable forms without retaining values from the previous source", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -277,7 +328,7 @@ test("source changes reset editable forms without retaining values from the prev
       <ImagePropertiesDialog
         isOpen
         onClose={noop}
-        onApply={noop}
+        onApply={applied}
         currentData={currentData}
       />,
     );
@@ -689,7 +740,7 @@ test("popup resets edit mode when the link changes and after closing", async () 
 
 test("recent symbols persist after the editor unmounts the symbol dialog", async () => {
   const container = document.createElement("div");
-  const onInsert = mock((_symbol: string) => {});
+  const onInsert = mock((_symbol: string) => applied());
   const symbolDialog = (
     <InsertSymbolDialog isOpen onClose={noop} onInsert={onInsert} />
   );
@@ -717,5 +768,30 @@ test("recent symbols persist after the editor unmounts the symbol dialog", async
   root = createRoot(container);
   await act(async () => root.render(wrap(symbolDialog)));
   expect(recentSymbols()).toEqual(inserted);
+  await act(async () => root.unmount());
+});
+
+test("a symbol the editor refused to insert does not become a recent one", async () => {
+  const container = document.createElement("div");
+  const onInsert = mock((_symbol: string): DocumentEditOutcome => ({
+    type: "refused",
+    edit: DOCUMENT_EDIT_KIND.insertSymbol,
+    reason: { condition: CANONICAL_CONDITION.notReady },
+  }));
+  const recentBefore = getRecentSymbols();
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      wrap(<InsertSymbolDialog isOpen onClose={noop} onInsert={onInsert} />),
+    ),
+  );
+  const symbol =
+    container.querySelector<HTMLButtonElement>(".grid button") ??
+    panic("Expected a symbol");
+  await act(async () => {
+    symbol.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  });
+  expect(onInsert).toHaveBeenCalledTimes(1);
+  expect(getRecentSymbols()).toBe(recentBefore);
   await act(async () => root.unmount());
 });

@@ -2,6 +2,7 @@ import { type JSX, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 import {
   filterSymbols,
   SYMBOL_CATEGORIES,
@@ -25,7 +26,8 @@ import { getRecentSymbols, rememberRecentSymbol } from "./recentSymbols";
 export type InsertSymbolDialogProps = {
   isOpen: boolean;
   onClose: () => void;
-  onInsert: (symbol: string) => void;
+  /** What became of the insert: only an inserted symbol becomes a recent one. */
+  onInsert: (symbol: string) => DocumentEditOutcome;
 };
 
 /** Format a character as its `U+XXXX` code point label. */
@@ -64,8 +66,8 @@ export function InsertSymbolDialog({
     if (!symbol) {
       return;
     }
-    setRecentSymbols(rememberRecentSymbol(symbol));
-    onInsert(symbol);
+    if (onInsert(symbol).type === "applied")
+      setRecentSymbols(rememberRecentSymbol(symbol));
   };
 
   return (

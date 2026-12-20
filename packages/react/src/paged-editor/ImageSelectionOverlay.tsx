@@ -18,6 +18,9 @@ import React, {
 } from "react";
 import type { CSSProperties } from "react";
 
+import { panic } from "better-result";
+
+import type { PictureCommitOutcome } from "@stll/folio-core/prosemirror/imageCommit";
 import {
   calculateResizedImageDimensions,
   type ImageResizeHandle,
@@ -57,14 +60,22 @@ export type ImageSelectionOverlayProps = {
   imageInfo: ImageSelectionInfo | null;
   /** Whether the editor is focused */
   isFocused: boolean;
-  /** Callback when image is resized */
-  onResize?: (pmPos: number, newWidth: number, newHeight: number) => void;
+  /** Commit a resize, and say what became of it */
+  onResize: (
+    pmPos: number,
+    newWidth: number,
+    newHeight: number,
+  ) => PictureCommitOutcome;
   /** Callback when resize starts (to prevent other interactions) */
   onResizeStart?: () => void;
   /** Callback when resize ends */
   onResizeEnd?: () => void;
-  /** Callback when image drag-move completes. Receives drop clientX/clientY. */
-  onDragMove?: (pmPos: number, clientX: number, clientY: number) => void;
+  /** Commit a drag-move to the drop point (clientX/clientY), and say what became of it */
+  onDragMove: (
+    pmPos: number,
+    clientX: number,
+    clientY: number,
+  ) => PictureCommitOutcome;
   /** Callback when drag starts */
   onDragStart?: () => void;
   /** Callback when drag ends (cancelled or completed) */
@@ -181,6 +192,28 @@ function applyDragGhostTheme(
   probe.remove();
 }
 
+/**
+ * A commit that applied selects the picture again, which measures it anew. One
+ * that did not leaves the document as it was, so the overlay measures the
+ * picture where the document has it: no resize preview outlives the gesture.
+ */
+const settleGesture = (
+  outcome: PictureCommitOutcome,
+  measure: () => void,
+): void => {
+  switch (outcome.type) {
+    case "applied":
+      return;
+    case "unchanged":
+    case "refused":
+      measure();
+      return;
+    default:
+      outcome satisfies never;
+      panic("Unhandled picture commit outcome");
+  }
+};
+
 // =============================================================================
 // COMPONENT
 // =============================================================================
@@ -268,8 +301,10 @@ export function ImageSelectionOverlay({
     });
   }, [imageInfo]);
 
+  const updatePositionRef = useRef(updatePosition);
   // Update position on mount and when dependencies change
   useEffect(() => {
+    updatePositionRef.current = updatePosition;
     updatePosition();
   }, [updatePosition]);
 
@@ -381,7 +416,10 @@ export function ImageSelectionOverlay({
         // Use the locally tracked final dimensions (always up to date)
         const info = imageInfoRef.current;
         if (info) {
-          onResizeRef.current?.(info.pmPos, finalWidth, finalHeight);
+          settleGesture(
+            onResizeRef.current(info.pmPos, finalWidth, finalHeight),
+            updatePositionRef.current,
+          );
         }
         onResizeEndRef.current?.();
       };
@@ -451,10 +489,13 @@ export function ImageSelectionOverlay({
         if (dragStarted) {
           const info = imageInfoRef.current;
           if (info) {
-            onDragMoveRef.current?.(
-              info.pmPos,
-              upEvent.clientX,
-              upEvent.clientY,
+            settleGesture(
+              onDragMoveRef.current(
+                info.pmPos,
+                upEvent.clientX,
+                upEvent.clientY,
+              ),
+              updatePositionRef.current,
             );
           }
           onDragEndRef.current?.();

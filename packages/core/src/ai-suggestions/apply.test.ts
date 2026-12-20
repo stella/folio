@@ -107,7 +107,11 @@ test("overlapping suggestions never change text outside the range each one cover
     author: "Reviewer",
   });
 
-  expect(result).toEqual({ applied: ["delete-cd"], stale: ["replace-bc"] });
+  expect(result).toEqual({
+    outcome: { type: "applied" },
+    applied: ["delete-cd"],
+    stale: ["replace-bc"],
+  });
   expect(view.state.doc.textContent).toBe("abef");
 });
 

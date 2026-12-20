@@ -11,9 +11,12 @@ import { EditorView } from "prosemirror-view";
 
 import { expectImageAttrs } from "@stll/folio-core/prosemirror/attrs";
 import { readAuthoredTransform } from "@stll/folio-core/prosemirror/authoredTransformAttrs";
+import { documentEditOf } from "@stll/folio-core/prosemirror/documentEdit";
 import { schema } from "@stll/folio-core/prosemirror/schema";
 import type { ImageAttrs } from "@stll/folio-core/prosemirror/schema/nodes";
+import { CANONICAL_CONDITION } from "@stll/folio-core/types/canonicalCapabilities";
 import type { DrawingRawXmlMode } from "@stll/folio-core/types/document";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { registerVueSfcLoader } from "../../test/vueSfcLoader";
@@ -119,6 +122,7 @@ const imageActions = (view: EditorView) =>
 const contextMenus = (view: EditorView) =>
   withSetup(() =>
     useContextMenus({
+      onClipboardReadFailed: () => {},
       readOnly: ref(false),
       editorView: shallowRef(view),
       selectedImage: shallowRef(selection(view)),
@@ -270,10 +274,91 @@ for (const [name, { edit, shows }] of Object.entries(ENTRY_POINTS)) {
 }
 
 for (const mode of CLASSIFIED_MODES)
-  test(`replacing a ${mode} drawing's picture offers no file to pick`, () => {
+  test(`replacing a ${mode} drawing's picture offers no file to pick, and is refused`, () => {
     const view = viewOf(classifiedImage(mode));
     const opened = spyOn(HTMLInputElement.prototype, "click");
-    cleanups.push(() => opened.mockRestore());
+    const dispatched = spyOn(view, "dispatch");
+    cleanups.push(() => {
+      opened.mockRestore();
+      dispatched.mockRestore();
+    });
     triggerReplaceImage(view, IMAGE_POS, (error) => panic(error.message));
     expect(opened).not.toHaveBeenCalled();
+    // The editor's gate is handed the refusal, to decide and report it.
+    expect(
+      dispatched.mock.calls.map(([transaction]) => {
+        const request = documentEditOf(transaction);
+        return { edit: request?.edit, refusal: request?.refusal };
+      }),
+    ).toEqual([
+      {
+        edit: DOCUMENT_EDIT_KIND.replacePicture,
+        refusal: { condition: CANONICAL_CONDITION.stale },
+      },
+    ]);
+  });
+
+const openPropertiesDialog = async (view: EditorView) => {
+  let closed = 0;
+  await mountApp({
+    render: () =>
+      h(ImagePropertiesDialog, {
+        isOpen: true,
+        view,
+        pmPos: IMAGE_POS,
+        onClose: () => (closed += 1),
+      }),
+  });
+  (
+    vueDocument.body.querySelector<HTMLElement>(".dialog__btn--primary") ??
+    panic("Expected the apply button")
+  ).click();
+  await nextTick();
+  return closed;
+};
+
+test("the properties dialog closes once its edit applied", async () => {
+  expect(await openPropertiesDialog(viewOf(editableImage()))).toBe(1);
+});
+
+for (const mode of CLASSIFIED_MODES)
+  test(`the properties dialog stays open when a ${mode} drawing refuses its edit`, async () => {
+    expect(await openPropertiesDialog(viewOf(classifiedImage(mode)))).toBe(0);
+  });
+
+for (const action of ["paste", "pasteAsPlainText"])
+  test(`a ${action} from the menu says so when the clipboard cannot be read`, async () => {
+    const view = viewOf(editableImage());
+    const before = view.state.doc;
+    const denied = () => Promise.reject(new DOMException("Denied"));
+    const read = spyOn(navigator.clipboard, "read").mockImplementation(denied);
+    const readText = spyOn(navigator.clipboard, "readText").mockImplementation(
+      denied,
+    );
+    cleanups.push(() => {
+      read.mockRestore();
+      readText.mockRestore();
+    });
+    let failures = 0;
+    const menus = await withSetup(() =>
+      useContextMenus({
+        onClipboardReadFailed: () => {
+          failures += 1;
+        },
+        readOnly: ref(false),
+        editorView: shallowRef(view),
+        selectedImage: shallowRef(null),
+        showImageProperties: ref(false),
+        showNumberingValue: ref(false),
+        getCommands: () => ({}),
+        clearOverlay: () => {},
+        reportError: (error) => panic(error.message),
+        setPmSelection: () => {},
+        resolvePos: () => null,
+      }),
+    );
+    menus.handleContextMenuAction(action);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(failures).toBe(1);
+    expect(view.state.doc).toBe(before);
   });

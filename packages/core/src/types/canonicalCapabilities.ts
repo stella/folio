@@ -1,3 +1,8 @@
+import {
+  DOCUMENT_EDIT_NOTICE_KEY,
+  type DocumentEditKind,
+} from "./documentEditKind";
+
 /** Remaining seams to retire before the canonical session becomes the only authority. */
 export const CANONICAL_GAP = {
   trackedTableStructure: "tracked-table-structure",
@@ -118,19 +123,29 @@ export const CANONICAL_CONDITION_MESSAGE_KEY =
 export type CanonicalRefusalMessageKey =
   | (typeof CANONICAL_RULE_MESSAGE_KEYS)[CanonicalRule]
   | typeof CANONICAL_GAP_MESSAGE_KEY
-  | typeof CANONICAL_CONDITION_MESSAGE_KEY;
+  | typeof CANONICAL_CONDITION_MESSAGE_KEY
+  | (typeof DOCUMENT_EDIT_NOTICE_KEY)[DocumentEditKind];
 
 /**
  * What a host shows for a refusal, always from the folio catalog, which the
  * host translates: the editor's own message for a rule the document states,
  * that the change was not made for a condition, and that the change cannot be
- * made here yet for a gap. The session's own message describes the refusal
- * for logs and `onError`, never for the user.
+ * made here yet for a gap. A refused edit made outside the session's
+ * operations is named, followed by the rule that refused it when one did. The
+ * session's own message describes the refusal for logs and `onError`, never
+ * for the user.
  */
 export const canonicalRefusalNotice = (
   ground: CanonicalRefusalGround,
   translate: (key: CanonicalRefusalMessageKey) => string,
+  edit?: DocumentEditKind,
 ): string => {
+  if (edit !== undefined) {
+    const named = translate(DOCUMENT_EDIT_NOTICE_KEY[edit]);
+    return ground.rule === undefined
+      ? named
+      : `${named} ${translate(CANONICAL_RULE_MESSAGE_KEYS[ground.rule])}`;
+  }
   if (ground.rule !== undefined)
     return translate(CANONICAL_RULE_MESSAGE_KEYS[ground.rule]);
   if (ground.condition !== undefined)

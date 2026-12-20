@@ -4,18 +4,29 @@
  * close over Vue refs.
  *
  * `copyImageToClipboard` emits both `text/html` (so a subsequent paste
- * re-creates a PM image node via `pasteFromClipboard`) and a `text/plain`
- * fallback. `pasteFromClipboard` walks the clipboard items looking for
+ * re-creates a PM image node via `readClipboardContent`) and a `text/plain`
+ * fallback. `readClipboardContent` walks the clipboard items looking for
  * an image blob first, then an HTML payload carrying our custom data
  * attributes, then plain text.
  *
  * Vue port of the upstream docx-editor util. The body view dispatches to the
  * canonical session, which applies its editing mode to the paste.
  */
+import { panic } from "better-result";
 import type { EditorView } from "prosemirror-view";
 
 import { replaceImageFromFile } from "@stll/folio-core/prosemirror/commands/image";
-import { editableImageAt } from "@stll/folio-core/prosemirror/imageCommit";
+import {
+  dispatchDocumentEdit,
+  type DocumentEditOutcome,
+  refuseDocumentEdit,
+} from "@stll/folio-core/prosemirror/documentEdit";
+import {
+  editableImageAt,
+  refuseLostPicture,
+} from "@stll/folio-core/prosemirror/imageCommit";
+import { CANONICAL_CONDITION } from "@stll/folio-core/types/canonicalCapabilities";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 import { encodeUtf8, readBlobText } from "@stll/folio-core/utils/textEncoding";
 
 export function copyImageToClipboard(view: EditorView, pmPos: number): void {
@@ -77,9 +88,12 @@ function insertPastedImage(
   src: string,
   width: number,
   height: number,
-): void {
+): DocumentEditOutcome {
   const imageType = view.state.schema.nodes["image"];
-  if (!imageType) return;
+  if (!imageType)
+    return refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.insertPicture, {
+      condition: CANONICAL_CONDITION.invalidRequest,
+    });
   const imageNode = imageType.create({
     src,
     width,
@@ -88,66 +102,111 @@ function insertPastedImage(
     wrapType: "inline",
     displayMode: "inline",
   });
-  const tr = view.state.tr.replaceSelectionWith(imageNode);
-  view.dispatch(tr);
+  return dispatchDocumentEdit(
+    view,
+    view.state.tr.replaceSelectionWith(imageNode),
+    DOCUMENT_EDIT_KIND.insertPicture,
+  );
 }
 
-export async function pasteFromClipboard(view: EditorView): Promise<void> {
+function insertPastedText(view: EditorView, text: string): DocumentEditOutcome {
+  const { from } = view.state.selection;
+  return dispatchDocumentEdit(
+    view,
+    view.state.tr.insertText(text, from),
+    DOCUMENT_EDIT_KIND.plainTextPaste,
+  );
+}
+
+/** What the clipboard holds that a paste can insert. */
+export type ClipboardContent =
+  | { type: "picture"; src: string; width: number; height: number }
+  | { type: "text"; text: string }
+  | { type: "empty" };
+
+const EMPTY_CLIPBOARD = { type: "empty" } as const satisfies ClipboardContent;
+
+/**
+ * Read the clipboard's picture or text. Rejects when the clipboard cannot be
+ * read at all, so the caller can say so.
+ */
+export async function readClipboardContent(): Promise<ClipboardContent> {
+  let items: ClipboardItems;
   try {
-    const items = await navigator.clipboard.read();
-    for (const item of items) {
-      const imageType = item.types.find((t) => t.startsWith("image/"));
-      if (imageType) {
-        const blob = await item.getType(imageType);
-        const dataUrl = await blobToDataUrl(blob);
-        const dims = await loadImageDimensions(dataUrl);
-        const maxW = 612;
-        let w = dims.width;
-        let h = dims.height;
-        if (w > maxW) {
-          h = Math.round(h * (maxW / w));
-          w = maxW;
-        }
-        insertPastedImage(view, dataUrl, w, h);
-        return;
-      }
-
-      if (item.types.includes("text/html")) {
-        const htmlBlob = await item.getType("text/html");
-        const html = await readBlobText(htmlBlob);
-        const match = /<img[^>]+src="(?<src>[^"]+)"[^>]*>/iu.exec(html);
-        const src = match?.groups?.["src"];
-        if (src) {
-          const widthMatch = /data-width="(?<w>\d+)"/u.exec(html)?.groups?.[
-            "w"
-          ];
-          const heightMatch = /data-height="(?<h>\d+)"/u.exec(html)?.groups?.[
-            "h"
-          ];
-          const w = widthMatch ? Number(widthMatch) : 200;
-          const h = heightMatch ? Number(heightMatch) : 200;
-          insertPastedImage(view, src, w || 200, h || 200);
-          return;
-        }
-      }
-
-      if (item.types.includes("text/plain")) {
-        const textBlob = await item.getType("text/plain");
-        const text = await readBlobText(textBlob);
-        if (text && text !== "[image]") {
-          const { from } = view.state.selection;
-          view.dispatch(view.state.tr.insertText(text, from));
-        }
-        return;
-      }
-    }
+    items = await navigator.clipboard.read();
   } catch {
-    // Fallback for browsers without the async clipboard read API.
-    const text = await navigator.clipboard?.readText();
-    if (text) {
-      const { from } = view.state.selection;
-      view.dispatch(view.state.tr.insertText(text, from));
+    // Browsers without the async clipboard read API still read text.
+    const text = await navigator.clipboard.readText();
+    return text ? { type: "text", text } : EMPTY_CLIPBOARD;
+  }
+  for (const item of items) {
+    const imageType = item.types.find((t) => t.startsWith("image/"));
+    if (imageType) {
+      const blob = await item.getType(imageType);
+      const src = await blobToDataUrl(blob);
+      const dims = await loadImageDimensions(src);
+      const maxW = 612;
+      let width = dims.width;
+      let height = dims.height;
+      if (width > maxW) {
+        height = Math.round(height * (maxW / width));
+        width = maxW;
+      }
+      return { type: "picture", src, width, height };
     }
+
+    if (item.types.includes("text/html")) {
+      const htmlBlob = await item.getType("text/html");
+      const html = await readBlobText(htmlBlob);
+      const match = /<img[^>]+src="(?<src>[^"]+)"[^>]*>/iu.exec(html);
+      const src = match?.groups?.["src"];
+      if (src) {
+        const widthMatch = /data-width="(?<w>\d+)"/u.exec(html)?.groups?.["w"];
+        const heightMatch = /data-height="(?<h>\d+)"/u.exec(html)?.groups?.[
+          "h"
+        ];
+        const width = widthMatch ? Number(widthMatch) : 200;
+        const height = heightMatch ? Number(heightMatch) : 200;
+        return {
+          type: "picture",
+          src,
+          width: width || 200,
+          height: height || 200,
+        };
+      }
+    }
+
+    if (item.types.includes("text/plain")) {
+      const textBlob = await item.getType("text/plain");
+      const text = await readBlobText(textBlob);
+      return text && text !== "[image]"
+        ? { type: "text", text }
+        : EMPTY_CLIPBOARD;
+    }
+  }
+  return EMPTY_CLIPBOARD;
+}
+
+/** Paste what the clipboard held, and say what became of it. */
+export function pasteClipboardContent(
+  view: EditorView,
+  content: ClipboardContent,
+): DocumentEditOutcome {
+  switch (content.type) {
+    case "picture":
+      return insertPastedImage(
+        view,
+        content.src,
+        content.width,
+        content.height,
+      );
+    case "text":
+      return insertPastedText(view, content.text);
+    case "empty":
+      return { type: "unchanged" };
+    default:
+      content satisfies never;
+      return panic("Unknown clipboard content");
   }
 }
 
@@ -156,9 +215,12 @@ export function triggerReplaceImage(
   pmPos: number,
   onError: (error: Error) => void,
 ): void {
-  // The core replacement refuses this image too; asking first offers no file
-  // picker for an edit that cannot apply.
-  if (!editableImageAt(view, pmPos)) return;
+  // The core replacement refuses this image too; refusing first offers no
+  // file picker for an edit that cannot apply, and still says why.
+  if (!editableImageAt(view, pmPos)) {
+    refuseLostPicture(view, DOCUMENT_EDIT_KIND.replacePicture);
+    return;
+  }
 
   const input = document.createElement("input");
   input.type = "file";

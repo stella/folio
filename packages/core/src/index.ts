@@ -166,6 +166,11 @@ export {
   type AIGenerateInput,
 } from "./ai-suggestions/types";
 export { applySuggestions, type ApplyResult } from "./ai-suggestions/apply";
+export type { DocumentEditOutcome } from "./prosemirror/documentEdit";
+export {
+  DOCUMENT_EDIT_KIND,
+  type DocumentEditKind,
+} from "./types/documentEditKind";
 export {
   createFolioAIEditSnapshot,
   diffWordSegments,

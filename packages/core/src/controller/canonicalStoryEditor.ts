@@ -6,6 +6,7 @@ import type { OpStory } from "@stll/docx-core/ops";
 
 import { CanonicalSessionError } from "../canonical/canonicalSession";
 import { retainMarkupViewSource } from "../prosemirror/conversion/markupViewSource";
+import { documentEditOf } from "../prosemirror/documentEdit";
 import { transformPastedHTML } from "../prosemirror/extensions/features/PasteStyleInlinerExtension";
 import {
   adoptNativeSelection,
@@ -15,10 +16,12 @@ import {
   CANONICAL_CONDITION,
   type CanonicalRefusalGround,
 } from "../types/canonicalCapabilities";
+import { type DocumentEditKind } from "../types/documentEditKind";
 import {
   createCanonicalInputBoundary,
   unclassifiedMutationMessage,
 } from "./canonicalInput";
+import { refuseGatedEdit } from "./canonicalSessionRefusalError";
 import type { HiddenEditorApi } from "./hiddenEditorApi";
 
 type CanonicalStoryEditorOptions = {
@@ -27,7 +30,8 @@ type CanonicalStoryEditorOptions = {
   getApi: () => HiddenEditorApi | null;
   onSelectionChange: () => void;
   onRefusal:
-    ((reason: string, ground: CanonicalRefusalGround) => void) | undefined;
+    | ((reason: string, ground: CanonicalRefusalGround, error?: Error) => void)
+    | undefined;
 };
 
 /**
@@ -91,6 +95,12 @@ export const createCanonicalStoryEditor = ({
     else
       throw new CanonicalSessionError({ ground, message, reason: "refused" });
   };
+  /** Refuse an edit made outside the session's operations, and tell its owner. */
+  const refuseEdit = (
+    transaction: Transaction,
+    edit: DocumentEditKind,
+    ground: CanonicalRefusalGround,
+  ) => refuseGatedEdit({ transaction, edit, ground, report: onRefusal });
   // Only the undo keys reach this; the host's own undo goes through the API.
   const history = (direction: "undo" | "redo") => {
     const view = getView();
@@ -153,10 +163,21 @@ export const createCanonicalStoryEditor = ({
   });
   return {
     dispatch: (transaction: Transaction): void => {
+      const request = documentEditOf(transaction);
+      if (request?.refusal) {
+        refuseEdit(transaction, request.edit, request.refusal);
+        return;
+      }
       const view = getView();
       // Public operations on this story work through the editor in use.
       getApi()?.noteCanonicalStoryView({ story, view });
       if (transaction.docChanged) {
+        if (request !== undefined) {
+          refuseEdit(transaction, request.edit, {
+            condition: CANONICAL_CONDITION.hostTransaction,
+          });
+          return;
+        }
         if (boundary.acceptComposition(view, transaction)) return;
         if (!boundary.commitNativeProposal(view, transaction))
           boundary.refuseNativeMutation(view, transaction);
@@ -167,13 +188,19 @@ export const createCanonicalStoryEditor = ({
         getApi()?.updateCanonicalInputLifecycle("breakUndoGroup");
       const applied = view.state.applyTransaction(transaction);
       if (!applied.state.doc.eq(view.state.doc)) {
-        refuse(
-          unclassifiedMutationMessage(
-            applied.transactions,
-            "A plugin attempted an unclassified canonical story mutation.",
-          ),
-          { condition: CANONICAL_CONDITION.hostTransaction },
-        );
+        const ground = { condition: CANONICAL_CONDITION.hostTransaction };
+        // An edit whose own steps changed nothing still owns the change a
+        // plugin appended to it, and learns it was refused.
+        if (request !== undefined)
+          refuseEdit(transaction, request.edit, ground);
+        else
+          refuse(
+            unclassifiedMutationMessage(
+              applied.transactions,
+              "A plugin attempted an unclassified canonical story mutation.",
+            ),
+            ground,
+          );
         view.updateState(view.state);
         return;
       }

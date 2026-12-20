@@ -61,3 +61,19 @@ test("adapters change node attrs only through core owners", () => {
     ),
   ).toBe(0);
 });
+
+test("a transaction that may change the document reaches a view only through its owner", () => {
+  const marker = "folio-editor-commands(document-edit-owner)";
+  expect(
+    lintFixture(
+      "invalid/packages/core/src/prosemirror/documentEditSites.ts",
+      marker,
+    ),
+  ).toBe(6);
+  expect(
+    lintFixture(
+      "valid/packages/vue/src/composables/useSelectionSites.ts",
+      marker,
+    ),
+  ).toBe(0);
+});

@@ -9,7 +9,10 @@
 
 import { type JSX, useId, useState } from "react";
 
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
+
+import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 
 import { useFolioUI } from "../../ui/folio-ui";
 import { useCloseOnDialogOpenChange } from "./dialogChrome";
@@ -38,7 +41,8 @@ export type ImagePositionData = {
 export type ImagePositionDialogProps = {
   isOpen: boolean;
   onClose: () => void;
-  onApply: (data: ImagePositionData) => void;
+  /** What became of the edit: the dialog stays open on a refusal. */
+  onApply: (data: ImagePositionData) => DocumentEditOutcome;
   currentData?: ImagePositionData;
 };
 
@@ -124,8 +128,19 @@ function ImagePositionDialogForm({
     data.distBottom = distBottom;
     data.distLeft = distLeft;
     data.distRight = distRight;
-    onApply(data);
-    onClose();
+    const outcome = onApply(data);
+    switch (outcome.type) {
+      case "applied":
+      case "unchanged":
+        onClose();
+        return;
+      // The editor has told the user why; the dialog stays open.
+      case "refused":
+        return;
+      default:
+        outcome satisfies never;
+        return panic("Unhandled picture edit outcome");
+    }
   };
 
   const labelCls = "w-[75px] text-muted-foreground text-xs";

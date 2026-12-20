@@ -111,6 +111,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
 
+import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 import {
   filterSymbols,
   SYMBOL_CATEGORIES,
@@ -122,10 +123,13 @@ import { recentSymbols, rememberRecentSymbol } from "./recentSymbols";
 
 const { t } = useTranslation();
 
-const props = defineProps<{ isOpen: boolean }>();
+const props = defineProps<{
+  isOpen: boolean;
+  /** What became of the insert: only an inserted symbol becomes a recent one. */
+  onInsert: (symbol: string) => DocumentEditOutcome;
+}>();
 const emit = defineEmits<{
   (e: "close"): void;
-  (e: "insert", symbol: string): void;
 }>();
 
 const searchRef = ref<HTMLInputElement | null>(null);
@@ -165,8 +169,7 @@ function close() {
 
 function insertSymbol(sym: string) {
   if (!sym) return;
-  rememberRecentSymbol(sym);
-  emit("insert", sym);
+  if (props.onInsert(sym).type === "applied") rememberRecentSymbol(sym);
 }
 </script>
 

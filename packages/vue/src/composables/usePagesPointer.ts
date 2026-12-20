@@ -332,10 +332,11 @@ export function usePagesPointer(
     const btn = tableInsertButton.value;
     const view = opts.editorView.value;
     if (!btn || !view) return;
-    const tr = view.state.tr.setSelection(
-      TextSelection.create(view.state.doc, btn.cellPmPos + 1),
+    view.dispatch(
+      view.state.tr.setSelection(
+        TextSelection.create(view.state.doc, btn.cellPmPos + 1),
+      ),
     );
-    view.dispatch(tr);
     const cmds = opts.getCommands();
     const factory =
       btn.type === "row" ? cmds["addRowBelow"] : cmds["addColumnRight"];

@@ -1,5 +1,6 @@
 import { type JSX, lazy, Suspense } from "react";
 
+import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 import type {
   EndnoteProperties,
   FootnoteProperties,
@@ -86,13 +87,13 @@ export type TablePropertiesMount = {
 export type ImagePositionMount = {
   isOpen: boolean;
   onClose: () => void;
-  onApply: (data: ImagePositionData) => void;
+  onApply: (data: ImagePositionData) => DocumentEditOutcome;
 };
 
 export type ImagePropertiesMount = {
   isOpen: boolean;
   onClose: () => void;
-  onApply: (data: ImagePropertiesData) => void;
+  onApply: (data: ImagePropertiesData) => DocumentEditOutcome;
   currentData: ImagePropertiesData | undefined;
 };
 
@@ -117,7 +118,7 @@ export type FootnotePropertiesMount = {
 export type InsertSymbolMount = {
   isOpen: boolean;
   onClose: () => void;
-  onInsert: (symbol: string) => void;
+  onInsert: (symbol: string) => DocumentEditOutcome;
 };
 
 export type SetNumberingValueMount = {

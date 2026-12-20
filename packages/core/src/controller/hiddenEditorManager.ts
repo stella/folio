@@ -1,4 +1,4 @@
-import { Result, TaggedError, type TaggedErrorClass } from "better-result";
+import { Result } from "better-result";
 import {
   DOMParser as PMDOMParser,
   DOMSerializer,
@@ -102,6 +102,11 @@ import {
 } from "../prosemirror/commentRecords";
 import { createEmptyDoc, toProseDoc } from "../prosemirror/conversion";
 import { retainMarkupViewSource } from "../prosemirror/conversion/markupViewSource";
+import {
+  decideDocumentEdit,
+  documentEditOf,
+  documentEditRefusalMessage,
+} from "../prosemirror/documentEdit";
 import { registerEditorCommandOwner } from "../prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "../prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "../prosemirror/extensions/ExtensionManager";
@@ -141,6 +146,10 @@ import {
   type CanonicalRefusalGround,
 } from "../types/canonicalCapabilities";
 import type { Document, StyleDefinitions } from "../types/document";
+import {
+  DOCUMENT_EDIT_KIND,
+  type DocumentEditKind,
+} from "../types/documentEditKind";
 import {
   type DeepReadonly,
   readModel,
@@ -189,6 +198,10 @@ import {
 } from "./canonicalRoomEditor";
 import { observeSessionSaves } from "./canonicalSaveObserver";
 import {
+  CanonicalSessionRefusalError,
+  refuseGatedEdit,
+} from "./canonicalSessionRefusalError";
+import {
   prepareCanonicalAutoformat,
   prepareCanonicalCommands,
   prepareCanonicalStructure,
@@ -199,15 +212,6 @@ import {
   type HiddenEditorAutocomplete,
 } from "./hiddenEditorApi";
 import { handleReadOnlySelectionKeyDown } from "./readOnlySelection";
-
-const CanonicalSessionRefusalErrorBase: TaggedErrorClass<"CanonicalSessionRefusalError"> =
-  TaggedError("CanonicalSessionRefusalError");
-
-/** A refused input, with whether the session lacks the capability or the document forbids it. */
-export class CanonicalSessionRefusalError extends CanonicalSessionRefusalErrorBase<{
-  ground: CanonicalRefusalGround;
-  message: string;
-}> {}
 
 type ActiveEditorSession =
   | { type: "unopened" }
@@ -583,6 +587,18 @@ export const createHiddenEditorManager = (
     if (deps.onSessionRefusal) deps.onSessionRefusal(message, ground);
     else throw new CanonicalSessionRefusalError({ ground, message });
   };
+  /** Refuse an edit made outside the session's operations, and tell its owner. */
+  const refuseEdit = (
+    transaction: Transaction,
+    edit: DocumentEditKind,
+    ground: CanonicalRefusalGround,
+  ): void =>
+    refuseGatedEdit({
+      transaction,
+      edit,
+      ground,
+      report: deps.onSessionRefusal,
+    });
   // The committed version the host last saved, or the one the session opened at.
   let canonicalSaved:
     { session: CanonicalSession; version: number } | undefined;
@@ -1616,7 +1632,19 @@ export const createHiddenEditorManager = (
       markViews: editingMarkViews(document),
       editable: () => !deps.getReadOnly() && editorSession.type !== "refused",
       dispatchTransaction: (transaction: Transaction) => {
+        // Every edit an owner hands the gate is decided here, and a refused
+        // one reported once; only native input is silenced per gesture.
+        const request = documentEditOf(transaction);
+        if (request?.refusal) {
+          refuseEdit(transaction, request.edit, request.refusal);
+          return;
+        }
+        const edit = transaction.docChanged ? request?.edit : undefined;
         if (!view || isDestroying) {
+          if (edit !== undefined)
+            refuseEdit(transaction, edit, {
+              condition: CANONICAL_CONDITION.notReady,
+            });
           return;
         }
 
@@ -1626,12 +1654,28 @@ export const createHiddenEditorManager = (
           transaction.docChanged &&
           !isCommentRecordsSync(transaction)
         ) {
+          decideDocumentEdit(transaction, {
+            type: "refused",
+            reason: { condition: CANONICAL_CONDITION.notEditable },
+          });
           deps.onReadOnlyEditAttempt();
           return;
         }
 
-        if (editorSession.type !== "canonical") return;
+        if (editorSession.type !== "canonical") {
+          if (edit !== undefined)
+            refuseEdit(transaction, edit, {
+              condition: CANONICAL_CONDITION.notReady,
+            });
+          return;
+        }
         if (transaction.docChanged) {
+          if (edit !== undefined) {
+            refuseEdit(transaction, edit, {
+              condition: CANONICAL_CONDITION.hostTransaction,
+            });
+            return;
+          }
           if (input.acceptComposition(view, transaction)) return;
           if (!input.commitNativeProposal(view, transaction)) {
             input.refuseNativeMutation(view, transaction);
@@ -1659,13 +1703,19 @@ export const createHiddenEditorManager = (
             noteIssue,
           );
         if (!applied.state.doc.eq(view.state.doc)) {
-          refuse(
-            unclassifiedMutationMessage(
-              applied.transactions,
-              "A plugin attempted an unclassified canonical document mutation.",
-            ),
-            { condition: CANONICAL_CONDITION.hostTransaction },
-          );
+          const ground = { condition: CANONICAL_CONDITION.hostTransaction };
+          // An edit whose own steps changed nothing still owns the change
+          // a plugin appended to it, and learns it was refused.
+          if (request !== undefined)
+            refuseEdit(transaction, request.edit, ground);
+          else
+            refuse(
+              unclassifiedMutationMessage(
+                applied.transactions,
+                "A plugin attempted an unclassified canonical document mutation.",
+              ),
+              ground,
+            );
           return;
         }
         const documentEdits = applied.transactions.filter(
@@ -1909,10 +1959,19 @@ export const createHiddenEditorManager = (
     view = new EditorView(host, editorProps);
     if (editorSession.type === "canonical")
       registerClipboardIntentHandler(view, (slice, plain) => {
-        if (!view || editorSession.type !== "canonical") return false;
+        const edit = DOCUMENT_EDIT_KIND.plainTextPaste;
+        if (!view || editorSession.type !== "canonical") {
+          const reason = { condition: CANONICAL_CONDITION.notReady };
+          refuse(documentEditRefusalMessage(edit), reason);
+          return { type: "refused", edit, reason };
+        }
         if (deps.getReadOnly()) {
           deps.onReadOnlyEditAttempt();
-          return false;
+          return {
+            type: "refused",
+            edit,
+            reason: { condition: CANONICAL_CONDITION.notEditable },
+          };
         }
         syncCanonicalMode();
         const prepared = prepareCanonicalPaste({
@@ -1921,7 +1980,26 @@ export const createHiddenEditorManager = (
           slice,
           plain,
         });
-        return publishPaste(prepared, publishCommit);
+        if (prepared.isErr() && prepared.error.reason === "noChange")
+          return { type: "unchanged" };
+        // The session reports its own refusal; the paste learns its reason.
+        let refusal: CanonicalRefusalGround | undefined;
+        const report = (message: string, ground: CanonicalRefusalGround) => {
+          refusal = ground;
+          refuse(message, ground);
+        };
+        if (prepared.isErr()) {
+          report(prepared.error.message, prepared.error.ground);
+        } else if (
+          publishPaste(prepared, (commit) => publishCommit(commit, report))
+        ) {
+          return { type: "applied" };
+        }
+        if (refusal === undefined) {
+          refusal = { condition: CANONICAL_CONDITION.notReady };
+          refuse(documentEditRefusalMessage(edit), refusal);
+        }
+        return { type: "refused", edit, reason: refusal };
       });
     releaseCommandOwner = registerEditorCommandOwner(
       view,

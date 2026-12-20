@@ -15,16 +15,25 @@ import type { EditorView } from "prosemirror-view";
 
 import { addTrackedDeletionMark } from "../prosemirror/addTrackedDeletionMark";
 import {
+  dispatchDocumentEdit,
+  type DocumentEditOutcome,
+} from "../prosemirror/documentEdit";
+import {
   mintRevisionId,
   seedRevisionIdsFromDoc,
 } from "../prosemirror/plugins/revisionIds";
+import { DOCUMENT_EDIT_KIND } from "../types/documentEditKind";
 import { resolveSuggestionAnchor } from "./conflict";
 import type { AISuggestion, AISuggestionApplyMode } from "./types";
 
 export type ApplyResult = {
+  /** What became of the edit; a refused one applied no suggestion. */
+  outcome: DocumentEditOutcome;
   applied: string[];
   stale: string[];
 };
+
+const UNCHANGED = { type: "unchanged" } as const satisfies DocumentEditOutcome;
 
 type ApplyOptions = {
   view: Pick<EditorView, "state" | "dispatch">;
@@ -39,7 +48,7 @@ export function applySuggestions(options: ApplyOptions): ApplyResult {
   const stale: string[] = [];
 
   if (suggestions.length === 0) {
-    return { applied, stale };
+    return { outcome: UNCHANGED, applied, stale };
   }
 
   const resolved: { suggestion: AISuggestion; from: number; to: number }[] = [];
@@ -53,7 +62,7 @@ export function applySuggestions(options: ApplyOptions): ApplyResult {
   }
 
   if (resolved.length === 0) {
-    return { applied, stale };
+    return { outcome: UNCHANGED, applied, stale };
   }
 
   // Applied last to first, so each edit leaves the positions before it
@@ -83,6 +92,7 @@ export function applySuggestions(options: ApplyOptions): ApplyResult {
     const deletionType = view.state.schema.marks["deletion"];
     if (!insertionType || !deletionType) {
       return {
+        outcome: UNCHANGED,
         applied,
         stale: [...stale, ...accepted.map((r) => r.suggestion.id)],
       };
@@ -115,8 +125,10 @@ export function applySuggestions(options: ApplyOptions): ApplyResult {
     }
   }
 
-  if (tr.docChanged) {
-    view.dispatch(tr);
-  }
-  return { applied, stale };
+  const outcome = dispatchDocumentEdit(
+    view,
+    tr,
+    DOCUMENT_EDIT_KIND.suggestions,
+  );
+  return { outcome, applied: outcome.type === "applied" ? applied : [], stale };
 }

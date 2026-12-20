@@ -259,7 +259,10 @@ for (const [press, run] of PRESSES) {
     await mount(() =>
       h(InsertSymbolDialog, {
         isOpen: true,
-        onInsert: (symbol: string) => inserted.push(symbol),
+        onInsert: (symbol: string) => {
+          inserted.push(symbol);
+          return { type: "applied" } as const;
+        },
       }),
     );
     const tab = itemAt(all(".symbol-tab"), 1);

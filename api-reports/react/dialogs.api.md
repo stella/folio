@@ -6,6 +6,7 @@
 
 import type { CSSProperties } from 'react';
 import type { DeepReadonly } from '@stll/folio-core/types/documentModel';
+import type { DocumentEditOutcome } from '@stll/folio-core/prosemirror/documentEdit';
 import type { EndnoteProperties } from '@stll/folio-core/types/document';
 import type { FindMatch } from '@stll/folio-core/utils/findReplace';
 import type { FindOptions } from '@stll/folio-core/utils/findReplace';
@@ -108,7 +109,7 @@ export function ImagePositionDialog(props: ImagePositionDialogProps): JSX.Elemen
 export type ImagePositionDialogProps = {
     isOpen: boolean;
     onClose: () => void;
-    onApply: (data: ImagePositionData) => void;
+    onApply: (data: ImagePositionData) => DocumentEditOutcome;
     currentData?: ImagePositionData;
 };
 
@@ -127,7 +128,7 @@ export function ImagePropertiesDialog(props: ImagePropertiesDialogProps): JSX.El
 export type ImagePropertiesDialogProps = {
     isOpen: boolean;
     onClose: () => void;
-    onApply: (data: ImagePropertiesData) => void;
+    onApply: (data: ImagePropertiesData) => DocumentEditOutcome;
     currentData?: ImagePropertiesData;
 };
 
@@ -157,7 +158,7 @@ export function InsertSymbolDialog(input: InsertSymbolDialogProps): JSX.Element;
 export type InsertSymbolDialogProps = {
     isOpen: boolean;
     onClose: () => void;
-    onInsert: (symbol: string) => void;
+    onInsert: (symbol: string) => DocumentEditOutcome;
 };
 
 // @public (undocumented)

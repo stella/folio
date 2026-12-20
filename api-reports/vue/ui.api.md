@@ -16,6 +16,7 @@ import { DeepReadonly } from '@stll/folio-core/types/documentModel';
 import { DefineComponent } from 'vue';
 import { DisplayMode } from '@stll/folio-core/managers/EditorModeManager';
 import { Document as Document_2 } from '@stll/folio-core/types/document';
+import { DocumentEditOutcome } from '@stll/folio-core/prosemirror/documentEdit';
 import { EditorMode } from '@stll/folio-core/managers/EditorModeManager';
 import { EditorReadOnlyReason } from '@stll/folio-core/managers/EditorModeManager';
 import { EditorView } from 'prosemirror-view';

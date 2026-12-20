@@ -90,6 +90,7 @@ export default library({
     "folio-editor-commands/command-owner-boundary": "error",
     "folio-editor-commands/run-formatting-lock-boundary": "error",
     "folio-editor-commands/node-markup-owner": "error",
+    "folio-editor-commands/document-edit-owner": "error",
     "folio-shared-id-space/no-process-mint": "error",
     "folio-canonical-load/evaluation-owner": "error",
     "folio-deletion-marks/preserve-pending-deletions": "error",

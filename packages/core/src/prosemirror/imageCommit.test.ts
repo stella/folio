@@ -15,6 +15,8 @@ import {
   type DrawingRawXmlMode,
 } from "@stll/docx-core/model";
 
+import { CANONICAL_CONDITION } from "../types/canonicalCapabilities";
+import { DOCUMENT_EDIT_KIND } from "../types/documentEditKind";
 import { expectImageAttrs } from "./attrs";
 import * as imageCommands from "./commands/image";
 import * as imageCommits from "./imageCommit";
@@ -62,7 +64,10 @@ describe("image commits on classified drawings", () => {
       height: 40,
     });
 
-    expect(commitImageResize(view, 1, 80, 80)).toBe(1);
+    expect(commitImageResize(view, 1, 80, 80)).toEqual({
+      type: "applied",
+      select: 1,
+    });
 
     const node = view.state.doc.nodeAt(1);
     if (!node) {
@@ -85,7 +90,11 @@ describe("image commits on classified drawings", () => {
       _docxRawXmlMode: mode,
     });
 
-    expect(commitImageResize(view, 1, 80, 80)).toBeNull();
+    expect(commitImageResize(view, 1, 80, 80)).toEqual({
+      type: "refused",
+      edit: DOCUMENT_EDIT_KIND.pictureLayout,
+      reason: { condition: CANONICAL_CONDITION.stale },
+    });
 
     const node = view.state.doc.nodeAt(1);
     if (!node) {

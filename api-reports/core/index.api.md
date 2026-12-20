@@ -160,6 +160,7 @@ export type ApplyLetterheadResult = {
 
 // @public (undocumented)
 export type ApplyResult = {
+    outcome: DocumentEditOutcome;
     applied: string[];
     stale: string[];
 };
@@ -583,11 +584,39 @@ export type DirectiveRange = {
 
 export { Document_2 as Document }
 
+// @public
+export const DOCUMENT_EDIT_KIND: {
+    readonly insertSymbol: "insertSymbol";
+    readonly insertPicture: "insertPicture";
+    readonly replacePicture: "replacePicture";
+    readonly pictureLayout: "pictureLayout";
+    readonly pictureProperties: "pictureProperties";
+    readonly contentControl: "contentControl";
+    readonly suggestions: "suggestions";
+    readonly plainTextPaste: "plainTextPaste";
+    readonly hyperlink: "hyperlink";
+    readonly hostTransaction: "hostTransaction";
+};
+
 // @public (undocumented)
 export const DOCUMENT_PRESET_VERSION: 1;
 
 // @public (undocumented)
 export const DOCUMENT_STYLE_SET_VERSION: 1;
+
+// @public (undocumented)
+export type DocumentEditKind = (typeof DOCUMENT_EDIT_KIND)[keyof typeof DOCUMENT_EDIT_KIND];
+
+// @public
+export type DocumentEditOutcome = {
+    type: "applied";
+} | {
+    type: "unchanged";
+} | {
+    type: "refused";
+    edit: DocumentEditKind;
+    reason: CanonicalRefusalGround;
+};
 
 // @public
 export type DocumentPreset = {

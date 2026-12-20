@@ -12,7 +12,12 @@ import type { Schema } from "prosemirror-model";
 import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import { DOCUMENT_EDIT_KIND } from "../../types/documentEditKind";
 import { dispatchClipboardIntent } from "../clipboardIntent";
+import {
+  dispatchDocumentEdit,
+  type DocumentEditOutcome,
+} from "../documentEdit";
 import { pasteAsSuggestion } from "../suggestionCommands";
 
 const PARAGRAPH_BREAK = /(?:\r\n?|\n)+/;
@@ -57,15 +62,23 @@ export function buildPlainTextSlice(text: string, schema: Schema): Slice {
  * Put plain text in place of the selection: through the session that owns the
  * view, or as a suggestion when suggesting, as a paste from the keyboard is.
  */
-export const pastePlainTextSlice = (view: EditorView, slice: Slice): void => {
-  if (dispatchClipboardIntent(view, slice) !== undefined) return;
-  if (pasteAsSuggestion(view, slice)) return;
-  view.dispatch(
+export const pastePlainTextSlice = (
+  view: EditorView,
+  slice: Slice,
+): DocumentEditOutcome => {
+  const owned = dispatchClipboardIntent(view, slice);
+  if (owned !== undefined) return owned;
+  // Only an editor without a session suggests through its own mode plugin,
+  // which dispatches the suggestion itself.
+  if (pasteAsSuggestion(view, slice)) return { type: "applied" };
+  return dispatchDocumentEdit(
+    view,
     view.state.tr
       .replaceSelection(slice)
       .scrollIntoView()
       .setMeta("paste", true)
       .setMeta("uiEvent", "paste"),
+    DOCUMENT_EDIT_KIND.plainTextPaste,
   );
 };
 

@@ -60,6 +60,7 @@ import {
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
 import { afterCanonicalCompositionSettles } from "@stll/folio-core/controller/canonicalInputTimer";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
+import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
@@ -75,7 +76,6 @@ import {
   watchLayoutFontLoads,
 } from "@stll/folio-core/controller/fontReadiness";
 import type { PageField } from "@stll/folio-core/controller/headerFooterEditorManager";
-import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
 import type { HiddenEditorTransactionUpdate } from "@stll/folio-core/controller/hiddenEditorManager";
 import { createHyphenationReadiness } from "@stll/folio-core/controller/hyphenationReadiness";
 import { createLatestRequestGate } from "@stll/folio-core/controller/latestRequestGate";
@@ -209,6 +209,10 @@ import { FOLIO_INPUT_HIDDEN_ATTRIBUTE } from "@stll/folio-core/paged-layout/sele
 import { resizeColumnPair } from "@stll/folio-core/paged-layout/tableColumnResize";
 import { tableInsertButtonOffset } from "@stll/folio-core/paged-layout/tableInsertButtonGeometry";
 import { bookmarkCaret } from "@stll/folio-core/prosemirror/bookmarkCaret";
+import {
+  type DocumentEditOutcome,
+  refuseWithoutEditor,
+} from "@stll/folio-core/prosemirror/documentEdit";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "@stll/folio-core/prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/ExtensionManager";
@@ -218,6 +222,8 @@ import {
   commitImageResize,
   editableImageAt,
   isFloatingImage,
+  type PictureCommitOutcome,
+  refuseLostPicture,
 } from "@stll/folio-core/prosemirror/imageCommit";
 import {
   projectMarkupView,
@@ -255,6 +261,7 @@ import type {
   StyleDefinitions,
   Theme,
 } from "@stll/folio-core/types/document";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 import {
   type DeepReadonly,
   readModel,
@@ -614,8 +621,11 @@ export type PagedEditorRef = {
   blur: () => void;
   /** Check if focused. */
   isFocused: () => boolean;
-  /** Dispatch a transaction. */
-  dispatch: (tr: Transaction) => void;
+  /**
+   * Dispatch a host's own transaction, and say what became of it. A document
+   * change outside the session's operations is refused, and reported.
+   */
+  dispatch: (tr: Transaction) => DocumentEditOutcome;
   /** Undo. */
   undo: () => boolean;
   /** Redo. */
@@ -680,6 +690,7 @@ export const DEFAULT_PAGE_GAP = 24;
 /** Distance in px from a row/column boundary that triggers the insert button */
 /** Distance in px from the table edge where boundary detection is active */
 const TABLE_INSERT_EDGE_PROXIMITY = 30;
+
 /** Delay in ms before hiding the insert button when cursor moves away */
 const TABLE_INSERT_HIDE_DELAY = 200;
 /** Keep the visual caret hidden briefly while typed content relayouts. */
@@ -5081,10 +5092,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         const { type, cellPmPos } = tableInsertButton;
 
         // Set selection inside the target cell
-        const tr = view.state.tr.setSelection(
-          TextSelection.create(view.state.doc, cellPmPos + 1),
+        view.dispatch(
+          view.state.tr.setSelection(
+            TextSelection.create(view.state.doc, cellPmPos + 1),
+          ),
         );
-        view.dispatch(tr);
 
         const commands = extensionManager ?? singletonManager;
         executeEditorCommand(
@@ -5553,19 +5565,21 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * Handle image resize from the overlay.
      */
     const handleImageResize = useCallback(
-      (pmPos: number, newWidth: number, newHeight: number) => {
+      (
+        pmPos: number,
+        newWidth: number,
+        newHeight: number,
+      ): PictureCommitOutcome => {
         const view = hiddenPMRef.current?.getView();
-        if (!view) {
-          return;
-        }
+        if (!view) return refuseWithoutEditor(DOCUMENT_EDIT_KIND.pictureLayout);
 
         // Commit through the shared helper so a drawing whose raw XML says more
         // than the model (a preserved drawing, a rasterized group) is refused
         // here rather than edited into a save that cannot reproduce it.
         const committed = commitImageResize(view, pmPos, newWidth, newHeight);
-        if (committed !== null) {
-          hiddenPMRef.current?.setNodeSelection(committed);
-        }
+        if (committed.type === "applied")
+          hiddenPMRef.current?.setNodeSelection(committed.select);
+        return committed;
       },
       [],
     );
@@ -5589,82 +5603,70 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * to the drop position determined by mouse coordinates.
      */
     const handleImageDragMove = useCallback(
-      (pmPos: number, clientX: number, clientY: number) => {
+      (
+        pmPos: number,
+        clientX: number,
+        clientY: number,
+      ): PictureCommitOutcome => {
         const view = hiddenPMRef.current?.getView();
-        if (!view) {
-          return;
+        if (!view) return refuseWithoutEditor(DOCUMENT_EDIT_KIND.pictureLayout);
+
+        const node = editableImageAt(view, pmPos);
+        if (!node)
+          return refuseLostPicture(view, DOCUMENT_EDIT_KIND.pictureLayout);
+
+        let committed: PictureCommitOutcome;
+        if (isFloatingImage(node)) {
+          // For floating images: update position attributes so the image
+          // moves to the drop point while staying floating.
+          // Find the page under the drop point
+          const pages =
+            pagesContainerRef.current?.querySelectorAll(".layout-page");
+          const scale = pagesContainerRef.current
+            ? paintedScale(pagesContainerRef.current)
+            : undefined;
+          // A drop on no page, or on pages not laid out, moves nothing.
+          if (!pages || pages.length === 0 || scale === undefined)
+            return { type: "unchanged" };
+
+          let contentEl: HTMLElement | null = null;
+          for (const page of pages) {
+            const rect = page.getBoundingClientRect();
+            if (clientY >= rect.top && clientY <= rect.bottom) {
+              contentEl = queryHtmlElement(page, ".layout-page-content");
+              break;
+            }
+          }
+          if (!contentEl) {
+            // Fallback to last page if below all pages
+            const lastPage = Array.from(pages).at(-1);
+            contentEl = lastPage
+              ? queryHtmlElement(lastPage, ".layout-page-content")
+              : null;
+          }
+          if (!contentEl) return { type: "unchanged" };
+
+          const contentRect = contentEl.getBoundingClientRect();
+          // Convert drop coordinates to content-area-relative pixels
+          const dropX = (clientX - contentRect.left) / scale;
+          const dropY = (clientY - contentRect.top) / scale;
+          // Pixels to EMU: px * 914400 / 96
+          const PIXELS_TO_EMU = 914_400 / 96;
+          const hOffsetEmu = Math.round(dropX * PIXELS_TO_EMU);
+          const vOffsetEmu = Math.round(dropY * PIXELS_TO_EMU);
+
+          committed = commitImageFloatMove(view, pmPos, hOffsetEmu, vOffsetEmu);
+        } else {
+          // For inline images: move to the drop text position
+          const dropPos = getPositionFromMouse(clientX, clientY);
+          if (dropPos === null) return { type: "unchanged" };
+
+          committed = commitImageInlineMove(view, pmPos, dropPos);
         }
 
-        try {
-          const node = view.state.doc.nodeAt(pmPos);
-          if (!node || node.type.name !== "image") {
-            return;
-          }
-
-          let committed: number | null = null;
-          if (isFloatingImage(node)) {
-            // For floating images: update position attributes so the image
-            // moves to the drop point while staying floating.
-            // Find the page under the drop point
-            const pages =
-              pagesContainerRef.current?.querySelectorAll(".layout-page");
-            const scale = pagesContainerRef.current
-              ? paintedScale(pagesContainerRef.current)
-              : undefined;
-            if (!pages || pages.length === 0 || scale === undefined) {
-              return;
-            }
-
-            let contentEl: HTMLElement | null = null;
-            for (const page of pages) {
-              const rect = page.getBoundingClientRect();
-              if (clientY >= rect.top && clientY <= rect.bottom) {
-                contentEl = queryHtmlElement(page, ".layout-page-content");
-                break;
-              }
-            }
-            if (!contentEl) {
-              // Fallback to last page if below all pages
-              const lastPage = Array.from(pages).at(-1);
-              contentEl = lastPage
-                ? queryHtmlElement(lastPage, ".layout-page-content")
-                : null;
-            }
-            if (!contentEl) {
-              return;
-            }
-
-            const contentRect = contentEl.getBoundingClientRect();
-            // Convert drop coordinates to content-area-relative pixels
-            const dropX = (clientX - contentRect.left) / scale;
-            const dropY = (clientY - contentRect.top) / scale;
-            // Pixels to EMU: px * 914400 / 96
-            const PIXELS_TO_EMU = 914_400 / 96;
-            const hOffsetEmu = Math.round(dropX * PIXELS_TO_EMU);
-            const vOffsetEmu = Math.round(dropY * PIXELS_TO_EMU);
-
-            committed = commitImageFloatMove(
-              view,
-              pmPos,
-              hOffsetEmu,
-              vOffsetEmu,
-            );
-          } else {
-            // For inline images: move to the drop text position
-            const dropPos = getPositionFromMouse(clientX, clientY);
-            if (dropPos === null) {
-              return;
-            }
-
-            committed = commitImageInlineMove(view, pmPos, dropPos);
-          }
-
-          if (committed !== null) {
-            hiddenPMRef.current?.setNodeSelection(committed);
-          }
-        } catch {
-          // Position may be invalid
-        }
+        if (committed.type === "applied")
+          hiddenPMRef.current?.setNodeSelection(committed.select);
+        return committed;
       },
       [getPositionFromMouse],
     );
@@ -6543,7 +6545,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           return getActiveEditorStory().view?.hasFocus() ?? false;
         },
         dispatch(tr: Transaction) {
-          folioEditor.dispatch(tr);
+          // oxlint-disable-next-line folio-editor-commands/document-edit-owner -- FolioEditor dispatches the host's transaction through dispatchDocumentEdit
+          return folioEditor.dispatch(tr);
         },
         undo() {
           const target = getActiveEditorStory();

@@ -6,19 +6,31 @@
  * differ (which `.layout-page-content` the drop landed in; how the inline drop
  * position is hit-tested). Those stay in each adapter, which passes the
  * resolved EMU offsets (float) or drop position (inline) into the pure commits
- * here. Each commit dispatches and returns the PM position the caller should
- * re-select as a NodeSelection (or null on no-op / failure).
+ * here. Each commit returns what became of it, and when it applied, the PM
+ * position the caller re-selects as a NodeSelection.
  */
 
 import type { Node as PMNode } from "prosemirror-model";
+import type { Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { allowsDirectDrawingEdit } from "../docx/imageRawXml";
+import { CANONICAL_CONDITION } from "../types/canonicalCapabilities";
+import {
+  DOCUMENT_EDIT_KIND,
+  type DocumentEditKind,
+} from "../types/documentEditKind";
 import { expectImageAttrs, mergeImageAttrs } from "./attrs";
 import {
   authoredTransformAttrs,
   readAuthoredTransform,
 } from "./authoredTransformAttrs";
+import {
+  dispatchDocumentEdit,
+  type DocumentEditOutcome,
+  type RefusedDocumentEdit,
+  refuseDocumentEdit,
+} from "./documentEdit";
 
 /** True when the image is floating (anchored) rather than inline. */
 export function isFloatingImage(node: PMNode): boolean {
@@ -48,61 +60,86 @@ export function editableImageAt(
   return node;
 }
 
+/**
+ * Refuse an edit of the picture a caller named, which the document no longer
+ * holds as a picture taking direct edits: the position was lost across a
+ * gesture, a dialog or a file pick, or the drawing says more than the model.
+ */
+export const refuseLostPicture = (
+  view: EditorView,
+  edit: DocumentEditKind,
+): RefusedDocumentEdit =>
+  refuseDocumentEdit(view, edit, { condition: CANONICAL_CONDITION.stale });
+
+/** What became of a picture commit, with the position to re-select once applied. */
+export type PictureCommitOutcome =
+  | { type: "applied"; select: number }
+  | Exclude<DocumentEditOutcome, { type: "applied" }>;
+
+type PictureEdit = {
+  view: EditorView;
+  transaction: Transaction;
+  edit: DocumentEditKind;
+  select: (view: EditorView) => number;
+};
+
+/** Dispatch a picture commit and say where the picture is when it applied. */
+const commitPicture = ({
+  view,
+  transaction,
+  edit,
+  select,
+}: PictureEdit): PictureCommitOutcome => {
+  const outcome = dispatchDocumentEdit(view, transaction, edit);
+  return outcome.type === "applied"
+    ? { type: "applied", select: select(view) }
+    : outcome;
+};
+
 type ImageAttrPatch = Parameters<typeof mergeImageAttrs>[1];
 
-/**
- * Merge `patch` into the attrs of the image at `pmPos`. Returns `pmPos` to
- * re-select, or null if the position holds no image that takes direct edits.
- */
+/** Merge `patch` into the attrs of the image at `pmPos`. */
 export function commitImageAttrs(
   view: EditorView,
   pmPos: number,
   patch: ImageAttrPatch,
-): number | null {
+  edit: DocumentEditKind = DOCUMENT_EDIT_KIND.pictureLayout,
+): PictureCommitOutcome {
   const node = editableImageAt(view, pmPos);
-  if (!node) return null;
-  view.dispatch(
-    view.state.tr.setNodeMarkup(pmPos, undefined, mergeImageAttrs(node, patch)),
-  );
-  return pmPos;
+  if (!node) return refuseLostPicture(view, edit);
+  return commitPicture({
+    view,
+    transaction: view.state.tr.setNodeMarkup(
+      pmPos,
+      undefined,
+      mergeImageAttrs(node, patch),
+    ),
+    edit,
+    select: () => pmPos,
+  });
 }
 
-/**
- * Resize commit: set the image node's `width`/`height`. Returns `pmPos` to
- * re-select, or null if the position no longer holds an image.
- */
+/** Resize commit: set the image node's `width`/`height`. */
 export function commitImageResize(
   view: EditorView,
   pmPos: number,
   newWidth: number,
   newHeight: number,
-): number | null {
-  try {
-    return commitImageAttrs(view, pmPos, {
-      width: newWidth,
-      height: newHeight,
-    });
-  } catch {
-    // Position may have shifted during resize.
-    return null;
-  }
+): PictureCommitOutcome {
+  return commitImageAttrs(view, pmPos, { width: newWidth, height: newHeight });
 }
 
-/**
- * Rotation commit: state the image's rotation as `degrees`, keeping its
- * flips. Returns `pmPos` to re-select, or null if the position holds no image
- * that takes direct edits.
- */
+/** Rotation commit: state the image's rotation as `degrees`, keeping its flips. */
 export function commitImageRotation(
   view: EditorView,
   pmPos: number,
   degrees: number,
-): number | null {
+): PictureCommitOutcome {
   const node = editableImageAt(view, pmPos);
-  if (!node) return null;
+  if (!node) return refuseLostPicture(view, DOCUMENT_EDIT_KIND.pictureLayout);
   const transform = readAuthoredTransform(expectImageAttrs(node));
   // A gesture that ends where it began states nothing new.
-  if ((transform?.rotation ?? 0) === degrees) return pmPos;
+  if ((transform?.rotation ?? 0) === degrees) return { type: "unchanged" };
   return commitImageAttrs(
     view,
     pmPos,
@@ -113,55 +150,48 @@ export function commitImageRotation(
 /**
  * Floating drag commit: rewrite the anchor's margin-relative `position`
  * offsets (in EMU) so the image lands at the drop point while staying
- * floating. Returns `pmPos` to re-select, or null on no-op / failure.
+ * floating.
  */
 export function commitImageFloatMove(
   view: EditorView,
   pmPos: number,
   hOffsetEmu: number,
   vOffsetEmu: number,
-): number | null {
-  try {
-    return commitImageAttrs(view, pmPos, {
-      position: {
-        horizontal: { posOffset: hOffsetEmu, relativeTo: "margin" },
-        vertical: { posOffset: vOffsetEmu, relativeTo: "margin" },
-      },
-    });
-  } catch {
-    return null;
-  }
+): PictureCommitOutcome {
+  return commitImageAttrs(view, pmPos, {
+    position: {
+      horizontal: { posOffset: hOffsetEmu, relativeTo: "margin" },
+      vertical: { posOffset: vOffsetEmu, relativeTo: "margin" },
+    },
+  });
 }
 
 /**
  * Inline drag commit: move the image node to `dropPos` via a delete + insert
- * pair. Returns the PM position to re-select, or null when the drop is a
- * no-op (same slot) or fails.
+ * pair. A drop into the slot it holds is unchanged.
  */
 export function commitImageInlineMove(
   view: EditorView,
   pmPos: number,
   dropPos: number,
-): number | null {
-  try {
-    const node = editableImageAt(view, pmPos);
-    if (!node) return null;
-    if (dropPos === pmPos || dropPos === pmPos + 1) return null;
-
-    let tr = view.state.tr;
-    if (dropPos <= pmPos) {
-      tr = tr.delete(pmPos, pmPos + node.nodeSize);
-      tr = tr.insert(dropPos, node);
-      view.dispatch(tr);
-      return dropPos;
-    }
-    tr = tr.delete(pmPos, pmPos + node.nodeSize);
-    const adjusted = Math.min(dropPos - node.nodeSize, tr.doc.content.size);
-    tr = tr.insert(adjusted, node);
-    view.dispatch(tr);
-    return Math.min(adjusted, view.state.doc.content.size - 1);
-  } catch {
-    // Position may have shifted between the drag's frames.
-    return null;
-  }
+): PictureCommitOutcome {
+  const edit = DOCUMENT_EDIT_KIND.pictureLayout;
+  const node = editableImageAt(view, pmPos);
+  if (!node) return refuseLostPicture(view, edit);
+  if (dropPos === pmPos || dropPos === pmPos + 1) return { type: "unchanged" };
+  const removed = view.state.tr.delete(pmPos, pmPos + node.nodeSize);
+  const at =
+    dropPos <= pmPos
+      ? dropPos
+      : Math.min(dropPos - node.nodeSize, removed.doc.content.size);
+  if (at < 0 || at > removed.doc.content.size)
+    return refuseDocumentEdit(view, edit, {
+      condition: CANONICAL_CONDITION.stale,
+    });
+  return commitPicture({
+    view,
+    transaction: removed.insert(at, node),
+    edit,
+    select: (after) => Math.min(at, after.state.doc.content.size - 1),
+  });
 }

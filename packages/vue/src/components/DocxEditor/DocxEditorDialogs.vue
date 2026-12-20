@@ -7,9 +7,10 @@
 
   Visibility is passed via `v-model:show-*` so the host owns the boolean refs and
   dialogs close themselves through the standard `update:` emit pattern. Action
-  emits (`insert-symbol`, `hyperlink-submit`, `page-setup-apply`,
-  `table-properties-apply`, `watermark-apply`) bubble up so the host's feature composables keep
-  ownership of the document mutations.
+  emits (`hyperlink-submit`, `page-setup-apply`, `table-properties-apply`,
+  `watermark-apply`) bubble up so the host's feature composables keep
+  ownership of the document mutations. Inserting a symbol is a callback prop
+  instead: the dialog reads what became of the insert.
 -->
 <template>
   <FindReplaceDialog
@@ -33,7 +34,7 @@
     v-if="showInsertSymbol"
     :is-open="showInsertSymbol"
     @close="emit('update:showInsertSymbol', false)"
-    @insert="(symbol) => emit('insert-symbol', symbol)"
+    :on-insert="onInsertSymbol"
   />
 
   <ImagePropertiesDialog
@@ -80,6 +81,7 @@
 import type { EditorView } from "prosemirror-view";
 import { defineAsyncComponent } from "vue";
 
+import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 import type { SectionProperties } from "@stll/folio-core/types/document";
 import type { DeepReadonly } from "@stll/folio-core/types/documentModel";
 import type { TablePropertiesCommand } from "@stll/folio-core/utils/tableOperations";
@@ -142,6 +144,7 @@ defineProps<{
   showNumberingValue: boolean;
   currentWatermark: DeepReadonly<Watermark> | undefined;
   tableProperties: TablePropertiesCommand;
+  onInsertSymbol: (symbol: string) => DocumentEditOutcome;
 }>();
 
 const emit = defineEmits<{
@@ -154,7 +157,6 @@ const emit = defineEmits<{
   (e: "update:showWatermark", value: boolean): void;
   (e: "update:showNumberingValue", value: boolean): void;
   (e: "numbering-value-apply", value: number): void;
-  (e: "insert-symbol", symbol: string): void;
   (e: "hyperlink-submit", data: HyperlinkSubmitPayload): void;
   (e: "hyperlink-remove"): void;
   (e: "page-setup-apply", props: Partial<SectionProperties>): void;
