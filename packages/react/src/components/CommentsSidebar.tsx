@@ -385,6 +385,23 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
   const getReplies = (commentId: number) =>
     repliesByParent.get(commentId) ?? [];
 
+  // Where the sidebar's offset parent starts in the scroll content. Cards are
+  // placed in it, so every target is a place in it: the layout's anchor
+  // positions already are; a painted anchor and the new-comment input are
+  // measured in the scroll content, which starts higher, above the ruler.
+  // Null while the sidebar is not shown.
+  const sidebarOrigin = useCallback((scrollEl: HTMLElement): number | null => {
+    const parent = sidebarRef.current?.offsetParent;
+    if (!(parent instanceof HTMLElement)) {
+      return null;
+    }
+    return (
+      parent.getBoundingClientRect().top -
+      scrollEl.getBoundingClientRect().top +
+      scrollEl.scrollTop
+    );
+  }, []);
+
   // Find Y positions for comment/change anchors.
   // Prefer rendered anchors; layout positions cover virtualized pages.
   const updateCardPositions = useCallback(() => {
@@ -398,6 +415,10 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
       return;
     }
 
+    const origin = sidebarOrigin(container);
+    if (origin === null) {
+      return;
+    }
     const containerRect = container.getBoundingClientRect();
     const scrollTop = container.scrollTop;
     const positions: { id: string; targetY: number; height: number }[] = [];
@@ -418,7 +439,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
         const rect = el.getBoundingClientRect();
         pushPosition(
           cardId,
-          rect.top - containerRect.top + scrollTop,
+          rect.top - containerRect.top + scrollTop - origin,
           cardRefs.current.get(cardId)?.offsetHeight || DEFAULT_CARD_HEIGHT,
         );
         continue;
@@ -459,17 +480,15 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
 
     // Include the "add comment" input box in the layout if it has a Y position
     if (isAddingComment && addCommentYPosition !== null) {
+      const inputY = addCommentYPosition - origin;
       positions.push({
         id: "new-comment-input",
-        targetY: addCommentYPosition,
+        targetY: inputY,
         height:
           cardRefs.current.get("new-comment-input")?.offsetHeight ||
           DEFAULT_INPUT_HEIGHT,
       });
-      lastKnownCardPositionsRef.current.set(
-        "new-comment-input",
-        addCommentYPosition,
-      );
+      lastKnownCardPositionsRef.current.set("new-comment-input", inputY);
     }
 
     // Sort by target Y and resolve overlaps
@@ -502,6 +521,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
   }, [
     visibleComments,
     scrollContainer,
+    sidebarOrigin,
     isAddingComment,
     addCommentYPosition,
     anchorPositions,
@@ -683,11 +703,12 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     const anchorY =
       lastKnownCardPositionsRef.current.get(cardId) ??
       anchorPositions?.get(cardId);
-    if (!scrollEl || anchorY === undefined) {
+    const origin = scrollEl ? sidebarOrigin(scrollEl) : null;
+    if (!scrollEl || anchorY === undefined || origin === null) {
       return;
     }
     scrollEditorTo(scrollEl, {
-      top: Math.max(0, anchorY - scrollEl.clientHeight / 3),
+      top: Math.max(0, anchorY + origin - scrollEl.clientHeight / 3),
       behavior: "instant",
     });
   };
