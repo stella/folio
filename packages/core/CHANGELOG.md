@@ -1,5 +1,43 @@
 # @stll/folio-core
 
+## 0.99.0
+
+### Minor Changes
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Resolve selected body revisions in a single decision and report surviving changes, removals and paragraph joins.
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let a reviewer preserve a comment as a point when a decision removes exactly the revision it covers. Decisions keep retiring exhausted ranges by default.
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add an optional opening preview for plain text followed by a forced page break. Hosts can mount the inert page outside the editor until full layout begins.
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow hosts to pin the document outline beside the page, including documents with one heading. The responsive default is unchanged.
+
+### Patch Changes
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Place the caret at collapsed spaces in repeated headers and footers using the same line geometry as the body. Load vector metafile renderers only when a picture needs them.
+
+- [#4831](https://github.com/stella/folio/pull/4831) [`5fe28f6`](https://github.com/stella/folio/commit/5fe28f60d05ec026dd279924b7f52aa00e75f383) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The allocator that `createEditorIntentIdAllocator` returns gives a `Result`: an intent addressing a story the document lacks, or a list intent with no paragraph, is refused with `blockNotFound` instead of throwing. A list intent's identities are counted for each of its paragraphs in its own story, so a tracked list spanning the body and a header draws enough of them.
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep custom context actions bound to the document and story that opened the menu, including when a pointer press moves the caret.
+
+- [#4833](https://github.com/stella/folio/pull/4833) [`bf39a86`](https://github.com/stella/folio/commit/bf39a865d50f202f2d344cc810dff7ce2705e476) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use conventional numbered header and footer filenames when applying letterhead, preserving existing parts and their relationships.
+
+  For freshly generated documents, opt into `ifDocumentHasHeaders: "generated-footer"` to keep default page numbers on the letterhead's first, even and ordinary pages unless the letterhead supplies its own footers. Existing documents still skip by default.
+
+- [#4833](https://github.com/stella/folio/pull/4833) [`bf39a86`](https://github.com/stella/folio/commit/bf39a865d50f202f2d344cc810dff7ce2705e476) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep paragraph formatting consistent between batched and sequential insertions beside pending joins, and retain comment decisions when the last inserted word is removed.
+
+- [#4829](https://github.com/stella/folio/pull/4829) [`022d78c`](https://github.com/stella/folio/commit/022d78c1e45030d193ec61ea1d21f1c683d31500) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A replacement that takes a comment's reference mark retires the comment whole, in direct and in tracked mode once accepted. A replacement naming a comment whose reference mark it leaves outside the replaced text, or that a pending deletion holds, is refused with `invalidOperation`; widen the range to take the mark, or leave the comment out of `retireCommentIds`.
+
+  A direct replacement retiring some of the comments it reaches keeps the markers of the others.
+
+  Deleting or retiring a comment drops a hyperlink, content control or wrapper left holding nothing but its markers, as accepting the same suggestion does. A reply retired without its thread goes alone.
+
+  A whole-block replacement names for retirement only the comments whose reference mark the block holds, and takes the block whole, so a mark between tabs or after the visible text goes with it.
+
+- [#4828](https://github.com/stella/folio/pull/4828) [`338d9e0`](https://github.com/stella/folio/commit/338d9e02d022c257dd6d33bc31b9e7c0a2b388be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Print all committed pages at their authored sizes independent of viewport zoom. Vue editor print commands now honor the host print override and isolate the document from surrounding UI.
+- Updated dependencies [[`5fe28f6`](https://github.com/stella/folio/commit/5fe28f60d05ec026dd279924b7f52aa00e75f383), [`9c03ab4`](https://github.com/stella/folio/commit/9c03ab47d1bd3fcc4eb0fb45042b4e5fd3cb5dec), [`022d78c`](https://github.com/stella/folio/commit/022d78c1e45030d193ec61ea1d21f1c683d31500), [`bf39a86`](https://github.com/stella/folio/commit/bf39a865d50f202f2d344cc810dff7ce2705e476)]:
+  - @stll/docx-core@0.59.0
+
 ## 0.98.0
 
 ### Minor Changes
