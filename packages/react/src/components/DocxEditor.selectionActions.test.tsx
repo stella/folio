@@ -350,3 +350,54 @@ test("comments panel follows host state and captured actions use the opening ran
     container.remove();
   }
 });
+
+test("controlled ruler waits for the host while the initial-only mode still toggles locally", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const source = createEmptyDocument({ initialText: "Hello" });
+  const { panels: requests, onPanel: request } = panelProbe();
+  const render = (showRuler: boolean, controlled: boolean) =>
+    act(async () => {
+      root.render(
+        <IntlProvider
+          locale="en"
+          timeZone="UTC"
+          messages={getFolioMessages("en")}
+        >
+          <DocxEditor
+            accessibleName="Document editor"
+            document={source}
+            showRuler={showRuler}
+            {...(controlled ? { onShowRulerChange: request } : {})}
+          />
+        </IntlProvider>,
+      );
+    });
+  const ruler = () =>
+    container.querySelector('[aria-label="Horizontal ruler"]');
+  const toggle = async () =>
+    act(async () => {
+      const button = container.querySelector<HTMLButtonElement>(
+        '[aria-label="Ruler"]',
+      );
+      if (!button) throw new TypeError("Missing toolbar toggle.");
+      button.click();
+    });
+  try {
+    await render(false, true);
+    expect(ruler()).toBeNull();
+    await toggle();
+    expect(requests).toEqual([true]);
+    expect(ruler()).toBeNull();
+    await render(true, true);
+    expect(ruler()).not.toBeNull();
+    await render(false, false);
+    await toggle();
+    expect(ruler()).not.toBeNull();
+    expect(requests).toEqual([true]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

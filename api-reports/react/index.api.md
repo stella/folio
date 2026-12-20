@@ -361,6 +361,7 @@ export type DocxEditorProps = {
     showMarginGuides?: boolean;
     marginGuideColor?: string;
     showRuler?: boolean;
+    onShowRulerChange?: (visible: boolean) => void;
     rulerUnit?: "inch" | "cm";
     initialZoom?: number | "fit-width";
     enableWheelZoom?: boolean;

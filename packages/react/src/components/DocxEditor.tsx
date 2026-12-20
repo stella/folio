@@ -287,6 +287,7 @@ import { InlineHeaderFooterEditor } from "./InlineHeaderFooterEditor";
 import type { InlineHeaderFooterEditorRef } from "./InlineHeaderFooterEditor";
 import { PanelScrim } from "./panelDrawer";
 import type { OutlineToggleState } from "./PanelToggles";
+import { printImagesReady, snapshotPrintPages } from "./printPages";
 import {
   detectActiveTrackedChange,
   detectImageContext,
@@ -566,6 +567,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       showMarginGuides = false,
       marginGuideColor,
       showRuler: showRulerProp = false,
+      onShowRulerChange,
       rulerUnit = "inch",
       initialZoom = 1,
       enableWheelZoom = true,
@@ -690,12 +692,12 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // Set-numbering-value dialog state
     const [numberingValueDialogOpen, setNumberingValueDialogOpen] =
       useState(false);
-    // Ruler visibility — seeded from the prop, then user-driven via the toolbar toggle.
-    const [rulerVisible, setRulerVisible] = useState(showRulerProp);
-    const toggleRuler = useCallback(
-      () => setRulerVisible((visible) => !visible),
-      [],
-    );
+    const [localRuler, setLocalRuler] = useState(showRulerProp);
+    const rulerVisible = onShowRulerChange ? showRulerProp : localRuler;
+    const toggleRuler = useCallback(() => {
+      if (onShowRulerChange) onShowRulerChange(!showRulerProp);
+      else setLocalRuler((current) => !current);
+    }, [onShowRulerChange, showRulerProp]);
     // Document outline sidebar state
     const [showOutline, setShowOutline] = useState(showOutlineProp);
     const [outlineHeadings, setHeadingInfos] = useEqualState<HeadingInfo[]>([]);
@@ -2276,8 +2278,13 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         return;
       }
 
-      const pages = containerRef.current?.querySelector(".paged-editor__pages");
-      if (!pages) {
+      const pages = containerRef.current?.querySelector<HTMLElement>(
+        ".paged-editor__pages",
+      );
+      const layout = pagedEditorRef.current?.getLayout();
+      const snapshot =
+        pages && layout ? snapshotPrintPages(pages, layout.pages) : null;
+      if (!snapshot) {
         toast(t("printRedirect"));
         return;
       }
@@ -2304,18 +2311,6 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       ]
         .map((node) => node.outerHTML)
         .join("\n");
-      const pagesCloneRaw = pages.cloneNode(true);
-      if (!(pagesCloneRaw instanceof HTMLElement)) {
-        return;
-      }
-      const pagesClone = pagesCloneRaw;
-      const overlays = pagesClone.querySelectorAll(
-        ".selection-overlay, .layout-selection-overlay, .image-selection-overlay",
-      );
-      for (const node of overlays) {
-        node.remove();
-      }
-
       printDocument.open();
       printDocument.write(`<!doctype html>
 <html>
@@ -2324,6 +2319,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     ${styles}
     <style>
       @page { margin: 0; }
+      ${snapshot.css}
       html, body {
         margin: 0;
         background: white;
@@ -2351,7 +2347,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       }
     </style>
   </head>
-  <body>${pagesClone.outerHTML}</body>
+  <body>${snapshot.pages.outerHTML}</body>
 </html>`);
       printDocument.close();
 
@@ -2387,7 +2383,15 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
 
       void (async () => {
         await waitForFrameLoad();
-        await waitForFonts();
+        const [, ready] = await Promise.all([
+          waitForFonts(),
+          printImagesReady(printDocument),
+        ]);
+        if (!ready && !cleanupState.isCleanedUp) {
+          cleanup();
+          toast(t("printRedirect"));
+          return;
+        }
         if (cleanupState.isCleanedUp) {
           return;
         }

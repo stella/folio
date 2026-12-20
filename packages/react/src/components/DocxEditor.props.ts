@@ -230,6 +230,8 @@ export type DocxEditorProps = {
    * rulers at runtime from there (like Word's View > Ruler).
    */
   showRuler?: boolean;
+  /** When supplied, showRuler is controlled and toolbar toggles request the next value. */
+  onShowRulerChange?: (visible: boolean) => void;
   /** Measurement unit shown on the rulers (default: 'inch'). */
   rulerUnit?: "inch" | "cm";
   /**
