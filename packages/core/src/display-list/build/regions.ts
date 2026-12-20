@@ -13,6 +13,10 @@
  * That is what lets the tree index into the paint list rather than copy it.
  */
 
+import {
+  intersectBands,
+  type VisibleBand,
+} from "../../layout-engine/measure/tableVisibleBand";
 import type { BlockId } from "../../layout-engine/types";
 import type {
   DisplayHitRegion,
@@ -41,20 +45,38 @@ export type PageComposer = {
   readonly regions: () => readonly DisplayHitRegion[];
   /**
    * Append what `painted` composed as if it had been painted here: its
-   * primitives after this one's, its regions under the open region.
+   * primitives after this one's, its regions under the open region, cut to
+   * what `band` shows of them.
    */
-  readonly adopt: (painted: PageComposer) => void;
+  readonly adopt: (painted: PageComposer, band: VisibleBand) => void;
 };
 
-const shiftedRegion = (
-  region: DisplayHitRegion,
-  offset: number,
-): DisplayHitRegion => ({
-  ...region,
-  from: region.from + offset,
-  to: region.to + offset,
-  children: region.children.map((child) => shiftedRegion(child, offset)),
-});
+type AdoptedRegionOptions = {
+  readonly region: DisplayHitRegion;
+  readonly offset: number;
+  readonly band: VisibleBand;
+};
+
+const adoptedRegion = ({
+  region,
+  offset,
+  band,
+}: AdoptedRegionOptions): DisplayHitRegion => {
+  const { yPx, heightPx } = region.rect;
+  const shown = intersectBands({ top: yPx, bottom: yPx + heightPx }, band);
+  const isCut = shown.top > yPx || shown.bottom < yPx + heightPx;
+  return {
+    ...region,
+    rect: isCut
+      ? { ...region.rect, yPx: shown.top, heightPx: shown.bottom - shown.top }
+      : region.rect,
+    from: region.from + offset,
+    to: region.to + offset,
+    children: region.children.map((child) =>
+      adoptedRegion({ region: child, offset, band }),
+    ),
+  };
+};
 
 type OpenRegion = {
   readonly descriptor: RegionDescriptor;
@@ -96,11 +118,13 @@ export const createPageComposer = (): PageComposer => {
     (open.at(-1)?.children ?? roots).push(closed);
   };
 
-  const adopt = (painted: PageComposer): void => {
+  const adopt = (painted: PageComposer, band: VisibleBand): void => {
     const offset = primitives.length;
     for (const primitive of painted.primitives()) primitives.push(primitive);
     (open.at(-1)?.children ?? roots).push(
-      ...painted.regions().map((adopted) => shiftedRegion(adopted, offset)),
+      ...painted
+        .regions()
+        .map((adopted) => adoptedRegion({ region: adopted, offset, band })),
     );
   };
 

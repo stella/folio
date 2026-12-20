@@ -682,7 +682,9 @@ const paintCell = ({
       composer.push(painted);
     }
   } else {
-    composer.adopt(contentComposer);
+    // Content may overrun the band by rounding and still paint whole; a click
+    // on that overrun belongs to the cell below.
+    composer.adopt(contentComposer, cellClipPx);
   }
   if (contentLayer.length > 0) {
     // The painter's cell box clips what floats in its nested tables whether

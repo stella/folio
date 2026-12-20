@@ -375,6 +375,39 @@ const findPageRegion = (
   blockId: string,
 ): DisplayHitRegion | undefined => findRegion(pageRegions(page), blockId);
 
+type ShownBottomOptions = {
+  readonly page: PageRegions;
+  readonly blockId: string;
+  readonly clipBottom?: number;
+};
+
+/** Where a block's region ends inside the clip groups that hold it. */
+const shownBottomOf = ({
+  page,
+  blockId,
+  clipBottom = Infinity,
+}: ShownBottomOptions): number | undefined => {
+  const region = findRegion(page.regions, blockId);
+  if (region) {
+    return Math.min(region.rect.yPx + region.rect.heightPx, clipBottom);
+  }
+  for (const primitive of page.primitives) {
+    if (primitive.kind !== "clipGroup") {
+      continue;
+    }
+    const { rect, regions, children } = primitive;
+    const bottom = shownBottomOf({
+      page: { regions, primitives: children },
+      blockId,
+      clipBottom: Math.min(clipBottom, rect.yPx + rect.heightPx),
+    });
+    if (bottom !== undefined) {
+      return bottom;
+    }
+  }
+  return undefined;
+};
+
 /** Every glyph run a page paints, inside clip groups too. */
 const glyphRunsOf = (
   primitives: readonly DisplayPrimitive[],
@@ -473,7 +506,11 @@ type Painted = {
   /** Where layout ends the fragment the subject row closes. */
   readonly fragmentBottom: number;
   readonly measuredHeight: number;
-  readonly displayList: readonly (LineBox & { readonly left: number })[];
+  readonly displayList: readonly (LineBox & {
+    readonly left: number;
+    /** Where the cell's box leaves off showing the line. */
+    readonly shownBottom: number;
+  })[];
   readonly selection: readonly LineBox[];
   /** Each line's painted glyph baseline, and how far below its top layout measured it. */
   readonly baselines: readonly {
@@ -631,7 +668,7 @@ const paint = (scenario: Scenario): Painted => {
       `The subject row shows lines ${lines.map(({ id }) => id).join(",")} on its page`,
     );
   }
-  const displayList = lines.map(({ id }) => {
+  const displayList = lines.map(({ id }, line) => {
     const region = page && findPageRegion(page, id);
     if (!region) {
       throw new Error(`The display list has no region for ${id}`);
@@ -639,7 +676,11 @@ const paint = (scenario: Scenario): Painted => {
     return {
       left: region.rect.xPx,
       top: region.rect.yPx,
-      bottom: region.rect.yPx + region.rect.heightPx,
+      // The whole line, whatever the cell's box cuts off it.
+      bottom:
+        region.rect.yPx +
+        measuredSubjectLine({ measure, rowIndex, line }).lineHeight,
+      shownBottom: shownBottomOf({ page, blockId: id }) ?? Number.NaN,
     };
   });
   const selection = lines.map(({ text, pmStart }) => {
@@ -784,7 +825,7 @@ const checkScenario = (scenario: Scenario): void => {
         );
         expectClose(
           line.bottom,
-          painter?.bottom ?? NaN,
+          painter?.shownBottom ?? NaN,
           `selection line ${index} bottom`,
         );
         const baseline = painted.baselines[index];

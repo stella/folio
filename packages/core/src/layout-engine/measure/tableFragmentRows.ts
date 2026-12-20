@@ -37,7 +37,11 @@ import {
   type TableCellGrid,
   tableRowsAboveInFlow,
 } from "./tableCellGrid";
-import { bandFromOrigin, type VisibleBand } from "./tableVisibleBand";
+import {
+  bandFromOrigin,
+  intersectBands,
+  type VisibleBand,
+} from "./tableVisibleBand";
 
 // One brand per placement, so neither can be made from the other by a spread.
 const pagePlacedRows: unique symbol = Symbol("tablePagePlacedRows");
@@ -302,6 +306,32 @@ export const tablePlacedCellContentBox = ({
 export type TableFragmentRowClip = VisibleBand & {
   /** What to show of each cell, by cell index, when the cut runs per cell. */
   readonly cells?: readonly VisibleBand[];
+};
+
+type TableCellShownBandOptions = {
+  readonly contentBox: TableCellContentBox;
+  /** What the page shows of the cell's row, from the row's top. */
+  readonly rowClip: TableFragmentRowClip | undefined;
+  readonly cellIndex: number;
+  /** Top of the cell box inside its row (the `w:tblCellSpacing` inset). */
+  readonly boxTop: number;
+};
+
+/**
+ * What a page shows of a cell's content, from the cell box's top: its content
+ * box, which an exact row height can cut, inside the page's slice of the row
+ * or cell. Clicks and selection both take it from here.
+ */
+export const tableCellShownBand = ({
+  contentBox,
+  rowClip,
+  cellIndex,
+  boxTop,
+}: TableCellShownBandOptions): VisibleBand => {
+  const slice = rowClip?.cells?.[cellIndex] ?? rowClip;
+  return slice === undefined
+    ? contentBox.clip
+    : intersectBands(bandFromOrigin(slice, boxTop), contentBox.clip);
 };
 
 /** Height of rows `[fromRow, toRow)`: a merged cell's slot when it starts at `fromRow`. */
