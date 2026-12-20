@@ -64,6 +64,7 @@ import type {
   HeaderFooterEditorManager,
   PageField,
 } from "@stll/folio-core/controller/headerFooterEditorManager";
+import { focusHeaderFooterOnEntry } from "@stll/folio-core/controller/headerFooterEntryFocus";
 
 import type { HfEditState } from "../composables/usePagesPointer";
 import { useTranslation } from "../i18n";
@@ -112,22 +113,15 @@ const handleEscape = (event: KeyboardEvent): void => {
   emit("close");
 };
 
-let focusFrame: number | null = null;
+let stopEntryFocus: (() => void) | undefined;
 onMounted(() => {
   document.addEventListener("keydown", handleEscape, true);
-  let attempts = 0;
-  const focusView = (): void => {
-    const view = props.getView();
-    if (view && !view.hasFocus()) view.focus();
-    attempts++;
-    if (attempts < 30) focusFrame = requestAnimationFrame(focusView);
-  };
-  focusFrame = requestAnimationFrame(focusView);
+  stopEntryFocus = focusHeaderFooterOnEntry(() => props.getView());
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener("keydown", handleEscape, true);
-  if (focusFrame !== null) cancelAnimationFrame(focusFrame);
+  stopEntryFocus?.();
 });
 </script>
 

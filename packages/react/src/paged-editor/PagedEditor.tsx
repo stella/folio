@@ -239,7 +239,10 @@ import {
   rowResizeCommand,
 } from "@stll/folio-core/prosemirror/tableResize";
 import { findStartPosForParaId } from "@stll/folio-core/prosemirror/utils/findParagraphByParaId";
-import { resolveHeaderFooterSelectionGeometry } from "@stll/folio-core/render-dom/HeaderFooterSelectionOverlay";
+import {
+  headerFooterSelectionForPaint,
+  resolveHeaderFooterSelectionGeometry,
+} from "@stll/folio-core/render-dom/HeaderFooterSelectionOverlay";
 import type { CanonicalRefusalGround } from "@stll/folio-core/types/canonicalCapabilities";
 import type { Footnote } from "@stll/folio-core/types/content";
 // Types
@@ -956,8 +959,7 @@ function HfCaretOverlay({
       const currentSurface = getSurface(rId);
       const cr = pagesContainer.getBoundingClientRect();
       const zoomDivisor = zoom !== 0 ? zoom : 1;
-      const geometry = resolveHeaderFooterSelectionGeometry(
-        pagesContainer,
+      const active = headerFooterSelectionForPaint(
         {
           rId,
           kind,
@@ -965,8 +967,15 @@ function HfCaretOverlay({
           to,
           ...(pageNumber === undefined ? {} : { pageNumber }),
         },
-        zoomDivisor,
+        currentSurface.editorView,
       );
+      const geometry = active
+        ? resolveHeaderFooterSelectionGeometry(
+            pagesContainer,
+            active,
+            zoomDivisor,
+          )
+        : { caret: null, ranges: [] };
       setCaretProjection({ caret: geometry.caret, pagesContainer });
       setRangeRects(geometry.ranges);
       if (geometry.caret) {
@@ -1000,6 +1009,7 @@ function HfCaretOverlay({
     };
     pagesContainer.addEventListener(PAINTER_PAINTED_EVENT, onPainted);
     hiddenHost?.addEventListener("focusin", recompute);
+    hiddenHost?.addEventListener("focusout", scheduleRecompute);
     hiddenHost?.addEventListener("compositionend", scheduleRecompute);
     window.addEventListener("scroll", scheduleRecompute, true);
     return () => {
@@ -1008,6 +1018,7 @@ function HfCaretOverlay({
       }
       pagesContainer.removeEventListener(PAINTER_PAINTED_EVENT, onPainted);
       hiddenHost?.removeEventListener("focusin", recompute);
+      hiddenHost?.removeEventListener("focusout", scheduleRecompute);
       hiddenHost?.removeEventListener("compositionend", scheduleRecompute);
       window.removeEventListener("scroll", scheduleRecompute, true);
       resetImeCaretAnchor(hiddenHost);
@@ -6856,13 +6867,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               and project the rects relative to the pages container. The
               `painter:painted` and `hfCaretSelection` change events both
               re-run the lookup. */}
-            {hfCaretSelection && (
-              <HfCaretOverlay
-                selection={hfCaretSelection}
-                getSurface={getHeaderFooterSurface}
-                zoom={zoom}
-              />
-            )}
+            {hfCaretSelection &&
+              (!readOnly || hfCaretSelection.from !== hfCaretSelection.to) && (
+                <HfCaretOverlay
+                  selection={hfCaretSelection}
+                  getSurface={getHeaderFooterSurface}
+                  zoom={zoom}
+                />
+              )}
             {layout &&
               remoteSelections.map((remoteSelection) => (
                 <Suspense fallback={null} key={remoteSelection.peer}>

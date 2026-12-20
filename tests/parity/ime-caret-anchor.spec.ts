@@ -211,6 +211,23 @@ forEachAdapter(
 
     await expectAligned();
 
+    const headerInput = page
+      .locator(".paged-editor__hidden-hf-pm .ProseMirror")
+      .first();
+    await expect(headerInput).toBeFocused();
+    const outside = page.getByTestId("outside-editor");
+    await page.evaluate(() => {
+      const button = document.createElement("button");
+      button.dataset["testid"] = "outside-editor";
+      document.body.append(button);
+      button.focus();
+    });
+    await expect(page.getByTestId("hf-caret")).toHaveCount(0);
+    await expect(outside).toBeFocused();
+    await headerInput.focus();
+    await outside.evaluate((element) => element.remove());
+    await expectAligned();
+
     await verifyCompositionAnchorLifecycle({
       expectAligned,
       hiddenHost: page.locator(".paged-editor__hidden-hf-pm"),

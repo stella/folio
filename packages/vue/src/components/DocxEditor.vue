@@ -307,7 +307,13 @@
                 :editor-view="getActiveHeaderFooterView()"
                 :hidden-container="hiddenHfPmRef"
                 :pages-container="pagesRef"
-                :selection="activeHeaderFooterSelection"
+                :selection="
+                  readOnly &&
+                  activeHeaderFooterSelection?.from ===
+                    activeHeaderFooterSelection?.to
+                    ? null
+                    : activeHeaderFooterSelection
+                "
                 :zoom="zoom"
               />
 

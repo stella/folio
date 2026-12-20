@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
-import { resolveHeaderFooterSelectionGeometry } from "./HeaderFooterSelectionOverlay";
+import {
+  headerFooterSelectionForPaint,
+  resolveHeaderFooterSelectionGeometry,
+} from "./HeaderFooterSelectionOverlay";
 
 let release: ReturnType<typeof acquireHarnessDom>;
 beforeAll(() => {
@@ -44,6 +47,17 @@ for (const kind of ["header", "footer"] as const) {
         pages.append(page);
       }
 
+      const root = document.createElement("div");
+      root.dataset["folioScroll"] = "";
+      Object.defineProperty(root, "clientHeight", { value: 100 });
+      root.getBoundingClientRect = () => new DOMRect(10, 380, 600, 100);
+      root.append(pages);
+      for (const [index, slot] of pages
+        .querySelectorAll<HTMLElement>("[data-rid]")
+        .entries()) {
+        slot.getBoundingClientRect = () =>
+          new DOMRect(30, (index + 1) * 200, 400, 50);
+      }
       for (const pos of [3, 4, 5]) {
         const selection = {
           kind,
@@ -57,6 +71,20 @@ for (const kind of ["header", "footer"] as const) {
           selection,
           2,
         );
+        expect(
+          resolveHeaderFooterSelectionGeometry(
+            pages,
+            { kind, rId: "shared", from: pos, to: pos },
+            2,
+          ),
+        ).toEqual(geometry);
+        expect(
+          resolveHeaderFooterSelectionGeometry(
+            pages,
+            { ...selection, pageNumber: 3 },
+            2,
+          ).caret,
+        ).toBeNull();
         expect(geometry).toEqual({
           caret: {
             x: edge === "leading" ? 15 : 45 + (pos - 3) * 4,
@@ -69,3 +97,17 @@ for (const kind of ["header", "footer"] as const) {
     });
   }
 }
+
+test("only the focused editable story paints a caret while ranges survive blur", () => {
+  const selection = { kind: "header", rId: "shared", from: 1, to: 1 } as const;
+  const range = { ...selection, to: 3 };
+  for (const editable of [true, false])
+    for (const focused of [true, false]) {
+      const view = { editable, hasFocus: () => focused };
+      expect(headerFooterSelectionForPaint(selection, view)).toBe(
+        editable && focused ? selection : null,
+      );
+      expect(headerFooterSelectionForPaint(range, view)).toBe(range);
+    }
+  expect(headerFooterSelectionForPaint(selection, null)).toBeNull();
+});
