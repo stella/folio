@@ -31,10 +31,14 @@ import { createPaginator } from "./paginator";
 import type { PageState } from "./paginator";
 import { isEmptyParagraph } from "./paragraphSpacing";
 import {
-  bandCellLineBands,
+  bandCellBands,
+  bandCellBreaks,
+  type BandCellsShown,
+  bandCellsShownBy,
+  bandCellStarts,
+  bandResumesPerCell,
   BREAK_OFFSET_EPSILON,
   buildTableRowBreakInfo,
-  cellBandFromLines,
   getRowContinuationSkip,
   openingBandBreakInfo,
   perCellRowCut,
@@ -42,10 +46,9 @@ import {
   snapRowBreak,
   tableBandHeight,
   tableBandRows,
-  type TableGeometrySource,
   tableGeometrySource,
 } from "./tableRowBreak";
-import { tableSliceOpening, type TableSliceShown } from "./tableSliceOpening";
+import { tableSliceOpening } from "./tableSliceOpening";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -501,9 +504,9 @@ export function layoutTable({
     );
   };
 
-  // Each cell's lines in a band, flattened across its rows.
-  const bandCellLines = (rowIndex: number) =>
-    bandCellLineBands(geometrySource, rowIndex, bandEnd(rowIndex)).flat();
+  // Each cell's breaks in a band, flattened across its rows.
+  const bandCells = (rowIndex: number) =>
+    bandCellBreaks(geometrySource, rowIndex, bandEnd(rowIndex)).flat();
 
   const canSplitRow = (
     rowIndex: number,
@@ -524,7 +527,7 @@ export function layoutTable({
     // One offset is the band's own end, so only the cells' lines can break it.
     if (
       (breakInfo.oversizedBreakOffsets[rowIndex]?.length ?? 0) <= 1 &&
-      !bandCellLines(rowIndex).some((lines) => lines.length > 1)
+      !bandCells(rowIndex).some(({ lines }) => lines.length > 1)
     ) {
       return false;
     }
@@ -571,15 +574,6 @@ export function layoutTable({
       state.trailingSpacing;
     return oversized || height > currentAvailableHeight;
   };
-
-  const bandCellBands = (
-    source: TableGeometrySource,
-    rowIndex: number,
-    band: { shownThrough: number; cut: number },
-  ) =>
-    bandCellLineBands(source, rowIndex, bandEnd(rowIndex)).map((cells) =>
-      cells.map((lines) => cellBandFromLines(lines, band)),
-    );
 
   while (currentRowIndex < rows.length) {
     const rowState = paginator.getCurrentState();
@@ -672,9 +666,10 @@ export function layoutTable({
             )
           : undefined;
       let consumed = 0;
-      // Lines ending at or above this were shown by an earlier fragment.
-      let shownThrough = 0;
-      let shown: TableSliceShown = "throughCut";
+      // What a per-cell cut showed of each cell below where the band resumes.
+      let cellsShown: BandCellsShown = rows
+        .slice(bandStart, splitEnd)
+        .map(({ cells }) => cells.map(() => 0));
       // Footnotes of rows starting above this are on an earlier page.
       let notedThrough = 0;
       // The not yet placed footnotes of the band rows starting in [from, to).
@@ -730,14 +725,18 @@ export function layoutTable({
             band = bandLayoutOf(bandOpening);
           }
         } else {
+          const cutBand = bandLayoutOf(openingBeforeCut);
           const sliceOpening = tableSliceOpening({
             measure,
             before: openingBeforeCut,
-            band: bandLayoutOf(openingBeforeCut),
+            band: cutBand,
             bandStart,
             nextTop: consumed,
-            shownThrough,
-            shown,
+            cellStarts: bandCellStarts({
+              rows: cutBand.rows,
+              shown: cellsShown,
+              bandTop: consumed,
+            }),
             rowAbove: repeatHeaderRows
               ? repeatedHeaderRowAbove
               : { kind: "opensFragment" },
@@ -786,10 +785,17 @@ export function layoutTable({
         let perCellCut: { cut: number; nextTop: number } | null = null;
         // Where the band resumes when an exact-height row's box is clipped.
         let clippedThrough: number | undefined;
-        const cellCutFrom = {
-          cellLines: bandCellLineBands(band.source, bandStart, splitEnd).flat(),
+        const cellBreaks = bandCellBreaks(band.source, bandStart, splitEnd);
+        const cellResume = {
+          rows: band.rows,
+          shown: cellsShown,
           bandTop: consumed,
-          shownThrough: Math.max(shownThrough, consumed),
+        };
+        const cellStarts = bandCellStarts(cellResume);
+        const cellCutFrom = {
+          cells: cellBreaks.flat(),
+          starts: cellStarts.flat(),
+          bandTop: consumed,
         };
         const sliceEnd = consumed + sliceAvail;
         // A minimum can extend past the last line by more than a page.
@@ -798,7 +804,7 @@ export function layoutTable({
           splitEnd === bandStart + 1 &&
           rows[bandStart]?.heightSource === "minimum" &&
           sliceAvail > 0 &&
-          cellCutFrom.cellLines.every((lines) =>
+          cellCutFrom.cells.every(({ lines }) =>
             lines.every(
               (line) => line.bottom <= sliceEnd + BREAK_OFFSET_EPSILON,
             ),
@@ -909,6 +915,16 @@ export function layoutTable({
             : Math.min(band.height, sliceBottom + continuationSkip));
         const reachesRowEnd = nextConsumed >= band.height;
         const moreAfter = !reachesRowEnd || splitEnd < rows.length;
+        // Cut per cell below, or resuming below what a per-cell cut showed.
+        const cellBands =
+          perCellCut || bandResumesPerCell(cellResume)
+            ? bandCellBands({
+                cells: cellBreaks,
+                starts: cellStarts,
+                cut: sliceBottom,
+                nextTop: perCellCut ? nextConsumed : sliceBottom,
+              })
+            : undefined;
         const fragmentHeight = headerOverhead + slice;
         const sliceFragment: TableFragment = {
           kind: "table",
@@ -924,25 +940,14 @@ export function layoutTable({
           toRow: splitEnd,
           ...(block.pmStart !== undefined ? { pmStart: block.pmStart } : {}),
           ...(block.pmEnd !== undefined ? { pmEnd: block.pmEnd } : {}),
-          ...(consumed > 0 || shownThrough > 0 || currentRowIndex > 0
+          ...(consumed > 0 || currentRowIndex > 0
             ? { continuesFromPrev: true }
             : {}),
           ...(moreAfter ? { continuesOnNext: true } : {}),
           ...(repeatHeaderRows ? { headerRowCount } : {}),
           ...(consumed > 0 ? { topClip: consumed } : {}),
           ...(sliceBottom >= band.height ? {} : { bottomClip: sliceBottom }),
-          ...(perCellCut || shownThrough > consumed
-            ? {
-                cellLineBand: {
-                  shownThrough,
-                  cut: sliceBottom,
-                  rows: bandCellBands(band.source, currentRowIndex, {
-                    shownThrough,
-                    cut: sliceBottom,
-                  }),
-                },
-              }
-            : {}),
+          ...(cellBands ? { cellBands } : {}),
           ...(block.sdtGroups ? { sdtGroups: block.sdtGroups } : {}),
           ...(bandOpening ? { opening: bandOpening } : {}),
         };
@@ -962,12 +967,10 @@ export function layoutTable({
           columnIndex: sliceResult.state.columnIndex,
           rowIndex: currentRowIndex,
         });
+        if (perCellCut && cellBands) {
+          cellsShown = bandCellsShownBy(cellBands, band.rows);
+        }
         consumed = nextConsumed;
-        shownThrough = perCellCut ? perCellCut.cut : consumed;
-        shown =
-          sliceFragment.cellLineBand === undefined
-            ? "throughCut"
-            : "wholeLines";
         openingBeforeCut = bandOpening;
         if (consumed < band.height) {
           if (forceRenderedPageBreak) {

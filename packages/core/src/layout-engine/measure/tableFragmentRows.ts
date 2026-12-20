@@ -1,7 +1,7 @@
 /**
  * What a table fragment shows of each of its rows. Pagination records a split
  * band's visible part once, in the band's coordinates (`topClip`,
- * `bottomClip`, `cellLineBand` on {@link TableFragment}), and the row a
+ * `bottomClip`, `cellBands` on {@link TableFragment}), and the row a
  * continuation opens with (`opening`); every reader (the painters, hit
  * testing, selection, field placement) takes the fragment's rows from here.
  */
@@ -300,7 +300,7 @@ export const tablePlacedCellContentBox = ({
 };
 
 export type TableFragmentRowClip = VisibleBand & {
-  /** Each cell's lines to show, by cell index, when the cut runs per cell. */
+  /** What to show of each cell, by cell index, when the cut runs per cell. */
   readonly cells?: readonly VisibleBand[];
 };
 
@@ -326,7 +326,7 @@ export function tableFragmentRowClips(
   fragment: TableFragment,
   measure: TablePlacedMeasure,
 ): readonly TableFragmentRowClip[] | undefined {
-  const { fromRow, toRow, topClip, bottomClip, cellLineBand } = fragment;
+  const { fromRow, toRow, topClip, bottomClip, cellBands } = fragment;
   if (topClip === undefined && bottomClip === undefined) {
     return undefined;
   }
@@ -337,7 +337,7 @@ export function tableFragmentRowClips(
   const clips: TableFragmentRowClip[] = [];
   for (let r = fromRow; r < toRow; r++) {
     const offset = tableRowsHeight(measure, fromRow, r);
-    const cells = cellLineBand?.rows[r - fromRow];
+    const cells = cellBands?.[r - fromRow];
     clips.push({
       ...bandFromOrigin(band, offset),
       ...(cells && {

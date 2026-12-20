@@ -1463,21 +1463,14 @@ export type TableFragment = FragmentBase & {
   topClip?: number;
   bottomClip?: number;
   /**
-   * Set when no line boundary is shared by every cell within a page: the band
-   * above cuts through some cell's line, so each cell shows only the lines that
-   * end in `(shownThrough, cut]`, in the band's coordinates. The next band
-   * starts at the highest line left over, so a cell can show nothing twice and
-   * lose nothing, at the cost of a gap of up to one line beside a shorter cell.
+   * Set when no line boundary is shared by every cell within a page, so the
+   * cut above or below runs per cell: what the fragment shows of each cell,
+   * by row (from `fromRow`) then cell index, in the band's coordinates. Each
+   * band ends at a break of its own cell, and the cell's next one starts
+   * there, so a cell shows nothing twice and loses nothing, at the cost of a
+   * gap of up to one line beside a shorter cell.
    */
-  cellLineBand?: {
-    shownThrough: number;
-    cut: number;
-    /**
-     * Each cell's visible band, by row (from `fromRow`) then cell index, in
-     * the band's coordinates.
-     */
-    rows: readonly (readonly { top: number; bottom: number }[])[];
-  };
+  cellBands?: readonly (readonly { top: number; bottom: number }[])[];
 };
 
 /**

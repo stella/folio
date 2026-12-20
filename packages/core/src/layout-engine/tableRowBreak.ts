@@ -1154,24 +1154,70 @@ function breakInfoOf(
 /** A line or atomic block's vertical extent. */
 export type LineBand = { top: number; bottom: number };
 
+/** Where one cell can break on its own, in the band's coordinates. */
+export type CellBreaks = {
+  /** Its whole lines and atomic blocks. */
+  readonly lines: readonly LineBand[];
+  /** The offsets no line of the cell crosses: line, row and block ends. */
+  readonly offsets: readonly number[];
+};
+
 /**
- * Each cell's whole lines and atomic blocks in the band `[fromRow, toRow)`, by
- * row then cell, relative to the band top.
+ * Each cell's own breaks in the band `[fromRow, toRow)`, by row then cell,
+ * relative to the band top.
  */
-export function bandCellLineBands(
+export function bandCellBreaks(
   table: TableGeometrySource,
   fromRow: number,
   toRow = fromRow + 1,
-): LineBand[][][] {
+): CellBreaks[][] {
   return bandCellGeometries(table, fromRow, toRow).map((cells) =>
-    cells.map((geometry) => mergeBreakRanges(geometry.unsafeRanges)),
+    cells.map(({ unsafeRanges, bottoms }) => {
+      const lines = mergeBreakRanges(unsafeRanges);
+      return {
+        lines,
+        offsets: bottoms
+          .filter((offset) => !isInsideMergedRanges(offset, lines))
+          .sort((a, b) => a - b),
+      };
+    }),
   );
 }
 
+/**
+ * How much of each cell of a band earlier fragments showed, from the cell's
+ * row top, by row then cell. Kept from the row top, since an opening can move
+ * a later row with what it showed.
+ */
+export type BandCellsShown = readonly (readonly number[])[];
+
+type BandCellStartsOptions = {
+  readonly rows: readonly TableBandRow[];
+  readonly shown: BandCellsShown;
+  /** Where the band's next fragment starts. */
+  readonly bandTop: number;
+};
+
+/**
+ * Where the next fragment starts showing each cell, in the band's coordinates:
+ * at its own top, or below what it showed of the cell, whichever is lower. No
+ * line of the cell crosses that start.
+ */
+export const bandCellStarts = ({
+  rows,
+  shown,
+  bandTop,
+}: BandCellStartsOptions): number[][] =>
+  shown.map((cells, index) => {
+    const row = rows[index] ?? panic("table band: a shown row is not in it");
+    return cells.map((through) => Math.max(bandTop, row.top + through));
+  });
+
 type PerCellRowCutOptions = {
-  cellLines: readonly (readonly LineBand[])[];
+  cells: readonly CellBreaks[];
+  /** Where each of `cells` starts (`bandCellStarts`). */
+  starts: readonly number[];
   bandTop: number;
-  shownThrough: number;
   maxSlice: number;
 };
 
@@ -1183,17 +1229,18 @@ type PerCellRowCutOptions = {
  * than the page: only clipping can place that.
  */
 export function perCellRowCut({
-  cellLines,
+  cells,
+  starts,
   bandTop,
-  shownThrough,
   maxSlice,
 }: PerCellRowCutOptions): { cut: number; nextTop: number } | null {
   const cut = bandTop + maxSlice;
   let finishesLine = false;
   let nextTop = cut;
-  for (const lines of cellLines) {
+  for (const [index, { lines }] of cells.entries()) {
+    const start = starts[index] ?? bandTop;
     for (const line of lines) {
-      if (line.bottom <= shownThrough + BREAK_OFFSET_EPSILON) {
+      if (line.bottom <= start + BREAK_OFFSET_EPSILON) {
         continue;
       }
       if (line.bottom <= cut + BREAK_OFFSET_EPSILON) {
@@ -1211,22 +1258,65 @@ export function perCellRowCut({
     : null;
 }
 
-/** The part of one cell a `cellLineBand` shows, in the band's own coordinates. */
-export function cellBandFromLines(
-  lines: readonly LineBand[],
-  { shownThrough, cut }: { shownThrough: number; cut: number },
-): LineBand {
-  const shown = lines.filter(
-    ({ bottom }) =>
-      bottom > shownThrough + BREAK_OFFSET_EPSILON &&
-      bottom <= cut + BREAK_OFFSET_EPSILON,
+/**
+ * Whether the fragment at `bandTop` resumes some cell below its own top, where
+ * a per-cell cut ended that cell's band.
+ */
+export const bandResumesPerCell = ({
+  rows,
+  shown,
+  bandTop,
+}: BandCellStartsOptions): boolean =>
+  shown.some((cells, index) =>
+    cells.some(
+      (through) =>
+        through > 0 &&
+        (rows[index]?.top ?? 0) + through > bandTop + BREAK_OFFSET_EPSILON,
+    ),
   );
-  const first = shown.at(0);
-  const last = shown.at(-1);
-  return first && last
-    ? { top: first.top, bottom: last.bottom }
-    : { top: cut, bottom: cut };
-}
+
+type BandCellBandsOptions = {
+  readonly cells: readonly (readonly CellBreaks[])[];
+  /** Where each of `cells` starts (`bandCellStarts`). */
+  readonly starts: readonly (readonly number[])[];
+  readonly cut: number;
+  /** Where the band's next fragment starts; the cut itself when shared. */
+  readonly nextTop: number;
+};
+
+/**
+ * What a fragment shows of each cell, by row then cell: through the cell's own
+ * last break above the cut, or through `nextTop`, which none of its lines
+ * crosses, where the next fragment starts below that break. The cell's next
+ * band starts where this one ends, so nothing in it is skipped or shown twice.
+ */
+export const bandCellBands = ({
+  cells,
+  starts,
+  cut,
+  nextTop,
+}: BandCellBandsOptions): LineBand[][] =>
+  cells.map((row, index) =>
+    row.map(({ offsets }, cellIndex) => {
+      const start =
+        starts[index]?.[cellIndex] ?? panic("table band: a cell has no start");
+      const top = Math.min(start, cut);
+      const ownBreak =
+        offsets.findLast((offset) => offset <= cut + BREAK_OFFSET_EPSILON) ??
+        top;
+      return { top, bottom: Math.min(cut, Math.max(top, nextTop, ownBreak)) };
+    }),
+  );
+
+/** What the next fragments count as shown, after one showed `bands`. */
+export const bandCellsShownBy = (
+  bands: readonly (readonly LineBand[])[],
+  rows: readonly TableBandRow[],
+): BandCellsShown =>
+  bands.map((cells, index) => {
+    const rowTop = rows[index]?.top ?? 0;
+    return cells.map(({ bottom }) => Math.max(0, bottom - rowTop));
+  });
 
 /** Leading empty-paragraph whitespace to consume when a row resumes after `offset`. */
 export function getRowContinuationSkip(

@@ -25,7 +25,6 @@ import {
   tableFragmentOpening,
 } from "./measure/tableRowHeight";
 import {
-  bandCellLineBands,
   BREAK_OFFSET_EPSILON,
   type TableBandRow,
   tableCellGapAnchor,
@@ -33,13 +32,6 @@ import {
   type TableGeometrySource,
 } from "./tableRowBreak";
 import type { BlockId, TableMeasure } from "./types";
-
-/**
- * How the fragment above the cut showed each cell: everything above the cut,
- * or, where a cell line band cut through some cell's line, only each cell's
- * whole lines.
- */
-export type TableSliceShown = "throughCut" | "wholeLines";
 
 type TableSliceOpeningOptions = {
   /** The table's measure before any opening. */
@@ -53,9 +45,11 @@ type TableSliceOpeningOptions = {
   readonly bandStart: number;
   /** Where the band resumes after the cut. */
   readonly nextTop: number;
-  /** Lines ending at or above this were shown by an earlier fragment. */
-  readonly shownThrough: number;
-  readonly shown: TableSliceShown;
+  /**
+   * Where the slice starts showing each cell of the band, by row then cell:
+   * the cell's content above it was shown, and no line of the cell crosses it.
+   */
+  readonly cellStarts: readonly (readonly number[])[];
   /** What the slice's page shows above the cells it opens. */
   readonly rowAbove: TableRowAbove;
 };
@@ -65,6 +59,8 @@ type CrossingCell = {
   readonly cellIndex: number;
   /** The cell's top, in band coordinates. */
   readonly top: number;
+  /** Where the slice starts showing the cell, in band coordinates. */
+  readonly start: number;
   readonly spanEnd: number;
 };
 
@@ -90,14 +86,12 @@ export function tableSliceOpening({
   band,
   bandStart,
   nextTop,
-  shownThrough,
-  shown,
+  cellStarts,
   rowAbove,
 }: TableSliceOpeningOptions): TableFragmentOpening | undefined {
   const { block, grid } = band.source;
   const rows = measure.rows;
   const bandRowEnd = bandStart + band.rows.length;
-  const lines = bandCellLineBands(band.source, bandStart, bandRowEnd);
   const opened: TableCellOpening[] = [];
   const crossing: CrossingCell[] = [];
   band.rows.forEach(({ row, top }, index) => {
@@ -114,31 +108,22 @@ export function tableSliceOpening({
         rowIndex + Math.max(1, Math.trunc(cell.rowSpan ?? 1)),
       );
       const bottom = band.rows[spanEnd - 1 - bandStart]?.bottom ?? top;
-      const showed = (lines[index]?.[cellIndex] ?? []).some(
-        (line) => line.bottom <= shownThrough + BREAK_OFFSET_EPSILON,
-      );
+      const start = cellStarts[index]?.[cellIndex] ?? nextTop;
+      const showed = start > top + BREAK_OFFSET_EPSILON;
       if (Math.abs(top - nextTop) <= BREAK_OFFSET_EPSILON && !showed) {
         opened.push({ rowIndex, column, rowAbove });
-      } else if (
-        top < nextTop + BREAK_OFFSET_EPSILON &&
-        bottom > nextTop + BREAK_OFFSET_EPSILON
-      ) {
-        crossing.push({ rowIndex, cellIndex, top, spanEnd });
+      } else if (showed && bottom > nextTop + BREAK_OFFSET_EPSILON) {
+        // Also a later row's cell, where a per-cell cut showed part of it.
+        crossing.push({ rowIndex, cellIndex, top, start, spanEnd });
       }
     });
   });
-  // Top-down: a table nested in a crossing cell that the cut crosses opens
-  // at the same cut, in its own coordinates; nothing in it the cut leaves
-  // above moves, since the holding cell's gap goes after it. A cell line
-  // band shows each cell only its whole lines, read as merged ranges across
-  // a nested table's columns; an opening that moved those columns apart
-  // would regroup the ranges and hide lines no page showed, so there nested
-  // tables stay as they are.
+  // Top-down: a table nested in a crossing cell opens where the slice starts
+  // showing that cell, in its own coordinates; nothing in it above that moves,
+  // since the holding cell's gap goes after it.
   const nested = new Map(before?.nested ?? []);
   const demands: CellDemand[] = [];
-  for (const { rowIndex, cellIndex, top, spanEnd } of shown === "throughCut"
-    ? crossing
-    : []) {
+  for (const { rowIndex, cellIndex, top, start, spanEnd } of crossing) {
     for (const inner of tableCellNestedTables(
       band.source,
       rowIndex,
@@ -148,8 +133,8 @@ export function tableSliceOpening({
       const innerBefore = before?.nested.get(inner.table.block.id);
       const innerHeight = inner.table.measure.totalHeight;
       if (
-        innerTop >= nextTop - BREAK_OFFSET_EPSILON ||
-        innerTop + innerHeight <= nextTop + BREAK_OFFSET_EPSILON
+        innerTop >= start - BREAK_OFFSET_EPSILON ||
+        innerTop + innerHeight <= start + BREAK_OFFSET_EPSILON
       ) {
         continue;
       }
@@ -160,14 +145,16 @@ export function tableSliceOpening({
         innerRows.push({ row, top: rowTop, bottom: rowTop + height });
         rowTop += height;
       }
+      const innerStart = start - innerTop;
       const innerOpening = tableSliceOpening({
         measure: inner.measure,
         before: innerBefore,
         band: { source: inner.table, rows: innerRows },
         bandStart: 0,
-        nextTop: nextTop - innerTop,
-        shownThrough: shownThrough - innerTop,
-        shown,
+        nextTop: innerStart,
+        cellStarts: innerRows.map(({ row, top: cellTop }) =>
+          row.cells.map(() => Math.max(innerStart, cellTop)),
+        ),
         rowAbove: { kind: "opensFragment" },
       });
       if (innerOpening === undefined) {
@@ -287,24 +274,26 @@ export function tableSliceOpening({
   }
   // A cell crossing the cut grows with the rows it spans: its content the
   // cut left unshown moves down by that much, what it showed stays.
-  const gaps = crossing.flatMap(({ rowIndex, cellIndex, top, spanEnd }) => {
-    const by = growthIn(heights, rowIndex, spanEnd);
-    return by > BREAK_OFFSET_EPSILON
-      ? [
-          {
-            rowIndex,
-            cellIndex,
-            anchor: tableCellGapAnchor({
-              table: band.source,
+  const gaps = crossing.flatMap(
+    ({ rowIndex, cellIndex, top, start, spanEnd }) => {
+      const by = growthIn(heights, rowIndex, spanEnd);
+      return by > BREAK_OFFSET_EPSILON
+        ? [
+            {
               rowIndex,
               cellIndex,
-              from: shownThrough - top,
-            }),
-            by,
-          },
-        ]
-      : [];
-  });
+              anchor: tableCellGapAnchor({
+                table: band.source,
+                rowIndex,
+                cellIndex,
+                from: start - top,
+              }),
+              by,
+            },
+          ]
+        : [];
+    },
+  );
   if (
     before === undefined &&
     opened.length === 0 &&
