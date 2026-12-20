@@ -16,7 +16,6 @@ import type { EditorView } from "prosemirror-view";
 import type {
   DocumentOp,
   FormattingPatch,
-  HeaderFooterStory,
   OpStory,
   TextPosition,
 } from "@stll/docx-core/ops";
@@ -280,7 +279,7 @@ export type HiddenEditorApi = {
    */
   insertField: (
     field: FolioFieldInsertion,
-    target?: { story: HeaderFooterStory; view: EditorView },
+    target?: { story: Exclude<OpStory, "main">; view: EditorView },
   ) => boolean;
   /**
    * Recompute unlocked main-story fields on demand and write their results as

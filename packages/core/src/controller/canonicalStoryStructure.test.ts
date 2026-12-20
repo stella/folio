@@ -78,7 +78,11 @@ const positionBefore = (doc: PMNode, needle: string): number => {
   return found ?? panic(`The story holds no "${needle}".`);
 };
 
-const mount = async ({ shape, story }: StoryCase, suggesting = false) => {
+const mount = async (
+  { shape, story }: StoryCase,
+  suggesting = false,
+  readOnly = false,
+) => {
   const releaseDom = acquireHarnessDom();
   const bodyHost = document.createElement("div");
   const storyHost = document.createElement("div");
@@ -94,7 +98,7 @@ const mount = async ({ shape, story }: StoryCase, suggesting = false) => {
     getEmbeddedFontFamilyMap: () => undefined,
     getExtensionManager: () => undefined,
     getExternalPlugins: () => [],
-    getReadOnly: () => false,
+    getReadOnly: () => readOnly,
     getDocumentIdentity: () => `story-structure-${shape}`,
     getDocumentContext: () => source,
     getEditingMode: () => (suggesting ? "suggesting" : "editing"),
@@ -225,6 +229,102 @@ describe("header and footer page fields", () => {
         }
       });
     }
+  }
+});
+
+describe("active story field insertion", () => {
+  for (const storyCase of CASES) {
+    const { name, story } = storyCase;
+    if (story === OP_STORIES.MAIN) continue;
+    test(`${name} tracks the field while suggesting`, async () => {
+      const editor = await mount(storyCase, true);
+      try {
+        const position = positionBefore(editor.view.state.doc, " text");
+        editor.select(position);
+        const inserted = editor.manager.api.insertField(
+          { instruction: "DATE", displayText: "1" },
+          { story, view: editor.view },
+        );
+        expect(editor.refused).toEqual([]);
+        expect(inserted).toBe(true);
+        const field = editor.projection().nodeAt(position);
+        expect(
+          field?.marks.some((mark) => mark.type.name === "insertion"),
+        ).toBe(true);
+      } finally {
+        editor.dispose();
+      }
+    });
+    for (const instruction of ["PAGE", "DATE"]) {
+      test(`${name} saves and undoes ${instruction} independently of the body`, async () => {
+        const editor = await mount(storyCase);
+        try {
+          const { api } = editor.manager;
+          const before = api.getCanonicalDocument();
+          const body =
+            api.getCanonicalStoryProjection(OP_STORIES.MAIN) ??
+            panic("Missing body");
+          const position = positionBefore(editor.view.state.doc, " text");
+          editor.select(position);
+          const field = { instruction, displayText: "1" };
+          const bodyView = api.getView() ?? panic("Missing body view");
+          expect(api.insertField(field, { story, view: bodyView })).toBe(false);
+          expect(api.insertField(field, { story, view: editor.view })).toBe(
+            true,
+          );
+          expect(editor.refused).toEqual([]);
+          expect(editor.projection().nodeAt(position)?.attrs["fieldType"]).toBe(
+            instruction,
+          );
+          expect(editor.view.state.doc.eq(editor.projection())).toBe(true);
+          expect(
+            api.getCanonicalStoryProjection(OP_STORIES.MAIN)?.eq(body),
+          ).toBe(true);
+          const snapshot =
+            api.captureCanonicalSave() ?? panic("Missing story snapshot");
+          const saved = await serializeCanonicalSave({
+            snapshot,
+            options: { mode: "full" },
+          });
+          const reopened = createCanonicalSession(
+            await parseDocx(saved.buffer, {
+              preloadFonts: false,
+              detectVariables: false,
+            }),
+          ).unwrap();
+          expect(
+            reopened.projectStory(story).unwrap().doc.nodeAt(position)?.attrs[
+              "fieldType"
+            ],
+          ).toBe(instruction);
+          expect(
+            api.applyCanonicalStoryHistory({
+              view: editor.view,
+              story,
+              direction: "undo",
+            }),
+          ).toBe(true);
+          expect(api.getCanonicalDocument()).toEqual(before);
+          expect(api.canUndo()).toBe(false);
+        } finally {
+          editor.dispose();
+        }
+      });
+    }
+    test(`${name} refuses a read-only insertion`, async () => {
+      const editor = await mount(storyCase, false, true);
+      try {
+        expect(
+          editor.manager.api.insertField(
+            { instruction: "DATE", displayText: "1" },
+            { story, view: editor.view },
+          ),
+        ).toBe(false);
+        expect(editor.manager.api.canUndo()).toBe(false);
+      } finally {
+        editor.dispose();
+      }
+    });
   }
 });
 

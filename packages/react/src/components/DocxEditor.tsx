@@ -1387,17 +1387,32 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       () => getActiveEditorStory().view,
       [getActiveEditorStory],
     );
+    const canonicalStoryFor = useCallback(
+      (activeStory: ActiveEditorStoryTarget): OpStory | null => {
+        if (activeStory.type === "note" && activeNoteStory) {
+          return { kind: activeNoteStory.kind, id: activeNoteStory.noteId };
+        }
+        if (
+          activeStory.type === "headerFooter" &&
+          hfEditPosition &&
+          activeHfRId
+        ) {
+          return { kind: hfEditPosition, rId: activeHfRId };
+        }
+        // While a non-body view is mounting, never redirect its edit to the body.
+        return activeStory.type === "body" &&
+          !hfEditPosition &&
+          !activeNoteStory
+          ? OP_STORIES.MAIN
+          : null;
+      },
+      [activeHfRId, activeNoteStory, hfEditPosition],
+    );
     const readStoryReviewLocks = useCallback(
       (activeStory: ActiveEditorStoryTarget, { from, to }: ReviewRange) => {
         if (!activeStory.view) return;
-        let story: OpStory = OP_STORIES.MAIN;
-        if (activeStory.type === "note") {
-          if (!activeNoteStory) return;
-          story = { kind: activeNoteStory.kind, id: activeNoteStory.noteId };
-        } else if (activeStory.type === "headerFooter") {
-          if (!hfEditPosition || !activeHfRId) return;
-          story = { kind: hfEditPosition, rId: activeHfRId };
-        }
+        const story = canonicalStoryFor(activeStory);
+        if (!story) return;
         const held = canonicalReviewHeldRevisionIds({
           editor: getCanonicalApi(),
           state: activeStory.view.state,
@@ -1406,7 +1421,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         });
         return { accept: held.accept.size > 0, reject: held.reject.size > 0 };
       },
-      [activeHfRId, activeNoteStory, getCanonicalApi, hfEditPosition],
+      [canonicalStoryFor, getCanonicalApi],
     );
 
     // Helper to focus the active editor
@@ -4183,9 +4198,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         getAnonymizationMatches: () =>
           pagedEditorRef.current?.getEditor()?.getAnonymizationHighlights()
             .matches ?? NO_ANONYMIZATION_HIGHLIGHTS.matches,
-        insertField: (field) =>
-          getActiveEditorStory().type === "body" &&
-          (pagedEditorRef.current?.getEditor()?.insertField(field) ?? false),
+        insertField: (field, options) => {
+          const editor = pagedEditorRef.current?.getEditor();
+          const active = getActiveEditorStory();
+          const story = canonicalStoryFor(active);
+          if (!editor || !story || !active.view) return false;
+          if (story === OP_STORIES.MAIN) return editor.insertField(field);
+          return (
+            options?.target === "active" &&
+            editor.insertField(field, { story, view: active.view })
+          );
+        },
         updateFields: () =>
           pagedEditorRef.current?.getEditor().updateFields() ??
           Promise.resolve(false),
@@ -4303,6 +4326,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         getCommentsDirty,
         setCommentsDirty,
         getActiveEditorStory,
+        canonicalStoryFor,
         refreshBodyHistoryAvailability,
       ],
     );

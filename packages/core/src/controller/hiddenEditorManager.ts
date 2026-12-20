@@ -763,6 +763,8 @@ export const createHiddenEditorManager = (
       editorSession.type !== "canonical"
     )
       return false;
+    if (target && (target.view === view || target.view.isDestroyed))
+      return false;
     const { state } = target?.view ?? view;
     const { session } = editorSession;
     if (state.selection instanceof CellSelection) {
@@ -776,6 +778,7 @@ export const createHiddenEditorManager = (
       refuse(projection.error.message, projection.error.ground);
       return false;
     }
+    if (target && !state.doc.eq(projection.value.doc)) return false;
     const range = canonicalSelectionRange(state);
     const from = projection.value.addressAt(range.from);
     if (from.isErr()) {

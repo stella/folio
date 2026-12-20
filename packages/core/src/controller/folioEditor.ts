@@ -205,7 +205,8 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
     getAnonymizationHighlights: () =>
       deps.getEditorApi()?.getAnonymizationHighlights() ??
       NO_ANONYMIZATION_HIGHLIGHTS,
-    insertField: (field) => deps.getEditorApi()?.insertField(field) ?? false,
+    insertField: (field, target) =>
+      deps.getEditorApi()?.insertField(field, target) ?? false,
     updateFields: () =>
       deps.getEditorApi()?.updateFields() ?? Promise.resolve(false),
 

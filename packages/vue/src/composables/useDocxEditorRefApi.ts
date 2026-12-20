@@ -945,9 +945,18 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     autocomplete: opts.editor.autocomplete,
     getAnonymizationMatches: () =>
       opts.editor.getAnonymizationHighlights().matches,
-    insertField: (field) =>
-      opts.getActiveView() === opts.editorView.value &&
-      opts.editor.insertField(field),
+    insertField: (field, options) => {
+      const view = opts.getActiveView();
+      const story = opts.getActiveCanonicalStory?.() ?? OP_STORIES.MAIN;
+      if (!view) return false;
+      if (story === OP_STORIES.MAIN) {
+        return view === opts.editorView.value && opts.editor.insertField(field);
+      }
+      return (
+        options?.target === "active" &&
+        opts.editor.insertField(field, { story, view })
+      );
+    },
     updateFields: () => opts.editor.updateFields(),
     getBlockRect,
     getBlockRects,

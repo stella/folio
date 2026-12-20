@@ -136,8 +136,8 @@ const createFakeApi = (): { api: HiddenEditorApi; calls: Call[] } => {
     scrollToSelection: record("scrollToSelection"),
     editorPositionAt: () => null,
     getAnonymizationHighlights: () => NO_ANONYMIZATION_HIGHLIGHTS,
-    insertField: (field) => {
-      calls.push({ method: "insertField", args: [field] });
+    insertField: (field, target) => {
+      calls.push({ method: "insertField", args: [field, target] });
       return true;
     },
     updateFields: () => {
@@ -234,9 +234,15 @@ describe("createFolioEditor", () => {
     const { api, calls } = createFakeApi();
     current = api;
     expect(editor.insertField(field)).toBe(true);
+    const target = {
+      view: sentinelView,
+      story: { kind: "footnote", id: 2 },
+    } as const;
+    expect(editor.insertField(field, target)).toBe(true);
     expect(await editor.updateFields()).toBe(true);
     expect(calls).toEqual([
-      { method: "insertField", args: [field] },
+      { method: "insertField", args: [field, undefined] },
+      { method: "insertField", args: [field, target] },
       { method: "updateFields", args: [] },
     ]);
     expect(editor.getState()).toBe(sentinelState);

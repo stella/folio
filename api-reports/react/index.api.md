@@ -500,7 +500,9 @@ export type DocxEditorRef = {
     getPositionPage: (position: TextPosition) => number | null;
     autocomplete: FolioAutocompleteApi;
     getAnonymizationMatches: () => readonly FolioAnonymizationMatch[];
-    insertField: (field: FolioFieldInsertion) => boolean;
+    insertField: (field: FolioFieldInsertion, options?: {
+        target: "body" | "active";
+    }) => boolean;
     updateFields: () => Promise<boolean>;
     getBlockRect: (blockId: string) => BlockRect | null;
     getBlockRects: (blockIds: readonly string[]) => ReadonlyMap<string, BlockRect>;

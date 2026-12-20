@@ -742,11 +742,14 @@ export type DocxEditorRef = {
   /** Every occurrence of the `anonymizationTerms`, as text positions. */
   getAnonymizationMatches: () => readonly FolioAnonymizationMatch[];
   /**
-   * Insert a field in place of the body selection: one undo step, a tracked
-   * insertion when suggesting. False when nothing was inserted, as while a
-   * header, footer or note is being edited.
+   * Replace the body selection in one undo step, tracked when suggesting.
+   * Pass `{ target: "active" }` to use a header, footer or note being edited.
+   * Returns false when the selected story is unavailable or not editable.
    */
-  insertField: (field: FolioFieldInsertion) => boolean;
+  insertField: (
+    field: FolioFieldInsertion,
+    options?: { target: "body" | "active" },
+  ) => boolean;
   /**
    * Recompute unlocked main-story fields on demand and write their results as
    * one undo step, tracked when suggesting. Resolves to false if no edit was made.
