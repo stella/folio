@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * Golden layout integration test.
  *
@@ -11,8 +12,6 @@
  * regressions in either the measurer or the paginator.
  */
 
-import { describe, expect, test } from "bun:test";
-
 import { layoutDocument } from "../layout-engine/index";
 import {
   fixedCharWidth,
@@ -20,6 +19,7 @@ import {
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -65,7 +65,11 @@ const table = (id: string, rowTexts: string[]): TableBlock => ({
 const pageBreak = (id: string): FlowBlock => ({ kind: "pageBreak", id });
 
 function layoutOf(blocks: FlowBlock[]) {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+  const measures = measureBlocks(
+    resolveEffectiveParagraphSpacingTree(blocks),
+    CONTENT_WIDTH,
+    NO_FIELD_VALUES,
+  );
   expect(measures).toHaveLength(blocks.length);
   return layoutDocument(blocks, measures, LAYOUT_OPTIONS);
 }

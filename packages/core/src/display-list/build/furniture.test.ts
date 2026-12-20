@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * The four constructs that reach the builder as inputs rather than through
  * `Layout`, plus the two facts a run carries for an editing surface.
@@ -6,8 +7,6 @@
  * collapse into one: supplied means painted, present-but-withheld means
  * reported, and absent from the document means neither.
  */
-
-import { describe, expect, test } from "bun:test";
 
 import type { EmbeddedFont } from "../../fonts/embeddedFonts";
 import {
@@ -22,6 +21,7 @@ import {
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
 import { recordTextBoxAnchorBlockId } from "../../layout-engine/measure/textBoxAnchor";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   FieldTextValues,
   FlowBlock,
@@ -82,7 +82,11 @@ const buildLayout = (
   options: Partial<LayoutOptions> = {},
   fieldValues: FieldTextValues = NO_FIELD_VALUES,
 ): Built => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH, fieldValues);
+  const measures = measureBlocks(
+    resolveEffectiveParagraphSpacingTree(blocks),
+    CONTENT_WIDTH,
+    fieldValues,
+  );
   const blockLookup: BlockLookup = new Map();
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];
@@ -103,7 +107,11 @@ const buildLayout = (
 
 const storyContent = (id: string, text: string): HeaderFooterContent => {
   const blocks = [para(id, text)];
-  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+  const measures = measureBlocks(
+    resolveEffectiveParagraphSpacingTree(blocks),
+    CONTENT_WIDTH,
+    NO_FIELD_VALUES,
+  );
   const measure = measures.at(0);
   return {
     blocks,
@@ -113,7 +121,11 @@ const storyContent = (id: string, text: string): HeaderFooterContent => {
 };
 
 const storyBlocks = (blocks: FlowBlock[]): HeaderFooterContent => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+  const measures = measureBlocks(
+    resolveEffectiveParagraphSpacingTree(blocks),
+    CONTENT_WIDTH,
+    NO_FIELD_VALUES,
+  );
   let height = 0;
   for (const measure of measures) {
     switch (measure.kind) {
@@ -142,7 +154,11 @@ const storyBlocks = (blocks: FlowBlock[]): HeaderFooterContent => {
 
 const footnoteContent = (id: number, text: string): FootnoteContent => {
   const blocks = [para(`fn-${String(id)}`, text)];
-  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+  const measures = measureBlocks(
+    resolveEffectiveParagraphSpacingTree(blocks),
+    CONTENT_WIDTH,
+    NO_FIELD_VALUES,
+  );
   const measure = measures.at(0);
   return {
     id,
@@ -412,7 +428,11 @@ describe("footnote bodies", () => {
       const blocks = ["First", "Second"].map((text) =>
         para(text, text, { shading, spacing: { before: SPACE } }),
       );
-      const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        CONTENT_WIDTH,
+        NO_FIELD_VALUES,
+      );
       const height = measures.reduce(
         (total, measure) =>
           total + (measure.kind === "paragraph" ? measure.totalHeight : 0),
@@ -474,7 +494,7 @@ describe("footnote bodies", () => {
             {
               ...note,
               measures: measureBlocks(
-                [picture],
+                resolveEffectiveParagraphSpacingTree([picture]),
                 CONTENT_WIDTH,
                 NO_FIELD_VALUES,
               ),
@@ -570,7 +590,7 @@ describe("footnote bodies", () => {
         },
       ];
       const noteMeasures = measureBlocks(
-        noteBlocks,
+        resolveEffectiveParagraphSpacingTree(noteBlocks),
         shortContentWidth,
         NO_FIELD_VALUES,
       );
@@ -605,7 +625,7 @@ describe("footnote bodies", () => {
         },
       ];
       const bodyMeasures = measureBlocks(
-        bodyBlocks,
+        resolveEffectiveParagraphSpacingTree(bodyBlocks),
         shortContentWidth,
         NO_FIELD_VALUES,
       );
@@ -723,7 +743,7 @@ describe("footnote bodies", () => {
         },
       ];
       const noteMeasures = measureBlocks(
-        noteBlocks,
+        resolveEffectiveParagraphSpacingTree(noteBlocks),
         CONTENT_WIDTH,
         NO_FIELD_VALUES,
       );
@@ -806,7 +826,7 @@ describe("footnote bodies", () => {
       };
       const noteBlocks: FlowBlock[] = [table];
       const noteMeasures = measureBlocks(
-        noteBlocks,
+        resolveEffectiveParagraphSpacingTree(noteBlocks),
         CONTENT_WIDTH,
         NO_FIELD_VALUES,
       );

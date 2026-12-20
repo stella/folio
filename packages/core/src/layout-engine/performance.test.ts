@@ -1,3 +1,4 @@
+import { beforeAll, describe, expect, test } from "bun:test";
 /**
  * Performance Benchmarks for Layout Engine
  *
@@ -7,8 +8,6 @@
  *
  * Run with: bun test src/layout-engine/performance.bench.ts
  */
-
-import { beforeAll, describe, expect, test } from "bun:test";
 
 import { itemAt } from "../../../../test/itemAt";
 import { layoutDocument } from "./index";

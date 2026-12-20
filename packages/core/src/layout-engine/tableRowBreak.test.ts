@@ -1,11 +1,10 @@
+import { panic } from "better-result";
 /**
  * Table row-break geometry + mid-content row splitting. Break-permitted rows
  * must split between whole text lines when they exceed the current flow region,
  * including rows taller than a full page. Regression for
  * eigenpal/docx-editor#698 (their #570).
  */
-
-import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -20,6 +19,7 @@ import { layoutDocument } from "./index";
 import { measureBlocks } from "./measure/measureBlocks";
 import { resetCanvasContext } from "./measure/measureContainer";
 import { NO_FIELD_VALUES } from "./measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import {
   bandCellLineBands,
   buildTableRowBreakInfo,
@@ -1376,7 +1376,7 @@ describe("floating table placement", () => {
     };
     const blocks = [lead, table, anchor];
     const measures = measureBlocks(
-      blocks,
+      resolveEffectiveParagraphSpacingTree(blocks),
       220,
       NO_FIELD_VALUES,
       OPTIONS.margins.top,
@@ -3149,7 +3149,11 @@ describe("minimum-height table row pagination", () => {
     ) ?? [];
 
   const measureAndLayout = (blocks: FlowBlock[]) => {
-    const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+    const measures = measureBlocks(
+      resolveEffectiveParagraphSpacingTree(blocks),
+      CONTENT_WIDTH,
+      NO_FIELD_VALUES,
+    );
     const tableMeasure = measures.find(
       (measure): measure is TableMeasure => measure.kind === "table",
     );

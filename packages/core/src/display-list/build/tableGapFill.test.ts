@@ -11,6 +11,7 @@ import {
   buildTableCellPlacements,
 } from "../../layout-engine/measure/tableCellGrid";
 import { tableRowGapRects } from "../../layout-engine/measure/tableGapFill";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   TableBlock,
   TableCell,
@@ -81,7 +82,7 @@ const paint = (tableNode: PMNode) => {
     const pageSize = { w: 480, h: 640 };
     const margins = { top: 48, right: 48, bottom: 48, left: 48 };
     const measures = measureBlocks(
-      [block],
+      resolveEffectiveParagraphSpacingTree([block]),
       pageSize.w - margins.left - margins.right,
       NO_FIELD_VALUES,
     );

@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * Property — the display list owns an underline's weight and its lines.
  *
@@ -12,8 +13,6 @@
  * new member is covered the moment its row is added.
  */
 
-import { describe, expect, test } from "bun:test";
-
 import { layoutDocument } from "../../layout-engine/index";
 import {
   fixedCharWidth,
@@ -21,6 +20,7 @@ import {
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -55,7 +55,11 @@ const underlined = (style: UnderlineStyle): ParagraphBlock => ({
 });
 
 const pagePrimitives = (blocks: FlowBlock[]): readonly DisplayPrimitive[] => {
-  const measures = measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES);
+  const measures = measureBlocks(
+    resolveEffectiveParagraphSpacingTree(blocks),
+    CONTENT_WIDTH,
+    NO_FIELD_VALUES,
+  );
   const blockLookup: BlockLookup = new Map();
   for (const [index, block] of blocks.entries()) {
     const measure = measures[index];

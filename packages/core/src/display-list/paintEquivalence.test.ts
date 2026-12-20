@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * The half of paint equivalence that needs neither a browser nor a rasterizer.
  *
@@ -14,8 +15,6 @@
  * command, so a test in `scripts/` would never run. Being under `src` it may
  * not import from `scripts/`, and does not.
  */
-
-import { describe, expect, test } from "bun:test";
 import { inflateSync } from "node:zlib";
 
 import { layoutDocument } from "../layout-engine/index";
@@ -25,6 +24,7 @@ import {
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   LayoutOptions,
@@ -413,7 +413,7 @@ describe("determinism", () => {
           paragraph("b", "Second paragraph"),
         ];
         const measures = measureBlocks(
-          blocks,
+          resolveEffectiveParagraphSpacingTree(blocks),
           PAGE_SIZE.w - MARGINS.left - MARGINS.right,
           NO_FIELD_VALUES,
         );

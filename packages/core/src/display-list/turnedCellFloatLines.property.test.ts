@@ -1,11 +1,10 @@
+import { describe, expect, test } from "bun:test";
 /**
  * Both painters wrap a turned cell's text alike around the pictures floating
  * in it: the display list a PDF is written from turns the cell's text and
  * wraps each paragraph along the cell's height around the floats, where the
  * cell's flow places it, as the editor's page painter does.
  */
-
-import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import {
@@ -16,6 +15,7 @@ import { layoutDocument } from "../layout-engine/index";
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   ImageRun,
   ParagraphBlock,
@@ -188,7 +188,7 @@ const checkTurnedFloatLines = (spec: TurnedFloatCase): void => {
     const pageSize = { w: 600, h: 800 };
     const margins = { top: 40, right: 40, bottom: 40, left: 40 };
     const measures = measureBlocks(
-      [block],
+      resolveEffectiveParagraphSpacingTree([block]),
       pageSize.w - margins.left - margins.right,
       NO_FIELD_VALUES,
     );

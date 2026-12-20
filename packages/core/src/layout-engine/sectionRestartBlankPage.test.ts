@@ -1,11 +1,10 @@
+import { describe, expect, test } from "bun:test";
 /**
  * Under `w:evenAndOddHeaders` (§17.10.1) page numbers alternate between odd
  * and even sheets. A `nextPage` section that restarts numbering with
  * `w:pgNumType w:start` (§17.6.12) with a number as odd or even as the sheet
  * before it gets a blank sheet in between.
  */
-
-import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
 import type {

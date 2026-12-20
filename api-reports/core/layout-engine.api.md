@@ -23,9 +23,6 @@ import type { UnderlineStyle } from '@stll/docx-core/model';
 import type { VerticalAlign } from '@stll/docx-core/model';
 
 // @public
-export function applyContextualSpacing(blocks: FlowBlock[]): void;
-
-// @public
 export function applyPendingToActive(state: SectionState): SectionState;
 
 // @public

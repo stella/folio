@@ -91,26 +91,85 @@ type CellEdgeNeighbors = {
 };
 
 /**
+ * Which neighbour suppression a resolved variant of a block carries: a
+ * paragraph's side, or a table's first cell after a same-style lead.
+ */
+type SpacingVariant = "before" | "after" | "lead";
+
+/**
+ * Each source block's resolved variants. Resolving a block again in the same
+ * context hands out the same object, so measures memoized by identity hold.
+ */
+const spacingVariants = new WeakMap<
+  FlowBlock,
+  Map<SpacingVariant, FlowBlock>
+>();
+
+const rememberVariant = <T extends FlowBlock>(
+  block: FlowBlock,
+  variant: SpacingVariant,
+  resolved: T,
+): T => {
+  const variants =
+    spacingVariants.get(block) ?? new Map<SpacingVariant, FlowBlock>();
+  variants.set(variant, resolved);
+  spacingVariants.set(block, variants);
+  return resolved;
+};
+
+/** `block` with its space on `side` dropped, one object per block and side. */
+const suppressedSide = (
+  block: ParagraphBlock,
+  side: "before" | "after",
+): ParagraphBlock => {
+  const cached = spacingVariants.get(block)?.get(side);
+  if (cached?.kind === "paragraph") {
+    return cached;
+  }
+  return rememberVariant(block, side, {
+    ...block,
+    attrs: {
+      ...block.attrs,
+      spacing: { ...block.attrs?.spacing, [side]: 0 },
+    },
+  });
+};
+
+declare const resolvedSpacing: unique symbol;
+
+/**
+ * A story block whose paragraph spacing is resolved against its neighbours.
+ * Only {@link resolveEffectiveParagraphSpacingTree} makes one, so measuring
+ * and layout read the spacing the painters paint. Stories resolved apart may
+ * be laid out back to back: spacing never resolves across a story's edge.
+ */
+export type ResolvedFlowBlock = FlowBlock & {
+  readonly [resolvedSpacing]: true;
+};
+
+/**
  * Derive sequence-level spacing suppression with structural sharing.
  *
  * Contextual and automatic list spacing affect layout values, not authored
  * OOXML formatting. Only changed branches are cloned; the input tree remains
- * untouched and repeated resolution is idempotent.
+ * untouched and repeated resolution is idempotent. A block resolved again in
+ * the same context resolves to the same object, so measures memoized by
+ * identity hold across passes.
  */
 export const resolveEffectiveParagraphSpacingTree = (
   blocks: FlowBlock[],
   cellEdges?: CellEdgeNeighbors,
-): FlowBlock[] => {
+): ResolvedFlowBlock[] => {
   blocks = resolveFloatingTableAnchorContextualSpacing(blocks);
+  const resolved: FlowBlock[] = [];
   let changed = false;
-  const resolved = blocks.map((block, index) => {
+  for (const [index, block] of blocks.entries()) {
     const next = resolveBlockSpacing({ blocks, index, cellEdges });
-    if (next !== block) {
-      changed = true;
-    }
-    return next;
-  });
-  return changed ? resolved : blocks;
+    changed ||= next !== block;
+    resolved.push(next);
+  }
+  // SAFETY: the brand's only producer; every block was resolved above.
+  return (changed ? resolved : blocks) as ResolvedFlowBlock[];
 };
 
 export const paragraphsShareStyle = (
@@ -143,59 +202,45 @@ export const resolveFloatingTableAnchorContextualSpacing = (
     }
     if (lead.attrs?.contextualSpacing && lead.attrs.spacing?.after) {
       if (result === blocks) result = blocks.slice();
-      result[leadIndex] = {
-        ...lead,
-        attrs: { ...lead.attrs, spacing: { ...lead.attrs.spacing, after: 0 } },
-      };
+      result[leadIndex] = suppressedSide(lead, "after");
     }
     if (anchor.attrs?.contextualSpacing && anchor.attrs.spacing?.before) {
       if (result === blocks) result = blocks.slice();
-      result[index] = {
-        ...anchor,
-        attrs: {
-          ...anchor.attrs,
-          spacing: { ...anchor.attrs.spacing, before: 0 },
-        },
-      };
+      result[index] = suppressedSide(anchor, "before");
     }
   }
   return result;
 };
 
-const tablesWithoutLeadingSpace = new WeakMap<TableBlock, TableBlock>();
-
-/** Resolve the first cell's contextual space before measuring the body story. */
-export const resolveBodyTableLeadingSpacing = (
-  blocks: FlowBlock[],
-): FlowBlock[] => {
-  let changed = false;
-  const resolved = blocks.map((block, index) => {
-    const lead = blocks[index - 1];
-    if (block.kind !== "table" || lead?.kind !== "paragraph") {
-      return block;
-    }
-    const paragraph = block.rows.at(0)?.cells.at(0)?.blocks.at(0);
-    if (
-      paragraph?.kind !== "paragraph" ||
-      paragraph.attrs?.contextualSpacing !== true ||
-      !paragraph.attrs.spacing?.before ||
-      !paragraphsShareStyle(lead, paragraph)
-    ) {
-      return block;
-    }
-
-    changed = true;
-    // Every matching lead gives the same variant. It has its own measurement
-    // identity, since the table can also follow a lead in a different style.
-    const cached = tablesWithoutLeadingSpace.get(block);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const table = resolveTableSpacing(block, { bodyLead: lead });
-    tablesWithoutLeadingSpace.set(block, table);
-    return table;
-  });
-  return changed ? resolved : blocks;
+/**
+ * A story table's spacing, with its first cell's contextual space suppressed
+ * when the paragraph before the table shares that cell paragraph's style.
+ */
+const resolveStoryTableSpacing = (
+  block: TableBlock,
+  lead: FlowBlock | undefined,
+): TableBlock => {
+  const paragraph = block.rows.at(0)?.cells.at(0)?.blocks.at(0);
+  if (
+    lead?.kind !== "paragraph" ||
+    paragraph?.kind !== "paragraph" ||
+    paragraph.attrs?.contextualSpacing !== true ||
+    !paragraph.attrs.spacing?.before ||
+    !paragraphsShareStyle(lead, paragraph)
+  ) {
+    return resolveTableSpacing(block);
+  }
+  // Every matching lead gives the same variant. It has its own measurement
+  // identity, since the table can also follow a lead in a different style.
+  const cached = spacingVariants.get(block)?.get("lead");
+  if (cached?.kind === "table") {
+    return cached;
+  }
+  return rememberVariant(
+    block,
+    "lead",
+    resolveTableSpacing(block, { bodyLead: lead }),
+  );
 };
 
 type SequenceSpacingContext = {
@@ -213,10 +258,9 @@ const resolveBlockSpacing = (context: SequenceSpacingContext): FlowBlock => {
   if (block.kind === "table") {
     // Cell edges are given only for a cell's own story: a table there is
     // nested in a cell.
-    return resolveTableSpacing(
-      block,
-      context.cellEdges === undefined ? {} : { inCell: true },
-    );
+    return context.cellEdges === undefined
+      ? resolveStoryTableSpacing(block, blocks[index - 1])
+      : resolveTableSpacing(block, { inCell: true });
   }
   if (block.kind === "textBox") {
     return resolveTextBoxSpacing(block);
@@ -253,25 +297,14 @@ const resolveParagraphSequenceSpacing = (
       block.attrs?.automaticSpacing?.after === true &&
       continuesNumberedSequence(block, next, "list"));
 
-  const beforeChanged = suppressBefore && spacing.before !== 0;
-  const afterChanged = suppressAfter && spacing.after !== 0;
-  if (!beforeChanged && !afterChanged) {
-    return block;
+  let resolved = block;
+  if (suppressBefore && spacing.before !== 0) {
+    resolved = suppressedSide(resolved, "before");
   }
-  const effectiveSpacing = { ...spacing };
-  if (beforeChanged) {
-    effectiveSpacing.before = 0;
+  if (suppressAfter && spacing.after !== 0) {
+    resolved = suppressedSide(resolved, "after");
   }
-  if (afterChanged) {
-    effectiveSpacing.after = 0;
-  }
-  return {
-    ...block,
-    attrs: {
-      ...block.attrs,
-      spacing: effectiveSpacing,
-    },
-  };
+  return resolved;
 };
 
 const resolveTextBoxContentSpacing = (

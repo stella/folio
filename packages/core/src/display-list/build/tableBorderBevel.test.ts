@@ -5,6 +5,7 @@ import { layoutDocument } from "../../layout-engine/index";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
 import { testPageFields } from "../../layout-painter/__tests__/testPageFields";
 import {
@@ -39,7 +40,7 @@ test.each([
       const pageSize = { w: 480, h: 640 };
       const margins = { top: 48, right: 48, bottom: 48, left: 48 };
       const measures = measureBlocks(
-        [table],
+        resolveEffectiveParagraphSpacingTree([table]),
         pageSize.w - margins.left - margins.right,
         NO_FIELD_VALUES,
       );

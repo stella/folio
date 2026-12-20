@@ -94,17 +94,14 @@ import {
   settleFootnoteContinuation,
 } from "./layout-engine/footnoteContinuation";
 import { resolveSectionHeaderFooterRefs } from "./layout-engine/headerFooterRefs";
-import { layoutDocument } from "./layout-engine/index";
+import { layoutResolvedDocument } from "./layout-engine/layoutResolvedDocument";
 import { collectRequestedHyphenationDictionaries } from "./layout-engine/measure/hyphenationDictionaries";
 import { preloadHyphenationDictionaries } from "./layout-engine/measure/hyphenationPreload";
 import { measureBlocks } from "./layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "./layout-engine/measure/measureParagraph";
 import { getMeasureProvider } from "./layout-engine/measure/measureProvider";
 import { settleBodyFloatingWrap } from "./layout-engine/measure/raisedTableWrap";
-import {
-  resolveBodyTableLeadingSpacing,
-  resolveEffectiveParagraphSpacingTree,
-} from "./layout-engine/paragraphSpacing";
+import type { ResolvedFlowBlock } from "./layout-engine/paragraphSpacing";
 import { FOOTNOTE_ENTRY_MARGIN_BOTTOM } from "./layout-engine/types";
 import type {
   FieldTextValues,
@@ -738,7 +735,7 @@ export const layoutDocxHeadless = async (
     const noteOptions = {
       ...storyOptions,
       measureBlocks: (
-        blocks: FlowBlock[],
+        blocks: ResolvedFlowBlock[],
         width: number,
         fieldValues: FieldTextValues,
       ) => measureBlocks(blocks, width, fieldValues),
@@ -775,12 +772,11 @@ export const layoutDocxHeadless = async (
         footnoteNumbers,
         endnoteTexts: endnoteNumbering.displayTexts,
       });
-      const leadingSpacing = resolveBodyTableLeadingSpacing(numbered);
       const sectionHeaderFooterRefs = resolveSectionHeaderFooterRefs(document);
       const estimatedStories = convertHeadersAndFooters(estimate);
       const firstRefs = sectionHeaderFooterRefs?.at(0);
       const pageGeometry = resolveBodyPageGeometry({
-        blocks: leadingSpacing,
+        blocks: numbered,
         pageSize,
         margins,
         columns: getColumns(firstSection),
@@ -797,11 +793,11 @@ export const layoutDocxHeadless = async (
           : undefined,
         ...estimatedStories,
       });
+      const { blocks } = pageGeometry;
       const measures = pageGeometry.measure(
-        pageGeometry.blocks,
+        blocks,
         estimate.bodyFields ?? NO_FIELD_VALUES,
       );
-      const blocks = resolveEffectiveParagraphSpacingTree(pageGeometry.blocks);
 
       const footnoteContentById =
         footnoteRefs.length === 0
@@ -881,7 +877,11 @@ export const layoutDocxHeadless = async (
         measures,
         layout: (bodyMeasures) => {
           const flow = spliceEndnoteAreas(blocks, bodyMeasures, endnoteAreas);
-          return layoutDocument(flow.blocks, flow.measures, layoutOptions);
+          return layoutResolvedDocument(
+            flow.blocks,
+            flow.measures,
+            layoutOptions,
+          );
         },
         measure: (inputs) =>
           pageGeometry.measure(
@@ -901,7 +901,7 @@ export const layoutDocxHeadless = async (
               continuationSeparator: footnoteContinuationSeparator,
               used: { carriedHeights: undefined, trailingPages: 0 },
               relayout: (carriedHeights, trailingPages) =>
-                layoutDocument(flow.blocks, flow.measures, {
+                layoutResolvedDocument(flow.blocks, flow.measures, {
                   ...layoutOptions,
                   ...(carriedHeights === undefined
                     ? {}

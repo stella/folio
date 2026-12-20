@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { pixelsToEmu } from "../../utils/units";
 import { layoutDocument } from "../index";
+import { resolveEffectiveParagraphSpacingTree } from "../paragraphSpacing";
 import type {
   FlowBlock,
   ParagraphBlock,
@@ -63,7 +64,7 @@ test("inside tables and body wrapping follow the physical side of each page", ()
     };
     const measure = (inputs?: Parameters<typeof measureBlocks>[5]) =>
       measureBlocks(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         220,
         NO_FIELD_VALUES,
         options.margins.top,
@@ -102,7 +103,7 @@ const layOut = (blocks: FlowBlock[], height: number) => {
   };
   const measure = (wrap?: Parameters<typeof measureBlocks>[5]) =>
     measureBlocks(
-      blocks,
+      resolveEffectiveParagraphSpacingTree(blocks),
       220,
       NO_FIELD_VALUES,
       10,
@@ -229,7 +230,14 @@ test.each([
           margins: { top: 10, bottom: 10, left: 40, right: 40 },
         };
         const measure = (inputs?: Parameters<typeof measureBlocks>[5]) =>
-          measureBlocks(blocks, 220, NO_FIELD_VALUES, 10, undefined, inputs);
+          measureBlocks(
+            resolveEffectiveParagraphSpacingTree(blocks),
+            220,
+            NO_FIELD_VALUES,
+            10,
+            undefined,
+            inputs,
+          );
         const { layout, measures } = settleBodyFloatingWrap({
           blocks,
           measures: measure(),

@@ -1,11 +1,10 @@
+import { describe, expect, test } from "bun:test";
 /**
  * A paragraph holding only `w:br w:type="page"` keeps its paragraph mark on
  * the page the break ends unless `w:splitPgBreakAndParaMark` is set. The flow
  * projection still maps that mark after the break, so the carrier must not
  * bring the paragraph's before/after spacing onto the next page.
  */
-
-import { describe, expect, test } from "bun:test";
 import type { Node as PMNode } from "prosemirror-model";
 
 import { layoutDocument } from "../../layout-engine/index";
@@ -15,6 +14,7 @@ import {
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   Layout,
@@ -55,7 +55,11 @@ const layout = (doc: PMNode): LaidOut => {
       laidOut = {
         result: layoutDocument(
           blocks,
-          measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES),
+          measureBlocks(
+            resolveEffectiveParagraphSpacingTree(blocks),
+            CONTENT_WIDTH,
+            NO_FIELD_VALUES,
+          ),
           LAYOUT_OPTIONS,
         ),
         lastBlock,
@@ -178,7 +182,11 @@ describe("a page break before all of a paragraph's content", () => {
           const blocks = toFlowBlocks(doc);
           const result = layoutDocument(
             blocks,
-            measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES),
+            measureBlocks(
+              resolveEffectiveParagraphSpacingTree(blocks),
+              CONTENT_WIDTH,
+              NO_FIELD_VALUES,
+            ),
             { ...LAYOUT_OPTIONS, paragraphStartBreakSpacing: spacing },
           );
           y = result.pages[1]?.fragments.find(

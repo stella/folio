@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   Measure,
@@ -27,10 +28,10 @@ describe("incremental paragraph measurement", () => {
     const widths = [624, 624];
 
     const result = tryBuildIncrementalMeasures({
-      previousBlocks,
+      previousBlocks: resolveEffectiveParagraphSpacingTree(previousBlocks),
       previousMeasures: previousBlocks.map(fakeMeasureBlock),
       previousBlockWidths: widths,
-      nextBlocks,
+      nextBlocks: resolveEffectiveParagraphSpacingTree(nextBlocks),
       nextBlockWidths: widths,
       dirtyRange: { from: 0, to: 10 },
       measureBlock: fakeMeasureBlock,
@@ -65,10 +66,10 @@ describe("incremental paragraph measurement", () => {
     const widths = [624];
 
     const result = tryBuildIncrementalMeasures({
-      previousBlocks,
+      previousBlocks: resolveEffectiveParagraphSpacingTree(previousBlocks),
       previousMeasures: previousBlocks.map(fakeMeasureBlock),
       previousBlockWidths: widths,
-      nextBlocks,
+      nextBlocks: resolveEffectiveParagraphSpacingTree(nextBlocks),
       nextBlockWidths: widths,
       dirtyRange: { from: 0, to: 10 },
       measureBlock: fakeMeasureBlock,
@@ -108,10 +109,10 @@ describe("incremental paragraph measurement", () => {
     const widths = [624, 624];
 
     const result = tryBuildIncrementalMeasures({
-      previousBlocks,
+      previousBlocks: resolveEffectiveParagraphSpacingTree(previousBlocks),
       previousMeasures: previousBlocks.map(fakeMeasureBlock),
       previousBlockWidths: widths,
-      nextBlocks,
+      nextBlocks: resolveEffectiveParagraphSpacingTree(nextBlocks),
       nextBlockWidths: widths,
       dirtyRange: { from: firstEnd - 1, to: firstEnd + 5 },
       measureBlock: fakeMeasureBlock,

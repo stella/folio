@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * `nextColumn` is the fifth `ST_SectionMark` member (ECMA-376 Part 1
  * §17.18.77). It starts the incoming section in the next column of the column
@@ -7,8 +8,6 @@
  * list here, so a schema refresh that adds a member fails this file instead of
  * reaching the paginator as an unmodelled value.
  */
-
-import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import type { SectionStart } from "@stll/docx-core/model";

@@ -1,11 +1,10 @@
+import { describe, expect, test } from "bun:test";
 /**
  * Top and bottom margins (`w:pgMar`, §17.6.11), or the header and footer that
  * push them, may together reach past the page height. The margins stay as they
  * are and the body keeps one point below its top margin, so each page holds
  * one line and the document still lays out.
  */
-
-import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
 import type {

@@ -1,11 +1,10 @@
+import { describe, expect, test } from "bun:test";
 /**
  * Both painters draw a table cell's edges the same way: the display list a
  * PDF is written from, and the editor's page painter. Each case lays a
  * document out once and reads the band each painter gives the same cell's
  * edge.
  */
-
-import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -26,6 +25,7 @@ import {
   getMeasureProvider,
   setMeasureProvider,
 } from "../layout-engine/measure/measureProvider";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import {
   type CellBorders,
   type CellBorderSpec,
@@ -705,7 +705,7 @@ const paintBlock = (
     const pageSize = { w: 480, h: 640 };
     const margins = { top: 40, right: 40, bottom: 40, left: 40 };
     const measures = measureBlocks(
-      [block],
+      resolveEffectiveParagraphSpacingTree([block]),
       pageSize.w - margins.left - margins.right,
       NO_FIELD_VALUES,
     );

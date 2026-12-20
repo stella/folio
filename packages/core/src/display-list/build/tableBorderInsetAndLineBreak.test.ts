@@ -8,6 +8,7 @@ import {
   measureParagraph,
   NO_FIELD_VALUES,
 } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import { resolveTableSideBorderAlignment } from "../../layout-engine/tableIndentCompatibility";
 import type { ParagraphBlock, TableBlock } from "../../layout-engine/types";
 import { fakeDocument } from "../../layout-painter/__tests__/fakeDom";
@@ -31,7 +32,7 @@ const paintTableBlock = (block: TableBlock) => {
     const pageSize = { w: 480, h: 640 };
     const margins = { top: 40, right: 40, bottom: 40, left: 40 };
     const measures = measureBlocks(
-      [block],
+      resolveEffectiveParagraphSpacingTree([block]),
       pageSize.w - margins.left - margins.right,
       NO_FIELD_VALUES,
     );

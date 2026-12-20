@@ -921,9 +921,8 @@ function finalizeHeaderFooterContent(
 
   // Tables keep their `w:tblGrid` widths exactly as body tables do: an
   // autofit grid wider than the frame extends past the margin (§17.4.64).
-  const blocksForMeasure = normalizeHeaderFooterMeasureBlocks(
-    blocks,
-    metrics.section,
+  const blocksForMeasure = resolveEffectiveParagraphSpacingTree(
+    normalizeHeaderFooterMeasureBlocks(blocks, metrics.section),
   );
   const fieldValues =
     options.resolveFields?.(blocksForMeasure) ?? NO_FIELD_VALUES;

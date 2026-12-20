@@ -27,6 +27,7 @@ import {
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type { FlowBlock, ParagraphBlock } from "../layout-engine/types";
 import type { BlockLookup } from "../layout-painter/index";
 import { type PdfFontSource, writePdf } from "./writePdf";
@@ -529,7 +530,11 @@ describe("display-list builder and PDF export integration", () => {
           ],
         };
         const blocks: FlowBlock[] = [block];
-        const measures = measureBlocks(blocks, contentWidth, NO_FIELD_VALUES);
+        const measures = measureBlocks(
+          resolveEffectiveParagraphSpacingTree(blocks),
+          contentWidth,
+          NO_FIELD_VALUES,
+        );
         const blockLookup: BlockLookup = new Map();
         const measure = measures.at(0);
         if (measure !== undefined) {

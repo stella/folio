@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * Integration Tests for Paginated Layout Engine
  *
@@ -6,8 +7,6 @@
  * 2. Click maps to correct ProseMirror position
  * 3. Block changes produce correct layout updates
  */
-
-import { describe, expect, test } from "bun:test";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
 

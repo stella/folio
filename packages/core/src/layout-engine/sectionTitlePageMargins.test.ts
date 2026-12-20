@@ -1,11 +1,10 @@
+import { describe, expect, test } from "bun:test";
 /**
  * `w:titlePg` (§17.10.6) is a property of each section: the first page of a
  * section that sets it shows the section's first-page header and footer, so its
  * body clears those parts, while the first page of a section that does not set
  * it keeps the margins of its default parts.
  */
-
-import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
 import type {

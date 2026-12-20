@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 /**
  * A continuation page repeats a table's header rows (§17.4.49 `w:tblHeader`)
  * above the next body row. When that row cannot split (`w:cantSplit`, or an
@@ -6,8 +7,6 @@
  * repeat; a `w:cantSplit` row then stays whole and runs past the bottom
  * margin (an exact row's clip is covered in `tableRowBreak.test.ts`).
  */
-
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
 import { resetCanvasContext } from "./measure/measureContainer";

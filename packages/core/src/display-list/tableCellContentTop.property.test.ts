@@ -502,7 +502,11 @@ const paint = (scenario: Scenario): Painted => {
   const rowIndex = subjectRowIndex(scenario);
   const measureTable = (heights: TableHeights) => {
     const table = buildTable(scenario, heights);
-    const measures = measureBlocks([table], CONTENT_WIDTH, NO_FIELD_VALUES);
+    const measures = measureBlocks(
+      resolveEffectiveParagraphSpacingTree([table]),
+      CONTENT_WIDTH,
+      NO_FIELD_VALUES,
+    );
     return { table, measures, measure: tableMeasureOf(measures) };
   };
   const draft = measureTable({ exactHeight: undefined, fillHeight: 100 });

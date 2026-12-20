@@ -10,7 +10,10 @@ import { expectNoteMarkerAttrs } from "../../internal/noteMarkerAttrs";
 import { collapseStoryParagraphSpacing } from "../../layout-engine/measure/storyParagraphSpacing";
 import { getExactTableRowBottomMargins } from "../../layout-engine/measure/tableCellGrid";
 import { layoutTextBoxContent } from "../../layout-engine/measure/textBoxParagraphLayout";
-import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
+import {
+  type ResolvedFlowBlock,
+  resolveEffectiveParagraphSpacingTree,
+} from "../../layout-engine/paragraphSpacing";
 import type {
   FieldTextValues,
   FlowBlock,
@@ -65,7 +68,7 @@ const FOOTNOTE_FONT_SIZE = 8;
  * measured at its cached result.
  */
 export type MeasureBlocksFn = (
-  blocks: FlowBlock[],
+  blocks: ResolvedFlowBlock[],
   contentWidth: number,
   fieldValues: FieldTextValues,
 ) => Measure[];
@@ -79,7 +82,7 @@ type MeasureNoteStoryOptions = ConvertFootnoteOptions & {
  * `note` is the note the story is, and absent for a separator story.
  */
 export const measureNoteStory = (
-  blocks: FlowBlock[],
+  blocks: ResolvedFlowBlock[],
   contentWidth: number,
   options: MeasureNoteStoryOptions,
   note: NoteStoryKey | undefined,
@@ -384,6 +387,23 @@ export function mapFootnotesToPages(
 // 3. Convert footnote content to FlowBlocks + Measures
 // ============================================================================
 
+/** A note's blocks as it shows them, its spacing not yet resolved. */
+export function noteStoryBlocks(
+  footnote: Footnote | Endnote,
+  displayNumber: number,
+  options: ConvertFootnoteOptions,
+): FlowBlock[] {
+  const displayText = options.displayText ?? String(displayNumber);
+  const { flowBlocks, hasReferenceMark } = convertNoteStoryToFlowBlocks(
+    footnote.content,
+    options,
+    displayText,
+  );
+  return hasReferenceMark
+    ? flowBlocks.map(applyFootnoteBlockPresentation)
+    : applyFootnotePresentation(flowBlocks, displayText);
+}
+
 /**
  * Convert a Footnote's content paragraphs to FlowBlocks suitable for rendering.
  * Prepends the display number to the first run of the first paragraph.
@@ -394,16 +414,8 @@ export function convertFootnoteToContent(
   contentWidth: number,
   options: ConvertFootnoteOptions = {},
 ): FootnoteContent {
-  const displayText = options.displayText ?? String(displayNumber);
-  const { flowBlocks, hasReferenceMark } = convertNoteStoryToFlowBlocks(
-    footnote.content,
-    options,
-    displayText,
-  );
   const blocks = resolveEffectiveParagraphSpacingTree(
-    hasReferenceMark
-      ? flowBlocks.map(applyFootnoteBlockPresentation)
-      : applyFootnotePresentation(flowBlocks, displayText),
+    noteStoryBlocks(footnote, displayNumber, options),
   );
 
   const { measureBlocks } = options;

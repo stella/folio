@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * A page/margin-pinned topAndBottom text box (e.g. a "For Internal Use" banner)
  * floats to the page top instead of dropping into the flow at its anchor, and it
@@ -7,8 +8,6 @@
  * paragraph anchor positions from the current cursor without consuming flow.
  * Regression for eigenpal/docx-editor#694.
  */
-
-import { describe, expect, test } from "bun:test";
 
 import { layoutDocument } from "./index";
 import { recordTextBoxAnchorBlockId } from "./measure/textBoxAnchor";

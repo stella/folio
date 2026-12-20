@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { pixelsToEmu } from "../../utils/units";
 import { markParagraphFrameTextBox } from "../paragraphFrame";
+import {
+  resolveEffectiveParagraphSpacingTree,
+  resolveTableSpacing,
+} from "../paragraphSpacing";
 import { setTextBoxGroupId } from "../textBoxGroup";
 import type {
   FlowBlock,
@@ -276,9 +280,13 @@ describe("measureBlocks", () => {
           onMeasureBlockError: ({ message }) => errors.push(message),
         };
         // The callback's error surfaces as its own, not as a failed measure.
-        expect(() => measureBlocks([block], 500, NO_FIELD_VALUES)).toThrow(
-          "callback failed",
-        );
+        expect(() =>
+          measureBlocks(
+            resolveEffectiveParagraphSpacingTree([block]),
+            500,
+            NO_FIELD_VALUES,
+          ),
+        ).toThrow("callback failed");
         expect(errors).toEqual([]);
 
         // The block kept the measure taken before the callback threw: the
@@ -288,7 +296,11 @@ describe("measureBlocks", () => {
           onReuseMeasure: () => outcomes.push("reused"),
           onMeasureBlockError: ({ message }) => errors.push(message),
         };
-        const [measure] = measureBlocks([block], 500, NO_FIELD_VALUES);
+        const [measure] = measureBlocks(
+          resolveEffectiveParagraphSpacingTree([block]),
+          500,
+          NO_FIELD_VALUES,
+        );
         expect(outcomes).toEqual(["reused"]);
         expect(errors).toEqual([]);
         expect(measure?.kind).toBe("paragraph");
@@ -307,7 +319,11 @@ describe("measureBlocks", () => {
         { kind: "pageBreak", id: "pb-1" },
         imageBlock,
       ];
-      const measures = measureBlocks(blocks, 500, NO_FIELD_VALUES);
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        500,
+        NO_FIELD_VALUES,
+      );
       expect(measures).toHaveLength(blocks.length);
       expect(measures.map((m) => m.kind)).toEqual([
         "image",
@@ -332,7 +348,7 @@ describe("measureBlocks", () => {
         ],
       };
       const measures = measureBlocks(
-        [table, para("body", "body")],
+        resolveEffectiveParagraphSpacingTree([table, para("body", "body")]),
         600,
         NO_FIELD_VALUES,
         0,
@@ -381,7 +397,7 @@ describe("measureBlocks", () => {
         const contentWidth = 624;
         const body = para("body", "word ".repeat(30).trim());
         const measures = measureBlocks(
-          [table, body],
+          resolveEffectiveParagraphSpacingTree([table, body]),
           contentWidth,
           NO_FIELD_VALUES,
           96,
@@ -421,7 +437,7 @@ describe("measureBlocks", () => {
         ],
       };
       const measures = measureBlocks(
-        [table, para("body", "body")],
+        resolveEffectiveParagraphSpacingTree([table, para("body", "body")]),
         600,
         NO_FIELD_VALUES,
         0,
@@ -451,16 +467,22 @@ describe("measureBlocks", () => {
         table,
         para("body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
-        pageWidth: 1_000,
-        pageHeight: 1_000,
-        marginLeft: 100,
-        marginRight: 100,
-        marginBottom: 40,
-        contentLeft: [100, 550, 550],
-        columnIndex: [0, 1, 1],
-        columnCount: 2,
-      });
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        350,
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 1_000,
+          pageHeight: 1_000,
+          marginLeft: 100,
+          marginRight: 100,
+          marginBottom: 40,
+          contentLeft: [100, 550, 550],
+          columnIndex: [0, 1, 1],
+          columnCount: 2,
+        },
+      );
       const bodyMeasure = measures.at(2);
       if (bodyMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
@@ -480,16 +502,22 @@ describe("measureBlocks", () => {
         { kind: "columnBreak", id: "second-column" },
         para("second-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
-        pageWidth: 1_000,
-        pageHeight: 1_000,
-        marginLeft: 100,
-        marginRight: 100,
-        marginBottom: 40,
-        contentLeft: [100, 100, 100, 550],
-        columnIndex: [0, 0, 0, 1],
-        columnCount: 2,
-      });
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        350,
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 1_000,
+          pageHeight: 1_000,
+          marginLeft: 100,
+          marginRight: 100,
+          marginBottom: 40,
+          contentLeft: [100, 100, 100, 550],
+          columnIndex: [0, 0, 0, 1],
+          columnCount: 2,
+        },
+      );
       const firstBody = measures.at(1);
       const secondBody = measures.at(3);
       if (firstBody?.kind !== "paragraph" || secondBody?.kind !== "paragraph") {
@@ -512,7 +540,11 @@ describe("measureBlocks", () => {
         tblpY: 10,
       };
       const measures = measureBlocks(
-        [para("long-prefix", "x".repeat(500)), table, para("body", "body")],
+        resolveEffectiveParagraphSpacingTree([
+          para("long-prefix", "x".repeat(500)),
+          table,
+          para("body", "body"),
+        ]),
         350,
         NO_FIELD_VALUES,
         0,
@@ -546,16 +578,22 @@ describe("measureBlocks", () => {
         { kind: "columnBreak", id: "second-column" },
         para("second-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
-        pageWidth: 1_000,
-        pageHeight: 1_000,
-        marginLeft: 100,
-        marginRight: 100,
-        marginBottom: 40,
-        contentLeft: [100, 100, 550],
-        columnIndex: [0, 0, 1],
-        columnCount: 2,
-      });
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        350,
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 1_000,
+          pageHeight: 1_000,
+          marginLeft: 100,
+          marginRight: 100,
+          marginBottom: 40,
+          contentLeft: [100, 100, 550],
+          columnIndex: [0, 0, 1],
+          columnCount: 2,
+        },
+      );
       const secondBody = measures.at(2);
       if (secondBody?.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
@@ -574,7 +612,7 @@ describe("measureBlocks", () => {
         para("second-body", "body"),
       ];
       const measures = measureBlocks(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         [350, 350, 350, 350],
         NO_FIELD_VALUES,
         0,
@@ -609,16 +647,22 @@ describe("measureBlocks", () => {
         { kind: "columnBreak", id: "leave-second-column" },
         para("next-page-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
-        pageWidth: 1_000,
-        pageHeight: 1_000,
-        marginLeft: 100,
-        marginRight: 100,
-        marginBottom: 40,
-        contentLeft: [100, 550, 550, 550, 100],
-        columnIndex: [0, 1, 1, 1, 0],
-        columnCount: 2,
-      });
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        350,
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 1_000,
+          pageHeight: 1_000,
+          marginLeft: 100,
+          marginRight: 100,
+          marginBottom: 40,
+          contentLeft: [100, 550, 550, 550, 100],
+          columnIndex: [0, 1, 1, 1, 0],
+          columnCount: 2,
+        },
+      );
       const samePageBody = measures.at(2);
       const nextPageBody = measures.at(4);
       if (
@@ -641,16 +685,22 @@ describe("measureBlocks", () => {
         { kind: "sectionBreak", id: "next-page-section", type: "nextPage" },
         para("next-section-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
-        pageWidth: 1_000,
-        pageHeight: 1_000,
-        marginLeft: 100,
-        marginRight: 100,
-        marginBottom: 40,
-        contentLeft: [100, 100, 550],
-        columnIndex: 0,
-        columnCount: 2,
-      });
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        350,
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 1_000,
+          pageHeight: 1_000,
+          marginLeft: 100,
+          marginRight: 100,
+          marginBottom: 40,
+          contentLeft: [100, 100, 550],
+          columnIndex: 0,
+          columnCount: 2,
+        },
+      );
       const bodyMeasure = measures.at(2);
       if (bodyMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
@@ -668,16 +718,22 @@ describe("measureBlocks", () => {
         { kind: "pageBreak", id: "page-break" },
         para("next-page-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
-        pageWidth: 1_000,
-        pageHeight: 1_000,
-        marginLeft: 100,
-        marginRight: 100,
-        marginBottom: 40,
-        contentLeft: [100, 100, 550],
-        columnIndex: 0,
-        columnCount: 2,
-      });
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        350,
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 1_000,
+          pageHeight: 1_000,
+          marginLeft: 100,
+          marginRight: 100,
+          marginBottom: 40,
+          contentLeft: [100, 100, 550],
+          columnIndex: 0,
+          columnCount: 2,
+        },
+      );
       const bodyMeasure = measures.at(2);
       if (bodyMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
@@ -695,16 +751,22 @@ describe("measureBlocks", () => {
         { kind: "sectionBreak", id: "continuous-section", type: "continuous" },
         para("continuous-body", "body"),
       ];
-      const measures = measureBlocks(blocks, 350, NO_FIELD_VALUES, 0, {
-        pageWidth: 1_000,
-        pageHeight: 1_000,
-        marginLeft: 100,
-        marginRight: 100,
-        marginBottom: 40,
-        contentLeft: [100, 100, 550],
-        columnIndex: 0,
-        columnCount: 2,
-      });
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        350,
+        NO_FIELD_VALUES,
+        0,
+        {
+          pageWidth: 1_000,
+          pageHeight: 1_000,
+          marginLeft: 100,
+          marginRight: 100,
+          marginBottom: 40,
+          contentLeft: [100, 100, 550],
+          columnIndex: 0,
+          columnCount: 2,
+        },
+      );
       const bodyMeasure = measures.at(2);
       if (bodyMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph measure");
@@ -729,7 +791,7 @@ describe("measureBlocks", () => {
         para("shared-page-body", "body"),
       ];
       const measures = measureBlocks(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         600,
         NO_FIELD_VALUES,
         [40, 40, 200],
@@ -776,7 +838,7 @@ describe("measureBlocks", () => {
         para("continuous-body", "body"),
       ];
       const measures = measureBlocks(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         [350, 350, 350, 350, 350, 800],
         NO_FIELD_VALUES,
         0,
@@ -824,7 +886,7 @@ describe("measureBlocks", () => {
       };
       const body = para("body", "x".repeat(100));
       const measures = measureBlocks(
-        [table, body],
+        resolveEffectiveParagraphSpacingTree([table, body]),
         [350, 350],
         NO_FIELD_VALUES,
         0,
@@ -863,7 +925,7 @@ describe("measureBlocks", () => {
         ],
       };
       const measures = measureBlocks(
-        [table, para("body", "body")],
+        resolveEffectiveParagraphSpacingTree([table, para("body", "body")]),
         [350, 350],
         NO_FIELD_VALUES,
         0,
@@ -904,7 +966,7 @@ describe("measureBlocks", () => {
         ],
       };
       const measures = measureBlocks(
-        [table, para("mark-only", "")],
+        resolveEffectiveParagraphSpacingTree([table, para("mark-only", "")]),
         [350, 350],
         NO_FIELD_VALUES,
         0,
@@ -953,7 +1015,11 @@ describe("measureBlocks", () => {
         ],
       };
       const measures = measureBlocks(
-        [table, para("blank", ""), para("body", "body")],
+        resolveEffectiveParagraphSpacingTree([
+          table,
+          para("blank", ""),
+          para("body", "body"),
+        ]),
         624,
         NO_FIELD_VALUES,
         marginTop,
@@ -1001,7 +1067,11 @@ describe("measureBlocks", () => {
       setTextBoxGroupId(secondBand, "host-paragraph");
 
       const measures = measureBlocks(
-        [firstBand, secondBand, para("after", "after")],
+        resolveEffectiveParagraphSpacingTree([
+          firstBand,
+          secondBand,
+          para("after", "after"),
+        ]),
         600,
         NO_FIELD_VALUES,
       );
@@ -1046,7 +1116,7 @@ describe("measureBlocks", () => {
         recordTextBoxAnchorBlockId(band, hostId);
 
         const measures = measureBlocks(
-          [
+          resolveEffectiveParagraphSpacingTree([
             para("lead-1", "lead"),
             para("lead-2", "lead"),
             para("lead-3", "lead"),
@@ -1055,7 +1125,7 @@ describe("measureBlocks", () => {
             para("above", "above"),
             para("overlaps", "overlaps"),
             para("below", "below"),
-          ],
+          ]),
           600,
           NO_FIELD_VALUES,
         );
@@ -1119,13 +1189,13 @@ describe("measureBlocks", () => {
       Reflect.set(box, Symbol.for("stll.textBoxAnchorBlockId"), "host");
 
       const measures = measureBlocks(
-        [
+        resolveEffectiveParagraphSpacingTree([
           ...Array.from({ length: 4 }, (_, index) =>
             para(`lead-${index}`, "lead"),
           ),
           host,
           box,
-        ],
+        ]),
         600,
         NO_FIELD_VALUES,
         96,
@@ -1169,7 +1239,12 @@ describe("measureBlocks", () => {
       Reflect.set(band, Symbol.for("stll.textBoxAnchorBlockId"), "host");
 
       const measures = measureBlocks(
-        [para("host", "host"), band, para("mark", ""), para("after", "after")],
+        resolveEffectiveParagraphSpacingTree([
+          para("host", "host"),
+          band,
+          para("mark", ""),
+          para("after", "after"),
+        ]),
         600,
         NO_FIELD_VALUES,
       );
@@ -1208,13 +1283,13 @@ describe("measureBlocks", () => {
       Reflect.set(box, Symbol.for("stll.textBoxAnchorBlockId"), "host");
 
       const measures = measureBlocks(
-        [
+        resolveEffectiveParagraphSpacingTree([
           para("lead", "lead"),
           para("host", "host"),
           box,
           para("beside", "beside"),
           para("below", "below"),
-        ],
+        ]),
         600,
         NO_FIELD_VALUES,
       );
@@ -1256,7 +1331,7 @@ describe("measureBlocks", () => {
       };
 
       const measures = measureBlocks(
-        [anchor, para("after", "after")],
+        resolveEffectiveParagraphSpacingTree([anchor, para("after", "after")]),
         600,
         NO_FIELD_VALUES,
         96,
@@ -1305,7 +1380,11 @@ describe("measureBlocks", () => {
       setTextBoxGroupId(right, "frame-set");
 
       const measures = measureBlocks(
-        [left, right, para("body", "body")],
+        resolveEffectiveParagraphSpacingTree([
+          left,
+          right,
+          para("body", "body"),
+        ]),
         600,
         NO_FIELD_VALUES,
         96,
@@ -1346,7 +1425,7 @@ describe("measureBlocks", () => {
       setTextBoxGroupId(frame, "single-frame-set");
 
       const measures = measureBlocks(
-        [frame, para("body", "body")],
+        resolveEffectiveParagraphSpacingTree([frame, para("body", "body")]),
         600,
         NO_FIELD_VALUES,
         96,
@@ -1419,7 +1498,7 @@ describe("measureBlocks", () => {
       };
 
       const measures = measureBlocks(
-        [textBox, table],
+        resolveEffectiveParagraphSpacingTree([textBox, table]),
         600,
         NO_FIELD_VALUES,
         96,
@@ -1462,7 +1541,7 @@ describe("measureBlocks", () => {
       ];
 
       const measures = measureBlocks(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         [720, 160, 160],
         NO_FIELD_VALUES,
         [40, 40, 40],
@@ -1528,7 +1607,7 @@ describe("measureBlocks", () => {
         ];
 
         const measures = measureBlocks(
-          blocks,
+          resolveEffectiveParagraphSpacingTree(blocks),
           [200, 300, 300],
           NO_FIELD_VALUES,
           0,
@@ -1572,7 +1651,11 @@ describe("measureBlocks", () => {
         para("after", "after"),
       ];
 
-      const measures = measureBlocks(blocks, 600, NO_FIELD_VALUES);
+      const measures = measureBlocks(
+        resolveEffectiveParagraphSpacingTree(blocks),
+        600,
+        NO_FIELD_VALUES,
+      );
       const afterMeasure = measures.at(3);
       if (afterMeasure?.kind !== "paragraph") {
         throw new Error("Expected paragraph after section break");
@@ -1590,7 +1673,7 @@ describe("measureBlocks", () => {
         runs: [{ kind: "text", text: "hello world" }],
       };
       const measures = measureBlocks(
-        [paragraph, paragraph],
+        resolveEffectiveParagraphSpacingTree([paragraph, paragraph]),
         [500, 300],
         NO_FIELD_VALUES,
       );
@@ -1639,8 +1722,16 @@ describe("measureTableBlock row height", () => {
         ],
       });
 
-      const authored = measureTableBlock(build(false), 240, NO_FIELD_VALUES);
-      const contextual = measureTableBlock(build(true), 240, NO_FIELD_VALUES);
+      const authored = measureTableBlock(
+        resolveTableSpacing(build(false)),
+        240,
+        NO_FIELD_VALUES,
+      );
+      const contextual = measureTableBlock(
+        resolveTableSpacing(build(true)),
+        240,
+        NO_FIELD_VALUES,
+      );
       const authoredCell = authored.rows[0]!.cells[0]!;
       const contextualCell = contextual.rows[0]!.cells[0]!;
 
@@ -2905,7 +2996,7 @@ describe("measureBlocks error instrumentation", () => {
       withFakeTextMeasure(
         () => {
           const measures = measureBlocks(
-            [para("p", "will throw")],
+            resolveEffectiveParagraphSpacingTree([para("p", "will throw")]),
             600,
             NO_FIELD_VALUES,
           );
@@ -2951,7 +3042,7 @@ describe("measureBlocks error instrumentation", () => {
         const after = para("after", "after");
 
         const measures = measureBlocks(
-          [failing, band, after],
+          resolveEffectiveParagraphSpacingTree([failing, band, after]),
           600,
           NO_FIELD_VALUES,
           96,

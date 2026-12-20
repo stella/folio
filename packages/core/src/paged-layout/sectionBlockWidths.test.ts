@@ -8,6 +8,7 @@ import {
 } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import type {
   FlowBlock,
   ParagraphBlock,
@@ -364,7 +365,7 @@ describe("section block measurement inputs", () => {
         finalConfig: incomingConfig,
       });
       const measures = measureBlocks(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         inputs.widths,
         NO_FIELD_VALUES,
         inputs.marginTops,
@@ -455,7 +456,7 @@ describe("section block measurement inputs", () => {
         finalConfig: incomingConfig,
       });
       const measures = measureBlocks(
-        blocks,
+        resolveEffectiveParagraphSpacingTree(blocks),
         inputs.widths,
         NO_FIELD_VALUES,
         inputs.marginTops,

@@ -10,7 +10,7 @@ import { normalizeForOps, validateOpsDocument } from "@stll/docx-core/ops";
 
 import { remapMarkupViewBlocks } from "../src/layout-bridge/convert/markupViewFlow";
 import { toFlowBlocks } from "../src/layout-bridge/convert/toFlowBlocks";
-import { layoutDocument } from "../src/layout-engine/index";
+import { layoutResolvedDocument } from "../src/layout-engine/layoutResolvedDocument";
 import {
   fixedCharWidth,
   withFakeTextMeasure,
@@ -18,6 +18,7 @@ import {
 import { clearAllCaches } from "../src/layout-engine/measure/cache";
 import { measureBlocks } from "../src/layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../src/layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../src/layout-engine/paragraphSpacing";
 import type { DisplayMode } from "../src/managers/EditorModeManager";
 import {
   ProjectionBlockCache,
@@ -149,11 +150,10 @@ const sourceFixtures = [
 const layoutView = (projection: MarkupViewProjection) => {
   if (projection.type !== "resolved")
     throw new Error("Expected a resolved view for the tracked fixture");
-  const blocks = remapMarkupViewBlocks(
-    toFlowBlocks(projection.doc),
-    projection,
+  const blocks = resolveEffectiveParagraphSpacingTree(
+    remapMarkupViewBlocks(toFlowBlocks(projection.doc), projection),
   );
-  return layoutDocument(
+  return layoutResolvedDocument(
     blocks,
     measureBlocks(blocks, CONTENT_WIDTH, NO_FIELD_VALUES),
     {

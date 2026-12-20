@@ -22,7 +22,10 @@ import { panic } from "better-result";
 
 import { formatOoxmlCounter } from "../../docx/ooxmlCounterFormatter";
 import { calculateColumnWidths } from "../../layout-engine/paginator";
-import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
+import {
+  type ResolvedFlowBlock,
+  resolveEffectiveParagraphSpacingTree,
+} from "../../layout-engine/paragraphSpacing";
 import {
   type FlowBlock,
   type Measure,
@@ -50,10 +53,10 @@ import {
   collectEndnoteRefs,
   computeNoteDisplayNumbers,
   type ConvertFootnoteOptions,
-  convertFootnoteToContent,
   convertNoteStoryToFlowBlocks,
   type MeasureBlocksFn,
   measureNoteStory,
+  noteStoryBlocks,
 } from "./footnoteLayout";
 
 type EndnoteNumberingInput = {
@@ -108,6 +111,12 @@ export function resolveEndnoteNumbering({
   return { displayNumbers, displayTexts };
 }
 
+/** A story an endnote area stacks: its separator, or one of its notes. */
+type AreaStory = {
+  note: (NoteStoryKey & { kind: "endnote" }) | undefined;
+  blocks: FlowBlock[];
+};
+
 /** One endnote area and the body position it follows. */
 type EndnoteArea = {
   /**
@@ -115,7 +124,7 @@ type EndnoteArea = {
    * places it after the last body block.
    */
   beforeSectionBreak: number | null;
-  blocks: FlowBlock[];
+  blocks: ResolvedFlowBlock[];
   measures: Measure[];
 };
 
@@ -218,41 +227,56 @@ export function prepareEndnoteAreas(
     );
     const areaKey = `endnote-area-${String(section)}`;
     const separatorId = `${areaKey}-separator`;
-    const blocks: FlowBlock[] = separatorStoryBlocks(
+    const separator = separatorStoryBlocks(
       separatorId,
       input.separatorStories.separator,
       input.options,
     );
     // The separator never ends a page on its own: it travels with the first note.
-    for (const block of blocks) {
+    for (const block of separator) {
       if (block.kind === "paragraph") {
         block.attrs = { ...block.attrs, keepNext: true };
       }
     }
-    const measures = measureNoteStory(blocks, width, input.options, undefined);
     separatorBlockIds.set(separatorId, "separator");
+    const stories: AreaStory[] = [{ note: undefined, blocks: separator }];
     for (const noteId of noteIds) {
       const note = notesById.get(noteId)!; // SAFETY: filtered above
-      const content = convertFootnoteToContent(
-        note,
-        input.displayNumbers.get(noteId) ?? 0,
-        width,
-        {
+      stories.push({
+        note: { kind: "endnote", noteId },
+        blocks: noteStoryBlocks(note, input.displayNumbers.get(noteId) ?? 0, {
           ...input.options,
           displayText: input.displayTexts.get(noteId) ?? String(noteId),
-        },
-      );
-      for (const [index, block] of content.blocks.entries()) {
-        const id = `endnote-${String(noteId)}-${String(index)}`;
+        }),
+      });
+    }
+    // The area's spacing resolves across its stories, as the painter reads
+    // it. Each story is measured from that resolution with its own fields,
+    // before its blocks leave its positions behind.
+    const resolved = resolveEffectiveParagraphSpacingTree(
+      stories.flatMap(({ blocks }) => blocks),
+    );
+    const measures: Measure[] = [];
+    const blocks: FlowBlock[] = [];
+    let start = 0;
+    for (const { note, blocks: storyBlocks } of stories) {
+      const slice = resolved.slice(start, start + storyBlocks.length);
+      start += storyBlocks.length;
+      measures.push(...measureNoteStory(slice, width, input.options, note));
+      if (note === undefined) {
+        blocks.push(...slice);
+        continue;
+      }
+      for (const [index, block] of slice.entries()) {
+        const id = `endnote-${String(note.noteId)}-${String(index)}`;
         blocks.push(withId(stripFlowBlockPmAnchors(block), id));
-        measures.push(content.measures[index]!); // SAFETY: one measure per content block
-        noteStoryByBlockId.set(id, { kind: "endnote", noteId });
+        noteStoryByBlockId.set(id, note);
       }
     }
     areas.push({
       beforeSectionBreak: section === finalSection ? null : section,
-      // Contextual spacing resolved once, as the body's blocks are, so the
-      // painter reads the spacing the paginator placed.
+      // Ids and positions do not take part in resolving spacing, so the
+      // renamed blocks resolve as the measured ones did.
       blocks: resolveEffectiveParagraphSpacingTree(blocks),
       measures,
     });
@@ -281,10 +305,10 @@ export function prepareEndnoteAreas(
  * that ends the section it follows, or after the last body block.
  */
 export function spliceEndnoteAreas(
-  blocks: FlowBlock[],
+  blocks: ResolvedFlowBlock[],
   measures: Measure[],
   prepared: PreparedEndnoteAreas | undefined,
-): { blocks: FlowBlock[]; measures: Measure[] } {
+): { blocks: ResolvedFlowBlock[]; measures: Measure[] } {
   if (prepared === undefined || prepared.areas.length === 0) {
     return { blocks, measures };
   }
@@ -298,7 +322,10 @@ export function spliceEndnoteAreas(
     }
   }
 
-  const splicedBlocks: FlowBlock[] = [];
+  // An area sits before a section break or after the last block, so no
+  // body paragraph's spacing resolves against it, and a note is a story of
+  // its own: the spliced flow is resolved as its parts are.
+  const splicedBlocks: ResolvedFlowBlock[] = [];
   const splicedMeasures: Measure[] = [];
   let sectionBreakIndex = 0;
   for (const [index, block] of blocks.entries()) {
@@ -448,7 +475,12 @@ function continuationSeparatorParagraph(
   width: number,
   options: ConvertFootnoteOptions & { measureBlocks: MeasureBlocksFn },
 ): { block: ParagraphBlock; measure: ParagraphMeasure } {
-  const [block] = separatorStoryBlocks(id, story, options);
+  const [block] = resolveEffectiveParagraphSpacingTree(
+    separatorStoryBlocks(id, story, options).slice(0, 1),
+  );
+  if (block?.kind !== "paragraph") {
+    panic("An endnote separator story must open with a paragraph");
+  }
   const [measure] = measureNoteStory([block], width, options, undefined);
   if (measure?.kind !== "paragraph") {
     panic("An endnote separator paragraph must measure as a paragraph");

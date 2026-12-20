@@ -9,6 +9,7 @@ import { measureBlocks } from "./measure/measureBlocks";
 import { NO_FIELD_VALUES } from "./measure/measureParagraph";
 import type { TableFragmentOpening } from "./measure/measureTypes";
 import { openedTableMeasure } from "./measure/tableFragmentRows";
+import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import { tableGeometrySource } from "./tableRowBreak";
 import { tableSliceOpening } from "./tableSliceOpening";
 import type { ParagraphBlock, TableBlock, TableRow } from "./types";
@@ -78,7 +79,11 @@ const openingAtCut = (block: TableBlock): OpeningAtCut => {
   let result: OpeningAtCut | undefined;
   withFakeTextMeasure(
     () => {
-      const measure = measureBlocks([block], WIDTH, NO_FIELD_VALUES).at(0);
+      const measure = measureBlocks(
+        resolveEffectiveParagraphSpacingTree([block]),
+        WIDTH,
+        NO_FIELD_VALUES,
+      ).at(0);
       const innerMeasure =
         measure?.kind === "table"
           ? measure.rows[0]?.cells[0]?.blocks[0]

@@ -8,6 +8,7 @@ import {
 } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "../../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../../layout-engine/measure/measureParagraph";
+import { resolveEffectiveParagraphSpacingTree } from "../../layout-engine/paragraphSpacing";
 import type { ParagraphBlock, Run } from "../../layout-engine/types";
 import { BIDI_DIRECTION, getShaper, type Shaper } from "../../shaping/shaper";
 import type { DisplayGlyphRun, DisplayList } from "../types";
@@ -42,7 +43,7 @@ const buildParagraph = (
         attrs,
       };
       const measures = measureBlocks(
-        [block],
+        resolveEffectiveParagraphSpacingTree([block]),
         CONTENT_WIDTH_PX,
         NO_FIELD_VALUES,
       );
