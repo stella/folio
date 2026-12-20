@@ -956,6 +956,22 @@ const deferRunReviewSeam = ({
   return [retain(left, "after"), retain(right, "before")];
 };
 
+// Accepted content and the surrounding records use the same seam rule.
+// Attribute order is immaterial here. Exact joins still compare it so that
+// undo restores each record with the order it had.
+const alikeAtReviewSeam = (left: InlineNode, right: InlineNode): boolean =>
+  alikeDepth(left, right) > 0 ||
+  (left.type === "run" &&
+    right.type === "run" &&
+    left.preservedAttributes !== undefined &&
+    right.preservedAttributes !== undefined &&
+    left.preservedAttributes !== right.preservedAttributes &&
+    runsMergeable(left, right) &&
+    sameOwnFields(left, {
+      ...right,
+      preservedAttributes: left.preservedAttributes,
+    }));
+
 /**
  * Two records meeting where a change was resolved, merged as far as they are
  * alike. A piece of a cut container that resolution emptied (one `emptied`
@@ -969,20 +985,7 @@ export const mergeAtSeam = (
   right: InlineNode,
   emptied: Emptied = NOTHING_EMPTIED,
 ): InlineNode[] => {
-  // Review can coalesce a pair that differs only in XML attribute order.
-  // Exact joins keep structural equality so their inverse restores both orders.
-  const reordered =
-    left.type === "run" &&
-    right.type === "run" &&
-    left.preservedAttributes !== undefined &&
-    right.preservedAttributes !== undefined &&
-    left.preservedAttributes !== right.preservedAttributes &&
-    runsMergeable(left, right) &&
-    sameOwnFields(left, {
-      ...right,
-      preservedAttributes: left.preservedAttributes,
-    });
-  if (reordered || alikeDepth(left, right) > 0) {
+  if (alikeAtReviewSeam(left, right)) {
     const leftChildren = childNodes(left);
     const rightChildren = childNodes(right);
     return leftChildren === undefined || rightChildren === undefined
@@ -9705,7 +9708,7 @@ const resolveList = ({
       // Accepted new content merges with a plain neighbour it is alike, and
       // records no seam on a neighbour's pending review: it is no piece of it.
       // Inside alike containers it meets, its runs merge as plain runs.
-      if (besidePayload && alikeDepth(left, right) === 0) met = [left, right];
+      if (besidePayload && !alikeAtReviewSeam(left, right)) met = [left, right];
       else if (besidePayload && left.type !== "run" && right.type !== "run")
         met =
           mergeLists(

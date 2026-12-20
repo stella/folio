@@ -33,7 +33,7 @@ export const applyLetterhead: (input: ApplyLetterheadOptions) => Promise<Result<
 export type ApplyLetterheadOptions = {
     document: Uint8Array;
     letterhead: Uint8Array;
-    ifDocumentHasHeaders?: "skip-if-present" | "replace";
+    ifDocumentHasHeaders?: "skip-if-present" | "generated-footer" | "replace";
 };
 
 // @public (undocumented)

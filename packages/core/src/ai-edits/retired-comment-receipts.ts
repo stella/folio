@@ -100,14 +100,23 @@ export const addRetiredCommentReceipts = ({
   if (from === null) return;
   const changedEnd = before.doc.content.findDiffEnd(after.content);
   if (changedEnd === null) return;
-  let touchedAnchor = false;
-  after.nodesBetween(from, Math.max(from, changedEnd.b), (node) => {
-    touchedAnchor ||=
-      node.type.name === "commentReference" ||
-      node.marks.some(({ type }) => type.name === "comment");
-    return !touchedAnchor;
-  });
-  if (!touchedAnchor) return;
+  // Taking back the author's own insertion can remove the last visible
+  // marked word outright. The changed interval in the result is then empty.
+  const touchesAnchor = (doc: PMNode, to: number) => {
+    let touched = false;
+    doc.nodesBetween(from, Math.max(from, to), (node) => {
+      touched ||=
+        node.type.name === "commentReference" ||
+        node.marks.some(({ type }) => type.name === "comment");
+      return !touched;
+    });
+    return touched;
+  };
+  if (
+    !touchesAnchor(after, changedEnd.b) &&
+    !touchesAnchor(before.doc, changedEnd.a)
+  )
+    return;
 
   const coverage: AnchorCoverage = new Map();
   const points: AnchorCoverage = new Map();

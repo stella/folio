@@ -1253,9 +1253,6 @@ const checkGappedReaders = ([spec, pick]: readonly [TableSpec, GapPick]) => {
       const { placedTable, measure, blocks, measures, layout } =
         layOutTable(spec);
       const lineIds = lineIdsOf(placedTable);
-      const lineStarts = new Map(
-        [...lineIds].map(([start, id]) => [id, start]),
-      );
       const gappedFragments = new Map<number, TableFragment>();
       const pages = layout.pages.map((page, pageIndex) => {
         // A fragment of whole rows: no clip that the rows' new heights
@@ -1350,12 +1347,7 @@ const checkGappedReaders = ([spec, pick]: readonly [TableSpec, GapPick]) => {
         if (fragment === undefined) {
           continue;
         }
-        const lines = lineRegions({
-          primitives: page.primitives,
-          regions: page.regions,
-          lineIds,
-        });
-        for (const [id, rect] of lines) {
+        for (const { id, rect, start } of visibleLines(page, lineIds)) {
           const [cell = "", line = "0"] = id.split("-");
           const [rowIndex = -1, column = -1] = cell
             .slice(1)
@@ -1375,8 +1367,8 @@ const checkGappedReaders = ([spec, pick]: readonly [TableSpec, GapPick]) => {
             gappedLayout,
             blocks,
             measures,
-            lineStarts.get(id) ?? -1,
-            (lineStarts.get(id) ?? -1) + 2,
+            start,
+            start + 2,
             [pageIndex],
           ).at(0);
           const selectedBottom =
@@ -2042,6 +2034,26 @@ const LINE_REGION_KINDS: ReadonlySet<string> = new Set([
   HIT_REGION_KINDS.emptyRun,
 ]);
 
+// A page can hold several fragments of the same table. A raw line box may
+// overlap a different fragment even when its own clip hides it entirely.
+// Keep the original box for text metrics and the clipped one for visibility.
+function* visibleLines(
+  page: Pick<PaintedPage, "primitives" | "regions">,
+  ids: ReadonlyMap<number, string>,
+) {
+  for (const { region, visible } of clippedRegions({
+    primitives: page.primitives,
+    regions: page.regions,
+    kinds: LINE_REGION_KINDS,
+    clip: undefined,
+  })) {
+    const start = region.model?.pmRange?.start;
+    if (!visible || start === undefined) continue;
+    const id = ids.get(start) ?? panic("a painted line has no model range");
+    yield { id, start, rect: region.rect, visible };
+  }
+}
+
 /** Where a click can land in a slice: fractions down each cell's slice. */
 const CLICK_DEPTHS = [0.05, 0.3, 0.55, 0.8, 0.97];
 
@@ -2053,7 +2065,7 @@ const CLICK_DEPTHS = [0.05, 0.3, 0.55, 0.8, 0.97];
  */
 const checkSplitRowRegions = (spec: TableSpec): void => {
   paintedPages(spec, (page) => {
-    const { pageIndex, firstFragment, lines, placedTable } = page;
+    const { pageIndex, firstFragment, placedTable } = page;
     const { bodyTop } = pageBody(page);
     const headerRowCount = firstFragment.headerRowCount ?? 0;
     const sliceOf = (rowIndex: number) =>
@@ -2083,15 +2095,14 @@ const checkSplitRowRegions = (spec: TableSpec): void => {
         );
       }
     }
-    const lineStarts = new Map(
-      [...lineIdsOf(placedTable)].map(([start, id]) => [id, start]),
-    );
+    const lineIds = lineIdsOf(placedTable);
+    const lineRegionsHere = [...visibleLines(page, lineIds)];
     // A merge a hidden row starts keeps its id where the table shows it.
     const shownKeys = new Map(
       [...shownMergeStarts(spec)].map(([key, { id }]) => [id, key]),
     );
     const shownLines = new Map<string, number[]>();
-    for (const [id, rect] of lines) {
+    for (const { id, rect, start, visible } of lineRegionsHere) {
       const match = /^(c(\d+)x(\d+))-(\d+)$/u.exec(id);
       if (!match) {
         continue;
@@ -2104,27 +2115,19 @@ const checkSplitRowRegions = (spec: TableSpec): void => {
         line: Number(match[4]),
         rect,
       });
-      const start = lineStarts.get(id);
       // A page shows a line it shows any of: an exact-height row may clip
       // it, and a cut never splits one.
       const [shownRow = -1] = cellKeyOf.split(":").map(Number);
       const sliceTop = sliceOf(shownRow).top;
       if (
-        start !== undefined &&
-        box.bottom > sliceTop + EPSILON &&
-        box.top < page.bodyBottom - EPSILON
+        Math.min(box.bottom, visible.yPx + visible.heightPx, page.bodyBottom) >
+        Math.max(box.top, visible.yPx, sliceTop) + EPSILON
       ) {
         const known = shownLines.get(cellKeyOf) ?? [];
         known.push(start);
         shownLines.set(cellKeyOf, known);
       }
     }
-    const lineRegionsHere = clippedRegions({
-      primitives: page.primitives,
-      regions: page.regions,
-      kinds: LINE_REGION_KINDS,
-      clip: undefined,
-    });
     const painterBoxes = painterCellBoxes(page);
     for (const { region, visible } of regions) {
       const { rowIndex, columnIndex } = region.model ?? {};
@@ -2147,6 +2150,16 @@ const checkSplitRowRegions = (spec: TableSpec): void => {
         continue;
       }
       const x = region.rect.xPx + region.rect.widthPx / 2;
+      const shown = shownLines.get(key) ?? [];
+      // An empty slice still owns its clicks. With no visible line to hit,
+      // the result must still lie in this cell, including a moved merge.
+      const cellPrefix = `${keyCellId(spec, key)}-`;
+      const reachable =
+        shown.length > 0
+          ? shown
+          : [...lineIds]
+              .filter(([, id]) => id.startsWith(cellPrefix))
+              .map(([start]) => start);
       for (const depth of CLICK_DEPTHS) {
         const point = { x, y: top + (bottom - top) * depth };
         const where = `page ${String(pageIndex)} cell ${key} at ${point.y.toFixed(3)}`;
@@ -2164,25 +2177,29 @@ const checkSplitRowRegions = (spec: TableSpec): void => {
             `${where}: the page painter's cell does not reach it`,
           );
         }
-        const shown = shownLines.get(key) ?? [];
         const lineHit = lineRegionsHere.find(
           (line) =>
             containsPoint(line.visible, point) &&
-            line.region.rect.xPx >= region.rect.xPx - EPSILON &&
-            line.region.rect.xPx < region.rect.xPx + region.rect.widthPx,
+            line.rect.xPx >= region.rect.xPx - EPSILON &&
+            line.rect.xPx < region.rect.xPx + region.rect.widthPx,
         );
-        const lineStart = lineHit?.region.model?.pmRange?.start;
+        const lineStart = lineHit?.start;
         if (lineStart !== undefined && !shown.includes(lineStart)) {
           throw new Error(
             `${where}: the display list's line ${String(lineStart)} is not shown here`,
           );
         }
         const position = page.click(point);
-        const inShown = shown.some(
+        const inCell = reachable.some(
           (start) =>
             position !== null && position >= start && position <= start + 2,
         );
-        if (shown.length > 0 && !inShown) {
+        if (!inCell && shown.length === 0) {
+          throw new Error(
+            `${where}: a click outside the text maps outside its own cell`,
+          );
+        }
+        if (!inCell) {
           throw new Error(
             `${where}: a click maps to ${String(position)}, outside the lines the page shows [${shown.join(", ")}]`,
           );
