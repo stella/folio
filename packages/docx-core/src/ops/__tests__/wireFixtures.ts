@@ -11,7 +11,11 @@ import type {
   TableRow,
 } from "../../model/document";
 import { type AppliedDocumentOp, applyDocumentOp } from "../apply";
-import { captureSectionView, captureSectionViewState } from "../blocks";
+import {
+  captureSectionView,
+  captureSectionViewState,
+  storyParagraphs,
+} from "../blocks";
 import {
   compileEditorIntent,
   createEditorIntentIdAllocator,
@@ -445,15 +449,72 @@ export const tableBoundaryWireCases = () =>
     }),
   );
 
+/** The paragraph an operation of `OPS` puts in or deletes right before the first one. */
+const paragraphBeforeFirst = (op: DocumentOp): string | undefined => {
+  if (op.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS && op.at.type === "before")
+    return op.blocks.at(0)?.paraId;
+  return op.type === DOCUMENT_OP_TYPES.DELETE_BLOCKS
+    ? op.blockIds.at(0)
+    : undefined;
+};
+
+type WithFollowingOptions = {
+  before: Document;
+  after: Document;
+  blockId: string;
+};
+/**
+ * The schema-19 specimens name the paragraph after the changed one too,
+ * unchanged, independently of what the producer names today.
+ */
+const replacementWithFollowing = ({
+  before,
+  after,
+  blockId,
+}: WithFollowingOptions) => {
+  const named = new Set([blockId, first.paraId]);
+  const paragraphsOf = ({ package: { document: body } }: Document) =>
+    storyParagraphs(body).flatMap(({ paragraph }) =>
+      named.has(paragraph.paraId) ? [paragraph] : [],
+    );
+  return {
+    type: DOCUMENT_OP_TYPES.REPLACE_BLOCKS,
+    story: OP_STORIES.MAIN,
+    expected: paragraphsOf(after),
+    blocks: paragraphsOf(before),
+  } as const satisfies DocumentOp;
+};
+
+/** `OPS` applied in turn, each with the inverse its fixture records. */
+export const sequenceWireCases = (): LifecycleWireCase[] => {
+  const cases: LifecycleWireCase[] = [];
+  let current = cloneModel(document);
+  for (const op of cloneModel(OPS)) {
+    const edit = applyDocumentOp(current, op).unwrap();
+    const blockId = paragraphBeforeFirst(op);
+    const wireInverse =
+      blockId === undefined
+        ? edit.inverse
+        : [
+            replacementWithFollowing({
+              before: current,
+              after: edit.document,
+              blockId,
+            }),
+          ];
+    cases.push({ op, before: current, edit, wireInverse });
+    current = edit.document;
+  }
+  return cases;
+};
+
 export const envelopes = (): DocumentOpEnvelope[] => {
   const out: DocumentOpEnvelope[] = [];
   let current = cloneModel(document);
-  for (const op of cloneModel(OPS)) {
-    const result = applyDocumentOp(current, op);
-    if (result.isErr()) throw result.error;
+  for (const { op, edit, wireInverse } of sequenceWireCases()) {
     out.push(toOpEnvelope(op));
-    for (const inverse of result.value.inverse) out.push(toOpEnvelope(inverse));
-    current = result.value.document;
+    for (const inverse of wireInverse) out.push(toOpEnvelope(inverse));
+    current = edit.document;
   }
   const [paragraph] = current.package.document.content;
   if (paragraph?.type === "paragraph") {

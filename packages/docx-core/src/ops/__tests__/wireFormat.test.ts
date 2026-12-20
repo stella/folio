@@ -34,6 +34,7 @@ import {
 import {
   envelopes,
   lifecycleWireCases,
+  sequenceWireCases,
   tableBoundaryWireCases,
   wireFixturePath,
 } from "./wireFixtures";
@@ -109,6 +110,36 @@ test("every operation kind and its inverse keep their persisted JSON", async () 
   ).toBe(true);
 });
 
+type InverseRoundTripOptions = {
+  before: Document;
+  edited: Document;
+  inverse: readonly DocumentOp[];
+};
+/** `inverse`, read back from JSON, undoes the edit exactly, and its own inverse redoes it. */
+const expectInverseRoundTrip = ({
+  before,
+  edited,
+  inverse,
+}: InverseRoundTripOptions): void => {
+  const wire: DocumentOpEnvelope[] = JSON.parse(
+    JSON.stringify(inverse.map(toOpEnvelope)),
+  );
+  let document = edited;
+  const redo: (readonly DocumentOp[])[] = [];
+  for (const envelope of wire) {
+    const applied = applyDocumentOpEnvelope(document, envelope).unwrap();
+    document = applied.document;
+    redo.unshift(applied.inverse);
+  }
+  expect(document).toStrictEqual(before);
+  const wireRedo: DocumentOpEnvelope[] = JSON.parse(
+    JSON.stringify(redo.flat().map(toOpEnvelope)),
+  );
+  for (const envelope of wireRedo)
+    document = applyDocumentOpEnvelope(document, envelope).unwrap().document;
+  expect(document).toStrictEqual(edited);
+};
+
 test("the pinned note restore and current producer inverse both decode, undo and redo exactly", () => {
   const cases = lifecycleWireCases().filter(
     ({ op }) => op.type === DOCUMENT_OP_TYPES.REMOVE_NOTE,
@@ -118,26 +149,33 @@ test("the pinned note restore and current producer inverse both decode, undo and
     expect(edit.inverse.map(({ type }) => type)).not.toEqual(
       wireInverse.map(({ type }) => type),
     );
-    for (const inverse of [wireInverse, edit.inverse]) {
-      const wire: DocumentOpEnvelope[] = JSON.parse(
-        JSON.stringify(inverse.map(toOpEnvelope)),
-      );
-      let document = edit.document;
-      const redo: (readonly DocumentOp[])[] = [];
-      for (const envelope of wire) {
-        const applied = applyDocumentOpEnvelope(document, envelope).unwrap();
-        document = applied.document;
-        redo.unshift(applied.inverse);
-      }
-      expect(document).toStrictEqual(before);
-      const wireRedo: DocumentOpEnvelope[] = JSON.parse(
-        JSON.stringify(redo.flat().map(toOpEnvelope)),
-      );
-      for (const envelope of wireRedo)
-        document = applyDocumentOpEnvelope(document, envelope).unwrap()
-          .document;
-      expect(document).toStrictEqual(edit.document);
-    }
+    for (const inverse of [wireInverse, edit.inverse])
+      expectInverseRoundTrip({ before, edited: edit.document, inverse });
+  }
+});
+
+test("the pinned block replacements and current producer inverses both decode, undo and redo exactly", () => {
+  const cases = sequenceWireCases().filter(
+    ({ edit, wireInverse }) => wireInverse !== edit.inverse,
+  );
+  expect(cases.map(({ op }) => op.type)).toEqual([
+    DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+    DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+    DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+  ]);
+  const namedBy = (ops: readonly DocumentOp[]) =>
+    ops.map((op) =>
+      op.type === DOCUMENT_OP_TYPES.REPLACE_BLOCKS
+        ? op.expected.map(({ paraId }) => paraId)
+        : op.type,
+    );
+  for (const { before, edit, wireInverse } of cases) {
+    // The producer names the changed paragraph alone, the specimen the next too.
+    const [[changed] = []] = namedBy(edit.inverse);
+    expect(namedBy(edit.inverse)).toEqual([[changed]]);
+    expect(namedBy(wireInverse)).toEqual([[changed, "00000001"]]);
+    for (const inverse of [wireInverse, edit.inverse])
+      expectInverseRoundTrip({ before, edited: edit.document, inverse });
   }
 });
 
