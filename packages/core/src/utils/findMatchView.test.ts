@@ -865,6 +865,154 @@ describe("view-only search geometry", () => {
     },
   );
 
+  test.each([0.5, 2])(
+    "painted header and footer slots resolve their own repeated ranges at zoom %s",
+    (zoom) => {
+      const doc = fixture();
+      const matches = findInDocument(
+        doc,
+        "hit",
+        createDefaultFindOptions(),
+      ).filter(
+        ({ story }) =>
+          story &&
+          story !== OP_STORIES.MAIN &&
+          (story.kind === "header" || story.kind === "footer") &&
+          story.rId.endsWith("-default"),
+      );
+      const ranges = resolveDocumentFindRanges({ document: doc, matches });
+      expect(ranges).toHaveLength(2);
+      const container = viewport();
+      for (const range of ranges) {
+        const { story } = range;
+        if (story === OP_STORIES.MAIN || !("rId" in story)) continue;
+        for (const pageNumber of [1, 2]) {
+          const span = appendPaintedSpan({
+            container,
+            ...range,
+            top: pageNumber * 100,
+          });
+          const slot = span.parentElement;
+          if (!slot) continue;
+          slot.classList.add("layout-page-" + story.kind);
+          slot.dataset["rid"] = story.rId;
+          slot.dataset["pageNumber"] = String(pageNumber);
+          delete slot.dataset["hfSlotKind"];
+          delete slot.dataset["hfRid"];
+          delete span.dataset["hfRid"];
+          if (pageNumber === 2) delete span.dataset["story"];
+          span.getBoundingClientRect = () =>
+            new DOMRect(
+              10 + 40 * zoom,
+              20 + 80 * pageNumber * zoom,
+              24 * zoom,
+              18 * zoom,
+            );
+        }
+      }
+      const view = createFindMatchView({ container, document: doc, matches });
+      try {
+        const overlay = container.querySelector<HTMLElement>(
+          "[data-folio-find-overlay]",
+        );
+        expect(overlay).not.toBeNull();
+        if (!overlay) return;
+        Object.defineProperties(overlay, {
+          offsetWidth: { value: 500 },
+          offsetHeight: { value: 100 },
+        });
+        overlay.getBoundingClientRect = () =>
+          new DOMRect(10, 20, 500 * zoom, 100 * zoom);
+        for (const { index } of ranges) {
+          expect(view.reveal(index)).toBe(true);
+          const marks = overlay.querySelectorAll<HTMLElement>(
+            '[data-find-match-index="' + String(index) + '"]',
+          );
+          expect([...marks].map((mark) => mark.style.top)).toEqual([
+            "80px",
+            "160px",
+          ]);
+        }
+      } finally {
+        view.destroy();
+      }
+    },
+  );
+
+  test("unidentified slot ranges cannot reveal body text at the same offsets", () => {
+    const doc: Document = {
+      package: { document: { content: [paragraph("hit")] } },
+    };
+    const container = viewport();
+    const span = appendPaintedSpan({
+      container,
+      from: 1,
+      to: 4,
+      top: 100,
+      story: OP_STORIES.MAIN,
+    });
+    const view = createFindMatchView({
+      container,
+      document: doc,
+      matches: findInDocument(doc, "hit", createDefaultFindOptions()),
+    });
+    try {
+      expect(view.reveal(0)).toBe(true);
+      span.parentElement?.classList.add("layout-page-header");
+      expect(view.reveal(0)).toBe(false);
+      span.parentElement?.classList.remove("layout-page-header");
+      span.dataset["story"] = "header";
+      expect(view.reveal(0)).toBe(false);
+    } finally {
+      view.destroy();
+    }
+  });
+
+  test("partially annotated notes use the enclosing note identity", () => {
+    const doc = fixture();
+    const matches = findInDocument(
+      doc,
+      "hit",
+      createDefaultFindOptions(),
+    ).filter(
+      ({ story }) =>
+        story &&
+        story !== OP_STORIES.MAIN &&
+        (story.kind === "footnote" || story.kind === "endnote"),
+    );
+    const ranges = resolveDocumentFindRanges({ document: doc, matches });
+    expect(ranges).toHaveLength(2);
+    const container = viewport();
+    for (const range of ranges) {
+      const { story } = range;
+      if (story === OP_STORIES.MAIN || !("id" in story)) continue;
+      const span = appendPaintedSpan({
+        container,
+        ...range,
+        top: story.id * 100,
+      });
+      const slot = span.parentElement;
+      if (!slot) continue;
+      slot.dataset["noteKind"] = story.kind;
+      slot.dataset["noteId"] = String(story.id);
+      span.dataset["story"] = story.kind;
+      delete span.dataset["noteId"];
+    }
+    const view = createFindMatchView({ container, document: doc, matches });
+    try {
+      for (const { index } of ranges) {
+        expect(view.reveal(index)).toBe(true);
+        expect(
+          container.querySelectorAll(
+            '[data-find-match-index="' + String(index) + '"]',
+          ),
+        ).toHaveLength(1);
+      }
+    } finally {
+      view.destroy();
+    }
+  });
+
   test("shared-part navigation selects the first rendered occurrence despite different run segmentation", () => {
     const doc = fixture();
     const matches = findInDocument(

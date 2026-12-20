@@ -3,6 +3,7 @@ import type { Node as PMNode } from "prosemirror-model";
 import { documentStories, OP_STORIES, storyBody } from "@stll/docx-core/ops";
 import type { OpStory } from "@stll/docx-core/ops";
 
+import { findHfSlotForTarget } from "../layout-bridge/dom/findHfPmSpans";
 import {
   createTextStreamRange,
   measurePaintedSpanRange,
@@ -154,20 +155,29 @@ export const resolveDocumentFindRanges = ({
   return resolved;
 };
 
-const spanStoryKey = (span: HTMLElement): string => {
+const spanStoryKey = (span: HTMLElement): string | undefined => {
   const story = span.dataset["story"];
-  if (story === "header" || story === "footer")
-    return `${story}:${span.dataset["hfRid"]}`;
-  if (story === "footnote" || story === "endnote")
+  const hf = story === "header" || story === "footer";
+  const note = story === "footnote" || story === "endnote";
+  if (hf && span.dataset["hfRid"]) return `${story}:${span.dataset["hfRid"]}`;
+  if (note && span.dataset["noteId"])
     return `${story}:${span.dataset["noteId"]}`;
+
+  // A run can inherit the part identity from the painted page or a lifted
+  // slot. Keep unidentified auxiliary ranges out of body coordinates.
   const slot = span.closest<HTMLElement>(
-    "[data-hf-slot-kind][data-hf-rid], [data-note-kind][data-note-id]",
+    ".layout-page-header, .layout-page-footer, [data-hf-slot-kind], [data-note-kind]",
   );
-  if (slot?.dataset["hfSlotKind"])
-    return `${slot.dataset["hfSlotKind"]}:${slot.dataset["hfRid"]}`;
-  if (slot?.dataset["noteKind"])
-    return `${slot.dataset["noteKind"]}:${slot.dataset["noteId"]}`;
-  return "body";
+  if (!slot) return hf || note ? undefined : "body";
+  const kind = slot.dataset["noteKind"];
+  if (kind) {
+    const id = slot.dataset["noteId"];
+    if (!id || hf || (note && story !== kind)) return undefined;
+    return `${kind}:${id}`;
+  }
+  const part = findHfSlotForTarget(slot);
+  if (!part || note || (hf && story !== part.kind)) return undefined;
+  return `${part.kind}:${part.rId}`;
 };
 
 /** CSS clipping can hide a nonzero range; scroll roots stay revealable off-screen. */
@@ -272,6 +282,7 @@ export const createFindMatchView = (
       `.layout-page span${PAINTED_RANGE_SELECTOR}, .layout-page span[data-decoration-start][data-decoration-end]`,
     )) {
       const key = spanStoryKey(span);
+      if (key === undefined) continue;
       const group = spans.get(key);
       if (group) group.push(span);
       else spans.set(key, [span]);
