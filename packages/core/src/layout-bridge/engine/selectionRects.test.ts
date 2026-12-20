@@ -12,6 +12,7 @@ import type {
   TableBlock,
   TableMeasure,
 } from "../../layout-engine/types";
+import { shownCaret } from "./__tests__/shownCaret";
 import { hitTestTableCell } from "./hitTest";
 import { getCaretPosition, selectionToRects } from "./selectionRects";
 
@@ -308,7 +309,9 @@ describe("selection rect geometry", () => {
       ],
     };
 
-    expect(getCaretPosition(layout, [block], [measure], 0)?.x).toBe(60);
+    expect(shownCaret(getCaretPosition(layout, [block], [measure], 0)).x).toBe(
+      60,
+    );
   });
 
   test("caret positions advance over atomic math runs", () => {
@@ -380,9 +383,9 @@ describe("selection rect geometry", () => {
       ],
     };
 
-    const caret = getCaretPosition(layout, [block], measures, 2);
+    const caret = shownCaret(getCaretPosition(layout, [block], measures, 2));
 
-    expect(caret?.x).toBe(14);
+    expect(caret.x).toBe(14);
   });
 
   test("caret Y includes float skip before the target line", () => {
@@ -454,9 +457,9 @@ describe("selection rect geometry", () => {
       ],
     };
 
-    const caret = getCaretPosition(layout, [block], measures, 3);
+    const caret = shownCaret(getCaretPosition(layout, [block], measures, 3));
 
-    expect(caret?.y).toBe(56);
+    expect(caret.y).toBe(56);
   });
 
   test("selection rects only include visible lines from clipped table rows", () => {
@@ -989,30 +992,32 @@ describe("template fill preview pm↔char mapping", () => {
 
     // PM 22 is the first position after the marker; with the 4-char value
     // laid out, that's 10 chars * 7px — not the marker's 15-char width.
-    const caret = getCaretPosition(layout, [block], measures, 22);
+    const caret = shownCaret(getCaretPosition(layout, [block], measures, 22));
 
-    expect(caret?.x).toBe(70);
+    expect(caret.x).toBe(70);
   });
 
   test("caret inside the marker clamps to the value text", () => {
     const { layout, block, measures } = previewFixture();
 
-    const atStart = getCaretPosition(layout, [block], measures, 7);
-    const inside = getCaretPosition(layout, [block], measures, 9);
-    const deepInside = getCaretPosition(layout, [block], measures, 20);
+    const atStart = shownCaret(getCaretPosition(layout, [block], measures, 7));
+    const inside = shownCaret(getCaretPosition(layout, [block], measures, 9));
+    const deepInside = shownCaret(
+      getCaretPosition(layout, [block], measures, 20),
+    );
 
-    expect(atStart?.x).toBe(42);
-    expect(inside?.x).toBe(56);
+    expect(atStart.x).toBe(42);
+    expect(inside.x).toBe(56);
     // Past the value's length: clamps to the end of the substituted text.
-    expect(deepInside?.x).toBe(70);
+    expect(deepInside.x).toBe(70);
   });
 
   test("caret at the end of the line maps past the trailing run", () => {
     const { layout, block, measures } = previewFixture();
 
-    const caret = getCaretPosition(layout, [block], measures, 26);
+    const caret = shownCaret(getCaretPosition(layout, [block], measures, 26));
 
-    expect(caret?.x).toBe(98);
+    expect(caret.x).toBe(98);
   });
 
   test("selecting the marker range highlights exactly the substituted value", () => {

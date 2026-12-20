@@ -8,6 +8,7 @@ import {
 import { buildGlyphs } from "../display-list/build/glyphs";
 import { serializeParagraph } from "../docx/serializer/paragraphSerializer";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
+import { shownCaret } from "../layout-bridge/engine/__tests__/shownCaret";
 import {
   clickToPositionInParagraph,
   positionToX,
@@ -267,7 +268,9 @@ test("glyph advances, engine caret, selection and hit testing own identical sour
             8,
           );
           expect(
-            getCaretPosition(layout, [block], [measured], offset + 1)?.x,
+            shownCaret(
+              getCaretPosition(layout, [block], [measured], offset + 1),
+            ).x,
           ).toBeCloseTo(width, 8);
           expect(
             selectionToRects(layout, [block], [measured], 1, offset + 1).at(0)

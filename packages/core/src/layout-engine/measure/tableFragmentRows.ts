@@ -86,41 +86,63 @@ export type TablePlacedMeasure =
 /** No table nested in a placed table's cells opens. */
 export const NO_NESTED_OPENINGS: TableNestedOpenings = new Map();
 
+/** A table's rows before any opening, which every fragment of it starts from. */
+export type TableRowsInFlow = Pick<PlacedRows, "rows" | "rowsAboveInFlow">;
+
+export const tableRowsInFlow = (
+  block: TableBlock,
+  measure: TableMeasure,
+): TableRowsInFlow => ({
+  rows: measure.rows.map((row) => {
+    const cells = row.cells.map((cell) => gappedCell(cell, undefined));
+    return { ...row, cells };
+  }),
+  rowsAboveInFlow: tableRowsAboveInFlow(block.rows),
+});
+
 type OpenedTableMeasureOptions = {
   readonly block: TableBlock;
   readonly measure: TableMeasure;
   readonly opening: TableFragmentOpening | undefined;
+  /** {@link tableRowsInFlow} of the same table, for a reader of many fragments. */
+  readonly inFlow?: TableRowsInFlow | undefined;
 };
 
 const openedRows = ({
   block,
   measure,
   opening,
+  inFlow = tableRowsInFlow(block, measure),
 }: OpenedTableMeasureOptions): PlacedRows => {
   const placed = new Map(
     (opening?.rows ?? []).map(({ rowIndex, height }) => [rowIndex, height]),
   );
-  const gaps = new Map<string, TableCellGap[]>();
+  const gaps = new Map<number, Map<number, TableCellGap[]>>();
   for (const gap of opening?.gaps ?? []) {
-    const key = `${String(gap.rowIndex)}:${String(gap.cellIndex)}`;
-    gaps.set(key, [...(gaps.get(key) ?? []), gap]);
+    const rowGaps = gaps.get(gap.rowIndex) ?? new Map<number, TableCellGap[]>();
+    rowGaps.set(gap.cellIndex, [...(rowGaps.get(gap.cellIndex) ?? []), gap]);
+    gaps.set(gap.rowIndex, rowGaps);
   }
-  const rows = measure.rows.map((row, rowIndex) => {
+  const rows = [...inFlow.rows];
+  let { totalHeight } = measure;
+  for (const rowIndex of new Set([...placed.keys(), ...gaps.keys()])) {
+    const row = measure.rows[rowIndex];
+    if (!row) {
+      continue;
+    }
     const height = placed.get(rowIndex) ?? row.height;
+    const rowGaps = gaps.get(rowIndex);
     const cells = row.cells.map((cell, cellIndex) =>
-      gappedCell(cell, gaps.get(`${String(rowIndex)}:${String(cellIndex)}`)),
+      gappedCell(cell, rowGaps?.get(cellIndex)),
     );
-    return { ...row, height, cells };
-  });
+    rows[rowIndex] = { ...row, height, cells };
+    totalHeight += height - row.height;
+  }
   return {
     ...measure,
     rows,
-    totalHeight: rows.reduce(
-      (total, row, rowIndex) =>
-        total + row.height - (measure.rows[rowIndex]?.height ?? 0),
-      measure.totalHeight,
-    ),
-    rowsAboveInFlow: tableRowsAboveInFlow(block.rows),
+    totalHeight,
+    rowsAboveInFlow: inFlow.rowsAboveInFlow,
   };
 };
 
@@ -221,6 +243,7 @@ type TableFragmentMeasureOptions = {
   readonly fragment: TableFragment;
   readonly block: TableBlock;
   readonly measure: TableMeasure;
+  readonly inFlow?: TableRowsInFlow | undefined;
 };
 
 /** The rows as `fragment` lays them out. */
@@ -228,8 +251,9 @@ export const tableFragmentMeasure = ({
   fragment,
   block,
   measure,
+  inFlow,
 }: TableFragmentMeasureOptions): TablePagePlacedMeasure =>
-  openedTableMeasure({ block, measure, opening: fragment.opening });
+  openedTableMeasure({ block, measure, opening: fragment.opening, inFlow });
 
 type TablePlacedCellOptions = {
   readonly measure: TablePlacedMeasure;

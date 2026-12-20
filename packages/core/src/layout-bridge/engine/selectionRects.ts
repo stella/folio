@@ -23,6 +23,7 @@ import {
   type VisibleBand,
 } from "../../layout-engine/measure/tableVisibleBand";
 import type {
+  BlockId,
   FlowBlock,
   Layout,
   Measure,
@@ -44,6 +45,7 @@ import { computeLinePmRange } from "./linePmRange";
 import {
   type PlacedCellParagraph,
   type PlacedTableCell,
+  type ShownContent,
   type TableColumnsCache,
   tableParagraphsInRange,
 } from "./placedTable";
@@ -89,6 +91,25 @@ export type CaretPosition = {
   /** Page index (0-based). */
   pageIndex: number;
 };
+
+/**
+ * Where a position's caret goes. A hidden position is not a missing one: the
+ * page lays it out but its cell cuts it off, so nothing draws it, and no
+ * other way of finding the caret may.
+ */
+export type CaretResult =
+  | {
+      readonly type: "shown";
+      readonly caret: CaretPosition;
+      readonly container: "page" | "tableCell";
+    }
+  | {
+      readonly type: "hidden";
+      readonly pageIndex: number;
+      /** The height its cell shows nearest the line, in container space. */
+      readonly y: number;
+    }
+  | { readonly type: "notFound" };
 
 // =============================================================================
 // HELPER FUNCTIONS
@@ -323,6 +344,15 @@ type LineOnPage = {
   readonly isFirstLine: boolean;
 };
 
+const lineHoldsPosition = (
+  block: ParagraphBlock,
+  line: MeasuredLine,
+  position: number,
+): boolean => {
+  const { pmStart, pmEnd } = computeLinePmRange(block, line);
+  return position >= pmStart && position <= pmEnd;
+};
+
 /** Where a position falls across its line. */
 const positionX = (
   { fragment, block, line, top, isFirstLine }: LineOnPage,
@@ -447,24 +477,30 @@ const cellSpan = (
   return width > CLIP_EDGE_TOLERANCE_PX ? { x, width } : undefined;
 };
 
-/**
- * Convert a ProseMirror selection range to screen rectangles.
- *
- * @param layout - The document layout.
- * @param blocks - All flow blocks.
- * @param measures - All measurements.
- * @param from - Start PM position.
- * @param to - End PM position.
- * @returns Array of rectangles covering the selection.
- */
-export function selectionToRects(
-  layout: Layout,
-  blocks: FlowBlock[],
-  measures: Measure[],
-  from: number,
-  to: number,
-  pageIndices?: Iterable<number>,
-): SelectionRect[] {
+const isWithinSides = (x: number, { left, right }: ShownContent): boolean =>
+  right - left > CLIP_EDGE_TOLERANCE_PX &&
+  x >= left - CLIP_EDGE_TOLERANCE_PX &&
+  x <= right + CLIP_EDGE_TOLERANCE_PX;
+
+/** A layout, and what every read of it in one pass shares. */
+type LayoutPass = {
+  readonly layout: Layout;
+  readonly blocks: readonly FlowBlock[];
+  readonly measures: readonly Measure[];
+  readonly blockIndices: ReadonlyMap<BlockId, number>;
+  readonly columns: TableColumnsCache;
+};
+
+type SelectedRange = {
+  readonly from: number;
+  readonly to: number;
+  readonly pageIndices?: Iterable<number> | undefined;
+};
+
+const rangeRects = (
+  { layout, blocks, measures, blockIndices, columns }: LayoutPass,
+  { from, to, pageIndices }: SelectedRange,
+): SelectionRect[] => {
   // Empty selection
   if (from === to) {
     return [];
@@ -475,9 +511,6 @@ export function selectionToRects(
   const selTo = Math.max(from, to);
 
   const rects: SelectionRect[] = [];
-  const columns: TableColumnsCache = new WeakMap();
-
-  const blockIndices = indexBlocksById(blocks);
   for (const pageIndex of pageIndices ?? layout.pages.keys()) {
     const page = layout.pages[pageIndex];
     if (!page) continue;
@@ -610,116 +643,113 @@ export function selectionToRects(
   }
 
   return rects;
-}
+};
 
-/**
- * Get caret position for a collapsed selection.
- *
- * @param layout - The document layout.
- * @param blocks - All flow blocks.
- * @param measures - All measurements.
- * @param pmPosition - The PM position.
- * @returns Caret position, or null if not found.
- */
-export function getCaretPosition(
-  layout: Layout,
-  blocks: FlowBlock[],
-  measures: Measure[],
+const positionCaret = (
+  { layout, blocks, measures, blockIndices, columns }: LayoutPass,
   pmPosition: number,
-): CaretPosition | null {
-  const blockIndices = indexBlocksById(blocks);
-  // Search through pages and fragments to find the position
-  for (let pageIndex = 0; pageIndex < layout.pages.length; pageIndex++) {
-    // SAFETY: pageIndex < layout.pages.length in for loop
-    const page = layout.pages[pageIndex]!;
-    const pageTopY = getPageTop(layout, pageIndex);
-
+): CaretResult => {
+  // A line one page hides can show on the next, so a shown one always wins.
+  let hidden: Extract<CaretResult, { type: "hidden" }> | undefined;
+  let hiddenDistance = Infinity;
+  for (const [pageIndex, page] of layout.pages.entries()) {
     for (const fragment of page.fragments) {
       if (fragment.kind === "paragraph") {
         const blockIndex = blockIndices.get(fragment.blockId) ?? -1;
-        if (blockIndex === -1) {
-          continue;
-        }
-
         const block = blocks[blockIndex];
         const measure = measures[blockIndex];
-        if (!block || block.kind !== "paragraph") {
+        if (block?.kind !== "paragraph" || measure?.kind !== "paragraph") {
           continue;
         }
-        if (!measure || measure.kind !== "paragraph") {
+        const blockPmStart = block.pmStart ?? 0;
+        if (
+          pmPosition < blockPmStart ||
+          pmPosition > (block.pmEnd ?? blockPmStart)
+        ) {
           continue;
         }
-
-        const paragraphBlock = block as ParagraphBlock;
-        const paragraphMeasure = measure as ParagraphMeasure;
-        const paragraphFragment = fragment as ParagraphFragment;
-
-        const blockPmStart = paragraphBlock.pmStart ?? 0;
-        const blockPmEnd = paragraphBlock.pmEnd ?? blockPmStart;
-
-        // Check if position is in this block
-        if (pmPosition < blockPmStart || pmPosition > blockPmEnd) {
-          continue;
-        }
-
-        // Find which line contains this position
         for (
-          let lineIndex = paragraphFragment.fromLine;
-          lineIndex < paragraphFragment.toLine;
+          let lineIndex = fragment.fromLine;
+          lineIndex < fragment.toLine;
           lineIndex++
         ) {
-          const line = paragraphMeasure.lines[lineIndex];
-          if (!line) {
+          const line = measure.lines[lineIndex];
+          if (!line || !lineHoldsPosition(block, line, pmPosition)) {
             continue;
           }
-
-          const range = computeLinePmRange(paragraphBlock, line);
-          if (range.pmStart === undefined || range.pmEnd === undefined) {
-            continue;
-          }
-
-          if (pmPosition >= range.pmStart && pmPosition <= range.pmEnd) {
-            // Position is in this line
-            const charOffset = pmPosToCharOffset(
-              paragraphBlock,
-              line,
-              pmPosition,
-            );
-
-            // Calculate indentation
-            const { indentLeft, indentRight } =
-              resolvePhysicalParagraphInlineLayout(paragraphBlock);
-            const availableWidth = Math.max(
-              0,
-              fragment.width - indentLeft - indentRight,
-            );
-            const lineOffset = measuredLineContentOffset(
-              paragraphMeasure.lines,
-              paragraphFragment.fromLine,
+          const top =
+            fragment.y +
+            measuredLineContentOffset(
+              measure.lines,
+              fragment.fromLine,
               lineIndex,
             );
-            const lineGeometry = resolveParagraphLineGeometryForBlock({
-              fragment: paragraphFragment,
-              block: paragraphBlock,
-              line,
-              lineTopYPx: fragment.y + lineOffset,
-              isFirstLine:
-                lineIndex === 0 && !paragraphFragment.continuesFromPrev,
-            });
-
-            const x = charOffsetToX(
-              paragraphBlock,
-              line,
-              charOffset,
-              availableWidth,
-            );
-
-            return {
-              x: lineGeometry.paintStartXPx + x,
-              y: fragment.y + lineOffset + pageTopY,
+          const isFirstLine = lineIndex === 0 && !fragment.continuesFromPrev;
+          return {
+            type: "shown",
+            container: "page",
+            caret: {
+              x: positionX(
+                { fragment, block, line, top, isFirstLine },
+                pmPosition,
+              ),
+              y: top + getPageTop(layout, pageIndex),
               height: line.lineHeight,
               pageIndex,
-            };
+            },
+          };
+        }
+      }
+
+      if (fragment.kind === "table") {
+        const blockIndex = blockIndices.get(fragment.blockId) ?? -1;
+        const block = blocks[blockIndex];
+        const measure = measures[blockIndex];
+        if (block?.kind !== "table" || measure?.kind !== "table") {
+          continue;
+        }
+        for (const paragraph of tableParagraphsInRange(
+          { fragment, block, measure, columns },
+          { from: pmPosition, to: pmPosition },
+        )) {
+          const { shown } = paragraph.cell;
+          for (const [index, line] of paragraph.measure.lines.entries()) {
+            if (!lineHoldsPosition(paragraph.block, line, pmPosition)) {
+              continue;
+            }
+            const onPage = cellLine(paragraph, line, index);
+            const band = shownLineBand(
+              { top: onPage.top, bottom: onPage.top + line.lineHeight },
+              shown,
+            );
+            const pageTopY = getPageTop(layout, pageIndex);
+            const lineX = positionX(onPage, pmPosition);
+            // As its selection sliver, an empty line's caret stays in its cell.
+            const x = isEmptyParagraphLine(onPage)
+              ? Math.min(lineX, paragraph.cell.right)
+              : lineX;
+            if (band && isWithinSides(x, shown)) {
+              return {
+                type: "shown",
+                container: "tableCell",
+                caret: {
+                  x,
+                  y: band.top + pageTopY,
+                  height: band.bottom - band.top,
+                  pageIndex,
+                },
+              };
+            }
+            const edge = Math.min(
+              Math.max(onPage.top, shown.top, fragment.y),
+              shown.bottom,
+              fragment.y + fragment.height,
+            );
+            const distance = Math.abs(onPage.top - edge);
+            if (distance < hiddenDistance) {
+              hiddenDistance = distance;
+              hidden = { type: "hidden", pageIndex, y: edge + pageTopY };
+            }
           }
         }
       }
@@ -732,18 +762,82 @@ export function getCaretPosition(
         if (pmPosition >= fragPmStart && pmPosition <= fragPmEnd) {
           const xOffset = pmPosition === fragPmStart ? 0 : fragment.width;
           return {
-            x: fragment.x + xOffset,
-            y: fragment.y + pageTopY,
-            height: fragment.height,
-            pageIndex,
+            type: "shown",
+            container: "page",
+            caret: {
+              x: fragment.x + xOffset,
+              y: fragment.y + getPageTop(layout, pageIndex),
+              height: fragment.height,
+              pageIndex,
+            },
           };
         }
       }
     }
   }
 
-  return null;
+  return hidden ?? { type: "notFound" };
+};
+
+/** Carets and selections of one layout. */
+export type LayoutPositions = {
+  /** The caret, or whether the page hides it or the layout lacks it. */
+  readonly caretAt: (pmPosition: number) => CaretResult;
+  /** The rectangles of a selection, on every page or on those given. */
+  readonly selectionRects: (
+    from: number,
+    to: number,
+    pageIndices?: Iterable<number>,
+  ) => SelectionRect[];
+};
+
+/**
+ * Reads many positions of one layout in one pass: they share the block index
+ * and each table's columns and rows, so each costs its own row, not the table.
+ */
+export const readLayoutPositions = (
+  layout: Layout,
+  blocks: readonly FlowBlock[],
+  measures: readonly Measure[],
+): LayoutPositions => {
+  const pass: LayoutPass = {
+    layout,
+    blocks,
+    measures,
+    blockIndices: indexBlocksById(blocks),
+    columns: new WeakMap(),
+  };
+  return {
+    caretAt: (pmPosition) => positionCaret(pass, pmPosition),
+    selectionRects: (from, to, pageIndices) =>
+      rangeRects(pass, { from, to, pageIndices }),
+  };
+};
+
+/** {@link LayoutPositions.selectionRects} for a caller with one selection. */
+export function selectionToRects(
+  layout: Layout,
+  blocks: FlowBlock[],
+  measures: Measure[],
+  from: number,
+  to: number,
+  pageIndices?: Iterable<number>,
+): SelectionRect[] {
+  return readLayoutPositions(layout, blocks, measures).selectionRects(
+    from,
+    to,
+    pageIndices,
+  );
 }
+
+/** {@link LayoutPositions.caretAt} for a caller with one position. */
+export const getCaretPosition = (
+  layout: Layout,
+  blocks: readonly FlowBlock[],
+  measures: readonly Measure[],
+  pmPosition: number,
+): CaretResult =>
+  readLayoutPositions(layout, blocks, measures).caretAt(pmPosition);
 
 /**
  * Check if a selection spans multiple pages.

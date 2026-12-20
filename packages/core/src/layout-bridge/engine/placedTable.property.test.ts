@@ -1,13 +1,14 @@
 /**
  * A position in a table, at any depth of nesting, has one place on a page:
- * a click on its selection returns it, and both are where the page paints the
- * text.
+ * its caret stands at the edge of the selection beside it, a click there
+ * returns it, and all are where the page paints the text.
  */
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { itemAt } from "../../../../../test/itemAt";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -38,7 +39,13 @@ import type {
 } from "../../layout-engine/types";
 import { clickToPosition } from "./clickToPosition";
 import { getPageTop, hitTest } from "./hitTest";
-import { type SelectionRect, selectionToRects } from "./selectionRects";
+import {
+  getCaretPosition,
+  type LayoutPositions,
+  readLayoutPositions,
+  type SelectionRect,
+  selectionToRects,
+} from "./selectionRects";
 
 const EPSILON = 0.02;
 const CHAR_WIDTH = 5;
@@ -379,11 +386,77 @@ const clickAt = (
 const near = (left: number, right: number): boolean =>
   Math.abs(left - right) <= EPSILON;
 
+/** Whether a hidden position's edge is one its page shows. */
+const onTable = (
+  layout: Layout,
+  { pageIndex, y }: { readonly pageIndex: number; readonly y: number },
+): boolean => {
+  const onPage = y - getPageTop(layout, pageIndex);
+  return (layout.pages[pageIndex]?.fragments ?? []).some(
+    (fragment) =>
+      onPage >= fragment.y - EPSILON &&
+      onPage <= fragment.y + fragment.height + EPSILON,
+  );
+};
+
+type CaretCheck = {
+  readonly position: number;
+  readonly at: string;
+  /** The selection of the character before the position, and of the one after. */
+  readonly before: readonly SelectionRect[];
+  readonly after: readonly SelectionRect[];
+};
+
+const checkCaret = (
+  layout: Layout,
+  caretAt: LayoutPositions["caretAt"],
+  { position, at, before, after }: CaretCheck,
+): void => {
+  const caret = caretAt(position);
+  switch (caret.type) {
+    case "shown": {
+      const { x, y, height, pageIndex } = caret.caret;
+      const beside = (rect: SelectionRect, edge: number): boolean =>
+        rect.pageIndex === pageIndex &&
+        near(edge, x) &&
+        near(rect.y, y) &&
+        near(rect.height, height);
+      if (
+        !after.some((rect) => beside(rect, rect.x)) &&
+        !before.some((rect) => beside(rect, rect.x + rect.width))
+      ) {
+        throw new Error(
+          `${at}: caret ${JSON.stringify(caret.caret)} stands beside neither ${JSON.stringify(before)} nor ${JSON.stringify(after)}`,
+        );
+      }
+      break;
+    }
+    case "hidden":
+      // A character its cell cuts shows without the edge the caret is at.
+      if (
+        [...before, ...after].some(({ width }) => width >= CHAR_WIDTH - EPSILON)
+      ) {
+        throw new Error(`${at}: hidden, but a selection draws it`);
+      }
+      if (!onTable(layout, caret)) {
+        throw new Error(`${at}: its edge ${String(caret.y)} is off the table`);
+      }
+      break;
+    case "notFound":
+      throw new Error(`${at}: the layout has no caret for it`);
+    default:
+      caret satisfies never;
+      panic("Unknown caret result.");
+  }
+};
+
 const checkPositions = (document: Document): void => {
-  const { layout, stories } = document;
+  const { layout, blocks, measures, stories } = document;
+  const { caretAt } = readLayoutPositions(layout, blocks, measures);
   for (const { id, start, words } of stories) {
     const text = words.join(" ");
     const end = start + text.length;
+    let before: readonly SelectionRect[] = [];
     for (let position = start; position <= end; position += 1) {
       const at = `${id} at ${String(position)}`;
       const after =
@@ -409,6 +482,8 @@ const checkPositions = (document: Document): void => {
           throw new Error(`${at}: a click on it gives ${String(clicked)}`);
         }
       }
+      checkCaret(layout, caretAt, { position, at, before, after });
+      before = after;
     }
   }
 };
@@ -693,7 +768,7 @@ describe("text in table cells", () => {
   // Text a cell turns is left out: its lines run down the page, and neither
   // selection nor hit testing turns with them yet.
   test(
-    "a selection, a click on it and the paint agree",
+    "a caret, the selection beside it, a click and the paint agree",
     async () => {
       await assertProperty(
         fc.property(outer, pageHeightArbitrary, checkTable),
@@ -735,6 +810,26 @@ describe("text in table cells", () => {
     checkTable(
       tableOf([textRow(textCell(3, tableOf([textRow(textCell(2))])))]),
       400,
+    );
+  });
+
+  test("a line an exact row hides reports the row's nearer edge", () => {
+    withFakeTextMeasure(
+      () => {
+        // Shorter than its first line, so the table after it has no room.
+        const height = 16;
+        const nested = tableOf([textRow(textCell(2))]);
+        const document = layOut(
+          tableOf([textRow(textCell(2, nested), height), textRow(textCell(1))]),
+          400,
+        );
+        const { layout, blocks, measures, stories } = document;
+        const hidden = stories.find(({ id }) => id.includes("t", 1));
+        expect(
+          getCaretPosition(layout, blocks, measures, hidden?.start ?? -1),
+        ).toEqual({ type: "hidden", pageIndex: 0, y: MARGIN + height });
+      },
+      { charWidth: fixedCharWidth(CHAR_WIDTH) },
     );
   });
 
@@ -801,7 +896,7 @@ describe("text in table cells", () => {
     );
   });
 
-  test("text of a nested table indented past its cell is not selected", () => {
+  test("text of a nested table indented past its cell is not shown", () => {
     withFakeTextMeasure(
       () => {
         const past = {
@@ -811,6 +906,14 @@ describe("text in table cells", () => {
         const document = layOut(tableOf([textRow(past)]), 400);
         const nested = document.stories[1] ?? panic("The table has text.");
         expect(rectsOf(document, nested.start, nested.start + 5)).toEqual([]);
+        const { layout, blocks, measures } = document;
+        const caret = getCaretPosition(
+          layout,
+          blocks,
+          measures,
+          nested.start + 1,
+        );
+        expect(caret.type).toBe("hidden");
       },
       { charWidth: fixedCharWidth(CHAR_WIDTH) },
     );
@@ -906,6 +1009,9 @@ describe("text in table cells", () => {
             MARGIN + COLUMN_WIDTH,
             3,
           );
+          const { layout, blocks, measures } = document;
+          const caret = getCaretPosition(layout, blocks, measures, start);
+          expect(caret.type).toBe("shown");
         },
         { charWidth: fixedCharWidth(CHAR_WIDTH) },
       );
@@ -941,7 +1047,7 @@ describe("text in table cells", () => {
     );
   });
 
-  test("a repeated header row is selected only on the page that owns it", () => {
+  test("a repeated header row shows its caret only on the page that owns it", () => {
     withFakeTextMeasure(
       () => {
         const document = layOut(
@@ -951,12 +1057,64 @@ describe("text in table cells", () => {
           ),
           200,
         );
-        const { layout, stories } = document;
+        const { layout, blocks, measures, stories } = document;
         const start = stories[0]?.start ?? -1;
         expect(layout.pages.length).toBeGreaterThan(1);
+        expect(getCaretPosition(layout, blocks, measures, start)).toMatchObject(
+          { type: "shown", container: "tableCell", caret: { pageIndex: 0 } },
+        );
         expect(
           rectsOf(document, start, start + 4).map(({ pageIndex }) => pageIndex),
         ).toEqual([0]);
+      },
+      { charWidth: fixedCharWidth(CHAR_WIDTH) },
+    );
+  });
+
+  test("looking up many carets in a table places its cells once", () => {
+    withFakeTextMeasure(
+      () => {
+        const { layout, blocks, measures, stories } = layOut(
+          tableOf(Array.from({ length: 30 }, () => textRow(textCell(2)))),
+          200,
+        );
+        const table = blocks.find((block) => block.kind === "table");
+        const rows = table?.rows ?? panic("The document has a table.");
+        const lastRow = itemAt(rows, rows.length - 1);
+        // Only placing the whole table reads a row past the position's page.
+        let reads = 0;
+        const { cells } = lastRow;
+        Object.defineProperty(lastRow, "cells", {
+          get: () => {
+            reads += 1;
+            return cells;
+          },
+        });
+        const { caretAt } = readLayoutPositions(layout, blocks, measures);
+        const start = stories[0]?.start ?? -1;
+        const first = caretAt(start);
+        const readsForOne = reads;
+        expect(readsForOne).toBeGreaterThan(0);
+        for (let offset = 1; offset <= 5; offset += 1) {
+          expect(caretAt(start + offset).type).toBe("shown");
+        }
+        expect(caretAt(start)).toEqual(first);
+        expect(reads).toBe(readsForOne);
+      },
+      { charWidth: fixedCharWidth(CHAR_WIDTH) },
+    );
+  });
+
+  test("a position outside every block is not found", () => {
+    withFakeTextMeasure(
+      () => {
+        const { layout, blocks, measures } = layOut(
+          tableOf([textRow(textCell(1))]),
+          400,
+        );
+        expect(getCaretPosition(layout, blocks, measures, 9999)).toEqual({
+          type: "notFound",
+        });
       },
       { charWidth: fixedCharWidth(CHAR_WIDTH) },
     );

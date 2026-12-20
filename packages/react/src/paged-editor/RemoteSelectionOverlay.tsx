@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
 import {
-  getCaretPosition,
-  selectionToRects,
+  type LayoutPositions,
+  readLayoutPositions,
 } from "@stll/folio-core/layout-bridge/engine/selectionRects";
 import type {
   FlowBlock,
@@ -18,13 +18,21 @@ import {
 } from "./remoteSelectionGeometry";
 import { SelectionOverlay } from "./SelectionOverlay";
 
-type RemoteSelectionOverlayProps = {
+type SharedOverlayProps = {
+  getPagesContainer: () => HTMLDivElement | null;
+  zoom: number;
+};
+
+type RemoteSelectionOverlayProps = SharedOverlayProps & {
+  positions: LayoutPositions;
+  remoteSelection: HiddenProseMirrorRemoteSelection;
+};
+
+type RemoteSelectionOverlaysProps = SharedOverlayProps & {
   blocks: FlowBlock[];
   layout: Layout;
   measures: Measure[];
-  getPagesContainer: () => HTMLDivElement | null;
-  remoteSelection: HiddenProseMirrorRemoteSelection;
-  zoom: number;
+  remoteSelections: readonly HiddenProseMirrorRemoteSelection[];
 };
 
 const getPageOverlayOffset = (pagesContainer: HTMLDivElement, zoom: number) => {
@@ -44,10 +52,32 @@ const getPageOverlayOffset = (pagesContainer: HTMLDivElement, zoom: number) => {
   };
 };
 
-export const RemoteSelectionOverlay = ({
+/** Every peer's selection, read from the layout in one pass. */
+export const RemoteSelectionOverlays = ({
   blocks,
   layout,
   measures,
+  getPagesContainer,
+  remoteSelections,
+  zoom,
+}: RemoteSelectionOverlaysProps) => {
+  const positions = useMemo(
+    () => readLayoutPositions(layout, blocks, measures),
+    [layout, blocks, measures],
+  );
+  return remoteSelections.map((remoteSelection) => (
+    <RemoteSelectionOverlay
+      key={remoteSelection.peer}
+      getPagesContainer={getPagesContainer}
+      positions={positions}
+      remoteSelection={remoteSelection}
+      zoom={zoom}
+    />
+  ));
+};
+
+const RemoteSelectionOverlay = ({
+  positions,
   getPagesContainer,
   remoteSelection,
   zoom,
@@ -68,32 +98,24 @@ export const RemoteSelectionOverlay = ({
 
     const from = Math.min(remoteSelection.anchor, remoteSelection.head);
     const to = Math.max(remoteSelection.anchor, remoteSelection.head);
-    const nextSelectionRects = selectionToRects(
-      layout,
-      blocks,
-      measures,
-      from,
-      to,
-    ).map((rect) => ({
-      height: rect.height,
-      pageIndex: rect.pageIndex,
-      width: rect.width,
-      x: rect.x + offset.x,
-      y: rect.y + offset.y,
-    }));
-    const caretBase = getCaretPosition(
-      layout,
-      blocks,
-      measures,
-      remoteSelection.head,
-    );
-    const caretPosition = caretBase
-      ? {
-          ...caretBase,
-          x: caretBase.x + offset.x,
-          y: caretBase.y + offset.y,
-        }
-      : null;
+    const nextSelectionRects = positions
+      .selectionRects(from, to)
+      .map((rect) => ({
+        height: rect.height,
+        pageIndex: rect.pageIndex,
+        width: rect.width,
+        x: rect.x + offset.x,
+        y: rect.y + offset.y,
+      }));
+    const caretResult = positions.caretAt(remoteSelection.head);
+    const caretPosition =
+      caretResult.type === "shown"
+        ? {
+            ...caretResult.caret,
+            x: caretResult.caret.x + offset.x,
+            y: caretResult.caret.y + offset.y,
+          }
+        : null;
 
     setGeometry((previous) =>
       retainRemoteSelectionGeometry(previous, {
@@ -102,9 +124,7 @@ export const RemoteSelectionOverlay = ({
       }),
     );
   }, [
-    blocks,
-    layout,
-    measures,
+    positions,
     getPagesContainer,
     remoteSelection.anchor,
     remoteSelection.head,
