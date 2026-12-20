@@ -404,8 +404,11 @@ test("section targets are revision-bound and all sections share a single undo st
         api.applyCanonicalSectionProperties(
           { pageWidth: 9500 },
           { section, revision },
-        )?.status,
-      ).toBe("refused");
+        ),
+      ).toMatchObject({
+        status: "refused",
+        ground: { condition: CANONICAL_CONDITION.invalidRequest },
+      });
     }
     expect(api.canUndo()).toBe(false);
     const widths = () => {
@@ -455,7 +458,7 @@ test("section targets are revision-bound and all sections share a single undo st
   }
 });
 
-test("save mirrors detach snapshots, follow the journal and reject stale acknowledgements", () => {
+test("save mirrors detach snapshots, follow the journal and reject stale acknowledgements", async () => {
   const release = acquireHarnessDom();
   const host = document.createElement("div");
   document.body.append(host);
@@ -483,12 +486,23 @@ test("save mirrors detach snapshots, follow the journal and reject stale acknowl
     manager.ensureView();
     const mirror =
       api.observeCanonicalSaves(handlers) ?? panic("Expected save observer");
+    const failure = new Error("Mirror port disconnected");
+    const broken =
+      api.observeCanonicalSaves({
+        onCommit: () => {
+          throw failure;
+        },
+        onError: handlers.onError,
+      }) ?? panic("Expected second mirror");
     const { snapshot } = mirror;
     snapshot.document.package.document.content.length = 0;
     expect(api.getCanonicalDocument()?.package.document.content.length).toBe(2);
     expect(
       api.applyCanonicalSectionProperties({ marginLeft: 1234 })?.status,
     ).toBe("applied");
+    await Promise.resolve();
+    expect(failures).toEqual([failure]);
+    expect(broken.acknowledge(1)).toBe(false);
     expect(mirror.acknowledge(snapshot.version)).toBe(false);
     expect(api.hasCanonicalPendingChanges()).toBe(true);
     const late =
@@ -518,7 +532,7 @@ test("save mirrors detach snapshots, follow the journal and reject stale acknowl
     expect(mirror.acknowledge(3)).toBe(false);
     expect(api.hasCanonicalPendingChanges()).toBe(true);
     expect(versions).toEqual([1, 2, 3]);
-    expect(failures).toEqual([]);
+    expect(failures).toEqual([failure]);
     mirror.dispose();
   } finally {
     manager.destroyView();

@@ -27,14 +27,21 @@ export const observeSessionSaves = ({
   onError,
   markSaved,
 }: SaveObserverOptions) => {
+  // A normal save can share immutable source restores, sets and baseline
+  // buffers. A transferable snapshot must own those too.
   const snapshot = structuredClone(session.captureSaveSnapshot());
   let active = true;
   let delivered = snapshot.version;
   const unsubscribe = session.onCommitted((batch) => {
-    if (!active || !isActive()) return;
+    if (!active || !isActive()) {
+      dispose();
+      return;
+    }
     if (batch.version !== delivered + 1) {
       dispose();
-      onError(new Error("Canonical save mirror missed a commit"));
+      queueMicrotask(() =>
+        onError(new Error("Canonical save mirror missed a commit")),
+      );
       return;
     }
     delivered = batch.version;
@@ -43,7 +50,7 @@ export const observeSessionSaves = ({
     } catch (error) {
       // The edit has already published. A broken mirror cannot acknowledge it.
       dispose();
-      onError(error);
+      queueMicrotask(() => onError(error));
     }
   });
   const dispose = () => {

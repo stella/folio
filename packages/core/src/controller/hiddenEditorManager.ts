@@ -2385,20 +2385,25 @@ export const createHiddenEditorManager = (
           return fail("Section properties cannot change during composition.", {
             condition: CANONICAL_CONDITION.composing,
           });
+        if (target && target.revision !== api.getCanonicalCommittedVersion()) {
+          return fail("The selected section is no longer current.", {
+            condition: CANONICAL_CONDITION.stale,
+          });
+        }
         const final = createCanonicalSectionPropertiesOperation(
           readModel(session.document),
           patch,
         );
-        const section = target?.section ?? final.sectionIndex;
+        const section =
+          target === undefined ? final.sectionIndex : target.section;
         if (
-          (target && target.revision !== api.getCanonicalCommittedVersion()) ||
-          (section !== "all" &&
-            (!Number.isInteger(section) ||
-              section < 0 ||
-              section > final.sectionIndex))
+          section !== "all" &&
+          (!Number.isInteger(section) ||
+            section < 0 ||
+            section > final.sectionIndex)
         ) {
-          return fail("The selected section is no longer current.", {
-            condition: CANONICAL_CONDITION.stale,
+          return fail("The section index is outside the document.", {
+            condition: CANONICAL_CONDITION.invalidRequest,
           });
         }
         const operations =
