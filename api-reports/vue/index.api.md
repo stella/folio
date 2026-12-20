@@ -442,6 +442,7 @@ export type DocxEditorProps = {
         } | null;
     }) => "handled" | "default";
     onExternalLink?: (link: {
+        anchorEl: HTMLAnchorElement;
         href: string;
         displayText: string;
         tooltip?: string;

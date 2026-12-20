@@ -382,7 +382,12 @@ export function usePagesPointer(
       displayText: anchor.textContent ?? "",
       ...(title ? { tooltip: title } : {}),
     };
-    if (hostHandlesExternalLink(link, opts.onExternalLink)) {
+    if (
+      hostHandlesExternalLink(
+        { ...link, anchorEl: anchor },
+        opts.onExternalLink,
+      )
+    ) {
       opts.hyperlinkPopupData.value = null;
       return;
     }

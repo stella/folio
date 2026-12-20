@@ -44,7 +44,12 @@ export function captureBodyCommentSelection({
   };
 }
 
-type ExternalLink = { href: string; displayText: string; tooltip?: string };
+type ExternalLink = {
+  anchorEl: HTMLAnchorElement;
+  href: string;
+  displayText: string;
+  tooltip?: string;
+};
 
 export function hostHandlesExternalLink(
   link: ExternalLink,
@@ -55,6 +60,7 @@ export function hostHandlesExternalLink(
   return (
     !!href &&
     handler({
+      anchorEl: link.anchorEl,
       href,
       displayText: link.displayText,
       ...(link.tooltip ? { tooltip: link.tooltip } : {}),

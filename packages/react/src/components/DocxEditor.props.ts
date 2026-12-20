@@ -482,6 +482,7 @@ export type DocxEditorProps = {
   }) => "handled" | "default";
   /** Receives a validated external URL before the built-in link popup opens. */
   onExternalLink?: (link: {
+    anchorEl: HTMLAnchorElement;
     href: string;
     displayText: string;
     tooltip?: string;

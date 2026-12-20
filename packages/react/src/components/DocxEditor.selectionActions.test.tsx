@@ -146,6 +146,7 @@ function createMenuProbe() {
     NonNullable<DocxEditorProps["onContextMenuRequest"]>
   >[0][] = [];
   const links: string[] = [];
+  const anchors: HTMLAnchorElement[] = [];
   const policy = { handled: true };
   const onContextMenuRequest: DocxEditorProps["onContextMenuRequest"] = (
     data,
@@ -155,9 +156,17 @@ function createMenuProbe() {
   };
   const onExternalLink: DocxEditorProps["onExternalLink"] = (data) => {
     links.push(data.href);
+    anchors.push(data.anchorEl);
     return policy.handled ? "handled" : "default";
   };
-  return { menus, links, policy, onContextMenuRequest, onExternalLink };
+  return {
+    menus,
+    links,
+    anchors,
+    policy,
+    onContextMenuRequest,
+    onExternalLink,
+  };
 }
 
 test("a host can replace or decline the text menu and external link popup", async () => {
@@ -166,8 +175,14 @@ test("a host can replace or decline the text menu and external link popup", asyn
   const root = createRoot(container);
   const editor = createRef<DocxEditorRef>();
   const { views, onEditorViewReady } = createProbe();
-  const { menus, links, policy, onContextMenuRequest, onExternalLink } =
-    createMenuProbe();
+  const {
+    menus,
+    links,
+    anchors,
+    policy,
+    onContextMenuRequest,
+    onExternalLink,
+  } = createMenuProbe();
   try {
     await act(async () => {
       root.render(
@@ -238,6 +253,7 @@ test("a host can replace or decline the text menu and external link popup", asyn
     policy.handled = true;
     await act(async () => anchor.click());
     expect(links).toEqual(["https://example.org/doc"]);
+    expect(anchors.at(0)).toBe(anchor);
     const popupLink = () =>
       document.querySelector(
         '[role="presentation"] a[href="https://example.org/doc"]',
@@ -376,14 +392,23 @@ test("controlled ruler waits for the host while the initial-only mode still togg
     });
   const ruler = () =>
     container.querySelector('[aria-label="Horizontal ruler"]');
-  const toggle = async () =>
-    act(async () => {
-      const button = container.querySelector<HTMLButtonElement>(
-        '[aria-label="Ruler"]',
+  // The toolbar and ruler are independent lazy chunks.
+  const waitForControl = async (label: string) => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      const control = container.querySelector<HTMLElement>(
+        `[aria-label="${label}"]`,
       );
-      if (!button) throw new TypeError("Missing toolbar toggle.");
-      button.click();
-    });
+      if (control) return control;
+      await act(
+        async () => await new Promise((resolve) => setTimeout(resolve, 10)),
+      );
+    }
+    throw new TypeError(`Missing ${label}.`);
+  };
+  const toggle = async () => {
+    const button = await waitForControl("Ruler");
+    await act(async () => button.click());
+  };
   try {
     await render(false, true);
     expect(ruler()).toBeNull();
@@ -391,10 +416,11 @@ test("controlled ruler waits for the host while the initial-only mode still togg
     expect(requests).toEqual([true]);
     expect(ruler()).toBeNull();
     await render(true, true);
-    expect(ruler()).not.toBeNull();
+    await waitForControl("Horizontal ruler");
     await render(false, false);
+    expect(ruler()).toBeNull();
     await toggle();
-    expect(ruler()).not.toBeNull();
+    await waitForControl("Horizontal ruler");
     expect(requests).toEqual([true]);
   } finally {
     await act(async () => root.unmount());
