@@ -14,8 +14,9 @@ import { TaggedError, type TaggedErrorClass } from "better-result";
 import type { Node as PmNode } from "prosemirror-model";
 
 import { MAX_REVISION_ID } from "@stll/docx-core/model";
-import { annotationMarkerId } from "@stll/docx-core/ops";
+import { annotationIdsOf } from "@stll/docx-core/ops";
 
+import { readMathAttrs } from "../attrs";
 import {
   bookmarkMarkerFromAttrs,
   readBookmarkBoundaryAttrs,
@@ -166,18 +167,29 @@ export function seedRevisionIdsAbove(maxId: number): void {
 }
 
 /** Node attrs holding annotation markers in the model's shape. */
-const MARKER_ATTR_KEYS = ["marker", "markers", "_bookmarks"] as const;
+const MARKER_ATTR_KEYS = [
+  "marker",
+  "markers",
+  "_bookmarks",
+  "_moveRangeMarkers",
+] as const;
 
 /** Node attrs that carry a revision id directly (`revisionId` field). */
 const DIRECT_REVISION_ATTR_KEYS = ["trIns", "trDel"] as const;
 
 /**
- * The model marker of a node that spells its own: a bookmark boundary at
- * either level, or a comment reference. Every other marker node carries the
- * model's.
+ * The model record of a node that spells its own: a bookmark boundary at
+ * either level, a comment reference, or an equation and the markup it
+ * captured. Every other marker node carries the model's.
  */
 const spelledMarkerOf = (node: PmNode): unknown => {
   switch (node.type.name) {
+    case "math": {
+      const math = readMathAttrs(node);
+      return math.ok
+        ? { type: "mathEquation", ommlXml: math.value.ommlXml }
+        : undefined;
+    }
     case "bookmarkBoundary":
     case "blockBookmarkBoundary": {
       const bookmark = readBookmarkBoundaryAttrs(node);
@@ -222,7 +234,7 @@ const visitAnnotationIds = (
   // attrs are walked; the projection property binds the list to the index.
   const considerMarkers = (value: unknown): void => {
     if (typeof value !== "object" || value === null) return;
-    consider(annotationMarkerId(value));
+    for (const id of annotationIdsOf(value)) consider(id);
     for (const child of Object.values(value)) considerMarkers(child);
   };
 
@@ -244,18 +256,10 @@ const visitAnnotationIds = (
     }
 
     const attrs = node.attrs;
-    consider(annotationMarkerId(spelledMarkerOf(node)));
+    for (const id of annotationIdsOf(spelledMarkerOf(node))) consider(id);
     for (const key of MARKER_ATTR_KEYS) considerMarkers(attrs[key]);
     // A paragraph's own bookmark starts: `{ id, name }`, no marker type.
-    const bookmarks: unknown = attrs["bookmarks"];
-    if (Array.isArray(bookmarks))
-      for (const bookmark of bookmarks)
-        if (
-          typeof bookmark === "object" &&
-          bookmark !== null &&
-          "id" in bookmark
-        )
-          consider(bookmark.id);
+    considerMetadata(attrs["bookmarks"]);
     considerMetadata(attrs["_propertyChanges"]);
 
     considerMetadata(attrs["pPrMark"]);

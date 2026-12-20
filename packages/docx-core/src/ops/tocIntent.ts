@@ -269,7 +269,7 @@ export const compileGenerateTOCIntent = (
     document,
     new Set(
       mode.type === "suggesting"
-        ? [mode.revision.id, ...(mode.newIds?.revision ?? [])]
+        ? [mode.revision.id, ...(mode.newIds.revision ?? [])]
         : (mode.newIds?.revision ?? []),
     ),
   );

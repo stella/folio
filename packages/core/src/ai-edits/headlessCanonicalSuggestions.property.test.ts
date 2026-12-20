@@ -998,6 +998,80 @@ describe("a canonical reviewer's pending suggestions", () => {
     ).toBe("suggested");
   });
 
+  // #2889, a generated case, shrunk: rejecting both keeps the paragraph with
+  // its properties, as rejecting its own changes does.
+  test("a suggestion before a paragraph holding only a comment's range, after a bookmark between paragraphs and before an unsupported block, follows the laws", async () => {
+    const body = [
+      {
+        type: "paragraph",
+        content: [],
+        pPrMark: { kind: "del", info: { id: 1, author: "A" } },
+        paraId: "00000001",
+      },
+      { type: "bookmarkStart", id: 90, name: "_GoBack" },
+      {
+        type: "paragraph",
+        content: [
+          { type: "commentRangeStart", id: 8 },
+          { type: "commentRangeEnd", id: 8 },
+        ],
+        propertyChanges: [
+          {
+            type: "paragraphPropertyChange",
+            info: { id: 2, author: "A" },
+            previousFormatting: { alignment: "end" },
+          },
+        ],
+        pPrMark: { kind: "ins", info: { id: 3, author: "A" } },
+        paraId: "00000002",
+      },
+      { type: "preservedBlock", xml: "<w:altChunk/>" },
+    ] as const satisfies BlockContent[];
+    const page = { pageWidth: 12240, pageHeight: 15840 };
+    const document = {
+      package: {
+        document: {
+          content: [...body],
+          sections: [{ properties: page, content: [...body] }],
+          finalSectionProperties: page,
+          comments: [
+            {
+              id: 7,
+              author: "A",
+              content: [{ type: "paragraph", paraId: "7FFFFFF0", content: [] }],
+            },
+            {
+              id: 8,
+              author: "A",
+              content: [{ type: "paragraph", paraId: "00000003", content: [] }],
+            },
+          ],
+        },
+        footnotes: [
+          {
+            type: "footnote",
+            id: 2,
+            content: [{ type: "paragraph", paraId: "7FFFFFF1", content: [] }],
+          },
+        ],
+        settings: { defaultTabStop: 720 },
+        properties: { title: "synthetic" },
+      },
+      warnings: ["kept"],
+    } satisfies Document;
+    const buffer = await packaged(document);
+    expect(buffer).not.toBeNull();
+    if (buffer === null) return;
+    expect(
+      await suggestionLaws(buffer, {
+        kind: "insertBeforeBlock",
+        block: 21,
+        word: 0,
+        text: "revised",
+      }),
+    ).toBe("suggested");
+  });
+
   test("a suggestion after the body paragraph before a terminal table saves and restages", async () => {
     const document = {
       package: {

@@ -23,7 +23,8 @@ const MARKER_TYPES = new Set([
 
 /**
  * The ids of every bookmark, comment mark and move range marker in `value`,
- * read by a plain walk: they share the revision id space.
+ * equations' captured bookmarks included, read by a plain walk: they share
+ * the revision id space.
  */
 export const annotationMarkerIds = (value: unknown): Set<number> => {
   const ids = new Set<number>();
@@ -31,6 +32,16 @@ export const annotationMarkerIds = (value: unknown): Set<number> => {
   const visit = (node: unknown): void => {
     if (typeof node !== "object" || node === null || seen.has(node)) return;
     seen.add(node);
+    if (
+      "type" in node &&
+      node.type === "mathEquation" &&
+      "ommlXml" in node &&
+      typeof node.ommlXml === "string"
+    )
+      for (const [, id] of node.ommlXml.matchAll(
+        /<(?:\w+:)?bookmark(?:Start|End)\b[^>]*?\s(?:\w+:)?id="\s*\+?(\d+)\s*"/gu,
+      ))
+        ids.add(Number(id));
     if (
       "type" in node &&
       typeof node.type === "string" &&

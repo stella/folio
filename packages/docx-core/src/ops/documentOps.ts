@@ -381,7 +381,7 @@ export {
 } from "./tablePictureMove";
 
 export {
-  annotationMarkerId,
+  annotationIdsOf,
   idKey,
   packageDrawingIdentities,
   packageHoldsRevisionId,

@@ -26,6 +26,9 @@ export type AddNoteOp = {
 export const allocateCommentAnchorIds: (document: Document_2, op: CreateCommentOp, lease?: IdLease) => Result<NewIds, DocumentOpRefusal>;
 
 // @public
+export const annotationIdsOf: (value: unknown) => readonly number[];
+
+// @public
 export type AppliedDocumentOp = {
     document: Document_2;
     inverse: readonly DocumentOp[];
@@ -1065,7 +1068,7 @@ export type JoinInlineOp = {
 export const joinPropertyChangeLink: (input: JoinPropertyChangeLinkOptions) => SetParagraphReviewOp | undefined;
 
 // @internal
-export const keepSourceRevisionIds: (document: Pick<Document_2, "originalBuffer">, ids: ReadonlySet<number> | undefined) => void;
+export const keepSourceIdCensus: (document: Pick<Document_2, "originalBuffer">, census: SourceIdCensus | undefined) => void;
 
 // @public
 export type KeptCutPiece = "before" | "after" | "both";
@@ -1780,11 +1783,26 @@ export type SetTableRowsOp = {
     rows: readonly TableRow[];
 };
 
+// @public
+export const sharedSpaceIds: (document: Pick<Document_2, "package" | "originalBuffer">) => Set<number>;
+
+// @public
+export const sharedSpaceTaken: (document: Pick<Document_2, "package" | "originalBuffer">) => ((id: number) => boolean);
+
 // @public (undocumented)
 export const shiftCopyOriginAncestors: (origins: CopyOriginAncestorList | undefined, insertedOrdinal: number) => CopyOriginAncestorList | undefined;
 
+// @public
+export type SourceIdCensus = {
+    revisionIds: ReadonlySet<number>;
+    annotationIds: ReadonlySet<number>;
+};
+
 // @internal
-export const sourceRevisionIds: (document: Pick<Document_2, "originalBuffer">) => ReadonlySet<number> | undefined;
+export const sourceIdCensus: (document: Pick<Document_2, "originalBuffer">) => SourceIdCensus | undefined;
+
+// @internal
+export const sourceIdsTakenForRevisions: (document: Pick<Document_2, "originalBuffer">) => ReadonlySet<number> | undefined;
 
 // @public
 export const SPLIT_HALVES: Readonly<{

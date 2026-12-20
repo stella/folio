@@ -40,6 +40,7 @@ setDefaultTimeout(propertyTestTimeout(30_000));
 
 const WML = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const WML_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+const OMML = "http://schemas.openxmlformats.org/officeDocument/2006/math";
 const BY = `w:author="Reviewer" w:date="2026-01-01T00:00:00Z"`;
 const TEXTS = ["Alpha one", "Beta two", "Gamma three"] as const;
 
@@ -68,6 +69,19 @@ const KEPT_ANNOTATIONS = {
   moveRange: (id: number): Placed => ({
     before: `<w:moveFromRangeStart w:id="${id}" w:name="move${id}" ${BY}/>`,
     after: `<w:moveFromRangeEnd w:id="${id}"/>`,
+  }),
+  /** A bookmark inside an equation's markup, which the model keeps as captured. */
+  equationBookmark: (id: number): Placed => ({
+    before: `<m:oMath xmlns:m="${OMML}"><w:bookmarkStart w:id="${id}" w:name="eq${id}"/><m:r><m:t>x</m:t></m:r><w:bookmarkEnd w:id="${id}"/></m:oMath>`,
+    after: "",
+  }),
+  /** A move range whose ends stand between a table row's cells. */
+  rowMoveRange: (id: number): Placed => ({
+    between:
+      `<w:tbl><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr>` +
+      `<w:moveFromRangeStart w:id="${id}" w:name="row${id}" ${BY}/>` +
+      `<w:tc><w:p>${run("Cell")}</w:p></w:tc>` +
+      `<w:moveFromRangeEnd w:id="${id}"/></w:tr></w:tbl>`,
   }),
 } as const;
 

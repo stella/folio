@@ -1073,28 +1073,48 @@ export const annotationSequence: IdentityKeySequence = {
       : undefined,
 };
 
-const annotationIdOf = (type: unknown, id: unknown): number | undefined =>
-  typeof type === "string" &&
-  ANNOTATION_MARKER_TYPES.has(type) &&
-  typeof id === "number"
-    ? id
-    : undefined;
+/**
+ * The annotation ids a model record of `type` holds: a marker's own id, or
+ * the bookmarks an equation's captured markup carries.
+ */
+const annotationIdsOfRecord = (
+  type: unknown,
+  field: (name: "id" | "ommlXml") => unknown,
+): readonly number[] => {
+  if (type === "mathEquation") {
+    const xml = field("ommlXml");
+    return typeof xml === "string"
+      ? capturedMathBookmarks(xml).map(({ id }) => id)
+      : [];
+  }
+  const id = field("id");
+  return typeof type === "string" &&
+    ANNOTATION_MARKER_TYPES.has(type) &&
+    typeof id === "number"
+    ? [id]
+    : [];
+};
 
 /**
- * The id `value` holds when it is an annotation marker as the model writes
- * one. A projection holding these markers reads its ids with this, so it
- * counts exactly what {@link packageAnnotationKeyIndex} counts.
+ * The annotation ids `value` holds as the model writes it. A projection
+ * holding model records reads their ids with this, so it counts exactly
+ * what {@link packageAnnotationKeyIndex} counts.
  */
-export const annotationMarkerId = (value: unknown): number | undefined =>
+export const annotationIdsOf = (value: unknown): readonly number[] =>
   typeof value === "object" && value !== null && "type" in value
-    ? annotationIdOf(value.type, "id" in value ? value.id : undefined)
-    : undefined;
+    ? annotationIdsOfRecord(value.type, (name) => {
+        if (name === "id") return "id" in value ? value.id : undefined;
+        return "ommlXml" in value ? value.ommlXml : undefined;
+      })
+    : [];
 
 const ownAnnotationKeys: OwnKeys = (entries) => {
-  const id = annotationIdOf(fieldOf(entries, "type"), fieldOf(entries, "id"));
-  return id === undefined
+  const ids = annotationIdsOfRecord(fieldOf(entries, "type"), (name) =>
+    fieldOf(entries, name),
+  );
+  return ids.length === 0
     ? EMPTY_CENSUS
-    : { keys: [annotationKey(id)], shareable: true };
+    : { keys: ids.map(annotationKey), shareable: true };
 };
 
 /**
