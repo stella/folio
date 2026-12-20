@@ -90,6 +90,7 @@ import {
 } from "@stll/folio-core/layout-bridge/dom/findHfPmSpans";
 import { findPageNumberAtEditorPosition } from "@stll/folio-core/layout-engine/pmPageIndex";
 import type { Layout } from "@stll/folio-core/layout-engine/types";
+import { requestDocumentPrint } from "@stll/folio-core/layout-painter/requestDocumentPrint";
 import { visibleCustomContextMenuItems } from "@stll/folio-core/managers/customContextMenuItems";
 import {
   DEFAULT_KEYBOARD_SHORTCUT_SCOPE,
@@ -290,7 +291,6 @@ import { InlineHeaderFooterEditor } from "./InlineHeaderFooterEditor";
 import type { InlineHeaderFooterEditorRef } from "./InlineHeaderFooterEditor";
 import { PanelScrim } from "./panelDrawer";
 import type { OutlineToggleState } from "./PanelToggles";
-import { printImagesReady, snapshotPrintPages } from "./printPages";
 import {
   detectActiveTrackedChange,
   detectImageContext,
@@ -2296,124 +2296,17 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       const pages = containerRef.current?.querySelector<HTMLElement>(
         ".paged-editor__pages",
       );
-      const layout = pagedEditorRef.current?.getLayout();
-      const snapshot =
-        pages && layout ? snapshotPrintPages(pages, layout.pages) : null;
-      if (!snapshot) {
-        toast(t("printRedirect"));
-        return;
-      }
-
-      const iframe = document.createElement("iframe");
-      iframe.style.position = "fixed";
-      iframe.style.width = "0";
-      iframe.style.height = "0";
-      iframe.style.border = "0";
-      iframe.style.opacity = "0";
-      iframe.style.pointerEvents = "none";
-      document.body.append(iframe);
-
-      const printDocument = iframe.contentDocument;
-      const printWindow = iframe.contentWindow;
-      if (!printDocument || !printWindow) {
-        iframe.remove();
-        toast(t("printRedirect"));
-        return;
-      }
-
-      const styles = [
-        ...document.querySelectorAll('style, link[rel="stylesheet"]'),
-      ]
-        .map((node) => node.outerHTML)
-        .join("\n");
-      printDocument.open();
-      printDocument.write(`<!doctype html>
-<html>
-  <head>
-    <meta charset="utf-8" />
-    ${styles}
-    <style>
-      @page { margin: 0; }
-      ${snapshot.css}
-      html, body {
-        margin: 0;
-        background: white;
-      }
-      * {
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-      }
-      .paged-editor__pages {
-        display: block !important;
-        margin: 0 auto !important;
-        background: white !important;
-      }
-      .layout-page {
-        break-after: page;
-        page-break-after: always;
-        border: 0 !important;
-        box-shadow: none !important;
-        margin: 0 auto !important;
-        outline: 0 !important;
-      }
-      .layout-page:last-child {
-        break-after: auto;
-        page-break-after: auto;
-      }
-    </style>
-  </head>
-  <body>${snapshot.pages.outerHTML}</body>
-</html>`);
-      printDocument.close();
-
-      const cleanupState = { isCleanedUp: false };
-      const cleanup = () => {
-        if (cleanupState.isCleanedUp) {
-          return;
-        }
-        cleanupState.isCleanedUp = true;
-        iframe.remove();
-      };
-      printWindow.addEventListener("afterprint", cleanup, { once: true });
-      setTimeout(cleanup, 5 * 60 * 1000);
-
-      const waitForFrameLoad = async () =>
-        await new Promise<void>((resolve) => {
-          if (printDocument.readyState === "complete") {
-            resolve();
-            return;
-          }
-
-          iframe.addEventListener("load", () => resolve(), { once: true });
-          setTimeout(resolve, 1000);
-        });
-
-      const waitForFonts = async () =>
-        await Promise.race([
-          printDocument.fonts.ready.catch(() => undefined),
-          new Promise((resolve) => {
-            setTimeout(resolve, 1000);
-          }),
-        ]);
-
-      void (async () => {
-        await waitForFrameLoad();
-        const [, ready] = await Promise.all([
-          waitForFonts(),
-          printImagesReady(printDocument),
-        ]);
-        if (!ready && !cleanupState.isCleanedUp) {
-          cleanup();
-          toast(t("printRedirect"));
-          return;
-        }
-        if (cleanupState.isCleanedUp) {
-          return;
-        }
-        printWindow.focus();
-        printWindow.print();
-      })();
-    }, [onPrint, t]);
+      const editor = pagedEditorRef.current;
+      requestDocumentPrint({
+        pages,
+        getLayout: () =>
+          state.documentLoad.status === "ready" &&
+          editor === pagedEditorRef.current
+            ? editor?.getLayout()
+            : null,
+        onFailure: () => toast(t("printRedirect")),
+      });
+    }, [onPrint, state.documentLoad.status, t]);
 
     useKeyboardShortcuts({
       pagedEditorRef,

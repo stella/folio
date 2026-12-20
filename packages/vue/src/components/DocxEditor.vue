@@ -570,6 +570,7 @@ import {
   clearAllCaches,
   resetCanvasContext,
 } from "@stll/folio-core/layout-bridge/engine/measuring";
+import { requestDocumentPrint } from "@stll/folio-core/layout-painter/requestDocumentPrint";
 import {
   getEditorReadOnlyReason,
   isTrackChangesMode,
@@ -2129,7 +2130,17 @@ const { exposed } = useDocxEditorRefApi({
   openFindReplace: () => {
     showFindReplace.value = true;
   },
-  onPrint: props.onPrint,
+  print: () => {
+    if (props.onPrint) {
+      props.onPrint();
+      return;
+    }
+    requestDocumentPrint({
+      pages: pagesRef.value,
+      getLayout: () => (isReady.value ? layout.value : null),
+      onFailure: () => showRefusalNotice(t("printRedirect")),
+    });
+  },
   onSave: props.onSave,
 });
 const activeHistoryAvailability = computed(() => {
