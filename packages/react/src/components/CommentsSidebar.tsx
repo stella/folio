@@ -26,6 +26,7 @@ import { commentAnchorSelector } from "@stll/folio-core/render-dom/commentAnchor
 import type { Comment } from "@stll/folio-core/types/content";
 import { closestHtmlElement } from "@stll/folio-core/utils/domGuards";
 import { getFindParagraphText } from "@stll/folio-core/utils/findReplace";
+import { paintedScale } from "@stll/folio-core/utils/paintedScale";
 import { sliceText } from "@stll/folio-core/utils/sliceText";
 
 import { containedHandler } from "../utils/contained-handler";
@@ -394,10 +395,10 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
 
   // Where the sidebar's offset parent starts in the scroll content: the
   // sidebar's own top less its offset in that parent. Cards are placed in it,
-  // so every target is a place in it: the layout's anchor positions already
-  // are; a painted anchor and the new-comment input are measured in the scroll
-  // content, which starts higher, above the ruler. Null before the sidebar
-  // mounts.
+  // so every target is a place in it: the layout's anchor positions, once
+  // scaled, already are; a painted anchor and the new-comment input are
+  // measured in the scroll content, which starts higher, above the ruler. Null
+  // before the sidebar mounts.
   const sidebarOrigin = useCallback((scrollEl: HTMLElement): number | null => {
     const sidebar = sidebarRef.current;
     if (!sidebar) {
@@ -428,6 +429,12 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     if (origin === null) {
       return;
     }
+    // The layout's anchor positions are unzoomed layout pixels from the top of
+    // the zoomed viewport; a painted anchor is measured on screen. The scale
+    // the pages are painted at takes the layout's into screen pixels. With no
+    // page painted there is no scale, and no place from the layout.
+    const scale =
+      pagesEl instanceof HTMLElement ? paintedScale(pagesEl) : undefined;
     const containerRect = container.getBoundingClientRect();
     const scrollTop = container.scrollTop;
     const positions: { id: string; targetY: number; height: number }[] = [];
@@ -455,10 +462,10 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
       }
 
       const layoutY = anchorPositions?.get(cardId);
-      if (layoutY !== undefined) {
+      if (layoutY !== undefined && scale !== undefined) {
         pushPosition(
           cardId,
-          layoutY,
+          layoutY * scale,
           cardRefs.current.get(cardId)?.offsetHeight || DEFAULT_CARD_HEIGHT,
         );
         continue;
@@ -710,15 +717,29 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     }
   };
 
+  /** The layout's anchor position of a card, in screen pixels. */
+  const layoutPlace = (scrollEl: HTMLElement, cardId: string) => {
+    const layoutY = anchorPositions?.get(cardId);
+    const pagesEl = scrollEl.querySelector(".paged-editor__pages");
+    const scale =
+      pagesEl instanceof HTMLElement ? paintedScale(pagesEl) : undefined;
+    return layoutY === undefined || scale === undefined
+      ? undefined
+      : layoutY * scale;
+  };
+
   // A drawer lists its cards rather than pinning them beside their text, so
   // opening one scrolls the document to the text it is about.
   const revealAnchor = (cardId: string) => {
     const scrollEl = scrollContainer;
+    if (!scrollEl) {
+      return;
+    }
     const anchorY =
       lastKnownCardPositionsRef.current.get(cardId) ??
-      anchorPositions?.get(cardId);
-    const origin = scrollEl ? sidebarOrigin(scrollEl) : null;
-    if (!scrollEl || anchorY === undefined || origin === null) {
+      layoutPlace(scrollEl, cardId);
+    const origin = sidebarOrigin(scrollEl);
+    if (anchorY === undefined || origin === null) {
       return;
     }
     scrollEditorTo(scrollEl, {

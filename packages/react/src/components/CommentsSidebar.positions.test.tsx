@@ -42,6 +42,16 @@ const setRect = (element: HTMLElement, top: number) => {
   element.getBoundingClientRect = () => new DOMRect(0, top, 800, 100);
 };
 
+/** A page laid out 1000 px high, painted at `scale`: the layout's places scale with it. */
+const paintedPage = (scale: number): HTMLElement => {
+  const page = document.createElement("div");
+  page.className = "layout-page";
+  page.style.height = "1000px";
+  page.getBoundingClientRect = () =>
+    new DOMRect(0, 100, 816 * scale, 1000 * scale);
+  return page;
+};
+
 type RenderDrawerOptions = {
   scrollElement: HTMLDivElement;
   anchorPositions: Map<string, number>;
@@ -207,6 +217,7 @@ test("first positioned cards fade in before subsequent geometry moves animate", 
   const scrollElement = document.createElement("div");
   const pages = document.createElement("div");
   pages.className = "paged-editor__pages";
+  pages.append(paintedPage(1));
   scrollElement.append(pages);
   const anchorPositions = new Map([["comment-1", 120]]);
   const { host, root } = await renderDrawer({
@@ -246,6 +257,7 @@ test.each([
     setRect(scrollElement, 100);
     const pages = document.createElement("div");
     pages.className = "paged-editor__pages";
+    pages.append(paintedPage(1));
     if (painted) {
       const anchor = document.createElement("span");
       writeCommentAnchorIds(anchor, [comment.id]);
@@ -307,6 +319,41 @@ test("cards follow their anchors through a zoom", async () => {
   }
 });
 
+test("cards placed from painted text and from the layout stand level with their text at 50%", async () => {
+  const scrollElement = document.createElement("div");
+  setRect(scrollElement, 100);
+  const pages = document.createElement("div");
+  pages.className = "paged-editor__pages";
+  const page = paintedPage(0.5);
+  const anchor = document.createElement("span");
+  writeCommentAnchorIds(anchor, [comment.id]);
+  setRect(anchor, 300);
+  page.append(anchor);
+  pages.append(page);
+  scrollElement.append(pages);
+  const unpainted = { ...comment, id: 2 } satisfies Comment;
+  const { host, root } = await renderDrawer({
+    scrollElement,
+    // The second comment's page is not painted; the layout has its place.
+    anchorPositions: new Map([["comment-2", 800]]),
+    surface: "column",
+    threadComments: [comment, unpainted],
+  });
+  try {
+    await measurePositions();
+    const top = (id: number) =>
+      host.querySelector<HTMLElement>(
+        `.docx-comment-card[data-comment-id="${id}"]`,
+      )?.style.top;
+    expect(top(comment.id)).toBe("200px");
+    expect(top(unpainted.id)).toBe("400px");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    scrollElement.remove();
+  }
+});
+
 test("drawer expansion uses layout positions when the comment anchor is not rendered", async () => {
   const scrollElement = document.createElement("div");
   Object.defineProperty(scrollElement, "clientHeight", {
@@ -316,6 +363,7 @@ test("drawer expansion uses layout positions when the comment anchor is not rend
   setRect(scrollElement, 100);
   const pages = document.createElement("div");
   pages.className = "paged-editor__pages";
+  pages.append(paintedPage(1));
   scrollElement.append(pages);
   expect(pages.querySelector(commentAnchorSelector(comment.id))).toBeNull();
 
