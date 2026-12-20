@@ -1,3 +1,4 @@
+import { findCollapsedLineEdgeCaretTarget } from "../layout-bridge/dom/clickToPositionDom";
 import {
   findHfCaretSpan,
   findHfPmSpans,
@@ -60,11 +61,27 @@ export const resolveHeaderFooterSelectionGeometry = (
     : pagesContainer;
 
   if (selection.from === selection.to) {
+    // A zero-size run shares its boundaries with visible text. Resolve it
+    // before exact anchors so its adjacent glyph box owns the caret and IME.
+    const spans = findHfPmSpans(pageScope, selection.kind, selection.rId);
+    const edge = findCollapsedLineEdgeCaretTarget(spans, selection.from);
+    if (edge) {
+      const { left, top, height } = edge.geometry;
+      return {
+        caret: {
+          x: (left - containerRect.left) / zoomDivisor,
+          y: (top - containerRect.top) / zoomDivisor,
+          height: height / zoomDivisor,
+        },
+        ranges: [],
+      };
+    }
     const hit = findHfCaretSpan(
       pageScope,
       selection.kind,
       selection.rId,
       selection.from,
+      spans,
     );
     if (!hit) {
       return { caret: null, ranges: [] };

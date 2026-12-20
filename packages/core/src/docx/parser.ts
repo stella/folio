@@ -119,7 +119,6 @@ import {
 } from "./headerFooterVerbatim";
 import { diagnoseImportedIdCollisions } from "./importedIdCollisions";
 import { extractMetafileRaster } from "./metafileRaster";
-import { renderEmfSvg } from "./metafileSvg";
 import {
   DocxModelValidationError,
   formatDocumentModelIssues,
@@ -182,7 +181,6 @@ import {
   unzipDocx,
 } from "./unzip";
 import type { DocxUnzipOptions, RawDocxContent } from "./unzip";
-import { renderWmfSvg } from "./wmfSvg";
 import {
   getAttribute,
   getChildElements,
@@ -1395,8 +1393,10 @@ async function buildMediaMap(
     let metafileSvg: string | null = null;
     if (isReferenced && remainingEmfPreviewBytes > 0) {
       if (mimeType === EMF_MIME_TYPE) {
+        const { renderEmfSvg } = await import("./metafileSvg");
         metafileSvg = renderEmfSvg(data);
       } else if (WMF_MIME_TYPES.has(mimeType)) {
+        const { renderWmfSvg } = await import("./wmfSvg");
         metafileSvg = renderWmfSvg(data);
       }
     }

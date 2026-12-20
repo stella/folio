@@ -156,6 +156,7 @@ export function findHfCaretSpan(
   kind: HfSlotKind,
   rId: string,
   pos: number,
+  paintedSpans?: readonly HTMLElement[],
 ): HfCaretSpanHit | null {
   if (!Number.isFinite(pos)) {
     return null;
@@ -164,7 +165,7 @@ export function findHfCaretSpan(
   if (exact) {
     return { element: exact, edge: "left" };
   }
-  const spans = findHfPmSpans(container, kind, rId);
+  const spans = paintedSpans ?? findHfPmSpans(container, kind, rId);
   let best: HfCaretSpanHit | null = null;
   for (const span of spans) {
     const start = readPaintedStart(span);
