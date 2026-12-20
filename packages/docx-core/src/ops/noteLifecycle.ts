@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 
 import type { Document } from "../model/document";
-import { commentRetirementCheck, retireThreads } from "./comments";
+import { commentRetirementCheck, retireThreads, TAKE_BACK } from "./comments";
 import { combineEdits, type DocumentEdit } from "./edits";
 import type { DocumentOpRefusal } from "./refusal";
 import type { ApplyOps } from "./resolve";
@@ -36,7 +36,11 @@ export const replaceNoteParts = ({
     true,
   );
   if (cleanup.isErr()) return cleanup;
-  const retires = commentRetirementCheck(document, cleanup.value.document);
+  const retires = commentRetirementCheck(
+    document,
+    cleanup.value.document,
+    TAKE_BACK,
+  );
   const retired = retireThreads({
     document: cleanup.value.document,
     ids: (document.package.document.comments ?? []).flatMap(

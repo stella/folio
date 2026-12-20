@@ -975,9 +975,21 @@ const referencedCommentIds = (document: Document): Set<number> =>
   );
 
 /**
+ * What took the reference marks an edit or a resolution removed. An edit or
+ * a rejection retracting added content takes back only what it added: a mark
+ * in it goes without its comment unless `named` holds the comment. Accepting
+ * removes only what pending deletions hold, so any mark it takes goes with
+ * its comment.
+ */
+export type ReferenceLoss =
+  { type: "takeBack"; named: ReadonlySet<number> } | { type: "acceptance" };
+
+/** An edit or rejection naming no comment to retire. */
+export const TAKE_BACK: ReferenceLoss = { type: "takeBack", named: new Set() };
+
+/**
  * Comments whose reference mark is the document's own content: outside every
- * pending insertion, move destination and inserted row. Rejecting or
- * retracting added content takes back only what it added.
+ * pending insertion, move destination and inserted row.
  */
 const originallyReferencedCommentIds = (document: Document): Set<number> =>
   new Set(
@@ -1544,13 +1556,12 @@ export const isCommentExhausted = (input: CommentExhaustionInput): boolean => {
  * keeps and hold none after. A load reads a range covering content as a
  * range, so a point that gained words and loses them retires as it would
  * after a reload. A comment whose reference mark the edit takes retires too,
- * unless the mark was added content the edit took back and `named` leaves
- * the comment out.
+ * as `loss` reads the mark ({@link ReferenceLoss}).
  */
 export const commentRetirementCheck = (
   before: Document,
   after: Document,
-  named: ReadonlySet<number> = new Set(),
+  loss: ReferenceLoss,
 ): ((id: number) => boolean) => {
   const previous = new Map<number, Comment>();
   for (const comment of before.package.document.comments ?? [])
@@ -1566,8 +1577,19 @@ export const commentRetirementCheck = (
   // A comment shows at its reference mark: an edit that takes the mark
   // takes the comment whole, whatever words its range keeps.
   const lostReference = (id: number) => {
-    referenced ??= originallyReferencedCommentIds(before);
-    if (!named.has(id) && !referenced.has(id)) return false;
+    switch (loss.type) {
+      case "takeBack":
+        referenced ??= originallyReferencedCommentIds(before);
+        if (!loss.named.has(id) && !referenced.has(id)) return false;
+        break;
+      case "acceptance":
+        referenced ??= referencedCommentIds(before);
+        if (!referenced.has(id)) return false;
+        break;
+      default:
+        loss satisfies never;
+        return panic("Every reference loss names its cause.");
+    }
     stillReferenced ??= referencedCommentIds(after);
     return !stillReferenced.has(id);
   };
@@ -1596,10 +1618,11 @@ export const commentRetirementCheck = (
 export const newlyExhaustedCommentIds = (
   before: Document,
   after: Document,
+  loss: ReferenceLoss,
 ): number[] => {
   const previous = before.package.document.comments ?? [];
   if (previous.length === 0) return [];
-  const retires = commentRetirementCheck(before, after);
+  const retires = commentRetirementCheck(before, after, loss);
   return previous
     .filter(({ id, parentId }) => parentId === undefined && retires(id))
     .map(({ id }) => id);

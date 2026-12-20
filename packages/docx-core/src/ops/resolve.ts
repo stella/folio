@@ -62,7 +62,7 @@ import {
   updateBlockList,
   withBodyContent,
 } from "./blocks";
-import { newlyExhaustedCommentIds, retireThreads } from "./comments";
+import { newlyExhaustedCommentIds, retireThreads, TAKE_BACK } from "./comments";
 import { planContiguousResolutionJoins } from "./contiguousResolutionJoins";
 import {
   acceptCopyOriginAncestor,
@@ -13333,7 +13333,13 @@ const planSingleRecordResolution = (
   const retireExhaustedComments = (): Result<void, DocumentOpRefusal> => {
     const retired = retireThreads({
       document: current,
-      ids: newlyExhaustedCommentIds(document, current),
+      ids: newlyExhaustedCommentIds(
+        document,
+        current,
+        op.decision === REVISION_DECISIONS.ACCEPT
+          ? { type: "acceptance" }
+          : TAKE_BACK,
+      ),
       applyOps,
     });
     if (retired.isErr()) return Result.err(retired.error);

@@ -83,6 +83,7 @@ import {
   applyCommentOp,
   newlyExhaustedCommentIds,
   retireThreads,
+  TAKE_BACK,
   withAddedCommentRecords,
 } from "./comments";
 import { setContentControl } from "./contentControls";
@@ -1133,9 +1134,11 @@ const retireExhaustedComments = ({
   const retired = retireThreads({
     document: edit.value.document,
     ids: [
-      ...newlyExhaustedCommentIds(before, edit.value.document).filter(
-        (id) => selectedIds === undefined || selectedIds.has(id),
-      ),
+      ...newlyExhaustedCommentIds(
+        before,
+        edit.value.document,
+        TAKE_BACK,
+      ).filter((id) => selectedIds === undefined || selectedIds.has(id)),
       ...ownedIds,
     ],
     applyOps,

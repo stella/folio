@@ -6,7 +6,7 @@ import type {
   ParagraphContent,
 } from "../../model/document";
 import { applyDocumentOps } from "../apply";
-import { commentRetirementCheck } from "../comments";
+import { commentRetirementCheck, TAKE_BACK } from "../comments";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
 import {
   DOCUMENT_OP_TYPES,
@@ -192,7 +192,9 @@ test("a point enclosing only an inserted row or text box has no standing words",
       },
     ]);
     for (const before of [row, drawing]) {
-      expect(commentRetirementCheck(before, point)(1)).toBe(!pending);
+      expect(commentRetirementCheck(before, point, TAKE_BACK)(1)).toBe(
+        !pending,
+      );
     }
   }
 });
