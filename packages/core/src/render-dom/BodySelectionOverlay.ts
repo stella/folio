@@ -18,6 +18,7 @@ import {
   projectMarkupView,
   visibleCaretPosition,
 } from "../prosemirror/markupViewProjection";
+import { paintedScale } from "../utils/paintedScale";
 
 const CARET_CLASS = "folio-body-selection-caret";
 const RANGE_CLASS = "folio-body-selection-rect";
@@ -31,7 +32,6 @@ export type SyncBodySelectionOverlayOptions = {
   state: EditorState;
   /** The review view the pages were laid out for; a caret in text it hides paints at its edge. */
   markupView: DisplayMode;
-  zoom: number;
   zIndex?: number;
   caretColor?: string;
   selectionColor?: string;
@@ -41,13 +41,12 @@ const setOverlayBox = (
   element: HTMLElement,
   rect: { x: number; y: number; width: number; height: number },
   pagesContainer: HTMLElement,
-  zoom: number,
+  scale: number,
 ): void => {
-  const divisor = zoom > 0 ? zoom : 1;
-  element.style.left = `${rect.x / divisor + pagesContainer.scrollLeft}px`;
-  element.style.top = `${rect.y / divisor + pagesContainer.scrollTop}px`;
-  element.style.width = `${rect.width / divisor}px`;
-  element.style.height = `${rect.height / divisor}px`;
+  element.style.left = `${rect.x / scale + pagesContainer.scrollLeft}px`;
+  element.style.top = `${rect.y / scale + pagesContainer.scrollTop}px`;
+  element.style.width = `${rect.width / scale}px`;
+  element.style.height = `${rect.height / scale}px`;
 };
 
 export class BodySelectionOverlay {
@@ -63,7 +62,6 @@ export class BodySelectionOverlay {
     pagesContainer,
     state,
     markupView,
-    zoom,
     zIndex = 10,
     caretColor = "var(--doc-caret, #000)",
     selectionColor = "var(--doc-selection, rgba(66, 133, 244, 0.3))",
@@ -81,6 +79,11 @@ export class BodySelectionOverlay {
       if (element) {
         return { type: "image", element, pmPos: selection.from };
       }
+    }
+
+    const scale = paintedScale(pagesContainer);
+    if (scale === undefined) {
+      return { type: "text" };
     }
 
     if (selection.empty) {
@@ -110,11 +113,11 @@ export class BodySelectionOverlay {
         {
           x: caret.x,
           y: caret.y,
-          width: 2 * (zoom > 0 ? zoom : 1),
+          width: 2 * scale,
           height: caret.height,
         },
         pagesContainer,
-        zoom,
+        scale,
       );
       pagesContainer.appendChild(element);
       return { type: "text" };
@@ -135,7 +138,7 @@ export class BodySelectionOverlay {
       element.style.background = selectionColor;
       element.style.pointerEvents = "none";
       element.style.zIndex = String(zIndex);
-      setOverlayBox(element, rect, pagesContainer, zoom);
+      setOverlayBox(element, rect, pagesContainer, scale);
       pagesContainer.appendChild(element);
     }
     return { type: "text" };

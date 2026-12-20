@@ -8,10 +8,8 @@
   overlay projects it onto container-relative rectangles (via core's
   `projectRangesToRects`) and stacks one span per line rectangle.
 
-  Port of the React `PassageHighlightOverlay`. The projection returns unscaled
-  (page-space) rects — the Vue pages carry `transform: scale(zoom)` but this
-  overlay does not, so every coordinate is multiplied back by `zoom` at render
-  time (the same convention as AnonymizationRectsOverlay.vue).
+  Port of the React `PassageHighlightOverlay`. The projection returns page-space
+  rects, and this overlay sits inside the scaled wrapper of the pages.
 
   Pointer events stay disabled so the caret, selection, and the editor's own
   handlers keep working through the overlay. The highlight is ephemeral view
@@ -50,7 +48,7 @@ import type {
 } from "@stll/folio-core/layout-engine/types";
 import { projectRangesToRects } from "@stll/folio-core/paged-layout/rangeProjection";
 
-/** Projected rectangle in overlay (post-zoom) pixel space. */
+/** Projected rectangle in page space. */
 type OverlayRect = { left: number; top: number; width: number; height: number };
 
 const props = defineProps<{
@@ -88,7 +86,6 @@ async function project(): Promise<void> {
   }
   const projected = await projectRangesToRects([range], {
     pagesContainer,
-    zoom: props.zoom,
     layout: props.layout,
     blocks: props.blocks,
     measures: props.measures,
@@ -96,12 +93,11 @@ async function project(): Promise<void> {
   if (!isCurrentRequest()) {
     return;
   }
-  const z = props.zoom;
   rects.value = (projected.at(0)?.rects ?? []).map((rect) => ({
-    left: rect.x * z,
-    top: rect.y * z,
-    width: rect.width * z,
-    height: rect.height * z,
+    left: rect.x,
+    top: rect.y,
+    width: rect.width,
+    height: rect.height,
   }));
 }
 

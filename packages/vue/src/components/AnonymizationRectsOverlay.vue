@@ -7,10 +7,8 @@
   rectangles (via core's `projectRangesToRects`) and stack a coloured span per
   line on this absolutely-positioned overlay.
 
-  Port of the React `AnonymizationRectsOverlay`. The projection returns unscaled
-  (page-space) rects — the Vue pages carry `transform: scale(zoom)` but this
-  overlay does not, so every coordinate is multiplied back by `zoom` at render
-  time (the same convention as CommentMarginMarkers.vue).
+  Port of the React `AnonymizationRectsOverlay`. The projection returns page-space
+  rects, and this overlay sits inside the scaled wrapper of the pages.
 
   Pointer events stay disabled on every node so text selection, caret placement,
   and the editor's own handlers keep working through the overlay. The click
@@ -73,7 +71,7 @@ import type {
 import { scrollEditorElementIntoView } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { projectRangesToRects } from "@stll/folio-core/paged-layout/rangeProjection";
 
-/** One canonical's projected rectangles in overlay (post-zoom) pixel space. */
+/** One canonical's projected rectangles in page space. */
 type AnonymizationRectGroup = {
   rects: { left: number; top: number; width: number; height: number }[];
   label: string;
@@ -133,7 +131,6 @@ async function project(): Promise<void> {
   }
   const projected = await projectRangesToRects(highlights.shown, {
     pagesContainer,
-    zoom: props.zoom,
     layout: props.layout,
     blocks: props.blocks,
     measures: props.measures,
@@ -141,15 +138,14 @@ async function project(): Promise<void> {
   if (!isCurrentRequest()) {
     return;
   }
-  const z = props.zoom;
   groups.value = projected.map(({ range, rects }) => ({
     label: range.label,
     canonical: range.canonical,
     rects: rects.map((rect) => ({
-      left: rect.x * z,
-      top: rect.y * z,
-      width: rect.width * z,
-      height: rect.height * z,
+      left: rect.x,
+      top: rect.y,
+      width: rect.width,
+      height: rect.height,
     })),
   }));
 }

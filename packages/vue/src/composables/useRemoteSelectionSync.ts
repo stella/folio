@@ -46,7 +46,6 @@ export const useRemoteSelectionSync = (
       overlay.sync({
         pagesContainer,
         selections: options.remoteSelections.value,
-        zoom: options.zoom.value,
         zIndex: Z_INDEX.remoteSelection,
       });
     });

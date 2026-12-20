@@ -29,7 +29,6 @@ const sync = (): void => {
   overlay.sync(
     props.pagesContainer,
     headerFooterSelectionForPaint(props.selection, props.editorView),
-    props.zoom,
   );
   const paintedCaret = props.pagesContainer.querySelector<HTMLElement>(
     "[data-testid='hf-caret']",

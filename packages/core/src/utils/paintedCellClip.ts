@@ -8,7 +8,7 @@
  */
 
 import type { VisibleBand } from "../layout-engine/measure/tableVisibleBand";
-import { paintedPageScale } from "./paintedPageScale";
+import { paintedPageScale } from "./paintedScale";
 
 const CUT_CONTENT_SELECTOR = "[data-shown-top][data-shown-bottom]";
 
@@ -58,7 +58,11 @@ const shownBox = (content: HTMLElement): ViewportBox | undefined => {
     return undefined;
   }
   const box = cell.getBoundingClientRect();
+  // A page without a box shows nothing, and neither does its cell's own box.
   const scale = paintedPageScale(cell);
+  if (scale === undefined) {
+    return box;
+  }
   return {
     left: box.left,
     right: box.right,

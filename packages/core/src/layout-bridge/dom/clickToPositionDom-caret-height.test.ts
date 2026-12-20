@@ -43,6 +43,10 @@ class FakeHTMLElement {
     return this.height;
   }
 
+  get offsetWidth(): number {
+    return 0;
+  }
+
   get nextElementSibling(): FakeHTMLElement | null {
     if (!this.parent) {
       return null;
@@ -168,9 +172,20 @@ const rect = (values: Partial<DOMRect>): DOMRect =>
     toJSON: () => values,
   }) as DOMRect;
 
+/** A page the painter wrote its layout height on, painted at `scale`. */
+const paintedPage = (scale: number): FakeHTMLElement => {
+  const page = new FakeHTMLElement(
+    ["layout-page"],
+    { width: 816 * scale, height: 1056 * scale },
+    1056,
+  );
+  page.style.height = "1056px";
+  return page;
+};
+
 const buildContainer = (): HTMLElement => {
   const container = new FakeHTMLElement();
-  const page = new FakeHTMLElement(["layout-page"]);
+  const page = paintedPage(1);
   page.dataset["pageNumber"] = "1";
   const content = new FakeHTMLElement(["layout-page-content"]);
   const line = new FakeHTMLElement(["layout-line"], {}, 80);
@@ -193,7 +208,7 @@ const buildContainer = (): HTMLElement => {
 
 const buildCollapsedTrailingSpaceContainer = (): HTMLElement => {
   const container = new FakeHTMLElement();
-  const page = new FakeHTMLElement(["layout-page"]);
+  const page = paintedPage(1);
   page.dataset["pageNumber"] = "1";
   const content = new FakeHTMLElement(["layout-page-content"]);
   const line = new FakeHTMLElement(
@@ -242,7 +257,7 @@ const buildCollapsedTrailingSpaceContainer = (): HTMLElement => {
 
 const buildCollapsedLeadingSpaceContainer = (): HTMLElement => {
   const container = new FakeHTMLElement();
-  const page = new FakeHTMLElement(["layout-page"]);
+  const page = paintedPage(1);
   page.dataset["pageNumber"] = "1";
   const content = new FakeHTMLElement(["layout-page-content"]);
   const line = new FakeHTMLElement(
@@ -282,8 +297,13 @@ const buildCollapsedLeadingSpaceContainer = (): HTMLElement => {
 const buildUnpaintedPrefixContainer = (
   target: "empty" | "tab" = "empty",
 ): HTMLElement => {
-  const container = new FakeHTMLElement();
-  const page = new FakeHTMLElement(["layout-page"]);
+  // Painted at twice its own size.
+  const container = new FakeHTMLElement(
+    [],
+    { left: 0, top: 0, right: 400, bottom: 1000, width: 400, height: 1000 },
+    500,
+  );
+  const page = paintedPage(2);
   page.dataset["pageNumber"] = "1";
   const content = new FakeHTMLElement(["layout-page-content"]);
   const paragraph = new FakeHTMLElement(
@@ -364,7 +384,6 @@ describe("getCaretPositionFromDom caret height", () => {
     (target) => {
       const context = new RenderedDomContextImpl(
         buildUnpaintedPrefixContainer(target),
-        2,
       );
 
       expect(context.getCoordinatesForPosition(11)).toEqual({

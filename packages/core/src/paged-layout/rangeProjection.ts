@@ -32,6 +32,7 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../utils/paintedPositions";
+import { paintedScale } from "../utils/paintedScale";
 
 /**
  * An editor range to paint. `story` names the editor document `from` and `to`
@@ -47,7 +48,6 @@ export type ProjectedRange<T extends ProjectableRange> = {
 
 export type RangeProjectionContext = {
   pagesContainer: HTMLElement;
-  zoom: number;
   layout: Layout | null;
   blocks: FlowBlock[];
   measures: Measure[];
@@ -77,7 +77,7 @@ const pageIndexOf = (el: Element): number => {
 type DomRectsForRangeOptions = {
   pmSpans: readonly HTMLElement[];
   overlayRect: DOMRect;
-  zoom: number;
+  scale: number;
   clipOf: PaintedClipReader;
   from: number;
   to: number;
@@ -87,7 +87,7 @@ type DomRectsForRangeOptions = {
 const domRectsForRange = ({
   pmSpans,
   overlayRect,
-  zoom,
+  scale,
   clipOf,
   from,
   to,
@@ -99,10 +99,10 @@ const domRectsForRange = ({
       return;
     }
     rects.push({
-      x: (part.left - overlayRect.left) / zoom,
-      y: (part.top - overlayRect.top) / zoom,
-      width: (part.right - part.left) / zoom,
-      height: (part.bottom - part.top) / zoom,
+      x: (part.left - overlayRect.left) / scale,
+      y: (part.top - overlayRect.top) / scale,
+      width: (part.right - part.left) / scale,
+      height: (part.bottom - part.top) / scale,
       pageIndex: pageIndexOf(spanEl),
     });
   };
@@ -143,13 +143,13 @@ const domRectsForRange = ({
  */
 export const measureContentLeft = (
   pagesContainer: HTMLElement,
-  zoom: number,
 ): number | null => {
+  const scale = paintedScale(pagesContainer);
   const overlay = pagesContainer.parentElement?.querySelector(
     '[data-testid="selection-overlay"]',
   );
   const firstPage = pagesContainer.querySelector(".layout-page");
-  if (!overlay || !firstPage) {
+  if (!overlay || !firstPage || scale === undefined) {
     return null;
   }
   const spans = findBodyPmSpans(firstPage);
@@ -164,7 +164,7 @@ export const measureContentLeft = (
       min = left;
     }
   }
-  return Number.isFinite(min) ? (min - overlayLeft) / zoom : null;
+  return Number.isFinite(min) ? (min - overlayLeft) / scale : null;
 };
 
 /**
@@ -198,12 +198,10 @@ export type DirectiveGutterGeometry = {
 
 export const measureDirectiveGutter = (
   pagesContainer: HTMLElement,
-  zoom: number,
 ): DirectiveGutterGeometry | null => {
-  // Every measurement below divides by `zoom`; a zero/negative factor (seen
-  // transiently before the viewport settles, guarded the same way in the caret
-  // path) would yield Infinity/NaN geometry. Suppress the rails until it is sane.
-  if (zoom <= 0) {
+  // No rails until the pages have a box to measure them in.
+  const scale = paintedScale(pagesContainer);
+  if (scale === undefined) {
     return null;
   }
   const overlay = pagesContainer.parentElement?.querySelector(
@@ -227,13 +225,13 @@ export const measureDirectiveGutter = (
     const contentRect = contentEl.getBoundingClientRect();
     pageBands.push({
       pageIndex,
-      top: (contentRect.top - overlayRect.top) / zoom,
-      bottom: (contentRect.bottom - overlayRect.top) / zoom,
+      top: (contentRect.top - overlayRect.top) / scale,
+      bottom: (contentRect.bottom - overlayRect.top) / scale,
     });
     if (contentLeft === null) {
       const pageRect = page.getBoundingClientRect();
-      contentLeft = (contentRect.left - overlayRect.left) / zoom;
-      marginWidth = Math.max(0, (contentRect.left - pageRect.left) / zoom);
+      contentLeft = (contentRect.left - overlayRect.left) / scale;
+      marginWidth = Math.max(0, (contentRect.left - pageRect.left) / scale);
     }
   }
   if (contentLeft === null || marginWidth === null) {
@@ -308,7 +306,8 @@ export const projectRangesToRects = async <T extends ProjectableRange>(
   ranges: readonly T[],
   ctx: RangeProjectionContext,
 ): Promise<ProjectedRange<T>[]> => {
-  const { pagesContainer, zoom, layout, blocks, measures } = ctx;
+  const { pagesContainer, layout, blocks, measures } = ctx;
+  const scale = paintedScale(pagesContainer);
   if (ranges.length === 0) {
     return [];
   }
@@ -316,13 +315,13 @@ export const projectRangesToRects = async <T extends ProjectableRange>(
     '[data-testid="selection-overlay"]',
   );
   const firstPage = pagesContainer.querySelector(".layout-page");
-  if (!overlay || !firstPage) {
+  if (!overlay || !firstPage || scale === undefined) {
     return [];
   }
   const overlayRect = overlay.getBoundingClientRect();
   const pageRect = firstPage.getBoundingClientRect();
-  const pageOffsetX = (pageRect.left - overlayRect.left) / zoom;
-  const pageOffsetY = (pageRect.top - overlayRect.top) / zoom;
+  const pageOffsetX = (pageRect.left - overlayRect.left) / scale;
+  const pageOffsetY = (pageRect.top - overlayRect.top) / scale;
   const spansByStory = new Map<string, HTMLElement[]>();
   const spansOf = (story: OpStory): HTMLElement[] => {
     const key = JSON.stringify(story);
@@ -342,7 +341,7 @@ export const projectRangesToRects = async <T extends ProjectableRange>(
     const rects = domRectsForRange({
       pmSpans: spansOf(story),
       overlayRect,
-      zoom,
+      scale,
       clipOf,
       from: range.from,
       to: range.to,

@@ -21,6 +21,10 @@ for (const kind of ["header", "footer"] as const) {
         const page = document.createElement("div");
         page.className = "layout-page";
         page.dataset["pageNumber"] = String(number);
+        // Painted at twice its own size.
+        page.style.height = "200px";
+        page.getBoundingClientRect = () =>
+          new DOMRect(10, 20 + (number - 1) * 400, 600, 400);
         const slot = document.createElement("div");
         slot.className = `layout-page-${kind}`;
         slot.dataset["rid"] = "shared";
@@ -78,24 +82,20 @@ for (const kind of ["header", "footer"] as const) {
           to: pos,
           pageNumber: 2,
         };
-        const geometry = resolveHeaderFooterSelectionGeometry(
-          pages,
-          selection,
-          2,
-        );
+        const geometry = resolveHeaderFooterSelectionGeometry(pages, selection);
         expect(
-          resolveHeaderFooterSelectionGeometry(
-            pages,
-            { kind, rId: "shared", from: pos, to: pos },
-            2,
-          ),
+          resolveHeaderFooterSelectionGeometry(pages, {
+            kind,
+            rId: "shared",
+            from: pos,
+            to: pos,
+          }),
         ).toEqual(geometry);
         expect(
-          resolveHeaderFooterSelectionGeometry(
-            pages,
-            { ...selection, pageNumber: 3 },
-            2,
-          ).caret,
+          resolveHeaderFooterSelectionGeometry(pages, {
+            ...selection,
+            pageNumber: 3,
+          }).caret,
         ).toBeNull();
         expect(geometry).toEqual({
           caret: {

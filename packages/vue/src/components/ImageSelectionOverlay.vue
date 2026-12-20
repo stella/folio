@@ -244,7 +244,7 @@ function updatePosition() {
 //     ResizeObserver would catch it), shifting the image out from under a
 //     frame measured one frame too early (issue #764).
 //   - Zoom: the pages `transform` animates over ~0.2s (DocxEditor.vue
-//     `pagesContainerStyle`); `transitionend` is unreliable (never fires under
+//     `pagesScaleStyle`); `transitionend` is unreliable (never fires under
 //     `prefers-reduced-motion`).
 //
 // So recompute each frame until the rect holds steady — but only honor
@@ -263,7 +263,7 @@ let cancelReanchor: (() => void) | null = null;
 // Re-measure the frame against the image every frame until the layout holds
 // steady. The image's painted position keeps moving for a few frames after a
 // trigger (zoom and the comments-sidebar shift both animate the pages
-// `transform` over ~0.2s — see DocxEditor.vue `pagesContainerStyle`), and this
+// `transform` over ~0.2s — see DocxEditor.vue `pagesScaleStyle`), and this
 // overlay — unlike React's, which lives *inside* the scaled+translated container
 // and tracks for free — sits in the unscaled viewport and must re-anchor across
 // that window. Only honor steadiness AFTER a minimum window: in the first frame
@@ -326,9 +326,9 @@ watch(
 
 // While an image is selected, keep the frame on it across the layout shifts
 // that fire no zoom/imageInfo event: page scroll/resize, and the comments
-// sidebar sliding `.docx-editor-vue__pages` sideways (a `translateX`) to make
-// room for the panel. The sidebar shift moves the image with no scroll/resize
-// event, so observe the pages container's style and re-anchor through the
+// sidebar moving the pages sideways to make room for the panel. That moves the
+// image with no scroll/resize event, so observe the style of the element that
+// carries the pages and their scale, and re-anchor through the
 // ~0.2s transition — React's overlay lives inside that container and tracks for
 // free. The transform observer is deferred to the next tick because the overlay
 // mounts via `v-if`, so `getPagesEl` isn't resolvable until then.
@@ -358,10 +358,12 @@ watch(
     let cancelled = false;
     nextTick(() => {
       if (cancelled || !props.imageInfo) return;
-      const pages = getPagesEl();
-      if (!pages) return;
+      const wrapper = getPagesEl()?.closest(
+        ".docx-editor-vue__editor-content-wrapper",
+      );
+      if (!wrapper) return;
       transformObserver = new MutationObserver(() => scheduleReanchor());
-      transformObserver.observe(pages, {
+      transformObserver.observe(wrapper, {
         attributes: true,
         attributeFilter: ["style"],
       });
@@ -407,7 +409,7 @@ const overlayStyle = computed(() => {
   // `overlayRect` is kept in layout (unscaled) px — the same space the image's
   // `width`/`height` attrs and the resize/drag math live in. But the overlay's
   // offsetParent is `.docx-editor-vue__pages-viewport`, which is NOT scaled
-  // (only the inner `.docx-editor-vue__pages` carries `transform: scale(zoom)`).
+  // (only the wrapper of the pages inside it carries `transform: scale(zoom)`).
   // So position the box at real (post-scale) px and scale its contents — border,
   // handles and rotate handle all grow with zoom, mirroring React's overlay,
   // which sits inside its scaled container and scales for free.

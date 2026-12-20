@@ -290,6 +290,7 @@
                 display: 'flex',
                 flexDirection: 'column',
                 minHeight: '100%',
+                ...pagesScaleStyle,
               }"
             >
               <div
@@ -300,7 +301,6 @@
                     ? `paged-editor--hf-editing paged-editor--editing-${hfEdit.position}`
                     : '',
                 ]"
-                :style="pagesContainerStyle"
               />
 
               <HeaderFooterSelectionOverlay
@@ -319,7 +319,7 @@
 
               <!-- Decoration origin: the coordinate anchor core's range projection
                  looks up (`[data-testid="selection-overlay"]`) and the container
-                 the projected (unscaled) rects are painted into. Sibling of the
+                 the projected page-space rects are painted into. Sibling of the
                  pages so the projection resolves it via `pagesContainer.parentElement`. -->
               <div
                 data-testid="selection-overlay"
@@ -1634,7 +1634,9 @@ const resolvedCommentIds = computed(() => {
   return ids;
 });
 
-const pagesContainerStyle = computed(() => ({
+// Scales the pages and every layer over them as one element, so a layer placed
+// in page coordinates follows its text through the whole zoom animation.
+const pagesScaleStyle = computed(() => ({
   transform: zoom.value === 1 ? undefined : `scale(${zoom.value})`,
   transformOrigin: "top center",
   transition: "transform 0.2s ease",
@@ -2251,8 +2253,8 @@ defineExpose(exposed);
 }
 /* Coordinate anchor + paint surface for the decoration overlays (anonymization,
    template directives). Covers the content wrapper so its top-left matches the
-   projection origin; unscaled (the pages carry the zoom transform, the overlays
-   multiply coordinates back by zoom themselves). */
+   projection origin. The wrapper scales the layers with the pages, so they
+   paint in page coordinates. */
 .docx-editor-vue__decoration-origin {
   position: absolute;
   top: 0;

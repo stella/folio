@@ -12,6 +12,7 @@ import {
 } from "../layout-bridge/dom/textStreamDom";
 import { getEditorScrollRoot } from "../paged-layout/editorScrollRoot";
 import { readPaintedEnd, readPaintedStart } from "../utils/paintedPositions";
+import { paintedScale } from "../utils/paintedScale";
 
 const CARET_CLASS = "folio-hf-selection-caret";
 const RANGE_CLASS = "folio-hf-selection-rect";
@@ -40,12 +41,12 @@ export type HeaderFooterSelectionGeometry = {
 const relativeRect = (
   rect: Pick<DOMRect, "height" | "left" | "top" | "width">,
   containerRect: DOMRect,
-  zoom: number,
+  scale: number,
 ): HeaderFooterSelectionRect => ({
-  x: (rect.left - containerRect.left) / zoom,
-  y: (rect.top - containerRect.top) / zoom,
-  width: rect.width / zoom,
-  height: rect.height / zoom,
+  x: (rect.left - containerRect.left) / scale,
+  y: (rect.top - containerRect.top) / scale,
+  width: rect.width / scale,
+  height: rect.height / scale,
 });
 
 /** A range can remain highlighted while a toolbar owns focus. A caret cannot. */
@@ -66,10 +67,10 @@ export function headerFooterSelectionForPaint(
 export const resolveHeaderFooterSelectionGeometry = (
   pagesContainer: HTMLElement,
   selection: HeaderFooterSelection,
-  zoom: number,
 ): HeaderFooterSelectionGeometry => {
+  const scale = paintedScale(pagesContainer);
+  if (scale === undefined) return { caret: null, ranges: [] };
   const containerRect = pagesContainer.getBoundingClientRect();
-  const zoomDivisor = zoom === 0 ? 1 : zoom;
   const pageScope = (() => {
     if (selection.pageNumber !== undefined)
       return pagesContainer.querySelector<HTMLElement>(
@@ -95,9 +96,9 @@ export const resolveHeaderFooterSelectionGeometry = (
       const { left, top, height } = edge.geometry;
       return {
         caret: {
-          x: (left - containerRect.left) / zoomDivisor,
-          y: (top - containerRect.top) / zoomDivisor,
-          height: height / zoomDivisor,
+          x: (left - containerRect.left) / scale,
+          y: (top - containerRect.top) / scale,
+          height: height / scale,
         },
         ranges: [],
       };
@@ -140,9 +141,9 @@ export const resolveHeaderFooterSelectionGeometry = (
     }
     return {
       caret: {
-        x: (left - containerRect.left) / zoomDivisor,
-        y: (top - containerRect.top) / zoomDivisor,
-        height: height / zoomDivisor,
+        x: (left - containerRect.left) / scale,
+        y: (top - containerRect.top) / scale,
+        height: height / scale,
       },
       ranges: [],
     };
@@ -166,14 +167,14 @@ export const resolveHeaderFooterSelectionGeometry = (
         const range = createTextStreamRange(span, startOffset, endOffset);
         if (range) {
           for (const rect of Array.from(range.getClientRects())) {
-            ranges.push(relativeRect(rect, containerRect, zoomDivisor));
+            ranges.push(relativeRect(rect, containerRect, scale));
           }
           continue;
         }
       }
     }
     ranges.push(
-      relativeRect(span.getBoundingClientRect(), containerRect, zoomDivisor),
+      relativeRect(span.getBoundingClientRect(), containerRect, scale),
     );
   }
   return { caret: null, ranges };
@@ -200,14 +201,12 @@ export class HeaderFooterSelectionOverlay {
   sync(
     pagesContainer: HTMLElement,
     selection: HeaderFooterSelection | null,
-    zoom: number,
   ): void {
     this.clear(pagesContainer);
     if (!selection) return;
     const geometry = resolveHeaderFooterSelectionGeometry(
       pagesContainer,
       selection,
-      zoom,
     );
     for (const rect of geometry.ranges) {
       const element = createOverlayElement(pagesContainer, RANGE_CLASS);

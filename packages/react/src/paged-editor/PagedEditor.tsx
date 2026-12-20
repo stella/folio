@@ -271,6 +271,7 @@ import {
   readPaintedStart,
   readPaintedTableStart,
 } from "@stll/folio-core/utils/paintedPositions";
+import { paintedScale } from "@stll/folio-core/utils/paintedScale";
 
 import { HiddenHeaderFooterPMs } from "../components/HiddenHeaderFooterPMs";
 import type { HiddenHeaderFooterPMsRef } from "../components/HiddenHeaderFooterPMs";
@@ -973,11 +974,7 @@ function HfCaretOverlay({
         currentSurface.editorView,
       );
       const geometry = active
-        ? resolveHeaderFooterSelectionGeometry(
-            pagesContainer,
-            active,
-            zoomDivisor,
-          )
+        ? resolveHeaderFooterSelectionGeometry(pagesContainer, active)
         : { caret: null, ranges: [] };
       setCaretProjection({ caret: geometry.caret, pagesContainer });
       setRangeRects(geometry.ranges);
@@ -1906,7 +1903,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
     /** Build ImageSelectionInfo from a DOM element with data-pm-start */
     const buildImageSelectionInfo = useCallback(
-      (el: HTMLElement, pmPos: number): ImageSelectionInfo => {
+      (el: HTMLElement, pmPos: number): ImageSelectionInfo | null => {
+        const pagesContainer = pagesContainerRef.current;
+        const scale = pagesContainer ? paintedScale(pagesContainer) : undefined;
+        if (scale === undefined) return null;
         const imgTagCandidate =
           el.tagName === "IMG" ? el : el.querySelector("img");
         const imgTag =
@@ -1920,12 +1920,12 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         return {
           element,
           pmPos,
-          width: Math.round(rect.width / zoom),
-          height: Math.round(rect.height / zoom),
+          width: Math.round(rect.width / scale),
+          height: Math.round(rect.height / scale),
           allowsDirectEdit: !!view && editableImageAt(view, pmPos) !== null,
         };
       },
-      [zoom],
+      [],
     );
 
     // Drag selection state
@@ -2614,49 +2614,47 @@ export const PagedEditor: React.ForwardRefExoticComponent<
      * Get caret position using DOM-based measurement.
      * This uses the browser's text rendering to get precise pixel positions.
      */
-    const getCaretFromDom = useCallback(
-      (pmPos: number, currentZoom: number = 1): DomCaretResult => {
-        const pagesContainer = pagesContainerRef.current;
-        if (!pagesContainer) return { type: "notFound" };
-        const overlay = pagesContainer.parentElement?.querySelector(
-          '[data-testid="selection-overlay"]',
-        );
-        if (!overlay) return { type: "notFound" };
-        const overlayRect = overlay.getBoundingClientRect();
-        const result = getCaretPositionFromDom(
-          pagesContainer,
-          pmPos,
-          overlayRect,
-        );
-        switch (result.type) {
-          case "shown": {
-            const { x, y, height, pageIndex } = result.caret;
-            return {
-              type: "shown",
-              caret: {
-                x: x / currentZoom,
-                y: y / currentZoom,
-                height: height / currentZoom,
-                pageIndex,
-              },
-            };
-          }
-          case "hidden":
-            return {
-              type: "hidden",
-              x: result.x / currentZoom,
-              y: result.y / currentZoom,
-              pageIndex: result.pageIndex,
-            };
-          case "notFound":
-            return result;
-          default:
-            result satisfies never;
-            return panic("Unhandled painted caret result");
+    const getCaretFromDom = useCallback((pmPos: number): DomCaretResult => {
+      const pagesContainer = pagesContainerRef.current;
+      if (!pagesContainer) return { type: "notFound" };
+      const overlay = pagesContainer.parentElement?.querySelector(
+        '[data-testid="selection-overlay"]',
+      );
+      const scale = paintedScale(pagesContainer);
+      if (!overlay || scale === undefined) return { type: "notFound" };
+      const overlayRect = overlay.getBoundingClientRect();
+      const result = getCaretPositionFromDom(
+        pagesContainer,
+        pmPos,
+        overlayRect,
+      );
+      switch (result.type) {
+        case "shown": {
+          const { x, y, height, pageIndex } = result.caret;
+          return {
+            type: "shown",
+            caret: {
+              x: x / scale,
+              y: y / scale,
+              height: height / scale,
+              pageIndex,
+            },
+          };
         }
-      },
-      [],
-    );
+        case "hidden":
+          return {
+            type: "hidden",
+            x: result.x / scale,
+            y: result.y / scale,
+            pageIndex: result.pageIndex,
+          };
+        case "notFound":
+          return result;
+        default:
+          result satisfies never;
+          return panic("Unhandled painted caret result");
+      }
+    }, []);
 
     const refreshBodyImeCaretAnchor = useCallback(() => {
       const view = hiddenPMRef.current?.getView();
@@ -2671,7 +2669,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               projectMarkupView(view.state, markupView),
               selection.head,
             ),
-            zoom,
           )
         : null;
       const place = domCaret ? domCaretPlace(domCaret) : null;
@@ -2701,7 +2698,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           '[data-testid="selection-overlay"]',
         );
 
-        if (overlay && pagesContainerRef.current) {
+        const scale = pagesContainerRef.current
+          ? paintedScale(pagesContainerRef.current)
+          : undefined;
+        if (overlay && pagesContainerRef.current && scale !== undefined) {
           const overlayRect = overlay.getBoundingClientRect();
           const pages = visibleSelectionPages(pagesContainerRef.current);
           const domRects = getSelectionRectsFromDom(
@@ -2712,10 +2712,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             pages,
           ).map((rect) => ({
             pageIndex: rect.pageIndex,
-            x: rect.x / zoom,
-            y: rect.y / zoom,
-            width: rect.width / zoom,
-            height: rect.height / zoom,
+            x: rect.x / scale,
+            y: rect.y / scale,
+            width: rect.width / scale,
+            height: rect.height / scale,
           }));
 
           if (domRects.length > 0 || pages?.size === 0) {
@@ -2726,8 +2726,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               pagesContainerRef.current.querySelector(".layout-page");
             if (firstPage) {
               const pageRect = firstPage.getBoundingClientRect();
-              const pageOffsetX = (pageRect.left - overlayRect.left) / zoom;
-              const pageOffsetY = (pageRect.top - overlayRect.top) / zoom;
+              const pageOffsetX = (pageRect.left - overlayRect.left) / scale;
+              const pageOffsetY = (pageRect.top - overlayRect.top) / scale;
               setSelectionRects([]);
               void loadSelectionGeometry().then(
                 ({ selectionToRects }) => {
@@ -2768,7 +2768,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           setSelectionRects([]);
         }
       },
-      [layout, blocks, measures, zoom, setSelectionRects],
+      [layout, blocks, measures, setSelectionRects],
     );
 
     /**
@@ -2870,7 +2870,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             from,
           );
           // Use DOM-based caret positioning for accuracy
-          const domCaret = getCaretFromDom(caretPos, zoom);
+          const domCaret = getCaretFromDom(caretPos);
           const place = domCaretPlace(domCaret);
           if (place) {
             setCaretPosition(domCaret.type === "shown" ? domCaret.caret : null);
@@ -2897,8 +2897,11 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               );
             const firstPage =
               pagesContainerRef.current?.querySelector(".layout-page");
+            const scale = pagesContainerRef.current
+              ? paintedScale(pagesContainerRef.current)
+              : undefined;
 
-            if (overlay && firstPage) {
+            if (overlay && firstPage && scale !== undefined) {
               const overlayRect = overlay.getBoundingClientRect();
               const pageRect = firstPage.getBoundingClientRect();
               setCaretPosition(null);
@@ -2918,8 +2921,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                     const { caret } = result;
                     const fallbackCaret = {
                       ...caret,
-                      x: caret.x + (pageRect.left - overlayRect.left) / zoom,
-                      y: caret.y + (pageRect.top - overlayRect.top) / zoom,
+                      x: caret.x + (pageRect.left - overlayRect.left) / scale,
+                      y: caret.y + (pageRect.top - overlayRect.top) / scale,
                     };
                     setCaretPosition(fallbackCaret);
                     syncImeCaretAnchor({
@@ -3037,7 +3040,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       }
       void projectRangesToRects(highlights.shown, {
         pagesContainer,
-        zoom,
         layout,
         blocks,
         measures,
@@ -3062,7 +3064,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layout,
       blocks,
       measures,
-      zoom,
       setAnonymizationRectGroups,
     ]);
 
@@ -3119,14 +3120,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             '[data-testid="selection-overlay"]',
           );
           const firstPage = pagesContainer?.querySelector(".layout-page");
-          if (!overlay || !firstPage) {
+          const scale = pagesContainer
+            ? paintedScale(pagesContainer)
+            : undefined;
+          if (!overlay || !firstPage || scale === undefined) {
             setAutocompleteCaret(null);
             return undefined;
           }
           const overlayRect = overlay.getBoundingClientRect();
           const pageRect = firstPage.getBoundingClientRect();
-          const pageOffsetX = (pageRect.left - overlayRect.left) / zoom;
-          const pageOffsetY = (pageRect.top - overlayRect.top) / zoom;
+          const pageOffsetX = (pageRect.left - overlayRect.left) / scale;
+          const pageOffsetY = (pageRect.top - overlayRect.top) / scale;
           if (!isCurrentRequest()) {
             return undefined;
           }
@@ -3161,7 +3165,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layout,
       blocks,
       measures,
-      zoom,
       setAutocompleteText,
       setAutocompleteCaret,
     ]);
@@ -3188,11 +3191,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         setDirectiveGutter(null);
         return;
       }
-      setDirectiveGutter(measureDirectiveGutter(pagesContainer, zoom));
+      setDirectiveGutter(measureDirectiveGutter(pagesContainer));
       void (async () => {
         const projected = await projectRangesToRects(ranges, {
           pagesContainer,
-          zoom,
           layout,
           blocks,
           measures,
@@ -3209,7 +3211,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layout,
       blocks,
       measures,
-      zoom,
       setDirectiveProjection,
       setDirectiveGutter,
     ]);
@@ -3239,7 +3240,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             to: suggestion.range.to,
             suggestion,
           })),
-          { pagesContainer, zoom, layout, blocks, measures },
+          { pagesContainer, layout, blocks, measures },
         );
         if (!isCurrentRequest()) {
           return;
@@ -3268,7 +3269,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layout,
       blocks,
       measures,
-      zoom,
       setAiSuggestionRectGroups,
     ]);
 
@@ -3286,7 +3286,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       void (async () => {
         const projected = await projectRangesToRects([range], {
           pagesContainer,
-          zoom,
           layout,
           blocks,
           measures,
@@ -3301,7 +3300,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       layout,
       blocks,
       measures,
-      zoom,
       setPassageHighlightRects,
     ]);
 
@@ -3374,11 +3372,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       (node: Text, offset: number) => {
         const overlay = selectionOverlayRef.current;
         const page = node.parentElement?.closest(".layout-page");
+        const scale = pagesContainerRef.current
+          ? paintedScale(pagesContainerRef.current)
+          : undefined;
         if (
           !overlay ||
           !page ||
           !hiddenPMRef.current?.isFocused() ||
-          !(zoom > 0)
+          scale === undefined
         )
           return false;
         // The run still carries the previous layout's position range. Measure
@@ -3391,14 +3392,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         const base = overlay.getBoundingClientRect();
         suppressSelectionOverlayRef.current = false;
         setCaretPosition({
-          x: (rect.left - base.left) / zoom,
-          y: (rect.top - base.top) / zoom,
-          height: rect.height / zoom,
+          x: (rect.left - base.left) / scale,
+          y: (rect.top - base.top) / scale,
+          height: rect.height / scale,
           pageIndex: Number(page.getAttribute("data-page-number") || 1) - 1,
         });
         return true;
       },
-      [setCaretPosition, zoom],
+      [setCaretPosition],
     );
 
     /**
@@ -3819,12 +3820,13 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           }
         }
 
-        if (clickedPageIndex < 0 || !pageRect) {
+        const scale = paintedScale(pagesContainerRef.current);
+        if (clickedPageIndex < 0 || !pageRect || scale === undefined) {
           return null;
         }
 
-        const pageX = (clientX - pageRect.left) / zoom;
-        const pageY = (clientY - pageRect.top) / zoom;
+        const pageX = (clientX - pageRect.left) / scale;
+        const pageY = (clientY - pageRect.top) / scale;
 
         const page = layout.pages[clickedPageIndex];
         if (!page) {
@@ -5597,7 +5599,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             // Find the page under the drop point
             const pages =
               pagesContainerRef.current?.querySelectorAll(".layout-page");
-            if (!pages || pages.length === 0) {
+            const scale = pagesContainerRef.current
+              ? paintedScale(pagesContainerRef.current)
+              : undefined;
+            if (!pages || pages.length === 0 || scale === undefined) {
               return;
             }
 
@@ -5622,8 +5627,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
             const contentRect = contentEl.getBoundingClientRect();
             // Convert drop coordinates to content-area-relative pixels
-            const dropX = (clientX - contentRect.left) / zoom;
-            const dropY = (clientY - contentRect.top) / zoom;
+            const dropX = (clientX - contentRect.left) / scale;
+            const dropY = (clientY - contentRect.top) / scale;
             // Pixels to EMU: px * 914400 / 96
             const PIXELS_TO_EMU = 914_400 / 96;
             const hOffsetEmu = Math.round(dropX * PIXELS_TO_EMU);
@@ -5652,7 +5657,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           // Position may be invalid
         }
       },
-      [getPositionFromMouse, zoom],
+      [getPositionFromMouse],
     );
 
     const handleImageDragStart = useCallback(() => {
@@ -6133,13 +6138,14 @@ export const PagedEditor: React.ForwardRefExoticComponent<
 
     // Re-paint anonymization overlay whenever a fresh layout lands;
     // selectionToRects needs the latest layout/blocks/measures to
-    // place rectangles correctly after a doc edit or zoom change.
+    // place rectangles correctly after a doc edit. A zoom scales them with
+    // the pages.
     useEffect(() => {
       updateAnonymizationOverlay();
     }, [updateAnonymizationOverlay]);
 
     // Re-paint the template-directive overlay on every fresh layout
-    // (initial paint, doc edit, zoom) so chips track the markers.
+    // (initial paint, doc edit) so chips track the markers.
     useEffect(() => {
       updateDirectivesOverlay();
     }, [updateDirectivesOverlay]);
@@ -6150,8 +6156,8 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       updateAISuggestionsOverlay();
     }, [updateAISuggestionsOverlay]);
 
-    // Re-project the passage highlight on every fresh layout (initial paint,
-    // zoom change) so it tracks reflow while it is set.
+    // Re-project the passage highlight on every fresh layout so it tracks
+    // reflow while it is set.
     useEffect(() => {
       updatePassageHighlightOverlay();
     }, [updatePassageHighlightOverlay]);
@@ -6206,7 +6212,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     ]);
 
     // Same dependency on layout for the autocomplete caret — when
-    // pages re-flow (zoom, content edit), the anchor's pixel
+    // pages re-flow (content edit), the anchor's pixel
     // position changes and the ghost text needs to move with it.
     useEffect(() => {
       updateAutocompleteOverlay();
@@ -6930,7 +6936,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
                   measures={measures}
                   getPagesContainer={getPagesContainer}
                   remoteSelections={remoteSelections}
-                  zoom={zoom}
                 />
               </Suspense>
             )}
@@ -6940,7 +6945,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               <Suspense fallback={null}>
                 <ImageSelectionOverlay
                   imageInfo={selectedImageInfo}
-                  zoom={zoom}
                   isFocused={isFocused}
                   onResize={handleImageResize}
                   onResizeStart={handleImageResizeStart}

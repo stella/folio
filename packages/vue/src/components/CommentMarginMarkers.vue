@@ -36,6 +36,7 @@ import { computed, type CSSProperties } from "vue";
 
 import { indexCommentAnchors } from "@stll/folio-core/render-dom/commentAnchorAttributes";
 import type { Comment } from "@stll/folio-core/types/content";
+import { paintedScale } from "@stll/folio-core/utils/paintedScale";
 
 import MaterialSymbol from "./ui/MaterialSymbol.vue";
 
@@ -63,7 +64,8 @@ const markers = computed<Marker[]>(() => {
   // there instead. Matches React's CommentMarginMarkers semantics.
   if (props.sidebarOpen) return [];
   const container = props.pagesContainer;
-  if (!container) return [];
+  const scale = container ? paintedScale(container) : undefined;
+  if (!container || scale === undefined) return [];
   const containerRect = container.getBoundingClientRect();
 
   // Build a comment-id → element map in one querySelectorAll, then
@@ -80,20 +82,18 @@ const markers = computed<Marker[]>(() => {
     out.push({
       comment: c,
       isResolved: props.resolvedCommentIds.has(c.id),
-      y: (r.top - containerRect.top + container.scrollTop) / props.zoom,
+      y: (r.top - containerRect.top + container.scrollTop) / scale,
     });
   }
   return out;
 });
 
-// pageWidthPx is post-zoom; the marker container lives inside the
-// scaled pages-viewport, so layout coords are unscaled. Divide
-// zoom back out so the markers stay glued to the page right edge
-// across zoom levels (mirrors UnifiedSidebar.vue's asideStyle).
+// The markers keep their size beside the scaled pages, and `pageWidthPx` is
+// the zoomed page width, so half of it reaches the page's right edge.
 const containerStyle = computed<CSSProperties>(() => ({
   position: "absolute",
   top: 0,
-  left: `calc(50% + ${props.pageWidthPx / props.zoom / 2 + 6}px)`,
+  left: `calc(50% + ${props.pageWidthPx / 2 + 6}px)`,
   zIndex: 30,
   pointerEvents: "none",
 }));

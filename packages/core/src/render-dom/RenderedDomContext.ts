@@ -24,6 +24,7 @@ import type { CaretLookup } from "../layout-bridge/engine/selectionRects";
 import { closestHtmlElement } from "../utils/domGuards";
 import { createPaintedClipReader, shownPart } from "../utils/paintedCellClip";
 import { readPaintedEnd, readPaintedStart } from "../utils/paintedPositions";
+import { paintedScale } from "../utils/paintedScale";
 
 const DEFAULT_LINE_HEIGHT_PX = 16;
 
@@ -49,31 +50,33 @@ export type RenderedDomRect = {
   height: number;
 };
 
+/** Places are in page coordinates, whatever scale the pages are painted at. */
 export type RenderedDomContext = {
   getCoordinatesForPosition(pmPos: number): RenderedDomPointResult;
   findElementsForRange(from: number, to: number): Element[];
   getRectsForRange(from: number, to: number): RenderedDomRect[];
+  /** Zero while the pages have no box; no position resolves then either. */
   getContainerOffset(): { x: number; y: number };
 };
 
-const lineHeightAt = (element: Element, zoom: number): number =>
+const lineHeightAt = (element: Element, scale: number): number =>
   closestHtmlElement(element, ".layout-line")?.getBoundingClientRect().height ??
-  DEFAULT_LINE_HEIGHT_PX * zoom;
+  DEFAULT_LINE_HEIGHT_PX * scale;
 
 const lineEdgeCarets = function* (
   spans: readonly HTMLElement[],
   pmPos: number,
-  zoom: number,
+  scale: number,
 ): Generator<PaintedCaret> {
   for (const { element, left, top } of collapsedCarets(spans, pmPos)) {
-    yield { element, left, top, height: lineHeightAt(element, zoom) };
+    yield { element, left, top, height: lineHeightAt(element, scale) };
   }
 };
 
 const textCarets = function* (
   spans: readonly HTMLElement[],
   pmPos: number,
-  zoom: number,
+  scale: number,
 ): Generator<PaintedCaret> {
   for (const element of spans) {
     const pmStart = readPaintedStart(element) ?? Number.NaN;
@@ -95,14 +98,14 @@ const textCarets = function* (
       continue;
     }
     const { left, top } = anchor.getBoundingClientRect();
-    yield { element, left, top, height: lineHeightAt(element, zoom) };
+    yield { element, left, top, height: lineHeightAt(element, scale) };
   }
 };
 
 const emptyRunCarets = function* (
   container: HTMLElement,
   pmPos: number,
-  zoom: number,
+  scale: number,
 ): Generator<PaintedCaret> {
   for (const element of findBodyEmptyRuns(container)) {
     const paragraph = closestHtmlElement(element, ".layout-paragraph");
@@ -115,39 +118,40 @@ const emptyRunCarets = function* (
       continue;
     }
     const { left, top } = element.getBoundingClientRect();
-    yield { element, left, top, height: lineHeightAt(element, zoom) };
+    yield { element, left, top, height: lineHeightAt(element, scale) };
   }
 };
 
 export class RenderedDomContextImpl implements RenderedDomContext {
   readonly #pagesContainer: HTMLElement;
-  readonly #zoom: number;
 
-  constructor(pagesContainer: HTMLElement, zoom = 1) {
+  constructor(pagesContainer: HTMLElement) {
     this.#pagesContainer = pagesContainer;
-    this.#zoom = zoom > 0 ? zoom : 1;
   }
 
   getCoordinatesForPosition(pmPos: number): RenderedDomPointResult {
     const pages = this.#pagesContainer;
-    const zoom = this.#zoom;
+    const scale = paintedScale(pages);
+    if (scale === undefined) {
+      return { type: "notFound" };
+    }
     const containerRect = pages.getBoundingClientRect();
     const spans = findBodyPmSpans(pages);
     const painted = resolvePaintedCaret([
-      () => lineEdgeCarets(spans, pmPos, zoom),
-      () => textCarets(spans, pmPos, zoom),
+      () => lineEdgeCarets(spans, pmPos, scale),
+      () => textCarets(spans, pmPos, scale),
       () => gapCarets(pages, pmPos),
-      () => emptyRunCarets(pages, pmPos, zoom),
+      () => emptyRunCarets(pages, pmPos, scale),
     ]);
     if (!painted) {
       return { type: "notFound" };
     }
     const place = {
-      x: (painted.left - containerRect.left) / zoom,
-      y: (painted.top - containerRect.top) / zoom,
+      x: (painted.left - containerRect.left) / scale,
+      y: (painted.top - containerRect.top) / scale,
     };
     return painted.type === "shown"
-      ? { type: "shown", caret: { ...place, height: painted.height / zoom } }
+      ? { type: "shown", caret: { ...place, height: painted.height / scale } }
       : { type: "hidden", ...place };
   }
 
@@ -160,6 +164,10 @@ export class RenderedDomContextImpl implements RenderedDomContext {
   }
 
   getRectsForRange(from: number, to: number): RenderedDomRect[] {
+    const scale = paintedScale(this.#pagesContainer);
+    if (scale === undefined) {
+      return [];
+    }
     const containerRect = this.#pagesContainer.getBoundingClientRect();
     const rects: RenderedDomRect[] = [];
     const clipOf = createPaintedClipReader();
@@ -176,10 +184,10 @@ export class RenderedDomContextImpl implements RenderedDomContext {
         const part = shownPart(rect, clip);
         if (!part) continue;
         rects.push({
-          x: (part.left - containerRect.left) / this.#zoom,
-          y: (part.top - containerRect.top) / this.#zoom,
-          width: (part.right - part.left) / this.#zoom,
-          height: (part.bottom - part.top) / this.#zoom,
+          x: (part.left - containerRect.left) / scale,
+          y: (part.top - containerRect.top) / scale,
+          width: (part.right - part.left) / scale,
+          height: (part.bottom - part.top) / scale,
         });
       }
     }
@@ -188,19 +196,19 @@ export class RenderedDomContextImpl implements RenderedDomContext {
 
   getContainerOffset(): { x: number; y: number } {
     const parent = this.#pagesContainer.parentElement;
-    if (!parent) {
+    const scale = paintedScale(this.#pagesContainer);
+    if (!parent || scale === undefined) {
       return { x: 0, y: 0 };
     }
     const containerRect = this.#pagesContainer.getBoundingClientRect();
     const parentRect = parent.getBoundingClientRect();
     return {
-      x: (containerRect.left - parentRect.left) / this.#zoom,
-      y: (containerRect.top - parentRect.top) / this.#zoom,
+      x: (containerRect.left - parentRect.left) / scale,
+      y: (containerRect.top - parentRect.top) / scale,
     };
   }
 }
 
 export const createRenderedDomContext = (
   pagesContainer: HTMLElement,
-  zoom = 1,
-): RenderedDomContext => new RenderedDomContextImpl(pagesContainer, zoom);
+): RenderedDomContext => new RenderedDomContextImpl(pagesContainer);

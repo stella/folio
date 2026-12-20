@@ -122,6 +122,7 @@ import {
 import { createRenderedDomContext } from "@stll/folio-core/render-dom/RenderedDomContext";
 import { resolveSidebarItemPositions } from "@stll/folio-core/render-dom/resolveSidebarItemPositions";
 import type { Comment } from "@stll/folio-core/types/content";
+import { paintedScale } from "@stll/folio-core/utils/paintedScale";
 
 import { useCommentSidebarItems } from "../composables/useCommentSidebarItems";
 import AddCommentCard from "./sidebar/AddCommentCard.vue";
@@ -265,6 +266,8 @@ function computePositions() {
   // ONE batched DOM read: build maps for comments/insertions/deletions
   // up front, then look each item up by id rather than running N
   // querySelectors per recompute.
+  const scale = paintedScale(container);
+  if (scale === undefined) return;
   const containerRect = container.getBoundingClientRect();
   // A run inside overlapping ranges is indexed under every comment it is in.
   const commentEls = indexCommentAnchors(container);
@@ -307,12 +310,12 @@ function computePositions() {
   // Resolve each anchored item's Y from its painted span and key it by
   // the item's anchorKey (`comment-<id>` / `revision-<revId>`), which is
   // what resolveItemPositions looks up. The add-comment item carries a
-  // fixedY instead and needs no DOM anchor. Y is in pages-container
-  // coords, already post-zoom (getBoundingClientRect is post-transform),
-  // so resolveItemPositions runs with zoom 1.
+  // fixedY instead and needs no DOM anchor. Y is in page coordinates, and
+  // the cards sit beside the scaled pages, so it is multiplied by the zoom.
   const anchorPositions = new Map<string, number>();
   const anchorY = (el: HTMLElement) =>
-    el.getBoundingClientRect().top - containerRect.top + container.scrollTop;
+    (el.getBoundingClientRect().top - containerRect.top + container.scrollTop) /
+    scale;
   for (const item of list) {
     if (!item.anchorKey) continue;
     let anchor: HTMLElement | undefined;
@@ -345,7 +348,7 @@ function computePositions() {
     items: list,
     anchorPositions,
     renderedDomContext: createRenderedDomContext(container),
-    zoom: 1,
+    zoom: props.zoom ?? 1,
     cardHeights,
     lastKnown,
   })) {

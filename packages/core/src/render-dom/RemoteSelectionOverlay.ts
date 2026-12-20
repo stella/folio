@@ -14,7 +14,6 @@ const OWNED_OVERLAY_SELECTOR = `.${CARET_CLASS}, .${LABEL_CLASS}, .${RANGE_CLASS
 export type SyncRemoteSelectionOverlayOptions = {
   pagesContainer: HTMLElement;
   selections: readonly RemoteSelection[];
-  zoom: number;
   zIndex?: number;
   renderedDomContext?: RenderedDomContext;
 };
@@ -74,9 +73,8 @@ export class RemoteSelectionOverlay {
   sync({
     pagesContainer,
     selections,
-    zoom,
     zIndex = 20,
-    renderedDomContext = createRenderedDomContext(pagesContainer, zoom),
+    renderedDomContext = createRenderedDomContext(pagesContainer),
   }: SyncRemoteSelectionOverlayOptions): void {
     this.clear(pagesContainer);
 

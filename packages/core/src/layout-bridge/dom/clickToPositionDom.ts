@@ -23,7 +23,6 @@ import {
   createPaintedClipReader,
   shownPart,
 } from "../../utils/paintedCellClip";
-import { paintedPageScale } from "../../utils/paintedPageScale";
 import {
   hasPaintedRange,
   hasPaintedStart,
@@ -32,6 +31,7 @@ import {
   readPaintedEnd,
   readPaintedStart,
 } from "../../utils/paintedPositions";
+import { paintedPageScale } from "../../utils/paintedScale";
 import type { CaretLookup, CaretPosition } from "../engine/selectionRects";
 import { nearestLine } from "./nearestLine";
 import {
@@ -816,7 +816,7 @@ export const resolvePaintedCaret = (
 
 /** An element's own height as the zoomed page shows it, turned or not. */
 const paintedHeightOf = (element: HTMLElement): number =>
-  element.offsetHeight * paintedPageScale(element);
+  element.offsetHeight * (paintedPageScale(element) ?? 0);
 
 const lineHeightAt = (element: Element): number => {
   const line = closestHtmlElement(element, ".layout-line");
