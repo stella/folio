@@ -1262,7 +1262,7 @@ const checkGappedReaders = ([spec, pick]: readonly [TableSpec, GapPick]) => {
             fragment.kind === "table" &&
             fragment.topClip === undefined &&
             fragment.bottomClip === undefined &&
-            fragment.cellLineBand === undefined,
+            fragment.cellBands === undefined,
         );
         const fragment = page.fragments[index];
         if (fragment?.kind !== "table") {
@@ -1504,6 +1504,35 @@ type Slice = {
   >;
   /** The lines pages before this slice's showed. */
   readonly shownBefore: ReadonlySet<string>;
+};
+
+/** The top of `row` in a slice of a band that starts at `fromRow`. */
+const rowTopIn = (
+  { rowHeights }: Slice,
+  fromRow: number,
+  row: number,
+): number => {
+  let top = 0;
+  for (let r = fromRow; r < row; r++) {
+    top += rowHeights.get(r) ?? 0;
+  }
+  return top;
+};
+
+/** What a slice shows of one cell of `row`, from the row's top. */
+const cellBandOf = (
+  slice: Slice,
+  { row, cellIndex }: { readonly row: number; readonly cellIndex: number },
+): { readonly top: number; readonly bottom: number } => {
+  const { fragment, height } = slice;
+  const rowTop = rowTopIn(slice, fragment.fromRow, row);
+  const { top, bottom } = fragment.cellBands?.[row - fragment.fromRow]?.[
+    cellIndex
+  ] ?? {
+    top: fragment.topClip ?? 0,
+    bottom: fragment.bottomClip ?? height,
+  };
+  return { top: top - rowTop, bottom: bottom - rowTop };
 };
 
 /** The cells an opening lists, comparable as a set. */
@@ -1850,13 +1879,37 @@ const checkSlices = (spec: TableSpec): void => {
             `${at}: skips ${end.toFixed(3)} to ${top.toFixed(3)}, where a line lies`,
           );
         }
-        if (
-          top < end - EPSILON &&
-          Math.abs((fragment.cellLineBand?.shownThrough ?? -1) - end) > EPSILON
-        ) {
+        if (top < end - EPSILON && !previous.fragment.cellBands) {
           throw new Error(
             `${at}: resumes at ${top.toFixed(3)}, above the previous end ${end.toFixed(3)}, without a per-cell cut there`,
           );
+        }
+        // Per cell: each one resumes where its own band ended, from its own
+        // top, since an opening can move a later row of the band.
+        for (let r = first.fromRow; r < first.toRow; r++) {
+          if (spec.rows[r]?.hidden) {
+            continue;
+          }
+          const resumesAt = top - rowTopIn(slice, first.fromRow, r);
+          for (const cellIndex of rowCellColumns(spec, r).keys()) {
+            const ended = cellBandOf(previous, { row: r, cellIndex }).bottom;
+            const resumed = cellBandOf(slice, { row: r, cellIndex });
+            // A per-cell cut shows each cell down to where the next starts.
+            if (top < end - EPSILON && ended < resumesAt - EPSILON) {
+              throw new Error(
+                `${at}: cell ${String(cellIndex)} of row ${String(r)} skips ${ended.toFixed(3)} to ${resumesAt.toFixed(3)} below its top`,
+              );
+            }
+            const expected = Math.max(ended, resumesAt, 0);
+            if (
+              resumed.bottom > Math.max(resumed.top, 0) + EPSILON &&
+              Math.abs(Math.max(resumed.top, 0) - expected) > EPSILON
+            ) {
+              throw new Error(
+                `${at}: cell ${String(cellIndex)} of row ${String(r)} resumes ${resumed.top.toFixed(3)} below its top, its band ended ${ended.toFixed(3)} below it`,
+              );
+            }
+          }
         }
       }
       previous = slice;
@@ -2221,7 +2274,7 @@ const reachedFeatures = (spec: TableSpec): Set<string> => {
         ),
       );
       const fragments = pages.flat();
-      if (fragments.some(({ cellLineBand }) => cellLineBand !== undefined)) {
+      if (fragments.some(({ cellBands }) => cellBands !== undefined)) {
         reached.add("per-cell cut");
       }
       const continued = fragments.filter(({ fromRow }) => fromRow > 0);

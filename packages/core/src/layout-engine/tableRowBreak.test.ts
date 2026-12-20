@@ -21,10 +21,12 @@ import { resetCanvasContext } from "./measure/measureContainer";
 import { NO_FIELD_VALUES } from "./measure/measureParagraph";
 import { resolveEffectiveParagraphSpacingTree } from "./paragraphSpacing";
 import {
-  bandCellLineBands,
+  bandCellBands,
+  bandCellBreaks,
   buildTableRowBreakInfo,
-  cellBandFromLines,
+  type CellBreaks,
   getRowContinuationSkip,
+  type LineBand,
   perCellRowCut,
   snapRowBreak,
   tableGeometrySource,
@@ -1546,24 +1548,21 @@ describe("a row whose cells share no line boundary within a page", () => {
         (fragment): fragment is TableFragment => fragment.kind === "table",
       );
     expect(fragments.length).toBeGreaterThan(1);
-    const lines = bandCellLineBands(tableGeometrySource(block, measure), 0)[0]!;
-    const shownTimes = lines.map((cell) => cell.map(() => 0));
+    const cells = bandCellBreaks(tableGeometrySource(block, measure), 0)[0]!;
+    const shownTimes = cells.map(({ lines }) => lines.map(() => 0));
     for (const fragment of fragments) {
       expect(fragment.height).toBeLessThanOrEqual(pageHeight);
       const bandTop = fragment.topClip ?? 0;
       const bandBottom = fragment.bottomClip ?? measure.rows[0]!.height;
-      const lineBand = fragment.cellLineBand ?? {
-        shownThrough: bandTop,
-        cut: bandBottom,
-      };
-      lines.forEach((cell, cellIndex) => {
-        const shown =
-          fragment.cellLineBand?.rows[0]?.[cellIndex] ??
-          cellBandFromLines(cell, lineBand);
+      cells.forEach(({ lines }, cellIndex) => {
+        const shown = fragment.cellBands?.[0]?.[cellIndex] ?? {
+          top: bandTop,
+          bottom: bandBottom,
+        };
         // The cell's clip stays inside the band that the page really paints.
         expect(shown.top).toBeGreaterThanOrEqual(bandTop);
         expect(shown.bottom).toBeLessThanOrEqual(bandBottom);
-        cell.forEach((line, lineIndex) => {
+        lines.forEach((line, lineIndex) => {
           if (line.top >= shown.top && line.bottom <= shown.bottom)
             shownTimes[cellIndex]![lineIndex]! += 1;
         });
@@ -1602,12 +1601,13 @@ function expectBandShownOnce(
   }
   const contentHeight =
     OPTIONS.pageSize.h - OPTIONS.margins.top - OPTIONS.margins.bottom;
-  const lines = bandCellLineBands(
+  const lines = bandCellBreaks(
     tableGeometrySource(block, measure),
     fromRow,
     toRow,
-  );
+  ).map((row) => row.map((cell) => cell.lines));
   const shownTimes = lines.map((row) => row.map((cell) => cell.map(() => 0)));
+  const cellEnds = lines.map((row) => row.map(() => 0));
   let shownThrough = 0;
   for (const fragment of fragments) {
     expect(fragment.fromRow).toBe(fromRow);
@@ -1620,10 +1620,17 @@ function expectBandShownOnce(
     shownThrough = bottom;
     lines.forEach((row, rowOffset) =>
       row.forEach((cell, cellIndex) => {
-        const shown = fragment.cellLineBand?.rows[rowOffset]?.[cellIndex] ?? {
+        const shown = fragment.cellBands?.[rowOffset]?.[cellIndex] ?? {
           top,
           bottom,
         };
+        // A cell resumes where its own last band ended.
+        if (shown.bottom > shown.top) {
+          expect(shown.top).toBe(
+            Math.max(top, cellEnds[rowOffset]![cellIndex]!),
+          );
+        }
+        cellEnds[rowOffset]![cellIndex] = shown.bottom;
         cell.forEach((line, lineIndex) => {
           if (line.top >= shown.top && line.bottom <= shown.bottom) {
             shownTimes[rowOffset]![cellIndex]![lineIndex]! += 1;
@@ -2307,7 +2314,7 @@ describe("oversized table row splits across pages (#570)", () => {
     );
 
     expect(bandFragments.at(0)?.bottomClip).toBe(96);
-    expect(bandFragments.at(0)?.cellLineBand?.rows[0]?.[0]).toEqual({
+    expect(bandFragments.at(0)?.cellBands?.[0]?.[0]).toEqual({
       top: 0,
       bottom: 72,
     });
@@ -3033,16 +3040,20 @@ describe("a row without a nested table", () => {
 
 describe("perCellRowCut", () => {
   const LINE_PAST_THE_CUT = { top: 95, bottom: 400 };
+  const cellOf = (lines: LineBand[]): CellBreaks => ({
+    lines,
+    offsets: lines.map(({ bottom }) => bottom),
+  });
 
   test("does not send the next band back past where this one started", () => {
     expect(
       perCellRowCut({
-        cellLines: [
-          [{ top: 100, bottom: 110 }],
-          [{ top: 0, bottom: 95 }, LINE_PAST_THE_CUT],
+        cells: [
+          cellOf([{ top: 100, bottom: 110 }]),
+          cellOf([{ top: 0, bottom: 95 }, LINE_PAST_THE_CUT]),
         ],
+        starts: [100, 100],
         bandTop: 100,
-        shownThrough: 100,
         maxSlice: 200,
       }),
     ).toBeNull();
@@ -3051,21 +3062,60 @@ describe("perCellRowCut", () => {
   test("starts the next band at the highest line left over", () => {
     expect(
       perCellRowCut({
-        cellLines: [
-          [
+        cells: [
+          cellOf([
             { top: 100, bottom: 150 },
             { top: 150, bottom: 210 },
-          ],
-          [
+          ]),
+          cellOf([
             { top: 100, bottom: 170 },
             { top: 170, bottom: 240 },
-          ],
+          ]),
         ],
+        starts: [100, 100],
         bandTop: 100,
-        shownThrough: 100,
         maxSlice: 100,
       }),
     ).toEqual({ cut: 200, nextTop: 150 });
+  });
+});
+
+describe("bandCellBands", () => {
+  test("shows each cell through its own last break above the cut", () => {
+    const spaced: CellBreaks = {
+      lines: [
+        { top: 0, bottom: 40 },
+        { top: 60, bottom: 140 },
+      ],
+      offsets: [40, 50, 140],
+    };
+    const finished: CellBreaks = {
+      lines: [{ top: 0, bottom: 70 }],
+      offsets: [70, 90],
+    };
+    const cut = { cells: [[spaced, finished]], cut: 100, nextTop: 60 };
+    expect(bandCellBands({ ...cut, starts: [[0, 0]] })).toEqual([
+      [
+        // None of its lines crosses 60, where the next fragment starts.
+        { top: 0, bottom: 60 },
+        { top: 0, bottom: 90 },
+      ],
+    ]);
+  });
+
+  test("shows nothing of a cell that starts below the cut", () => {
+    const cell: CellBreaks = {
+      lines: [{ top: 120, bottom: 140 }],
+      offsets: [140],
+    };
+    expect(
+      bandCellBands({
+        cells: [[cell]],
+        starts: [[120]],
+        cut: 100,
+        nextTop: 60,
+      }),
+    ).toEqual([[{ top: 100, bottom: 100 }]]);
   });
 });
 

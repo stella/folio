@@ -428,21 +428,12 @@ const specOf = (spec: OuterSpec, key: string): NestedCellSpec | undefined => {
 
 type Band = { readonly top: number; readonly bottom: number };
 
-/** What a page shows of a holding cell, below the top of its fragment. */
-type HolderBand = Band & { readonly fragmentTop: number };
-
-const NO_BAND: HolderBand = { top: 0, bottom: 0, fragmentTop: 0 };
+const NO_BAND: Band = { top: 0, bottom: 0 };
 
 type PaintedPage = {
   readonly pageIndex: number;
   /** What the page shows of each holding cell, by column, on the page. */
-  readonly visible: readonly HolderBand[];
-  /**
-   * Whether the fragment above the page's cut showed each cell only its
-   * whole lines (a cell line band). Nested tables do not open below one:
-   * see `NESTED_ROW_AFTER_LINE_BAND`.
-   */
-  readonly afterLineBand: boolean;
+  readonly visible: readonly Band[];
   readonly displayed: Map<string, DisplayCell>;
   readonly painted: Map<string, FakeElement>;
   readonly lines: Map<string, DisplayRect>;
@@ -456,7 +447,7 @@ type PaintedPage = {
 const holderBands = (
   spec: OuterSpec,
   fragments: readonly TableFragment[],
-): HolderBand[] => {
+): Band[] => {
   const holder = spec.lead === undefined ? 0 : 1;
   return spec.cells.map((_, column) => {
     for (const fragment of fragments) {
@@ -469,14 +460,13 @@ const holderBands = (
         clipTop +
         (holder === fragment.fromRow ? 0 : (spec.lead ?? 0));
       const cellBand =
-        fragment.cellLineBand?.rows[holder - fragment.fromRow]?.[column];
+        fragment.cellBands?.[holder - fragment.fromRow]?.[column];
       const fragmentBottom = fragment.y + fragment.height;
       return cellBand === undefined
-        ? { top: fragment.y, bottom: fragmentBottom, fragmentTop: fragment.y }
+        ? { top: fragment.y, bottom: fragmentBottom }
         : {
             top: Math.max(fragment.y, rowTop + cellBand.top),
             bottom: Math.min(fragmentBottom, rowTop + cellBand.bottom),
-            fragmentTop: fragment.y,
           };
     }
     return NO_BAND;
@@ -515,7 +505,6 @@ const paintedPages = (
         blockLookup: new Map([[OUTER_ID, { block: placed, measure }]]),
       });
       const lineIds = lineIdsOf([placed]);
-      let afterLineBand = false;
       layout.pages.forEach((layoutPage, pageIndex) => {
         const fragments = layoutPage.fragments.filter(
           (fragment): fragment is TableFragment => fragment.kind === "table",
@@ -549,12 +538,10 @@ const paintedPages = (
         check({
           pageIndex,
           visible: holderBands(spec, fragments),
-          afterLineBand,
           displayed: found.cells,
           painted,
           lines: found.lines,
         });
-        afterLineBand = fragments.at(-1)?.cellLineBand !== undefined;
       });
     },
     { charWidth: fixedCharWidth(5) },
@@ -590,21 +577,6 @@ const checkNestedEdges = (spec: OuterSpec, page: PaintedPage): void => {
     const abuts =
       upperEnd !== undefined && Math.abs(upperEnd - lower.rect.yPx) <= EPSILON;
     const sharesEdge = abuts && upperEnd > band.top + EPSILON;
-    if (!sharesEdge && Number(row) > 0) {
-      if (page.afterLineBand) {
-        continue;
-      }
-      // The page's own cell line band clips the holding cell to its whole
-      // lines, cutting away the edge of the row above where it lies between
-      // the fragment's top and the cell's first shown line.
-      if (
-        abuts &&
-        band.top > band.fragmentTop + EPSILON &&
-        upperEnd > band.fragmentTop + EPSILON
-      ) {
-        continue;
-      }
-    }
     const upperBottom = sharesEdge
       ? edgeWidth(specOf(spec, upperKey)?.bottom)
       : 0;
@@ -764,13 +736,11 @@ const OPENS_UNDER_THICK_BOTTOM: OuterSpec = {
 
 /**
  * Side by side nested cells whose lines no common boundary separates, so a
- * page cuts through one of them and shows each cell only its whole lines.
- * The nested row the next page resumes at opens no fragment there: its own
- * top is not painted. Opening it moves its cells apart and regroups the
- * line ranges a cell line band reads, losing lines; excluded from the law
- * until each cell keeps its own shown threshold.
+ * page cuts through one of them and each holding cell breaks at its own
+ * lines. A nested row the next page resumes at opens there, which moves its
+ * cells apart without losing a line.
  */
-const NESTED_ROW_AFTER_LINE_BAND: OuterSpec = {
+const NESTED_ROW_BELOW_CELL_CUT: OuterSpec = {
   lead: undefined,
   cells: [
     {
@@ -815,23 +785,13 @@ const NESTED_ROW_AFTER_LINE_BAND: OuterSpec = {
   ],
 };
 
-/** The law with nothing excluded after a cell line band. */
-const checkNestedLawAfterLineBand = (spec: OuterSpec): void => {
-  paintedPages(spec, (page) => {
-    checkNestedEdges(spec, { ...page, afterLineBand: false });
-  });
-};
-
 describe("nested table opening", () => {
-  test("the edge law excludes the nested row the failing case resumes at", () => {
-    checkNestedLaw(NESTED_ROW_AFTER_LINE_BAND);
-  });
-
-  test.failing(
-    "a nested row a page resumes at after a cell line band paints its own top",
+  test(
+    "a nested row a page resumes at below a per-cell cut paints its own top",
     () => {
-      checkNestedLawAfterLineBand(NESTED_ROW_AFTER_LINE_BAND);
+      checkNestedLaw(NESTED_ROW_BELOW_CELL_CUT);
     },
+    propertyTestTimeout(10_000),
   );
 
   test(

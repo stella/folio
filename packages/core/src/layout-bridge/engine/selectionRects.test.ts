@@ -484,11 +484,7 @@ describe("selection rect geometry", () => {
       toRow: 1,
       bottomClip: 50,
       continuesOnNext: true,
-      cellLineBand: {
-        shownThrough: 40,
-        cut: 50,
-        rows: [[{ top: 50, bottom: 50 }]],
-      },
+      cellBands: [[{ top: 50, bottom: 50 }]],
     };
 
     expect(selectionToRects(layout, [block], [measure], 1, 6)).toEqual([]);

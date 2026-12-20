@@ -1146,14 +1146,10 @@ export type TableFragment = FragmentBase & {
     opening?: TableFragmentOpening;
     topClip?: number;
     bottomClip?: number;
-    cellLineBand?: {
-        shownThrough: number;
-        cut: number;
-        rows: readonly (readonly {
-            top: number;
-            bottom: number;
-        }[])[];
-    };
+    cellBands?: readonly (readonly {
+        top: number;
+        bottom: number;
+    }[])[];
 };
 
 // @public

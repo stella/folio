@@ -541,7 +541,7 @@ describe("a field in a table row split over pages", () => {
   type Showing = Partial<
     Pick<
       TableFragment,
-      "topClip" | "bottomClip" | "cellLineBand" | "headerRowCount" | "opening"
+      "topClip" | "bottomClip" | "cellBands" | "headerRowCount" | "opening"
     >
   > & { readonly fromRow: number; readonly toRow: number };
 
@@ -613,31 +613,23 @@ describe("a field in a table row split over pages", () => {
         fromRow: 0,
         toRow: 1,
         bottomClip: 40,
-        cellLineBand: {
-          shownThrough: 0,
-          cut: 40,
-          rows: [
-            [
-              { top: 0, bottom: 40 },
-              { top: 0, bottom: 20 },
-            ],
+        cellBands: [
+          [
+            { top: 0, bottom: 40 },
+            { top: 0, bottom: 20 },
           ],
-        },
+        ],
       },
       {
         fromRow: 0,
         toRow: 1,
         topClip: 20,
-        cellLineBand: {
-          shownThrough: 20,
-          cut: 80,
-          rows: [
-            [
-              { top: 40, bottom: 80 },
-              { top: 20, bottom: 80 },
-            ],
+        cellBands: [
+          [
+            { top: 40, bottom: 80 },
+            { top: 20, bottom: 80 },
           ],
-        },
+        ],
       },
     ]);
     expect(pages.get(2)).toBe("1");
