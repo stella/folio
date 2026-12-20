@@ -372,6 +372,16 @@ const handleLineEdgeKey = ({
   return true;
 };
 
+/** The pages a key is resolved against. */
+export type NavigablePages = {
+  container: HTMLElement | null;
+  /**
+   * Runs a pending layout. A key can follow a typed letter before its redraw,
+   * and the painted lines then still carry the positions from before it.
+   */
+  finishLayout: () => void;
+};
+
 /**
  * Handle PM ArrowUp / ArrowDown with visual-line awareness + sticky
  * X, and Home / End against the painted line. Returns true if the event
@@ -385,7 +395,7 @@ export function handleVisualLineKeyDown(
   state: VisualLineState,
   view: EditorView,
   event: KeyboardEvent,
-  container: HTMLElement | null,
+  { container, finishLayout }: NavigablePages,
 ): boolean {
   const lineEdge = event.key === "Home" || event.key === "End";
   if (event.key !== "ArrowUp" && event.key !== "ArrowDown" && !lineEdge)
@@ -395,6 +405,7 @@ export function handleVisualLineKeyDown(
   if (!isNavigationKey(event)) return false;
   if (getTemplateSlashMenu(view.state).active) return false;
   if (!container) return false;
+  finishLayout();
 
   const allLines = Array.from(
     container.querySelectorAll<HTMLElement>(CONTENT_LINE_SELECTOR),

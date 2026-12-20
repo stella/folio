@@ -64,6 +64,7 @@ const makeFakeClock = () => {
 };
 
 const SCHEDULER_OP = {
+  flush: "flush",
   edit: "edit",
   replace: "replace",
   advance: "advance",
@@ -76,7 +77,8 @@ type SchedulerOp =
   | { type: typeof SCHEDULER_OP.replace; id: number }
   | { type: typeof SCHEDULER_OP.advance; ms: number }
   | { type: typeof SCHEDULER_OP.fireTimers }
-  | { type: typeof SCHEDULER_OP.fireFrames };
+  | { type: typeof SCHEDULER_OP.fireFrames }
+  | { type: typeof SCHEDULER_OP.flush };
 
 const schedulerOp: fc.Arbitrary<SchedulerOp> = fc.oneof(
   fc.record({ type: fc.constant(SCHEDULER_OP.edit), id: fc.integer() }),
@@ -87,6 +89,7 @@ const schedulerOp: fc.Arbitrary<SchedulerOp> = fc.oneof(
   }),
   fc.record({ type: fc.constant(SCHEDULER_OP.fireTimers) }),
   fc.record({ type: fc.constant(SCHEDULER_OP.fireFrames) }),
+  fc.record({ type: fc.constant(SCHEDULER_OP.flush) }),
 );
 
 describe("layoutScheduler (properties)", () => {
@@ -125,7 +128,7 @@ describe("layoutScheduler (properties)", () => {
     );
   });
 
-  test("every run lays out the state the editor holds when it runs", () => {
+  test("every run lays out the state the editor holds, and after a flush no edit waits", () => {
     fc.assert(
       fc.property(
         fc.array(schedulerOp, { maxLength: 60 }),
@@ -134,12 +137,16 @@ describe("layoutScheduler (properties)", () => {
           const fake = makeFakeClock();
           const view: { state: TestState } = { state: { id: 0 } };
           const stale: TestState[] = [];
+          let waitingEdits = 0;
           const scheduler = createLayoutScheduler({
             readState: () => view.state,
             runLayout: (state) => {
               if (state !== view.state) {
                 stale.push(state);
               }
+              // A pass with no edit behind it would be a second one for the same edits.
+              expect(waitingEdits).toBeGreaterThan(0);
+              waitingEdits = 0;
             },
             debounceMs: 32,
             leadingFrame,
@@ -151,6 +158,7 @@ describe("layoutScheduler (properties)", () => {
             switch (op.type) {
               case SCHEDULER_OP.edit:
                 view.state = { id: op.id };
+                waitingEdits += 1;
                 scheduler.schedule();
                 break;
               case SCHEDULER_OP.replace:
@@ -165,6 +173,10 @@ describe("layoutScheduler (properties)", () => {
                 break;
               case SCHEDULER_OP.fireFrames:
                 fake.fireFrames();
+                break;
+              case SCHEDULER_OP.flush:
+                scheduler.flush();
+                expect(waitingEdits).toBe(0);
                 break;
               default: {
                 const unreachable: never = op;

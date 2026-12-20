@@ -700,7 +700,6 @@ export function useDocxEditor(
     ];
   }
 
-  const { handlePMKeyDown } = useVisualLineNavigation(pagesContainer);
   const emitter = createFolioEditorEmitter();
   const syncCoordinator = new LayoutSelectionGate();
   const session = createLayoutSession();
@@ -948,6 +947,10 @@ export function useDocxEditor(
     ...TRANSACTION_LAYOUT_TIMING,
     clock: browserClock,
   });
+  const { handlePMKeyDown } = useVisualLineNavigation(
+    pagesContainer,
+    scheduler.flush,
+  );
 
   // ---- Debounced PM → Document writeback ----------------------------------
 

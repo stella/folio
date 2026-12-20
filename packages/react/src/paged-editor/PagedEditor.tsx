@@ -1640,7 +1640,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const getCanonicalApi = useCallback(() => hiddenPMRef.current, []);
 
     // Visual line navigation (ArrowUp/ArrowDown with sticky X)
-    const { handlePMKeyDown } = useVisualLineNavigation({ pagesContainerRef });
+    const { handlePMKeyDown } = useVisualLineNavigation({
+      pagesContainerRef,
+      finishLayout: layoutScheduler.flush,
+    });
 
     // While the template slash menu is open it captures the navigation keys
     // (arrows/Enter/Escape) to drive its own highlight + submenu. Visual-line

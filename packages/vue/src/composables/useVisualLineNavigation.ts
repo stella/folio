@@ -28,6 +28,8 @@ export type UseVisualLineNavigationReturn = {
 
 export function useVisualLineNavigation(
   pagesContainer: Ref<HTMLElement | null>,
+  /** Runs a pending layout, so the pages show the view's current state. */
+  finishLayout: () => void,
 ): UseVisualLineNavigationReturn {
   const state = createVisualLineState();
 
@@ -46,7 +48,10 @@ export function useVisualLineNavigation(
     return coreFindPositionOnLineAtClientX(line, clientX);
   }
   function handlePMKeyDown(view: EditorView, event: KeyboardEvent): boolean {
-    return handleVisualLineKeyDown(state, view, event, pagesContainer.value);
+    return handleVisualLineKeyDown(state, view, event, {
+      container: pagesContainer.value,
+      finishLayout,
+    });
   }
 
   return {

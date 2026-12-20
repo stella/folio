@@ -61,5 +61,39 @@ for (const [adapter, port] of [
       [0, 4],
     ]);
     expect(await press([{ ...down, isComposing: true }])).toEqual([[0, 4]]);
+
+    // A letter and the key after it, with no redraw between them.
+    const typeThenPress = (key: string) =>
+      page.evaluate((pressed) => {
+        const view = globalThis.__folioPlayground
+          ?.getEditorRef()
+          ?.getEditorRef()
+          ?.getView();
+        if (!view) throw new Error("The editor view is unavailable.");
+        view.dom.dispatchEvent(
+          new InputEvent("beforeinput", {
+            bubbles: true,
+            cancelable: true,
+            inputType: "insertText",
+            data: "M",
+          }),
+        );
+        view.dom.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            bubbles: true,
+            cancelable: true,
+            key: pressed,
+          }),
+        );
+        const { $head } = view.state.selection;
+        return [$head.index(0), $head.parentOffset];
+      }, key);
+    expect(await press([{ key: "Home", isComposing: false }])).toEqual([
+      [0, 0],
+    ]);
+    expect(await typeThenPress("ArrowDown")).toEqual([1, 1]);
+    expect(await typeThenPress("ArrowDown")).toEqual([2, 2]);
+    expect(await typeThenPress("End")).toEqual([2, 5]);
+    expect(await typeThenPress("ArrowUp")).toEqual([1, 2]);
   });
 }

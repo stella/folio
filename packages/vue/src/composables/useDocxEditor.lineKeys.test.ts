@@ -3,56 +3,31 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 GlobalRegistrator.register();
 
 import { panic } from "better-result";
-import { afterAll, expect, test } from "bun:test";
-import { TextSelection } from "prosemirror-state";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 
+import {
+  checkLineKeysAfterTyping,
+  installEqualLetters,
+  type LineKeyEditor,
+} from "@stll/folio-core/__tests__/typedLineKeys";
 import { createDocx } from "@stll/folio-core/docx/rezip";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
 const { createApp, defineComponent, h, shallowRef } = await import("vue");
 const { useDocxEditor } = await import("./useDocxEditor");
 
-afterAll(() => GlobalRegistrator.unregister());
+let restoreLetters = () => {};
+beforeAll(() => {
+  restoreLetters = installEqualLetters();
+});
+afterAll(async () => {
+  restoreLetters();
+  await GlobalRegistrator.unregister();
+});
 
-const CHAR_WIDTH = 8;
-
-const box = (left: number, width: number): DOMRect =>
-  new DOMRect(left, 0, width, 18);
-
-/** The text "one two three" painted on lines of 8, 1 and 4 letters. */
-const LINES = [
-  { text: "one two ", start: 1 },
-  { text: "t", start: 9 },
-  { text: "hree", start: 10 },
-];
-
-/** Paints the lines with a fixed width per letter; happy-dom has no layout. */
-const paintLines = (pages: HTMLElement): void => {
-  const content = document.createElement("div");
-  content.className = "layout-page-content";
-  for (const { text, start } of LINES) {
-    const line = document.createElement("div");
-    line.className = "layout-line";
-    const run = document.createElement("span");
-    run.className = "layout-run layout-run-text";
-    run.dataset["pmStart"] = String(start);
-    run.dataset["pmEnd"] = String(start + text.length);
-    run.textContent = text;
-    run.getBoundingClientRect = () => box(0, text.length * CHAR_WIDTH);
-    line.append(run);
-    content.append(line);
-  }
-  const sheet = document.createElement("div");
-  sheet.className = "layout-page";
-  sheet.append(content);
-  pages.replaceChildren(sheet);
-};
-
-test("keys pressed before the next redraw keep the caret's column", async () => {
-  const measureRange = Range.prototype.getBoundingClientRect;
-  Range.prototype.getBoundingClientRect = function (this: Range) {
-    return box(this.startOffset * CHAR_WIDTH, 0);
-  };
+const withEditor = async (
+  use: (editor: LineKeyEditor) => Promise<void> | void,
+): Promise<void> => {
   const container = document.createElement("div");
   const hidden = document.createElement("div");
   const pages = document.createElement("div");
@@ -74,48 +49,30 @@ test("keys pressed before the next redraw keep the caret's column", async () => 
   app.mount(container);
   try {
     const editor = holder.editor ?? panic("Expected mounted Vue editor");
-    await editor.loadBuffer(
-      await createDocx(createEmptyDocument({ initialText: "one two three" })),
-    );
+    await editor.loadBuffer(await createDocx(createEmptyDocument()));
     const view = editor.editorView.value ?? panic("Expected body editor view");
-    paintLines(pages);
-    view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, 4)),
-    );
-    const press = (key: string, init: KeyboardEventInit = {}) => {
-      const event = new KeyboardEvent("keydown", {
-        bubbles: true,
-        cancelable: true,
-        key,
-        ...init,
-      });
-      view.dom.dispatchEvent(event);
-      return {
-        head: view.state.selection.head,
-        handled: event.defaultPrevented,
-      };
-    };
-
-    expect(
-      ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"].map((key) => press(key)),
-    ).toEqual([
-      { head: 10, handled: true },
-      { head: 13, handled: true },
-      { head: 10, handled: true },
-      { head: 4, handled: true },
-    ]);
-    expect(press("ArrowDown", { isComposing: true })).toEqual({
-      head: 4,
-      handled: false,
-    });
-    press("ArrowDown", { shiftKey: true });
-    expect(view.state.selection.anchor).toBe(4);
-    expect(view.state.selection.head).toBe(10);
+    await use({ view, pages, step: async (step) => step() });
   } finally {
     app.unmount();
     container.remove();
     hidden.remove();
     pages.remove();
-    Range.prototype.getBoundingClientRect = measureRange;
   }
-});
+};
+
+test("a key right after a typed letter lands where it does after the redraw", () =>
+  withEditor(checkLineKeysAfterTyping));
+
+test("a key of an input method stays with it", () =>
+  withEditor(({ view }) => {
+    const { state } = view;
+    const event = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "ArrowUp",
+      isComposing: true,
+    });
+    view.dom.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(view.state.selection).toEqual(state.selection);
+  }));
