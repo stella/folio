@@ -6,6 +6,7 @@
 import { expect, test } from "bun:test";
 
 import type { Document, Paragraph } from "../../model/document";
+import { paragraphNumberingReference } from "../../model/paragraphNumbering";
 import { applyDocumentOps } from "../apply";
 import {
   allocateEditorIntentIds,
@@ -108,5 +109,7 @@ test("a suggested list spanning stories draws enough identities for each item", 
     header?.content.map((block) =>
       block.type === "paragraph" ? block.formatting?.numPr : undefined,
     ),
-  ).toEqual(HEADER_IDS.map(() => ({ kind: "reference", numId: 1, ilvl: 0 })));
+  ).toEqual(
+    HEADER_IDS.map(() => paragraphNumberingReference({ numId: 1, ilvl: 0 })),
+  );
 });
