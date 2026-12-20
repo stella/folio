@@ -1,12 +1,12 @@
 import { Result } from "better-result";
 
 import type { Document } from "../model/document";
-import { commentRetirementCheck } from "./comments";
+import { commentRetirementCheck, retireThreads } from "./comments";
 import { combineEdits, type DocumentEdit } from "./edits";
 import type { DocumentOpRefusal } from "./refusal";
 import type { ApplyOps } from "./resolve";
 import { storyLifecycleEdit } from "./storyLifecycle";
-import { DOCUMENT_OP_TYPES, type DocumentOp } from "./types";
+import type { DocumentOp } from "./types";
 
 const NOTE_PART_KEYS = ["footnotes", "endnotes"] as const;
 type ReplaceNotePartsOptions = {
@@ -36,19 +36,15 @@ export const replaceNoteParts = ({
     true,
   );
   if (cleanup.isErr()) return cleanup;
-  const edits = [cleanup.value];
-  let current = cleanup.value.document;
-  const retires = commentRetirementCheck(document, current);
-  const exhausted = (document.package.document.comments ?? []).filter(
-    ({ id, parentId }) => parentId === undefined && retires(id),
-  );
-  for (const { id } of exhausted) {
-    const retired = applyOps(current, [
-      { type: DOCUMENT_OP_TYPES.DELETE_COMMENT, id, scope: "thread" },
-    ]);
-    if (retired.isErr()) return retired;
-    edits.push(retired.value);
-    current = retired.value.document;
-  }
+  const retires = commentRetirementCheck(document, cleanup.value.document);
+  const retired = retireThreads({
+    document: cleanup.value.document,
+    ids: (document.package.document.comments ?? []).flatMap(
+      ({ id, parentId }) => (parentId === undefined && retires(id) ? [id] : []),
+    ),
+    applyOps,
+  });
+  if (retired.isErr()) return Result.err(retired.error);
+  const edits = [cleanup.value, ...retired.value.edits];
   return Result.ok(combineEdits(document, edits));
 };

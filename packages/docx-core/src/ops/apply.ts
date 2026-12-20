@@ -82,6 +82,7 @@ import { gainsSectionInTableCell } from "./cellSections";
 import {
   applyCommentOp,
   newlyExhaustedCommentIds,
+  retireThreads,
   withAddedCommentRecords,
 } from "./comments";
 import { setContentControl } from "./contentControls";
@@ -1113,30 +1114,35 @@ type RetireExhaustedCommentsOptions = {
   edit: Applied;
   applyOps: ApplyOps;
   selectedIds?: ReadonlySet<number>;
+  /** Threads the edit retires whatever they still cover. */
+  ownedIds?: readonly number[];
 };
 
-/** Keep the retirement, its inverse and its touched paragraphs with the edit. */
+/**
+ * Keep the retirement (`retireThreads`), its inverse and its touched
+ * paragraphs with the edit.
+ */
 const retireExhaustedComments = ({
   before,
   edit,
   applyOps,
   selectedIds,
+  ownedIds = [],
 }: RetireExhaustedCommentsOptions): Applied => {
   if (edit.isErr() || selectedIds?.size === 0) return edit;
-  const retire = newlyExhaustedCommentIds(before, edit.value.document).filter(
-    (id) => selectedIds === undefined || selectedIds.has(id),
-  );
-  if (retire.length === 0) return edit;
-  const comments = applyOps(
-    edit.value.document,
-    retire.map((id) => ({
-      type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
-      id,
-      scope: "thread",
-    })),
-  );
-  if (comments.isErr()) return comments;
-  return Result.ok(combineEdits(before, [edit.value, comments.value]));
+  const retired = retireThreads({
+    document: edit.value.document,
+    ids: [
+      ...newlyExhaustedCommentIds(before, edit.value.document).filter(
+        (id) => selectedIds === undefined || selectedIds.has(id),
+      ),
+      ...ownedIds,
+    ],
+    applyOps,
+  });
+  if (retired.isErr()) return Result.err(retired.error);
+  if (retired.value.edits.length === 0) return edit;
+  return Result.ok(combineEdits(before, [edit.value, ...retired.value.edits]));
 };
 
 const deleteRange = (
@@ -1193,8 +1199,21 @@ const deleteRange = (
   const protectedMark = automaticNoteMarkBetween(story, paragraph, from, to);
   // One end of a comment or move range the deletion covers, whose other end
   // stands outside it, stays where it is: the range shrinks to the
-  // deletion's edge instead of losing an end.
+  // deletion's edge instead of losing an end. A tracked deletion takes in
+  // the anchors of comments it owns; a direct one keeps them until the
+  // comment retires whole below, so no range is left with one end.
   const ownedCommentAnchors = new Set(op.deletesCommentAnchors);
+  // A comment whose anchors the range owns goes whole: leaving its other
+  // anchors would leave a range with one end.
+  const ownedIds = [
+    ...new Set(
+      leafSpans(removed.content).flatMap(({ node }) =>
+        isCommentAnchor(node) && ownedCommentAnchors.has(node.id)
+          ? [node.id]
+          : [],
+      ),
+    ),
+  ];
   const keptBoundaries =
     join === 0
       ? keptDeletionBoundaries({
@@ -1204,7 +1223,9 @@ const deleteRange = (
           to,
         }).filter(
           ({ node }) =>
-            !isCommentAnchor(node) || !ownedCommentAnchors.has(node.id),
+            op.revision === undefined ||
+            !isCommentAnchor(node) ||
+            !ownedCommentAnchors.has(node.id),
         )
       : [];
   let content = remaining;
@@ -1231,8 +1252,14 @@ const deleteRange = (
   ].toSorted((left, right) => compareGaps(left.before, right.before));
   if (kept.length > 0) {
     content = deletedAround(paragraph.content, from, to, kept);
+    // A direct deletion keeps owned anchors until their comments retire.
     if (structurallyEqual(content, paragraph.content)) {
-      return unchanged(document);
+      return retireExhaustedComments({
+        before: document,
+        edit: unchanged(document),
+        applyOps,
+        ownedIds,
+      });
     }
   }
   const removedComments = new Set([
@@ -1328,6 +1355,7 @@ const deleteRange = (
     edit,
     applyOps,
     selectedIds: removedComments,
+    ownedIds,
   });
 };
 

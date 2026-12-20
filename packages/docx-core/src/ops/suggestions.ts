@@ -6,8 +6,8 @@ import type {
   Table,
   TrackedChangeInfo,
 } from "../model/document";
-import { applyDocumentOp } from "./apply";
-import { storyCommentAnchors } from "./comments";
+import { applyDocumentOp, applyDocumentOps } from "./apply";
+import { retireThreads, storyCommentAnchors } from "./comments";
 import type { DocumentOpRefusal } from "./refusal";
 import { tablesIn } from "./resolveTableRows";
 import { documentStories, findStoryBody, storyBody } from "./stories";
@@ -75,17 +75,13 @@ export const withoutSuggestedComments = (
   document: Document,
   ids: readonly number[],
 ): Result<Document, DocumentOpRefusal> => {
-  let current = document;
-  for (const id of ids) {
-    const removed = applyDocumentOp(current, {
-      type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
-      id,
-      scope: "thread",
-    });
-    if (removed.isErr()) return Result.err(removed.error);
-    current = removed.value.document;
-  }
-  return Result.ok(current);
+  const removed = retireThreads({
+    document,
+    ids,
+    applyOps: applyDocumentOps,
+  });
+  if (removed.isErr()) return Result.err(removed.error);
+  return Result.ok(removed.value.document);
 };
 
 type PendingSuggestionProjectionOptions = {

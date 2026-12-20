@@ -62,7 +62,7 @@ import {
   updateBlockList,
   withBodyContent,
 } from "./blocks";
-import { linksEmptiedByRetirement, newlyExhaustedCommentIds } from "./comments";
+import { newlyExhaustedCommentIds, retireThreads } from "./comments";
 import { planContiguousResolutionJoins } from "./contiguousResolutionJoins";
 import {
   acceptCopyOriginAncestor,
@@ -13328,29 +13328,14 @@ const planSingleRecordResolution = (
   record(rows.value);
   let current = rows.value.document;
   const retireExhaustedComments = (): Result<void, DocumentOpRefusal> => {
-    const exhausted = newlyExhaustedCommentIds(document, current);
-    if (exhausted.length === 0) return Result.ok(undefined);
-    const beforeRetirement = current;
-    for (const id of exhausted) {
-      const retired = applyOps(current, [
-        { type: DOCUMENT_OP_TYPES.DELETE_COMMENT, id, scope: "thread" },
-      ]);
-      if (retired.isErr()) return Result.err(retired.error);
-      record(retired.value);
-      current = retired.value.document;
-    }
-    const emptiedLinks = linksEmptiedByRetirement({
-      before: beforeRetirement,
-      after: current,
-      story: op.story,
-      retired: new Set(exhausted),
+    const retired = retireThreads({
+      document: current,
+      ids: newlyExhaustedCommentIds(document, current),
+      applyOps,
     });
-    if (emptiedLinks.length > 0) {
-      const removed = applyOps(current, emptiedLinks);
-      if (removed.isErr()) return Result.err(removed.error);
-      record(removed.value);
-      current = removed.value.document;
-    }
+    if (retired.isErr()) return Result.err(retired.error);
+    for (const edit of retired.value.edits) record(edit);
+    current = retired.value.document;
     return Result.ok(undefined);
   };
   // Comments whose covered content was already removed by inline or table

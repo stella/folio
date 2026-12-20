@@ -55,6 +55,7 @@ import {
   type Gap,
   type InlineNode,
   isCommentAnchor,
+  isEmptyContainer,
   isEmptyRecord,
   isParagraphContent,
   type LeafSpan,
@@ -65,7 +66,7 @@ import {
   spanningRecords,
 } from "./leaves";
 import { cloneModel } from "./modelClone";
-import { isRangeBoundary } from "./offsets";
+import { isRangeBoundary, paragraphLength } from "./offsets";
 import { findStoryParagraph } from "./paragraphLocator";
 import { applyFormattingPatch } from "./patch";
 import { blockFollower } from "./rangeBoundaries";
@@ -95,12 +96,14 @@ import {
   type CommentOp,
   type CommentState,
   type CreateCommentOp,
+  type DeleteCommentOp,
+  type DeleteRangeOp,
   DOCUMENT_OP_TYPES,
+  type DocumentOp,
   type InlineSlice,
   type NewIds,
   OP_STORIES,
   type OpStory,
-  type ReplaceInlineOp,
   type RestoreCommentStateOp,
   type TextPosition,
 } from "./types";
@@ -562,17 +565,22 @@ const boundaryNeighbours = (
     },
   );
 
-/** Every leaf of a story with its comment range markers between blocks, in order. */
+/**
+ * Every leaf of a story with its comment range markers between blocks, in
+ * order. `standing` keeps only the markers of inserted rows, `original`
+ * none of their content.
+ */
 const storyCoverageNodes = (
   body: Pick<Document["package"]["document"], "content">,
   replacement?: { paragraph: Paragraph; spans: readonly LeafSpan[] },
-  rows: "source" | "standing" = "source",
+  rows: "source" | "standing" | "original" = "source",
 ): { node: InlineNode; ancestors?: readonly InlineNode[] }[] => {
   const out: { node: InlineNode; ancestors?: readonly InlineNode[] }[] = [];
   const walk = (
     blocks: readonly BlockContent[],
-    scope: "all" | "markers" = "all",
+    scope: "all" | "markers" | "none" = "all",
   ): void => {
+    if (scope === "none") return;
     for (const block of blocks) {
       switch (block.type) {
         case "paragraph":
@@ -582,15 +590,21 @@ const storyCoverageNodes = (
             if (scope === "all" || isCommentAnchor(leaf.node)) out.push(leaf);
           break;
         case "table":
-          walkTableCommentContent(block, (content, row) =>
-            walk(
-              content,
-              rows === "standing" &&
-                row?.structuralChange?.type === "tableRowInsertion"
-                ? "markers"
-                : scope,
-            ),
-          );
+          walkTableCommentContent(block, (content, row) => {
+            if (row?.structuralChange?.type !== "tableRowInsertion")
+              return walk(content, scope);
+            switch (rows) {
+              case "source":
+                return walk(content, scope);
+              case "standing":
+                return walk(content, "markers");
+              case "original":
+                return walk(content, "none");
+              default:
+                rows satisfies never;
+                return panic("Unknown row view.");
+            }
+          });
           break;
         case "blockSdt":
         case "blockCustomXml":
@@ -627,23 +641,54 @@ export const sourceCommentAnchorsIn = (
     storyCommentAnchors(document, story),
   );
 
+type StoryCommentAnchor = {
+  anchor: CommentAnchorCarrier;
+  /** Whether it stands in a pending insertion or move destination. */
+  added: boolean;
+};
+
+/**
+ * The comment anchors one story holds, text boxes drawn there and field
+ * results included; `rows` as `storyCoverageNodes` reads inserted rows.
+ */
+const storyCommentAnchorEntries = (
+  document: Document,
+  story: OpStory,
+  rows: "source" | "original",
+): StoryCommentAnchor[] => {
+  const anchors: StoryCommentAnchor[] = [];
+  const visit = (node: InlineNode, added: boolean): void => {
+    const inside = added || isAddedRevision(node);
+    if (isCommentAnchor(node)) anchors.push({ anchor: node, added: inside });
+    for (const child of nestedRecords(node) ?? []) visit(child, inside);
+    if (node.type === "shape" && node.shape.textBody !== undefined)
+      for (const entry of storyCoverageNodes(
+        node.shape.textBody,
+        undefined,
+        rows,
+      ))
+        visit(
+          entry.node,
+          inside || (entry.ancestors ?? []).some(isAddedRevision),
+        );
+  };
+  for (const { node, ancestors } of storyCoverageNodes(
+    storyBody(document, story),
+    undefined,
+    rows,
+  ))
+    visit(node, (ancestors ?? []).some(isAddedRevision));
+  return anchors;
+};
+
 /** The comment anchors one story holds, text boxes drawn there included. */
 export const storyCommentAnchors = (
   document: Document,
   story: OpStory,
-): CommentAnchorCarrier[] => {
-  const anchors: CommentAnchorCarrier[] = [];
-  const visit = (node: InlineNode): void => {
-    if (isCommentAnchor(node)) anchors.push(node);
-    for (const child of nestedRecords(node) ?? []) visit(child);
-    if (node.type === "shape" && node.shape.textBody !== undefined)
-      for (const entry of storyCoverageNodes(node.shape.textBody))
-        visit(entry.node);
-  };
-  for (const { node } of storyCoverageNodes(storyBody(document, story)))
-    visit(node);
-  return anchors;
-};
+): CommentAnchorCarrier[] =>
+  storyCommentAnchorEntries(document, story, "source").map(
+    ({ anchor }) => anchor,
+  );
 
 /** Opening markers with no matching end in the same paragraph. */
 const openSplitCommentIds = (paragraph: Paragraph): Set<number> => {
@@ -688,14 +733,26 @@ export const commentOpeningAtAcceptedCaret = (
   return opening;
 };
 
-/** Range threads opened in `blockId` whose covered content continues elsewhere. */
-export const rangeCommentIdsOpenedInBlock = (
+type BlockCommentRetirement = {
+  commentIds: number[];
+  /** The block's whole source range, reaching around its markers. */
+  from: TextPosition;
+  to: TextPosition;
+};
+
+/**
+ * Range threads opened in `blockId` whose covered content continues
+ * elsewhere and whose reference mark the block holds, with the range a
+ * replacement retiring them takes: the block whole, so it takes each mark
+ * (`commentsKeepingReferences`). Undefined when none.
+ */
+export const blockCommentRetirement = (
   document: Document,
   story: OpStory,
   blockId: string,
-): number[] => {
+): BlockCommentRetirement | undefined => {
   const located = locateThroughTextBoxes(document, story, blockId);
-  if (located === undefined) return [];
+  if (located === undefined) return undefined;
   const { location } = located;
   const starts = openSplitCommentIds(location.paragraph);
   const list = blockListAt(
@@ -716,12 +773,219 @@ export const rangeCommentIdsOpenedInBlock = (
         continue;
       break;
     }
-  return [...starts];
+  if (starts.size === 0) return undefined;
+  const { paragraph } = location;
+  const from = { story, blockId, offset: 0, zeroWidthBefore: 0 };
+  const to = {
+    story,
+    blockId,
+    ...gapOf(
+      paragraph.content,
+      { offset: paragraphLength(paragraph) },
+      ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+    ),
+  };
+  const check = keepingReferences({
+    paragraphs: [{ paragraph }],
+    from,
+    to,
+    ids: [...starts],
+  });
+  if (check.type === "unresolved")
+    return panic("A located block resolves as a range of its own.");
+  const kept = new Set(check.kept);
+  const commentIds = [...starts].filter((id) => !kept.has(id));
+  return commentIds.length === 0 ? undefined : { commentIds, from, to };
+};
+
+type OwnedAnchor = {
+  node: CommentAnchorCarrier;
+  /** Whether the replaced range takes the anchor. */
+  selected: boolean;
+  /** Whether a pending deletion holds it: no edit, nor accepting, takes it. */
+  struck: boolean;
+};
+
+type LeafAnchor = {
+  anchor: CommentAnchorCarrier;
+  struck: boolean;
+  /** Whether a field result holds it: it stands and goes with the field. */
+  nested: boolean;
+};
+
+/** The comment anchors a leaf is or, as a field, holds in its result. */
+const leafAnchors = (node: InlineNode, struck: boolean): LeafAnchor[] => {
+  if (isCommentAnchor(node)) return [{ anchor: node, struck, nested: false }];
+  const nested: LeafAnchor[] = [];
+  const visit = (record: InlineNode, inside: boolean): void => {
+    const removed = inside || isRemovedRevisionNode(record);
+    if (isCommentAnchor(record))
+      nested.push({ anchor: record, struck: removed, nested: true });
+    for (const child of nestedRecords(record) ?? []) visit(child, removed);
+  };
+  for (const child of nestedRecords(node) ?? []) visit(child, struck);
+  return nested;
+};
+
+type BlockEnd = Pick<TextPosition, "blockId" | "offset" | "zeroWidthBefore">;
+
+type OwnedAnchorsOptions = {
+  /** The story's paragraphs, in order. */
+  paragraphs: readonly { paragraph: Paragraph }[];
+  from: BlockEnd;
+  to: BlockEnd;
+  ids: readonly number[];
+};
+
+/**
+ * The anchors of comments `ids` names, in story order; undefined when an
+ * end's block is not in `paragraphs`. A reversed range takes none.
+ */
+const ownedAnchors = ({
+  paragraphs,
+  from,
+  to,
+  ids,
+}: OwnedAnchorsOptions): OwnedAnchor[] | undefined => {
+  const owned = new Set(ids);
+  const first = paragraphs.findIndex(
+    ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(from.blockId),
+  );
+  const last = paragraphs.findIndex(
+    ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(to.blockId),
+  );
+  const firstParagraph = first < 0 ? undefined : paragraphs[first]?.paragraph;
+  if (firstParagraph === undefined || last < 0) return undefined;
+  // The range's own ends: an unnamed start stands after the zero-width
+  // leaves at its offset, as the deletion's does.
+  const fromGap = gapOf(
+    firstParagraph.content,
+    from,
+    ZERO_WIDTH_DEFAULTS.AFTER_ALL,
+  );
+  const toGap = gapBeforeAll(to);
+  return paragraphs.flatMap(({ paragraph }, index) =>
+    leafSpans(paragraph.content).flatMap(({ node, before, after, ancestors }) =>
+      leafAnchors(node, ancestors.some(isRemovedRevisionNode)).flatMap(
+        ({ anchor, struck }) =>
+          owned.has(anchor.id)
+            ? [
+                {
+                  node: anchor,
+                  struck,
+                  selected:
+                    index >= first &&
+                    index <= last &&
+                    (index !== first || compareGaps(fromGap, before) <= 0) &&
+                    (index !== last || compareGaps(after, toGap) <= 0),
+                },
+              ]
+            : [],
+      ),
+    ),
+  );
+};
+
+type ReferenceCheck =
+  { type: "unresolved" } | { type: "resolved"; kept: number[] };
+
+/**
+ * The comments of `ids` whose reference mark the replaced range does not
+ * take: a replacement retires a comment whole only with the mark it shows
+ * at, so naming any other is a caller error. A mark a pending deletion
+ * holds stays with it; one a field result holds goes with the field. A
+ * range that does not resolve is left for the compile to refuse for that
+ * reason.
+ */
+export const commentsKeepingReferences = (
+  document: Document,
+  from: TextPosition,
+  to: TextPosition,
+  ids: readonly number[],
+): ReferenceCheck => {
+  const body = findStoryBody(document, from.story);
+  return body === undefined || !sameStory(from.story, to.story)
+    ? { type: "unresolved" }
+    : keepingReferences({ paragraphs: storyParagraphs(body), from, to, ids });
+};
+
+const keepingReferences = (options: OwnedAnchorsOptions): ReferenceCheck => {
+  const anchors = ownedAnchors(options);
+  if (anchors === undefined) return { type: "unresolved" };
+  const taken = new Set(
+    anchors.flatMap(({ node, selected, struck }) =>
+      selected && !struck && node.type === "commentReference" ? [node.id] : [],
+    ),
+  );
+  return {
+    type: "resolved",
+    kept: [...new Set(options.ids)].filter((id) => !taken.has(id)),
+  };
+};
+
+/**
+ * Tracked deletions of the anchors of comments `ids` that still stand in
+ * `story`, newest first: once a replacement's deletion holds what it took,
+ * these are the ones outside it. An anchor a pending deletion holds already
+ * shows deleted; one in a field result goes only with the field.
+ */
+export const standingAnchorDeletions = (
+  document: Document,
+  story: OpStory,
+  ids: readonly number[],
+): DeleteRangeOp[] => {
+  const owned = new Set(ids);
+  return storyParagraphs(storyBody(document, story))
+    .flatMap(({ paragraph }) =>
+      leafSpans(paragraph.content).flatMap(
+        ({ node, before, after, ancestors }): DeleteRangeOp[] =>
+          leafAnchors(node, ancestors.some(isRemovedRevisionNode)).flatMap(
+            ({ anchor, struck, nested }): DeleteRangeOp[] =>
+              !owned.has(anchor.id) || struck || nested
+                ? []
+                : [
+                    {
+                      type: DOCUMENT_OP_TYPES.DELETE_RANGE,
+                      from: {
+                        story,
+                        blockId: paragraph.paraId ?? "",
+                        ...before,
+                      },
+                      to: { story, blockId: paragraph.paraId ?? "", ...after },
+                      deletesCommentAnchors: [anchor.id],
+                    },
+                  ],
+          ),
+      ),
+    )
+    .toReversed();
 };
 
 /** Source anchor presence also sees records inside atomic field results. */
 const sourceCommentAnchorIds = (document: Document): Set<number> =>
   new Set(sourceCommentAnchorsIn(document).map(({ id }) => id));
+
+const referencedCommentIds = (document: Document): Set<number> =>
+  new Set(
+    sourceCommentAnchorsIn(document).flatMap((anchor) =>
+      anchor.type === "commentReference" ? [anchor.id] : [],
+    ),
+  );
+
+/**
+ * Comments whose reference mark is the document's own content: outside every
+ * pending insertion, move destination and inserted row. Rejecting or
+ * retracting added content takes back only what it added.
+ */
+const originallyReferencedCommentIds = (document: Document): Set<number> =>
+  new Set(
+    documentStories(document).flatMap((story) =>
+      storyCommentAnchorEntries(document, story, "original").flatMap(
+        ({ anchor, added }) =>
+          anchor.type === "commentReference" && !added ? [anchor.id] : [],
+      ),
+    ),
+  );
 
 /** Range coverage in source order; comment anchors and range boundaries are only carriers. */
 const coveredRangeIdsIn = (
@@ -1277,11 +1541,14 @@ export const isCommentExhausted = (input: CommentExhaustionInput): boolean => {
  * point whose range markers held content that rejecting every pending change
  * keeps and hold none after. A load reads a range covering content as a
  * range, so a point that gained words and loses them retires as it would
- * after a reload.
+ * after a reload. A comment whose reference mark the edit takes retires too,
+ * unless the mark was added content the edit took back and `named` leaves
+ * the comment out.
  */
 export const commentRetirementCheck = (
   before: Document,
   after: Document,
+  named: ReadonlySet<number> = new Set(),
 ): ((id: number) => boolean) => {
   const previous = new Map<number, Comment>();
   for (const comment of before.package.document.comments ?? [])
@@ -1292,6 +1559,16 @@ export const commentRetirementCheck = (
     if (!current.has(comment.id)) current.set(comment.id, comment);
   const wasExhausted = commentExhaustionIn(before);
   const isExhausted = commentExhaustionIn(after);
+  let referenced: ReadonlySet<number> | undefined;
+  let stillReferenced: ReadonlySet<number> | undefined;
+  // A comment shows at its reference mark: an edit that takes the mark
+  // takes the comment whole, whatever words its range keeps.
+  const lostReference = (id: number) => {
+    referenced ??= originallyReferencedCommentIds(before);
+    if (!named.has(id) && !referenced.has(id)) return false;
+    stillReferenced ??= referencedCommentIds(after);
+    return !stillReferenced.has(id);
+  };
   let held: ReadonlySet<number> | undefined;
   let covered: ReadonlySet<number> | undefined;
   const emptied = (id: number) => {
@@ -1304,6 +1581,8 @@ export const commentRetirementCheck = (
     const source = previous.get(id);
     const target = current.get(id);
     if (source === undefined || target === undefined) return false;
+    // A definition read without anchors stays read-only (`anchorKind`).
+    if (source.anchorKind !== undefined && lostReference(id)) return true;
     if (wasExhausted(source)) return false;
     return (
       isExhausted(target) || (source.anchorKind === "point" && emptied(id))
@@ -1324,90 +1603,74 @@ export const newlyExhaustedCommentIds = (
     .map(({ id }) => id);
 };
 
-type LinksEmptiedByRetirementOptions = {
-  /** The story before the retirement. */
-  before: Document;
-  /** The same story once the threads went. */
-  after: Document;
-  story: OpStory;
-  /** The comment ids the retirement removed. */
-  retired: ReadonlySet<number>;
+type RetireThreadsOptions<Edit extends DocumentEdit> = {
+  document: Document;
+  /** The threads to retire, by root or reply id; ids no longer listed are skipped. */
+  ids: Iterable<number>;
+  applyOps: (
+    document: Document,
+    ops: readonly DocumentOp[],
+  ) => Result<Edit, DocumentOpRefusal>;
+};
+
+/** What retiring threads did: its operations in order, and each step's edit. */
+type ThreadRetirement<Edit extends DocumentEdit> = {
+  ops: readonly DocumentOp[];
+  edits: readonly Edit[];
+  document: Document;
 };
 
 /**
- * Hyperlinks that held nothing but markers of the threads a retirement
- * removed: a link left with no content goes with those markers, as one
- * whose text an edit took. One inline replacement per paragraph holding one.
+ * The one way an edit retires comment threads: each goes with its replies,
+ * every anchor and its comments-part entries, and a record left holding
+ * nothing goes with the markers (`withoutAnchors`). A reply named without
+ * its thread goes alone.
  */
-export const linksEmptiedByRetirement = ({
-  before,
-  after,
-  story,
-  retired,
-}: LinksEmptiedByRetirementOptions): ReplaceInlineOp[] => {
-  const ops: ReplaceInlineOp[] = [];
-  if (retired.size === 0) return ops;
-  const sources = storyParagraphs(storyBody(before, story));
-  const targets = storyParagraphs(storyBody(after, story));
-  // Retiring a thread removes only its markers, so the paragraphs, and the
-  // links in each, stand in the same order on both sides.
-  if (sources.length !== targets.length)
-    return panic("A comment retirement must keep every paragraph.");
-  for (const [index, { paragraph: source }] of sources.entries()) {
-    const target = targets[index]?.paragraph;
-    if (target === undefined || target.paraId === undefined) continue;
-    const emptied: boolean[] = [];
-    const visit = (nodes: readonly InlineNode[]): void => {
-      for (const node of nodes) {
-        if (node.type === "hyperlink")
-          emptied.push(
-            node.children.length > 0 &&
-              node.children.every(
-                (child) => isCommentAnchor(child) && retired.has(child.id),
-              ),
-          );
-        if (node.type === "run") continue;
-        const children = childNodes(node);
-        if (children !== undefined) visit(children);
-      }
+export const retireThreads = <Edit extends DocumentEdit>({
+  document,
+  ids,
+  applyOps,
+}: RetireThreadsOptions<Edit>): Result<
+  ThreadRetirement<Edit>,
+  DocumentOpRefusal
+> => {
+  const parents = new Map(
+    (document.package.document.comments ?? []).map(({ id, parentId }) => [
+      id,
+      parentId,
+    ]),
+  );
+  const wanted = new Set([...ids].filter((id) => parents.has(id)));
+  // A reply goes with a thread retired with it, so only the outermost id
+  // of each retired thread is named.
+  const named = (id: number) => {
+    const seen = new Set<number>();
+    for (
+      let parent = parents.get(id);
+      parent !== undefined && !seen.has(parent);
+      parent = parents.get(parent)
+    ) {
+      if (wanted.has(parent)) return false;
+      seen.add(parent);
+    }
+    return true;
+  };
+  const ops = [...wanted].filter(named).map((id): DeleteCommentOp => {
+    const parent = parents.get(id);
+    return {
+      type: DOCUMENT_OP_TYPES.DELETE_COMMENT,
+      id,
+      scope: parent !== undefined && parents.has(parent) ? "reply" : "thread",
     };
-    visit(source.content);
-    if (!emptied.includes(true)) continue;
-    let link = 0;
-    const without = (nodes: readonly InlineNode[]): readonly InlineNode[] => {
-      const kept: InlineNode[] = [];
-      let changed = false;
-      for (const node of nodes) {
-        if (node.type === "hyperlink") {
-          const goes = emptied[link] === true && node.children.length === 0;
-          link += 1;
-          if (goes) {
-            changed = true;
-            continue;
-          }
-        }
-        const children = node.type === "run" ? undefined : childNodes(node);
-        const rebuilt = children === undefined ? children : without(children);
-        if (rebuilt === children) {
-          kept.push(node);
-          continue;
-        }
-        kept.push(rebuildNode(node, rebuilt ?? []));
-        changed = true;
-      }
-      return changed ? kept : nodes;
-    };
-    const content = without(target.content);
-    if (content === target.content) continue;
-    ops.push({
-      type: DOCUMENT_OP_TYPES.REPLACE_INLINE,
-      story,
-      blockId: target.paraId,
-      expected: target.content,
-      content: asParagraphContent(content),
-    });
-  }
-  return ops;
+  });
+  if (ops.length === 0) return Result.ok({ ops, edits: [], document });
+  const applied = applyOps(document, ops);
+  if (applied.isErr()) return Result.err(applied.error);
+  return Result.ok({
+    ops,
+    edits: [applied.value],
+    document: applied.value.document,
+  });
 };
 
 /** Comment definitions whose root remains covered or projected, with replies. */
@@ -2140,7 +2403,7 @@ const withComments = (
  * The nodes with every anchor of the comments `ids` removed, and the
  * revision records left holding nothing dropped with them.
  */
-export const withoutAnchors = (
+const withoutAnchors = (
   nodes: readonly InlineNode[],
   ids: ReadonlySet<number>,
 ): readonly InlineNode[] => {
@@ -2161,7 +2424,10 @@ export const withoutAnchors = (
     }
     changed = true;
     const next = rebuildNode(node, filtered);
-    if (!isEmptyRecord(next)) kept.push(next);
+    // A record, link, control or wrapper left holding nothing goes with the
+    // anchors, as one whose content a deletion takes; one already empty
+    // stays.
+    if (!isEmptyRecord(next) && !isEmptyContainer(next)) kept.push(next);
   }
   return changed ? kept : nodes;
 };
