@@ -1,5 +1,17 @@
 # @stll/docx-core
 
+## 0.58.1
+
+### Patch Changes
+
+- [#4811](https://github.com/stella/folio/pull/4811) [`0eb54ab`](https://github.com/stella/folio/commit/0eb54ab075ca5802498d0119fcdbdafc81da983a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A caret that names no gap at the edge of a content control, link or bidi wrapper stands outside it, also when the container opens with a rendered page break or an empty wrapper, as it does without them. A paragraph break, a tab and typed text there all go before the control and keep it whole, direct or suggested. Operations and editor intents resolve every unnamed gap through one owner.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep comment ranges consistent between direct and accepted replacements when earlier deletions cross a paragraph boundary.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep concurrent paragraph splits at the edges of a suggested deletion supported. Report an unsupported pair for an interior split that would need a separate revision identity.
+
+- [#4816](https://github.com/stella/folio/pull/4816) [`c6f6228`](https://github.com/stella/folio/commit/c6f622842d352e520647ed38d89f3a2b4bf98692) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Text replacing a range while retiring comments goes where the range stood, also when the retired comments' anchors stood past the range's end: the direct edit places it as accepting the same suggestion does.
+
 ## 0.58.0
 
 ### Minor Changes

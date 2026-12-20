@@ -1,5 +1,55 @@
 # @stll/folio-core
 
+## 0.98.0
+
+### Minor Changes
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Pass `{ target: "active" }` to `insertField` to insert at the current header, footer or note selection. By default the command still requires a body selection.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose a detached save snapshot and ordered commit subscription with revision-checked acknowledgement.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow revision-bound editing of one or all sections as a single undoable change while keeping the final section as the default.
+
+### Patch Changes
+
+- [#4812](https://github.com/stella/folio/pull/4812) [`18ac867`](https://github.com/stella/folio/commit/18ac86715aed36cd734413aed71fcab71b53cad9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Skip paragraph matching in document comparison gaps containing only insertions or only deletions.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Navigate internal links to text positions for paragraph, inline and block bookmarks in both editors.
+
+- [#4811](https://github.com/stella/folio/pull/4811) [`0eb54ab`](https://github.com/stella/folio/commit/0eb54ab075ca5802498d0119fcdbdafc81da983a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A caret that names no gap at the edge of a content control, link or bidi wrapper stands outside it, also when the container opens with a rendered page break or an empty wrapper, as it does without them. A paragraph break, a tab and typed text there all go before the control and keep it whole, direct or suggested. Operations and editor intents resolve every unnamed gap through one owner.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open a native comment draft from a host toolbar for the current body text selection.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep table and grid widths in sync when resizing the outer edge. Read whole-table measurements from painted handles and resize rows and columns together in a single undoable command.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Match external HTML headings and paragraph styles to the destination document on rich paste and retain authored properties in empty paragraphs.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Move and extend selections to document boundaries with keyboard shortcuts. Tab through authored table cells and append an undoable row from the last cell.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Apply multilevel list presets to explicit paragraph identities without changing other lists. Bind opt-in, keyboard-accessible actions to painted list markers.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose matching Vue menu, link, ruler and comment controls. Both adapters share external URL handling and captured comment selection validation.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep floating comment actions on their original body text selections. Respect the focused editor's current selection when applying formatting.
+
+- [#4813](https://github.com/stella/folio/pull/4813) [`1c5836c`](https://github.com/stella/folio/commit/1c5836c4ef9a5e69536d545bf34d76d5287f2a99) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build Core's mirrored ES modules and declarations with Bun. Publish the page layer descriptions and note deletion guidance directly on the public types. The generated namespace `document_d_exports` is gone from the `types/document` declaration. Import the document types directly from `@stll/folio-core/types/document`.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Resolve search results in repeated headers, footers, and notes using the enclosing painted part when an individual run omits its identifier.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Index bookmark targets by block and table row, reuse measured font identities, and reduce work when updating long documents. Skip copying settled edits when no host callback or editor event listener needs the document.
+
+- [#4820](https://github.com/stella/folio/pull/4820) [`d43222c`](https://github.com/stella/folio/commit/d43222c666eb38f583d388e9c05b39f8b5646306) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Measure every story from the paragraph spacing its painter shows. Contextual and automatic list spacing are resolved once, by `resolveEffectiveParagraphSpacingTree`, before measuring; the public `layoutDocument` resolves the blocks it is given, and the internal measuring and layout steps take only resolved blocks. A body paragraph's measured height no longer counts space its neighbours suppress, a table's first cell after a same-style paragraph is measured as it is painted in every story, and an endnote area measures each note from the spacing the area resolves across its notes. An incremental measure also re-measures a neighbour whose resolved spacing an edit changed, so documents with contextual spacing now take the incremental path. `applyContextualSpacing` is removed from the `layout-engine` entry.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open a rendered header or footer with `openHeaderFooter(position, pageNumber)`. Keep the caret and editor controls on the chosen page when the part repeats.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Expose the clicked anchor alongside the validated URL so host link menus can follow the link during scrolling.
+
+- [#4822](https://github.com/stella/folio/pull/4822) [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow host context-menu actions on selected text in viewing and read-only modes when both `requiresSelection` and `allowInReadOnly` are true. The callback receives the range captured when the menu opened.
+
+- [#4810](https://github.com/stella/folio/pull/4810) [`16fa2e6`](https://github.com/stella/folio/commit/16fa2e6b02887360308d6a708b21f7d70dc6415e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A click in a table cell resolves to a line the page shows. `hitTestTableCell` lays the cell out as the painters do and picks the line under the click, or the nearest shown line, among those inside the cell's clip and the page's slice of a cut row or cell. Before, it used the cell's first paragraph, so a click on a later page of a cut cell landed in text an earlier page showed. `TableCellHit` carries the resolved paragraph as `paragraph: { block, measure, localY }` in place of `cellBlock` and `cellMeasure`.
+- Updated dependencies [[`0eb54ab`](https://github.com/stella/folio/commit/0eb54ab075ca5802498d0119fcdbdafc81da983a), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c192049`](https://github.com/stella/folio/commit/c192049c03b5781985ea217c8f63f2d5f115bc3c), [`c6f6228`](https://github.com/stella/folio/commit/c6f622842d352e520647ed38d89f3a2b4bf98692)]:
+  - @stll/docx-core@0.58.1
+
 ## 0.97.0
 
 ### Minor Changes
