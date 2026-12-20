@@ -23,14 +23,16 @@ afterAll(() => releaseDom());
 
 type Box = { left: number; top: number; width: number; height: number };
 
-/** Places an element and counts how often it is measured. */
-const placed = (element: HTMLElement, box: Box) => {
+/** Places an element on a page at `scale` and counts how often it is measured. */
+const placed = (element: HTMLElement, box: Box, scale = 1) => {
   const reads = { count: 0 };
   element.getBoundingClientRect = () => {
     reads.count++;
     return new DOMRect(box.left, box.top, box.width, box.height);
   };
-  Object.defineProperty(element, "offsetHeight", { value: box.height });
+  Object.defineProperty(element, "offsetHeight", {
+    value: box.height / scale,
+  });
   return reads;
 };
 
@@ -38,9 +40,10 @@ type CellOptions = {
   box: Box;
   holder?: HTMLElement;
   clip?: Parameters<typeof writePaintedCellClip>[1];
+  scale?: number;
 };
 
-const paintCell = ({ box, holder, clip }: CellOptions) => {
+const paintCell = ({ box, holder, clip, scale }: CellOptions) => {
   const cell = document.createElement("div");
   const content = document.createElement("div");
   const run = document.createElement("span");
@@ -48,7 +51,7 @@ const paintCell = ({ box, holder, clip }: CellOptions) => {
   cell.append(content);
   holder?.append(cell);
   if (clip) writePaintedCellClip(content, clip);
-  return { content, run, reads: placed(cell, box) };
+  return { content, run, reads: placed(cell, box, scale) };
 };
 
 const CELL: Box = { left: 100, top: 200, width: 80, height: 40 };
@@ -92,6 +95,65 @@ describe("createPaintedClipReader", () => {
       bottom: 238,
     });
   });
+
+  test.each([
+    {
+      name: "beside",
+      box: { left: 200, top: 210, width: 60, height: 20 },
+      edge: { left: 180, top: 210, right: 180, bottom: 230 },
+    },
+    {
+      name: "below",
+      box: { left: 110, top: 300, width: 60, height: 20 },
+      edge: { left: 110, top: 238, right: 170, bottom: 238 },
+    },
+  ])(
+    "a nested cell $name what its holder shows ends at the holder's edge",
+    ({ box, edge }) => {
+      const outer = paintCell({ box: CELL, clip: UPRIGHT });
+      const inner = paintCell({
+        box,
+        holder: outer.content,
+        clip: { band: { top: 0, bottom: 20 }, content: "upright" },
+      });
+      const clip = createPaintedClipReader()(inner.run);
+
+      expect(clip).toEqual(edge);
+      const text = new DOMRect(box.left, box.top, box.width, box.height);
+      expect(shownPart(text, clip)).toBeUndefined();
+      expect(
+        clipCaret({ left: box.left, top: box.top, height: 10 }, clip),
+      ).toEqual({ type: "hidden", left: edge.left, top: edge.top });
+    },
+  );
+
+  test.each([1, 1.5])(
+    "a cell with a fractional height keeps its band at zoom %p",
+    (zoom) => {
+      const page = document.createElement("div");
+      page.className = "layout-page";
+      page.getBoundingClientRect = () =>
+        new DOMRect(0, 0, 800 * zoom, 1000 * zoom);
+      Object.defineProperty(page, "offsetHeight", { value: 1000 });
+      const { run, content } = paintCell({
+        box: { left: 100, top: 200, width: 80, height: 40 },
+        holder: page,
+        clip: UPRIGHT,
+      });
+      const cell = content.parentElement;
+      if (!cell) throw new TypeError("The cell is not painted.");
+      // The browser rounds the cell's own height, not its box.
+      cell.getBoundingClientRect = () =>
+        new DOMRect(100, 200, 80 * zoom, 40.25 * zoom);
+
+      expect(createPaintedClipReader()(run)).toEqual({
+        left: 100,
+        top: 200 + 2 * zoom,
+        right: 100 + 80 * zoom,
+        bottom: 200 + 38 * zoom,
+      });
+    },
+  );
 
   test("a cell nested in turned text is bounded by the turned cell", () => {
     const outer = paintCell({
@@ -211,9 +273,15 @@ const paintCopy = ({ top, scale = 1, run: runBox, span }: PageOptions) => {
   body.className = "layout-page-content";
   page.append(body);
   const { content, run } = paintCell({
-    box: { ...CELL, top, height: CELL.height },
+    box: {
+      ...CELL,
+      top,
+      width: CELL.width * scale,
+      height: CELL.height * scale,
+    },
     holder: body,
     clip: UPRIGHT,
+    scale,
   });
   const paragraph = document.createElement("div");
   paragraph.className = "layout-paragraph";
@@ -330,14 +398,14 @@ test("a line hidden above its cell stays hidden when zoomed out", () => {
   const { page } = paintCopy({
     top: 200,
     scale: 0.5,
-    run: { left: 110, top: 190, width: 0, height: 0 },
+    run: { left: 110, top: 189, width: 0, height: 0 },
     span: [5, 9],
   });
   pages.append(page);
 
   expect(getCaretPositionFromDom(pages, 5, ORIGIN())).toMatchObject({
     type: "hidden",
-    y: 202,
+    y: 201,
   });
 });
 

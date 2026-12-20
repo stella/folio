@@ -8,6 +8,7 @@
  */
 
 import type { VisibleBand } from "../layout-engine/measure/tableVisibleBand";
+import { paintedPageScale } from "./paintedPageScale";
 
 const CUT_CONTENT_SELECTOR = "[data-shown-top][data-shown-bottom]";
 
@@ -57,7 +58,7 @@ const shownBox = (content: HTMLElement): ViewportBox | undefined => {
     return undefined;
   }
   const box = cell.getBoundingClientRect();
-  const scale = cell.offsetHeight > 0 ? box.height / cell.offsetHeight : 1;
+  const scale = paintedPageScale(cell);
   return {
     left: box.left,
     right: box.right,
@@ -85,7 +86,7 @@ export const createPaintedClipReader = (): PaintedClipReader => {
       content.parentElement === null
         ? undefined
         : clipOf(content.parentElement);
-    const clip = own && holder ? intersect(own, holder) : (own ?? holder);
+    const clip = own ? nearestShownBox(own, holder) : holder;
     read.set(content, clip);
     return clip;
   };

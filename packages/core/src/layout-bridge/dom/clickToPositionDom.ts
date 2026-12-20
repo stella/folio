@@ -23,6 +23,7 @@ import {
   createPaintedClipReader,
   shownPart,
 } from "../../utils/paintedCellClip";
+import { paintedPageScale } from "../../utils/paintedPageScale";
 import {
   hasPaintedRange,
   hasPaintedStart,
@@ -814,14 +815,8 @@ export const resolvePaintedCaret = (
 };
 
 /** An element's own height as the zoomed page shows it, turned or not. */
-const paintedHeightOf = (element: HTMLElement): number => {
-  const page = closestHtmlElement(element, ".layout-page");
-  const scale =
-    page && page.offsetHeight > 0
-      ? page.getBoundingClientRect().height / page.offsetHeight
-      : 1;
-  return element.offsetHeight * scale;
-};
+const paintedHeightOf = (element: HTMLElement): number =>
+  element.offsetHeight * paintedPageScale(element);
 
 const lineHeightAt = (element: Element): number => {
   const line = closestHtmlElement(element, ".layout-line");
