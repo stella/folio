@@ -1238,6 +1238,9 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 * tracked-changes mode the block carries a DELETED paragraph mark, so
 * accepting closes the break and rejecting keeps it.
 *
+* The joined paragraph keeps the next block's id and this block's id is
+* retired, applied directly or accepted.
+*
 * Refused when the block has no joinable sibling — the last paragraph of
 * a table cell, or of the story — because a deleted mark there would
 * accept into a join that cannot happen and leave a revision no reader
