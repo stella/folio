@@ -8,6 +8,11 @@
  * browser skip the layout of every other block (`content-visibility: auto`).
  * The class lands in the same view update as the selection, so the browser
  * never deletes, composes or moves the caret in a block it has skipped.
+ *
+ * Moving the class reflows the whole editor root, once for however many
+ * blocks it moves (about 12 ms for 1 to 17 blocks among 4,900), so the
+ * window keeps {@link WINDOW_SLACK} blocks either side when it moves and
+ * stays put while the selection's blocks and their neighbours are inside it.
  */
 
 import type { Node as PMNode } from "prosemirror-model";
@@ -18,6 +23,12 @@ import { createPluginKeyOwner } from "../pluginKeyOwner";
 
 /** The class of a hidden editor block the browser lays out. */
 export const HIDDEN_EDITOR_LAID_OUT_CLASS = "folio-hidden-laid-out";
+
+/**
+ * Blocks laid out on each side of the selection's own when the window moves.
+ * A caret then steps seven blocks either way before the window moves again.
+ */
+const WINDOW_SLACK = 8;
 
 type LayoutWindow = {
   /** Index of the first top-level block laid out. */
@@ -52,15 +63,27 @@ const windowOf = (
     to = Math.max(to, range.$to.pos);
   }
   const $from = doc.resolve(from);
-  const first = Math.max(0, $from.index(0) - 1);
-  const last = Math.min(doc.childCount - 1, blockIndexAt(doc, to) + 1);
-  if (
-    !docChanged &&
+  const selectionFirst = $from.index(0);
+  const selectionLast = blockIndexAt(doc, to);
+  // The window stays while it holds the selection's blocks and their
+  // neighbours and is no wider than a window moved to this selection would be,
+  // so one laid out for a wider selection does not outlive it. It is kept by
+  // index across an edit: a block inserted above shifts it by one, which the
+  // edit's own reflow already pays for.
+  const kept =
     previous !== undefined &&
-    previous.first === first &&
-    previous.last === last
-  )
-    return previous;
+    previous.first <= Math.max(0, selectionFirst - 1) &&
+    previous.last >= Math.min(doc.childCount - 1, selectionLast + 1) &&
+    previous.last < doc.childCount &&
+    previous.last - previous.first <=
+      selectionLast - selectionFirst + 2 * WINDOW_SLACK;
+  if (kept && !docChanged) return previous;
+  const first = kept
+    ? previous.first
+    : Math.max(0, selectionFirst - WINDOW_SLACK);
+  const last = kept
+    ? previous.last
+    : Math.min(doc.childCount - 1, selectionLast + WINDOW_SLACK);
   // Where the block at `first` starts, stepping back from the one at `from`.
   let index = $from.index(0);
   let position = $from.depth > 0 ? $from.before(1) : from;
