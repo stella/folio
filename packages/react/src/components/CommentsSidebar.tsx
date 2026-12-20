@@ -385,18 +385,20 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
   const getReplies = (commentId: number) =>
     repliesByParent.get(commentId) ?? [];
 
-  // Where the sidebar's offset parent starts in the scroll content. Cards are
-  // placed in it, so every target is a place in it: the layout's anchor
-  // positions already are; a painted anchor and the new-comment input are
-  // measured in the scroll content, which starts higher, above the ruler.
-  // Null while the sidebar is not shown.
+  // Where the sidebar's offset parent starts in the scroll content: the
+  // sidebar's own top less its offset in that parent. Cards are placed in it,
+  // so every target is a place in it: the layout's anchor positions already
+  // are; a painted anchor and the new-comment input are measured in the scroll
+  // content, which starts higher, above the ruler. Null before the sidebar
+  // mounts.
   const sidebarOrigin = useCallback((scrollEl: HTMLElement): number | null => {
-    const parent = sidebarRef.current?.offsetParent;
-    if (!(parent instanceof HTMLElement)) {
+    const sidebar = sidebarRef.current;
+    if (!sidebar) {
       return null;
     }
     return (
-      parent.getBoundingClientRect().top -
+      sidebar.getBoundingClientRect().top -
+      sidebar.offsetTop -
       scrollEl.getBoundingClientRect().top +
       scrollEl.scrollTop
     );

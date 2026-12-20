@@ -90,12 +90,11 @@ const renderDrawer = async ({
     );
   };
   await act(async () => render());
-  // happy-dom places nothing, so the sidebar has no offset parent of its own.
-  const parent = document.createElement("div");
-  setRect(parent, parentTop);
-  const sidebar = host.querySelector(".docx-comments-sidebar");
+  // happy-dom places nothing: the sidebar stands at the top of its offset
+  // parent, which starts at `parentTop`.
+  const sidebar = host.querySelector<HTMLElement>(".docx-comments-sidebar");
   if (!sidebar) throw new TypeError("The sidebar is not rendered.");
-  Object.defineProperty(sidebar, "offsetParent", { value: parent });
+  setRect(sidebar, parentTop);
   return { host, root, activateComment };
 };
 
