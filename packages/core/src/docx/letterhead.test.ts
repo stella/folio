@@ -72,10 +72,12 @@ const makePlainDocument = async ({
 const makeLetterhead = async ({
   includeFirst = true,
   includeEven = false,
+  includeFooter = true,
   linkedImage = false,
 }: {
   includeFirst?: boolean;
   includeEven?: boolean;
+  includeFooter?: boolean;
   linkedImage?: boolean;
 } = {}) => {
   const refs = [
@@ -84,7 +86,7 @@ const makeLetterhead = async ({
       ? [`<w:headerReference w:type="first" r:id="rIdH2"/>`]
       : []),
     ...(includeEven ? [`<w:headerReference w:type="even" r:id="rIdH3"/>`] : []),
-    `<w:footerReference w:type="default" r:id="rIdF1"/>`,
+    includeFooter ? `<w:footerReference w:type="default" r:id="rIdF1"/>` : "",
   ].join("");
   const rels = [
     `<Relationship Id="rIdStyles" Type="${STYLES_REL}" Target="styles.xml"/>`,
@@ -169,6 +171,113 @@ describe("applyLetterhead", () => {
       .entry("word/media/letterhead_1.png")
       ?.bytes();
     expect(copiedMedia).toEqual(PNG_BYTES);
+  });
+
+  const generatedFooter = () =>
+    makePlainDocument({
+      sectPrXml:
+        '<w:sectPr><w:footerReference w:type="default" r:id="rIdPage"/></w:sectPr>',
+      extraRels: `<Relationship Id="rIdPage" Type="${FOOTER_REL}" Target="footer1.xml"/>`,
+      extraParts: {
+        "word/footer1.xml": `<w:ftr xmlns:w="${W_NS}"><w:p><w:fldSimple w:instr="PAGE"/></w:p></w:ftr>`,
+      },
+    });
+
+  for (const includeFirst of [false, true]) {
+    for (const includeEven of [false, true]) {
+      test(`generated numbering follows active page kinds (first ${includeFirst}, even ${includeEven})`, async () => {
+        const document = await generatedFooter();
+        const letterhead = await makeLetterhead({
+          includeFirst,
+          includeEven,
+          includeFooter: false,
+        });
+        const applied = await applyLetterhead({
+          document,
+          letterhead,
+          ifDocumentHasHeaders: "generated-footer",
+        });
+        if (applied.isErr()) throw applied.error;
+        expect(applied.value.applied).toBe(true);
+        expect(applied.value.copiedParts.footers).toBe(0);
+        const zip = await readDocxZip(applied.value.docx);
+        const xml = await zip.entry("word/document.xml")?.text();
+        expect(xml).toContain(
+          '<w:footerReference w:type="default" r:id="rIdPage"/>',
+        );
+        expect(
+          xml?.includes('<w:footerReference w:type="first" r:id="rIdPage"/>'),
+        ).toBe(includeFirst);
+        expect(
+          xml?.includes('<w:footerReference w:type="even" r:id="rIdPage"/>'),
+        ).toBe(includeEven);
+        expect(await zip.entry("word/footer1.xml")?.text()).toContain(
+          'w:instr="PAGE"',
+        );
+        const again = await applyLetterhead({
+          document: applied.value.docx,
+          letterhead,
+          ifDocumentHasHeaders: "generated-footer",
+        });
+        if (again.isErr()) throw again.error;
+        expect(again.value.docx).toBe(applied.value.docx);
+      });
+    }
+  }
+
+  test("generated-footer preserves authored variants and refuses a missing footer", async () => {
+    const letterhead = await makeLetterhead({ includeFooter: false });
+    const target = await readDocxZip(await generatedFooter());
+    const xml = await target.entry("word/document.xml")?.text();
+    if (!xml) throw new TypeError("Expected generated document XML");
+    target.set(
+      "word/document.xml",
+      xml.replace(
+        "</w:sectPr>",
+        '<w:footerReference w:type="first" r:id="rIdPage"/></w:sectPr>',
+      ),
+    );
+    const document = await target.generate();
+    const skipped = await applyLetterhead({
+      document,
+      letterhead,
+      ifDocumentHasHeaders: "generated-footer",
+    });
+    if (skipped.isErr()) throw skipped.error;
+    expect(skipped.value.docx).toBe(document);
+    const broken = await makePlainDocument({
+      sectPrXml:
+        '<w:sectPr><w:footerReference w:type="default" r:id="missing"/></w:sectPr>',
+    });
+    const refused = await applyLetterhead({
+      document: broken,
+      letterhead,
+      ifDocumentHasHeaders: "generated-footer",
+    });
+    if (refused.isOk()) throw new TypeError("Expected missing footer refusal");
+    expect(refused.error.code).toBe(LETTERHEAD_ERROR_CODES.invalidDocument);
+  });
+
+  test("the donor owns its footer variants only when opted into generated document handling", async () => {
+    const document = await generatedFooter();
+    const letterhead = await makeLetterhead();
+    const skipped = await applyLetterhead({ document, letterhead });
+    if (skipped.isErr()) throw skipped.error;
+    expect(skipped.value.docx).toBe(document);
+    const applied = await applyLetterhead({
+      document,
+      letterhead,
+      ifDocumentHasHeaders: "generated-footer",
+    });
+    if (applied.isErr()) throw applied.error;
+    expect(applied.value.copiedParts.footers).toBe(1);
+    const zip = await readDocxZip(applied.value.docx);
+    expect(await zip.entry("word/document.xml")?.text()).not.toContain(
+      "rIdPage",
+    );
+    expect(await zip.entry("word/footer2.xml")?.text()).toContain(
+      "Confidential",
+    );
   });
 
   test("skips target documents that already have headers by default, and replaces when requested", async () => {

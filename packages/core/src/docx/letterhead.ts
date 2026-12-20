@@ -73,9 +73,13 @@ export type ApplyLetterheadOptions = {
   /**
    * Behavior when the target document already declares a header or footer:
    * - `"skip-if-present"` (default): return the target untouched (`applied: false`).
+   * - `"generated-footer"`: for a freshly generated target whose only story
+   *   is its default page-number footer. Keep it on every enabled page kind
+   *   unless the letterhead supplies footers. Skip any other existing stories.
+   *   The caller must know the footer was generated, never infer it from its name.
    * - `"replace"`: replace existing header/footer references in the target section.
    */
-  ifDocumentHasHeaders?: "skip-if-present" | "replace";
+  ifDocumentHasHeaders?: "skip-if-present" | "generated-footer" | "replace";
 };
 
 export type ApplyLetterheadResult = {
@@ -383,13 +387,14 @@ const copyHeaderSetting = async (
     parseBooleanElement(
       wordChild(source.rootOf(from.xml, "settings"), "evenAndOddHeaders"),
     );
-  if (!to && !enabled) return;
+  if (!to && !enabled) return false;
   const xml =
     to?.xml ?? `<w:settings xmlns:w="${getNamespaceUri(target.root)}"/>`;
   const updated = updateEvenAndOddHeaders(xml, enabled || undefined);
   if (updated === null)
     throw invalid(invalidDocument, "Cannot update header settings");
   target.zip.set(to?.path ?? writer.newPath("settings"), updated);
+  return enabled;
 };
 
 const copyStoryRelationships = async ({
@@ -476,10 +481,17 @@ const apply = async ({
     reason,
     copiedParts: { headers: 0, footers: 0, media: 0 },
   });
+  const existing =
+    target.section && ifDocumentHasHeaders !== "replace"
+      ? readHeaderFooterRefs(target.section, invalidDocument)
+      : [];
+  const footer = existing.at(0);
   if (
-    ifDocumentHasHeaders === "skip-if-present" &&
-    target.section &&
-    readHeaderFooterRefs(target.section, invalidDocument).length > 0
+    footer &&
+    (ifDocumentHasHeaders !== "generated-footer" ||
+      existing.length !== 1 ||
+      footer.family !== "footer" ||
+      footer.type !== "default")
   )
     return skipped("document_has_headers");
 
@@ -541,6 +553,22 @@ const apply = async ({
     outputRefs.push({ ...ref, rId: id });
   }
 
+  const evenPages = await copyHeaderSetting(writer, source);
+  if (footer && copiedParts.footers === 0) {
+    const rel = target.rels.entries.get(footer.rId);
+    if (
+      !rel ||
+      rel.type !== RELATIONSHIP_TYPES.footer ||
+      rel.targetMode === "External" ||
+      !target.zip.entry(relationshipTargetPath(target.path, rel.target))
+    )
+      throw invalid(invalidDocument, "Missing generated footer");
+    outputRefs.push(footer);
+    if (parseBooleanElement(wordChild(source.section, "titlePg")))
+      outputRefs.push({ ...footer, type: "first" });
+    if (evenPages) outputRefs.push({ ...footer, type: "even" });
+  }
+
   const xml = applyLetterheadSection({
     targetDocXml: target.xml,
     targetBody: target.body,
@@ -553,7 +581,6 @@ const apply = async ({
     throw invalid(invalidDocument, "Cannot update document section");
   target.zip.set(target.path, xml);
   await copyMissingStyles(writer, source, styles);
-  await copyHeaderSetting(writer, source);
   copiedParts.media = media.size;
   const output = await Result.tryPromise({
     try: async () => {
