@@ -1445,15 +1445,18 @@ export const createHiddenEditorManager = (
       if (!view || deps.getReadOnly() || editorSession.type !== "canonical")
         return;
       syncCanonicalMode();
-      if (type === "deleteTable") {
-        const command = deps
-          .getExtensionManager()
-          ?.getCommand("deleteTable")?.();
+      if (type === "deleteTable" || type === "addRowBelow") {
+        const command = deps.getExtensionManager()?.getCommand(type)?.();
         // A host without the table extension has no table command.
         if (command === undefined)
-          refuse("Deleting the table is unavailable.", {
-            condition: CANONICAL_CONDITION.invalidRequest,
-          });
+          refuse(
+            type === "deleteTable"
+              ? "Deleting the table is unavailable."
+              : "Adding a table row is unavailable.",
+            {
+              condition: CANONICAL_CONDITION.invalidRequest,
+            },
+          );
         else executeCanonicalCommand(command);
         return;
       }
@@ -2678,20 +2681,23 @@ export const createHiddenEditorManager = (
         syncCanonicalMode();
         const session = editorSession.session;
         let prepared;
-        if (type === "deleteTable") {
+        if (type === "deleteTable" || type === "addRowBelow") {
           // The table command, run against the story's own selection.
-          const command = deps
-            .getExtensionManager()
-            ?.getCommand("deleteTable")?.();
+          const command = deps.getExtensionManager()?.getCommand(type)?.();
           const intents =
             command === undefined
               ? undefined
               : getCanonicalCommandIntents(command, storyView.state);
           // A host without the table extension has no table command.
           if (intents === undefined) {
-            refuse("Deleting the table is unavailable.", {
-              condition: CANONICAL_CONDITION.invalidRequest,
-            });
+            refuse(
+              type === "deleteTable"
+                ? "Deleting the table is unavailable."
+                : "Adding a table row is unavailable.",
+              {
+                condition: CANONICAL_CONDITION.invalidRequest,
+              },
+            );
             return false;
           }
           prepared = prepareCanonicalCommands(

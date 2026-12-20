@@ -1182,7 +1182,7 @@ export const prepareCanonicalStructure = (
   session: CanonicalSession,
   state: EditorState,
   story: OpStory,
-  type: Exclude<CanonicalStructureInput, "deleteTable">,
+  type: Exclude<CanonicalStructureInput, "deleteTable" | "addRowBelow">,
 ): Result<CanonicalCommit, CanonicalSessionError> => {
   // A page break ends a page of the main story: Word puts none in a header,
   // footer or note, whose text belongs to every page or to one note.

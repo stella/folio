@@ -2285,7 +2285,12 @@ test("canonical command execution lets a descriptor failure through without muta
   }
 });
 
-test("selecting a table, a row or a column in a canonical session selects what the command selects alone", () => {
+function withMergedTable(
+  check: (
+    manager: ReturnType<typeof createHiddenEditorManager>,
+    view: EditorView,
+  ) => void,
+) {
   const releaseDom = acquireHarnessDom();
   const host = document.createElement("div");
   document.body.append(host);
@@ -2327,6 +2332,7 @@ test("selecting a table, a row or a column in a canonical session selects what t
     { type: "paragraph", paraId: "10000002", content: [] },
   );
   const { deps } = makeDeps({
+    getExtensionManager: () => singletonManager,
     getHost: () => host,
     getDocument: () => source,
     getDocumentContext: () => source,
@@ -2336,6 +2342,77 @@ test("selecting a table, a row or a column in a canonical session selects what t
     manager.ensureView();
     const view = manager.getView();
     if (!view) panic("Expected a canonical view");
+    check(manager, view);
+  } finally {
+    manager.destroyView();
+    host.remove();
+    releaseDom();
+  }
+}
+
+test("document edges and authored table cells navigate across merged columns and append once", () => {
+  withMergedTable((manager, view) => {
+    const press = (key: string, modifiers: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...modifiers,
+      });
+      view.dom.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    };
+    const position = (text: string) => {
+      let found: number | undefined;
+      view.state.doc.descendants((node, pos) => {
+        if (node.isText && node.text === text) found = pos;
+      });
+      return found ?? panic("Missing text.");
+    };
+    const first = position("A1");
+    const start = position("Before");
+    const end = view.state.doc.content.size - 1;
+    for (const [key, modifiers, target] of [
+      ["Home", { ctrlKey: true }, start],
+      ["End", { ctrlKey: true }, end],
+      ["Home", { metaKey: true }, start],
+      ["End", { metaKey: true }, end],
+      ["ArrowUp", { metaKey: true }, start],
+      ["ArrowDown", { metaKey: true }, end],
+    ] as const) {
+      manager.api.setSelection(first, first);
+      press(key, { ...modifiers, shiftKey: true });
+      expect(view.state.selection.anchor).toBe(first);
+      expect(view.state.selection.head).toBe(target);
+      press(key, modifiers);
+      expect(view.state.selection.empty).toBe(true);
+      expect(view.state.selection.head).toBe(target);
+    }
+    manager.api.setSelection(first, first);
+    press("Tab", { shiftKey: true });
+    expect(view.state.selection.head).toBe(first);
+    press("Tab");
+    expect(view.state.selection.head).toBe(position("C1"));
+    press("Tab", { shiftKey: true });
+    expect(view.state.selection.$head.parent.textContent).toBe("A1");
+    for (const name of ["C1", "A2", "B2", "C2"]) {
+      press("Tab");
+      expect(view.state.selection.head).toBe(position(name));
+    }
+    const before = manager.api.getCanonicalDocument();
+    expect(manager.api.canUndo()).toBe(false);
+    press("Tab");
+    expect(view.state.doc.child(1).childCount).toBe(3);
+    expect(view.state.selection.$head.index(1)).toBe(2);
+    expect(view.state.selection.$head.index(2)).toBe(0);
+    expect(manager.api.undo()).toBe(true);
+    expect(manager.api.getCanonicalDocument()).toEqual(before);
+    expect(manager.api.canUndo()).toBe(false);
+  });
+});
+
+test("selecting a table, a row or a column in a canonical session selects what the command selects alone", () => {
+  withMergedTable((manager, view) => {
     const baseline = manager.api.getCanonicalDocument();
     let checked = 0;
     view.state.doc.descendants((node, position) => {
@@ -2369,11 +2446,7 @@ test("selecting a table, a row or a column in a canonical session selects what t
       return false;
     });
     expect(checked).toBe(15);
-  } finally {
-    manager.destroyView();
-    host.remove();
-    releaseDom();
-  }
+  });
 });
 
 test("TOC view helper publishes through the controller in editing and suggesting", () => {
