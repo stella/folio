@@ -2880,7 +2880,10 @@ type SplitAtOptions = {
   newHalf: SplitHalf;
   /** The revision and identity fields of the split and of the first half's properties. */
   fields: { revision?: RevisionStamp; newIds?: NewIds };
-  /** The properties of the prompt controls the break replaces whole, which it may split. */
+  /**
+   * The properties of the prompt controls the break replaces whole, which it
+   * may split once none of their content stands.
+   */
   wholePrompts: ReadonlySet<SdtProperties>;
 };
 
@@ -2908,7 +2911,15 @@ const splitAtOps = ({
   DocumentOpRefusal
 > => {
   const blocked = inlineControlsAroundNodes(document, at).findLast(
-    ({ properties }) => !wholePrompts.has(properties),
+    (control) =>
+      !(
+        wholePrompts.has(control.properties) &&
+        leafSpans(control.content).every(
+          ({ node, ancestors }) =>
+            (isParagraphContent(node) && isRangeBoundary(node)) ||
+            ancestors.some(isRemovedRevisionNode),
+        )
+      ),
   );
   if (blocked !== undefined)
     return Result.err(
@@ -6388,10 +6399,15 @@ const compileGeneralIntent = (
         to === undefined ? [] : wholePromptsCovered(document, intent.at, to),
       );
       const newHalf = intent.newHalf ?? SPLIT_HALVES.FIRST;
-      if (to === undefined) {
+      // A range that selects nothing is a caret: the break goes at the gap
+      // its ends name, with nothing to delete first.
+      const caret =
+        to === undefined ? undefined : caretPositionOf(document, intent.at, to);
+      if (to === undefined || caret !== undefined) {
+        const at = caret ?? intent.at;
         const planned = splitAtOps({
           document,
-          at: intent.at,
+          at,
           newBlockId: intent.newBlockId,
           newHalf,
           fields: tracked,
@@ -6411,7 +6427,7 @@ const compileGeneralIntent = (
           }
           ops = plan.ops;
         } else ops = split;
-        selection = { ...intent.at, offset: 0, zeroWidthBefore: 0 };
+        selection = { ...at, offset: 0, zeroWidthBefore: 0 };
         break;
       }
       if (mode.type === "suggesting") {
@@ -6963,6 +6979,23 @@ const inlineControlLabel = (control: InlineSdt): string => {
   if (alias !== undefined) return `"${alias}"`;
   if (tag !== undefined) return `tagged "${tag}"`;
   return id === undefined ? "here" : `with id ${String(id)}`;
+};
+
+/** The gap `from..to` names when it selects nothing, in one paragraph. */
+const caretPositionOf = (
+  document: Document,
+  from: TextPosition,
+  to: TextPosition,
+): TextPosition | undefined => {
+  const paragraph =
+    idKey(from.blockId) === idKey(to.blockId)
+      ? paragraphAt(document, to)
+      : undefined;
+  const caret =
+    paragraph === undefined
+      ? undefined
+      : caretGapOf(paragraph.content, from, to);
+  return caret === undefined ? undefined : { ...to, ...caret };
 };
 
 /**

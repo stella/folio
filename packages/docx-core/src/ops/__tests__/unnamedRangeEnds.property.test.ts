@@ -307,6 +307,55 @@ for (const mode of ["direct", "suggesting"] as const)
       ]);
   });
 
+test("a paragraph break over a whole prompt and part of another sharing its properties refuses inside the other, suggesting", () => {
+  const properties = { sdtType: "richText", showingPlaceholder: true } as const;
+  const document = documentOf([
+    { type: "inlineSdt", properties, content: [run("ab")] },
+    run(" "),
+    { type: "inlineSdt", properties, content: [run("cd")] },
+  ]);
+  expect(
+    compiled(
+      document,
+      {
+        type: "splitParagraph",
+        at: at(0),
+        to: at(4),
+        newBlockId: "0000000A",
+      },
+      "suggesting",
+    ),
+  ).toEqual({ refused: DOCUMENT_OP_REFUSAL_REASONS.INSIDE_INLINE_CONTROL });
+});
+
+for (const mode of ["direct", "suggesting"] as const)
+  test(`a paragraph break over a caret a named end puts inside a control refuses, ${mode}`, () => {
+    const document = documentOf([
+      {
+        type: "inlineSdt",
+        properties: { sdtType: "richText", id: 42 },
+        content: [
+          { type: "commentRangeStart", id: 1 },
+          run("a"),
+          { type: "commentRangeEnd", id: 1 },
+        ],
+      },
+      run("b"),
+    ]);
+    expect(
+      compiled(
+        document,
+        {
+          type: "splitParagraph",
+          at: at(1),
+          to: at(1, 0),
+          newBlockId: "0000000A",
+        },
+        mode,
+      ),
+    ).toEqual({ refused: DOCUMENT_OP_REFUSAL_REASONS.INSIDE_INLINE_CONTROL });
+  });
+
 for (const mode of ["direct", "suggesting"] as const)
   test(`text replacing a whole paragraph from its unnamed start replaces it as from the named start, ${mode}`, () => {
     const document = documentOf([
@@ -379,16 +428,14 @@ const keptThroughReplacement = (content: readonly InlineNode[]): string[] =>
       .flatMap((record) =>
         isRemovedRevisionNode(record)
           ? [
-              [
+              JSON.stringify([
                 record.type,
-                String(record.info.id),
+                record.info.id,
                 record.info.author,
-                record.info.date ?? "",
-                ancestors.some(({ type }) => type === "hyperlink")
-                  ? "linked"
-                  : "unlinked",
+                record.info.date,
+                ancestors.some(({ type }) => type === "hyperlink"),
                 textsIn([node]).join(""),
-              ].join(":"),
+              ]),
             ]
           : [],
       )
