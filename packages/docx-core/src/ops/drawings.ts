@@ -4,11 +4,19 @@
  * containers, so one offset finds either.
  */
 
-import type {
-  DrawingContent,
-  Image,
-  ParagraphContent,
+import {
+  type BlockContent,
+  type CapturedMarkupKind,
+  type Document,
+  type DrawingContent,
+  type Image,
+  IMAGE_CAPTURED_MARKUP,
+  IMAGE_MEDIA_FIELDS,
+  type ParagraphContent,
+  type ReaderCaptures,
 } from "../model/document";
+import { storyParagraphs } from "./blocks";
+import { structurallyEqual } from "./equality";
 import { cloneModel } from "./modelClone";
 import {
   childrenOf,
@@ -17,6 +25,8 @@ import {
   runContentWidth,
   withChildren,
 } from "./offsets";
+import { documentStories, findStoryBody, paragraphTextBoxes } from "./stories";
+import { OP_STORIES, type OpStory } from "./types";
 
 /** What stands at one unit of a paragraph, as a drawing's image edit reads it. */
 export type DrawingAtUnit =
@@ -148,4 +158,121 @@ export const withDrawingImage = (
   };
   const next = visit(content, state);
   return { found: state.found ?? { type: "absent" }, content: next };
+};
+
+// ---------------------------------------------------------------------------
+// Fields an image edit keeps
+// ---------------------------------------------------------------------------
+
+/**
+ * The part a story's markup was read from: a header or footer is its own
+ * part, and every footnote, every endnote shares one.
+ */
+export const capturePartOf = (story: OpStory): string => {
+  if (story === OP_STORIES.MAIN) return OP_STORIES.MAIN;
+  switch (story.kind) {
+    case "header":
+    case "footer":
+      return `${story.kind}:${story.rId}`;
+    case "footnote":
+    case "endnote":
+      return story.kind;
+    default: {
+      const unreachable: never = story;
+      return unreachable;
+    }
+  }
+};
+
+const CAPTURED_MARKUP_KINDS = Object.keys(IMAGE_CAPTURED_MARKUP).filter(
+  (kind): kind is CapturedMarkupKind =>
+    Object.hasOwn(IMAGE_CAPTURED_MARKUP, kind),
+);
+
+/** Every image of a paragraph's content, at any depth of inline containers. */
+const contentImages = (items: readonly ParagraphContent[]): Image[] =>
+  items.flatMap((item) => {
+    if (item.type === "run")
+      return item.content.flatMap((child) =>
+        child.type === "drawing" ? [child.image] : [],
+      );
+    return isInlineContainer(item) ? contentImages(childrenOf(item)) : [];
+  });
+
+/** Every image of a block tree, text boxes included. */
+const blockImages = (blocks: readonly BlockContent[]): Image[] =>
+  storyParagraphs({ content: [...blocks] }).flatMap(({ paragraph }) =>
+    contentImages(paragraph.content).concat(
+      paragraphTextBoxes(paragraph).flatMap(({ leaf }) =>
+        blockImages(leaf.shape.textBody.content),
+      ),
+    ),
+  );
+
+/**
+ * The markup of every image as read, by part and kind: what a document's
+ * reader hands {@link DocxPackage.readerCaptures} once, before any edit.
+ */
+export const readerCapturesOf = (document: Document): ReaderCaptures => {
+  const parts: Record<string, Record<CapturedMarkupKind, Set<string>>> = {};
+  for (const story of documentStories(document)) {
+    const body = findStoryBody(document, story);
+    if (body === undefined) continue;
+    const part = capturePartOf(story);
+    const kinds = (parts[part] ??= {
+      outline: new Set(),
+      hlinkClick: new Set(),
+      hlinkHover: new Set(),
+      docPrExtension: new Set(),
+    });
+    for (const image of blockImages(body.content))
+      for (const kind of CAPTURED_MARKUP_KINDS)
+        for (const markup of IMAGE_CAPTURED_MARKUP[kind](image))
+          kinds[kind].add(markup);
+  }
+  return Object.fromEntries(
+    Object.entries(parts).map(([part, kinds]) => [
+      part,
+      {
+        outline: [...kinds.outline],
+        hlinkClick: [...kinds.hlinkClick],
+        hlinkHover: [...kinds.hlinkHover],
+        docPrExtension: [...kinds.docPrExtension],
+      },
+    ]),
+  );
+};
+
+export type ImageEditCheck = {
+  document: Document;
+  story: OpStory;
+  current: Image;
+  next: Image;
+};
+
+/**
+ * Whether an edit from `current` to `next` keeps what no command changes: the
+ * media and identity fields, and captured markup, which `next` may drop, keep
+ * or restore as the reader captured it in the same part, never author.
+ */
+export const keepsFixedImageFields = ({
+  document,
+  story,
+  current,
+  next,
+}: ImageEditCheck): boolean => {
+  if (
+    IMAGE_MEDIA_FIELDS.some(
+      (field) => !structurallyEqual(current[field], next[field]),
+    )
+  )
+    return false;
+  const captured = document.package.readerCaptures?.[capturePartOf(story)];
+  return CAPTURED_MARKUP_KINDS.every((kind) => {
+    const held = IMAGE_CAPTURED_MARKUP[kind](current);
+    const read = captured?.[kind] ?? [];
+    return IMAGE_CAPTURED_MARKUP[kind](next).every(
+      (markup) => held.includes(markup) || read.includes(markup),
+    );
+  });
 };

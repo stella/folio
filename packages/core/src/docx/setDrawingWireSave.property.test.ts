@@ -5,7 +5,9 @@
  * is applied and later written. The property replaces or removes one value at
  * any depth of a fully stated image, so every nested record is reached, and
  * holds the validator to two things: a value of another JSON kind than the
- * model states is refused, and an image it lets through applies and saves.
+ * model states is refused, and an image it lets through applies and saves,
+ * unless it changes what only the reader sets: media fields, or markup in
+ * place of what was captured.
  */
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
@@ -13,6 +15,7 @@ import fc from "fast-check";
 import { IMAGE_MEDIA_FIELDS } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
+  capturePartOf,
   DOCUMENT_OP_REFUSAL_REASONS,
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
@@ -52,7 +55,9 @@ const PNG = Uint8Array.from(
 );
 const BLOCK_ID = "10000001";
 
-const anchored = `<w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="5" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>100</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>200</wp:posOffset></wp:positionV><wp:extent cx="952500" cy="476250"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="Picture 1"/><a:graphic><a:graphicData uri="${PICTURE}"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="dot.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImage"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="476250"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
+// The picture carries one value of every kind of markup a picture's reader
+// captures; it reads no outline markup.
+const anchored = `<w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="5" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>100</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>200</wp:posOffset></wp:positionV><wp:extent cx="952500" cy="476250"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="1" name="Picture 1"><a:hlinkClick r:id="rIdLink"/><a:hlinkHover r:id="rIdLink"/><a:extLst><a:ext uri="{00000000-0000-0000-0000-000000000001}"/></a:extLst></wp:docPr><a:graphic><a:graphicData uri="${PICTURE}"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="dot.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImage"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="476250"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing>`;
 
 const picture = async (): Promise<Document> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
@@ -62,7 +67,7 @@ const picture = async (): Promise<Document> => {
     "word/_rels/document.xml.rels",
     relationships.replace(
       "</Relationships>",
-      `<Relationship Id="rIdImage" Type="${OFFICE}/image" Target="media/dot.png"/></Relationships>`,
+      `<Relationship Id="rIdImage" Type="${OFFICE}/image" Target="media/dot.png"/><Relationship Id="rIdLink" Type="${OFFICE}/hyperlink" Target="https://example.com/" TargetMode="External"/></Relationships>`,
     ),
   );
   const types = (await zip.entry("[Content_Types].xml")?.text()) ?? "";
@@ -140,10 +145,6 @@ const statedInFull = (image: Image): Image => ({
     tailEnd: { type: "arrow", width: "sm", length: "lg" },
   },
   effects: { brightness: 0, contrast: 0, saturation: 0 },
-  hlinkClickSource: {
-    xml: '<a:hlinkClick xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId9"/>',
-    rId: "rId9",
-  },
   preview: {
     kind: "chart",
     extent: { width: 952_500, height: 476_250 },
@@ -172,8 +173,16 @@ const statedInFull = (image: Image): Image => ({
 });
 
 const DELETE = Symbol("delete");
-const REPLACEMENTS = [DELETE, {}, [], "x", 1, true, null] as const;
+const AUTHORED = "x";
+const REPLACEMENTS = [DELETE, {}, [], AUTHORED, 1, true, null] as const;
 type Replacement = (typeof REPLACEMENTS)[number];
+
+/** The paths whose string is markup as read; written verbatim on save. */
+const holdsCapturedMarkup = (path: readonly (string | number)[]): boolean =>
+  [["hlinkClickSource", "xml"], ["hlinkHoverXml"]].some(
+    (markup) => markup.join("/") === path.join("/"),
+  ) ||
+  (path.at(0) === "docPrExtensions" && typeof path.at(1) === "number");
 
 const kindOf = (value: unknown): string => {
   if (value === null) return "null";
@@ -282,9 +291,13 @@ describe("a setDrawing from the wire", () => {
           const [op] = decoded.value.ops;
           expect(op?.type).toBe(DOCUMENT_OP_TYPES.SET_DRAWING);
           if (op?.type !== DOCUMENT_OP_TYPES.SET_DRAWING) return;
-          // A media or identity field is the drawing's, not the command's:
-          // apply refuses any change to one.
-          if (IMAGE_MEDIA_FIELDS.some((field) => field === path.at(0))) {
+          // A media or identity field is the drawing's, not the command's, and
+          // captured markup is the reader's: apply refuses any change to the
+          // one and new markup in place of the other.
+          if (
+            IMAGE_MEDIA_FIELDS.some((field) => field === path.at(0)) ||
+            (replacement === AUTHORED && holdsCapturedMarkup(path))
+          ) {
             const refused = applyDocumentOps(document, [op]);
             expect(refused.isErr() && refused.error.reason).toBe(
               DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
@@ -300,8 +313,84 @@ describe("a setDrawing from the wire", () => {
         examples: [
           [["position"], {}],
           [["wrap", "polygon"], {}],
+          [["hlinkClickSource", "xml"], AUTHORED],
+          [["docPrExtensions", 0], AUTHORED],
+          [["hlinkHoverXml"], DELETE],
         ],
       },
     );
   });
+
+  test("captured markup a command dropped is restored in its own part, not from another", async () => {
+    const document = await picture();
+    const paragraph = document.package.document.content.at(0);
+    if (paragraph?.type !== "paragraph")
+      throw new Error("the fixture lost its paragraph");
+    const [drawing] = editableDrawings(paragraph.content);
+    if (drawing === undefined) throw new Error("the fixture lost its drawing");
+    const { hlinkClickSource, hlinkHoverXml, docPrExtensions, ...kept } =
+      drawing.image;
+    expect([hlinkClickSource, hlinkHoverXml, docPrExtensions]).not.toContain(
+      undefined,
+    );
+    const setTo = (image: Image) => {
+      const decoded = batchOf({
+        type: DOCUMENT_OP_TYPES.SET_DRAWING,
+        at: {
+          story: OP_STORIES.MAIN,
+          blockId: BLOCK_ID,
+          offset: drawing.offset,
+        },
+        expected: drawing.image,
+        image,
+      });
+      if (decoded.isErr()) throw new Error(decoded.error.message);
+      return applyDocumentOps(document, decoded.value.ops);
+    };
+
+    // The reader reads no outline markup for a picture: none may be set.
+    const outlined = setTo({
+      ...drawing.image,
+      outline: { width: 12_700, rawXml: '<a:ln w="12700"/>' },
+    });
+    expect(outlined.isErr() && outlined.error.reason).toBe(
+      DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
+    );
+
+    const applied = setTo(kept);
+    if (applied.isErr()) throw new Error(applied.error.message);
+
+    const undone = applyDocumentOps(
+      applied.value.document,
+      applied.value.inverse,
+    );
+    if (undone.isErr()) throw new Error(undone.error.message);
+    expect(editableDrawings(paragraphOf(undone.value.document))).toEqual([
+      drawing,
+    ]);
+
+    const captures = applied.value.document.package.readerCaptures;
+    const main = captures?.[capturePartOf(OP_STORIES.MAIN)];
+    if (main === undefined) throw new Error("the reader captured nothing");
+    const elsewhere: Document = {
+      ...applied.value.document,
+      package: {
+        ...applied.value.document.package,
+        readerCaptures: {
+          [capturePartOf({ kind: "header", rId: "rIdOther" })]: main,
+        },
+      },
+    };
+    const refused = applyDocumentOps(elsewhere, applied.value.inverse);
+    expect(refused.isErr() && refused.error.reason).toBe(
+      DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
+    );
+  });
 });
+
+const paragraphOf = (document: Document) => {
+  const paragraph = document.package.document.content.at(0);
+  if (paragraph?.type !== "paragraph")
+    throw new Error("the fixture lost its paragraph");
+  return paragraph.content;
+};

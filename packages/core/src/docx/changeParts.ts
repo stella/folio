@@ -18,6 +18,7 @@ const NO_CONTENT = "relationships name parts and hold no content";
 /** Each field of the package model: the part kinds it is read from, or why it holds no tracked change. */
 const PACKAGE_FIELD_CHANGE_PARTS = {
   conformanceClass: { none: "the namespace the main document is read in" },
+  readerCaptures: { none: "markup the reader captured, never saved" },
   document: { kinds: ["main", "comment"] },
   settings: { none: "settings switch tracking on or off and record no change" },
   styles: { kinds: ["styles"] },

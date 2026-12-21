@@ -222,6 +222,38 @@ export const IMAGE_MEDIA_FIELDS: readonly [
   "filename",
 ] as const satisfies readonly (keyof Image)[]);
 
+/** One string as a list of the strings it holds: none when absent. */
+const heldMarkup = (markup: string | undefined): readonly string[] =>
+  markup === undefined ? [] : [markup];
+
+/**
+ * The image fields holding markup as the reader captured it, each read as the
+ * strings it holds. Saving writes them verbatim, so the reader owns them: an
+ * operation may keep, drop or restore one, never author one, and apply admits
+ * a value only as the drawing holds it or as the reader captured it in the
+ * same part ({@link DocxPackage.readerCaptures}).
+ */
+export const IMAGE_CAPTURED_MARKUP = {
+  outline: (image: Image) => heldMarkup(image.outline?.rawXml),
+  hlinkClick: (image: Image) => heldMarkup(image.hlinkClickSource?.xml),
+  hlinkHover: (image: Image) => heldMarkup(image.hlinkHoverXml),
+  docPrExtension: (image: Image): readonly string[] =>
+    image.docPrExtensions ?? [],
+} as const satisfies Record<string, (image: Image) => readonly string[]>;
+
+export type CapturedMarkupKind = keyof typeof IMAGE_CAPTURED_MARKUP;
+
+/**
+ * The markup the reader captured in each part, by kind: what an operation may
+ * restore there. The part is named by `capturePartOf` (`@stll/docx-core/ops`),
+ * since a captured link resolves only against its own part's relationships.
+ */
+export type ReaderCaptures = {
+  readonly [part: string]: {
+    readonly [Kind in CapturedMarkupKind]: readonly string[];
+  };
+};
+
 /** Raw XML handling mode for a drawing. */
 export type DrawingRawXmlMode =
   (typeof DRAWING_RAW_XML_MODES)[keyof typeof DRAWING_RAW_XML_MODES];
