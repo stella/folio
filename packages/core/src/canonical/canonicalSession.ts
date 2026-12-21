@@ -4392,6 +4392,9 @@ class CanonicalSession {
    * Stage another actor's sequenced edit through the same path as a local
    * one. `change` is what the optimistic client reported: its ops apply to
    * this session's document, already rebased over the pending local batches.
+   * Each batch applies by its kind, and the kind is trusted: an inverse batch
+   * must come from a `createClient` change, since it may restore what an
+   * edit may not make; every other batch is one the authority validated.
    * It journals no undo step and opens no undo group. The local undo and redo
    * steps are rebased over it; a step that no longer rebases is dropped with
    * every step beneath it and reported to `onHistoryDrop`, and a `replaced`
