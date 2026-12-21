@@ -151,11 +151,20 @@ const checkComputedKeyLiterals = async (
   adapter: Adapter,
   shipped: ReadonlySet<string>,
 ): Promise<void> => {
-  const unread = await unreadComputedKeyLiterals({
+  const { unread, unsupported } = await unreadComputedKeyLiterals({
     root,
     consumer: consumerBuild(adapter),
     shipped,
   });
+  if (unsupported.length > 0)
+    throw new Error(
+      `@stll/folio-${adapter} loads computed keys the eager check cannot follow; rewrite each as a top-level declaration of an object or array literal, or move it out of the eager graph:\n${unsupported
+        .map(
+          ({ file, line, shape }) =>
+            `  unsupported shape at ${file}:${line} (${shape})`,
+        )
+        .join("\n")}`,
+    );
   if (unread.length > 0)
     throw new Error(
       `@stll/folio-${adapter} loads computed-key literals no eager module reads; move each next to its reader or into a test or script module:\n${unread

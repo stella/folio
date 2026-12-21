@@ -1,100 +1,15 @@
 import { afterAll, expect, test } from "bun:test";
-import { build } from "esbuild";
-import fc from "fast-check";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
+import { markComputedKeyLiterals } from "./eager-computed-keys";
 import {
-  assertProperty,
-  propertyTestTimeout,
-} from "../../../test/property-testing";
-import {
-  markComputedKeyLiterals,
-  unreadComputedKeyLiterals,
-} from "./eager-computed-keys";
+  BUILD_TIMEOUT,
+  computedKeyFindings,
+  MAP,
+  removeFixtures,
+  unread,
+} from "./eager-computed-keys-fixture";
 
-// Each case bundles its fixture; a loaded machine slows the bundler.
-const BUILD_TIMEOUT = 60_000;
-
-const roots: string[] = [];
-afterAll(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true });
-});
-
-type UnreadOptions = {
-  /** Every module the bundle ships, whatever the fixture's own build says. */
-  shipped?: ReadonlySet<string>;
-  /** Writes a `package.json` declaring the fixture free of side effects. */
-  sideEffectFree?: boolean;
-};
-
-/** The names of the unread literals when `entry.ts` imports from `files`. */
-const unread = async (
-  files: Record<string, string>,
-  { shipped, sideEffectFree = false }: UnreadOptions = {},
-): Promise<string[]> => {
-  const root = mkdtempSync(path.join(tmpdir(), "eager-computed-keys-"));
-  roots.push(root);
-  const app = path.join(root, "packages", "app");
-  mkdirSync(app, { recursive: true });
-  writeFileSync(
-    path.join(app, "k.ts"),
-    `export const K = { a: "a", b: "b" } as const;\n`,
-  );
-  if (sideEffectFree)
-    writeFileSync(
-      path.join(app, "package.json"),
-      JSON.stringify({ name: "app", sideEffects: false }),
-    );
-  for (const [name, text] of Object.entries(files))
-    writeFileSync(path.join(app, name), text);
-  const consumer = {
-    stdin: { contents: `import "./packages/app/entry";`, resolveDir: root },
-    format: "esm",
-    platform: "browser",
-  } as const;
-  // The eager bundle as the size check builds it, with lazy modules left out.
-  const eager = await build({
-    ...consumer,
-    absWorkingDir: root,
-    bundle: true,
-    write: false,
-    metafile: true,
-    outfile: path.join(root, "out.js"),
-    plugins: [
-      {
-        name: "lazy",
-        setup(bundle) {
-          bundle.onResolve({ filter: /.*/ }, ({ kind, path: specifier }) =>
-            kind === "dynamic-import"
-              ? { path: specifier, external: true }
-              : null,
-          );
-        },
-      },
-    ],
-  });
-  const found = await unreadComputedKeyLiterals({
-    root,
-    consumer,
-    shipped:
-      shipped ??
-      new Set(
-        Object.values(eager.metafile.outputs).flatMap(({ inputs }) =>
-          Object.entries(inputs)
-            .filter(([, input]) => input.bytesInOutput > 0)
-            .map(([source]) => source),
-        ),
-      ),
-  });
-  return found.map(({ file, name }) => `${path.basename(file)} ${name}`);
-};
-
-const MAP = `import { K } from "./k";
-export const MAP = { [K.a]: "first", [K.b]: "second" } as const;
-export const OTHER = 1;
-`;
+afterAll(removeFixtures);
 
 test(
   "an exported computed-key literal nothing reads is reported",
@@ -221,54 +136,131 @@ test(
   BUILD_TIMEOUT,
 );
 
-type Hop = "named" | "renamed" | "star" | "imported";
-type Read = "value" | "type" | "none" | "lazy";
+const shapes = (text: string) =>
+  markComputedKeyLiterals({ file: "map.ts", text, nextMarker: () => "m" });
 
-/** A chain of modules passing the map on to an entry at its end. */
-const chain = (hops: readonly Hop[], read: Read): Record<string, string> => {
-  const files: Record<string, string> = { "map.ts": MAP };
-  let exported = "MAP";
-  hops.forEach((hop, index) => {
-    const from = index === 0 ? "./map" : `./hop${index - 1}`;
-    const next =
-      hop === "renamed" || hop === "imported" ? `M${index}` : exported;
-    files[`hop${index}.ts`] = {
-      named: `export { ${exported} } from "${from}";\n`,
-      renamed: `export { ${exported} as ${next} } from "${from}";\n`,
-      star: `export * from "${from}";\n`,
-      imported: `import { ${exported} } from "${from}";\nexport const ${next} = ${exported};\n`,
-    }[hop];
-    exported = next;
+test("computed keys in class members, static blocks and invoked functions are unsupported shapes", () => {
+  const head = `import { K } from "./k";\n`;
+  for (const [text, shape] of [
+    [`${head}export const MAP = [class { [K.a]() {} }];\n`, "class member"],
+    [`${head}class A { static [K.a] = 1; }\n`, "class member"],
+    [`${head}class A { static { const m = { [K.a]: 1 }; } }\n`, "class member"],
+    [
+      `${head}export const MAP = (() => ({ [K.a]: 1 }))();\n`,
+      "invoked function",
+    ],
+  ] as const) {
+    const marked = shapes(text);
+    expect(marked.literals).toEqual([]);
+    expect(
+      marked.unsupported.map(({ line, shape: kind }) => [
+        line,
+        kind.includes(shape),
+      ]),
+    ).toEqual([[2, true]]);
+  }
+});
+
+test("keys a method body or a call argument holds are no unsupported shape", () => {
+  const marked = shapes(
+    `import { K } from "./k";\nclass A { m() { return { [K.a]: 1 }; } }\nexport const E = make({ [K.a]: 1 });\nregister({ [K.b]: 2 });\n`,
+  );
+  expect(marked).toEqual({
+    text: expect.any(String),
+    literals: [],
+    unsupported: [],
   });
-  const last = hops.length === 0 ? "./map" : `./hop${hops.length - 1}`;
-  files["lazy.ts"] =
-    `import { ${exported} } from "${last}";\nexport const pick = () => ${exported};\n`;
-  files["entry.ts"] = {
-    value: `import { ${exported} } from "${last}";\nconsole.log(${exported});\n`,
-    type: `import type { ${exported} } from "${last}";\nimport "${last}";\nexport type T = typeof ${exported};\n`,
-    none: `import "${last}";\n`,
-    lazy: `import "${last}";\nconsole.log(import("./lazy"));\n`,
-  }[read];
-  return files;
-};
+});
+
+test("a destructuring declaration with computed keys is an unsupported shape", () => {
+  for (const text of [
+    `import { K } from "./k";\nexport const { a } = { [K.a]: 1 };\n`,
+    `import { K } from "./k";\nexport const [a] = [{ [K.a]: 1 }];\n`,
+    `import { K } from "./k";\nconst { b = { [K.b]: 1 } } = source;\n`,
+  ]) {
+    const marked = shapes(text);
+    expect(marked.literals).toEqual([]);
+    expect(marked.unsupported.map(({ line, shape }) => [line, shape])).toEqual([
+      [2, "a computed key in a destructuring declaration"],
+    ]);
+  }
+});
+
+test("every other eagerly evaluated computed key is an unsupported shape", () => {
+  const head = `import { K } from "./k";\n`;
+  for (const text of [
+    `${head}export const M = ((x = { [K.a]: 1 }) => x)();\n`,
+    `${head}export const M = (() => ({ [K.a]: 1 }))\`\`;\n`,
+    `${head}@tag({ [K.a]: 1 }) class A {}\n`,
+    `${head}export const M = new (class { x = { [K.a]: 1 }; })();\n`,
+    `${head}export = { [K.a]: 1 };\n`,
+    `${head}namespace N { export const M = { [K.a]: 1 }; }\n`,
+    `${head}export const M = /* @__PURE__ */ wrap({ [K.a]: 1 });\n`,
+    `${head}export const M = (() => 0)({ [K.a]: 1 });\n`,
+    `${head}export const M = new (class {})({ [K.a]: 1 });\n`,
+    `${head}export const M = f(({ [K.a]: 1 }, 0));\n`,
+    `${head}export const M = cond ? { [K.a]: 1 } : null;\n`,
+  ]) {
+    const marked = shapes(text);
+    expect([text, marked.literals]).toEqual([text, []]);
+    expect([text, marked.unsupported.map(({ line }) => line)]).toEqual([
+      text,
+      [2],
+    ]);
+  }
+});
+
+test("`await` inside an async invoked function is not top-level", () => {
+  const marked = shapes(
+    `import { K } from "./k";\nexport const MAP = { [K.a]: 1, p: (async () => await f())() };\n`,
+  );
+  expect(marked.unsupported).toEqual([]);
+  expect(marked.literals.map(({ name }) => name)).toEqual(["MAP"]);
+});
+
+test("`await` in a constructed class inside a literal is an unsupported shape", () => {
+  const marked = shapes(
+    `import { K } from "./k";\nexport const M = { [K.a]: 1, x: new (class extends (await base()) {})() };\n`,
+  );
+  expect(marked.literals).toEqual([]);
+  expect(marked.unsupported.map(({ line, shape }) => [line, shape])).toEqual([
+    [2, "`await` inside a computed-key literal"],
+  ]);
+});
+
+test("a typed declaration reports the bound name", () => {
+  expect(
+    shapes(
+      `import { K } from "./k";\nexport const MAP: Record<string, number> = { [K.a]: 1 };\n`,
+    ).literals.map(({ name }) => name),
+  ).toEqual(["MAP"]);
+});
 
 test(
-  "a literal is reported exactly when no eager runtime read reaches it",
+  "`await` inside a computed-key literal is an unsupported shape, not a build failure",
   async () => {
-    await assertProperty(
-      fc.asyncProperty(
-        fc.array(fc.constantFrom("named", "renamed", "star", "imported"), {
-          maxLength: 4,
-        }),
-        fc.constantFrom("value", "type", "none", "lazy"),
-        async (hops, read) => {
-          expect(await unread(chain(hops, read))).toEqual(
-            read === "value" ? [] : ["map.ts MAP"],
-          );
-        },
-      ),
-      { numRuns: 40, id: "eager computed-key literal reads" },
-    );
+    expect(
+      await computedKeyFindings({
+        "map.ts": `export const MAP = { [await Promise.resolve("x")]: 1 };\nconsole.log(MAP);\n`,
+        "entry.ts": `import "./map";\n`,
+      }),
+    ).toEqual({
+      unread: [],
+      unsupported: ["map.ts:1 `await` inside a computed-key literal"],
+    });
   },
-  propertyTestTimeout(60_000),
+  BUILD_TIMEOUT,
+);
+
+test(
+  "a literal the plain build already drops is still reported: nothing reads it",
+  async () => {
+    expect(
+      await unread({
+        "map.ts": `const K = "x";\nconst MAP = { [K]: 1 };\nconsole.log(1);\n`,
+        "entry.ts": `import "./map";\n`,
+      }),
+    ).toEqual(["map.ts MAP"]);
+  },
+  BUILD_TIMEOUT,
 );
