@@ -4145,9 +4145,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         const resizeHfSlot = isResizeHandleTarget
           ? findHfSlotForTarget(target)
           : null;
-        const resizeViewForRead: EditorView | null = resizeHfSlot
-          ? (hfPMsRef.current?.getView(resizeHfSlot.rId) ?? null)
-          : hiddenPMRef.current.getView();
 
         // HF edit mode + click inside a painted HF slot → route to the persistent
         // hidden HF EditorView. The painter (not PM) is the visible HF renderer,
@@ -4256,6 +4253,18 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             return;
           }
         }
+
+        // A resize starts on a handle that keeps the click from the editor,
+        // which still takes focus: keys pressed next go to the document.
+        // Focusing the body creates its view, so the view is read after.
+        if (isResizeHandleTarget) {
+          if (resizeHfSlot)
+            hfPMsRef.current?.getView(resizeHfSlot.rId)?.focus();
+          else focusHiddenEditor();
+        }
+        const resizeViewForRead: EditorView | null = resizeHfSlot
+          ? (hfPMsRef.current?.getView(resizeHfSlot.rId) ?? null)
+          : hiddenPMRef.current.getView();
 
         // Column resize: intercept clicks on resize handles
         if (
