@@ -88,10 +88,10 @@ function ImagePropertiesDialogForm({
       case "applied":
       case "unchanged":
         onClose();
-        return;
+        return outcome;
       // The editor has told the user why; the dialog stays open.
       case "refused":
-        return;
+        return outcome;
       default:
         outcome satisfies never;
         return panic("Unhandled picture edit outcome");
