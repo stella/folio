@@ -112,26 +112,74 @@ const tokens = (
   }
   return result;
 };
+/**
+ * @param paragraphStarts token indices where a paragraph begins, which end a
+ *   set link's group of runs
+ */
 const expectedTokens = (
   intent: HyperlinkEditorIntent,
   before: Token[],
+  paragraphStarts: readonly number[] = [],
 ): Token[] => {
   const start = intent.from.offset;
   const end = intent.to.offset;
-  if (intent.type === "insertHyperlink")
+  // A link written over a link keeps every field of it but the address, and a
+  // location in another document once it is an anchor.
+  const keptFields = (source: Token["link"], href: string): Token["link"] => {
+    if (source === undefined) return {};
+    const {
+      rId: _rId,
+      href: _href,
+      anchor: _anchor,
+      docLocation,
+      ...kept
+    } = source;
+    return !href.startsWith("#") && docLocation !== undefined
+      ? { ...kept, docLocation }
+      : kept;
+  };
+  // A set link takes the first link its group of runs was in.
+  const groupLink = (index: number): Token["link"] => {
+    const groupStart = Math.max(
+      start,
+      ...paragraphStarts.filter((paragraphStart) => paragraphStart <= index),
+    );
+    const groupEnd = Math.min(
+      end,
+      ...paragraphStarts.filter((paragraphStart) => paragraphStart > index),
+    );
+    return before
+      .slice(groupStart, groupEnd)
+      .find(({ link }) => link !== undefined)?.link;
+  };
+  if (intent.type === "insertHyperlink") {
+    // Text replaced from inside a link keeps that link and its run's look.
+    const replaced = start < end ? before[start] : undefined;
     return before.slice(0, start).concat(
       intent.text.split("").map((text) => ({
         text,
-        formatting: undefined,
-        link: { href: intent.href, tooltip: intent.tooltip },
+        formatting:
+          replaced?.link === undefined ? undefined : replaced.formatting,
+        link: {
+          ...keptFields(replaced?.link, intent.href),
+          href: intent.href,
+          tooltip: intent.tooltip,
+        },
       })),
       before.slice(end),
     );
+  }
   return before.map((token, index) => {
     if (index < start || index >= end) return token;
+    const kept =
+      intent.type === "setHyperlink"
+        ? keptFields(groupLink(index), intent.href)
+        : {};
     const formatting = { ...token.formatting };
-    if (intent.type === "setHyperlink") delete formatting.color;
-    else if (
+    // Only text newly linked loses its explicit colour.
+    if (intent.type === "setHyperlink") {
+      if (token.link === undefined) delete formatting.color;
+    } else if (
       token.link !== undefined &&
       (formatting.styleId === "Hyperlink" ||
         formatting.styleId === intent.hyperlinkStyleId)
@@ -142,7 +190,7 @@ const expectedTokens = (
       formatting: Object.keys(formatting).length === 0 ? undefined : formatting,
       link:
         intent.type === "setHyperlink"
-          ? { anchor: "anchor", tooltip: intent.tooltip }
+          ? { ...kept, anchor: "anchor", tooltip: intent.tooltip }
           : undefined,
     };
   });
@@ -295,6 +343,7 @@ test("cross-paragraph hyperlinks preserve formatting and marker identities throu
             expectedTokens(
               { ...intent, to: { ...intent.to, offset: 6 + right } },
               before,
+              [6],
             ),
           );
           const markers = (items: readonly ParagraphContent[]): unknown[] =>

@@ -12,7 +12,7 @@ import { EditorView } from "prosemirror-view";
 import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
-import { schema } from "@stll/folio-core/prosemirror/schema";
+import { schema, singletonManager } from "@stll/folio-core/prosemirror/schema";
 
 import {
   useHyperlinkHandlers,
@@ -72,6 +72,7 @@ const Probe = ({ view, focus }: ProbeProps) => {
   const handlers = useHyperlinkHandlers({
     getActiveEditorView: () => view,
     focusActiveEditor: focus,
+    getCommands: () => singletonManager.getCommands(),
   });
   useEffect(() => {
     latestHandlers.set(view, handlers);
@@ -138,6 +139,16 @@ test("a refused link removal keeps the popup open and tells nothing more", async
   expect(handlers().hyperlinkPopupData?.href).toBe(HREF);
   expect(focus).not.toHaveBeenCalled();
   expect(toastText()).toBeNull();
+});
+
+test("an edit that leaves the link as it reads closes the popup", async () => {
+  const view = viewWithLink(8);
+  const before = view.state.doc;
+  const { handlers, focus } = await mountHandlers(view);
+  await act(async () => handlers().handleHyperlinkPopupEdit("the link", HREF));
+  expect(view.state.doc).toBe(before);
+  expect(handlers().hyperlinkPopupData).toBeNull();
+  expect(focus).toHaveBeenCalledTimes(1);
 });
 
 test("a refused link edit keeps the popup open", async () => {

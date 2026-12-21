@@ -204,6 +204,7 @@ import { FOLIO_INPUT_HIDDEN_ATTRIBUTE } from "@stll/folio-core/paged-layout/sele
 import { resizeColumnPair } from "@stll/folio-core/paged-layout/tableColumnResize";
 import { tableInsertButtonOffset } from "@stll/folio-core/paged-layout/tableInsertButtonGeometry";
 import { bookmarkCaret } from "@stll/folio-core/prosemirror/bookmarkCaret";
+import { linkTextAtCursor } from "@stll/folio-core/prosemirror/commands/hyperlink";
 import { refuseWithoutEditor } from "@stll/folio-core/prosemirror/documentEdit";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "@stll/folio-core/prosemirror/extensions/core/historyCommands";
@@ -5155,7 +5156,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
               surfaceView.state.selection.from !==
                 surfaceView.state.selection.to;
             if (!hasRangeSelection) {
-              const displayText = anchorEl.textContent || "";
+              // The whole link's text, never the clicked fragment's.
+              const displayText = surfaceView
+                ? (linkTextAtCursor(surfaceView.state, href) ?? "")
+                : "";
               const tooltip = anchorEl.getAttribute("title") || undefined;
               const clickData: Parameters<
                 NonNullable<typeof onHyperlinkClick>

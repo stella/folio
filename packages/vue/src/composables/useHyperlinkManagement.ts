@@ -3,15 +3,12 @@
  * remove handlers wired into the HyperlinkDialog plus the inline
  * HyperlinkPopup navigate / edit / remove actions.
  *
- * The popup edit / remove actions route through our fork's
- * `editHyperlinkAtCursor` / `removeHyperlinkAtCursor` core commands
- * (which own the contiguous-range lookup + transaction), replacing the
- * upstream's `findHyperlinkRangeAt` + hand-built transaction (that helper
- * does not exist in our core).
+ * The popup edit / remove actions run the core `editHyperlinkAtCursor` /
+ * `removeHyperlinkAtCursor`, which find the link run and run the editor's own
+ * hyperlink command over it through the view's command owner.
  */
 
 import { panic } from "better-result";
-import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { type Ref, ref } from "vue";
 
@@ -21,6 +18,7 @@ import {
 } from "@stll/folio-core/prosemirror/commands/hyperlink";
 import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
+import type { FolioCommandMap } from "@stll/folio-core/prosemirror/extensions/types";
 import {
   anchorTargetAttrs,
   sanitizeExternalUrl,
@@ -31,11 +29,9 @@ import type { HyperlinkPopupData } from "../components/ui/hyperlinkPopupTypes";
 
 export type { HyperlinkPopupData };
 
-type CommandFactory = (...args: readonly unknown[]) => Command;
-
 export type UseHyperlinkManagementOptions = {
   editorView: Ref<EditorView | null>;
-  getCommands: () => Record<string, CommandFactory>;
+  getCommands: () => FolioCommandMap;
   /** Tell the user the popup removed a link. */
   onLinkRemoved: () => void;
 };
@@ -93,17 +89,19 @@ export function useHyperlinkManagement(opts: UseHyperlinkManagementOptions) {
     hyperlinkPopupData.value = null;
   }
 
-  // A refused edit keeps the popup open: the editor has told the user why.
-  function closeOnApplied(
+  // A link that reads as asked closes the popup, whether this edit changed it
+  // or it already did. A refused edit keeps it open with what was typed: the
+  // editor has told the user why. Returns whether the edit changed the document.
+  function closeUnlessRefused(
     view: EditorView,
     outcome: DocumentEditOutcome,
   ): boolean {
     switch (outcome.type) {
       case "applied":
+      case "unchanged":
         hyperlinkPopupData.value = null;
         view.focus();
-        return true;
-      case "unchanged":
+        return outcome.type === "applied";
       case "refused":
         return false;
       default:
@@ -115,7 +113,15 @@ export function useHyperlinkManagement(opts: UseHyperlinkManagementOptions) {
   function handleHyperlinkPopupEdit(displayText: string, href: string) {
     const view = opts.editorView.value;
     if (!view) return;
-    closeOnApplied(view, editHyperlinkAtCursor(view, { displayText, href }));
+    closeUnlessRefused(
+      view,
+      editHyperlinkAtCursor(view, {
+        displayText,
+        href,
+        popupHref: hyperlinkPopupData.value?.href,
+        commands: opts.getCommands(),
+      }),
+    );
   }
 
   function handleHyperlinkPopupRemove() {
@@ -123,8 +129,9 @@ export function useHyperlinkManagement(opts: UseHyperlinkManagementOptions) {
     if (!view) return;
     const outcome = removeHyperlinkAtCursor(view, {
       popupHref: hyperlinkPopupData.value?.href,
+      commands: opts.getCommands(),
     });
-    if (closeOnApplied(view, outcome)) opts.onLinkRemoved();
+    if (closeUnlessRefused(view, outcome)) opts.onLinkRemoved();
   }
 
   return {

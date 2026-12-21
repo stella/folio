@@ -8,7 +8,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import { shallowRef } from "vue";
 
-import { schema } from "@stll/folio-core/prosemirror/schema";
+import { schema, singletonManager } from "@stll/folio-core/prosemirror/schema";
 
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { useHyperlinkManagement } from "./useHyperlinkManagement";
@@ -53,7 +53,7 @@ const popupOver = (view: EditorView) => {
   const onLinkRemoved = mock(() => {});
   const links = useHyperlinkManagement({
     editorView: shallowRef(view),
-    getCommands: () => ({}),
+    getCommands: () => singletonManager.getCommands(),
     onLinkRemoved,
   });
   links.hyperlinkPopupData.value = {

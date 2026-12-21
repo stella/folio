@@ -69,7 +69,7 @@ function sanitizeStoredHref(rawHref: string | undefined): string {
  * accepted and normalized to https; anything resolving to a disallowed
  * scheme is dropped.
  */
-function normalizeHyperlinkInput(rawHref: string): string {
+export function normalizeHyperlinkInput(rawHref: string): string {
   const trimmed = rawHref.trim();
   if (trimmed.startsWith("#")) {
     return trimmed;

@@ -1,29 +1,37 @@
 /**
  * Hyperlink popup commands
  *
- * Framework-agnostic ProseMirror operations behind the Google Docs-style
- * hyperlink popup (edit text + URL, remove). Extracted from the React
- * `useHyperlinkHandlers` hook so the adapter keeps only the popup state and the
- * browser glue (navigate, clipboard copy, toast).
+ * Framework-agnostic operations behind the hyperlink popup (edit text + URL,
+ * remove), shared by the React and Vue adapters so each keeps only the popup
+ * state and the browser glue (navigate, clipboard copy, toast).
  *
- * Both operate on the contiguous run of text nodes around the cursor that carry
- * a hyperlink mark with the same href, mirroring how Word/Docs treat a link as
- * one unit.
+ * Both act on one link: every adjacent inline node around the cursor carrying
+ * a hyperlink mark with the same href. They select it and run the editor's own hyperlink command
+ * through the view's command owner, so a canonical session takes the edit as
+ * its own intent, tracked when it suggests.
  */
 
+import { panic } from "better-result";
 import type { Mark, MarkType, Node as PMNode } from "prosemirror-model";
+import {
+  type Command,
+  type EditorState,
+  TextSelection,
+} from "prosemirror-state";
+import { CellSelection } from "prosemirror-tables";
 import type { EditorView } from "prosemirror-view";
 
 import { CANONICAL_CONDITION } from "../../types/canonicalCapabilities";
 import { DOCUMENT_EDIT_KIND } from "../../types/documentEditKind";
-import { normalizeUserUrl } from "../../utils/urlSecurity";
 import { expectHyperlinkMarkAttrs } from "../attrs";
 import {
-  dispatchDocumentEdit,
   type DocumentEditOutcome,
+  executeDocumentEdit,
   refuseDocumentEdit,
 } from "../documentEdit";
-import { removeHyperlinkInRange } from "../hyperlinkRemoval";
+import { normalizeHyperlinkInput } from "../extensions/marks/HyperlinkExtension";
+import type { FolioCommandMap } from "../extensions/types";
+import { widenHyperlinkRemovalRange } from "../hyperlinkRemoval";
 
 /** The link a popup names is no longer at the cursor. */
 const refuseLostLink = (view: EditorView): DocumentEditOutcome =>
@@ -31,30 +39,14 @@ const refuseLostLink = (view: EditorView): DocumentEditOutcome =>
     condition: CANONICAL_CONDITION.stale,
   });
 
-type HyperlinkRange = { start: number; end: number };
+type HyperlinkRange = { start: number; end: number; mark: Mark };
 
 const hyperlinkHref = (mark: Mark): string =>
   expectHyperlinkMarkAttrs(mark).href;
 
 /**
- * Normalize/sanitize a URL typed by a user (hyperlink popup edit) before it
- * is written into a mark. Internal bookmark anchors (`#name`) bypass
- * `normalizeUserUrl` (which parses via the `URL` constructor and would
- * reject a bare fragment); protocol-less input (e.g. "example.com") is
- * accepted and normalized to https; anything resolving to a disallowed
- * scheme (javascript:, data:, file:, ...) is dropped to an empty href.
- */
-const normalizeHyperlinkInput = (rawHref: string): string => {
-  const trimmed = rawHref.trim();
-  if (trimmed.startsWith("#")) {
-    return trimmed;
-  }
-  return normalizeUserUrl(trimmed);
-};
-
-/**
- * Contiguous ranges of text nodes in `parent` (starting at `parentStart`) that
- * carry a hyperlink mark with the given `href`.
+ * Contiguous ranges of inline nodes in `parent` (starting at `parentStart`)
+ * that carry a hyperlink mark with the given `href`.
  */
 const collectHyperlinkRanges = (
   parent: PMNode,
@@ -69,15 +61,15 @@ const collectHyperlinkRanges = (
   parent.forEach((node, offset) => {
     const nodeStart = parentStart + offset;
     const nodeEnd = nodeStart + node.nodeSize;
-    const hasMatchingLink = node.isText
-      ? node.marks.some((m) => m.type === hlType && hyperlinkHref(m) === href)
-      : false;
+    const link = node.isInline
+      ? node.marks.find((m) => m.type === hlType && hyperlinkHref(m) === href)
+      : undefined;
 
-    if (hasMatchingLink) {
+    if (link) {
       if (current) {
         current.end = nodeEnd;
       } else {
-        current = { start: nodeStart, end: nodeEnd };
+        current = { start: nodeStart, end: nodeEnd, mark: link };
       }
     } else if (current) {
       ranges.push(current);
@@ -90,122 +82,182 @@ const collectHyperlinkRanges = (
   return ranges;
 };
 
-const rangeAtCursor = (
-  ranges: HyperlinkRange[],
-  cursorPos: number,
-): HyperlinkRange | undefined =>
-  ranges.find((range) => range.start <= cursorPos && cursorPos <= range.end);
+/**
+ * The link run at the cursor. A caret inside a linked inline element (a field
+ * result a link holds whole) takes that element's link. Otherwise the link is
+ * read from the caret's own marks, then from the nodes either side: at the
+ * seam of two links, the one the popup names.
+ */
+const linkRangeAtCursor = (
+  state: EditorState,
+  popupHref: string | undefined,
+): HyperlinkRange | undefined => {
+  if (state.selection instanceof CellSelection) return undefined;
+  const hlType = state.schema.marks["hyperlink"];
+  if (!hlType) return undefined;
+  const { $from } = state.selection;
+  const ofType = (marks: readonly Mark[] | undefined) =>
+    marks?.find((m) => m.type === hlType);
+  let depth = $from.depth;
+  let at = $from.pos;
+  let linkMark = ofType($from.marks());
+  for (let level = 1; level <= $from.depth; level += 1) {
+    const enclosing = ofType($from.node(level).marks);
+    if ($from.node(level).isInline && enclosing) {
+      depth = level - 1;
+      at = $from.before(level);
+      linkMark = enclosing;
+      break;
+    }
+  }
+  if (!linkMark) {
+    const either = [
+      ofType($from.nodeAfter?.marks),
+      ofType($from.nodeBefore?.marks),
+    ].filter((mark) => mark !== undefined);
+    linkMark =
+      either.find((mark) => hyperlinkHref(mark) === popupHref) ?? either.at(0);
+  }
+  if (!linkMark) return undefined;
+  const range = collectHyperlinkRanges(
+    $from.node(depth),
+    $from.start(depth),
+    hlType,
+    hyperlinkHref(linkMark),
+  ).find(({ start, end }) => start <= at && at <= end);
+  if (!range) return undefined;
+  const { from, to } = widenHyperlinkRemovalRange({
+    doc: state.doc,
+    from: range.start,
+    to: range.end,
+  });
+  return { start: from, end: to, mark: range.mark };
+};
+
+const linkText = (state: EditorState, { start, end }: HyperlinkRange) =>
+  state.doc.textBetween(start, end);
+
+/**
+ * The text of the link at the cursor, which the popup shows and its edit
+ * compares against: the whole link's, from the document. The anchor a click
+ * lands on is one fragment of a link whose runs differ in formatting, so its
+ * text would read as an edit that deletes the rest.
+ */
+export const linkTextAtCursor = (
+  state: EditorState,
+  popupHref: string | undefined,
+): string | undefined => {
+  const link = linkRangeAtCursor(state, popupHref);
+  return link === undefined ? undefined : linkText(state, link);
+};
+
+/** The hyperlink commands of the editor's command registry. */
+const hyperlinkCommand = <
+  Name extends "setHyperlink" | "insertHyperlink" | "removeHyperlink",
+>(
+  commands: FolioCommandMap,
+  name: Name,
+) =>
+  commands[name] ??
+  panic(
+    `The editor's commands hold no "${name}"; the hyperlink extension is missing.`,
+  );
+
+/**
+ * Select the link run, then run the command over it as a link edit: the
+ * view's owner decides it, or the view's gate where no owner takes commands
+ * (a header, footer or note editor). An edit that does not apply leaves the
+ * selection where it was.
+ */
+const runOverLink = (
+  view: EditorView,
+  { start, end }: HyperlinkRange,
+  command: Command,
+): DocumentEditOutcome => {
+  const previous = view.state.selection;
+  view.dispatch(
+    view.state.tr.setSelection(
+      TextSelection.create(view.state.doc, start, end),
+    ),
+  );
+  const outcome = executeDocumentEdit(
+    view,
+    DOCUMENT_EDIT_KIND.hyperlink,
+    command,
+  );
+  if (
+    outcome.type !== "applied" &&
+    !view.isDestroyed &&
+    view.state.doc === previous.$anchor.doc
+  )
+    view.dispatch(view.state.tr.setSelection(previous));
+  return outcome;
+};
 
 export type EditHyperlinkInput = {
   displayText: string;
   href: string;
+  /** href from the popup, which picks the link at the seam of two. */
+  popupHref: string | undefined;
+  /** The editor's command registry, whose hyperlink commands make the edit. */
+  commands: FolioCommandMap;
 };
 
 /**
- * Replace the text and href of the hyperlink at the cursor. A cursor no longer
- * in a link (the popup outlived it) refuses the edit.
+ * Replace the text and href of the hyperlink at the cursor. Text left as it
+ * was keeps its runs and their formatting; only the href changes. A link that
+ * already reads as asked is unchanged; a cursor no longer in a link (the
+ * popup outlived it) refuses the edit.
  */
 export const editHyperlinkAtCursor = (
   view: EditorView,
-  { displayText, href }: EditHyperlinkInput,
+  { displayText, href, popupHref, commands }: EditHyperlinkInput,
 ): DocumentEditOutcome => {
-  const hlType = view.state.schema.marks["hyperlink"];
-  if (!hlType) return refuseLostLink(view);
-
-  const { $from } = view.state.selection;
-  const linkMark = $from.marks().find((m) => m.type === hlType);
-  if (!linkMark) return refuseLostLink(view);
-
-  const ranges = collectHyperlinkRanges(
-    $from.parent,
-    $from.start(),
-    hlType,
-    hyperlinkHref(linkMark),
-  );
-  const targetRange = rangeAtCursor(ranges, $from.pos);
-  if (!targetRange) return refuseLostLink(view);
-
-  const { tooltip } = expectHyperlinkMarkAttrs(linkMark);
-  const newMark = hlType.create({
-    href: normalizeHyperlinkInput(href),
-    tooltip,
-  });
-  const textNode = view.state.schema.text(displayText, [
-    ...$from.marks().filter((m) => m.type !== hlType),
-    newMark,
-  ]);
-  const tr = view.state.tr.replaceWith(
-    targetRange.start,
-    targetRange.end,
-    textNode,
-  );
-  return dispatchDocumentEdit(
+  const link = linkRangeAtCursor(view.state, popupHref);
+  if (!link) return refuseLostLink(view);
+  const tooltip = expectHyperlinkMarkAttrs(link.mark).tooltip ?? undefined;
+  const unchangedText = linkText(view.state, link) === displayText;
+  // An address read back as the popup showed it is unchanged, also where
+  // the document stores it in a form the popup's input would normalize.
+  if (
+    unchangedText &&
+    normalizeHyperlinkInput(hyperlinkHref(link.mark)) ===
+      normalizeHyperlinkInput(href)
+  )
+    return { type: "unchanged" };
+  return runOverLink(
     view,
-    tr.scrollIntoView(),
-    DOCUMENT_EDIT_KIND.hyperlink,
+    link,
+    unchangedText
+      ? hyperlinkCommand(commands, "setHyperlink")(href, tooltip)
+      : hyperlinkCommand(commands, "insertHyperlink")(
+          displayText,
+          href,
+          tooltip,
+        ),
   );
 };
 
 export type RemoveHyperlinkInput = {
-  /** href from the popup, used as a fallback when the cursor reports no mark. */
+  /** href from the popup, which picks the link at the seam of two. */
   popupHref: string | undefined;
+  /** The editor's command registry, whose `removeHyperlink` removes it. */
+  commands: FolioCommandMap;
 };
 
-/** Remove the hyperlink mark from the contiguous run at the cursor. */
+/**
+ * Remove the hyperlink from the contiguous run at the cursor. A cursor no
+ * longer in a link (the popup outlived it) refuses the edit.
+ */
 export const removeHyperlinkAtCursor = (
   view: EditorView,
-  { popupHref }: RemoveHyperlinkInput,
+  { popupHref, commands }: RemoveHyperlinkInput,
 ): DocumentEditOutcome => {
-  const hlType = view.state.schema.marks["hyperlink"];
-  if (!hlType) return refuseLostLink(view);
-
-  const { $from } = view.state.selection;
-
-  // Marks may not be reported exactly at a boundary position, so check the
-  // cursor's own marks, then the nodes either side, then fall back to the
-  // popup's href.
-  let linkMark = $from.marks().find((m) => m.type === hlType);
-  if (!linkMark && $from.nodeAfter) {
-    linkMark = $from.nodeAfter.marks.find((m) => m.type === hlType);
-  }
-  if (!linkMark && $from.nodeBefore) {
-    linkMark = $from.nodeBefore.marks.find((m) => m.type === hlType);
-  }
-
-  if (!linkMark && popupHref !== undefined) {
-    // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Node API
-    $from.parent.forEach((node) => {
-      if (!linkMark && node.isText) {
-        const found = node.marks.find(
-          (m) => m.type === hlType && hyperlinkHref(m) === popupHref,
-        );
-        if (found) {
-          linkMark = found;
-        }
-      }
-    });
-  }
-
-  if (!linkMark) return refuseLostLink(view);
-
-  const ranges = collectHyperlinkRanges(
-    $from.parent,
-    $from.start(),
-    hlType,
-    hyperlinkHref(linkMark),
-  );
-  const targetRange = rangeAtCursor(ranges, $from.pos);
-  if (!targetRange) return refuseLostLink(view);
-
-  const tr = removeHyperlinkInRange(
-    view.state,
-    view.state.tr,
-    targetRange.start,
-    targetRange.end,
-  );
-  return dispatchDocumentEdit(
+  const link = linkRangeAtCursor(view.state, popupHref);
+  if (!link) return refuseLostLink(view);
+  return runOverLink(
     view,
-    tr.scrollIntoView(),
-    DOCUMENT_EDIT_KIND.hyperlink,
+    link,
+    hyperlinkCommand(commands, "removeHyperlink")(),
   );
 };

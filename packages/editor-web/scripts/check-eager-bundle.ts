@@ -48,9 +48,12 @@ const BUDGETS = {
   // these lines drop one another's merge groups) and a large eager addition
   // still fails. A ratchet lowers them to measured plus that room, never to
   // measured. When CI exceeds one, raise it with the reason and delta, or
-  // move the addition out of the eager graph.
+  // move the addition out of the eager graph. Running the link popup's edits
+  // through the editor's commands, with each command's outcome reported to
+  // its caller, took Vue to 3,796.3 kB minified (+2.3 kB over its ceiling),
+  // so Vue's minified ceiling moved to measured plus 8 kB, rounded up.
   react: { minified: 3_901_000, gzip: 1_241_000, docxOps: 882_000 },
-  vue: { minified: 3_804_000, gzip: 1_204_000, docxOps: 882_000 },
+  vue: { minified: 3_805_000, gzip: 1_204_000, docxOps: 882_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

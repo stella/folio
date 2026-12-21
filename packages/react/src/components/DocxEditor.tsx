@@ -1615,6 +1615,11 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     // Page setup dialog state
     const [showPageSetup, setShowPageSetup] = useState(false);
 
+    const getCommands = useCallback(
+      () => extensionManager.getCommands(),
+      [extensionManager],
+    );
+
     // Hyperlink handlers (popup state, navigation, etc.)
     const {
       hyperlinkPopupData,
@@ -1627,6 +1632,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
     } = useHyperlinkHandlers({
       getActiveEditorView,
       focusActiveEditor,
+      getCommands,
     });
 
     const handleHyperlinkClick = useCallback<typeof openHyperlinkPopup>(

@@ -1057,22 +1057,45 @@ export const createHiddenEditorManager = (
   };
   const editorOwnsHistoryShortcuts = (): boolean =>
     (deps.getHistoryShortcuts?.() ?? "editor") === "editor";
-  const history = (direction: "undo" | "redo"): boolean => {
+  /** Report a command's refusal and decide it refused, with the same ground. */
+  const refuseCommand = (
+    message: string,
+    reason: CanonicalRefusalGround,
+  ): EditorCommandDecision => {
+    refuse(message, reason);
+    return { type: "refused", reason };
+  };
+  /** Publish a prepared commit, refused with the ground its publication reported. */
+  const decideCommit = (commit: CanonicalCommit): EditorCommandDecision => {
+    let refusal: CanonicalRefusalGround | undefined;
+    const published = publishCommit(commit, (message, ground) => {
+      refusal = ground;
+      refuse(message, ground);
+    });
+    return refusal === undefined
+      ? { type: "ran", result: published }
+      : { type: "refused", reason: refusal };
+  };
+  const decideHistory = (direction: "undo" | "redo"): EditorCommandDecision => {
     if (!view || deps.getReadOnly() || editorSession.type !== "canonical")
-      return false;
+      return { type: "ran", result: false };
     const session = editorSession.session;
     if (direction === "undo" ? !session.canUndo : !session.canRedo)
-      return false;
+      return { type: "ran", result: false };
     const prepared =
       direction === "undo"
         ? session.prepareUndo(view.state)
         : session.prepareRedo(view.state);
     if (prepared.isErr()) {
-      if (prepared.error.reason !== "noChange")
-        refuse(prepared.error.message, prepared.error.ground);
-      return false;
+      if (prepared.error.reason === "noChange")
+        return { type: "ran", result: false };
+      return refuseCommand(prepared.error.message, prepared.error.ground);
     }
-    return publishCommit(prepared.value);
+    return decideCommit(prepared.value);
+  };
+  const history = (direction: "undo" | "redo"): boolean => {
+    const decision = decideHistory(direction);
+    return decision.type === "ran" && decision.result;
   };
   const executeCanonicalCommand = (
     command: Command,
@@ -1098,12 +1121,11 @@ export const createHiddenEditorManager = (
       );
     // The registry's undo and redo step the session's journal, as the keys do.
     const direction = getCanonicalHistoryDirection(command);
-    if (direction !== undefined) return ran(history(direction));
-    if (editorSession.session.isComposing) {
-      const reason = { condition: CANONICAL_CONDITION.composing };
-      refuse("Composition must finish before formatting.", reason);
-      return { type: "refused", reason };
-    }
+    if (direction !== undefined) return decideHistory(direction);
+    if (editorSession.session.isComposing)
+      return refuseCommand("Composition must finish before formatting.", {
+        condition: CANONICAL_CONDITION.composing,
+      });
     const intents = getCanonicalCommandIntents(command, view.state);
     // A command with no descriptor is a host command: it runs against the
     // projection, so a selection change applies and a document change meets
@@ -1165,25 +1187,20 @@ export const createHiddenEditorManager = (
         : intents,
     );
     if (prepared.isErr()) {
-      if (prepared.error.reason === "noChange") return ran(false);
-      refuse(prepared.error.message, prepared.error.ground);
-      return { type: "refused", reason: prepared.error.ground };
+      if (prepared.error.reason === "noChange")
+        return { type: "ran", result: false };
+      return refuseCommand(prepared.error.message, prepared.error.ground);
     }
-    // The session reports its own refusal; the command learns its reason.
-    let refusal: CanonicalRefusalGround | undefined;
-    const published = publishCommit(prepared.value, (message, ground) => {
-      refusal = ground;
-      refuse(message, ground);
-    });
-    if (refusal !== undefined) return { type: "refused", reason: refusal };
+    const decided = decideCommit(prepared.value);
     // A publication callback may have torn the view down or replaced it.
     if (
-      !published ||
+      decided.type !== "ran" ||
+      !decided.result ||
       caret === undefined ||
       view !== executing ||
       !intents.every((intent) => intent.type === "formatRun")
     )
-      return ran(published);
+      return decided;
     const after = executing.state.selection;
     if (!(after.empty && after.from === caret))
       executing.dispatch(
@@ -1191,7 +1208,7 @@ export const createHiddenEditorManager = (
           TextSelection.create(executing.state.doc, caret),
         ),
       );
-    return ran(published);
+    return decided;
   };
   let clipboardDrag:
     | { type: "idle" }
