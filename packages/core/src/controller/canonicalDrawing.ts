@@ -45,7 +45,13 @@ export const prepareDrawing = ({
   state,
   command,
 }: PrepareDrawingOptions): Result<CanonicalCommit, CanonicalSessionError> => {
-  if (projection.doc.nodeAt(command.at)?.type.name !== "image")
+  // A retained position may now lie outside the document, where `nodeAt`
+  // throws: it names no drawing, like any other position that holds none.
+  const inDocument =
+    Number.isSafeInteger(command.at) &&
+    command.at >= 0 &&
+    command.at < projection.doc.content.size;
+  if (!inDocument || projection.doc.nodeAt(command.at)?.type.name !== "image")
     return refuse("The drawing is no longer there.", {
       condition: CANONICAL_CONDITION.stale,
     });
