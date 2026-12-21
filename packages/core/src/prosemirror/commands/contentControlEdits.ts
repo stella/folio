@@ -1,7 +1,7 @@
 /**
  * The content-control edits an editor's ref makes, and what became of each.
  * Setting a typed control's value is a document operation, so a session
- * takes it as one; filling or removing a control has no operation yet, so a
+ * takes it as one; filling or removing a control has no operation, so a
  * session refuses it under its named gap.
  */
 import type { Transaction } from "prosemirror-state";

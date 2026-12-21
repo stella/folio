@@ -40,7 +40,7 @@ const HOST_TRANSACTION = { condition: CANONICAL_CONDITION.hostTransaction };
 
 /**
  * Why a session refuses an edit dispatched as a transaction: no document
- * operation expresses it yet (a named gap), or it should have reached the
+ * operation expresses it (a named gap), or it should have reached the
  * session as one and did not.
  */
 const SESSION_REFUSAL = {

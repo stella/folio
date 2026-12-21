@@ -623,7 +623,7 @@ const OWNED_EDITS = {
   },
 } as const satisfies Record<string, OwnedEdit>;
 
-// Owner commands not yet routed through the session's operations.
+// Owner commands that reach the gate as raw transactions.
 const UNROUTED_OWNED_EDITS = {
   pictureLayout: {
     edit: DOCUMENT_EDIT_KIND.pictureLayout,
@@ -929,7 +929,7 @@ test.each(Object.entries(STORY_SESSIONS))(
 );
 
 /*
- * A story view has no command owner yet, so its owned edits reach the gate
+ * A story view has no command owner, so its owned edits reach the gate
  * as raw transactions: only a refusal that needs no target placed through
  * the session holds there.
  */

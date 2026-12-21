@@ -21,19 +21,19 @@ export const CANONICAL_CAPABILITIES: {
     readonly owner: "document-operations";
     readonly kind: "refusal";
     readonly adapters: readonly ["react", "vue"];
-    readonly summary: "No document operation replaces a picture's image yet, so replacing one from a file is refused in a session.";
+    readonly summary: "No document operation replaces a picture's image, so replacing one from a file is refused in a session.";
   };
   readonly "content-control-content": {
     readonly owner: "document-operations";
     readonly kind: "refusal";
     readonly adapters: readonly ["react", "vue"];
-    readonly summary: "No document operation fills a content control with new text or blocks yet, so filling one through the editor's ref is refused in a session.";
+    readonly summary: "No document operation fills a content control with new text or blocks, so filling one through the editor's ref is refused in a session.";
   };
   readonly "content-control-removal": {
     readonly owner: "document-operations";
     readonly kind: "refusal";
     readonly adapters: readonly ["react", "vue"];
-    readonly summary: "No document operation removes a content control yet, so removing one through the editor's ref is refused in a session.";
+    readonly summary: "No document operation removes a content control, so removing one through the editor's ref is refused in a session.";
   };
 } = {
   [CANONICAL_GAP.trackedTableStructure]: {
@@ -48,20 +48,20 @@ export const CANONICAL_CAPABILITIES: {
     kind: "refusal",
     adapters: ["react", "vue"],
     summary:
-      "No document operation replaces a picture's image yet, so replacing one from a file is refused in a session.",
+      "No document operation replaces a picture's image, so replacing one from a file is refused in a session.",
   },
   [CANONICAL_GAP.contentControlContent]: {
     owner: "document-operations",
     kind: "refusal",
     adapters: ["react", "vue"],
     summary:
-      "No document operation fills a content control with new text or blocks yet, so filling one through the editor's ref is refused in a session.",
+      "No document operation fills a content control with new text or blocks, so filling one through the editor's ref is refused in a session.",
   },
   [CANONICAL_GAP.contentControlRemoval]: {
     owner: "document-operations",
     kind: "refusal",
     adapters: ["react", "vue"],
     summary:
-      "No document operation removes a content control yet, so removing one through the editor's ref is refused in a session.",
+      "No document operation removes a content control, so removing one through the editor's ref is refused in a session.",
   },
 } as const satisfies Record<CanonicalGap, CanonicalCapability>;

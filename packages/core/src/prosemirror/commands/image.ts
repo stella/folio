@@ -17,7 +17,10 @@ import type { EditorView } from "prosemirror-view";
 
 import { FOLIO_INSERTED_PICTURE_FRAME_LOCKS } from "../../docx/graphicFrameLocks";
 import { wrapPolygonFor } from "../../docx/wrapPolygon";
-import { CANONICAL_CONDITION } from "../../types/canonicalCapabilities";
+import {
+  CANONICAL_CONDITION,
+  type CanonicalRefusalGround,
+} from "../../types/canonicalCapabilities";
 import type { ImageTransform } from "../../types/document";
 import { DOCUMENT_EDIT_KIND } from "../../types/documentEditKind";
 import {
@@ -502,7 +505,12 @@ const ImageFileErrorBase: TaggedErrorClass<"ImageFileError"> =
 export class ImageFileError extends ImageFileErrorBase<{
   message: string;
   cause?: unknown;
-}> {}
+}> {
+  /** A file the editor cannot show asks for no change a document allows. */
+  readonly ground = {
+    condition: CANONICAL_CONDITION.invalidRequest,
+  } as const satisfies CanonicalRefusalGround;
+}
 
 const UNSHOWN_IMAGE_MESSAGE =
   "The image file is not a picture the editor can show; choose another image file.";

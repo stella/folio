@@ -1476,10 +1476,7 @@ export const createHiddenEditorManager = (
         );
         return;
       }
-      if (read.isErr())
-        refuse(read.error.message, {
-          condition: CANONICAL_CONDITION.invalidRequest,
-        });
+      if (read.isErr()) refuse(read.error.message, read.error.ground);
       else if (insertPicture(pmView, read.value).type === "refused") return;
     }
   };
