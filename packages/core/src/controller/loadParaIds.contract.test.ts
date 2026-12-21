@@ -148,7 +148,7 @@ describe("load-time paragraph ids", () => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: review.snapshot(), undefinedReferences: "refuse" },
       );
 
       expect(result.skipped).toEqual([]);

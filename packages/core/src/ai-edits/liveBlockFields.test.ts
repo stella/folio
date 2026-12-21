@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 
 import { resolveStateStory } from "../__tests__/reference-editor/markupViewProjection";
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
+} from "../document-operations";
 import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
@@ -197,9 +200,7 @@ test("a later tracked merge does not borrow formatting from a resolved heading",
     throw new Error("Missing fixture paragraphs");
   const apply = (
     mode: "suggested" | "tracked-changes",
-    operations: Parameters<
-      FolioDocxReviewer["applyDocumentOperations"]
-    >[0]["operations"],
+    operations: FolioDocumentOperationBatchInput["operations"],
   ) =>
     reviewer.applyDocumentOperations(
       {

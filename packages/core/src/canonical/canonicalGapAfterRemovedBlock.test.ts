@@ -45,7 +45,7 @@ test.each([
     expect(
       reviewer.applyDocumentOperations(
         tracked([{ id: "delete", type: "deleteBlock", blockId: removed.id }]),
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       ).skipped,
     ).toEqual([]);
     const operations: Record<string, FolioDocumentOperation> = {
@@ -64,7 +64,7 @@ test.each([
     };
     const result = reviewer.applyDocumentOperations(
       tracked(order.map((name) => operations[name]!)),
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
     const named =

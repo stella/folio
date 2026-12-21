@@ -7,7 +7,10 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
+} from "../document-operations";
 import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
@@ -18,9 +21,7 @@ const open = async (bytes: ArrayBuffer | Uint8Array) =>
 
 const apply = (
   reviewer: FolioDocxReviewer,
-  operations: Parameters<
-    FolioDocxReviewer["applyDocumentOperations"]
-  >[0]["operations"],
+  operations: FolioDocumentOperationBatchInput["operations"],
 ) => {
   const result = reviewer.applyDocumentOperations(
     {

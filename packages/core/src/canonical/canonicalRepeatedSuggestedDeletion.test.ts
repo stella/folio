@@ -95,16 +95,22 @@ for (const mode of MODES)
         expect(
           reviewer.applyOperations(
             [{ id: "delete", type: "deleteBlock", blockId: last.id }],
-            { mode, undefinedReferences: "refuse" },
+            {
+              snapshot: reviewer.snapshot(),
+              mode,
+              undefinedReferences: "refuse",
+            },
           ).skipped,
         ).toEqual([]);
       const batch = batched.reviewer.applyOperations(batchOf(batched), {
+        snapshot: batched.reviewer.snapshot(),
         mode,
         undefinedReferences: "refuse",
       });
       const skipped = batchOf(sequential).flatMap(
         (operation) =>
           sequential.reviewer.applyOperations([operation], {
+            snapshot: sequential.reviewer.snapshot(),
             mode,
             undefinedReferences: "refuse",
           }).skipped,

@@ -100,7 +100,11 @@ describe("tracked deletion of whole inline content controls", () => {
 
     const result = reviewer.applyOperations(
       [{ id: "del", type: "deleteBlock", blockId: target.id }],
-      { mode: "tracked-changes", undefinedReferences: "refuse" },
+      {
+        snapshot: reviewer.snapshot(),
+        mode: "tracked-changes",
+        undefinedReferences: "refuse",
+      },
     );
     expect(result.skipped).toEqual([]);
 

@@ -17,6 +17,7 @@ import { describe, expect, test } from "bun:test";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
+  type FolioDocumentOperationBatchInput,
 } from "../document-operations";
 import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
@@ -31,9 +32,7 @@ const SESSIONS = [
   "canonical",
 ] as const satisfies readonly HeadlessReviewerSession[];
 
-type Operation = Parameters<
-  FolioDocxReviewer["applyDocumentOperations"]
->[0]["operations"][number];
+type Operation = FolioDocumentOperationBatchInput["operations"][number];
 
 const buildDocument = (): Document => ({
   package: {

@@ -45,7 +45,7 @@ const inserted = async (mode: Mode, operations: FolioDocumentOperation[]) => {
   const reviewer = await open();
   const { skipped } = reviewer.applyDocumentOperations(
     { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(skipped).toEqual([]);
   reviewer.acceptAll();

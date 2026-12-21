@@ -43,7 +43,7 @@ const apply = (
       mode: "tracked-changes",
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   ).skipped;
 
 const MERGE: FolioDocumentOperation = {

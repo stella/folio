@@ -110,7 +110,7 @@ export async function operationBatchBench(): Promise<Bench> {
     const apply = () =>
       reviewer.applyDocumentOperations(
         { version: 1, mode, operations },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
     const { skipped } = apply();
     if (skipped.length > 0)

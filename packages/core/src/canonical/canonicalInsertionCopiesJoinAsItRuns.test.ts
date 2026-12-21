@@ -38,7 +38,7 @@ const apply = (
       mode: "tracked-changes",
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   ).skipped;
 
 /** Each accepted block's text with its kind and label. */
@@ -187,7 +187,10 @@ for (const mode of ["direct", "tracked-changes", "suggested"] as const)
                       mode,
                       operations: [...operations],
                     },
-                    { undefinedReferences: "refuse" },
+                    {
+                      snapshot: reviewer.snapshot(),
+                      undefinedReferences: "refuse",
+                    },
                   ).skipped,
                 ).toEqual([]);
               return reviewer

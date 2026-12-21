@@ -100,7 +100,7 @@ for (const mode of [
           { id: "merge", type: "mergeBlockWithNext", blockId: first?.id ?? "" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(merged.skipped).toEqual([]);
 
@@ -123,7 +123,7 @@ for (const mode of [
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(replaced.skipped).toEqual([]);
     expect(reviewer.getContent().map(({ text }) => text)).toEqual([
@@ -173,7 +173,7 @@ for (const mode of [
           { id: "merge", type: "mergeBlockWithNext", blockId: first?.id ?? "" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     const joined = reviewer

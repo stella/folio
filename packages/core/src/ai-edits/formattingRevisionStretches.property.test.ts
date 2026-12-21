@@ -8,7 +8,10 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { separateRevisionStretches } from "../__tests__/reference-editor/revisionStretches";
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
+} from "../document-operations";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown";
 import { expectRunPropertyChangeMarkAttrs } from "../prosemirror/attrs";
@@ -109,9 +112,7 @@ test.each(CASES)(
     });
     if (!formattingRange) panic("The formatting fixture lost its text range");
     const apply = (
-      operations: Parameters<
-        typeof reviewer.applyDocumentOperations
-      >[0]["operations"],
+      operations: FolioDocumentOperationBatchInput["operations"],
     ) => {
       const result = reviewer.applyDocumentOperations(
         {

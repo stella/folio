@@ -273,6 +273,7 @@ const saveEdited = async ({
   const reviewer = await FolioDocxReviewer.fromBuffer(source);
   const { operation, untouched } = planEdit(kind, reviewer.snapshot().blocks);
   const applied = reviewer.applyOperations([operation], {
+    snapshot: reviewer.snapshot(),
     undefinedReferences: "refuse",
     mode: "direct",
   });

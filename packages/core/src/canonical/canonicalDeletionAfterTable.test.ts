@@ -72,12 +72,12 @@ test.each(["direct", "tracked-changes"] as const)(
         batch("direct", [
           { id: "table", type: "insertTable", blockId: middle.id, rows: ROWS },
         ]),
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       ).skipped,
     ).toEqual([]);
     const deleted = reviewer.applyDocumentOperations(
       batch(mode, [{ id: "delete", type: "deleteBlock", blockId: closing.id }]),
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(deleted.skipped).toEqual([]);
     reviewer.acceptAll();
@@ -104,7 +104,7 @@ test.each(["direct", "tracked-changes"] as const)(
         { id: "table", type: "insertTable", blockId: middle.id, rows: ROWS },
         { id: "delete", type: "deleteBlock", blockId: closing.id },
       ]),
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
     reviewer.acceptAll();
@@ -135,14 +135,14 @@ test("a paragraph before a table whose mark is a pending insertion keeps the mar
       batch("direct", [
         { id: "table", type: "insertTable", blockId: paragraph.id, rows: ROWS },
       ]),
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     ).skipped,
   ).toEqual([]);
   const deleted = reviewer.applyDocumentOperations(
     batch("tracked-changes", [
       { id: "delete", type: "deleteBlock", blockId: paragraph.id },
     ]),
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(deleted.skipped).toEqual([]);
   const target = reviewer
@@ -186,6 +186,7 @@ test.each([
     const standing = before === "standing" ? [after, preceding] : [after];
     expect(
       reviewer.applyDocumentOperations(batch("direct", standing), {
+        snapshot: reviewer.snapshot(),
         undefinedReferences: "refuse",
       }).skipped,
     ).toEqual([]);
@@ -194,7 +195,7 @@ test.each([
         ...(before === "standing" ? [] : [preceding]),
         { id: "delete", type: "deleteBlock", blockId: between.id },
       ]),
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(deleted.skipped).toEqual([]);
     const pending = await FolioDocxReviewer.fromBuffer(
@@ -261,7 +262,7 @@ test.each(
         { id: "delete", type: "deleteBlock", blockId: between.id },
         { id: "table", type: "deleteTable", blockId: table.id },
       ]),
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(deleted.skipped).toEqual([]);
     const saved = await reviewer.toBuffer();
@@ -338,9 +339,7 @@ test.each(["all", "refused", "nested", "added", "existing review"] as const)(
       expect(
         reviewer.applyDocumentOperations(
           batch("tracked-changes", rowDeletes.splice(0, 1)),
-          {
-            undefinedReferences: "refuse",
-          },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         ).skipped,
       ).toEqual([]);
     const insertRows: FolioDocumentOperation[] =
@@ -370,7 +369,7 @@ test.each(["all", "refused", "nested", "added", "existing review"] as const)(
         ...rowDeletes,
         ...insertRows,
       ]),
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual(
       scenario === "refused"
@@ -441,7 +440,7 @@ test.each(["table", "rows", "locked row"] as const)(
         },
         ...removals,
       ]),
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped.map(({ id }) => id)).toEqual(
       removal === "locked row" ? ["remove-header"] : [],

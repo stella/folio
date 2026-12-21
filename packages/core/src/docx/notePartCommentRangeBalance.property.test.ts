@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * A save never leaves a note part with half a comment range.
  *
@@ -18,7 +19,6 @@
  * The save must succeed — declining the splice for a wider rewrite, never
  * throwing — and every story in the saved package must be balanced.
  */
-
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
@@ -231,6 +231,8 @@ describe("a save leaves every note part's comment ranges balanced", () => {
           }
 
           reviewer.applyDocumentOperationsToStory({
+            snapshot:
+              reviewer.snapshotStory(story) ?? panic("The story exists."),
             undefinedReferences: "refuse",
             story,
             batch: {

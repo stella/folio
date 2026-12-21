@@ -30,6 +30,7 @@ type ApplyOptions = {
 const apply = ({ reviewer, operations, mode }: ApplyOptions) => {
   expect(
     reviewer.applyOperations([...operations], {
+      snapshot: reviewer.snapshot(),
       mode,
       undefinedReferences: "refuse",
     }).skipped,
@@ -280,6 +281,7 @@ for (const paragraph of ORIGINS)
             const skipped = groups.flatMap(
               (group) =>
                 reviewer.applyOperations([...group], {
+                  snapshot: reviewer.snapshot(),
                   mode,
                   undefinedReferences: "refuse",
                 }).skipped,
@@ -387,6 +389,7 @@ for (const paragraph of ORIGINS)
           .flatMap(
             (group) =>
               reviewer.applyOperations(group, {
+                snapshot: reviewer.snapshot(),
                 mode: "tracked-changes",
                 undefinedReferences: "refuse",
               }).skipped,

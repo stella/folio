@@ -87,7 +87,7 @@ const accepted = async (
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(skipped).toEqual([]);
   reviewer.acceptAll();

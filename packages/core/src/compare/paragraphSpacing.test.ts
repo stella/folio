@@ -861,7 +861,7 @@ describe("paragraph spacing comparison", () => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       // Canonical folds the second spacing into the pending change (same
       // author); legacy refuses it.

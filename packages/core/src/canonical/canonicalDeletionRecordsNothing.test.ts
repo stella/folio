@@ -91,7 +91,7 @@ test.each(
         mode,
         operations: [{ id: "op", type: "deleteBlock", blockId: PARAGRAPH }],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     const after = read(reviewer);
     if (applied.length === 0) {
@@ -135,7 +135,7 @@ test.each(["direct", "tracked-changes", "suggested"] as const)(
           mode,
           operations: [{ id: "op", type: "deleteBlock", blockId: PARAGRAPH }],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       skips.push(skipped.map(({ reason }) => reason));
     }

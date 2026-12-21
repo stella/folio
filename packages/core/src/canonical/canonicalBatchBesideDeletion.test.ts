@@ -65,7 +65,11 @@ test.each(["unleased", "leased"] as const)(
     expect(
       earlier.applyOperations(
         [{ id: "final", type: "deleteBlock", blockId: last }],
-        { mode: "tracked-changes", undefinedReferences: "refuse" },
+        {
+          snapshot: earlier.snapshot(),
+          mode: "tracked-changes",
+          undefinedReferences: "refuse",
+        },
       ).skipped,
     ).toEqual([]);
     const session = createCanonicalSession(
@@ -154,7 +158,11 @@ test.each(["deletion first", "table first"] as const)(
     ];
     const result = reviewer.applyOperations(
       order === "deletion first" ? operations : operations.toReversed(),
-      { mode: "direct", undefinedReferences: "refuse" },
+      {
+        snapshot: reviewer.snapshot(),
+        mode: "direct",
+        undefinedReferences: "refuse",
+      },
     );
     expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
       { id: "table", reason: "preconditionFailed" },
@@ -182,7 +190,11 @@ test("a paragraph moved past a deletion copies the paragraph it was put after", 
       { id: "y", type: "insertAfterBlock", blockId: heading, text: "Y." },
       { id: "delete", type: "deleteBlock", blockId: body },
     ],
-    { mode: "direct", undefinedReferences: "refuse" },
+    {
+      snapshot: reviewer.snapshot(),
+      mode: "direct",
+      undefinedReferences: "refuse",
+    },
   );
   expect(result.skipped).toEqual([]);
   expect(

@@ -41,7 +41,7 @@ const tracked = (
       mode: "tracked-changes",
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   expect(result.applied).toHaveLength(operations.length);

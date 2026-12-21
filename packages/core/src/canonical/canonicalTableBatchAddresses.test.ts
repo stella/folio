@@ -61,7 +61,7 @@ const accepted = async ({ bytes, mode, operations }: BatchOptions) => {
   });
   const { applied, skipped } = reviewer.applyDocumentOperations(
     { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   const ids = new Set(applied.map(({ id }) => id));
   reviewer.acceptAll();

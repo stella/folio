@@ -476,7 +476,7 @@ describe("an edit operation that deletes a note reference", () => {
         mode,
         operations: [{ id: "delete", type: "deleteBlock", blockId: block.id }],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     return { reviewer, before, result };
   };
