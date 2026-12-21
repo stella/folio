@@ -20,6 +20,7 @@ import React, {
 
 import { useLocale, useTranslations } from "use-intl";
 
+import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { scrollEditorTo } from "@stll/folio-core/paged-layout/editorScrollRoot";
 import { PANEL_METRICS } from "@stll/folio-core/panel-layout";
 import { commentAnchorSelector } from "@stll/folio-core/render-dom/commentAnchorAttributes";
@@ -67,11 +68,6 @@ function getInitials(name: string): string {
     .join("")
     .toUpperCase();
   return sliceText({ text: initials, units: "graphemes", end: 2 });
-}
-
-function getCommentParentId(comment: Comment): number | null | undefined {
-  const runtimeComment: { parentId?: number | null } = comment;
-  return runtimeComment.parentId;
 }
 
 // Kibana-style avatar colors — deterministic per author name
@@ -358,40 +354,17 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
     };
   }, [scrollContainer, updateSidebarLeft]);
 
+  const { roots, repliesByThread } = useMemo(
+    () => commentThreads(comments),
+    [comments],
+  );
   const visibleComments = useMemo(
-    () =>
-      comments.filter((c) => {
-        const parentId = getCommentParentId(c);
-        if (parentId !== null && parentId !== undefined) {
-          return false;
-        }
-        if (c.done && !showResolved) {
-          return false;
-        }
-        return true;
-      }),
-    [comments, showResolved],
+    () => roots.filter(({ done }) => !done || showResolved),
+    [roots, showResolved],
   );
 
-  // Pre-group replies by parentId for O(1) lookup instead of O(n) per card
-  const repliesByParent = useMemo(() => {
-    const map = new Map<number, Comment[]>();
-    for (const c of comments) {
-      const parentId = getCommentParentId(c);
-      if (parentId !== null && parentId !== undefined) {
-        const arr = map.get(parentId);
-        if (arr) {
-          arr.push(c);
-        } else {
-          map.set(parentId, [c]);
-        }
-      }
-    }
-    return map;
-  }, [comments]);
-
   const getReplies = (commentId: number) =>
-    repliesByParent.get(commentId) ?? [];
+    repliesByThread.get(commentId) ?? [];
 
   // Where the sidebar's offset parent starts in the scroll content: the
   // sidebar's own top less its offset in that parent. Cards are placed in it,
@@ -842,7 +815,7 @@ export const CommentsSidebar: React.FC<CommentsSidebarProps> = ({
   };
 
   // Shared reply thread renderer (used by comment cards)
-  const renderReplies = (replies: Comment[], isExpanded: boolean) => {
+  const renderReplies = (replies: readonly Comment[], isExpanded: boolean) => {
     if (replies.length === 0) {
       return null;
     }

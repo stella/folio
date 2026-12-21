@@ -84,6 +84,7 @@ import {
   hostHandlesExternalLink,
 } from "@stll/folio-core/controller/hostActions";
 import type { NoteStoryKey } from "@stll/folio-core/controller/noteEditorManager";
+import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { cloneDocumentWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
 import {
@@ -1978,8 +1979,8 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
           setVisibleCommentAuthors(null);
           setShowCommentsSidebar(true);
           setActiveCommentId(
-            commentsRef.current.find(({ id }) => id === match.commentId)
-              ?.parentId ?? match.commentId,
+            commentThreads(commentsRef.current).threadIdOf(match.commentId) ??
+              match.commentId,
           );
           return true;
         }

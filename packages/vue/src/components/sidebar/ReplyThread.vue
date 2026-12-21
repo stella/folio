@@ -53,7 +53,7 @@ import Avatar from "./Avatar.vue";
 import { formatDate } from "./sidebarUtils";
 
 const props = defineProps<{
-  replies: Comment[];
+  replies: readonly Comment[];
   isExpanded: boolean;
 }>();
 

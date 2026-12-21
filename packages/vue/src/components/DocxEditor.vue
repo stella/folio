@@ -570,6 +570,7 @@ import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canoni
 import { watermarkOperations } from "@stll/folio-core/controller/canonicalWatermark";
 import { currentCommentRange } from "@stll/folio-core/controller/hostActions";
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
+import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { inspectDocxCompatibility } from "@stll/folio-core/docx/compatibility";
 import { findBodyPmAnchors } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
 import { HIDDEN_EDITOR_WRAPPER_CLASS } from "@stll/folio-core/layout-bridge/dom/imeCaretAnchor";
@@ -664,6 +665,7 @@ import { useZoom } from "../composables/useZoom";
 import { useEditorTranslation } from "../i18n";
 import { LocaleLoading } from "../i18n/LocaleLoading";
 import { provideFolioUI } from "../ui/folio-ui";
+import { revisionIdsOf } from "../utils/comments";
 import type { FontOption } from "../utils/fontOptions";
 import AnonymizationRectsOverlay from "./AnonymizationRectsOverlay.vue";
 import AutocompleteSuggestionOverlay from "./AutocompleteSuggestionOverlay.vue";
@@ -1531,10 +1533,7 @@ watch(
   { immediate: true, flush: "post" },
 );
 const openCommentThreadCount = computed(
-  () =>
-    comments.value.filter(
-      (comment) => !comment.done && comment.parentId == null,
-    ).length,
+  () => commentThreads(comments.value).roots.filter(({ done }) => !done).length,
 );
 const editorAreaStyle = computed(() => ({
   minWidth:
@@ -2058,8 +2057,17 @@ const documentSearch = useFindReplace({
   layout,
   commentRoot: rootRef,
   revealComment: (commentId) => {
-    const comment = comments.value.find(({ id }) => id === commentId);
-    activeSidebarItem.value = `comment-${comment?.parentId ?? commentId}`;
+    const threadId = commentThreads(comments.value).threadIdOf(commentId);
+    // A reply under a tracked change opens that change's card.
+    const change = trackedChanges.value.findIndex(
+      (entry) =>
+        threadId !== undefined && revisionIdsOf(entry).includes(threadId),
+    );
+    const isComment = comments.value.some(({ id }) => id === threadId);
+    activeSidebarItem.value =
+      !isComment && change !== -1
+        ? `tc-${trackedChanges.value[change]?.revisionId}-${change}`
+        : `comment-${threadId ?? commentId}`;
     showSidebar.value = true;
     if (panelLayout.value.comments === "drawer")
       panelOverlay.value = "comments";

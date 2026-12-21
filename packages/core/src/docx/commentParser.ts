@@ -34,6 +34,7 @@ import type { DeepReadonly } from "../types/documentModel";
 import { markMisplacedAutomaticNoteMarks } from "./automaticNoteMarkImport";
 import { hasPointHistory } from "./commentAnchorHistory";
 import { commentThreadParaId } from "./commentThreadKey";
+import { withoutReplyCycles } from "./commentThreads";
 import {
   CAPTURE,
   type ChildHandlers,
@@ -481,7 +482,10 @@ export function parseComments(
     }
     comments.push(comment);
   }
-  return preserved === undefined ? { comments } : { comments, preserved };
+  const threaded = withoutReplyCycles(comments);
+  return preserved === undefined
+    ? { comments: threaded }
+    : { comments: threaded, preserved };
 }
 
 const parseCommentAuthor = (author: string | null): string => {

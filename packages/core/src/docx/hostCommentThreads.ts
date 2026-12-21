@@ -12,54 +12,28 @@ import type { Comment } from "../types/content";
 import type { BlockContent, Document } from "../types/document";
 import { setDocumentBodyComments } from "./canonicalModel";
 import { visitCommentMarkers } from "./commentAnchorIndex";
+import { commentThreads, withoutReplyCycles } from "./commentThreads";
 
-export function getCommentParentId(
-  comment: Comment,
-): number | null | undefined {
-  const runtimeComment: { parentId?: number | null } = comment;
-  return runtimeComment.parentId;
-}
+export { getCommentParentId } from "./commentThreads";
 
 /**
  * The comments whose reply chain reaches a top-level comment.
  *
  * Every top-level comment is kept, whether or not its anchor survives:
  * documents without reply-thread metadata deliver replies as top-level
- * comments, and dropping unanchored ones would drop those replies. Replies
- * whose parent chain does not reach a kept top-level comment are dropped.
+ * comments, and dropping unanchored ones would drop those replies. A cycle of
+ * replies is kept as the thread it shows as: its root states no parent. Replies whose parent chain
+ * leaves the list are dropped.
  */
 export function pruneOrphanedComments(
   comments: readonly Comment[],
   _referencedIds?: ReadonlySet<number>,
 ): Comment[] {
-  const keptIds = new Set<number>();
-  for (const comment of comments) {
-    const parentId = getCommentParentId(comment);
-    if (parentId === null || parentId === undefined) {
-      keptIds.add(comment.id);
-    }
-  }
-  // Pull in replies whose parent is kept until no more join, so a thread of
-  // depth N is complete after N - 1 passes.
-  let addedThisPass = true;
-  while (addedThisPass) {
-    addedThisPass = false;
-    for (const comment of comments) {
-      if (keptIds.has(comment.id)) {
-        continue;
-      }
-      const parentId = getCommentParentId(comment);
-      if (
-        parentId !== null &&
-        parentId !== undefined &&
-        keptIds.has(parentId)
-      ) {
-        keptIds.add(comment.id);
-        addedThisPass = true;
-      }
-    }
-  }
-  return comments.filter((comment) => keptIds.has(comment.id));
+  const { roots, threadIdOf } = commentThreads(comments);
+  const rootIds = new Set(roots.map(({ id }) => id));
+  return withoutReplyCycles(comments).filter(({ id }) =>
+    rootIds.has(threadIdOf(id) ?? id),
+  );
 }
 
 /** The comment ids the saved stories of `document` anchor. */

@@ -2,6 +2,7 @@ import type { FolioCommentAnchor } from "@stll/folio-core/ai-edits/read";
 import { APPLY_MODE_RULE } from "@stll/folio-core/ai-edits/reviewerOptions";
 import { changedFolioParagraphs } from "@stll/folio-core/ai-edits/snapshot";
 import type { FolioUndefinedReferencePolicy } from "@stll/folio-core/ai-edits/undefinedReferences";
+import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import type {
   FolioAIEditApplyMode,
   FolioAIEditApplyResult,
@@ -397,22 +398,8 @@ export const createEditorRefBridge = (
           anchorByCommentId.set(anchor.commentId, anchor);
         }
       }
-      const repliesByParent = new Map<number, Comment[]>();
-      const topLevel: Comment[] = [];
-      for (const comment of comments) {
-        // `parentId` is typed `number | undefined`, but hosts that round-trip
-        // comments through JSON (or Word-imported state) can hand back
-        // `parentId: null` for a top-level comment; treat both as "no parent"
-        // (see `getCommentParentId` in packages/react/commentsHelpers.ts).
-        if (comment.parentId == null) {
-          topLevel.push(comment);
-          continue;
-        }
-        const siblings = repliesByParent.get(comment.parentId) ?? [];
-        siblings.push(comment);
-        repliesByParent.set(comment.parentId, siblings);
-      }
-      return topLevel.map((comment) => {
+      const { roots, repliesByThread } = commentThreads(comments);
+      return roots.map((comment) => {
         const anchor = anchorByCommentId.get(comment.id);
         return {
           id: String(comment.id),
@@ -423,7 +410,7 @@ export const createEditorRefBridge = (
           // `null` / `""` on an older ref — see KNOWN LIMITATIONS above.
           blockId: anchor?.blockId ?? null,
           quote: anchor?.quote ?? "",
-          replies: (repliesByParent.get(comment.id) ?? []).map(
+          replies: (repliesByThread.get(comment.id) ?? []).map(
             toAgentCommentReply,
           ),
         };

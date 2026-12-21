@@ -30,6 +30,7 @@ import type {
   HeaderFooter,
   Paragraph,
 } from "../types/document";
+import { visitInlineContentSlots } from "./paragraphTraversal";
 
 type ReplyThreadSurfaces = {
   body: BlockContent[];
@@ -107,14 +108,18 @@ const scanAnchoredIds = (surfaces: ReplyThreadSurfaces): Set<number> => {
   const anchoredIds = new Set<number>();
   for (const group of surfaceBlockGroups(surfaces)) {
     eachParagraph(group, (paragraph) => {
-      for (const item of paragraph.content ?? []) {
+      if (!paragraph.content) {
+        return;
+      }
+      // Nested content too: an anchor may stand inside a tracked change.
+      visitInlineContentSlots(paragraph, ({ item }) => {
         if (
           item.type === "commentRangeStart" ||
           item.type === "commentReference"
         ) {
           anchoredIds.add(item.id);
         }
-      }
+      });
     });
   }
   return anchoredIds;
@@ -206,15 +211,31 @@ const synthesizeReplyRangeMarkers = (surfaces: ReplyThreadSurfaces): number => {
 
   const anchoredIds = scanAnchoredIds(surfaces);
 
+  const parentOf = new Map(replies.map(({ id, parentId }) => [id, parentId]));
+  // The nearest comment above a reply that has an anchor to stand beside.
+  const anchoredAbove = (reply: Comment): number | undefined => {
+    const seen = new Set([reply.id]);
+    let above = reply.parentId;
+    while (above !== undefined && !anchoredIds.has(above)) {
+      if (seen.has(above)) {
+        return undefined;
+      }
+      seen.add(above);
+      above = parentOf.get(above);
+    }
+    return above;
+  };
+
   // Only replies that have no anchor of their own need synthesis.
   const replyIdsByParent = new Map<number, number[]>();
   for (const reply of replies) {
-    if (anchoredIds.has(reply.id) || reply.parentId === undefined) {
+    const above = anchoredIds.has(reply.id) ? undefined : anchoredAbove(reply);
+    if (above === undefined) {
       continue;
     }
-    const siblings = replyIdsByParent.get(reply.parentId) ?? [];
+    const siblings = replyIdsByParent.get(above) ?? [];
     siblings.push(reply.id);
-    replyIdsByParent.set(reply.parentId, siblings);
+    replyIdsByParent.set(above, siblings);
   }
   if (replyIdsByParent.size === 0) {
     return 0;

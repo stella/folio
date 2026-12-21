@@ -178,7 +178,7 @@ const { t } = useTranslation();
 const props = defineProps<{
   change: TrackedChangeEntry;
   expanded: boolean;
-  replies: Comment[];
+  replies: readonly Comment[];
 }>();
 
 const emit = defineEmits<{

@@ -1,4 +1,4 @@
-import { getCommentParentId } from "@stll/folio-core/docx/hostCommentThreads";
+import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { findBodyPmAnchors } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
 import type { Comment } from "@stll/folio-core/types/content";
 
@@ -8,10 +8,7 @@ export const EMPTY_ANCHOR_POSITIONS: Map<string, number> = new Map<
   number
 >();
 
-export {
-  getCommentParentId,
-  pruneOrphanedComments,
-} from "@stll/folio-core/docx/hostCommentThreads";
+export { pruneOrphanedComments } from "@stll/folio-core/docx/hostCommentThreads";
 import {
   readPaintedEnd,
   readPaintedStart,
@@ -74,14 +71,7 @@ export function getFallbackCommentYPosition(
  * document with only tracked changes has none.
  */
 export function countOpenCommentThreads(comments: readonly Comment[]): number {
-  let count = 0;
-  for (const comment of comments) {
-    const parentId = getCommentParentId(comment);
-    if ((parentId === null || parentId === undefined) && !comment.done) {
-      count += 1;
-    }
-  }
-  return count;
+  return commentThreads(comments).roots.filter(({ done }) => !done).length;
 }
 
 /**
