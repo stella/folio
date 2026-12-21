@@ -44,8 +44,12 @@ import {
   type ImageTransform,
   type ImageWrap,
   type ImageWrapPolygon,
+  type LevelLegacy,
+  type LevelOverride,
+  type LevelSuffix,
   type LiftedGroupTextBox,
   type LineSpacingRule,
+  type ListLevel,
   type NonVisualDrawingNames,
   type NumberingDefinitions,
   type NumberingInstance,
@@ -105,6 +109,7 @@ import {
 } from "../../model/document";
 import { GRID_COLUMN_KINDS } from "../../model/formatting";
 import {
+  NUMBER_FORMATS,
   PARAGRAPH_ALIGNMENTS,
   TAB_STOP_ALIGNMENTS,
 } from "../../model/ooxmlEnumerations.gen";
@@ -1604,34 +1609,76 @@ export const sectionViewState: Validator = literalOr(
   object({ type: literal("sections"), value: array(sectionViewEntry) }),
 );
 
-export const numberingInstance: Validator = object({
+const listLevel = object({
+  ilvl: integer,
+  tplc: optional(string),
+  tentative: optional(boolean),
+  start: optional(integer),
+  numFmt: literal(...NUMBER_FORMATS),
+  numFmtFormat: optional(string),
+  lvlText: string,
+  lvlTextNull: optional(boolean),
+  lvlJc: optional(literal(...PARAGRAPH_ALIGNMENTS)),
+  suffix: optional(
+    literal("tab", "space", "nothing") satisfies Check<LevelSuffix>,
+  ),
+  pStyle: optional(string),
+  lvlPicBulletId: optional(integer),
+  pPr: optional(paragraphProperties),
+  rPr: optional(runProperties),
+  lvlRestart: optional(integer),
+  isLgl: optional(boolean),
+  legacy: optional(
+    object({
+      legacy: optional(boolean),
+      legacySpace: optional(number),
+      legacyIndent: optional(number),
+    } satisfies ModelFields<LevelLegacy>),
+  ),
+  preserved: optional(preservedMarkup),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<ListLevel>);
+
+export const numberingInstance = object({
   numId: integer,
   abstractNumId: integer,
-  levelOverrides: boundedJson,
-  preserved: boundedJson,
-  preservedAttributes: boundedJson,
-} satisfies RecordFields<NumberingInstance>);
+  levelOverrides: optional(
+    array(
+      object({
+        ilvl: integer,
+        startOverride: optional(integer),
+        lvl: optional(listLevel),
+        preserved: optional(preservedMarkup),
+        preservedAttributes: optional(preservedAttributes),
+      } satisfies ModelFields<LevelOverride>),
+    ),
+  ),
+  preserved: optional(preservedMarkup),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<NumberingInstance>);
 
-export const abstractNumbering: Validator = object({
+export const abstractNumbering = object({
   abstractNumId: integer,
   nsid: optional(string),
-  multiLevelType: boundedJson,
+  multiLevelType: optional(
+    literal("hybridMultilevel", "multilevel", "singleLevel"),
+  ),
   tmpl: optional(string),
   numStyleLink: optional(string),
   styleLink: optional(string),
-  levels: array(isRecord),
+  levels: array(listLevel),
   name: optional(string),
-  preserved: boundedJson,
-  preservedAttributes: boundedJson,
-} satisfies RecordFields<AbstractNumbering>);
+  preserved: optional(preservedMarkup),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<AbstractNumbering>);
 
-export const numberingDefinitions: Validator = object({
+export const numberingDefinitions = object({
   abstractNums: array(abstractNumbering),
   nums: array(numberingInstance),
-  preserved: boundedJson,
-  preservedAttributes: boundedJson,
+  preserved: optional(preservedMarkup),
+  preservedAttributes: optional(preservedAttributes),
   danglingNumIds: optional(array(integer)),
-} satisfies RecordFields<NumberingDefinitions>);
+} satisfies ModelFields<NumberingDefinitions>);
 
 export const styleDefinitions: Validator = object({
   docDefaults: boundedJson,
