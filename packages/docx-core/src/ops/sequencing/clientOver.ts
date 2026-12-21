@@ -31,6 +31,8 @@ import { foldBatches } from "./foldBatches";
 import type { SequencingKernel } from "./kernel";
 import type { BatchAck, BatchReject } from "./sequencer";
 
+type BatchSource = Pick<SequencedBatch, "opId" | "actor" | "revision">;
+
 const PENDING_STATUSES = {
   QUEUED: "queued",
   SUBMITTED: "submitted",
@@ -92,8 +94,8 @@ export const clientOver = (
     previous: Document,
     previousEntries: readonly PendingEntry[],
     sequenced: readonly DocumentOp[],
-    source: Pick<SequencedBatch, "opId" | "actor" | "revision">,
-    moves?: SequencedBatch,
+    source: BatchSource,
+    moves?: readonly SequencedBatch[],
   ): ClientDocumentChange => {
     // Inverses of consecutive batches, reversed, are one batch (L4's run
     // law); every other boundary stays.
@@ -130,16 +132,16 @@ export const clientOver = (
     };
   };
 
-  // A rebased change is trusted only when it lands where the replay did: a
-  // transform that does not commute for some pair then costs the history,
-  // never a document that differs from the authority's. Where it lands
-  // short of the replay, positions still follow it when the two documents
-  // hold the same paragraphs at the same lengths.
+  // A rebased change is trusted only when its batches, folded in turn, land
+  // where the replay did: a transform that does not commute for some pair
+  // then costs the history, never a document that differs from the
+  // authority's. Where it lands short of the replay, positions still follow
+  // it when the two documents hold the same paragraphs at the same lengths.
   const landing = (
     previous: Document,
-    change: SequencedBatch,
+    change: readonly SequencedBatch[],
   ): "exact" | "offsets" | "elsewhere" => {
-    const applied = inspectBatch(previous, change.ops);
+    const applied = foldBatches(previous, change, inspectBatch);
     if (applied.isErr()) return "elsewhere";
     if (equalForStaleness(applied.value.document, current)) return "exact";
     return sameOffsets(applied.value.document, current)
@@ -357,26 +359,17 @@ export const clientOver = (
     return { kept, leading: carried };
   };
 
-  // Batches applied in turn as one, under the identity of `source`.
-  const joined = (
+  // The batches a rebase leaves, each under the identity of `source`.
+  const underSource = (
     batches: readonly SequencedBatch[],
-    source: Omit<SequencedBatch, "effects">,
-  ): SequencedBatch => {
-    const only = batches.at(0);
-    if (batches.length === 1 && only !== undefined)
-      return {
-        ...only,
-        opId: source.opId,
-        actor: source.actor,
-        revision: source.revision,
-      };
-    return {
-      ...source,
-      // oxlint-disable-next-line folio-batch-boundaries/batches-fold-in-turn -- the pieces one batch, or one run of inverses, leaves after a rebase: one batch before it
-      ops: batches.flatMap(({ ops }) => ops),
-      effects: batches.flatMap(({ effects }) => effects ?? []),
-    };
-  };
+    source: BatchSource,
+  ): SequencedBatch[] =>
+    batches.map((batch) => ({
+      ...batch,
+      opId: source.opId,
+      actor: source.actor,
+      revision: source.revision,
+    }));
 
   const replay = (): void => {
     current = confirmed;
@@ -542,27 +535,24 @@ export const clientOver = (
       leading: [],
       forced: rejection.reason,
     });
-    const inverse = joined(rebased.leading, {
-      ...entry.batch,
+    const source = {
+      opId: entry.batch.opId,
+      actor: entry.batch.actor,
       revision: headRev + 1,
-    });
+    };
+    const inverse = underSource(rebased.leading, source);
     const retained = [...prefix, ...rebased.kept];
     entries = retained;
     if (inFlight === rejection.opId) {
       inFlight = undefined;
     }
     replay();
-    const source = {
-      opId: entry.batch.opId,
-      actor: entry.batch.actor,
-      revision: headRev + 1,
-    };
     if (notices.length > noticesBefore + 1)
       return [replacement(previous, previousEntries, [], source)];
     const landed = landing(previous, inverse);
     switch (landed) {
       case "exact":
-        return [{ type: "rebased", batch: inverse }];
+        return [{ type: "rebased", batches: inverse }];
       case "offsets":
         return [replacement(previous, previousEntries, [], source, inverse)];
       case "elsewhere":
@@ -644,7 +634,7 @@ export const clientOver = (
       const previous = current;
       const previousEntries = entries.slice();
       const noticesBefore = notices.length;
-      let rebasedRemote: SequencedBatch | undefined;
+      let rebasedRemote: SequencedBatch[] | undefined;
       if (inFlight === next.opId) {
         inFlight = undefined;
       }
@@ -664,7 +654,7 @@ export const clientOver = (
           leading: [next],
         });
         entries = rebased.kept;
-        rebasedRemote = joined(rebased.leading, next);
+        rebasedRemote = underSource(rebased.leading, next);
       }
       confirmed = applied.value.document;
       headRev = next.revision;
@@ -687,7 +677,7 @@ export const clientOver = (
             : "exact";
         switch (landed) {
           case "exact":
-            changes.push({ type: "rebased", batch: rebasedRemote });
+            changes.push({ type: "rebased", batches: rebasedRemote });
             break;
           case "offsets":
             changes.push(

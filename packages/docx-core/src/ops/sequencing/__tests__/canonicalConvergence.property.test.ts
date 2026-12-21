@@ -41,11 +41,7 @@ import {
 } from "../../types";
 import { restoreDocumentOp } from "../../wire";
 import { applyBatch } from "../applyBatch";
-import {
-  changeBatches,
-  type ClientDocumentChange,
-  type createClient,
-} from "../client";
+import { type ClientDocumentChange, type createClient } from "../client";
 import { clientOver } from "../clientOver";
 import {
   anchorPoints,
@@ -1177,19 +1173,15 @@ const simulateUnder = (
       // An answer may bring several revisions: each change, and its
       // moves, apply where the one before it left the document.
       if (change.type === "replaced" && change.moves !== undefined) {
-        const moved = kernel.applyBatch(document, change.moves.ops);
+        const moved = foldBatches(document, change.moves, kernel.applyBatch);
         if (moved.isErr())
           throw new Error(
             `A replacement's moves do not apply where it does: ${moved.error.message}`,
           );
       }
-      // A replacement's batches settle at their own ends: they apply only
+      // A change's batches settle at their own ends: they apply only
       // folded in turn.
-      const applied = foldBatches(
-        document,
-        changeBatches(change),
-        kernel.applyBatch,
-      );
+      const applied = foldBatches(document, change.batches, kernel.applyBatch);
       if (applied.isErr()) throw applied.error;
       document = applied.value.document;
     }

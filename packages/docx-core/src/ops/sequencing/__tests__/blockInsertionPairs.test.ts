@@ -19,7 +19,7 @@ import {
   REVISION_DECISIONS,
 } from "../../types";
 import { applyBatch } from "../applyBatch";
-import { changeBatches, createClient } from "../client";
+import { createClient } from "../client";
 import {
   BATCH_REJECTION_REASONS,
   type DocumentBatch,
@@ -261,11 +261,7 @@ describe("paragraph insertions sharing an anchor", () => {
       const replacement = changes.value.at(0);
       if (replacement === undefined)
         panic("The pending insertion was dropped.");
-      const replaced = foldBatches(
-        previous,
-        changeBatches(replacement),
-        applyBatch,
-      );
+      const replaced = foldBatches(previous, replacement.batches, applyBatch);
       if (replaced.isErr()) throw replaced.error;
       expect(
         equalForStaleness(replaced.value.document, authority.document),

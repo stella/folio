@@ -478,7 +478,7 @@ const followsEveryPeerEdit = (
     for (const op of batch.ops)
       tally.set(op.type, (tally.get(op.type) ?? 0) + 1);
     const commit = local
-      .prepareRemote(body, { type: "rebased", batch })
+      .prepareRemote(body, { type: "rebased", batches: [batch] })
       .unwrap();
     body = body.apply(commit.transaction);
     expect(commit.publish().isOk()).toBe(true);

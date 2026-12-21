@@ -26,7 +26,6 @@ import {
 } from "@stll/docx-core/model";
 import {
   type AppliedDocumentOp,
-  changeBatches,
   type ClientDocumentChange,
   combineRecordedRevisions,
   commentOpeningAtAcceptedCaret,
@@ -4409,7 +4408,7 @@ class CanonicalSession {
     if (projected.isErr()) return projected;
     const checked = this.checkState(state, projected.value);
     if (checked.isErr()) return checked;
-    const batches = changeBatches(change);
+    const { batches } = change;
     const applied = this.requireMutationOps().applyDocumentBatches(
       this.currentDocument,
       batches.map(({ ops }) => ops),
@@ -4423,7 +4422,7 @@ class CanonicalSession {
       // rebased change does.
       over:
         change.type === "replaced" && change.moves !== undefined
-          ? [change.moves]
+          ? change.moves
           : batches,
       previous: this.currentDocument,
       document: applied.value.document,
@@ -4494,7 +4493,7 @@ class CanonicalSession {
     const groups = this.applied.toReversed();
     const undo = this.requireMutationOps().rebaseHistorySteps({
       document: this.currentDocument,
-      over: change.batch,
+      over: change.batches,
       fallback,
       steps: groups.map((group) => ({
         ops: undoOpsOf(group),
@@ -4519,7 +4518,7 @@ class CanonicalSession {
     const undoneSteps = this.undone.toReversed();
     const redo = this.requireMutationOps().rebaseHistorySteps({
       document: this.currentDocument,
-      over: change.batch,
+      over: change.batches,
       fallback,
       steps: undoneSteps.map(({ group, redoOps }) => ({
         ops: redoOps,

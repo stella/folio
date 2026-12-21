@@ -318,16 +318,19 @@ export const connectCanonicalRoom = async (
         return false;
       }
       const shown = received.value.every((change) => {
-        const sequenced =
+        // A rebased change's batches all carry the sequenced revision.
+        const revision =
           change.type === "rebased"
-            ? unrebased.get(change.batch.revision)
+            ? change.batches.at(0)?.revision
             : undefined;
+        const sequenced =
+          revision === undefined ? undefined : unrebased.get(revision);
         // The defect: the sequenced ops as sequenced, not as rebased over
         // the pending local batches.
         return show(
           sequenced === undefined
             ? change
-            : { type: "rebased", batch: sequenced },
+            : { type: "rebased", batches: [sequenced] },
         );
       });
       // Peers' selections move once the editor shows the batches, so a host

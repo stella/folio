@@ -256,21 +256,23 @@ describe("autocomplete suggestion in a canonical session", () => {
       const commit = session
         .prepareRemote(state, {
           type: "rebased",
-          batch: {
-            schema: DOCUMENT_OP_SCHEMA_VERSION,
-            opId: `peer-${String(revision)}`,
-            actor: "peer",
-            baseRev: revision - 1,
-            revision,
-            ops: [
-              {
-                type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                at: first(offset),
-                text,
-                runProps: INHERIT_RUN_PROPS,
-              },
-            ],
-          },
+          batches: [
+            {
+              schema: DOCUMENT_OP_SCHEMA_VERSION,
+              opId: `peer-${String(revision)}`,
+              actor: "peer",
+              baseRev: revision - 1,
+              revision,
+              ops: [
+                {
+                  type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                  at: first(offset),
+                  text,
+                  runProps: INHERIT_RUN_PROPS,
+                },
+              ],
+            },
+          ],
         })
         .unwrap();
       state = state.apply(commit.transaction);

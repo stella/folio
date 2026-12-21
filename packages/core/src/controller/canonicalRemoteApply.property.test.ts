@@ -4,7 +4,6 @@ import fc from "fast-check";
 
 import {
   BATCH_REJECTION_REASONS,
-  changeBatches,
   type ClientDocumentChange,
   createClient,
   createSequencer,
@@ -186,7 +185,7 @@ const simulate = async (
     if (change.type === "replaced") peer.replaced = true;
     coverage.remoteApplied += 1;
     if (strategy === "journaledLocal") {
-      for (const { ops } of changeBatches(change)) {
+      for (const { ops } of change.batches) {
         const prepared = peer.session.prepareOps(
           peer.state,
           ops,

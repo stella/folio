@@ -25,7 +25,7 @@ import {
   type RevisionDecision,
 } from "../../types";
 import { applyBatch } from "../applyBatch";
-import { changeBatches, createClient } from "../client";
+import { createClient } from "../client";
 import {
   BATCH_REJECTION_REASONS,
   type DocumentBatch,
@@ -327,7 +327,7 @@ const protocol = ({
       for (const change of changes)
         replayed = foldBatches(
           replayed,
-          changeBatches(change).map(({ ops }) => ({ ops: wire(ops) })),
+          change.batches.map(({ ops }) => ({ ops: wire(ops) })),
           applyBatch,
         ).unwrap().document;
       expect(replayed).toEqual(peer.document);
@@ -773,7 +773,7 @@ test.each(Object.values(REVISION_DECISIONS))(
     for (const change of changes)
       replayed = foldBatches(
         replayed,
-        changeBatches(change).map(({ ops }) => ({ ops: wire(ops) })),
+        change.batches.map(({ ops }) => ({ ops: wire(ops) })),
         applyBatch,
       ).unwrap().document;
     expect(replayed).toEqual(peer.document);

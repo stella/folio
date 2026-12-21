@@ -463,14 +463,16 @@ describe("anonymization highlights: canonical session", () => {
       const commit = session
         .prepareRemote(state, {
           type: "rebased",
-          batch: {
-            schema: DOCUMENT_OP_SCHEMA_VERSION,
-            opId: `peer-${String(revision)}`,
-            actor: "peer",
-            baseRev: revision - 1,
-            revision,
-            ops: [insert(position, text)],
-          },
+          batches: [
+            {
+              schema: DOCUMENT_OP_SCHEMA_VERSION,
+              opId: `peer-${String(revision)}`,
+              actor: "peer",
+              baseRev: revision - 1,
+              revision,
+              ops: [insert(position, text)],
+            },
+          ],
         })
         .unwrap();
       state = state.apply(commit.transaction);

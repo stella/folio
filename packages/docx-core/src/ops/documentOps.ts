@@ -212,7 +212,6 @@ export {
   type SequencerOptions,
 } from "./sequencing/sequencer";
 export {
-  changeBatches,
   type ClientDocumentChange,
   type ClientNotice,
   createClient,

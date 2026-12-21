@@ -161,25 +161,27 @@ const HISTORY_BATCH = {
   actor: "local-history",
 } as const;
 
+type RebaseHistoryStepsOptions = {
+  document: Document;
+  /** The remote edit's batches, in order. */
+  over: readonly SequencedBatch[];
+  steps: readonly HistoryStep[];
+  /** The selection a step takes when the remote edit removed its own. */
+  fallback: CanonicalSelection;
+};
+
 /**
- * Rebase a history stack, top step first, over a remote edit made to the
- * document the top step applies to. Each step's ops are transformed over the
- * remote edit, then the remote edit over the step, so the next step down sees
- * it in its own coordinates. The stack stops at the first step that does not
- * rebase: it and every step beneath it are left out of the result, since
- * they were recorded on top of what it restores.
+ * {@link rebaseHistorySteps} over one batch. Each step's ops are transformed
+ * over the batch, then the batch over the step, so the next step down sees
+ * it in its own coordinates.
  */
-export const rebaseHistorySteps = ({
+const rebaseOverBatch = ({
   document,
   over,
   steps,
   fallback,
-}: {
-  document: Document;
+}: Omit<RebaseHistoryStepsOptions, "over"> & {
   over: SequencedBatch;
-  steps: readonly HistoryStep[];
-  /** The selection a step takes when the remote edit removed its own. */
-  fallback: CanonicalSelection;
 }): HistoryStep[] => {
   let remote = over;
   // The document the next step applies to, reached lazily: only operations
@@ -250,6 +252,38 @@ export const rebaseHistorySteps = ({
       before,
       after: remapSelection(step.after, [remote]) ?? fallback,
     });
+  }
+  return rebased;
+};
+
+/**
+ * Rebase a history stack, top step first, over a remote edit made to the
+ * document the top step applies to, one of its batches after another: each
+ * settles at its own end, so the stack crosses them in turn. The stack stops
+ * at the first step that does not rebase: it and every step beneath it are
+ * left out of the result, since they were recorded on top of what it
+ * restores.
+ */
+export const rebaseHistorySteps = ({
+  document,
+  over,
+  steps,
+  fallback,
+}: RebaseHistoryStepsOptions): HistoryStep[] => {
+  let cursor = document;
+  let rebased = [...steps];
+  for (const [index, batch] of over.entries()) {
+    rebased = rebaseOverBatch({
+      document: cursor,
+      over: batch,
+      steps: rebased,
+      fallback,
+    });
+    if (index === over.length - 1) break;
+    const applied = applyBatch(cursor, batch.ops);
+    if (applied.isErr())
+      return panic("A remote edit's batches apply in turn to the document.");
+    cursor = applied.value.document;
   }
   return rebased;
 };
