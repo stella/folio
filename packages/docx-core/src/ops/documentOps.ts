@@ -134,6 +134,7 @@ export {
   applyDocumentOp,
   applyDocumentOps,
   combineRecordedRevisions,
+  inspectDocumentBatches,
   inverseMeetingDocument,
   type AppliedDocumentOp,
   type RecordedRevisionIds,

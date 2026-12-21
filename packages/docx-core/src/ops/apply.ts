@@ -4340,11 +4340,37 @@ export const applyDocumentOps = (
 export const applyDocumentBatches = (
   document: Document,
   batches: readonly (readonly DocumentOp[])[],
-): Result<AppliedDocumentOp, DocumentOpRefusal> => {
+): Result<AppliedDocumentOp, DocumentOpRefusal> =>
+  documentBatchesForPurpose({ document, batches, purpose: "apply" });
+
+/**
+ * {@link applyDocumentBatches} by {@link inspectDocumentOps}: a client
+ * change, whose batches may take a pending edit back by its recorded
+ * inverse, as the client folded it.
+ */
+export const inspectDocumentBatches = (
+  document: Document,
+  batches: readonly (readonly DocumentOp[])[],
+): Result<AppliedDocumentOp, DocumentOpRefusal> =>
+  documentBatchesForPurpose({ document, batches, purpose: "inspect-inverse" });
+
+const documentBatchesForPurpose = ({
+  document,
+  batches,
+  purpose,
+}: {
+  document: Document;
+  batches: readonly (readonly DocumentOp[])[];
+  purpose: OperationExecutionPurpose;
+}): Result<AppliedDocumentOp, DocumentOpRefusal> => {
   const applied: AppliedDocumentOp[] = [];
   let cursor = document;
   for (const ops of batches) {
-    const batch = applyDocumentOps(cursor, ops);
+    const batch = applyDocumentOpsForPurpose({
+      document: cursor,
+      ops,
+      purpose,
+    });
     if (batch.isErr()) return batch;
     applied.push(batch.value);
     cursor = batch.value.document;
