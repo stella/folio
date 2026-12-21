@@ -148,26 +148,21 @@ forEachAdapter(
     await load(page, after.bytes);
     await expect(card(page, adapter)).toBeVisible();
 
-    // A replacement may pair its two halves under one id, so re-read after each.
-    const firstSuggestion = () =>
-      page.evaluate(() => globalThis.__folioCanonical?.suggestionIds()?.at(0));
-    expect(await firstSuggestion()).toBeDefined();
-    for (
-      let id = await firstSuggestion();
-      id !== undefined;
-      id = await firstSuggestion()
-    ) {
-      expect(
-        await page.evaluate(
-          (suggestionId) =>
-            globalThis.__folioCanonical?.resolveSuggestion(
-              suggestionId,
-              "accept",
-            ),
-          id,
+    // The reopened package keeps the saved revision ids.
+    const revisionIds = [
+      ...new Set(
+        [...after.body.matchAll(/<w:(?:ins|del)\b[^>]*\bw:id="(\d+)"/gu)].map(
+          ([, id]) => Number(id),
         ),
-      ).toBe(true);
-    }
+      ),
+    ];
+    expect(revisionIds.length).toBeGreaterThan(0);
+    expect(
+      await page.evaluate(
+        (ids) => globalThis.__folioCanonical?.resolveRevisions(ids, "accept"),
+        revisionIds,
+      ),
+    ).toBe(true);
     const accepted = await saved(page);
     expect(accepted.comments).not.toContain("Check the account");
     expect(accepted.body).not.toContain('w:id="1"');
