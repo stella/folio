@@ -27,7 +27,11 @@ import {
   runContentWidth,
   withChildren,
 } from "./offsets";
-import { paragraphTextBoxes } from "./stories";
+import {
+  packageStoryOf,
+  paragraphTextBoxes,
+  type StoryAddress,
+} from "./stories";
 import { OP_STORIES, type OpStory } from "./types";
 
 /** What stands at one unit of a paragraph, as a drawing's image edit reads it. */
@@ -168,9 +172,11 @@ export const withDrawingImage = (
 
 /**
  * The part a story's markup was read from: a header or footer is its own
- * part, and every footnote, every endnote shares one.
+ * part, and every footnote, every endnote shares one. A text box is read with
+ * the story that draws it, and apply addresses an op inside one by the box.
  */
-export const capturePartOf = (story: OpStory): string => {
+export const capturePartOf = (address: StoryAddress): string => {
+  const story = packageStoryOf(address);
   if (story === OP_STORIES.MAIN) return OP_STORIES.MAIN;
   switch (story.kind) {
     case "header":
@@ -283,7 +289,8 @@ export const readerCapturesOf = (read: ReadStories): ReaderCaptures => {
 
 export type ImageEditCheck = {
   document: Document;
-  story: OpStory;
+  /** As apply addresses it, a text box included. */
+  story: StoryAddress;
   current: Image;
   next: Image;
 };
