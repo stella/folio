@@ -38,6 +38,7 @@
     "check:eager-bundle": "bun packages/editor-web/scripts/check-eager-bundle.ts",
     "check:canonical-cutover": "bun scripts/check-canonical-cutover.ts",
     "check:reserved-values": "bun scripts/reserved-value-baseline.ts --check",
+    "check:wire-checks": "bun scripts/wire-check-baseline.ts --check",
     "check:reserved-value-coverage": "bun scripts/check-reserved-value-coverage.ts",
     "check:strict-name-tolerance": "bun scripts/check-strict-name-tolerance.ts",
     "check:identity-attributes": "bun scripts/identity-attribute-baseline.ts --check",

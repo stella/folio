@@ -17,6 +17,19 @@ describe("check:pr-guards selection", () => {
     expect(ids(["README.md"])).toEqual([]);
   });
 
+  test("a wire check module or its counter runs the wire check ratchet", () => {
+    for (const file of [
+      "packages/docx-core/src/ops/sequencing/wireRecords.ts",
+      "packages/docx-core/src/ops/sequencing/envelope.ts",
+      "scripts/lib/wire-check-count.ts",
+      "scripts/wire-check-baseline.json",
+    ])
+      expect(ids([file])).toContain("check:wire-checks");
+    expect(ids(["packages/docx-core/src/ops/apply.ts"])).not.toContain(
+      "check:wire-checks",
+    );
+  });
+
   test("a package source change runs the source guards over its own files", () => {
     const files = [
       "packages/docx-core/src/ops/apply.ts",

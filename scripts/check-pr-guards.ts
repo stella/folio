@@ -18,6 +18,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { WIRE_CHECK_FILES } from "./lib/wire-check-count";
+
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
 /** How many guards run at once. */
@@ -63,6 +65,12 @@ const JOINING_TYPES_INPUTS = new Set([
   "scripts/generate-joining-types.ts",
   "packages/core/src/utils/joiningTypes.gen.ts",
   "specifications/sources.json",
+]);
+
+/** The wire check modules and the counter that reads them. */
+const WIRE_CHECK_INPUTS: ReadonlySet<string> = new Set([
+  ...WIRE_CHECK_FILES,
+  "scripts/lib/wire-check-count.ts",
 ]);
 
 const hasScript = (
@@ -152,6 +160,20 @@ export const selectPrGuards = (
           "Resolve the attribute by namespace URI, or run `bun scripts/identity-attribute-baseline.ts --write-baseline` if reads only went away.",
       },
     );
+  }
+
+  if (
+    touches(
+      (file) =>
+        WIRE_CHECK_INPUTS.has(file) || file.startsWith("scripts/wire-check-"),
+    )
+  ) {
+    guards.push({
+      id: "check:wire-checks",
+      command: run("check:wire-checks"),
+      fixHint:
+        "Type the table as ModelFields<T>, or run `bun scripts/wire-check-baseline.ts --write-baseline` if unproven checks only went away.",
+    });
   }
 
   if (generatorInputs) {

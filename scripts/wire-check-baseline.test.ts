@@ -1,0 +1,100 @@
+import { describe, expect, test } from "bun:test";
+
+import { wireCheckCounts } from "./lib/wire-check-count";
+import { compareWireChecks } from "./wire-check-baseline";
+
+const count = (text: string) => wireCheckCounts("wire.ts", text);
+
+describe("unproven wire checks", () => {
+  test("counts each boundedJson field, not its declaration, import or export", () => {
+    expect(
+      count(`
+        import { boundedJson as unused } from "./a";
+        export const boundedJson = () => true;
+        export { boundedJson as alias };
+        const table = { a: boundedJson, b: optional(boundedJson) };
+      `).boundedJson,
+    ).toBe(2);
+  });
+
+  test("counts tables typed with plain validators and table literals built without a type", () => {
+    expect(
+      count(`
+        const a = object({ x: string } satisfies RecordFields<A>);
+        const b = { x: string } satisfies Kinds<B>;
+        const c = { x: string } satisfies OperationFields<"insertText">;
+        const d = { x: string } satisfies Record<keyof D, Validator>;
+        const e = object({ x: string });
+        const f = properties({ x: string }, true);
+        const g = kinded({ k: { type: string } });
+      `).untypedTables,
+    ).toBe(7);
+  });
+
+  test("a ModelFields table, or a record of non-validators, is not counted", () => {
+    expect(
+      count(`
+        const a = object({ x: string } satisfies ModelFields<A>);
+        const b = { x: true } as const satisfies Record<Kind, true>;
+        const c = object(a);
+      `),
+    ).toEqual({ boundedJson: 0, untypedTables: 0 });
+  });
+
+  test("a table literal under a satisfies Check or ModelFields in the same expression is proven", () => {
+    expect(
+      count(`
+        const level = oneOf(
+          object({ kind: literal("bodyText") }),
+          object({ kind: literal("heading"), level: number }),
+        ) satisfies Check<OutlineLevel>;
+        const image = object({
+          size: object({ width: number }),
+        } satisfies ModelFields<Image>);
+      `).untypedTables,
+    ).toBe(0);
+  });
+
+  test("a satisfies outside the function that builds the table proves nothing", () => {
+    expect(
+      count(`
+        const check = ((value) => object({ x: string })(value)) satisfies Check<X>;
+      `).untypedTables,
+    ).toBe(1);
+  });
+});
+
+describe("the ratchet", () => {
+  const file = "packages/docx-core/src/ops/sequencing/wireRecords.ts";
+
+  test("a rise fails and names the count", () => {
+    expect(
+      compareWireChecks(
+        { [file]: { boundedJson: 3, untypedTables: 2 } },
+        { [file]: { boundedJson: 4, untypedTables: 2 } },
+      ),
+    ).toEqual({
+      raised: [`${file}: boundedJson fields 3 -> 4`],
+      lowered: [],
+    });
+  });
+
+  test("a fall must lower the baseline", () => {
+    expect(
+      compareWireChecks(
+        { [file]: { boundedJson: 3, untypedTables: 2 } },
+        { [file]: { boundedJson: 3, untypedTables: 1 } },
+      ),
+    ).toEqual({
+      raised: [],
+      lowered: [`${file}: tables not typed as ModelFields 2 -> 1`],
+    });
+  });
+
+  test("a module missing from the baseline starts from zero", () => {
+    expect(
+      compareWireChecks({}, { [file]: { boundedJson: 1, untypedTables: 0 } })
+        .raised,
+    ).toEqual([`${file}: boundedJson fields 0 -> 1`]);
+  });
+});
