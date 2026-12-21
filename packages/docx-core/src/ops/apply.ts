@@ -4351,8 +4351,7 @@ export const applyDocumentBatches = (
   }
   return Result.ok({
     ...combineEdits(document, applied),
-    revisions: applied.flatMap(({ revisions }) => revisions),
-    folded: applied.flatMap(({ folded }) => folded),
+    ...combineRecordedRevisions(applied),
   });
 };
 
