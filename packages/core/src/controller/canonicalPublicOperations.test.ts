@@ -75,6 +75,7 @@ const setup = (source: string | Document = "alpha beta") => {
     return true;
   };
   const executor = new CanonicalPublicOperations({
+    snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
     undoLimit: Number.POSITIVE_INFINITY,
     session,
     getState: () => state,

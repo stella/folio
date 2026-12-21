@@ -7,11 +7,13 @@ import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE,
   FOLIO_DOCUMENT_OPERATION_TYPES,
+  FOLIO_GUARDED_BLOCK_OPERATION_TYPES,
   type FolioDocumentOperationBatch,
   type FolioDocumentOperationResult,
   type FolioDocumentOperationType,
   FolioDocxReviewer,
   InvalidFolioDocumentOperationBatchError,
+  parseBlockGuardedFolioDocumentOperationBatch,
   parseFolioDocumentOperationBatch,
   UnsupportedFolioDocumentOperationVersionError,
 } from "@stll/folio-core/server";
@@ -138,12 +140,20 @@ const createSurfaces = async (
     {
       name: "reviewer bridge",
       reviewer: reviewerBridgeReviewer,
-      apply: (batch) => reviewerBridge.applyDocumentOperations(batch),
+      apply: (batch) =>
+        reviewerBridge.applyDocumentOperations({
+          read: "blocks",
+          batch: parseBlockGuardedFolioDocumentOperationBatch(batch),
+        }),
     },
     {
       name: "editor-ref bridge",
       reviewer: editorBridgeReviewer,
-      apply: (batch) => editorBridge.applyDocumentOperations(batch),
+      apply: (batch) =>
+        editorBridge.applyDocumentOperations({
+          read: "blocks",
+          batch: parseBlockGuardedFolioDocumentOperationBatch(batch),
+        }),
     },
   ];
   return { surfaces, blockIds: { heading, trailing } };
@@ -472,6 +482,7 @@ const CONTRACT_OPERATION_FIXTURES: Record<
     id: "op-replace-block",
     type: "replaceBlock",
     blockId: "0304003A",
+    precondition: { blockContentHash: "1a2b3000000000000000000000000000" },
     text: "Replacement text.",
     preserveFormatting: true,
     styleId: "Normal",
@@ -480,6 +491,7 @@ const CONTRACT_OPERATION_FIXTURES: Record<
     id: "op-delete-block",
     type: "deleteBlock",
     blockId: "0304003A",
+    precondition: { blockContentHash: "1a2b3000000000000000000000000000" },
     moveId: "move-1",
     comment: { text: "Redundant." },
   },
@@ -519,6 +531,7 @@ const CONTRACT_OPERATION_FIXTURES: Record<
     id: "op-merge-block-with-next",
     type: "mergeBlockWithNext",
     blockId: "0304003A",
+    precondition: { blockContentHash: "1a2b3000000000000000000000000000" },
     separator: " ",
     mergedParagraphProperties: {
       styleId: "JoinedBody",
@@ -741,6 +754,7 @@ describe("document operation contract JSON schema conformance", () => {
         blockId: "0304003A",
         text: "Unstyled replacement",
         styleId: null,
+        precondition: { blockContentHash: "1a2b3000000000000000000000000000" },
       },
     },
   ] as const)(
@@ -1144,7 +1158,17 @@ describe("document operation contract JSON schema conformance", () => {
     expect(admits(OPERATION_SCHEMA, extraProperty)).toBe(false);
   });
 
-  test("rejects each missing required field in both the parser and the schema", () => {
+  test("the schema requires the block guard on exactly the guarded operation types", () => {
+    const guarded = new Set<string>(FOLIO_GUARDED_BLOCK_OPERATION_TYPES);
+    for (const type of FOLIO_DOCUMENT_OPERATION_TYPES) {
+      expect(
+        variantForType(type).required?.includes("precondition") ?? false,
+        type,
+      ).toBe(guarded.has(type));
+    }
+  });
+
+  test("rejects each missing required field in both the guarded parser and the schema", () => {
     for (const type of FOLIO_DOCUMENT_OPERATION_TYPES) {
       for (const missingKey of variantForType(type).required ?? []) {
         const { [missingKey]: _removed, ...broken } =
@@ -1152,7 +1176,7 @@ describe("document operation contract JSON schema conformance", () => {
         const label = `${type} without ${missingKey}`;
         expect(
           () =>
-            parseFolioDocumentOperationBatch({
+            parseBlockGuardedFolioDocumentOperationBatch({
               version: 1,
               operations: [broken],
             }),
@@ -1202,7 +1226,9 @@ describe("document operation batch standard schema", () => {
     if (result.issues !== undefined) {
       throw new Error("expected a success result");
     }
-    expect(result.value).toEqual(parseFolioDocumentOperationBatch(batch));
+    expect(result.value).toEqual(
+      parseBlockGuardedFolioDocumentOperationBatch(batch),
+    );
   });
 
   test("returns issues with a path for an invalid operation instead of throwing", () => {

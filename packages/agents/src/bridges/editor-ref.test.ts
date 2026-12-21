@@ -127,8 +127,11 @@ describe("createEditorRefBridge: document operations", () => {
     });
 
     const result = bridge.applyDocumentOperations({
-      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-      operations: [],
+      read: "blocks",
+      batch: {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        operations: [],
+      },
     });
 
     expect(receivedVersion).toBe(FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION);
@@ -147,12 +150,16 @@ describe("createEditorRefBridge: document operations", () => {
     });
 
     const result = bridge.applyDocumentOperations({
-      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-      operations: [],
+      read: "blocks",
+      batch: {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        operations: [],
+      },
     });
 
     expect(result).toEqual({
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      paragraphs: [],
       status: "committed",
       ...EMPTY_APPLY_RESULT,
       issues: [],
@@ -174,8 +181,18 @@ describe("createEditorRefBridge: document operations", () => {
     });
 
     const result = bridge.applyDocumentOperations({
-      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-      operations: [{ id: "op-1", type: "deleteBlock", blockId: "para-1" }],
+      read: "blocks",
+      batch: {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        operations: [
+          {
+            id: "op-1",
+            type: "deleteBlock",
+            blockId: "para-1",
+            precondition: { blockContentHash: "0".repeat(32) },
+          },
+        ],
+      },
     });
 
     expect(result.receipts).toEqual([
@@ -211,13 +228,24 @@ describe("createEditorRefBridge: document operations", () => {
     });
 
     const result = bridge.applyDocumentOperations({
-      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-      atomic: true,
-      operations: [{ id: "op-1", type: "deleteBlock", blockId: "para-1" }],
+      read: "blocks",
+      batch: {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        atomic: true,
+        operations: [
+          {
+            id: "op-1",
+            type: "deleteBlock",
+            blockId: "para-1",
+            precondition: { blockContentHash: "0".repeat(32) },
+          },
+        ],
+      },
     });
 
     expect(result).toEqual({
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      paragraphs: [],
       status: "rejected",
       applied: [],
       skipped: [{ id: "op-1", reason: "unsupportedMode" }],
@@ -245,13 +273,24 @@ describe("createEditorRefBridge: document operations", () => {
     });
 
     const result = bridge.applyDocumentOperations({
-      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-      dryRun: true,
-      operations: [{ id: "op-1", type: "deleteBlock", blockId: "para-1" }],
+      read: "blocks",
+      batch: {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        dryRun: true,
+        operations: [
+          {
+            id: "op-1",
+            type: "deleteBlock",
+            blockId: "para-1",
+            precondition: { blockContentHash: "0".repeat(32) },
+          },
+        ],
+      },
     });
 
     expect(result).toEqual({
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      paragraphs: [],
       status: "previewed",
       applied: [],
       skipped: [{ id: "op-1", reason: "unsupportedMode" }],
@@ -272,7 +311,7 @@ describe("createEditorRefBridge: document operations", () => {
 
     expect(() =>
       Reflect.apply(bridge.applyDocumentOperations, bridge, [
-        { version: 2, operations: [] },
+        { read: "blocks", batch: { version: 2, operations: [] } },
       ]),
     ).toThrow("Unsupported document operation contract version.");
   });

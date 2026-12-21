@@ -43,6 +43,7 @@ import {
  * *when* to act) and drives this manager through the methods below.
  */
 
+import { createFolioAIEditSnapshot } from "../ai-edits/snapshot";
 import {
   canonicalCommentBody,
   type CanonicalCommentCommand,
@@ -2164,6 +2165,7 @@ export const createHiddenEditorManager = (
       session,
       // The editor's own history bounds its undo; every batch handle stays.
       undoLimit: Number.POSITIVE_INFINITY,
+      snapshotState: (state) => createFolioAIEditSnapshot(state.doc),
       getState: (story) => {
         if (!view || deps.getReadOnly() || isDestroying) return null;
         if (story === OP_STORIES.MAIN) return view.state;

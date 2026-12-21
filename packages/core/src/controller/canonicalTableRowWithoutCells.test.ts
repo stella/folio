@@ -94,6 +94,7 @@ const viaCanonicalEngine = async (source: ArrayBuffer, mode: Mode) => {
   ).unwrap();
   let state = EditorState.create({ schema, doc: session.projection.doc });
   const executor = new CanonicalPublicOperations({
+    snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
     undoLimit: Number.POSITIVE_INFINITY,
     session,
     getState: () => state,

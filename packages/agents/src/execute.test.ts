@@ -233,8 +233,10 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
     ] satisfies FolioDocumentOperation[];
     const scoped = bridge.forStory?.(header);
     expect(
-      scoped?.applyDocumentOperations({ version: 1, operations, dryRun: true })
-        .status,
+      scoped?.applyDocumentOperations({
+        read: "blocks",
+        batch: { version: 1, operations, dryRun: true },
+      }).status,
     ).toBe("previewed");
     expect(reviewer.snapshotStory(header)?.blocks.at(0)?.text).toBe("Draft");
     const suggest = (target: typeof header | typeof footer) =>
@@ -554,9 +556,9 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
     let receivedPrecondition: { blockContentHash: string } | undefined;
     const bridge = {
       ...reviewerBridge,
-      applyDocumentOperations: (
-        batch: Parameters<typeof reviewerBridge.applyDocumentOperations>[0],
-      ) => {
+      applyDocumentOperations: ({
+        batch,
+      }: Parameters<typeof reviewerBridge.applyDocumentOperations>[0]) => {
         receivedPrecondition = batch.operations.at(0)?.precondition;
         return {
           version: batch.version,
@@ -691,9 +693,9 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
     const reviewerBridge = createReviewerBridge(reviewer);
     const bridge = {
       ...reviewerBridge,
-      applyDocumentOperations: (
-        batch: Parameters<typeof reviewerBridge.applyDocumentOperations>[0],
-      ) => ({
+      applyDocumentOperations: ({
+        batch,
+      }: Parameters<typeof reviewerBridge.applyDocumentOperations>[0]) => ({
         version: batch.version,
         status: "committed" as const,
         applied: [],

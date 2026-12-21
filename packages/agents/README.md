@@ -199,6 +199,15 @@ anything is applied: a mismatch skips every operation with
 `documentVersionMismatch`, and a bridge without `getDocumentVersion` refuses
 version-pinned batches instead of guessing.
 
+`replaceBlock`, `deleteBlock` and `mergeBlockWithNext` remove or rewrite what
+a block holds, so each must echo the block's `blockContentHash` from
+`read_document` as `precondition.blockContentHash`, unless the call is pinned
+to a `documentVersion` the bridge confirms. The bridge receives which of the
+two the call proved: `{ read: "document", version, batch }` or
+`{ read: "blocks", batch }`. Every result lists in `paragraphs` the blocks
+whose content hash the call changed or created, so the model can chain a
+guarded call without reading the document again.
+
 ### Host-managed review queue
 
 A host with its own review-queue UX (its own place to store proposed edits
@@ -216,7 +225,7 @@ import { getFolioDocumentOperationReceipts } from "@stll/folio-core/server";
 const queueBridge: FolioAgentBridge = {
   snapshot: () => lastSnapshotShownToTheModel,
   getDocumentVersion: () => currentEntityVersionId,
-  applyDocumentOperations: (batch) => {
+  applyDocumentOperations: ({ batch }) => {
     const queued = batch.operations.map(({ id }) => ({ id }));
     reviewQueue.enqueue(batch.operations);
     return {
@@ -227,6 +236,7 @@ const queueBridge: FolioAgentBridge = {
       skipped: [],
       issues: [],
       receipts: getFolioDocumentOperationReceipts(batch.operations, queued),
+      paragraphs: [],
       undoHandle: null,
     };
   },

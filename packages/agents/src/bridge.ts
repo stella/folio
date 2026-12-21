@@ -1,13 +1,13 @@
 import type {
   FolioAIEditSnapshot,
   FolioDocumentNavigationTarget,
-  FolioDocumentOperationBatch,
   FolioDocumentOperationMode,
   FolioDocumentOperationResult,
   FolioDocumentOperationUndoHandle,
   FolioDocumentOperationUndoResult,
   FolioDocumentStory,
   FolioDocumentStoryHandle,
+  FolioGuardedDocumentOperationBatch,
 } from "@stll/folio-core/server";
 
 import type { FolioAgentCommentId, FolioAgentSuggestionStory } from "./codecs";
@@ -38,9 +38,12 @@ export type FolioAgentBridge = {
   /**
    * Apply a versioned operation batch against the current document. The
    * bridge decides mode (tracked-changes by default) and author internally.
+   * The batch arrives with the read proof the executor checked (see
+   * `FolioDocumentOperationReadProof`); a `document` read was compared with
+   * {@link getDocumentVersion} in the same call.
    */
   applyDocumentOperations(
-    batch: FolioDocumentOperationBatch,
+    batch: FolioGuardedDocumentOperationBatch,
   ): FolioDocumentOperationResult;
   /** Undo the latest unchanged batch when the execution surface supports it. */
   undoDocumentOperations?(

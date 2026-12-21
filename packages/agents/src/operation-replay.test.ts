@@ -46,6 +46,8 @@ type Blocks = {
   cell: (row: number, column: number) => string;
   /** A range over the first word of `first`, as `find_text` returns it. */
   range: unknown;
+  /** A paragraph's content hash in the same read, as a guarded operation names it. */
+  read: (blockId: string) => { blockContentHash: string };
 };
 
 type ReplayCase = {
@@ -79,14 +81,27 @@ const REPLAY_CASES = {
     operation: ({ first }) => ({ blockId: first, text: "Added before." }),
   },
   replaceBlock: {
-    operation: ({ second }) => ({ blockId: second, text: "Rewritten." }),
+    operation: ({ second, read }) => ({
+      blockId: second,
+      text: "Rewritten.",
+      precondition: read(second),
+    }),
   },
-  deleteBlock: { operation: ({ third }) => ({ blockId: third }) },
+  deleteBlock: {
+    operation: ({ third, read }) => ({
+      blockId: third,
+      precondition: read(third),
+    }),
+  },
   splitBlock: {
     operation: ({ first }) => ({ blockId: first, offset: 12, separator: " " }),
   },
   mergeBlockWithNext: {
-    operation: ({ first }) => ({ blockId: first, separator: " " }),
+    operation: ({ first, read }) => ({
+      blockId: first,
+      separator: " ",
+      precondition: read(first),
+    }),
   },
   setBlockParagraphProperties: {
     operation: ({ first }) => ({
@@ -172,6 +187,7 @@ const blocksOf = (
   bridge: FolioAgentBridge,
 ): Blocks => {
   const content = reviewer.getContent();
+  const { anchors } = bridge.snapshot();
   const byText = (text: string) =>
     content.find((block) => block.text === text)?.id ??
     panic(`no block "${text}"`);
@@ -195,6 +211,10 @@ const blocksOf = (
         ({ table }) => table?.rowIndex === row && table.cellIndex === column,
       )?.id ?? panic(`no cell ${String(row)}:${String(column)}`),
     range: match?.range ?? panic("find_text found no range"),
+    read: (blockId) => ({
+      blockContentHash:
+        anchors[blockId]?.contentHash ?? panic(`no anchor for ${blockId}`),
+    }),
   };
 };
 
@@ -407,7 +427,7 @@ describe("a replay beside new operations", () => {
     const enqueued: string[] = [];
     const queue: FolioAgentBridge = {
       snapshot: () => reviewer.snapshot(),
-      applyDocumentOperations: (batch) => {
+      applyDocumentOperations: ({ batch }) => {
         for (const { id } of batch.operations) enqueued.push(id);
         return {
           version: 1,
@@ -420,6 +440,7 @@ describe("a replay beside new operations", () => {
             batch.operations,
             batch.operations.map(({ id }) => ({ id })),
           ),
+          paragraphs: [],
           undoHandle: null,
         };
       },

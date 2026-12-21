@@ -195,9 +195,9 @@ describe("observed model tool-call mistakes", () => {
     // A host may know a target has structure the current operation cannot change.
     const refusingBridge = {
       ...bridge,
-      applyDocumentOperations: (
-        batch: Parameters<typeof bridge.applyDocumentOperations>[0],
-      ) => {
+      applyDocumentOperations: ({
+        batch,
+      }: Parameters<typeof bridge.applyDocumentOperations>[0]) => {
         const skipped = batch.operations.map(({ id }) => ({
           id,
           reason: "unsupportedBlock" as const,
@@ -209,6 +209,7 @@ describe("observed model tool-call mistakes", () => {
           skipped,
           issues: getFolioDocumentOperationIssues(batch.operations, skipped),
           receipts: [],
+          paragraphs: [],
           undoHandle: null,
         };
       },

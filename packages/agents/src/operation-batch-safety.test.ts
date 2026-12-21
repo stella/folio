@@ -99,7 +99,8 @@ for (const session of SESSIONS)
         ]),
         { session, author: "QA" },
       );
-      const blockId = reviewer.snapshot().blocks[0]?.id ?? "";
+      const read = reviewer.snapshot();
+      const blockId = read.blocks[0]?.id ?? "";
       const summary = suggest(reviewer, [
         {
           id: "replace",
@@ -108,7 +109,14 @@ for (const session of SESSIONS)
           find: "Alpha",
           replace: "First",
         },
-        { id: "delete", type: "deleteBlock", blockId },
+        {
+          id: "delete",
+          type: "deleteBlock",
+          blockId,
+          precondition: {
+            blockContentHash: read.anchors[blockId]?.contentHash,
+          },
+        },
       ]);
 
       expect(summary.applied.map(({ id }) => id)).toEqual(["replace"]);

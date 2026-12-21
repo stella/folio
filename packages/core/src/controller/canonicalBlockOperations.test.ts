@@ -296,6 +296,7 @@ const canonicalRun = async (
   ).unwrap();
   let state = EditorState.create({ schema, doc: session.projection.doc });
   const executor = new CanonicalPublicOperations({
+    snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
     undoLimit: Number.POSITIVE_INFINITY,
     session,
     getState: () => state,
@@ -860,6 +861,7 @@ describe("paragraph identities across undo", () => {
         ).unwrap();
         let state = EditorState.create({ schema, doc: session.projection.doc });
         const executor = new CanonicalPublicOperations({
+          snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
           undoLimit: Number.POSITIVE_INFINITY,
           session,
           getState: () => state,
@@ -1086,6 +1088,7 @@ describe("a move whose source a content lock keeps", () => {
       ).unwrap();
       let state = EditorState.create({ schema, doc: session.projection.doc });
       const executor = new CanonicalPublicOperations({
+        snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
         undoLimit: Number.POSITIVE_INFINITY,
         session,
         getState: () => state,

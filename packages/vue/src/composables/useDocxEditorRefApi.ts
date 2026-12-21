@@ -580,6 +580,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
         }));
         return {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          paragraphs: [],
           status,
           applied: [],
           skipped,

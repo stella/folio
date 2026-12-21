@@ -351,6 +351,7 @@ describe("block content controls in the canonical session", () => {
       const current = await session("contentLocked");
       let state = stateFor(current);
       const executor = new CanonicalPublicOperations({
+        snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
         undoLimit: Number.POSITIVE_INFINITY,
         session: current,
         getState: () => state,

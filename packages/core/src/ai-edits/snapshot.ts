@@ -4,6 +4,10 @@ import type { Mark, Node as PMNode } from "prosemirror-model";
 import { TableMap } from "prosemirror-tables";
 
 import { INHERITED_PARAGRAPH_NUMBERING } from "../compare/content-types";
+import type {
+  FolioDocumentOperationParagraph,
+  FolioDocumentOperationStory,
+} from "../document-operations";
 import { isAltChunkMarkup } from "../docx/altChunk";
 import {
   type BuiltInStyleIndex,
@@ -1832,3 +1836,24 @@ const isUnstyledPreviewRun = ({
 }: FolioAIBlockPreviewRun): boolean =>
   isEmptyPreviewRunStyle(style) &&
   (directFormatting === undefined || isEmptyPreviewRunStyle(directFormatting));
+
+type ChangedFolioParagraphsOptions = {
+  read: FolioAIEditSnapshot;
+  after: FolioAIEditSnapshot;
+  story: FolioDocumentOperationStory;
+};
+
+/** The paragraphs `after` holds with a content hash `read` does not. */
+export const changedFolioParagraphs = ({
+  read,
+  after,
+  story,
+}: ChangedFolioParagraphsOptions): FolioDocumentOperationParagraph[] =>
+  Object.values(after.anchors).flatMap(({ id, contentHash }) => {
+    const before = Object.hasOwn(read.anchors, id)
+      ? read.anchors[id]
+      : undefined;
+    return before?.contentHash === contentHash
+      ? []
+      : [{ story, blockId: id, blockContentHash: contentHash }];
+  });

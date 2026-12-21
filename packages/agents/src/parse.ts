@@ -9,22 +9,26 @@
  * `@stll/folio-core`, not a second parser: it decodes leniently (reporting
  * every normalisation), enforces the agent-layer caps and the host's
  * {@link FolioSuggestChangesOptions}, mints ids, wraps `comment` strings, and
- * then delegates every per-operation rule to `parseFolioDocumentOperationBatch`.
+ * then delegates every per-operation rule to `parseGuardedFolioDocumentOperationBatch`.
  */
+
+import { panic } from "better-result";
 
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE,
   InvalidFolioDocumentOperationBatchError,
-  parseFolioDocumentOperationBatch,
+  parseGuardedFolioDocumentOperationBatch,
 } from "@stll/folio-core/document-operations";
 import type {
   FolioAIComment,
-  FolioAIEditOperation,
+  FolioDocumentOperation,
   FolioDocumentOperationBatch,
-  FolioDocumentOperationBatchPrecondition,
   FolioDocumentOperationMode,
+  FolioDocumentOperationReadProof,
   FolioDocumentOperationType,
+  FolioGuardedDocumentOperation,
+  FolioGuardedDocumentOperationBatch,
 } from "@stll/folio-core/server";
 import { CONTENT_HASH_128_PATTERN } from "@stll/folio-core/utils/contentHash128";
 
@@ -116,14 +120,22 @@ const consumeTextBudget = (budget: TextBudget, length: number): boolean => {
   return budget.remaining < 0;
 };
 
-export type PrepareFolioAgentDocumentOperationBatchOptions = {
-  operations: readonly FolioAIEditOperation[];
-  mode?: FolioDocumentOperationMode;
-  atomic?: boolean;
-  dryRun?: boolean;
-  precondition?: FolioDocumentOperationBatchPrecondition;
-  existingRevisions?: FolioDocumentOperationBatch["existingRevisions"];
-};
+/** Operations under the read that proves them: see {@link FolioDocumentOperationReadProof}. */
+export type FolioAgentReadOperations =
+  | {
+      read: "document";
+      version: string;
+      operations: readonly FolioDocumentOperation[];
+    }
+  | { read: "blocks"; operations: readonly FolioGuardedDocumentOperation[] };
+
+export type PrepareFolioAgentDocumentOperationBatchOptions =
+  FolioAgentReadOperations & {
+    mode?: FolioDocumentOperationMode;
+    atomic?: boolean;
+    dryRun?: boolean;
+    existingRevisions?: FolioDocumentOperationBatch["existingRevisions"];
+  };
 
 /**
  * Wrap agent-preprocessed operations in the versioned batch envelope and
@@ -131,31 +143,38 @@ export type PrepareFolioAgentDocumentOperationBatchOptions = {
  * batch is safe to hand straight to `applyDocumentOperations`; core marks
  * parsed batches internally so the downstream apply path can skip reparsing.
  */
-export const prepareFolioAgentDocumentOperationBatch = ({
-  operations,
-  mode,
-  atomic,
-  dryRun,
-  precondition,
-  existingRevisions,
-}: PrepareFolioAgentDocumentOperationBatchOptions): FolioDocumentOperationBatch =>
-  parseFolioDocumentOperationBatch({
-    version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-    operations,
-    ...(mode !== undefined && { mode }),
-    ...(atomic !== undefined && { atomic }),
-    ...(dryRun !== undefined && { dryRun }),
-    ...(precondition !== undefined && { precondition }),
-    ...(existingRevisions !== undefined && { existingRevisions }),
-  });
+export const prepareFolioAgentDocumentOperationBatch = (
+  options: PrepareFolioAgentDocumentOperationBatchOptions,
+): FolioGuardedDocumentOperationBatch => {
+  const { operations, mode, atomic, dryRun, existingRevisions } = options;
+  const proof: FolioDocumentOperationReadProof =
+    options.read === "document"
+      ? { read: options.read, version: options.version }
+      : { read: options.read };
+  return parseGuardedFolioDocumentOperationBatch(
+    {
+      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+      operations,
+      ...(mode !== undefined && { mode }),
+      ...(atomic !== undefined && { atomic }),
+      ...(dryRun !== undefined && { dryRun }),
+      ...(proof.read === "document" && {
+        precondition: { documentVersion: proof.version },
+      }),
+      ...(existingRevisions !== undefined && { existingRevisions }),
+    },
+    proof,
+  );
+};
 
 /** Result of {@link parseAddCommentInput}. */
 export type ParseAddCommentResult =
-  { ok: true; operation: FolioAIEditOperation } | { ok: false; error: string };
+  | { ok: true; operation: FolioGuardedDocumentOperation }
+  | { ok: false; error: string };
 
 /**
  * Validate `add_comment`'s raw tool-call arguments and build the
- * `commentOnBlock` {@link FolioAIEditOperation} it applies. Pure: does not
+ * `commentOnBlock` `FolioAIEditOperation` it applies. Pure: does not
  * touch a bridge or document.
  */
 export const parseAddCommentInput = (args: unknown): ParseAddCommentResult => {
@@ -204,7 +223,7 @@ export const parseAddCommentInput = (args: unknown): ParseAddCommentResult => {
   }
 
   const comment: FolioAIComment = { text };
-  const operation: FolioAIEditOperation = {
+  const operation: FolioGuardedDocumentOperation = {
     id: "comment-1",
     type: "commentOnBlock",
     blockId,
@@ -221,15 +240,12 @@ export const parseAddCommentInput = (args: unknown): ParseAddCommentResult => {
 
 /** Result of {@link parseSuggestChangesInput}. */
 export type ParseSuggestChangesResult =
-  | {
+  | (FolioAgentReadOperations & {
       ok: true;
-      operations: FolioAIEditOperation[];
       story?: FolioAgentSuggestionStory;
-      /** Present when the call pinned a host document version. */
-      precondition?: FolioDocumentOperationBatchPrecondition;
       existingRevisions?: FolioDocumentOperationBatch["existingRevisions"];
       normalizations: FolioAgentInputNormalization[];
-    }
+    })
   | { ok: false; error: string };
 
 const SUGGEST_CHANGES_ARGUMENT_KEYS = [
@@ -493,7 +509,7 @@ const explainContractError = (error: unknown): string => {
 
 /**
  * Validate `suggest_changes`' raw tool-call arguments and build the
- * {@link FolioAIEditOperation}s it applies. Pure: does not touch a bridge or
+ * `FolioAIEditOperation`s it applies. Pure: does not touch a bridge or
  * document. `options` must match the {@link FolioSuggestChangesOptions} the
  * tool definition was built with.
  */
@@ -518,7 +534,9 @@ export const parseSuggestChangesInput = (
     };
   }
 
-  let precondition: FolioDocumentOperationBatchPrecondition | undefined;
+  // The surface decides the read proof: a pinned version proves the whole
+  // read; without one, each guarded operation proves its own block.
+  let proof: FolioDocumentOperationReadProof = { read: "blocks" };
   if (resolved.documentVersion !== null) {
     if (!isNonEmptyString(decoded.documentVersion)) {
       return {
@@ -527,7 +545,7 @@ export const parseSuggestChangesInput = (
           "suggest_changes requires `documentVersion`: copy the current document version from the tool schema.",
       };
     }
-    precondition = { documentVersion: decoded.documentVersion };
+    proof = { read: "document", version: decoded.documentVersion };
   } else if (decoded.documentVersion !== undefined) {
     decoded.normalizations.push({
       path: "documentVersion",
@@ -576,24 +594,43 @@ export const parseSuggestChangesInput = (
   // Boundary adapter over the intentionally throwing contract parser: an
   // invalid operation is an expected outcome here, reported to the model.
   try {
-    const batch = parseFolioDocumentOperationBatch({
-      version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-      operations: prepared,
-      existingRevisions: decoded.existingRevisions,
-      ...(precondition !== undefined && { precondition }),
-    });
-    return {
+    const parsed = parseGuardedFolioDocumentOperationBatch(
+      {
+        version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        operations: prepared,
+        existingRevisions: decoded.existingRevisions,
+        ...(proof.read === "document" && {
+          precondition: { documentVersion: proof.version },
+        }),
+      },
+      proof,
+    );
+    const common = {
       ok: true,
-      operations: [...batch.operations],
       ...(story !== undefined && { story }),
-      ...(batch.existingRevisions !== undefined && {
-        existingRevisions: batch.existingRevisions,
-      }),
-      ...(batch.precondition !== undefined && {
-        precondition: batch.precondition,
+      ...(parsed.batch.existingRevisions !== undefined && {
+        existingRevisions: parsed.batch.existingRevisions,
       }),
       normalizations: decoded.normalizations,
-    };
+    } as const;
+    switch (parsed.read) {
+      case "document":
+        return {
+          ...common,
+          read: parsed.read,
+          version: parsed.version,
+          operations: [...parsed.batch.operations],
+        };
+      case "blocks":
+        return {
+          ...common,
+          read: parsed.read,
+          operations: [...parsed.batch.operations],
+        };
+      default:
+        parsed satisfies never;
+        return panic("Unhandled read proof", { parsed });
+    }
   } catch (error) {
     return { ok: false, error: explainContractError(error) };
   }

@@ -246,6 +246,7 @@ export const viaCanonicalEngine = async (
   const executor = new CanonicalPublicOperations({
     session,
     undoLimit: Number.POSITIVE_INFINITY,
+    snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
     getState: () => state,
     publish: (commit: CanonicalCommit) => {
       const published = publishCanonicalProjection({ state, commit, session });

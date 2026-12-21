@@ -14,13 +14,15 @@ import type { FolioAIEditSnapshot } from '@stll/folio-core/server';
 import type { FolioAIParagraphBlock } from '@stll/folio-core/server';
 import type { FolioAITextRangeHandle } from '@stll/folio-core/server';
 import type { FolioBlockDiff } from '@stll/folio-core/server';
+import type { FolioBlockGuardedDocumentOperationBatch } from '@stll/folio-core/server';
 import type { FolioCommentAnchor } from '@stll/folio-core/ai-edits/read';
 import type { FolioCompareDocxVersionsOptions } from '@stll/folio-core/server';
 import type { FolioDocumentNavigationTarget } from '@stll/folio-core/server';
+import type { FolioDocumentOperation } from '@stll/folio-core/server';
 import type { FolioDocumentOperationBatch } from '@stll/folio-core/server';
-import type { FolioDocumentOperationBatchPrecondition } from '@stll/folio-core/server';
 import type { FolioDocumentOperationIssue } from '@stll/folio-core/server';
 import type { FolioDocumentOperationMode } from '@stll/folio-core/server';
+import type { FolioDocumentOperationReadProof } from '@stll/folio-core/server';
 import type { FolioDocumentOperationReceipt } from '@stll/folio-core/server';
 import type { FolioDocumentOperationResult } from '@stll/folio-core/server';
 import type { FolioDocumentOperationType } from '@stll/folio-core/server';
@@ -31,6 +33,8 @@ import type { FolioDocumentSectionHandle } from '@stll/folio-core/server';
 import type { FolioDocumentStory } from '@stll/folio-core/server';
 import type { FolioDocumentStoryHandle } from '@stll/folio-core/server';
 import type { FolioDocxReviewer } from '@stll/folio-core/server';
+import type { FolioGuardedDocumentOperation } from '@stll/folio-core/server';
+import type { FolioGuardedDocumentOperationBatch } from '@stll/folio-core/server';
 import type { FolioReviewChange } from '@stll/folio-core/server';
 import type { FolioRevisionStamp } from '@stll/folio-core/server';
 import type { FolioUndefinedReferencePolicy } from '@stll/folio-core/ai-edits/undefinedReferences';
@@ -69,6 +73,7 @@ export const createReviewerBridge: (reviewer: FolioDocxReviewer, options?: Creat
 export type CreateReviewerBridgeOptions = {
     mode?: FolioAIEditApplyMode;
     revisionStamp?: FolioRevisionStamp;
+    getDocumentVersion?: () => string;
 };
 
 // @public
@@ -115,6 +120,11 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema;
 // @public
 export type FolioAgentApplyOperationsSummary = {
     version: typeof FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION;
+    read: FolioDocumentOperationReadProof["read"];
+    paragraphs: {
+        blockId: string;
+        blockContentHash: string;
+    }[];
     applied: {
         id: string;
     }[];
@@ -150,7 +160,7 @@ export type FolioAgentBlockDiff = FolioBlockDiff;
 export type FolioAgentBridge = {
     snapshot(): FolioAIEditSnapshot;
     documentOperationMode?: FolioDocumentOperationMode;
-    applyDocumentOperations(batch: FolioDocumentOperationBatch): FolioDocumentOperationResult;
+    applyDocumentOperations(batch: FolioGuardedDocumentOperationBatch): FolioDocumentOperationResult;
     undoDocumentOperations?(undoHandle: FolioDocumentOperationUndoHandle): FolioDocumentOperationUndoResult;
     getDocumentVersion?(): string;
     getComments(): FolioAgentComment[];
@@ -377,7 +387,7 @@ export const parseAddCommentInput: (args: unknown) => ParseAddCommentResult;
 // @public
 export type ParseAddCommentResult = {
     ok: true;
-    operation: FolioAIEditOperation;
+    operation: FolioGuardedDocumentOperation;
 } | {
     ok: false;
     error: string;
@@ -387,14 +397,12 @@ export type ParseAddCommentResult = {
 export const parseSuggestChangesInput: (args: unknown, options?: FolioSuggestChangesOptions) => ParseSuggestChangesResult;
 
 // @public
-export type ParseSuggestChangesResult = {
+export type ParseSuggestChangesResult = (FolioAgentReadOperations & {
     ok: true;
-    operations: FolioAIEditOperation[];
     story?: FolioAgentSuggestionStory;
-    precondition?: FolioDocumentOperationBatchPrecondition;
     existingRevisions?: FolioDocumentOperationBatch["existingRevisions"];
     normalizations: FolioAgentInputNormalization[];
-} | {
+}) | {
     ok: false;
     error: string;
 };

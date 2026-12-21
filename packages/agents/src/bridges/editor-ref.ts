@@ -1,5 +1,6 @@
 import type { FolioCommentAnchor } from "@stll/folio-core/ai-edits/read";
 import { APPLY_MODE_RULE } from "@stll/folio-core/ai-edits/reviewerOptions";
+import { changedFolioParagraphs } from "@stll/folio-core/ai-edits/snapshot";
 import type { FolioUndefinedReferencePolicy } from "@stll/folio-core/ai-edits/undefinedReferences";
 import { createReply } from "@stll/folio-core/docx/replyToComment";
 import { createCommentIdAllocator } from "@stll/folio-core/prosemirror/commentIdAllocator";
@@ -42,7 +43,7 @@ import type {
   FolioAgentComment,
   FolioAgentCommentReply,
 } from "../types";
-import { toAgentChange } from "./shared";
+import { toAgentChange, unverifiedDocumentRead } from "./shared";
 
 export type FolioAgentEditorApplyDocumentOperationsOptions = {
   undefinedReferences: FolioUndefinedReferencePolicy;
@@ -291,7 +292,11 @@ export const createEditorRefBridge = (
   const bridge: FolioAgentBridge = {
     snapshot: requireSnapshot,
     documentOperationMode: mode,
-    applyDocumentOperations: (batch) => {
+    applyDocumentOperations: (proof) => {
+      // No version to compare: a batch pinned to one is refused.
+      const refused = unverifiedDocumentRead(proof, undefined);
+      if (refused !== null) return refused;
+      const { batch } = proof;
       assertSupportedFolioDocumentOperationVersion(batch.version);
       const snapshot = requireSnapshot();
       const versionedBatch =
@@ -328,6 +333,7 @@ export const createEditorRefBridge = (
         }));
         return {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          paragraphs: [],
           status: "previewed",
           applied: [],
           skipped,
@@ -346,6 +352,7 @@ export const createEditorRefBridge = (
         }));
         return {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+          paragraphs: [],
           status: "rejected",
           applied: [],
           skipped,
@@ -368,6 +375,11 @@ export const createEditorRefBridge = (
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
         status: "committed",
         ...result,
+        paragraphs: changedFolioParagraphs({
+          read: snapshot,
+          after: requireSnapshot(),
+          story: "main",
+        }),
         issues: getFolioDocumentOperationIssues(
           versionedBatch.operations,
           result.skipped,

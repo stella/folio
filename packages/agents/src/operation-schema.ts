@@ -2,7 +2,7 @@
  * Reusable projections of folio's versioned document-operation contract for
  * tool builders: a JSON Schema for one operation, a JSON Schema for the
  * versioned batch envelope, and a Standard Schema V1 wrapper around
- * `parseFolioDocumentOperationBatch` so downstream tool definitions (e.g.
+ * `parseBlockGuardedFolioDocumentOperationBatch` so downstream tool definitions (e.g.
  * TanStack AI tools) can consume the contract directly instead of
  * hand-mirroring it in valibot/zod.
  *
@@ -23,10 +23,10 @@ import {
   FOLIO_PAGE_BREAK_CLEAR_VALUES,
   FOLIO_PARAGRAPH_ALIGNMENT_VALUES,
   InvalidFolioDocumentOperationBatchError,
-  parseFolioDocumentOperationBatch,
+  parseBlockGuardedFolioDocumentOperationBatch,
   UnsupportedFolioDocumentOperationVersionError,
 } from "@stll/folio-core/document-operations";
-import type { FolioDocumentOperationBatch } from "@stll/folio-core/server";
+import type { FolioBlockGuardedDocumentOperationBatch } from "@stll/folio-core/server";
 import type {
   LineSpacingRule,
   ParagraphAlignment,
@@ -129,6 +129,18 @@ export const FOLIO_PRECONDITION_JSON_SCHEMA: FolioJsonSchema = {
   },
   required: ["blockContentHash"],
   additionalProperties: false,
+};
+
+/**
+ * The same guard, required: an operation that removes or rewrites a whole
+ * block (`FOLIO_GUARDED_BLOCK_OPERATION_TYPES`) names the read it acts on.
+ */
+const requiredPreconditionJsonSchema: FolioJsonSchema = {
+  ...FOLIO_PRECONDITION_JSON_SCHEMA,
+  description:
+    "Required: echo the `blockContentHash` returned for this block by read_document / read_section / " +
+    "find_text, or by an earlier suggest_changes result. The operation is skipped (reason " +
+    "`preconditionFailed`) unless the block's current content hash still matches.",
 };
 
 const commentJsonSchema = {
@@ -863,7 +875,7 @@ export const MARKDOWN_INSERTION_TEXT_FORMAT_JSON_SCHEMA: FolioJsonSchema = {
 
 /**
  * JSON Schema (draft-07 compatible) for ONE document operation: the full
- * union accepted by `parseFolioDocumentOperationBatch` in
+ * union accepted by `parseBlockGuardedFolioDocumentOperationBatch` in
  * `@stll/folio-core`, one `oneOf` variant per entry in
  * `FOLIO_DOCUMENT_OPERATION_TYPES`. Intended for LLM tool definitions and
  * other consumers that need the contract's wire shape without re-declaring
@@ -873,7 +885,7 @@ export const MARKDOWN_INSERTION_TEXT_FORMAT_JSON_SCHEMA: FolioJsonSchema = {
 export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
   description:
     "One document operation, discriminated by `type`. Mirrors the operation union accepted by " +
-    "`parseFolioDocumentOperationBatch` in @stll/folio-core.",
+    "`parseBlockGuardedFolioDocumentOperationBatch` in @stll/folio-core.",
   oneOf: [
     {
       type: "object",
@@ -1062,6 +1074,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
         ...suggestionIdProperty,
         type: { type: "string", enum: ["replaceBlock"] },
         blockId: blockIdProperty,
+        precondition: requiredPreconditionJsonSchema,
         text: { type: "string", description: "The new block text." },
         preserveFormatting: {
           type: "boolean",
@@ -1071,7 +1084,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
         styleId: FOLIO_CLEARABLE_PARAGRAPH_STYLE_ID_JSON_SCHEMA,
         comment: commentJsonSchema,
       },
-      required: ["id", "type", "blockId", "text"],
+      required: ["id", "type", "blockId", "precondition", "text"],
       additionalProperties: false,
     },
     {
@@ -1082,6 +1095,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
         ...suggestionIdProperty,
         type: { type: "string", enum: ["deleteBlock"] },
         blockId: blockIdProperty,
+        precondition: requiredPreconditionJsonSchema,
         moveId: {
           type: "string",
           description:
@@ -1091,7 +1105,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
         },
         comment: commentJsonSchema,
       },
-      required: ["id", "type", "blockId"],
+      required: ["id", "type", "blockId", "precondition"],
       additionalProperties: false,
     },
     {
@@ -1138,6 +1152,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
         ...suggestionIdProperty,
         type: { type: "string", enum: ["mergeBlockWithNext"] },
         blockId: blockIdProperty,
+        precondition: requiredPreconditionJsonSchema,
         separator: {
           type: "string",
           description:
@@ -1149,7 +1164,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
             "Properties for the joined result; omitted properties keep the first paragraph's value.",
         },
       },
-      required: ["id", "type", "blockId"],
+      required: ["id", "type", "blockId", "precondition"],
       additionalProperties: false,
     },
     {
@@ -1531,7 +1546,7 @@ type StandardSchemaV1<Input = unknown, Output = Input> = {
 
 type FolioDocumentOperationBatchSchema = StandardSchemaV1<
   unknown,
-  FolioDocumentOperationBatch
+  FolioBlockGuardedDocumentOperationBatch
 > & {
   /**
    * The batch envelope's JSON Schema
@@ -1576,7 +1591,7 @@ const toStandardSchemaIssue = (error: unknown): StandardSchemaV1Issue => {
 /**
  * Standard Schema V1 (https://standardschema.dev) validator for a document
  * operation batch, for spec-aware consumers (TanStack AI tool `inputSchema`,
- * tRPC input, etc.). Delegates to `parseFolioDocumentOperationBatch` from
+ * tRPC input, etc.). Delegates to `parseBlockGuardedFolioDocumentOperationBatch` from
  * `@stll/folio-core`, so the strict parser stays the single source of truth:
  * `validate` never throws, returning `{ value }` with the parser's exact
  * output on success and `{ issues }` (message plus a key path when the parser
@@ -1592,7 +1607,7 @@ export const folioDocumentOperationBatchSchema: FolioDocumentOperationBatchSchem
         // Boundary adapter: the Standard Schema spec mandates a non-throwing
         // result surface over the intentionally throwing core parser.
         try {
-          return { value: parseFolioDocumentOperationBatch(value) };
+          return { value: parseBlockGuardedFolioDocumentOperationBatch(value) };
         } catch (error) {
           return { issues: [toStandardSchemaIssue(error)] };
         }

@@ -15,8 +15,10 @@ import path from "node:path";
 import {
   FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE,
   FOLIO_DOCUMENT_OPERATION_TYPES,
+  FOLIO_GUARDED_BLOCK_OPERATION_TYPES,
   type FolioDocumentOperationType,
   FolioDocxReviewer,
+  type FolioGuardedBlockOperationType,
   getFolioDocumentOperationReceipts,
 } from "@stll/folio-core/server";
 
@@ -39,6 +41,9 @@ import {
 } from "./tools";
 import { FOLIO_AGENT_TOOL_NAMES } from "./types";
 import type { FolioAgentToolDefinition } from "./types";
+
+/** A block content hash a parse-only call names; no document stands behind it. */
+const READ_HASH = "1a2b3000000000000000000000000000";
 
 const ALL_TYPES = FOLIO_DOCUMENT_OPERATION_TYPES;
 
@@ -331,6 +336,7 @@ describe("suggest_changes schema + capability description follow operationTypes"
     expect(definition.description).not.toContain("operations per call");
     const operations = Array.from({ length: 5_000 }, (_, index) => ({
       type: "deleteBlock",
+      precondition: { blockContentHash: READ_HASH },
       blockId: `b${index}`,
     }));
     const parsed = parseSuggestChangesInput({ operations }, options);
@@ -354,6 +360,7 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
         operations: [
           {
             type: "replaceBlock",
+            precondition: { blockContentHash: READ_HASH },
             blockId: "b1",
             text: "Unstyled replacement",
             styleId: null,
@@ -369,13 +376,22 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
     }
     expect(result.operations.at(0)).toMatchObject({
       type: "replaceBlock",
+      precondition: { blockContentHash: READ_HASH },
       styleId: null,
     });
   });
 
   test("a type outside the configured subset is rejected, listing the allowed types", () => {
     const result = parseSuggestChangesInput(
-      { operations: [{ type: "deleteBlock", blockId: "b1" }] },
+      {
+        operations: [
+          {
+            type: "deleteBlock",
+            precondition: { blockContentHash: READ_HASH },
+            blockId: "b1",
+          },
+        ],
+      },
       { operationTypes: ["replaceInBlock", "replaceBlock"] },
     );
     expect(result.ok).toBe(false);
@@ -392,7 +408,12 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
     const missingSeverity = parseSuggestChangesInput(
       {
         operations: [
-          { type: "deleteBlock", blockId: "b1", area: "Payment terms" },
+          {
+            type: "deleteBlock",
+            precondition: { blockContentHash: READ_HASH },
+            blockId: "b1",
+            area: "Payment terms",
+          },
         ],
       },
       options,
@@ -404,7 +425,16 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
     expect(missingSeverity.error).toContain("severity");
 
     const missingArea = parseSuggestChangesInput(
-      { operations: [{ type: "deleteBlock", blockId: "b1", severity: "low" }] },
+      {
+        operations: [
+          {
+            type: "deleteBlock",
+            precondition: { blockContentHash: READ_HASH },
+            blockId: "b1",
+            severity: "low",
+          },
+        ],
+      },
       options,
     );
     expect(missingArea.ok).toBe(false);
@@ -416,7 +446,13 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
     const emptyArea = parseSuggestChangesInput(
       {
         operations: [
-          { type: "deleteBlock", blockId: "b1", severity: "low", area: "" },
+          {
+            type: "deleteBlock",
+            precondition: { blockContentHash: READ_HASH },
+            blockId: "b1",
+            severity: "low",
+            area: "",
+          },
         ],
       },
       options,
@@ -439,6 +475,7 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
           operations: [
             {
               type: "deleteBlock",
+              precondition: { blockContentHash: READ_HASH },
               blockId: "b1",
               severity: "high",
               area: "Payment terms",
@@ -461,6 +498,7 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
   test("maxOperations: 2 rejects a 3-operation batch with the configured limit in the message", () => {
     const operations = Array.from({ length: 3 }, (_, index) => ({
       type: "deleteBlock",
+      precondition: { blockContentHash: READ_HASH },
       blockId: `b${index}`,
     }));
     const result = parseSuggestChangesInput(
@@ -474,13 +512,21 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
     expect(result.error).toContain("2-operation limit");
   });
 
-  test("the documentVersion option makes documentVersion required and lands as result.precondition", () => {
+  test("the documentVersion option makes documentVersion required and proves the read", () => {
     const options: FolioSuggestChangesOptions = {
       documentVersion: { current: "v3" },
     };
 
     const missing = parseSuggestChangesInput(
-      { operations: [{ type: "deleteBlock", blockId: "b1" }] },
+      {
+        operations: [
+          {
+            type: "deleteBlock",
+            precondition: { blockContentHash: READ_HASH },
+            blockId: "b1",
+          },
+        ],
+      },
       options,
     );
     expect(missing.ok).toBe(false);
@@ -489,6 +535,7 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
     }
     expect(missing.error).toContain("documentVersion");
 
+    // Under a document read a deletion needs no block content hash.
     const provided = parseSuggestChangesInput(
       {
         operations: [{ type: "deleteBlock", blockId: "b1" }],
@@ -500,22 +547,43 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
     if (!provided.ok) {
       throw new Error("expected ok:true");
     }
-    expect(provided.precondition).toEqual({ documentVersion: "v3" });
+    expect(provided.read).toBe("document");
+    expect(provided.read === "document" && provided.version).toBe("v3");
   });
 
   test("without the documentVersion option, a supplied documentVersion is ignored with a normalization", () => {
     const result = parseSuggestChangesInput({
-      operations: [{ type: "deleteBlock", blockId: "b1" }],
+      operations: [
+        { type: "replaceInBlock", blockId: "b1", find: "a", replace: "b" },
+      ],
       documentVersion: "v3",
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
       throw new Error("expected ok:true");
     }
-    expect(result.precondition).toBeUndefined();
+    expect(result.read).toBe("blocks");
     expect(result.normalizations).toEqual([
       { path: "documentVersion", message: expect.stringContaining("ignored") },
     ]);
+  });
+
+  test("without the documentVersion option, every guarded operation needs its block content hash", () => {
+    const unguarded = {
+      replaceBlock: { blockId: "b1", text: "New text." },
+      deleteBlock: { blockId: "b1" },
+      mergeBlockWithNext: { blockId: "b1" },
+    } as const satisfies Record<FolioGuardedBlockOperationType, object>;
+    for (const type of FOLIO_GUARDED_BLOCK_OPERATION_TYPES) {
+      const result = parseSuggestChangesInput({
+        operations: [{ type, ...unguarded[type] }],
+      });
+      expect(result.ok, type).toBe(false);
+      if (result.ok) throw new Error("expected ok:false");
+      expect(result.error, type).toContain(
+        `operations[0].precondition: required on ${type}`,
+      );
+    }
   });
 });
 
@@ -526,7 +594,13 @@ describe("parseSuggestChangesInput follows suggestChanges options", () => {
 describe("parseSuggestChangesInput lenient decode", () => {
   test("arguments given as a JSON string decode with one normalization at $", () => {
     const args = JSON.stringify({
-      operations: [{ type: "deleteBlock", blockId: "b1" }],
+      operations: [
+        {
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+        },
+      ],
     });
     const result = parseSuggestChangesInput(args);
     expect(result.ok).toBe(true);
@@ -540,7 +614,13 @@ describe("parseSuggestChangesInput lenient decode", () => {
 
   test("operations given as a JSON string decodes with one normalization at operations", () => {
     const result = parseSuggestChangesInput({
-      operations: JSON.stringify([{ type: "deleteBlock", blockId: "b1" }]),
+      operations: JSON.stringify([
+        {
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+        },
+      ]),
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -553,7 +633,13 @@ describe("parseSuggestChangesInput lenient decode", () => {
 
   test("one operation given as a JSON string decodes with a normalization at operations[0]", () => {
     const result = parseSuggestChangesInput({
-      operations: [JSON.stringify({ type: "deleteBlock", blockId: "b1" })],
+      operations: [
+        JSON.stringify({
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+        }),
+      ],
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -569,7 +655,13 @@ describe("parseSuggestChangesInput lenient decode", () => {
 
   test("`kind` is read as `type` with a normalization at operations[0].kind", () => {
     const result = parseSuggestChangesInput({
-      operations: [{ kind: "deleteBlock", blockId: "b1" }],
+      operations: [
+        {
+          kind: "deleteBlock",
+          blockId: "b1",
+          precondition: { blockContentHash: READ_HASH },
+        },
+      ],
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -586,7 +678,13 @@ describe("parseSuggestChangesInput lenient decode", () => {
 
   test("an unknown top-level key is ignored with a normalization", () => {
     const result = parseSuggestChangesInput({
-      operations: [{ type: "deleteBlock", blockId: "b1" }],
+      operations: [
+        {
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+        },
+      ],
       foo: "bar",
     });
     expect(result.ok).toBe(true);
@@ -600,7 +698,14 @@ describe("parseSuggestChangesInput lenient decode", () => {
 
   test("a key that does not apply to the operation type is dropped with a normalization", () => {
     const findOnDeleteBlock = parseSuggestChangesInput({
-      operations: [{ type: "deleteBlock", blockId: "b1", find: "x" }],
+      operations: [
+        {
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+          find: "x",
+        },
+      ],
     });
     expect(findOnDeleteBlock.ok).toBe(true);
     if (!findOnDeleteBlock.ok) {
@@ -614,7 +719,14 @@ describe("parseSuggestChangesInput lenient decode", () => {
     ]);
 
     const junkKey = parseSuggestChangesInput({
-      operations: [{ type: "deleteBlock", blockId: "b1", foo: "bar" }],
+      operations: [
+        {
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+          foo: "bar",
+        },
+      ],
     });
     expect(junkKey.ok).toBe(true);
     if (!junkKey.ok) {
@@ -630,7 +742,13 @@ describe("parseSuggestChangesInput lenient decode", () => {
 
   test("a clean call has no normalizations", () => {
     const result = parseSuggestChangesInput({
-      operations: [{ type: "deleteBlock", blockId: "b1" }],
+      operations: [
+        {
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+        },
+      ],
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -640,7 +758,15 @@ describe("parseSuggestChangesInput lenient decode", () => {
   });
 
   test("two consecutive calls mint different ids for the same unnamed operation", () => {
-    const input = { operations: [{ type: "deleteBlock", blockId: "b1" }] };
+    const input = {
+      operations: [
+        {
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+        },
+      ],
+    };
     const first = parseSuggestChangesInput(input);
     const second = parseSuggestChangesInput(input);
     if (!first.ok || !second.ok) {
@@ -655,7 +781,14 @@ describe("parseSuggestChangesInput lenient decode", () => {
 
   test("caller-supplied ids are kept", () => {
     const result = parseSuggestChangesInput({
-      operations: [{ id: "custom-1", type: "deleteBlock", blockId: "b1" }],
+      operations: [
+        {
+          id: "custom-1",
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+        },
+      ],
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -667,8 +800,18 @@ describe("parseSuggestChangesInput lenient decode", () => {
   test("duplicate caller ids are rejected", () => {
     const result = parseSuggestChangesInput({
       operations: [
-        { id: "dup", type: "deleteBlock", blockId: "b1" },
-        { id: "dup", type: "deleteBlock", blockId: "b2" },
+        {
+          id: "dup",
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+        },
+        {
+          id: "dup",
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b2",
+        },
       ],
     });
     expect(result.ok).toBe(false);
@@ -794,7 +937,7 @@ describe("executeFolioToolCall: suggest_changes document-version pinning and que
 
     const queueBridge: FolioAgentBridge = {
       snapshot: () => reviewer.snapshot(),
-      applyDocumentOperations: (batch) => ({
+      applyDocumentOperations: ({ batch }) => ({
         version: 1,
         status: "queued",
         applied: [],
@@ -805,6 +948,7 @@ describe("executeFolioToolCall: suggest_changes document-version pinning and que
           batch.operations,
           batch.operations.map(({ id }) => ({ id })),
         ),
+        paragraphs: [],
         undoHandle: null,
       }),
       getComments: () => [],
@@ -852,7 +996,18 @@ describe("executeFolioToolCall: suggest_changes document-version pinning and que
 
     const result = executeFolioToolCall(
       FOLIO_AGENT_TOOL_NAMES.suggestChanges,
-      { operations: [{ kind: "deleteBlock", blockId: block.id }] },
+      {
+        operations: [
+          {
+            kind: "deleteBlock",
+            blockId: block.id,
+            precondition: {
+              blockContentHash:
+                bridge.snapshot().anchors[block.id]?.contentHash,
+            },
+          },
+        ],
+      },
       bridge,
     );
     expect(result.ok).toBe(true);

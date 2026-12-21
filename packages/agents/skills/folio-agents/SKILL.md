@@ -94,6 +94,11 @@ since a headless document has no live page/selection/scroll surface at all.
   compares it to `bridge.getDocumentVersion()` and skips the whole batch with
   `documentVersionMismatch` when the document moved on.
 
+`replaceBlock`, `deleteBlock` and `mergeBlockWithNext` need
+`precondition.blockContentHash` (from `read_document`) unless the call is
+pinned to a `documentVersion` the bridge confirms. Each result lists in
+`paragraphs` the blocks whose hash the call changed or created.
+
 `describeSuggestChangesCapabilities(options)` returns the capability text the
 tool description carries; paste it into a system prompt instead of
 hand-writing a "what this tool can do" paragraph that drifts.
@@ -111,7 +116,8 @@ model's proposed edits pending approval, separate from folio's
 tracked-changes redlines — writes a `FolioAgentBridge` whose
 `applyDocumentOperations` enqueues the batch and returns `status: "queued"`
 with the operations listed in `queued` (build `receipts` with
-`getFolioDocumentOperationReceipts` from `@stll/folio-core/server`). The
+`getFolioDocumentOperationReceipts` from `@stll/folio-core/server`, and report
+`paragraphs: []`). The
 executor then produces the standard envelope for the model (`queued`,
 `skipped` with plain-language reasons, `receipts`, `normalizations`) and keeps
 the automatic `precondition` stamping and the document-version check. A

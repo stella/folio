@@ -795,14 +795,15 @@ const SUGGEST_CHANGES_BRIEF = [
   "replaceAll {find*, replace*, matchCase, wholeWord}: every match in the body and tables; run formatting is kept",
   "replaceInBlock {blockId*, find*, replace*}: find must occur once in the block",
   "replaceRange {range*, replace*}: range from find_text",
-  "replaceBlock {blockId*, text*, preserveFormatting}",
+  "replaceBlock {blockId*, text*, preserveFormatting, precondition†}",
   'insertAfterBlock | insertBeforeBlock {blockId*, text*, styleId or textFormat: "markdown"}',
   'insertTable {blockId*, rows or text with textFormat: "markdown"}',
-  "deleteBlock {blockId*}",
+  "deleteBlock {blockId*, precondition†}",
   "addComment {comment*, blockId | quote}: a quote alone anchors to the one block containing it",
   "commentOnRange {range*, comment*}",
   "formatRange {range*, formatting* {bold, italic, underline}}",
   'Edits take an optional comment. mode "direct" edits without tracking. Split, merge and table operations: detail "full".',
+  "† required without fileVersion: {blockContentHash} from read_document with formatting: true.",
 ].join("\n");
 
 const SUGGEST_CHANGES_EXAMPLE = {

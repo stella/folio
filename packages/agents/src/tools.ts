@@ -1,5 +1,6 @@
 import {
   FOLIO_DOCUMENT_OPERATION_KEYS_BY_TYPE,
+  FOLIO_GUARDED_BLOCK_OPERATION_TYPES,
   FOLIO_PARAGRAPH_ALIGNMENT_VALUES,
 } from "@stll/folio-core/document-operations";
 import type {
@@ -82,6 +83,11 @@ import type {
 export const SUGGEST_CHANGES_OPERATION_TYPES: readonly FolioDocumentOperationType[] =
   DEFAULT_SUGGEST_CHANGES_OPERATION_TYPES;
 
+/** The operations whose precondition is required, as the tool text names them. */
+const GUARDED_TYPES_LIST = FOLIO_GUARDED_BLOCK_OPERATION_TYPES.map(
+  (type) => `\`${type}\``,
+).join(", ");
+
 /** One-line meaning of each contract operation type, for schemas and prompts. */
 const OPERATION_TYPE_SUMMARIES = {
   replaceInBlock:
@@ -149,7 +155,10 @@ const OPERATION_PROPERTY_SCHEMAS = {
     description:
       'Short review area label (e.g. "Payment terms"), used to group a review queue.',
   },
-  precondition: FOLIO_PRECONDITION_JSON_SCHEMA,
+  precondition: {
+    ...FOLIO_PRECONDITION_JSON_SCHEMA,
+    description: `Guard against editing a block that changed since you read it: echo the \`blockContentHash\` returned for this block by read_document / read_section / find_text, or by an earlier suggest_changes result. Required for ${GUARDED_TYPES_LIST}; optional elsewhere. The operation is skipped (reason \`preconditionFailed\`) unless the block's current content hash still matches.`,
+  },
   endBlockId: {
     type: "string",
     minLength: 1,
@@ -479,7 +488,8 @@ const SUGGEST_CHANGES_BASE_DESCRIPTION =
   "directly to the visible text. Each operation needs a blockId from `read_document` or `find_text`; if the " +
   "document changed since that read, re-read it and retry with fresh ids (a skip reason will say so). Pass " +
   "the `blockContentHash` from that read as `precondition.blockContentHash` to guard against the document " +
-  "changing between the read and this call. To edit a header or footer, pass its `story` handle " +
+  `changing between the read and this call; ${GUARDED_TYPES_LIST} require it. ` +
+  "To edit a header or footer, pass its `story` handle " +
   "from `list_stories` and use block ids and hashes from `read_story`.";
 
 const buildSuggestChangesToolDefinition = (

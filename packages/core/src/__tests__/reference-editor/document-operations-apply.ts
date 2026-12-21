@@ -13,6 +13,10 @@ import {
   describeModelError,
   findIntroducedModelErrors,
 } from "../../ai-edits/result-validation";
+import {
+  changedFolioParagraphs,
+  createFolioAIEditSnapshot,
+} from "../../ai-edits/snapshot";
 import type { FolioAIEditSkippedOperation } from "../../ai-edits/types";
 import {
   type ApplyFolioDocumentOperationsOptions,
@@ -417,6 +421,7 @@ export const applyFolioDocumentOperationsInPackage = ({
       skipped,
       issues: getFolioDocumentOperationIssues(parsedBatch.operations, skipped),
       receipts: [],
+      paragraphs: [],
       ...(previewResult.normalizations !== undefined && {
         normalizations: previewResult.normalizations,
       }),
@@ -450,6 +455,7 @@ export const applyFolioDocumentOperationsInPackage = ({
         applied: previewResult.applied,
         story,
       }),
+      paragraphs: [],
       ...(previewResult.normalizations !== undefined && {
         normalizations: previewResult.normalizations,
       }),
@@ -487,6 +493,11 @@ export const applyFolioDocumentOperationsInPackage = ({
     receipts: getFolioDocumentOperationReceiptsForStory({
       operations: parsedBatch.operations,
       applied: result.applied,
+      story,
+    }),
+    paragraphs: changedFolioParagraphs({
+      read: snapshot,
+      after: createFolioAIEditSnapshot(view.state.doc),
       story,
     }),
     undoHandle:
