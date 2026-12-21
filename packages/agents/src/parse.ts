@@ -22,7 +22,6 @@ import {
 } from "@stll/folio-core/document-operations";
 import type {
   FolioAIComment,
-  FolioDocumentOperation,
   FolioDocumentOperationBatch,
   FolioDocumentOperationMode,
   FolioDocumentOperationReadProof,
@@ -120,14 +119,15 @@ const consumeTextBudget = (budget: TextBudget, length: number): boolean => {
   return budget.remaining < 0;
 };
 
-/** Operations under the read that proves them: see {@link FolioDocumentOperationReadProof}. */
+type BeforeEnvelope<Proof> = Proof extends {
+  readonly batch: { readonly operations: infer Operations };
+}
+  ? Omit<Proof, "batch"> & { readonly operations: Operations }
+  : never;
+
+/** A {@link FolioGuardedDocumentOperationBatch} before its batch envelope. */
 export type FolioAgentReadOperations =
-  | {
-      read: "document";
-      version: string;
-      operations: readonly FolioDocumentOperation[];
-    }
-  | { read: "blocks"; operations: readonly FolioGuardedDocumentOperation[] };
+  BeforeEnvelope<FolioGuardedDocumentOperationBatch>;
 
 export type PrepareFolioAgentDocumentOperationBatchOptions =
   FolioAgentReadOperations & {

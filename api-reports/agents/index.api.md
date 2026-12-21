@@ -18,10 +18,10 @@ import type { FolioBlockGuardedDocumentOperationBatch } from '@stll/folio-core/s
 import type { FolioCommentAnchor } from '@stll/folio-core/ai-edits/read';
 import type { FolioCompareDocxVersionsOptions } from '@stll/folio-core/server';
 import type { FolioDocumentNavigationTarget } from '@stll/folio-core/server';
-import type { FolioDocumentOperation } from '@stll/folio-core/server';
 import type { FolioDocumentOperationBatch } from '@stll/folio-core/server';
 import type { FolioDocumentOperationIssue } from '@stll/folio-core/server';
 import type { FolioDocumentOperationMode } from '@stll/folio-core/server';
+import type { FolioDocumentOperationParagraph } from '@stll/folio-core/server';
 import type { FolioDocumentOperationReadProof } from '@stll/folio-core/server';
 import type { FolioDocumentOperationReceipt } from '@stll/folio-core/server';
 import type { FolioDocumentOperationResult } from '@stll/folio-core/server';
@@ -121,10 +121,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema;
 export type FolioAgentApplyOperationsSummary = {
     version: typeof FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION;
     read: FolioDocumentOperationReadProof["read"];
-    paragraphs: {
-        blockId: string;
-        blockContentHash: string;
-    }[];
+    paragraphs: Omit<FolioDocumentOperationParagraph, "story">[];
     applied: {
         id: string;
     }[];

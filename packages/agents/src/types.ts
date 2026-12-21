@@ -4,6 +4,7 @@ import type {
   FolioAIParagraphBlock,
   FolioAITextRangeHandle,
   FolioDocumentOperationIssue,
+  FolioDocumentOperationParagraph,
   FolioDocumentOperationReadProof,
   FolioDocumentOperationReceipt,
   FolioDocumentOutlineEntry,
@@ -264,7 +265,7 @@ export type FolioAgentApplyOperationsSummary = {
    * paragraph not listed is still current; a removed paragraph is not listed.
    * Echo these as `precondition.blockContentHash` to chain the next call.
    */
-  paragraphs: { blockId: string; blockContentHash: string }[];
+  paragraphs: Omit<FolioDocumentOperationParagraph, "story">[];
   applied: { id: string }[];
   /** Operations a host review-queue bridge accepted for later human review instead of applying. */
   queued: { id: string }[];
