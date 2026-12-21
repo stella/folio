@@ -2841,6 +2841,60 @@ describe("tracked operations and their resolution", () => {
       insertion(1, link([text("x")]), 3, 1),
       link([text("a")]),
     ]);
+    // A deletion runs from a link into plain text (or the reverse), and
+    // the bookmark cuts either the joined link or an adjacent plain run.
+    for (const linkFirst of [true, false]) {
+      for (const insideLink of [true, false]) {
+        const deletion = (id: number, content: (Run | Hyperlink)[]) =>
+          ({
+            type: "deletion",
+            info: { id, author: "C", date: "2026-03-04T05:00:01Z" },
+            content,
+            resolutionJoins: {
+              before: linkFirst ? 2 : 1,
+              after: linkFirst ? 1 : 2,
+              remove: 0,
+            },
+          }) as const;
+        const piece = link([text("a")]);
+        const retained = link([text("retained")]);
+        const cut = insideLink ? piece : text("a");
+        const outer = insideLink ? [piece] : [piece, cut];
+        const middle: Insertion = {
+          ...insertion(3, link([marker]), 0),
+          resolutionJoins: { before: 0, after: 0, remove: insideLink ? 4 : 3 },
+        };
+        const content = [
+          linkFirst ? retained : text("plain"),
+          deletion(1, linkFirst ? outer : [text("gone"), cut]),
+          middle,
+          deletion(2, linkFirst ? [cut, text("gone")] : outer.toReversed()),
+          linkFirst ? text("plain") : retained,
+        ];
+        const tracked = normalizeForOps({
+          package: {
+            document: {
+              content: [{ type: "paragraph", paraId: "00000001", content }],
+            },
+          },
+        });
+        expectEveryDecisionOrder(tracked, [[1, 2], [3]]);
+        const kept = resolved(
+          resolved(tracked, [1, 2], REVISION_DECISIONS.ACCEPT),
+          [3],
+          REVISION_DECISIONS.REJECT,
+        );
+        const nodes = paragraphById(kept, "00000001")?.content;
+        if (!insideLink) {
+          expect(nodes?.at(1)).toEqual(marker);
+          continue;
+        }
+        const edge = nodes?.at(linkFirst ? 0 : -1);
+        expect(
+          edge?.type === "hyperlink" && edge.children.at(linkFirst ? -1 : 0),
+        ).toEqual(marker);
+      }
+    }
   });
 
   test("L3: rejecting section-opening splits keeps the final paragraph before trailing boundaries", () => {

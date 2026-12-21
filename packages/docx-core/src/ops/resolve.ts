@@ -2253,6 +2253,7 @@ const placeKeptBesideRemovedPiece = ({
   if (
     piece !== undefined &&
     emptiedBy(piece, fateOf) &&
+    holder.content.length === 1 &&
     joinedBeyond > 0 &&
     beyond !== undefined &&
     farRecord !== undefined &&
@@ -3954,6 +3955,41 @@ const resolveList = ({
       return depth === 0 ? undefined : { depth, side: "after" };
     }
     const goneAfter = pieceGoing(after, "start");
+    // A cut inside a deletion splits that deletion into two pieces. When
+    // both go, a piece consisting of just the cut record can still join the
+    // record beyond it. Keep the same edge as placeKeptBesideRemovedPiece
+    // uses when the insertion is rejected first.
+    if (
+      recorded > 1 &&
+      goneBefore !== undefined &&
+      goneAfter !== undefined &&
+      before !== undefined &&
+      after !== undefined &&
+      isRemovedRevisionNode(before) &&
+      isRemovedRevisionNode(after) &&
+      sameStamp(before, after)
+    ) {
+      const remaining = (
+        piece: TrackedWrapper,
+        side: SourceOwnerSide,
+        beyond: InlineNode | undefined,
+      ) => {
+        const record = piece.content.at(0);
+        if (piece.content.length !== 1 || !standingPiece(beyond, record))
+          return 0;
+        return Math.min(
+          recorded - 1,
+          piece.resolutionJoins?.[side] ?? 0,
+          side === "before"
+            ? alikeDepth(beyond, record)
+            : alikeDepth(record, beyond),
+        );
+      };
+      const left = remaining(before, "before", pending[index - 2]);
+      const right = remaining(after, "after", pending[index + 2]);
+      if (left > 0 && right === 0) return { depth: left, side: "before" };
+      if (right > 0 && left === 0) return { depth: right, side: "after" };
+    }
     if (standingPiece(before, goneAfter)) {
       const depth = Math.min(recorded, alikeDepth(before, goneAfter));
       return depth === 0 ? undefined : { depth, side: "before" };
@@ -7408,6 +7444,15 @@ const resolveList = ({
       around === undefined && cut !== undefined && isTrackedWrapper(node)
         ? remainingOneSidedCut(node, index)
         : around;
+    // A paragraph split can leave one end of the enclosing cut in the
+    // other paragraph. Keep its depth while the inner edit blocks it.
+    const edgeCut =
+      cut === 0 &&
+      resolution.decision === REVISION_DECISIONS.REJECT &&
+      path.length === 0 &&
+      (index === 1) !== (index === pending.length - 2)
+        ? around?.depth
+        : undefined;
     const recut = (record: InlineNode): InlineNode =>
       cut === undefined ||
       !isTrackedWrapper(record) ||
@@ -7416,7 +7461,7 @@ const resolveList = ({
         : withJoins(
             record,
             kept?.side === undefined
-              ? { remove: cut }
+              ? { remove: edgeCut ?? cut }
               : {
                   remove: kept.depth,
                   plainSides: [kept.side === "before" ? "after" : "before"],
