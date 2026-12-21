@@ -4,7 +4,18 @@
  * owner live in `prosemirror/documentEdit`.
  */
 /** What an edit made outside the session's operations does to the document. */
-export const DOCUMENT_EDIT_KIND = {
+export const DOCUMENT_EDIT_KIND: {
+  readonly insertSymbol: "insertSymbol";
+  readonly insertPicture: "insertPicture";
+  readonly replacePicture: "replacePicture";
+  readonly pictureLayout: "pictureLayout";
+  readonly pictureProperties: "pictureProperties";
+  readonly contentControl: "contentControl";
+  readonly suggestions: "suggestions";
+  readonly plainTextPaste: "plainTextPaste";
+  readonly hyperlink: "hyperlink";
+  readonly hostTransaction: "hostTransaction";
+} = {
   insertSymbol: "insertSymbol",
   insertPicture: "insertPicture",
   replacePicture: "replacePicture",
@@ -27,7 +38,18 @@ export type DocumentEditKind =
  * The catalog notice that names a refused edit for the user. A host's own
  * transaction names no edit the user made, and reads the general notice.
  */
-export const DOCUMENT_EDIT_NOTICE_KEY = {
+export const DOCUMENT_EDIT_NOTICE_KEY: {
+  readonly insertSymbol: "editor.editRefused.insertSymbol";
+  readonly insertPicture: "editor.editRefused.insertPicture";
+  readonly replacePicture: "editor.editRefused.replacePicture";
+  readonly pictureLayout: "editor.editRefused.pictureChange";
+  readonly pictureProperties: "editor.editRefused.pictureChange";
+  readonly contentControl: "editor.editRefused.contentControl";
+  readonly suggestions: "editor.editRefused.suggestions";
+  readonly plainTextPaste: "editor.editRefused.pastePlainText";
+  readonly hyperlink: "editor.editRefused.hyperlink";
+  readonly hostTransaction: "editor.changeNotApplied";
+} = {
   insertSymbol: "editor.editRefused.insertSymbol",
   insertPicture: "editor.editRefused.insertPicture",
   replacePicture: "editor.editRefused.replacePicture",
