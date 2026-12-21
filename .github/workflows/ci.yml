@@ -1346,6 +1346,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # the eager check builds the base commit
           persist-credentials: false
 
       - uses: ./.github/actions/bun
@@ -1358,8 +1359,18 @@ jobs:
       - name: Dependency smoke over every published tarball
         run: bun scripts/packaged-consumer-dependencies.ts --pack-dir test-results/package-tarballs
 
+      # The check builds the change's base in a worktree, so the job checks
+      # out full history. A pull request compares with its merge's first
+      # parent and a merge group with the commit it is queued behind.
       - name: Eager editor bundle budget
-        run: bun run check:eager-bundle
+        env:
+          EAGER_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            EAGER_BASE="$(git rev-parse HEAD^1)"
+            export EAGER_BASE
+          fi
+          bun run check:eager-bundle
 
       - name: Upload packed dependency artifacts
         if: always()

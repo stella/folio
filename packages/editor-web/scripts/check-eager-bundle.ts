@@ -1,71 +1,52 @@
 // Measure the static JavaScript closure of the public mount API for each adapter.
 // The adapters use their built entry points. Workspace dependencies resolve to
 // source so esbuild can attribute docx-core operation bytes to their modules.
+// The same closure is measured at the change's base, built in this run, and
+// each metric's growth over the base is checked (eager-growth.ts).
 
-import { build, type BuildOptions, type Metafile } from "esbuild";
+import { Result } from "better-result";
+import {
+  build,
+  type BuildOptions,
+  type BuildResult,
+  type Metafile,
+} from "esbuild";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 
 import { messages as english } from "@stll/folio-core/i18n/messages/en";
 import { FOLIO_LOCALES } from "@stll/folio-core/i18n/messages/locales";
 
+import { installFrozenRepositoryDependencies } from "../../../scripts/clean-room-install";
+import { resolveComparisonBase } from "../../../scripts/lib/comparison-base";
+import { EAGER_BUNDLE_CEILINGS } from "./eager-bundle-ceilings";
 import { unreadComputedKeyLiterals } from "./eager-computed-keys";
+import {
+  ceilingEditFailure,
+  EAGER_ADAPTERS,
+  EAGER_GROWTH_REASONS_DIRECTORY,
+  type EagerAdapter,
+  type EagerGrowthReason,
+  EagerGrowthReasonError,
+  type EagerMetrics,
+  evaluateEagerGrowth,
+  parseEagerGrowthReason,
+} from "./eager-growth";
 
 const catalogDir = "packages/core/src/i18n/messages";
 const catalogAssetDir = "packages/core/assets/i18n";
 
 const root = path.resolve(import.meta.dir, "../../..");
-const ADAPTERS = ["react", "vue"] as const;
-type Adapter = (typeof ADAPTERS)[number];
-type Metrics = { minified: number; gzip: number; docxOps: number };
-
-const BUDGETS = {
-  // Sized from React 3,879/1,224/866 kB and Vue 3,782/1,196/866 kB
-  // (minified/gzip/ops, 2026-12-20), measured with comment retirement owned
-  // by one module: main measured React 1,223.9 kB gzip, 0.1 kB under its
-  // ceiling, and the change added 0.4 kB, so both gzip ceilings moved to
-  // measured plus 8 kB. Deciding the records a paragraph mark's formatting
-  // change restates took ops to 875 kB (+3.3 kB over its ceiling), so both
-  // ops ceilings moved to measured plus 6 kB. The block content hash every
-  // snapshot computes added 4.3 kB minified to both (the hashing module
-  // alone; no new dependency) and took Vue 0.7 kB over, so Vue's minified
-  // ceiling moved to measured (3,790.7 kB) plus 8 kB. Leaving every package
-  // Vue's manifest declares to the consumer took Vue to 3,785.9 kB minified
-  // (-4.8 kB: its build no longer inlines use-intl with React), so Vue's
-  // minified ceiling moved down to measured plus 8 kB. Naming the part of
-  // every listed change took React to 3,891.4 kB minified (+0.5 kB, 0.4 kB
-  // over), so React's minified ceiling moved to measured plus 8 kB, rounded
-  // up. Reporting what became of every edit made outside the session (one
-  // gate owner, its outcomes and notices) took React to 3,892.5 kB minified
-  // (+5.9 kB over main, +1.5 kB over its ceiling), so React's minified
-  // ceiling moved to measured plus 8 kB. On main the same change took React
-  // to 1,232.2 kB gzip (+0.2 kB over its ceiling), so React's gzip ceiling
-  // moved to measured plus 8 kB. Making editor edits through the session's
-  // operations (picture, symbol and content control commands, suggestion
-  // batches) took Vue to 3,795.8 kB minified (+1.8 kB over its ceiling), so
-  // Vue's minified ceiling moved to measured plus 8 kB, rounded up. Setting a
-  // drawing's image as one operation took Vue to 3,808.2 kB minified, so
-  // Vue's minified ceiling moved to measured plus 8 kB, rounded up. The
-  // ceilings aim for about 25/8/20 kB of room
-  // (minified keeps 8 to 12 kB and ops 6 kB until a change needs more), so an
-  // ordinary fix needs no edit here (queued pull requests that each raise
-  // these lines drop one another's merge groups) and a large eager addition
-  // still fails. A ratchet lowers them to measured plus that room, never to
-  // measured. When CI exceeds one, raise it with the reason and delta, or
-  // move the addition out of the eager graph. Running the link popup's edits
-  // through the editor's commands, with each command's outcome reported to
-  // its caller, took Vue to 3,796.3 kB minified (+2.3 kB over its ceiling),
-  // so Vue's minified ceiling moved to measured plus 8 kB, rounded up.
-  // Reusing page placement for stable paragraph edits took React to
-  // 3,901,726 bytes minified (726 over). Keep 8 kB of room, rounded up.
-  // Main with the captured-namespace allowance measured 1,204,228 bytes Vue gzip; keep 8 kB, rounded up.
-  // Setting a drawing's image as one operation then took React to 3,902.4 kB
-  // minified (+1.4 kB over its ceiling), so React's minified ceiling moved to
-  // measured plus 8 kB, rounded up.
-  // The changes in flight measured React at 3,912.3 kB minified and docx-core ops at 882.9 kB; keep 8 kB, rounded up.
-  react: { minified: 3_921_000, gzip: 1_241_000, docxOps: 891_000 },
-  vue: { minified: 3_817_000, gzip: 1_213_000, docxOps: 891_000 },
-} as const satisfies Record<Adapter, Metrics>;
+type Adapter = EagerAdapter;
 
 const HOST_PEERS = [
   "prosemirror-*",
@@ -123,20 +104,25 @@ const checkCatalogs = (metafile: Metafile, eager: Set<string>) => {
 };
 
 /** The consumer that mounts `adapter`: the build every measurement starts from. */
-const consumerBuild = (adapter: Adapter) => {
+const consumerBuild = (projectRoot: string, adapter: Adapter) => {
   const packageName = `@stll/folio-${adapter}`;
   return {
-    absWorkingDir: root,
+    absWorkingDir: projectRoot,
     stdin: {
       contents: `
         import { renderAsync } from "${packageName}";
         const input = await fetch("/document.docx").then((response) => response.arrayBuffer());
         await renderAsync(input, document.body, { locale: "en" });
       `,
-      resolveDir: root,
+      resolveDir: projectRoot,
     },
     alias: {
-      [packageName]: path.join(root, "packages", adapter, "dist/index.js"),
+      [packageName]: path.join(
+        projectRoot,
+        "packages",
+        adapter,
+        "dist/index.js",
+      ),
     },
     bundle: true,
     format: "esm",
@@ -160,7 +146,7 @@ const checkComputedKeyLiterals = async (
 ): Promise<void> => {
   const { unread, unsupported } = await unreadComputedKeyLiterals({
     root,
-    consumer: consumerBuild(adapter),
+    consumer: consumerBuild(root, adapter),
     shipped,
   });
   if (unsupported.length > 0)
@@ -183,7 +169,7 @@ const checkComputedKeyLiterals = async (
 const checkSingleFileCatalogs = async (adapter: Adapter): Promise<void> => {
   const packageName = `@stll/folio-${adapter}`;
   const result = await build({
-    ...consumerBuild(adapter),
+    ...consumerBuild(root, adapter),
     outfile: path.join(root, ".cache/editor-eager-budget", `${adapter}.js`),
   });
   const inputs = new Set(
@@ -232,14 +218,56 @@ const checkSingleFileCatalogs = async (adapter: Adapter): Promise<void> => {
   }
 };
 
-const measure = async (adapter: Adapter): Promise<Metrics> => {
-  const packageName = `@stll/folio-${adapter}`;
-  const buildResult = await build({
-    ...consumerBuild(adapter),
+type EagerBundle = {
+  result: BuildResult<{ metafile: true; write: false }>;
+  eager: Set<string>;
+};
+
+const bundleEager = async (
+  projectRoot: string,
+  adapter: Adapter,
+): Promise<EagerBundle> => {
+  const result = await build({
+    ...consumerBuild(projectRoot, adapter),
     splitting: true,
-    outdir: path.join(root, ".cache/editor-eager-budget", adapter),
+    outdir: path.join(projectRoot, ".cache/editor-eager-budget", adapter),
   });
-  const eager = eagerOutputs(buildResult.metafile);
+  return { result, eager: eagerOutputs(result.metafile) };
+};
+
+/** The eager closure's size: every eager output, and its docx-core ops share. */
+const eagerMetrics = (
+  projectRoot: string,
+  { result, eager }: EagerBundle,
+): EagerMetrics => {
+  const bytes = new Map(
+    result.outputFiles.map((file) => [
+      path.relative(projectRoot, file.path).split(path.sep).join("/"),
+      file.contents,
+    ]),
+  );
+  const metrics = { minified: 0, gzip: 0, docxOps: 0 };
+  for (const name of eager) {
+    const contents = bytes.get(name);
+    const output = result.metafile.outputs[name];
+    if (contents === undefined || output === undefined)
+      throw new Error(`Missing contents for eager output ${name}`);
+    metrics.minified += contents.byteLength;
+    metrics.gzip += gzipSync(contents, { level: 9 }).byteLength;
+    for (const [source, input] of Object.entries(output.inputs))
+      if (source.startsWith("packages/docx-core/src/ops/"))
+        metrics.docxOps += input.bytesInOutput;
+  }
+  if (metrics.docxOps === 0)
+    throw new Error("The eager closure did not include docx-core ops");
+  return metrics;
+};
+
+const checkEagerContents = async (
+  adapter: Adapter,
+  { result: buildResult, eager }: EagerBundle,
+): Promise<void> => {
+  const packageName = `@stll/folio-${adapter}`;
   checkCatalogs(buildResult.metafile, eager);
   // A normal ZIP needs only the container signature. The readers must
   // still ship in the consumer graph for password-protected documents.
@@ -258,21 +286,10 @@ const measure = async (adapter: Adapter): Promise<Metrics> => {
     }
     if (!shipped) throw new Error(`${packageName} did not ship ${source}`);
   }
-  const bytes = new Map(
-    buildResult.outputFiles.map((file) => [
-      path.relative(root, file.path).split(path.sep).join("/"),
-      file.contents,
-    ]),
-  );
-  const metrics = { minified: 0, gzip: 0, docxOps: 0 };
   for (const name of eager) {
-    const contents = bytes.get(name);
-    const output = buildResult.metafile.outputs[name];
-    if (contents === undefined || output === undefined)
-      throw new Error(`Missing contents for eager output ${name}`);
-    metrics.minified += contents.byteLength;
-    metrics.gzip += gzipSync(contents, { level: 9 }).byteLength;
-    for (const [source, input] of Object.entries(output.inputs)) {
+    for (const [source, input] of Object.entries(
+      buildResult.metafile.outputs[name]?.inputs ?? {},
+    )) {
       if (
         source === "packages/docx-core/src/validate/schemaAttributes.gen.ts" &&
         input.bytesInOutput > 0
@@ -291,8 +308,6 @@ const measure = async (adapter: Adapter): Promise<Metrics> => {
         throw new Error(
           `${packageName} loaded @base-ui/react eagerly (${source})`,
         );
-      if (source.startsWith("packages/docx-core/src/ops/"))
-        metrics.docxOps += input.bytesInOutput;
     }
   }
   // Hyphenation patterns are data files and the TIFF decoder loads with its
@@ -319,33 +334,145 @@ const measure = async (adapter: Adapter): Promise<Metrics> => {
       ),
     ),
   );
-  if (metrics.docxOps === 0)
-    throw new Error(`${packageName} did not include docx-core ops`);
+};
+
+const measure = async (adapter: Adapter): Promise<EagerMetrics> => {
+  const bundle = await bundleEager(root, adapter);
+  await checkEagerContents(adapter, bundle);
+  const metrics = eagerMetrics(root, bundle);
   await checkSingleFileCatalogs(adapter);
   return metrics;
 };
 
+const git = (args: readonly string[]): string =>
+  execFileSync("git", args, { cwd: root, encoding: "utf8" });
+
+/**
+ * The eager closure at `revision`, built in a worktree from that commit's own
+ * lockfile and build scripts and measured by this script's bundler.
+ */
+const measureBase = async (
+  revision: string,
+): Promise<Map<Adapter, EagerMetrics>> => {
+  const cacheRoot = path.join(root, ".cache");
+  mkdirSync(cacheRoot, { recursive: true });
+  const worktree = mkdtempSync(path.join(cacheRoot, "eager-base-"));
+  try {
+    git(["worktree", "add", "--detach", worktree, revision]);
+    installFrozenRepositoryDependencies(worktree);
+    const measured = new Map<Adapter, EagerMetrics>();
+    for (const adapter of EAGER_ADAPTERS) {
+      execFileSync("bun", ["--filter", `@stll/folio-${adapter}`, "build"], {
+        cwd: worktree,
+        stdio: "inherit",
+      });
+      measured.set(
+        adapter,
+        eagerMetrics(worktree, await bundleEager(worktree, adapter)),
+      );
+    }
+    return measured;
+  } finally {
+    // Cleanup must not mask the measurement's own failure.
+    Bun.spawnSync(["git", "worktree", "remove", "--force", worktree], {
+      cwd: root,
+    });
+    rmSync(worktree, { recursive: true, force: true });
+  }
+};
+
+/**
+ * The reason files this change adds. Files already in the base are inert, as
+ * with scripts/api-surface-budget-raises/, so deleting them never changes a
+ * result and a chore pull request may remove them at any time.
+ */
+const ownGrowthReasons = (revision: string): EagerGrowthReason[] => {
+  const directory = path.join(root, EAGER_GROWTH_REASONS_DIRECTORY);
+  if (!existsSync(directory)) return [];
+  const spent = new Set(
+    git([
+      "ls-tree",
+      "--name-only",
+      revision,
+      `${EAGER_GROWTH_REASONS_DIRECTORY}/`,
+    ])
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => path.basename(line)),
+  );
+  return readdirSync(directory)
+    .filter((file) => file.endsWith(".json") && !spent.has(file))
+    .toSorted()
+    .map((file) => {
+      const relative = `${EAGER_GROWTH_REASONS_DIRECTORY}/${file}`;
+      const parsed = Result.try({
+        try: (): unknown =>
+          JSON.parse(readFileSync(path.join(directory, file), "utf8")),
+        catch: () =>
+          new EagerGrowthReasonError({
+            message: `Invalid ${relative}: expected JSON`,
+          }),
+      }).andThen((value) => parseEagerGrowthReason(value, relative));
+      if (parsed.isErr()) throw parsed.error;
+      return parsed.value;
+    });
+};
+
 const measureOnly = process.argv.includes("--measure");
-for (const adapter of ADAPTERS) {
+const head = new Map<Adapter, EagerMetrics>();
+for (const adapter of EAGER_ADAPTERS) {
   const metrics = await measure(adapter);
-  const budget = BUDGETS[adapter];
+  head.set(adapter, metrics);
+  const ceiling = EAGER_BUNDLE_CEILINGS[adapter];
   console.log(`@stll/folio-${adapter}`);
   console.table({
     "Eager JavaScript, minified": {
       bytes: metrics.minified,
-      budget: budget.minified,
+      ceiling: ceiling.minified,
     },
-    "Eager JavaScript, gzip": { bytes: metrics.gzip, budget: budget.gzip },
+    "Eager JavaScript, gzip": { bytes: metrics.gzip, ceiling: ceiling.gzip },
     "Eager docx-core ops, minified": {
       bytes: metrics.docxOps,
-      budget: budget.docxOps,
+      ceiling: ceiling.docxOps,
     },
   });
   if (
     !measureOnly &&
-    (metrics.minified > budget.minified ||
-      metrics.gzip > budget.gzip ||
-      metrics.docxOps > budget.docxOps)
-  )
+    (metrics.minified > ceiling.minified ||
+      metrics.gzip > ceiling.gzip ||
+      metrics.docxOps > ceiling.docxOps)
+  ) {
+    console.error(
+      `@stll/folio-${adapter} exceeds a backstop ceiling in packages/editor-web/scripts/eager-bundle-ceilings.ts; move eager code out, or raise the ceilings in a release or dedicated chore pull request`,
+    );
     process.exitCode = 1;
+  }
+}
+
+if (!measureOnly) {
+  const revision = resolveComparisonBase({
+    root,
+    requested: process.env["EAGER_BASE"],
+  });
+  // A clean checkout of the base itself has nothing to compare.
+  const atBase =
+    git(["rev-parse", "HEAD"]).trim() === revision &&
+    git(["status", "--porcelain", "--untracked-files=no"]).trim() === "";
+  const failures = evaluateEagerGrowth({
+    base: atBase ? head : await measureBase(revision),
+    head,
+    reasons: ownGrowthReasons(revision),
+  });
+  const ceilingEdit = ceilingEditFailure(
+    git(["diff", "--name-only", revision, "HEAD"])
+      .split("\n")
+      .filter((line) => line !== ""),
+  );
+  if (ceilingEdit !== undefined) failures.push(ceilingEdit);
+  if (failures.length > 0) {
+    console.error(`Eager bundle growth over ${revision}:`);
+    for (const failure of failures) console.error(`  ${failure}`);
+    process.exitCode = 1;
+  } else
+    console.log(`Eager bundle growth over ${revision} is within its allowance`);
 }
