@@ -1933,9 +1933,7 @@
     "typescript(no-unnecessary-condition) e254033c7213c9f6": 1
   },
   "packages/core/src/utils/clipboard.ts": {
-    "typescript(no-deprecated) 127791613b32dede": 1,
-    "typescript(no-unsafe-assignment) 7b12c2af025eaf40": 1,
-    "typescript(no-unsafe-assignment) c77069d95512edf0": 1
+    "typescript(no-deprecated) 127791613b32dede": 1
   },
   "packages/core/src/utils/colorResolver.ts": {
     "typescript(strict-boolean-expressions) 36df28ca046a77a5": 1,
