@@ -149,6 +149,7 @@ export {
   type FolioReviewComment,
   type FolioReviewCommentFilter,
   type FolioReviewCommentReply,
+  type FolioNumberingDefinition,
   type FolioReviewPart,
   type FolioReviewReplyInput,
   type FolioRevisionStamp,

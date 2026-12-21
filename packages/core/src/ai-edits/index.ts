@@ -21,6 +21,7 @@ export {
   type FolioAbsorbedBlock,
   type FolioCommentAnchor,
   type FolioReviewChange,
+  type FolioNumberingDefinition,
   type FolioReviewChangeKind,
   type FolioReviewPart,
   type FolioReviewResolution,

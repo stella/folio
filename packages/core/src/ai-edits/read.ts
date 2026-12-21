@@ -110,9 +110,21 @@ export type FolioDocumentStoryHandle =
   | { type: "footnote"; noteId: number }
   | { type: "endnote"; noteId: number };
 
-/** The part of the document a tracked change stands in. */
+/** A numbering definition: an abstract one, or a numbering instance over it. */
+export type FolioNumberingDefinition =
+  | { type: "abstract"; abstractNumId: number }
+  | { type: "instance"; numId: number };
+
+/**
+ * The part of the document a tracked change stands in. A record in a part no
+ * other kind names, such as a glossary document, is listed by its path.
+ */
 export type FolioReviewPart =
-  { type: "story"; story: FolioDocumentStoryHandle } | { type: "styles" };
+  | { type: "story"; story: FolioDocumentStoryHandle }
+  | { type: "comment"; commentId: number }
+  | { type: "numbering"; definition: FolioNumberingDefinition }
+  | { type: "styles" }
+  | { type: "package"; path: string };
 
 /** The document body as a {@link FolioReviewPart}. */
 export const FOLIO_BODY_PART: FolioReviewPart = Object.freeze({
@@ -143,6 +155,22 @@ export const describeReviewPart = (part: FolioReviewPart): string => {
   switch (part.type) {
     case "styles":
       return "the styles";
+    case "comment":
+      return `comment ${String(part.commentId)}`;
+    case "numbering": {
+      const { definition } = part;
+      switch (definition.type) {
+        case "abstract":
+          return `the abstract numbering ${String(definition.abstractNumId)}`;
+        case "instance":
+          return `the numbering ${String(definition.numId)}`;
+        default:
+          definition satisfies never;
+          return panic("Unknown review part", { part });
+      }
+    }
+    case "package":
+      return `the part ${part.path}`;
     case "story": {
       const { story } = part;
       switch (story.type) {

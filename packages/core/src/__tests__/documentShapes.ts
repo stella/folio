@@ -95,7 +95,7 @@ const withParaIds = async (
 const fromModel = async (document: Document): Promise<Uint8Array> =>
   withParaIds(await createDocx(document));
 
-type RawPart = {
+export type RawPart = {
   /** Package path, e.g. `word/footnotes.xml`. */
   path: string;
   /** Content type override; omitted for parts covered by a default. */

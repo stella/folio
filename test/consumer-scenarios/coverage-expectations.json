@@ -538,6 +538,38 @@
       "why": "a pending revision in every secondary story"
     },
     {
+      "cell": {
+        "story": "header",
+        "feature": "pendingRevision",
+        "mode": "suggested"
+      },
+      "why": "a suggestion where one is pending in every secondary story"
+    },
+    {
+      "cell": {
+        "story": "footer",
+        "feature": "pendingRevision",
+        "mode": "suggested"
+      },
+      "why": "a suggestion where one is pending in every secondary story"
+    },
+    {
+      "cell": {
+        "story": "footnote",
+        "feature": "pendingRevision",
+        "mode": "suggested"
+      },
+      "why": "a suggestion where one is pending in every secondary story"
+    },
+    {
+      "cell": {
+        "story": "endnote",
+        "feature": "pendingRevision",
+        "mode": "suggested"
+      },
+      "why": "a suggestion where one is pending in every secondary story"
+    },
+    {
       "cell": { "story": "footer", "feature": "field" },
       "why": "a field in a footer"
     },
@@ -603,7 +635,7 @@
     "Text boxes: listStories() has no text-box story and snapshotStory() cannot address one; a text box's paragraphs are main-story blocks (getContent() lists them after the paragraph that draws the box), which is how story=textbox is reached.",
     "suggest_changes (the agent tool) takes main-story operations only; header, footer and note cells come from FolioDocxReviewer.applyDocumentOperationsToStory.",
     "getComments() reads anchors in the body only: a comment on a header, footer or note lists with anchoredText \"\" and blockId null, so the oracle checks such a comment's text, not its anchor.",
-    "getChanges() lists the changes of every part, each naming its part, and acceptChange()/rejectChange() decide a header, footer or note change as listed. featureIndex() still reads getChanges() for the main story only, so a header, footer or note block counts as pendingRevision only when its model holds the change, as after a reopen.",
+    "getChanges() lists the changes of every part, each naming its part, and acceptChange()/rejectChange() decide a header, footer or note change as listed. featureIndex() reads it for every story, matching each change's part, so a block of a header, footer or note counts as pendingRevision while a suggestion is pending in it.",
     "field, hyperlink and inlineObject are block-level features: no reader exposes their offsets, so an operation counts when it targets a block holding one. noteReference, formatBoundary and surrogateBoundary spans are aimed at by offset (support/targets.ts)."
   ]
 }

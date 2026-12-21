@@ -14,6 +14,11 @@ import { panic, Result } from "better-result";
 import { findStoryBody, sourceIdCensus } from "@stll/docx-core/ops";
 
 import {
+  CHANGE_PART_KINDS,
+  CHANGE_PART_PATH,
+  type ChangePartKind,
+} from "../docx/changeParts";
+import {
   isSeparatorEndnote,
   isSeparatorFootnote,
 } from "../docx/footnoteParser";
@@ -44,10 +49,12 @@ import type { BlockContent, Document, DocumentBody } from "../types/document";
 import {
   canonicalOpStory,
   changeIdsBySpaceIn,
+  FOLIO_BODY_PART,
   type FolioDocumentStoryHandle,
   type FolioReviewPart,
   type FolioUnsupportedReviewChange,
   type ModelChangeIds,
+  sameReviewPart,
 } from "./read";
 
 /**
@@ -115,9 +122,16 @@ type RecordsUnderOptions = {
   fallbacks: "read" | "skip";
 };
 
-/** The tracked changes `root` holds, in document order. */
-const recordsUnder = (
-  root: XmlElement,
+const holdsBlocks = (element: XmlElement): boolean =>
+  isWordElement(element) && STORY_CONTAINERS.has(getLocalName(element.name));
+
+/**
+ * The tracked changes `elements` are or hold, in document order; `inStory`
+ * when they are the blocks of a story.
+ */
+const recordsAmong = (
+  elements: readonly XmlElement[],
+  inStory: boolean,
   { fallbacks }: RecordsUnderOptions,
 ): FoundRecord[] => {
   const out: FoundRecord[] = [];
@@ -125,17 +139,16 @@ const recordsUnder = (
   // with ids of their own; a reader rebuilds the one change of the first.
   const firstPieceIds = new Map<string, number>();
   const visit = (
-    parent: XmlElement,
+    children: readonly XmlElement[],
+    blocks: boolean,
     parentBlockId: string | null,
     topLevel: XmlElement | null,
   ): void => {
-    const holdsBlocks =
-      isWordElement(parent) && STORY_CONTAINERS.has(getLocalName(parent.name));
-    for (const element of getChildElements(parent)) {
+    for (const element of children) {
       const name = getLocalName(element.name);
       if (fallbacks === "skip" && name === "Fallback") continue;
       const blockId = paragraphIdOf(element) ?? parentBlockId;
-      const block = holdsBlocks ? element : topLevel;
+      const block = blocks ? element : topLevel;
       if (isWordElement(element) && RECORD_NAMES.has(name)) {
         const { id, author, date } = parseTrackedChangeInfo(element);
         const piece = parseSplitResolutionPiece(element)?.piece;
@@ -157,12 +170,19 @@ const recordsUnder = (
             blockId ?? (block === null ? null : firstParagraphIdIn(block)),
         });
       }
-      visit(element, blockId, block);
+      visit(getChildElements(element), holdsBlocks(element), blockId, block);
     }
   };
-  visit(root, null, null);
+  visit(elements, inStory, null, null);
   return out;
 };
+
+/** The tracked changes `root` holds, in document order. */
+const recordsUnder = (
+  root: XmlElement,
+  options: RecordsUnderOptions,
+): FoundRecord[] =>
+  recordsAmong(getChildElements(root), holdsBlocks(root), options);
 
 const recordsIn = (xml: string, options: RecordsUnderOptions): FoundRecord[] =>
   RECORD_TAG.test(xml)
@@ -270,29 +290,45 @@ export const unsupportedChangesInStory = (
   );
 
 /**
- * The stories of `document` a change can stand in, in the order of its
- * parts: the body, the headers, the footers, the footnotes, the endnotes.
- * A note that only separates notes from the body is no story of its own.
+ * The stories each kind of part holds in a package. A note that only
+ * separates notes from the body is no story of its own, and a part that is
+ * not a story holds none.
  */
+const STORIES_OF_KIND = {
+  main: () => [{ type: "main" }],
+  header: ({ headers }) =>
+    [...(headers?.keys() ?? [])].map((relationshipId) => ({
+      type: "header",
+      relationshipId,
+    })),
+  footer: ({ footers }) =>
+    [...(footers?.keys() ?? [])].map((relationshipId) => ({
+      type: "footer",
+      relationshipId,
+    })),
+  footnote: ({ footnotes }) =>
+    (footnotes ?? [])
+      .filter((note) => !isSeparatorFootnote(note))
+      .map(({ id }) => ({ type: "footnote", noteId: id })),
+  endnote: ({ endnotes }) =>
+    (endnotes ?? [])
+      .filter((note) => !isSeparatorEndnote(note))
+      .map(({ id }) => ({ type: "endnote", noteId: id })),
+  comment: () => [],
+  numbering: () => [],
+  styles: () => [],
+} as const satisfies Record<
+  ChangePartKind,
+  (docxPackage: Document["package"]) => FolioDocumentStoryHandle[]
+>;
+
+/** The stories of `document` a change can stand in, in the order of its parts. */
 export const documentStoryHandles = ({
-  package: { headers, footers, footnotes, endnotes },
-}: Document): FolioDocumentStoryHandle[] => [
-  { type: "main" },
-  ...[...(headers?.keys() ?? [])].map((relationshipId) => ({
-    type: "header" as const,
-    relationshipId,
-  })),
-  ...[...(footers?.keys() ?? [])].map((relationshipId) => ({
-    type: "footer" as const,
-    relationshipId,
-  })),
-  ...(footnotes ?? [])
-    .filter((note) => !isSeparatorFootnote(note))
-    .map(({ id }) => ({ type: "footnote" as const, noteId: id })),
-  ...(endnotes ?? [])
-    .filter((note) => !isSeparatorEndnote(note))
-    .map(({ id }) => ({ type: "endnote" as const, noteId: id })),
-];
+  package: docxPackage,
+}: Document): FolioDocumentStoryHandle[] =>
+  CHANGE_PART_KINDS.flatMap((kind): FolioDocumentStoryHandle[] =>
+    STORIES_OF_KIND[kind](docxPackage),
+  );
 
 const storyContent = (
   document: Document,
@@ -308,10 +344,25 @@ export type SourceOnlyChange = {
   /**
    * The top-level block of its story it stands in, and that block in each
    * copy of the document: a save writes it back from the package until an
-   * edit replaces the block. `null` for one saved as it was read: one in the
-   * styles, or one outside every block of its story.
+   * edit replaces the block. `null` for one saved with its part: one outside
+   * every block of its story, or in a part that is no story, which a comment
+   * keeps for as long as the document holds that comment.
    */
   blocks: readonly object[] | null;
+};
+
+const writtenWith = (
+  document: Document,
+  { change: { part }, blocks }: SourceOnlyChange,
+): boolean => {
+  if (blocks !== null)
+    return storyContent(document, part).some((held) => blocks.includes(held));
+  return (
+    part.type !== "comment" ||
+    (document.package.document.comments ?? []).some(
+      ({ id }) => id === part.commentId,
+    )
+  );
 };
 
 /**
@@ -328,11 +379,7 @@ export const sourceOnlyChangesIn = (
   changes: readonly SourceOnlyChange[],
 ): FolioUnsupportedReviewChange[] =>
   changes
-    .filter(
-      ({ change: { part }, blocks }) =>
-        blocks === null ||
-        storyContent(document, part).some((held) => blocks.includes(held)),
-    )
+    .filter((change) => writtenWith(document, change))
     .map(({ change }) => change);
 
 /** `changes` for a copy of `document` whose blocks are objects of their own. */
@@ -362,22 +409,177 @@ const holdsParagraph = (value: unknown, paraId: string): boolean => {
   return Object.values(value).some((item) => holdsParagraph(item, paraId));
 };
 
-const NOTE_LISTS: ReadonlySet<string> = new Set(["footnotes", "endnotes"]);
+const MAIN_DOCUMENT_PATH = "word/document.xml";
+const SKIP_FALLBACKS: RecordsUnderOptions = { fallbacks: "skip" };
 
-/** The notes of a notes part, read from its parsed markup. */
-const notesIn = (root: XmlElement): XmlElement[] =>
-  (NOTE_LISTS.has(getLocalName(root.name))
-    ? [root]
-    : getChildElements(root).filter(({ name }) =>
-        NOTE_LISTS.has(getLocalName(name)),
-      )
-  ).flatMap((list) => getChildElements(list));
+/** The relationship the main document names each kind of part by. */
+const RELATIONSHIP_OF_KIND = {
+  main: RELATIONSHIP_TYPES.officeDocument,
+  header: RELATIONSHIP_TYPES.header,
+  footer: RELATIONSHIP_TYPES.footer,
+  footnote: RELATIONSHIP_TYPES.footnotes,
+  endnote: RELATIONSHIP_TYPES.endnotes,
+  comment: RELATIONSHIP_TYPES.comments,
+  numbering: RELATIONSHIP_TYPES.numbering,
+  styles: RELATIONSHIP_TYPES.styles,
+} as const satisfies Record<ChangePartKind, string>;
 
-/** The markup of each story of `document`, read from its package. */
-type StoryMarkup = {
+type RelatedKind = Exclude<ChangePartKind, "main">;
+
+const KIND_OF_RELATIONSHIP: ReadonlyMap<string, RelatedKind> = new Map(
+  CHANGE_PART_KINDS.filter((kind) => kind !== "main").map((kind) => [
+    RELATIONSHIP_OF_KIND[kind],
+    kind,
+  ]),
+);
+
+/** A part as the main document's relationships name it. */
+type PartOfPath =
+  { kind: "main" } | { kind: RelatedKind; relationshipId: string };
+
+/** The records of one part of the package. */
+type PartRecords = {
   part: FolioReviewPart;
-  body: DocumentBody;
+  path: string;
   records: readonly FoundRecord[];
+};
+
+const integerAttribute = (element: XmlElement, name: string): number | null => {
+  const value = Number(
+    getAttributeByNamespaceUri(element, WORDPROCESSINGML_NAMESPACE_URIS, name),
+  );
+  return Number.isInteger(value) ? value : null;
+};
+
+/**
+ * The id of `element` when it is a part's entry named `entryName`, such as a
+ * note or a comment, and not some other child of the part's list.
+ */
+const entryId = (
+  element: XmlElement,
+  entryName: string,
+  idName: string,
+): number | null =>
+  isWordElement(element) && getLocalName(element.name) === entryName
+    ? integerAttribute(element, idName)
+    : null;
+
+/** The definition a child of the numbering part is, if it is one. */
+const numberingDefinitionOf = (element: XmlElement): FolioReviewPart | null => {
+  switch (getLocalName(element.name)) {
+    case "abstractNum": {
+      const abstractNumId = entryId(element, "abstractNum", "abstractNumId");
+      return abstractNumId === null
+        ? null
+        : {
+            type: "numbering",
+            definition: { type: "abstract", abstractNumId },
+          };
+    }
+    case "num": {
+      const numId = entryId(element, "num", "numId");
+      return numId === null
+        ? null
+        : { type: "numbering", definition: { type: "instance", numId } };
+    }
+    default:
+      return null;
+  }
+};
+
+/**
+ * The records of each child of a part's list element, under the part
+ * `partOf` names the child, or else under the part's own path.
+ */
+const recordsByChild = (
+  root: XmlElement,
+  path: string,
+  listName: string,
+  partOf: (child: XmlElement) => FolioReviewPart | null,
+): PartRecords[] => {
+  const list =
+    getLocalName(root.name) === listName
+      ? root
+      : getChildElements(root).find(
+          (child) => getLocalName(child.name) === listName,
+        );
+  if (list === undefined)
+    return [
+      {
+        part: { type: "package", path },
+        path,
+        records: recordsUnder(root, SKIP_FALLBACKS),
+      },
+    ];
+  // A child is itself a record when the list holds one between its entries.
+  return getChildElements(list).map((child) => ({
+    part: partOf(child) ?? { type: "package", path },
+    path,
+    records: recordsAmong([child], false, SKIP_FALLBACKS),
+  }));
+};
+
+/** The records of a part, under the part of the document each stands in. */
+const recordsByPart = (
+  root: XmlElement,
+  path: string,
+  partOfPath: PartOfPath,
+): PartRecords[] => {
+  const whole = (part: FolioReviewPart): PartRecords[] => [
+    { part, path, records: recordsUnder(root, SKIP_FALLBACKS) },
+  ];
+  switch (partOfPath.kind) {
+    case "main":
+      return whole(FOLIO_BODY_PART);
+    case "header":
+    case "footer":
+      return whole({
+        type: "story",
+        story: {
+          type: partOfPath.kind,
+          relationshipId: partOfPath.relationshipId,
+        },
+      });
+    case "footnote":
+    case "endnote": {
+      const { kind } = partOfPath;
+      return recordsByChild(root, path, `${kind}s`, (note) => {
+        const noteId = entryId(note, kind, "id");
+        return noteId === null
+          ? null
+          : { type: "story", story: { type: kind, noteId } };
+      });
+    }
+    case "comment":
+      return recordsByChild(root, path, "comments", (comment) => {
+        const commentId = entryId(comment, "comment", "id");
+        return commentId === null ? null : { type: "comment", commentId };
+      });
+    case "numbering":
+      return recordsByChild(root, path, "numbering", numberingDefinitionOf);
+    case "styles":
+      return whole(STYLES_PART);
+    default:
+      partOfPath satisfies never;
+      return panic("Unknown change part", { partOfPath });
+  }
+};
+
+/** Where a part that is no story stands in the list: in kind order, a part named by its path last. */
+const partRank = (part: FolioReviewPart): number => {
+  switch (part.type) {
+    case "story":
+      return CHANGE_PART_KINDS.indexOf("main");
+    case "comment":
+    case "numbering":
+    case "styles":
+      return CHANGE_PART_KINDS.indexOf(part.type);
+    case "package":
+      return CHANGE_PART_KINDS.length;
+    default:
+      part satisfies never;
+      return panic("Unknown review part", { part });
+  }
 };
 
 /**
@@ -402,105 +604,72 @@ export const sourceOnlyChanges = async (
       : [{ part: { type: "story" as const, story }, body }];
   });
   if (census !== undefined) {
-    const modelled = changeIdsBySpaceIn([
-      ...bodies.map(({ body: { content, finalSectionProperties } }) => [
+    // Only the stories are listed from the model; a comment's change is
+    // listed from the package.
+    const modelled = changeIdsBySpaceIn(
+      bodies.map(({ body: { content, finalSectionProperties } }) => [
         content,
         finalSectionProperties,
       ]),
-      document.package.document.comments,
-    ]);
+    );
+    // Opening remints a revision id two parts hold, never a range start's
+    // annotation id, so a modelled range id may stand in another part too.
     if (
-      [...census.revisionIds].every((id) => modelled.revisionIds.has(id)) &&
-      [...census.changeRangeIds].every((id) => modelled.changeRangeIds.has(id))
+      census.changeRangeIds.size === 0 &&
+      [...census.revisionIds].every((id) => modelled.revisionIds.has(id))
     )
       return { changes: [] };
   }
   const zip = await readPackageForSave(docx);
-  const text = async (path: string) => (await zip.entry(path)?.text()) ?? "";
+  // Part names compare without case, as the package reader's do.
+  const relationshipsPath = zip
+    .paths()
+    .find((path) => path.toLowerCase() === DOCUMENT_RELATIONSHIPS_PATH);
   const relationships = parseRelationships(
-    await text(DOCUMENT_RELATIONSHIPS_PATH),
+    (relationshipsPath === undefined
+      ? undefined
+      : await zip.entry(relationshipsPath)?.text()) ?? "",
   );
-  const pathOf = (type: string, id?: string): string | undefined => {
-    for (const [relationshipId, relationship] of relationships) {
-      if (
-        relationship.type === type &&
-        (id === undefined || relationshipId === id) &&
-        relationship.target &&
-        relationship.targetMode !== "External"
-      )
-        return resolveRelativePath(
-          DOCUMENT_RELATIONSHIPS_PATH,
-          relationship.target,
-        );
-    }
-    return undefined;
-  };
-  const read = async (path: string | undefined) =>
-    path === undefined
-      ? []
-      : recordsIn(await text(path), { fallbacks: "skip" });
-  const notesRead = new Map<string, Promise<Map<number, FoundRecord[]>>>();
-  const notes = (path: string | undefined) => {
-    if (path === undefined)
-      return Promise.resolve(new Map<number, FoundRecord[]>());
-    const known = notesRead.get(path);
-    if (known !== undefined) return known;
-    const reading = (async () => {
-      const xml = await text(path);
-      const byNote = new Map<number, FoundRecord[]>();
-      if (!RECORD_TAG.test(xml)) return byNote;
-      for (const note of notesIn(parseXml(xml, OOXML_NAMESPACE_SCOPE))) {
-        const id = getAttributeByNamespaceUri(
-          note,
-          WORDPROCESSINGML_NAMESPACE_URIS,
-          "id",
-        );
-        if (id !== null)
-          byNote.set(Number(id), recordsUnder(note, { fallbacks: "skip" }));
-      }
-      return byNote;
-    })();
-    notesRead.set(path, reading);
-    return reading;
-  };
-  const markup: StoryMarkup[] = await Promise.all(
-    bodies.map(async ({ part, body }): Promise<StoryMarkup> => {
-      const { story } = part;
-      switch (story.type) {
-        case "main":
-          return { part, body, records: await read("word/document.xml") };
-        case "header":
-        case "footer":
-          return {
-            part,
-            body,
-            records: await read(
-              pathOf(RELATIONSHIP_TYPES[story.type], story.relationshipId),
-            ),
-          };
-        case "footnote":
-        case "endnote":
-          return {
-            part,
-            body,
-            records:
-              (
-                await notes(
-                  pathOf(
-                    RELATIONSHIP_TYPES[
-                      story.type === "footnote" ? "footnotes" : "endnotes"
-                    ],
-                  ),
-                )
-              ).get(story.noteId) ?? [],
-          };
-        default:
-          story satisfies never;
-          return panic("Unknown review story", { story });
-      }
-    }),
-  );
-  const inStories = markup.flatMap(({ part, body, records }) => {
+  const kindsOfPath = new Map<string, PartOfPath[]>([
+    [MAIN_DOCUMENT_PATH, [{ kind: "main" }]],
+  ]);
+  for (const [relationshipId, { type, target, targetMode }] of relationships) {
+    const kind = KIND_OF_RELATIONSHIP.get(type);
+    if (kind === undefined || !target || targetMode === "External") continue;
+    const path = resolveRelativePath(
+      DOCUMENT_RELATIONSHIPS_PATH,
+      target,
+    ).toLowerCase();
+    const known = kindsOfPath.get(path) ?? [];
+    // Only a header or footer is named by its relationship: a part of
+    // another kind is one part however many relationships name it.
+    if (
+      kind !== "header" &&
+      kind !== "footer" &&
+      known.some((entry) => entry.kind === kind)
+    )
+      continue;
+    kindsOfPath.set(path, [...known, { kind, relationshipId }]);
+  }
+  const groups: PartRecords[] = [];
+  for (const path of zip
+    .paths()
+    .filter((name) => CHANGE_PART_PATH.test(name))) {
+    const xml = (await zip.entry(path)?.text()) ?? "";
+    if (!RECORD_TAG.test(xml)) continue;
+    const root = parseXml(xml, OOXML_NAMESPACE_SCOPE);
+    const kinds = kindsOfPath.get(path.toLowerCase());
+    if (kinds === undefined)
+      groups.push({
+        part: { type: "package", path },
+        path,
+        records: recordsUnder(root, SKIP_FALLBACKS),
+      });
+    else
+      for (const partOfPath of kinds)
+        groups.push(...recordsByPart(root, path, partOfPath));
+  }
+  const inStories = bodies.flatMap(({ part, body }) => {
     const modelled = changeIdsBySpaceIn([
       body.content,
       body.finalSectionProperties,
@@ -508,6 +677,9 @@ export const sourceOnlyChanges = async (
     const listed = new Set(
       unsupportedChangesInStory(body, part).map(recordKey),
     );
+    const records = groups
+      .filter((group) => sameReviewPart(group.part, part))
+      .flatMap((group) => group.records);
     return unnamedBy({ modelled, listed }, records).map(
       ({ change, anchor }) => {
         const block =
@@ -523,12 +695,22 @@ export const sourceOnlyChanges = async (
       },
     );
   });
-  const inStyles = unnamedBy(
-    { modelled: { revisionIds: new Set(), changeRangeIds: new Set() } },
-    await read("word/styles.xml"),
-  ).map(({ change }) => ({
-    change: { ...change, part: STYLES_PART },
-    blocks: null,
-  }));
-  return { changes: [...inStories, ...inStyles] };
+  // A story the model holds no body for, such as a separating note, is listed
+  // as the part it stands in, with every other part no story names.
+  const inOtherParts = groups
+    .filter(
+      ({ part }) => !bodies.some((story) => sameReviewPart(story.part, part)),
+    )
+    .map(({ part, path, records }) => ({
+      part: part.type === "story" ? { type: "package" as const, path } : part,
+      records,
+    }))
+    .toSorted((left, right) => partRank(left.part) - partRank(right.part))
+    .flatMap(({ part, records }) =>
+      unnamedBy(
+        { modelled: { revisionIds: new Set(), changeRangeIds: new Set() } },
+        records,
+      ).map(({ change }) => ({ change: { ...change, part }, blocks: null })),
+    );
+  return { changes: [...inStories, ...inOtherParts] };
 };

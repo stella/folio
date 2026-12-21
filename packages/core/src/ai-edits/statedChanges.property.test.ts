@@ -15,6 +15,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { buildRawPackage, SECTION } from "../__tests__/documentShapes";
+import { CHANGE_PART_PATH } from "../docx/changeParts";
 import { FolioDocxReviewer } from "./headless";
 
 const BY = `w:author="Reviewer" w:date="2026-01-01T00:00:00Z"`;
@@ -79,23 +80,64 @@ const numbering = (inner: string) =>
   `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/>${inner}</w:numPr>`;
 
 const WML = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const NUMBERING_PART = {
+const WML_CT = "application/vnd.openxmlformats-officedocument.wordprocessingml";
+const level = (inner = "") =>
+  `<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/>${inner}</w:lvl>`;
+/** The numbering part, with a definition of its own for each of `levels`. */
+const NUMBERING_PART = (levels: readonly string[]) => ({
   path: "word/numbering.xml",
-  contentType:
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml",
+  contentType: `${WML_CT}.numbering+xml`,
   relationshipType: "numbering",
   relationshipId: "rIdNumbering",
   body:
-    `<w:numbering xmlns:w="${WML}"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/>` +
-    `<w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>` +
-    `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>`,
-};
+    `<w:numbering xmlns:w="${WML}"><w:abstractNum w:abstractNumId="0">${level()}</w:abstractNum>` +
+    levels
+      .map(
+        (inner, at) =>
+          `<w:abstractNum w:abstractNumId="${String(at + 1)}">${level(inner)}</w:abstractNum>`,
+      )
+      .join("") +
+    `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>` +
+    levels
+      .map(
+        (_, at) =>
+          `<w:num w:numId="${String(at + 2)}"><w:abstractNumId w:val="${String(at + 1)}"/></w:num>`,
+      )
+      .join("") +
+    `</w:numbering>`,
+});
+/** The comments part, a comment of its own holding each of `bodies`. */
+const COMMENTS_PART = (bodies: readonly string[]) => ({
+  path: "word/comments.xml",
+  contentType: `${WML_CT}.comments+xml`,
+  relationshipType: "comments",
+  relationshipId: "rIdComments",
+  body:
+    `<w:comments xmlns:w="${WML}">` +
+    bodies
+      .map(
+        (inner, at) =>
+          `<w:comment w:id="${String(at + 1)}" ${BY}>${paragraph(run("Note ") + inner)}</w:comment>`,
+      )
+      .join("") +
+    `</w:comments>`,
+});
+/** A paragraph the comment `id` is anchored on. */
+const commented = (id: number) =>
+  paragraph(
+    `<w:commentRangeStart w:id="${String(id)}"/>${run("Commented")}<w:commentRangeEnd w:id="${String(id)}"/>` +
+      `<w:r><w:commentReference w:id="${String(id)}"/></w:r>`,
+  );
 
 /** What one place adds to the document, given the ids its records take. */
 type Place = (
   id: number,
   other: number,
-) => { body: string } | { style: string };
+) =>
+  | { body: string }
+  | { style: string }
+  | { numberingLevel: string }
+  | { comment: string };
 
 /** The places stating more than one record, with how many they state. */
 const RECORDS_OF_PLACE: ReadonlyMap<string, number> = new Map([
@@ -261,6 +303,12 @@ const PLACES = {
   "a style's paragraph formatting": (id) => ({
     style: `<w:pPr><w:jc w:val="center"/>${record("pPrChange", id, "<w:pPr/>")}</w:pPr>`,
   }),
+  "a numbering level's paragraph formatting": (id) => ({
+    numberingLevel: `<w:pPr><w:ind w:left="720"/>${record("pPrChange", id, "<w:pPr/>")}</w:pPr>`,
+  }),
+  "an insertion in a comment": (id) => ({
+    comment: record("ins", id, run("added")),
+  }),
 } as const satisfies Record<string, Place>;
 type PlaceName = keyof typeof PLACES;
 // SAFETY: `PLACES` is a literal of this module, so its keys are its names.
@@ -354,15 +402,22 @@ const open = async (
     footnote: [],
   };
   const styles: string[] = [];
+  const levels: string[] = [];
+  const comments: string[] = [];
   for (const [at, name] of names.entries()) {
     const id = numbers[at] ?? ownNumber(at);
     const place: Place = PLACES[name];
     const added = place(id, id + 1);
     if ("body" in added) bodies[stories[at] ?? "body"].push(added.body);
-    else
+    else if ("style" in added)
       styles.push(
         `<w:style w:type="paragraph" w:styleId="S${at}"><w:name w:val="S${at}"/>${added.style}</w:style>`,
       );
+    else if ("numberingLevel" in added) levels.push(added.numberingLevel);
+    else {
+      comments.push(added.comment);
+      bodies.body.push(commented(comments.length));
+    }
   }
   const bytes = await buildRawPackage({
     body:
@@ -371,9 +426,10 @@ const open = async (
       SECTION(`<w:headerReference w:type="default" r:id="rIdHeader"/>`),
     styles: `<w:styles xmlns:w="${WML}">${styles.join("")}</w:styles>`,
     parts: [
-      NUMBERING_PART,
+      NUMBERING_PART(levels),
       HEADER_PART(bodies.header.join("")),
       FOOTNOTES_PART(bodies.footnote.join("")),
+      ...(comments.length > 0 ? [COMMENTS_PART(comments)] : []),
     ],
   });
   return await FolioDocxReviewer.fromBuffer(bytes.slice().buffer);
@@ -389,13 +445,12 @@ const RECORD_ID = /\bw:id="(\d+)"/u;
 const LATER_PIECE = /splitResolutionJoins="[^"]*piece&quot;:[1-9]/u;
 const statedIn = async (saved: ArrayBuffer): Promise<number[]> => {
   const zip = await ZipArchive.read(saved);
+  // Every part the id census reads, as the change list must.
   const parts = await Promise.all(
-    [
-      "word/document.xml",
-      "word/styles.xml",
-      "word/header1.xml",
-      "word/footnotes.xml",
-    ].map(async (path) => (await zip.entry(path)?.text()) ?? ""),
+    zip
+      .paths()
+      .filter((path) => CHANGE_PART_PATH.test(path))
+      .map(async (path) => (await zip.entry(path)?.text()) ?? ""),
   );
   return parts
     .flatMap((xml) =>

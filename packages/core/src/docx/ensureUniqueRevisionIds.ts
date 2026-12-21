@@ -20,6 +20,7 @@ import type { SourceIdCensus } from "@stll/docx-core/ops";
 import { scanStreamingXmlElements } from "@stll/docx-core/xml";
 import { readDocxZip } from "@stll/docx-core/zip";
 
+import { CHANGE_PART_PATH } from "./changeParts";
 import {
   remintedDeferredCutEdits,
   revisionCutAttributes,
@@ -41,12 +42,6 @@ import {
 const MC_NAMESPACE_URI =
   "http://schemas.openxmlformats.org/markup-compatibility/2006";
 const DIGITAL_SIGNATURE_PART_PREFIX = "_xmlsignatures/";
-/**
- * The parts the loader can read records from: the body, headers, footers,
- * notes and comments wherever their relationships place them under `word/`,
- * and the styles and numbering their property changes live in.
- */
-const STORY_PART_PATTERN = /^word\/.+\.xml$/iu;
 
 /** The elements that are revision records, each with an id of its own. */
 const REVISION_RECORDS: ReadonlySet<string> = new Set([
@@ -161,7 +156,7 @@ export type PackageRevisionIdUpdates = {
 /** The story parts of `paths`, the body first, then the rest in a fixed order. */
 const storyPartsInOrder = (paths: Iterable<string>): string[] =>
   [...paths]
-    .filter((path) => STORY_PART_PATTERN.test(path))
+    .filter((path) => CHANGE_PART_PATH.test(path))
     .sort((a, b) => {
       const body = (path: string) =>
         path.toLowerCase() === "word/document.xml" ? 0 : 1;
