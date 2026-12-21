@@ -5,6 +5,7 @@ import { fromMarkdown } from "@stll/folio-core/markdown";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
+  type FolioDocumentOperationBatchInput,
   FolioDocxReviewer,
 } from "@stll/folio-core/server";
 
@@ -188,7 +189,7 @@ test("generated terminal deletions preserve property edits and rejection in real
             properties: { spacing: { spaceBefore: 240, spaceAfter: 240 } },
           },
         ],
-      } as const satisfies Parameters<typeof batch.applyDocumentOperations>[0];
+      } as const satisfies FolioDocumentOperationBatchInput;
       assert.equal(
         batch.applyDocumentOperations(initialization, {
           undefinedReferences: "refuse",
@@ -216,15 +217,17 @@ test("generated terminal deletions preserve property edits and rejection in real
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
         mode: "tracked-changes",
         operations,
-      } as const satisfies Parameters<typeof batch.applyDocumentOperations>[0];
+      } as const satisfies FolioDocumentOperationBatchInput;
       assert.equal(
         batch.applyDocumentOperations(request, {
+          snapshot: batch.snapshot(),
           undefinedReferences: "refuse",
         }).applied.length,
         operations.length,
       );
       assert.equal(
         rejected.applyDocumentOperations(request, {
+          snapshot: rejected.snapshot(),
           undefinedReferences: "refuse",
         }).applied.length,
         operations.length,
@@ -244,7 +247,7 @@ test("generated terminal deletions preserve property edits and rejection in real
         });
         const result = sequential.applyDocumentOperations(
           { ...request, operations: restated },
-          { undefinedReferences: "refuse" },
+          { snapshot: sequential.snapshot(), undefinedReferences: "refuse" },
         );
         assert.deepEqual(
           result.skipped,
@@ -340,6 +343,7 @@ for (const session of ["canonical"] as const)
               const context = `${before}, ${run.join(" | ")}, ${mode}, ${operations === deletions ? "forward" : "reversed"}`;
               const batch = await openOn(fixture, session);
               const batched = batch.applyDocumentOperations(request, {
+                snapshot: batch.snapshot(),
                 undefinedReferences: "refuse",
               });
               assert.equal(batched.applied.length, length, context);
@@ -371,7 +375,10 @@ for (const session of ["canonical"] as const)
                       };
                     }),
                   },
-                  { undefinedReferences: "refuse" },
+                  {
+                    snapshot: sequential.snapshot(),
+                    undefinedReferences: "refuse",
+                  },
                 );
                 paragraphIdentities.record({ applied: result.applied, mode });
                 assert.deepEqual(result.skipped, [], context);

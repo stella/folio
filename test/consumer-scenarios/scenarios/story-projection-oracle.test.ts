@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -5,6 +6,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import {
   createFolioAITextRangeHandle,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
   FolioDocxReviewer,
 } from "@stll/folio-core/server";
 
@@ -50,7 +52,7 @@ const pendingReference = async (
   } as const;
   const applied = fixture.applyDocumentOperations(
     { ...batch, mode: "tracked-changes" },
-    { undefinedReferences: "refuse" },
+    { snapshot: fixture.snapshot(), undefinedReferences: "refuse" },
   );
   assert.equal(applied.applied.length, 1, JSON.stringify(applied));
   assert.deepEqual(applied.skipped, []);
@@ -94,7 +96,7 @@ const appendTrackedNote = async ({
         text: "Revised live note.",
       },
     ],
-  } as const satisfies Parameters<typeof reviewer.applyDocumentOperations>[0];
+  } as const satisfies FolioDocumentOperationBatchInput;
   const receipt = reviewer.applyDocumentOperationsToStory({
     story,
     batch,
@@ -140,7 +142,7 @@ for (const kind of ["footnote", "endnote"] as const)
           formatting: { italic: true },
         },
       ],
-    } as const satisfies Parameters<typeof reviewer.applyDocumentOperations>[0];
+    } as const satisfies FolioDocumentOperationBatchInput;
     const receipt = reviewer.applyDocumentOperationsToStory({
       story,
       batch,
@@ -234,6 +236,7 @@ test("global rejection cannot change the surviving note's locally resolved conte
       const block = rowsOf(this, story).at(0);
       assert.ok(block);
       const receipt = this.applyDocumentOperationsToStory({
+        snapshot: this.snapshotStory(story) ?? panic("The story exists."),
         story,
         undefinedReferences: "refuse",
         batch: {

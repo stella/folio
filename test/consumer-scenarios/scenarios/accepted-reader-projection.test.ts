@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -194,6 +195,7 @@ test("recorded operation matrix seed 201 keeps clean readers consistent through 
         : [],
     );
     const result = reviewer.applyDocumentOperations(rebound, {
+      snapshot: reviewer.snapshot(),
       undefinedReferences: "refuse",
     });
     assert.deepEqual(
@@ -303,7 +305,7 @@ test("clean readers equal accept-all over paragraph deletion and join positions 
                   : { id: "change", type, blockId: block.id, separator: " " },
               ],
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           assert.equal(result.applied.length, 1, JSON.stringify(result.issues));
           await assertAcceptedReaders(
@@ -402,7 +404,7 @@ test("clean readers resolve table, row, and column deletions in every source pos
             mode: "tracked-changes",
             operations: [operation],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         assert.equal(result.applied.length, 1, JSON.stringify(result.issues));
       }
@@ -436,7 +438,7 @@ test("clean Markdown keeps referenced footnote and endnote trailers through body
       } as const;
       const result = reviewer.applyDocumentOperations(
         { ...batch, mode: "tracked-changes" },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       assert.equal(result.applied.length, 1, JSON.stringify(result.issues));
       await assertAcceptedReaders(
@@ -476,6 +478,7 @@ test("referenced footnote and endnote trailers resolve paragraph joins and table
           : snapshot.blocks.at(0);
       assert.ok(block);
       const result = reviewer.applyDocumentOperationsToStory({
+        snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
         undefinedReferences: "refuse",
         story,
         batch: {
@@ -517,6 +520,7 @@ test("referenced footnote and endnote trailers resolve paragraph joins and table
           : [tableDeletion, paragraphDeletion];
       for (const operation of operations) {
         const result = reviewer.applyDocumentOperationsToStory({
+          snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
           undefinedReferences: "refuse",
           story,
           batch: {

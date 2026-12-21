@@ -402,7 +402,7 @@ describe("save comparison block identity", () => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       assert.equal(receipt.applied.length, 2);
       const saved = await saveAndReopen(

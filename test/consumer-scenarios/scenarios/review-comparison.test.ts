@@ -951,7 +951,7 @@ test("a simple DATE field in a deleted paragraph keeps its resolved model and un
         mode: "tracked-changes",
         operations: [{ id: "delete", type: "deleteBlock", blockId: block.id }],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.equal(applied.applied.length, 1, JSON.stringify(applied));
     assert.deepEqual(applied.skipped, []);

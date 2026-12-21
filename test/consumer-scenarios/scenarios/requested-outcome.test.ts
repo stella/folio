@@ -12,6 +12,7 @@ import { describe, test } from "node:test";
 import { fromMarkdown } from "@stll/folio-core/markdown";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
   hashFolioAIBlockText,
 } from "@stll/folio-core/server";
 
@@ -1102,17 +1103,14 @@ describe("the requested-outcome oracle", () => {
     assert.ok(block);
     const note = "Review this paragraph.";
     const apply = (
-      batch: Omit<
-        Parameters<Reviewer["applyDocumentOperations"]>[0],
-        "version"
-      >,
+      batch: Omit<FolioDocumentOperationBatchInput, "version">,
     ) => {
       const result = reviewer.applyDocumentOperations(
         {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
           ...batch,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       assert.equal(result.applied.length, batch.operations.length);
       assert.deepEqual(result.skipped, []);

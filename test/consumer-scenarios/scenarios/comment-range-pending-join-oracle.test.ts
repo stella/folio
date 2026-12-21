@@ -13,6 +13,7 @@ import { fromMarkdown } from "@stll/folio-core/markdown";
 import {
   createFolioAITextRangeHandle,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
 } from "@stll/folio-core/server";
 
 import { openReviewer, packDocument } from "../support/documents.ts";
@@ -26,9 +27,7 @@ import {
 } from "../support/oracle.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
-type Operation = Parameters<
-  Reviewer["applyDocumentOperations"]
->[0]["operations"][number];
+type Operation = FolioDocumentOperationBatchInput["operations"][number];
 
 const applyChecked = async (reviewer: Reviewer, operation: Operation) => {
   const pre = await capture(reviewer, "tracked-changes");
@@ -38,7 +37,7 @@ const applyChecked = async (reviewer: Reviewer, operation: Operation) => {
       mode: "tracked-changes",
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   assert.equal(receipt.applied.length, 1, JSON.stringify(receipt));
   const model = modelOf(pre.rows, pre.liveRows, pre.joinSources);

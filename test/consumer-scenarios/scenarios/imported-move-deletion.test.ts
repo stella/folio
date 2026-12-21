@@ -47,7 +47,7 @@ test("rejecting a merge also rejects numbering redirected past a bookmark", asyn
         mode: "tracked-changes",
         operations: [{ id, type: "deleteBlock", blockId }],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.equal(result.applied.length, 1);
   }
@@ -66,7 +66,7 @@ test("rejecting a merge also rejects numbering redirected past a bookmark", asyn
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   assert.equal(joined.applied.length, 1);
   const revision = joined.applied.at(0)?.revisionId;

@@ -202,7 +202,10 @@ for (const mode of MODES) {
                   mode,
                   operations: [operation],
                 },
-                { undefinedReferences: "refuse" },
+                {
+                  snapshot: reviewer.snapshot(),
+                  undefinedReferences: "refuse",
+                },
               );
               assert.equal(result.applied.length, 1, JSON.stringify(result));
             }

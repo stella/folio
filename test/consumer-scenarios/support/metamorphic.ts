@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * Metamorphic relations over the seeded flows (support/fuzz.ts): two public
  * paths to what must be the same document, compared with each other rather
@@ -65,7 +66,6 @@
  * it; the runner merges every process's ledger and writes it as JSON where
  * FOLIO_SCENARIO_RELATIONS_OUT names.
  */
-
 import assert from "node:assert/strict";
 import { inflateRawSync } from "node:zlib";
 
@@ -74,6 +74,10 @@ import { toMarkdown } from "@stll/folio-core/markdown";
 import {
   createFolioAITextRangeHandle,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioApplyDocumentOperationsOptions,
+  type FolioApplyDocumentOperationsToStoryOptions,
+  type FolioDocumentOperationBatchInput,
+  type FolioDocumentOperationResult,
   type FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
 
@@ -131,7 +135,7 @@ import { blocksOfStory } from "./targets.ts";
 import { assertSavedPackageValid } from "./validity.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
-type Batch = Parameters<Reviewer["applyDocumentOperations"]>[0];
+type Batch = FolioDocumentOperationBatchInput;
 type Result = ReturnType<Reviewer["applyDocumentOperations"]>;
 type AnyOperation = { id: string; type: string } & Record<string, unknown>;
 type Story = FolioDocumentStoryHandle;
@@ -1341,9 +1345,11 @@ const replayInto = (
     const batch = contractBatch(mode, selected);
     return story.type === "main"
       ? reviewer.applyDocumentOperations(batch, {
+          snapshot: reviewer.snapshot(),
           undefinedReferences: "refuse",
         })
       : reviewer.applyDocumentOperationsToStory({
+          snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
           undefinedReferences: "refuse",
           story,
           batch,
@@ -1745,6 +1751,21 @@ export type FlowRelations = {
  * `applyDocumentOperations`, which `suggest_changes` reaches through the
  * bridge, or `applyDocumentOperationsToStory`) and checked at the step's end.
  */
+
+// The reviewer's apply methods as their implementations take every call. Method
+// syntax compares parameters both ways, so each overloaded method binds to it;
+// the wrappers below forward each call unchanged after its own call site has
+// been checked against the overloads.
+type ReviewerApplies = {
+  apply(
+    batch: FolioDocumentOperationBatchInput,
+    options: FolioApplyDocumentOperationsOptions,
+  ): FolioDocumentOperationResult;
+  applyToStory(
+    options: FolioApplyDocumentOperationsToStoryOptions,
+  ): FolioDocumentOperationResult;
+};
+
 export const startRelations = async ({
   fixture,
   reviewer,
@@ -1773,8 +1794,9 @@ export const startRelations = async ({
   const instrument = (target: Reviewer): void => {
     if (instrumented.has(target) || ENABLED_RELATIONS.size === 0) return;
     instrumented.add(target);
-    const apply = target.applyDocumentOperations.bind(target);
-    target.applyDocumentOperations = (batch, options) => {
+    const apply: ReviewerApplies["apply"] =
+      target.applyDocumentOperations.bind(target);
+    const recordApply: ReviewerApplies["apply"] = (batch, options) => {
       const pre = cloneReviewer(target);
       const result = apply(batch, options);
       recorded.push({
@@ -1785,8 +1807,10 @@ export const startRelations = async ({
       });
       return result;
     };
-    const applyToStory = target.applyDocumentOperationsToStory.bind(target);
-    target.applyDocumentOperationsToStory = (options) => {
+    target.applyDocumentOperations = recordApply;
+    const applyToStory: ReviewerApplies["applyToStory"] =
+      target.applyDocumentOperationsToStory.bind(target);
+    const recordApplyToStory: ReviewerApplies["applyToStory"] = (options) => {
       const pre = cloneReviewer(target);
       const result = applyToStory(options);
       recorded.push({
@@ -1797,6 +1821,7 @@ export const startRelations = async ({
       });
       return result;
     };
+    target.applyDocumentOperationsToStory = recordApplyToStory;
   };
   instrument(reviewer);
 
@@ -1911,9 +1936,11 @@ export const startRelations = async ({
     const applyToCopy = (target: Reviewer, operations: Batch): Result =>
       story.type === "main"
         ? target.applyDocumentOperations(operations, {
+            snapshot: target.snapshot(),
             undefinedReferences: "refuse",
           })
         : target.applyDocumentOperationsToStory({
+            snapshot: target.snapshotStory(story) ?? panic("The story exists."),
             undefinedReferences: "refuse",
             story,
             batch: operations,

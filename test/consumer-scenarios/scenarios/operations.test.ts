@@ -222,7 +222,7 @@ describe("a batch that splits a block and deletes it", () => {
           { id: "delete", type: "deleteBlock", blockId: target.id },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.deepEqual(
       result.applied.map(({ id }) => id),

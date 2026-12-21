@@ -876,7 +876,11 @@ describe("find_text edge cases", () => {
           text: "repeat repeat REPEAT",
         },
       ],
-      { undefinedReferences: "refuse", mode: "direct" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "direct",
+      },
     );
 
     const findTextResult = expectOk(
@@ -944,7 +948,11 @@ describe("find_text edge cases", () => {
       "Signed with\u00a0the supplier on 1.\u00a02. and with\u202fthe buyer.";
     reviewer.applyOperations(
       [{ id: "nbsp", type: "replaceBlock", blockId: target.id, text }],
-      { undefinedReferences: "refuse", mode: "direct" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "direct",
+      },
     );
 
     const found = expectOk(
@@ -1019,7 +1027,11 @@ describe("find_text edge cases", () => {
           text: "x ".repeat(250),
         },
       ],
-      { undefinedReferences: "refuse", mode: "direct" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "direct",
+      },
     );
 
     const result = expectOk(
@@ -1050,7 +1062,11 @@ describe("find_text edge cases", () => {
           text: "žaloba předžaloba ŽALOBA",
         },
       ],
-      { undefinedReferences: "refuse", mode: "direct" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "direct",
+      },
     );
 
     const result = expectOk(
@@ -1082,7 +1098,11 @@ describe("find_text edge cases", () => {
     const text = `${filler} TARGET ${filler} prefixedTARGET ${filler}`;
     reviewer.applyOperations(
       [{ id: "large-block", type: "replaceBlock", blockId: target.id, text }],
-      { undefinedReferences: "refuse", mode: "direct" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "direct",
+      },
     );
 
     const result = expectOk(

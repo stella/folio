@@ -68,7 +68,7 @@ test("seed 1346488347: rejecting a deleted section boundary survives save and re
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   assert.equal(result.applied.length, 2);
   const pending = await saveAndReopen(
@@ -109,7 +109,7 @@ test("random tracked paragraph-range deletions restore every section after a rea
           blockId,
         })),
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.equal(result.applied.length, selected.length);
     const { reopened: pending } = await saveAndReopen(

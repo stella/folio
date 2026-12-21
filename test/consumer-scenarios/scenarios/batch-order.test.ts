@@ -118,6 +118,7 @@ const compareMix = async ({ mode, order, mirrored, inserted }: MixOptions) => {
     operations,
   } as const;
   const result = batch.applyDocumentOperations(request, {
+    snapshot: batch.snapshot(),
     undefinedReferences: "refuse",
   });
   assert.deepEqual(result.skipped, []);
@@ -147,7 +148,7 @@ const compareMix = async ({ mode, order, mirrored, inserted }: MixOptions) => {
     );
     const replayed = sequential.applyDocumentOperations(
       { ...request, operations: replayOperations },
-      { undefinedReferences: "refuse" },
+      { snapshot: sequential.snapshot(), undefinedReferences: "refuse" },
     );
     assert.deepEqual(replayed.skipped, []);
   }
@@ -207,6 +208,7 @@ test("overlapping insertions and merges replay their applied set in every input 
       operations: ordered,
     };
     const result = batch.applyDocumentOperations(request, {
+      snapshot: batch.snapshot(),
       undefinedReferences: "refuse",
     });
     const appliedIds = new Set(result.applied.map(({ id }) => id));
@@ -245,7 +247,7 @@ test("overlapping insertions and merges replay their applied set in every input 
     for (const group of groups) {
       const replayed = sequential.applyDocumentOperations(
         { ...request, operations: group as FolioDocumentOperation[] },
-        { undefinedReferences: "refuse" },
+        { snapshot: sequential.snapshot(), undefinedReferences: "refuse" },
       );
       assert.deepEqual(replayed.skipped, []);
     }
@@ -430,7 +432,7 @@ test("a table insertion replays before the deletion of its anchor through every 
           mode: "tracked-changes",
           operations: group as FolioDocumentOperation[],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: sequential.snapshot(), undefinedReferences: "refuse" },
       );
       assert.deepEqual(replayed.skipped, []);
     }
@@ -441,7 +443,7 @@ test("a table insertion replays before the deletion of its anchor through every 
         mode: "tracked-changes",
         operations: order.flatMap((index) => operations.at(index) ?? []),
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.deepEqual(result.skipped, []);
     reviewer.acceptAll();
@@ -527,7 +529,7 @@ test("a block addressed and taken out in one batch replays the address first, in
               mode,
               operations: group as FolioDocumentOperation[],
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: sequential.snapshot(), undefinedReferences: "refuse" },
           );
           assert.deepEqual(replayed.skipped, [], `${name}, ${mode}`);
         }
@@ -557,7 +559,7 @@ const compareWithReplay = async (
       mode,
       operations: [...operations],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: batched.snapshot(), undefinedReferences: "refuse" },
   );
   assert.deepEqual(batch.skipped, [], `${mode}: batch`);
   const sequential = await openReviewer(fixture);
@@ -578,7 +580,7 @@ const compareWithReplay = async (
         mode,
         operations: group as FolioDocumentOperation[],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: sequential.snapshot(), undefinedReferences: "refuse" },
     );
     assert.deepEqual(replayed.skipped, [], `${mode}: one at a time`);
   }
@@ -627,7 +629,7 @@ for (const namedFrom of ["left", "right"] as const) {
           mode: "tracked-changes",
           operations: operations as FolioDocumentOperation[],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       assert.deepEqual(result.skipped, []);
     }
@@ -688,7 +690,7 @@ for (const deleteAllRows of [false, true]) {
             mode,
             operations,
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         assert.deepEqual(result.skipped, []);
       };
@@ -774,7 +776,7 @@ test("a block after a pending join replays ahead of a split of the paragraph it 
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: source.snapshot(), undefinedReferences: "refuse" },
   );
   const fixture = new Uint8Array(await source.toBuffer());
   const reopened = await openReviewer(fixture);
@@ -829,7 +831,7 @@ test("a block after a paragraph joining an emptied final one replays ahead of it
       mode: "tracked-changes",
       operations: [{ id: "delete", type: "deleteBlock", blockId: final.id }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: source.snapshot(), undefinedReferences: "refuse" },
   );
   const fixture = new Uint8Array(await source.toBuffer());
   const reopened = await openReviewer(fixture);
@@ -1026,7 +1028,7 @@ test("a block after a paragraph with no words joining one that keeps them replay
       mode: "tracked-changes",
       operations: [{ id: "delete", type: "deleteBlock", blockId: gone.id }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: source.snapshot(), undefinedReferences: "refuse" },
   );
   const fixture = new Uint8Array(await source.toBuffer());
   const reopened = await openReviewer(fixture);
@@ -1103,7 +1105,7 @@ test("blocks put on both sides of a paragraph accepting removes whole replay in 
       mode: "tracked-changes",
       operations: [{ id: "delete", type: "deleteBlock", blockId: gone.id }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: source.snapshot(), undefinedReferences: "refuse" },
   );
   const fixture = new Uint8Array(await source.toBuffer());
   const reopened = await openReviewer(fixture);
@@ -1153,7 +1155,7 @@ const compareWithInputOrder = async (
         mode: "tracked-changes",
         operations: [...batch],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
   assert.deepEqual(apply(batched, operations).skipped, [], "batch");
   for (const operation of operations)
@@ -1181,7 +1183,7 @@ const pendingJoinFixture = async ({
       mode: "tracked-changes",
       operations: [{ id: "delete", type: "deleteBlock", blockId: joining.id }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: source.snapshot(), undefinedReferences: "refuse" },
   );
   const deletion = source
     .getChanges()
@@ -1311,7 +1313,7 @@ for (const receiverWords of ["kept", "deleted"] as const)
             mode: "tracked-changes",
             operations: [operation],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: source.snapshot(), undefinedReferences: "refuse" },
         ).skipped,
         [],
       );
@@ -1431,7 +1433,7 @@ for (const mode of ["tracked-changes", "suggested", "direct"] as const)
                 mode: "tracked-changes",
                 operations: [operation],
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: source.snapshot(), undefinedReferences: "refuse" },
             ).skipped,
             [],
           );
@@ -1467,11 +1469,14 @@ for (const mode of ["tracked-changes", "suggested", "direct"] as const)
               blockId: survivor.id,
               ...change,
             };
-            for (const insert of inserts)
-              for (const ordered of [
+            for (const insert of inserts) {
+              // Declared, not inferred: the loop's flow analysis resolves the
+              // overloaded apply below, which reads `ordered` again.
+              const orders: FolioDocumentOperation[][] = [
                 [insert, operation],
                 [operation, insert],
-              ]) {
+              ];
+              for (const ordered of orders) {
                 const probe = await openReviewer(fixture);
                 const { skipped } = probe.applyDocumentOperations(
                   {
@@ -1479,7 +1484,7 @@ for (const mode of ["tracked-changes", "suggested", "direct"] as const)
                     mode,
                     operations: ordered,
                   },
-                  { undefinedReferences: "refuse" },
+                  { snapshot: probe.snapshot(), undefinedReferences: "refuse" },
                 );
                 if (skipped.length > 0) {
                   for (const { reason } of skipped)
@@ -1489,6 +1494,7 @@ for (const mode of ["tracked-changes", "suggested", "direct"] as const)
                 await compareWithReplay(fixture, mode, ordered);
                 compared += 1;
               }
+            }
           }
         // A paragraph with no words left has none to take, and one in a pending
         // join takes no tracked property edit: every such batch refuses an operation.
@@ -1578,7 +1584,7 @@ test("opposite-side gap insertions with a property write on the following block 
           mode,
           operations: ordered,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: batched.snapshot(), undefinedReferences: "refuse" },
       );
       assert.deepEqual(batchResult.skipped, [], `${mode}: batch`);
       const replayed = await openReviewer(fixture);
@@ -1593,7 +1599,7 @@ test("opposite-side gap insertions with a property write on the following block 
             mode,
             operations: group as FolioDocumentOperation[],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: replayed.snapshot(), undefinedReferences: "refuse" },
         );
         assert.deepEqual(step.skipped, [], `${mode}: replay`);
       }
@@ -1650,7 +1656,7 @@ test("direct final deletion with a property edit and insertion on its kept carri
         mode: "direct",
         operations: ordered,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: batched.snapshot(), undefinedReferences: "refuse" },
     );
     assert.deepEqual(batchResult.skipped, [], "direct: batch");
     const replayed = await openReviewer(fixture);
@@ -1674,7 +1680,7 @@ test("direct final deletion with a property edit and insertion on its kept carri
           mode: "direct",
           operations: remapped,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: replayed.snapshot(), undefinedReferences: "refuse" },
       );
       assert.deepEqual(step.skipped, [], "direct: replay");
       identities.record({ applied: step.applied, mode: "direct" });
