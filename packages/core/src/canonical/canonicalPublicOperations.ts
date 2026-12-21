@@ -1196,12 +1196,13 @@ const orderCanonicalBatch = <
       ? paragraphLeftAfter({ doc, paragraphPos: block })
       : null;
     if (left !== null) {
-      // The source still stands after an earlier suggestion deletes the
-      // receiver. Inserting before it reads the new end of that join.
+      // Retracting an inserted receiver moves the end of the join. An
+      // original receiver keeps its mark until the deletion is accepted.
       const deletion = deletionOf.get(left);
       if (
         mode === "suggested" &&
         item.operation.type === "insertBeforeBlock" &&
+        isInsertedPPrMark(doc.nodeAt(left)?.attrs["pPrMark"]) &&
         deletion !== undefined &&
         deletion.plan.address.inputIndex < item.plan.address.inputIndex
       )

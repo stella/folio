@@ -1187,6 +1187,7 @@ export const sequentialGroups = ({
     if (
       mode === "suggested" &&
       operation.type === "insertBeforeBlock" &&
+      markInserted.has(survivor) &&
       deletion !== undefined &&
       applied.indexOf(deletion) < applied.indexOf(operation)
     )
