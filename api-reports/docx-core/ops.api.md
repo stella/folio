@@ -41,6 +41,9 @@ export type AppliedDocumentOp = {
 export const applyBatch: (document: Document_2, ops: readonly DocumentOp[]) => Result<AppliedBatch, DocumentOpRefusal>;
 
 // @public
+export const applyDocumentBatches: (document: Document_2, batches: readonly (readonly DocumentOp[])[]) => Result<AppliedDocumentOp, DocumentOpRefusal>;
+
+// @public
 export const applyDocumentOp: (document: Document_2, input: DocumentOp) => Result<AppliedDocumentOp, DocumentOpRefusal>;
 
 // @public
@@ -187,11 +190,11 @@ export const captureStoryParts: (document: Document_2, owned: StoryParts) => Sto
 // @public
 export type ClientDocumentChange = {
     type: "rebased";
-    batch: SequencedBatch;
+    batches: readonly SequencedBatch[];
 } | {
     type: "replaced";
-    batch: SequencedBatch;
-    moves?: SequencedBatch;
+    batches: readonly SequencedBatch[];
+    moves?: readonly SequencedBatch[];
 };
 
 // @public (undocumented)
