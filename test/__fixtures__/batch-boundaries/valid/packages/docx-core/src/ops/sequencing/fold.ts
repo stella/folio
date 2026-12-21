@@ -13,3 +13,17 @@ export const withOps = (batch: Batch, ops: readonly string[]) => ({
 
 export const kinds = (batches: readonly Batch[]) =>
   batches.flatMap(({ ops }) => ops.map((op) => op.length));
+
+export const withLink = (ops: readonly string[], link: string) =>
+  ops.concat(link);
+
+export const eachOp = (batch: Batch, seen: string[]) => {
+  for (const op of batch.ops) seen.push(op);
+  return seen;
+};
+
+export const eachBatch = (batches: readonly Batch[]) => {
+  const lists: (readonly string[])[] = [];
+  for (const { ops } of batches) lists.push(ops);
+  return lists;
+};

@@ -6,11 +6,16 @@
  * (apply.ts), and a canonical commit carries its batches as they are.
  *
  * Reported in the sequencing layer and in the canonical session, controller
- * and AI-edit code that hands batches on: flat-mapping batches' `ops` into
- * one list, spreading a batch's `ops` member, and spreading the `ops` of a
- * batch a function receives (`({ ops }) => list.push(...ops)`). A run of
- * inverses reads `inverse`, not `ops`, and stays allowed: inverses of
- * consecutive batches undo them as one batch.
+ * and AI-edit code that hands batches on, wherever batches' `ops` (a member
+ * `.ops`, or a name destructured from a batch's `ops` in a function's
+ * parameters or a `for...of` over batches) are joined into one list:
+ * flat-mapping them (`batches.flatMap((batch) => batch.ops)`, in any mapper
+ * form), flattening mapped ones (`batches.map(({ ops }) => ops).flat()`),
+ * concatenating them (`first.ops.concat(second.ops)`), spreading them
+ * (`[...batch.ops]`, `out.push(...ops)` in a loop over batches), and pushing
+ * them one by one in a loop nested in another loop. A run of inverses reads
+ * `inverse`, not `ops`, and stays allowed: inverses of consecutive batches
+ * undo them as one batch.
  */
 type AstNode = Record<string, unknown> & { type: string; parent?: unknown };
 type RuleContext = {
@@ -40,62 +45,234 @@ const FUNCTIONS = new Set([
   "FunctionDeclaration",
 ]);
 
-/** Whether `pattern` binds `ops` from an object: `({ ops })`, `({ ops: ops })`. */
-const bindsOps = (pattern: unknown): boolean =>
-  isNode(pattern) &&
-  pattern.type === "ObjectPattern" &&
-  Array.isArray(pattern.properties) &&
-  pattern.properties.some(
-    (property: unknown) =>
-      isNode(property) &&
-      property.type === "Property" &&
-      isNode(property.value) &&
-      property.value.type === "Identifier" &&
-      property.value.name === OPS,
-  );
+const LOOPS = new Set([
+  "ForOfStatement",
+  "ForInStatement",
+  "ForStatement",
+  "WhileStatement",
+  "DoWhileStatement",
+]);
 
-/** Whether the nearest function around `node` takes a batch's `ops` apart. */
-const receivesBatchOps = (node: AstNode): boolean => {
-  let current: unknown = node.parent;
-  while (isNode(current) && !FUNCTIONS.has(current.type))
-    current = current.parent;
-  return (
-    isNode(current) &&
-    Array.isArray(current.params) &&
-    current.params.some(bindsOps)
-  );
+/** Expression wrappers that leave the value they wrap. */
+const WRAPPERS = new Set([
+  "ChainExpression",
+  "TSAsExpression",
+  "TSNonNullExpression",
+  "TSSatisfiesExpression",
+  "ParenthesizedExpression",
+]);
+
+const unwrapped = (node: unknown): unknown => {
+  let current = node;
+  while (isNode(current) && WRAPPERS.has(current.type))
+    current = current.expression;
+  return current;
 };
 
-const readsOps = (node: unknown): boolean => {
-  if (!isNode(node)) return false;
-  if (node.type === "ChainExpression") return readsOps(node.expression);
-  if (node.type === "Identifier") return node.name === OPS;
-  return (
-    node.type === "MemberExpression" &&
-    node.computed !== true &&
-    isNode(node.property) &&
-    node.property.type === "Identifier" &&
-    node.property.name === OPS
-  );
-};
+const identifierName = (node: unknown): string | undefined =>
+  isNode(node) && node.type === "Identifier" && typeof node.name === "string"
+    ? node.name
+    : undefined;
 
-/** `list.flatMap((batch) => batch.ops)` or `list.flatMap(({ ops }) => ops)`. */
-const flatMapsOps = (node: AstNode): boolean => {
-  const { callee } = node;
+/** The names an object pattern binds from `ops`: `{ ops }`, `{ ops: list }`. */
+const opsNames = (pattern: unknown): string[] => {
   if (
-    !isNode(callee) ||
-    callee.type !== "MemberExpression" ||
-    !isNode(callee.property) ||
-    callee.property.type !== "Identifier" ||
-    callee.property.name !== "flatMap"
+    !isNode(pattern) ||
+    pattern.type !== "ObjectPattern" ||
+    !Array.isArray(pattern.properties)
+  )
+    return [];
+  return pattern.properties.flatMap((property: unknown) => {
+    if (
+      !isNode(property) ||
+      property.type !== "Property" ||
+      property.computed === true ||
+      identifierName(property.key) !== OPS
+    )
+      return [];
+    const value = isNode(property.value) ? property.value : undefined;
+    const name =
+      value?.type === "AssignmentPattern"
+        ? identifierName(value.left)
+        : identifierName(value);
+    return name === undefined ? [] : [name];
+  });
+};
+
+/**
+ * Whether `node` names a batch's `ops` destructured around it: in the
+ * parameters of a function holding it, or in a `for...of` whose body holds it.
+ */
+const boundToOps = (node: unknown): boolean => {
+  const name = identifierName(node);
+  if (name === undefined || !isNode(node)) return false;
+  let child: unknown = node;
+  let current: unknown = node.parent;
+  while (isNode(current)) {
+    if (
+      FUNCTIONS.has(current.type) &&
+      Array.isArray(current.params) &&
+      current.params.some((param: unknown) => opsNames(param).includes(name))
+    )
+      return true;
+    const { left } = current;
+    if (
+      current.type === "ForOfStatement" &&
+      child === current.body &&
+      isNode(left) &&
+      left.type === "VariableDeclaration" &&
+      Array.isArray(left.declarations) &&
+      left.declarations.some(
+        (declaration: unknown) =>
+          isNode(declaration) && opsNames(declaration.id).includes(name),
+      )
+    )
+      return true;
+    child = current;
+    current = current.parent;
+  }
+  return false;
+};
+
+/** `batch.ops`, or a name destructured from a batch's `ops`. */
+const batchOps = (node: unknown): boolean => {
+  const value = unwrapped(node);
+  return (
+    (isNode(value) &&
+      value.type === "MemberExpression" &&
+      value.computed !== true &&
+      identifierName(value.property) === OPS) ||
+    boundToOps(value)
+  );
+};
+
+/** Whether `node` evaluates to a batch's `ops`: `ops`, `b.ops ?? []`, ... */
+const yieldsOps = (node: unknown): boolean => {
+  const value = unwrapped(node);
+  if (!isNode(value)) return false;
+  if (value.type === "LogicalExpression")
+    return yieldsOps(value.left) || yieldsOps(value.right);
+  if (value.type === "ConditionalExpression")
+    return yieldsOps(value.consequent) || yieldsOps(value.alternate);
+  return identifierName(value) === OPS || batchOps(value);
+};
+
+/** Every node under `node`, not entering nested functions. */
+const descendants = function* (node: unknown): Generator<AstNode> {
+  if (!isNode(node)) return;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent") continue;
+    for (const child of Array.isArray(value) ? value : [value]) {
+      if (!isNode(child)) continue;
+      yield child;
+      if (!FUNCTIONS.has(child.type)) yield* descendants(child);
+    }
+  }
+};
+
+/** Whether a mapper returns a batch's `ops`, in an expression or a block. */
+const returnsOps = (mapper: unknown): boolean => {
+  if (
+    !isNode(mapper) ||
+    (mapper.type !== "ArrowFunctionExpression" &&
+      mapper.type !== "FunctionExpression")
   )
     return false;
-  const mapper = Array.isArray(node.arguments) ? node.arguments[0] : undefined;
-  return (
-    isNode(mapper) &&
-    mapper.type === "ArrowFunctionExpression" &&
-    readsOps(mapper.body)
-  );
+  const { body } = mapper;
+  if (!isNode(body) || body.type !== "BlockStatement") return yieldsOps(body);
+  for (const node of descendants(body))
+    if (node.type === "ReturnStatement" && yieldsOps(node.argument))
+      return true;
+  return false;
+};
+
+const calledMethod = (node: AstNode): string | undefined => {
+  const callee = unwrapped(node.callee);
+  return isNode(callee) &&
+    callee.type === "MemberExpression" &&
+    callee.computed !== true
+    ? identifierName(callee.property)
+    : undefined;
+};
+
+const calleeObject = (node: AstNode): unknown => {
+  const callee = unwrapped(node.callee);
+  return isNode(callee) ? unwrapped(callee.object) : undefined;
+};
+
+const firstArgument = (node: AstNode): unknown =>
+  Array.isArray(node.arguments) ? node.arguments[0] : undefined;
+
+/** `batches.map((batch) => batch.ops)`, in any mapper form. */
+const mapsOps = (node: unknown): boolean =>
+  isNode(node) &&
+  node.type === "CallExpression" &&
+  calledMethod(node) === "map" &&
+  returnsOps(firstArgument(node));
+
+/** A call joining batches' `ops` into one list. */
+const joinsOps = (node: AstNode): boolean => {
+  switch (calledMethod(node)) {
+    case "flatMap":
+      return returnsOps(firstArgument(node));
+    case "flat":
+      return mapsOps(calleeObject(node));
+    case "concat":
+      return (
+        batchOps(calleeObject(node)) ||
+        (Array.isArray(node.arguments) &&
+          node.arguments.some((argument: unknown) =>
+            isNode(argument) && argument.type === "SpreadElement"
+              ? mapsOps(unwrapped(argument.argument))
+              : batchOps(argument),
+          ))
+      );
+    default:
+      return false;
+  }
+};
+
+/** Whether `node` runs once per item of an enclosing loop or `forEach`. */
+const insideLoop = (node: AstNode): boolean => {
+  let current: unknown = node.parent;
+  while (isNode(current)) {
+    if (LOOPS.has(current.type)) return true;
+    if (FUNCTIONS.has(current.type)) {
+      const call = current.parent;
+      return (
+        isNode(call) &&
+        call.type === "CallExpression" &&
+        calledMethod(call) === "forEach"
+      );
+    }
+    current = current.parent;
+  }
+  return false;
+};
+
+/** `for (const op of batch.ops) out.push(op)` nested in another loop. */
+const pushesOpsInLoop = (node: AstNode): boolean => {
+  if (!batchOps(node.right) || !insideLoop(node)) return false;
+  const { left } = node;
+  const declared =
+    isNode(left) &&
+    left.type === "VariableDeclaration" &&
+    Array.isArray(left.declarations) &&
+    isNode(left.declarations[0])
+      ? identifierName(left.declarations[0].id)
+      : undefined;
+  if (declared === undefined) return false;
+  for (const child of descendants(node.body))
+    if (
+      child.type === "CallExpression" &&
+      calledMethod(child) === "push" &&
+      Array.isArray(child.arguments) &&
+      child.arguments.some(
+        (argument: unknown) => identifierName(argument) === declared,
+      )
+    )
+      return true;
+  return false;
 };
 
 export default {
@@ -119,18 +296,17 @@ export default {
           return {};
         return {
           CallExpression: (node: unknown) => {
-            if (isNode(node) && flatMapsOps(node))
+            if (isNode(node) && joinsOps(node))
               context.report({ node, messageId: "joinedBatches" });
           },
-          // `...batch.ops`, or `...ops` of a batch the function received; a
+          // `...batch.ops`, or `...ops` of a batch destructured around it; a
           // bare `ops` list of the function's own copies one batch.
           SpreadElement: (node: unknown) => {
-            if (
-              isNode(node) &&
-              isNode(node.argument) &&
-              readsOps(node.argument) &&
-              (node.argument.type !== "Identifier" || receivesBatchOps(node))
-            )
+            if (isNode(node) && batchOps(node.argument))
+              context.report({ node, messageId: "joinedBatches" });
+          },
+          ForOfStatement: (node: unknown) => {
+            if (isNode(node) && pushesOpsInLoop(node))
               context.report({ node, messageId: "joinedBatches" });
           },
         };

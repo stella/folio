@@ -22,7 +22,7 @@ const AI_EDITS = "packages/core/src/ai-edits/replay.ts";
 test(
   "sequencing and the code handing batches on fold them in turn",
   () => {
-    expect(lintFixture("invalid", SEQUENCING)).toBe(4);
+    expect(lintFixture("invalid", SEQUENCING)).toBe(14);
     expect(lintFixture("valid", SEQUENCING)).toBe(0);
     expect(lintFixture("invalid", AI_EDITS)).toBe(2);
     expect(lintFixture("valid", AI_EDITS)).toBe(0);
