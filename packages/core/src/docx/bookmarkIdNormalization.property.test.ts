@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
+  assertProperty,
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
@@ -91,6 +92,76 @@ describe("imported bookmark collisions", () => {
         ),
     );
   });
+
+  test(
+    "a renumbered bookmark takes an id no revision or annotation holds",
+    () => {
+      const HELD = {
+        insertion: (id: number) =>
+          `<x:ins x:id="${id}" x:author="A"><x:r><x:t>i</x:t></x:r></x:ins>`,
+        deletion: (id: number) =>
+          `<x:del x:id="${id}" x:author="A"><x:r><x:delText>d</x:delText></x:r></x:del>`,
+        commentRange: (id: number) =>
+          `<x:commentRangeStart x:id="${id}"/><x:commentRangeEnd x:id="${id}"/>`,
+        moveRange: (id: number) =>
+          `<x:moveFromRangeStart x:id="${id}" x:author="A" x:name="m"/><x:moveFromRangeEnd x:id="${id}"/>`,
+        customXmlRange: (id: number) =>
+          `<x:customXmlInsRangeStart x:id="${id}" x:author="A"/><x:customXmlInsRangeEnd x:id="${id}"/>`,
+      } as const;
+      const kinds = Object.keys(HELD).filter(
+        (kind): kind is keyof typeof HELD => kind in HELD,
+      );
+      const PARTS = ["word/document.xml", "word/header1.xml"] as const;
+      assertProperty(
+        fc.property(
+          fc.uniqueArray(fc.integer({ min: 0, max: 6 }), {
+            minLength: 1,
+            maxLength: 6,
+          }),
+          fc.array(fc.constantFrom(...kinds), { minLength: 6, maxLength: 6 }),
+          fc.array(fc.constantFrom(...PARTS), { minLength: 6, maxLength: 6 }),
+          (ids, kindOf, partOf) => {
+            const inner = new Map<string, string>(
+              PARTS.map((part) => [part, ""]),
+            );
+            for (const [index, id] of ids.entries()) {
+              const part = partOf[index] ?? "word/document.xml";
+              inner.set(
+                part,
+                `${inner.get(part) ?? ""}<x:p>${HELD[kindOf[index] ?? "insertion"](id)}</x:p>`,
+              );
+            }
+            // A bookmark id no held id repeats, given twice.
+            const repeated = `<x:p><x:bookmarkStart x:id="9" x:name="a"/><x:bookmarkEnd x:id="9"/><x:bookmarkStart x:id="9" x:name="b"/><x:bookmarkEnd x:id="9"/></x:p>`;
+            const parts = new Map([
+              [
+                "word/document.xml",
+                `<x:document xmlns:x="${W}"><x:body>${inner.get("word/document.xml") ?? ""}${repeated}</x:body></x:document>`,
+              ],
+              [
+                "word/header1.xml",
+                `<x:hdr xmlns:x="${W}">${inner.get("word/header1.xml") ?? ""}</x:hdr>`,
+              ],
+            ]);
+            const output =
+              normalizeBookmarkIdsInXmlParts(parts).get("word/document.xml") ??
+              "";
+            const starts = [
+              ...output.matchAll(/bookmarkStart x:id="(\d+)"/gu),
+            ].map((match) => Number(match.at(1)));
+            expect(starts.at(0)).toBe(9);
+            const renumbered = starts.at(1);
+            expect(renumbered).not.toBe(9);
+            expect(ids).not.toContain(renumbered);
+          },
+        ),
+        {
+          id: "a renumbered bookmark takes an id no revision or annotation holds",
+        },
+      );
+    },
+    propertyTestTimeout(5_000),
+  );
 
   test("lookup retains the first bookmark by id and name", () => {
     const map = createBookmarkMap();

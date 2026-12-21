@@ -16,6 +16,7 @@ import {
   assertValidOoxmlNumericId,
   finalizeParagraphFormatting,
 } from "@stll/docx-core";
+import { sharedSpaceIds } from "@stll/docx-core/ops";
 
 import type { ShadingProperties } from "../../types/colors";
 import type {
@@ -36,7 +37,7 @@ import type {
   ParagraphFormatting,
   TextFormatting,
 } from "../../types/formatting";
-import { mintBookmarkId, reserveBookmarkIds } from "../bookmarkIds";
+import { createBookmarkIdAllocator } from "../bookmarkIds";
 import { mintEndnoteId } from "../noteIds";
 
 /** Character style applied to hyperlink text; present in the bundled style sets. */
@@ -166,15 +167,21 @@ export const hyperlink = ({
   children: [run(text, { styleId: HYPERLINK_STYLE_ID, ...formatting })],
 });
 
+/**
+ * Ids for the bookmarks and other annotations a builder adds to `doc`: none
+ * its revisions, comments, bookmarks or other annotations hold, nor one
+ * issued before. They all share one id space per document.
+ */
+export const createAnnotationIds = (doc: Document): (() => number) => {
+  const allocator = createBookmarkIdAllocator(sharedSpaceIds(doc));
+  return () => allocator.next();
+};
+
 type BookmarkOptions = {
   name: string;
   content: ParagraphContent[];
-  /**
-   * Bookmark id, unique per document. Defaults to a process-wide counter,
-   * which is unique for documents built from scratch; pass an explicit id
-   * when adding bookmarks to a parsed document.
-   */
-  id?: number;
+  /** Unique in the document's annotation ids: see {@link createAnnotationIds}. */
+  id: number;
 };
 
 /** `content` wrapped in a named bookmark, the target of `hyperlink({ anchor })`. */
@@ -183,18 +190,14 @@ export const bookmark = ({
   content,
   id,
 }: BookmarkOptions): ParagraphContent[] => {
-  if (id !== undefined) {
-    assertValidOoxmlNumericId({
-      value: id,
-      partPath: "word/document.xml",
-      elementName: "w:bookmarkStart",
-      attributeName: "w:id",
-    });
-    reserveBookmarkIds([id]);
-  }
-  const bookmarkId = id ?? mintBookmarkId();
-  const start: BookmarkStart = { type: "bookmarkStart", id: bookmarkId, name };
-  const end: BookmarkEnd = { type: "bookmarkEnd", id: bookmarkId };
+  assertValidOoxmlNumericId({
+    value: id,
+    partPath: "word/document.xml",
+    elementName: "w:bookmarkStart",
+    attributeName: "w:id",
+  });
+  const start: BookmarkStart = { type: "bookmarkStart", id, name };
+  const end: BookmarkEnd = { type: "bookmarkEnd", id };
   return [start, ...content, end];
 };
 

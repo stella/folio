@@ -7,6 +7,7 @@ import { Result } from "better-result";
 
 import { readDocxZip } from "@stll/docx-core/zip";
 
+import { createBookmarkIdAllocator } from "../../bookmarkIds";
 import { registerContentTypeParts } from "../../contentTypeRegistry";
 import { RELATIONSHIP_TYPES, resolveRelativePath } from "../../relsParser";
 import { documentContentTypes } from "../../templateContentTypes";
@@ -20,7 +21,6 @@ import {
   viewOf,
 } from "./blocks";
 import {
-  bookmarkIdsOf,
   freezeFields,
   inheritedReferencesXml,
   sectionPropertiesXml,
@@ -73,7 +73,6 @@ import {
   commentParagraphIds,
   commentPartPath,
   entriesMarkup,
-  highestCommentId,
   keptExtensionEntries,
   placedCommentMarks,
   readCommentExtension,
@@ -202,9 +201,6 @@ type OrphanMarkerOptions = {
  * Splices removing range markers whose other half the output does not carry:
  * a bookmark or comment range that started in a block the plan dropped.
  */
-/** How far above the bookmarks' ids the ids of kept tracked changes start. */
-const REVISION_ID_OFFSET = 100_000;
-
 const orphanMarkerSplices = ({
   kept,
   replaced,
@@ -1157,10 +1153,13 @@ const writeOutput = async ({
   const media = new Map<string, { path: string; media: SourceMedia }>();
   const mediaPaths = new Set<string>();
   let unsupportedMedia: string | null = null;
-  // Ids of kept tracked changes start well above the bookmarks' ids: one
-  // id is one mark to a reader of the part.
-  let revisionId =
-    maxOf(bookmarkIdsOf(template.document.root), 0) + REVISION_ID_OFFSET;
+  // Revisions, comments and bookmarks share one id space. What the output
+  // adds (kept tracked changes, carried comments) takes ids from this one
+  // allocator, which skips every id the template holds and the bookmarks
+  // the plan added.
+  const sharedIds = createBookmarkIdAllocator(template.sharedIds);
+  sharedIds.reserve([...resolved.bookmarks.values()].map(({ id }) => id));
+  const nextSharedId = sharedIds.next;
   // Drawing ids are unique over the whole document, its notes and its
   // headers and footers; new ones start above every one in use.
   let drawingId = 0;
@@ -1250,10 +1249,7 @@ const writeOutput = async ({
       drawingId += 1;
       return drawingId;
     },
-    nextRevisionId: () => {
-      revisionId += 1;
-      return revisionId;
-    },
+    nextRevisionId: nextSharedId,
   };
   const documentContext: EmitContext = {
     ...shared,
@@ -1321,11 +1317,14 @@ const writeOutput = async ({
           unreadable(relationshipsPath, "A relationships part is not one."),
         );
       }
-      // Ids follow the template's own comments.
-      const offset = highestCommentId(templatePart?.root ?? null) + 1;
+      // A carried comment takes one output id per source id.
+      const outputIds = new Map<number, number>();
       const outputId = (id: string): string => {
         const number = integerOrNull(id);
-        return number === null ? id : String(number + offset);
+        if (number === null) return id;
+        const output = outputIds.get(number) ?? nextSharedId();
+        outputIds.set(number, output);
+        return String(output);
       };
       const target: CopyTarget = {
         relationships,
@@ -2475,7 +2474,6 @@ const writeOutput = async ({
   for (const [path, xml] of properties) {
     parts.set(path, xml);
   }
-
   return await Result.tryPromise({
     try: async () => {
       const zip = await readDocxZip(pkg.bytes);

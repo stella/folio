@@ -2,6 +2,7 @@
 import { Result } from "better-result";
 
 import type { Style } from "../../../types/document";
+import { sharedIdsInParts } from "../../ensureUniqueRevisionIds";
 import { type NumberingMap, parseNumbering } from "../../numberingParser";
 import { parseSectionProperties } from "../../sectionParser";
 import { parseStylesPackage, type StyleMap } from "../../styleParser";
@@ -22,6 +23,7 @@ import {
 } from "./labels";
 import {
   guarded,
+  headerFooterPaths,
   type LoadedPackage,
   loadPackage,
   readPartText,
@@ -1363,6 +1365,12 @@ export type AnalyzedDocument = {
   footnotes: AnalyzedNotes;
   endnotes: AnalyzedNotes;
   manifest: DocxBlockManifest;
+  /**
+   * Every id the package's revisions, comments, bookmarks and other
+   * annotations hold, in any story part: they share one id space, so an id
+   * the plan adds avoids them all.
+   */
+  sharedIds: ReadonlySet<number>;
 };
 
 const noteList = ({ notes }: AnalyzedNotes): DocxNote[] =>
@@ -1425,13 +1433,14 @@ export const analyzeDocument = async (
   const numberingPath = pkg.partPath("numbering");
   const footnotesPath = pkg.partPath("footnotes");
   const endnotesPath = pkg.partPath("endnotes");
+  const commentsPath = pkg.partPath("comments");
   const texts: (string | null)[] = [];
   for (const path of [
     stylesPath,
     numberingPath,
     footnotesPath,
     endnotesPath,
-    pkg.partPath("comments"),
+    commentsPath,
     pkg.partPath("settings"),
   ]) {
     // oxlint-disable-next-line no-await-in-loop -- serialized reads keep the archive budget exact
@@ -1449,6 +1458,37 @@ export const analyzeDocument = async (
     commentsXml = null,
     settingsXml = null,
   ] = texts;
+  const storyTexts = new Map<string, string>([
+    [pkg.documentPath, pkg.documentXml],
+  ]);
+  // Styles and numbering hold the records of property changes.
+  for (const [path, xml] of [
+    [stylesPath, stylesXml],
+    [numberingPath, numberingXml],
+    [footnotesPath, footnotesXml],
+    [endnotesPath, endnotesXml],
+    [commentsPath, commentsXml],
+  ] as const)
+    if (path !== null && xml !== null) storyTexts.set(path, xml);
+  for (const path of headerFooterPaths(pkg)) {
+    // oxlint-disable-next-line no-await-in-loop -- serialized reads keep the archive budget exact
+    const text = await readPartText(pkg, path);
+    if (Result.isError(text)) {
+      return text;
+    }
+    if (text.value !== null) storyTexts.set(path, text.value);
+  }
+  const sharedIds = sharedIdsInParts(storyTexts);
+  if (sharedIds === undefined) {
+    return Result.err(
+      new TemplatePlanError({
+        message:
+          "A story part could not be read for the ids its annotations hold.",
+        code: "xml-unreadable",
+        part: pkg.documentPath,
+      }),
+    );
+  }
 
   const read = Result.try({
     try: () => {
@@ -1574,6 +1614,7 @@ export const analyzeDocument = async (
     footnotes,
     endnotes,
     manifest,
+    sharedIds,
   });
 };
 

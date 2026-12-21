@@ -21,8 +21,6 @@ import { readFamilyPart, type SourcePart } from "./sourceHeaders";
 import type { TemplatePlanError } from "./types";
 import {
   elementChildren,
-  integerOrNull,
-  maxOf,
   rangeOf,
   readRawPart,
   spliceXml,
@@ -197,16 +195,6 @@ export const placedCommentMarks = (
   }
   return placed;
 };
-
-/** The highest comment id a document's comments part uses; -1 for none. */
-export const highestCommentId = (root: XmlElement | null): number =>
-  maxOf(
-    elementChildren(root)
-      .filter((child) => wName(child) === "comment")
-      .map((child) => integerOrNull(wAttr(child, "id")))
-      .filter((id) => id !== null),
-    -1,
-  );
 
 const attributeByLocalName = (
   element: XmlElement,

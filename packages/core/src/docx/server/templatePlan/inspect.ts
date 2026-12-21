@@ -1,7 +1,6 @@
 /** A template's inventory: what a plan may name when it places blocks onto it. */
 import { Result } from "better-result";
 
-import { RELATIONSHIP_TYPES } from "../../relsParser";
 import { parseSectionProperties } from "../../sectionParser";
 import {
   type AnalyzedDocument,
@@ -15,7 +14,7 @@ import {
 } from "./blocks";
 import { findInvisibleEffects } from "./effects";
 import { styleNumbering } from "./labels";
-import { guarded, readPartText } from "./package";
+import { guarded, headerFooterPaths, readPartText } from "./package";
 import {
   createStoryState,
   endStory,
@@ -232,18 +231,6 @@ const bookmarksOf = (part: RawPart): DocxTemplateBookmark[] => {
   return bookmarks;
 };
 
-/** The header and footer parts the main document names, in relationship order. */
-export const headerFooterPaths = ({ pkg }: AnalyzedDocument): string[] =>
-  [...pkg.documentRelationships.values()]
-    .filter(
-      ({ type, targetMode }) =>
-        (type === RELATIONSHIP_TYPES.header ||
-          type === RELATIONSHIP_TYPES.footer) &&
-        targetMode !== "External",
-    )
-    .map(({ target }) => pkg.resolveDocumentTarget(target))
-    .filter((path) => pkg.paths.has(path));
-
 /**
  * The header and footer parts of a package, read. A part the document names
  * that has no readable root is a refusal: skipping it would hide its fields.
@@ -252,7 +239,7 @@ export const readHeaderFooterParts = async (
   analyzed: AnalyzedDocument,
 ): Promise<Result<RawPart[], TemplatePlanError>> => {
   const parts: RawPart[] = [];
-  for (const path of headerFooterPaths(analyzed)) {
+  for (const path of headerFooterPaths(analyzed.pkg)) {
     // oxlint-disable-next-line no-await-in-loop -- serialized reads keep the archive budget exact
     const xml = await readPartText(analyzed.pkg, path);
     if (Result.isError(xml)) {

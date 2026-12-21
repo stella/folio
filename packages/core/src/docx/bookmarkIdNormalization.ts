@@ -3,6 +3,7 @@
 
 import { panic } from "better-result";
 
+import { sharedIdsInParts } from "./ensureUniqueRevisionIds";
 import { scanSelectedStreamingXmlElements } from "./selectedXmlIdentityScan";
 import {
   findAttributeByNamespaceUri,
@@ -80,6 +81,11 @@ export const normalizeBookmarkIdsInXmlParts = (
     markersByPart.set(path, markers);
   }
   if (repeated.size === 0) return parts;
+  // A bookmark shares its id space with revisions and every other
+  // annotation; a part that does not scan may hold any id, so none is minted.
+  const shared = sharedIdsInParts(parts);
+  if (shared === undefined) return parts;
+  for (const id of shared) reserved.add(id);
   let next = 0;
   const allocate = () => {
     while (reserved.has(next)) next += 1;

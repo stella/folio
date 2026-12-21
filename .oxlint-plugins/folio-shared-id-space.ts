@@ -8,7 +8,6 @@
 //
 // Flagged:
 //   import { mintRevisionId } from "../plugins/revisionIds";
-//   import { mintBookmarkId } from "../../docx/bookmarkIds";
 //   let allocator = createNumericIdAllocator({ space: "bookmark" });
 //   (module scope, or assigned to a module-scope binding)
 //
@@ -47,10 +46,6 @@ const PROCESS_MINTS: readonly (readonly [RegExp, ReadonlySet<string>])[] = [
       "seedRevisionIdsAbove",
       "seedRevisionIdsFromDoc",
     ]),
-  ],
-  [
-    /packages\/core\/src\/docx\/bookmarkIds(?:\.ts)?$/u,
-    new Set(["reserveBookmarkIds", "mintBookmarkId"]),
   ],
 ];
 const ALLOCATOR_FACTORY = "createNumericIdAllocator";

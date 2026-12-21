@@ -12,6 +12,7 @@ import { RELATIONSHIP_TYPES } from "../relsParser";
 import { createDocx } from "../rezip";
 import {
   bookmark,
+  createAnnotationIds,
   createTableOfContentsField,
   endnote,
   heading,
@@ -348,6 +349,26 @@ describe("builder input validation", () => {
   });
 });
 
+describe("annotation ids", () => {
+  test("avoid the document's own ids and depend only on the document", () => {
+    const doc = createEmptyDocument();
+    doc.package.document.content = [
+      paragraph([
+        ...bookmark({ id: 0, name: "a", content: [run("a")] }),
+        ...bookmark({ id: 1, name: "b", content: [run("b")] }),
+      ]),
+    ];
+    const ids = createAnnotationIds(doc);
+    const first = ids();
+    const second = ids();
+    expect([0, 1]).not.toContain(first);
+    expect([0, 1, first]).not.toContain(second);
+    // Another document's ids leave this one's untouched.
+    createAnnotationIds(createEmptyDocument())();
+    expect(createAnnotationIds(doc)()).toBe(first);
+  });
+});
+
 describe("report builders end to end", () => {
   test("builds a report that round-trips and validates", async () => {
     const doc = createEmptyDocument({
@@ -363,6 +384,7 @@ describe("report builders end to end", () => {
     doc.package.document.content = [
       paragraph(
         bookmark({
+          id: createAnnotationIds(doc)(),
           name: "cover",
           content: [run("Annual findings", { bold: true })],
         }),

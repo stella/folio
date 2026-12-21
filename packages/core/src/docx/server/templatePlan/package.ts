@@ -162,6 +162,18 @@ export const loadPackage = async (
   });
 };
 
+/** The header and footer parts the main document names, in relationship order. */
+export const headerFooterPaths = (pkg: LoadedPackage): string[] =>
+  [...pkg.documentRelationships.values()]
+    .filter(
+      ({ type, targetMode }) =>
+        (type === RELATIONSHIP_TYPES.header ||
+          type === RELATIONSHIP_TYPES.footer) &&
+        targetMode !== "External",
+    )
+    .map(({ target }) => pkg.resolveDocumentTarget(target))
+    .filter((path) => pkg.paths.has(path));
+
 /** Read an XML part, refusing one the archive could not hand out. */
 export const readPartText = async (
   pkg: LoadedPackage,
