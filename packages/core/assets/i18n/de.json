@@ -348,7 +348,7 @@
         "pastePlainText": "Der Text konnte nicht eingefügt werden.",
         "pictureChange": "Das Bild konnte nicht geändert werden.",
         "replacePicture": "Das Bild konnte nicht ersetzt werden.",
-        "suggestions": "Die Vorschläge konnten nicht übernommen werden."
+        "tableOfContents": "Das Inhaltsverzeichnis konnte nicht eingefügt werden."
       },
       "editing": "Bearbeiten",
       "editingDescription": "Dokument direkt bearbeiten",

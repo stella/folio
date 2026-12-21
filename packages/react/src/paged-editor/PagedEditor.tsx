@@ -31,12 +31,7 @@ import { panic } from "better-result";
  */
 import type { Node as PMNode } from "prosemirror-model";
 import { NodeSelection, TextSelection } from "prosemirror-state";
-import type {
-  Command,
-  EditorState,
-  Plugin,
-  Transaction,
-} from "prosemirror-state";
+import type { Command, EditorState, Plugin } from "prosemirror-state";
 import { CellSelection } from "prosemirror-tables";
 import type { EditorView } from "prosemirror-view";
 
@@ -209,10 +204,7 @@ import { FOLIO_INPUT_HIDDEN_ATTRIBUTE } from "@stll/folio-core/paged-layout/sele
 import { resizeColumnPair } from "@stll/folio-core/paged-layout/tableColumnResize";
 import { tableInsertButtonOffset } from "@stll/folio-core/paged-layout/tableInsertButtonGeometry";
 import { bookmarkCaret } from "@stll/folio-core/prosemirror/bookmarkCaret";
-import {
-  type DocumentEditOutcome,
-  refuseWithoutEditor,
-} from "@stll/folio-core/prosemirror/documentEdit";
+import { refuseWithoutEditor } from "@stll/folio-core/prosemirror/documentEdit";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "@stll/folio-core/prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "@stll/folio-core/prosemirror/extensions/ExtensionManager";
@@ -621,11 +613,6 @@ export type PagedEditorRef = {
   blur: () => void;
   /** Check if focused. */
   isFocused: () => boolean;
-  /**
-   * Dispatch a host's own transaction, and say what became of it. A document
-   * change outside the session's operations is refused, and reported.
-   */
-  dispatch: (tr: Transaction) => DocumentEditOutcome;
   /** Undo. */
   undo: () => boolean;
   /** Redo. */
@@ -6544,10 +6531,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         isFocused() {
           return getActiveEditorStory().view?.hasFocus() ?? false;
         },
-        dispatch(tr: Transaction) {
-          // oxlint-disable-next-line folio-editor-commands/document-edit-owner -- FolioEditor dispatches the host's transaction through dispatchDocumentEdit
-          return folioEditor.dispatch(tr);
-        },
         undo() {
           const target = getActiveEditorStory();
           if (target.type === "none") return false;
@@ -6774,6 +6757,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         <NoteStoryEditor
           ref={noteEditorRef}
           document={document}
+          readOnly={readOnly}
           onActiveChange={handleActiveNoteStoryChange}
           getCanonicalApi={getCanonicalApi}
           readCanonicalDocument={readCanonicalDocument}

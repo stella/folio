@@ -37,6 +37,7 @@ import { refuseGatedEdit } from "./canonicalSessionRefusalError";
 import {
   createCanonicalStoryEditor,
   refreshCanonicalStoryView,
+  syncStoryViewEditable,
 } from "./canonicalStoryEditor";
 import type { HiddenEditorApi } from "./hiddenEditorApi";
 
@@ -166,19 +167,10 @@ export const createHeaderFooterEditorManager = (
       return;
     }
 
-    const getReadOnly = deps.getReadOnly;
-    if (getReadOnly) {
-      const readOnly = getReadOnly();
-      for (const part of mounted.values()) {
-        const expectedEditable = !readOnly;
-        if (part.view.editable === expectedEditable) {
-          continue;
-        }
-        part.view.setProps({
-          editable: () => !getReadOnly(),
-        });
-      }
-    }
+    const { getReadOnly } = deps;
+    if (getReadOnly)
+      for (const part of mounted.values())
+        syncStoryViewEditable(part.view, getReadOnly);
 
     // Pending IME input owns its view until the shared session commits.
     if (!deps.getCanonicalApi?.()?.getCanonicalStoryProjection(OP_STORIES.MAIN))

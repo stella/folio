@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "Non è stato possibile incollare il testo.",
   "Non è stato possibile modificare l’immagine.",
   "Non è stato possibile sostituire l’immagine.",
-  "Non è stato possibile applicare i suggerimenti.",
+  "Non è stato possibile inserire il sommario.",
   "Modifica",
   "Modifica direttamente il documento",
   "Link rimosso.",

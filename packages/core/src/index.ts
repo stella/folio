@@ -165,7 +165,13 @@ export {
   type AIBarStatus,
   type AIGenerateInput,
 } from "./ai-suggestions/types";
-export { applySuggestions, type ApplyResult } from "./ai-suggestions/apply";
+export {
+  SUGGESTION_STALE_REASON,
+  suggestionOperations,
+  type StaleSuggestion,
+  type SuggestionOperations,
+  type SuggestionStaleReason,
+} from "./ai-suggestions/operations";
 export type { DocumentEditOutcome } from "./prosemirror/documentEdit";
 export {
   DOCUMENT_EDIT_KIND,

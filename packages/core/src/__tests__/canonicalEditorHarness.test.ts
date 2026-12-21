@@ -18,10 +18,8 @@ import {
 } from "../../../../test/canonicalEditorHarness";
 import { assertExactModel } from "../../../../test/exactModel";
 import { singletonManager } from "../prosemirror/schema";
-import {
-  CANONICAL_CAPABILITIES,
-  CANONICAL_GAP,
-} from "../types/canonicalCapabilities";
+import { CANONICAL_GAP } from "../types/canonicalCapabilities";
+import { CANONICAL_CAPABILITIES } from "../types/canonicalCapabilityRegistry";
 import { createEmptyDocument } from "../utils/createDocument";
 import { documentShape, shapeArrayBuffer } from "./documentShapes";
 import {

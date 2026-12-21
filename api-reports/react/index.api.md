@@ -15,8 +15,6 @@ import { AISuggestionApplyMode } from '@stll/folio-core/ai-suggestions/types';
 import { AISuggestionPreset } from '@stll/folio-core/ai-suggestions/types';
 import { AISuggestionSeverity } from '@stll/folio-core/ai-suggestions/types';
 import { AISuggestionStatus } from '@stll/folio-core/ai-suggestions/types';
-import { ApplyResult } from '@stll/folio-core/ai-suggestions/apply';
-import { applySuggestions } from '@stll/folio-core/ai-suggestions/apply';
 import { BlockRect } from '@stll/folio-core/paged-layout/blockGeometry';
 import { buildPositionalText } from '@stll/folio-core/ai-suggestions/text-positions';
 import type { CanonicalCommentResult } from '@stll/folio-core/types/canonicalComments';
@@ -52,7 +50,7 @@ import { DirectiveRange } from '@stll/folio-core/prosemirror/plugins/templateDir
 import { Document as Document_2 } from '@stll/folio-core/types/document';
 import { DOCUMENT_PRESET_VERSION } from '@stll/folio-core/style-sets/types';
 import { DOCUMENT_STYLE_SET_VERSION } from '@stll/folio-core/style-sets/types';
-import { DocumentEditOutcome } from '@stll/folio-core/prosemirror/documentEdit';
+import type { DocumentEditOutcome } from '@stll/folio-core/prosemirror/documentEdit';
 import { DocumentPreset } from '@stll/folio-core/style-sets/types';
 import { DocumentStyleCatalog } from '@stll/folio-core/style-sets/extract';
 import { DocumentStyleCatalogEntry } from '@stll/folio-core/style-sets/extract';
@@ -177,12 +175,16 @@ import type { SetContentControlValueInput } from '@stll/folio-core/content-contr
 import { setDocumentWatermark } from '@stll/folio-core/watermark';
 import { setFocusedSuggestionMeta } from '@stll/folio-core/prosemirror/plugins/aiSuggestionDecorations';
 import { setTemplatePreviewValues } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
+import { StaleSuggestion } from '@stll/folio-core/ai-suggestions/operations';
 import { STELLA_STYLE_SET_NAME } from '@stll/folio-core/style-sets/stellaStyle';
 import type { Style } from '@stll/folio-core/types/document';
+import { SUGGESTION_STALE_REASON } from '@stll/folio-core/ai-suggestions/operations';
 import { SuggestionAppliedAs } from '@stll/folio-core/prosemirror/suggestionQueries';
 import { SuggestionKind } from '@stll/folio-core/prosemirror/suggestionQueries';
+import { SuggestionOperations } from '@stll/folio-core/ai-suggestions/operations';
+import { suggestionOperations } from '@stll/folio-core/ai-suggestions/operations';
+import { SuggestionStaleReason } from '@stll/folio-core/ai-suggestions/operations';
 import type { TableAction } from '@stll/folio-core/utils/tableOperations';
-import { TableOfContentsOutcome } from '@stll/folio-core/prosemirror';
 import { TemplatePreviewHiddenRange } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewSpan } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewValue } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
@@ -198,7 +200,6 @@ import { TiffDecodingOptions } from '@stll/folio-core/tiff-decoding';
 import { toMarkdown } from '@stll/folio-core/markdown';
 import { toMarkdownResult } from '@stll/folio-core/markdown';
 import type { ToolbarReadOnly } from '@stll/folio-core/managers/EditorModeManager';
-import type { Transaction } from 'prosemirror-state';
 import type { TripwireResult } from '@stll/folio-core/docx/selectiveSaveTripwire';
 import { Watermark } from '@stll/folio-core/watermark';
 import { WordDiffSegment } from '@stll/folio-core/ai-edits';
@@ -224,10 +225,6 @@ export { AISuggestionPreset }
 export { AISuggestionSeverity }
 
 export { AISuggestionStatus }
-
-export { ApplyResult }
-
-export { applySuggestions }
 
 // @public (undocumented)
 export const AutocompleteCaretOverlay: (input: AutocompleteCaretOverlayProps) => React_2.JSX.Element | null;
@@ -834,13 +831,21 @@ export { setFocusedSuggestionMeta }
 
 export { setTemplatePreviewValues }
 
+export { StaleSuggestion }
+
 export { STELLA_STYLE_SET_NAME }
+
+export { SUGGESTION_STALE_REASON }
 
 export { SuggestionAppliedAs }
 
 export { SuggestionKind }
 
-export { TableOfContentsOutcome }
+export { SuggestionOperations }
+
+export { suggestionOperations }
+
+export { SuggestionStaleReason }
 
 export { TemplatePreviewHiddenRange }
 

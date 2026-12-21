@@ -1,4 +1,4 @@
-import type { EditorState, Transaction } from "prosemirror-state";
+import type { EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import type { FolioEditor } from "@stll/folio-core/controller/folioEditor";
@@ -6,7 +6,6 @@ import type { HeaderFooterEditorManager } from "@stll/folio-core/controller/head
 import type { Layout } from "@stll/folio-core/layout-engine";
 import type { BlockRect } from "@stll/folio-core/paged-layout/blockGeometry";
 import type { ScrollToParaIdOptions } from "@stll/folio-core/paged-layout/paragraphFlash";
-import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 import type { ReadonlyDocument } from "@stll/folio-core/types/documentModel";
 
 /**
@@ -61,11 +60,6 @@ export type PagedEditorRef = {
   blur: () => void;
   /** Check if focused. */
   isFocused: () => boolean;
-  /**
-   * Dispatch a host's own transaction, and say what became of it. A document
-   * change outside the session's operations is refused, and reported.
-   */
-  dispatch: (tr: Transaction) => DocumentEditOutcome;
   /** Undo. */
   undo: () => boolean;
   /** Redo. */

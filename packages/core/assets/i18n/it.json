@@ -348,7 +348,7 @@
         "pastePlainText": "Non è stato possibile incollare il testo.",
         "pictureChange": "Non è stato possibile modificare l’immagine.",
         "replacePicture": "Non è stato possibile sostituire l’immagine.",
-        "suggestions": "Non è stato possibile applicare i suggerimenti."
+        "tableOfContents": "Non è stato possibile inserire il sommario."
       },
       "editing": "Modifica",
       "editingDescription": "Modifica direttamente il documento",

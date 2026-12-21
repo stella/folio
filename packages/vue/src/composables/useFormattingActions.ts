@@ -22,6 +22,7 @@ import type { Ref } from "vue";
 import { getCachedNumberingMap } from "@stll/folio-core/docx/numberingParser";
 import { createStyleResolver } from "@stll/folio-core/prosemirror";
 import { clearFormatting } from "@stll/folio-core/prosemirror/commands/formatting";
+import { replaceSelectionWithSymbol } from "@stll/folio-core/prosemirror/commands/insertSymbol";
 import { insertPageBreak } from "@stll/folio-core/prosemirror/commands/pageBreak";
 import {
   applyStyle,
@@ -32,7 +33,6 @@ import {
   insertSectionBreakNextPage,
 } from "@stll/folio-core/prosemirror/commands/sectionBreak";
 import {
-  dispatchDocumentEdit,
   type DocumentEditOutcome,
   refuseWithoutEditor,
 } from "@stll/folio-core/prosemirror/documentEdit";
@@ -112,12 +112,7 @@ export function useFormattingActions(opts: UseFormattingActionsOptions) {
   function handleInsertSymbol(symbol: string): DocumentEditOutcome {
     const view = targetView();
     if (!view) return refuseWithoutEditor(DOCUMENT_EDIT_KIND.insertSymbol);
-    const { from } = view.state.selection;
-    const outcome = dispatchDocumentEdit(
-      view,
-      view.state.tr.insertText(symbol, from).scrollIntoView(),
-      DOCUMENT_EDIT_KIND.insertSymbol,
-    );
+    const outcome = replaceSelectionWithSymbol(view, symbol);
     if (outcome.type === "applied") view.focus();
     return outcome;
   }

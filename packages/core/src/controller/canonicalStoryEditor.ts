@@ -6,7 +6,10 @@ import type { OpStory } from "@stll/docx-core/ops";
 
 import { CanonicalSessionError } from "../canonical/canonicalSession";
 import { retainMarkupViewSource } from "../prosemirror/conversion/markupViewSource";
-import { documentEditOf } from "../prosemirror/documentEdit";
+import {
+  documentEditOf,
+  sessionRefusalGround,
+} from "../prosemirror/documentEdit";
 import { transformPastedHTML } from "../prosemirror/extensions/features/PasteStyleInlinerExtension";
 import {
   adoptNativeSelection,
@@ -32,6 +35,19 @@ type CanonicalStoryEditorOptions = {
   onRefusal:
     | ((reason: string, ground: CanonicalRefusalGround, error?: Error) => void)
     | undefined;
+};
+
+/**
+ * Make a story view's editability follow the editor's read-only state. A
+ * view reads its `editable` prop only when its state or props change, so a
+ * read-only switch with no edit reaches it through this.
+ */
+export const syncStoryViewEditable = (
+  view: EditorView,
+  isReadOnly: () => boolean,
+): void => {
+  if (view.editable === !isReadOnly()) return;
+  view.setProps({ editable: () => !isReadOnly() });
 };
 
 /**
@@ -173,9 +189,11 @@ export const createCanonicalStoryEditor = ({
       getApi()?.noteCanonicalStoryView({ story, view });
       if (transaction.docChanged) {
         if (request !== undefined) {
-          refuseEdit(transaction, request.edit, {
-            condition: CANONICAL_CONDITION.hostTransaction,
-          });
+          refuseEdit(
+            transaction,
+            request.edit,
+            sessionRefusalGround(request.edit),
+          );
           return;
         }
         if (boundary.acceptComposition(view, transaction)) return;

@@ -28,11 +28,7 @@ import type {
   FolioDocumentOperationUndoResult,
 } from "../document-operations";
 import { cloneDocumentWithParagraphPropertySources } from "../docx/documentClone";
-import {
-  dispatchDocumentEdit,
-  type DocumentEditOutcome,
-  refuseWithoutEditor,
-} from "../prosemirror/documentEdit";
+import type { EditorCommandDecision } from "../prosemirror/executeEditorCommand";
 import type {
   FolioAutocompleteApi,
   FolioAutocompleteState,
@@ -45,7 +41,6 @@ import type { CanonicalSaveSnapshot } from "../types/canonicalSave";
 import type { CanonicalSectionPropertiesResult } from "../types/canonicalSections";
 import type { Comment } from "../types/content";
 import type { Document, SectionProperties } from "../types/document";
-import { DOCUMENT_EDIT_KIND } from "../types/documentEditKind";
 import type { ReadonlyDocument } from "../types/documentModel";
 import type { FolioDocxSerializationPath } from "../types/docxSerialization";
 import type { FolioFieldInsertion } from "../types/fields";
@@ -253,11 +248,6 @@ export type HiddenEditorApi = {
   blur: () => void;
   /** Check if focused */
   isFocused: () => boolean;
-  /**
-   * Dispatch a host's own transaction. The editor's gate decides it: a
-   * document change outside the session's operations is refused and reported.
-   */
-  dispatch: (tr: Transaction) => DocumentEditOutcome;
   /** Execute a ProseMirror command */
   executeCommand: (command: Command) => boolean;
   /** Undo */
@@ -329,7 +319,9 @@ export type HiddenEditorApiDeps = {
   setCanonicalMode?: HiddenEditorApi["setCanonicalMode"];
   resolveCanonicalRevisions?: HiddenEditorApi["resolveCanonicalRevisions"];
   resolveCanonicalSuggestion?: HiddenEditorApi["resolveCanonicalSuggestion"];
-  executeCanonicalCommand?: (command: Command) => boolean | undefined;
+  executeCanonicalCommand?: (
+    command: Command,
+  ) => EditorCommandDecision | undefined;
   getCanonicalHistory?: () => Pick<
     HiddenEditorApi,
     "undo" | "redo" | "canUndo" | "canRedo"
@@ -502,21 +494,14 @@ export const createHiddenEditorApi = (
 
     isFocused: () => deps.getView()?.hasFocus() ?? false,
 
-    dispatch: (tr: Transaction) => {
-      const view = deps.getView();
-      // No editor shows the document, so no one is told but the host.
-      if (!view || deps.isDestroying())
-        return refuseWithoutEditor(DOCUMENT_EDIT_KIND.hostTransaction);
-      return dispatchDocumentEdit(view, tr, DOCUMENT_EDIT_KIND.hostTransaction);
-    },
-
     executeCommand: (command: Command) => {
       const view = deps.getView();
       if (!view) {
         return false;
       }
       const canonical = deps.executeCanonicalCommand?.(command);
-      if (canonical !== undefined) return canonical;
+      if (canonical !== undefined)
+        return canonical.type === "ran" && canonical.result;
       return command(view.state, (tr) => dispatchTr(view, tr), view);
     },
 

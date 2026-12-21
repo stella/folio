@@ -11,11 +11,9 @@ import type { TextPosition } from "@stll/docx-core/ops";
 
 import { findPageNumberAtEditorPosition } from "../layout-engine/pmPageIndex";
 import type { Layout } from "../layout-engine/types";
-import { refuseWithoutEditor } from "../prosemirror/documentEdit";
 import type { FolioAutocompleteApi } from "../types/autocomplete";
 import { CANONICAL_CONDITION } from "../types/canonicalCapabilities";
 import type { Document } from "../types/document";
-import { DOCUMENT_EDIT_KIND } from "../types/documentEditKind";
 import type { FolioGetDocxOptions } from "../types/docxSerialization";
 import type { DocxInput } from "../utils/docxInput";
 import { NO_ANONYMIZATION_HIGHLIGHTS } from "./anonymizationHighlights";
@@ -178,11 +176,6 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
     blur: () => deps.getEditorApi()?.blur(),
 
     isFocused: () => deps.getEditorApi()?.isFocused() ?? false,
-
-    dispatch: (tr) =>
-      // oxlint-disable-next-line folio-editor-commands/document-edit-owner -- the editor API dispatches the host's transaction through dispatchDocumentEdit
-      deps.getEditorApi()?.dispatch(tr) ??
-      refuseWithoutEditor(DOCUMENT_EDIT_KIND.hostTransaction),
 
     executeCommand: (command) =>
       deps.getEditorApi()?.executeCommand(command) ?? false,

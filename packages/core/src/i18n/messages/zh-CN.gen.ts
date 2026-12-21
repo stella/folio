@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "无法粘贴文本。",
   "无法更改图片。",
   "无法替换图片。",
-  "无法应用建议。",
+  "无法插入目录。",
   "编辑",
   "直接编辑文档",
   "已删除链接。",

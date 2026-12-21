@@ -98,7 +98,6 @@ export {
   insertPageBreakInView,
   insertTableInView,
   insertTableOfContentsInView,
-  type TableOfContentsOutcome,
 } from "@stll/folio-core/prosemirror";
 export {
   getDocumentWatermark,
@@ -162,9 +161,12 @@ export {
   type AIGenerateInput,
 } from "@stll/folio-core/ai-suggestions/types";
 export {
-  applySuggestions,
-  type ApplyResult,
-} from "@stll/folio-core/ai-suggestions/apply";
+  SUGGESTION_STALE_REASON,
+  suggestionOperations,
+  type StaleSuggestion,
+  type SuggestionOperations,
+  type SuggestionStaleReason,
+} from "@stll/folio-core/ai-suggestions/operations";
 export {
   createFolioAIEditSnapshot,
   diffWordSegments,

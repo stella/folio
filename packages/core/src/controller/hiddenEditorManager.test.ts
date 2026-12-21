@@ -54,6 +54,7 @@ import {
 } from "../types/canonicalCapabilities";
 import type { CanonicalCommentRequest } from "../types/canonicalComments";
 import type { Document, Paragraph, ParagraphContent } from "../types/document";
+import { DOCUMENT_EDIT_KIND } from "../types/documentEditKind";
 import { createEmptyDocument } from "../utils/createDocument";
 import { resolveCanonicalReviewRange } from "./canonicalReview";
 import { createHeaderFooterEditorManager } from "./headerFooterEditorManager";
@@ -2512,6 +2513,7 @@ test("TOC view helper refuses a view no session owns and leaves it as it was", (
   try {
     expect(insertTableOfContentsInView(view, { title: "Contents" })).toEqual({
       type: "refused",
+      edit: DOCUMENT_EDIT_KIND.tableOfContents,
       reason: { condition: CANONICAL_CONDITION.notReady },
     });
     expect(view.state.doc).toBe(doc);

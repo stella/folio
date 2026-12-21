@@ -15,17 +15,19 @@
 import { panic } from "better-result";
 import type { EditorView } from "prosemirror-view";
 
-import { replaceImageFromFile } from "@stll/folio-core/prosemirror/commands/image";
 import {
-  dispatchDocumentEdit,
-  type DocumentEditOutcome,
-  refuseDocumentEdit,
-} from "@stll/folio-core/prosemirror/documentEdit";
+  insertPicture,
+  replaceImageFromFile,
+} from "@stll/folio-core/prosemirror/commands/image";
+import {
+  buildPlainTextSlice,
+  pastePlainTextSlice,
+} from "@stll/folio-core/prosemirror/commands/pastePlainText";
+import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 import {
   editableImageAt,
   refuseLostPicture,
 } from "@stll/folio-core/prosemirror/imageCommit";
-import { CANONICAL_CONDITION } from "@stll/folio-core/types/canonicalCapabilities";
 import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 import { encodeUtf8, readBlobText } from "@stll/folio-core/utils/textEncoding";
 
@@ -81,41 +83,6 @@ export function loadImageDimensions(
     img.onerror = () => resolve({ width: 200, height: 200 });
     img.src = src;
   });
-}
-
-function insertPastedImage(
-  view: EditorView,
-  src: string,
-  width: number,
-  height: number,
-): DocumentEditOutcome {
-  const imageType = view.state.schema.nodes["image"];
-  if (!imageType)
-    return refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.insertPicture, {
-      condition: CANONICAL_CONDITION.invalidRequest,
-    });
-  const imageNode = imageType.create({
-    src,
-    width,
-    height,
-    rId: `rId_img_${Date.now()}`,
-    wrapType: "inline",
-    displayMode: "inline",
-  });
-  return dispatchDocumentEdit(
-    view,
-    view.state.tr.replaceSelectionWith(imageNode),
-    DOCUMENT_EDIT_KIND.insertPicture,
-  );
-}
-
-function insertPastedText(view: EditorView, text: string): DocumentEditOutcome {
-  const { from } = view.state.selection;
-  return dispatchDocumentEdit(
-    view,
-    view.state.tr.insertText(text, from),
-    DOCUMENT_EDIT_KIND.plainTextPaste,
-  );
 }
 
 /** What the clipboard holds that a paste can insert. */
@@ -194,14 +161,12 @@ export function pasteClipboardContent(
 ): DocumentEditOutcome {
   switch (content.type) {
     case "picture":
-      return insertPastedImage(
-        view,
-        content.src,
-        content.width,
-        content.height,
-      );
+      return insertPicture(view, content);
     case "text":
-      return insertPastedText(view, content.text);
+      return pastePlainTextSlice(
+        view,
+        buildPlainTextSlice(content.text, view.state.schema),
+      );
     case "empty":
       return { type: "unchanged" };
     default:

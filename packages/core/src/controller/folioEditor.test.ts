@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
-import type { Command, EditorState, Transaction } from "prosemirror-state";
+import type { Command, EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import type { Layout } from "../layout-engine/types";
@@ -19,7 +19,6 @@ const sentinelState = { sentinel: "state" } as unknown as EditorState;
 const sentinelView = { sentinel: "view" } as unknown as EditorView;
 const sentinelDocument = { sentinel: "document" } as unknown as Document;
 const sentinelLayout = { sentinel: "layout" } as unknown as Layout;
-const sentinelTr = { sentinel: "tr" } as unknown as Transaction;
 const sentinelCommand = { sentinel: "command" } as unknown as Command;
 const sentinelDocx = new Uint8Array([1, 2, 3]);
 const sentinelBuffer = sentinelDocx.buffer;
@@ -109,10 +108,6 @@ const createFakeApi = (): { api: HiddenEditorApi; calls: Call[] } => {
       calls.push({ method: "isFocused", args: [] });
       return true;
     },
-    dispatch: (tr) => {
-      calls.push({ method: "dispatch", args: [tr] });
-      return { type: "applied" };
-    },
     executeCommand: (command) => {
       calls.push({ method: "executeCommand", args: [command] });
       return true;
@@ -191,14 +186,12 @@ describe("createFolioEditor", () => {
     editor.ensureView();
     editor.focus();
     editor.blur();
-    editor.dispatch(sentinelTr);
     editor.setSelection(2, 5);
     editor.setNodeSelection(7);
     editor.setCellSelection(3, 9);
     editor.scrollToSelection();
 
     expect(calls).toContainEqual({ method: "ensureView", args: [] });
-    expect(calls).toContainEqual({ method: "dispatch", args: [sentinelTr] });
     expect(calls).toContainEqual({ method: "setSelection", args: [2, 5] });
     expect(calls).toContainEqual({ method: "setNodeSelection", args: [7] });
     expect(calls).toContainEqual({ method: "setCellSelection", args: [3, 9] });
@@ -290,7 +283,6 @@ describe("createFolioEditor", () => {
       editor.ensureView();
       editor.focus();
       editor.blur();
-      editor.dispatch(sentinelTr);
       editor.setSelection(0);
       editor.setNodeSelection(0);
       editor.setCellSelection(0, 1);

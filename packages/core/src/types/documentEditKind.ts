@@ -10,11 +10,12 @@ export const DOCUMENT_EDIT_KIND: {
   readonly replacePicture: "replacePicture";
   readonly pictureLayout: "pictureLayout";
   readonly pictureProperties: "pictureProperties";
-  readonly contentControl: "contentControl";
-  readonly suggestions: "suggestions";
+  readonly contentControlValue: "contentControlValue";
+  readonly contentControlContent: "contentControlContent";
+  readonly contentControlRemoval: "contentControlRemoval";
+  readonly tableOfContents: "tableOfContents";
   readonly plainTextPaste: "plainTextPaste";
   readonly hyperlink: "hyperlink";
-  readonly hostTransaction: "hostTransaction";
 } = {
   insertSymbol: "insertSymbol",
   insertPicture: "insertPicture",
@@ -23,41 +24,40 @@ export const DOCUMENT_EDIT_KIND: {
   pictureLayout: "pictureLayout",
   /** Alternative text or border of a picture. */
   pictureProperties: "pictureProperties",
-  contentControl: "contentControl",
-  suggestions: "suggestions",
+  contentControlValue: "contentControlValue",
+  contentControlContent: "contentControlContent",
+  contentControlRemoval: "contentControlRemoval",
+  tableOfContents: "tableOfContents",
   plainTextPaste: "plainTextPaste",
   hyperlink: "hyperlink",
-  /** A transaction a host dispatched through the editor's ref. */
-  hostTransaction: "hostTransaction",
 } as const;
 
 export type DocumentEditKind =
   (typeof DOCUMENT_EDIT_KIND)[keyof typeof DOCUMENT_EDIT_KIND];
 
-/**
- * The catalog notice that names a refused edit for the user. A host's own
- * transaction names no edit the user made, and reads the general notice.
- */
+/** The catalog notice that names a refused edit for the user. */
 export const DOCUMENT_EDIT_NOTICE_KEY: {
   readonly insertSymbol: "editor.editRefused.insertSymbol";
   readonly insertPicture: "editor.editRefused.insertPicture";
   readonly replacePicture: "editor.editRefused.replacePicture";
   readonly pictureLayout: "editor.editRefused.pictureChange";
   readonly pictureProperties: "editor.editRefused.pictureChange";
-  readonly contentControl: "editor.editRefused.contentControl";
-  readonly suggestions: "editor.editRefused.suggestions";
+  readonly contentControlValue: "editor.editRefused.contentControl";
+  readonly contentControlContent: "editor.editRefused.contentControl";
+  readonly contentControlRemoval: "editor.editRefused.contentControl";
+  readonly tableOfContents: "editor.editRefused.tableOfContents";
   readonly plainTextPaste: "editor.editRefused.pastePlainText";
   readonly hyperlink: "editor.editRefused.hyperlink";
-  readonly hostTransaction: "editor.changeNotApplied";
 } = {
   insertSymbol: "editor.editRefused.insertSymbol",
   insertPicture: "editor.editRefused.insertPicture",
   replacePicture: "editor.editRefused.replacePicture",
   pictureLayout: "editor.editRefused.pictureChange",
   pictureProperties: "editor.editRefused.pictureChange",
-  contentControl: "editor.editRefused.contentControl",
-  suggestions: "editor.editRefused.suggestions",
+  contentControlValue: "editor.editRefused.contentControl",
+  contentControlContent: "editor.editRefused.contentControl",
+  contentControlRemoval: "editor.editRefused.contentControl",
+  tableOfContents: "editor.editRefused.tableOfContents",
   plainTextPaste: "editor.editRefused.pastePlainText",
   hyperlink: "editor.editRefused.hyperlink",
-  hostTransaction: "editor.changeNotApplied",
 } as const satisfies Record<DocumentEditKind, string>;

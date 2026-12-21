@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "Text sa nepodarilo prilepiť.",
   "Obrázok sa nepodarilo zmeniť.",
   "Obrázok sa nepodarilo nahradiť.",
-  "Návrhy sa nepodarilo použiť.",
+  "Obsah sa nepodarilo vložiť.",
   "Úpravy",
   "Upravujte dokument priamo",
   "Odkaz odstránený.",

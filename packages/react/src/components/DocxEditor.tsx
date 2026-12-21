@@ -30,7 +30,6 @@ import { panic, Result } from "better-result";
  * - Loading states
  */
 // Paginated editor
-import type { Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { useTranslations } from "use-intl";
 
@@ -153,14 +152,16 @@ import type {
 } from "@stll/folio-core/prosemirror";
 import { expectTableAttrs } from "@stll/folio-core/prosemirror/attrs";
 import {
+  removeContentControlEdit,
+  setContentControlContentEdit,
+  setContentControlValueEdit,
+} from "@stll/folio-core/prosemirror/commands/contentControlEdits";
+import {
   blockSdtAttrsToSdtProperties,
   findBlockSdtMatch,
   findBlockSdtMatches,
-  removeContentControlTr,
-  setContentControlContentTr,
-  setContentControlValueTr,
 } from "@stll/folio-core/prosemirror/commands/contentControls";
-import { setContentControlContentBlocksTr } from "@stll/folio-core/prosemirror/commands/contentControlsBlockFill";
+import { replaceSelectionWithSymbol } from "@stll/folio-core/prosemirror/commands/insertSymbol";
 import { insertPageBreak } from "@stll/folio-core/prosemirror/commands/pageBreak";
 import {
   buildPlainTextSlice,
@@ -177,9 +178,7 @@ import {
   resolveCommentCreationRange,
 } from "@stll/folio-core/prosemirror/commentSelection";
 import {
-  dispatchDocumentEdit,
   type DocumentEditOutcome,
-  refuseDocumentEdit,
   refuseWithoutEditor,
 } from "@stll/folio-core/prosemirror/documentEdit";
 import {
@@ -443,17 +442,6 @@ const readMenuClipboard = async (): Promise<MenuClipboard> => {
   }
   return { type: "rich", html, text };
 };
-
-/** A content-control edit, or its refusal when no control matched. */
-const dispatchContentControlEdit = (
-  view: EditorView,
-  tr: Transaction | null,
-): DocumentEditOutcome =>
-  tr === null
-    ? refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.contentControl, {
-        condition: CANONICAL_CONDITION.invalidRequest,
-      })
-    : dispatchDocumentEdit(view, tr, DOCUMENT_EDIT_KIND.contentControl);
 
 function buildImagePropertiesData(
   ctx: EditorState["pmImageContext"],
@@ -4404,35 +4392,24 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
         setContentControlContent: (filter, input, options = {}) => {
           const view = pagedEditorRef.current?.getView();
           if (!view)
-            return refuseWithoutEditor(DOCUMENT_EDIT_KIND.contentControl);
-          const tr =
-            typeof input === "string"
-              ? setContentControlContentTr(view.state, filter, input, options)
-              : setContentControlContentBlocksTr(
-                  view.state,
-                  filter,
-                  input,
-                  options,
-                );
-          return dispatchContentControlEdit(view, tr);
+            return refuseWithoutEditor(
+              DOCUMENT_EDIT_KIND.contentControlContent,
+            );
+          return setContentControlContentEdit(view, filter, input, options);
         },
         setContentControlValue: (filter, input, options = {}) => {
           const view = pagedEditorRef.current?.getView();
           if (!view)
-            return refuseWithoutEditor(DOCUMENT_EDIT_KIND.contentControl);
-          return dispatchContentControlEdit(
-            view,
-            setContentControlValueTr(view.state, filter, input, options),
-          );
+            return refuseWithoutEditor(DOCUMENT_EDIT_KIND.contentControlValue);
+          return setContentControlValueEdit(view, filter, input, options);
         },
         removeContentControl: (filter, options = {}) => {
           const view = pagedEditorRef.current?.getView();
           if (!view)
-            return refuseWithoutEditor(DOCUMENT_EDIT_KIND.contentControl);
-          return dispatchContentControlEdit(
-            view,
-            removeContentControlTr(view.state, filter, options),
-          );
+            return refuseWithoutEditor(
+              DOCUMENT_EDIT_KIND.contentControlRemoval,
+            );
+          return removeContentControlEdit(view, filter, options);
         },
       }),
       [
@@ -5037,11 +5014,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
       (symbol: string): DocumentEditOutcome => {
         const view = getActiveEditorView();
         if (!view) return refuseWithoutEditor(DOCUMENT_EDIT_KIND.insertSymbol);
-        return dispatchDocumentEdit(
-          view,
-          view.state.tr.insertText(symbol).scrollIntoView(),
-          DOCUMENT_EDIT_KIND.insertSymbol,
-        );
+        return replaceSelectionWithSymbol(view, symbol);
       },
       [getActiveEditorView],
     );

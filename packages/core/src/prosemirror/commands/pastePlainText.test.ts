@@ -6,7 +6,10 @@ import type { EditorView } from "prosemirror-view";
 
 import { CANONICAL_CONDITION } from "../../types/canonicalCapabilities";
 import { DOCUMENT_EDIT_KIND } from "../../types/documentEditKind";
-import { registerClipboardIntentHandler } from "../clipboardIntent";
+import {
+  type PasteEdit,
+  registerClipboardIntentHandler,
+} from "../clipboardIntent";
 import {
   buildPlainTextSlice,
   CLIPBOARD_READ_ERROR_EVENT,
@@ -178,15 +181,15 @@ describe("pasteWithoutFormatting dry run", () => {
       },
     } as unknown as EditorView;
     const handled: {
-      plain: boolean;
+      edit: PasteEdit;
       from: number;
       to: number;
       texts: string[];
       unmarked: boolean;
     }[] = [];
-    registerClipboardIntentHandler(view, (slice, plain) => {
+    registerClipboardIntentHandler(view, (slice, edit) => {
       handled.push({
-        plain,
+        edit,
         from: view.state.selection.from,
         to: view.state.selection.to,
         texts: paragraphTexts(slice.content),
@@ -212,7 +215,13 @@ describe("pasteWithoutFormatting dry run", () => {
     await read.promise;
     await Promise.resolve();
     expect(handled).toEqual([
-      { plain: true, from: 4, to: 5, texts: ["X", "Y"], unmarked: true },
+      {
+        edit: DOCUMENT_EDIT_KIND.plainTextPaste,
+        from: 4,
+        to: 5,
+        texts: ["X", "Y"],
+        unmarked: true,
+      },
     ]);
     expect(paragraphTexts(view.state.doc.content)).toEqual(["ZabX", "Yd"]);
     expect(nativeDispatches).toBe(0);

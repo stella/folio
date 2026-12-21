@@ -1,14 +1,12 @@
 import { panic } from "better-result";
 
-import {
-  CANONICAL_CAPABILITIES,
-  CANONICAL_CONDITION,
-} from "../packages/core/src/types/canonicalCapabilities";
+import { CANONICAL_CONDITION } from "../packages/core/src/types/canonicalCapabilities";
 import type {
   CanonicalCondition,
   CanonicalGap,
   CanonicalRule,
 } from "../packages/core/src/types/canonicalCapabilities";
+import { CANONICAL_CAPABILITIES } from "../packages/core/src/types/canonicalCapabilityRegistry";
 import type { Document } from "../packages/core/src/types/document";
 import type { BrowserInputAction } from "../tests/visual/browserInputTrace";
 

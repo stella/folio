@@ -10,14 +10,16 @@
  * Comparing the document before and after only tells an applied edit from an
  * unchanged one.
  */
-import type { Transaction } from "prosemirror-state";
+import type { Command, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import {
   CANONICAL_CONDITION,
+  CANONICAL_GAP,
   type CanonicalRefusalGround,
 } from "../types/canonicalCapabilities";
 import type { DocumentEditKind } from "../types/documentEditKind";
+import { decideEditorCommand } from "./executeEditorCommand";
 
 /** How the session's message for a refused edit names it, for logs and `onError`. */
 const DOCUMENT_EDIT_DESCRIPTION = {
@@ -26,12 +28,39 @@ const DOCUMENT_EDIT_DESCRIPTION = {
   replacePicture: "Replacing a picture",
   pictureLayout: "Changing a picture's size, rotation, wrapping or position",
   pictureProperties: "Changing a picture's alternative text or border",
-  contentControl: "Changing a content control",
-  suggestions: "Applying suggestions",
+  contentControlValue: "Setting a content control's value",
+  contentControlContent: "Filling a content control",
+  contentControlRemoval: "Removing a content control",
+  tableOfContents: "Inserting a table of contents",
   plainTextPaste: "Pasting plain text",
   hyperlink: "Changing a link",
-  hostTransaction: "A transaction dispatched through the editor",
 } as const satisfies Record<DocumentEditKind, string>;
+
+const HOST_TRANSACTION = { condition: CANONICAL_CONDITION.hostTransaction };
+
+/**
+ * Why a session refuses an edit dispatched as a transaction: no document
+ * operation expresses it (a named gap), or it should have reached the
+ * session as one and did not.
+ */
+const SESSION_REFUSAL = {
+  insertSymbol: HOST_TRANSACTION,
+  insertPicture: HOST_TRANSACTION,
+  replacePicture: { gap: CANONICAL_GAP.pictureReplacement },
+  pictureLayout: HOST_TRANSACTION,
+  pictureProperties: HOST_TRANSACTION,
+  contentControlValue: HOST_TRANSACTION,
+  contentControlContent: { gap: CANONICAL_GAP.contentControlContent },
+  contentControlRemoval: { gap: CANONICAL_GAP.contentControlRemoval },
+  tableOfContents: HOST_TRANSACTION,
+  plainTextPaste: HOST_TRANSACTION,
+  hyperlink: HOST_TRANSACTION,
+} as const satisfies Record<DocumentEditKind, CanonicalRefusalGround>;
+
+/** The ground a session's gate refuses a transaction carrying `edit` under. */
+export const sessionRefusalGround = (
+  edit: DocumentEditKind,
+): CanonicalRefusalGround => SESSION_REFUSAL[edit];
 
 /** The session's message for a refused edit, for logs and `onError`. */
 export const documentEditRefusalMessage = (edit: DocumentEditKind): string =>
@@ -116,6 +145,41 @@ export const dispatchDocumentEdit = (
       reason: { condition: CANONICAL_CONDITION.internal },
     };
   return changed ? { type: "applied" } : { type: "unchanged" };
+};
+
+/**
+ * Make an edit as a command through the view's command owner, so a session
+ * takes its intent into its operations, and return what became of it. A
+ * command no owner takes (no session, or one with no operation for it)
+ * dispatches as this edit, for the gate to decide.
+ */
+export const executeDocumentEdit = (
+  view: EditorView,
+  edit: DocumentEditKind,
+  command: Command,
+): DocumentEditOutcome => {
+  const before = view.state.doc;
+  const decision = decideEditorCommand(view, command);
+  if (decision === undefined) {
+    let outcome: DocumentEditOutcome = { type: "unchanged" };
+    command(
+      view.state,
+      (transaction) => {
+        // A command that dispatches more than once keeps its first refusal,
+        // and a later step that changes nothing keeps an earlier change.
+        if (outcome.type === "refused") return;
+        const next = dispatchDocumentEdit(view, transaction, edit);
+        if (next.type !== "unchanged") outcome = next;
+      },
+      view,
+    );
+    return outcome;
+  }
+  if (decision.type === "refused")
+    return { type: "refused", edit, reason: decision.reason };
+  return view.state.doc === before
+    ? { type: "unchanged" }
+    : { type: "applied" };
 };
 
 /**

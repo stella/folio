@@ -1,10 +1,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import {
-  CANONICAL_CAPABILITIES,
-  CANONICAL_GAP,
-} from "../packages/core/src/types/canonicalCapabilities";
+import { CANONICAL_GAP } from "../packages/core/src/types/canonicalCapabilities";
+import { CANONICAL_CAPABILITIES } from "../packages/core/src/types/canonicalCapabilityRegistry";
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
 import {
   canonicalCutoverDocs,

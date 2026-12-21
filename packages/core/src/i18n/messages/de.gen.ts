@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "Der Text konnte nicht eingefügt werden.",
   "Das Bild konnte nicht geändert werden.",
   "Das Bild konnte nicht ersetzt werden.",
-  "Die Vorschläge konnten nicht übernommen werden.",
+  "Das Inhaltsverzeichnis konnte nicht eingefügt werden.",
   "Bearbeiten",
   "Dokument direkt bearbeiten",
   "Link entfernt.",

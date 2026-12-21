@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "Teksto įklijuoti nepavyko.",
   "Vaizdo pakeitimo atlikti nepavyko.",
   "Vaizdo pakeisti nepavyko.",
-  "Pasiūlymų taikyti nepavyko.",
+  "Turinio įterpti nepavyko.",
   "Redagavimas",
   "Redaguokite dokumentą tiesiogiai",
   "Nuoroda pašalinta.",

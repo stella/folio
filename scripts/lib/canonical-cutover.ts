@@ -1,7 +1,5 @@
-import {
-  CANONICAL_CAPABILITIES,
-  CANONICAL_GAP,
-} from "../../packages/core/src/types/canonicalCapabilities";
+import { CANONICAL_GAP } from "../../packages/core/src/types/canonicalCapabilities";
+import { CANONICAL_CAPABILITIES } from "../../packages/core/src/types/canonicalCapabilityRegistry";
 import {
   createLineIndex,
   type Node,

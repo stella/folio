@@ -348,7 +348,7 @@
         "pastePlainText": "Le texte n'a pas pu être collé.",
         "pictureChange": "L'image n'a pas pu être modifiée.",
         "replacePicture": "L'image n'a pas pu être remplacée.",
-        "suggestions": "Les suggestions n'ont pas pu être appliquées."
+        "tableOfContents": "La table des matières n'a pas pu être insérée."
       },
       "editing": "Modification",
       "editingDescription": "Modifier directement le document",

@@ -159,16 +159,6 @@ export type ApplyLetterheadResult = {
 };
 
 // @public (undocumented)
-export type ApplyResult = {
-    outcome: DocumentEditOutcome;
-    applied: string[];
-    stale: string[];
-};
-
-// @public (undocumented)
-export function applySuggestions(options: ApplyOptions): ApplyResult;
-
-// @public (undocumented)
 export const assertSupportedFolioDocumentOperationVersion: (value: unknown) => typeof FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION;
 
 // @public
@@ -591,11 +581,12 @@ export const DOCUMENT_EDIT_KIND: {
     readonly replacePicture: "replacePicture";
     readonly pictureLayout: "pictureLayout";
     readonly pictureProperties: "pictureProperties";
-    readonly contentControl: "contentControl";
-    readonly suggestions: "suggestions";
+    readonly contentControlValue: "contentControlValue";
+    readonly contentControlContent: "contentControlContent";
+    readonly contentControlRemoval: "contentControlRemoval";
+    readonly tableOfContents: "tableOfContents";
     readonly plainTextPaste: "plainTextPaste";
     readonly hyperlink: "hyperlink";
-    readonly hostTransaction: "hostTransaction";
 };
 
 // @public (undocumented)
@@ -2164,7 +2155,34 @@ export const setGoogleFontsEnabled: (enabled: boolean) => void;
 export const setTemplatePreviewValues: (view: EditorView, preview: TemplatePreviewValues | null) => void;
 
 // @public (undocumented)
+export type StaleSuggestion = {
+    suggestionId: string;
+    reason: SuggestionStaleReason;
+};
+
+// @public (undocumented)
 export const STELLA_STYLE_SET_NAME = "Stella Style";
+
+// @public (undocumented)
+export const SUGGESTION_STALE_REASON: {
+    readonly notFound: "notFound";
+    readonly overlapsEarlier: "overlapsEarlier";
+    readonly notInOneParagraph: "notInOneParagraph";
+    readonly unchanged: "unchanged";
+};
+
+// @public (undocumented)
+export type SuggestionOperations = {
+    snapshot: FolioAIEditSnapshot;
+    batch: FolioDocumentOperationBatch;
+    stale: StaleSuggestion[];
+};
+
+// @public
+export const suggestionOperations: (input: SuggestionOperationsOptions) => SuggestionOperations;
+
+// @public (undocumented)
+export type SuggestionStaleReason = (typeof SUGGESTION_STALE_REASON)[keyof typeof SUGGESTION_STALE_REASON];
 
 // @public
 export type TemplatePreviewHiddenRange = {

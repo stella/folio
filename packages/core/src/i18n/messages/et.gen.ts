@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "Teksti ei saanud kleepida.",
   "Pilti ei saanud muuta.",
   "Pilti ei saanud asendada.",
-  "Soovitusi ei saanud rakendada.",
+  "Sisukorda ei saanud lisada.",
   "Redigeerimine",
   "Redigeerige dokumenti otse",
   "Link eemaldatud.",

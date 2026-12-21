@@ -348,7 +348,7 @@
         "pastePlainText": "A szöveget nem sikerült beilleszteni.",
         "pictureChange": "A képet nem sikerült módosítani.",
         "replacePicture": "A képet nem sikerült lecserélni.",
-        "suggestions": "A javaslatokat nem sikerült alkalmazni."
+        "tableOfContents": "A tartalomjegyzéket nem sikerült beszúrni."
       },
       "editing": "Szerkesztés",
       "editingDescription": "A dokumentum közvetlen szerkesztése",
