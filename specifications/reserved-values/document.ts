@@ -129,6 +129,8 @@ export const DOCX_PACKAGE_RESERVED = {
   properties: NO_RESERVED_VALUE,
   // Markup the reader captured, held in memory and never saved.
   readerCaptures: NO_RESERVED_VALUE,
+  // Prefixes and URIs as the parts bind them; no value stands for another.
+  foreignNamespaces: NO_RESERVED_VALUE,
 } satisfies Record<RecordField<DocxPackage>, ReservedValueDisposition>;
 
 export type ExhaustiveDocxPackageReserved = ExhaustiveFields<

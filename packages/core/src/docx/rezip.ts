@@ -3521,7 +3521,18 @@ const STYLES_CLOSE_ROOT = "</w:styles>";
  * need, for splicing into a part whose root binds them differently (or not
  * at all). A prefix no table knows throws rather than being written unbound.
  */
-const selfBoundFragment = (fragment: string, partPath: string): string => {
+type SelfBoundFragmentOptions = {
+  fragment: string;
+  partPath: string;
+  /** The records the fragment was written from. */
+  model: unknown;
+};
+
+const selfBoundFragment = ({
+  fragment,
+  partPath,
+  model,
+}: SelfBoundFragmentOptions): string => {
   const openEnd = fragment.indexOf(">");
   const selfClosing = fragment[openEnd - 1] === "/";
   const rootName = /^<(?<name>[^\s/>]+)/u.exec(fragment)?.groups?.["name"];
@@ -3538,6 +3549,7 @@ const selfBoundFragment = (fragment: string, partPath: string): string => {
       .trim(),
     baselinePrefixes: [],
     sourceBindings: undefined,
+    model,
     body: selfClosing
       ? ""
       : fragment.slice(openEnd + 1, fragment.lastIndexOf("</")),
@@ -3778,7 +3790,9 @@ const withSourceStyleReplacements = ({
   const fragment = canonicalPrefixes
     ? (markup: string) => markup
     : (markup: string) =>
-        markup === "" ? "" : selfBoundFragment(markup, partPath);
+        markup === ""
+          ? ""
+          : selfBoundFragment({ fragment: markup, partPath, model: current });
   const splices: { start: number; end: number; newXml: string }[] = [];
   let firstChild: number | undefined;
   const seen: {
@@ -3958,7 +3972,11 @@ export async function planStyles(
       .map((style) =>
         canonical
           ? serializeStyle(style)
-          : selfBoundFragment(serializeStyle(style), file.path),
+          : selfBoundFragment({
+              fragment: serializeStyle(style),
+              partPath: file.path,
+              model: style,
+            }),
       )
       .join("") +
     replaced.slice(close);

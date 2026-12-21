@@ -17,6 +17,8 @@ import {
   type XmlSplice,
 } from "./selectiveXmlPatch";
 import {
+  createKeptRootPlacement,
+  keptRootSplices,
   materializeReplayFragment,
   replayDestinationOf,
   type ReplayFragmentValidation,
@@ -62,9 +64,11 @@ const readBody = (xml: string) => {
   let bodyDepth = -1;
   let bodyEnd = -1;
   let start = -1;
+  let rootStart = -1;
   for (const token of xml.matchAll(XML_TOKEN)) {
     const tag = token[0];
     if (tag.startsWith("<!") || tag.startsWith("<?")) continue;
+    if (rootStart < 0) rootStart = token.index;
     const closing = tag.startsWith("</");
     const name = tag
       .slice(closing ? 2 : 1)
@@ -98,7 +102,7 @@ const readBody = (xml: string) => {
   }
   if (stack.length > 0 || blocks.length !== children.length || bodyEnd < 0)
     return null;
-  return { root, body, blocks, bodyEnd };
+  return { root, body, blocks, bodyEnd, rootStart };
 };
 
 function* descendants(element: XmlElement): Generator<XmlElement> {
@@ -458,6 +462,7 @@ export const buildStructuralDocumentPatch = ({
     return decline("structuralReorder");
 
   const destination = replayDestinationOf(source.root, source.body);
+  const placement = createKeptRootPlacement(source.root.name ?? "");
   const fragmentFor = (block: BodyBlock) =>
     materializeReplayFragment({
       xml: serializedXml.slice(block.start, block.end),
@@ -465,7 +470,7 @@ export const buildStructuralDocumentPatch = ({
       sourceNamespace: getNamespaceUri(source.root) ?? "",
       generatedRoot: current.root,
       validation: fragmentValidation,
-      destination,
+      target: { destination, placement },
     });
   const splices: XmlSplice[] = [];
   for (const [key, block] of before) {
@@ -507,17 +512,30 @@ export const buildStructuralDocumentPatch = ({
       end: source.bodyEnd,
       newXml: pending.join(""),
     });
+  const rootSplices = keptRootSplices({
+    sourceXml: originalXml,
+    rootStart: source.rootStart,
+    placement,
+  });
+  if (rootSplices === null) return decline("structuralFragment");
+  // The fragments read against the root they will have: the source root, or,
+  // once a replay placed declarations on it, that root with them.
+  const keptRootXml =
+    rootSplices.length === 0
+      ? originalXml
+      : spliceXml(originalXml, rootSplices);
   if (
+    keptRootXml === null ||
     !spliceSupportsRootNamespaces({
-      originalXml,
+      originalXml: keptRootXml,
       serializedXml,
       fragments: splices.map(({ newXml }) => newXml).filter(Boolean),
-      originalRoot: source.root,
+      ...(rootSplices.length === 0 ? { originalRoot: source.root } : {}),
       serializedRoot: current.root,
     })
   )
     return decline("structuralFragment");
-  const patched = spliceXml(originalXml, splices);
+  const patched = spliceXml(originalXml, [...rootSplices, ...splices]);
   if (patched === null) return decline("structuralSpliceRefused");
   // Untouched blocks keep their source bytes, so the range and field markers
   // in them are the source's. The splice holds only where those, with the

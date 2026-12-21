@@ -113,6 +113,7 @@ import {
 } from "./edits";
 import { equalForStaleness, structurallyEqual } from "./equality";
 import { firstSurvivorFields, takenOverMarkReleases } from "./firstSurvivor";
+import { admitForeignNamespaces } from "./foreignNamespaceAdmission";
 import { resolveGap, ZERO_WIDTH_DEFAULTS, type ZeroWidthDefault } from "./gaps";
 import { freshenIdentities, rebindRetainedIdentities } from "./identity";
 import {
@@ -3947,7 +3948,27 @@ const applyDocumentOpForPurpose = ({
 }: ApplyDocumentOpOptions): Result<AppliedDocumentOp, DocumentOpRefusal> => {
   const restored = restoreDocumentOp(input);
   if (restored.isErr()) return restored;
-  const op = restored.value;
+  const admitted = admitForeignNamespaces(document, restored.value);
+  return applyAdmittedDocumentOp({
+    document: admitted.document,
+    op: admitted.payload,
+    purpose,
+  });
+};
+
+type ApplyAdmittedDocumentOpOptions = {
+  document: Document;
+  op: DocumentOp;
+  purpose: OperationExecutionPurpose;
+};
+const applyAdmittedDocumentOp = ({
+  document,
+  op,
+  purpose,
+}: ApplyAdmittedDocumentOpOptions): Result<
+  AppliedDocumentOp,
+  DocumentOpRefusal
+> => {
   const valid = validateOpsDocument(document);
   if (valid.isErr()) {
     return Result.err(refusal(op, valid.error.reason, valid.error.message));

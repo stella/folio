@@ -2,6 +2,7 @@ import type { Mark, Node as PMNode } from "prosemirror-model";
 
 import {
   DRAWING_RAW_XML_MODES,
+  type ForeignNamespace,
   isOoxmlSymbolCharacter,
   THEME_COLORS,
 } from "@stll/docx-core/model";
@@ -4381,6 +4382,38 @@ const optionalSdtEndProperties = (
   );
 };
 
+const FOREIGN_NAMESPACE_COMPATIBILITIES: ReadonlySet<unknown> = new Set<
+  ForeignNamespace["compatibility"]
+>(["ignorable", "required"]);
+
+/**
+ * An entry's `foreignNamespace`, `undefined` when it has none, and `null`
+ * once an issue says it is malformed.
+ */
+const foreignNamespaceOf = (
+  value: unknown,
+  path: string,
+  issues: ProseMirrorAttrIssue[],
+): ForeignNamespace | undefined | null => {
+  if (value === undefined) return undefined;
+  if (
+    !isRecord(value) ||
+    typeof value["preferredPrefix"] !== "string" ||
+    !FOREIGN_NAMESPACE_COMPATIBILITIES.has(value["compatibility"])
+  ) {
+    issues.push({
+      path,
+      message: 'Expected a preferredPrefix and "ignorable" or "required".',
+    });
+    return null;
+  }
+  return {
+    preferredPrefix: value["preferredPrefix"],
+    compatibility:
+      value["compatibility"] === "ignorable" ? "ignorable" : "required",
+  };
+};
+
 const optionalPreservedAttributes = (
   attrs: Record<string, unknown>,
   key: string,
@@ -4406,12 +4439,19 @@ const optionalPreservedAttributes = (
     optionalString(entry, "namespace", `${entryPath}.namespace`, issues);
     const name = entry["name"];
     const namespace = entry["namespace"];
+    const foreignNamespace = foreignNamespaceOf(
+      entry["foreignNamespace"],
+      `${entryPath}.foreignNamespace`,
+      issues,
+    );
     if (
       typeof name === "string" &&
       (namespace === undefined || typeof namespace === "string") &&
+      foreignNamespace !== null &&
       !isSerializablePreservedAttribute({
         name,
         ...(namespace === undefined ? {} : { namespace }),
+        ...(foreignNamespace === undefined ? {} : { foreignNamespace }),
       })
     ) {
       issues.push({

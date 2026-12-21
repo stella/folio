@@ -15,6 +15,7 @@ export const serializeThemeXml = (theme: DeepReadonly<Theme>): string => {
       rootAttributes: `name="${name}"`,
       baselinePrefixes: ["a"],
       sourceBindings: undefined,
+      model: theme,
       body: `<a:themeElements>${elements}</a:themeElements>`,
     })
   );

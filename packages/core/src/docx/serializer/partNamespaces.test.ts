@@ -28,6 +28,8 @@ const serialize = (
     rootName: "w:document",
     baselinePrefixes: ["mc", "w", "w14"],
     sourceBindings,
+    // A hand-written body: no records, so no foreign namespace to bind.
+    model: undefined,
     body,
   });
 
@@ -141,6 +143,7 @@ describe("serializePartElement", () => {
       rootName: "w:styles",
       baselinePrefixes: ["w"],
       sourceBindings: undefined,
+      model: undefined,
       body: "<w:style/>",
     });
     expect(xml).not.toContain("mc:Ignorable");
@@ -154,6 +157,7 @@ describe("serializePartElement", () => {
       rootAttributes: 'name="Folio"',
       baselinePrefixes: ["a"],
       sourceBindings: undefined,
+      model: undefined,
       body: "<a:themeElements/>",
     });
     expect(xml.startsWith('<a:theme name="Folio" xmlns:a=')).toBe(true);

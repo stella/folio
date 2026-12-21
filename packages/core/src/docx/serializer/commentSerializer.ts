@@ -361,6 +361,7 @@ export function serializeComments(
       rootName: "w:comments",
       baselinePrefixes: COMMENTS_BASELINE_PREFIXES,
       sourceBindings,
+      model: byId,
       body,
     })
   );
@@ -450,6 +451,7 @@ export function serializeCommentsExtended(
       rootName: "w15:commentsEx",
       baselinePrefixes: COMMENTS_EXTENDED_BASELINE_PREFIXES,
       sourceBindings: undefined,
+      model: entries,
       body,
     })
   );

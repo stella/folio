@@ -75,6 +75,7 @@ export {
   tableColumnWidthFields,
 } from "./tableColumnWidths";
 import type { WritableRecord } from "./deepReadonly";
+import type { ForeignNamespaces } from "./foreignNamespaces";
 import type { NumberingDefinitions } from "./lists";
 import type { ParseWarning } from "./parseWarning";
 import type {
@@ -136,8 +137,21 @@ export {
   type OutlineLevel,
 } from "./outlineLevel";
 
+// One prefix per foreign attribute namespace across a document.
+export {
+  type CanonicalNamespacePrefix,
+  claimForeignNamespaces,
+  type ForeignAttribute,
+  foreignAttributesOf,
+  type ForeignNamespaceBinding,
+  type ForeignNamespacePrefixes,
+  type ForeignNamespaces,
+  type RootNamespaceBindings,
+} from "./foreignNamespaces";
+
 // The ordered verbatim sink every dispatched container carries.
 export {
+  type ForeignNamespace,
   type PreservedAttribute,
   type PreservedChild,
   preservedChildGap,
@@ -597,6 +611,12 @@ export type DocxPackage = WritableRecord & {
    * (`readerCapturesIn` in `@stll/docx-core/ops`).
    */
   readerCaptures?: ReaderCaptures;
+  /**
+   * The prefix each foreign attribute namespace is written under, one URI per
+   * prefix across every part. A read derives it and an op extends it; an undo
+   * leaves an entry nothing uses any more, which a save never declares.
+   */
+  foreignNamespaces?: ForeignNamespaces;
   /** Document body */
   document: DocumentBody;
   /** Document-wide settings (`word/settings.xml`). */

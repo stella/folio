@@ -1,5 +1,7 @@
 const UnboundNamespacePrefixErrorBase: TaggedErrorClass<"UnboundNamespacePrefixError"> =
   TaggedError("UnboundNamespacePrefixError");
+const ForeignNamespacePrefixCollisionErrorBase: TaggedErrorClass<"ForeignNamespacePrefixCollisionError"> =
+  TaggedError("ForeignNamespacePrefixCollisionError");
 
 /**
  * Namespace declarations for parts folio rebuilds from the model.
@@ -21,7 +23,13 @@ import {
   assertValidOoxmlNumericIds,
   escapeXmlAttribute,
 } from "@stll/docx-core";
-import { OOXML_NS, type OoxmlPrefix } from "@stll/docx-core/xml/namespaces";
+import {
+  type CanonicalNamespacePrefix,
+  foreignAttributesOf,
+  type ForeignNamespaceBinding,
+  type ForeignNamespacePrefixes,
+} from "@stll/docx-core/model";
+import { OOXML_NS } from "@stll/docx-core/xml/namespaces";
 
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "../reviewHistoryNamespace";
 import { toTransitionalNamespaceUri } from "../transitionalSpelling";
@@ -51,32 +59,13 @@ type PackagingPrefix = "ct" | "pr";
  * Every prefix the parser resolves is a member, so a prefix the parser
  * understands can always be written back, and {@link OOXML_NAMESPACES} is total
  * over the union: a member with no entry, or an entry with no member, does not
- * compile.
+ * compile. The union is the one foreign namespace assignment keeps clear of,
+ * so a foreign URI never takes a prefix this table binds.
  */
-export type OoxmlNamespacePrefix =
-  | Exclude<OoxmlPrefix, PackagingPrefix>
-  | "cx"
-  | "cx1"
-  | "cx2"
-  | "cx3"
-  | "cx4"
-  | "cx5"
-  | "cx6"
-  | "cx7"
-  | "cx8"
-  | "aink"
-  | "am3d"
-  | "oel"
-  | "w10"
-  | "w16"
-  | "w16cex"
-  | "w16cid"
-  | "w16du"
-  | "w16sdtdh"
-  | "w16se"
-  | "folio"
-  | "wpi"
-  | "wne";
+export type OoxmlNamespacePrefix = Exclude<
+  CanonicalNamespacePrefix,
+  PackagingPrefix
+>;
 
 /**
  * Every namespace a rebuilt part can declare, in the order producers write them.
@@ -231,12 +220,20 @@ type ScannedNames = {
 };
 
 /**
+ * Where a scan stops: after the whole markup, after the first start tag, or
+ * after the first start tag named `body`, whose declarations alone it keeps.
+ */
+type ScanStop = "never" | "rootTag" | "bodyTag";
+
+/**
  * Collect prefixes from element and attribute names in one quote-aware pass.
  *
  * Attribute values are skipped rather than matched, so a URI or a text value
- * containing a colon cannot be mistaken for a namespace prefix.
+ * containing a colon cannot be mistaken for a namespace prefix. Comments,
+ * processing instructions and CDATA are skipped whole, so markup they only
+ * mention is never read as a tag.
  */
-const scanXmlNames = (xml: string, rootTagOnly: boolean): ScannedNames => {
+const scanXmlNames = (xml: string, stop: ScanStop): ScannedNames => {
   const used = new Set<string>();
   const declared = new Map<string, string>();
   const length = xml.length;
@@ -281,7 +278,8 @@ const scanXmlNames = (xml: string, rootTagOnly: boolean): ScannedNames => {
       index = end + 1;
       continue;
     }
-    if (xml.startsWith("/", index)) {
+    const endTag = xml.startsWith("/", index);
+    if (endTag) {
       index += 1;
     }
 
@@ -289,7 +287,11 @@ const scanXmlNames = (xml: string, rootTagOnly: boolean): ScannedNames => {
     while (index < length && !isNameBoundary(xml[index] ?? ">")) {
       index += 1;
     }
-    const elementPrefix = namePrefix(xml.slice(nameStart, index));
+    const elementName = xml.slice(nameStart, index);
+    const records =
+      stop !== "bodyTag" ||
+      (!endTag && elementName.slice(elementName.indexOf(":") + 1) === "body");
+    const elementPrefix = namePrefix(elementName);
     if (elementPrefix) {
       used.add(elementPrefix);
     }
@@ -333,7 +335,11 @@ const scanXmlNames = (xml: string, rootTagOnly: boolean): ScannedNames => {
       }
 
       if (attributeName.startsWith(XMLNS_ATTRIBUTE_PREFIX)) {
-        declared.set(attributeName.slice(XMLNS_ATTRIBUTE_PREFIX.length), value);
+        if (records)
+          declared.set(
+            attributeName.slice(XMLNS_ATTRIBUTE_PREFIX.length),
+            value,
+          );
         continue;
       }
       const attributePrefix = namePrefix(attributeName);
@@ -342,7 +348,7 @@ const scanXmlNames = (xml: string, rootTagOnly: boolean): ScannedNames => {
       }
     }
 
-    if (rootTagOnly) {
+    if (stop === "rootTag" || (stop === "bodyTag" && records)) {
       break;
     }
   }
@@ -358,11 +364,59 @@ const scanXmlNames = (xml: string, rootTagOnly: boolean): ScannedNames => {
  */
 export const readRootNamespaceBindings = (
   partXml: string,
-): ReadonlyMap<string, string> => scanXmlNames(partXml, true).declared;
+): ReadonlyMap<string, string> => scanXmlNames(partXml, "rootTag").declared;
+
+/**
+ * The `xmlns:*` bindings on a part's body start tag, empty when it has none.
+ * A replay into the main body binds what the root and the body declare.
+ */
+export const readBodyNamespaceBindings = (
+  partXml: string,
+): ReadonlyMap<string, string> => scanXmlNames(partXml, "bodyTag").declared;
 
 /** The prefixes the element and attribute names of `xml` carry. */
 export const usedNamespacePrefixes = (xml: string): ReadonlySet<string> =>
-  scanXmlNames(xml, false).used;
+  scanXmlNames(xml, "never").used;
+
+/** Two foreign attribute namespaces in one part spell the same prefix. */
+export class ForeignNamespacePrefixCollisionError extends ForeignNamespacePrefixCollisionErrorBase<{
+  message: string;
+  partPath: string;
+  prefix: string;
+  uris: readonly string[];
+}> {}
+
+/**
+ * The foreign namespaces the remainders in `model` spell, one URI per prefix.
+ *
+ * A read and every op leave each URI one prefix across the document, so a
+ * prefix spelled for two URIs means a record entered without passing the op
+ * owner. The save refuses it: writing either binding would move the other
+ * namespace's attributes into it.
+ */
+const foreignNamespaceBindings = (
+  model: unknown,
+  partPath: string,
+): ForeignNamespacePrefixes => {
+  const bindings = new Map<string, ForeignNamespaceBinding>();
+  for (const { namespace, foreignNamespace } of foreignAttributesOf(model)) {
+    const prefix = foreignNamespace.preferredPrefix;
+    const bound = bindings.get(prefix);
+    if (bound !== undefined && bound.uri !== namespace)
+      throw new ForeignNamespacePrefixCollisionError({
+        message: `${partPath} spells the prefix ${prefix} for two namespaces`,
+        partPath,
+        prefix,
+        uris: [bound.uri, namespace],
+      });
+    if (bound?.compatibility !== "ignorable")
+      bindings.set(prefix, {
+        uri: namespace,
+        compatibility: foreignNamespace.compatibility,
+      });
+  }
+  return bindings;
+};
 
 /** The part a rebuild replaces: where it lives, and what its root element bound. */
 export type SourcePart = {
@@ -384,6 +438,11 @@ export type PartElementOptions = {
   baselinePrefixes: readonly OoxmlNamespacePrefix[];
   /** Root bindings of the part being replaced, when the save has the source. */
   sourceBindings: ReadonlyMap<string, string> | undefined;
+  /**
+   * The records the body was written from, walked for the foreign namespaces
+   * their attribute remainders spell.
+   */
+  model: unknown;
   /** Assembled part content, everything between the root tags. */
   body: string;
 };
@@ -398,11 +457,13 @@ export const serializePartElement = ({
   rootAttributes,
   baselinePrefixes,
   sourceBindings,
+  model,
   body,
 }: PartElementOptions): string => {
+  const foreignPrefixes = foreignNamespaceBindings(model, partPath);
   const openingTag = `<${rootName}${rootAttributes ? ` ${rootAttributes}` : ""}`;
-  const fromRoot = scanXmlNames(`${openingTag}/>`, true);
-  const { used, declared } = scanXmlNames(body, false);
+  const fromRoot = scanXmlNames(`${openingTag}/>`, "rootTag");
+  const { used, declared } = scanXmlNames(body, "never");
   const required = new Set<string>([...fromRoot.used, ...used]);
 
   const bindings = new Map<string, string>();
@@ -421,6 +482,7 @@ export const serializePartElement = ({
     // subtree back in the vocabulary the rest of the part left behind.
     const uri =
       NAMESPACE_TABLE.get(prefix)?.uri ??
+      foreignPrefixes.get(prefix)?.uri ??
       (sourceBinding === undefined
         ? undefined
         : toTransitionalNamespaceUri(sourceBinding));
@@ -444,9 +506,12 @@ export const serializePartElement = ({
     });
   }
 
-  const hasIgnorable = [...bindings.keys()].some(
-    (prefix) => NAMESPACE_TABLE.get(prefix)?.ignorable === true,
-  );
+  // A foreign namespace read as ignorable stays ignorable: a consumer that
+  // predates it must still be told to skip its attributes.
+  const isIgnorable = (prefix: string): boolean =>
+    NAMESPACE_TABLE.get(prefix)?.ignorable ??
+    foreignPrefixes.get(prefix)?.compatibility === "ignorable";
+  const hasIgnorable = [...bindings.keys()].some(isIgnorable);
   if (hasIgnorable) {
     // The attribute itself needs the markup-compatibility binding.
     bindings.set("mc", OOXML_NAMESPACES.mc.uri);
@@ -469,9 +534,7 @@ export const serializePartElement = ({
     (prefix) =>
       `xmlns:${prefix}="${escapeXmlAttribute(bindings.get(prefix)!)}"`,
   );
-  const ignorable = orderedPrefixes.filter(
-    (prefix) => NAMESPACE_TABLE.get(prefix)?.ignorable === true,
-  );
+  const ignorable = orderedPrefixes.filter(isIgnorable);
   if (ignorable.length > 0) {
     attributes.push(`mc:Ignorable="${ignorable.join(" ")}"`);
   }

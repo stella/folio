@@ -187,6 +187,7 @@ export function serializeHeaderFooter(
       rootName: rootTag,
       baselinePrefixes: HEADER_FOOTER_BASELINE_PREFIXES,
       sourceBindings: source?.bindings,
+      model: hf,
       body: contentXml,
     });
   if (

@@ -23,6 +23,7 @@ export const serializeStylesXml = (definitions: StyleDefinitions): string => {
       rootName: "w:styles",
       baselinePrefixes: ["w"],
       sourceBindings: undefined,
+      model: definitions,
       body: `${docDefaults}${latentStyles}${styles}`,
     })
   );

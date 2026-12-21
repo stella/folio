@@ -76,14 +76,33 @@ export class InvalidPreservedAttributeError extends InvalidPreservedAttributeErr
   name: string;
 }> {}
 
-/** Whether an attribute remainder can be emitted under a bound canonical name. */
+/** Whether an attribute remainder can be emitted under a name its part binds. */
 export const isSerializablePreservedAttribute = ({
   namespace,
   name,
-}: Pick<PreservedAttribute, "namespace" | "name">): boolean =>
+  foreignNamespace,
+}: Pick<
+  PreservedAttribute,
+  "namespace" | "name" | "foreignNamespace"
+>): boolean =>
   name !== "xmlns" &&
   XML_LOCAL_NAME.test(name) &&
-  (namespace === undefined || CANONICAL_PREFIX.has(namespace));
+  (namespace === undefined ||
+    CANONICAL_PREFIX.has(namespace) ||
+    (foreignNamespace !== undefined &&
+      foreignNamespace.preferredPrefix !== "xmlns" &&
+      XML_LOCAL_NAME.test(foreignNamespace.preferredPrefix)));
+
+/** Whether an `mc:Ignorable` in the element's scope lets a consumer ignore `uri`. */
+const ignorableInScope = (element: XmlElement, uri: string): boolean => {
+  for (
+    let scope = element.namespaceScope;
+    scope !== undefined;
+    scope = scope.parent
+  )
+    if (scope.ignorableUris?.has(uri) === true) return true;
+  return false;
+};
 
 /**
  * The modelled set of an element whose serializer writes no attribute at all.
@@ -159,13 +178,20 @@ export const attributeRemainder = ({
     if (namespace === OOXML_NAMESPACES.mc.uri && name === "Ignorable") {
       continue;
     }
-    if (namespace !== undefined && !CANONICAL_PREFIX.has(namespace)) {
-      continue;
-    }
     remainder.push({
       ...(namespace === undefined ? {} : { namespace }),
       name,
       value: String(value),
+      ...(namespace === undefined || CANONICAL_PREFIX.has(namespace)
+        ? {}
+        : {
+            foreignNamespace: {
+              preferredPrefix: spelling.slice(0, spelling.indexOf(":")),
+              compatibility: ignorableInScope(element, namespace)
+                ? "ignorable"
+                : "required",
+            },
+          }),
     });
   }
 
@@ -220,7 +246,7 @@ export const serializePreservedAttributes = (
   const written = new Set(modelled.map(spelledName));
   const fragments = [...modelled];
   for (const attribute of preserved) {
-    const { namespace, name, value } = attribute;
+    const { namespace, name, value, foreignNamespace } = attribute;
     if (!isSerializablePreservedAttribute(attribute)) {
       throw new InvalidPreservedAttributeError({
         message:
@@ -228,8 +254,13 @@ export const serializePreservedAttributes = (
         name,
       });
     }
+    // A foreign prefix is the one the part's walk assigned: the record states
+    // it, and the part root binds exactly what the walk assigned.
     const prefix =
-      namespace === undefined ? undefined : CANONICAL_PREFIX.get(namespace);
+      namespace === undefined
+        ? undefined
+        : (CANONICAL_PREFIX.get(namespace) ??
+          foreignNamespace?.preferredPrefix);
     const spelling = prefix === undefined ? name : `${prefix}:${name}`;
     if (written.has(spelling)) {
       continue;

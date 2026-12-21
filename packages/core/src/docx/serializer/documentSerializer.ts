@@ -277,6 +277,7 @@ export function serializeDocumentPart(
       rootName: "w:document",
       baselinePrefixes: DOCUMENT_BASELINE_PREFIXES,
       sourceBindings,
+      model: doc.package.document,
       body,
     });
   const generated = { xml: serializedXml, replay: undefined };

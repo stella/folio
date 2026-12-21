@@ -14,6 +14,7 @@ import { canonicalJson } from "../../utils/canonicalJson";
 import { spliceXml, type XmlSplice } from "../selectiveXmlPatch";
 import {
   materializeReplayFragment,
+  PER_FRAGMENT_DECLARATIONS,
   type ReplayDestination,
   replayDestinationOf,
 } from "../storyBlockReplay";
@@ -305,7 +306,11 @@ const replayBlocks = (
       element: replacement.element,
       sourceNamespace: getNamespaceUri(source.root) ?? "",
       generatedRoot,
-      destination,
+      // The read this fixture keeps predates root placement.
+      target:
+        destination === undefined
+          ? undefined
+          : { destination, placement: PER_FRAGMENT_DECLARATIONS },
     });
     if (fragment === null) return null;
     fragments.push(fragment);

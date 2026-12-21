@@ -1,0 +1,38 @@
+import {
+  claimForeignNamespaces,
+  type DocxPackage,
+  type ForeignNamespaces,
+} from "@stll/docx-core/model";
+
+import {
+  readBodyNamespaceBindings,
+  readRootNamespaceBindings,
+} from "./serializer/partNamespaces";
+
+const WORDPROCESSING_PART = /^word\/[^/]+\.xml$/iu;
+
+/**
+ * The package's foreign attribute namespaces, one prefix per URI across every
+ * part, none a kept start tag binds to another URI. Runs once per read, after
+ * every part is parsed, on records the read still owns outright.
+ */
+export const readForeignNamespaces = (
+  pkg: DocxPackage,
+  partXml: ReadonlyMap<string, string>,
+): ForeignNamespaces | undefined => {
+  const rootBindings = new Map<string, Set<string>>();
+  for (const [path, xml] of partXml) {
+    if (!WORDPROCESSING_PART.test(path)) continue;
+    // The start tags a replay keeps: the root, and the body when there is one.
+    for (const bindings of [
+      readRootNamespaceBindings(xml),
+      readBodyNamespaceBindings(xml),
+    ])
+      for (const [prefix, uri] of bindings) {
+        const bound = rootBindings.get(prefix);
+        if (bound === undefined) rootBindings.set(prefix, new Set([uri]));
+        else bound.add(uri);
+      }
+  }
+  return claimForeignNamespaces({ records: pkg, rootBindings });
+};

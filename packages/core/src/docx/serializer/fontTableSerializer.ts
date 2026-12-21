@@ -20,6 +20,7 @@ export const serializeFontTableXml = (fontTable: FontTable): string =>
     ).join(" "),
     baselinePrefixes: ["w"],
     sourceBindings: undefined,
+    model: fontTable,
     body: serializeWithPreservedChildren(
       fontTable.fonts.map(serializeFont),
       fontTable.preserved,

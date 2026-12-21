@@ -158,6 +158,7 @@ import {
   type PreviewLedger,
 } from "./previewBudget";
 import { detectRasterMimeType } from "./rasterMime";
+import { readForeignNamespaces } from "./readForeignNamespaces";
 import {
   parseRelationships,
   RELATIONSHIP_TYPES,
@@ -1116,6 +1117,9 @@ export async function parseDocxWithPreviewBudget(
       ...(annotationRelationships.size > 0 ? { annotationRelationships } : {}),
       ...(properties !== undefined ? { properties } : {}),
     };
+    const foreignNamespaces = readForeignNamespaces(pkg, raw.allXml);
+    if (foreignNamespaces !== undefined)
+      pkg.foreignNamespaces = foreignNamespaces;
 
     const document: Document = {
       package: pkg,

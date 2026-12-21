@@ -85,21 +85,57 @@ export const resolveNamespaceUri = (
   return prefix === XML_RESERVED_PREFIX ? XML_NAMESPACE_URI : undefined;
 };
 
+const MARKUP_COMPATIBILITY_URI = OOXML_NS.mc;
+
+/**
+ * The URIs an `mc:Ignorable` names, each prefix resolved where the attribute
+ * stands; `undefined` when the attribute is not the markup-compatibility one
+ * or names nothing bound.
+ */
+const resolveIgnorableUris = (
+  scope: XmlNamespaceScope,
+  attribute: string,
+  attributes: XmlElement["attributes"],
+): ReadonlySet<string> | undefined => {
+  const value = attributes?.[attribute];
+  if (
+    typeof value !== "string" ||
+    resolveNamespaceUri(scope, attribute.slice(0, attribute.indexOf(":"))) !==
+      MARKUP_COMPATIBILITY_URI
+  ) {
+    return undefined;
+  }
+  const uris = new Set<string>();
+  for (const prefix of value.split(/\s+/u)) {
+    const uri = prefix === "" ? undefined : resolveNamespaceUri(scope, prefix);
+    if (uri !== undefined) uris.add(uri);
+  }
+  return uris.size === 0 ? undefined : uris;
+};
+
 /** Attach the element's resolved namespace metadata from its in-scope declarations. */
 export const attachXmlNamespaceContext = (
   element: XmlElement,
   inheritedNamespaceScope: XmlNamespaceScope = EMPTY_NAMESPACE_SCOPE,
 ): XmlNamespaceScope => {
   let localBindings: Map<string, string> | null = null;
+  // Every `*:Ignorable` name: which one is the compatibility attribute depends
+  // on bindings the element may declare after it.
+  let ignorableAttributes: string[] | null = null;
   const attributes = element.attributes;
   if (attributes) {
     // Most elements declare no namespaces. Avoid materializing an entry
     // pair for every ordinary attribute on the way through the tree.
     for (const attribute in attributes) {
-      if (
-        (attribute !== "xmlns" && !attribute.startsWith("xmlns:")) ||
-        !Object.hasOwn(attributes, attribute)
-      ) {
+      if (!Object.hasOwn(attributes, attribute)) {
+        continue;
+      }
+      if (attribute.endsWith(":Ignorable")) {
+        ignorableAttributes ??= [];
+        ignorableAttributes.push(attribute);
+        continue;
+      }
+      if (attribute !== "xmlns" && !attribute.startsWith("xmlns:")) {
         continue;
       }
       const value = attributes[attribute];
@@ -112,10 +148,23 @@ export const attachXmlNamespaceContext = (
       localBindings.set(prefix, value);
     }
   }
-  const namespaceScope =
+  const declared: XmlNamespaceScope =
     localBindings === null
       ? inheritedNamespaceScope
       : { bindings: localBindings, parent: inheritedNamespaceScope };
+  let ignorableUris: ReadonlySet<string> | undefined;
+  for (const attribute of ignorableAttributes ?? []) {
+    ignorableUris = resolveIgnorableUris(declared, attribute, attributes);
+    if (ignorableUris !== undefined) break;
+  }
+  const namespaceScope =
+    ignorableUris === undefined
+      ? declared
+      : {
+          bindings: localBindings ?? new Map(),
+          parent: inheritedNamespaceScope,
+          ignorableUris,
+        };
 
   Object.defineProperty(element, "namespaceScope", {
     configurable: false,

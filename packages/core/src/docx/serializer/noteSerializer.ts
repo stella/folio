@@ -71,16 +71,24 @@ const NOTE_BASELINE_PREFIXES = [
   "wps",
 ] as const satisfies readonly OoxmlNamespacePrefix[];
 
-const serializeNotePart = (
-  elementName: "footnote" | "endnote",
-  body: string,
-): string =>
+type SerializeNotePartOptions = {
+  elementName: "footnote" | "endnote";
+  notes: readonly (Footnote | Endnote)[];
+  body: string;
+};
+
+const serializeNotePart = ({
+  elementName,
+  notes,
+  body,
+}: SerializeNotePartOptions): string =>
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
   serializePartElement({
     partPath: `word/${elementName}s.xml`,
     rootName: `w:${elementName}s`,
     baselinePrefixes: NOTE_BASELINE_PREFIXES,
     sourceBindings: undefined,
+    model: notes,
     body,
   });
 
@@ -227,10 +235,11 @@ function serializeNewNotePart({
           });
     })
     .join("");
-  return serializeNotePart(
+  return serializeNotePart({
     elementName,
-    serializeRequiredNoteSeparators(elementName) + serializedNotes,
-  );
+    notes,
+    body: serializeRequiredNoteSeparators(elementName) + serializedNotes,
+  });
 }
 
 /**
@@ -240,10 +249,11 @@ function serializeNewNotePart({
  * @returns Complete footnotes.xml string.
  */
 export function serializeFootnotes(footnotes: readonly Footnote[]): string {
-  return serializeNotePart(
-    "footnote",
-    footnotes.map((fn) => serializeNote("footnote", fn)).join(""),
-  );
+  return serializeNotePart({
+    elementName: "footnote",
+    notes: footnotes,
+    body: footnotes.map((fn) => serializeNote("footnote", fn)).join(""),
+  });
 }
 
 /**
@@ -253,10 +263,11 @@ export function serializeFootnotes(footnotes: readonly Footnote[]): string {
  * @returns Complete endnotes.xml string.
  */
 export function serializeEndnotes(endnotes: readonly Endnote[]): string {
-  return serializeNotePart(
-    "endnote",
-    endnotes.map((en) => serializeNote("endnote", en)).join(""),
-  );
+  return serializeNotePart({
+    elementName: "endnote",
+    notes: endnotes,
+    body: endnotes.map((en) => serializeNote("endnote", en)).join(""),
+  });
 }
 
 /** Serialize a brand-new footnote part, including Word's required separators

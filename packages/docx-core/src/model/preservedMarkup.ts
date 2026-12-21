@@ -67,6 +67,20 @@ export type PreservedAttribute = WritableRecord & {
   /** Local name, without the prefix the source happened to bind. */
   name: string;
   value: string;
+  /**
+   * Set only for a namespace the canonical table cannot spell. A save binds
+   * that URI once on the rebuilt part's root, under `preferredPrefix` when the
+   * part leaves it free and a numbered variant otherwise, and lists it in
+   * `mc:Ignorable` when the source let a consumer ignore it.
+   */
+  foreignNamespace?: ForeignNamespace;
+};
+
+/** How a source bound an attribute namespace the canonical table cannot spell. */
+export type ForeignNamespace = WritableRecord & {
+  /** The prefix the source spelled, kept only as a preference. */
+  preferredPrefix: string;
+  compatibility: "ignorable" | "required";
 };
 
 /** Locate captured markup among the children still present. */
