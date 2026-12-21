@@ -16,8 +16,6 @@ import { AISuggestionPreset } from '@stll/folio-core/ai-suggestions/types';
 import { AISuggestionSeverity } from '@stll/folio-core/ai-suggestions/types';
 import { AISuggestionStatus } from '@stll/folio-core/ai-suggestions/types';
 import { App } from 'vue';
-import { ApplyResult } from '@stll/folio-core/ai-suggestions/apply';
-import { applySuggestions } from '@stll/folio-core/ai-suggestions/apply';
 import { BlockRect } from '@stll/folio-core/paged-layout/blockGeometry';
 import { buildPositionalText } from '@stll/folio-core/ai-suggestions/text-positions';
 import { CanonicalCommentResult } from '@stll/folio-core/types/canonicalComments';
@@ -178,10 +176,14 @@ import { SetContentControlValueInput } from '@stll/folio-core/content-controls';
 import { setDocumentWatermark } from '@stll/folio-core/watermark';
 import { setFocusedSuggestionMeta } from '@stll/folio-core/prosemirror/plugins/aiSuggestionDecorations';
 import { setTemplatePreviewValues } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
+import { StaleSuggestion } from '@stll/folio-core/ai-suggestions/operations';
 import { STELLA_STYLE_SET_NAME } from '@stll/folio-core/style-sets/stellaStyle';
+import { SUGGESTION_STALE_REASON } from '@stll/folio-core/ai-suggestions/operations';
 import { SuggestionAppliedAs } from '@stll/folio-core/prosemirror/suggestionQueries';
 import { SuggestionKind } from '@stll/folio-core/prosemirror/suggestionQueries';
-import { TableOfContentsOutcome } from '@stll/folio-core/prosemirror';
+import { SuggestionOperations } from '@stll/folio-core/ai-suggestions/operations';
+import { suggestionOperations } from '@stll/folio-core/ai-suggestions/operations';
+import { SuggestionStaleReason } from '@stll/folio-core/ai-suggestions/operations';
 import { TemplatePreviewHiddenRange } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewSpan } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewValue } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
@@ -197,7 +199,6 @@ import { TiffDecodingOptions } from '@stll/folio-core/tiff-decoding';
 import { toMarkdown } from '@stll/folio-core/markdown';
 import { toMarkdownResult } from '@stll/folio-core/markdown';
 import { ToolbarReadOnly } from '@stll/folio-core/managers/EditorModeManager';
-import { Transaction } from 'prosemirror-state';
 import { TripwireResult } from '@stll/folio-core/docx/selectiveSaveTripwire';
 import { VNode } from 'vue';
 import { VNodeChild } from 'vue';
@@ -225,10 +226,6 @@ export { AISuggestionPreset }
 export { AISuggestionSeverity }
 
 export { AISuggestionStatus }
-
-export { ApplyResult }
-
-export { applySuggestions }
 
 // @public (undocumented)
 export const AutocompleteCaretOverlay: typeof __VLS_export_2;
@@ -859,13 +856,21 @@ export { setFocusedSuggestionMeta }
 
 export { setTemplatePreviewValues }
 
+export { StaleSuggestion }
+
 export { STELLA_STYLE_SET_NAME }
+
+export { SUGGESTION_STALE_REASON }
 
 export { SuggestionAppliedAs }
 
 export { SuggestionKind }
 
-export { TableOfContentsOutcome }
+export { SuggestionOperations }
+
+export { suggestionOperations }
+
+export { SuggestionStaleReason }
 
 export { TemplatePreviewHiddenRange }
 
