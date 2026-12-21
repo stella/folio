@@ -60,7 +60,12 @@ export type ApplyDocxXmlPatchProposalArgs = {
 };
 
 // @public
-export const applyFolioAIEditsToBuffer: (buffer: ArrayBuffer, operations: FolioAIEditOperation[], options?: ApplyFolioAIEditsToBufferOptions) => Promise<ApplyFolioAIEditsToBufferResult>;
+export function applyFolioAIEditsToBuffer(buffer: ArrayBuffer, operations: FolioGuardedDocumentOperation[], options?: ApplyFolioAIEditsToBufferOptions): Promise<ApplyFolioAIEditsToBufferResult>;
+
+// @public (undocumented)
+export function applyFolioAIEditsToBuffer(buffer: ArrayBuffer, operations: FolioAIEditOperation[], options: ApplyFolioAIEditsToBufferOptions & {
+    snapshot: FolioAIEditSnapshot;
+}): Promise<ApplyFolioAIEditsToBufferResult>;
 
 // @public
 export type ApplyFolioAIEditsToBufferOptions = {
@@ -1429,6 +1434,11 @@ export type FolioBlockGuardedDocumentOperationBatch = Omit<FolioDocumentOperatio
 };
 
 // @public
+export type FolioBlockGuardedDocumentOperationBatchInput = Omit<FolioDocumentOperationBatchInput, "operations"> & {
+    readonly operations: readonly (FolioGuardedDocumentOperation | FolioMarkdownTableInput)[];
+};
+
+// @public
 export type FolioBlockId = string & {
     readonly __brand: "folio.blockId";
 };
@@ -1864,9 +1874,23 @@ export class FolioDocxReviewer {
     acceptSuggestion(suggestionId: string, options?: {
         author?: string;
     }): boolean;
-    applyDocumentOperations(batch: FolioDocumentOperationBatchInput, options: FolioApplyDocumentOperationsOptions): FolioDocumentOperationResult;
-    applyDocumentOperationsToStory(input: FolioApplyDocumentOperationsToStoryOptions): FolioDocumentOperationResult;
-    applyOperations(operations: FolioAIEditOperation[], options: FolioApplyOperationsOptions): FolioAIEditApplyResult;
+    applyDocumentOperations(batch: FolioBlockGuardedDocumentOperationBatchInput, options: FolioApplyDocumentOperationsOptions): FolioDocumentOperationResult;
+    // (undocumented)
+    applyDocumentOperations(batch: FolioDocumentOperationBatchInput, options: FolioApplyDocumentOperationsOptions & {
+        snapshot: FolioAIEditSnapshot;
+    }): FolioDocumentOperationResult;
+    applyDocumentOperationsToStory(input: Omit<FolioApplyDocumentOperationsToStoryOptions, "batch"> & {
+        batch: FolioBlockGuardedDocumentOperationBatchInput;
+    }): FolioDocumentOperationResult;
+    // (undocumented)
+    applyDocumentOperationsToStory(input: FolioApplyDocumentOperationsToStoryOptions & {
+        snapshot: FolioAIEditSnapshot;
+    }): FolioDocumentOperationResult;
+    applyOperations(operations: FolioGuardedDocumentOperation[], options: FolioApplyOperationsOptions): FolioAIEditApplyResult;
+    // (undocumented)
+    applyOperations(operations: FolioAIEditOperation[], options: FolioApplyOperationsOptions & {
+        snapshot: FolioAIEditSnapshot;
+    }): FolioAIEditApplyResult;
     applyRoomJournal(journal: readonly SequencedBatch[]): void;
     readonly author: string;
     deleteComments(selector: {

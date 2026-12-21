@@ -410,6 +410,19 @@ export type FolioBlockGuardedDocumentOperationBatch = Omit<
 > & { readonly operations: readonly FolioGuardedDocumentOperation[] };
 
 /**
+ * A batch input whose every guarded operation names the block content it read:
+ * what an apply without a `snapshot` takes.
+ */
+export type FolioBlockGuardedDocumentOperationBatchInput = Omit<
+  FolioDocumentOperationBatchInput,
+  "operations"
+> & {
+  readonly operations: readonly (
+    FolioGuardedDocumentOperation | FolioMarkdownTableInput
+  )[];
+};
+
+/**
  * What proves the read a batch was built on. `document`: a whole-document
  * version the applying surface compares with the live one right before it
  * applies, so any change since the read refuses the batch. `blocks`: the

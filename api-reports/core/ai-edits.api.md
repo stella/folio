@@ -737,6 +737,11 @@ export type FolioBlockGuardedDocumentOperationBatch = Omit<FolioDocumentOperatio
 };
 
 // @public
+export type FolioBlockGuardedDocumentOperationBatchInput = Omit<FolioDocumentOperationBatchInput, "operations"> & {
+    readonly operations: readonly (FolioGuardedDocumentOperation | FolioMarkdownTableInput)[];
+};
+
+// @public
 export class FolioChangeIdInSeveralPartsError extends FolioChangeIdInSeveralPartsErrorBase<{
     message: string;
     id: number;

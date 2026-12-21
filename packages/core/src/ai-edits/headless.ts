@@ -94,11 +94,13 @@ import {
 } from "../compare/style-resources";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioBlockGuardedDocumentOperationBatchInput,
   type FolioDocumentOperationBatch,
   type FolioDocumentOperationBatchInput,
   type FolioDocumentOperationResult,
   type FolioDocumentOperationUndoHandle,
   type FolioDocumentOperationUndoResult,
+  type FolioGuardedDocumentOperation,
   parseFolioDocumentOperationBatch,
 } from "../document-operations";
 import {
@@ -427,9 +429,10 @@ export type FolioApplyOperationsOptions = {
   /** `"tracked-changes"` (default) produces ins/del redlines; `"direct"` edits in place. */
   mode?: FolioAIEditApplyMode;
   /**
-   * The snapshot the `operations`' block ids were built against. Omit to
-   * snapshot the reviewer's current state — correct for the common flow of
-   * `snapshot()` -> build ops -> `applyOperations()` on the same reviewer.
+   * The snapshot the operations were read from. Without it the reviewer reads
+   * its current state at apply time, so each `replaceBlock`, `deleteBlock`
+   * and `mergeBlockWithNext` must carry `precondition.blockContentHash`
+   * instead.
    */
   snapshot?: FolioAIEditSnapshot;
   /** Omit to stamp revisions from the wall clock and the shared id cursor. */
@@ -3113,7 +3116,19 @@ export class FolioDocxReviewer {
    * Apply operations against the current state. Reuses the live-editor applier
    * verbatim via a headless `{ state, dispatch }` seam; the resulting state
    * (including any comments) is retained for {@link toBuffer}.
+   *
+   * Each `replaceBlock`, `deleteBlock` and `mergeBlockWithNext` carries
+   * `precondition.blockContentHash`, unless `options.snapshot` names the
+   * snapshot the operations were read from.
    */
+  applyOperations(
+    operations: FolioGuardedDocumentOperation[],
+    options: FolioApplyOperationsOptions,
+  ): FolioAIEditApplyResult;
+  applyOperations(
+    operations: FolioAIEditOperation[],
+    options: FolioApplyOperationsOptions & { snapshot: FolioAIEditSnapshot },
+  ): FolioAIEditApplyResult;
   applyOperations(
     operations: FolioAIEditOperation[],
     options: FolioApplyOperationsOptions,
@@ -3145,7 +3160,21 @@ export class FolioDocxReviewer {
    * This is the contract entry point for serialized callers; the legacy
    * {@link applyOperations} method delegates here so both APIs keep identical
    * edit semantics.
+   *
+   * Each `replaceBlock`, `deleteBlock` and `mergeBlockWithNext` carries
+   * `precondition.blockContentHash`, unless `options.snapshot` names the
+   * snapshot the batch was read from.
    */
+  applyDocumentOperations(
+    batch: FolioBlockGuardedDocumentOperationBatchInput,
+    options: FolioApplyDocumentOperationsOptions,
+  ): FolioDocumentOperationResult;
+  applyDocumentOperations(
+    batch: FolioDocumentOperationBatchInput,
+    options: FolioApplyDocumentOperationsOptions & {
+      snapshot: FolioAIEditSnapshot;
+    },
+  ): FolioDocumentOperationResult;
   applyDocumentOperations(
     batch: FolioDocumentOperationBatchInput,
     options: FolioApplyDocumentOperationsOptions,
@@ -3167,7 +3196,22 @@ export class FolioDocxReviewer {
     });
   }
 
-  /** Apply a versioned operation batch to one editable document story. */
+  /**
+   * Apply a versioned operation batch to one editable document story. Each
+   * `replaceBlock`, `deleteBlock` and `mergeBlockWithNext` carries
+   * `precondition.blockContentHash`, unless `input.snapshot` names the story
+   * snapshot the batch was read from.
+   */
+  applyDocumentOperationsToStory(
+    input: Omit<FolioApplyDocumentOperationsToStoryOptions, "batch"> & {
+      batch: FolioBlockGuardedDocumentOperationBatchInput;
+    },
+  ): FolioDocumentOperationResult;
+  applyDocumentOperationsToStory(
+    input: FolioApplyDocumentOperationsToStoryOptions & {
+      snapshot: FolioAIEditSnapshot;
+    },
+  ): FolioDocumentOperationResult;
   applyDocumentOperationsToStory(
     input: FolioApplyDocumentOperationsToStoryOptions,
   ): FolioDocumentOperationResult {
@@ -5208,10 +5252,10 @@ export type ApplyFolioAIEditsToBufferOptions = {
   /** `"tracked-changes"` (default) produces ins/del redlines; `"direct"` edits in place. */
   mode?: FolioAIEditApplyMode;
   /**
-   * The snapshot the `operations`' block ids were built against. Omit to
-   * snapshot the freshly parsed buffer. Pass it when the ids were derived in a
-   * separate process (e.g. server-side `@stll/folio-core/server` block ids) so
-   * anchor resolution matches exactly.
+   * The snapshot the operations were read from, for example one taken in
+   * another process from the same bytes. Without it the freshly parsed buffer
+   * is read at apply time, so each `replaceBlock`, `deleteBlock` and
+   * `mergeBlockWithNext` must carry `precondition.blockContentHash` instead.
    */
   snapshot?: FolioAIEditSnapshot;
   /** The engine the review runs on; see {@link FolioDocxReviewerOptions.session}. */
@@ -5230,11 +5274,21 @@ export type ApplyFolioAIEditsToBufferResult = FolioAIEditApplyResult & {
  * wrapper over {@link FolioDocxReviewer} for callers that already hold the
  * operations to run.
  */
-export const applyFolioAIEditsToBuffer = async (
+export function applyFolioAIEditsToBuffer(
+  buffer: ArrayBuffer,
+  operations: FolioGuardedDocumentOperation[],
+  options?: ApplyFolioAIEditsToBufferOptions,
+): Promise<ApplyFolioAIEditsToBufferResult>;
+export function applyFolioAIEditsToBuffer(
+  buffer: ArrayBuffer,
+  operations: FolioAIEditOperation[],
+  options: ApplyFolioAIEditsToBufferOptions & { snapshot: FolioAIEditSnapshot },
+): Promise<ApplyFolioAIEditsToBufferResult>;
+export async function applyFolioAIEditsToBuffer(
   buffer: ArrayBuffer,
   operations: FolioAIEditOperation[],
   options: ApplyFolioAIEditsToBufferOptions = {},
-): Promise<ApplyFolioAIEditsToBufferResult> => {
+): Promise<ApplyFolioAIEditsToBufferResult> {
   assertFolioOptions(APPLY_AI_EDITS_TO_BUFFER_OPTIONS, options);
   const reviewer = await FolioDocxReviewer.fromBuffer(buffer, {
     ...(options.author !== undefined && { author: options.author }),
@@ -5243,8 +5297,10 @@ export const applyFolioAIEditsToBuffer = async (
   const { applied, skipped } = reviewer.applyOperations(operations, {
     undefinedReferences: "refuse",
     ...(options.mode !== undefined && { mode: options.mode }),
-    ...(options.snapshot !== undefined && { snapshot: options.snapshot }),
+    // The snapshot the reviewer would take itself: a caller without one has
+    // already given each guarded operation its block content hash.
+    snapshot: options.snapshot ?? reviewer.snapshot(),
   });
   const reviewed = await reviewer.toBuffer();
   return { buffer: reviewed, applied, skipped };
-};
+}

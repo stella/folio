@@ -118,7 +118,11 @@ export const createReviewerBridge = (
     ...(getDocumentVersion !== undefined && { getDocumentVersion }),
     applyDocumentOperations: (proof) =>
       unverifiedDocumentRead(proof, getDocumentVersion) ??
-      reviewer.applyDocumentOperations(withMode(proof.batch), operationOptions),
+      // The read holds, so the live document is the one the batch was read from.
+      reviewer.applyDocumentOperations(withMode(proof.batch), {
+        ...operationOptions,
+        snapshot: reviewer.snapshot(),
+      }),
     undoDocumentOperations: (undoHandle) =>
       reviewer.undoDocumentOperations(undoHandle),
     getComments: () => reviewer.getComments().map(toAgentComment),

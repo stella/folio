@@ -144,8 +144,8 @@
     "TS2740": 1
   },
   "packages/core/src/ai-edits/commentRangeLifecycle.test.ts": {
-    "TS2322": 3,
-    "TS2353": 1
+    "TS2353": 1,
+    "TS2769": 3
   },
   "packages/core/src/ai-edits/commentReferenceInsideRange.test.ts": {
     "TS2322": 1,
@@ -202,7 +202,7 @@
     "TS2769": 1
   },
   "packages/core/src/ai-edits/headlessFork.test.ts": {
-    "TS2379": 1
+    "TS2769": 1
   },
   "packages/core/src/ai-edits/inlineObjectCarriers.test.ts": {
     "TS2345": 2
@@ -306,11 +306,11 @@
     "TS2740": 5
   },
   "packages/core/src/ai-edits/paragraph-mark.test.ts": {
-    "TS2353": 1
+    "TS2769": 1
   },
   "packages/core/src/ai-edits/pending-suggestions.property.test.ts": {
     "TS18047": 3,
-    "TS2322": 6
+    "TS2769": 6
   },
   "packages/core/src/ai-edits/pendingRunPropertyChange.test.ts": {
     "TS2322": 1
@@ -359,10 +359,10 @@
     "TS2769": 1
   },
   "packages/core/src/ai-edits/runPropertyFormatting.test.ts": {
-    "TS2322": 2,
+    "TS2322": 1,
     "TS2339": 2,
     "TS2379": 2,
-    "TS2769": 1
+    "TS2769": 2
   },
   "packages/core/src/ai-edits/scoped-reading.test.ts": {
     "TS2322": 1
@@ -417,9 +417,8 @@
     "TS2375": 1
   },
   "packages/core/src/ai-edits/trackedResolution.test.ts": {
-    "TS2322": 1,
     "TS2379": 2,
-    "TS2769": 1
+    "TS2769": 2
   },
   "packages/core/src/canonical/canonicalDeletionAfterTable.test.ts": {
     "TS2345": 1
@@ -431,8 +430,8 @@
     "TS2769": 2
   },
   "packages/core/src/canonical/canonicalInsertionAfterSectionEnd.test.ts": {
-    "TS2322": 1,
-    "TS2345": 2
+    "TS2345": 2,
+    "TS2769": 1
   },
   "packages/core/src/canonical/canonicalInsertionCopiesAsItRuns.test.ts": {
     "TS2339": 11
