@@ -106,6 +106,18 @@ export const ANNOTATION_ELEMENT_NAMES: ReadonlySet<string> = new Set([
   "permStart",
 ]);
 
+/**
+ * The annotations that record a tracked change: the start of a custom XML
+ * range a change marks (ECMA-376 Part 1, §17.13.5.4 to §17.13.5.7). Their
+ * id is an annotation id, never a revision id.
+ */
+export const CHANGE_RANGE_START_NAMES: ReadonlySet<string> = new Set([
+  "customXmlInsRangeStart",
+  "customXmlDelRangeStart",
+  "customXmlMoveFromRangeStart",
+  "customXmlMoveToRangeStart",
+]);
+
 const ANNOTATION_ELEMENT_CANDIDATE = new RegExp(
   `<(?:[^\\s<>/:]+:)?(?:${[...ANNOTATION_ELEMENT_NAMES].join("|")})(?:[\\s/>])`,
   "u",

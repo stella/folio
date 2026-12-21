@@ -106,6 +106,7 @@ test("headless review adopts a proposal carried by one of several run property c
   ops.keepSourceIdCensus(document, {
     revisionIds: new Set([11, 12]),
     annotationIds: new Set(),
+    changeRangeIds: new Set(),
   });
   const session = createCanonicalSession(document).unwrap();
   using open = spyOn(

@@ -22,9 +22,9 @@ import type {
   FolioDocumentOperationReadProof,
   FolioDocxReviewer,
   FolioRejectOptions,
-  FolioReviewChange,
   FolioReviewResolution,
 } from "@stll/folio-core/server";
+import { FolioChangeIdInSeveralPartsError } from "@stll/folio-core/server";
 
 import { expandBatchOperations, type ExpandedBatch } from "./batch-operations";
 import {
@@ -358,13 +358,20 @@ const mutateWithAgentTool = async ({
 const unresolvable =
   (tracked: boolean) =>
   (error: unknown): FolioCliError =>
-    cliError({
-      code: FOLIO_CLI_ERROR_CODES.operationRejected,
-      message: `${error instanceof Error ? error.message : String(error)} Nothing was written.`,
-      ...(tracked && {
-        hint: "Pass both ends of a move in one call; otherwise reject that change without --tracked, or leave it out.",
-      }),
-    });
+    error instanceof FolioChangeIdInSeveralPartsError
+      ? cliError({
+          code: FOLIO_CLI_ERROR_CODES.ambiguousTarget,
+          message: `${error.message} Nothing was written.`,
+          hint: "Resolve the change in an editor, or through the library with the change from getChanges().",
+          details: { id: error.id, parts: error.parts },
+        })
+      : cliError({
+          code: FOLIO_CLI_ERROR_CODES.operationRejected,
+          message: `${error instanceof Error ? error.message : String(error)} Nothing was written.`,
+          ...(tracked && {
+            hint: "Pass both ends of a move in one call; otherwise reject that change without --tracked, or leave it out.",
+          }),
+        });
 
 type SkippedChange = FolioReviewResolution["skipped"][number];
 
@@ -375,15 +382,6 @@ const nothingResolvedMessage = (skipped: readonly SkippedChange[]): string => {
     return "Every pending tracked change is held by a locked content control; nothing was written.";
   return "No pending tracked change can be resolved; nothing was written.";
 };
-
-/** How many changes the document still states: those listed, and those skipped in a part the list does not read. */
-const changesLeft = (
-  listed: readonly FolioReviewChange[],
-  skipped: readonly SkippedChange[],
-): number =>
-  new Set(
-    [...listed, ...skipped].map(({ id, part }) => JSON.stringify([id, part])),
-  ).size;
 
 const isResolveAction = (value: unknown): value is ResolveChangeAction =>
   value === "accept" || value === "reject";
@@ -466,8 +464,13 @@ const resolveChanges = async ({
         }),
       );
     }
+    // An id also held by a change a decision reaches is left to the
+    // reviewer, which refuses it when it names changes in several parts.
     const unsupported = changes.filter(
-      ({ id, type }) => type === "unsupported" && selected.includes(String(id)),
+      ({ id, type }) =>
+        type === "unsupported" &&
+        selected.includes(String(id)) &&
+        changes.every((other) => other.id !== id || other.type === type),
     );
     if (unsupported.length > 0) {
       return Result.err(
@@ -509,7 +512,8 @@ const resolveChanges = async ({
     result: {
       action,
       resolved,
-      remaining: changesLeft(reviewer.getChanges(), skipped),
+      // Every part is listed, and so is every change a resolution skips.
+      remaining: reviewer.getChanges().length,
       ...(skipped.length > 0 && { skipped }),
     },
     receipts: [],

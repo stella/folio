@@ -153,6 +153,7 @@ const openedDocumentFor = (generated: GeneratedCase): Document => {
   keepSourceIdCensus(document, {
     revisionIds: new Set([generated.pending]),
     annotationIds: new Set([generated.held]),
+    changeRangeIds: new Set(),
   });
   return document;
 };

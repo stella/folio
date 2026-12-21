@@ -106,7 +106,7 @@ export const keepNormalizedSourceParts = async ({
   if (parts.size > 0) normalizedSourceParts.set(read, parts);
 };
 
-/** Carry the kept parts and their physical revision ids to a document copy. */
+/** Carry the kept parts and their record ids to a document copy. */
 export const copyNormalizedSourceParts = (
   target: Document,
   source: ReadonlyDocument,

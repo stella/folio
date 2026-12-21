@@ -274,26 +274,107 @@ const HELD_PLACE_NAMES = PLACE_NAMES.filter(
   (name) => name !== "an insertion holding nothing",
 );
 
+/** The stories a place can be put in, beside the body. */
+const OTHER_STORIES = ["header", "footnote"] as const;
+type Story = "body" | (typeof OTHER_STORIES)[number];
+/**
+ * The places a header or a note can hold: a section ends only in the body,
+ * and a move is left to the body.
+ */
+const STORY_PLACE_NAMES = PLACE_NAMES.filter(
+  (name) =>
+    "body" in PLACES[name](0, 1) &&
+    name !== "section formatting" &&
+    name !== "move",
+);
+const HELD_STORY_PLACE_NAMES = STORY_PLACE_NAMES.filter((name) =>
+  HELD_PLACE_NAMES.includes(name),
+);
+
 const FIRST_ID = 1000;
 const ID_STEP = 100;
 
-const open = async (names: readonly PlaceName[]) => {
-  const bodies: string[] = [];
+const HEADER_PART = (inner: string) => ({
+  path: "word/header1.xml",
+  contentType:
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml",
+  relationshipType: "header",
+  relationshipId: "rIdHeader",
+  body: `<w:hdr xmlns:w="${WML}">${paragraph(run("Head"))}${inner}</w:hdr>`,
+});
+const FOOTNOTES_PART = (inner: string) => ({
+  path: "word/footnotes.xml",
+  contentType:
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml",
+  relationshipType: "footnotes",
+  relationshipId: "rIdFootnotes",
+  body:
+    `<w:footnotes xmlns:w="${WML}">` +
+    `<w:footnote w:type="separator" w:id="-1">${paragraph("<w:r><w:separator/></w:r>")}</w:footnote>` +
+    `<w:footnote w:type="continuationSeparator" w:id="0">${paragraph("<w:r><w:continuationSeparator/></w:r>")}</w:footnote>` +
+    `<w:footnote w:id="1">${paragraph(run("Note"))}${inner}</w:footnote></w:footnotes>`,
+});
+
+const ownNumber = (at: number): number => FIRST_ID + at * ID_STEP;
+
+/** The places whose record is a custom XML range start, with an annotation id. */
+const RANGE_PLACE_NAMES = PLACE_NAMES.filter((name) => {
+  const place: Place = PLACES[name];
+  const added = place(0, 1);
+  return "body" in added && added.body.includes("customXmlInsRangeStart");
+});
+
+/**
+ * Each range start takes the number of another place's revision, a distinct
+ * one while any is left: the two ids stand in different spaces.
+ */
+const sharedNumbers = (names: readonly PlaceName[]): number[] => {
+  const revisions = names.flatMap((name, at) =>
+    RANGE_PLACE_NAMES.includes(name) ? [] : [ownNumber(at)],
+  );
+  return names.map((name, at) =>
+    RANGE_PLACE_NAMES.includes(name)
+      ? (revisions.shift() ?? ownNumber(at))
+      : ownNumber(at),
+  );
+};
+
+/**
+ * A document stating each place, the `at`th in `stories[at]` (the body by
+ * default) under `numbers[at]` (a number of its own by default).
+ */
+const open = async (
+  names: readonly PlaceName[],
+  stories: readonly Story[] = [],
+  numbers: readonly number[] = [],
+) => {
+  const bodies: Record<Story, string[]> = {
+    body: [],
+    header: [],
+    footnote: [],
+  };
   const styles: string[] = [];
   for (const [at, name] of names.entries()) {
-    const id = FIRST_ID + at * ID_STEP;
+    const id = numbers[at] ?? ownNumber(at);
     const place: Place = PLACES[name];
     const added = place(id, id + 1);
-    if ("body" in added) bodies.push(added.body);
+    if ("body" in added) bodies[stories[at] ?? "body"].push(added.body);
     else
       styles.push(
         `<w:style w:type="paragraph" w:styleId="S${at}"><w:name w:val="S${at}"/>${added.style}</w:style>`,
       );
   }
   const bytes = await buildRawPackage({
-    body: `${paragraph(run("Start"))}${bodies.join("")}${paragraph(run("End"))}${SECTION()}`,
+    body:
+      paragraph(run("Start") + `<w:r><w:footnoteReference w:id="1"/></w:r>`) +
+      `${bodies.body.join("")}${paragraph(run("End"))}` +
+      SECTION(`<w:headerReference w:type="default" r:id="rIdHeader"/>`),
     styles: `<w:styles xmlns:w="${WML}">${styles.join("")}</w:styles>`,
-    parts: [NUMBERING_PART],
+    parts: [
+      NUMBERING_PART,
+      HEADER_PART(bodies.header.join("")),
+      FOOTNOTES_PART(bodies.footnote.join("")),
+    ],
   });
   return await FolioDocxReviewer.fromBuffer(bytes.slice().buffer);
 };
@@ -309,9 +390,12 @@ const LATER_PIECE = /splitResolutionJoins="[^"]*piece&quot;:[1-9]/u;
 const statedIn = async (saved: ArrayBuffer): Promise<number[]> => {
   const zip = await ZipArchive.read(saved);
   const parts = await Promise.all(
-    ["word/document.xml", "word/styles.xml"].map(
-      async (path) => (await zip.entry(path)?.text()) ?? "",
-    ),
+    [
+      "word/document.xml",
+      "word/styles.xml",
+      "word/header1.xml",
+      "word/footnotes.xml",
+    ].map(async (path) => (await zip.entry(path)?.text()) ?? ""),
   );
   return parts
     .flatMap((xml) =>
@@ -333,11 +417,10 @@ const listedIds = (reviewer: FolioDocxReviewer): number[] =>
 const DECISIONS = ["acceptAll", "rejectAll"] as const;
 
 /** What every document owes once it was asked to decide everything. */
-const checkDecided = async (
-  names: readonly PlaceName[],
+const checkDecidedOn = async (
+  reviewer: FolioDocxReviewer,
   decide: (typeof DECISIONS)[number],
 ) => {
-  const reviewer = await open(names);
   const { skipped } = reviewer[decide]();
   const left = skipped
     .map(({ id }) => id)
@@ -350,14 +433,23 @@ const checkDecided = async (
   expect(reviewer[decide]()).toMatchObject({ resolved: 0, skipped });
 };
 
+const checkDecided = async (
+  names: readonly PlaceName[],
+  decide: (typeof DECISIONS)[number],
+  stories: readonly Story[] = [],
+) => {
+  await checkDecidedOn(await open(names, stories), decide);
+};
+
 type Decision = { at: number; accept: boolean };
 
 /** What the list owes after each single decision, saved or not. */
 const checkOneByOne = async (
   names: readonly PlaceName[],
   decisions: readonly Decision[],
+  stories: readonly Story[] = [],
 ) => {
-  const reviewer = await open(names);
+  const reviewer = await open(names, stories);
   for (const { at, accept } of decisions) {
     const changes = reviewer.getChanges();
     const change = changes.at(at % Math.max(changes.length, 1));
@@ -393,6 +485,69 @@ describe("a tracked change, wherever it stands", () => {
   describe.each(DECISIONS)("%s", (decide) => {
     test.each(PLACE_NAMES)("leaves only what it reports: %s", (name) =>
       checkDecided([name], decide),
+    );
+  });
+});
+
+/**
+ * A header is written anew from the model on every save, so a record its
+ * reader did not keep is not written back, where the body and the notes copy
+ * an untouched paragraph from the source. The case is named here and fails
+ * until the header save keeps it.
+ */
+const HEADER_SAVE_GAP: PlaceName = "an insertion holding nothing";
+
+test.failing("a header save writes the empty insertion it read", async () => {
+  const reviewer = await open([HEADER_SAVE_GAP], ["header"]);
+  expect(await statedIn(await reviewer.toBuffer())).toEqual([FIRST_ID]);
+});
+
+/**
+ * A note holding a decided change is written anew from the model too, and
+ * a custom XML range between its blocks is one its reader does not keep.
+ * The case is named here and fails until such a save keeps it.
+ */
+const NOTE_SAVE_GAP: PlaceName = "custom XML tags between blocks";
+
+test.failing(
+  "a note save writes the custom XML range it read beside a decided change",
+  async () => {
+    const reviewer = await open(
+      [NOTE_SAVE_GAP, "deleted cell"],
+      ["footnote", "footnote"],
+    );
+    expect(reviewer.acceptAll().resolved).toBe(1);
+    expect(await statedIn(await reviewer.toBuffer())).toEqual([FIRST_ID]);
+  },
+);
+
+describe.each(OTHER_STORIES)("a tracked change in a %s", (story) => {
+  const names = STORY_PLACE_NAMES.filter(
+    (name) => story !== "header" || name !== HEADER_SAVE_GAP,
+  );
+  test.each(names)(
+    "is listed under its part and kept by a save: %s",
+    async (name) => {
+      const reviewer = await open([name], [story]);
+      const stated = Array.from(
+        { length: RECORDS_OF_PLACE.get(name) ?? 1 },
+        (_, at) => FIRST_ID + at,
+      );
+      expect(await statedIn(await reviewer.toBuffer())).toEqual(stated);
+      const listed = reviewer.getChanges();
+      expect(listed.map(({ id }) => id)).toContain(FIRST_ID);
+      expect(stated).toEqual(expect.arrayContaining(listedIds(reviewer)));
+      expect(
+        listed.map(({ part }) =>
+          part.type === "story" ? part.story.type : part.type,
+        ),
+      ).toEqual(listed.map(() => story));
+    },
+  );
+
+  describe.each(DECISIONS)("%s", (decide) => {
+    test.each(names)("leaves only what it reports: %s", (name) =>
+      checkDecided([name], decide, [story]),
     );
   });
 });
@@ -439,6 +594,18 @@ test("a tracked rejection refuses a change no decision reaches", async () => {
 });
 
 describe("tracked changes in many places at once", () => {
+  // A part beside the body can hold several places, so the pinned note gap
+  // stays out of it.
+  const placed = fc.oneof(
+    fc.tuple(fc.constantFrom(...HELD_PLACE_NAMES), fc.constant<Story>("body")),
+    fc.tuple(
+      fc.constantFrom(
+        ...HELD_STORY_PLACE_NAMES.filter((name) => name !== NOTE_SAVE_GAP),
+      ),
+      fc.constantFrom<Story>(...OTHER_STORIES),
+    ),
+  );
+
   test(
     "are listed as the file states them after any single decisions",
     async () => {
@@ -472,6 +639,92 @@ describe("tracked changes in many places at once", () => {
           checkDecided,
         ),
         { id: "stated changes are decided or reported", numRuns: 150 },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test(
+    "are listed in every part as the file states them after any single decisions",
+    async () => {
+      await assertProperty(
+        fc.asyncProperty(
+          fc.array(placed, { minLength: 1, maxLength: 5 }),
+          fc.array(fc.record({ at: fc.nat(9), accept: fc.boolean() }), {
+            maxLength: 6,
+          }),
+          (places, decisions) =>
+            checkOneByOne(
+              places.map(([name]) => name),
+              decisions,
+              places.map(([, story]) => story),
+            ),
+        ),
+        {
+          id: "stated changes in every part stay listed until decided",
+          numRuns: 100,
+        },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test(
+    "leave only what is reported when a custom XML range shares a revision's number",
+    async () => {
+      const range = fc.oneof(
+        fc.tuple(
+          fc.constantFrom(...RANGE_PLACE_NAMES),
+          fc.constant<Story>("body"),
+        ),
+        fc.tuple(
+          fc.constantFrom(
+            ...RANGE_PLACE_NAMES.filter((name) =>
+              HELD_STORY_PLACE_NAMES.includes(name),
+            ),
+          ),
+          fc.constantFrom<Story>(...OTHER_STORIES),
+        ),
+      );
+      const isRevision = (name: PlaceName) => !RANGE_PLACE_NAMES.includes(name);
+      const revision = fc.oneof(
+        fc.tuple(
+          fc.constantFrom(...HELD_PLACE_NAMES.filter(isRevision)),
+          fc.constant<Story>("body"),
+        ),
+        fc.tuple(
+          fc.constantFrom(...HELD_STORY_PLACE_NAMES.filter(isRevision)),
+          fc.constantFrom<Story>(...OTHER_STORIES),
+        ),
+      );
+      await assertProperty(
+        fc.asyncProperty(
+          range,
+          fc.array(revision, { minLength: 1, maxLength: 4 }),
+          fc.constantFrom(...DECISIONS),
+          async (first, rest, decide) => {
+            // A note or header holding a decided change is written anew and
+            // drops a range its reader did not keep (pinned above), so a
+            // range there shares its part with nothing else to decide.
+            const places = [
+              first,
+              ...rest.map(([name, story]): [PlaceName, Story] =>
+                story === first[1] ? [name, "body"] : [name, story],
+              ),
+            ];
+            const names = places.map(([name]) => name);
+            const reviewer = await open(
+              names,
+              places.map(([, story]) => story),
+              sharedNumbers(names),
+            );
+            await checkDecidedOn(reviewer, decide);
+          },
+        ),
+        {
+          id: "stated changes sharing a number across id spaces are decided or reported",
+          numRuns: 100,
+        },
       );
     },
     propertyTestTimeout(30_000),
