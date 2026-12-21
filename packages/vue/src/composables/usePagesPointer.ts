@@ -44,6 +44,7 @@ import {
   createCellDragTracker,
   findCellPosFromPmPos,
 } from "@stll/folio-core/prosemirror/cellDragSelection";
+import { linkTextAtCursor } from "@stll/folio-core/prosemirror/commands/hyperlink";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { Document } from "@stll/folio-core/types/document";
 import {
@@ -380,7 +381,8 @@ export function usePagesPointer(
     const title = anchor.getAttribute("title");
     const link = {
       href,
-      displayText: anchor.textContent ?? "",
+      // The whole link's text, never the clicked fragment's.
+      displayText: view ? (linkTextAtCursor(view.state, href) ?? "") : "",
       ...(title ? { tooltip: title } : {}),
     };
     if (

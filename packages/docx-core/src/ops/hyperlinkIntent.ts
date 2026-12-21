@@ -110,19 +110,41 @@ const styledRun = (
 /** The link each run of an edit was flattened out of, which a set link keeps the fields of. */
 type LinkSources = Map<Run, Hyperlink>;
 
-/** Flatten only the edited hyperlinks; unrelated run formatting and zero-width markers stay. */
+/**
+ * One run of an edit. A run newly linked loses its explicit colour; one
+ * already in a link keeps how it looks when the link is set again, records
+ * that link as its source, and loses the link style when the link is removed.
+ */
+const linkedRun = (
+  run: Run,
+  intent: Exclude<HyperlinkEditorIntent, { type: "insertHyperlink" }>,
+  sources: LinkSources,
+  within: Hyperlink | null,
+): Run => {
+  if (within === null)
+    return intent.type === "setHyperlink" ? styledRun(run, intent) : run;
+  if (intent.type === "removeHyperlink") return styledRun(run, intent);
+  sources.set(run, within);
+  return run;
+};
+
+/**
+ * Flatten only the edited hyperlinks; unrelated run formatting and zero-width
+ * markers stay.
+ *
+ * @param within the link `items` sit in, or `null` outside every link
+ */
 const linkedChildren = (
   items: readonly ParagraphContent[],
   intent: Exclude<HyperlinkEditorIntent, { type: "insertHyperlink" }>,
   sources: LinkSources,
+  within: Hyperlink | null = null,
 ): ParagraphContent[] => {
   const children: ParagraphContent[] = [];
   for (const item of items) {
     switch (item.type) {
       case "run":
-        children.push(
-          intent.type === "setHyperlink" ? styledRun(item, intent) : item,
-        );
+        children.push(linkedRun(item, intent, sources, within));
         break;
       case "simpleField":
       case "complexField":
@@ -146,20 +168,23 @@ const linkedChildren = (
         children.push({
           ...item,
           content: trackedContent(
-            linkedChildren(item.content, intent, sources),
+            linkedChildren(item.content, intent, sources, within),
           ),
         });
         break;
       // A content control or wrapper stays whole; the link edit goes inside.
       case "inlineSdt":
         children.push(
-          withChildren(item, linkedChildren(item.content, intent, sources)),
+          withChildren(
+            item,
+            linkedChildren(item.content, intent, sources, within),
+          ),
         );
         break;
       case "inlineWrapper":
         children.push({
           ...item,
-          content: linkedChildren(item.content, intent, sources),
+          content: linkedChildren(item.content, intent, sources, within),
         });
         break;
       case "hyperlink":
@@ -167,15 +192,7 @@ const linkedChildren = (
           children.push(item);
           break;
         }
-        for (const child of item.children) {
-          if (child.type !== "run") {
-            children.push(child);
-            continue;
-          }
-          const styled = styledRun(child, intent);
-          sources.set(styled, item);
-          children.push(styled);
-        }
+        children.push(...linkedChildren(item.children, intent, sources, item));
         break;
       default: {
         const unhandled: never = item;
@@ -193,10 +210,10 @@ const linkedChildren = (
  * document goes when the link turns to an anchor in this one.
  */
 const keptLinkFields = (
-  source: Hyperlink | undefined,
+  source: Hyperlink | null,
   internal: boolean,
 ): Omit<Hyperlink, "type" | "children" | "rId" | "href" | "anchor"> => {
-  if (source === undefined) return {};
+  if (source === null) return {};
   const {
     type: _type,
     children: _children,
@@ -211,10 +228,15 @@ const keptLinkFields = (
     : { ...kept, docLocation };
 };
 
+/**
+ * Every link an edit writes. `source` is the link it replaces, whose fields
+ * it keeps, and is required so no path can leave it out: `null` only for a
+ * link over text no link held.
+ */
 const hyperlink = (
   intent: Exclude<HyperlinkEditorIntent, { type: "removeHyperlink" }>,
   children: Hyperlink["children"],
-  source?: Hyperlink,
+  source: Hyperlink | null,
 ): Hyperlink => {
   const internal = intent.href.startsWith("#");
   const result: Hyperlink = {
@@ -237,13 +259,66 @@ const groupSource = (
   children: readonly ParagraphContent[],
   start: number,
   sources: LinkSources,
-): Hyperlink | undefined => {
+): Hyperlink | null => {
   for (const child of children.slice(start)) {
-    if (child.type !== "run") return undefined;
+    if (child.type !== "run") return null;
     const source = sources.get(child);
     if (source !== undefined) return source;
   }
-  return undefined;
+  return null;
+};
+
+const ZERO_WIDTH_MARKERS: ReadonlySet<ParagraphContent["type"]> = new Set([
+  "bookmarkStart",
+  "bookmarkEnd",
+  "commentRangeStart",
+  "commentRangeEnd",
+  "moveFromRangeStart",
+  "moveFromRangeEnd",
+  "moveToRangeStart",
+  "moveToRangeEnd",
+] satisfies ParagraphContent["type"][]);
+
+/** Where the text a new link replaces starts. */
+type LeadingText =
+  | { type: "run"; run: Run; link: Hyperlink | null }
+  | { type: "none" }
+  | { type: "other" };
+
+/**
+ * The first run of `items`, through wrappers, controls and insertions, and
+ * the link it sits in; `other` when content that is no run comes first.
+ */
+const leadingText = (
+  items: readonly ParagraphContent[],
+  link: Hyperlink | null,
+): LeadingText => {
+  for (const item of items) {
+    const found = leadingIn(item, link);
+    if (found.type !== "none") return found;
+  }
+  return { type: "none" };
+};
+
+const leadingIn = (
+  item: ParagraphContent,
+  link: Hyperlink | null,
+): LeadingText => {
+  switch (item.type) {
+    case "run":
+      return { type: "run", run: item, link };
+    case "hyperlink":
+      return leadingText(item.children, item);
+    case "inlineWrapper":
+    case "inlineSdt":
+    case "insertion":
+    case "moveTo":
+      return leadingText(item.content, link);
+    default:
+      return ZERO_WIDTH_MARKERS.has(item.type)
+        ? { type: "none" }
+        : { type: "other" };
+  }
 };
 
 /** Link text segments while structural markers and empty links retain their authored positions. */
@@ -1008,11 +1083,21 @@ export const compileHyperlinkIntent = (
         "A hyperlink insertion needs text.",
         DOCUMENT_OP_REFUSAL_REASONS.EMPTY_CONTENT,
       );
-    const content = [
-      hyperlink(intent, [
-        { type: "run", content: [{ type: "text", text: intent.text }] },
-      ]),
-    ];
+    // Text replaced from inside a link keeps that link's fields and the
+    // properties of its first run, so retyping a link changes only the text.
+    const leading = leadingText(pieces.at(0)?.middle ?? [], null);
+    const replaced = leading.type === "run" ? leading.link : null;
+    const run: Run = {
+      type: "run",
+      content: [{ type: "text", text: intent.text }],
+    };
+    if (
+      leading.type === "run" &&
+      replaced !== null &&
+      leading.run.formatting !== undefined
+    )
+      run.formatting = cloneModel(leading.run.formatting);
+    const content = [hyperlink(intent, [run], replaced)];
     // A link inserted over the selection is a paste of it there, made
     // directly or suggested alike: the paragraph it lands in keeps the
     // properties of the selection's first paragraph, as a paste's open

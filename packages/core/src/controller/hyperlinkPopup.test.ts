@@ -14,6 +14,7 @@ import { buildRawPackage, SECTION } from "../__tests__/documentShapes";
 import { parseDocx } from "../docx/parser";
 import {
   editHyperlinkAtCursor,
+  linkTextAtCursor,
   removeHyperlinkAtCursor,
 } from "../prosemirror/commands/hyperlink";
 import { decideDocumentEdit } from "../prosemirror/documentEdit";
@@ -56,6 +57,18 @@ const SEAM = {
     relationship("rIdOther", OTHER_HREF),
   ],
   body: link("rIdLink", text("first")) + link("rIdOther", text("second")),
+};
+/** One link whose runs differ in formatting, which a click lands on one of. */
+const SPLIT = {
+  relationships: [relationship("rIdLink", HREF)],
+  body:
+    text("See ") +
+    link(
+      "rIdLink",
+      '<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">the </w:t></w:r>' +
+        "<w:r><w:rPr><w:i/></w:rPr><w:t>site</w:t></w:r>",
+    ) +
+    text(" now"),
 };
 /** A link whose run holds a tab between its words. */
 const TABBED = {
@@ -333,6 +346,34 @@ describe("the popup picks the link it names", () => {
       expect(
         linkedRuns(editor.view).filter(({ href }) => href !== null),
       ).toEqual([]);
+    } finally {
+      editor.release();
+    }
+  });
+
+  test("the popup reads the whole link, so an address edit from a fragment keeps every run", async () => {
+    const editor = await openPopupEditor({
+      mode: "editing",
+      fixture: SPLIT,
+      caret: { needle: "site", offset: 2 },
+    });
+    try {
+      const displayText = linkTextAtCursor(editor.view.state, HREF);
+      expect(displayText).toBe("the site");
+      expect(
+        editHyperlinkAtCursor(editor.view, {
+          displayText: displayText ?? "",
+          href: NEW_HREF,
+          popupHref: HREF,
+          commands,
+        }),
+      ).toEqual(APPLIED);
+      expect(linkedRuns(editor.view)).toEqual([
+        { text: "See ", href: null, marks: [] },
+        { text: "the ", href: NEW_HREF, marks: ["bold"] },
+        { text: "site", href: NEW_HREF, marks: ["italic"] },
+        { text: " now", href: null, marks: [] },
+      ]);
     } finally {
       editor.release();
     }

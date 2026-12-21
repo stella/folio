@@ -134,6 +134,23 @@ const linkRangeAtCursor = (
   return { start: from, end: to, mark: range.mark };
 };
 
+const linkText = (state: EditorState, { start, end }: HyperlinkRange) =>
+  state.doc.textBetween(start, end);
+
+/**
+ * The text of the link at the cursor, which the popup shows and its edit
+ * compares against: the whole link's, from the document. The anchor a click
+ * lands on is one fragment of a link whose runs differ in formatting, so its
+ * text would read as an edit that deletes the rest.
+ */
+export const linkTextAtCursor = (
+  state: EditorState,
+  popupHref: string | undefined,
+): string | undefined => {
+  const link = linkRangeAtCursor(state, popupHref);
+  return link === undefined ? undefined : linkText(state, link);
+};
+
 /** The hyperlink commands of the editor's command registry. */
 const hyperlinkCommand = <
   Name extends "setHyperlink" | "insertHyperlink" | "removeHyperlink",
@@ -199,8 +216,7 @@ export const editHyperlinkAtCursor = (
   const link = linkRangeAtCursor(view.state, popupHref);
   if (!link) return refuseLostLink(view);
   const tooltip = expectHyperlinkMarkAttrs(link.mark).tooltip ?? undefined;
-  const unchangedText =
-    view.state.doc.textBetween(link.start, link.end) === displayText;
+  const unchangedText = linkText(view.state, link) === displayText;
   // An address read back as the popup showed it is unchanged, also where
   // the document stores it in a form the popup's input would normalize.
   if (

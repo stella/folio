@@ -123,20 +123,9 @@ const expectedTokens = (
 ): Token[] => {
   const start = intent.from.offset;
   const end = intent.to.offset;
-  // A set link keeps every field of the first link its group of runs was in
-  // but the address, and a location in another document once it is an anchor.
-  const keptLink = (index: number): Token["link"] => {
-    const groupStart = Math.max(
-      start,
-      ...paragraphStarts.filter((paragraphStart) => paragraphStart <= index),
-    );
-    const groupEnd = Math.min(
-      end,
-      ...paragraphStarts.filter((paragraphStart) => paragraphStart > index),
-    );
-    const source = before
-      .slice(groupStart, groupEnd)
-      .find(({ link }) => link !== undefined)?.link;
+  // A link written over a link keeps every field of it but the address, and a
+  // location in another document once it is an anchor.
+  const keptFields = (source: Token["link"], href: string): Token["link"] => {
     if (source === undefined) return {};
     const {
       rId: _rId,
@@ -145,27 +134,52 @@ const expectedTokens = (
       docLocation,
       ...kept
     } = source;
-    return intent.type === "setHyperlink" &&
-      !intent.href.startsWith("#") &&
-      docLocation !== undefined
+    return !href.startsWith("#") && docLocation !== undefined
       ? { ...kept, docLocation }
       : kept;
   };
-  if (intent.type === "insertHyperlink")
+  // A set link takes the first link its group of runs was in.
+  const groupLink = (index: number): Token["link"] => {
+    const groupStart = Math.max(
+      start,
+      ...paragraphStarts.filter((paragraphStart) => paragraphStart <= index),
+    );
+    const groupEnd = Math.min(
+      end,
+      ...paragraphStarts.filter((paragraphStart) => paragraphStart > index),
+    );
+    return before
+      .slice(groupStart, groupEnd)
+      .find(({ link }) => link !== undefined)?.link;
+  };
+  if (intent.type === "insertHyperlink") {
+    // Text replaced from inside a link keeps that link and its run's look.
+    const replaced = start < end ? before[start] : undefined;
     return before.slice(0, start).concat(
       intent.text.split("").map((text) => ({
         text,
-        formatting: undefined,
-        link: { href: intent.href, tooltip: intent.tooltip },
+        formatting:
+          replaced?.link === undefined ? undefined : replaced.formatting,
+        link: {
+          ...keptFields(replaced?.link, intent.href),
+          href: intent.href,
+          tooltip: intent.tooltip,
+        },
       })),
       before.slice(end),
     );
+  }
   return before.map((token, index) => {
     if (index < start || index >= end) return token;
-    const kept = keptLink(index);
+    const kept =
+      intent.type === "setHyperlink"
+        ? keptFields(groupLink(index), intent.href)
+        : {};
     const formatting = { ...token.formatting };
-    if (intent.type === "setHyperlink") delete formatting.color;
-    else if (
+    // Only text newly linked loses its explicit colour.
+    if (intent.type === "setHyperlink") {
+      if (token.link === undefined) delete formatting.color;
+    } else if (
       token.link !== undefined &&
       (formatting.styleId === "Hyperlink" ||
         formatting.styleId === intent.hyperlinkStyleId)
