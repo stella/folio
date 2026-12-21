@@ -698,6 +698,9 @@ export type ExtractedDocxText = {
     view: "accepted";
 };
 
+// @public
+export const FOLIO_BODY_PART: FolioReviewPart;
+
 // @public (undocumented)
 export const FOLIO_DOCUMENT_METADATA_PROPERTIES: readonly [
 "title",
@@ -1432,6 +1435,14 @@ export type FolioBlockId = string & {
 
 // @public
 export type FolioBlockProperty = keyof typeof BLOCK_PROPERTIES;
+
+// @public
+export class FolioChangeIdInSeveralPartsError extends FolioChangeIdInSeveralPartsErrorBase<{
+    message: string;
+    id: number;
+    parts: readonly FolioReviewPart[];
+}> {
+}
 
 // @public (undocumented)
 export type FolioCompareDocxVersionsOptions = {
