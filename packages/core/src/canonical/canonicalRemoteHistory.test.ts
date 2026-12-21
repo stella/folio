@@ -155,102 +155,71 @@ const typing = (blockId: string, offset: number, text: string): DocumentOp => ({
   runProps: INHERIT_RUN_PROPS,
 });
 
-test("a history stack crosses a pending edit's inverse that applyBatch refuses", () => {
+test("a history stack crosses a rejected edit's inverse that applyBatch refuses before a later batch", () => {
   const client = createClient(arrived());
-  client
-    .enqueue({
-      schema: DOCUMENT_OP_SCHEMA_VERSION,
-      opId: "removal",
-      actor: "local",
-      baseRev: 0,
-      ops: [removal],
-    })
-    .unwrap();
+  const enqueue = (opId: string, op: DocumentOp) =>
+    client
+      .enqueue({
+        schema: DOCUMENT_OP_SCHEMA_VERSION,
+        opId,
+        actor: "local",
+        baseRev: 0,
+        ops: [op],
+      })
+      .unwrap();
+  enqueue("removal", removal);
+  enqueue("deletion", {
+    type: DOCUMENT_OP_TYPES.DELETE_BLOCKS,
+    story,
+    blockIds: [SECOND],
+  });
   const pending = client.document;
-  // Typing in the paragraph the removal replaces drops the removal.
-  const sequencer = createSequencer(arrived());
-  const typed = sequencer.submit({
-    schema: DOCUMENT_OP_SCHEMA_VERSION,
-    opId: "typing",
-    actor: "foreign",
-    baseRev: 0,
-    ops: [FIRST, THIRD].map((blockId) => ({
-      type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-      at: { story, blockId, offset: 0 },
-      text: "x",
-      runProps: INHERIT_RUN_PROPS,
-    })),
+  const submitted = client.nextSubmission();
+  if (submitted === undefined) return panic("The removal is submitted.");
+  const answer = createSequencer(arrived()).submit({
+    ...submitted,
+    baseRev: 5,
   });
-  expect(typed.type).toBe("ack");
-  const broadcast = itemAt(sequencer.broadcasts, 0);
-  const [change, ...others] = client.receiveBroadcast(broadcast).unwrap();
+  if (answer.type !== "reject")
+    return panic("A batch from no revision is rejected.");
+  // The deletion does not carry past the removal's inverse: the client takes
+  // it back, takes the removal back, then deletes again. The removal's
+  // inverse restores the section in the cell, which `applyBatch` refuses.
+  const [change, ...others] = client.receiveReject(answer);
   expect(others).toEqual([]);
-  // The client takes the removal back by its recorded inverse, then applies
-  // the typing: the inverse restores the section in the cell, which
-  // `applyBatch` refuses.
-  const [inverse, foreign, ...after] = change?.batches ?? [];
-  if (inverse === undefined || foreign === undefined)
-    return panic("The change undoes the removal, then types.");
+  expect(change?.type).toBe("rebased");
+  const batches = change?.batches ?? [];
+  const [undoDeletion, undoRemoval, deletion, ...after] = batches;
+  if (
+    undoDeletion === undefined ||
+    undoRemoval === undefined ||
+    deletion === undefined
+  )
+    return panic("The change takes both edits back and deletes again.");
   expect(after).toEqual([]);
-  expect(applyBatch(pending, inverse.ops).isErr()).toBe(true);
+  const restored = applyBatch(pending, undoDeletion.ops).unwrap();
+  expect(applyBatch(restored.document, undoRemoval.ops).isErr()).toBe(true);
 
-  const steps = rebaseHistorySteps({
-    document: pending,
-    over: [inverse, foreign],
-    steps: [
-      {
-        ops: [
-          {
-            type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-            at: { story, blockId: THIRD, offset: 2 },
-            text: "q",
-            runProps: INHERIT_RUN_PROPS,
-          },
-        ],
-        before: caret(THIRD, 2),
-        after: caret(THIRD, 3),
-      },
-      {
-        ops: [
-          {
-            type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-            at: { story, blockId: THIRD, offset: 4 },
-            text: "r",
-            runProps: INHERIT_RUN_PROPS,
-          },
-        ],
-        before: caret(THIRD, 4),
-        after: caret(THIRD, 5),
-      },
-    ],
-    fallback: caret(SECOND, 0),
-  });
-  expect(steps).toEqual([
+  const steps = [
     {
-      ops: [
-        {
-          type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-          at: { story, blockId: THIRD, offset: 3 },
-          text: "q",
-          runProps: INHERIT_RUN_PROPS,
-        },
-      ],
-      before: caret(THIRD, 3),
-      after: caret(THIRD, 4),
+      ops: [typing(FOURTH, 2, "q")],
+      before: caret(FOURTH, 2),
+      after: caret(FOURTH, 3),
     },
     {
-      ops: [
-        {
-          type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-          at: { story, blockId: THIRD, offset: 5 },
-          text: "r",
-          runProps: INHERIT_RUN_PROPS,
-        },
-      ],
-      before: caret(THIRD, 5),
-      after: caret(THIRD, 6),
+      ops: [typing(FOURTH, 1, "r")],
+      before: caret(FOURTH, 1),
+      after: caret(FOURTH, 2),
     },
-  ]);
+  ];
+  expect(
+    rebaseHistorySteps({
+      document: pending,
+      over: batches,
+      steps,
+      fallback: caret(THIRD, 0),
+    }),
+  ).toEqual(steps);
 });
 
 test("an undo step restoring a section in a cell crosses remote batches that read effects", () => {
