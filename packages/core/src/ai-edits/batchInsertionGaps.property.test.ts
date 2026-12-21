@@ -626,7 +626,8 @@ test(
         const reviewed = await replay(setup);
         // A deletion made one at a time after the insertions goes in the
         // batch, which must apply it too.
-        fc.pre(reviewed.kept.length >= 2);
+        // A refusal can leave one insertion sharing its gap with a deletion.
+        fc.pre(reviewed.kept.length > 0);
         expect(reviewed.tracked.skipped).toEqual([]);
         expect(reviewed.direct.skipped).toEqual([]);
         expect(reviewed.directAccepted).toEqual(reviewed.accepted);
@@ -634,7 +635,8 @@ test(
       }),
       {
         id: "a batch puts blocks in the gaps they land in one at a time, in batch order, tracked and direct alike",
-        numRuns: 60,
+        // Reserve additional draws for batches with only one admitted block.
+        numRuns: 80,
         examples,
       },
     );

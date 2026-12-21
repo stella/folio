@@ -786,6 +786,26 @@ export const sequentialGroups = ({
         (operation.type === "insertAfterBlock" ||
           (operation.type === "insertTable" && !insertsBefore(operation))),
     );
+  const carrierDeletions = new Map<string, number>();
+  for (const operation of applied) {
+    if (mode !== "direct" || operation.type !== "deleteBlock") continue;
+    const id = blockIdOf(operation);
+    if (closingRuns.has(id) || !finalBlocks.has(id) || appendedAfter(id))
+      continue;
+    const prepended = applied.some(
+      (candidate) =>
+        candidate.type === "insertBeforeBlock" && blockIdOf(candidate) === id,
+    );
+    if (prepended) continue;
+    const row = preRows.find((candidate) => candidate.id === id);
+    if (row === undefined) continue;
+    const carrier = breakCarrierOf(row);
+    if (carrier.type !== "kept") continue;
+    const carrierIndex = preRows.findIndex(
+      (candidate) => candidate.id === carrier.paragraph.id,
+    );
+    if (carrierIndex >= 0) carrierDeletions.set(operation.id, carrierIndex);
+  }
   const ordered = orderBatchOperations(
     indexed.filter(({ operation }) => !ANNOTATION_KIND_OF.has(operation.type)),
     ({ operation, index }): BatchOrderAddress => {
@@ -803,31 +823,7 @@ export const sequentialGroups = ({
         operation.type === "deleteBlock"
           ? closingRuns.get(blockIdOf(operation))
           : undefined;
-      const directCarrierDeletion =
-        closesRun === undefined &&
-        mode === "direct" &&
-        operation.type === "deleteBlock"
-          ? (() => {
-              const id = blockIdOf(operation);
-              if (!finalBlocks.has(id) || appendedAfter(id)) return undefined;
-              const prepended = applied.some(
-                (candidate) =>
-                  candidate.type === "insertBeforeBlock" &&
-                  blockIdOf(candidate) === id,
-              );
-              if (prepended) return undefined;
-              const row = preRows.find((candidate) => candidate.id === id);
-              const carrier =
-                row === undefined ? undefined : breakCarrierOf(row);
-              if (carrier?.type !== "kept") return undefined;
-              const carrierIndex = preRows.findIndex(
-                (candidate) => candidate.id === carrier.paragraph.id,
-              );
-              return carrierIndex >= 0
-                ? { carrierIndex, emptyFinal: row?.text === "" }
-                : undefined;
-            })()
-          : undefined;
+      const directCarrierDeletion = carrierDeletions.get(operation.id);
       const [placedBlock, placedInside, placedOffset] = place(
         closesRun ?? operation,
       );
@@ -858,7 +854,7 @@ export const sequentialGroups = ({
         inside = operation.type === "deleteTable" ? -2 : -1;
         offset = 0;
       } else if (directCarrierDeletion !== undefined) {
-        block = directCarrierDeletion.carrierIndex;
+        block = directCarrierDeletion;
         inside = 0;
         offset = 0;
       } else if (afterBlockAtGap) {
@@ -889,7 +885,11 @@ export const sequentialGroups = ({
     rest.map(({ operation }) => operation),
     (operation) =>
       INSERTIONS.has(operation.type) ? insertionGapKey(operation) : null,
-    (operation) => operation.type === "setBlockParagraphProperties",
+    // A final break retires at the carrier's start. It places nothing
+    // between a table there and a paragraph after the preceding block.
+    (operation) =>
+      operation.type === "setBlockParagraphProperties" ||
+      carrierDeletions.has(operation.id),
   ).map((group) =>
     group.toSorted(
       (left, right) =>

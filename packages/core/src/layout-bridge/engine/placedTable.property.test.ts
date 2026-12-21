@@ -919,6 +919,37 @@ describe("text in table cells", () => {
     );
   });
 
+  test.each([
+    { words: 0, visible: 0 },
+    { words: 0, visible: 1 },
+    { words: 1, visible: 0 },
+    { words: 1, visible: 1 },
+  ])(
+    "a nested line's caret follows its clipped selection ($words words, $visible px visible)",
+    ({ words, visible }) => {
+      withFakeTextMeasure(
+        () => {
+          const nested = tableOf([textRow(textCell(words))], {
+            padding: NESTED_PADDING,
+          });
+          const holder = {
+            ...textCell(0, nested),
+            indent: COLUMN_WIDTH - NESTED_PADDING - visible,
+          };
+          const document = layOut(tableOf([textRow(holder)]), 400);
+          const { layout, blocks, measures, stories } = document;
+          const { start } = stories[1] ?? panic("The nested line exists.");
+          const [rect] = rectsOf(document, start, start + 1);
+          expect(rect?.width ?? 0).toBe(visible);
+          expect(getCaretPosition(layout, blocks, measures, start).type).toBe(
+            visible === 0 ? "hidden" : "shown",
+          );
+        },
+        { charWidth: fixedCharWidth(CHAR_WIDTH) },
+      );
+    },
+  );
+
   test("a click goes to a cell its holder shows, not a nearer cut one", () => {
     withFakeTextMeasure(
       () => {

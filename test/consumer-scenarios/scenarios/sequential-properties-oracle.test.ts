@@ -27,6 +27,38 @@ const paragraphRows = (count: number): Row[] =>
     kind: "paragraph",
   }));
 
+test("retiring a final break keeps mixed insertions in one gap in request order", () => {
+  for (let count = 3; count <= 6; count++) {
+    const preRows = paragraphRows(count);
+    const anchor = preRows.at(-3);
+    const last = preRows.at(-1);
+    assert.ok(anchor && last);
+    const paragraph = {
+      id: "paragraph",
+      type: "insertAfterBlock",
+      blockId: anchor.id,
+      text: "Delivery",
+    };
+    const table = {
+      id: "table",
+      type: "insertTable",
+      blockId: anchor.id,
+      rows: [["Period", "12 months"]],
+    };
+    const drop = { id: "drop", type: "deleteBlock", blockId: last.id };
+    for (const applied of [
+      [paragraph, drop, table],
+      [table, drop, paragraph],
+    ]) {
+      const groups = sequentialGroups({ applied, preRows, mode: "direct" });
+      assert.deepEqual(
+        groups.find((group) => group.includes(paragraph)),
+        applied.filter((operation) => operation !== drop),
+      );
+    }
+  }
+});
+
 test("sequential replay orders every property-edit sibling before terminal break retirement", () => {
   for (let count = 2; count <= 6; count++) {
     const preRows = paragraphRows(count);

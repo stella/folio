@@ -45,7 +45,6 @@ import { computeLinePmRange } from "./linePmRange";
 import {
   type PlacedCellParagraph,
   type PlacedTableCell,
-  type ShownContent,
   type TableColumnsCache,
   tableParagraphsInRange,
 } from "./placedTable";
@@ -480,10 +479,26 @@ const cellSpan = (
   return width > CLIP_EDGE_TOLERANCE_PX ? { x, width } : undefined;
 };
 
-const isWithinSides = (x: number, { left, right }: ShownContent): boolean =>
-  right - left > CLIP_EDGE_TOLERANCE_PX &&
-  x >= left - CLIP_EDGE_TOLERANCE_PX &&
-  x <= right + CLIP_EDGE_TOLERANCE_PX;
+const cellCaretX = (
+  onPage: LineOnPage,
+  cell: PlacedTableCell,
+  position: number,
+): number | undefined => {
+  const lineX = positionX(onPage, position);
+  const x = isEmptyParagraphLine(onPage) ? Math.min(lineX, cell.right) : lineX;
+  const { left, right } = cell.shown;
+  if (x > left + CLIP_EDGE_TOLERANCE_PX && x < right - CLIP_EDGE_TOLERANCE_PX) {
+    return x;
+  }
+  if (x < left - CLIP_EDGE_TOLERANCE_PX || x > right + CLIP_EDGE_TOLERANCE_PX) {
+    return undefined;
+  }
+  // At a holder's edge, the adjacent text or empty-line marker may be
+  // entirely clipped. Only show the caret if some of it remains visible.
+  return cellSpan(onPage, cell, { from: position - 1, to: position + 1 })
+    ? x
+    : undefined;
+};
 
 /** A layout, and what every read of it in one pass shares. */
 type LayoutPass = {
@@ -726,12 +741,8 @@ const positionCaret = (
               shown,
             );
             const pageTopY = getPageTop(layout, pageIndex);
-            const lineX = positionX(onPage, pmPosition);
-            // As its selection sliver, an empty line's caret stays in its cell.
-            const x = isEmptyParagraphLine(onPage)
-              ? Math.min(lineX, paragraph.cell.right)
-              : lineX;
-            if (band && isWithinSides(x, shown)) {
+            const x = band && cellCaretX(onPage, paragraph.cell, pmPosition);
+            if (band && x !== undefined) {
               return {
                 type: "shown",
                 container: "tableCell",

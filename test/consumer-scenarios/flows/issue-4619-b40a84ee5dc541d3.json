@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "title": "#4619: a merge retracting a split sets the final list properties [b40a84ee5dc541d3]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "tracked-changes",
+  "seed": 589975996,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1789706139,
+      "operations": [
+        {
+          "type": "splitBlock",
+          "blockId": "5E88C024",
+          "offset": 1
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1029988075,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "31617F9A"
+        },
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "5E88C024",
+          "mergedParagraphProperties": {
+            "numbering": {
+              "kind": "reference",
+              "numId": 7,
+              "ilvl": 0
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

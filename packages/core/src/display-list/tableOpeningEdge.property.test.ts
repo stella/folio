@@ -967,7 +967,7 @@ const checkReservedTops = (page: PaintedPage): void => {
     // Below the band, a picture floating over the cell's top pushes the
     // line down by a skip of its own.
     const reserved =
-      lineBox(page, { key, line: 0, rect: firstLine }).top -
+      firstLine.yPx -
       (measuredLine(page, { key, line: 0 })?.floatSkipBefore ?? 0) -
       cell.rect.yPx;
     const displayBand = bandsReadable(cell) ? displayTopBand(cell) : reserved;
@@ -1140,17 +1140,13 @@ const measuredLine = (
 };
 
 /**
- * A line's own box: its measured height above its region's bottom, below
- * any skip the region holds above it.
+ * A line region starts below any float skip. When an exact row clips its
+ * bottom, subtracting the full measured height would move its top as well.
  */
-const lineBox = (
-  page: PaintedPage,
-  { key, line, rect }: { key: string; line: number; rect: DisplayRect },
-): { top: number; bottom: number } => {
-  const height = measuredLine(page, { key, line })?.lineHeight ?? rect.heightPx;
-  const bottom = rect.yPx + rect.heightPx;
-  return { top: bottom - height, bottom };
-};
+const lineBox = ({ yPx, heightPx }: DisplayRect): VisibleBand => ({
+  top: yPx,
+  bottom: yPx + heightPx,
+});
 
 /** Whether a page shows a body line's box: inside the body it shows. */
 const showsLine = (
@@ -1194,7 +1190,7 @@ const checkLinesOnce = (spec: TableSpec): void => {
         if (!rect) {
           continue;
         }
-        const box = lineBox(page, { key, line, rect });
+        const box = lineBox(rect);
         // An exact-height row's box may clip the line, selection with it.
         if (showsLine(page, box) && !spansExactRow(spec, key)) {
           const selected = page.selectLine(lineStarts.get(id) ?? -1).at(0);
@@ -1677,7 +1673,7 @@ const checkSlices = (spec: TableSpec): void => {
           const id = `${keyCellId(spec, key)}-${String(line)}`;
           const rect = lines.get(id);
           if (rect) {
-            const box = lineBox(page, { key, line, rect });
+            const box = lineBox(rect);
             bandLines.set(id, {
               key,
               top: box.top - origin,
@@ -1728,7 +1724,7 @@ const checkSlices = (spec: TableSpec): void => {
     for (const [key, cell] of displayed) {
       for (let line = 0; line < (specCell(spec, key)?.lines ?? 0); line++) {
         const rect = lines.get(`${keyCellId(spec, key)}-${String(line)}`);
-        const box = rect && lineBox(page, { key, line, rect });
+        const box = rect && lineBox(rect);
         if (box && showsLine(page, box) && box.top >= cell.rect.yPx - EPSILON) {
           shownCells.add(key);
           shownLines.add(`${keyCellId(spec, key)}-${String(line)}`);
@@ -1977,7 +1973,8 @@ const intersectRects = (
   clip: DisplayRect | undefined,
 ): DisplayRect | undefined => {
   if (clip === undefined) {
-    return rect;
+    // An adopted region may already have been clipped to nothing.
+    return rect.widthPx > 0 && rect.heightPx > 0 ? rect : undefined;
   }
   const left = Math.max(rect.xPx, clip.xPx);
   const top = Math.max(rect.yPx, clip.yPx);
@@ -2201,11 +2198,7 @@ const checkSplitRowRegions = (spec: TableSpec): void => {
       const cellKeyOf =
         shownKeys.get(match[1] ?? "") ??
         cellKey(Number(match[2]), Number(match[3]));
-      const box = lineBox(page, {
-        key: cellKeyOf,
-        line: Number(match[4]),
-        rect,
-      });
+      const box = lineBox(rect);
       // A page shows a line it shows any of: an exact-height row may clip
       // it, and a cut never splits one.
       const [shownRow = -1] = cellKeyOf.split(":").map(Number);

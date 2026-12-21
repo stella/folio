@@ -101,6 +101,30 @@
       "counterexample": "[{\"paragraphs\":3,\"tableAfter\":undefined,\"setup\":\"trackedJoin\",\"target\":0,\"deletes\":1,\"insertions\":[{\"kind\":\"table\",\"side\":\"after\",\"anchor\":0},{\"kind\":\"paragraph\",\"side\":\"after\",\"anchor\":0},{\"kind\":\"table\",\"side\":\"after\",\"anchor\":0}]}]",
       "note": "#4645: a paragraph ends a pending join before a table lands in its gap, leaving the deleted paragraph between two tables.",
       "date": "2026-12-19"
+    },
+    {
+      "seed": 868803519,
+      "path": "113:6:6:6:6",
+      "digest": "1e7382dd",
+      "counterexample": "[{\"paragraphs\":3,\"tableAfter\":1,\"setup\":\"emptiedJoin\",\"target\":1,\"deletes\":3,\"insertions\":[{\"kind\":\"paragraph\",\"side\":\"after\",\"anchor\":1},{\"kind\":\"paragraph\",\"side\":\"before\",\"anchor\":0},{\"kind\":\"table\",\"side\":\"before\",\"anchor\":3}]}]",
+      "note": "#4057: insertions sharing a gap keep their requested order.",
+      "date": "2026-12-21"
+    },
+    {
+      "seed": 1965742846,
+      "path": "7:4:6",
+      "digest": "26622e6c",
+      "counterexample": "[{\"paragraphs\":3,\"tableAfter\":undefined,\"setup\":\"finalDeleted\",\"target\":0,\"deletes\":2,\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"anchor\":2},{\"kind\":\"paragraph\",\"side\":\"before\",\"anchor\":2}]}]",
+      "note": "#4057: a refused table leaves the paragraph before a deleted final paragraph.",
+      "date": "2026-12-21"
+    },
+    {
+      "seed": -1001049849,
+      "path": "32:6:8",
+      "digest": "820d423a",
+      "counterexample": "[{\"paragraphs\":3,\"tableAfter\":undefined,\"setup\":\"emptiedJoin\",\"target\":2,\"deletes\":2,\"insertions\":[{\"kind\":\"table\",\"side\":\"before\",\"anchor\":2},{\"kind\":\"paragraph\",\"side\":\"before\",\"anchor\":2}]}]",
+      "note": "#4057: a refused table leaves the paragraph before an emptied pending join.",
+      "date": "2026-12-21"
     }
   ]
 }

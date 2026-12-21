@@ -2005,6 +2005,12 @@ export const startRelations = async ({
     // anchors mapped through earlier operations. A skip names the class and
     // the precondition that did not hold.
     const batchClass = classifyBatch(applied, preRows);
+    // Taking back an inserted break can remove its paragraph in listed
+    // order even when the batch puts a table there first and keeps it.
+    const inserted = markInsertedIds(pre, story);
+    const retracted = new Set(
+      [...inserted].filter((id) => !stillInserted.has(id)),
+    );
     /** The applied operations sent one group at a time, against the batch. */
     const replayed = async (
       groups: readonly AnyOperation[][],
@@ -2047,12 +2053,20 @@ export const startRelations = async ({
               preRows.some(({ id }) => id === blockId) &&
               !rows.some(({ id }) => id === blockId),
           )
-        )
+        ) {
+          for (const { blockId } of group)
+            if (
+              typeof blockId === "string" &&
+              inserted.has(blockId) &&
+              !rows.some((row) => row.id === blockId)
+            )
+              retracted.add(blockId);
           return {
             type: "skipped",
             unmapped: true,
             reason: `${batchClass}: an operation names a block an earlier one removed`,
           };
+        }
         const restated = group.map((operation) =>
           restate({
             operation,
@@ -2174,11 +2188,7 @@ export const startRelations = async ({
         rows: preRows,
         mode: batchMode,
         inBody: story.type === "main",
-        retracted: new Set(
-          [...markInsertedIds(pre, story)].filter(
-            (id) => !stillInserted.has(id),
-          ),
-        ),
+        retracted,
       };
       const gap = listedOrderGap({ ...batchContext, difference });
       if (planned.type === "compared" && planned.problems.length > 0)

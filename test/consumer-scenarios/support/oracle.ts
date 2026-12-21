@@ -1279,6 +1279,7 @@ export type JoinSources =
   | {
       type: "live";
       markDeletedIds: ReadonlySet<string>;
+      deletedContentIds?: ReadonlySet<string>;
       markInsertedIds: ReadonlySet<string>;
       goWhole: ReadonlySet<string>;
     }
@@ -1474,7 +1475,7 @@ export const modelOf = (
     deletedBlockIds: new Set(),
     replacedBlocks: new Map(),
     deletedContentIds:
-      joinSources.type === "marked"
+      joinSources.type !== "assumed"
         ? (joinSources.deletedContentIds ?? new Set())
         : new Set(),
     addedAfterIds:
@@ -1936,6 +1937,9 @@ const tableOf = (row: ModelRow): TableLocation => {
 const tableRows = (model: Model, tableIndex: number): ModelRow[] =>
   model.rows.filter((row) => row.pre?.table?.tableIndex === tableIndex);
 
+const dropsOnAccept = (row: ModelRow): boolean =>
+  row.pendingDeletion === true && row.edits.length === 0;
+
 /** Table removal owns live cells, including comments, rather than joined outside text. */
 const removeTableRows = (
   model: Model,
@@ -1968,9 +1972,11 @@ const removeTableRows = (
         .join("");
     }
     if (prefix.length === 0) continue;
+    // A prefix edit would revive a paragraph awaiting deletion. Carry the
+    // words through to the next surviving paragraph instead.
     const next = model.rows
       .slice(model.rows.indexOf(survivor) + 1)
-      .find((row) => !row.removed);
+      .find((row) => !row.removed && !dropsOnAccept(row));
     if (next) {
       const existing = model.preservedJoinPrefixes.get(next);
       if (existing) existing.replace += prefix;
@@ -3458,9 +3464,7 @@ const addToTable = ({
  * all, that no operation wrote into and no pending join runs through.
  */
 const goesWhole = (row: ModelRow): boolean =>
-  row.pendingDeletion === true &&
-  row.pendingJoin !== true &&
-  row.edits.length === 0;
+  dropsOnAccept(row) && row.pendingJoin !== true;
 
 /**
  * The blocks inserted between `row` and its neighbour on `position`'s side,
@@ -4455,7 +4459,7 @@ const tablesBesideRunIns = (model: Model): TableModel => {
  * so merging the two again gives it no other properties than it has.
  */
 type JoinProperties = {
-  from: "first" | "following";
+  from: "first" | "following" | "deletedWords";
   request?: MergeRequest | undefined;
 };
 
@@ -4463,14 +4467,15 @@ const joinPropertiesOf = (
   model: Model,
   row: ModelRow,
   words: boolean,
-): JoinProperties => ({
-  from:
-    (!words && row.mergeSeparator === "") ||
-    (row.pre !== undefined && model.joinSourceIds.has(row.pre.id))
-      ? "following"
-      : "first",
-  request: row.mergeRequest,
-});
+): JoinProperties => {
+  const request = row.mergeRequest;
+  if (row.pre !== undefined && model.joinSourceIds.has(row.pre.id))
+    return { from: "following", request };
+  if (words || row.mergeSeparator !== "") return { from: "first", request };
+  if (row.pre !== undefined && model.deletedContentIds.has(row.pre.id))
+    return { from: "deletedWords", request };
+  return { from: "following", request };
+};
 
 const materialize = (
   model: Model,
@@ -4510,7 +4515,7 @@ const materialize = (
     if (joinNext !== undefined) {
       const { host, properties } = joinNext;
       if (!inTable && sameContainer(joinNext.container, container)) {
-        if (properties.from === "following") {
+        if (properties.from !== "first") {
           const { fields, listLineage } = withMergeRequest({
             model,
             row,
@@ -4519,7 +4524,26 @@ const materialize = (
           });
           if (model.mode === "suggested") {
             host.text += joinNext.separator;
-            const joined = { ...entry, fields, listLineage };
+            // The physical join copies the leading paragraph's properties
+            // when it still holds deleted runs. Accepted-view alignment
+            // writes the last mark of the group, leaving an intermediate
+            // retired mark with the copied style and its original marker.
+            const intermediate =
+              properties.from === "deletedWords" &&
+              row.pre !== undefined &&
+              model.joinSourceIds.has(row.pre.id);
+            const joined = intermediate
+              ? {
+                  ...entry,
+                  fields: {
+                    ...host.fields,
+                    kind:
+                      host.fields.kind === "heading" ? "heading" : fields.kind,
+                    listLevel: fields.listLevel,
+                  },
+                  listLineage,
+                }
+              : { ...entry, fields, listLineage };
             out.push(joined);
             joinNext = undefined;
             return joined;
@@ -4660,7 +4684,7 @@ const materialize = (
     const gone =
       (row.removed && !visiblePendingRow) ||
       row.inTextBoxOf?.removedWithTextBox === true ||
-      (row.pendingDeletion === true && row.edits.length === 0);
+      dropsOnAccept(row);
     if (!gone) {
       const segments = applyEdits(row.text, row.edits, row.splits);
       const whole = untouchedText(row);
@@ -6000,6 +6024,7 @@ export const capture = async (
       joinSources: {
         type: "live",
         markDeletedIds: markDeletedIds(reviewer),
+        deletedContentIds: wordsDeletedIds(reviewer),
         markInsertedIds: markInsertedIds(reviewer, story),
         goWhole: blanksGoingWhole(rows, markDeletedIds(reviewer)),
       },

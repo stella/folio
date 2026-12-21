@@ -2439,13 +2439,24 @@ const placeAcceptedSeamKept = ({
       : undefined;
   const ownJoin =
     (blockerBefore ? besideJoins?.after : besideJoins?.before) ?? 0;
+  const standing = out.slice(start, start + records);
+  // A later insertion joined away from the seam belongs to the far piece.
+  // Alike containers across the seam alone cannot claim the earlier marker.
+  const joinsAway =
+    ownJoin === 0 &&
+    beside !== undefined &&
+    isTrackedWrapper(beside) &&
+    (besideJoins?.[blockerBefore ? "before" : "after"] ?? 0) > group.depth &&
+    standing.every(
+      (marker) => (keptCutFrom(marker) ?? "") < (beside.info.date ?? ""),
+    );
   const continuesPiece =
     ownJoin > group.depth ||
     isStandingBoundary(edgeRecord) ||
     (edgeRecord !== undefined &&
       piece !== undefined &&
+      !joinsAway &&
       sameOwnFields(edgeRecord, piece));
-  const standing = out.slice(start, start + records);
   // Blockers on one side of them only, joined to the seam, name both sides
   // of those kept from beyond the record the insertion was made in: they
   // stood in the cut itself, and go into its piece beyond them.
@@ -4945,8 +4956,20 @@ const resolveList = ({
           neighbour.resolutionJoins?.[side] === 1 &&
           neighbour.resolutionJoins.plainSides?.includes(side) !== true
         );
-      const own = side === "after" ? joins?.before : joins?.after;
-      return neighbourDate < date && (own ?? 0) > 0;
+      const toward = side === "after" ? "before" : "after";
+      const own = joins?.[toward] ?? 0;
+      if (neighbourDate >= date || own === 0) return false;
+      // An asymmetric source cut joins its own deeper piece on the far
+      // side. Removing the insertion made in that piece exposes the
+      // original cut again. A handed-over join belongs to a later edit.
+      const source = neighbour.resolutionJoins;
+      return !(
+        source !== undefined &&
+        source[side] === source.remove &&
+        source[toward] > source.remove &&
+        source.handedFrom === undefined &&
+        own > source[toward]
+      );
     };
     // Content made inside the rejected one stands in the record it was joined
     // to beyond it, and keeps that join, without the rejected one's wrapper.
@@ -5020,9 +5043,19 @@ const resolveList = ({
         // Its join still reaches the record past the rejected content: the
         // markers that content held a piece for name its side now, as they
         // do when they are kept after the rejection.
-        const reaches = beyond(neighbour, side);
         const farMarker =
           side === "before" ? out.at(-1)?.node : pending[index + 1];
+        // An older insertion still wraps the record beyond this one. Its
+        // wrapper replaces this wrapper in the facing join until it too goes.
+        const through = beyond(neighbour, side);
+        const reaches =
+          through > 0 &&
+          farMarker !== undefined &&
+          isAddedRevision(farMarker) &&
+          (farMarker.info.date ?? "") < date &&
+          (joins?.[side] ?? 0) > through
+            ? through + 1
+            : through;
         if (
           reaches > 0 &&
           farMarker !== undefined &&
@@ -11275,14 +11308,14 @@ const joinOps = (
     follows === "nothing" &&
     !containerFinal &&
     location.list.at(-1)?.kind === "blockSdt";
-  // Before a block, what stays decides; resolving the marks one at a time
-  // from the first joins the paragraphs before this one, whose marks this
-  // resolution resolves too, into it first, so their content counts.
+  // Before a block or trailing boundaries, content arriving through other
+  // rejected marks counts too. Joining from the first would already have
+  // moved it into this paragraph before deciding whether it can disappear.
   const joining: Paragraph[] = [];
   let joinStart = location.index;
   for (
     let index = location.index - 1;
-    follows === "block" || endsControl;
+    follows === "block" || endsControl || endsBeforeBoundaries;
     index -= 1
   ) {
     const before = blocks[index];

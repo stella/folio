@@ -115,6 +115,30 @@ describe("table operation source coordinates", () => {
     assert.fail("seed 201 did not reach deleteTable");
   });
 
+  test("outside words run past pending deletions when their table disappears", () => {
+    const prefix: Row = { id: "prefix", text: "Left ", kind: "paragraph" };
+    const cell = row("cell", "Middle", { rowIndex: 0, column: 0 });
+    const tail: Row = { id: "tail", text: "right", kind: "paragraph" };
+    for (const count of [1, 2, 3]) {
+      const pending = Array.from({ length: count }, (_, index): Row => ({
+        id: `pending-${index}`,
+        kind: "paragraph",
+        text: "",
+      }));
+      const model = modelOf(
+        [{ ...cell, text: prefix.text + cell.text }, tail],
+        [prefix, cell, ...pending, tail],
+      );
+      model.mode = "tracked-changes";
+      expectOperation(model, { type: "deleteTable", blockId: cell.id });
+      assert.deepEqual(
+        compareWithModel(model, [{ ...tail, text: prefix.text + tail.text }]),
+        [],
+      );
+      assert.ok(compareWithModel(model, [prefix, tail]).length > 0);
+    }
+  });
+
   test("table removals retain outside join sources and remove only owned cell comments", () => {
     for (let width = 2; width <= 4; width++) {
       for (let sourceCount = 0; sourceCount <= 3; sourceCount++) {

@@ -35,27 +35,10 @@ type ReplayGap = {
  * listed, beyond their order: the fault its reason names.
  */
 export const CANONICAL_REPLAY_GAPS: Readonly<Record<string, ReplayGap>> = {
-  "insert-after-deleted-beside-replaced-deleted-4527.json": {
-    reason:
-      "content: the replaced and the inserted paragraph take the other text in turn",
-    symptom:
-      /\[batchSequential\][^\n]*in the order listed:[\s\S]*only in the batch: block \{"kind":"paragraph","text":"[^"]*today\.Period"/u,
-  },
   "issue-1356-311bd9aa53ffb4b4.json": {
     reason: "content: a table lands in the paragraph a pending join runs into",
     symptom:
       /\[batchSequential\][^\n]*in the order listed:[\s\S]*only in the batch: block \{"kind":"paragraph","text":"Numbered clause one Unnumbered body text\. Term","table"/u,
-  },
-  "issue-1356-32ab93066d473a27.json": {
-    reason:
-      "unmapped yet applied: a table after a paragraph the batch deletes, taking back its split",
-    symptom:
-      /\[batchSequential\][^\n]*in the order listed:\s+dependent \(two operations name one block\): an operation names a block an earlier one removed/u,
-  },
-  "issue-3999-207fe53d4eb6bdbb.json": {
-    reason: "content: another paragraph mark is pending insertion in turn",
-    symptom:
-      /\[batchSequential\][^\n]*in the order listed:[\s\S]*only in the batch: pending \["paragraphMarkInserted","[^"]*","Invoice[^"]*opens the party\."/u,
   },
   "issue-4050-emptied-survivor-gap.json": {
     reason:

@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "title": "#4578: keep the numbered paragraph after removing a joined block and inserting after it [49b998b46df19c99]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "suggested",
+  "seed": 1492083689,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2627872635,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 1364201295,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "5E88C024",
+          "text": "Clause"
+        }
+      ]
+    }
+  ]
+}
