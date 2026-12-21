@@ -120,15 +120,32 @@ describe("the source's comments", () => {
     expect(types).toContain("wordprocessingml.commentsExtended+xml");
   });
 
-  test("take ids no annotation of the template's other parts holds", async () => {
-    // Comments and bookmarks share one id space, across every part.
+  test("take ids no annotation or change record of the template's other parts holds", async () => {
+    // Comments, bookmarks and the records of property changes share one id
+    // space, across every part: here a header's bookmarks and a style's
+    // recorded formatting.
     const header = `${XML}<w:hdr ${NS}>${p(`<w:bookmarkStart w:id="0" w:name="letterhead"/>${r("House letterhead")}<w:bookmarkEnd w:id="0"/><w:bookmarkStart w:id="1" w:name="office"/><w:bookmarkEnd w:id="1"/>`)}</w:hdr>`;
+    const styles = (await readPart(template, "word/styles.xml")) ?? "";
+    const styleChange =
+      '<w:rPrChange w:id="2" w:author="Reviewer" w:date="2024-01-01T00:00:00Z"><w:rPr/></w:rPrChange>';
+    const changedStyles = styles.replace(
+      "<w:b/><w:caps/>",
+      `<w:b/><w:caps/>${styleChange}`,
+    );
+    expect(changedStyles).toContain(styleChange);
     const applied = unwrap(
       await applyFor({
         source: await sourceWithComments(),
-        template: await replacePart(template, "word/header1.xml", header),
+        template: await replacePart(
+          await replacePart(template, "word/header1.xml", header),
+          "word/styles.xml",
+          changedStyles,
+        ),
         extra: { comments: "keep" },
       }),
+    );
+    expect(await readPart(applied.docx, "word/styles.xml")).toContain(
+      'w:rPrChange w:id="2"',
     );
     const idsIn = (xml: string | null, element: string): string[] =>
       [...(xml ?? "").matchAll(new RegExp(`<w:${element} w:id="(\\d+)"`, "gu"))]
@@ -141,7 +158,6 @@ describe("the source's comments", () => {
       "commentReference",
     );
     expect(comments).toHaveLength(3);
-    expect(comments).not.toContain("0");
-    expect(comments).not.toContain("1");
+    for (const held of ["0", "1", "2"]) expect(comments).not.toContain(held);
   });
 });
