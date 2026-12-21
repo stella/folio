@@ -1169,6 +1169,13 @@ export type SetSectionPropsOp = {
   sectionIndex: number;
   patch: FormattingPatch<SectionProperties>;
 };
+// These layout-only switches are read from the seed document. Story edits do
+// not own them and existing journals have no slots for them.
+export const STORY_UNOWNED_SETTINGS = [
+  "noExtraLineSpacing",
+  "suppressTopSpacing",
+] as const;
+
 /** JSON-safe lifecycle deltas: omitted fields are unowned, null restores absence. */
 type StoryPartFields = {
   /** Owned fields whose source explicitly had an undefined own property. */
@@ -1204,7 +1211,10 @@ type StoryPartFields = {
   footers?: readonly (readonly [string, HeaderFooter])[] | null;
   footnotes?: readonly Footnote[] | null;
   endnotes?: readonly Endnote[] | null;
-  settings?: DocumentSettings | null;
+  settings?: Omit<
+    DocumentSettings,
+    (typeof STORY_UNOWNED_SETTINGS)[number]
+  > | null;
 };
 /** Section contents stay derived; a complete view and narrow metadata never overlap. */
 export type StoryParts = StoryPartFields &

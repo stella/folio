@@ -57,6 +57,7 @@ import type {
   PackageResourceCopiedPart,
   PackageResourceMedia,
   SectionViewEntry,
+  StoryParts,
 } from "../types";
 
 export type Validator = (value: unknown) => boolean;
@@ -954,8 +955,6 @@ export const documentSettings: Validator = object({
   adjustLineHeightInTable: optional(boolean),
   doNotUseIndentAsNumberingTabStop: optional(boolean),
   doNotUseHTMLParagraphAutoSpacing: optional(boolean),
-  suppressTopSpacing: optional(boolean),
-  noExtraLineSpacing: optional(boolean),
   updateFields: optional(boolean),
   themeFontLang: boundedJson,
   autoHyphenation: optional(boolean),
@@ -965,7 +964,7 @@ export const documentSettings: Validator = object({
   lineBreakRules: boundedJson,
   splitPageBreakAndParagraphMark: optional(boolean),
   endnotePr: boundedJson,
-} satisfies RecordFields<DocumentSettings>);
+} satisfies RecordFields<NonNullable<StoryParts["settings"]>>);
 
 const commentFields = {
   id: natural,

@@ -3666,7 +3666,11 @@ export function renderLine(
   )
     scheduleCharacterFillBand(
       lineEl,
-      line.characterFillBand,
+      // The line box follows the ink, but fills cover the logical advance.
+      {
+        topPx: line.characterFillBand.topPx - (line.baselineShiftPx ?? 0),
+        heightPx: line.characterFillBand.heightPx,
+      },
       PARAGRAPH_CLASS_NAMES.text,
     );
 

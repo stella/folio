@@ -144,6 +144,48 @@ const expectExact = (document: Document, op: DocumentOp) => {
 };
 
 describe("all-story operation laws", () => {
+  test("even story undo is stable across layout setting projections", () => {
+    for (const kind of ["header", "footer"] as const) {
+      const original: Document = {
+        package: {
+          document: { content: [paragraph("00000001", "body")] },
+          settings: { defaultTabStop: 720 },
+        },
+      };
+      const current: Document = {
+        package: {
+          ...original.package,
+          settings: {
+            defaultTabStop: 720,
+            noExtraLineSpacing: true,
+            suppressTopSpacing: true,
+          },
+        },
+      };
+      const op = {
+        type: DOCUMENT_OP_TYPES.CREATE_HEADER_FOOTER,
+        sectionIndex: 0,
+        story: { kind, rId: "rIdNew" },
+        referenceType: "even",
+        content: [paragraph("00000002", "story")],
+      } satisfies DocumentOp;
+      const prior = expectExact(original, op);
+      const next = expectExact(current, op);
+      expect(next.inverse).toEqual(prior.inverse);
+      expect(
+        applyDocumentOps(next.document, prior.inverse).unwrap().document,
+      ).toEqual(current);
+      const edited = structuredClone(next.document);
+      edited.package.settings = {
+        ...current.package.settings,
+        defaultTabStop: 900,
+        evenAndOddHeaders: true,
+      };
+      const refused = applyDocumentOps(edited, prior.inverse);
+      expect(refused.isErr()).toBe(true);
+    }
+  });
+
   test("generated text, formatting, split and join operations are exact and local in every story", () => {
     fc.assert(
       fc.property(

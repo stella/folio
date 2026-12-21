@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
 import {
   measureParagraph,
@@ -10,6 +11,7 @@ import type {
   ParagraphBlock,
   TextRun,
 } from "../layout-engine/types";
+import { CHARACTER_FILL_BAND_ATTRIBUTE } from "./characterFillBand";
 import { renderLine } from "./renderParagraph";
 
 function createFakeStyle(): Record<string, string> {
@@ -930,4 +932,46 @@ describe("renderLine box model", () => {
     expect(textRun?.style["text-decoration-skip-ink"]).toBe("none");
     expect(textRun?.style["text-decoration-skip-spaces"]).toBe("none");
   });
+});
+
+test("character fills stay at the logical line origin as ink moves", () => {
+  const release = acquireHarnessDom();
+  try {
+    for (const baselineShiftPx of [9, -3, 0]) {
+      const line = renderLine(
+        {
+          kind: "paragraph",
+          id: "marked",
+          runs: [{ kind: "text", text: "A", highlight: "yellow" }],
+        },
+        {
+          fromRun: 0,
+          fromChar: 0,
+          toRun: 0,
+          toChar: 1,
+          width: 10,
+          ascent: 8,
+          descent: 2,
+          lineHeight: 40,
+          baselineShiftPx,
+          characterFillBand: { topPx: 0, heightPx: 40 },
+        },
+        undefined,
+        document,
+        {
+          availableWidth: 360,
+          isLastLine: true,
+          isFirstLine: true,
+          finalLineStretches: false,
+          leftIndentPx: 0,
+        },
+      );
+      expect(parseFloat(line.style.top || "0")).toBe(baselineShiftPx);
+      expect(line.getAttribute(CHARACTER_FILL_BAND_ATTRIBUTE)).toBe(
+        String(-baselineShiftPx) + ":40",
+      );
+    }
+  } finally {
+    release();
+  }
 });

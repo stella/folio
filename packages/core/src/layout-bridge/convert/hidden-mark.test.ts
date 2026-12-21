@@ -59,21 +59,6 @@ test("visible runs or marks preserve a line", () => {
     project(true, undefined, false).attrs?.suppressEmptyParagraphHeight,
   ).toBeUndefined();
 });
-test("hidden inline page breaks do not split visible text", () => {
-  for (const hiddenBreak of [false, true]) {
-    const br = schema.node("pageBreakRun").mark(hiddenBreak ? [hidden] : []);
-    const doc = schema.node("doc", null, [
-      schema.node("paragraph", null, [
-        schema.text("Before"),
-        br,
-        schema.text("After"),
-      ]),
-    ]);
-    expect(toFlowBlocks(doc).map((b) => b.kind)).toEqual(
-      hiddenBreak ? ["paragraph"] : ["paragraph", "pageBreak", "paragraph"],
-    );
-  }
-});
 
 test("a detached watermark retains its host line even when the mark is hidden", () => {
   const doc = schema.node("doc", null, [

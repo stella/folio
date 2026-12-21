@@ -868,25 +868,33 @@ describe("toFlowBlocks paragraph formatting", () => {
     },
   );
 
-  test("keeps a hidden page-break atom in package topology and pagination", () => {
-    const hidden = schema.mark("hidden");
-    const doc = schema.node("doc", null, [
-      schema.node("paragraph", { paraId: "AAAA0001" }, [
-        schema.text("A"),
-        schema.node("pageBreakRun").mark([hidden]),
-        schema.text("B"),
-      ]),
-    ]);
-
-    expect(
-      expectParagraphBlock(createFolioAIEditSnapshot(doc).blocks.at(0))
-        .structuralBoundaries,
-    ).toEqual([{ type: "pageBreak", offset: 1 }]);
-    expect(toFlowBlocks(doc).map(({ kind }) => kind)).toEqual([
-      "paragraph",
-      "pageBreak",
-      "paragraph",
-    ]);
+  test("page-break visibility controls pagination but preserves package boundaries", () => {
+    for (const hidden of [false, true]) {
+      const atom = schema
+        .node("pageBreakRun")
+        .mark(hidden ? [schema.mark("hidden")] : []);
+      const doc = schema.node("doc", null, [
+        schema.node("paragraph", { paraId: "AAAA0001" }, [
+          schema.text("A"),
+          atom,
+          schema.text("B"),
+        ]),
+      ]);
+      const blocks = toFlowBlocks(doc);
+      expect(
+        expectParagraphBlock(createFolioAIEditSnapshot(doc).blocks.at(0))
+          .structuralBoundaries,
+      ).toEqual([{ type: "pageBreak", offset: 1 }]);
+      expect(blocks.map(({ kind }) => kind)).toEqual(
+        hidden ? ["paragraph"] : ["paragraph", "pageBreak", "paragraph"],
+      );
+      if (hidden) {
+        expect(expectParagraphFlowBlock(blocks.at(0)).runs).toMatchObject([
+          { kind: "text", text: "A", pmStart: 1, pmEnd: 2 },
+          { kind: "text", text: "B", pmStart: 3, pmEnd: 4 },
+        ]);
+      }
+    }
   });
 
   test("inherits a parent deletion onto a page break nested in an inline content control", () => {

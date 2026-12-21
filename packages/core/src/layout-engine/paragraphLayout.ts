@@ -17,7 +17,7 @@ import {
   measuredLineBaseline,
   measuredLineRangeHeight,
 } from "./lineFlow";
-import { createPaginator } from "./paginator";
+import { createPaginator, isEmptyCarrier } from "./paginator";
 import { getParagraphFragmentPmRange } from "./paragraphFragmentRange";
 import {
   getParagraphSpacingAfter,
@@ -253,15 +253,18 @@ export function layoutParagraph({
   while (currentLineIndex < lines.length) {
     const state = paginator.getCurrentState();
     const currentLine = lines.at(currentLineIndex);
+    const atPageTop =
+      state.columnIndex === 0 && state.cursorY === state.topMargin;
     const markerAlreadySatisfied =
-      state.columnIndex === 0 &&
-      state.cursorY === state.topMargin &&
-      state.page.fragments.length === 0;
+      atPageTop && state.page.fragments.length === 0;
     const suppressed =
       suppressTopSpacing &&
-      markerAlreadySatisfied &&
+      atPageTop &&
       borders.top === 0 &&
-      currentLine
+      currentLine &&
+      // Check prior anchors only for the line that will advance the cursor.
+      !block.attrs?.suppressEmptyParagraphHeight &&
+      state.page.fragments.every(isEmptyCarrier)
         ? Math.max(
             0,
             Math.min(

@@ -334,6 +334,20 @@ test("page-start leading reduces only the first advance of a fixed or minimum pa
     const page = suppressed.pages.at(0);
     expect(page?.fragments.at(0)?.y).toBeCloseTo(50 - reduction);
     expect(page?.fragments.at(1)?.y).toBeCloseTo(130 - reduction);
+    const carrier = para(
+      { suppressEmptyParagraphHeight: true, collapsedHiddenMark: true },
+      0,
+    );
+    const anchored = layout([carrier, first, second], {
+      ...options,
+      suppressTopSpacing: true,
+    }).pages.at(0);
+    expect(anchored?.fragments.at(0)).toMatchObject({
+      paginationRole: "empty-carrier",
+      height: 0,
+    });
+    expect(anchored?.fragments.at(1)?.y).toBeCloseTo(50 - reduction);
+    expect(anchored?.fragments.at(2)?.y).toBeCloseTo(130 - reduction);
     expect(regular.pages.at(0)?.fragments.at(1)?.y).toBeCloseTo(130);
   }
 });
