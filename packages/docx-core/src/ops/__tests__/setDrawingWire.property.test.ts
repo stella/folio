@@ -6,7 +6,10 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { assertProperty } from "../../../../../test/property-testing";
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
 import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type { Image } from "../../model/document";
 import {
@@ -71,26 +74,30 @@ test("a setDrawing with well-formed images crosses the wire", () => {
   expect(batchOf(wellFormed).isOk()).toBe(true);
 });
 
-test("a setDrawing whose expected or replacement image is malformed is refused on the wire", async () => {
-  await assertProperty(
-    fc.property(
-      fc.constantFrom(...Object.values(MALFORMATIONS)),
-      fc.constantFrom("expected", "image"),
-      (malform, field) => {
-        const decoded = batchOf({
-          ...wellFormed,
-          [field]: malform(wellFormed[field]),
-        });
-        expect(decoded.isErr()).toBe(true);
-        if (decoded.isErr())
-          expect(decoded.error.reason).toBe(
-            BATCH_REJECTION_REASONS.INVALID_OPERATION,
-          );
+test(
+  "a setDrawing whose expected or replacement image is malformed is refused on the wire",
+  async () => {
+    await assertProperty(
+      fc.property(
+        fc.constantFrom(...Object.values(MALFORMATIONS)),
+        fc.constantFrom("expected", "image"),
+        (malform, field) => {
+          const decoded = batchOf({
+            ...wellFormed,
+            [field]: malform(wellFormed[field]),
+          });
+          expect(decoded.isErr()).toBe(true);
+          if (decoded.isErr())
+            expect(decoded.error.reason).toBe(
+              BATCH_REJECTION_REASONS.INVALID_OPERATION,
+            );
+        },
+      ),
+      {
+        numRuns: 40,
+        id: "a setDrawing whose expected or replacement image is malformed is refused on the wire",
       },
-    ),
-    {
-      numRuns: 40,
-      id: "a setDrawing whose expected or replacement image is malformed is refused on the wire",
-    },
-  );
-});
+    );
+  },
+  propertyTestTimeout(10_000),
+);

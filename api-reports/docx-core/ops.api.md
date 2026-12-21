@@ -623,7 +623,7 @@ export type DrawingIdentities = {
 // @public
 export const editableDrawings: (content: readonly ParagraphContent[]) => {
     offset: number;
-    image: Image;
+    image: Image_2;
 }[];
 
 // @public
