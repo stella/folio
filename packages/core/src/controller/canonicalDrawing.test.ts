@@ -196,7 +196,7 @@ describe("a drawing's image in the canonical session", () => {
         ]).unwrap(),
       );
       expect(batches).toHaveLength(1);
-      const [op] = batches.at(0)?.ops ?? [];
+      const [op] = batches.at(0)?.batches.at(0)?.ops ?? [];
       const [inverse] = batches.at(0)?.inverse ?? [];
       expect(op?.type).toBe(DOCUMENT_OP_TYPES.SET_DRAWING);
       expect(inverse?.type).toBe(DOCUMENT_OP_TYPES.SET_DRAWING);
