@@ -11,6 +11,7 @@ import {
   INTERACTION_SPEC_OWNERS,
   interactionModuleGraph,
   interactionSpecs,
+  isParitySpec,
   selectInteractionSpecs,
 } from "./interaction-spec-owners";
 
@@ -125,4 +126,45 @@ test("a changed fixture selects the specs that name it, or every spec when the r
     "tests/visual/markup-views.interactions.spec.ts",
   ]);
   expect(select("tests/visual/fixtures/sample.docx")).toEqual(specs);
+});
+
+// A spec that saves checks what both hosts write, which no unit test sees.
+test("every parity spec that saves a document is owned and runs in the parity project", () => {
+  const saving = trackedFiles.filter(
+    (file) =>
+      isParitySpec(file) &&
+      file.endsWith(".spec.ts") &&
+      /__folioParity\?\.save(?:Docx)?\(/u.test(
+        readFileSync(path.join(REPO_ROOT, file), "utf8"),
+      ),
+  );
+  expect(saving.length).toBeGreaterThan(0);
+  expect(saving.filter((file) => !specs.includes(file))).toEqual([]);
+  const parity = playwrightConfig.projects?.find(
+    ({ name }) => name === "parity",
+  );
+  if (!(parity?.testIgnore instanceof RegExp))
+    throw new Error("The parity project's exclusion is missing");
+  const { testIgnore } = parity;
+  expect(
+    specs.filter(isParitySpec).filter((file) => testIgnore.test(file)),
+  ).toEqual([]);
+});
+
+test("a serializer change selects the parity specs that save", () => {
+  const selected = select(
+    "packages/core/src/docx/serializer/blockSdtSerializer.ts",
+  );
+  expect(selected).toEqual(
+    expect.arrayContaining([
+      "tests/parity/has-pending-changes.spec.ts",
+      "tests/parity/save-roundtrip.spec.ts",
+    ]),
+  );
+  expect(
+    select("packages/core/src/prosemirror/replacedAnnotations.ts"),
+  ).toContain("tests/parity/typing-over-comment.spec.ts");
+  expect(select("tests/parity/typing-over-comment.spec.ts")).toEqual([
+    "tests/parity/typing-over-comment.spec.ts",
+  ]);
 });

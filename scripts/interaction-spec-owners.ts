@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 // Pull requests run the interaction specs their changed paths select; the
-// merge queue runs the whole project. A spec is selected when it loads a
-// changed file (the import graph), or when a changed source file matches a
-// glob of the owner that holds the spec (the map below: the playground
-// bundles the product sources, so no import reaches them).
+// merge queue runs the whole project, and every parity spec an owner names. A
+// spec is selected when it loads a changed file (the import graph), or when a
+// changed source file matches a glob of the owner that holds the spec (the map
+// below: the playground bundles the product sources, so no import reaches them).
 import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -72,6 +72,8 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/typing-measure.interactions.spec.ts",
       "tests/visual/vue-*.interactions.spec.ts",
       "tests/visual/zoom-overlays.interactions.spec.ts",
+      "tests/parity/hidden-editor-layout.spec.ts",
+      "tests/parity/scroll-root.spec.ts",
     ],
   },
   review: {
@@ -95,6 +97,8 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/markup-views.interactions.spec.ts",
       "tests/visual/suggested-comment-cards.interactions.spec.ts",
       "tests/visual/track-changes-before-first-click.interactions.spec.ts",
+      "tests/parity/comment-threads-save.spec.ts",
+      "tests/parity/content-control-widgets.spec.ts",
     ],
   },
   editing: {
@@ -119,6 +123,8 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/ime-replacement.interactions.spec.ts",
       "tests/visual/interactions.spec.ts",
       "tests/visual/line-keys.interactions.spec.ts",
+      "tests/parity/find-replace.spec.ts",
+      "tests/parity/typing-over-comment.spec.ts",
     ],
   },
   saving: {
@@ -134,6 +140,8 @@ export const INTERACTION_SPEC_OWNERS = {
       "tests/visual/nested-field-save.interactions.spec.ts",
       "tests/visual/paragraph-mark-style-save.interactions.spec.ts",
       "tests/visual/styled-paragraph-mark-save.interactions.spec.ts",
+      "tests/parity/has-pending-changes.spec.ts",
+      "tests/parity/save-roundtrip.spec.ts",
     ],
   },
   sessions: {
@@ -196,18 +204,32 @@ const isRunnerFile = (file: string) =>
 const UNSHIPPED =
   /(?:\.test\.[cm]?tsx?$|\/__tests__\/|\/__fixtures__\/|\.md$)/u;
 
-export const interactionSpecs = (repoRoot = REPO_ROOT): string[] =>
-  [...new Bun.Glob("tests/visual/**/*.spec.ts").scanSync({ cwd: repoRoot })]
-    .map((file) => file.split(path.sep).join("/"))
-    .filter(
-      (file) =>
-        INTERACTION_SPEC_MATCH.test(file) &&
-        !INTERACTION_SPEC_IGNORE.test(file),
-    )
-    .toSorted();
-
 const matchesAny = (globs: readonly string[], file: string) =>
   globs.some((glob) => new Bun.Glob(glob).match(file));
+
+/** Parity specs run in the parity project, which holds every host's page. */
+export const isParitySpec = (spec: string) => spec.startsWith("tests/parity/");
+
+const ownedSpec = (file: string) =>
+  Object.values(INTERACTION_SPEC_OWNERS).some((owner) =>
+    matchesAny(owner.specs, file),
+  );
+
+/** The interaction project's specs, and the parity specs an owner names. */
+export const interactionSpecs = (repoRoot = REPO_ROOT): string[] =>
+  [
+    ...new Bun.Glob("tests/{visual,parity}/**/*.spec.ts").scanSync({
+      cwd: repoRoot,
+    }),
+  ]
+    .map((file) => file.split(path.sep).join("/"))
+    .filter((file) =>
+      isParitySpec(file)
+        ? ownedSpec(file)
+        : INTERACTION_SPEC_MATCH.test(file) &&
+          !INTERACTION_SPEC_IGNORE.test(file),
+    )
+    .toSorted();
 
 const CODE_FILE = /\.[cm]?[jt]sx?$/u;
 
@@ -263,21 +285,33 @@ export const interactionModuleGraph = (
 ): ModuleGraph =>
   buildModuleGraph(repoRoot, [...specs, ...INTERACTION_RUNNER_FILES]);
 
-// A workflow step's output line: `specs=<space-separated paths>`.
+const USAGE =
+  "Usage: interaction-spec-owners.ts --base <commit> | --parity-specs";
+
+// `--parity-specs` prints the parity specs the merge queue runs. `--base`
+// prints a workflow step's output lines, space-separated paths:
+// `specs=` for the interaction project and `parity_specs=` for the parity one.
 if (import.meta.main) {
-  const baseIndex = process.argv.indexOf("--base");
-  const base = process.argv.at(baseIndex + 1);
-  if (baseIndex === -1 || base === undefined || base.trim() === "")
-    panic("Usage: interaction-spec-owners.ts --base <commit>");
   const specs = interactionSpecs();
-  const changedFiles = changedTestPaths(base);
-  const selected = selectInteractionSpecs({
-    changedFiles,
-    specs,
-    graph: interactionModuleGraph(specs),
-  });
-  console.error(
-    `Interaction specs: changed=${changedFiles.length} selected=${selected.length}/${specs.length}`,
-  );
-  console.log(`specs=${selected.join(" ")}`);
+  if (process.argv.includes("--parity-specs")) {
+    console.log(specs.filter(isParitySpec).join(" "));
+  } else {
+    const baseIndex = process.argv.indexOf("--base");
+    const base = process.argv.at(baseIndex + 1);
+    if (baseIndex === -1 || base === undefined || base.trim() === "")
+      panic(USAGE);
+    const changedFiles = changedTestPaths(base);
+    const selected = selectInteractionSpecs({
+      changedFiles,
+      specs,
+      graph: interactionModuleGraph(specs),
+    });
+    console.error(
+      `Interaction specs: changed=${changedFiles.length} selected=${selected.length}/${specs.length}`,
+    );
+    console.log(
+      `specs=${selected.filter((spec) => !isParitySpec(spec)).join(" ")}`,
+    );
+    console.log(`parity_specs=${selected.filter(isParitySpec).join(" ")}`);
+  }
 }
