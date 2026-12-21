@@ -916,6 +916,7 @@ const orderCanonicalBatch = <
       if (
         mode === "suggested" &&
         carrier?.keepsBreak &&
+        joinedFromBefore(doc, carrier.block) === null &&
         item.plan.address.type === "content" &&
         item.plan.address.position < block
       )

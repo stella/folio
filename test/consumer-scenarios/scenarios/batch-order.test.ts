@@ -585,6 +585,7 @@ const compareWithReplay = async (
     assert.deepEqual(replayed.skipped, [], `${mode}: one at a time`);
   }
   assert.deepEqual(view(sequential), view(batched), mode);
+  return view(batched).map(({ text }) => text);
 };
 
 for (const namedFrom of ["left", "right"] as const) {
@@ -817,7 +818,7 @@ test("a block after a pending join replays ahead of a split of the paragraph it 
   }
 });
 
-test("a block after a paragraph joining an emptied final one replays ahead of its new words", async () => {
+test("restoring the final words before insertion keeps the new block between the joined paragraphs", async () => {
   const source = await openReviewer(
     await packDocument(fromMarkdown("Alpha.\n\nThe Buyer pays.\n\nSigned.")),
   );
@@ -882,7 +883,8 @@ test("a block after a paragraph joining an emptied final one replays ahead of it
   };
   for (const mode of ["tracked-changes", "suggested"] as const) {
     await compareWithReplay(fixture, mode, [insert, replace]);
-    await compareWithReplay(fixture, mode, [replace, insert]);
+    const restored = await compareWithReplay(fixture, mode, [replace, insert]);
+    assert.deepEqual(restored.slice(-2), ["Inserted.", "Replaced."]);
     await compareWithReplay(fixture, mode, [before, replace]);
     await compareWithReplay(fixture, mode, [replace, before]);
     await compareWithReplay(fixture, mode, [insert, before, replace]);
@@ -1404,7 +1406,7 @@ const JOIN_END_REFUSALS = new Set([
 for (const mode of ["tracked-changes", "suggested", "direct"] as const)
   for (const joinEndWords of ["kept", "deleted"] as const)
     for (const [edit, change] of Object.entries(JOIN_END_EDITS))
-      test(`a block beside a pending join replays before the join's last paragraph changes: ${mode}, ${joinEndWords} words, ${edit}`, async () => {
+      test(`a block beside a pending join replays at the same gap as the batch: ${mode}, ${joinEndWords} words, ${edit}`, async () => {
         const source = await openReviewer(
           await packDocument(
             fromMarkdown("Alpha.\n\n## Joined words.\n\nLast words.\n\nOmega."),

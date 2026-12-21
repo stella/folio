@@ -964,6 +964,12 @@ export const sequentialGroups = ({
   // first. In a suggestion the batch hands the break to a paragraph inserted
   // into the gap before it, whichever side of the gap the insertion is stated
   // from.
+  const joinSurvivors = new Map(
+    [...joinsInto.values()].map(({ survivor, keepsWords }) => [
+      survivor,
+      keepsWords,
+    ]),
+  );
   const gapDeletion = (operation: AnyOperation): string | undefined => {
     const id = blockIdOf(operation);
     if (operation.type === "insertBeforeBlock") {
@@ -1008,6 +1014,7 @@ export const sequentialGroups = ({
       mode === "suggested" &&
       operation.type === "insertAfterBlock" &&
       finalBlocks.has(deletedId) &&
+      !joinSurvivors.has(blockIdOf(operation)) &&
       closing !== undefined &&
       applied.indexOf(closing) < applied.indexOf(operation)
     ) {
@@ -1161,25 +1168,39 @@ export const sequentialGroups = ({
   };
   // A block put beside a paragraph of a pending join reads where that join
   // ends: whether its last paragraph keeps words decides the gap, and that
-  // paragraph's properties are the ones the block copies. An operation that
-  // changes whether it keeps words replays after every such block; one that
-  // moves the end on, deleting or joining that paragraph, after the blocks
-  // that name a paragraph before it (one that names it reads it itself).
+  // paragraph's properties are the ones the block copies. Except for an earlier
+  // replacement restoring words, changes replay after the block. Deleting
+  // or joining the end replays after blocks anchored to earlier paragraphs.
   const joinEndAddress = (id: string) => `join-end:${id}`;
   const joinEndWordsAddress = (id: string) => `join-end-words:${id}`;
   const joinTakenAddress = (id: string) => `join-taken:${id}`;
-  const joinSurvivors = new Map(
-    [...joinsInto.values()].map(({ survivor, keepsWords }) => [
-      survivor,
-      keepsWords,
-    ]),
-  );
+  // Restoring words to an empty join receiver moves the gap. A block
+  // requested later reads the restored receiver, so replay the replacement
+  // first even when the insertion sorts later in document order.
+  const restoredBy = new Map<string, string>();
+  const readsRestored = new Map<string, string>();
+  for (const operation of applied) {
+    const id = blockIdOf(operation);
+    if (
+      operation.type === "replaceBlock" &&
+      joinSurvivors.get(id) === false &&
+      wordsAfter(operation, "")
+    )
+      restoredBy.set(id, operation.id);
+    if (!INSERTIONS.has(operation.type)) continue;
+    const replacement = restoredBy.get(joinsInto.get(id)?.survivor ?? id);
+    if (replacement !== undefined) readsRestored.set(operation.id, replacement);
+  }
+  const restoreAddress = (id: string) => `restored-words:${id}`;
   const joinEndReadBy = (operation: AnyOperation): string[] => {
     if (!INSERTIONS.has(operation.type)) return [];
+    const restored = readsRestored.has(operation.id);
     const id = blockIdOf(operation);
     const join = joinsInto.get(id);
     if (join === undefined)
-      return joinSurvivors.has(id) ? [joinEndWordsAddress(id)] : [];
+      return !restored && joinSurvivors.has(id)
+        ? [joinEndWordsAddress(id)]
+        : [];
     const { survivor, keepsWords } = join;
     // A suggestion before a join still addresses its source after an
     // earlier deletion moved the receiver.
@@ -1207,6 +1228,7 @@ export const sequentialGroups = ({
     const copiesProperties =
       operation.type === "insertBeforeBlock" ||
       operation.type === "insertAfterBlock";
+    if (restored) return [joinEndAddress(survivor), ...taken];
     return copiesProperties || !keepsWords
       ? [joinEndAddress(survivor), joinEndWordsAddress(survivor), ...taken]
       : [joinEndWordsAddress(survivor)];
@@ -1369,13 +1391,20 @@ export const sequentialGroups = ({
         ...beforeDeletion,
         ...joinsReadBy(operation),
         ...joinEndReadBy(operation),
+        ...(operation.type === "replaceBlock"
+          ? [restoreAddress(operation.id)]
+          : []),
         ...readBy(operation),
       ];
     }),
     removes: group.flatMap((operation) => {
+      const replacement = readsRestored.get(operation.id);
+      const restores =
+        replacement === undefined ? [] : [restoreAddress(replacement)];
       const mark = retargetedMarks.get(operation.id)?.mark;
-      if (mark !== undefined) return [mark];
+      if (mark !== undefined) return [mark, ...restores];
       return [
+        ...restores,
         ...removedBy(operation),
         ...joinEndChangedBy(operation),
         ...(operation.type === "mergeBlockWithNext"
