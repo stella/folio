@@ -2189,14 +2189,20 @@
           "columnWidths": [
             1200,
             1500,
-            1800
+            0
+          ],
+          "omittedColumnWidthIndices": [
+            2
           ]
         },
         "table": {
           "type": "table",
           "columnWidths": [
             1200,
-            1800
+            0
+          ],
+          "omittedColumnWidthIndices": [
+            1
           ],
           "formatting": {
             "justification": "center",

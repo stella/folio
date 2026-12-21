@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { gridColumnOf } from "@stll/docx-core/model";
 import {
   applyDocumentOp,
   applyDocumentOps,
@@ -760,7 +761,9 @@ test.each([
     if (priorGrid)
       nestedSource = {
         ...nested,
-        formatting: { gridChange: { id: 44, columnWidths: [700] } },
+        formatting: {
+          gridChange: { id: 44, columns: [700].map(gridColumnOf) },
+        },
       };
     const owner = cell(paragraph("00000001", retained ? undefined : "Owner"));
     const other = cell(
@@ -1074,7 +1077,9 @@ test.each([
     const foreign: Table = {
       type: "table",
       rows: [{ type: "tableRow", cells: [cell(paragraph("000000BB"))] }],
-      formatting: { gridChange: { id: foreignId, columnWidths: [500] } },
+      formatting: {
+        gridChange: { id: foreignId, columns: [500].map(gridColumnOf) },
+      },
       columnWidths: [600],
     };
     const withPeer = withTable(mismatched);

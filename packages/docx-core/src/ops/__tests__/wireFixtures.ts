@@ -924,7 +924,10 @@ export const envelopes = (): DocumentOpEnvelope[] => {
   // Semantic table fixtures are independent: no earlier review or geometry constrains a later case.
   const editTable: Table = {
     type: "table",
-    columnWidths: [1200, 1800],
+    // One column states no width, so the grid changes these edits record
+    // carry an unstated snapshot column across the wire.
+    columnWidths: [1200, 0],
+    omittedColumnWidthIndices: [1],
     formatting: { justification: "center", layout: "fixed", styleId: "Old" },
     rows: [0, 1].map((index) => ({
       type: "tableRow",

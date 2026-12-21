@@ -672,7 +672,27 @@ export type FootnoteProperties = WritableRecord & {
 export const getSingularRunPropertyChange: (propertyChanges: readonly RunPropertyChange[] | undefined) => RunPropertyChange | undefined;
 
 // @public
+export const GRID_COLUMN_KINDS: {
+    readonly STATED: "stated";
+    readonly UNSTATED: "unstated";
+};
+
+// @public
+export type GridColumn = {
+    readonly kind: typeof GRID_COLUMN_KINDS.STATED;
+    readonly width: number;
+} | {
+    readonly kind: typeof GRID_COLUMN_KINDS.UNSTATED;
+};
+
+// @public
+export const gridColumnOf: (width: number | undefined) => GridColumn;
+
+// @public
 export const gridColumnsInRows: (rows: readonly TableRow[]) => number;
+
+// @public
+export const gridColumnWidth: (column: GridColumn) => number | undefined;
 
 // @public
 export type HeaderFooter = WritableRecord & {
@@ -939,8 +959,14 @@ export const isOoxmlSymbolCharacter: (value: string) => boolean;
 // @public
 export const isPresetLineDashVal: (value: string) => value is PresetLineDashVal;
 
+// @public
+export const isRevisionId: (value: unknown) => value is number;
+
 // @public (undocumented)
 export const isSchemeColorValue: (value: string) => value is SchemeColorValue;
+
+// @public
+export const isTableGeometryChange: (value: unknown) => value is NonNullable<TableGridChange["geometryChange"]>;
 
 // @public (undocumented)
 export const isThemeColor: (value: string) => value is ThemeColor;
@@ -2279,7 +2305,7 @@ export type TableFormatting = WritableRecord & {
 // @public
 export type TableGridChange = WritableRecord & {
     id: number;
-    columnWidths: readonly (number | undefined)[];
+    columns: readonly GridColumn[];
     geometryChange?: {
         readonly revisionIds: readonly number[];
     } & ({

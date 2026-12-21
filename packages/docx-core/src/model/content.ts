@@ -1766,6 +1766,13 @@ export type MathEquation = WritableRecord & {
  */
 export const MAX_REVISION_ID = 2_147_483_647;
 
+/** A revision, range or mark id the writer can state. */
+export const isRevisionId = (value: unknown): value is number =>
+  typeof value === "number" &&
+  Number.isSafeInteger(value) &&
+  value >= 0 &&
+  value <= MAX_REVISION_ID;
+
 /**
  * Coerce any revision id — including one parsed from an untrusted DOCX — into
  * the range serialized `w:id` attributes may occupy.

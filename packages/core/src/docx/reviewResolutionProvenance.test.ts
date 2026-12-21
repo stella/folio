@@ -85,7 +85,7 @@ test("nested table bookmark handoffs round-trip through review provenance", () =
   } as const;
   const attributes = serializeTableGeometryChange({
     id: 50,
-    columnWidths: [],
+    columns: [],
     geometryChange,
   });
   expect(parseTableGeometryChange(gridChangeElement(attributes))).toEqual({

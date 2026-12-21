@@ -15,6 +15,9 @@
 export { getSingularRunPropertyChange } from "./runPropertyReview";
 export { activeNestedTableRevisionHandoffs } from "./nestedTableRevisionHandoffs";
 export {
+  GRID_COLUMN_KINDS,
+  gridColumnOf,
+  gridColumnWidth,
   MAX_TABLE_GEOMETRY_HISTORY_LENGTH,
   MAX_TABLE_PICTURE_ID,
 } from "./formatting";
@@ -28,6 +31,7 @@ export {
   tableCellVerticalMerge,
 } from "./tableCellVerticalMerge";
 export { gridColumnsInRows, MAX_TABLE_GRID_COLUMNS } from "./tableGridLimits";
+export { isTableGeometryChange } from "./tableGeometryChange";
 export {
   tableReviewGeometry,
   tableWithPhysicalColumns,
@@ -237,6 +241,7 @@ export type {
   CellMargins,
   TableLook,
   FloatingTableProperties,
+  GridColumn,
   TableGridChange,
   TableFormatting,
   TablePropertyExceptionFormatting,
@@ -278,6 +283,7 @@ export {
   IMAGE_MEDIA_FIELDS,
   isDeferredParagraphJoin,
   isOoxmlSymbolCharacter,
+  isRevisionId,
   MAX_REVISION_ID,
   NO_READER_CAPTURES,
   normalizeRevisionId,

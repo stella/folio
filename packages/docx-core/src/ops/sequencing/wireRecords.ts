@@ -1,4 +1,4 @@
-import { DRAWING_RAW_XML_MODES } from "../../model/content";
+import { DRAWING_RAW_XML_MODES, isRevisionId } from "../../model/content";
 /**
  * Bounded validation of the model records operations embed on the wire.
  *
@@ -28,6 +28,7 @@ import {
   type EffectExtentSlots,
   type Endnote,
   type Footnote,
+  type GridColumn,
   type HeaderFooter,
   type Image,
   type ImageCrop,
@@ -67,6 +68,7 @@ import {
   type TableContentCarrier,
   type TableCustomXmlWrapper,
   type TableFormatting,
+  type TableGridChange,
   type TableRow,
   type TableRowFormatting,
   type TextFormatting,
@@ -77,9 +79,11 @@ import {
   type WrapDistanceSlots,
   type WrapPolygonPoint,
 } from "../../model/document";
+import { GRID_COLUMN_KINDS } from "../../model/formatting";
 import { PARAGRAPH_ALIGNMENTS } from "../../model/ooxmlEnumerations.gen";
 import { isRelationshipId } from "../../model/relationshipId";
 import { declaredUnmeasuredColumnCount } from "../../model/tableColumnWidths";
+import { isTableGeometryChange } from "../../model/tableGeometryChange";
 import { isKeptCut } from "../keptCut";
 import type {
   PackageResourceCopiedPart,
@@ -1005,7 +1009,8 @@ export const tableRow: Validator = object(tableRowFields);
 
 const tableFields = {
   type: string,
-  formatting: boundedJson,
+  // Declared below with the property tables; read when a table is checked.
+  formatting: optional((value) => tableFormatting(value)),
   propertyChanges: boundedJson,
   columnWidths: optional(array(number)),
   omittedColumnWidthIndices: optional(array(natural)),
@@ -1092,7 +1097,21 @@ export const sectionPropertyFields = {
 
 export const sectionProperties: Validator = properties(sectionPropertyFields);
 
-/** Table property keys; their values stay bounded JSON. */
+const gridColumn: Validator = (value) =>
+  object({
+    kind: literal(GRID_COLUMN_KINDS.STATED),
+    width: number,
+  } satisfies RecordFields<GridColumn>)(value) ||
+  object({ kind: literal(GRID_COLUMN_KINDS.UNSTATED) })(value);
+
+/** A grid change, its snapshot columns and geometry history checked whole. */
+const tableGridChange: Validator = object({
+  id: isRevisionId,
+  columns: array(gridColumn),
+  geometryChange: optional(isTableGeometryChange),
+} satisfies RecordFields<TableGridChange>);
+
+/** Table property keys; their values stay bounded JSON but for the grid change. */
 export const tableFormattingFields = {
   width: boundedJson,
   justification: boundedJson,
@@ -1113,9 +1132,10 @@ export const tableFormattingFields = {
   columnBandSize: boundedJson,
   preserved: boundedJson,
   gridSourceXml: boundedJson,
-  gridChange: boundedJson,
+  gridChange: optional(tableGridChange),
   sourceXml: boundedJson,
 } satisfies RecordFields<TableFormatting>;
+const tableFormatting = properties(tableFormattingFields);
 
 export const tableCellFormattingFields = {
   width: boundedJson,

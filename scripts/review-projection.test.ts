@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Document, Table } from "../packages/docx-core/src/model/document";
+import { gridColumnOf } from "../packages/docx-core/src/model/formatting";
 import { canonicalReviewBlocks } from "../test/reviewProjection";
 import { normalizeDocumentPackage } from "./lib/corpus-invariants/model-equality";
 
@@ -18,7 +19,7 @@ const tableWithHistory = (): Table => ({
   columnWidths: [100],
   formatting: {
     justification: "center",
-    gridChange: { id: 10, columnWidths: [90] },
+    gridChange: { id: 10, columns: [gridColumnOf(90)] },
   },
   propertyChanges: [{ type: "tablePropertyChange", info: info(1) }],
   rows: [
@@ -146,7 +147,7 @@ describe("canonical review projection for table property histories", () => {
     const gridChanged = structuredClone(baseline);
     gridChanged.formatting = {
       ...gridChanged.formatting,
-      gridChange: { id: 10, columnWidths: [80] },
+      gridChange: { id: 10, columns: [gridColumnOf(80)] },
     };
     expect(canonical(gridChanged)).not.toEqual(canonical(baseline));
 
@@ -156,7 +157,7 @@ describe("canonical review projection for table property histories", () => {
     if (previousGridTableChange === undefined)
       throw new Error("The table history exists.");
     previousGridTableChange.previousFormatting = {
-      gridChange: { id: 11, columnWidths: [80] },
+      gridChange: { id: 11, columns: [gridColumnOf(80)] },
     };
     expect(canonical(previousGridHistoryChanged)).not.toEqual(
       canonical(baseline),

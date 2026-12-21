@@ -19,7 +19,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import { paragraphNumberingReference } from "@stll/docx-core/model";
+import {
+  gridColumnOf,
+  gridColumnWidth,
+  paragraphNumberingReference,
+} from "@stll/docx-core/model";
 import {
   applyDocumentOp,
   applyDocumentOps,
@@ -133,7 +137,7 @@ describe("w:tblGridChange survives a grid the serializer has to rebuild", () => 
     }
     expect(table.formatting?.gridChange).toEqual({
       id: 42,
-      columnWidths: [1000, 5000],
+      columns: [1000, 5000].map(gridColumnOf),
     });
 
     // Resizing a column is what makes the captured grid stop matching the
@@ -196,7 +200,7 @@ describe("w:tblGridChange survives a grid the serializer has to rebuild", () => 
           );
           expect(table.formatting?.gridChange).toEqual({
             id: changeId,
-            columnWidths: snapshotWidths,
+            columns: snapshotWidths.map(gridColumnOf),
           });
 
           const saved = serializeTable(table, serializeParagraph);
@@ -277,12 +281,9 @@ describe("w:tblGridChange survives a grid the serializer has to rebuild", () => 
       newIds: { revision: [44] },
     }).unwrap().document;
     expect(tableOf(resize).omittedColumnWidthIndices).toBeUndefined();
-    expect(tableOf(resize).formatting?.gridChange?.columnWidths).toEqual([
-      900,
-      undefined,
-      0,
-      3400,
-    ]);
+    expect(
+      tableOf(resize).formatting?.gridChange?.columns.map(gridColumnWidth),
+    ).toEqual([900, undefined, 0, 3400]);
     const rejectedResize = applyDocumentOp(resize, {
       ...reject,
       revisionIds: [43, 44],

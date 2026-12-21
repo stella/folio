@@ -5,6 +5,7 @@
  */
 import {
   declaredUnmeasuredColumnCount,
+  gridColumnWidth,
   inferredTableColumnCount,
   MAX_TABLE_GRID_COLUMNS as MAX_GRID_COLUMNS,
   statedTableColumnWidths,
@@ -38,7 +39,7 @@ export const liveGridColumnCount = (table: Table): number => {
   const geometry = change?.geometryChange;
   if (change === undefined || geometry === undefined)
     return gridColumnCount(table);
-  if (geometry.type === "mergeCells") return change.columnWidths.length;
+  if (geometry.type === "mergeCells") return change.columns.length;
   // The pending physical table still has the deleted cells. Its current
   // grid covers the surviving cells with their current spans and omissions.
   const ids = new Set(geometry.revisionIds);
@@ -71,8 +72,8 @@ const serializeGridColumns = (widths: readonly (number | undefined)[]) =>
     .join("");
 
 const serializeTableGridChange = (change: TableGridChange): string => {
-  const { id, columnWidths } = change;
-  const columns = serializeGridColumns(columnWidths);
+  const { id } = change;
+  const columns = serializeGridColumns(change.columns.map(gridColumnWidth));
   return `<w:tblGridChange w:id="${intAttr(id)}"${serializeTableGeometryChange(change)}><w:tblGrid>${columns}</w:tblGrid></w:tblGridChange>`;
 };
 

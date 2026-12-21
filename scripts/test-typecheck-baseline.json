@@ -443,10 +443,6 @@
     "TS2322": 2,
     "TS2769": 1
   },
-  "packages/core/src/canonical/canonicalRevisionSeed.test.ts": {
-    "TS2352": 1,
-    "TS2412": 1
-  },
   "packages/core/src/canonical/canonicalTableSourceOwnership.test.ts": {
     "TS2741": 1
   },
@@ -2026,11 +2022,10 @@
     "TS2769": 2
   },
   "packages/docx-core/src/ops/__tests__/tableEditsTracking.test.ts": {
-    "TS2322": 3,
     "TS2339": 1,
     "TS2353": 2,
     "TS2412": 1,
-    "TS2769": 2
+    "TS2769": 1
   },
   "packages/docx-core/src/ops/__tests__/tableRows.property.test.ts": {
     "TS2339": 5

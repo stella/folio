@@ -5,6 +5,8 @@
  */
 import { expect, test } from "bun:test";
 
+import { gridColumnOf } from "@stll/docx-core/model";
+
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { createDocx } from "../docx/rezip";
@@ -22,8 +24,8 @@ test("a tracked edit takes a revision id past a table's pending grid change", as
   // shows, so a seed read from the projection alone takes it.
   grid.formatting = {
     ...grid.formatting,
-    gridChange: { id: 50, columnWidths: [null, null] },
-  } as Table["formatting"];
+    gridChange: { id: 50, columns: [undefined, undefined].map(gridColumnOf) },
+  };
   document.package.document.content = [
     paragraph([
       run("Opening "),

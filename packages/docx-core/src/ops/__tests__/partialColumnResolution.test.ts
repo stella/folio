@@ -17,6 +17,7 @@ import type {
   TableCell,
   TableRow,
 } from "../../model/document";
+import { gridColumnOf } from "../../model/formatting";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { tableGrid } from "../tableGrid";
 import { DOCUMENT_OP_TYPES, OP_STORIES, REVISION_DECISIONS } from "../types";
@@ -38,7 +39,11 @@ const cell = (paraId: string, inserted?: number): TableCell => ({
 const tableWithInsertedColumn = (at: 0 | 1, gridChange: boolean): Table => ({
   type: "table",
   ...(gridChange
-    ? { formatting: { gridChange: { id: 9, columnWidths: [500, 700] } } }
+    ? {
+        formatting: {
+          gridChange: { id: 9, columns: [500, 700].map(gridColumnOf) },
+        },
+      }
     : {}),
   columnWidths: at === 0 ? [300, 500, 700] : [500, 300, 700],
   rows: [1, 2, 3].map((row) => {

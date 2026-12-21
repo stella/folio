@@ -9,6 +9,7 @@ import {
 setDefaultTimeout(propertyTestTimeout(30_000));
 
 import type { Document, Paragraph, Table } from "../../model/document";
+import { gridColumnOf } from "../../model/formatting";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { contractViolation } from "../contract";
 import { allocateEditorIntentIds, compileEditorIntent } from "../editorIntent";
@@ -327,7 +328,7 @@ describe("tracked table edits", () => {
     });
     expect(tableIn(tracked.document).formatting?.gridChange).toEqual({
       id: 400,
-      columnWidths: [500, 600, 700],
+      columns: [500, 600, 700].map(gridColumnOf),
     });
     exact(
       resolved(tracked.document, [400, 401], REVISION_DECISIONS.REJECT)
@@ -918,20 +919,21 @@ test("imported grid and table property histories resolve with the selected basel
       fc.boolean(),
       (originalWidth, intermediateWidth, currentWidth, reject, selectBoth) => {
         const table = tableOf();
+        const dxa = (value: number) => ({ value, type: "dxa" }) as const;
         table.formatting = {
-          width: currentWidth,
-          gridChange: { id: 503, columnWidths: [510, 610, 710] },
+          width: dxa(currentWidth),
+          gridChange: { id: 503, columns: [510, 610, 710].map(gridColumnOf) },
         };
         table.propertyChanges = [
           {
             type: "tablePropertyChange",
             info: revision(501),
-            previousFormatting: { width: originalWidth },
+            previousFormatting: { width: dxa(originalWidth) },
           },
           {
             type: "tablePropertyChange",
             info: revision(502),
-            previousFormatting: { width: intermediateWidth },
+            previousFormatting: { width: dxa(intermediateWidth) },
           },
         ];
         const before = documentOf(table);
@@ -944,7 +946,7 @@ test("imported grid and table property histories resolve with the selected basel
         let expectedWidth = currentWidth;
         if (reject)
           expectedWidth = selectBoth ? originalWidth : intermediateWidth;
-        expect(after.formatting?.width).toBe(expectedWidth);
+        expect(after.formatting?.width).toEqual(dxa(expectedWidth));
         expect(after.formatting?.gridChange).toBeUndefined();
         expect(after.columnWidths).toEqual(
           reject ? [510, 610, 710] : [500, 600, 700],

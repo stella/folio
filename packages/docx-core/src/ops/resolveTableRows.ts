@@ -11,7 +11,10 @@ import type {
   TableStructuralChangeInfo,
 } from "../model/document";
 import { maxOf } from "../model/extremes";
-import type { TableGeometryNativeMove } from "../model/formatting";
+import {
+  gridColumnWidth,
+  type TableGeometryNativeMove,
+} from "../model/formatting";
 import { activeNestedTableRevisionHandoffs } from "../model/nestedTableRevisionHandoffs";
 import {
   TABLE_CELL_VERTICAL_MERGES,
@@ -460,7 +463,10 @@ const propertyTable = ({
     // The earlier grid comes back, unless a row keeps a cell in the columns
     // the change added: the columns it holds stay.
     if (reject && !keepsGrid)
-      next = withTableColumnWidths(next, gridSnapshot.columnWidths);
+      next = withTableColumnWidths(
+        next,
+        gridSnapshot.columns.map(gridColumnWidth),
+      );
   }
   return next;
 };
@@ -1333,7 +1339,7 @@ const resolveCellChanges = ({
           impliesWidth(
             structureResolved,
             (reject
-              ? table.formatting?.gridChange?.columnWidths.length
+              ? table.formatting?.gridChange?.columns.length
               : (table.columnWidths?.length ??
                 declaredUnmeasuredColumnCount(table.unmeasuredColumnCount))) ??
               0,
