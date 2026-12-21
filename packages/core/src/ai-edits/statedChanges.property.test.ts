@@ -287,8 +287,8 @@ const STORY_PLACE_NAMES = PLACE_NAMES.filter(
     name !== "section formatting" &&
     name !== "move",
 );
-const HELD_STORY_PLACE_NAMES = STORY_PLACE_NAMES.filter((name) =>
-  HELD_PLACE_NAMES.includes(name),
+const HELD_STORY_PLACE_NAMES = HELD_PLACE_NAMES.filter((name) =>
+  STORY_PLACE_NAMES.includes(name),
 );
 
 const FIRST_ID = 1000;
@@ -618,7 +618,7 @@ describe("tracked changes in many places at once", () => {
           fc.array(fc.record({ at: fc.nat(9), accept: fc.boolean() }), {
             maxLength: 6,
           }),
-          checkOneByOne,
+          (names, decisions) => checkOneByOne(names, decisions),
         ),
         { id: "stated changes stay listed until decided", numRuns: 150 },
       );
@@ -636,7 +636,7 @@ describe("tracked changes in many places at once", () => {
             maxLength: 6,
           }),
           fc.constantFrom(...DECISIONS),
-          checkDecided,
+          (names, decide) => checkDecided(names, decide),
         ),
         { id: "stated changes are decided or reported", numRuns: 150 },
       );
@@ -679,8 +679,8 @@ describe("tracked changes in many places at once", () => {
         ),
         fc.tuple(
           fc.constantFrom(
-            ...RANGE_PLACE_NAMES.filter((name) =>
-              HELD_STORY_PLACE_NAMES.includes(name),
+            ...HELD_STORY_PLACE_NAMES.filter((name) =>
+              RANGE_PLACE_NAMES.includes(name),
             ),
           ),
           fc.constantFrom<Story>(...OTHER_STORIES),
