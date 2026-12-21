@@ -403,20 +403,6 @@
       }
     }
   },
-  ".github/workflows/parity-e2e.yml": {
-    "census": {
-      "job": {
-        "p95Seconds": 41,
-        "samples": 1
-      }
-    },
-    "report": {
-      "job": {
-        "p95Seconds": 20,
-        "samples": 1
-      }
-    }
-  },
   ".github/workflows/property-proofs.yml": {
     "conformance-full": {
       "job": {

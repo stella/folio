@@ -85,12 +85,14 @@ jobs:
       result: ${{ needs.parity-e2e.outputs.cross_host_outcome }}
 
   # Every cross-adapter spec, against both the React (4200) and Vue (4201)
-  # playgrounds. Runs only when dispatched.
+  # playgrounds.
   parity-specs:
     name: Cross-adapter parity specs
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Room for a cold browser install (one attempt may take 8 minutes) on top
+    # of the spec step's limit, so a slow run fails its step and is filed
+    # rather than cancelling the job.
+    timeout-minutes: 25
     permissions:
       contents: read
 
@@ -116,7 +118,7 @@ jobs:
       - name: Parity e2e specs
         id: parity
         continue-on-error: true
-        timeout-minutes: 45
+        timeout-minutes: 10
         run: |
           set -o pipefail
           mkdir -p fuzz-artifacts/parity

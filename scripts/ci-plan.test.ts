@@ -1110,7 +1110,6 @@ describe("CI plan", () => {
       "rust-mutants.yml",
       "nightly-webkit-parity.yml",
       "property-proofs.yml",
-      "parity-e2e.yml",
       "corpus-proofs.yml",
       "differential-proofs.yml",
     ]) {
