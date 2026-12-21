@@ -5,6 +5,7 @@
  * document name the same ones. The file's records are counted in its XML, so
  * a place the reader does not know fails here instead of reading as nothing.
  */
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -564,6 +565,57 @@ test.each(["header", "footer"] as const)(
   async (story) => {
     const reviewer = await open(["an insertion holding nothing"], [story]);
     expect(await statedIn(await reviewer.toBuffer())).toEqual([FIRST_ID]);
+  },
+);
+
+const partText = async (saved: ArrayBuffer, path: string) =>
+  (await (await ZipArchive.read(saved)).entry(path)?.text()) ??
+  panic(`Expected ${path}`);
+
+// An edit and its undo leave a part model that is a new object holding what
+// was read, so the part matches the one read by content, not by identity.
+test.each([
+  ["header", "rIdHeader", "word/header1.xml"],
+  ["footer", "rIdFooter", "word/footer1.xml"],
+] as const)(
+  "a %s edited and then undone is written as the package held it",
+  async (type, relationshipId, path) => {
+    const names = ["an insertion holding nothing"] as const;
+    const untouched = await partText(
+      await (await open(names, [type])).toBuffer(),
+      path,
+    );
+    const reviewer = await open(names, [type]);
+    const story = { type, relationshipId } as const;
+    const snapshot =
+      reviewer.snapshotStory(story) ?? panic("Expected the story");
+    const block =
+      snapshot.blocks.find(({ text }) => text.length > 0) ??
+      panic("Expected a block with text");
+    const result = reviewer.applyDocumentOperationsToStory({
+      undefinedReferences: "refuse",
+      story,
+      snapshot,
+      batch: {
+        version: 1,
+        mode: "direct",
+        operations: [
+          {
+            id: "edit",
+            type: "replaceInBlock",
+            blockId: block.id,
+            find: block.text,
+            replace: `${block.text} edited`,
+          },
+        ],
+      },
+    });
+    expect(result.status).toBe("committed");
+    const undoHandle = result.undoHandle ?? panic("Expected an undo handle");
+    expect(reviewer.undoDocumentOperations(undoHandle).status).toBe("undone");
+    const saved = await reviewer.toBuffer();
+    expect(await partText(saved, path)).toBe(untouched);
+    expect(await statedIn(saved)).toEqual([FIRST_ID]);
   },
 );
 
