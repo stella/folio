@@ -2,6 +2,7 @@ import type { Node as PMNode } from "prosemirror-model";
 import type { EditorState } from "prosemirror-state";
 import type { StepMap } from "prosemirror-transform";
 
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 import {
   findStoryBody,
   OP_STORIES,
@@ -49,6 +50,7 @@ const detachedModel = (state: EditorState): Document => {
       : writableCopy<StyleDefinitions>(definitions);
   return {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: proseDocToBlocks(state.doc, undefined, styles),
         ...(comments === null ? {} : { comments: [...comments] }),

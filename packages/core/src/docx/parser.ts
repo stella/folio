@@ -1093,6 +1093,13 @@ export async function parseDocxWithPreviewBudget(
 
     const pkg: DocxPackage = {
       conformanceClass: detectDocxConformanceClass(raw.documentXml),
+      readerCaptures: readerCapturesOf({
+        document: documentBody,
+        headers,
+        footers,
+        footnotes,
+        endnotes,
+      }),
       document: documentBody,
       settings,
       ...(styleDefinitions !== undefined ? { styles: styleDefinitions } : {}),
@@ -1257,7 +1264,6 @@ export async function parseDocxWithPreviewBudget(
     }
 
     onProgress("Complete", 100);
-    pkg.readerCaptures = readerCapturesOf(document);
     captureHeaderFooterPackageBaselines(document);
     captureDocumentSourceBaseline(
       document,

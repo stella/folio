@@ -16,6 +16,7 @@ import { Fragment } from "prosemirror-model";
 import {
   DRAWING_RAW_XML_MODES,
   finalizeParagraphFormatting,
+  NO_READER_CAPTURES,
   relationshipIdOf,
   setDocumentBodyComments,
 } from "@stll/docx-core/model";
@@ -1149,6 +1150,7 @@ export function fromProseDoc(
   // Create a minimal document structure
   return {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: documentBody,
       ...(styles ? { styles } : {}),
       ...(numbering ? { numbering } : {}),

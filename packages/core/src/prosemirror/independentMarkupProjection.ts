@@ -1,6 +1,7 @@
 import { Fragment, type Node as PMNode } from "prosemirror-model";
 import { StepMap } from "prosemirror-transform";
 
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 import {
   type ResolvedMarkupDocumentView,
   resolvedMarkupDocumentView,
@@ -189,7 +190,12 @@ export const projectDetachedText = (
   if (changed.length === 0)
     return { doc, positionMap: StepMap.empty, changeBarRanges: [] };
   const resolved = resolvedMarkupDocumentView(
-    { package: { document: { content: changed } } },
+    {
+      package: {
+        readerCaptures: NO_READER_CAPTURES,
+        document: { content: changed },
+      },
+    },
     decision,
   );
   return resolved.independentInline === undefined

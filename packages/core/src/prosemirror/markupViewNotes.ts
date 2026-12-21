@@ -11,6 +11,7 @@
 
 import type { EditorState } from "prosemirror-state";
 
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 import {
   findStoryBody,
   resolvedMarkupDocumentView,
@@ -51,6 +52,7 @@ const resolvedNote = <TNote extends Footnote | Endnote>(
   // discard its reference. The isolated package addresses the real note story.
   const source = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: { content: [] },
       ...(note.type === "footnote"
         ? { footnotes: [note] }

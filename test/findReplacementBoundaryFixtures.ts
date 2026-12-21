@@ -1,3 +1,4 @@
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 import type {
   Document,
   ParagraphContent,
@@ -331,6 +332,7 @@ export const CONDITIONAL_SOURCE_ZERO_TEXT_BOUNDARY_FIXTURES = {
 export const buildBoundaryDocument = (content: ParagraphContent[]) =>
   ({
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: {
         content: [{ type: "paragraph", paraId: "4AB712CD", content }],
         comments: [

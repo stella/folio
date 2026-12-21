@@ -254,6 +254,12 @@ export type ReaderCaptures = {
   };
 };
 
+/**
+ * The captures of a package no reader built: a new document, or a scratch
+ * package an operation walks. Nothing in it may be restored.
+ */
+export const NO_READER_CAPTURES: ReaderCaptures = Object.freeze({});
+
 /** Raw XML handling mode for a drawing. */
 export type DrawingRawXmlMode =
   (typeof DRAWING_RAW_XML_MODES)[keyof typeof DRAWING_RAW_XML_MODES];

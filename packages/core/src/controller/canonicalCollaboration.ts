@@ -15,6 +15,7 @@ import {
   type IdLeaseKind,
   type IdLeaseRefusal,
   idLeaseRemaining,
+  readerCapturesIn,
   type SequencedBatch,
 } from "@stll/docx-core/ops";
 
@@ -231,6 +232,7 @@ export const connectCanonicalRoom = async (
   if (opened.isErr())
     return failure("sessionRefused", opened.error.message, opened.error);
   const { session, editor } = opened.value;
+  readerCapturesIn(session.document);
   if (session.version !== 0)
     return failure("edited", "The session was edited before it joined.");
 

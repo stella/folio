@@ -10,6 +10,7 @@
 import { panic, Result } from "better-result";
 import type { EditorState } from "prosemirror-state";
 
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 import {
   blockControlHolding,
   DOCUMENT_OP_TYPES,
@@ -97,7 +98,12 @@ export const prepareContentControlValue = ({
   let next: BlockContent | undefined;
   try {
     next = setContentControlValue(
-      { package: { document: { content: [control] } } },
+      {
+        package: {
+          readerCaptures: NO_READER_CAPTURES,
+          document: { content: [control] },
+        },
+      },
       { id: controlId },
       command.input,
     ).package.document.content.at(0);

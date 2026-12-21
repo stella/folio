@@ -72,6 +72,7 @@ export {
   type DrawingAtUnit,
   drawingAtUnit,
   editableDrawings,
+  readerCapturesIn,
   readerCapturesOf,
 } from "./drawings";
 export {

@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
   DOCUMENT_OP_TYPES,
@@ -138,7 +139,10 @@ const resolveIsolatedParagraphs = (
   decision: RevisionDecision,
 ) => {
   const document: Document = {
-    package: { document: { content: paragraphs } },
+    package: {
+      readerCaptures: NO_READER_CAPTURES,
+      document: { content: paragraphs },
+    },
   };
   if (revisionIds.length === 0) return document.package.document.content;
   const resolved = applyDocumentOps(document, [

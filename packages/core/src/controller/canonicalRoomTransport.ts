@@ -9,6 +9,7 @@ import {
   type IdLeaseKind,
   type IdLeaseRefusal,
   type IdLeaseState,
+  readerCapturesIn,
   type SequencedBatch,
   type SequencerOptions,
 } from "@stll/docx-core/ops";
@@ -104,6 +105,7 @@ export const createCanonicalMemoryRoom = ({
   sequencer: sequencerOptions,
   schedule = queueMicrotask,
 }: CanonicalMemoryRoomOptions): CanonicalMemoryRoom => {
+  readerCapturesIn(document);
   const sequencer = createSequencer(document, sequencerOptions);
   const broadcastListeners = new Set<(batch: SequencedBatch) => void>();
 

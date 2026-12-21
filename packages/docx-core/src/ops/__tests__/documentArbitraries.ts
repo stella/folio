@@ -11,6 +11,7 @@
 import fc from "fast-check";
 
 import { finalizeParagraphFormatting } from "../../model/canonical";
+import { NO_READER_CAPTURES } from "../../model/content";
 import type {
   BlockContent,
   Document,
@@ -687,7 +688,10 @@ const documentFrom = (
   shareSections: boolean,
 ): Document => {
   const content = normalizeForOps({
-    package: { document: { content: blocks } },
+    package: {
+      readerCaptures: NO_READER_CAPTURES,
+      document: { content: blocks },
+    },
   }).package.document.content;
   const finalSectionProperties: SectionProperties = {
     pageWidth: 12240,
@@ -708,6 +712,7 @@ const documentFrom = (
   };
   return {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       document: body,
       numbering: storyParagraphs(body).some(
         ({ paragraph }) => paragraph.formatting?.numPr?.kind === "reference",
@@ -842,7 +847,10 @@ export const opSeedArbitrary: fc.Arbitrary<OpSeed> = fc.record({
   // Normalized as a seeded document is; an empty slice then exercises the refusal.
   content: insertableContentArbitrary.map((content): ParagraphContent[] => {
     const [paragraph] = normalizeForOps({
-      package: { document: { content: [{ type: "paragraph", content }] } },
+      package: {
+        readerCaptures: NO_READER_CAPTURES,
+        document: { content: [{ type: "paragraph", content }] },
+      },
     }).package.document.content;
     return paragraph?.type === "paragraph" ? paragraph.content : [];
   }),

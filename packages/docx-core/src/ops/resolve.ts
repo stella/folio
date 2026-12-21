@@ -17,6 +17,7 @@ import {
   HELD_PARAGRAPH_JOINS,
   INSERTION_SEAM_POLICIES,
   isDeferredParagraphJoin,
+  NO_READER_CAPTURES,
 } from "../model/content";
 import { MAX_REVISION_ID } from "../model/document";
 import type {
@@ -13487,7 +13488,12 @@ const planSingleRecordResolution = (
                 // the real working follower, with its actual review fields.
                 planPair: ({ join, first, second }) =>
                   joinOps(
-                    { package: { document: { content: [first, second] } } },
+                    {
+                      package: {
+                        readerCaptures: NO_READER_CAPTURES,
+                        document: { content: [first, second] },
+                      },
+                    },
                     join,
                     ends,
                   ),

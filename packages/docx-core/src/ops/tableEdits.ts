@@ -1,6 +1,7 @@
 /** Semantic grid/cell/property edits; one exact, stale-checked table inverse. */
 import { panic, Result } from "better-result";
 
+import { NO_READER_CAPTURES } from "../model/content";
 import {
   type BlockContent,
   type BlockCustomXml,
@@ -2663,6 +2664,7 @@ const cellReplacementSource = ({
   if (paragraphs.length === 0 || proofing.size !== 0) return undefined;
   const census = hasBookmarks
     ? packageBookmarkCensus({
+        readerCaptures: NO_READER_CAPTURES,
         document: { content: cells.flatMap(({ cell }) => cell.content) },
       })
     : undefined;

@@ -3,11 +3,13 @@
  * drawing each take one unit of their paragraph, at any depth of inline
  * containers, so one offset finds either.
  */
+import { panic } from "better-result";
 
 import {
   type BlockContent,
   type CapturedMarkupKind,
   type Document,
+  type DocxPackage,
   type DrawingContent,
   type Image,
   IMAGE_CAPTURED_MARKUP,
@@ -25,7 +27,7 @@ import {
   runContentWidth,
   withChildren,
 } from "./offsets";
-import { documentStories, findStoryBody, paragraphTextBoxes } from "./stories";
+import { paragraphTextBoxes } from "./stories";
 import { OP_STORIES, type OpStory } from "./types";
 
 /** What stands at one unit of a paragraph, as a drawing's image edit reads it. */
@@ -209,15 +211,51 @@ const blockImages = (blocks: readonly BlockContent[]): Image[] =>
     ),
   );
 
+/** The stories of a package a reader has read, before the package is built. */
+export type ReadStories = {
+  readonly [
+    Field in "document" | "headers" | "footers" | "footnotes" | "endnotes"
+  ]: DocxPackage[Field];
+};
+
+/** Each story of `read` with its blocks, in package order. */
+const readStories = ({
+  document,
+  headers,
+  footers,
+  footnotes,
+  endnotes,
+}: ReadStories): [OpStory, readonly BlockContent[]][] => [
+  [OP_STORIES.MAIN, document.content],
+  ...[...(headers ?? [])].map(
+    ([rId, { content }]): [OpStory, BlockContent[]] => [
+      { kind: "header", rId },
+      content,
+    ],
+  ),
+  ...[...(footers ?? [])].map(
+    ([rId, { content }]): [OpStory, BlockContent[]] => [
+      { kind: "footer", rId },
+      content,
+    ],
+  ),
+  ...(footnotes ?? []).map(({ id, content }): [OpStory, BlockContent[]] => [
+    { kind: "footnote", id },
+    content,
+  ]),
+  ...(endnotes ?? []).map(({ id, content }): [OpStory, BlockContent[]] => [
+    { kind: "endnote", id },
+    content,
+  ]),
+];
+
 /**
- * The markup of every image as read, by part and kind: what a document's
- * reader hands {@link DocxPackage.readerCaptures} once, before any edit.
+ * The markup of every image as read, by part and kind: what a reader builds
+ * {@link DocxPackage.readerCaptures} from, once, with the package.
  */
-export const readerCapturesOf = (document: Document): ReaderCaptures => {
+export const readerCapturesOf = (read: ReadStories): ReaderCaptures => {
   const parts: Record<string, Record<CapturedMarkupKind, Set<string>>> = {};
-  for (const story of documentStories(document)) {
-    const body = findStoryBody(document, story);
-    if (body === undefined) continue;
+  for (const [story, blocks] of readStories(read)) {
     const part = capturePartOf(story);
     const kinds = (parts[part] ??= {
       outline: new Set(),
@@ -225,7 +263,7 @@ export const readerCapturesOf = (document: Document): ReaderCaptures => {
       hlinkHover: new Set(),
       docPrExtension: new Set(),
     });
-    for (const image of blockImages(body.content))
+    for (const image of blockImages(blocks))
       for (const kind of CAPTURED_MARKUP_KINDS)
         for (const markup of IMAGE_CAPTURED_MARKUP[kind](image))
           kinds[kind].add(markup);
@@ -267,12 +305,27 @@ export const keepsFixedImageFields = ({
     )
   )
     return false;
-  const captured = document.package.readerCaptures?.[capturePartOf(story)];
+  const part = capturePartOf(story);
   return CAPTURED_MARKUP_KINDS.every((kind) => {
     const held = IMAGE_CAPTURED_MARKUP[kind](current);
-    const read = captured?.[kind] ?? [];
     return IMAGE_CAPTURED_MARKUP[kind](next).every(
-      (markup) => held.includes(markup) || read.includes(markup),
+      (markup) =>
+        held.includes(markup) ||
+        (readerCapturesIn(document)[part]?.[kind] ?? []).includes(markup),
     );
   });
 };
+
+/**
+ * The captures a document's reader recorded. A package that states none was
+ * built by a caller that skipped the reader and stated no empty map either;
+ * admitting markup against it would differ from a peer that read the same
+ * package, so that is a programmer's mistake, refused where it is found.
+ */
+export const readerCapturesIn = (document: {
+  readonly package: { readonly readerCaptures?: ReaderCaptures };
+}): ReaderCaptures =>
+  document.package.readerCaptures ??
+  panic(
+    "A package built without its reader's captures cannot admit restored markup: build it with the reader, or state NO_READER_CAPTURES.",
+  );
