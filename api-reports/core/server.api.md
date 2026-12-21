@@ -187,6 +187,9 @@ export type ChangeListFormatOptions = {
 // @public
 export const compareDocxVersions: (base: ArrayBuffer, revised: ArrayBuffer, options?: FolioCompareDocxVersionsOptions) => Promise<FolioVersionDiff>;
 
+// @public
+export const createAnnotationIds: (doc: Document_2) => (() => number);
+
 // @public (undocumented)
 export function createBilingualDocument(source: Document_2, options: CreateBilingualDocumentOptions): CreateBilingualDocumentResult;
 
