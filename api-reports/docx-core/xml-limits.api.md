@@ -9,6 +9,12 @@ import { TaggedErrorClass } from 'better-result';
 // @public
 export const assertXmlResourceLimits: (input: XmlResourceScanOptions) => XmlResourceScanResult;
 
+// @public
+export const CAPTURED_NAMESPACE_ALLOWANCE: {
+    readonly perSourceCharacter: 32;
+    readonly floor: number;
+};
+
 // @public (undocumented)
 export const createXmlPackageBudget: () => XmlPackageBudget;
 

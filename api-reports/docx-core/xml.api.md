@@ -91,6 +91,7 @@ export type XmlMalformedReferenceKind = "undeclaredEntity" | "invalidCharacterRe
 export type XmlNamespaceScope = {
     bindings: ReadonlyMap<string, string>;
     parent?: XmlNamespaceScope;
+    captureAllowance?: CaptureAllowance;
 };
 
 // @public
