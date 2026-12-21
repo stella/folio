@@ -295,23 +295,6 @@ export function parseClipboardHtml(
   const fromWord = isWordHtml(html);
   const fromEditor = isEditorHtml(html);
 
-  // If from our editor, try to parse internal format
-  if (fromEditor) {
-    // Look for internal data in HTML comments or data attributes
-    const internalMatch = /data-folio-content="(?<content>[^"]+)"/.exec(html);
-    if (internalMatch) {
-      try {
-        // SAFETY: `content` group always captures when this regex matches
-        const runs = JSON.parse(
-          decodeURIComponent(internalMatch.groups!["content"]!),
-        );
-        return { runs, fromWord: false, fromEditor: true, plainText };
-      } catch {
-        // Fall through to HTML parsing
-      }
-    }
-  }
-
   // Clean Word HTML if needed
   let processedHtml = html;
   if (fromWord && cleanWordFormatting) {

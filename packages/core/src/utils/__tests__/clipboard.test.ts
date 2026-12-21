@@ -7,6 +7,7 @@ import {
   getStandaloneClipboardImageFiles,
   htmlToRuns,
   INTERNAL_CLIPBOARD_TYPE,
+  parseClipboardHtml,
   runsToClipboardContent,
 } from "../clipboard";
 
@@ -355,6 +356,31 @@ describe("htmlToRuns", () => {
       expect(text).toContain("Before");
       expect(text).toContain("Field value");
       expect(text).toContain("After");
+    });
+  });
+});
+
+describe("parseClipboardHtml", () => {
+  test("reads pasted markup from its visible content, never from a serialized payload in an attribute", () => {
+    const payload = encodeURIComponent(
+      JSON.stringify([
+        { type: "run", content: [{ type: "text", text: "Hidden" }] },
+      ]),
+    );
+    const html = `<p data-folio-content="${payload}">Visible</p>`;
+    const body = new FakeElementNode("body", [
+      new FakeElementNode("p", [new FakeTextNode("Visible")]),
+    ]);
+
+    withDomTree(body, () => {
+      const { runs, fromEditor } = parseClipboardHtml(html, "Visible");
+      const text = runs
+        .flatMap((run) => run.content)
+        .map((part) => (part.type === "text" ? part.text : ""))
+        .join("");
+
+      expect(fromEditor).toBe(true);
+      expect(text).toBe("Visible");
     });
   });
 });
