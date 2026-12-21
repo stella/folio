@@ -5907,7 +5907,8 @@ const compilePublicIntents = ({
   verifyOperation,
   story,
 }: CompilePublicIntentsOptions) => {
-  const ops: DocumentOp[] = [];
+  // Each application below settles at its own end: each is its own batch.
+  const batches: (readonly DocumentOp[])[] = [];
   const recorded: RecordedRevisionIds[] = [];
   let verifiedOperation: VerifiedOperation | undefined;
   const absorbed: ParagraphAbsorption[] = [];
@@ -6080,7 +6081,8 @@ const compilePublicIntents = ({
           opType: undefined,
         }),
       );
-    ops.push(...compiled.value.ops, ...(notes?.ops ?? []));
+    batches.push(compiled.value.ops);
+    if (notes !== undefined && notes.ops.length > 0) batches.push(notes.ops);
     recorded.push({ revisions: appliedRevisions, folded: applied.folded });
     for (const id of appliedRevisions)
       nextRevisionId = Math.max(nextRevisionId, id + 1);
@@ -6116,11 +6118,11 @@ const compilePublicIntents = ({
     const linked = applyDocumentOps(document, [link]);
     if (linked.isErr()) return Result.err(linked.error);
     document = readModel(linked.value.document);
-    ops.push(link);
+    batches.push([link]);
   }
   return Result.ok({
     document,
-    ops,
+    batches,
     ...combineRecordedRevisions(recorded),
     nextRevisionId,
     allocations,
@@ -7856,7 +7858,8 @@ export class CanonicalPublicOperations {
     // unit; the document once they stand maps the edits' pre-batch positions.
     const beforeBatch = document;
     let annotated: Document | undefined;
-    const ops: DocumentOp[] = [];
+    // Each operation applied in turn: the commit folds them as batches.
+    const batches: (readonly DocumentOp[])[] = [];
     const operationStaging = session.beginVerifiedOperationStaging(
       canonicalOperationStagingAccess,
       lockAdmission,
@@ -7946,11 +7949,11 @@ export class CanonicalPublicOperations {
       deletionSurvivorOf: new Map(survivors.deletionSurvivorOf),
       insertedBy: new Map(survivors.insertedBy),
     });
-    /** Record in `survivors` the paragraphs `operation`'s ops put in. */
+    /** Record in `survivors` the paragraphs `operation`'s batches put in. */
     const recordInsertedParagraphs = (
       { insertedBy }: Survivors,
       operation: FolioDocumentOperation,
-      operationOps: readonly DocumentOp[],
+      operationBatches: readonly (readonly DocumentOp[])[],
     ) => {
       if (!isBlockInsertion(operation)) return;
       const inputIndex =
@@ -7960,10 +7963,11 @@ export class CanonicalPublicOperations {
         inputIndex,
         gap: landingOf(landed.get(operation.id) ?? operation).at(0),
       };
-      for (const op of operationOps)
-        if (op.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS)
-          for (const { paraId } of op.blocks)
-            if (paraId !== undefined) insertedBy.set(idKey(paraId), origin);
+      for (const ops of operationBatches)
+        for (const op of ops)
+          if (op.type === DOCUMENT_OP_TYPES.INSERT_BLOCKS)
+            for (const { paraId } of op.blocks)
+              if (paraId !== undefined) insertedBy.set(idKey(paraId), origin);
     };
     /**
      * Record in `survivors` the paragraphs `operation` absorbed, read in
@@ -8212,7 +8216,8 @@ export class CanonicalPublicOperations {
       if (compiled.isErr())
         return declined(compilerRefusalSkip(compiled.error));
       let nextDocument = compiled.value.document;
-      const operationOps = [...compiled.value.ops];
+      // Each application below settles at its own end: each is its own batch.
+      const operationBatches = [...compiled.value.batches];
       if (
         operation.type === "mergeBlockWithNext" &&
         conflictsWithRevision !== undefined
@@ -8222,7 +8227,7 @@ export class CanonicalPublicOperations {
             before: sourceDocument,
             after: nextDocument,
             story,
-            ops: operationOps,
+            ops: operationBatches.flat(),
             author: options.author ?? "AI",
           })
         ) {
@@ -8254,7 +8259,7 @@ export class CanonicalPublicOperations {
               before: sourceDocument,
               after: nextDocument,
               story,
-              ops: compiled.value.ops,
+              ops: compiled.value.batches.flat(),
             });
             if (id.isErr())
               return declined({
@@ -8306,7 +8311,7 @@ export class CanonicalPublicOperations {
                 refusal: commented.error.ground,
               });
             nextDocument = commented.value.document;
-            operationOps.push(...commented.value.ops);
+            operationBatches.push(commented.value.ops);
             commentId = id.value;
             commentAllocation = { id: id.value, content: commentContent };
             break;
@@ -8392,7 +8397,7 @@ export class CanonicalPublicOperations {
               refusal: commented.error.ground,
             });
           nextDocument = commented.value.document;
-          operationOps.push(...commented.value.ops);
+          operationBatches.push(commented.value.ops);
           commentId = id.value;
           commentAllocation = { id: id.value, content: commentContent };
           break;
@@ -8408,7 +8413,10 @@ export class CanonicalPublicOperations {
       const mergeAlreadySatisfied =
         batch.mode === "tracked-changes" &&
         joining.separator === "omittedBeforeTable";
-      if (operationOps.length === 0 && !mergeAlreadySatisfied) {
+      if (
+        operationBatches.every((ops) => ops.length === 0) &&
+        !mergeAlreadySatisfied
+      ) {
         return declined({ reason: "noopOperation" });
       }
       // An operation a content-control lock refuses is skipped on its own,
@@ -8438,15 +8446,17 @@ export class CanonicalPublicOperations {
         // The intents as they ran, which name what this operation joined.
         intents: mappedIntents,
         document: nextDocument,
-        ops:
+        batches:
           withHeadings === sourceDocument
-            ? operationOps
+            ? operationBatches
             : [
-                packageResourcesOpOf({
-                  before: sourceDocument,
-                  after: withHeadings,
-                }),
-                ...operationOps,
+                [
+                  packageResourcesOpOf({
+                    before: sourceDocument,
+                    after: withHeadings,
+                  }),
+                ],
+                ...operationBatches,
               ],
         nextRevisionId: Math.max(
           compiled.value.nextRevisionId,
@@ -8483,13 +8493,13 @@ export class CanonicalPublicOperations {
         prepared.absorbed,
         document,
       );
-      recordInsertedParagraphs(committedSurvivors, operation, prepared.ops);
+      recordInsertedParagraphs(committedSurvivors, operation, prepared.batches);
       const { commentId, suggestionId, revisionIds, retiredCommentIds } =
         prepared;
       normalizations.push(...adjustments);
       recordColumnInsertion(resolvedOperation, insertedColumnCounts);
       document = prepared.document;
-      ops.push(...prepared.ops);
+      batches.push(...prepared.batches);
       if (reuseStaging)
         reuseStaging =
           prepared.verifiedOperation !== undefined &&
@@ -8824,7 +8834,7 @@ export class CanonicalPublicOperations {
         recordColumnInsertion(member, admissionColumns);
         const paragraphs =
           admissionCensus.type === "paragraphs"
-            ? plainInsertedParagraphIds(prepared.ops)
+            ? plainInsertedParagraphIds(prepared.batches.flat())
             : undefined;
         cursor.commit(paragraphs);
         let ids: LeasedId[];
@@ -8851,7 +8861,7 @@ export class CanonicalPublicOperations {
           resolvedOperation: member,
           firstRevisionId: admissionRevisionId,
           allocations: prepared.allocations,
-          ops: prepared.ops,
+          ops: prepared.batches.flat(),
           commentAllocation: prepared.commentAllocation,
           ids,
         });
@@ -8864,7 +8874,7 @@ export class CanonicalPublicOperations {
         recordInsertedParagraphs(
           admissionSurvivors,
           member.operation,
-          prepared.ops,
+          prepared.batches,
         );
         admissionDocument = prepared.document;
         admissionRevisionId = prepared.nextRevisionId;
@@ -9119,7 +9129,7 @@ export class CanonicalPublicOperations {
         skip(id, "atomicBatchRejected");
       return result([], null);
     }
-    if (ops.length === 0)
+    if (batches.every((ops) => ops.length === 0))
       return result(
         batch.operations.flatMap(({ id }) =>
           appliedById.has(id) ? [{ id }] : [],
@@ -9131,7 +9141,7 @@ export class CanonicalPublicOperations {
       .andThen((selection) =>
         reuseStaging
           ? operationStaging.prepare(state, selection)
-          : operationStaging.prepareOps(state, ops, selection),
+          : operationStaging.prepareBatches(state, batches, selection),
       );
     if (prepared.isErr()) {
       // A batch that changes nothing is a no-op, not a refusal; any other

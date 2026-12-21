@@ -41,7 +41,11 @@ import {
 } from "../../types";
 import { restoreDocumentOp } from "../../wire";
 import { applyBatch } from "../applyBatch";
-import { type ClientDocumentChange, type createClient } from "../client";
+import {
+  changeBatches,
+  type ClientDocumentChange,
+  type createClient,
+} from "../client";
 import { clientOver } from "../clientOver";
 import {
   anchorPoints,
@@ -57,6 +61,7 @@ import {
   type SequencedBatch,
   validateDocumentBatch,
 } from "../envelope";
+import { foldBatches } from "../foldBatches";
 import { SEQUENCING_KERNEL, type SequencingKernel } from "../kernel";
 import { PAIR_RULES, type PairRules } from "../pairRules";
 import { isInlineInsertion, sameParagraph } from "../points";
@@ -1178,7 +1183,13 @@ const simulateUnder = (
             `A replacement's moves do not apply where it does: ${moved.error.message}`,
           );
       }
-      const applied = kernel.applyBatch(document, change.batch.ops);
+      // A replacement's batches settle at their own ends: they apply only
+      // folded in turn.
+      const applied = foldBatches(
+        document,
+        changeBatches(change),
+        kernel.applyBatch,
+      );
       if (applied.isErr()) throw applied.error;
       document = applied.value.document;
     }

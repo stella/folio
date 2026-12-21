@@ -272,7 +272,7 @@ export const localEdit = <P extends EditingPeer>({
   const keeping = (ops: readonly DocumentOp[]) =>
     peer.session.prepareOps(peer.state, ops, keptCaret(caret, ops));
   const restore = (committed: CanonicalCommit) =>
-    placeCaret(peer, keptCaret(caret, committed.ops).head);
+    placeCaret(peer, keptCaret(caret, committed.batches.flat()).head);
   switch (kind) {
     case "type": {
       const char = String.fromCodePoint(

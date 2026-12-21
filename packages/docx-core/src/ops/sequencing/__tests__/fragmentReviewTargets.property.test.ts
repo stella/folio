@@ -25,12 +25,13 @@ import {
   type RevisionDecision,
 } from "../../types";
 import { applyBatch } from "../applyBatch";
-import { createClient } from "../client";
+import { changeBatches, createClient } from "../client";
 import {
   BATCH_REJECTION_REASONS,
   type DocumentBatch,
   type SequencedBatch,
 } from "../envelope";
+import { foldBatches } from "../foldBatches";
 import { createSequencer } from "../sequencer";
 import { trackedOrderPair } from "../trackedTransform";
 import { transformBatch } from "../transform";
@@ -324,8 +325,11 @@ const protocol = ({
       const changes = peer.receiveBroadcast(wire(broadcast)).unwrap();
       let replayed = before;
       for (const change of changes)
-        replayed = applyBatch(replayed, wire(change.batch.ops)).unwrap()
-          .document;
+        replayed = foldBatches(
+          replayed,
+          changeBatches(change).map(({ ops }) => ({ ops: wire(ops) })),
+          applyBatch,
+        ).unwrap().document;
       expect(replayed).toEqual(peer.document);
     }
   }
@@ -767,7 +771,11 @@ test.each(Object.values(REVISION_DECISIONS))(
     const changes = peer.receiveBroadcast(wire(first)).unwrap();
     let replayed = before;
     for (const change of changes)
-      replayed = applyBatch(replayed, wire(change.batch.ops)).unwrap().document;
+      replayed = foldBatches(
+        replayed,
+        changeBatches(change).map(({ ops }) => ({ ops: wire(ops) })),
+        applyBatch,
+      ).unwrap().document;
     expect(replayed).toEqual(peer.document);
     expect(peer.notices.map(({ opId }) => opId)).toEqual([
       "tracked",

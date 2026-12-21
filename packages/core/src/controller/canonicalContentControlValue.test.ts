@@ -217,7 +217,7 @@ describe("a typed control's value in the canonical session", () => {
             ? [value(op.properties)]
             : [],
         );
-      expect(settings(batches.at(0)?.ops ?? [])).toEqual([
+      expect(settings(batches.at(0)?.batches.at(0)?.ops ?? [])).toEqual([
         value(set.properties),
       ]);
       expect(settings(batches.at(0)?.inverse ?? [])).toEqual([
@@ -230,7 +230,7 @@ describe("a typed control's value in the canonical session", () => {
       );
       expect(shownText(reopened)).toBe(shownText(readModel(current.document)));
       state = accept(state, current.prepareUndo(state).unwrap());
-      expect(settings(batches.at(-1)?.ops ?? [])).toEqual([
+      expect(settings(batches.at(-1)?.batches.at(0)?.ops ?? [])).toEqual([
         value(control(before).properties),
       ]);
       expect(value(control(readModel(current.document)).properties)).toEqual(

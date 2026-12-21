@@ -27,6 +27,7 @@ import {
   validateDocumentBatch,
   validateSequencedBatch,
 } from "./envelope";
+import { foldBatches } from "./foldBatches";
 import type { SequencingKernel } from "./kernel";
 import type { BatchAck, BatchReject } from "./sequencer";
 
@@ -94,25 +95,37 @@ export const clientOver = (
     source: Pick<SequencedBatch, "opId" | "actor" | "revision">,
     moves?: SequencedBatch,
   ): ClientDocumentChange => {
-    const ops = [
-      ...[...previousEntries].reverse().flatMap(({ inverse }) => inverse),
-      ...sequenced,
-      ...entries.flatMap(({ batch }) => batch.ops),
+    // Inverses of consecutive batches, reversed, are one batch (L4's run
+    // law); every other boundary stays.
+    const undone = [...previousEntries]
+      .reverse()
+      .flatMap(({ inverse }) => inverse);
+    const opsLists = [
+      ...(undone.length === 0 ? [] : [undone]),
+      sequenced,
+      ...entries.map(({ batch }) => batch.ops),
     ];
-    const applied = inspectBatch(previous, ops);
+    const applied = foldBatches(
+      previous,
+      opsLists.map((ops) => ({ ops })),
+      inspectBatch,
+    );
     if (applied.isErr())
       return panic(
         "Pending inverses, sequenced ops and survivors must replay in order.",
       );
+    const { effects } = applied.value;
     return {
       type: "replaced",
-      batch: {
+      batches: opsLists.map((ops, index) => ({
         schema: DOCUMENT_OP_SCHEMA_VERSION,
-        ...source,
+        opId: source.opId,
+        actor: source.actor,
+        revision: source.revision,
         baseRev: source.revision - 1,
         ops,
-        effects: applied.value.effects,
-      },
+        effects: effects[index] ?? panic("A folded batch reports its effects."),
+      })),
       ...(moves === undefined ? {} : { moves }),
     };
   };
@@ -134,18 +147,13 @@ export const clientOver = (
       : "elsewhere";
   };
 
-  // A batch's ops applied in turn, or undefined when one does not apply.
+  // Batches applied in turn, or undefined when one does not apply.
   const documentAfter = (
     start: Document,
     batches: readonly SequencedBatch[],
   ): Document | undefined => {
-    let cursor = start;
-    for (const { ops } of batches) {
-      const applied = inspectBatch(cursor, ops);
-      if (applied.isErr()) return undefined;
-      cursor = applied.value.document;
-    }
-    return cursor;
+    const folded = foldBatches(start, batches, inspectBatch);
+    return folded.isOk() ? folded.value.document : undefined;
   };
 
   /**
@@ -364,6 +372,7 @@ export const clientOver = (
       };
     return {
       ...source,
+      // oxlint-disable-next-line folio-batch-boundaries/batches-fold-in-turn -- the pieces one batch, or one run of inverses, leaves after a rebase: one batch before it
       ops: batches.flatMap(({ ops }) => ops),
       effects: batches.flatMap(({ effects }) => effects ?? []),
     };
@@ -518,9 +527,10 @@ export const clientOver = (
     const previousEntries = entries.slice();
     const noticesBefore = notices.length;
     const prefix = entries.slice(0, index);
-    const original = kernel.applyBatch(
+    const original = foldBatches(
       confirmed,
-      prefix.flatMap(({ batch }) => batch.ops),
+      prefix.map(({ batch }) => batch),
+      kernel.applyBatch,
     );
     if (original.isErr())
       return panic("Pending prefix must replay before a rejection is removed.");

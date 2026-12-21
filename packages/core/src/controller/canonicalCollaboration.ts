@@ -318,13 +318,16 @@ export const connectCanonicalRoom = async (
         return false;
       }
       const shown = received.value.every((change) => {
-        const sequenced = unrebased.get(change.batch.revision);
+        const sequenced =
+          change.type === "rebased"
+            ? unrebased.get(change.batch.revision)
+            : undefined;
         // The defect: the sequenced ops as sequenced, not as rebased over
         // the pending local batches.
         return show(
-          change.type === "rebased" && sequenced !== undefined
-            ? { type: "rebased", batch: sequenced }
-            : change,
+          sequenced === undefined
+            ? change
+            : { type: "rebased", batch: sequenced },
         );
       });
       // Peers' selections move once the editor shows the batches, so a host
@@ -405,16 +408,19 @@ export const connectCanonicalRoom = async (
 
   const onCommitted = (committed: CanonicalCommittedBatch): void => {
     if (stopped || committed.origin === "remote") return;
-    const enqueued = client.enqueue({
-      schema: DOCUMENT_OP_SCHEMA_VERSION,
-      opId: committed.opId,
-      actor,
-      baseRev: client.headRev,
-      ops: committed.ops,
-    });
-    if (enqueued.isErr()) {
-      diverge(enqueued.error.message, enqueued.error);
-      return;
+    // Each batch settles at its own end, so each is sequenced on its own.
+    for (const { opId, ops } of committed.batches) {
+      const enqueued = client.enqueue({
+        schema: DOCUMENT_OP_SCHEMA_VERSION,
+        opId,
+        actor,
+        baseRev: client.headRev,
+        ops,
+      });
+      if (enqueued.isErr()) {
+        diverge(enqueued.error.message, enqueued.error);
+        return;
+      }
     }
     renew();
     // Called inside the host's publish: only submit, never touch the editor.

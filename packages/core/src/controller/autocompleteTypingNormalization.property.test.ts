@@ -148,7 +148,7 @@ test("only the exact published typing batch consumes a ghost across source carri
                   classifyAutocompleteEdit({ ...batch, origin: "remote" }),
                 ).toEqual({
                   type: "moved",
-                  ops: batch.ops,
+                  batches: batch.batches,
                 });
                 owner.noteEdit(result);
                 expect(owner.get()).toMatchObject({
@@ -170,9 +170,10 @@ test("only the exact published typing batch consumes a ghost across source carri
               expect(published).toBe(true);
               exercised.add(kind);
               seamCounts.add(
-                commit.ops.filter(
-                  (op) => op.type === DOCUMENT_OP_TYPES.JOIN_INLINE,
-                ).length,
+                commit.batches
+                  .flat()
+                  .filter((op) => op.type === DOCUMENT_OP_TYPES.JOIN_INLINE)
+                  .length,
               );
             }
           }

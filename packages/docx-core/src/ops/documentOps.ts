@@ -130,6 +130,7 @@ export {
 } from "./paragraphPropertySnapshot";
 export {
   applyDocumentOpEnvelope,
+  applyDocumentBatches,
   applyDocumentOp,
   applyDocumentOps,
   combineRecordedRevisions,
@@ -211,6 +212,7 @@ export {
   type SequencerOptions,
 } from "./sequencing/sequencer";
 export {
+  changeBatches,
   type ClientDocumentChange,
   type ClientNotice,
   createClient,

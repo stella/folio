@@ -253,8 +253,10 @@ const simulate = async (
         return;
       }
       if (nextMeta === undefined) return panic("A commit nobody made.");
-      batches.set(committed.opId, nextMeta);
-      localOpIds.add(committed.opId);
+      for (const { opId } of committed.batches) {
+        batches.set(opId, nextMeta);
+        localOpIds.add(opId);
+      }
     });
     // The host mirror drops what the session drops, from the bottom. A
     // dropped step may have been a pending batch's: the caret's continuity

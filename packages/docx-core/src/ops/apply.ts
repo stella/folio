@@ -4332,6 +4332,31 @@ export const applyDocumentOps = (
   applyDocumentOpsForPurpose({ document, ops, purpose: "apply" });
 
 /**
+ * Batches applied in turn, each settled at its own end, as one applied
+ * edit: a document is the fold of its settled batches, so joining their
+ * operations into one batch would settle once where they settle twice. The
+ * inverse is the run of their inverses, which undoes them as one batch.
+ */
+export const applyDocumentBatches = (
+  document: Document,
+  batches: readonly (readonly DocumentOp[])[],
+): Result<AppliedDocumentOp, DocumentOpRefusal> => {
+  const applied: AppliedDocumentOp[] = [];
+  let cursor = document;
+  for (const ops of batches) {
+    const batch = applyDocumentOps(cursor, ops);
+    if (batch.isErr()) return batch;
+    applied.push(batch.value);
+    cursor = batch.value.document;
+  }
+  return Result.ok({
+    ...combineEdits(document, applied),
+    revisions: applied.flatMap(({ revisions }) => revisions),
+    folded: applied.flatMap(({ folded }) => folded),
+  });
+};
+
+/**
  * Apply operations to read what they leave, as a rebase takes back a pending
  * edit by its recorded inverse: an inverse that as an operation of its own
  * would be refused for what it restores still says what was there.

@@ -348,7 +348,10 @@ describe("a replaced change in a session", () => {
       commit: localCommit,
       session: local,
     }).unwrap().state;
-    localClient.enqueue(batch("local", "local-0", 0, localCommit.ops)).unwrap();
+    const [localOps] = localCommit.batches;
+    if (localOps === undefined || localCommit.batches.length !== 1)
+      panic("One tracked deletion commits one batch.");
+    localClient.enqueue(batch("local", "local-0", 0, localOps)).unwrap();
     expect(local.canUndo).toBe(true);
 
     // The other peer suggests deleting 5..6, against the local one, and

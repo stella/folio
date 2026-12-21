@@ -228,8 +228,10 @@ export const createRoomPeers = async (coverage: RoomCoverage, joins = 0) => {
         return;
       }
       if (nextMeta === undefined) return panic("A commit nobody made.");
-      batches.set(committed.opId, nextMeta);
-      peer.local.add(committed.opId);
+      for (const { opId } of committed.batches) {
+        batches.set(opId, nextMeta);
+        peer.local.add(opId);
+      }
     });
     session.onHistoryDrop(({ undo }) => {
       peer.history.splice(0, undo);

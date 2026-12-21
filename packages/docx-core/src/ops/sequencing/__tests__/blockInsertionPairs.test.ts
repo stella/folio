@@ -19,12 +19,13 @@ import {
   REVISION_DECISIONS,
 } from "../../types";
 import { applyBatch } from "../applyBatch";
-import { createClient } from "../client";
+import { changeBatches, createClient } from "../client";
 import {
   BATCH_REJECTION_REASONS,
   type DocumentBatch,
   type SequencedBatch,
 } from "../envelope";
+import { foldBatches } from "../foldBatches";
 import { createSequencer } from "../sequencer";
 import { transformBatch } from "../transform";
 
@@ -260,7 +261,11 @@ describe("paragraph insertions sharing an anchor", () => {
       const replacement = changes.value.at(0);
       if (replacement === undefined)
         panic("The pending insertion was dropped.");
-      const replaced = applyBatch(previous, replacement.batch.ops);
+      const replaced = foldBatches(
+        previous,
+        changeBatches(replacement),
+        applyBatch,
+      );
       if (replaced.isErr()) throw replaced.error;
       expect(
         equalForStaleness(replaced.value.document, authority.document),

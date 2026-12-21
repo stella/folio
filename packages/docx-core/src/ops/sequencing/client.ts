@@ -21,7 +21,10 @@ export type ClientNotice = {
  * and history can be transformed over it. `replaced`: a pending batch could not
  * be rebased, or the rebased change would not reach the replayed document, so
  * the change undoes every pending batch, applies what the authority sequenced
- * and replays the survivors; only the document is exact. When every pending
+ * and replays the survivors; only the document is exact. Its `batches` keep
+ * their boundaries, since each settles at its own end: the pending batches'
+ * inverses as one batch (a run of inverses), the sequenced batch, then each
+ * survivor. They apply only folded in turn (`foldBatches`). When every pending
  * batch survived and the rebased change reaches a document with the same
  * paragraphs at the same lengths (the two differ only in how records are cut
  * or which tracked change holds some content), `moves` is that rebased
@@ -29,7 +32,17 @@ export type ClientNotice = {
  */
 export type ClientDocumentChange =
   | { type: "rebased"; batch: SequencedBatch }
-  | { type: "replaced"; batch: SequencedBatch; moves?: SequencedBatch };
+  | {
+      type: "replaced";
+      batches: readonly SequencedBatch[];
+      moves?: SequencedBatch;
+    };
+
+/** The batches `change` applies, in order: each folds in at its own end. */
+export const changeBatches = (
+  change: ClientDocumentChange,
+): readonly SequencedBatch[] =>
+  change.type === "replaced" ? change.batches : [change.batch];
 
 /** Optimistic state with ordered authoritative replay and one causal submission in flight. */
 export const createClient = (

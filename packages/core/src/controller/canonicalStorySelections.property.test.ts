@@ -405,14 +405,17 @@ const peerBatch = (
   if (prepared.isErr()) return undefined;
   const commit = prepared.value;
   expect(commit.publish().isOk()).toBe(true);
-  const applied = applyBatch(before, commit.ops).unwrap();
+  const [ops] = commit.batches;
+  if (ops === undefined || commit.batches.length !== 1)
+    return panic("One intent of a story commits one batch.");
+  const applied = applyBatch(before, ops).unwrap();
   return {
     schema: DOCUMENT_OP_SCHEMA_VERSION,
     opId: `peer-${revision}`,
     actor: "peer",
     baseRev: revision - 1,
     revision,
-    ops: commit.ops.map((op) => captureDocumentOp(op)),
+    ops: ops.map((op) => captureDocumentOp(op)),
     effects: applied.effects,
   };
 };

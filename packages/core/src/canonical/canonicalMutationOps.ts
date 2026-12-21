@@ -5,6 +5,7 @@ import { rebaseHistorySteps, remoteSelection } from "./canonicalRemoteHistory";
 import { canonicalRevisionLocks } from "./canonicalRevisionLocks";
 
 export type CanonicalMutationOps = {
+  readonly applyDocumentBatches: typeof docxOps.applyDocumentBatches;
   readonly applyDocumentOp: typeof docxOps.applyDocumentOp;
   readonly applyDocumentOps: typeof docxOps.applyDocumentOps;
   readonly combineEdits: typeof docxOps.combineEdits;
@@ -18,6 +19,7 @@ export type CanonicalMutationOps = {
 };
 
 export const DEFAULT_CANONICAL_MUTATION_OPS: CanonicalMutationOps = {
+  applyDocumentBatches: (...args) => docxOps.applyDocumentBatches(...args),
   applyDocumentOp: (...args) => docxOps.applyDocumentOp(...args),
   applyDocumentOps: (...args) => docxOps.applyDocumentOps(...args),
   combineEdits: (...args) => docxOps.combineEdits(...args),

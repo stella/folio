@@ -12,6 +12,7 @@ import { equalForStaleness } from "../../equality";
 import { DOCUMENT_OP_SCHEMA_VERSION, DOCUMENT_OP_TYPES } from "../../types";
 import { applyBatch } from "../applyBatch";
 import { BATCH_REJECTION_REASONS, type DocumentBatch } from "../envelope";
+import { foldBatches } from "../foldBatches";
 import { createSequencer } from "../sequencer";
 import { transformBatch } from "../transform";
 import { canonicalBase, compileCanonicalEdit } from "./canonicalEdits";
@@ -120,10 +121,11 @@ test(
                 resolved.document,
                 overDecision.ops,
               ).unwrap().document;
-              const expected = applyBatch(document, [
-                ...decisionBatch.ops,
-                ...commentBatch.ops,
-              ]).unwrap().document;
+              const expected = foldBatches(
+                document,
+                [decisionBatch, commentBatch],
+                applyBatch,
+              ).unwrap().document;
               expect(equalForStaleness(left, expected)).toBe(true);
               expect(equalForStaleness(right, expected)).toBe(true);
               expect(

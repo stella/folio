@@ -44,10 +44,10 @@ const readsEffects = (ops: readonly DocumentOp[]): boolean =>
  */
 export const remapSelection = (
   selection: CanonicalSelection,
-  over: SequencedBatch,
+  over: readonly SequencedBatch[],
 ): CanonicalSelection | undefined => {
-  const anchor = transformPosition(selection.anchor, [over], REMOTE_AFFINITY);
-  const head = transformPosition(selection.head, [over], REMOTE_AFFINITY);
+  const anchor = transformPosition(selection.anchor, over, REMOTE_AFFINITY);
+  const head = transformPosition(selection.head, over, REMOTE_AFFINITY);
   if (anchor === undefined || head === undefined) return undefined;
   return { type: selection.type === "all" ? "all" : "text", anchor, head };
 };
@@ -123,7 +123,8 @@ export const remoteSelection = ({
   story,
 }: {
   selection: CanonicalSelection | null;
-  over: SequencedBatch;
+  /** The remote edit's batches, in order. */
+  over: readonly SequencedBatch[];
   previous: Document;
   document: Document;
   story: OpStory;
@@ -134,7 +135,7 @@ export const remoteSelection = ({
   const move = (position: TextPosition | undefined) =>
     (position === undefined
       ? undefined
-      : transformPosition(position, [over], REMOTE_AFFINITY)) ??
+      : transformPosition(position, over, REMOTE_AFFINITY)) ??
     nearestPosition({ position, previous, document, story });
   return {
     type: selection?.type === "all" ? "all" : "text",
@@ -203,7 +204,7 @@ export const rebaseHistorySteps = ({
     };
     const adjusted = transformBatch(batch, [remote]);
     if (adjusted.isErr()) break;
-    const before = remapSelection(step.before, remote) ?? fallback;
+    const before = remapSelection(step.before, [remote]) ?? fallback;
     let effects: SequencedBatch["effects"];
     if (readsEffects(step.ops) || readsEffects(remote.ops)) {
       const base = settled();
@@ -247,7 +248,7 @@ export const rebaseHistorySteps = ({
     rebased.push({
       ops: adjusted.value.ops,
       before,
-      after: remapSelection(step.after, remote) ?? fallback,
+      after: remapSelection(step.after, [remote]) ?? fallback,
     });
   }
   return rebased;

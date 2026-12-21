@@ -159,9 +159,15 @@ describe("autocomplete suggestion edits", () => {
       runProps: INHERIT_RUN_PROPS,
     });
     const owner = shown();
-    owner.noteEdit({ type: "moved", ops: [insert(0, "abc")] });
+    owner.noteEdit({
+      type: "moved",
+      batches: [{ opId: "peer-1", ops: [insert(0, "abc")] }],
+    });
     expect(owner.get()).toMatchObject({ anchor: at(8), status: "shown" });
-    owner.noteEdit({ type: "moved", ops: [insert(8, "zz")] });
+    owner.noteEdit({
+      type: "moved",
+      batches: [{ opId: "peer-2", ops: [insert(8, "zz")] }],
+    });
     expect(owner.get()).toMatchObject({ anchor: at(8), status: "shown" });
   };
 
