@@ -208,13 +208,19 @@ export const DRAWING_RAW_XML_MODES = {
  * drawn. A drawing's raw capture is not fingerprinted over them, so a change
  * to them alone still replays the capture.
  */
-export const IMAGE_MEDIA_FIELDS = [
+export const IMAGE_MEDIA_FIELDS: readonly [
   "id",
   "rId",
   "src",
   "mimeType",
   "filename",
-] as const satisfies readonly (keyof Image)[];
+] = Object.freeze([
+  "id",
+  "rId",
+  "src",
+  "mimeType",
+  "filename",
+] as const satisfies readonly (keyof Image)[]);
 
 /** Raw XML handling mode for a drawing. */
 export type DrawingRawXmlMode =

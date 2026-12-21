@@ -2,6 +2,7 @@ import { panic } from "better-result";
 /** Pure wire-fixture construction, shared by snapshot tests and generation. */
 import path from "node:path";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type {
   BlockContent,
   Document,
@@ -1185,14 +1186,14 @@ export const envelopes = (): DocumentOpEnvelope[] => {
   // start, each resized, renamed or moved through its unit (`setDrawing`).
   const inlinePicture: Image = {
     type: "image",
-    rId: "rId7",
+    rId: fixtureRelationshipId("rId7"),
     size: { width: 914_400, height: 457_200 },
     wrap: { type: "inline" },
     docPrName: "Picture 1",
   };
   const anchoredPicture: Image = {
     type: "image",
-    rId: "rId8",
+    rId: fixtureRelationshipId("rId8"),
     size: { width: 1_828_800, height: 914_400 },
     wrap: { type: "square", wrapText: "bothSides" },
     position: {

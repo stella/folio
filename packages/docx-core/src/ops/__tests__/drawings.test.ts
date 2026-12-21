@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import { DRAWING_RAW_XML_MODES } from "../../model/content";
 import type { Document, Image, ParagraphContent } from "../../model/document";
 import { applyDocumentOp } from "../apply";
@@ -13,14 +14,14 @@ import {
 
 const inlinePicture: Image = {
   type: "image",
-  rId: "rId5",
+  rId: fixtureRelationshipId("rId5"),
   size: { width: 914_400, height: 457_200 },
   wrap: { type: "inline" },
   docPrName: "Picture 1",
 };
 const anchoredPicture: Image = {
   type: "image",
-  rId: "rId6",
+  rId: fixtureRelationshipId("rId6"),
   size: { width: 1_828_800, height: 914_400 },
   wrap: { type: "square", wrapText: "bothSides" },
   position: {
@@ -213,14 +214,16 @@ describe("setDrawing", () => {
   });
 
   test("refuses a change of the image's media or identity fields", () => {
-    for (const image of [
-      { ...resizeInline.image, rId: "rId9" },
-      { ...resizeInline.image, id: "7" },
-      { ...resizeInline.image, src: "data:image/png;base64,AA==" },
-    ])
-      expect(reason(pictures(), { ...resizeInline, image })).toBe(
-        "invalidOperation",
-      );
+    const refusal = (image: Image) =>
+      reason(pictures(), { ...resizeInline, image });
+    const { image } = resizeInline;
+    expect(refusal({ ...image, rId: fixtureRelationshipId("rId9") })).toBe(
+      "invalidOperation",
+    );
+    expect(refusal({ ...image, id: "7" })).toBe("invalidOperation");
+    expect(refusal({ ...image, src: "data:image/png;base64,AA==" })).toBe(
+      "invalidOperation",
+    );
   });
 
   test("refuses a drawing whose capture carries no fingerprint of its image", () => {

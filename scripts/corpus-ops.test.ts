@@ -43,6 +43,7 @@ import {
 import {
   generateOpSequence,
   OP_GENERATOR_ROLES,
+  OP_SEQUENCE_APPENDED_FAMILIES,
   OP_SEQUENCE_FAMILIES,
   prepareOpDocument,
   sameOpModel,
@@ -357,6 +358,41 @@ describe("corpus operation invariants", () => {
         ).toBeGreaterThan(0);
       }
     }
+  });
+
+  test("seeded sequences draw every appended family where the document holds what it addresses", () => {
+    const document = documentFixture();
+    const first = document.package.document.content.at(0);
+    if (first?.type !== "paragraph")
+      return panic("The fixture opens on a paragraph.");
+    first.content.push({
+      type: "run",
+      content: [
+        {
+          type: "drawing",
+          image: {
+            type: "image",
+            size: { width: 914_400, height: 457_200 },
+            wrap: { type: "inline" },
+          },
+        },
+      ],
+    });
+    const exercised = new Set<string>();
+    for (let seed = 0; seed < 8; seed += 1) {
+      const sequence = generateOpSequence(document, seed);
+      expect(sequence.mutations).toEqual([]);
+      expect(
+        inverseSequenceFailures(sequence),
+        `sequence seed ${seed}`,
+      ).toEqual([]);
+      for (const step of sequence.steps) {
+        exercised.add(step.op.type);
+        expect(localityStepFailures(step)).toEqual([]);
+      }
+    }
+    for (const family of OP_SEQUENCE_APPENDED_FAMILIES)
+      expect(exercised.has(family), family).toBe(true);
   });
 
   test.each(["plain", "pending"] as const)(

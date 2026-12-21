@@ -134,6 +134,8 @@ test(
         document,
         inverse: [],
         touched: { modified: [], inserted: [], removed: [] },
+        revisions: [],
+        folded: [],
       },
     });
     expect(failures).toContain(
