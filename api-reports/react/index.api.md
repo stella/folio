@@ -181,6 +181,7 @@ import type { Style } from '@stll/folio-core/types/document';
 import { SuggestionAppliedAs } from '@stll/folio-core/prosemirror/suggestionQueries';
 import { SuggestionKind } from '@stll/folio-core/prosemirror/suggestionQueries';
 import type { TableAction } from '@stll/folio-core/utils/tableOperations';
+import { TableOfContentsOutcome } from '@stll/folio-core/prosemirror';
 import { TemplatePreviewHiddenRange } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewSpan } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewValue } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
@@ -837,6 +838,8 @@ export { STELLA_STYLE_SET_NAME }
 export { SuggestionAppliedAs }
 
 export { SuggestionKind }
+
+export { TableOfContentsOutcome }
 
 export { TemplatePreviewHiddenRange }
 

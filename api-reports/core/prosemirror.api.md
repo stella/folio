@@ -383,7 +383,7 @@ export function insertTable(rows: number, cols: number): (state: EditorState, di
 export function insertTableInView(view: EditorView, rows: number, columns: number): boolean;
 
 // @public
-export function insertTableOfContentsInView(view: EditorView, options: GenerateTableOfContentsOptions): boolean;
+export function insertTableOfContentsInView(view: EditorView, options: GenerateTableOfContentsOptions): TableOfContentsOutcome;
 
 // @public (undocumented)
 export function isHyperlinkActive(state: EditorState): boolean;
@@ -770,6 +770,16 @@ export type TableContextInfo = {
     canSplitCell?: boolean;
     cellBorderColor?: DeepReadonly<ColorValue>;
     cellBackgroundColor?: string;
+};
+
+// @public
+export type TableOfContentsOutcome = {
+    type: "applied";
+} | {
+    type: "unchanged";
+} | {
+    type: "refused";
+    reason: CanonicalRefusalGround;
 };
 
 // @public
