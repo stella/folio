@@ -3,6 +3,7 @@ import type { EditorView } from "prosemirror-view";
 
 import type { DOCUMENT_EDIT_KIND } from "../types/documentEditKind";
 import type { DocumentEditOutcome } from "./documentEdit";
+import { viewOwnersOf } from "./viewOwners";
 
 /** The edits a session takes as a paste of a slice. */
 export type PasteEdit =
@@ -18,24 +19,10 @@ export const PASTE_READS_PLAIN: {
   insertPicture: false,
 } as const satisfies Record<PasteEdit, boolean>;
 
-type ClipboardIntentHandler = (
-  slice: Slice,
-  edit: PasteEdit,
-) => DocumentEditOutcome;
-
-/** Async clipboard reads resolve against the current owning session and selection. */
-const handlers = new WeakMap<EditorView, ClipboardIntentHandler>();
-
-export const registerClipboardIntentHandler = (
-  view: EditorView,
-  handler: ClipboardIntentHandler,
-): void => {
-  handlers.set(view, handler);
-};
-
 /** Paste through the session owning `view`; undefined when none owns it. */
 export const dispatchClipboardIntent = (
   view: EditorView,
   slice: Slice,
   edit: PasteEdit,
-): DocumentEditOutcome | undefined => handlers.get(view)?.(slice, edit);
+): DocumentEditOutcome | undefined =>
+  viewOwnersOf(view)?.clipboard(slice, edit);

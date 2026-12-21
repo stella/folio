@@ -6,10 +6,8 @@ import type { EditorView } from "prosemirror-view";
 
 import { CANONICAL_CONDITION } from "../../types/canonicalCapabilities";
 import { DOCUMENT_EDIT_KIND } from "../../types/documentEditKind";
-import {
-  type PasteEdit,
-  registerClipboardIntentHandler,
-} from "../clipboardIntent";
+import type { PasteEdit } from "../clipboardIntent";
+import { registerViewOwners } from "../viewOwners";
 import {
   buildPlainTextSlice,
   CLIPBOARD_READ_ERROR_EVENT,
@@ -187,16 +185,19 @@ describe("pasteWithoutFormatting dry run", () => {
       texts: string[];
       unmarked: boolean;
     }[] = [];
-    registerClipboardIntentHandler(view, (slice, edit) => {
-      handled.push({
-        edit,
-        from: view.state.selection.from,
-        to: view.state.selection.to,
-        texts: paragraphTexts(slice.content),
-        unmarked: everyTextNodeIsUnmarked(slice.content),
-      });
-      view.state = view.state.apply(view.state.tr.replaceSelection(slice));
-      return { type: "applied" };
+    registerViewOwners(view, {
+      command: () => undefined,
+      clipboard: (slice, edit) => {
+        handled.push({
+          edit,
+          from: view.state.selection.from,
+          to: view.state.selection.to,
+          texts: paragraphTexts(slice.content),
+          unmarked: everyTextNodeIsUnmarked(slice.content),
+        });
+        view.state = view.state.apply(view.state.tr.replaceSelection(slice));
+        return { type: "applied" };
+      },
     });
     withClipboard(
       () => read.promise,
@@ -241,13 +242,16 @@ describe("pasteWithoutFormatting dry run", () => {
           nativeDispatches += 1;
         },
       } as unknown as EditorView;
-      registerClipboardIntentHandler(view, () => {
-        intentCalls += 1;
-        return {
-          type: "refused",
-          edit: DOCUMENT_EDIT_KIND.plainTextPaste,
-          reason: { condition: CANONICAL_CONDITION.stale },
-        };
+      registerViewOwners(view, {
+        command: () => undefined,
+        clipboard: () => {
+          intentCalls += 1;
+          return {
+            type: "refused",
+            edit: DOCUMENT_EDIT_KIND.plainTextPaste,
+            reason: { condition: CANONICAL_CONDITION.stale },
+          };
+        },
       });
       withClipboard(
         () => read.promise,

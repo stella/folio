@@ -16,6 +16,7 @@ import {
 } from "../prosemirror/nativeSelection";
 import { createDocumentNumberingPlugin } from "../prosemirror/plugins/documentNumbering";
 import { createDocumentStyleContextPlugin } from "../prosemirror/plugins/documentStyles";
+import { registerViewOwners } from "../prosemirror/viewOwners";
 import {
   CANONICAL_CONDITION,
   type CanonicalRefusalGround,
@@ -93,6 +94,7 @@ type MountedView = {
   mountNode: HTMLElement;
   note: NoteStoryKey;
   view: EditorView;
+  releaseOwners: () => void;
 };
 
 const storyMapKey = ({ kind, noteId }: NoteStoryKey): string =>
@@ -138,6 +140,7 @@ export const createNoteEditorManager = (
   };
 
   const destroyMounted = (story: MountedView): void => {
+    story.releaseOwners();
     story.view.destroy();
     story.mountNode.remove();
   };
@@ -243,7 +246,12 @@ export const createNoteEditorManager = (
           canonical.dispatch(transaction);
         },
       });
-      mounted.set(key, { mountNode, note: storyKey, view });
+      mounted.set(key, {
+        mountNode,
+        note: storyKey,
+        view,
+        releaseOwners: registerViewOwners(view, canonical.owners),
+      });
     }
     if (active && !wanted.has(storyMapKey(active))) active = null;
     updateVisibility();

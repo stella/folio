@@ -15,6 +15,7 @@ import {
   adoptNativeSelection,
   isCompositionKeyDown,
 } from "../prosemirror/nativeSelection";
+import type { ViewOwners } from "../prosemirror/viewOwners";
 import {
   CANONICAL_CONDITION,
   type CanonicalRefusalGround,
@@ -177,7 +178,33 @@ export const createCanonicalStoryEditor = ({
     redo: () => history("redo"),
     refuse,
   });
+  /** The session takes the story view's commands and pastes as the body's. */
+  const owners: ViewOwners = {
+    command: (command) => {
+      const view = getView();
+      const decision = getApi()?.decideCanonicalStoryCommand({
+        view,
+        story,
+        command,
+      });
+      if (decision?.type === "ran" && decision.result && !view.isDestroyed)
+        onSelectionChange();
+      return decision;
+    },
+    clipboard: (slice, edit) => {
+      const view = getView();
+      const outcome = getApi()?.decideCanonicalStoryPaste({
+        view,
+        story,
+        slice,
+        edit,
+      });
+      if (outcome?.type === "applied" && !view.isDestroyed) onSelectionChange();
+      return outcome;
+    },
+  };
   return {
+    owners,
     dispatch: (transaction: Transaction): void => {
       const request = documentEditOf(transaction);
       if (request?.refusal) {

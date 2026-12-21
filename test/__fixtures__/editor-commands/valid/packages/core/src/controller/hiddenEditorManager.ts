@@ -1,2 +1,2 @@
-import { registerEditorCommandOwner } from "./executeEditorCommand";
-registerEditorCommandOwner(view, executor);
+import { registerViewOwners } from "./viewOwners";
+registerViewOwners(view, owners);

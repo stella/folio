@@ -133,6 +133,10 @@ export const createFolioEditor = (deps: FolioEditorDeps): FolioEditor => {
       deps.getEditorApi()?.cutCanonicalStory(options) ?? false,
     pasteCanonicalStory: (options) =>
       deps.getEditorApi()?.pasteCanonicalStory(options) ?? false,
+    decideCanonicalStoryCommand: (options) =>
+      deps.getEditorApi()?.decideCanonicalStoryCommand(options),
+    decideCanonicalStoryPaste: (options) =>
+      deps.getEditorApi()?.decideCanonicalStoryPaste(options),
     noteCanonicalStoryView: (options) => {
       deps.getEditorApi()?.noteCanonicalStoryView(options);
     },
