@@ -2188,5 +2188,591 @@
   },
   "packages/vue/src/composables/useFontLifecycle.test.ts": {
     "TS2769": 3
+  },
+  "parity/reviewProjection.mjs": {
+    "TS7006": 2
+  },
+  "scripts/aggregate-ci-test-timings.ts": {
+    "TS2339": 3,
+    "TS4111": 1,
+    "TS7006": 2,
+    "TS7031": 1
+  },
+  "scripts/api-reports.ts": {
+    "TS2322": 4
+  },
+  "scripts/bounded-async-fuzz.test.ts": {
+    "TS2769": 1
+  },
+  "scripts/browser-ime-driver.property.test.ts": {
+    "TS2769": 2
+  },
+  "scripts/build-docx-kernel-wasm.ts": {
+    "TS5097": 1
+  },
+  "scripts/build-esm.ts": {
+    "TS2367": 1
+  },
+  "scripts/build-shaper-wasm.ts": {
+    "TS5097": 1
+  },
+  "scripts/canonical-browser-refusal-rows.test.ts": {
+    "TS2339": 2
+  },
+  "scripts/canonical-browser-text-oracle.property.test.ts": {
+    "TS2532": 2
+  },
+  "scripts/canonical-browser-trace.test.ts": {
+    "TS2769": 1
+  },
+  "scripts/canonical-range-producers.test.ts": {
+    "TS2741": 1
+  },
+  "scripts/check-affected-packages.ts": {
+    "TS2322": 2,
+    "TS4104": 1
+  },
+  "scripts/check-build-reproducibility.ts": {
+    "TS2322": 1
+  },
+  "scripts/check-codspeed-runtime.mjs": {
+    "TS2307": 1
+  },
+  "scripts/check-export-parity.mjs": {
+    "TS7006": 1
+  },
+  "scripts/check-lockfile-overrides.ts": {
+    "TS2322": 1
+  },
+  "scripts/check-lockfile-trust.ts": {
+    "TS2322": 1,
+    "TS2345": 1
+  },
+  "scripts/check-lockfile-workspace-versions.ts": {
+    "TS4111": 2
+  },
+  "scripts/check-parity-contract.mjs": {
+    "TS2538": 1,
+    "TS7005": 5,
+    "TS7006": 15,
+    "TS7034": 1,
+    "TS7053": 15
+  },
+  "scripts/check-quarantine-excludes.test.ts": {
+    "TS18046": 14
+  },
+  "scripts/ci-browser-discovery.ts": {
+    "TS2379": 1
+  },
+  "scripts/ci-plan.test.ts": {
+    "TS2322": 1,
+    "TS2769": 2,
+    "TS4111": 1
+  },
+  "scripts/ci-plan.ts": {
+    "TS2322": 1,
+    "TS4104": 1
+  },
+  "scripts/ci-push-reuse.test.mjs": {
+    "TS18046": 3,
+    "TS2345": 1,
+    "TS7006": 6,
+    "TS7019": 1
+  },
+  "scripts/ci-result.test.mjs": {
+    "TS18046": 4,
+    "TS2322": 2,
+    "TS7006": 2,
+    "TS7031": 2,
+    "TS7053": 11
+  },
+  "scripts/ci-scoped-install.test.ts": {
+    "TS18046": 11,
+    "TS2532": 1
+  },
+  "scripts/ci-scoped-install.ts": {
+    "TS2322": 3
+  },
+  "scripts/ci-test-shards.test.ts": {
+    "TS2322": 2,
+    "TS2345": 1,
+    "TS2769": 1
+  },
+  "scripts/ci-test-shards.ts": {
+    "TS18048": 1,
+    "TS2345": 2,
+    "TS2375": 1,
+    "TS7030": 2
+  },
+  "scripts/ci-toolchain-plan.test.mjs": {
+    "TS18046": 21,
+    "TS18048": 1,
+    "TS2532": 1,
+    "TS2571": 2,
+    "TS4111": 1,
+    "TS7006": 29,
+    "TS7019": 1,
+    "TS7031": 1
+  },
+  "scripts/clean-room-install.test.ts": {
+    "TS2339": 3,
+    "TS4111": 1
+  },
+  "scripts/consumer-flow-files.test.ts": {
+    "TS2345": 1,
+    "TS2769": 3
+  },
+  "scripts/consumer-node-minimum.mjs": {
+    "TS18046": 2,
+    "TS2345": 2,
+    "TS2509": 1,
+    "TS2538": 1,
+    "TS7006": 3,
+    "TS7016": 1
+  },
+  "scripts/consumer-scenario-args.test.ts": {
+    "TS2345": 1
+  },
+  "scripts/consumer-scenario-seeds.test.ts": {
+    "TS5097": 1
+  },
+  "scripts/consumer-scenarios.ts": {
+    "TS2322": 2,
+    "TS2339": 1,
+    "TS2345": 2,
+    "TS4111": 20
+  },
+  "scripts/container-children-order.test.ts": {
+    "TS7053": 1
+  },
+  "scripts/container-survival-canonical.test.ts": {
+    "TS2339": 1
+  },
+  "scripts/corpus-edit-fuzz.ts": {
+    "TS5097": 3
+  },
+  "scripts/corpus-tracked-structure.test.ts": {
+    "TS5097": 1
+  },
+  "scripts/cross-host-lane.test.ts": {
+    "TS2322": 1
+  },
+  "scripts/expected-failure-markers.test.ts": {
+    "TS2345": 1
+  },
+  "scripts/exploration-base-replay.test.ts": {
+    "TS2322": 1
+  },
+  "scripts/formatting-oracle.property.test.ts": {
+    "TS2322": 1,
+    "TS2345": 1
+  },
+  "scripts/fuzz-ejection.test.ts": {
+    "TS18046": 2,
+    "TS2769": 1
+  },
+  "scripts/fuzz-failure-workflows.test.ts": {
+    "TS2379": 1
+  },
+  "scripts/fuzz-triage.ts": {
+    "TS2322": 1
+  },
+  "scripts/generate-folio-fonts.ts": {
+    "TS2322": 1
+  },
+  "scripts/generate-identity-attributes.ts": {
+    "TS2345": 2
+  },
+  "scripts/generate-ooxml-schema-graph.test.ts": {
+    "TS2769": 2
+  },
+  "scripts/host-api-flow.test.ts": {
+    "TS2322": 1
+  },
+  "scripts/interleaving-lane.test.ts": {
+    "TS2322": 1,
+    "TS2538": 1
+  },
+  "scripts/lib/bun-lock-workspace-versions.ts": {
+    "TS2366": 1
+  },
+  "scripts/lib/corpus-edit-fuzz-ratchet.test.ts": {
+    "TS5097": 1
+  },
+  "scripts/lib/corpus-invariants/tracked-structure.ts": {
+    "TS5097": 2
+  },
+  "scripts/lib/depcruise-typescript-loader.mjs": {
+    "TS7006": 3
+  },
+  "scripts/lib/depcruise-typescript-require-patch.cjs": {
+    "TS2339": 2,
+    "TS7006": 1,
+    "TS7019": 1
+  },
+  "scripts/lib/literal-checklist.test.ts": {
+    "TS2769": 2
+  },
+  "scripts/lib/named-exports.mjs": {
+    "TS2339": 2,
+    "TS2532": 1,
+    "TS7006": 4
+  },
+  "scripts/lib/nested-object.test.ts": {
+    "TS4111": 1
+  },
+  "scripts/lib/nested-object.ts": {
+    "TS7022": 1
+  },
+  "scripts/lib/property-draw-coverage.ts": {
+    "TS2339": 1,
+    "TS2379": 1,
+    "TS7030": 2
+  },
+  "scripts/lib/review-differential.ts": {
+    "TS5097": 2
+  },
+  "scripts/lib/scoped-editor-css.test.ts": {
+    "TS4111": 2
+  },
+  "scripts/lib/structure-oracle-cli.ts": {
+    "TS5097": 4
+  },
+  "scripts/lib/test-dom-baseline.ts": {
+    "TS4111": 1
+  },
+  "scripts/package-operation-laws.test.ts": {
+    "TS2739": 1
+  },
+  "scripts/packaged-consumer-lib.ts": {
+    "TS2322": 1
+  },
+  "scripts/packaged-consumer-peers.test.ts": {
+    "TS2769": 1
+  },
+  "scripts/painter-target-commit.property.test.ts": {
+    "TS2304": 1
+  },
+  "scripts/paragraph-property-source-ownership.test.ts": {
+    "TS2305": 1
+  },
+  "scripts/projection-footprint-workflow.test.ts": {
+    "TS2769": 1
+  },
+  "scripts/projection-footprint.ts": {
+    "TS4111": 2
+  },
+  "scripts/property-areas.test.ts": {
+    "TS18046": 12,
+    "TS4111": 5
+  },
+  "scripts/property-test-budgets.test.ts": {
+    "TS2339": 2
+  },
+  "scripts/react-lint-scope.test.ts": {
+    "TS5097": 1
+  },
+  "scripts/review-differential.test.ts": {
+    "TS5097": 1
+  },
+  "scripts/review-differential.ts": {
+    "TS5097": 3
+  },
+  "scripts/rust-mutants.ts": {
+    "TS2345": 4
+  },
+  "scripts/rust-wasm-artifact-digest.test.ts": {
+    "TS2353": 1,
+    "TS5097": 1
+  },
+  "scripts/scroll-root-fixture.test.ts": {
+    "TS2584": 2,
+    "TS7030": 1
+  },
+  "scripts/structure-normalisations.test.ts": {
+    "TS5097": 2
+  },
+  "scripts/structure-oracle-unreviewable-markup.test.ts": {
+    "TS5097": 1
+  },
+  "scripts/structure-oracle.test.ts": {
+    "TS2379": 3,
+    "TS5097": 6
+  },
+  "scripts/test-dom-baseline.test.ts": {
+    "TS2322": 1,
+    "TS2769": 2
+  },
+  "scripts/validate-dist.ts": {
+    "TS2345": 7,
+    "TS4111": 5
+  },
+  "scripts/webkit-parity-lane.test.ts": {
+    "TS2322": 1
+  },
+  "scripts/workflow-timeouts.test.ts": {
+    "TS2769": 4
+  },
+  "test/__fixtures__/agent-core-imports.valid.ts": {
+    "TS2307": 2
+  },
+  "test/__fixtures__/container-children.valid.ts": {
+    "TS2322": 1
+  },
+  "test/__fixtures__/control-reason.invalid.tsx": {
+    "TS2783": 1
+  },
+  "test/__fixtures__/deletion-marks/invalid/packages/core/src/mutations.ts": {
+    "TS2304": 16
+  },
+  "test/__fixtures__/deletion-marks/scoped-valid/packages/core/src/mutations.ts": {
+    "TS2304": 3,
+    "TS7006": 10
+  },
+  "test/__fixtures__/deletion-marks/scoped/packages/core/src/mutations.ts": {
+    "TS7006": 14
+  },
+  "test/__fixtures__/deletion-marks/valid/packages/core/src/mutations.ts": {
+    "TS18004": 1,
+    "TS2304": 7
+  },
+  "test/__fixtures__/dispatch-handler-tables.invalid.ts": {
+    "TS2322": 1,
+    "TS2345": 2
+  },
+  "test/__fixtures__/editor-commands/invalid/packages/core/src/prosemirror/documentEditSites.ts": {
+    "TS7006": 10
+  },
+  "test/__fixtures__/editor-commands/invalid/packages/react/src/components/DocxEditor.tsx": {
+    "TS2304": 3,
+    "TS2307": 2,
+    "TS6133": 4,
+    "TS7006": 4
+  },
+  "test/__fixtures__/editor-commands/invalid/packages/react/src/paged-editor/PagedEditor.tsx": {
+    "TS18004": 2,
+    "TS2304": 2,
+    "TS2552": 2
+  },
+  "test/__fixtures__/editor-commands/invalid/packages/vue/src/composables/useFormattingActions.ts": {
+    "TS6133": 1,
+    "TS7006": 2
+  },
+  "test/__fixtures__/editor-commands/invalid/packages/vue/src/composables/useImageActions.ts": {
+    "TS2304": 7,
+    "TS2552": 2
+  },
+  "test/__fixtures__/editor-commands/invalid/packages/vue/src/composables/useTableResize.ts": {
+    "TS18004": 1,
+    "TS2304": 1,
+    "TS2552": 1
+  },
+  "test/__fixtures__/editor-commands/valid/packages/core/src/controller/hiddenEditorManager.ts": {
+    "TS2304": 2,
+    "TS2307": 1
+  },
+  "test/__fixtures__/editor-commands/valid/packages/react/src/components/DocxEditor.tsx": {
+    "TS2307": 1,
+    "TS6133": 1,
+    "TS7006": 3
+  },
+  "test/__fixtures__/editor-commands/valid/packages/react/src/paged-editor/PagedEditor.tsx": {
+    "TS2304": 6,
+    "TS2305": 3
+  },
+  "test/__fixtures__/editor-commands/valid/packages/vue/src/composables/useSelectionSites.ts": {
+    "TS7006": 6
+  },
+  "test/__fixtures__/harness-workspace.invalid.ts": {
+    "TS2307": 5
+  },
+  "test/__fixtures__/harness-workspace.valid.ts": {
+    "TS2307": 3
+  },
+  "test/__fixtures__/held-block-ids/invalid.ts": {
+    "TS2304": 28,
+    "TS2552": 3
+  },
+  "test/__fixtures__/held-block-ids/valid.ts": {
+    "TS2304": 29,
+    "TS2552": 1
+  },
+  "test/__fixtures__/packages/core/src/ai-edits/headless.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/packages/core/src/alternate-shaper.invalid.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/packages/core/src/compare/canonical-import.invalid.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/packages/core/src/controller/canonical-import.valid.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/packages/core/src/layout-engine/model-import.valid.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/packages/core/src/render-dom/controller-import.invalid.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/packages/core/src/shaping/shaper.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/packages/docx-core/src/alternate.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/packages/docx-core/src/projection.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/page-resources.invalid.ts": {
+    "TS2304": 3,
+    "TS6133": 4
+  },
+  "test/__fixtures__/page-resources.valid.ts": {
+    "TS6133": 1
+  },
+  "test/__fixtures__/painted-positions.invalid.ts": {
+    "TS4111": 1
+  },
+  "test/__fixtures__/property-test-budgets.invalid.ts": {
+    "TS2345": 1,
+    "TS2554": 2,
+    "TS2769": 1
+  },
+  "test/__fixtures__/relationship-ids.valid.ts": {
+    "TS2375": 2
+  },
+  "test/__fixtures__/reserved-values.valid.ts": {
+    "TS2339": 1,
+    "TS2367": 1
+  },
+  "test/__fixtures__/run-formatting-command-boundary/invalid/packages/core/src/prosemirror/extensions/marks/BoldExtension.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/run-formatting-command-boundary/valid/packages/core/src/prosemirror/extensions/marks/BoldExtension.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/shared-id-space/invalid/packages/core/src/prosemirror/aliasedFactory.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/shared-id-space/invalid/packages/core/src/prosemirror/lazyBeforeBinding.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/shared-id-space/invalid/packages/core/src/prosemirror/memberBinding.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/shared-id-space/invalid/packages/core/src/prosemirror/namespaceFactory.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/shared-id-space/invalid/packages/core/src/prosemirror/processMints.ts": {
+    "TS2307": 2
+  },
+  "test/__fixtures__/shared-id-space/valid/packages/core/src/prosemirror/documentIds.ts": {
+    "TS2307": 3
+  },
+  "test/__fixtures__/subprocess-bounds/bare-limits.invalid.ts": {
+    "TS2322": 2,
+    "TS2769": 4
+  },
+  "test/__fixtures__/subprocess-bounds/bounded.valid.ts": {
+    "TS2322": 1,
+    "TS2769": 3
+  },
+  "test/__fixtures__/subprocess-bounds/later-default.invalid.ts": {
+    "TS2322": 1
+  },
+  "test/__fixtures__/subprocess-bounds/per-test.valid.ts": {
+    "TS2769": 1
+  },
+  "test/__fixtures__/subprocess-bounds/runner-default.invalid.ts": {
+    "TS2322": 3
+  },
+  "test/__fixtures__/subprocess-bounds/scan-default.invalid.ts": {
+    "TS2322": 1
+  },
+  "test/__fixtures__/test-dom-lookalike.valid.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/verbatim-capture.invalid.ts": {
+    "TS2307": 1
+  },
+  "test/__fixtures__/verbatim-capture.valid.ts": {
+    "TS2307": 2
+  },
+  "test/canonical-refusal-rows.ts": {
+    "TS2741": 1,
+    "TS7053": 1
+  },
+  "test/canonical-session-rich.fuzz.ts": {
+    "TS2379": 1
+  },
+  "test/canonical-session.fuzz.ts": {
+    "TS2379": 2
+  },
+  "test/canonicalEditorHarness.ts": {
+    "TS18047": 3
+  },
+  "test/consumer-scenarios/support/coverage.ts": {
+    "TS5097": 1
+  },
+  "test/consumer-scenarios/support/fixture-render.ts": {
+    "TS5097": 2
+  },
+  "test/consumer-scenarios/support/fixture-spec.ts": {
+    "TS5097": 1
+  },
+  "test/consumer-scenarios/support/operations.ts": {
+    "TS5097": 3,
+    "TS6133": 1
+  },
+  "test/consumer-scenarios/support/oracle.ts": {
+    "TS2322": 3,
+    "TS2375": 8,
+    "TS2379": 2,
+    "TS2412": 9,
+    "TS5097": 8
+  },
+  "test/consumer-scenarios/support/structure-package.ts": {
+    "TS5097": 1
+  },
+  "test/consumer-scenarios/support/table-oracle.ts": {
+    "TS2412": 1
+  },
+  "test/consumer-scenarios/support/targets.ts": {
+    "TS5097": 1
+  },
+  "test/corpus-edit-fuzz-worker.test.ts": {
+    "TS2322": 5,
+    "TS5097": 5
+  },
+  "test/corpus-edit-fuzz-worker.ts": {
+    "TS5097": 7
+  },
+  "test/generators/coherentReviewerComments.ts": {
+    "TS2322": 1,
+    "TS2339": 2,
+    "TS2345": 1
+  },
+  "test/packaged-consumer/smoke.spec.ts": {
+    "TS2339": 2
+  },
+  "test/packaged-consumer/src/app.tsx": {
+    "TS2307": 3,
+    "TS2322": 1,
+    "TS2353": 1,
+    "TS2403": 1,
+    "TS2882": 1
+  },
+  "test/packaged-consumer/src/host-editor.ts": {
+    "TS2307": 5
+  },
+  "test/packaged-consumer/src/main.ts": {
+    "TS2307": 2
+  },
+  "test/packaged-consumer/vite.config.ts": {
+    "TS2307": 1
+  },
+  "test/packaged-consumer/vite.runtime.config.ts": {
+    "TS2307": 1
   }
 }

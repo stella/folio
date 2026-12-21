@@ -1,14 +1,17 @@
 #!/usr/bin/env bun
 
 /**
- * Shrink-only typecheck of test files.
+ * Shrink-only typecheck of test files and of the root projects no other
+ * check reads.
  *
  * Every package's `tsconfig.build.json` leaves out `*.test.ts` and
  * `__tests__`, so `bun run typecheck` never reads test code and type errors
  * pile up there unseen. Each package's `tsconfig.test.json` (or the config
- * named below) covers its tests and their support files, and this guard holds
- * the errors they report against a committed baseline that may only go down:
- * a new error fails, and a fixed one must leave the baseline.
+ * named below) covers its tests and their support files; the repository's
+ * scripts, shared test support, parity and specification projects are held
+ * the same way. This guard holds the errors they report against a committed
+ * baseline that may only go down: a new error fails, and a fixed one must
+ * leave the baseline.
  *
  * An entry is a file and a TS error code with a count. Lines move with any
  * edit and messages spell out types from the sources under test, so neither
@@ -41,7 +44,11 @@ type TestProject = {
   compiler: Compiler;
 };
 
-/** One project per package that has tests; `vue` needs vue-tsc for SFCs. */
+/**
+ * One project per package that has tests, and one per root project; `vue`
+ * needs vue-tsc for SFCs. A file belongs to the project whose directory is
+ * the closest above it, so a nested project's files count once.
+ */
 export const TEST_PROJECTS: readonly TestProject[] = [
   {
     id: "agents",
@@ -81,6 +88,14 @@ export const TEST_PROJECTS: readonly TestProject[] = [
     id: "playground-vue",
     config: "packages/playground-vue/test/tsconfig.json",
     compiler: "vue",
+  },
+  { id: "scripts", config: "scripts/tsconfig.json", compiler: "native" },
+  { id: "test", config: "test/tsconfig.json", compiler: "native" },
+  { id: "parity", config: "parity/tsconfig.json", compiler: "native" },
+  {
+    id: "strict-names",
+    config: "specifications/strict-names/tsconfig.json",
+    compiler: "native",
   },
 ];
 
@@ -166,15 +181,28 @@ export const compareCounts = (
 const projectPrefix = ({ config }: TestProject): string =>
   `${path.posix.dirname(config)}/`;
 
-/** Keep only the files a project owns, for a `--project` subset. */
-const ownedBy = (counts: ErrorCounts, projects: readonly TestProject[]) => {
-  const prefixes = projects.map(projectPrefix);
-  return Object.fromEntries(
-    Object.entries(counts).filter(([file]) =>
-      prefixes.some((prefix) => file.startsWith(prefix)),
-    ),
-  );
+/** The project whose directory is the closest above `file`. */
+export const owningProject = (file: string): TestProject | undefined => {
+  let closest: TestProject | undefined;
+  for (const project of TEST_PROJECTS) {
+    const prefix = projectPrefix(project);
+    if (
+      file.startsWith(prefix) &&
+      (closest === undefined || prefix.length > projectPrefix(closest).length)
+    )
+      closest = project;
+  }
+  return closest;
 };
+
+/** Keep only the files a project owns, for a `--project` subset. */
+const ownedBy = (counts: ErrorCounts, projects: readonly TestProject[]) =>
+  Object.fromEntries(
+    Object.entries(counts).filter(([file]) => {
+      const owner = owningProject(file);
+      return owner !== undefined && projects.includes(owner);
+    }),
+  );
 
 const compilerCommand = ({ config, compiler }: TestProject): string[] => {
   if (compiler === "vue") {
@@ -219,9 +247,9 @@ const checkProject = (project: TestProject): Diagnostic[] => {
   }
   // A test imports other packages' sources through workspace links; their
   // errors belong to the project that owns them, so each is counted once.
-  const owned = projectPrefix(project);
   return diagnostics.filter(
-    ({ file }) => file.startsWith(owned) && !file.includes("node_modules/"),
+    ({ file }) =>
+      owningProject(file) === project && !file.includes("node_modules/"),
   );
 };
 

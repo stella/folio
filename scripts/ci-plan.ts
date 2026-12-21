@@ -32,7 +32,7 @@ type Manifest = {
 const readManifest = (file: string): Manifest =>
   JSON.parse(readFileSync(file, "utf8"));
 
-const rootProjects = [
+export const rootProjects = [
   {
     name: "typecheck:benchmarks",
     tsconfig: "benchmarks/tsconfig.json",
