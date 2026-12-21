@@ -4416,14 +4416,15 @@ class CanonicalSession {
     if (applied.isErr()) return refuseOp(applied.error);
     const shown = projected.value.selectionAt(state);
     const before = shown.isOk() ? shown.value : this.currentSelection;
+    // A replacement that only re-cut records moves positions as its rebased
+    // change does: every selection moves over those batches.
+    const movedOver =
+      change.type === "replaced" && change.moves !== undefined
+        ? change.moves
+        : batches;
     const selection = this.requireMutationOps().remoteSelection({
       selection: before,
-      // A replacement that only re-cut records moves positions as its
-      // rebased change does.
-      over:
-        change.type === "replaced" && change.moves !== undefined
-          ? change.moves
-          : batches,
+      over: movedOver,
       previous: this.currentDocument,
       document: applied.value.document,
       story,
@@ -4438,7 +4439,7 @@ class CanonicalSession {
               key,
               this.requireMutationOps().remoteSelection({
                 selection: held,
-                over: batches,
+                over: movedOver,
                 previous: this.currentDocument,
                 document: applied.value.document,
                 story: held.head.story,
