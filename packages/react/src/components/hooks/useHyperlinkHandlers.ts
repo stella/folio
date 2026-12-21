@@ -136,7 +136,13 @@ export const useHyperlinkHandlers = ({
       )
     )
       toast(t("editor.linkRemoved"));
-  }, [getActiveEditorView, closeUnlessRefused, getCommands, hyperlinkPopupData, t]);
+  }, [
+    getActiveEditorView,
+    closeUnlessRefused,
+    getCommands,
+    hyperlinkPopupData,
+    t,
+  ]);
 
   const handleHyperlinkPopupClose = useCallback(() => {
     setHyperlinkPopupData(null);

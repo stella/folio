@@ -12,10 +12,7 @@ import { EditorView } from "prosemirror-view";
 import { IntlProvider } from "use-intl";
 
 import { getFolioMessages } from "@stll/folio-core/i18n/messages";
-import {
-  schema,
-  singletonManager,
-} from "@stll/folio-core/prosemirror/schema";
+import { schema, singletonManager } from "@stll/folio-core/prosemirror/schema";
 
 import {
   useHyperlinkHandlers,
@@ -148,9 +145,7 @@ test("an edit that leaves the link as it reads closes the popup", async () => {
   const view = viewWithLink(8);
   const before = view.state.doc;
   const { handlers, focus } = await mountHandlers(view);
-  await act(async () =>
-    handlers().handleHyperlinkPopupEdit("the link", HREF),
-  );
+  await act(async () => handlers().handleHyperlinkPopupEdit("the link", HREF));
   expect(view.state.doc).toBe(before);
   expect(handlers().hyperlinkPopupData).toBeNull();
   expect(focus).toHaveBeenCalledTimes(1);
