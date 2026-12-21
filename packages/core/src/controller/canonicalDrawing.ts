@@ -17,6 +17,7 @@ import {
 
 import {
   type CanonicalCommit,
+  type CanonicalProjection,
   type CanonicalSession,
   CanonicalSessionError,
 } from "../canonical/canonicalSession";
@@ -30,16 +31,25 @@ import { readModel } from "../types/documentModel";
 const refuse = (message: string, ground: CanonicalRefusalGround) =>
   Result.err(new CanonicalSessionError({ ground, message, reason: "refused" }));
 
-export const prepareDrawing = (
-  session: CanonicalSession,
-  state: EditorState,
-  command: { at: number; image: Image },
-): Result<CanonicalCommit, CanonicalSessionError> => {
-  if (session.projection.doc.nodeAt(command.at)?.type.name !== "image")
+type PrepareDrawingOptions = {
+  session: CanonicalSession;
+  /** The projection of the story `state` shows, which `command.at` is in. */
+  projection: CanonicalProjection;
+  state: EditorState;
+  command: { at: number; image: Image };
+};
+
+export const prepareDrawing = ({
+  session,
+  projection,
+  state,
+  command,
+}: PrepareDrawingOptions): Result<CanonicalCommit, CanonicalSessionError> => {
+  if (projection.doc.nodeAt(command.at)?.type.name !== "image")
     return refuse("The drawing is no longer there.", {
       condition: CANONICAL_CONDITION.stale,
     });
-  const address = session.projection.addressAt(command.at);
+  const address = projection.addressAt(command.at);
   if (address.isErr()) return address;
   const { story, blockId, offset } = address.value;
   const paragraph = locateParagraphThroughTextBoxes(
@@ -61,7 +71,7 @@ export const prepareDrawing = (
     expected: structuredClone(found.image),
     image: command.image,
   };
-  const selection = session.projection.selectionAt(state);
+  const selection = projection.selectionAt(state);
   if (selection.isErr()) return selection;
   return session.prepareOps(state, [op], selection.value);
 };
