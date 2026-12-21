@@ -1171,10 +1171,13 @@ export type SetSectionPropsOp = {
 };
 // These layout-only switches are read from the seed document. Story edits do
 // not own them and existing journals have no slots for them.
-export const STORY_UNOWNED_SETTINGS = [
+export const STORY_UNOWNED_SETTINGS: readonly [
   "noExtraLineSpacing",
   "suppressTopSpacing",
-] as const;
+] = Object.freeze([
+  "noExtraLineSpacing",
+  "suppressTopSpacing",
+] as const satisfies readonly (keyof DocumentSettings)[]);
 
 /** JSON-safe lifecycle deltas: omitted fields are unowned, null restores absence. */
 type StoryPartFields = {
