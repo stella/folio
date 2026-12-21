@@ -2483,7 +2483,6 @@
     "typescript(no-unnecessary-condition) 227aaf92bf8957bb": 1
   },
   "packages/vue/src/composables/usePagesPointer.ts": {
-    "typescript(no-unnecessary-condition) 6bb5f00e47475dcf": 1,
     "typescript(prefer-nullish-coalescing) 66681599b8b3e940": 1,
     "typescript(prefer-nullish-coalescing) a9a5d598d3d481ea": 1,
     "typescript(prefer-nullish-coalescing) c49df3e87b063e27": 1
