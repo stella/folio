@@ -11,7 +11,7 @@ import {
 
 export { isOoxmlNumericIdAttributeName } from "./numericIdNames";
 
-const WORD_NAMESPACES = new Set([
+export const WORD_NAMESPACES: ReadonlySet<string> = new Set([
   "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
   "http://purl.oclc.org/ooxml/wordprocessingml/main",
 ]);

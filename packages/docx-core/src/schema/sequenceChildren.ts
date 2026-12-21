@@ -20,8 +20,17 @@
 import { TaggedError, type TaggedErrorClass } from "better-result";
 
 import type { PreservedMarkup } from "../model/preservedMarkup";
+import {
+  isValidOoxmlNumericId,
+  ooxmlNumericIdDomain,
+} from "../serialize/numericIds";
 import { readXml, type XmlElement } from "../xml/streamingXmlParser";
-import { OOXML_NS } from "../xml/xmlNamespaceContext";
+import {
+  CANONICAL_NAMESPACE_PREFIX,
+  OOXML_NS,
+  XML_NAMESPACE_URI,
+  XMLNS_NAMESPACE_URI,
+} from "../xml/xmlNamespaceContext";
 import {
   SEQUENCE_CHILDREN,
   type SequenceChild,
@@ -71,8 +80,6 @@ class InvalidPreservedChildXmlError extends InvalidPreservedChildXmlErrorBase<{
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const XML_NAMESPACE_URI = "http://www.w3.org/XML/1998/namespace";
-const XMLNS_NAMESPACE_URI = "http://www.w3.org/2000/xmlns/";
 const PREDEFINED_XML_ENTITIES = new Set(["amp", "apos", "gt", "lt", "quot"]);
 const INHERITED_NAMESPACE_BINDINGS: ReadonlyMap<string, string> = new Map([
   ...Object.entries(OOXML_NS),
@@ -146,10 +153,19 @@ const namespacePrefix = (qualifiedName: string): string | undefined => {
   return colon > 0 ? qualifiedName.slice(0, colon) : undefined;
 };
 
-const applyNamespaceDeclarations = (
-  attributes: NonNullable<XmlElement["attributes"]>,
-  inherited: ReadonlyMap<string, string>,
-): ReadonlyMap<string, string> | undefined => {
+type CaptureKind = "preservedChild" | "tableProperty";
+
+type NamespaceDeclarationOptions = {
+  attributes: NonNullable<XmlElement["attributes"]>;
+  inherited: ReadonlyMap<string, string>;
+  kind: CaptureKind;
+};
+
+const applyNamespaceDeclarations = ({
+  attributes,
+  inherited,
+  kind,
+}: NamespaceDeclarationOptions): ReadonlyMap<string, string> | undefined => {
   let bindings: Map<string, string> | undefined;
   for (const [name, rawValue] of Object.entries(attributes)) {
     if (name !== "xmlns" && !name.startsWith("xmlns:")) {
@@ -171,7 +187,11 @@ const applyNamespaceDeclarations = (
       return undefined;
     }
     const protectedBinding = INHERITED_NAMESPACE_BINDINGS.get(prefix);
-    if (protectedBinding !== undefined && protectedBinding !== rawValue) {
+    if (
+      kind === "preservedChild" &&
+      protectedBinding !== undefined &&
+      protectedBinding !== rawValue
+    ) {
       return undefined;
     }
     bindings ??= new Map(inherited);
@@ -180,10 +200,20 @@ const applyNamespaceDeclarations = (
   return bindings ?? inherited;
 };
 
-const hasValidNamespaces = (
+// Property captures can redeclare prefixes and inherit rebuilt part bindings.
+const partBindings = new Map(
+  Array.from(
+    CANONICAL_NAMESPACE_PREFIX,
+    ([uri, prefix]) => [prefix, uri] as const,
+  ),
+);
+
+export const hasValidNamespaces = (
   root: XmlElement,
-  inherited: ReadonlyMap<string, string>,
+  kind: CaptureKind,
 ): boolean => {
+  const inherited =
+    kind === "preservedChild" ? INHERITED_NAMESPACE_BINDINGS : partBindings;
   const pending: Array<{
     node: XmlElement;
     bindings: ReadonlyMap<string, string>;
@@ -200,7 +230,11 @@ const hasValidNamespaces = (
     }
 
     const attributes = node.attributes ?? {};
-    const bindings = applyNamespaceDeclarations(attributes, parentBindings);
+    const bindings = applyNamespaceDeclarations({
+      attributes,
+      inherited: parentBindings,
+      kind,
+    });
     if (bindings === undefined) {
       return false;
     }
@@ -227,6 +261,21 @@ const hasValidNamespaces = (
         return false;
       }
       expandedAttributeNames.add(expandedName);
+      if (kind === "tableProperty") {
+        const domain = ooxmlNumericIdDomain({
+          elementName: name,
+          elementNamespace: bindings.get(elementPrefix ?? ""),
+          attributeName,
+          attributeNamespace:
+            attributePrefix === undefined ? undefined : namespace,
+        });
+        const value = attributes[attributeName];
+        if (
+          domain !== undefined &&
+          (value === undefined || !isValidOoxmlNumericId(value, domain))
+        )
+          return false;
+      }
     }
 
     for (const child of node.elements ?? []) {
@@ -264,7 +313,7 @@ export const isSafePreservedChildXml = (xml: string): boolean => {
   return (
     children.length === 1 &&
     child?.type === "element" &&
-    hasValidNamespaces(child, INHERITED_NAMESPACE_BINDINGS)
+    hasValidNamespaces(child, "preservedChild")
   );
 };
 

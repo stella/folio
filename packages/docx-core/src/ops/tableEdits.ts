@@ -272,6 +272,13 @@ const PROPERTY_FIELDS = {
   ] as const satisfies readonly (keyof TableFormatting)[],
 };
 
+/** The properties a property edit may set, per element: the wire's patch tables. */
+export type TablePropertyEditFields = {
+  readonly [
+    Element in keyof typeof PROPERTY_FIELDS
+  ]: (typeof PROPERTY_FIELDS)[Element][number];
+};
+
 type PropertyEdit = Extract<
   TableEditOp,
   {

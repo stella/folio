@@ -22,8 +22,10 @@ import {
   type BlockContent,
   type BorderSpec,
   type BorderStyleValue,
+  type CellMargins,
   type ColorValue,
   type Comment,
+  type ConditionalFormatStyle,
   type DocumentSettings,
   type DrawingAnchor,
   type DrawingContent,
@@ -31,6 +33,7 @@ import {
   type EffectExtentSlots,
   type EmphasisMark,
   type Endnote,
+  type FloatingTableProperties,
   type Footnote,
   type ForeignNamespace,
   type GridColumn,
@@ -83,7 +86,9 @@ import {
   type StyleDefinitions,
   type Table,
   type TabLeader,
+  type TableBorders,
   type TableCell,
+  type TableCellBorders,
   type TableCellFormatting,
   type TableCellPropertyChange,
   type TableCellStructuralChange,
@@ -91,13 +96,17 @@ import {
   type TableCustomXmlWrapper,
   type TableFormatting,
   type TableGridChange,
+  type TableLook,
+  type TableMeasurement,
+  type TablePreservedMarkup,
   type TablePropertyChange,
   type TablePropertyExceptionChange,
+  type TablePropertyExceptionFormatting,
   type TableRow,
   type TableRowFormatting,
   type TableRowPropertyChange,
   type TableRowStructuralChange,
-  type TableStructuralChangeInfo,
+  type TableWidthType,
   type TabStop,
   type TextEffect,
   type TextFormatting,
@@ -114,6 +123,8 @@ import {
   NUMBER_FORMATS,
   PARAGRAPH_ALIGNMENTS,
   TAB_STOP_ALIGNMENTS,
+  TABLE_ALIGNMENTS,
+  TEXT_DIRECTIONS,
 } from "../../model/ooxmlEnumerations.gen";
 import {
   type HeadingOutlineLevel,
@@ -124,11 +135,16 @@ import { isRelationshipId } from "../../model/relationshipId";
 import { declaredUnmeasuredColumnCount } from "../../model/tableColumnWidths";
 import { isTableGeometryChange } from "../../model/tableGeometryChange";
 import {
+  isCapturedElementForm,
+  type TableCapture,
+} from "../../schema/capturedElement";
+import {
   isSafePreservedChildXml,
   isWithinPreservedMarkupBudget,
 } from "../../schema/sequenceChildren";
 import { isValidOoxmlNumericId } from "../../serialize/numericIds";
 import { isKeptCut } from "../keptCut";
+import type { TablePropertyEditFields } from "../tableEdits";
 import type {
   PackageResourceCopiedPart,
   PackageResourceMedia,
@@ -186,7 +202,7 @@ export const natural: Check<number> = (value): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 export const integer: Check<number> = (value): value is number =>
   typeof value === "number" && Number.isSafeInteger(value);
-const numericId: Check<number> = (value): value is number =>
+export const numericId: Check<number> = (value): value is number =>
   typeof value === "number" && isValidOoxmlNumericId(value);
 export const blockId: Validator = (value) =>
   typeof value === "string" && /^[0-9A-F]{8}$/u.test(value);
@@ -362,16 +378,18 @@ const preservedMarkupShape = object({
   ),
 } satisfies ModelFields<PreservedMarkup>);
 /** Captured markup the save can write: the predicates the writer asserts. */
-const preservedMarkup: Check<PreservedMarkup> = (
-  value,
-): value is PreservedMarkup => {
-  if (!preservedMarkupShape(value)) return false;
+const validPreservedChildren = (value: PreservedMarkup) => {
   const children = value.children ?? [];
   return (
     isWithinPreservedMarkupBudget(children) &&
     children.every(({ xml }) => isSafePreservedChildXml(xml))
   );
 };
+
+const preservedMarkup: Check<PreservedMarkup> = (
+  value,
+): value is PreservedMarkup =>
+  preservedMarkupShape(value) && validPreservedChildren(value);
 
 const shading = object({
   color: optional(colorValue),
@@ -738,14 +756,14 @@ const trackedChangeInfoFields = {
   initials: optional(string),
   utcDate: optional(object({ attribute: string, value: string })),
   suggestionId: optional(string),
-} satisfies RecordFields<TrackedChangeInfo>;
+} satisfies ModelFields<TrackedChangeInfo>;
 
-export const trackedChangeInfo: Validator = object(trackedChangeInfoFields);
+export const trackedChangeInfo = object(trackedChangeInfoFields);
 
-const propertyChangeInfo: Validator = object({
+const propertyChangeInfo = object({
   ...trackedChangeInfoFields,
   rsid: optional(string),
-} satisfies RecordFields<PropertyChangeInfo>);
+} satisfies ModelFields<PropertyChangeInfo>);
 
 const paragraphMarkRecordList = array(
   object({
@@ -1313,6 +1331,231 @@ export const paragraphReviewFields: Validator = object({
   pPrMark: optional(paragraphMarkChange),
 });
 
+/** A property element's verbatim capture, in the form the reader captures. */
+const capturedXml =
+  (expected: TableCapture): Check<string> =>
+  (value): value is string =>
+    typeof value === "string" &&
+    isCapturedElementForm({ xml: value, expected });
+
+const tableMeasurement = object({
+  value: number,
+  type: literal("auto", "dxa", "nil", "pct") satisfies Check<TableWidthType>,
+} satisfies ModelFields<TableMeasurement>);
+
+const tableBorderFields = {
+  top: optional(borderSpec),
+  bottom: optional(borderSpec),
+  left: optional(borderSpec),
+  right: optional(borderSpec),
+  insideH: optional(borderSpec),
+  insideV: optional(borderSpec),
+} satisfies ModelFields<TableBorders>;
+
+const cellMargins = object({
+  top: optional(tableMeasurement),
+  bottom: optional(tableMeasurement),
+  left: optional(tableMeasurement),
+  right: optional(tableMeasurement),
+} satisfies ModelFields<CellMargins>);
+
+const conditionalFormat = object({
+  firstRow: optional(boolean),
+  lastRow: optional(boolean),
+  firstColumn: optional(boolean),
+  lastColumn: optional(boolean),
+  oddHBand: optional(boolean),
+  evenHBand: optional(boolean),
+  oddVBand: optional(boolean),
+  evenVBand: optional(boolean),
+  nwCell: optional(boolean),
+  neCell: optional(boolean),
+  swCell: optional(boolean),
+  seCell: optional(boolean),
+} satisfies ModelFields<ConditionalFormatStyle>);
+
+const tableAnchor = literal("margin", "page", "text");
+const floatingTable = object({
+  horzAnchor: optional(tableAnchor),
+  vertAnchor: optional(tableAnchor),
+  tblpX: optional(number),
+  tblpXSpec: optional(literal("left", "center", "right", "inside", "outside")),
+  tblpY: optional(number),
+  tblpYSpec: optional(
+    literal("top", "center", "bottom", "inside", "outside", "inline"),
+  ),
+  topFromText: optional(number),
+  bottomFromText: optional(number),
+  leftFromText: optional(number),
+  rightFromText: optional(number),
+} satisfies ModelFields<FloatingTableProperties>);
+
+const gridColumn = oneOf(
+  object({
+    kind: literal(GRID_COLUMN_KINDS.STATED),
+    width: number,
+  }),
+  object({ kind: literal(GRID_COLUMN_KINDS.UNSTATED) }),
+) satisfies Check<GridColumn>;
+
+const tableGeometryChange: Check<
+  NonNullable<TableGridChange["geometryChange"]>
+> = isTableGeometryChange;
+
+/** A grid change, its snapshot columns and geometry history checked whole. */
+const tableGridChange = object({
+  id: isRevisionId,
+  columns: readonlyArray(gridColumn),
+  geometryChange: optional(tableGeometryChange),
+} satisfies ModelFields<TableGridChange>);
+
+const tableAlignment = literal(...TABLE_ALIGNMENTS);
+
+/** Table properties, each field checked to its leaves. */
+const tableFormattingFields = {
+  width: optional(tableMeasurement),
+  justification: optional(tableAlignment),
+  cellSpacing: optional(tableMeasurement),
+  indent: optional(tableMeasurement),
+  borders: optional(object(tableBorderFields)),
+  cellMargins: optional(cellMargins),
+  layout: optional(literal("fixed", "autofit")),
+  styleId: optional(string),
+  look: optional(
+    object({
+      val: optional(string),
+      firstColumn: optional(boolean),
+      firstRow: optional(boolean),
+      lastColumn: optional(boolean),
+      lastRow: optional(boolean),
+      noHBand: optional(boolean),
+      noVBand: optional(boolean),
+    } satisfies ModelFields<TableLook>),
+  ),
+  shading: optional(shading),
+  overlap: optional(literal("never", "overlap")),
+  floating: optional(floatingTable),
+  bidi: optional(boolean),
+  caption: optional(string),
+  description: optional(string),
+  rowBandSize: optional(integer),
+  columnBandSize: optional(integer),
+  preserved: optional(preservedMarkup),
+  gridSourceXml: optional(capturedXml("tblGrid")),
+  gridChange: optional(tableGridChange),
+  sourceXml: optional(capturedXml("tblPr")),
+} satisfies ModelFields<TableFormatting>;
+const tableFormatting = object(tableFormattingFields);
+/** The table properties a `setTableProps` patch may set. */
+export const tablePropertyEditFields = {
+  width: tableFormattingFields.width,
+  justification: tableFormattingFields.justification,
+  cellSpacing: tableFormattingFields.cellSpacing,
+  indent: tableFormattingFields.indent,
+  borders: tableFormattingFields.borders,
+  cellMargins: tableFormattingFields.cellMargins,
+  layout: tableFormattingFields.layout,
+  styleId: tableFormattingFields.styleId,
+  look: tableFormattingFields.look,
+  shading: tableFormattingFields.shading,
+  overlap: tableFormattingFields.overlap,
+  floating: tableFormattingFields.floating,
+  bidi: tableFormattingFields.bidi,
+  caption: tableFormattingFields.caption,
+  description: tableFormattingFields.description,
+  rowBandSize: tableFormattingFields.rowBandSize,
+  columnBandSize: tableFormattingFields.columnBandSize,
+} satisfies ModelFields<
+  Pick<TableFormatting, TablePropertyEditFields["table"]>
+>;
+
+/** A row's table property exceptions: the table properties a row may override. */
+const tablePropertyExceptions = object({
+  width: tableFormattingFields.width,
+  justification: tableFormattingFields.justification,
+  cellSpacing: tableFormattingFields.cellSpacing,
+  indent: tableFormattingFields.indent,
+  borders: tableFormattingFields.borders,
+  shading: tableFormattingFields.shading,
+  layout: tableFormattingFields.layout,
+  cellMargins: tableFormattingFields.cellMargins,
+  look: tableFormattingFields.look,
+  preserved: tableFormattingFields.preserved,
+  sourceXml: optional(capturedXml("tblPrEx")),
+} satisfies ModelFields<TablePropertyExceptionFormatting>);
+
+/** Table cell properties, each field checked to its leaves. */
+const tableCellFormattingFields = {
+  width: optional(tableMeasurement),
+  borders: optional(
+    object({
+      ...tableBorderFields,
+      topLeftToBottomRight: optional(borderSpec),
+      topRightToBottomLeft: optional(borderSpec),
+    } satisfies ModelFields<TableCellBorders>),
+  ),
+  margins: optional(cellMargins),
+  shading: optional(shading),
+  verticalAlign: optional(literal("top", "center", "bottom")),
+  textDirection: optional(literal(...TEXT_DIRECTIONS)),
+  gridSpan: optional(natural),
+  vMerge: optional(literal("restart", "continue")),
+  fitText: optional(boolean),
+  noWrap: optional(boolean),
+  hideMark: optional(boolean),
+  conditionalFormat: optional(conditionalFormat),
+  preserved: optional(preservedMarkup),
+  sourceXml: optional(capturedXml("tcPr")),
+} satisfies ModelFields<TableCellFormatting>;
+const tableCellFormatting = object(tableCellFormattingFields);
+/** The cell properties a `setCellProps` patch may set. */
+export const cellPropertyEditFields = {
+  width: tableCellFormattingFields.width,
+  borders: tableCellFormattingFields.borders,
+  margins: tableCellFormattingFields.margins,
+  shading: tableCellFormattingFields.shading,
+  verticalAlign: tableCellFormattingFields.verticalAlign,
+  textDirection: tableCellFormattingFields.textDirection,
+  fitText: tableCellFormattingFields.fitText,
+  noWrap: tableCellFormattingFields.noWrap,
+  hideMark: tableCellFormattingFields.hideMark,
+  conditionalFormat: tableCellFormattingFields.conditionalFormat,
+} satisfies ModelFields<
+  Pick<TableCellFormatting, TablePropertyEditFields["cell"]>
+>;
+
+/** Table row properties, each field checked to its leaves. */
+const tableRowFormattingFields = {
+  gridBefore: optional(natural),
+  widthBefore: optional(tableMeasurement),
+  gridAfter: optional(natural),
+  widthAfter: optional(tableMeasurement),
+  height: optional(tableMeasurement),
+  heightRule: optional(literal("auto", "atLeast", "exact")),
+  header: optional(boolean),
+  cantSplit: optional(boolean),
+  justification: optional(tableAlignment),
+  hidden: optional(boolean),
+  conditionalFormat: optional(conditionalFormat),
+  preserved: optional(preservedMarkup),
+  sourceXml: optional(capturedXml("trPr")),
+} satisfies ModelFields<TableRowFormatting>;
+const tableRowFormatting = object(tableRowFormattingFields);
+/** The row properties a `setRowProps` patch may set. */
+export const rowPropertyEditFields = {
+  widthBefore: tableRowFormattingFields.widthBefore,
+  widthAfter: tableRowFormattingFields.widthAfter,
+  height: tableRowFormattingFields.height,
+  heightRule: tableRowFormattingFields.heightRule,
+  header: tableRowFormattingFields.header,
+  cantSplit: tableRowFormattingFields.cantSplit,
+  justification: tableRowFormattingFields.justification,
+  hidden: tableRowFormattingFields.hidden,
+  conditionalFormat: tableRowFormattingFields.conditionalFormat,
+} satisfies ModelFields<
+  Pick<TableRowFormatting, TablePropertyEditFields["row"]>
+>;
+
 const tableCustomXmlWrapper: Validator = object({
   id: natural,
   openingXml: string,
@@ -1331,13 +1574,97 @@ const carrierStack: Validator = optional(
   ),
 );
 
+const tableRowStructuralChange = object({
+  type: literal("tableRowInsertion", "tableRowDeletion"),
+  info: trackedChangeInfo,
+} satisfies ModelFields<TableRowStructuralChange>);
+
+const tableCellStructuralChange = oneOf(
+  object({
+    type: literal("tableCellInsertion", "tableCellDeletion"),
+    info: trackedChangeInfo,
+  }),
+  object({
+    type: literal("tableCellMerge"),
+    info: trackedChangeInfo,
+    verticalMerge: optional(literal("continue", "rest")),
+    verticalMergeOriginal: optional(literal("continue", "rest")),
+  }),
+) satisfies Check<TableCellStructuralChange>;
+
+// Rejecting a property revision writes its snapshot back as the live
+// formatting, so each snapshot is checked as the formatting it would become.
+const tablePropertyChange = object({
+  type: literal("tablePropertyChange"),
+  info: propertyChangeInfo,
+  previousFormatting: optional(tableFormatting),
+  currentFormatting: optional(tableFormatting),
+} satisfies ModelFields<TablePropertyChange>);
+
+const tablePropertyExceptionChange = object({
+  type: literal("tablePropertyExceptionChange"),
+  info: propertyChangeInfo,
+  previousFormatting: optional(tablePropertyExceptions),
+  currentFormatting: optional(tablePropertyExceptions),
+} satisfies ModelFields<TablePropertyExceptionChange>);
+
+const tableRowPropertyChange = object({
+  type: literal("tableRowPropertyChange"),
+  info: propertyChangeInfo,
+  previousFormatting: optional(tableRowFormatting),
+  currentFormatting: optional(tableRowFormatting),
+} satisfies ModelFields<TableRowPropertyChange>);
+
+const tableCellPropertyChange = object({
+  type: literal("tableCellPropertyChange"),
+  info: propertyChangeInfo,
+  previousFormatting: optional(tableCellFormatting),
+  currentFormatting: optional(tableCellFormatting),
+  previousStructuralChange: optional(tableCellStructuralChange),
+} satisfies ModelFields<TableCellPropertyChange>);
+
+// A table child also carries the transparent wrappers around its position.
+const tablePreservedShape = object({
+  children: optional(
+    array(
+      object({
+        index: natural,
+        xml: string,
+        sourceOrder: optional(natural),
+        contentControls: contentControlList,
+        carrierStack,
+      } satisfies RecordFields<
+        NonNullable<TablePreservedMarkup["children"]>[number]
+      >),
+    ),
+  ),
+} satisfies RecordFields<TablePreservedMarkup>);
+const tablePreserved: Validator = (value) =>
+  tablePreservedShape(value) &&
+  isRecord(value) &&
+  validPreservedChildren(value);
+
+const positionedBookmarks = optional(
+  array(
+    object({
+      index: natural,
+      sourceOrder: optional(natural),
+      marker: kinded({
+        bookmarkStart: inlineContentKinds.bookmarkStart,
+        bookmarkEnd: inlineContentKinds.bookmarkEnd,
+      }),
+      contentControls: contentControlList,
+      carrierStack,
+    } satisfies RecordFields<NonNullable<TableRow["bookmarks"]>[number]>),
+  ),
+);
+
 const tableCellFields = {
   type: literal("tableCell"),
   id: optional(string),
-  // Declared below with the property tables; read when a cell is checked.
-  formatting: optional((value) => tableCellFormatting(value)),
-  propertyChanges: optional(array((value) => tableCellPropertyChange(value))),
-  structuralChange: optional((value) => tableCellStructuralChange(value)),
+  formatting: optional(tableCellFormatting),
+  propertyChanges: optional(array(tableCellPropertyChange)),
+  structuralChange: optional(tableCellStructuralChange),
   content: blocks,
   contentControls: contentControlList,
   carrierStack,
@@ -1345,17 +1672,15 @@ const tableCellFields = {
 
 const tableRowFields = {
   type: literal("tableRow"),
-  formatting: optional((value) => tableRowFormatting(value)),
-  tablePropertyExceptions: boundedJson,
-  propertyChanges: optional(array((value) => tableRowPropertyChange(value))),
-  tablePropertyExceptionChanges: optional(
-    array((value) => tablePropertyExceptionChange(value)),
-  ),
-  structuralChange: optional((value) => tableRowStructuralChange(value)),
+  formatting: optional(tableRowFormatting),
+  tablePropertyExceptions: optional(tablePropertyExceptions),
+  propertyChanges: optional(array(tableRowPropertyChange)),
+  tablePropertyExceptionChanges: optional(array(tablePropertyExceptionChange)),
+  structuralChange: optional(tableRowStructuralChange),
   cells: array(object(tableCellFields)),
-  preserved: boundedJson,
-  preservedAttributes: boundedJson,
-  bookmarks: boundedJson,
+  preserved: optional(tablePreserved),
+  preservedAttributes: optional(preservedAttributes),
+  bookmarks: positionedBookmarks,
   moveRangeMarkers: optional(
     array(
       object({
@@ -1382,9 +1707,8 @@ export const tableRow: Validator = object(tableRowFields);
 
 const tableFields = {
   type: string,
-  // Declared below with the property tables; read when a table is checked.
-  formatting: optional((value) => tableFormatting(value)),
-  propertyChanges: optional(array((value) => tablePropertyChange(value))),
+  formatting: optional(tableFormatting),
+  propertyChanges: optional(array(tablePropertyChange)),
   columnWidths: optional(array(number)),
   omittedColumnWidthIndices: optional(array(natural)),
   unmeasuredColumnCount: optional(
@@ -1393,8 +1717,8 @@ const tableFields = {
       declaredUnmeasuredColumnCount(value) !== undefined,
   ),
   rows: array(tableRow),
-  preserved: boundedJson,
-  bookmarks: boundedJson,
+  preserved: optional(tablePreserved),
+  bookmarks: positionedBookmarks,
   carrierStack,
 } satisfies RecordFields<Table>;
 
@@ -1469,133 +1793,6 @@ export const sectionPropertyFields = {
 } satisfies RecordFields<SectionProperties>;
 
 export const sectionProperties: Validator = properties(sectionPropertyFields);
-
-const gridColumn: Validator = (value) =>
-  object({
-    kind: literal(GRID_COLUMN_KINDS.STATED),
-    width: number,
-  } satisfies RecordFields<GridColumn>)(value) ||
-  object({ kind: literal(GRID_COLUMN_KINDS.UNSTATED) })(value);
-
-/** A grid change, its snapshot columns and geometry history checked whole. */
-const tableGridChange: Validator = object({
-  id: isRevisionId,
-  columns: array(gridColumn),
-  geometryChange: optional(isTableGeometryChange),
-} satisfies RecordFields<TableGridChange>);
-
-/** Table property keys; their values stay bounded JSON but for the grid change. */
-export const tableFormattingFields = {
-  width: boundedJson,
-  justification: boundedJson,
-  cellSpacing: boundedJson,
-  indent: boundedJson,
-  borders: boundedJson,
-  cellMargins: boundedJson,
-  layout: boundedJson,
-  styleId: boundedJson,
-  look: boundedJson,
-  shading: boundedJson,
-  overlap: boundedJson,
-  floating: boundedJson,
-  bidi: boundedJson,
-  caption: boundedJson,
-  description: boundedJson,
-  rowBandSize: boundedJson,
-  columnBandSize: boundedJson,
-  preserved: boundedJson,
-  gridSourceXml: boundedJson,
-  gridChange: optional(tableGridChange),
-  sourceXml: boundedJson,
-} satisfies RecordFields<TableFormatting>;
-const tableFormatting = properties(tableFormattingFields);
-
-export const tableCellFormattingFields = {
-  width: boundedJson,
-  borders: boundedJson,
-  margins: boundedJson,
-  shading: boundedJson,
-  verticalAlign: boundedJson,
-  textDirection: boundedJson,
-  gridSpan: optional(natural),
-  vMerge: boundedJson,
-  fitText: boundedJson,
-  noWrap: boundedJson,
-  hideMark: boundedJson,
-  conditionalFormat: boundedJson,
-  preserved: boundedJson,
-  sourceXml: boundedJson,
-} satisfies RecordFields<TableCellFormatting>;
-
-export const tableRowFormattingFields = {
-  gridBefore: optional(natural),
-  widthBefore: boundedJson,
-  gridAfter: optional(natural),
-  widthAfter: boundedJson,
-  height: boundedJson,
-  heightRule: boundedJson,
-  header: boundedJson,
-  cantSplit: boundedJson,
-  justification: boundedJson,
-  hidden: boundedJson,
-  conditionalFormat: boundedJson,
-  preserved: boundedJson,
-  sourceXml: boundedJson,
-} satisfies RecordFields<TableRowFormatting>;
-
-const tableRowFormatting = properties(tableRowFormattingFields);
-
-const structuralRevision = (
-  type: Exclude<TableStructuralChangeInfo["type"], "tableCellMerge">,
-) => ({ type: literal(type), info: trackedChangeInfo });
-
-const tableRowStructuralChange: Validator = kinded({
-  tableRowInsertion: structuralRevision("tableRowInsertion"),
-  tableRowDeletion: structuralRevision("tableRowDeletion"),
-} satisfies Kinds<TableRowStructuralChange>);
-
-const tableCellStructuralChange: Validator = kinded({
-  tableCellInsertion: structuralRevision("tableCellInsertion"),
-  tableCellDeletion: structuralRevision("tableCellDeletion"),
-  tableCellMerge: {
-    type: literal("tableCellMerge"),
-    info: trackedChangeInfo,
-    verticalMerge: optional(literal("continue", "rest")),
-    verticalMergeOriginal: optional(literal("continue", "rest")),
-  },
-} satisfies Kinds<TableCellStructuralChange>);
-const tableCellFormatting = properties(tableCellFormattingFields);
-
-// Rejecting a property revision writes its snapshot back as the live
-// formatting, so each snapshot is checked as the formatting it would become.
-const tablePropertyChange: Validator = object({
-  type: literal("tablePropertyChange"),
-  info: propertyChangeInfo,
-  previousFormatting: optional(tableFormatting),
-  currentFormatting: optional(tableFormatting),
-} satisfies RecordFields<TablePropertyChange>);
-
-const tablePropertyExceptionChange: Validator = object({
-  type: literal("tablePropertyExceptionChange"),
-  info: propertyChangeInfo,
-  previousFormatting: boundedJson,
-  currentFormatting: boundedJson,
-} satisfies RecordFields<TablePropertyExceptionChange>);
-
-const tableRowPropertyChange: Validator = object({
-  type: literal("tableRowPropertyChange"),
-  info: propertyChangeInfo,
-  previousFormatting: optional(tableRowFormatting),
-  currentFormatting: optional(tableRowFormatting),
-} satisfies RecordFields<TableRowPropertyChange>);
-
-const tableCellPropertyChange: Validator = object({
-  type: literal("tableCellPropertyChange"),
-  info: propertyChangeInfo,
-  previousFormatting: optional(tableCellFormatting),
-  currentFormatting: optional(tableCellFormatting),
-  previousStructuralChange: optional(tableCellStructuralChange),
-} satisfies RecordFields<TableCellPropertyChange>);
 
 const headerFooterType = literal("default", "first", "even");
 
