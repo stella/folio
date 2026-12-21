@@ -279,10 +279,13 @@ const ZERO_WIDTH_MARKERS: ReadonlySet<ParagraphContent["type"]> = new Set([
   "moveToRangeEnd",
 ] satisfies ParagraphContent["type"][]);
 
-/** Where the text a new link replaces starts. */
+/**
+ * Where the text a new link replaces starts: at a run, past only zero-width
+ * markers so far, or at content that is no run.
+ */
 type LeadingText =
   | { type: "run"; run: Run; link: Hyperlink | null }
-  | { type: "none" }
+  | { type: "markersOnly" }
   | { type: "other" };
 
 /**
@@ -295,9 +298,9 @@ const leadingText = (
 ): LeadingText => {
   for (const item of items) {
     const found = leadingIn(item, link);
-    if (found.type !== "none") return found;
+    if (found.type !== "markersOnly") return found;
   }
-  return { type: "none" };
+  return { type: "markersOnly" };
 };
 
 const leadingIn = (
@@ -316,7 +319,7 @@ const leadingIn = (
       return leadingText(item.content, link);
     default:
       return ZERO_WIDTH_MARKERS.has(item.type)
-        ? { type: "none" }
+        ? { type: "markersOnly" }
         : { type: "other" };
   }
 };
