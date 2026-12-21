@@ -833,6 +833,8 @@ const storyFromUnknown = (value: unknown): FolioDocumentStoryHandle | null => {
  * What a record keeps of its anchor block: the block's text alone. Records
  * restage in order, so an earlier one can leave its suggestion on this block,
  * on its paragraph mark for one; the content hash would read that as a change.
+ * The saved story's fingerprint covers every block's content hash instead, so
+ * a change made to the file outside the session still refuses the restage.
  */
 const anchorTextHash = ({
   normalizedText,
@@ -849,6 +851,7 @@ const fingerprintOf = (
       snapshot.blocks.map((block) => [
         persistedBlock(block),
         snapshot.anchors[block.id]?.structuralBoundaryHash,
+        snapshot.anchors[block.id]?.contentHash,
       ]),
     ]),
   );
@@ -1489,7 +1492,15 @@ export class FolioPendingSuggestionRegistry {
         return { status: "stale", suggestionId, reason: "applyFailed" };
       }
       this.sourceFingerprints.set(storyKey, record.sourceDocumentFingerprint);
-      if (!this.records.has(key)) {
+      // A host's apply may record the proposal against its live view, whose
+      // content can differ from the saved one the record was checked against.
+      const staged = this.records.get(key);
+      if (staged) {
+        this.records.set(key, {
+          ...staged,
+          sourceDocumentFingerprint: record.sourceDocumentFingerprint,
+        });
+      } else {
         const { commentId: _oldCommentId, ...rest } = record;
         this.records.set(
           key,

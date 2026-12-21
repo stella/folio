@@ -17,7 +17,12 @@ import { parseDocx } from "../docx/parser";
 import { createDocx, repackDocx } from "../docx/rezip";
 import { paragraph } from "../docx/server/build";
 import { schema } from "../prosemirror/schema";
-import type { HeaderFooter } from "../types/document";
+import type {
+  HeaderFooter,
+  Paragraph,
+  ParagraphContent,
+} from "../types/document";
+import { SDT_LOCK_VALUES } from "../types/documentEnumValues";
 import { createEmptyDocument } from "../utils/createDocument";
 import { FolioDocxReviewer } from "./headless";
 import { FolioPendingSuggestionRegistry } from "./pending-suggestions";
@@ -600,5 +605,213 @@ describe("host-persisted pending suggestions", () => {
       { status: "stale", suggestionId: "proposal-1", reason: "invalidRecord" },
     ]);
     expect(reviewer.exportPendingSuggestions()).toEqual(records);
+  });
+});
+
+/** What another producer does to the saved file before the proposal restages. */
+type OutsideEdit =
+  | { type: "none" }
+  | { type: "lock"; lock: (typeof SDT_LOCK_VALUES)[number] }
+  | { type: "comment" | "picture" | "bookmark"; target: string };
+
+const CONTROLLED_ID = FIRST_ID;
+const PNG_DATA_URL = "data:image/png;base64,AA==";
+
+const OUTSIDE_EDITS: readonly OutsideEdit[] = [
+  { type: "none" },
+  ...SDT_LOCK_VALUES.map((lock) => ({ type: "lock" as const, lock })),
+  ...(["comment", "picture", "bookmark"] as const).flatMap((type) =>
+    [CONTROLLED_ID, SECOND_ID].map((target) => ({ type, target })),
+  ),
+];
+
+const textRun = (text: string): ParagraphContent => ({
+  type: "run",
+  content: [{ type: "text", text }],
+});
+
+/** `own` as another producer left it: none of the edits adds text. */
+const edited = (
+  edit: OutsideEdit,
+  paraId: string,
+  own: ParagraphContent[],
+): ParagraphContent[] => {
+  switch (edit.type) {
+    case "none":
+    case "lock":
+      return own;
+    case "comment":
+      return edit.target === paraId
+        ? [
+            { type: "commentRangeStart", id: 0 },
+            ...own,
+            { type: "commentRangeEnd", id: 0 },
+            { type: "commentReference", id: 0 },
+          ]
+        : own;
+    case "picture":
+      return edit.target === paraId
+        ? [
+            ...own,
+            {
+              type: "run",
+              content: [
+                {
+                  type: "drawing",
+                  image: {
+                    type: "image",
+                    src: PNG_DATA_URL,
+                    size: { width: 914_400, height: 457_200 },
+                    wrap: { type: "inline" },
+                  },
+                },
+              ],
+            },
+          ]
+        : own;
+    case "bookmark":
+      return edit.target === paraId
+        ? [
+            { type: "bookmarkStart", id: 5, name: "Clause" },
+            ...own,
+            { type: "bookmarkEnd", id: 5 },
+          ]
+        : own;
+    default:
+      edit satisfies never;
+      throw new Error("Unhandled outside edit");
+  }
+};
+
+/** The first paragraph holds a content control, the second the proposal's anchor. */
+const outsideEditBytes = (edit: OutsideEdit) => {
+  const controlled: Paragraph = {
+    type: "paragraph",
+    paraId: CONTROLLED_ID,
+    content: edited(edit, CONTROLLED_ID, [
+      textRun("First "),
+      {
+        type: "inlineSdt",
+        properties: {
+          id: 9,
+          sdtType: "richText",
+          ...(edit.type === "lock" && { lock: edit.lock }),
+        },
+        content: [textRun("CTRL")],
+      },
+    ]),
+  };
+  const anchor: Paragraph = {
+    type: "paragraph",
+    paraId: SECOND_ID,
+    content: edited(edit, SECOND_ID, [textRun("Second clause.")]),
+  };
+  const document = createEmptyDocument();
+  document.package.document.content = [controlled, anchor];
+  if (edit.type === "comment")
+    document.package.document.comments = [
+      {
+        id: 0,
+        author: "Dana Lindqvist",
+        initials: "DL",
+        date: "2026-01-01T00:00:00Z",
+        content: [{ type: "paragraph", content: [textRun("Check.")] }],
+      },
+    ];
+  return createDocx(document);
+};
+
+/** A proposal on the anchor, staged on the unedited file and exported. */
+const stagedOnUnedited = async () => {
+  const reviewer = await FolioDocxReviewer.fromBuffer(
+    await outsideEditBytes({ type: "none" }),
+  );
+  expect(
+    reviewer.applyOperations(
+      [
+        {
+          id: "proposal-1",
+          type: "replaceInBlock",
+          blockId: SECOND_ID,
+          find: "Second",
+          replace: "Revised",
+        },
+      ],
+      { undefinedReferences: "refuse", mode: "suggested" },
+    ).applied,
+  ).toHaveLength(1);
+  return JSON.parse(JSON.stringify(reviewer.exportPendingSuggestions()));
+};
+
+describe("a saved proposal and the file another producer changed", () => {
+  test(
+    "restages only while every block reads as it was saved, a control's lock aside",
+    async () => {
+      const records = await stagedOnUnedited();
+      for (const edit of OUTSIDE_EDITS) {
+        const changed = await FolioDocxReviewer.fromBuffer(
+          await outsideEditBytes(edit),
+        );
+        expect({
+          edit,
+          loaded: changed.loadPendingSuggestions(records),
+        }).toEqual({
+          edit,
+          loaded: [
+            edit.type === "none" || edit.type === "lock"
+              ? { status: "restaged", suggestionId: "proposal-1" }
+              : {
+                  status: "stale",
+                  suggestionId: "proposal-1",
+                  reason: "documentChanged",
+                },
+          ],
+        });
+      }
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test("a reload stays idempotent when the host's live view differs from its saved one", async () => {
+    const records = await stagedOnUnedited();
+    const saved = (
+      await FolioDocxReviewer.fromBuffer(
+        await outsideEditBytes({ type: "none" }),
+      )
+    ).snapshot();
+    // Content only the live editor shows, such as a host's own markers.
+    const live = (
+      await FolioDocxReviewer.fromBuffer(
+        await outsideEditBytes({ type: "bookmark", target: CONTROLLED_ID }),
+      )
+    ).snapshot();
+    const registry = new FolioPendingSuggestionRegistry();
+    const active = new Set<string>();
+    const load = () =>
+      registry.loadPendingSuggestions({
+        records,
+        snapshotForStory: () => live,
+        sourceSnapshotForStory: () => saved,
+        apply: (record, snapshot) => {
+          const applied = [
+            { id: record.operation.id, suggestionId: record.suggestionId },
+          ];
+          active.add(record.suggestionId);
+          registry.recordApplied({
+            snapshot,
+            story: record.story,
+            operations: [record.operation],
+            applied,
+            author: record.author,
+            activeSuggestionIds: active,
+          });
+          return { applied, skipped: [] };
+        },
+        activeSuggestionIds: () => active,
+      });
+    for (const _round of ["first", "second"])
+      expect(load()).toEqual([
+        { status: "restaged", suggestionId: "proposal-1" },
+      ]);
   });
 });
