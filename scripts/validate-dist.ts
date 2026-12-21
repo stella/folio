@@ -76,10 +76,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import utf8BoundariesManifest from "../packages/utf8-boundaries/package.json";
+import vueManifest from "../packages/vue/package.json";
 import { installCleanRoomDependencies } from "./clean-room-install";
 import { scanDistUrlTargets } from "./dist-url-targets";
 import { createLiteralChecklist } from "./lib/literal-checklist";
+import { moduleReferences, parseSourceModule } from "./lib/oxc-ast";
 import { PUBLISHED_PACKAGES } from "./lib/published-packages";
+import { runtimePackages, specifierPackage } from "./lib/runtime-packages";
 import {
   assertStandaloneInstall,
   buildAndPack,
@@ -99,6 +102,7 @@ const scanReactRules = createLiteralChecklist([
 const scanVueRules = createLiteralChecklist([".ep-root", ".basic-toolbar"]);
 const scanReactSentinels = createLiteralChecklist([
   "react-stack-bottom-frame",
+  "react-stack-top-frame",
   "__SECRET_INTERNALS_DO_NOT_USE",
   "__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED",
 ]);
@@ -1198,7 +1202,6 @@ const externalsByTarget: Record<string, string[]> = {
     "@stll/folio-fonts",
     "@modelcontextprotocol/server",
   ],
-  vue: ["vue", "@stll/folio-core", "prosemirror-history", "prosemirror-state"],
   nuxt: ["@nuxt/kit", "@stll/folio-vue"],
 };
 const expectedExternals = externalsByTarget[target] ?? [];
@@ -1208,9 +1211,43 @@ const notExternalized = expectedExternals.filter(
       allJs,
     ),
 );
+// The Vue build leaves every package its manifest declares to the consumer;
+// any other package it imports would be missing from the install, and any
+// package it inlined ships a second copy (Rolldown keeps the module path).
+const vuePackages = runtimePackages(vueManifest);
+const vueOutputs =
+  target === "vue"
+    ? await Promise.all(
+        (await readdir(installedDist, { recursive: true }))
+          .filter((file) => /\.(?:js|mjs|cjs)$/u.test(file))
+          .map(async (file) =>
+            parseSourceModule(
+              file,
+              await readFile(path.join(installedDist, file), "utf-8"),
+            ),
+          ),
+      )
+    : [];
+const undeclaredImports = [
+  ...new Set(
+    vueOutputs.flatMap(({ program }) =>
+      moduleReferences(program).flatMap(({ specifier }) => {
+        const name = specifierPackage(specifier);
+        return name === null || vuePackages.has(name) ? [] : [name];
+      }),
+    ),
+  ),
+];
+const packageInlined = vueOutputs.some(({ text }) =>
+  text.includes("node_modules/"),
+);
 const dataFontInlined = /["']data:font|["']data:application\/font/u.test(allJs);
 const externalOk =
-  leaked.length === 0 && notExternalized.length === 0 && !dataFontInlined;
+  leaked.length === 0 &&
+  notExternalized.length === 0 &&
+  undeclaredImports.length === 0 &&
+  !packageInlined &&
+  !dataFontInlined;
 const externalLabels: Record<string, string> = {
   "utf8-boundaries": "external: better-result and fast-check stay external",
   fonts: "external: Node built-ins only, no runtime dependency",
@@ -1220,19 +1257,26 @@ const externalLabels: Record<string, string> = {
     "external: React / compiler runtime / ProseMirror / @stll/folio-core not bundled",
   agents: "external: @stll/folio-core not bundled into JS",
   cli: "external: @stll/folio-core / @stll/folio-agents / @stll/folio-fonts / MCP server SDK not bundled into JS",
-  vue: "external: Vue / ProseMirror / @stll/folio-core not bundled into JS",
+  vue: "external: only packages the manifest declares are imported, none inlined",
   nuxt: "external: Nuxt Kit / @stll/folio-vue not bundled into JS",
 };
+const externalPassDetail =
+  target === "vue"
+    ? `${vuePackages.size} declared packages left to the consumer; none inlined`
+    : `${expectedExternals.length} externals imported by specifier; no bundled internals`;
 record(
   externalLabels[target] ?? "external: declared externals not bundled into JS",
   externalOk,
   externalOk
-    ? `${expectedExternals.length} externals imported by specifier; no bundled internals`
+    ? externalPassDetail
     : [
         leaked.length > 0 &&
           `bundled React internals found: ${leaked.join(", ")}`,
         notExternalized.length > 0 &&
           `not imported as external: ${notExternalized.join(", ")}`,
+        undeclaredImports.length > 0 &&
+          `imports packages the manifest does not declare: ${undeclaredImports.join(", ")}`,
+        packageInlined && "an installed package is inlined",
         dataFontInlined && "font data inlined in JS",
       ]
         .filter(Boolean)
