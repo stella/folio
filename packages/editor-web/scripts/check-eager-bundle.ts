@@ -52,7 +52,9 @@ const BUDGETS = {
   // through the editor's commands, with each command's outcome reported to
   // its caller, took Vue to 3,796.3 kB minified (+2.3 kB over its ceiling),
   // so Vue's minified ceiling moved to measured plus 8 kB, rounded up.
-  react: { minified: 3_901_000, gzip: 1_241_000, docxOps: 882_000 },
+  // Reusing page placement for stable paragraph edits took React to
+  // 3,901,726 bytes minified (726 over). Keep 8 kB of room, rounded up.
+  react: { minified: 3_910_000, gzip: 1_241_000, docxOps: 882_000 },
   vue: { minified: 3_805_000, gzip: 1_204_000, docxOps: 882_000 },
 } as const satisfies Record<Adapter, Metrics>;
 

@@ -26,7 +26,7 @@ function hasLocalPlacement(block: FlowBlock): boolean {
       return true;
     case "paragraph":
       return (
-        !block.sdtGroups?.length &&
+        (block.sdtGroups?.length ?? 0) === 0 &&
         block.fixedPosition === undefined &&
         !block.attrs?.runInWithNext &&
         block.runs.every(
@@ -41,7 +41,7 @@ function hasLocalPlacement(block: FlowBlock): boolean {
     case "table":
       return (
         !block.floating &&
-        !block.sdtGroups?.length &&
+        (block.sdtGroups?.length ?? 0) === 0 &&
         block.rows.every((row) =>
           row.cells.every((cell) =>
             cell.blocks.every(
@@ -161,13 +161,18 @@ export function reuseParagraphPages({
 
   const end = old.pmEnd;
   let found = false;
-  const pages = cached.layout.pages.map((page) => {
+  const pages: Layout["pages"] = [];
+  for (const page of cached.layout.pages) {
     const last = page.fragments.at(-1)?.pmEnd;
-    if (last !== undefined && last < from) return page;
-    const fragments = page.fragments.map((fragment) => {
+    if (last !== undefined && last < from) {
+      pages.push(page);
+      continue;
+    }
+    const fragments: typeof page.fragments = [];
+    for (const fragment of page.fragments) {
       if (fragment.kind === "paragraph" && fragment.blockId === block.id) {
         found = true;
-        return {
+        fragments.push({
           ...fragment,
           ...getParagraphFragmentPmRange(
             block,
@@ -175,22 +180,23 @@ export function reuseParagraphPages({
             fragment.fromLine,
             fragment.toLine,
           ),
-        };
-      }
-      if (
+        });
+      } else if (
         !delta ||
         fragment.pmStart === undefined ||
         fragment.pmStart < end ||
         fragment.pmEnd === undefined
-      )
-        return fragment;
-      return {
-        ...fragment,
-        pmStart: fragment.pmStart + delta,
-        pmEnd: fragment.pmEnd + delta,
-      };
-    });
-    return { ...page, fragments };
-  });
+      ) {
+        fragments.push(fragment);
+      } else {
+        fragments.push({
+          ...fragment,
+          pmStart: fragment.pmStart + delta,
+          pmEnd: fragment.pmEnd + delta,
+        });
+      }
+    }
+    pages.push({ ...page, fragments });
+  }
   return found ? { ...cached.layout, pages } : undefined;
 }
