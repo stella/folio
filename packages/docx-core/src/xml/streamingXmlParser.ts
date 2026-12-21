@@ -35,10 +35,23 @@ import {
   OOXML_NS,
   resolveNamespaceUri,
 } from "./xmlNamespaceContext";
-import {
-  CAPTURED_NAMESPACE_ALLOWANCE,
-  FOLIO_XML_RESOURCE_LIMITS,
-} from "./xmlResourceLimits";
+import { FOLIO_XML_RESOURCE_LIMITS } from "./xmlResourceLimits";
+
+/**
+ * How many characters of inherited namespace declarations the captures of one
+ * parsed tree may copy in, per character of its source, plus a fixed floor.
+ *
+ * A capture carries every binding it inherits so it replays on its own. Each
+ * copy is one declaration repeated, so without a bound one wide declaration
+ * inherited by many captured siblings holds its width once per sibling. A real
+ * binding is far shorter than the markup that uses it many times over, so the
+ * ratio leaves room for many short captures that each need one, and keeps what
+ * a tree's captures hold proportional to the tree's source.
+ */
+const CAPTURED_NAMESPACE_ALLOWANCE = {
+  perSourceCharacter: 32,
+  floor: 64 * 1024,
+} as const;
 
 export type { XmlElement, XmlNamespaceScope } from "./xmlElement";
 
