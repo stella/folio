@@ -7,7 +7,11 @@ import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
 
-import { buildRawPackage, SECTION } from "../__tests__/documentShapes";
+import {
+  buildRawPackage,
+  type RawPart,
+  SECTION,
+} from "../__tests__/documentShapes";
 import {
   FolioChangeIdInSeveralPartsError,
   FolioDocxReviewer,
@@ -62,6 +66,8 @@ type Stories = {
   endnote: string;
   style?: string;
   signed?: boolean;
+  /** Parts besides the stories and the styles. */
+  parts?: readonly RawPart[];
 };
 
 const separators = (kind: "footnote" | "endnote") =>
@@ -76,6 +82,7 @@ const build = async ({
   endnote,
   style = "",
   signed = false,
+  parts = [],
 }: Stories): Promise<ArrayBuffer> => {
   const bytes = await buildRawPackage({
     body:
@@ -120,6 +127,7 @@ const build = async ({
         relationshipId: "rIdE",
         body: `<w:endnotes xmlns:w="${WML}">${separators("endnote")}<w:endnote w:id="1">${endnote}</w:endnote></w:endnotes>`,
       },
+      ...parts,
       ...(signed
         ? [
             { path: "_xmlsignatures/origin.sigs", body: "" },
@@ -250,6 +258,181 @@ describe("the change list across parts", () => {
     expect(
       placesOf(reviewer.getChanges()).filter(({ id }) => id === 7),
     ).toEqual([{ id: 7, type: "unsupported", part: STYLES }]);
+  });
+});
+
+describe("changes in a part that is no story", () => {
+  const numbering: RawPart = {
+    path: "word/numbering.xml",
+    contentType: `${WML_CT}.numbering+xml`,
+    relationshipType: "numbering",
+    relationshipId: "rIdN",
+    body:
+      `<w:numbering xmlns:w="${WML}"><w:abstractNum w:abstractNumId="4"><w:lvl w:ilvl="0">` +
+      `<w:numFmt w:val="decimal"/><w:pPr><w:ind w:left="720"/>${record("pPrChange", 21, "<w:pPr/>")}</w:pPr>` +
+      `</w:lvl></w:abstractNum><w:num w:numId="3"><w:abstractNumId w:val="4"/>` +
+      `<w:lvlOverride w:ilvl="0"><w:lvl w:ilvl="0"><w:rPr><w:b/>${record("rPrChange", 22, "<w:rPr/>")}</w:rPr></w:lvl></w:lvlOverride>` +
+      `</w:num></w:numbering>`,
+  };
+  const comments: RawPart = {
+    path: "word/comments.xml",
+    contentType: `${WML_CT}.comments+xml`,
+    relationshipType: "comments",
+    relationshipId: "rIdC",
+    body: `<w:comments xmlns:w="${WML}"><w:comment w:id="30" ${BY}>${paragraph(run("Note ") + inserted(23, "added"))}</w:comment></w:comments>`,
+  };
+  const glossary: RawPart = {
+    path: "word/glossary/document.xml",
+    contentType: `${WML_CT}.document.glossary+xml`,
+    relationshipType: "glossaryDocument",
+    relationshipId: "rIdG",
+    body: `<w:glossaryDocument xmlns:w="${WML}"><w:docParts><w:docPart><w:docPartBody>${paragraph(inserted(24, "entry"))}</w:docPartBody></w:docPart></w:docParts></w:glossaryDocument>`,
+  };
+  const commentedBody = paragraph(
+    `<w:commentRangeStart w:id="30"/>${run("Commented")}<w:commentRangeEnd w:id="30"/><w:r><w:commentReference w:id="30"/></w:r>`,
+  );
+
+  test("lists the numbering by definition, a comment by its id and any other part by its path, after the stories", async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await build({
+        ...EVERY_PART,
+        body: EVERY_PART.body + commentedBody,
+        parts: [numbering, comments, glossary],
+      }),
+    );
+    expect(placesOf(reviewer.getChanges()).slice(5)).toEqual([
+      { id: 23, type: "unsupported", part: { type: "comment", commentId: 30 } },
+      {
+        id: 21,
+        type: "unsupported",
+        part: {
+          type: "numbering",
+          definition: { type: "abstract", abstractNumId: 4 },
+        },
+      },
+      {
+        id: 22,
+        type: "unsupported",
+        part: { type: "numbering", definition: { type: "instance", numId: 3 } },
+      },
+      { id: 6, type: "unsupported", part: STYLES },
+      {
+        id: 24,
+        type: "unsupported",
+        part: { type: "package", path: "word/glossary/document.xml" },
+      },
+    ]);
+    const { skipped } = reviewer.acceptAll();
+    expect(skipped.map(({ id }) => id)).toEqual([23, 21, 22, 6, 24]);
+    const saved = await reviewer.toBuffer();
+    expect(await statedIn(saved, "word/numbering.xml")).toContain('w:id="21"');
+    expect(await statedIn(saved, "word/comments.xml")).toContain('w:id="23"');
+  });
+
+  const commentsHolding = (inner: string) => ({
+    ...comments,
+    body: `<w:comments xmlns:w="${WML}">${inner}</w:comments>`,
+  });
+  const range = (id: number) =>
+    `<w:customXmlInsRangeStart w:id="${String(id)}" ${BY}/><w:customXmlInsRangeEnd w:id="${String(id)}"/>`;
+  const partsOf = (reviewer: FolioDocxReviewer, id: number) =>
+    reviewer
+      .getChanges()
+      .filter((change) => change.id === id)
+      .map(({ part }) => part);
+
+  test("lists a comment's custom XML range whose number a range of the body holds", async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await build({
+        ...EVERY_PART,
+        // Every other record is modelled, so only the range can send the list
+        // to the package; the body's reader keeps it as its custom XML
+        // block's record.
+        style: "",
+        body:
+          EVERY_PART.body +
+          `<w:customXmlInsRangeStart w:id="40" ${BY}/>` +
+          `<w:customXml w:element="clause" w:uri="urn:folio:test">${paragraph(run("Clause"))}</w:customXml>` +
+          `<w:customXmlInsRangeEnd w:id="40"/>` +
+          commentedBody,
+        parts: [
+          commentsHolding(
+            `<w:comment w:id="30" ${BY}>${paragraph(run("Note"))}${range(40)}${paragraph(run("More"))}</w:comment>`,
+          ),
+        ],
+      }),
+    );
+    expect(partsOf(reviewer, 40)).toContainEqual({
+      type: "comment",
+      commentId: 30,
+    });
+  });
+
+  test("lists a record a part's list holds between its entries under the part's path", async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await build({
+        ...EVERY_PART,
+        body: EVERY_PART.body + commentedBody,
+        parts: [
+          commentsHolding(
+            `${range(41)}<w:comment w:id="30" ${BY}>${paragraph(run("Note"))}</w:comment>`,
+          ),
+        ],
+      }),
+    );
+    expect(partsOf(reviewer, 41)).toEqual([
+      { type: "package", path: "word/comments.xml" },
+    ]);
+  });
+
+  test("lists the record of a comment entry without an id under the part's path", async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await build({
+        ...EVERY_PART,
+        body: EVERY_PART.body + commentedBody,
+        parts: [
+          commentsHolding(
+            `<w:comment ${BY}>${paragraph(inserted(42, "unnamed"))}</w:comment>` +
+              `<w:comment w:id="30" ${BY}>${paragraph(run("Note"))}</w:comment>`,
+          ),
+        ],
+      }),
+    );
+    expect(partsOf(reviewer, 42)).toEqual([
+      { type: "package", path: "word/comments.xml" },
+    ]);
+  });
+
+  test("lists the record of the comment numbered 0 under that comment", async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await build({
+        ...EVERY_PART,
+        body:
+          EVERY_PART.body +
+          paragraph(
+            `<w:commentRangeStart w:id="0"/>${run("Commented")}<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r>`,
+          ),
+        parts: [
+          commentsHolding(
+            `<w:comment w:id="0" ${BY}>${paragraph(run("Note ") + inserted(43, "added"))}</w:comment>`,
+          ),
+        ],
+      }),
+    );
+    expect(partsOf(reviewer, 43)).toEqual([{ type: "comment", commentId: 0 }]);
+  });
+
+  test("stops listing a comment's change once the comment is gone", async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await build({
+        ...EVERY_PART,
+        body: EVERY_PART.body + commentedBody,
+        parts: [comments],
+      }),
+    );
+    expect(reviewer.getChanges().some(({ id }) => id === 23)).toBe(true);
+    expect(reviewer.deleteComments({ ids: [30] }).deleted).toEqual([30]);
+    expect(reviewer.getChanges().some(({ id }) => id === 23)).toBe(false);
   });
 });
 

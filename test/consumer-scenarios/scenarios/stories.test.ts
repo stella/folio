@@ -241,6 +241,70 @@ describe("operations in every header, footer and note", () => {
   }
 });
 
+// The change list names each change's part, so a block of a header, footer or
+// note shows the suggestion pending in it, and a second suggestion aims there.
+describe("a suggestion where one is pending, in every header, footer and note", () => {
+  test("stories / suggested: a second suggestion on a block does what it asked", async () => {
+    const reviewer = await openReviewer(await storiesDocument());
+    const stories = secondaryStories(reviewer).filter(
+      (story, index, all) =>
+        all.findIndex((other) => other.type === story.type) === index,
+    );
+    for (const story of stories) {
+      const context = `${JSON.stringify(story)} / suggested`;
+      const block = blocksOfStory(reviewer, story).find(
+        (candidate) =>
+          candidate.kind !== "diagnostic" && /\p{L}+/u.test(candidate.text),
+      );
+      assert.ok(block, `${context}: a block with a word`);
+      const word = /\p{L}+/u.exec(block.text)?.[0];
+      assert.ok(word);
+      assert.ok(
+        await applyChecked(
+          reviewer,
+          story,
+          {
+            type: "replaceInBlock",
+            blockId: block.id,
+            find: word,
+            replace: `${word}s`,
+          },
+          "suggested",
+          "fresh",
+        ),
+        `${context}: the first suggestion applies`,
+      );
+      assert.ok(
+        featureIndex(reviewer, story)
+          .features.get(block.id)
+          ?.has("pendingRevision"),
+        `${context}: the change list names the block the suggestion is pending in`,
+      );
+      assert.ok(
+        await applyChecked(
+          reviewer,
+          story,
+          {
+            type: "insertAfterBlock",
+            blockId: block.id,
+            text: "A suggested paragraph.",
+          },
+          "suggested",
+          "fresh",
+        ),
+        `${context}: the second suggestion applies`,
+      );
+    }
+    assert.deepEqual(stories.map(({ type }) => type).toSorted(), [
+      "endnote",
+      "footer",
+      "footnote",
+      "header",
+    ]);
+    await assertStoriesHealthy(reviewer, "suggested", "suggestions pending");
+  });
+});
+
 describe("operations aimed at every feature of the body", () => {
   for (const mode of MODES) {
     test(`stories / ${mode}: operations at each feature do what they asked`, async () => {

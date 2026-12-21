@@ -1055,6 +1055,7 @@ const formatStorySnapshotForLLM = (
 export type {
   FolioAbsorbedBlock,
   FolioDocumentStoryHandle,
+  FolioNumberingDefinition,
   FolioReviewChange,
   FolioReviewChangeKind,
   FolioReviewPart,
@@ -3349,7 +3350,7 @@ export class FolioDocxReviewer {
         ...unsupported.filter((change) => sameReviewPart(change.part, part)),
       );
     }
-    changes.push(...unsupported.filter(({ part }) => part.type === "styles"));
+    changes.push(...unsupported.filter(({ part }) => part.type !== "story"));
     if (!filter) return changes;
     return changes.filter(
       (change) =>
@@ -3398,8 +3399,8 @@ export class FolioDocxReviewer {
   }
 
   /**
-   * The changes no decision reaches, part by part in the order of the parts,
-   * those of the styles last.
+   * The changes no decision reaches, part by part in the order of the parts:
+   * the stories, then the parts that are no story.
    */
   private unsupportedChanges(): FolioUnsupportedReviewChange[] {
     const sourceOnly = sourceOnlyChangesIn(
@@ -3416,7 +3417,7 @@ export class FolioDocxReviewer {
         ...sourceOnly.filter((change) => sameReviewPart(change.part, part)),
       );
     }
-    changes.push(...sourceOnly.filter(({ part }) => part.type === "styles"));
+    changes.push(...sourceOnly.filter(({ part }) => part.type !== "story"));
     return changes;
   }
 

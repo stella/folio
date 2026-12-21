@@ -335,6 +335,20 @@ const tableEdge = (
   );
 };
 
+/** A key naming one story, equal for two handles of the same story. */
+const storyKey = (story: FolioDocumentStoryHandle): string => {
+  switch (story.type) {
+    case "main":
+      return story.type;
+    case "header":
+    case "footer":
+      return `${story.type}:${story.relationshipId}`;
+    case "footnote":
+    case "endnote":
+      return `${story.type}:${String(story.noteId)}`;
+  }
+};
+
 /** The features of every block of `story` in the reviewer's current state. */
 export const featureIndex = (
   reviewer: Reviewer,
@@ -346,9 +360,15 @@ export const featureIndex = (
   paragraphFeatures(storyContent(reviewer, story), model, boxed);
   const pending = new Set<string>();
   const anchored = new Set<string>();
+  // The change list names each change's part; comments anchor in the body only.
+  for (const change of reviewer.getChanges())
+    if (
+      change.blockId &&
+      change.part.type === "story" &&
+      storyKey(change.part.story) === storyKey(story)
+    )
+      pending.add(change.blockId);
   if (story.type === "main") {
-    for (const change of reviewer.getChanges())
-      if (change.blockId) pending.add(change.blockId);
     for (const comment of reviewer.getComments())
       if (comment.blockId) anchored.add(comment.blockId);
   }

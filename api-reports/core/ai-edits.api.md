@@ -1037,6 +1037,15 @@ export type FolioGuardedDocumentOperationBatch = {
     readonly batch: FolioBlockGuardedDocumentOperationBatch;
 };
 
+// @public
+export type FolioNumberingDefinition = {
+    type: "abstract";
+    abstractNumId: number;
+} | {
+    type: "instance";
+    numId: number;
+};
+
 // @public (undocumented)
 export type FolioPendingSuggestionLoadResult = {
     status: "restaged";
@@ -1131,7 +1140,16 @@ export type FolioReviewPart = {
     type: "story";
     story: FolioDocumentStoryHandle;
 } | {
+    type: "comment";
+    commentId: number;
+} | {
+    type: "numbering";
+    definition: FolioNumberingDefinition;
+} | {
     type: "styles";
+} | {
+    type: "package";
+    path: string;
 };
 
 // @public
