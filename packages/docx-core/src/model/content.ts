@@ -249,8 +249,9 @@ export type CapturedMarkupKind = keyof typeof IMAGE_CAPTURED_MARKUP;
 
 /**
  * The markup the reader captured in each part, by kind: what an operation may
- * restore there. The part is named by `capturePartOf` (`@stll/docx-core/ops`),
- * since a captured link resolves only against its own part's relationships.
+ * restore there. A part is the body, `header:<rId>`, `footer:<rId>`, or one
+ * key for all footnotes and one for all endnotes, since a captured link
+ * resolves only against its own part's relationships.
  */
 export type ReaderCaptures = {
   readonly [part: string]: {

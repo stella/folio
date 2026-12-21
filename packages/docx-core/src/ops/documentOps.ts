@@ -68,7 +68,6 @@ export { storyParagraphs, withBodyContent } from "./blocks";
 export { locateParagraphInBlockList } from "./paragraphLocator";
 export { blockControlHolding } from "./contentControls";
 export {
-  capturePartOf,
   type DrawingAtUnit,
   drawingAtUnit,
   editableDrawings,

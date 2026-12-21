@@ -175,7 +175,7 @@ export const withDrawingImage = (
  * part, and every footnote, every endnote shares one. A text box is read with
  * the story that draws it, and apply addresses an op inside one by the box.
  */
-export const capturePartOf = (address: StoryAddress): string => {
+const capturePartOf = (address: StoryAddress): string => {
   const story = packageStoryOf(address);
   if (story === OP_STORIES.MAIN) return OP_STORIES.MAIN;
   switch (story.kind) {

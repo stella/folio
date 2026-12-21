@@ -114,6 +114,9 @@ export type BreakContent = WritableRecord & ({
     clear?: "none" | "left" | "right" | "all";
 });
 
+// @public (undocumented)
+export type CapturedMarkupKind = keyof typeof IMAGE_CAPTURED_MARKUP;
+
 // @public
 export type CellMargins = WritableRecord & {
     top?: TableMeasurement;
@@ -428,6 +431,7 @@ export type DocxConformanceClass = (typeof DOCX_CONFORMANCE_CLASSES)[keyof typeo
 // @public
 export type DocxPackage = WritableRecord & {
     conformanceClass?: DocxConformanceClass;
+    readerCaptures?: ReaderCaptures;
     document: DocumentBody;
     settings?: DocumentSettings;
     styles?: StyleDefinitions | undefined;
@@ -751,6 +755,9 @@ type Image_2 = WritableRecord & {
     };
 };
 export { Image_2 as Image }
+
+// @public
+export const IMAGE_CAPTURED_MARKUP: Readonly<Record<"outline" | "hlinkClick" | "hlinkHover" | "docPrExtension", (image: Image_2) => readonly string[]>>;
 
 // @public
 export const IMAGE_MEDIA_FIELDS: readonly [
@@ -1174,6 +1181,9 @@ export const NO_NUMBERING_NUM_ID = 0;
 export const NO_PARAGRAPH_NUMBERING: {
     readonly kind: "none";
 };
+
+// @public
+export const NO_READER_CAPTURES: ReaderCaptures;
 
 // @public
 export type NoBreakHyphenContent = WritableRecord & {
@@ -1686,6 +1696,13 @@ export type PropertyChangeInfo = WritableRecord & {
 
 // @public
 export type PropertyRevisionKind = PropertyChange["type"];
+
+// @public
+export type ReaderCaptures = {
+    readonly [part: string]: {
+        readonly [Kind in CapturedMarkupKind]: readonly string[];
+    };
+};
 
 // @public
 export const readThemeColor: (raw: string | null | undefined) => ThemeColorValue | undefined;

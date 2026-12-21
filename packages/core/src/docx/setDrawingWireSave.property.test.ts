@@ -15,12 +15,12 @@ import fc from "fast-check";
 import { IMAGE_MEDIA_FIELDS } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
-  capturePartOf,
   DOCUMENT_OP_REFUSAL_REASONS,
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
   editableDrawings,
   OP_STORIES,
+  readerCapturesOf,
   type SetDrawingOp,
   validateDocumentBatch,
 } from "@stll/docx-core/ops";
@@ -371,16 +371,27 @@ describe("a setDrawing from the wire", () => {
       drawing,
     ]);
 
-    const captures = applied.value.document.package.readerCaptures;
-    const main = captures?.[capturePartOf(OP_STORIES.MAIN)];
-    if (main === undefined) throw new Error("the reader captured nothing");
+    // The same markup, captured as a header's instead of the body's.
     const elsewhere: Document = {
       ...applied.value.document,
       package: {
         ...applied.value.document.package,
-        readerCaptures: {
-          [capturePartOf({ kind: "header", rId: "rIdOther" })]: main,
-        },
+        readerCaptures: readerCapturesOf({
+          document: { content: [] },
+          headers: new Map([
+            [
+              "rIdOther",
+              {
+                type: "header",
+                hdrFtrType: "default",
+                content: document.package.document.content,
+              },
+            ],
+          ]),
+          footers: undefined,
+          footnotes: undefined,
+          endnotes: undefined,
+        }),
       },
     };
     const refused = applyDocumentOps(elsewhere, applied.value.inverse);
