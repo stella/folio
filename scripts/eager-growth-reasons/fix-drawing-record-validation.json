@@ -1,0 +1,5 @@
+{
+  "reason": "Typed image wire checks and the capture admission run on every apply.",
+  "react": { "minified": 4540, "gzip": 1650, "docxOps": 3720 },
+  "vue": { "minified": 4530, "gzip": 1650, "docxOps": 3720 }
+}
