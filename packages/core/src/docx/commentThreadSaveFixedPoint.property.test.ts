@@ -552,11 +552,30 @@ describe("saving an edited comment keeps the comment list's other children", () 
           const full = await savedCommentsXml(
             await repackDocx(parsed, { updateModifiedDate: false }),
           );
+          const declines: unknown[] = [];
           const selective = await attemptSelectiveSave(parsed, source, {
             changedParaIds: new Set(),
             structuralChange: false,
             hasUntrackedChanges: false,
+            onSelectiveDecline: (decline) => declines.push(decline),
           });
+          // Each writer is asserted to have run, or the property would pass on
+          // the full writer alone. The selective writer may hand a threading
+          // part it cannot patch to the full writer once the list changed, and
+          // for nothing else.
+          if (children === "removed" && extendedPart === "present") {
+            if (selective === null)
+              expect(declines).toEqual([
+                {
+                  scope: "part",
+                  part: "word/commentsExtended.xml",
+                  reason: "commentsExtended",
+                },
+              ]);
+          } else {
+            expect(declines).toEqual([]);
+            expect(selective).not.toBeNull();
+          }
           const written = [
             full,
             ...(selective === null ? [] : [await savedCommentsXml(selective)]),
