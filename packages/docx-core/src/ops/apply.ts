@@ -4361,10 +4361,12 @@ export const applyDocumentBatches = (
  * reference (every purpose runs that census) or was a note operation, which
  * no purpose repairs.
  */
-export const CLIENT_BATCH_PURPOSES = {
+export const CLIENT_BATCH_PURPOSES: Readonly<
+  Record<ClientBatchKind, OperationExecutionPurpose>
+> = Object.freeze({
   [CLIENT_BATCH_KINDS.INVERSE]: "inspect-inverse",
   [CLIENT_BATCH_KINDS.EDIT]: "apply",
-} as const satisfies Record<ClientBatchKind, OperationExecutionPurpose>;
+});
 
 /** One client batch's operations, applied by its kind's purpose. */
 export const applyClientBatchOps = (

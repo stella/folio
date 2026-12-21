@@ -7,10 +7,13 @@ import type { DocumentOp } from "../types";
  * may not make, so it applies by inspection; an edit applies as an operation
  * of its own.
  */
-export const CLIENT_BATCH_KINDS = {
+export const CLIENT_BATCH_KINDS: Readonly<{
+  readonly INVERSE: "inverse";
+  readonly EDIT: "edit";
+}> = Object.freeze({
   INVERSE: "inverse",
   EDIT: "edit",
-} as const;
+} as const);
 
 /** One of {@link CLIENT_BATCH_KINDS}. */
 export type ClientBatchKind =

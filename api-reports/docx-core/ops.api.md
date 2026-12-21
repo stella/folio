@@ -194,10 +194,10 @@ export const captureDocumentOp: (op: DocumentOp) => DocumentOp;
 export const captureStoryParts: (document: Document_2, owned: StoryParts) => StoryParts;
 
 // @public
-export const CLIENT_BATCH_KINDS: {
+export const CLIENT_BATCH_KINDS: Readonly<{
     readonly INVERSE: "inverse";
     readonly EDIT: "edit";
-};
+}>;
 
 // @public
 export type ClientBatchKind = (typeof CLIENT_BATCH_KINDS)[keyof typeof CLIENT_BATCH_KINDS];
