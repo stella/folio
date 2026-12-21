@@ -298,7 +298,7 @@ export const rebaseHistorySteps = ({
       over: batch,
       steps: rebased,
     });
-    if (index === over.length - 1) break;
+    if (rebased.length === 0 || index === over.length - 1) break;
     // As the client folded them: a batch may take a pending edit back by its
     // inverse, which an inspection applies where `applyBatch` would refuse.
     const applied = inspectBatch(cursor, batch.ops);
