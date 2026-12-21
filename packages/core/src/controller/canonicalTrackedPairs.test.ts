@@ -406,7 +406,7 @@ describe("a replaced change in a session", () => {
   });
 });
 
-test("a session refuses a sequenced decision while review is protected", async () => {
+test("a session refuses a decision while review is protected, whatever its batch's kind", async () => {
   const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   const zip = await ZipArchive.read(await createEmptyDocx());
   zip.set(
@@ -423,34 +423,36 @@ test("a session refuses a sequenced decision while review is protected", async (
     ),
   ).unwrap();
   const before = session.document;
-  // Only a recorded inverse applies by inspection: a decision passed as an
-  // edit meets the protection however it reaches the session.
-  const remote = session.prepareRemote(
-    EditorState.create({ doc: session.projection.doc }),
-    {
-      type: "rebased",
-      batches: [
-        {
-          kind: CLIENT_BATCH_KINDS.EDIT,
-          schema: DOCUMENT_OP_SCHEMA_VERSION,
-          opId: "decision",
-          actor: "remote",
-          revision: 1,
-          baseRev: 0,
-          ops: [
-            {
-              type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
-              story: OP_STORIES.MAIN,
-              revisionIds: [7],
-              decision: REVISION_DECISIONS.ACCEPT,
-            },
-          ],
-        },
-      ],
-    },
-  );
-  expect(remote.isErr() ? remote.error.message : "applied").toContain(
-    "Review is protected.",
-  );
-  expect(session.document).toBe(before);
+  // A recorded inverse never holds a decision, so inspection meets the
+  // protection as an edit does.
+  for (const kind of Object.values(CLIENT_BATCH_KINDS)) {
+    const remote = session.prepareRemote(
+      EditorState.create({ doc: session.projection.doc }),
+      {
+        type: "rebased",
+        batches: [
+          {
+            kind,
+            schema: DOCUMENT_OP_SCHEMA_VERSION,
+            opId: "decision",
+            actor: "remote",
+            revision: 1,
+            baseRev: 0,
+            ops: [
+              {
+                type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+                story: OP_STORIES.MAIN,
+                revisionIds: [7],
+                decision: REVISION_DECISIONS.ACCEPT,
+              },
+            ],
+          },
+        ],
+      },
+    );
+    expect(remote.isErr() ? remote.error.message : "applied").toContain(
+      "Review is protected.",
+    );
+    expect(session.document).toBe(before);
+  }
 });

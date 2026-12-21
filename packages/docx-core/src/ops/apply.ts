@@ -3484,8 +3484,11 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
       return applyParagraphPrimitive(document, op);
     case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
       // Only an ownership-checked tracked edit can retract its own insertion.
+      // An inspection meets the protection too: no recorded inverse holds a
+      // decision, so a decision inspected as one came from somewhere else.
       if (
         (purpose === "apply" ||
+          purpose === "inspect-inverse" ||
           (purpose === "retract" &&
             op.decision !== REVISION_DECISIONS.REJECT)) &&
         document.package.settings?.enforcedReview === "trackedChanges"
