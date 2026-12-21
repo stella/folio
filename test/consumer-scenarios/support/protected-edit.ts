@@ -1,14 +1,16 @@
+import { panic } from "better-result";
 import assert from "node:assert/strict";
 
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
+  type FolioEditableDocumentStoryHandle,
 } from "@stll/folio-core/server";
 
 import type { openReviewer } from "./documents.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
-type Story = Parameters<Reviewer["applyDocumentOperationsToStory"]>[0]["story"];
+type Story = FolioEditableDocumentStoryHandle;
 
 type ProtectedEditOptions = {
   reviewer: Reviewer;
@@ -27,8 +29,12 @@ const edit = (
     operations: [operation],
   } as const;
   return story === undefined
-    ? reviewer.applyDocumentOperations(batch, { undefinedReferences: "refuse" })
+    ? reviewer.applyDocumentOperations(batch, {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+      })
     : reviewer.applyDocumentOperationsToStory({
+        snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
         story,
         batch,
         undefinedReferences: "refuse",

@@ -67,7 +67,7 @@ test("a whole-paragraph rewrite keeps the anchor when a local word edit keeps it
         mode,
         operations: [edit],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.equal(result.applied.length, 1);
     const post = await capture(reviewer, mode);

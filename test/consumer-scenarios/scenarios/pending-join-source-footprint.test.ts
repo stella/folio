@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { fromMarkdown } from "@stll/folio-core/markdown";
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "@stll/folio-core/server";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
+} from "@stll/folio-core/server";
 
 import { openReviewer, packDocument } from "../support/documents.ts";
 import {
@@ -92,9 +95,7 @@ const input = () =>
   });
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
-type Operation = Parameters<
-  Reviewer["applyDocumentOperations"]
->[0]["operations"][number];
+type Operation = FolioDocumentOperationBatchInput["operations"][number];
 const apply = (reviewer: Reviewer, operations: readonly Operation[]) => {
   const result = reviewer.applyDocumentOperations(
     {
@@ -102,7 +103,7 @@ const apply = (reviewer: Reviewer, operations: readonly Operation[]) => {
       mode: "tracked-changes",
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   assert.equal(
     result.applied.length,

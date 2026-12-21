@@ -23,7 +23,7 @@ test("public join receipts remap chains while restored and deliberately stale id
           { id, type: "mergeBlockWithNext", blockId, separator: " " },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
   const first = merge("first", original);
   assert.deepEqual(first.skipped, []);

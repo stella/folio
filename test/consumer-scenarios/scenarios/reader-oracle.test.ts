@@ -519,7 +519,7 @@ test("removing the prose between custom-numbered blocks keeps every saved reader
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.equal(result.applied.length, 1);
     reviewer.acceptAll();
@@ -634,7 +634,7 @@ test("partial numbered deletions retain empty structure across saved review reso
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.equal(result.applied.length, 1);
     reviewer = await openReviewer(

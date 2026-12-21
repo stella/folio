@@ -6,6 +6,7 @@ import { paragraphNumberingReference } from "@stll/docx-core/model";
 import { fromMarkdown } from "@stll/folio-core/markdown";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
   FolioDocxReviewer,
 } from "@stll/folio-core/server";
 
@@ -74,7 +75,7 @@ const injectReviewerDefect = (oracle: OracleMutation): (() => void) => {
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.equal(result.applied.length, 1, "injected drift must apply");
   };
@@ -199,7 +200,7 @@ for (const oracle of oracles) {
             replace: "Updated second",
           },
         ],
-      } as const satisfies Parameters<Reviewer["applyDocumentOperations"]>[0];
+      } as const satisfies FolioDocumentOperationBatchInput;
       const mutated = injected === oracle;
       const restore = mutated ? injectReviewerDefect(oracle) : () => {};
       try {
@@ -364,9 +365,7 @@ test("oracle sensitivity: style clear across numbering states", async () => {
       type: "setBlockParagraphProperties",
       blockId: anchor.id,
       properties: { styleId: null, numbering: numberingByKind[numberingKind] },
-    } as const satisfies Parameters<
-      Reviewer["applyDocumentOperations"]
-    >[0]["operations"][number];
+    } as const satisfies FolioDocumentOperationBatchInput["operations"][number];
     const pre = await capture(reviewer, "direct");
     const receipt = reviewer.applyDocumentOperations(
       {

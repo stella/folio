@@ -5,6 +5,7 @@ import { fromMarkdown } from "@stll/folio-core/markdown";
 import {
   createFolioAITextRangeHandle,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
 } from "@stll/folio-core/server";
 
 import { FIXTURES, openReviewer, packDocument } from "../support/documents.ts";
@@ -18,9 +19,7 @@ import {
 } from "../support/oracle.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
-type Operation = Parameters<
-  Reviewer["applyDocumentOperations"]
->[0]["operations"][number];
+type Operation = FolioDocumentOperationBatchInput["operations"][number];
 
 const applyChecked = async (reviewer: Reviewer, operation: Operation) => {
   const pre = await capture(reviewer, "tracked-changes");
@@ -613,7 +612,7 @@ test(
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.deepEqual(receipt.skipped, []);
     assert.deepEqual(receipt.receipts.at(0)?.retiredCommentIds, [commentId]);

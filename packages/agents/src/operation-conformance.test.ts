@@ -77,11 +77,15 @@ const createEditorRef = (
   createAIEditSnapshot: () => reviewer.snapshot(),
   applyAIEditOperations: ({ operations, mode }) =>
     reviewer.applyOperations(operations, {
+      snapshot: reviewer.snapshot(),
       undefinedReferences: "refuse",
       ...(mode !== undefined && { mode }),
     }),
   applyDocumentOperations: ({ batch }) =>
-    reviewer.applyDocumentOperations(batch, { undefinedReferences: "refuse" }),
+    reviewer.applyDocumentOperations(batch, {
+      snapshot: reviewer.snapshot(),
+      undefinedReferences: "refuse",
+    }),
   scrollToBlock: () => false,
   getTotalPages: () => 1,
   replyToComment: () => ({ status: "unmounted" }),
@@ -135,6 +139,7 @@ const createSurfaces = async (
       reviewer: headlessReviewer,
       apply: (batch) =>
         headlessReviewer.applyDocumentOperations(batch, {
+          snapshot: headlessReviewer.snapshot(),
           undefinedReferences: "refuse",
         }),
     },

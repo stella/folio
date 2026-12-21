@@ -12,6 +12,7 @@ import { fromMarkdown } from "@stll/folio-core/markdown";
 import {
   createDocx,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
   paragraph,
   parseDocx,
 } from "@stll/folio-core/server";
@@ -1559,9 +1560,7 @@ test("a heading inserted beside a join into a deleted list item takes no numberi
   const apply = (
     reviewer: Awaited<ReturnType<typeof openReviewer>>,
     mode: "direct" | "tracked-changes",
-    operations: Parameters<
-      typeof reviewer.applyDocumentOperations
-    >[0]["operations"],
+    operations: FolioDocumentOperationBatchInput["operations"],
   ) => {
     const result = reviewer.applyDocumentOperations(
       {
@@ -1569,7 +1568,7 @@ test("a heading inserted beside a join into a deleted list item takes no numberi
         mode,
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.deepEqual(result.skipped, []);
   };

@@ -277,7 +277,7 @@ describe("fixed findings", () => {
           { id: "delete", type: "deleteBlock", blockId: "5E88C024" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     assert.equal(deleted.applied.length, 1);
     const before = documentSnapshot(reviewer);
@@ -330,7 +330,7 @@ describe("fixed findings", () => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       if (atomic) {
         assert.deepEqual(result.applied, []);
@@ -388,7 +388,7 @@ describe("fixed findings", () => {
           mode: "tracked-changes",
           operations: [{ id: "delete", type: "deleteBlock", blockId }],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       assert.equal(deletion.applied.length, 1);
       if (saved)

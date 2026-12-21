@@ -60,7 +60,7 @@ const probeMergedFind = async (find: string) => {
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   assert.equal(result.applied.length, 2);
   const bytes = new Uint8Array(await reviewer.toBuffer());

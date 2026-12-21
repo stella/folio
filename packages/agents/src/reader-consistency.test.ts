@@ -765,7 +765,7 @@ const runListEdits = async (
         mode,
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     log.push(`${name}:${result.status}`);
     await check(() => expectLiveAndSavedAgree(reviewer));

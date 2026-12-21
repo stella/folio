@@ -15,6 +15,7 @@ import {
   endnote,
   ensureParaIds,
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
   FolioDocxReviewer,
   hyperlink,
   paragraph,
@@ -28,7 +29,7 @@ type NumberingLevel = Numbering["abstractNums"][number]["levels"][number];
 type Block = FolioDocument["package"]["document"]["content"][number];
 type Paragraph = Extract<Block, { type: "paragraph" }>;
 type Reviewer = Awaited<ReturnType<typeof FolioDocxReviewer.fromBuffer>>;
-type OperationBatch = Parameters<Reviewer["applyDocumentOperations"]>[0];
+type OperationBatch = FolioDocumentOperationBatchInput;
 
 export const AUTHOR = "Consumer Scenario";
 
@@ -271,7 +272,7 @@ const applyOrThrow = (
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
       ...batch,
     } as OperationBatch,
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   if (result.skipped.length > 0 || result.issues.length > 0) {
     throw new Error(
