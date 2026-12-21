@@ -26,6 +26,7 @@ import {
   type DrawingContent,
   type DrawingRawXmlMode,
   type EffectExtentSlots,
+  type EmphasisMark,
   type Endnote,
   type Footnote,
   type GridColumn,
@@ -52,6 +53,9 @@ import {
   type ParagraphMarkPropertyChange,
   type ParagraphMarkRecord,
   type ParagraphPropertyChange,
+  type PreservedAttribute,
+  type PreservedChild,
+  type PreservedMarkup,
   PRESET_LINE_DASH_VALS,
   type PresetLineDashValue,
   type PreviewDescriptor,
@@ -61,6 +65,7 @@ import {
   type RelationshipId,
   type RunContent,
   type SectionProperties,
+  type ShadingProperties,
   type ShapeOutline,
   type StyleDefinitions,
   type Table,
@@ -79,10 +84,12 @@ import {
   type TableRowPropertyChange,
   type TableRowStructuralChange,
   type TableStructuralChangeInfo,
+  type TextEffect,
   type TextFormatting,
   THEME_COLORS,
   type ThemeColorValue,
   type TrackedChangeInfo,
+  type UnderlineStyle,
   type WrapDistances,
   type WrapDistanceSlots,
   type WrapPolygonPoint,
@@ -92,6 +99,10 @@ import { PARAGRAPH_ALIGNMENTS } from "../../model/ooxmlEnumerations.gen";
 import { isRelationshipId } from "../../model/relationshipId";
 import { declaredUnmeasuredColumnCount } from "../../model/tableColumnWidths";
 import { isTableGeometryChange } from "../../model/tableGeometryChange";
+import {
+  isSafePreservedChildXml,
+  isWithinPreservedMarkupBudget,
+} from "../../schema/sequenceChildren";
 import { isKeptCut } from "../keptCut";
 import type {
   PackageResourceCopiedPart,
@@ -199,9 +210,20 @@ export function object(fields: Fields): Validator {
     Object.keys(value).every((key) => Object.hasOwn(fields, key)) &&
     Object.entries(fields).every(([key, check]) => check(value[key]));
 }
+/**
+ * The property set a table of checks proves: every field may be left out,
+ * and a stated field may hold `undefined`, as a property set's own field does.
+ */
+type ProvenProperties<Checks> = {
+  [Key in keyof Checks]?: Proven<Checks[Key]>;
+};
 /** Every field optional; a patch also admits null, which removes the key. */
-export const properties = (fields: Fields, patch = false): Validator =>
-  object(
+export function properties<
+  const Checks extends Readonly<Record<string, AnyCheck>>,
+>(fields: Checks): Check<ProvenProperties<Checks>>;
+export function properties(fields: Fields, patch?: boolean): Validator;
+export function properties(fields: Fields, patch = false): Validator {
+  return object(
     Object.fromEntries(
       Object.entries(fields).map(([key, check]) => [
         key,
@@ -209,6 +231,7 @@ export const properties = (fields: Fields, patch = false): Validator =>
       ]),
     ),
   );
+}
 
 /** Every field of every member of a model union, without the writable mark. */
 type AllFields<Value> = Value extends unknown ? RecordField<Value> : never;
@@ -262,46 +285,229 @@ function block(value: unknown): boolean {
 const inlines = array(inline);
 const blocks = array(block);
 
-/** Scalar run properties with their model types; the rest stay bounded JSON. */
+const unrecognisedToken = object({
+  kind: literal("unrecognised"),
+  raw: string,
+});
+
+const colorValue = object({
+  rgb: optional(string),
+  themeColor: optional(
+    oneOf(
+      literal(...THEME_COLORS),
+      unrecognisedToken,
+    ) satisfies Check<ThemeColorValue>,
+  ),
+  themeTint: optional(string),
+  themeShade: optional(string),
+  auto: optional(boolean),
+} satisfies ModelFields<ColorValue>);
+
+const preservedAttributes = array(
+  object({
+    namespace: optional(string),
+    name: string,
+    value: string,
+  } satisfies ModelFields<PreservedAttribute>),
+);
+
+const preservedMarkupShape = object({
+  children: optional(
+    array(
+      object({
+        index: natural,
+        xml: string,
+      } satisfies ModelFields<PreservedChild>),
+    ),
+  ),
+} satisfies ModelFields<PreservedMarkup>);
+/** Captured markup the save can write: the predicates the writer asserts. */
+const preservedMarkup: Check<PreservedMarkup> = (
+  value,
+): value is PreservedMarkup => {
+  if (!preservedMarkupShape(value)) return false;
+  const children = value.children ?? [];
+  return (
+    isWithinPreservedMarkupBudget(children) &&
+    children.every(({ xml }) => isSafePreservedChildXml(xml))
+  );
+};
+
+const shading = object({
+  color: optional(colorValue),
+  fill: optional(colorValue),
+  pattern: optional(
+    literal(
+      "clear",
+      "solid",
+      "horzStripe",
+      "vertStripe",
+      "reverseDiagStripe",
+      "diagStripe",
+      "horzCross",
+      "diagCross",
+      "thinHorzStripe",
+      "thinVertStripe",
+      "thinReverseDiagStripe",
+      "thinDiagStripe",
+      "thinHorzCross",
+      "thinDiagCross",
+      "pct5",
+      "pct10",
+      "pct12",
+      "pct15",
+      "pct20",
+      "pct25",
+      "pct30",
+      "pct35",
+      "pct37",
+      "pct40",
+      "pct45",
+      "pct50",
+      "pct55",
+      "pct60",
+      "pct62",
+      "pct65",
+      "pct70",
+      "pct75",
+      "pct80",
+      "pct85",
+      "pct87",
+      "pct90",
+      "pct95",
+      "nil",
+    ),
+  ),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<ShadingProperties>);
+
+const underline = object({
+  style: literal(
+    "none",
+    "single",
+    "words",
+    "double",
+    "thick",
+    "dotted",
+    "dottedHeavy",
+    "dash",
+    "dashedHeavy",
+    "dashLong",
+    "dashLongHeavy",
+    "dotDash",
+    "dashDotHeavy",
+    "dotDotDash",
+    "dashDotDotHeavy",
+    "wave",
+    "wavyHeavy",
+    "wavyDouble",
+  ) satisfies Check<UnderlineStyle>,
+  color: optional(colorValue),
+} satisfies ModelFields<NonNullable<TextFormatting["underline"]>>);
+
+const fontFamily = object({
+  ascii: optional(string),
+  hAnsi: optional(string),
+  eastAsia: optional(string),
+  cs: optional(string),
+  hint: optional(literal("default", "eastAsia", "cs")),
+  asciiTheme: optional(
+    literal(
+      "majorAscii",
+      "majorHAnsi",
+      "majorEastAsia",
+      "majorBidi",
+      "minorAscii",
+      "minorHAnsi",
+      "minorEastAsia",
+      "minorBidi",
+    ),
+  ),
+  hAnsiTheme: optional(string),
+  eastAsiaTheme: optional(string),
+  csTheme: optional(string),
+} satisfies ModelFields<NonNullable<TextFormatting["fontFamily"]>>);
+
+/** Run properties, each field checked to its leaves. */
 export const runPropertyFields = {
-  bold: boolean,
-  boldCs: boolean,
-  italic: boolean,
-  italicCs: boolean,
-  underline: boundedJson,
-  strike: boolean,
-  doubleStrike: boolean,
-  vertAlign: literal("baseline", "superscript", "subscript"),
-  smallCaps: boolean,
-  allCaps: boolean,
-  hidden: boolean,
-  noProof: boolean,
-  color: boundedJson,
-  highlight: boundedJson,
-  shading: boundedJson,
-  fontSize: number,
-  fontSizeCs: number,
-  fontFamily: boundedJson,
-  language: object({
-    val: optional(string),
-    eastAsia: optional(string),
-    bidi: optional(string),
-  }),
-  spacing: number,
-  position: number,
-  scale: number,
-  kerning: number,
-  effect: boundedJson,
-  emphasisMark: boundedJson,
-  emboss: boolean,
-  imprint: boolean,
-  outline: boolean,
-  shadow: boolean,
-  rtl: boolean,
-  cs: boolean,
-  styleId: string,
-  preserved: boundedJson,
-} satisfies RecordFields<TextFormatting>;
+  bold: optional(boolean),
+  boldCs: optional(boolean),
+  italic: optional(boolean),
+  italicCs: optional(boolean),
+  underline: optional(underline),
+  strike: optional(boolean),
+  doubleStrike: optional(boolean),
+  vertAlign: optional(literal("baseline", "superscript", "subscript")),
+  smallCaps: optional(boolean),
+  allCaps: optional(boolean),
+  hidden: optional(boolean),
+  noProof: optional(boolean),
+  color: optional(colorValue),
+  highlight: optional(
+    literal(
+      "black",
+      "blue",
+      "cyan",
+      "darkBlue",
+      "darkCyan",
+      "darkGray",
+      "darkGreen",
+      "darkMagenta",
+      "darkRed",
+      "darkYellow",
+      "green",
+      "lightGray",
+      "magenta",
+      "none",
+      "red",
+      "white",
+      "yellow",
+    ),
+  ),
+  shading: optional(shading),
+  fontSize: optional(number),
+  fontSizeCs: optional(number),
+  fontFamily: optional(fontFamily),
+  language: optional(
+    object({
+      val: optional(string),
+      eastAsia: optional(string),
+      bidi: optional(string),
+    } satisfies ModelFields<NonNullable<TextFormatting["language"]>>),
+  ),
+  spacing: optional(number),
+  position: optional(number),
+  scale: optional(number),
+  kerning: optional(number),
+  effect: optional(
+    literal(
+      "none",
+      "blinkBackground",
+      "lights",
+      "antsBlack",
+      "antsRed",
+      "shimmer",
+      "sparkle",
+    ) satisfies Check<TextEffect>,
+  ),
+  emphasisMark: optional(
+    literal(
+      "none",
+      "dot",
+      "comma",
+      "circle",
+      "underDot",
+    ) satisfies Check<EmphasisMark>,
+  ),
+  emboss: optional(boolean),
+  imprint: optional(boolean),
+  outline: optional(boolean),
+  shadow: optional(boolean),
+  rtl: optional(boolean),
+  cs: optional(boolean),
+  styleId: optional(string),
+  preserved: optional(preservedMarkup),
+} satisfies ModelFields<TextFormatting>;
 
 /** Scalar paragraph properties with their model types; the rest stay bounded JSON. */
 export const paragraphPropertyFields = {
@@ -353,7 +559,9 @@ export const paragraphPropertyFields = {
   preserved: boundedJson,
 } satisfies RecordFields<ParagraphFormatting>;
 
-export const runProperties: Validator = properties(runPropertyFields);
+export const runProperties = properties(
+  runPropertyFields,
+) satisfies Check<TextFormatting>;
 export const paragraphProperties: Validator = properties(
   paragraphPropertyFields,
 );
@@ -580,24 +788,6 @@ const imagePosition = object({
     posOffset: optional(number),
   } satisfies ModelFields<ImagePosition["vertical"]>),
 } satisfies ModelFields<ImagePosition>);
-
-const unrecognisedToken = object({
-  kind: literal("unrecognised"),
-  raw: string,
-});
-
-const colorValue = object({
-  rgb: optional(string),
-  themeColor: optional(
-    oneOf(
-      literal(...THEME_COLORS),
-      unrecognisedToken,
-    ) satisfies Check<ThemeColorValue>,
-  ),
-  themeTint: optional(string),
-  themeShade: optional(string),
-  auto: optional(boolean),
-} satisfies ModelFields<ColorValue>);
 
 const lineEnd = object({
   type: optional(
