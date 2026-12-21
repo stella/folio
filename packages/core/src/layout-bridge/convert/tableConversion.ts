@@ -6,6 +6,7 @@
 
 import type { Node as PMNode } from "prosemirror-model";
 
+import { decodeTableCellParagraphSourcePayload } from "../../docx/paragraphPropertySource";
 import { statesNoShading } from "../../docx/shadingParser";
 import {
   getTableGridColumnCount,
@@ -35,8 +36,10 @@ import {
   expectTextBoxAttrs,
 } from "../../prosemirror/attrs";
 import {
+  cellMarginsToAttrs,
   renderedCellMargins,
   rowExceptionCellMargins,
+  type TableCellMarginsAttrs,
 } from "../../prosemirror/conversion/effectiveTableCellFormatting";
 import { getResolvedVMergeRowBorders } from "../../prosemirror/conversion/vMergeRowBorders";
 import { rowGridOmissions } from "../../prosemirror/rowGridOmissions";
@@ -172,6 +175,15 @@ function convertTableCell(
   const trailingBlock = blocks.at(-1);
   const precedingBlock = blocks.at(-2);
   if (
+    trailingBlock?.kind === "paragraph" &&
+    trailingBlock.attrs?.collapsedHiddenMark
+  ) {
+    // Even when every run vanishes, the cell-end mark needs a line.
+    delete trailingBlock.attrs.keepNext;
+    delete trailingBlock.attrs.collapsedHiddenMark;
+    delete trailingBlock.attrs.suppressEmptyParagraphHeight;
+  }
+  if (
     precedingBlock?.kind === "table" &&
     trailingBlock?.kind === "paragraph" &&
     trailingBlock.runs.every(
@@ -284,6 +296,11 @@ const resolveTablePlacement = (
   }
 };
 
+type PhysicalRowContext = TableRowConversionContext & {
+  rowIndex: number;
+  continuations: Map<number, (TableCellMarginsAttrs | undefined)[]>;
+};
+
 /**
  * Convert a table row node.
  */
@@ -291,7 +308,7 @@ function convertTableRow(
   node: PMNode,
   startPos: number,
   options: FlowConversionOptions,
-  context: TableRowConversionContext,
+  context: PhysicalRowContext,
 ): TableRow {
   const cells: TableCell[] = [];
   let offset = startPos + 1; // +1 for opening tag
@@ -302,12 +319,47 @@ function convertTableRow(
       const attrs = expectTableCellAttrs(child);
       if (!attrs._omittedGridSlot) {
         cells.push(convertTableCell(child, offset, options, context));
+        // A vertical merge has one ProseMirror node but each physical row
+        // owns a separate tcMar. Resolve omissions in the receiving row.
+        const payload = attrs._docxVMergeContinuationCells;
+        if (attrs.rowspan > 1 && payload !== undefined && payload !== null) {
+          const members = decodeTableCellParagraphSourcePayload(payload).cells;
+          for (const [index, member] of members.entries()) {
+            if (index >= attrs.rowspan - 1) break;
+            const target = context.rowIndex + index + 1;
+            const margins = member.formatting?.margins;
+            const pending = context.continuations.get(target) ?? [];
+            pending.push(margins && cellMarginsToAttrs(margins));
+            context.continuations.set(target, pending);
+          }
+        }
       }
     }
     offset += child.nodeSize;
   });
 
   const attrs = expectTableRowAttrs(node);
+  // Automatic and minimum-height rows align text in the largest vertical
+  // bands across the row. Horizontal margins remain local to each cell.
+  const members = context.continuations.get(context.rowIndex);
+  if (attrs.heightRule !== "exact" && (members || cells.length > 1)) {
+    let top = 0;
+    let bottom = 0;
+    for (const cell of cells) {
+      top = Math.max(top, cell.padding?.top ?? 0);
+      bottom = Math.max(bottom, cell.padding?.bottom ?? 0);
+    }
+    for (const cell of members ?? []) {
+      const margins = renderedCellMargins({ cell, table: context.cellMargins });
+      top = Math.max(top, twipsToPixels(margins.top));
+      bottom = Math.max(bottom, twipsToPixels(margins.bottom));
+    }
+    for (const cell of cells) {
+      if (!cell.padding) continue;
+      cell.padding.top = top;
+      cell.padding.bottom = bottom;
+    }
+  }
   const row: TableRow = {
     id: nextBlockId(),
     cells,
@@ -399,6 +451,7 @@ export function convertTable({
   opensStory = false,
 }: ConvertTableOptions): TableBlock {
   const rows: TableRow[] = [];
+  const continuations: PhysicalRowContext["continuations"] = new Map();
   let offset = startPos + 1; // +1 for opening tag
   const attrs = expectTableAttrs(node);
   const rightToLeft =
@@ -436,7 +489,13 @@ export function convertTable({
         cellMargins === undefined
           ? tableContext
           : { ...tableContext, cellMargins };
-      rows.push(convertTableRow(child, offset, options, context));
+      rows.push(
+        convertTableRow(child, offset, options, {
+          ...context,
+          rowIndex: rows.length,
+          continuations,
+        }),
+      );
     }
     offset += child.nodeSize;
   });
@@ -749,6 +808,7 @@ export function convertTextBoxNode(
       defaultTabStopTwips: opts.defaultTabStopTwips,
       doNotUseHTMLParagraphAutoSpacing:
         opts.doNotUseHTMLParagraphAutoSpacing === true,
+      noExtraLineSpacing: opts.noExtraLineSpacing === true,
       paragraphMarkFormatting: () =>
         resolveParagraphMarkFormatting(hostAttrs, opts.styleResolver),
     });

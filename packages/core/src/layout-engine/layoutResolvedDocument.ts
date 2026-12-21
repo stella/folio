@@ -23,6 +23,7 @@ import {
   annotateNoteAreas,
   continuesNoteArea,
   createNoteAreaContinuation,
+  planEndnoteColumns,
 } from "./noteAreaFlow";
 import { createPaginator } from "./paginator";
 import { layoutParagraph } from "./paragraphLayout";
@@ -249,7 +250,37 @@ function layoutDocumentPass(
     options.noteAreas,
     paginator,
   );
+  let noteColumns: ReturnType<typeof planEndnoteColumns> = undefined;
   for (let i = 0; i < blocks.length; i++) {
+    if (
+      options.noteAreas &&
+      options.columnBalancing !== "natural" &&
+      (i === 0 || blocks[i - 1]?.kind === "sectionBreak")
+    ) {
+      noteColumns = planEndnoteColumns({
+        blocks,
+        measures,
+        startIndex: i,
+        endIndex: breakIndices[sectionIdx] ?? blocks.length,
+        columns: sectionConfigs[sectionIdx]?.columns,
+        noteAreas: options.noteAreas,
+        paginator,
+      });
+    }
+    if (
+      noteColumns &&
+      (i === noteColumns.separatorIndex || i === noteColumns.noteStart)
+    ) {
+      const { page, columns, noteStart, noteHeight } = noteColumns;
+      if (page === paginator.getCurrentState()) {
+        paginator.updateColumns(columns);
+        if (i === noteStart)
+          page.contentBottom = Math.min(
+            page.contentBottom,
+            page.cursorY + noteHeight,
+          );
+      }
+    }
     const block = blocks[i]!; // SAFETY: i < blocks.length
     const measure = measures[i]!; // SAFETY: measures.length === blocks.length (validated above)
     if (noteAreaContinuation !== undefined) {
@@ -400,6 +431,7 @@ function layoutDocumentPass(
           footnoteHeightById,
           footnoteHeadHeightById,
           keepNextTailLines,
+          suppressTopSpacing: options.suppressTopSpacing === true,
           suppressSpaceBefore:
             breakDecision.suppressSpaceBefore ||
             suppressDocumentStartAutomaticSpaceBefore,

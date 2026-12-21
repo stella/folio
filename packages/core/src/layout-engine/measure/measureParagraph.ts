@@ -520,7 +520,10 @@ function measureParagraphLines(
   const calculateLineTypography = (
     line: LineState,
   ): LineTypography &
-    Pick<MeasuredLine, "characterFillBand" | "textHeight"> => {
+    Pick<
+      MeasuredLine,
+      "characterFillBand" | "textHeight" | "baselineShiftPx"
+    > => {
     const paragraphFontSize = attrs?.defaultFontSize ?? DEFAULT_FONT_SIZE;
     const paragraphFontFamily = attrs?.defaultFontFamily ?? DEFAULT_FONT_FAMILY;
     let lineFontMetrics = line.maxFontMetrics;
@@ -709,20 +712,52 @@ function measureParagraphLines(
     }
 
     const placed = applyDocumentGrid(finalTypography, attrs, spacing);
-    if (spacing?.lineRule === "exact")
+    const gridActive =
+      (attrs?.documentGridLinePitch ?? 0) > 0 && attrs?.snapToGrid !== false;
+    const textLine =
+      (consumedText !== undefined || line.hasFieldText) &&
+      !shiftedImages &&
+      inlineObjectHeight === 0;
+    if (spacing?.lineRule === "exact") {
+      // Reserve a fifth of the fixed box below the baseline, even
+      // when the box is shorter than the font. Keep the full fill band.
+      const fixed = textLine && !gridActive && spacing.line !== undefined;
+      const targetBaseline = spacing.preserveExactBaseline
+        ? Math.min(
+            placed.lineHeight,
+            measuredLineBaseline(
+              calculateTypographyMetrics(fontSize, undefined, metrics),
+            ),
+          )
+        : placed.lineHeight * 0.8;
       return {
         ...placed,
+        ...(fixed
+          ? { baselineShiftPx: targetBaseline - measuredLineBaseline(placed) }
+          : {}),
         characterFillBand: { topPx: 0, heightPx: placed.lineHeight },
       };
+    }
+    if (
+      textLine &&
+      !gridActive &&
+      spacing?.lineRule === "atLeast" &&
+      spacing.line !== undefined &&
+      placed.lineHeight === finalTypography.lineHeight
+    ) {
+      // The minimum's spare room belongs above the natural line. Compute
+      // it before run overhang grows the box, so lowering a run cannot
+      // move the surrounding text up. Centered painting supplies half.
+      const natural = calculateTypographyMetrics(fontSize, undefined, metrics);
+      const spare = spacing.line - natural.lineHeight;
+      if (spare > 0) {
+        return { ...placed, baselineShiftPx: spare / 2 };
+      }
+    }
 
     // Automatic leading follows the text box at every multiplier. Keep
     // raised/lowered run overhang in the box and grid snapping in the advance.
-    if (
-      (consumedText || line.hasFieldText) &&
-      !shiftedImages &&
-      inlineObjectHeight === 0 &&
-      placed.lineHeight === finalTypography.lineHeight
-    ) {
+    if (textLine && placed.lineHeight === finalTypography.lineHeight) {
       const leading = automaticExtraLineSpacing({ fontSize, spacing, metrics });
       if (leading > 0) {
         return { ...placed, textHeight: placed.lineHeight - leading };

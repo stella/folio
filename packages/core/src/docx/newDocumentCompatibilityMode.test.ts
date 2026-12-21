@@ -91,6 +91,27 @@ describe("new document compatibility mode", () => {
     );
   });
 
+  test("generated packages retain each line spacing switch independently", async () => {
+    for (const flags of [
+      { suppressTopSpacing: true },
+      { noExtraLineSpacing: true },
+      { suppressTopSpacing: true, noExtraLineSpacing: true },
+    ] as const) {
+      const preset = createStellaStyleDocumentPreset();
+      preset.styleSet.settings = { defaultTabStop: 720, ...flags };
+      const bytes = await createDocx(createEmptyDocument({ preset }));
+      const {
+        package: { settings },
+      } = await parseDocx(bytes, { preloadFonts: false });
+      for (const name of [
+        "suppressTopSpacing",
+        "noExtraLineSpacing",
+      ] as const) {
+        expect(settings?.[name]).toBe(name in flags ? true : undefined);
+      }
+    }
+  });
+
   test("a new package preserves the noColumnBalance on and off states", async () => {
     const preset = createStellaStyleDocumentPreset();
     preset.styleSet.settings = {

@@ -15,6 +15,14 @@
       "counterexample": "[{\"markerSize\":6,\"bodySize\":6,\"shiftPt\":-0.5,\"spacing\":{\"line\":2,\"lineUnit\":\"multiplier\",\"lineRule\":\"auto\"}}]",
       "note": "Double spacing keeps a lowered run below the text baseline while reserving its overhang.",
       "date": "2026-12-19"
+    },
+    {
+      "seed": 384456899,
+      "path": "9:0:0:0:1:2:1",
+      "digest": "35df3862",
+      "counterexample": "[{\"markerSize\":6,\"bodySize\":6,\"shiftPt\":-0.5,\"spacing\":{\"line\":10,\"lineUnit\":\"px\",\"lineRule\":\"atLeast\"}}]",
+      "note": "Minimum line spacing preserves the surrounding baseline when a run is lowered.",
+      "date": "2026-12-21"
     }
   ]
 }

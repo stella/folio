@@ -388,6 +388,8 @@ export type DocumentSettings = WritableRecord & {
     adjustLineHeightInTable?: true;
     doNotUseIndentAsNumberingTabStop?: true;
     doNotUseHTMLParagraphAutoSpacing?: true;
+    suppressTopSpacing?: true;
+    noExtraLineSpacing?: true;
     updateFields?: boolean;
     themeFontLang?: WritableRecord & {
         eastAsia?: string;

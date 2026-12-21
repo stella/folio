@@ -68,11 +68,11 @@ const TABLE_XML =
   "</w:tr>" +
   "</w:tbl>";
 
-const parsedFixture = async (): Promise<Document> => {
+const parsedFixture = async (xml = TABLE_XML): Promise<Document> => {
   const archive = await ZipArchive.read(await createEmptyDocx());
   archive.set(
     "word/document.xml",
-    `<w:document xmlns:w="${W_NS}"><w:body>${TABLE_XML}<w:p/><w:sectPr/></w:body></w:document>`,
+    `<w:document xmlns:w="${W_NS}"><w:body>${xml}<w:p/><w:sectPr/></w:body></w:document>`,
   );
   const { buffer } = await archive.generate({ compression: "store" });
   return parseDocx(buffer, { preloadFonts: false });
@@ -183,4 +183,30 @@ describe("row table property exceptions (w:tblPrEx)", () => {
       "center",
     );
   });
+});
+
+test("vertical margins resolve across physical rows before merged cells collapse", async () => {
+  const local = `<w:tcMar>${side("top", 0)}${side("bottom", 0)}${side("left", 60)}</w:tcMar>`;
+  const continuation = '<w:vMerge w:val="continue"/>';
+  const neighbor = cell("B", local);
+  const exceptions = `<w:tblCellMar>${side("top", 300)}</w:tblCellMar>`;
+  const xml =
+    `<w:tbl><w:tblPr><w:tblCellMar>${side("top", 120)}${side("bottom", 240)}${side("left", 360)}</w:tblCellMar></w:tblPr>` +
+    '<w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>' +
+    row(undefined, cell("A", '<w:vMerge w:val="restart"/>'), neighbor) +
+    row(exceptions, cell("", continuation), neighbor) +
+    row(exceptions, cell("", continuation + local), neighbor) +
+    row(
+      undefined,
+      cell("", continuation + `<w:tcMar>${side("bottom", 0)}</w:tcMar>`),
+      neighbor,
+    ) +
+    row(undefined, cell("C", local), neighbor) +
+    "</w:tbl>";
+  const block = tableBlock(await parsedFixture(xml));
+  expect(padding(block, 0, 1)).toMatchObject({ top: 8, bottom: 16, left: 4 });
+  expect(padding(block, 1, 0)).toMatchObject({ top: 20, bottom: 16, left: 4 });
+  expect(padding(block, 2, 0)).toMatchObject({ top: 0, bottom: 0, left: 4 });
+  expect(padding(block, 3, 0)).toMatchObject({ top: 8, bottom: 0, left: 4 });
+  expect(padding(block, 4, 0)).toMatchObject({ top: 0, bottom: 0, left: 4 });
 });

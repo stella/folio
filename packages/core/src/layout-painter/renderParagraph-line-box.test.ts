@@ -1,10 +1,17 @@
 import { describe, expect, test } from "bun:test";
 
+import { acquireHarnessDom } from "../../../../test/harnessDom";
+import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
+import {
+  measureParagraph,
+  NO_FIELD_VALUES,
+} from "../layout-engine/measure/measureParagraph";
 import type {
   MeasuredLine,
   ParagraphBlock,
   TextRun,
 } from "../layout-engine/types";
+import { CHARACTER_FILL_BAND_ATTRIBUTE } from "./characterFillBand";
 import { renderLine } from "./renderParagraph";
 
 function createFakeStyle(): Record<string, string> {
@@ -86,6 +93,61 @@ function findTabEls(lineEl: FakeElement): FakeElement[] {
 }
 
 describe("renderLine box model", () => {
+  test("fixed and minimum spacing place text on its baseline without moving the next line", () => {
+    withFakeTextMeasure(() => {
+      for (const fontFamily of ["Calibri", "Times New Roman"]) {
+        const sample = (
+          spacing?: NonNullable<ParagraphBlock["attrs"]>["spacing"],
+        ) => {
+          const block: ParagraphBlock = {
+            kind: "paragraph",
+            id: "spacing",
+            runs: [
+              { kind: "text", text: "One line", fontSize: 11, fontFamily },
+            ],
+            ...(spacing ? { attrs: { spacing } } : {}),
+          };
+          const line = measureParagraph(block, 400, {
+            fieldValues: NO_FIELD_VALUES,
+          }).lines.at(0);
+          if (!line) throw new TypeError("Missing measured line");
+          const el = renderLine(block, line, undefined, fakeDocument);
+          const cssCenter = (line.lineHeight + line.ascent - line.descent) / 2;
+          const relativeTop = Number.parseFloat(el.style.top || "0");
+          expect(el.style.height).toBe(`${line.lineHeight}px`);
+          return {
+            baseline: cssCenter + relativeTop,
+            lineHeight: line.lineHeight,
+          };
+        };
+        const natural = sample();
+        for (const [line, expected] of [
+          [12, 9.6],
+          [24, 19.2],
+          [40, 32],
+        ] as const) {
+          const fixed = sample({ lineRule: "exact", lineUnit: "px", line });
+          expect(fixed.lineHeight).toBeCloseTo(line);
+          expect(fixed.baseline).toBeCloseTo(expected);
+          const minimum = sample({ lineRule: "atLeast", lineUnit: "px", line });
+          const legacy = sample({
+            lineRule: "exact",
+            lineUnit: "px",
+            line,
+            preserveExactBaseline: true,
+          });
+          expect(legacy.baseline).toBeCloseTo(Math.min(line, natural.baseline));
+          expect(legacy.lineHeight).toBe(line);
+          const height = Math.max(line, natural.lineHeight);
+          expect(minimum.lineHeight).toBeCloseTo(height);
+          expect(minimum.baseline).toBeCloseTo(
+            natural.baseline + height - natural.lineHeight,
+          );
+        }
+      }
+    });
+  });
+
   test("does not create a text measurer for an ordinary unscaled line", () => {
     let canvasCreations = 0;
     const countingDocument = {
@@ -870,4 +932,46 @@ describe("renderLine box model", () => {
     expect(textRun?.style["text-decoration-skip-ink"]).toBe("none");
     expect(textRun?.style["text-decoration-skip-spaces"]).toBe("none");
   });
+});
+
+test("character fills stay at the logical line origin as ink moves", () => {
+  const release = acquireHarnessDom();
+  try {
+    for (const baselineShiftPx of [9, -3, 0]) {
+      const line = renderLine(
+        {
+          kind: "paragraph",
+          id: "marked",
+          runs: [{ kind: "text", text: "A", highlight: "yellow" }],
+        },
+        {
+          fromRun: 0,
+          fromChar: 0,
+          toRun: 0,
+          toChar: 1,
+          width: 10,
+          ascent: 8,
+          descent: 2,
+          lineHeight: 40,
+          baselineShiftPx,
+          characterFillBand: { topPx: 0, heightPx: 40 },
+        },
+        undefined,
+        document,
+        {
+          availableWidth: 360,
+          isLastLine: true,
+          isFirstLine: true,
+          finalLineStretches: false,
+          leftIndentPx: 0,
+        },
+      );
+      expect(parseFloat(line.style.top || "0")).toBe(baselineShiftPx);
+      expect(line.getAttribute(CHARACTER_FILL_BAND_ATTRIBUTE)).toBe(
+        String(-baselineShiftPx) + ":40",
+      );
+    }
+  } finally {
+    release();
+  }
 });

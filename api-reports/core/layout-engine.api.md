@@ -516,6 +516,7 @@ export type LayoutOptions = {
     tableHeaderGroupStart?: "keep-together" | "allow-breaks";
     keepNextOverflow?: "split-nearest" | "move-chain";
     paragraphStartBreakSpacing?: "keep" | "drop";
+    suppressTopSpacing?: true;
     pageGap?: number;
     defaultLineHeight?: number;
     headerContentHeights?: HeaderFooterContentHeights;
@@ -580,6 +581,7 @@ export type MeasuredLine = {
     descent: number;
     lineHeight: number;
     textHeight?: number;
+    baselineShiftPx?: number;
     characterFillBand?: {
         topPx: number;
         heightPx: number;
@@ -789,6 +791,7 @@ export type ParagraphAttrs = {
     shading?: string;
     tabs?: TabStop[];
     suppressEmptyParagraphHeight?: boolean;
+    collapsedHiddenMark?: true;
     reserveEmptyOutlineHeight?: boolean;
     numPr?: ParagraphNumberingOverride;
     listNumbering?: {
@@ -876,6 +879,7 @@ export type ParagraphMeasure = {
 // @public
 export type ParagraphSpacing = {
     adjacent?: "add";
+    preserveExactBaseline?: true;
     before?: number;
     after?: number;
     line?: number;

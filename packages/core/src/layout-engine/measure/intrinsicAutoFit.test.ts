@@ -223,6 +223,79 @@ describe("intrinsic autofit column distribution", () => {
     expect(columnWidths).toEqual([200, 200]);
   });
 
+  test("continuations preserve a full column partition for automatic widths", () => {
+    const columnWidths = [200, 200];
+    const table = autoTable(
+      [
+        row("first", [autoCell("a", { rowSpan: 2 }), autoCell("b")]),
+        row("second", [autoCell("c")]),
+      ],
+      { columnWidths },
+    );
+    const options = {
+      table,
+      grid: buildTableCellGrid(table.rows, columnWidths.length),
+      columnWidths,
+      availableWidth: 400,
+      measureContentWidth: ({ cell }: MeasureCellContentWidthOptions) =>
+        cell.id === "c" ? 140 : 100,
+    };
+    expect(widthsFor(options)).toEqual([100, 140]);
+    expect(
+      widthsFor({
+        ...options,
+        table: { ...table, widthType: "pct", width: 5000 },
+      }),
+    ).toEqual(columnWidths);
+  });
+
+  test("percentage widths scale minima when every preferred cell width falls short", () => {
+    const cells = [
+      autoCell("first", { preferredWidth: { type: "dxa", value: 30 } }),
+      autoCell("last", { preferredWidth: { type: "dxa", value: 120 } }),
+    ];
+    const columnWidths = [80, 320];
+    const table = autoTable([row("body", cells)], {
+      widthType: "pct",
+      width: 5000,
+    });
+    const options = {
+      table,
+      grid: buildTableCellGrid(table.rows, columnWidths.length),
+      columnWidths,
+      availableWidth: 400,
+      measureContentWidth: ({ cell }: MeasureCellContentWidthOptions) =>
+        cell.id === "first" ? 30 : 50,
+    };
+    expect(widthsFor(options)).toEqual([150, 250]);
+    expect(
+      widthsFor({
+        ...options,
+        table: { ...table, layout: "fixed" },
+      }),
+    ).toEqual(columnWidths);
+  });
+
+  test("automatic widths can grow to every stated width within the available frame", () => {
+    const cells = [
+      autoCell("first", { preferredWidth: { type: "dxa", value: 1500 } }),
+      autoCell("last", { preferredWidth: { type: "dxa", value: 3000 } }),
+    ];
+    const columnWidths = [50, 100];
+    const table = autoTable([row("body", cells)]);
+    const options = {
+      table,
+      grid: buildTableCellGrid(table.rows, columnWidths.length),
+      columnWidths,
+      availableWidth: 400,
+      measureContentWidth: () => 30,
+    };
+    expect(widthsFor(options)).toEqual([100, 200]);
+    expect(widthsFor({ ...options, availableWidth: 240 })).toEqual(
+      columnWidths,
+    );
+  });
+
   test("wraps overlong words after reserving padding without changing fixed tables", () => {
     withFakeTextMeasure(() => {
       const cells = [30, 10].map((length) =>

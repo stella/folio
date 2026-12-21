@@ -165,7 +165,7 @@ type PagePaginationState = {
   dropsLeadingSpacing: boolean;
 };
 
-const isEmptyCarrier = (fragment: Fragment): boolean =>
+export const isEmptyCarrier = (fragment: Fragment): boolean =>
   fragment.kind === "paragraph" && fragment.paginationRole === "empty-carrier";
 
 /** Calculate active column widths, preferring authored unequal widths. */

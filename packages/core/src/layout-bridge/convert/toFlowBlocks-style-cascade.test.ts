@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { parseDocx } from "../../docx/parser";
+import { createDocx } from "../../docx/rezip";
 import { parseStyleDefinitions } from "../../docx/styleParser";
 import { layoutDocument } from "../../layout-engine";
 import type {
@@ -12,12 +14,14 @@ import type {
 import { fromProseDoc } from "../../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../../prosemirror/conversion/toProseDoc";
 import { schema } from "../../prosemirror/schema";
+import { createStellaStyleSet } from "../../style-sets/stellaStyle";
 import type {
   Document,
   Paragraph,
   StyleDefinitions,
   Table,
 } from "../../types/document";
+import { createEmptyDocument } from "../../utils/createDocument";
 import { toFlowBlocks } from "./toFlowBlocks";
 
 function makeDoc(paragraph: Paragraph, styles?: StyleDefinitions): Document {
@@ -1414,7 +1418,72 @@ describe("toFlowBlocks style cascade", () => {
     }
   });
 
-  test("style-less tables use built-in TableNormal side padding", () => {
+  test("saving preserves omitted widths and explicitly stated zero widths", () => {
+    for (const width of [
+      undefined,
+      { value: 0, type: "auto" },
+      { value: 0, type: "dxa" },
+    ] as const) {
+      const table: Table = {
+        type: "table",
+        ...(width ? { formatting: { width } } : {}),
+        rows: [
+          {
+            type: "tableRow",
+            cells: [
+              {
+                type: "tableCell",
+                content: [{ type: "paragraph", content: [] }],
+              },
+            ],
+          },
+        ],
+      };
+      const document: Document = {
+        package: { document: { content: [table] } },
+      };
+      const saved = fromProseDoc(toProseDoc(document), document, {
+        stylesheetSource: { type: "package" },
+      }).package.document.content.at(0);
+      if (saved?.type !== "table") return panic("Expected the saved table");
+      expect(saved.formatting?.width).toEqual(width);
+    }
+  });
+
+  test("generated default margins survive a DOCX round trip", async () => {
+    for (const document of [
+      createEmptyDocument(),
+      createEmptyDocument({ styleSet: createStellaStyleSet() }),
+    ]) {
+      document.package.document.content = [
+        {
+          type: "table",
+          rows: [
+            {
+              type: "tableRow",
+              cells: [
+                {
+                  type: "tableCell",
+                  content: [{ type: "paragraph", content: [] }],
+                },
+              ],
+            },
+          ],
+        },
+      ];
+      const reopened = await parseDocx(await createDocx(document), {
+        preloadFonts: false,
+      });
+      const block = toFlowBlocks(toProseDoc(reopened)).find(
+        (candidate) => candidate.kind === "table",
+      );
+      const padding = block?.rows.at(0)?.cells.at(0)?.padding;
+      expect(padding?.left).toBeCloseTo(7.2, 5);
+      expect(padding?.right).toBeCloseTo(7.2, 5);
+    }
+  });
+
+  test("style-less tables use half-point side padding", () => {
     const table: Table = {
       type: "table",
       rows: [
@@ -1450,9 +1519,9 @@ describe("toFlowBlocks style cascade", () => {
     if (tableBlock?.kind === "table") {
       const padding = tableBlock.rows.at(0)?.cells.at(0)?.padding;
       expect(padding?.top).toBe(0);
-      expect(padding?.right).toBeCloseTo(7.2, 1);
+      expect(padding?.right).toBeCloseTo(2 / 3, 5);
       expect(padding?.bottom).toBe(0);
-      expect(padding?.left).toBeCloseTo(7.2, 1);
+      expect(padding?.left).toBeCloseTo(2 / 3, 5);
     }
   });
 

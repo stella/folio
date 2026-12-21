@@ -39,14 +39,13 @@ const serializeCompat = (settings: DocumentSettings): string => {
       compatSettings.push(compatSettingXml(name, 1));
     }
   }
-  const noColumnBalance = serializeOnOffElement(
-    settings.noColumnBalance,
-    "noColumnBalance",
-  );
-  if (compatSettings.length === 0 && noColumnBalance === "") {
-    return "";
-  }
-  return `<w:compat>${[...compatSettings, noColumnBalance].join("")}</w:compat>`;
+  const switches = [
+    serializeOnOffElement(settings.noColumnBalance, "noColumnBalance"),
+    serializeOnOffElement(settings.noExtraLineSpacing, "noExtraLineSpacing"),
+    serializeOnOffElement(settings.suppressTopSpacing, "suppressTopSpacing"),
+  ].join("");
+  if (!switches && !compatSettings.length) return "";
+  return `<w:compat>${switches}${compatSettings.join("")}</w:compat>`;
 };
 
 const serializeDocumentProtection = (settings: DocumentSettings): string => {

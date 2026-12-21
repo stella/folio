@@ -66,6 +66,7 @@ type ParagraphAttrsInputs = {
   defaultTabStopTwips: number | undefined;
   /** `w:doNotUseHTMLParagraphAutoSpacing`: automatic spacing is off. */
   doNotUseHTMLParagraphAutoSpacing: boolean;
+  noExtraLineSpacing?: boolean;
   /**
    * Resolved paragraph-mark run properties, the base of the list marker's
    * typography. Lazy: only paragraphs that paint a marker resolve them.
@@ -178,6 +179,7 @@ export function paragraphAttrsWithListMarker(
     fontAlternates,
     defaultTabStopTwips,
     doNotUseHTMLParagraphAutoSpacing,
+    noExtraLineSpacing,
     paragraphMarkFormatting,
   }: ParagraphAttrsInputs,
 ): ParagraphAttrs {
@@ -274,6 +276,9 @@ export function paragraphAttrsWithListMarker(
         attrs.spacing.line = twipsToPixels(lineSpacing);
         attrs.spacing.lineUnit = "px";
         attrs.spacing.lineRule = pmAttrs.lineSpacingRule;
+        if (pmAttrs.lineSpacingRule === "exact" && noExtraLineSpacing) {
+          attrs.spacing.preserveExactBaseline = true;
+        }
       } else {
         // Auto - line spacing is in 240ths of a line
         attrs.spacing.line = lineSpacing / 240;

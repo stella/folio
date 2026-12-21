@@ -34,6 +34,7 @@ import {
   type RemoveHeaderFooterOp,
   type RestoreStoryPartsOp,
   type SetSectionPropsOp,
+  STORY_UNOWNED_SETTINGS,
   type StoryParts,
   type TouchedBlocks,
 } from "./types";
@@ -104,7 +105,14 @@ export const captureStoryParts = (
     parts.footers = pkg.footers ? [...pkg.footers] : null;
   if (owned.footnotes !== undefined) parts.footnotes = pkg.footnotes ?? null;
   if (owned.endnotes !== undefined) parts.endnotes = pkg.endnotes ?? null;
-  if (owned.settings !== undefined) parts.settings = pkg.settings ?? null;
+  if (owned.settings !== undefined) {
+    const settings = pkg.settings ? { ...pkg.settings } : null;
+    if (settings) {
+      delete settings.noExtraLineSpacing;
+      delete settings.suppressTopSpacing;
+    }
+    parts.settings = settings;
+  }
   const undefinedFields: NonNullable<StoryParts["undefinedFields"]>[number][] =
     [];
   const bodyKeys = Object.keys(owned.body ?? {})
@@ -350,7 +358,13 @@ const restoreParts = (
   }
   if (parts.settings !== undefined) {
     if (parts.settings === null) delete pkg.settings;
-    else pkg.settings = parts.settings;
+    else {
+      const current = pkg.settings;
+      pkg.settings = { ...parts.settings };
+      for (const name of STORY_UNOWNED_SETTINGS) {
+        if (current?.[name]) pkg.settings[name] = true;
+      }
+    }
   }
   for (const fields of parts.undefinedFields ?? []) {
     switch (fields.target) {

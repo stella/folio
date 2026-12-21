@@ -306,3 +306,48 @@ describe("paragraph border continuity", () => {
     }
   });
 });
+
+test("page-start leading reduces only the first advance of a fixed or minimum paragraph", () => {
+  for (const [lineRule, reduction] of [
+    ["exact", 19.2],
+    ["atLeast", 27.2],
+    ["auto", 0],
+  ] as const) {
+    const first = para({ spacing: { lineRule, line: 40, lineUnit: "px" } }, 2);
+    first.measure.lines = first.measure.lines.map((line) => ({
+      ...line,
+      ascent: 32,
+      descent: 8,
+      lineHeight: 40,
+    }));
+    first.measure.totalHeight = 80;
+    const second = para();
+    const options = {
+      margins: { top: 50, left: 10, right: 10, bottom: 10 },
+      pageSize: { w: 200, h: 160 },
+    };
+    const regular = layout([first, second], options);
+    const suppressed = layout([first, second], {
+      ...options,
+      suppressTopSpacing: true,
+    });
+    const page = suppressed.pages.at(0);
+    expect(page?.fragments.at(0)?.y).toBeCloseTo(50 - reduction);
+    expect(page?.fragments.at(1)?.y).toBeCloseTo(130 - reduction);
+    const carrier = para(
+      { suppressEmptyParagraphHeight: true, collapsedHiddenMark: true },
+      0,
+    );
+    const anchored = layout([carrier, first, second], {
+      ...options,
+      suppressTopSpacing: true,
+    }).pages.at(0);
+    expect(anchored?.fragments.at(0)).toMatchObject({
+      paginationRole: "empty-carrier",
+      height: 0,
+    });
+    expect(anchored?.fragments.at(1)?.y).toBeCloseTo(50 - reduction);
+    expect(anchored?.fragments.at(2)?.y).toBeCloseTo(130 - reduction);
+    expect(regular.pages.at(0)?.fragments.at(1)?.y).toBeCloseTo(130);
+  }
+});

@@ -57,6 +57,7 @@ import type {
   PackageResourceCopiedPart,
   PackageResourceMedia,
   SectionViewEntry,
+  StoryParts,
 } from "../types";
 
 export type Validator = (value: unknown) => boolean;
@@ -963,7 +964,7 @@ export const documentSettings: Validator = object({
   lineBreakRules: boundedJson,
   splitPageBreakAndParagraphMark: optional(boolean),
   endnotePr: boundedJson,
-} satisfies RecordFields<DocumentSettings>);
+} satisfies RecordFields<NonNullable<StoryParts["settings"]>>);
 
 const commentFields = {
   id: natural,

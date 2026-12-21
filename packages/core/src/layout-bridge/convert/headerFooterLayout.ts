@@ -57,12 +57,13 @@ import type {
   BlockContent,
   HeaderFooter,
   NumberingDefinitions,
-  StyleDefinitions,
-  Theme,
 } from "../../types/document";
-import type { DeepReadonly } from "../../types/documentModel";
 import { emuToPixels } from "../../utils/units";
-import { ALT_CHUNK_CONTENT } from "./flowConversionShared";
+import {
+  ALT_CHUNK_CONTENT,
+  applyStoryFlowOptions,
+  type StoryFlowOptions,
+} from "./flowConversionShared";
 import type { MeasureBlocksFn } from "./footnoteLayout";
 import { limitHeaderFooterStory } from "./headerFooterStoryLimit";
 import { remapMarkupViewBlocks } from "./markupViewFlow";
@@ -627,20 +628,13 @@ export function calculateHeaderFooterBodyTopClearance(
 // 4. HeaderFooter -> HeaderFooterContent (the public entry point)
 // =============================================================================
 
-export type ConvertHeaderFooterOptions = {
+export type ConvertHeaderFooterOptions = StoryFlowOptions & {
   /** Review projection applied before header/footer measurement. Defaults to All Markup. */
   markupView?: DisplayMode;
   /** Whether comment highlights are painted. Defaults to true. */
   showCommentHighlights?: boolean;
   altChunkMarkerText?: string;
-  styles?: DeepReadonly<StyleDefinitions> | null;
   numbering?: NumberingDefinitions;
-  theme?: DeepReadonly<Theme> | null;
-  defaultSize?: number;
-  fontAlternates?: ToFlowBlocksOptions["fontAlternates"];
-  embeddedFontFamilyMap?: ReadonlyMap<string, string>;
-  documentFontFacts?: ToFlowBlocksOptions["documentFontFacts"];
-  mathPresentation?: ToFlowBlocksOptions["mathPresentation"];
   /** Measures the story's blocks, its fields at the text `resolveFields` gave. */
   measureBlocks: MeasureBlocksFn;
   /**
@@ -649,15 +643,6 @@ export type ConvertHeaderFooterOptions = {
    * result.
    */
   resolveFields?: (blocks: readonly FlowBlock[]) => FieldTextValues;
-  /** Document-wide `w:defaultTabStop` in twips — forwarded to toFlowBlocks. */
-  defaultTabStopTwips?: number;
-  lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
-  doNotUseHTMLParagraphAutoSpacing?: ToFlowBlocksOptions["doNotUseHTMLParagraphAutoSpacing"];
-  justificationCompatibility?: ToFlowBlocksOptions["justificationCompatibility"];
-  tableIndentCompatibility?: ToFlowBlocksOptions["tableIndentCompatibility"];
-  tableSideBorderAlignment?: ToFlowBlocksOptions["tableSideBorderAlignment"];
-  forceAnchorLayoutInCell?: ToFlowBlocksOptions["forceAnchorLayoutInCell"];
-  automaticHyphenation?: ToFlowBlocksOptions["automaticHyphenation"];
   /**
    * Relationship id of the source HF part. Stamped onto the returned
    * `HeaderFooterContent.rId` so the painter can emit `data-rid` on the
@@ -751,51 +736,7 @@ export function convertHeaderFooterPmDocToContent(
       ? {}
       : { altChunkMarkerText: options.altChunkMarkerText }),
   };
-  if (options.mathPresentation !== undefined) {
-    flowOptions.mathPresentation = options.mathPresentation;
-  }
-  if (options.defaultSize !== undefined) {
-    flowOptions.defaultSize = options.defaultSize;
-  }
-  if (options.styles) {
-    flowOptions.styles = options.styles;
-  }
-  if (options.theme !== undefined) {
-    flowOptions.theme = options.theme;
-  }
-  if (options.embeddedFontFamilyMap !== undefined) {
-    flowOptions.embeddedFontFamilyMap = options.embeddedFontFamilyMap;
-  }
-  if (options.documentFontFacts !== undefined) {
-    flowOptions.documentFontFacts = options.documentFontFacts;
-  }
-  if (options.fontAlternates !== undefined) {
-    flowOptions.fontAlternates = options.fontAlternates;
-  }
-  if (options.defaultTabStopTwips !== undefined) {
-    flowOptions.defaultTabStopTwips = options.defaultTabStopTwips;
-  }
-  if (options.lineBreakRules) {
-    flowOptions.lineBreakRules = options.lineBreakRules;
-  }
-  if (options.doNotUseHTMLParagraphAutoSpacing) {
-    flowOptions.doNotUseHTMLParagraphAutoSpacing = true;
-  }
-  if (options.justificationCompatibility) {
-    flowOptions.justificationCompatibility = options.justificationCompatibility;
-  }
-  if (options.tableIndentCompatibility) {
-    flowOptions.tableIndentCompatibility = options.tableIndentCompatibility;
-  }
-  if (options.tableSideBorderAlignment) {
-    flowOptions.tableSideBorderAlignment = options.tableSideBorderAlignment;
-  }
-  if (options.forceAnchorLayoutInCell !== undefined) {
-    flowOptions.forceAnchorLayoutInCell = options.forceAnchorLayoutInCell;
-  }
-  if (options.automaticHyphenation) {
-    flowOptions.automaticHyphenation = options.automaticHyphenation;
-  }
+  applyStoryFlowOptions(flowOptions, options);
   const markupView = options.markupView ?? "all-markup";
   const projection = projectStoryMarkupView({
     doc: pmDoc,
@@ -1129,6 +1070,7 @@ function serializeParagraphAttrs(
     "alignment",
     "bidi",
     "suppressEmptyParagraphHeight",
+    "collapsedHiddenMark",
     "indent",
     "spacing",
     "styleId",

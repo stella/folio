@@ -272,6 +272,21 @@ const resolveBlockSpacing = (context: SequenceSpacingContext): FlowBlock => {
   return block;
 };
 
+// A continuous section marker changes the page geometry but contributes no
+// paragraph style. List membership still uses the immediate block neighbors.
+const contextualNeighbor = (
+  blocks: readonly FlowBlock[],
+  index: number,
+  direction: -1 | 1,
+): FlowBlock | undefined => {
+  let neighbor = blocks[index + direction];
+  while (neighbor?.kind === "sectionBreak" && neighbor.type === "continuous") {
+    index += direction;
+    neighbor = blocks[index + direction];
+  }
+  return neighbor;
+};
+
 const resolveParagraphSequenceSpacing = (
   block: ParagraphBlock,
   { blocks, index, cellEdges }: SequenceSpacingContext,
@@ -285,8 +300,12 @@ const resolveParagraphSequenceSpacing = (
   const next = blocks[index + 1];
   // Contextual spacing crosses a cell edge. Numbering still compares only
   // paragraphs in this cell so the list keeps its outer margins.
-  const contextualPrevious = index === 0 ? cellEdges?.previous : previous;
-  const contextualNext = index === blocks.length - 1 ? cellEdges?.next : next;
+  const contextualPrevious =
+    index === 0 ? cellEdges?.previous : contextualNeighbor(blocks, index, -1);
+  const contextualNext =
+    index === blocks.length - 1
+      ? cellEdges?.next
+      : contextualNeighbor(blocks, index, 1);
   const suppressBefore =
     (contextualPrevious?.kind === "paragraph" &&
       block.attrs?.contextualSpacing === true &&

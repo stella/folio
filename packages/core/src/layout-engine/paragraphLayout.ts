@@ -12,8 +12,12 @@ import {
   projectedFootnoteReserveGrowth,
   RENDERED_BREAK_REFLOW_TOLERANCE_LINES,
 } from "./layoutFlowShared";
-import { measuredLineAdvance, measuredLineRangeHeight } from "./lineFlow";
-import { createPaginator } from "./paginator";
+import {
+  measuredLineAdvance,
+  measuredLineBaseline,
+  measuredLineRangeHeight,
+} from "./lineFlow";
+import { createPaginator, isEmptyCarrier } from "./paginator";
 import { getParagraphFragmentPmRange } from "./paragraphFragmentRange";
 import {
   getParagraphSpacingAfter,
@@ -105,6 +109,7 @@ type LayoutParagraphOptions = {
    * rest of its group (see `keepNextTailLineCount`), or 0.
    */
   keepNextTailLines?: number;
+  suppressTopSpacing?: boolean;
   suppressSpaceBefore: boolean;
 };
 
@@ -129,6 +134,23 @@ function lineFootnoteHeadDemand(
   return demand;
 }
 
+// The legacy first-line reference is four fifths of a 12pt line.
+// The relief reduces demand once and translates every line by that amount.
+const LEGACY_FIRST_BASELINE_PX = ((12 * 96) / 72) * 0.8;
+
+function suppressedTopLeading(
+  spacing: NonNullable<ParagraphBlock["attrs"]>["spacing"],
+): number {
+  if (spacing?.line === undefined || spacing.preserveExactBaseline) return 0;
+  if (spacing.lineRule === "exact") {
+    return Math.max(0, spacing.line * 0.8 - LEGACY_FIRST_BASELINE_PX);
+  }
+  if (spacing.lineRule === "atLeast") {
+    return Math.max(0, spacing.line - LEGACY_FIRST_BASELINE_PX);
+  }
+  return 0;
+}
+
 export function layoutParagraph({
   borders,
   block,
@@ -139,7 +161,16 @@ export function layoutParagraph({
   footnoteHeadHeightById,
   keepNextTailLines = 0,
   suppressSpaceBefore,
+  suppressTopSpacing,
 }: LayoutParagraphOptions): void {
+  // A hidden paragraph still anchors bookmarks and references, but it does
+  // not consume the gap between the visible paragraphs on either side.
+  const carrier = block.attrs?.collapsedHiddenMark
+    ? paginator.getCurrentState()
+    : undefined;
+  const carriedSpace = carrier?.trailingSpacing ?? 0;
+  const carriedColumn = carrier?.columnIndex;
+  if (carrier) carrier.trailingSpacing = 0;
   const spaceBefore = suppressSpaceBefore
     ? 0
     : getParagraphSpacingBefore(block);
@@ -221,12 +252,29 @@ export function layoutParagraph({
 
   while (currentLineIndex < lines.length) {
     const state = paginator.getCurrentState();
-    const availableHeight = paginator.getAvailableHeight();
     const currentLine = lines.at(currentLineIndex);
+    const atPageTop =
+      state.columnIndex === 0 && state.cursorY === state.topMargin;
     const markerAlreadySatisfied =
-      state.columnIndex === 0 &&
-      state.cursorY === state.topMargin &&
-      state.page.fragments.length === 0;
+      atPageTop && state.page.fragments.length === 0;
+    const suppressed =
+      suppressTopSpacing &&
+      atPageTop &&
+      borders.top === 0 &&
+      currentLine &&
+      // Check prior anchors only for the line that will advance the cursor.
+      !block.attrs?.suppressEmptyParagraphHeight &&
+      state.page.fragments.every(isEmptyCarrier)
+        ? Math.max(
+            0,
+            Math.min(
+              suppressedTopLeading(block.attrs?.spacing),
+              measuredLineAdvance(currentLine),
+              measuredLineBaseline(currentLine),
+            ),
+          )
+        : 0;
+    const availableHeight = paginator.getAvailableHeight() + suppressed;
     if (
       currentLine?.renderedPageBreakBefore === true &&
       !markerAlreadySatisfied &&
@@ -251,7 +299,8 @@ export function layoutParagraph({
     // would loop forever — fall through and let the fallback place the line.
     if (
       currentLineIndex === 0 &&
-      (state.trailingSpacing > 0 ||
+      (suppressTopSpacing ||
+        state.trailingSpacing > 0 ||
         borders.top > 0 ||
         (lines.length === 1 && borders.bottom > 0)) &&
       state.cursorY !== state.topMargin &&
@@ -600,11 +649,18 @@ export function layoutParagraph({
 
     const result = paginator.addFragment(
       fragment,
-      linesHeight,
+      linesHeight - suppressed,
       isFirstFragment ? leading : 0,
       effectiveSpaceAfter,
     );
-    fragment.y = result.y + (isFirstFragment ? borders.top : 0);
+    if (
+      carrier &&
+      carrier === result.state &&
+      carriedColumn === carrier.columnIndex
+    ) {
+      carrier.trailingSpacing = carriedSpace;
+    }
+    fragment.y = result.y + (isFirstFragment ? borders.top : 0) - suppressed;
 
     // Now that the lines have committed to this page, grow the page's
     // footnote reservation for any fn refs they carry, and record the

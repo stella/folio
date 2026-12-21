@@ -330,9 +330,8 @@ const scopedValues = (
  * parsed property is serializer-supported and belongs in the complete old
  * property set Word stores in a property-change element.
  *
- * Default cell margins are read as the margins they render with: a package
- * without a default table style leaves them unstated where another states the
- * built-in ones, and both lay a cell out the same way.
+ * Compare margins by rendered side, including the fallback for an omitted
+ * side of the table's cell margins.
  */
 const semanticFormatting = (
   formatting: TableFormatting | undefined,
@@ -431,13 +430,31 @@ type PropertyChangeOptions<TFormatting extends object> = {
   anchorParaId: string | undefined;
 };
 
+// The redline keeps the base package's styles. A target that omits its
+// margins must not inherit a different inset on reopening that package.
+const tableWithPortableMargins = (base: PMNode, target: PMNode): PMNode => {
+  const prior = expectTableAttrs(base).cellMargins;
+  const next = expectTableAttrs(target).cellMargins;
+  if (!prior || next) return target;
+  const cellMargins = renderedCellMargins({ cell: undefined, table: next });
+  return target.type.create(
+    { ...target.attrs, cellMargins },
+    target.content,
+    target.marks,
+  );
+};
+
 const propertyChangeFor = <TFormatting extends object>({
   base,
-  target,
+  target: pairedTarget,
   position,
   scope,
   anchorParaId,
 }: PropertyChangeOptions<TFormatting>): PropertyChangeTarget | null => {
+  const target =
+    scope.changeType === "tablePropertyChange"
+      ? tableWithPortableMargins(base, pairedTarget)
+      : pairedTarget;
   const live = scopedValues(base.attrs, scope.keys);
   const previousFormatting = scope.formattingOf(base);
   const targetFormatting = scope.formattingOf(target);

@@ -2767,6 +2767,11 @@ export function renderLine(
   // Apply line height
   lineEl.style.height = `${line.lineHeight}px`;
   lineEl.style.lineHeight = `${line.textHeight ?? line.lineHeight}px`;
+  if (line.baselineShiftPx !== undefined && line.baselineShiftPx !== 0) {
+    // Relative positioning moves the ink without advancing following lines.
+    lineEl.style.position = "relative";
+    lineEl.style.top = `${line.baselineShiftPx}px`;
+  }
 
   // The width the measurer decided this line would be, stamped next to what the
   // painter actually drew. Folio measures with canvas and paints with the
@@ -3661,7 +3666,11 @@ export function renderLine(
   )
     scheduleCharacterFillBand(
       lineEl,
-      line.characterFillBand,
+      // The line box follows the ink, but fills cover the logical advance.
+      {
+        topPx: line.characterFillBand.topPx - (line.baselineShiftPx ?? 0),
+        heightPx: line.characterFillBand.heightPx,
+      },
       PARAGRAPH_CLASS_NAMES.text,
     );
 
