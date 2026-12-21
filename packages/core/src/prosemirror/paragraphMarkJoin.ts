@@ -17,7 +17,7 @@
 import { panic } from "better-result";
 import type { Node as PMNode } from "prosemirror-model";
 
-import { PARAGRAPH_SOURCE_JOIN_RULES } from "../docx/paragraphPropertySource";
+import { PROSE_PARAGRAPH_SOURCE_TOKEN_ATTR } from "../docx/paragraphPropertySource";
 import { expectParagraphAttrs } from "./attrs";
 import {
   resolveParagraphInheritedRunFormatting,
@@ -101,7 +101,9 @@ const JOINED_PARAGRAPH_ATTRS = {
   paraId: "next",
   textId: "next",
   idStability: "next",
-  ...PARAGRAPH_SOURCE_JOIN_RULES,
+  // The source attributes come from the next paragraph, whose mark stays; the
+  // join records the source transfer.
+  [PROSE_PARAGRAPH_SOURCE_TOKEN_ATTR]: "next",
   reviewCarrier: "next",
   // The mark's paragraph properties.
   alignment: "next",
@@ -237,7 +239,7 @@ const JOINED_PARAGRAPH_ATTRS = {
     stillWhollySuggested(sides) ? sides.next.attrs["_suggestedInsert"] : null,
 } as const satisfies Record<
   | keyof ParagraphAttrs
-  | keyof typeof PARAGRAPH_SOURCE_JOIN_RULES
+  | typeof PROSE_PARAGRAPH_SOURCE_TOKEN_ATTR
   | "idStability"
   | "_detachedWatermarkHost",
   JoinedAttrRule

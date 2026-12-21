@@ -322,6 +322,7 @@ describe("manifest-derived packed dependency scope", () => {
       "bun.lock",
       "bunfig.toml",
       "packages/editor-web/scripts/check-eager-bundle.ts",
+      "packages/editor-web/scripts/eager-computed-keys.ts",
       "scripts/build-esm.ts",
       "scripts/lib/stable-relative-import-order.ts",
       "scripts/lib/oxc-ast.ts",
