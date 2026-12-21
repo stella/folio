@@ -635,14 +635,14 @@ describe("comment reply threads — package lifecycle + deterministic ids", () =
     const extendedXml = serializeCommentsExtended(plan);
     expect(extendedXml).not.toBeNull();
     const parsed = parseComments(
-      serializeComments(plan),
+      serializeComments(plan, { preserved: undefined }),
       null,
       null,
       new Map(),
       new Map(),
       null,
       extendedXml,
-    );
+    ).comments;
     expect(parsed.find((c) => c.id === 2)?.parentId).toBe(1);
   });
 });

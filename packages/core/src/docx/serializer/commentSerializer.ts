@@ -10,7 +10,10 @@ import {
   assertValidOoxmlNumericIds,
   escapeXmlAttribute,
 } from "@stll/docx-core";
-import { COMMENT_PART_RELATIONSHIPS } from "@stll/docx-core/model";
+import {
+  COMMENT_PART_RELATIONSHIPS,
+  type PreservedMarkup,
+} from "@stll/docx-core/model";
 
 import type { Comment, Paragraph } from "../../types/content";
 import type { Document } from "../../types/document";
@@ -43,7 +46,9 @@ export const canReplayCommentsPart = (
   if (
     baseline.type !== "captured" ||
     canonicalJson(document.package.document.comments ?? []) !==
-      canonicalJson(baseline.body.comments ?? [])
+      canonicalJson(baseline.body.comments ?? []) ||
+    canonicalJson(document.package.document.commentsPreserved ?? null) !==
+      canonicalJson(baseline.body.commentsPreserved ?? null)
   )
     return false;
   // An unchanged point definition may need history after a body-only edit.
@@ -303,13 +308,24 @@ export const planCommentParts = (
  */
 export function serializeComments(
   { order, byId }: CommentPartPlan,
-  sourceBindings?: ReadonlyMap<string, string>,
+  {
+    sourceBindings,
+    preserved,
+  }: {
+    sourceBindings?: ReadonlyMap<string, string>;
+    /**
+     * What the source list held between its comments that is no comment.
+     * Required, so no writer of the list can leave it out unasked.
+     */
+    preserved: PreservedMarkup | undefined;
+  },
 ): string {
-  let body = "";
-  for (const id of order) {
+  // Each capture goes back after as many comments as preceded it when read.
+  const body = serializeWithPreservedChildren(
     // SAFETY: `order` holds exactly the keys of `byId`.
-    body += serializeComment(byId.get(id)!);
-  }
+    order.map((id) => serializeComment(byId.get(id)!)),
+    preserved,
+  );
 
   return (
     XML_DECLARATION +

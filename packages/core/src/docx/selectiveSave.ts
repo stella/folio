@@ -829,12 +829,12 @@ async function writeChangedParts({
       !commentsUnchanged &&
       (hasComments || ownsCommentsPart || sourceCommentsFile)
     ) {
-      const commentsXml = serializeComments(
-        commentPlan,
-        sourceCommentsXml === undefined
-          ? undefined
-          : readRootNamespaceBindings(sourceCommentsXml),
-      );
+      const commentsXml = serializeComments(commentPlan, {
+        ...(sourceCommentsXml === undefined
+          ? {}
+          : { sourceBindings: readRootNamespaceBindings(sourceCommentsXml) }),
+        preserved: doc.package.document.commentsPreserved,
+      });
       if (commentsXml !== sourceCommentsXml) {
         updates.set(commentsPartPath, commentsXml);
       }

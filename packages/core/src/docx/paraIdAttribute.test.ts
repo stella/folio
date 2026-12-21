@@ -68,8 +68,14 @@ describe("the commentsExtensible join key", () => {
 </w:comments>`;
 
   const dateFor = (extensibleXml: string): string | undefined =>
-    parseComments(commentsXml, null, null, {}, new Map(), extensibleXml).at(0)
-      ?.date;
+    parseComments(
+      commentsXml,
+      null,
+      null,
+      {},
+      new Map(),
+      extensibleXml,
+    ).comments.at(0)?.date;
 
   test("is read under any prefix bound to the 2018 namespace", () => {
     expect(

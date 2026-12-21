@@ -60,6 +60,7 @@ const bodyValues = (body: DocumentBody) =>
     background: body.background ?? null,
     finalSectionProperties: body.finalSectionProperties ?? null,
     comments: body.comments ?? null,
+    commentsPreserved: body.commentsPreserved ?? null,
   }) satisfies Required<NonNullable<StoryParts["body"]>>;
 
 /** Capture only fields owned by the lifecycle delta; absent values survive JSON as null. */
@@ -82,6 +83,8 @@ export const captureStoryParts = (
     if (owned.body.finalSectionProperties !== undefined)
       fields.finalSectionProperties = values.finalSectionProperties;
     if (owned.body.comments !== undefined) fields.comments = values.comments;
+    if (owned.body.commentsPreserved !== undefined)
+      fields.commentsPreserved = values.commentsPreserved;
     parts.body = fields;
   }
   if (owned.sections !== undefined && parts.sectionView === undefined)
@@ -184,6 +187,8 @@ const changedParts = (
     body.finalSectionProperties = oldBody.finalSectionProperties ?? null;
   if (changed(oldBody.comments, newBody.comments))
     body.comments = oldBody.comments ?? null;
+  if (changed(oldBody.commentsPreserved, newBody.commentsPreserved))
+    body.commentsPreserved = oldBody.commentsPreserved ?? null;
   const sections: NonNullable<StoryParts["sections"]>[number][] = [];
   const viewTopologyChanged =
     Object.hasOwn(oldBody, "sections") !== Object.hasOwn(newBody, "sections") ||
@@ -253,6 +258,10 @@ const restoreParts = (
     if (fields.comments !== undefined) {
       if (fields.comments === null) delete body.comments;
       else setDocumentBodyComments(body, fields.comments);
+    }
+    if (fields.commentsPreserved !== undefined) {
+      if (fields.commentsPreserved === null) delete body.commentsPreserved;
+      else body.commentsPreserved = fields.commentsPreserved;
     }
   }
   if (parts.headers !== undefined) {

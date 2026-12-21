@@ -17,7 +17,10 @@
  * - Comment content: child w:p elements
  */
 
-import { PARSE_WARNING_CODES } from "@stll/docx-core/model";
+import {
+  PARSE_WARNING_CODES,
+  type PreservedMarkup,
+} from "@stll/docx-core/model";
 
 import type {
   Comment,
@@ -296,6 +299,16 @@ const COMMENT_BODY_HANDLERS = {
   tbl: CAPTURE,
 } as const satisfies ChildHandlers<"w:comment", CommentBodyWalk>;
 
+const COMMENT_LIST_HANDLERS = {
+  comment: (element, readEntry) => readEntry(element),
+} as const satisfies ChildHandlers<"w:comments", (element: XmlElement) => void>;
+
+/** A comments part's comments, and what else its list held between them. */
+export type ParsedComments = {
+  comments: Comment[];
+  preserved?: PreservedMarkup;
+};
+
 /**
  * Parse comments.xml into an array of Comment objects.
  *
@@ -314,9 +327,9 @@ export function parseComments(
   commentsExtendedXml?: string | null,
   context?: ParseContext,
   previews: PreviewLedger = standalonePreviewLedger(),
-): Comment[] {
+): ParsedComments {
   if (!commentsXml) {
-    return [];
+    return { comments: [] };
   }
 
   const root = parseXml(commentsXml);
@@ -332,7 +345,6 @@ export function parseComments(
     : new Map<string, CommentExtendedInfo>();
 
   const commentsEl = findChild(root, "w", "comments") ?? root;
-  const children = getChildElements(commentsEl);
   // Each comment is carried next to the paraId it threads by rather than
   // looked up by position later: `w15:paraIdParent` names a comment, and a
   // lookup that pairs the two arrays up by index attributes one comment's
@@ -343,12 +355,7 @@ export function parseComments(
   // not its `w:id`) to a numeric `parentId` once every comment is parsed.
   const commentIdByParaId = new Map<string, number>();
 
-  for (const child of children) {
-    const localName = child.name?.replace(/^.*:/u, "") ?? "";
-    if (localName !== "comment") {
-      continue;
-    }
-
+  const readEntry = (child: XmlElement): void => {
     // Reading a missing or unparseable `w:id` as 0 manufactured a duplicate of
     // whichever comment genuinely holds id 0, and made a comment no marker can
     // address look addressable. A comment with no id anchors nothing, so drop
@@ -367,7 +374,7 @@ export function parseComments(
         element: "w:comment",
         ...(rawId === null ? {} : { value: rawId }),
       });
-      continue;
+      return;
     }
     const rawAuthor = getAttribute(child, "w", "author");
     const author = parseCommentAuthor(rawAuthor);
@@ -445,7 +452,17 @@ export function parseComments(
       },
       threadParaId: paraId,
     });
-  }
+  };
+
+  // Whatever else the list holds between its comments is kept at the count
+  // of comments read before it, for the list's writer to put back there.
+  const preserved = dispatchChildrenWithContext({
+    element: commentsEl,
+    container: "w:comments",
+    capturePosition: () => parsed.length,
+    handlers: COMMENT_LIST_HANDLERS,
+    context: readEntry,
+  });
 
   // Second pass: resolve `w15:paraIdParent` → numeric parent comment id.
   // A reply whose parent paraId is unknown (e.g. the parent was deleted
@@ -464,7 +481,7 @@ export function parseComments(
     }
     comments.push(comment);
   }
-  return comments;
+  return preserved === undefined ? { comments } : { comments, preserved };
 }
 
 const parseCommentAuthor = (author: string | null): string => {

@@ -34,7 +34,9 @@ describe("serializeComments", () => {
   test.each([{ comments: [] }, { comments: [makeComment(1)] }])(
     "binds every ignorable namespace prefix",
     ({ comments }) => {
-      const xml = serializeComments(planCommentParts(comments));
+      const xml = serializeComments(planCommentParts(comments), {
+        preserved: undefined,
+      });
       const prefixes = xml
         .match(/mc:Ignorable="([^"]+)"/u)
         ?.at(1)
@@ -52,7 +54,9 @@ describe("serializeComments", () => {
     // even when the editor has zero comments — that requires the
     // serializer to produce a well-formed empty document so the part
     // can be replaced rather than skipped.
-    const xml = serializeComments(planCommentParts([]));
+    const xml = serializeComments(planCommentParts([]), {
+      preserved: undefined,
+    });
     expect(xml.startsWith("<?xml")).toBe(true);
     expect(xml).toContain("<w:comments xmlns:");
     expect(xml).toContain("</w:comments>");
@@ -67,6 +71,7 @@ describe("serializeComments", () => {
     // saw one comment's author and body under another's place in the list.
     const xml = serializeComments(
       planCommentParts([makeComment(2, 1), makeComment(1), makeComment(3)]),
+      { preserved: undefined },
     );
 
     expect(
@@ -80,7 +85,9 @@ describe("serializeComments", () => {
       { ...makeComment(1), author: "Second" },
     ];
 
-    const xml = serializeComments(planCommentParts([first, second]));
+    const xml = serializeComments(planCommentParts([first, second]), {
+      preserved: undefined,
+    });
 
     expect([...xml.matchAll(/<w:comment w:id="(\d+)"/gu)]).toHaveLength(1);
     expect(xml).toContain('w:author="Tester"');
@@ -89,6 +96,7 @@ describe("serializeComments", () => {
   test("preserves an explicitly empty author attribute", () => {
     const xml = serializeComments(
       planCommentParts([{ ...makeComment(1), author: "" }]),
+      { preserved: undefined },
     );
 
     expect(xml).toContain('<w:comment w:id="1" w:author=""');
@@ -96,11 +104,14 @@ describe("serializeComments", () => {
 
   test("preserves an explicitly empty initials attribute", () => {
     const comment = { ...makeComment(1), initials: "" };
-    const xml = serializeComments(planCommentParts([comment]));
+    const xml = serializeComments(planCommentParts([comment]), {
+      preserved: undefined,
+    });
 
     expect(xml).toContain('w:initials=""');
     expect(
-      parseComments(xml, null, null, new Map(), new Map()).at(0)?.initials,
+      parseComments(xml, null, null, new Map(), new Map()).comments.at(0)
+        ?.initials,
     ).toBe("");
   });
 
@@ -112,7 +123,9 @@ describe("serializeComments", () => {
     const comment = makeComment(1);
     comment.content[0]!.paraId = malicious;
 
-    const xml = serializeComments(planCommentParts([comment]));
+    const xml = serializeComments(planCommentParts([comment]), {
+      preserved: undefined,
+    });
 
     expect(xml).not.toContain("<script>");
     expect(xml).toContain("w14:paraId=");
@@ -135,7 +148,9 @@ describe("serializeComments", () => {
       },
     ];
 
-    const xml = serializeComments(planCommentParts([comment]));
+    const xml = serializeComments(planCommentParts([comment]), {
+      preserved: undefined,
+    });
 
     expect(xml).not.toContain("<w:t>injected</w:t>");
     expect(xml).toContain(
@@ -161,12 +176,12 @@ describe("serializeComments", () => {
     };
 
     const reparsed = parseComments(
-      serializeComments(planCommentParts([comment])),
+      serializeComments(planCommentParts([comment]), { preserved: undefined }),
       null,
       null,
       new Map(),
       new Map(),
-    );
+    ).comments;
     const reparsedParagraph = reparsed[0]?.content[0];
     const reparsedRun = reparsedParagraph?.content.find(
       (item) => item.type === "run",
@@ -192,21 +207,29 @@ describe("serializeComments", () => {
           </w:p>
         </w:comment>
       </w:comments>`;
-    const parsed = parseComments(commentsXml, null, null, new Map(), new Map());
+    const parsed = parseComments(
+      commentsXml,
+      null,
+      null,
+      new Map(),
+      new Map(),
+    ).comments;
 
     expect(parsed[0]?.annotationReferenceFormatting?.styleId).toBe(
       "LocalizedCommentReference",
     );
     expect(parsed[0]?.content[0]?.content.at(0)?.type).toBe("bookmarkStart");
 
-    const serialized = serializeComments(planCommentParts(parsed));
+    const serialized = serializeComments(planCommentParts(parsed), {
+      preserved: undefined,
+    });
     expect(serialized.match(/<w:annotationRef\/>/gu)).toHaveLength(1);
     expect(serialized).toContain(
       '<w:rStyle w:val="LocalizedCommentReference"/>',
     );
-    expect(parseComments(serialized, null, null, new Map(), new Map())).toEqual(
-      parsed,
-    );
+    expect(
+      parseComments(serialized, null, null, new Map(), new Map()).comments,
+    ).toEqual(parsed);
   });
 
   test("preserves localized annotation-reference formatting for an empty comment", () => {
@@ -217,7 +240,9 @@ describe("serializeComments", () => {
       content: [],
     };
 
-    const serialized = serializeComments(planCommentParts([comment]));
+    const serialized = serializeComments(planCommentParts([comment]), {
+      preserved: undefined,
+    });
     expect(serialized).toContain(
       '<w:rStyle w:val="LocalizedCommentReference"/>',
     );
@@ -228,7 +253,7 @@ describe("serializeComments", () => {
       null,
       new Map(),
       new Map(),
-    ).at(0);
+    ).comments.at(0);
     expect(reparsed?.annotationReferenceFormatting).toEqual(
       comment.annotationReferenceFormatting,
     );
@@ -286,14 +311,14 @@ describe("serializeCommentsExtended", () => {
     expect(xml).toContain(`<w15:commentEx w15:paraId="${addedParaId}"/>`);
 
     const reread = parseComments(
-      serializeComments(plan),
+      serializeComments(plan, { preserved: undefined }),
       null,
       null,
       new Map(),
       new Map(),
       null,
       xml,
-    );
+    ).comments;
     expect(reread.map(({ id, parentId }) => [id, parentId])).toEqual([
       [1, undefined],
       [2, 1],

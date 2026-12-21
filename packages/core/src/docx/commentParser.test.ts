@@ -69,7 +69,7 @@ describe("commentParser", () => {
         emptyTheme,
         emptyRels,
         emptyMedia,
-      );
+      ).comments;
       expect(result).toEqual([]);
     });
 
@@ -80,7 +80,7 @@ describe("commentParser", () => {
         emptyTheme,
         emptyRels,
         emptyMedia,
-      );
+      ).comments;
 
       expect(comments).toHaveLength(2);
 
@@ -102,7 +102,7 @@ describe("commentParser", () => {
         emptyTheme,
         emptyRels,
         emptyMedia,
-      );
+      ).comments;
 
       expect(itemAt(comments, 0).content).toHaveLength(1);
       // Paragraph should contain content with a text run
@@ -119,7 +119,7 @@ describe("commentParser", () => {
         emptyTheme,
         emptyRels,
         emptyMedia,
-      );
+      ).comments;
 
       expect(comments).toHaveLength(1);
       expect(itemAt(comments, 0).author).toBe("Charlie");
@@ -140,7 +140,7 @@ describe("commentParser", () => {
         emptyTheme,
         emptyRels,
         emptyMedia,
-      );
+      ).comments;
 
       expect(comments.map(({ author }) => author)).toEqual([
         "",
@@ -159,7 +159,7 @@ describe("commentParser", () => {
         emptyRels,
         emptyMedia,
         COMMENTS_EXTENSIBLE_XML,
-      );
+      ).comments;
 
       expect(comments).toHaveLength(2);
 
@@ -176,7 +176,7 @@ describe("commentParser", () => {
         emptyRels,
         emptyMedia,
         PARTIAL_EXTENSIBLE_XML,
-      );
+      ).comments;
 
       expect(comments).toHaveLength(2);
 
@@ -194,7 +194,7 @@ describe("commentParser", () => {
         emptyRels,
         emptyMedia,
         null,
-      );
+      ).comments;
 
       expect(comments).toHaveLength(2);
       // Should use local dates
@@ -214,7 +214,7 @@ describe("commentParser", () => {
         emptyRels,
         emptyMedia,
         emptyExtensible,
-      );
+      ).comments;
 
       expect(comments).toHaveLength(2);
       expect(itemAt(comments, 0).date).toBe("2024-02-10T15:30:00");
@@ -235,7 +235,7 @@ describe("commentParser", () => {
         emptyMedia,
         null,
         extendedXml,
-      );
+      ).comments;
 
       expect(comments).toHaveLength(2);
       // Top-level comment has no parent
@@ -259,7 +259,7 @@ describe("commentParser", () => {
         emptyMedia,
         null,
         extendedXml,
-      );
+      ).comments;
 
       expect(itemAt(comments, 0).done).toBe(true);
       expect(itemAt(comments, 1).done).toBe(false);
@@ -279,7 +279,7 @@ describe("commentParser", () => {
         emptyMedia,
         null,
         extendedXml,
-      );
+      ).comments;
 
       // Reply with unresolvable parent falls back to top-level.
       expect(itemAt(comments, 1).parentId).toBeUndefined();
@@ -316,7 +316,7 @@ describe("commentParser", () => {
         emptyMedia,
         null,
         extendedXml,
-      );
+      ).comments;
 
       expect(itemAt(comments, 0).done).toBe(true);
       expect(itemAt(comments, 1).parentId).toBe(1);
@@ -350,7 +350,7 @@ describe("commentParser", () => {
         emptyMedia,
         null,
         extendedXml,
-      );
+      ).comments;
 
       // paraIdParent points at the parent's LAST paragraph (1A2B3C4D).
       expect(itemAt(comments, 1).parentId).toBe(1);
@@ -370,7 +370,7 @@ describe("commentParser", () => {
         emptyMedia,
         null,
         extendedXml,
-      );
+      ).comments;
 
       expect(itemAt(comments, 1).parentId).toBe(1);
     });
@@ -389,7 +389,7 @@ describe("commentParser", () => {
         emptyRels,
         emptyMedia,
         lowerCaseExtensible,
-      );
+      ).comments;
 
       // Should still match despite case difference
       expect(itemAt(comments, 0).date).toBe("2024-02-10T14:30:00Z");
@@ -413,7 +413,7 @@ describe("commentParser", () => {
         emptyRels,
         emptyMedia,
         COMMENTS_EXTENSIBLE_XML,
-      ).at(0)?.date;
+      ).comments.at(0)?.date;
 
     test("an alternative prefix bound to the Word 2010 namespace still joins", () => {
       expect(

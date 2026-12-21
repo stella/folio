@@ -533,12 +533,12 @@ async function serializeCommentsToZip(
   // comment is threaded by are decided once, keyed by `w:id`.
   const plan = planCommentParts(comments);
 
-  const commentsXml = serializeComments(
-    plan,
-    sourceCommentsXml === undefined
-      ? undefined
-      : readRootNamespaceBindings(sourceCommentsXml),
-  );
+  const commentsXml = serializeComments(plan, {
+    ...(sourceCommentsXml === undefined
+      ? {}
+      : { sourceBindings: readRootNamespaceBindings(sourceCommentsXml) }),
+    preserved: doc.package.document.commentsPreserved,
+  });
   const path = sourceCommentsFile?.path ?? "word/comments.xml";
   zip.set(path, commentsXml, { level: compressionLevel });
 
