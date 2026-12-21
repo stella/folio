@@ -1079,12 +1079,13 @@ decisions rather than consequences:
   had already read, and the save would write the value twice under two
   spellings. So the decision is made on the resolved local name and what is
   written back is the canonical prefix for the resolved URI.
-- **Namespace declarations are not in the remainder**, and neither is an
-  attribute whose namespace `partNamespaces.ts` cannot spell. That module
-  derives a rebuilt part's bindings from the prefixes the part uses and fails
-  the save on one it cannot bind; replaying a source element's own `xmlns:*`
-  fights the root's, and keeping an attribute under a prefix nothing binds
-  would turn a preserved attribute into an unopenable package.
+- **Namespace declarations are not in the remainder; an attribute in any
+  namespace is.** A source element's own `xmlns:*` would fight the root's, so a
+  rebuilt part's bindings come from the prefixes its records use. An attribute
+  whose namespace the canonical table cannot spell keeps its URI and records
+  the source prefix only as a preference (`foreignNamespace`); the next section
+  says which prefix it is written under. Never stripping it outranks writing
+  it under the prefix the source happened to use.
 - **The writer, not the predicate, prevents a double.** The modelled attributes
   are handed to `serializePreservedAttributes` as the fragments it is about to
   emit, and a remainder entry that would spell one of them again is dropped.
@@ -1125,6 +1126,45 @@ marked span. Folio does not invent an `rsid`; the parent paragraph's
 same result by both safeguards: the DOM carries the identity id but none of the
 source remainder, then the insertion filter removes that identity in the target
 document.
+
+#### A namespace the table cannot spell
+
+Two parts, or two documents, may spell one prefix for two namespaces. The
+document therefore holds one prefix per foreign URI, across every part, in
+`DocxPackage.foreignNamespaces`, and every entry spells the prefix that map
+gives its URI.
+
+- **Three ways in, one rule each.** A read assigns the map once, after every
+  part is parsed (`claimForeignNamespaces`). A new document claims what its
+  style set carries the same way. Every op is admitted through
+  `admitForeignNamespaces` before it applies: a URI the map lacks takes its
+  preferred prefix when that is free, else the prefix numbered from 2, and the
+  op's own copy is respelled. Admission is pure over the map and the payload
+  and numbers in payload order, so replicas applying the same ops derive the
+  same map. It builds a new map rather than writing into the old one, which
+  undo snapshots and peers share.
+- **A prefix a kept start tag binds is reserved for its URI.** A replay
+  splices fragments into the source part's root and, in the main story, its
+  `w:body`, so a prefix either binds to one URI is given to no other; one they
+  bind to several URIs is given to none.
+- **A save declares each foreign URI once.** A rebuilt part declares it on its
+  root, listing an ignorable one in `mc:Ignorable`. A replay that needs one its
+  kept root lacks adds it to that root's start tag once, appends an ignorable
+  prefix to its `mc:Ignorable`, and leaves every other byte of the tag as it
+  was. A fixed-table namespace stays on each fragment: its URI is bounded, and
+  an untouched root stays byte for byte. A part that spells one prefix for two
+  URIs fails the save, and a replay that meets one panics: either means a
+  record bypassed the map, and declaring per fragment instead would grow the
+  part by the URI's length for every fragment.
+- **A join keeps the surviving paragraph's own attributes; the other
+  paragraph's go with its paragraph mark.** The joined-away paragraph's
+  identity is retired, and its attributes leave with it.
+- **Undo can leave a map entry nothing uses any more.** A save never declares
+  it, because declarations come from the part's records, not from the map.
+- **The remainder stops where a record stops.** An element whose reader takes
+  no remainder loses a foreign attribute as it loses any other. The census
+  measures every rebuilt element with one, and those it loses are the
+  shrink-only list a future reader drains.
 
 ### A property set: the same sink, counted differently
 
