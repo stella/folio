@@ -30,7 +30,10 @@ const BUDGETS = {
   // ceiling moved to measured (3,790.7 kB) plus 8 kB. Leaving every package
   // Vue's manifest declares to the consumer took Vue to 3,785.9 kB minified
   // (-4.8 kB: its build no longer inlines use-intl with React), so Vue's
-  // minified ceiling moved down to measured plus 8 kB. The ceilings aim for
+  // minified ceiling moved down to measured plus 8 kB. Naming the part of
+  // every listed change took React to 3,891.4 kB minified (+0.5 kB, 0.4 kB
+  // over), so React's minified ceiling moved to measured plus 8 kB, rounded
+  // up. The ceilings aim for
   // about 25/8/20 kB of room
   // (minified keeps 8 to 12 kB and ops 6 kB until a change needs more), so an
   // ordinary fix needs no edit here (queued pull requests that each raise
@@ -38,7 +41,7 @@ const BUDGETS = {
   // still fails. A ratchet lowers them to measured plus that room, never to
   // measured. When CI exceeds one, raise it with the reason and delta, or
   // move the addition out of the eager graph.
-  react: { minified: 3_891_000, gzip: 1_232_000, docxOps: 882_000 },
+  react: { minified: 3_900_000, gzip: 1_232_000, docxOps: 882_000 },
   vue: { minified: 3_794_000, gzip: 1_204_000, docxOps: 882_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
