@@ -868,15 +868,13 @@ describe("executeFolioToolCall: suggest_changes document-version pinning and que
 
   test("a document-version mismatch skips the whole batch with documentVersionMismatch", async () => {
     const reviewer = await FolioDocxReviewer.fromBuffer(readFixture());
-    const reviewerBridge = createReviewerBridge(reviewer);
-    const block = reviewerBridge.snapshot().blocks.at(0);
+    const bridge = createReviewerBridge(reviewer, {
+      getDocumentVersion: () => "v2",
+    });
+    const block = bridge.snapshot().blocks.at(0);
     if (block === undefined) {
       throw new Error("expected at least one block in the fixture");
     }
-    const bridge: FolioAgentBridge = {
-      ...reviewerBridge,
-      getDocumentVersion: () => "v2",
-    };
 
     const result = executeFolioToolCall(
       FOLIO_AGENT_TOOL_NAMES.suggestChanges,
@@ -901,15 +899,13 @@ describe("executeFolioToolCall: suggest_changes document-version pinning and que
 
   test("a matching document version lets the batch apply", async () => {
     const reviewer = await FolioDocxReviewer.fromBuffer(readFixture());
-    const reviewerBridge = createReviewerBridge(reviewer);
-    const block = reviewerBridge.snapshot().blocks.at(0);
+    const bridge = createReviewerBridge(reviewer, {
+      getDocumentVersion: () => "v1",
+    });
+    const block = bridge.snapshot().blocks.at(0);
     if (block === undefined) {
       throw new Error("expected at least one block in the fixture");
     }
-    const bridge: FolioAgentBridge = {
-      ...reviewerBridge,
-      getDocumentVersion: () => "v1",
-    };
 
     const result = executeFolioToolCall(
       FOLIO_AGENT_TOOL_NAMES.suggestChanges,

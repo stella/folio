@@ -6,6 +6,7 @@ import {
   type FolioGuardedDocumentOperationBatch,
   type FolioReviewChange,
   getFolioDocumentOperationIssues,
+  parseBlockGuardedFolioDocumentOperationBatch,
 } from "@stll/folio-core/server";
 
 import type { FolioAgentChange } from "../types";
@@ -13,8 +14,10 @@ import type { FolioAgentChange } from "../types";
 /**
  * A built-in bridge's refusal of a batch pinned to a document version it
  * cannot confirm is the live one, every operation skipped with
- * `documentVersionMismatch`; `null` when the read holds. Compared here, in the
- * call that applies, so a direct caller gets the check the executor makes.
+ * `documentVersionMismatch`; `null` when the read holds. Checked here, in the
+ * call that applies, so a direct caller, typed or not, gets the check the
+ * executor makes: a `blocks` read that leaves a guarded operation without its
+ * content hash throws as the parser does.
  */
 export const unverifiedDocumentRead = (
   proof: FolioGuardedDocumentOperationBatch,
@@ -22,9 +25,15 @@ export const unverifiedDocumentRead = (
 ): FolioDocumentOperationResult | null => {
   switch (proof.read) {
     case "blocks":
+      parseBlockGuardedFolioDocumentOperationBatch(proof.batch);
       return null;
     case "document": {
-      if (getDocumentVersion?.() === proof.version) return null;
+      if (
+        getDocumentVersion !== undefined &&
+        typeof proof.version === "string" &&
+        getDocumentVersion() === proof.version
+      )
+        return null;
       const { operations } = proof.batch;
       const skipped = operations.map(({ id }) => ({
         id,

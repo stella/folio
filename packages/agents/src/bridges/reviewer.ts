@@ -42,7 +42,7 @@ export type CreateReviewerBridgeOptions = {
    * The host's version of the document as the reviewer holds it now (a file
    * version read under the lock the batch applies in). A batch pinned to it
    * needs no block content hashes; one pinned to another version is refused.
-   * It must stop returning a version once the reviewer has changed.
+   * It must return a different version once the reviewer has changed.
    */
   getDocumentVersion?: () => string;
 };

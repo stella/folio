@@ -290,3 +290,27 @@ test(
   },
   propertyTestTimeout(30_000),
 );
+
+test("a built-in bridge checks the read of a caller its types do not reach", async () => {
+  const bridge = await openBridge("tracked-changes");
+  const before = hashesOf(bridge);
+  const block = bridge.snapshot().blocks.at(0);
+  if (block === undefined) throw new Error("The fixture has five.");
+  const batch = parseFolioDocumentOperationBatch({
+    version: 1,
+    operations: [{ id: "unread", type: "deleteBlock", blockId: block.id }],
+  });
+  // Plain JavaScript, or JSON from a host, reaches the bridge untyped.
+  const untyped = (proof: unknown) =>
+    Reflect.apply(bridge.applyDocumentOperations, bridge, [proof]);
+  expect(untyped({ read: "document", batch })).toMatchObject({
+    status: "rejected",
+    applied: [],
+    skipped: [{ id: "unread", reason: "documentVersionMismatch" }],
+    paragraphs: [],
+  });
+  expect(() => untyped({ read: "blocks", batch })).toThrow(
+    "required on deleteBlock",
+  );
+  expect(hashesOf(bridge)).toEqual(before);
+});
