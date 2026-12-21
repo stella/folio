@@ -27,8 +27,11 @@ const BUDGETS = {
   // ops ceilings moved to measured plus 6 kB. The block content hash every
   // snapshot computes added 4.3 kB minified to both (the hashing module
   // alone; no new dependency) and took Vue 0.7 kB over, so Vue's minified
-  // ceiling moved to measured (3,790.7 kB) plus 8 kB. The ceilings aim for about
-  // 25/8/20 kB of room
+  // ceiling moved to measured (3,790.7 kB) plus 8 kB. Leaving every package
+  // Vue's manifest declares to the consumer took Vue to 3,785.9 kB minified
+  // (-4.8 kB: its build no longer inlines use-intl with React), so Vue's
+  // minified ceiling moved down to measured plus 8 kB. The ceilings aim for
+  // about 25/8/20 kB of room
   // (minified keeps 8 to 12 kB and ops 6 kB until a change needs more), so an
   // ordinary fix needs no edit here (queued pull requests that each raise
   // these lines drop one another's merge groups) and a large eager addition
@@ -36,7 +39,7 @@ const BUDGETS = {
   // measured. When CI exceeds one, raise it with the reason and delta, or
   // move the addition out of the eager graph.
   react: { minified: 3_891_000, gzip: 1_232_000, docxOps: 882_000 },
-  vue: { minified: 3_799_000, gzip: 1_204_000, docxOps: 882_000 },
+  vue: { minified: 3_794_000, gzip: 1_204_000, docxOps: 882_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

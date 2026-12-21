@@ -1,16 +1,45 @@
 import vue from "@vitejs/plugin-vue";
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 import { defineConfig } from "vite";
 import dts from "vite-plugin-dts";
 
 import { FOLIO_LOCALES } from "@stll/folio-core/i18n/messages/locales";
 
+import {
+  runtimePackages,
+  specifierPackage,
+} from "../../scripts/lib/runtime-packages";
+import manifest from "./package.json";
+
 // Library build for @stll/folio-vue. Vite because the package
 // ships .vue SFCs that need the @vitejs/plugin-vue compiler step — the rest of
-// the monorepo builds plain .ts with Bun. External: vue, prosemirror-*, and
-// @stll/folio-core — consumers bring those.
+// the monorepo builds plain .ts with Bun. Every package the manifest declares
+// stays external, and the build fails on loading any file outside this
+// package, so the dist carries only its own code, as Bun's builds do.
+const external = runtimePackages(manifest);
+
+/** Whether a module id names a file of this package; virtual ids start with NUL. */
+const ownModule = (id: string): boolean => {
+  if (id.startsWith("\0")) return true;
+  const path = relative(__dirname, id.split("?", 1)[0] ?? id);
+  return (
+    !path.startsWith("..") &&
+    !isAbsolute(path) &&
+    !/(?:^|[\\/])node_modules[\\/]/u.test(path)
+  );
+};
+
 export default defineConfig({
   plugins: [
+    {
+      name: "folio-declared-packages-only",
+      load(id) {
+        if (!ownModule(id))
+          this.error(
+            `${id} would be bundled; declare its package in dependencies or peerDependencies`,
+          );
+      },
+    },
     vue(),
     dts({
       processor: "vue",
@@ -58,13 +87,7 @@ export default defineConfig({
       cssFileName: "folio-vue",
     },
     rollupOptions: {
-      external: [
-        /^vue(?:$|\/)/u,
-        /^@stll\/folio-core(?:$|\/)/u,
-        /^prosemirror-[a-z-]+(?:$|\/)/u,
-        /^yjs(?:$|\/)/u,
-        /^y-protocols(?:$|\/)/u,
-      ],
+      external: (id) => external.has(specifierPackage(id) ?? ""),
     },
     emptyOutDir: true,
   },
