@@ -3,28 +3,28 @@
     {
       "seed": 1182718132,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "digest": "11a8ec09",
+      "digest": "bf98bb71",
       "note": "A note story's plain text resolves as that note: its automatic mark refused it as a body.",
       "date": "2026-11-20"
     },
     {
       "seed": 1015661926,
       "path": "1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "digest": "11a8ec09",
+      "digest": "bf98bb71",
       "note": "Numbering revision ids apart keeps a section's shared view of the body in step.",
       "date": "2026-11-20"
     },
     {
       "seed": -971261161,
       "path": "38:0:0:0:0:0:0:1:2:1:3:3:3:4:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3",
-      "digest": "fd0325d7",
+      "digest": "48ab2f8a",
       "note": "A body ending in a table reads with its closing paragraph once Accept All edits it.",
       "date": "2026-11-21"
     },
     {
       "seed": 1456526158,
       "path": "29:0:0:0:0:0:0:0:0:0:3:2:2:2:2:3:2:2:2:5:5:6:5:5:5:5:5:5:6:5:5:5:5:8:9:9:9:9:9:9:9:9:9:9:9:9:9:10:10:10:10:10:10:10:10:10:9:7:7:8:10:7:7:8:7:7:7:7:7:10:7:8:14:7:7:7:7",
-      "digest": "a602487c",
+      "digest": "2a3e695a",
       "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000002\"},{\"type\":\"blockSdt\",\"properties\":{\"sdtType\":\"group\",\"id\":1},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":2,\"author\":\"A\"}},\"paraId\":\"00000003\"},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":3,\"author\":\"A\"}},\"paraId\":\"00000004\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"moveFrom\",\"info\":{\"id\":4,\"author\":\"A\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]}]}],\"paraId\":\"00000005\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":1,\"author\":\"A\"}},\"paraId\":\"00000002\"},{\"type\":\"blockSdt\",\"properties\":{\"sdtType\":\"group\",\"id\":1},\"content\":[{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":2,\"author\":\"A\"}},\"paraId\":\"00000003\"},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":3,\"author\":\"A\"}},\"paraId\":\"00000004\"}]},{\"type\":\"paragraph\",\"content\":[{\"type\":\"moveFrom\",\"info\":{\"id\":4,\"author\":\"A\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]}]}],\"paraId\":\"00000005\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
       "note": "#4372: a deleted mark ending a content control waits on the removal the paragraph after the control holds, and Accept All resolves a removal with nothing to show",
       "date": "2026-12-08"

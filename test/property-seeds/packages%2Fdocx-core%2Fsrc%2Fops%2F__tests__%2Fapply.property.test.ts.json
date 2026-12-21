@@ -3,42 +3,42 @@
     {
       "seed": -581656715,
       "path": "109:0:0:0:0:0:0:0:0:4:2:2:2:2:2:3:3:3:3:3:3:3:3:2:2:2:2:2:2:2:2:2:5:2:2:2:7:8:2:2:2:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:3:3:3:3:3:3:3:3:3:3",
-      "digest": "5463475d",
+      "digest": "9a51ba7a",
       "note": "Lossy JSON fixture cloning dropped own undefined fields in package resources and detached section content; preserve exact structural copies.",
       "date": "2026-10-02"
     },
     {
       "seed": -1560478319,
       "path": "8:0:0:0:0:0:0:0:0:4:3:3:3:3:3:3:7:7:7:7:7:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:9:9:9:9:9:9:9:9:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:11:6:2:6:6:5:7:13:6:5:5:7:6:7:7:7:7:7:7:7:7:7:38:38:15:31:30:30:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57:57",
-      "digest": "dbefbb79",
+      "digest": "8f81029b",
       "note": "A removed final-reference note is an explicitly named touched story in the locality oracle.",
       "date": "2026-10-20"
     },
     {
       "seed": 1192358039,
       "path": "500:5:4:4:4:3:3:3:3:3:3:3:5:4:4:4:4:4:4:4:5:4:5:6:7:5:9:4:7:5:6:5:5:5:5:5:5:5:5:5:9:5:16:5:5:5:15:15:15:15:15:17:17:17:17:17:17:17:18:18:18:18:18:18:18:18:18:18:18:18:18",
-      "digest": "2f7d633d",
+      "digest": "be49149b",
       "note": "A replacement that removes the final note reference reports its equal but replaced survivor record as touched.",
       "date": "2026-10-23"
     },
     {
       "seed": -844086877,
       "path": "7739:0:0:0:0:0:0:0:0:0:2:1:1:1:1:1:1:1:3:3:3:3:3:3:5:4:4:8:6:8:8:8:8:8:8:8:8:8:8:8:8:8:11:8:11:13:17:8:8:12:12:12:12:12:12:12:12:12:29:12:23:0:8:23:18:18:0:5:16:16:16:17:16:17:17:17:18:18:18:18:18:20:20:20:21:21:21:21:21:21:21:21:21:21:21:21",
-      "digest": "b6462f60",
+      "digest": "92ca1b31",
       "note": "A replacement that removes the final note reference reports its equal but replaced survivor record as touched.",
       "date": "2026-10-23"
     },
     {
       "seed": -822854076,
       "path": "3475:0:0:0:0:0:0:4:3:3:3:3:3:3:3:3:3:3:3:3:3:3:5:1:1:1:1:1:1:1:1:4:6:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:9:7:9:9:9:9:9:9:9:9:20:13:23:23:23:23:23:24:24:24:24:24:24:25:25:25:25:25:25:25:25:25:25:25:25:25:25",
-      "digest": "0930e0ff",
+      "digest": "e5f9ddaa",
       "note": "A replacement that removes the final note reference reports its equal but replaced survivor record as touched.",
       "date": "2026-10-23"
     },
     {
       "seed": 479996386,
       "path": "3326:0:0:0:0:0:0:4:3:3:3:3:3:3:3:4:4:4:4:4:4:4:4:4:4:14:10:4:16:16:19:18:17:19:17:17:18:17:17:17:18:17:17:17:17:17:17:17:17:17:18:17:18:17:17:17:18:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20:20",
-      "digest": "bfe322e4",
+      "digest": "22bd3d9e",
       "note": "A block-list rewrite keeps each range boundary's own record when an equal boundary stands beside it.",
       "date": "2026-11-21"
     }
@@ -97,35 +97,35 @@
     {
       "seed": 1364722648,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:1:0:0:0:0:0:0",
-      "digest": "210fa2c2",
+      "digest": "f438e679",
       "note": "Editor fixtures must omit absent section properties so JSON journal inverses preserve exact authored structure.",
       "date": "2026-10-02"
     },
     {
       "seed": 1364722648,
       "path": "5:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:2:0:1:4:4:2:7:7:0:4:0:5:36:34:35:33:34:35:34:35:34:33:34:33:36:36:37:36:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:5:5:5:8:8:8:9:9:9:9:9:10:10:10:10:10",
-      "digest": "3c318b3d",
+      "digest": "753e7af5",
       "note": "Cancelling an own inserted paragraph mark must retain a rejectable formatting change on its original trailing paragraph.",
       "date": "2026-10-02"
     },
     {
       "seed": 1364722648,
       "path": "0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:1:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "digest": "3ceb6cf9",
+      "digest": "a70feaa3",
       "note": "Replay tracked editor and resolution invariants from the current CI failure.",
       "date": "2026-10-03"
     },
     {
       "seed": -1620071382,
       "path": "164:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:1:6:5:5:5:5:8:8:8:8:8:11:13:14:17:18:36:26:32:24:34:39:27:27:27:40:22:22:22:8:16:16:16:16:16:16:16:16:35:20:20:29:8:26:25:26:22:23:23:23:23:27:30:27:17:18:17:18:18:18:18:18:24:2:5:6:6:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:12:12:12:12:12:12:15:33:15:25:25:25:25:25:25:24:28:24:24:30:25:29:1:10:24:28:28:28:28:28:29:28:28:28:31:37:42:43:43:43:32:15:14:30:27:27:30:29:28:28:43:25:44:44:44:44:44:45:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44:44",
-      "digest": "f3a617ad",
+      "digest": "885e208e",
       "note": "Generated revision provenance remains resolvable after mixed insert, join, formatting, and deletion sequences.",
       "date": "2026-10-13"
     },
     {
       "seed": -1364719620,
       "path": "222:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:1:5:4:4:4:4:4:7:24:7:7:11:7:7:11:11:11:11:9:9:9:9:9:9:10:25:10:10:12:10:10:18:18:18:33:19:19:23:37:27:19:30:28:26:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36",
-      "digest": "176b7c68",
+      "digest": "99145a0e",
       "note": "Tracked run-property revision replacement preserves retained deletion source identity provenance.",
       "date": "2026-10-13"
     }
@@ -134,98 +134,98 @@
     {
       "seed": -1715428391,
       "path": "33:0:0:0:0:0:0:0:5:3:3:5:6:5:5:6:6:6:6:6:6:6:6:7:6:6:6:6:6:6:2:5:5:5:5:5:5:6:5:5:6:6:6:6:6:6:6:6",
-      "digest": "5c18668e",
+      "digest": "87d4ff19",
       "note": "Direct and accepted structural intents retain authored empty paragraph properties and container boundaries.",
       "date": "2026-10-03"
     },
     {
       "seed": -1323931036,
       "path": "2:0:0:0:0:2:2:1:1:1:2:2:2:2:2:2:2:3:3:4:2:2:2:2:3:2:3:3:3:2:2:4:7:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2",
-      "digest": "8db047a9",
+      "digest": "70d8c51d",
       "note": "Lossy JSON fixture cloning dropped own undefined fields in package resources and detached section content; preserve exact structural copies.",
       "date": "2026-10-02"
     },
     {
       "seed": -1694683193,
       "path": "2:0:0:0:0:0:0:0:0:3:5:4:5:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:6:6:6:6:6:6:6:6",
-      "digest": "3054c138",
+      "digest": "f1a77f7b",
       "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
       "date": "2026-10-02"
     },
     {
       "seed": -365984484,
       "path": "0:0:0:0:0:0:0:0:1:3:3:5:4:5:5:5:5:6:5:6:6:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
-      "digest": "89879400",
+      "digest": "070b1576",
       "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
       "date": "2026-10-02"
     },
     {
       "seed": 891363918,
       "path": "1:0:0:0:0:0:0:0:0:2:1:1:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3:3",
-      "digest": "f49b16a6",
+      "digest": "7d20cbf0",
       "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
       "date": "2026-10-02"
     },
     {
       "seed": -184920088,
       "path": "26:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1",
-      "digest": "9c33a042",
+      "digest": "21343c1a",
       "note": "Preserve exact identity provenance through tracked resolution and editor serialization.",
       "date": "2026-10-02"
     },
     {
       "seed": 1478367656,
       "path": "0:0:0:0:0:0:0:4:6:4:5:7:7:7:7:7:7:7:7:7:7:7:7:10:6:7:6:7:6:8:7:8:7:6:6:6:6:6:6:6:7:7:7:7:7:7:7:7",
-      "digest": "eee629e5",
+      "digest": "3fce437f",
       "note": "Preserve exact prior review identities and marker affinity through generated structural editing and resolution.",
       "date": "2026-10-02"
     },
     {
       "seed": 1547254410,
       "path": "19:0:0:0:0:0:0:0:0:0:5:4:4:4:6:5:7:7:7:7:7:7:7:7:7:7:7:7:7:8:7:7:7:7:7:7:7:7:7:7:7:8:6:9:6:7:6:6:7:6:6:8:7:6:6:6:8:6:6:8:8:8:8:8:8:8:8:8",
-      "digest": "f2caa443",
+      "digest": "e39e4ac3",
       "note": "Preserve exact authored run boundaries and pending deletion identity provenance across structural editing and journal replay.",
       "date": "2026-10-02"
     },
     {
       "seed": -103609242,
       "path": "0:0:0:0:0:0:0:0:2:1:1:3:3:3:3:4:5:6:5:5:6:6:6:6:6:6:6:6:6:6:6:6:6:6:10:6:6:9:8:8:6:6:7:8:7:6:6:6:7:7:7:7:7:7:7:7:7",
-      "digest": "488a5059",
+      "digest": "f52486e0",
       "note": "Preserve exact imported review identities and structural editing equivalence through generated direct and tracked resolution.",
       "date": "2026-10-02"
     },
     {
       "seed": 333199603,
       "path": "6:0:0:0:0:0:0:0:0:5:3:3:3:3:3:3:3:3:3:3:3:4:4:4:4:4:4:5:4:4:3:8:3:3:4:3:5:6:3:3:3:4:7:7:7:7:7:7:7:7:7",
-      "digest": "68fbe06c",
+      "digest": "f01609eb",
       "note": "Preserve exact imported review identities and structural editing equivalence through generated direct and tracked resolution.",
       "date": "2026-10-02"
     },
     {
       "seed": -889883140,
       "path": "63:0:0:0:0:0:0:3:3:4:5:4:4:5:5:5:5:5:5:5:5:5:5:7:6:6:7:7:7:8:7:7:8:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:11:11:11:11:11:11:11:12:12:12:12:12:12:12:12:10:10:10:10:10:10:10:10:10:10",
-      "digest": "f700b355",
+      "digest": "dc284942",
       "note": "A tracked format over a run whose property change is pending keeps that change's baseline: accepting equals the direct format accepted, and rejecting gives the baseline back.",
       "date": "2026-11-22"
     },
     {
       "seed": -728782211,
       "path": "8:3:2:2:4:1:2:3:4:3:5:4:4:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
-      "digest": "c3be277f",
+      "digest": "569f23b4",
       "note": "Retain exact structural identity allocation and revision-resolution boundaries observed in parent and inherited child CI.",
       "date": "2026-10-02"
     },
     {
       "seed": 1756038609,
       "path": "41:0:0:0:0:0:0:6:5:4:6:6:6:6:6:6:6:6:6:6:6:10:10:10:10:10:10:10:10:10",
-      "digest": "12e8fde2",
+      "digest": "871b509a",
       "note": "Retain inherited resolution provenance validity and independent authored wrapper boundaries observed in shared CI.",
       "date": "2026-10-02"
     },
     {
       "seed": 87430792,
       "path": "49:0:0:0:0:0:0:0:4:2:4:4:4:5:5:5:5:5:5:5:6:5:5:5:5:5:7:5:7:6:5:6:6:5:5:5:5:10:10:10:10:10:10:10:10:10",
-      "digest": "80e5ddfb",
+      "digest": "001e39ce",
       "note": "Retain inherited exact structural editor-intent behavior observed in clipboard child CI.",
       "date": "2026-10-02"
     },
@@ -244,161 +244,161 @@
     {
       "seed": -1323931036,
       "path": "2:0:0:0:0:2:2:1:1:1:2:2:2:2:2:2:2:3:3:4:2:2:2:2:3:2:3:3:3:2:2:4:7:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:0",
-      "digest": "52b702c1",
+      "digest": "4188c10c",
       "note": "Replay tracked editor and resolution invariants from the current CI failure.",
       "date": "2026-10-03"
     },
     {
       "seed": -100044288,
       "path": "141:0:0:0:0:0:0:0:0:5:4:5:6:7:8:8:8:8:8:8:8:8:8:8:9:8:8:8:8:8:8:8:8:8:10:0:7:7:7:7:7:9:7:7:8:8:9:7:7:7:8:7:12:12:12:12:12:12:12:12",
-      "digest": "92dc1c31",
+      "digest": "b12d1e5a",
       "note": "Retain the generated structural intent comparison from CI.",
       "date": "2026-10-03"
     },
     {
       "seed": -1745318826,
       "path": "408:0:0:0:0:0:0:0:0:0:1:3:3:4:6:5:6:6:6:6:7:6:6:6:6:6:6:6:7:7:7:7:7:7:7:7:7:11:7:7:7:6:12:7:8:8:6:8:6:6:8:8:8:8:8:8:8:8:8",
-      "digest": "f2fe8f97",
+      "digest": "797ab7b3",
       "note": "Visible move-away content preserves editor join formatting selection.",
       "date": "2026-10-03"
     },
     {
       "seed": 98222590,
       "path": "31:0:0:0:0:0:0:0:0:8:6:6:6:6:7:7:7:7:7:7:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:10:10:10:10:10:10:10:11:10:10:9:9:9:10:9:12:12:11:11:13:13:13:13:13:13:13:13",
-      "digest": "c234e028",
+      "digest": "2483afac",
       "note": "Direct and accepted tracked editor intents must agree for hyperlink marker seams around reviewed math atoms in table paragraphs.",
       "date": "2026-10-04"
     },
     {
       "seed": 1004,
       "path": "54:0:0:0:0:0:0:0:1:5:3:4:4:4:7:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:10:9:9:8:10:8:8:8:8:8:8:14:9:8:9:8:9:9:9:9:9:9:9:9:9",
-      "digest": "60641e2c",
+      "digest": "1d37a398",
       "note": "A direct replacement over a range holding a range boundary inside a wrapper continues the wrapper the boundary stays in, as accepting the tracked replacement does.",
       "date": "2026-11-09"
     },
     {
       "seed": -1779341018,
       "path": "8:0:0:0:0:4:3:3:3:3:3:3:3:4:4:4:4:4:4:4:5:3:4:4:4:4:4:4:4:4",
-      "digest": "675079aa",
+      "digest": "4a3aab91",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": 890015111,
       "path": "39:1:2:3:3:3:3:4:5:6:5:6:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8",
-      "digest": "c5648a29",
+      "digest": "bc0f0773",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -1421555387,
       "path": "54:0:0:0:0:0:0:0:0:0:0:0:0:0:4:5:5:5:5:7:2:4:4:4:4:4:4:4:4:4:4:4:3:4:3:3:5:7:3:4:3:4:4:4:3:3:3:3:4:4:4:4:4:4:4:4",
-      "digest": "5fc698b5",
+      "digest": "f4ac9911",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": 911836647,
       "path": "80:0:0:0:0:0:0:0:0:3:2:2:2:2:3:2:3:7:6:7:6:8:7:7:8:8:8:8:8:8:8:8:8:8:8:8:8:11:9:9:9:9:9:9:9:9",
-      "digest": "0236a185",
+      "digest": "8d6a15a0",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -52467527,
       "path": "19:0:0:0:0:0:0:0:0:3:1:4:5:5:5:5:5:5:5:5:5:7:5:6:6:6:6:6:6:6:6:6",
-      "digest": "25df719e",
+      "digest": "783430db",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -1916229849,
       "path": "86:1:3:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2",
-      "digest": "f8650794",
+      "digest": "eda4babe",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -828462562,
       "path": "25:0:0:0:0:0:0:0:2:3:4:3:4:4:4:4:7:9:8:10:10:10:11:11:11:11:11:11:11:11:11:11:13:11:38:38:38:38:38:38:38:38:38",
-      "digest": "0ade3712",
+      "digest": "0845700c",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": 1827977322,
       "path": "32:0:0:0:0:0:4:6:4:6:6:6:6:6:9:10:9:11:10:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11",
-      "digest": "ce66bea4",
+      "digest": "6863a1e5",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -1055088661,
       "path": "12:0:0:0:0:0:0:0:0:4:2:2:3:6:5:5:5:5:5:5:5:5:5:5:5:5:7:4:4:4:5:5:4:5:4:4:4:4:4:5:8:5:4:5:5:5:5:5:5:5:5:5",
-      "digest": "f4f1d7ef",
+      "digest": "3c556e2d",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -308193971,
       "path": "17:2:2:2:2:2:2:2:3:5:6:7:6:6:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7",
-      "digest": "c1c6bfb8",
+      "digest": "6ab6b852",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -957367983,
       "path": "81:1:3:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2",
-      "digest": "b0a558db",
+      "digest": "b4d756d4",
       "note": "#2473: direct and accepted tracked results differed",
       "date": "2026-11-11"
     },
     {
       "seed": -2147098713,
       "path": "40:0:0:0:0:0:0:3:3:3:3:5:6:6:6:6:7:7:7:7:7:7:8:7:6:6:6:7:6:6:8:6:8:9:7:7:6:9:9:9:9:9:9:9:9",
-      "digest": "837dedd5",
+      "digest": "01c61abd",
       "note": "Reject a tracked insertion by rejoining its recorded source-cut pieces when one piece holds only range boundaries.",
       "date": "2026-11-16"
     },
     {
       "seed": -718597732,
       "path": "32:1:1:2:3:4:5:4:5:5:5:5:5:5:5:5:6:6:7:10:10:11:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12:12",
-      "digest": "00c0620f",
+      "digest": "eb664a3e",
       "note": "A record struck whole hands its id to no piece cut off an alike record after it.",
       "date": "2026-11-19"
     },
     {
       "seed": 1265561753,
       "path": "88:4:3:3:3:3:4:5:4:5:5:5:5:5:7:7:7:9:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7",
-      "digest": "fc1f5c22",
+      "digest": "bc21bd84",
       "note": "A direct replacement keeps an empty content control standing alone in the range, as the accepted suggestion does.",
       "date": "2026-11-19"
     },
     {
       "seed": -569180152,
       "path": "43:0:0:0:0:0:0:0:4:2:6:6:5:6:6:6:6:7:7:7:7:7:7:7:7:7:6:34:34:34:34:34:34:34:34",
-      "digest": "89389729",
+      "digest": "de18242a",
       "note": "Comment ends at a bidi wrapper end all close it: a direct replacement goes before them inside the one wrapper, as the accepted tracked one does, instead of between them in a second wrapper.",
       "date": "2026-11-20"
     },
     {
       "seed": -593183008,
       "path": "390:2:1:1:1:1:7:6:8:8:9:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8",
-      "digest": "fb994da8",
+      "digest": "85e43356",
       "note": "A tracked replacement inside a pending insertion takes its ids operation by operation, each in document order.",
       "date": "2026-11-22"
     },
     {
       "seed": -303931408,
       "path": "71:0:0:0:0:0:0:7:5:5:5:8:8:9:8:9:9:9:9:9:11:11:11:11:14:13:14:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:15:16:16:16:16:15:15:15:15:18:16:15:16:16:15:17:15:17:17:17:17:17:17:17:17",
-      "digest": "8864388d",
+      "digest": "1b3eb7be",
       "note": "An empty wrapper between moved-away content and a link goes with the replaced text in a direct replacement as in the accepted suggestion: whether it goes depends on its region between range boundaries, not on where moved content splits the stretch.",
       "date": "2026-11-25"
     },
     {
       "seed": 537198403,
       "path": "64:0:0:0:0:0:0:0:0:0:0:4:2:6:5:5:6:6:6:6:6:6:6:6:6:6:6:7:7:7:7:7:7:7:7:7:8:7:6:6:8:6:10:8:9:7:6:6:7:6:6:9:9:9:9:9:9:9:9:9",
-      "digest": "3d61183a",
+      "digest": "0c3cc45c",
       "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]},{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]},{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[]}]}],\"paraId\":\"00000001\"},{\"type\":\"paragraph\",\"content\":[],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000002\"}],\"sections\":[{\"properties\":{\"pageWidth\":11906},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]},{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]},{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[]}]}],\"paraId\":\"00000001\"},{\"type\":\"paragraph\",\"content\":[],\"sectionProperties\":{\"pageWidth\":11906},\"paraId\":\"00000002\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
       "note": "An accepted tracked text replacement preserves a separately authored empty inline container with matching fields (#3919).",
       "date": "2026-11-29"
@@ -406,7 +406,7 @@
     {
       "seed": -1575890013,
       "path": "29:2:6:5:5:5:5:5:5:6:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5:5",
-      "digest": "a65a1df9",
+      "digest": "17b834c0",
       "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"bookmarkStart\",\"id\":1,\"name\":\"_Link\"}]},{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[{\"type\":\"run\",\"content\":[{\"type\":\"tab\"}]},{\"type\":\"preservedInline\",\"xml\":\"<w:proofErr w:type='spellStart'/>\",\"text\":\"\"}]}]}],\"paraId\":\"00000001\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"bookmarkStart\",\"id\":1,\"name\":\"_Link\"}]},{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[{\"type\":\"inlineWrapper\",\"kind\":\"bidi\",\"control\":\"embedding\",\"content\":[{\"type\":\"run\",\"content\":[{\"type\":\"tab\"}]},{\"type\":\"preservedInline\",\"xml\":\"<w:proofErr w:type='spellStart'/>\",\"text\":\"\"}]}]}],\"paraId\":\"00000001\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
       "note": "#3919: cap accepted insertion join depth across removed tracked deletion between identical hyperlinks",
       "date": "2026-12-01"
@@ -414,7 +414,7 @@
     {
       "seed": 2002855602,
       "path": "13:2:2:2:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4:4",
-      "digest": "6ce96c5c",
+      "digest": "5f67a4e6",
       "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineSdt\",\"properties\":{\"sdtType\":\"richText\",\"id\":1,\"tag\":\"clause\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]},{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}],\"paraId\":\"00000001\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"inlineSdt\",\"properties\":{\"sdtType\":\"richText\",\"id\":1,\"tag\":\"clause\"},\"content\":[{\"type\":\"hyperlink\",\"rId\":\"rId9\",\"href\":\"https://example.org\",\"children\":[]},{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}],\"paraId\":\"00000001\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]}]",
       "note": "A leading empty hyperlink inside an inline control at the paragraph start: the default split goes before the control in both modes.",
       "date": "2026-12-19"
@@ -422,28 +422,28 @@
     {
       "seed": 439409941,
       "path": "41:0:0:0:0:0:0:0:10:6:6:6:6:7:6:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:8:8:8:8:8:8:8:8",
-      "digest": "e71fb883",
+      "digest": "44b8e5e0",
       "note": "A caret at the start of a content control that opens with a zero-width leaf stands outside the control for every intent, so splitting, inserting an atom and typing there agree.",
       "date": "2026-12-19"
     },
     {
       "seed": 1314020172,
       "path": "21:5:4:4:5:4:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6",
-      "digest": "5caf1c73",
+      "digest": "b22d42cc",
       "note": "A caret at the start of a content control that opens with a zero-width leaf stands outside the control for every intent, so splitting, inserting an atom and typing there agree.",
       "date": "2026-12-19"
     },
     {
       "seed": 1965082690,
       "path": "14:0:0:0:0:0:0:0:0:6:9:7:7:8:8:8:8:8:8:8:8:8:8:8:8:8:8:9:9:9:9:9:9:9:9:10:0:7:6:6:7:6:7:6:6:6:8:6:6:7:6:8:10:7:7:7:7:7:7:7:7:7",
-      "digest": "c1bba70e",
+      "digest": "627234ce",
       "note": "A caret at the start of a content control that opens with a zero-width leaf stands outside the control for every intent, so splitting, inserting an atom and typing there agree.",
       "date": "2026-12-19"
     },
     {
       "seed": 1051349397,
       "path": "42:0:0:0:0:0:6:4:4:4:4:6:5:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:6:7:8:5:5:6:5:6:7:5:6:9:6:7:7:7:7:7:7:7:7:7",
-      "digest": "fa797722",
+      "digest": "bcd18a3a",
       "note": "A caret at the start of a content control that opens with a zero-width leaf stands outside the control for every intent, so splitting, inserting an atom and typing there agree.",
       "date": "2026-12-19"
     }
@@ -452,35 +452,35 @@
     {
       "seed": 667134277,
       "path": "12:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0",
-      "digest": "2000ac92",
+      "digest": "aa555f95",
       "note": "Lossy JSON fixture cloning dropped own undefined fields in package resources and detached section content; preserve exact structural copies.",
       "date": "2026-10-02"
     },
     {
       "seed": -2141154057,
       "path": "194:0:0:0:0:0:0:0:1:1:1:2:1:1:1:1:2:2:2:2:2:2:4:4:4:4:4:4:4:4:2:2:2:4:2:2:3:2:8:2:4:2:2:2:4:4:4:4:4:4:4:4:36:35:36:35:35:35:35:36:35:35:36:35:35:40:36:35:36:35:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37:37",
-      "digest": "c9644b2e",
+      "digest": "f83cdaa2",
       "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
       "date": "2026-10-02"
     },
     {
       "seed": -1733223019,
       "path": "114:0:0:1:0:0:0:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:11:11:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10:10",
-      "digest": "8bcf1392",
+      "digest": "d5cf9f37",
       "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
       "date": "2026-10-02"
     },
     {
       "seed": -1225712215,
       "path": "9:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:0:30:30:30:30:30:30:30:30:30:30:30:30:30:30:30:30:30:32:30:30:30:30:31:31:31:31:31:31:31:31",
-      "digest": "227775f3",
+      "digest": "aaec01a3",
       "note": "Preserve exact optional paragraph fields and authored run boundaries through structural edits and tracked resolution.",
       "date": "2026-10-02"
     },
     {
       "seed": 234934348,
       "path": "14:0:0:0:0:0:0:1:3:3:2:4:4:4:4:4:4:4:4:4:4:4:4:5:5:4:31:31:31:31:31:31:31:31:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36:36",
-      "digest": "1417c5f7",
+      "digest": "0171d3ed",
       "note": "Note lifecycle ownership must not depend on object sharing in an equal document.",
       "date": "2026-10-20"
     },
@@ -624,7 +624,7 @@
     {
       "seed": 1340228780,
       "path": "876:0:0:0:0:0:0:4:5:5:5:12:18:19:21:22:22:22:22:27:26:26:26:26:28:8:1:2:2:2:2:2:2:2:2:2:2:2:2:2:4:3:28:28:28:28:28:28:28:28:29:35:47:48:52:47:50:47:47:47:47:48:47:49:52:47:48:48:48:48:48:48:48:49:49:49:49:49:49:49:49:49:49:49:49:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:2:21:21:21:21:21:21",
-      "digest": "59de1744",
+      "digest": "cfd55432",
       "note": "Inserting a comment reference that already stands leaves it out: a comment owns one point.",
       "date": "2026-11-22"
     }

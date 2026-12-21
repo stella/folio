@@ -3,49 +3,49 @@
     {
       "seed": 1288317224,
       "path": "91:0:0:0:0:0:0:0:3:2:2:2:2:2:2:2:2:2:2:5:5:5:5:5:7:7:7:7:7:7:7:8:7:7:7:7:7:7:7:9:8:8:8:8:8:8:8:8:8:11:15:8:6:10:5:5:5:8:5:5:5:7",
-      "digest": "41a1fb3b",
+      "digest": "60898cdf",
       "note": "#2768: a direct removal of a paragraph between one ending a section and a content control undoes.",
       "date": "2026-11-22"
     },
     {
       "seed": 156513175,
       "path": "25:0:0:0:0:0:3:2:2:2:2:2:5:5:5:5:5:5:5:5:5:5:7:7:7:7:7:7:7:27:14:10:9:14:14:14:14:14:14:14:14:14:19:19",
-      "digest": "28c0b3e8",
+      "digest": "19818af8",
       "note": "#2768: so does one before a preserved block.",
       "date": "2026-11-22"
     },
     {
       "seed": 1569454225,
       "path": "8:4:3:3:3:3:3:3:3:4:3:3:3:7:6:6:6:6:6:6:6:7:7:7:7:7:7:7:7:7:7:7:7:8:3:8:31:32:33:31:31:31:31:31:35:35",
-      "digest": "f060157c",
+      "digest": "30071e3d",
       "note": "#3461: a tracked removal of the paragraph a pending join runs into removes only that paragraph, as removing it directly does.",
       "date": "2026-11-22"
     },
     {
       "seed": -1290232289,
       "path": "11:1:0:2:1:3:3:3:3:3:3:3:3:3:3:4:3:3:3:3:6:4:6:6:6:6:7:6:6:7:7:7:7:7:7:7:7:7:7:8:17:9:9:7:11:7:7:40:7:7:7:7:7:15:7:10:15:7:7:7:11",
-      "digest": "fb06b41f",
+      "digest": "c683a9d7",
       "note": "#3461: a tracked removal of a paragraph whose mark is moved away leaves the words a pending join runs past it, as the direct removal does.",
       "date": "2026-11-22"
     },
     {
       "seed": -501211973,
       "path": "1:0:0:0:0:0:0:0:0:3:2:2:2:2:2:2:2:2:2:4:4:4:4:4:4:7:10:9:9:9:9:9:9:9:9:9:9:9:9:10:10:10:10:10:10:10:10:17:10:18:10:18:12:12",
-      "digest": "8e0e70a4",
+      "digest": "106bea9a",
       "note": "#3174: a block replacement taking a section break and a note's only reference carries its section view on the structural inverse",
       "date": "2026-11-21"
     },
     {
       "seed": -708325423,
       "path": "50:0:0:0:0:0:0:0:0:0:1:0:4:3:3:4:3:5:4:5:5:5:7:8:8:8:8:8:10:13:13:13:13:13:13:13:13:13:13:13:13:13:13:13:13:13:13:15:13:13:13:13:16:14:14:14:14:13:14:13:14:15:13:13:14:14:14",
-      "digest": "3185e83b",
+      "digest": "768f469d",
       "note": "#3470: rejecting every change resolves a deletion a content control lists twice under one revision id.",
       "date": "2026-11-22"
     },
     {
       "seed": 313990329,
       "path": "90:2:1:2:2:2:2:1:1:1:1:1:1:3:2:2:2:3:2:2:2:5:4:6:7:6:6:7:7:7:7:7:7:7:7:8:7:7:7:7:7:9:9:9:9:9:10:9:9:9:10:9:11:12:11:11:12:12:12:12:12:12:12:12:12:12:12:12:12:12:16:13:12:14:12:12:15:13:13:13:27:12:15:12:26:14:12:12:12:19:36",
-      "digest": "af501499",
+      "digest": "f68902d7",
       "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"insertion\",\"info\":{\"id\":1,\"author\":\"A\"},\"content\":[{\"type\":\"mathEquation\",\"display\":\"inline\",\"ommlXml\":\"<m:oMath/>\"}]}],\"paraId\":\"00000001\"},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":2,\"author\":\"A\"}},\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":3,\"author\":\"A\"}},\"paraId\":\"00000003\"},{\"type\":\"table\",\"columnWidths\":[2400,2400],\"rows\":[{\"type\":\"tableRow\",\"cells\":[{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":4,\"author\":\"A\"}},\"paraId\":\"00000004\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}],\"paraId\":\"00000005\"}]}],\"preservedAttributes\":[{\"namespace\":\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\",\"name\":\"rsidTr\",\"value\":\"00ABCDEF\"}]}]}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"insertion\",\"info\":{\"id\":1,\"author\":\"A\"},\"content\":[{\"type\":\"mathEquation\",\"display\":\"inline\",\"ommlXml\":\"<m:oMath/>\"}]}],\"paraId\":\"00000001\"},{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"ins\",\"info\":{\"id\":2,\"author\":\"A\"}},\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":3,\"author\":\"A\"}},\"paraId\":\"00000003\"},{\"type\":\"table\",\"columnWidths\":[2400,2400],\"rows\":[{\"type\":\"tableRow\",\"cells\":[{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\",\"content\":[],\"pPrMark\":{\"kind\":\"del\",\"info\":{\"id\":4,\"author\":\"A\"}},\"paraId\":\"00000004\"},{\"type\":\"paragraph\",\"content\":[{\"type\":\"run\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}],\"paraId\":\"00000005\"}]}],\"preservedAttributes\":[{\"namespace\":\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\",\"name\":\"rsidTr\",\"value\":\"00ABCDEF\"}]}]}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]},{\"kind\":\"deleteBlock\",\"block\":2130706414,\"word\":0,\"text\":\"revised\"}]",
       "note": "Preserve accepted deletion coverage across pending table joins (#4123).",
       "date": "2026-12-04"

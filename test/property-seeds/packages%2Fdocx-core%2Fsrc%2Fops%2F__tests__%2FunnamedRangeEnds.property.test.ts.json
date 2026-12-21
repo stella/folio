@@ -3,14 +3,14 @@
     {
       "seed": -290433999,
       "path": "63:0:0:0:0:0:0:0:4:3:4:7:5:6:6:6:6:6:6:6:6:6:6:6:5:5:5:5:5:5:5:5:5:5:5:8:5:5:6:6:5:5:5:6:5:5:5:9:5:6:5:9:10:9",
-      "digest": "537c41fc",
+      "digest": "54af14ad",
       "note": "A suggested replacement from an unnamed start retires a comment whose start mark stands at that offset, as from the named start past it.",
       "date": "2026-12-19"
     },
     {
       "seed": -1147209873,
       "path": "201:0:0:0:0:0:0:2:1:1:1:1:1:1:1:1:1:8:7:7:7:7:11:10:10:10:10:11:12:12:12:12:12:12:12:12:12:13:13:13:13:13:13:16:0:10:11:11:11:10:11:10:12:10:10:11:14:14:14:14:14:14:14:14:15:14:17:15:15:16:15:16:14:19:14:14:32:16:16:16:16:27:27:27:25:29:25:26:25:26:32",
-      "digest": "2d9a73da",
+      "digest": "cedf572f",
       "note": "A paragraph break whose unnamed range end stands among zero-width leaves inside a content control refuses as with the end named before them.",
       "date": "2026-12-19"
     }

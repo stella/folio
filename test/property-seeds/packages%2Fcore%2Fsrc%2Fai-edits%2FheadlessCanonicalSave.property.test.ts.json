@@ -3,42 +3,42 @@
     {
       "seed": -1049662211,
       "path": "91:3:1:3:2:3:3:3:4:4:4:4:4:4:6:6:6:6:6:6:6:6:6:6:7:7:7:7",
-      "digest": "9c7884e4",
+      "digest": "b7b91697",
       "note": "Read-only opaque diagnostic identities survive preceding paragraph deletion and save normalization.",
       "date": "2026-11-16"
     },
     {
       "seed": 446515236,
       "path": "7:0:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:1:2:2:2",
-      "digest": "d7483ca3",
+      "digest": "1d7923e9",
       "note": "The paragraph that closes a body after its final table carries an id minted on opening; a save that rewrites the body writes it, and the reopened package reads it as stable.",
       "date": "2026-11-21"
     },
     {
       "seed": -1740293207,
       "path": "20:0:0:0:0:0:0:0:0:3:2:2:2:2:2:2:2:2:2:2:2:2:2:1:1:1:1:1:1:1:1:1:2:2:2:2",
-      "digest": "71a9d624",
+      "digest": "c9d66456",
       "note": "A save writes the minted id of the paragraph closing a final table in a body the edit rewrote; it reads stable after reopen.",
       "date": "2026-11-21"
     },
     {
       "seed": -1532228517,
       "path": "28:0:0:0:0:0:0:0:0:2:1:1:1:1:1:1:1:1:1:6:6:10:9:9:9:9:9:9:9:9:9:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:9:9:9:9:9:9:9:9:9:9:9:9:9:9:19:14:14:10:10:0:16:16:16",
-      "digest": "2b28fc77",
+      "digest": "5792ab62",
       "note": "A complex field inside a link's bidi wrapper reads as one field whether or not a tracked deletion inside the link holds the wrapper.",
       "date": "2026-11-21"
     },
     {
       "seed": 1026073292,
       "path": "11:0:0:0:0:0:0:0:0:3:2:2:2:2:2:2:4:4:4:4:4:4:6:6:6:6:6:6:6:6:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:9:11:11:11:11:11:11:11:11:11:11:11:11:11:11:11:13:17:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:16:31:33:33:33",
-      "digest": "b886e8a8",
+      "digest": "3a3c3723",
       "note": "Deleting a paragraph whose only visible text is a nested simple field reports its cached result before and after headless save.",
       "date": "2026-11-28"
     },
     {
       "seed": -1270778442,
       "path": "14:0:0:0:0:0:0:4:3:3:3:3:5:6:5:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:7:8:8:8:8:8:8:8:9:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:8:9:9:9:9:9:9:9:9:9:39:39",
-      "digest": "49abdb91",
+      "digest": "7416af05",
       "counterexample": "[{\"package\":{\"document\":{\"content\":[{\"type\":\"table\",\"columnWidths\":[2400,2400],\"rows\":[{\"type\":\"tableRow\",\"cells\":[{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"}]},{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"run\",\"content\":[{\"type\":\"footnoteRef\",\"id\":2}]}],\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000003\"}]}],\"preservedAttributes\":[{\"namespace\":\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\",\"name\":\"rsidTr\",\"value\":\"00ABCDEF\"}]},{\"type\":\"tableRow\",\"cells\":[{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000004\"}]}],\"preservedAttributes\":[{\"namespace\":\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\",\"name\":\"rsidTr\",\"value\":\"00ABCDEF\"}]}]},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000005\"},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000006\"}],\"sections\":[{\"properties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"content\":[{\"type\":\"table\",\"columnWidths\":[2400,2400],\"rows\":[{\"type\":\"tableRow\",\"cells\":[{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000001\"}]},{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"run\",\"content\":[{\"type\":\"footnoteRef\",\"id\":2}]}],\"paraId\":\"00000002\"},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000003\"}]}],\"preservedAttributes\":[{\"namespace\":\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\",\"name\":\"rsidTr\",\"value\":\"00ABCDEF\"}]},{\"type\":\"tableRow\",\"cells\":[{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000004\"}]}],\"preservedAttributes\":[{\"namespace\":\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\",\"name\":\"rsidTr\",\"value\":\"00ABCDEF\"}]}]},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000005\"},{\"type\":\"paragraph\",\"content\":[],\"paraId\":\"00000006\"}]}],\"finalSectionProperties\":{\"pageWidth\":12240,\"pageHeight\":15840},\"comments\":[{\"id\":7,\"author\":\"A\",\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF0\",\"content\":[]}]}]},\"numbering\":undefined,\"footnotes\":[{\"type\":\"footnote\",\"id\":2,\"content\":[{\"type\":\"paragraph\",\"paraId\":\"7FFFFFF1\",\"content\":[]}]}],\"settings\":{\"defaultTabStop\":720},\"properties\":{\"title\":\"synthetic\"}},\"warnings\":[\"kept\"]},{\"kind\":\"deleteBlock\",\"block\":473158159,\"word\":0,\"text\":\"revised\"},\"direct\"]",
       "note": "#4497: deleting a table-cell paragraph holding a footnote's last reference removes the footnote from word/footnotes.xml on selective save.",
       "date": "2026-12-13"
