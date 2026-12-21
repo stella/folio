@@ -3939,7 +3939,7 @@ const resolveList = ({
     const standingPiece = (
       candidate: InlineNode | undefined,
       going: InlineNode | undefined,
-    ): candidate is InlineNode =>
+    ): boolean =>
       candidate !== undefined &&
       going !== undefined &&
       !isTrackedWrapper(candidate) &&
