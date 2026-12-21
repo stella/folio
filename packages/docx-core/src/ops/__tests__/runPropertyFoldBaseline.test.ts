@@ -7,9 +7,10 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Document, Run } from "../../model/document";
-import { applyDocumentOp } from "../apply";
+import { applyDocumentBatches, applyDocumentOp } from "../apply";
 import {
   DOCUMENT_OP_TYPES,
+  type DocumentOp,
   OP_STORIES,
   PROPERTY_REVIEW_POLICIES,
   type RunPropsPatch,
@@ -151,5 +152,39 @@ describe("the id of a folded run property change", () => {
     const { applied } = patched({ from: 0, to: 2, patch: { bold: null } });
     expect(applied.revisions).toEqual([]);
     expect(applied.folded).toEqual([]);
+  });
+});
+
+describe("batches applied in turn", () => {
+  const PLAIN: Run = {
+    type: "run",
+    formatting: {},
+    content: [{ type: "text", text: "ab" }],
+  };
+  const formatted = (patch: RunPropsPatch, id: number): DocumentOp => ({
+    type: DOCUMENT_OP_TYPES.SET_RUN_PROPS,
+    from: { story: OP_STORIES.MAIN, blockId: BLOCK_ID, offset: 0 },
+    to: { story: OP_STORIES.MAIN, blockId: BLOCK_ID, offset: 2 },
+    patch,
+    propertyReview: PROPERTY_REVIEW_POLICIES.APPEND,
+    revision: { id, author: "B", date: "2026-01-02T00:00:00Z" },
+    newIds: { revision: [id + 1] },
+  });
+
+  test("a revision one batch allocates and a later one folds into is new, not folded", () => {
+    const first = [formatted({ bold: true }, 2)];
+    const second = [formatted({ italic: true }, 4)];
+    const alone = applyDocumentBatches(documentOf(PLAIN), [first]).unwrap();
+    expect(alone.revisions).toEqual([2]);
+    // On its own, the second batch folds into the change the first made.
+    expect(
+      applyDocumentBatches(alone.document, [second]).unwrap().folded,
+    ).toEqual([2]);
+    const both = applyDocumentBatches(documentOf(PLAIN), [
+      first,
+      second,
+    ]).unwrap();
+    expect(both.revisions).toEqual([2]);
+    expect(both.folded).toEqual([]);
   });
 });

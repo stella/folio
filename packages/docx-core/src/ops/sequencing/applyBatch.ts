@@ -6,7 +6,11 @@ import type {
   Paragraph,
   TableStructuralChangeInfo,
 } from "../../model/document";
-import { applyDocumentOps, inspectDocumentOps } from "../apply";
+import {
+  applyClientBatchOps,
+  applyDocumentOps,
+  CLIENT_BATCH_PURPOSES,
+} from "../apply";
 import { type ParagraphLocation, storyBody, storyParagraphs } from "../blocks";
 import { gapBeforeAll } from "../gaps";
 import { IDENTITY_SPACES, identityKeysIn, idKey, slotKey } from "../ids";
@@ -23,6 +27,7 @@ import {
   type SetRunPropsOp,
   SPLIT_HALVES,
 } from "../types";
+import type { ClientBatchOps } from "./clientBatchKinds";
 import {
   NO_SEQUENCED_EFFECT,
   type SequencedBatch,
@@ -173,17 +178,26 @@ export const applyBatch = (
   batchWith(applyDocumentOps, document, ops);
 
 /**
- * {@link applyBatch} for a rebase, whose batches may take a pending edit back
- * by its inverse: what the batch leaves, without an inverse of its own, since
- * an inspection repairs none.
+ * {@link applyBatch} for a batch of a client change, by its kind's purpose
+ * (`CLIENT_BATCH_PURPOSES`): what the batch leaves and its effects. A batch that
+ * applies strictly goes through `applyEdits`, which a client passes from its
+ * sequencing kernel. No inverse, since a client change is folded, never
+ * undone.
  */
-export const inspectBatch = (
+export const applyClientBatch = (
   document: Document,
-  ops: readonly DocumentOp[],
+  { kind, ops }: ClientBatchOps,
+  applyEdits: typeof applyBatch = applyBatch,
 ): Result<Omit<AppliedBatch, "inverse">, DocumentOpRefusal> =>
-  batchWith(inspectDocumentOps, document, ops).map(
-    ({ document: left, effects }) => ({ document: left, effects }),
-  );
+  (CLIENT_BATCH_PURPOSES[kind] === "apply"
+    ? applyEdits(document, ops)
+    : batchWith(
+        (current, batchOps) =>
+          applyClientBatchOps(current, { kind, ops: batchOps }),
+        document,
+        ops,
+      )
+  ).map(({ document: left, effects }) => ({ document: left, effects }));
 
 /** The revisions a paragraph's mark records: the mark, its deletion, the one it took over. */
 const markRevisionIds = (paragraph: Paragraph | undefined): number[] => {

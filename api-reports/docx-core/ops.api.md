@@ -41,6 +41,15 @@ export type AppliedDocumentOp = {
 export const applyBatch: (document: Document_2, ops: readonly DocumentOp[]) => Result<AppliedBatch, DocumentOpRefusal>;
 
 // @public
+export const applyClientBatch: (document: Document_2, input: ClientBatchOps, applyEdits?: typeof applyBatch) => Result<Omit<AppliedBatch, "inverse">, DocumentOpRefusal>;
+
+// @public
+export const applyClientBatches: (document: Document_2, batches: readonly ClientBatchOps[]) => Result<AppliedDocumentOp, DocumentOpRefusal>;
+
+// @public
+export const applyDocumentBatches: (document: Document_2, batches: readonly (readonly DocumentOp[])[]) => Result<AppliedDocumentOp, DocumentOpRefusal>;
+
+// @public
 export const applyDocumentOp: (document: Document_2, input: DocumentOp) => Result<AppliedDocumentOp, DocumentOpRefusal>;
 
 // @public
@@ -185,13 +194,33 @@ export const captureDocumentOp: (op: DocumentOp) => DocumentOp;
 export const captureStoryParts: (document: Document_2, owned: StoryParts) => StoryParts;
 
 // @public
+export const CLIENT_BATCH_KINDS: Readonly<{
+    readonly INVERSE: "inverse";
+    readonly EDIT: "edit";
+}>;
+
+// @public
+export type ClientBatchKind = (typeof CLIENT_BATCH_KINDS)[keyof typeof CLIENT_BATCH_KINDS];
+
+// @public
+export type ClientBatchOps = {
+    readonly kind: ClientBatchKind;
+    readonly ops: readonly DocumentOp[];
+};
+
+// @public
+export type ClientChangeBatch = SequencedBatch & {
+    readonly kind: ClientBatchKind;
+};
+
+// @public
 export type ClientDocumentChange = {
     type: "rebased";
-    batch: SequencedBatch;
+    batches: readonly ClientChangeBatch[];
 } | {
     type: "replaced";
-    batch: SequencedBatch;
-    moves?: SequencedBatch;
+    batches: readonly ClientChangeBatch[];
+    moves?: readonly ClientChangeBatch[];
 };
 
 // @public (undocumented)

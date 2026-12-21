@@ -2,10 +2,16 @@ import type { Result } from "better-result";
 
 import type { Document } from "../../model/document";
 import type { DocumentOp } from "../types";
+import type { ClientBatchKind } from "./clientBatchKinds";
 import { clientOver } from "./clientOver";
 import type { BatchRejection, DocumentBatch, SequencedBatch } from "./envelope";
 import { SEQUENCING_KERNEL } from "./kernel";
 import type { BatchAck, BatchReject } from "./sequencer";
+
+/** A batch of a client change and what it is (see `CLIENT_BATCH_KINDS`). */
+export type ClientChangeBatch = SequencedBatch & {
+  readonly kind: ClientBatchKind;
+};
 
 export type ClientNotice = {
   opId: string;
@@ -14,22 +20,33 @@ export type ClientNotice = {
 };
 
 /**
- * How the optimistic `document` moved when the authority answered: applied in
- * order to the document before the answer, `batch.ops` give the one after it.
- * `rebased`: a foreign revision rebased over every pending local batch, or a
- * refused local batch's inverse rebased over the ones after it, so positions
- * and history can be transformed over it. `replaced`: a pending batch could not
- * be rebased, or the rebased change would not reach the replayed document, so
- * the change undoes every pending batch, applies what the authority sequenced
- * and replays the survivors; only the document is exact. When every pending
- * batch survived and the rebased change reaches a document with the same
- * paragraphs at the same lengths (the two differ only in how records are cut
- * or which tracked change holds some content), `moves` is that rebased
- * change: positions move over it exactly as over a `rebased` one.
+ * How the optimistic `document` moved when the authority answered: its
+ * `batches`, folded in turn (`foldBatches`) on the document before the
+ * answer, give the one after it. Each settles at its own end, so they never
+ * apply joined. `rebased`: a foreign revision rebased over every pending local
+ * batch, or a refused local batch's inverse rebased over the ones after it, so
+ * positions and history can be transformed over it; a pending batch that does
+ * not rebase leaves several (its inverse, the leading batches, its rebased
+ * self). `replaced`: a pending batch could not be rebased, or the rebased
+ * change would not reach the replayed document, so the change undoes every
+ * pending batch, applies what the authority sequenced and replays the
+ * survivors; only the document is exact. Its batches are the pending batches'
+ * inverses as one batch (a run of inverses), the sequenced batch when the
+ * authority sequenced one (a rejection does not), then each survivor. When every pending batch survived and the
+ * rebased change reaches a document with the same paragraphs at the same
+ * lengths (the two differ only in how records are cut or which tracked change
+ * holds some content), `moves` is that rebased change: positions move over it
+ * exactly as over a `rebased` one. Each batch names its `kind`: the
+ * client folds a recorded inverse by inspection and any other batch as an
+ * operation of its own (`foldClientBatches`), and so must every reader.
  */
 export type ClientDocumentChange =
-  | { type: "rebased"; batch: SequencedBatch }
-  | { type: "replaced"; batch: SequencedBatch; moves?: SequencedBatch };
+  | { type: "rebased"; batches: readonly ClientChangeBatch[] }
+  | {
+      type: "replaced";
+      batches: readonly ClientChangeBatch[];
+      moves?: readonly ClientChangeBatch[];
+    };
 
 /** Optimistic state with ordered authoritative replay and one causal submission in flight. */
 export const createClient = (

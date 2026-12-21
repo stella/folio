@@ -17,13 +17,15 @@ import { ReplaceStep } from "prosemirror-transform";
 
 import {
   DOCUMENT_OP_SCHEMA_VERSION,
-  type DocumentOp,
   sameStory,
   type TextPosition,
   transformPosition,
 } from "@stll/docx-core/ops";
 
-import type { CanonicalCommittedBatch } from "../canonical/canonicalSession";
+import type {
+  CanonicalBatch,
+  CanonicalCommittedBatch,
+} from "../canonical/canonicalSession";
 import { canonicalTypingOf } from "../internal/canonicalTyping";
 import { Subscribable } from "../managers/Subscribable";
 import type { FolioAutocompleteState } from "../types/autocomplete";
@@ -44,7 +46,7 @@ export type AutocompleteEdit =
   /** The person inserted `text` at `at`, and nothing else. */
   | { type: "typed"; at: TextPosition; after: TextPosition; text: string }
   /** Another actor's edit, which moves text positions. */
-  | { type: "moved"; ops: readonly DocumentOp[] }
+  | { type: "moved"; batches: readonly CanonicalBatch[] }
   /** Any other edit. */
   | { type: "other" };
 
@@ -67,7 +69,8 @@ export type AutocompleteSuggestion = {
 export const classifyAutocompleteEdit = (
   batch: CanonicalCommittedBatch,
 ): AutocompleteEdit => {
-  if (batch.origin === "remote") return { type: "moved", ops: batch.ops };
+  if (batch.origin === "remote")
+    return { type: "moved", batches: batch.batches };
   if (batch.origin !== "input") return { type: "other" };
   const typing = canonicalTypingOf(batch)?.typing;
   return typing === undefined
@@ -200,16 +203,14 @@ export const createAutocompleteSuggestion = (): AutocompleteSuggestion => {
           // lands after the person's caret.
           const anchor = transformPosition(
             current.anchor,
-            [
-              {
-                schema: DOCUMENT_OP_SCHEMA_VERSION,
-                opId: "autocomplete-anchor",
-                actor: "peer",
-                baseRev: 0,
-                revision: 1,
-                ops: edit.ops,
-              },
-            ],
+            edit.batches.map(({ opId, ops }, index) => ({
+              schema: DOCUMENT_OP_SCHEMA_VERSION,
+              opId,
+              actor: "peer",
+              baseRev: index,
+              revision: index + 1,
+              ops,
+            })),
             "before",
           );
           set(

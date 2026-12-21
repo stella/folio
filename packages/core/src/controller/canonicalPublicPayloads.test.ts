@@ -328,11 +328,14 @@ describe("canonical public payloads", () => {
           ground: { condition: "stale" },
         }),
       );
-    editor.session.beginVerifiedOperationStaging = (...args) => ({
-      ...staging(...args),
-      prepare: refused,
-      prepareOps: refused,
-    });
+    // `satisfies` keeps the stubbed members the staging's own: a renamed
+    // member fails here instead of leaving the stub unread.
+    editor.session.beginVerifiedOperationStaging = (...args) =>
+      ({
+        ...staging(...args),
+        prepare: refused,
+        prepareBatches: refused,
+      }) satisfies ReturnType<typeof staging>;
     const result = editor.apply([
       {
         id: "replace",

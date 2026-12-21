@@ -111,7 +111,7 @@ const remap = (
   selection: CanonicalPresenceSelection,
   over: SequencedBatch,
 ): CanonicalPresenceSelection | undefined => {
-  const moved = remapSelection({ type: "text", ...selection }, over);
+  const moved = remapSelection({ type: "text", ...selection }, [over]);
   return moved === undefined
     ? undefined
     : { anchor: moved.anchor, head: moved.head };

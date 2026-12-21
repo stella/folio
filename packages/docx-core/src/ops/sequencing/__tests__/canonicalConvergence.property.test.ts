@@ -57,6 +57,7 @@ import {
   type SequencedBatch,
   validateDocumentBatch,
 } from "../envelope";
+import { foldBatches } from "../foldBatches";
 import { SEQUENCING_KERNEL, type SequencingKernel } from "../kernel";
 import { PAIR_RULES, type PairRules } from "../pairRules";
 import { isInlineInsertion, sameParagraph } from "../points";
@@ -1172,13 +1173,15 @@ const simulateUnder = (
       // An answer may bring several revisions: each change, and its
       // moves, apply where the one before it left the document.
       if (change.type === "replaced" && change.moves !== undefined) {
-        const moved = kernel.applyBatch(document, change.moves.ops);
+        const moved = foldBatches(document, change.moves, kernel.applyBatch);
         if (moved.isErr())
           throw new Error(
             `A replacement's moves do not apply where it does: ${moved.error.message}`,
           );
       }
-      const applied = kernel.applyBatch(document, change.batch.ops);
+      // A change's batches settle at their own ends: they apply only
+      // folded in turn.
+      const applied = foldBatches(document, change.batches, kernel.applyBatch);
       if (applied.isErr()) throw applied.error;
       document = applied.value.document;
     }

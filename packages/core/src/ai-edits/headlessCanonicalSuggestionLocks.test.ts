@@ -772,7 +772,7 @@ for (const ordinary of ["present", "absent"] as const)
       expect(
         applyDocumentOps(
           staged,
-          JSON.parse(JSON.stringify(resolution.ops)),
+          JSON.parse(JSON.stringify(resolution.batches.at(0)?.ops)),
         ).unwrap().document,
       ).toStrictEqual(resolved);
       const reopened = await FolioDocxReviewer.fromBuffer(

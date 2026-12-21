@@ -6,6 +6,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import {
   applyBatch,
   captureDocumentOp,
+  CLIENT_BATCH_KINDS,
   DOCUMENT_OP_SCHEMA_VERSION,
   OP_STORIES,
   type OpStory,
@@ -405,14 +406,17 @@ const peerBatch = (
   if (prepared.isErr()) return undefined;
   const commit = prepared.value;
   expect(commit.publish().isOk()).toBe(true);
-  const applied = applyBatch(before, commit.ops).unwrap();
+  const [ops] = commit.batches;
+  if (ops === undefined || commit.batches.length !== 1)
+    return panic("One intent of a story commits one batch.");
+  const applied = applyBatch(before, ops).unwrap();
   return {
     schema: DOCUMENT_OP_SCHEMA_VERSION,
     opId: `peer-${revision}`,
     actor: "peer",
     baseRev: revision - 1,
     revision,
-    ops: commit.ops.map((op) => captureDocumentOp(op)),
+    ops: ops.map((op) => captureDocumentOp(op)),
     effects: applied.effects,
   };
 };
@@ -475,7 +479,10 @@ const followsEveryPeerEdit = (
     for (const op of batch.ops)
       tally.set(op.type, (tally.get(op.type) ?? 0) + 1);
     const commit = local
-      .prepareRemote(body, { type: "rebased", batch })
+      .prepareRemote(body, {
+        type: "rebased",
+        batches: [{ ...batch, kind: CLIENT_BATCH_KINDS.EDIT }],
+      })
       .unwrap();
     body = body.apply(commit.transaction);
     expect(commit.publish().isOk()).toBe(true);

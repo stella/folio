@@ -25,6 +25,7 @@ import {
   type DocumentBatch,
   type SequencedBatch,
 } from "../envelope";
+import { foldBatches } from "../foldBatches";
 import { createSequencer } from "../sequencer";
 import { transformBatch } from "../transform";
 
@@ -260,7 +261,7 @@ describe("paragraph insertions sharing an anchor", () => {
       const replacement = changes.value.at(0);
       if (replacement === undefined)
         panic("The pending insertion was dropped.");
-      const replaced = applyBatch(previous, replacement.batch.ops);
+      const replaced = foldBatches(previous, replacement.batches, applyBatch);
       if (replaced.isErr()) throw replaced.error;
       expect(
         equalForStaleness(replaced.value.document, authority.document),

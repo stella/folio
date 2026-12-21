@@ -63,19 +63,21 @@ test("insertion staging owns the verified operation and rejects foreign or stale
   text.text = "Mutated.";
   expect(staging.append(verified)).toBe(true);
   const commit = staging.prepare(state, selection).unwrap();
-  expect(commit.ops).toEqual([
-    {
-      ...op,
-      blocks: [
-        {
-          ...block,
-          paraId: "001ABCDE",
-          content: [
-            { type: "run", content: [{ type: "text", text: "Verified." }] },
-          ],
-        },
-      ],
-    },
+  expect(commit.batches).toEqual([
+    [
+      {
+        ...op,
+        blocks: [
+          {
+            ...block,
+            paraId: "001ABCDE",
+            content: [
+              { type: "run", content: [{ type: "text", text: "Verified." }] },
+            ],
+          },
+        ],
+      },
+    ],
   ]);
   expect(commit.touched.inserted).toEqual(["001ABCDE"]);
   const published = publishCanonicalProjection({

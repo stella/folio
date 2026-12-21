@@ -26,11 +26,16 @@ const hasPointMarkers = (nodes: readonly ParagraphContent[], id: number) => {
  * The inverse of retiring a thread contains the paragraph AFTER deciding the
  * revision and BEFORE removing its markers. Reuse those markers only when they
  * are already a complete point at the same seam. Never infer a new position
- * from a nearby word or move an annotation between paragraphs.
+ * from a nearby word or move an annotation between paragraphs. They restore
+ * what the decision left before its batch settles, so they belong at the end
+ * of that batch: a decision is one batch of one operation.
  */
 export const decisionCommentPoints = (
   before: Document,
-  commit: { document: Document; ops: readonly DocumentOp[] },
+  commit: {
+    document: Document;
+    batches: readonly (readonly DocumentOp[])[];
+  },
 ): DocumentOp[] | null => {
   const previous = before.package.document.comments ?? [];
   const surviving = new Set(
@@ -40,9 +45,11 @@ export const decisionCommentPoints = (
     previous.filter((c) => !surviving.has(c.id)).map((c) => c.id),
   );
   if (lost.size === 0) return [];
-  const op = commit.ops.at(0);
+  const ops = commit.batches.at(0) ?? [];
+  const op = ops.at(0);
   if (
-    commit.ops.length !== 1 ||
+    commit.batches.length !== 1 ||
+    ops.length !== 1 ||
     op?.type !== DOCUMENT_OP_TYPES.RESOLVE_REVISION ||
     op.story !== OP_STORIES.MAIN
   )
@@ -92,7 +99,7 @@ export const decisionCommentPoints = (
     }
   }
   if (eligible.size === 0) return null;
-  const edit = applyDocumentOps(before, commit.ops);
+  const edit = applyDocumentOps(before, ops);
   if (edit.isErr()) return null;
   const restore: DocumentOp[] = [];
   for (const step of edit.value.inverse) {

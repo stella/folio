@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, setSystemTime, spyOn, test } from "bun:test";
 
-import { applyDocumentOps } from "@stll/docx-core/ops";
+import { applyDocumentBatches, applyDocumentOps } from "@stll/docx-core/ops";
 
 import * as canonical from "../canonical/canonicalSession";
 import type {
@@ -199,9 +199,12 @@ test("comparison projection accounts for every story and publishes one reversibl
   const after = cloneDocumentWithParagraphPropertySources(
     original.session.document,
   );
-  expect(applyDocumentOps(before, batch.ops).unwrap().document).toStrictEqual(
-    after,
-  );
+  expect(
+    applyDocumentBatches(
+      before,
+      batch.batches.map(({ ops }) => ops),
+    ).unwrap().document,
+  ).toStrictEqual(after);
   expect(
     applyDocumentOps(after, batch.inverse).unwrap().document,
   ).toStrictEqual(before);

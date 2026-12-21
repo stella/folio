@@ -2338,11 +2338,12 @@ export class FolioDocxReviewer {
       for (const comment of this.baseDocument.package.document.comments ?? [])
         ids.add(comment.id);
     }
-    const operations: DocumentOp[] = [];
+    // Each batch the copy committed, in order: they fold in turn here too.
+    const batches: (readonly DocumentOp[])[] = [];
     const session = copy.engine.session;
-    const unsubscribe = session.onCommitted(({ ops }) =>
-      operations.push(...ops),
-    );
+    const unsubscribe = session.onCommitted((committed) => {
+      for (const { ops } of committed.batches) batches.push(ops);
+    });
     let stories: FolioDocxComparisonStoryProjection[];
     try {
       // Staged suggestions project to final as the rest does: each becomes
@@ -2374,7 +2375,7 @@ export class FolioDocxReviewer {
     } finally {
       unsubscribe();
     }
-    if (operations.length > 0) this.commitOpsOnSession(operations);
+    this.commitBatchesOnSession(batches);
     return { stories, revisions: { ids: [...ids], present } };
   }
 
@@ -2409,6 +2410,19 @@ export class FolioDocxReviewer {
       if (batch.ops.length > 0) this.commitOpsOnSession(batch.ops);
       this.roomRevision = batch.revision;
     }
+  }
+
+  /** Batches a fork committed, folded here in turn as one commit. */
+  private commitBatchesOnSession(
+    batches: readonly (readonly DocumentOp[])[],
+  ): boolean {
+    if (batches.every((ops) => ops.length === 0)) return false;
+    const prepared = this.engine.session.prepareBatches(this.state, batches);
+    if (prepared.isErr()) {
+      if (prepared.error.reason === "noChange") return false;
+      throw prepared.error;
+    }
+    return this.publishOnSession(prepared.value);
   }
 
   private commitOpsOnSession(ops: readonly DocumentOp[]): boolean {
@@ -3819,7 +3833,7 @@ export class FolioDocxReviewer {
       if (restore.length > 0) {
         const staged = this.engine.session.prepareOps(
           this.state,
-          [...commit.ops, ...restore],
+          [...commit.batches.flat(), ...restore],
           commit.selection,
         );
         if (staged.isErr()) {
@@ -4265,6 +4279,7 @@ export class FolioDocxReviewer {
           // The section operation names the final section by the section
           // breaks before it, which resolving the stories can remove.
           ...(section === null ? [] : [section]),
+          // oxlint-disable-next-line folio-batch-boundaries/batches-fold-in-turn -- planned against one document and never applied alone: part of this one batch
           ...plan.value.ops,
           ...rejected
             .toSorted(
@@ -4505,6 +4520,7 @@ export class FolioDocxReviewer {
           // paragraph that carries one, so it addresses the final section
           // while that count still holds.
           ...(section ? [section] : []),
+          // oxlint-disable-next-line folio-batch-boundaries/batches-fold-in-turn -- each story's resolutions, never applied alone: part of this one batch
           ...stories.ops,
         ],
       }),
@@ -4680,10 +4696,11 @@ export class FolioDocxReviewer {
     }
     const copy = this.fork();
     const { session } = copy.engine;
-    const operations: DocumentOp[] = [];
-    const unsubscribe = session.onCommitted(({ ops }) =>
-      operations.push(...ops),
-    );
+    // Each batch the copy committed, in order: they fold in turn here too.
+    const batches: (readonly DocumentOp[])[] = [];
+    const unsubscribe = session.onCommitted((committed) => {
+      for (const { ops } of committed.batches) batches.push(ops);
+    });
     let resolved: boolean;
     try {
       for (const suggestionId of staged)
@@ -4708,7 +4725,7 @@ export class FolioDocxReviewer {
     } finally {
       unsubscribe();
     }
-    if (operations.length > 0) this.commitOpsOnSession(operations);
+    this.commitBatchesOnSession(batches);
     // The story holds none of them now; what restages is their other part.
     this.pendingSuggestions.forgetStoryRecords({
       story,

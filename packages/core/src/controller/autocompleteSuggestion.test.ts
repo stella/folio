@@ -14,6 +14,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 
 import * as documentOps from "@stll/docx-core/ops";
 import {
+  CLIENT_BATCH_KINDS,
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -159,9 +160,27 @@ describe("autocomplete suggestion edits", () => {
       runProps: INHERIT_RUN_PROPS,
     });
     const owner = shown();
-    owner.noteEdit({ type: "moved", ops: [insert(0, "abc")] });
+    owner.noteEdit({
+      type: "moved",
+      batches: [
+        {
+          opId: "peer-1",
+          kind: CLIENT_BATCH_KINDS.EDIT,
+          ops: [insert(0, "abc")],
+        },
+      ],
+    });
     expect(owner.get()).toMatchObject({ anchor: at(8), status: "shown" });
-    owner.noteEdit({ type: "moved", ops: [insert(8, "zz")] });
+    owner.noteEdit({
+      type: "moved",
+      batches: [
+        {
+          opId: "peer-2",
+          kind: CLIENT_BATCH_KINDS.EDIT,
+          ops: [insert(8, "zz")],
+        },
+      ],
+    });
     expect(owner.get()).toMatchObject({ anchor: at(8), status: "shown" });
   };
 
@@ -250,21 +269,24 @@ describe("autocomplete suggestion in a canonical session", () => {
       const commit = session
         .prepareRemote(state, {
           type: "rebased",
-          batch: {
-            schema: DOCUMENT_OP_SCHEMA_VERSION,
-            opId: `peer-${String(revision)}`,
-            actor: "peer",
-            baseRev: revision - 1,
-            revision,
-            ops: [
-              {
-                type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-                at: first(offset),
-                text,
-                runProps: INHERIT_RUN_PROPS,
-              },
-            ],
-          },
+          batches: [
+            {
+              kind: CLIENT_BATCH_KINDS.EDIT,
+              schema: DOCUMENT_OP_SCHEMA_VERSION,
+              opId: `peer-${String(revision)}`,
+              actor: "peer",
+              baseRev: revision - 1,
+              revision,
+              ops: [
+                {
+                  type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+                  at: first(offset),
+                  text,
+                  runProps: INHERIT_RUN_PROPS,
+                },
+              ],
+            },
+          ],
         })
         .unwrap();
       state = state.apply(commit.transaction);

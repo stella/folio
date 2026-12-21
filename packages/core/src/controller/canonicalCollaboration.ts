@@ -3,6 +3,7 @@ import type { EditorState } from "prosemirror-state";
 
 import {
   type BatchRejection,
+  CLIENT_BATCH_KINDS,
   type ClientDocumentChange,
   createClient,
   DOCUMENT_OP_SCHEMA_VERSION,
@@ -318,13 +319,22 @@ export const connectCanonicalRoom = async (
         return false;
       }
       const shown = received.value.every((change) => {
-        const sequenced = unrebased.get(change.batch.revision);
+        // A rebased change's batches all carry the sequenced revision.
+        const revision =
+          change.type === "rebased"
+            ? change.batches.at(0)?.revision
+            : undefined;
+        const sequenced =
+          revision === undefined ? undefined : unrebased.get(revision);
         // The defect: the sequenced ops as sequenced, not as rebased over
         // the pending local batches.
         return show(
-          change.type === "rebased" && sequenced !== undefined
-            ? { type: "rebased", batch: sequenced }
-            : change,
+          sequenced === undefined
+            ? change
+            : {
+                type: "rebased",
+                batches: [{ ...sequenced, kind: CLIENT_BATCH_KINDS.EDIT }],
+              },
         );
       });
       // Peers' selections move once the editor shows the batches, so a host
@@ -405,16 +415,19 @@ export const connectCanonicalRoom = async (
 
   const onCommitted = (committed: CanonicalCommittedBatch): void => {
     if (stopped || committed.origin === "remote") return;
-    const enqueued = client.enqueue({
-      schema: DOCUMENT_OP_SCHEMA_VERSION,
-      opId: committed.opId,
-      actor,
-      baseRev: client.headRev,
-      ops: committed.ops,
-    });
-    if (enqueued.isErr()) {
-      diverge(enqueued.error.message, enqueued.error);
-      return;
+    // Each batch settles at its own end, so each is sequenced on its own.
+    for (const { opId, ops } of committed.batches) {
+      const enqueued = client.enqueue({
+        schema: DOCUMENT_OP_SCHEMA_VERSION,
+        opId,
+        actor,
+        baseRev: client.headRev,
+        ops,
+      });
+      if (enqueued.isErr()) {
+        diverge(enqueued.error.message, enqueued.error);
+        return;
+      }
     }
     renew();
     // Called inside the host's publish: only submit, never touch the editor.

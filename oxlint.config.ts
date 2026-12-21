@@ -94,6 +94,7 @@ export default library({
     "folio-shared-id-space/no-process-mint": "error",
     "folio-canonical-load/evaluation-owner": "error",
     "folio-deletion-marks/preserve-pending-deletions": "error",
+    "folio-batch-boundaries/batches-fold-in-turn": "error",
     "folio-held-block-ids/reread-after-resolution": "error",
     // The fork permits non-null assertions and reassignment of locals.
     "typescript/no-non-null-assertion": "off",
@@ -149,6 +150,7 @@ export default library({
     "./.oxlint-plugins/folio-editor-commands.ts",
     "./.oxlint-plugins/folio-shared-id-space.ts",
     "./.oxlint-plugins/folio-deletion-marks.ts",
+    "./.oxlint-plugins/folio-batch-boundaries.ts",
     "./.oxlint-plugins/folio-held-block-ids.ts",
     "./.oxlint-plugins/folio-run-record.ts",
     "./.oxlint-plugins/folio-fragment-ownership.ts",

@@ -26,6 +26,8 @@ import {
 } from "@stll/docx-core/model";
 import {
   type AppliedDocumentOp,
+  CLIENT_BATCH_KINDS,
+  type ClientBatchKind,
   type ClientDocumentChange,
   combineRecordedRevisions,
   commentOpeningAtAcceptedCaret,
@@ -496,15 +498,25 @@ export type CanonicalHistoryEffect =
  */
 export type CanonicalHistoryDrop = { undo: number; redo: number };
 /**
- * One published commit, as another actor would apply it: its operations
- * against the document before it, their inverse, the session version it
- * reached and where it came from. `opId` names the edit across actors: a
- * fresh id for a local commit (`input`, `undo`, `redo`), the sequenced batch's
- * own id for a `remote` one.
+ * One settled batch of a commit: its operations apply as one list and
+ * settle their cuts at its end. `opId` names it across actors: a fresh id for
+ * a local commit's batch (`input`, `undo`, `redo`), the sequenced batch's own
+ * id for a `remote` one. `kind` says how it applies, as `applyClientBatches`
+ * replays a commit: a local commit's batches are edits; a `remote` one's are
+ * the client change's own, whose recorded inverses apply by inspection.
+ */
+export type CanonicalBatch = {
+  opId: string;
+  kind: ClientBatchKind;
+  ops: readonly DocumentOp[];
+};
+/**
+ * One published commit, as another actor would apply it: its batches against
+ * the document before it, folded in turn, their inverse, the session version
+ * it reached and where it came from.
  */
 export type CanonicalCommittedBatch = {
-  opId: string;
-  ops: readonly DocumentOp[];
+  batches: readonly CanonicalBatch[];
   inverse: readonly DocumentOp[];
   version: number;
   origin: CanonicalOrigin;
@@ -2020,7 +2032,6 @@ const sameSelection = (
 
 type AppliedJournalEntry = {
   type: "applied";
-  ops: readonly DocumentOp[];
   inverse: readonly DocumentOp[];
   preSelection: CanonicalSelection;
   postSelection: CanonicalSelection;
@@ -2108,10 +2119,17 @@ type UndoneJournalEntry = {
   redoOps: readonly DocumentOp[];
 };
 
+/**
+ * A commit's operations, as another actor applies them: batches folded in
+ * turn, each settling at its own end. A document is the fold of its settled
+ * batches, so batches applied in turn are never joined into one list.
+ */
+export type CanonicalBatches = readonly (readonly DocumentOp[])[];
+
 export type CanonicalCommit = {
   transaction: Transaction;
-  /** The operations the commit applies, as another actor would apply them. */
-  ops: readonly DocumentOp[];
+  /** The batches the commit applies, as another actor would apply them. */
+  batches: CanonicalBatches;
   document: Document;
   projection: CanonicalProjection;
   bodyProjection: CanonicalProjection;
@@ -2260,7 +2278,7 @@ type StageOptions = {
   /** Defaults to an edit. */
   admission?: CanonicalAdmission;
   state: EditorState;
-  ops: readonly DocumentOp[];
+  batches: CanonicalBatches;
   selection: CanonicalSelection;
   origin: CanonicalOrigin;
   history: CanonicalHistoryEffect;
@@ -2277,13 +2295,16 @@ type StageOptions = {
     version: number,
     shown: CanonicalSelection,
   ) => void;
-  /** A remote commit's sequenced id; a local commit mints a fresh one. */
-  opId?: string;
+  /**
+   * A remote commit's batches as the client named them, one per batch; a
+   * local commit mints a fresh id for each, and its batches are edits.
+   */
+  remote?: readonly Pick<CanonicalBatch, "opId" | "kind">[];
 };
 
 type JournalledOpsOptions = {
   state: EditorState;
-  ops: readonly DocumentOp[];
+  batches: CanonicalBatches;
   postSelection: CanonicalSelection;
   stagedApplied?: AppliedDocumentOp;
   semantic?: CanonicalInputSemantic;
@@ -3351,7 +3372,7 @@ class CanonicalSession {
     return this.stage({
       state,
       story,
-      ops,
+      batches: [ops],
       selection: postSelection,
       origin: "input",
       history: joins ? "joined" : "opened",
@@ -3365,7 +3386,6 @@ class CanonicalSession {
       onPublish: (inverse, version, shown) => {
         const entry = {
           type: "applied",
-          ops,
           inverse,
           ...groupingKey,
           preDocument,
@@ -3484,7 +3504,9 @@ class CanonicalSession {
     if (preSelection.isErr()) return preSelection;
     let document = this.currentDocument;
     let postSelection = preSelection.value;
-    const ops: DocumentOp[] = [...resourceOps];
+    // Each application below settles at its own end: the commit carries
+    // each as its own batch.
+    const batches: (readonly DocumentOp[])[] = [resourceOps];
     const edits: AppliedDocumentOp[] = [];
     if (resourceOps.length > 0) {
       const imported = this.requireMutationOps().applyDocumentOps(
@@ -3509,7 +3531,7 @@ class CanonicalSession {
       if (rehomed.isErr()) return refuseOp(rehomed.error);
       document = rehomed.value.document;
       edits.push(rehomed.value);
-      ops.push(rehoming);
+      batches.push([rehoming]);
     }
     for (const intent of placed) {
       const mode = this.intentMode(document, intent);
@@ -3531,7 +3553,7 @@ class CanonicalSession {
       if (applied.isErr()) return intentRefusal(applied.error);
       document = applied.value.document;
       edits.push(applied.value);
-      ops.push(...compiled.value.ops);
+      batches.push(compiled.value.ops);
       if (
         this.mode.type === "suggesting" &&
         (intent.type === "setHyperlink" || intent.type === "removeHyperlink")
@@ -3582,7 +3604,7 @@ class CanonicalSession {
     };
     return this.prepareJournalledOps({
       state,
-      ops,
+      batches,
       postSelection,
       stagedApplied,
       semantic,
@@ -3605,13 +3627,17 @@ class CanonicalSession {
     } = {},
   ): Result<CanonicalCommit, CanonicalSessionError> {
     if (contentStory === undefined)
-      return this.prepareJournalledOps({ state, ops, postSelection });
+      return this.prepareJournalledOps({
+        state,
+        batches: [ops],
+        postSelection,
+      });
     const rehomer = createRelationshipRehomer(this.currentDocument);
     const placed = ops.map((op) => rehomedOp(rehomer, op, contentStory));
     const rehoming = rehomer.resourcesOp();
     return this.prepareJournalledOps({
       state,
-      ops: rehoming === undefined ? placed : [rehoming, ...placed],
+      batches: [rehoming === undefined ? placed : [rehoming, ...placed]],
       postSelection,
     });
   }
@@ -3635,7 +3661,8 @@ class CanonicalSession {
       }
     >();
     let document = base;
-    const ops: DocumentOp[] = [];
+    // Each verified operation applied as its own batch.
+    const batches: DocumentOp[][] = [];
     const effects: OperationEffect[] = [];
     const recorded: RecordedRevisionIds[] = [];
 
@@ -3677,7 +3704,7 @@ class CanonicalSession {
         if (step === undefined || step.before !== document) return false;
         verified.delete(view);
         document = step.document;
-        ops.push(step.op);
+        batches.push([step.op]);
         effects.push(step.effect);
         recorded.push(step.recorded);
         return true;
@@ -3703,7 +3730,7 @@ class CanonicalSession {
         );
         return this.prepareJournalledOps({
           state,
-          ops: [...ops],
+          batches: [...batches],
           postSelection,
           stagedApplied: {
             ...combined,
@@ -3712,15 +3739,15 @@ class CanonicalSession {
           admission,
         });
       },
-      /** Stage operations the compiler applied itself, under this admission. */
-      prepareOps: (
+      /** Stage batches the compiler applied itself, in turn, under this admission. */
+      prepareBatches: (
         state: EditorState,
-        compiled: readonly DocumentOp[],
+        compiled: CanonicalBatches,
         postSelection: CanonicalSelection,
       ): Result<CanonicalCommit, CanonicalSessionError> =>
         this.prepareJournalledOps({
           state,
-          ops: compiled,
+          batches: compiled,
           postSelection,
           admission,
         }),
@@ -3729,7 +3756,7 @@ class CanonicalSession {
 
   private prepareJournalledOps({
     state,
-    ops,
+    batches,
     postSelection,
     stagedApplied,
     semantic = "structure",
@@ -3740,13 +3767,16 @@ class CanonicalSession {
     if (projected.isErr()) return projected;
     const preSelection = projected.value.selectionAt(state);
     if (preSelection.isErr()) return preSelection;
-    if (ops.length === 0 || stagedApplied?.inverse.length === 0)
+    if (
+      batches.every((ops) => ops.length === 0) ||
+      stagedApplied?.inverse.length === 0
+    )
       return noChange("The intent makes no document change.");
     const preDocument = this.currentDocument;
     return this.stage({
       state,
       story,
-      ops,
+      batches: batches.filter((ops) => ops.length > 0),
       selection: postSelection,
       origin: "input",
       history: "opened",
@@ -3755,7 +3785,6 @@ class CanonicalSession {
       onPublish: (inverse, version, shown) => {
         const entry = {
           type: "applied",
-          ops,
           inverse,
           preSelection: preSelection.value,
           postSelection: shown,
@@ -3801,14 +3830,13 @@ class CanonicalSession {
     return this.stage({
       state,
       story,
-      ops,
+      batches: [ops],
       selection,
       origin: "input",
       history: "joined",
       onPublish: (inverse, version, shown) => {
         group.entries.push({
           type: "applied",
-          ops,
           inverse,
           preSelection: selection,
           postSelection: shown,
@@ -4011,7 +4039,7 @@ class CanonicalSession {
     };
     const prepared = this.prepareJournalledOps({
       state,
-      ops,
+      batches: [ops],
       postSelection: { type: "text", anchor: caret, head: caret },
       stagedApplied: applied.value,
     });
@@ -4120,7 +4148,7 @@ class CanonicalSession {
         });
     return this.prepareJournalledOps({
       state,
-      ops,
+      batches: [ops],
       postSelection: selection.value,
     });
   }
@@ -4158,6 +4186,23 @@ class CanonicalSession {
         projection: projected.value,
       });
     return projected;
+  }
+
+  /**
+   * Batches a fork of this session committed, in order, as one commit here:
+   * they fold in turn, each settling at its own end, and undo as one step.
+   */
+  prepareBatches(
+    state: EditorState,
+    batches: CanonicalBatches,
+  ): Result<CanonicalCommit, CanonicalSessionError> {
+    const selected = this.projection.selectionAt(state);
+    if (selected.isErr()) return selected;
+    return this.prepareJournalledOps({
+      state,
+      batches,
+      postSelection: selected.value,
+    });
   }
 
   prepareOperations(
@@ -4266,7 +4311,7 @@ class CanonicalSession {
     const preDocument = this.currentDocument;
     return this.stage({
       state,
-      ops: preparedOps,
+      batches: [preparedOps],
       selection: postSelection,
       origin: "input",
       history: "opened",
@@ -4275,7 +4320,6 @@ class CanonicalSession {
           entries: [
             {
               type: "applied",
-              ops: preparedOps,
               inverse,
               preSelection: selected.value,
               postSelection: shown,
@@ -4356,6 +4400,9 @@ class CanonicalSession {
    * Stage another actor's sequenced edit through the same path as a local
    * one. `change` is what the optimistic client reported: its ops apply to
    * this session's document, already rebased over the pending local batches.
+   * Each batch applies by its kind, and the kind is trusted: an inverse batch
+   * must come from a `createClient` change, since it may restore what an
+   * edit may not make; every other batch is one the authority validated.
    * It journals no undo step and opens no undo group. The local undo and redo
    * steps are rebased over it; a step that no longer rebases is dropped with
    * every step beneath it and reported to `onHistoryDrop`, and a `replaced`
@@ -4372,21 +4419,25 @@ class CanonicalSession {
     if (projected.isErr()) return projected;
     const checked = this.checkState(state, projected.value);
     if (checked.isErr()) return checked;
-    const applied = this.requireMutationOps().applyDocumentOps(
+    const { batches } = change;
+    // As the client folded them, each by its kind: a recorded inverse may
+    // restore what an edit may not make; every other batch applies strictly.
+    const applied = this.requireMutationOps().applyClientBatches(
       this.currentDocument,
-      change.batch.ops,
+      batches,
     );
     if (applied.isErr()) return refuseOp(applied.error);
     const shown = projected.value.selectionAt(state);
     const before = shown.isOk() ? shown.value : this.currentSelection;
+    // A replacement that only re-cut records moves positions as its rebased
+    // change does: every selection moves over those batches.
+    const movedOver =
+      change.type === "replaced" && change.moves !== undefined
+        ? change.moves
+        : batches;
     const selection = this.requireMutationOps().remoteSelection({
       selection: before,
-      // A replacement that only re-cut records moves positions as its
-      // rebased change does.
-      over:
-        change.type === "replaced"
-          ? (change.moves ?? change.batch)
-          : change.batch,
+      over: movedOver,
       previous: this.currentDocument,
       document: applied.value.document,
       story,
@@ -4401,7 +4452,7 @@ class CanonicalSession {
               key,
               this.requireMutationOps().remoteSelection({
                 selection: held,
-                over: change.batch,
+                over: movedOver,
                 previous: this.currentDocument,
                 document: applied.value.document,
                 story: held.head.story,
@@ -4412,13 +4463,13 @@ class CanonicalSession {
     return this.stage({
       state,
       story,
-      ops: change.batch.ops,
+      batches: batches.map(({ ops }) => ops),
       selection,
       origin: "remote",
       history: "remote",
       stagedApplied: applied.value,
       previousProjection: projected.value,
-      opId: change.batch.opId,
+      remote: batches.map(({ opId, kind }) => ({ opId, kind })),
       onPublish: () => {
         this.storySelections.clear();
         for (const [key, moved] of storySelections)
@@ -4456,7 +4507,7 @@ class CanonicalSession {
     const groups = this.applied.toReversed();
     const undo = this.requireMutationOps().rebaseHistorySteps({
       document: this.currentDocument,
-      over: change.batch,
+      over: change.batches,
       fallback,
       steps: groups.map((group) => ({
         ops: undoOpsOf(group),
@@ -4481,7 +4532,7 @@ class CanonicalSession {
     const undoneSteps = this.undone.toReversed();
     const redo = this.requireMutationOps().rebaseHistorySteps({
       document: this.currentDocument,
-      over: change.batch,
+      over: change.batches,
       fallback,
       steps: undoneSteps.map(({ group, redoOps }) => ({
         ops: redoOps,
@@ -4531,7 +4582,7 @@ class CanonicalSession {
     return this.stage({
       state,
       story,
-      ops,
+      batches: [ops],
       selection: group.preSelection,
       origin: "undo",
       history: "undo",
@@ -4569,7 +4620,7 @@ class CanonicalSession {
     return this.stage({
       state,
       story,
-      ops: undone.redoOps,
+      batches: [undone.redoOps],
       selection: undone.group.postSelection,
       origin: "redo",
       history: "redo",
@@ -4595,7 +4646,7 @@ class CanonicalSession {
 
   private stage({
     state,
-    ops,
+    batches,
     selection,
     origin,
     history,
@@ -4604,10 +4655,12 @@ class CanonicalSession {
     stagedApplied,
     story = OP_STORIES.MAIN,
     previousProjection,
-    opId,
+    remote,
     typing,
     admission = this.lockAdmission,
   }: StageOptions): Result<CanonicalCommit, CanonicalSessionError> {
+    if (remote !== undefined && remote.length !== batches.length)
+      panic("A remote commit names each of its batches.");
     const previous =
       previousProjection === undefined
         ? this.projectStory(story)
@@ -4617,7 +4670,10 @@ class CanonicalSession {
     if (checked.isErr()) return checked;
     const applied =
       stagedApplied === undefined
-        ? this.requireMutationOps().applyDocumentOps(this.currentDocument, ops)
+        ? this.requireMutationOps().applyDocumentBatches(
+            this.currentDocument,
+            batches,
+          )
         : Result.ok(stagedApplied);
     if (applied.isErr()) return refuseOp(applied.error);
     if (applied.value.inverse.length === 0)
@@ -4702,7 +4758,7 @@ class CanonicalSession {
     if (projected.isErr()) return projected;
     const bodyProjection = (() => {
       if (sameStory(projectedStory, OP_STORIES.MAIN)) return projected;
-      if (ops.some(operationChangesBodyProjection))
+      if (batches.some((ops) => ops.some(operationChangesBodyProjection)))
         return project({
           document: applied.value.document,
           styles: this.styles,
@@ -4828,7 +4884,7 @@ class CanonicalSession {
     });
     return Result.ok({
       transaction,
-      ops,
+      batches,
       document: applied.value.document,
       projection: held,
       bodyProjection: heldBody,
@@ -4853,14 +4909,15 @@ class CanonicalSession {
         }
         for (const blockId of applied.value.touched.inserted)
           this.allocatedBlockIds.add(blockId.toUpperCase());
-        for (const op of ops) {
-          if (op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK)
-            this.allocatedBlockIds.add(op.newBlockId.toUpperCase());
-          if (op.type === DOCUMENT_OP_TYPES.ADD_NOTE) {
-            for (const blockId of paragraphIdsIn(op.note.content))
-              this.allocatedBlockIds.add(blockId.toUpperCase());
+        for (const ops of batches)
+          for (const op of ops) {
+            if (op.type === DOCUMENT_OP_TYPES.SPLIT_BLOCK)
+              this.allocatedBlockIds.add(op.newBlockId.toUpperCase());
+            if (op.type === DOCUMENT_OP_TYPES.ADD_NOTE) {
+              for (const blockId of paragraphIdsIn(op.note.content))
+                this.allocatedBlockIds.add(blockId.toUpperCase());
+            }
           }
-        }
         this.advanceBlockId();
         this.rememberSources(remembered);
         if (projectedStory !== OP_STORIES.MAIN) {
@@ -4909,10 +4966,12 @@ class CanonicalSession {
         // footer edits only their own parts: both keep the paragraph splice
         // path. Every other operation that inserts or removes blocks, or
         // changes package parts or a note, invalidates it.
-        const bodyOps = ops.filter(
-          (op) =>
-            !COMMENT_OPERATION_TYPES.has(op.type) && !editsHeaderFooter(op),
-        );
+        const bodyOps = batches
+          .flat()
+          .filter(
+            (op) =>
+              !COMMENT_OPERATION_TYPES.has(op.type) && !editsHeaderFooter(op),
+          );
         if (
           bodyOps.some(operationChangesStructure) ||
           bodyOps.some(operationChangesPackage) ||
@@ -4926,8 +4985,12 @@ class CanonicalSession {
         this.currentVersion = baseVersion + 1;
         onPublish(applied.value.inverse, this.currentVersion, shown);
         const committed: CanonicalCommittedBatch = {
-          opId: opId ?? this.newOpId(),
-          ops,
+          batches: batches.map((ops, index) => {
+            const named = remote?.[index];
+            return named === undefined
+              ? { opId: this.newOpId(), kind: CLIENT_BATCH_KINDS.EDIT, ops }
+              : { opId: named.opId, kind: named.kind, ops };
+          }),
           inverse: applied.value.inverse,
           version: this.currentVersion,
           origin,

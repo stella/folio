@@ -160,22 +160,24 @@ const simulate = async (
   ): CanonicalCommit | undefined => {
     if (prepared.isErr()) return undefined;
     const commit = prepared.value;
-    const opId = `${peer.actor}-${peer.ops++}`;
-    peer.client
-      .enqueue({
-        schema: DOCUMENT_OP_SCHEMA_VERSION,
-        opId,
-        actor: peer.actor,
-        baseRev: peer.client.headRev,
-        ops: commit.ops,
-      })
-      .unwrap();
+    for (const ops of commit.batches) {
+      const opId = `${peer.actor}-${peer.ops++}`;
+      peer.client
+        .enqueue({
+          schema: DOCUMENT_OP_SCHEMA_VERSION,
+          opId,
+          actor: peer.actor,
+          baseRev: peer.client.headRev,
+          ops,
+        })
+        .unwrap();
+      batches.set(opId, meta);
+    }
     peer.state = publishCanonicalProjection({
       state: peer.state,
       commit,
       session: peer.session,
     }).unwrap().state;
-    batches.set(opId, meta);
     return commit;
   };
 
@@ -183,19 +185,21 @@ const simulate = async (
     if (change.type === "replaced") peer.replaced = true;
     coverage.remoteApplied += 1;
     if (strategy === "journaledLocal") {
-      const prepared = peer.session.prepareOps(
-        peer.state,
-        change.batch.ops,
-        caretOf(peer),
-      );
-      if (prepared.isErr() && prepared.error.reason === "noChange") return;
-      // The host never learns that the session took the remote batch as
-      // its own step.
-      peer.state = publishCanonicalProjection({
-        state: peer.state,
-        commit: prepared.unwrap(),
-        session: peer.session,
-      }).unwrap().state;
+      for (const { ops } of change.batches) {
+        const prepared = peer.session.prepareOps(
+          peer.state,
+          ops,
+          caretOf(peer),
+        );
+        if (prepared.isErr() && prepared.error.reason === "noChange") continue;
+        // The host never learns that the session took the remote batch as
+        // its own step.
+        peer.state = publishCanonicalProjection({
+          state: peer.state,
+          commit: prepared.unwrap(),
+          session: peer.session,
+        }).unwrap().state;
+      }
       return;
     }
     for (const step of peer.history) step.rebased = true;

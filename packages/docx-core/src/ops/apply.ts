@@ -242,6 +242,11 @@ import {
 import { setRevisionInfo } from "./revisionInfo";
 import { isOwnRecord } from "./revisionOwner";
 import {
+  CLIENT_BATCH_KINDS,
+  type ClientBatchKind,
+  type ClientBatchOps,
+} from "./sequencing/clientBatchKinds";
+import {
   blocksEnding,
   documentStories,
   findStoryBody,
@@ -3479,8 +3484,11 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
       return applyParagraphPrimitive(document, op);
     case DOCUMENT_OP_TYPES.RESOLVE_REVISION:
       // Only an ownership-checked tracked edit can retract its own insertion.
+      // An inspection meets the protection too: no recorded inverse holds a
+      // decision, so a decision inspected as one came from somewhere else.
       if (
         (purpose === "apply" ||
+          purpose === "inspect-inverse" ||
           (purpose === "retract" &&
             op.decision !== REVISION_DECISIONS.REJECT)) &&
         document.package.settings?.enforcedReview === "trackedChanges"
@@ -4332,12 +4340,74 @@ export const applyDocumentOps = (
   applyDocumentOpsForPurpose({ document, ops, purpose: "apply" });
 
 /**
- * Apply operations to read what they leave, as a rebase takes back a pending
- * edit by its recorded inverse: an inverse that as an operation of its own
- * would be refused for what it restores still says what was there.
+ * Batches applied in turn, each settled at its own end, as one applied
+ * edit: a document is the fold of its settled batches, so joining their
+ * operations into one batch would settle once where they settle twice. The
+ * inverse is the run of their inverses, which undoes them as one batch.
  */
-export const inspectDocumentOps = (
+export const applyDocumentBatches = (
   document: Document,
-  ops: readonly DocumentOp[],
+  batches: readonly (readonly DocumentOp[])[],
 ): Result<AppliedDocumentOp, DocumentOpRefusal> =>
-  applyDocumentOpsForPurpose({ document, ops, purpose: "inspect-inverse" });
+  batchesInTurn(document, batches, applyDocumentOps);
+
+/**
+ * The purpose each kind of client batch applies by: a recorded inverse by
+ * inspection, which skips the refusals an inverse may meet (it restores what
+ * was there) and repairs no inverse of its own; an edit as an operation of
+ * its own. Inspection's inverse needs no repair here: the repair keeps an
+ * authored orphan note an edit gives its first reference, and an inverse
+ * never does, since the edit it takes back pruned a note with its last
+ * reference (every purpose runs that census) or was a note operation, which
+ * no purpose repairs.
+ */
+export const CLIENT_BATCH_PURPOSES: Readonly<
+  Record<ClientBatchKind, OperationExecutionPurpose>
+> = Object.freeze({
+  [CLIENT_BATCH_KINDS.INVERSE]: "inspect-inverse",
+  [CLIENT_BATCH_KINDS.EDIT]: "apply",
+});
+
+/** One client batch's operations, applied by its kind's purpose. */
+export const applyClientBatchOps = (
+  document: Document,
+  { kind, ops }: ClientBatchOps,
+): Result<AppliedDocumentOp, DocumentOpRefusal> =>
+  applyDocumentOpsForPurpose({
+    document,
+    ops,
+    purpose: CLIENT_BATCH_PURPOSES[kind],
+  });
+
+/**
+ * A client change's batches applied in turn as one applied edit, as
+ * {@link applyDocumentBatches} does, each by its kind: the change as the
+ * client folded it.
+ */
+export const applyClientBatches = (
+  document: Document,
+  batches: readonly ClientBatchOps[],
+): Result<AppliedDocumentOp, DocumentOpRefusal> =>
+  batchesInTurn(document, batches, applyClientBatchOps);
+
+const batchesInTurn = <Batch>(
+  document: Document,
+  batches: readonly Batch[],
+  applyBatch: (
+    document: Document,
+    batch: Batch,
+  ) => Result<AppliedDocumentOp, DocumentOpRefusal>,
+): Result<AppliedDocumentOp, DocumentOpRefusal> => {
+  const applied: AppliedDocumentOp[] = [];
+  let cursor = document;
+  for (const batch of batches) {
+    const result = applyBatch(cursor, batch);
+    if (result.isErr()) return result;
+    applied.push(result.value);
+    cursor = result.value.document;
+  }
+  return Result.ok({
+    ...combineEdits(document, applied),
+    ...combineRecordedRevisions(applied),
+  });
+};
