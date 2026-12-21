@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "Text nebylo možné vložit.",
   "Obrázek nebylo možné změnit.",
   "Obrázek nebylo možné nahradit.",
-  "Návrhy nebylo možné použít.",
+  "Obsah nebylo možné vložit.",
   "Úpravy",
   "Upravovat dokument přímo",
   "Odkaz odebrán.",

@@ -94,7 +94,11 @@ import {
 } from "../prosemirror/canonicalCommands";
 import { canonicalSelectionRange } from "../prosemirror/canonicalSelectionRange";
 import { caretWordAt } from "../prosemirror/caretWord";
-import { registerClipboardIntentHandler } from "../prosemirror/clipboardIntent";
+import {
+  PASTE_READS_PLAIN,
+  registerClipboardIntentHandler,
+} from "../prosemirror/clipboardIntent";
+import { insertPicture, readPictureFile } from "../prosemirror/commands/image";
 import { pasteWithoutFormatting } from "../prosemirror/commands/pastePlainText";
 import {
   createCommentRecordsPlugin,
@@ -106,8 +110,12 @@ import {
   decideDocumentEdit,
   documentEditOf,
   documentEditRefusalMessage,
+  sessionRefusalGround,
 } from "../prosemirror/documentEdit";
-import { registerEditorCommandOwner } from "../prosemirror/executeEditorCommand";
+import {
+  type EditorCommandDecision,
+  registerEditorCommandOwner,
+} from "../prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "../prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "../prosemirror/extensions/ExtensionManager";
 import { ensureBaseDirectionInState } from "../prosemirror/extensions/features/AutoBidiDetectionExtension";
@@ -146,10 +154,7 @@ import {
   type CanonicalRefusalGround,
 } from "../types/canonicalCapabilities";
 import type { Document, StyleDefinitions } from "../types/document";
-import {
-  DOCUMENT_EDIT_KIND,
-  type DocumentEditKind,
-} from "../types/documentEditKind";
+import type { DocumentEditKind } from "../types/documentEditKind";
 import {
   type DeepReadonly,
   readModel,
@@ -157,7 +162,10 @@ import {
 } from "../types/documentModel";
 import type { FolioDerivedFields } from "../types/fields";
 import type { RemoteSelection } from "../types/remote-selection";
-import { INTERNAL_CLIPBOARD_TYPE } from "../utils/clipboardFiles";
+import {
+  getStandaloneClipboardImageFiles,
+  INTERNAL_CLIPBOARD_TYPE,
+} from "../utils/clipboardFiles";
 import {
   type AnonymizationStorySource,
   createAnonymizationHighlights,
@@ -1066,23 +1074,35 @@ export const createHiddenEditorManager = (
     }
     return publishCommit(prepared.value);
   };
-  const executeCanonicalCommand = (command: Command): boolean | undefined => {
+  const executeCanonicalCommand = (
+    command: Command,
+  ): EditorCommandDecision | undefined => {
     if (!view || editorSession.type !== "canonical") return undefined;
-    if (deps.getReadOnly()) return false;
+    if (deps.getReadOnly()) {
+      // Moving the selection is no edit, and tells the user nothing.
+      const intents = getCanonicalCommandIntents(command, view.state);
+      if (!intents?.every((intent) => intent.type === "selection"))
+        deps.onReadOnlyEditAttempt();
+      return {
+        type: "refused",
+        reason: { condition: CANONICAL_CONDITION.notEditable },
+      };
+    }
+    const ran = (result: boolean): EditorCommandDecision => ({
+      type: "ran",
+      result,
+    });
     if (command === pasteWithoutFormatting)
-      return command(
-        view.state,
-        (transaction) => view?.dispatch(transaction),
-        view,
+      return ran(
+        command(view.state, (transaction) => view?.dispatch(transaction), view),
       );
     // The registry's undo and redo step the session's journal, as the keys do.
     const direction = getCanonicalHistoryDirection(command);
-    if (direction !== undefined) return history(direction);
+    if (direction !== undefined) return ran(history(direction));
     if (editorSession.session.isComposing) {
-      refuse("Composition must finish before formatting.", {
-        condition: CANONICAL_CONDITION.composing,
-      });
-      return false;
+      const reason = { condition: CANONICAL_CONDITION.composing };
+      refuse("Composition must finish before formatting.", reason);
+      return { type: "refused", reason };
     }
     const intents = getCanonicalCommandIntents(command, view.state);
     // A command with no descriptor is a host command: it runs against the
@@ -1094,10 +1114,8 @@ export const createHiddenEditorManager = (
       intents.length > 0 &&
       intents.every((intent) => intent.type === "selection")
     )
-      return command(
-        view.state,
-        (transaction) => view?.dispatch(transaction),
-        view,
+      return ran(
+        command(view.state, (transaction) => view?.dispatch(transaction), view),
       );
     syncCanonicalMode();
     editorSession.session.breakUndoGroup();
@@ -1121,15 +1139,17 @@ export const createHiddenEditorManager = (
           intent.type === "formatRun" && !("highlight" in intent.patch),
       );
     if (caretFormats && !formatsWord)
-      return command(
-        view.state,
-        (transaction) => {
-          if (view !== null)
-            view.dispatch(
-              view.state.tr.setStoredMarks(transaction.storedMarks),
-            );
-        },
-        view,
+      return ran(
+        command(
+          view.state,
+          (transaction) => {
+            if (view !== null)
+              view.dispatch(
+                view.state.tr.setStoredMarks(transaction.storedMarks),
+              );
+          },
+          view,
+        ),
       );
     // A format from a collapsed caret, such as one that reaches the word
     // around it, leaves the caret where it was.
@@ -1145,11 +1165,17 @@ export const createHiddenEditorManager = (
         : intents,
     );
     if (prepared.isErr()) {
-      if (prepared.error.reason !== "noChange")
-        refuse(prepared.error.message, prepared.error.ground);
-      return false;
+      if (prepared.error.reason === "noChange") return ran(false);
+      refuse(prepared.error.message, prepared.error.ground);
+      return { type: "refused", reason: prepared.error.ground };
     }
-    const published = publishCommit(prepared.value);
+    // The session reports its own refusal; the command learns its reason.
+    let refusal: CanonicalRefusalGround | undefined;
+    const published = publishCommit(prepared.value, (message, ground) => {
+      refusal = ground;
+      refuse(message, ground);
+    });
+    if (refusal !== undefined) return { type: "refused", reason: refusal };
     // A publication callback may have torn the view down or replaced it.
     if (
       !published ||
@@ -1157,7 +1183,7 @@ export const createHiddenEditorManager = (
       view !== executing ||
       !intents.every((intent) => intent.type === "formatRun")
     )
-      return published;
+      return ran(published);
     const after = executing.state.selection;
     if (!(after.empty && after.from === caret))
       executing.dispatch(
@@ -1165,7 +1191,7 @@ export const createHiddenEditorManager = (
           TextSelection.create(executing.state.doc, caret),
         ),
       );
-    return published;
+    return ran(published);
   };
   let clipboardDrag:
     | { type: "idle" }
@@ -1424,6 +1450,39 @@ export const createHiddenEditorManager = (
     });
     return true;
   };
+  /**
+   * Each file goes in, in order, as the session's picture paste, into the
+   * document it was pasted in.
+   */
+  const pastePictures = async (
+    pmView: EditorView,
+    files: readonly File[],
+  ): Promise<void> => {
+    if (editorSession.type !== "canonical") return;
+    const { session } = editorSession;
+    for (const file of files) {
+      // oxlint-disable-next-line no-await-in-loop -- each picture follows the one before it
+      const read = await readPictureFile(file);
+      if (
+        pmView.isDestroyed ||
+        editorSession.type !== "canonical" ||
+        editorSession.session !== session
+      ) {
+        refuse(
+          "The document changed while the pasted picture was being read.",
+          {
+            condition: CANONICAL_CONDITION.stale,
+          },
+        );
+        return;
+      }
+      if (read.isErr())
+        refuse(read.error.message, {
+          condition: CANONICAL_CONDITION.invalidRequest,
+        });
+      else if (insertPicture(pmView, read.value).type === "refused") return;
+    }
+  };
   let lastInputRule:
     { session: CanonicalSession; version: number; caret: number } | undefined;
   const canonicalStructuralInput = {
@@ -1671,9 +1730,7 @@ export const createHiddenEditorManager = (
         }
         if (transaction.docChanged) {
           if (edit !== undefined) {
-            refuseEdit(transaction, edit, {
-              condition: CANONICAL_CONDITION.hostTransaction,
-            });
+            refuseEdit(transaction, edit, sessionRefusalGround(edit));
             return;
           }
           if (input.acceptComposition(view, transaction)) return;
@@ -1786,6 +1843,11 @@ export const createHiddenEditorManager = (
         if (editorSession.type !== "canonical") return false;
         if (deps.getReadOnly()) {
           deps.onReadOnlyEditAttempt();
+          return true;
+        }
+        const pictures = getStandaloneClipboardImageFiles(event.clipboardData);
+        if (pictures.length > 0) {
+          void pastePictures(pmView, pictures);
           return true;
         }
         return pasteClipboard(pmView, event, slice, OP_STORIES.MAIN);
@@ -1958,8 +2020,7 @@ export const createHiddenEditorManager = (
     const viewStartedAt = performance.now();
     view = new EditorView(host, editorProps);
     if (editorSession.type === "canonical")
-      registerClipboardIntentHandler(view, (slice, plain) => {
-        const edit = DOCUMENT_EDIT_KIND.plainTextPaste;
+      registerClipboardIntentHandler(view, (slice, edit) => {
         if (!view || editorSession.type !== "canonical") {
           const reason = { condition: CANONICAL_CONDITION.notReady };
           refuse(documentEditRefusalMessage(edit), reason);
@@ -1978,7 +2039,7 @@ export const createHiddenEditorManager = (
           session: editorSession.session,
           state: view.state,
           slice,
-          plain,
+          plain: PASTE_READS_PLAIN[edit],
         });
         if (prepared.isErr() && prepared.error.reason === "noChange")
           return { type: "unchanged" };

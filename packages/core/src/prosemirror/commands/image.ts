@@ -12,6 +12,7 @@
  */
 
 import { Result, TaggedError, type TaggedErrorClass } from "better-result";
+import { Fragment, Slice } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 
 import { FOLIO_INSERTED_PICTURE_FRAME_LOCKS } from "../../docx/graphicFrameLocks";
@@ -32,10 +33,12 @@ import {
   authoredTransformAttrs,
   readAuthoredTransform,
 } from "../authoredTransformAttrs";
+import { dispatchClipboardIntent } from "../clipboardIntent";
 import {
   dispatchDocumentEdit,
   type DocumentEditOutcome,
   refuseDocumentEdit,
+  refuseWithoutEditor,
 } from "../documentEdit";
 import { editableImageAt, refuseLostPicture } from "../imageCommit";
 import type { ImageAttrs, ImagePositionAttrs } from "../schema/nodes";
@@ -357,55 +360,90 @@ export const applyImageProperties = (
 /** What became of a picked image file, or why it could not be read. */
 export type ImageFileOutcome = Result<DocumentEditOutcome, ImageFileError>;
 
+/** A picture file read, sized for the page and named after the file. */
+export const readPictureFile = async (
+  file: File,
+): Promise<Result<InsertedPicture, ImageFileError>> => {
+  const read = await readImageFile(file);
+  if (read.isErr()) return Result.err(read.error);
+  const { src, width, height } = read.value;
+  const constrained = constrainImageSize(width, height);
+  // The insert names the object it creates. The serializer names nothing:
+  // a generated `wp:docPr@name` there would overwrite every authored one.
+  return Result.ok({
+    src,
+    name: file.name,
+    width: constrained.width,
+    height: constrained.height,
+  });
+};
+
 /**
  * Read an image file, then insert a constrained inline image node at the
  * current selection. `onInserted` runs once the image is in the document. A
- * schema with no image node refuses it; a file that fails validation or
- * cannot be read is the error.
+ * schema with no image node refuses it, as does an editor that closed while
+ * the file was read; a file that fails validation or cannot be read is the
+ * error.
  */
 export const insertImageFromFile = async (
   view: EditorView,
   file: File,
   onInserted: () => void,
 ): Promise<ImageFileOutcome> => {
-  const read = await readImageFile(file);
-  if (read.isErr()) {
-    return read;
-  }
+  const read = await readPictureFile(file);
+  if (read.isErr()) return Result.err(read.error);
+  const outcome = view.isDestroyed
+    ? refuseWithoutEditor(DOCUMENT_EDIT_KIND.insertPicture)
+    : insertPicture(view, read.value);
+  if (outcome.type === "applied") onInserted();
+  return Result.ok(outcome);
+};
 
-  const { src: dataUrl, width, height } = read.value;
-  const constrained = constrainImageSize(width, height);
+/** A picture to insert: its source and the size it is shown at. */
+export type InsertedPicture = {
+  src: string;
+  width: number;
+  height: number;
+  /** The file it came from, which names the picture and describes it. */
+  name?: string;
+};
+
+/**
+ * Put an inline picture in place of the selection: as a paste through the
+ * session that owns the view, or with no session as an edit the gate
+ * decides. A schema with no image node refuses it.
+ */
+export const insertPicture = (
+  view: EditorView,
+  { src, width, height, name }: InsertedPicture,
+): DocumentEditOutcome => {
+  const edit = DOCUMENT_EDIT_KIND.insertPicture;
   const imageType = view.state.schema.nodes["image"];
   if (!imageType)
-    return Result.ok(
-      refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.insertPicture, {
-        condition: CANONICAL_CONDITION.invalidRequest,
-      }),
-    );
-
-  // The insert names the object it creates. The serializer names nothing:
-  // a generated `wp:docPr@name` there would overwrite every authored one.
-  const imageNode = imageType.create({
-    src: dataUrl,
-    docPrName: file.name,
-    alt: file.name,
-    width: constrained.width,
-    height: constrained.height,
+    return refuseDocumentEdit(view, edit, {
+      condition: CANONICAL_CONDITION.invalidRequest,
+    });
+  const picture = imageType.create({
+    src,
+    ...(name !== undefined && { docPrName: name, alt: name }),
+    width,
+    height,
     rId: `rId_img_${Date.now()}`,
     wrapType: "inline",
     displayMode: "inline",
     frameLocks: FOLIO_INSERTED_PICTURE_FRAME_LOCKS,
   });
-
-  const { from } = view.state.selection;
-  const tr = view.state.tr.insert(from, imageNode);
-  const outcome = dispatchDocumentEdit(
+  const owned = dispatchClipboardIntent(
     view,
-    tr.scrollIntoView(),
-    DOCUMENT_EDIT_KIND.insertPicture,
+    new Slice(Fragment.from(picture), 0, 0),
+    edit,
   );
-  if (outcome.type === "applied") onInserted();
-  return Result.ok(outcome);
+  if (owned !== undefined) return owned;
+  return dispatchDocumentEdit(
+    view,
+    view.state.tr.replaceSelectionWith(picture).scrollIntoView(),
+    edit,
+  );
 };
 
 /**

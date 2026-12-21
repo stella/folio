@@ -352,7 +352,7 @@ export const messages: FolioMessages = {
         "pastePlainText": "The text couldn't be pasted.",
         "pictureChange": "The picture couldn't be changed.",
         "replacePicture": "The picture couldn't be replaced.",
-        "suggestions": "The suggestions couldn't be applied."
+        "tableOfContents": "The table of contents couldn't be inserted."
       },
       "editing": "Editing",
       "editingDescription": "Edit the document directly",

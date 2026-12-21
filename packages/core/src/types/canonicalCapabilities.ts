@@ -6,6 +6,9 @@ import {
 /** Remaining seams to retire before the canonical session becomes the only authority. */
 export const CANONICAL_GAP = {
   trackedTableStructure: "tracked-table-structure",
+  pictureReplacement: "picture-replacement",
+  contentControlContent: "content-control-content",
+  contentControlRemoval: "content-control-removal",
 } as const;
 
 export type CanonicalGap = (typeof CANONICAL_GAP)[keyof typeof CANONICAL_GAP];
@@ -163,30 +166,6 @@ export type CanonicalRefusalGround =
   | { gap: CanonicalGap; rule?: never; condition?: never }
   | { rule: CanonicalRule; gap?: never; condition?: never }
   | { condition: CanonicalCondition; gap?: never; rule?: never };
-
-type CanonicalCapability = {
-  kind: "routing" | "refusal";
-  adapters: readonly ("react" | "vue")[];
-  summary: string;
-  owner: "document-operations" | "controller" | "adapters" | "ai-edits";
-};
-
-export const CANONICAL_CAPABILITIES: {
-  readonly "tracked-table-structure": {
-    readonly owner: "controller";
-    readonly kind: "refusal";
-    readonly adapters: readonly ["react", "vue"];
-    readonly summary: "Suggested table changes refuse markup the tracked table records cannot express: a row insertion or deletion in a table holding captured markup, wrapper stacks or row content controls; a column or cell edit in a table whose rows keep captured markup between their cells; a table inserted or deleted with captured markup, bookmarks, wrapper stacks or property revisions; a column deletion through a cell spanning other columns.";
-  };
-} = {
-  [CANONICAL_GAP.trackedTableStructure]: {
-    owner: "controller",
-    kind: "refusal",
-    adapters: ["react", "vue"],
-    summary:
-      "Suggested table changes refuse markup the tracked table records cannot express: a row insertion or deletion in a table holding captured markup, wrapper stacks or row content controls; a column or cell edit in a table whose rows keep captured markup between their cells; a table inserted or deleted with captured markup, bookmarks, wrapper stacks or property revisions; a column deletion through a cell spanning other columns.",
-  },
-} as const satisfies Record<CanonicalGap, CanonicalCapability>;
 
 /**
  * The engine a headless reviewer holds its document in: the canonical

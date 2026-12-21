@@ -66,7 +66,11 @@ export const pastePlainTextSlice = (
   view: EditorView,
   slice: Slice,
 ): DocumentEditOutcome => {
-  const owned = dispatchClipboardIntent(view, slice);
+  const owned = dispatchClipboardIntent(
+    view,
+    slice,
+    DOCUMENT_EDIT_KIND.plainTextPaste,
+  );
   if (owned !== undefined) return owned;
   // Only an editor without a session suggests through its own mode plugin,
   // which dispatches the suggestion itself.

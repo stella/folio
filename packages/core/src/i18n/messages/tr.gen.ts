@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "Metin yapıştırılamadı.",
   "Resimde değişiklik yapılamadı.",
   "Resim değiştirilemedi.",
-  "Öneriler uygulanamadı.",
+  "İçindekiler tablosu eklenemedi.",
   "Düzenleme",
   "Belgeyi doğrudan düzenleyin",
   "Bağlantı kaldırıldı.",

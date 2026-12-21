@@ -348,7 +348,7 @@
         "pastePlainText": "Não foi possível colar o texto.",
         "pictureChange": "Não foi possível alterar a imagem.",
         "replacePicture": "Não foi possível substituir a imagem.",
-        "suggestions": "Não foi possível aplicar as sugestões."
+        "tableOfContents": "Não foi possível inserir o sumário."
       },
       "editing": "Editando",
       "editingDescription": "Edite o documento diretamente",

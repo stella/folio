@@ -2,8 +2,5 @@
   "packages/core/src/__tests__/reference-editor/apply.ts": 5,
   "packages/core/src/__tests__/reference-editor/restoreNotes.ts": 1,
   "packages/core/src/__tests__/reference-editor/suggestionMode.ts": 2,
-  "packages/core/src/ai-edits/mintedIdsAvoidAnnotations.property.test.ts": 1,
-  "packages/core/src/ai-suggestions/apply.test.ts": 1,
-  "packages/core/src/ai-suggestions/apply.ts": 2,
   "packages/core/src/prosemirror/plugins/revisionIds.test.ts": 6
 }

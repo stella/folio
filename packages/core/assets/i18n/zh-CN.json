@@ -348,7 +348,7 @@
         "pastePlainText": "无法粘贴文本。",
         "pictureChange": "无法更改图片。",
         "replacePicture": "无法替换图片。",
-        "suggestions": "无法应用建议。"
+        "tableOfContents": "无法插入目录。"
       },
       "editing": "编辑",
       "editingDescription": "直接编辑文档",

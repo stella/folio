@@ -13,11 +13,11 @@ import {
 } from "@stll/docx-core/ops";
 
 import {
-  CANONICAL_CAPABILITIES,
   CANONICAL_CONDITION,
   CANONICAL_GAP,
   CANONICAL_RULE,
 } from "../types/canonicalCapabilities";
+import { CANONICAL_CAPABILITIES } from "../types/canonicalCapabilityRegistry";
 import { compilerRefusalSkip } from "./canonicalCompilerRefusal";
 import { groundForDocumentOpRefusal } from "./canonicalRefusalGrounds";
 

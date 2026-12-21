@@ -765,6 +765,7 @@ export function useDocxEditor(
   };
   const noteEditorManager = createNoteEditorManager({
     getHost: () => noteEditorContainer?.value ?? null,
+    getReadOnly: () => toValue(readOnly),
     getCanonicalApi: () => manager.api,
     readCanonicalDocument: () => manager.readCanonicalDocument(),
     // The editor shows the catalog's notice for it, as for the body.
@@ -1223,6 +1224,7 @@ export function useDocxEditor(
       manager.syncEditable();
       if (isReadOnly) closeNoteStory();
       headerFooterManager.sync();
+      noteEditorManager.sync();
     },
   );
 

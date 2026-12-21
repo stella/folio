@@ -272,6 +272,9 @@ const measure = async (adapter: Adapter): Promise<Metrics> => {
         );
       if (source.includes("node_modules/utif2/"))
         throw new Error(`${packageName} bundled the TIFF decoder (${source})`);
+      // The capability registry documents gaps for scripts; no editor reads it.
+      if (source === "packages/core/src/types/canonicalCapabilityRegistry.ts")
+        throw new Error(`${packageName} bundled the capability registry`);
     }
   }
   if (metrics.docxOps === 0)

@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "A szöveget nem sikerült beilleszteni.",
   "A képet nem sikerült módosítani.",
   "A képet nem sikerült lecserélni.",
-  "A javaslatokat nem sikerült alkalmazni.",
+  "A tartalomjegyzéket nem sikerült beszúrni.",
   "Szerkesztés",
   "A dokumentum közvetlen szerkesztése",
   "Hivatkozás eltávolítva.",

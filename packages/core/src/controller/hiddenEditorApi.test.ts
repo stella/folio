@@ -164,30 +164,6 @@ describe("createHiddenEditorApi", () => {
     expect(focusCalls).toBe(1);
   });
 
-  test("dispatch forwards to the view when not destroying", () => {
-    let dispatched = 0;
-    const view = makeStubView({
-      onDispatch: () => {
-        dispatched += 1;
-      },
-    });
-    const api = createHiddenEditorApi(makeDeps(view));
-    api.dispatch(view.state.tr);
-    expect(dispatched).toBe(1);
-  });
-
-  test("dispatch is a no-op while destroying", () => {
-    let dispatched = 0;
-    const view = makeStubView({
-      onDispatch: () => {
-        dispatched += 1;
-      },
-    });
-    const api = createHiddenEditorApi(makeDeps(view, true));
-    api.dispatch(view.state.tr);
-    expect(dispatched).toBe(0);
-  });
-
   test("executeCommand returns false without a view", () => {
     const api = createHiddenEditorApi(makeDeps(null));
     const command: Command = () => true;

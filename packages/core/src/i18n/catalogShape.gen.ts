@@ -353,7 +353,7 @@ export const CATALOG_SHAPE: CatalogShape = {
         "pastePlainText": 0,
         "pictureChange": 0,
         "replacePicture": 0,
-        "suggestions": 0
+        "tableOfContents": 0
       },
       "editing": 0,
       "editingDescription": 0,

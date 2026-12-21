@@ -1,8 +1,8 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { Fragment, Slice } from "prosemirror-model";
-import { Plugin } from "prosemirror-state";
+import { type Node as ProseMirrorNode, Slice } from "prosemirror-model";
+import { Plugin, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { DOCUMENT_OP_TYPES } from "@stll/docx-core/ops";
@@ -12,23 +12,43 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import { applySuggestions } from "../ai-suggestions/apply";
-import { removeHyperlinkAtCursor } from "../prosemirror/commands/hyperlink";
-import { applyImageTransform } from "../prosemirror/commands/image";
-import { pastePlainTextSlice } from "../prosemirror/commands/pastePlainText";
+import { INTENDED_EDIT_REFUSALS } from "../__tests__/intendedEditRefusals";
+import {
+  removeContentControlEdit,
+  setContentControlContentEdit,
+  setContentControlValueEdit,
+} from "../prosemirror/commands/contentControlEdits";
+import {
+  editHyperlinkAtCursor,
+  removeHyperlinkAtCursor,
+} from "../prosemirror/commands/hyperlink";
+import {
+  applyImageTransform,
+  insertPicture,
+  replaceImageFromFile,
+} from "../prosemirror/commands/image";
+import { replaceSelectionWithSymbol } from "../prosemirror/commands/insertSymbol";
+import {
+  buildPlainTextSlice,
+  pastePlainTextSlice,
+} from "../prosemirror/commands/pastePlainText";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import {
   dispatchDocumentEdit,
   type DocumentEditOutcome,
+  sessionRefusalGround,
 } from "../prosemirror/documentEdit";
 import {
   commitImageAttrs,
   commitImageInlineMove,
 } from "../prosemirror/imageCommit";
+import { insertTableOfContentsInView } from "../prosemirror/insertOperations";
 import { templateDirectivesKey } from "../prosemirror/plugins/templateDirectives";
 import { singletonManager } from "../prosemirror/schema";
 import { CANONICAL_CONDITION } from "../types/canonicalCapabilities";
 import type { CanonicalRefusalGround } from "../types/canonicalCapabilities";
+import { CANONICAL_CAPABILITIES } from "../types/canonicalCapabilityRegistry";
+import type { Document } from "../types/document";
 import {
   DOCUMENT_EDIT_KIND,
   type DocumentEditKind,
@@ -38,148 +58,41 @@ import { CanonicalSessionRefusalError } from "./canonicalSessionRefusalError";
 import { createHeaderFooterEditorManager } from "./headerFooterEditorManager";
 import {
   createHiddenEditorManager,
-  type HiddenEditorManager,
   type HiddenEditorManagerDeps,
 } from "./hiddenEditorManager";
+import { createNoteEditorManager } from "./noteEditorManager";
 
-/** An edit as its owner makes it, and the gate's expected decision. */
+/** A transaction labelled with an edit kind, dispatched outside the session's operations. */
 type ListedEdit = {
   edit: DocumentEditKind;
-  run: (view: EditorView, manager: HiddenEditorManager) => DocumentEditOutcome;
-  /** What the body's gate does with it: refuse it, or take it as a session paste. */
-  expected: "refused" | "applied";
+  run: (view: EditorView) => DocumentEditOutcome;
 };
 
+const rawEdit = (edit: DocumentEditKind): ListedEdit => ({
+  edit,
+  run: (view) =>
+    dispatchDocumentEdit(view, view.state.tr.insertText("value"), edit),
+});
+
+/**
+ * Every kind as a raw transaction: a gate refuses each under its kind's
+ * ground. What each owner's own edit does is the owned edits' test.
+ */
 const LISTED_EDITS = {
-  insertSymbol: {
-    edit: DOCUMENT_EDIT_KIND.insertSymbol,
-    expected: "refused",
-    run: (view) =>
-      dispatchDocumentEdit(
-        view,
-        view.state.tr.insertText("§"),
-        DOCUMENT_EDIT_KIND.insertSymbol,
-      ),
-  },
-  insertPicture: {
-    edit: DOCUMENT_EDIT_KIND.insertPicture,
-    expected: "refused",
-    run: (view) => {
-      const image = view.state.schema.nodes["image"] ?? panic("No image node");
-      return dispatchDocumentEdit(
-        view,
-        view.state.tr.replaceSelectionWith(image.create({ src: "x.png" })),
-        DOCUMENT_EDIT_KIND.insertPicture,
-      );
-    },
-  },
-  // The caller names a picture the document does not hold there.
-  pictureLayout: {
-    edit: DOCUMENT_EDIT_KIND.pictureLayout,
-    expected: "refused",
-    run: (view) => applyImageTransform(view, 1, "rotateCW"),
-  },
-  pictureMove: {
-    edit: DOCUMENT_EDIT_KIND.pictureLayout,
-    expected: "refused",
-    run: (view) => {
-      const outcome = commitImageInlineMove(view, 1, 3);
-      return outcome.type === "applied" ? { type: "applied" } : outcome;
-    },
-  },
-  hyperlink: {
-    edit: DOCUMENT_EDIT_KIND.hyperlink,
-    expected: "refused",
-    run: (view) => removeHyperlinkAtCursor(view, { popupHref: undefined }),
-  },
-  suggestions: {
-    edit: DOCUMENT_EDIT_KIND.suggestions,
-    expected: "refused",
-    run: (view) =>
-      applySuggestions({
-        view,
-        suggestions: [
-          {
-            id: "s",
-            topic: "Text",
-            severity: "style",
-            status: "pending",
-            rationale: "Edit",
-            range: { from: 1, to: 2 },
-            originalText: view.state.doc.textBetween(1, 2),
-            suggestedText: "Z",
-            contextBefore: "",
-            contextAfter: view.state.doc.textBetween(2, 4),
-          },
-        ],
-        mode: "direct",
-        author: "Reviewer",
-      }).outcome,
-  },
-  hostTransaction: {
-    edit: DOCUMENT_EDIT_KIND.hostTransaction,
-    expected: "refused",
-    run: (view, manager) =>
-      manager.api.dispatch(view.state.tr.insertText("host")),
-  },
-  // The body owns plain-text paste through its session.
-  replacePicture: {
-    edit: DOCUMENT_EDIT_KIND.replacePicture,
-    expected: "refused",
-    run: (view) => {
-      const image = view.state.schema.nodes["image"] ?? panic("No image node");
-      return dispatchDocumentEdit(
-        view,
-        view.state.tr.replaceSelectionWith(image.create({ src: "y.png" })),
-        DOCUMENT_EDIT_KIND.replacePicture,
-      );
-    },
-  },
-  // The caller names a picture the document does not hold there.
-  pictureProperties: {
-    edit: DOCUMENT_EDIT_KIND.pictureProperties,
-    expected: "refused",
-    run: (view) => {
-      const outcome = commitImageAttrs(
-        view,
-        1,
-        { alt: "A picture" },
-        DOCUMENT_EDIT_KIND.pictureProperties,
-      );
-      return outcome.type === "applied" ? { type: "applied" } : outcome;
-    },
-  },
-  contentControl: {
-    edit: DOCUMENT_EDIT_KIND.contentControl,
-    expected: "refused",
-    run: (view) =>
-      dispatchDocumentEdit(
-        view,
-        view.state.tr.insertText("value"),
-        DOCUMENT_EDIT_KIND.contentControl,
-      ),
-  },
-  plainTextPaste: {
-    edit: DOCUMENT_EDIT_KIND.plainTextPaste,
-    expected: "applied",
-    run: (view) => {
-      const slice = new Slice(
-        Fragment.from(view.state.schema.text("pasted")),
-        0,
-        0,
-      );
-      return pastePlainTextSlice(view, slice);
-    },
-  },
-} as const satisfies Record<string, ListedEdit>;
+  insertSymbol: rawEdit(DOCUMENT_EDIT_KIND.insertSymbol),
+  insertPicture: rawEdit(DOCUMENT_EDIT_KIND.insertPicture),
+  replacePicture: rawEdit(DOCUMENT_EDIT_KIND.replacePicture),
+  pictureLayout: rawEdit(DOCUMENT_EDIT_KIND.pictureLayout),
+  pictureProperties: rawEdit(DOCUMENT_EDIT_KIND.pictureProperties),
+  contentControlValue: rawEdit(DOCUMENT_EDIT_KIND.contentControlValue),
+  contentControlContent: rawEdit(DOCUMENT_EDIT_KIND.contentControlContent),
+  contentControlRemoval: rawEdit(DOCUMENT_EDIT_KIND.contentControlRemoval),
+  tableOfContents: rawEdit(DOCUMENT_EDIT_KIND.tableOfContents),
+  plainTextPaste: rawEdit(DOCUMENT_EDIT_KIND.plainTextPaste),
+  hyperlink: rawEdit(DOCUMENT_EDIT_KIND.hyperlink),
+} as const satisfies Record<DocumentEditKind, ListedEdit>;
 
 /** The listed edits a header editor's gate refuses as made outside its operations. */
-const STORY_EDITS: readonly ListedEdit[] = [
-  LISTED_EDITS.insertSymbol,
-  LISTED_EDITS.insertPicture,
-  LISTED_EDITS.suggestions,
-];
-
 const minimalDeps = (
   host: HTMLElement,
   overrides: Partial<HiddenEditorManagerDeps>,
@@ -211,7 +124,7 @@ const minimalDeps = (
 };
 
 test(
-  "every listed edit is shown or refused, the page holds the document, and each refusal is reported once",
+  "every listed edit is refused under its kind's ground, the page holds the document, and each refusal is reported once",
   () => {
     const releaseDom = acquireHarnessDom();
     try {
@@ -242,17 +155,18 @@ test(
               for (const listed of edits) {
                 const before = view.state.doc;
                 const reported = reports.length;
-                const outcome = listed.run(view, manager);
-                expect(outcome.type).toBe(listed.expected);
-                if (outcome.type === "refused") {
-                  expect(outcome.edit).toBe(listed.edit);
-                  expect(view.state.doc).toBe(before);
-                  expect(reports.length).toBe(reported + 1);
-                  expect(reports.at(-1)?.edit).toBe(listed.edit);
-                  expect(reports.at(-1)?.ground).toEqual(outcome.reason);
-                } else {
-                  expect(reports.length).toBe(reported);
-                }
+                const outcome = listed.run(view);
+                expect(outcome).toEqual({
+                  type: "refused",
+                  edit: listed.edit,
+                  reason: sessionRefusalGround(listed.edit),
+                });
+                expect(view.state.doc).toBe(before);
+                expect(reports.length).toBe(reported + 1);
+                expect(reports.at(-1)?.edit).toBe(listed.edit);
+                expect(reports.at(-1)?.ground).toEqual(
+                  sessionRefusalGround(listed.edit),
+                );
                 const canonical =
                   manager.api.getCanonicalDocument() ??
                   panic("No canonical document");
@@ -267,7 +181,7 @@ test(
           },
         ),
         {
-          id: "every listed edit is shown or refused, the page holds the document, and each refusal is reported once",
+          id: "every listed edit is refused under its kind's ground, the page holds the document, and each refusal is reported once",
           numRuns: 15,
         },
       );
@@ -366,10 +280,16 @@ test(
     try {
       assertProperty(
         fc.property(
-          fc.array(fc.tuple(fc.boolean(), fc.constantFrom(...STORY_EDITS)), {
-            minLength: 1,
-            maxLength: 8,
-          }),
+          fc.array(
+            fc.tuple(
+              fc.boolean(),
+              fc.constantFrom(...Object.values(LISTED_EDITS)),
+            ),
+            {
+              minLength: 1,
+              maxLength: 8,
+            },
+          ),
           (steps) => {
             const bodyHost = document.createElement("div");
             const storyHost = document.createElement("div");
@@ -430,15 +350,13 @@ test(
                 readOnly = stepReadOnly;
                 const before = header.state.doc;
                 const reported = reports.length;
-                const outcome = listed.run(header, manager);
+                const outcome = listed.run(header);
                 expect(outcome).toEqual({
                   type: "refused",
                   edit: listed.edit,
-                  reason: {
-                    condition: readOnly
-                      ? CANONICAL_CONDITION.notEditable
-                      : CANONICAL_CONDITION.hostTransaction,
-                  },
+                  reason: readOnly
+                    ? { condition: CANONICAL_CONDITION.notEditable }
+                    : sessionRefusalGround(listed.edit),
                 });
                 expect(header.state.doc).toBe(before);
                 expect(reports.length).toBe(reported + 1);
@@ -463,3 +381,672 @@ test(
   },
   propertyTestTimeout(20_000),
 );
+
+test(
+  "a note editor refuses every listed edit, read-only or not, and reports each once",
+  () => {
+    const releaseDom = acquireHarnessDom();
+    try {
+      assertProperty(
+        fc.property(
+          fc.array(
+            fc.tuple(
+              fc.boolean(),
+              fc.constantFrom(...Object.values(LISTED_EDITS)),
+            ),
+            {
+              minLength: 1,
+              maxLength: 8,
+            },
+          ),
+          (steps) => {
+            const bodyHost = document.createElement("div");
+            const storyHost = document.createElement("div");
+            document.body.append(bodyHost, storyHost);
+            const source = createEmptyDocument({ initialText: "Body" });
+            source.package.footnotes = [
+              {
+                type: "footnote",
+                id: 1,
+                content: [
+                  {
+                    type: "paragraph",
+                    paraId: "34567812",
+                    content: [
+                      {
+                        type: "run",
+                        content: [{ type: "text", text: "Note" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ];
+            let readOnly = false;
+            const reports: CanonicalSessionRefusalError[] = [];
+            const report = (
+              message: string,
+              ground: CanonicalRefusalGround,
+              error?: Error,
+            ) =>
+              reports.push(
+                error instanceof CanonicalSessionRefusalError
+                  ? error
+                  : new CanonicalSessionRefusalError({ ground, message }),
+              );
+            const manager = createHiddenEditorManager(
+              minimalDeps(bodyHost, {
+                getDocument: () => source,
+                getDocumentContext: () => source,
+                onSessionRefusal: report,
+              }),
+            );
+            const notes = createNoteEditorManager({
+              getHost: () => storyHost,
+              getCanonicalApi: () => manager.api,
+              readCanonicalDocument: () => manager.readCanonicalDocument(),
+              getStyles: () => null,
+              getReadOnly: () => readOnly,
+              onSessionRefusal: report,
+            });
+            try {
+              manager.ensureView();
+              const note =
+                notes.activate({ kind: "footnote", noteId: 1 }) ??
+                panic("No note editor");
+              for (const [stepReadOnly, listed] of steps) {
+                readOnly = stepReadOnly;
+                const before = note.state.doc;
+                const reported = reports.length;
+                const outcome = listed.run(note);
+                expect(outcome).toEqual({
+                  type: "refused",
+                  edit: listed.edit,
+                  reason: readOnly
+                    ? { condition: CANONICAL_CONDITION.notEditable }
+                    : sessionRefusalGround(listed.edit),
+                });
+                expect(note.state.doc).toBe(before);
+                expect(reports.length).toBe(reported + 1);
+                expect(reports.at(-1)?.edit).toBe(listed.edit);
+              }
+            } finally {
+              notes.destroy();
+              manager.destroyView();
+              bodyHost.remove();
+              storyHost.remove();
+            }
+          },
+        ),
+        {
+          id: "a note editor refuses every listed edit, read-only or not, and reports each once",
+          numRuns: 10,
+        },
+      );
+    } finally {
+      releaseDom();
+    }
+  },
+  propertyTestTimeout(20_000),
+);
+
+/** A heading, a checkbox control and a paragraph holding a link, for the owned edits. */
+const controlBlocks = (): Document["package"]["document"]["content"] => [
+  {
+    type: "paragraph",
+    paraId: "10000000",
+    formatting: { outlineLevel: { kind: "heading", level: 0 } },
+    content: [{ type: "run", content: [{ type: "text", text: "Before" }] }],
+  },
+  {
+    type: "blockSdt",
+    properties: { sdtType: "checkbox", checked: false, id: 7, tag: "box" },
+    content: [
+      {
+        type: "paragraph",
+        paraId: "20000000",
+        content: [{ type: "run", content: [{ type: "text", text: "☐" }] }],
+      },
+    ],
+  },
+  {
+    type: "paragraph",
+    paraId: "30000000",
+    content: [
+      { type: "run", content: [{ type: "text", text: "After " }] },
+      {
+        type: "hyperlink",
+        href: "https://link.example/",
+        children: [{ type: "run", content: [{ type: "text", text: "link" }] }],
+      },
+    ],
+  },
+];
+
+const PIXEL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+/** Insert a picture through the session and return where it sits. */
+const placePicture = (view: EditorView): number => {
+  expect(insertPicture(view, { src: PIXEL, width: 1, height: 1 })).toEqual({
+    type: "applied",
+  });
+  let found = -1;
+  view.state.doc.descendants((node, pos) => {
+    if (found < 0 && node.type.name === "image") found = pos;
+    return found < 0;
+  });
+  return found < 0 ? panic("No picture placed") : found;
+};
+
+/** Put the caret inside the link's text and return where it sits. */
+const caretInLink = (view: EditorView): number => {
+  let at = -1;
+  view.state.doc.descendants((node, pos) => {
+    if (at < 0 && node.isText && node.text === "link") at = pos + 2;
+    return at < 0;
+  });
+  if (at < 0) panic("No link text");
+  view.dispatch(
+    view.state.tr.setSelection(TextSelection.create(view.state.doc, at)),
+  );
+  return at;
+};
+
+/**
+ * An edit as its owner makes it. What a session makes of it is not written
+ * here: it is applied, unless the edit is one of the intended refusals.
+ */
+type OwnedEdit = {
+  edit: DocumentEditKind;
+  /** Puts the edit's target in place through the session; returns its position. */
+  prepare?: (view: EditorView) => number;
+  run: (
+    view: EditorView,
+    target: number,
+  ) => DocumentEditOutcome | Promise<DocumentEditOutcome>;
+};
+
+const OWNED_EDITS = {
+  symbol: {
+    edit: DOCUMENT_EDIT_KIND.insertSymbol,
+    run: (view) => replaceSelectionWithSymbol(view, "§"),
+  },
+  picture: {
+    edit: DOCUMENT_EDIT_KIND.insertPicture,
+    run: (view) => insertPicture(view, { src: PIXEL, width: 1, height: 1 }),
+  },
+  tableOfContents: {
+    edit: DOCUMENT_EDIT_KIND.tableOfContents,
+    run: (view) => insertTableOfContentsInView(view, { title: "Contents" }),
+  },
+  plainTextPaste: {
+    edit: DOCUMENT_EDIT_KIND.plainTextPaste,
+    run: (view) =>
+      pastePlainTextSlice(
+        view,
+        buildPlainTextSlice("pasted", view.state.schema),
+      ),
+  },
+  contentControlValue: {
+    edit: DOCUMENT_EDIT_KIND.contentControlValue,
+    run: (view) =>
+      setContentControlValueEdit(
+        view,
+        { tag: "box" },
+        { kind: "checkbox", checked: true },
+      ),
+  },
+  contentControlContent: {
+    edit: DOCUMENT_EDIT_KIND.contentControlContent,
+    run: (view) => setContentControlContentEdit(view, { tag: "box" }, "Filled"),
+  },
+  contentControlRemoval: {
+    edit: DOCUMENT_EDIT_KIND.contentControlRemoval,
+    run: (view) => removeContentControlEdit(view, { tag: "box" }),
+  },
+  replacePicture: {
+    edit: DOCUMENT_EDIT_KIND.replacePicture,
+    prepare: placePicture,
+    run: async (view, at) => {
+      const bytes = Uint8Array.from(
+        atob(PIXEL.slice(PIXEL.indexOf(",") + 1)),
+        (character) => character.charCodeAt(0),
+      );
+      const result = await replaceImageFromFile(
+        view,
+        at,
+        new File([bytes], "pixel.png", { type: "image/png" }),
+      );
+      return result.isOk() ? result.value : panic(result.error.message);
+    },
+  },
+} as const satisfies Record<string, OwnedEdit>;
+
+// Owner commands not yet routed through the session's operations.
+const UNROUTED_OWNED_EDITS = {
+  pictureLayout: {
+    edit: DOCUMENT_EDIT_KIND.pictureLayout,
+    prepare: placePicture,
+    run: (view, at) => applyImageTransform(view, at, "rotateCW"),
+  },
+  pictureMove: {
+    edit: DOCUMENT_EDIT_KIND.pictureLayout,
+    prepare: placePicture,
+    run: (view, at) => {
+      const outcome = commitImageInlineMove(view, at, 1);
+      return outcome.type === "applied" ? { type: "applied" } : outcome;
+    },
+  },
+  pictureProperties: {
+    edit: DOCUMENT_EDIT_KIND.pictureProperties,
+    prepare: placePicture,
+    run: (view, at) => {
+      const outcome = commitImageAttrs(
+        view,
+        at,
+        { alt: "A picture" },
+        DOCUMENT_EDIT_KIND.pictureProperties,
+      );
+      return outcome.type === "applied" ? { type: "applied" } : outcome;
+    },
+  },
+  hyperlinkEdit: {
+    edit: DOCUMENT_EDIT_KIND.hyperlink,
+    prepare: caretInLink,
+    run: (view) =>
+      editHyperlinkAtCursor(view, {
+        displayText: "linked",
+        href: "https://other.example/",
+      }),
+  },
+  hyperlinkRemoval: {
+    edit: DOCUMENT_EDIT_KIND.hyperlink,
+    prepare: caretInLink,
+    run: (view) => removeHyperlinkAtCursor(view, { popupHref: undefined }),
+  },
+} as const satisfies Record<string, OwnedEdit>;
+
+test("every intended refusal has its documented reason and an owned edit", () => {
+  for (const { edit, gap, reason } of INTENDED_EDIT_REFUSALS) {
+    expect(CANONICAL_CAPABILITIES[gap].kind).toBe("refusal");
+    expect(reason.length).toBeGreaterThan(0);
+    expect(
+      Object.values(OWNED_EDITS).some((owned) => owned.edit === edit),
+    ).toBe(true);
+  }
+});
+
+test("the owned edits cover every edit kind", () => {
+  const owned = [
+    ...Object.values(OWNED_EDITS),
+    ...Object.values(UNROUTED_OWNED_EDITS),
+  ];
+  expect(new Set(owned.map(({ edit }) => edit))).toEqual(
+    new Set(Object.values(DOCUMENT_EDIT_KIND)),
+  );
+});
+
+/** A view the owned edits run in, with what its session reports and holds. */
+type EditSession = {
+  view: EditorView;
+  reports: CanonicalRefusalGround[];
+  /** The session's document for the view's story, as the view shows it. */
+  held: () => ProseMirrorNode;
+  /** Brings the view in line with the editor, as a host's render does. */
+  sync: () => void;
+  close: () => void;
+};
+
+type OpenSession = (isReadOnly?: () => boolean) => EditSession;
+
+const HEADER_STORY = { kind: "header", rId: "rIdHeader" } as const;
+const NOTE_STORY = { kind: "footnote", id: 1 } as const;
+
+const openBodySession: OpenSession = (isReadOnly = () => false) => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const source = createEmptyDocument();
+  source.package.document.content = controlBlocks();
+  const reports: CanonicalRefusalGround[] = [];
+  const manager = createHiddenEditorManager(
+    minimalDeps(host, {
+      getDocument: () => source,
+      getDocumentContext: () => source,
+      getReadOnly: isReadOnly,
+      onSessionRefusal: (_message, ground) => reports.push(ground),
+    }),
+  );
+  manager.ensureView();
+  return {
+    view: manager.getView() ?? panic("No editor view"),
+    reports,
+    held: () =>
+      toProseDoc(
+        manager.api.getCanonicalDocument() ?? panic("No canonical document"),
+      ),
+    sync: () => manager.syncEditable(),
+    close: () => {
+      manager.destroyView();
+      host.remove();
+    },
+  };
+};
+
+const openHeaderSession: OpenSession = (isReadOnly = () => false) => {
+  const bodyHost = document.createElement("div");
+  const storyHost = document.createElement("div");
+  document.body.append(bodyHost, storyHost);
+  const reports: CanonicalRefusalGround[] = [];
+  const manager = createHiddenEditorManager(
+    minimalDeps(bodyHost, {
+      onTransaction: () => parts.sync(),
+      onSessionRefusal: (_message, ground) => reports.push(ground),
+    }),
+  );
+  const parts = createHeaderFooterEditorManager({
+    getHost: () => storyHost,
+    getCanonicalApi: () => manager.api,
+    readCanonicalDocument: () => manager.readCanonicalDocument(),
+    getStyles: () => null,
+    getReadOnly: isReadOnly,
+    onSessionRefusal: (_message, ground) => reports.push(ground),
+  });
+  manager.ensureView();
+  expect(
+    manager.api.applyCanonicalOperations([
+      {
+        type: DOCUMENT_OP_TYPES.CREATE_HEADER_FOOTER,
+        sectionIndex: 0,
+        story: HEADER_STORY,
+        referenceType: "default",
+        content: controlBlocks(),
+      },
+    ]),
+  ).toBe(true);
+  return {
+    view: parts.getView(HEADER_STORY.rId) ?? panic("No header editor"),
+    reports,
+    held: () =>
+      manager.api.getCanonicalStoryProjection(HEADER_STORY) ??
+      panic("No header story"),
+    sync: () => parts.sync(),
+    close: () => {
+      parts.destroy();
+      manager.destroyView();
+      bodyHost.remove();
+      storyHost.remove();
+    },
+  };
+};
+
+const openNoteSession: OpenSession = (isReadOnly = () => false) => {
+  const bodyHost = document.createElement("div");
+  const storyHost = document.createElement("div");
+  document.body.append(bodyHost, storyHost);
+  const source = createEmptyDocument({ initialText: "Body" });
+  source.package.footnotes = [
+    { type: "footnote", id: NOTE_STORY.id, content: controlBlocks() },
+  ];
+  const reports: CanonicalRefusalGround[] = [];
+  const manager = createHiddenEditorManager(
+    minimalDeps(bodyHost, {
+      getDocument: () => source,
+      getDocumentContext: () => source,
+      onSessionRefusal: (_message, ground) => reports.push(ground),
+    }),
+  );
+  const notes = createNoteEditorManager({
+    getHost: () => storyHost,
+    getCanonicalApi: () => manager.api,
+    readCanonicalDocument: () => manager.readCanonicalDocument(),
+    getStyles: () => null,
+    getReadOnly: isReadOnly,
+    onSessionRefusal: (_message, ground) => reports.push(ground),
+  });
+  manager.ensureView();
+  return {
+    view:
+      notes.activate({ kind: NOTE_STORY.kind, noteId: NOTE_STORY.id }) ??
+      panic("No note editor"),
+    reports,
+    held: () =>
+      manager.api.getCanonicalStoryProjection(NOTE_STORY) ??
+      panic("No note story"),
+    sync: () => notes.sync(),
+    close: () => {
+      notes.destroy();
+      manager.destroyView();
+      bodyHost.remove();
+      storyHost.remove();
+    },
+  };
+};
+
+const STORY_SESSIONS = {
+  header: openHeaderSession,
+  note: openNoteSession,
+} as const satisfies Record<string, OpenSession>;
+
+/** Run an owned edit in a session: applied, unless it is an intended refusal. */
+const VIEW_PLACE = { body: "body", story: "story" } as const;
+type ViewPlace = (typeof VIEW_PLACE)[keyof typeof VIEW_PLACE];
+
+/** Edits only the body view makes: a table of contents lists the body's headings. */
+const BODY_ONLY_EDITS: ReadonlySet<DocumentEditKind> = new Set([
+  DOCUMENT_EDIT_KIND.tableOfContents,
+]);
+
+/** Why a session refuses an owned edit made in `place`, or nothing when it applies. */
+const ownedEditRefusal = (
+  owned: OwnedEdit,
+  place: ViewPlace,
+): CanonicalRefusalGround | undefined => {
+  if (place === VIEW_PLACE.story && BODY_ONLY_EDITS.has(owned.edit))
+    return { condition: CANONICAL_CONDITION.notReady };
+  const intended = INTENDED_EDIT_REFUSALS.find(
+    ({ edit }) => edit === owned.edit,
+  );
+  return intended === undefined ? undefined : { gap: intended.gap };
+};
+
+const expectOwnedEditIn =
+  (open: OpenSession, place: ViewPlace) =>
+  async (_name: string, owned: OwnedEdit): Promise<void> => {
+    const releaseDom = acquireHarnessDom();
+    const session = open();
+    try {
+      const { view, reports } = session;
+      expect(reports).toEqual([]);
+      const reason = ownedEditRefusal(owned, place);
+      const target = owned.prepare?.(view) ?? 0;
+      const before = view.state.doc;
+      const outcome = await owned.run(view, target);
+      if (reason !== undefined) {
+        expect(outcome).toEqual({ type: "refused", edit: owned.edit, reason });
+        expect(view.state.doc).toBe(before);
+        expect(reports).toEqual([reason]);
+        return;
+      }
+      expect(outcome).toEqual({ type: "applied" });
+      expect(view.state.doc.eq(before)).toBe(false);
+      expect(view.state.doc.eq(session.held())).toBe(true);
+      expect(reports).toEqual([]);
+    } finally {
+      session.close();
+      releaseDom();
+    }
+  };
+
+test.each(Object.entries(OWNED_EDITS))(
+  "%s goes through the session's operations",
+  expectOwnedEditIn(openBodySession, VIEW_PLACE.body),
+);
+
+test.failing.each(Object.entries(UNROUTED_OWNED_EDITS))(
+  "%s goes through the session's operations",
+  expectOwnedEditIn(openBodySession, VIEW_PLACE.body),
+);
+
+test.each(Object.entries(STORY_SESSIONS))(
+  "a %s view follows the editor's read-only state on its next sync",
+  (_story, open) => {
+    const releaseDom = acquireHarnessDom();
+    let readOnly = false;
+    const session = open(() => readOnly);
+    try {
+      expect(session.view.editable).toBe(true);
+      readOnly = true;
+      session.sync();
+      expect(session.view.editable).toBe(false);
+      readOnly = false;
+      session.sync();
+      expect(session.view.editable).toBe(true);
+    } finally {
+      session.close();
+      releaseDom();
+    }
+  },
+);
+
+test.each(Object.entries(STORY_SESSIONS))(
+  "a %s view holds the owned edits' control and link",
+  (_story, open) => {
+    const releaseDom = acquireHarnessDom();
+    const session = open();
+    try {
+      const names: string[] = [];
+      session.view.state.doc.descendants((node) => {
+        names.push(node.isText ? (node.text ?? "") : node.type.name);
+      });
+      expect(names).toContain("link");
+      expect(names).toContain("blockSdt");
+    } finally {
+      session.close();
+      releaseDom();
+    }
+  },
+);
+
+/*
+ * A story view has no command owner yet, so its owned edits reach the gate
+ * as raw transactions: only a refusal that needs no target placed through
+ * the session holds there.
+ */
+const holdsOnStoryView = (owned: OwnedEdit): boolean =>
+  owned.prepare === undefined &&
+  ownedEditRefusal(owned, VIEW_PLACE.story) !== undefined;
+
+const ALL_OWNED_EDITS = [
+  ...Object.entries(OWNED_EDITS),
+  ...Object.entries(UNROUTED_OWNED_EDITS),
+];
+
+for (const [story, open] of Object.entries(STORY_SESSIONS)) {
+  test.each(ALL_OWNED_EDITS.filter(([, owned]) => holdsOnStoryView(owned)))(
+    `%s goes through the session's operations on a ${story} view`,
+    expectOwnedEditIn(open, VIEW_PLACE.story),
+  );
+  test.failing.each(
+    ALL_OWNED_EDITS.filter(([, owned]) => !holdsOnStoryView(owned)),
+  )(
+    `%s goes through the session's operations on a ${story} view`,
+    expectOwnedEditIn(open, VIEW_PLACE.story),
+  );
+}
+
+test("a picture file pasted on its own goes to the picture insert, which reports a file it cannot show", async () => {
+  const releaseDom = acquireHarnessDom();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const reports: { message: string; ground: CanonicalRefusalGround }[] = [];
+  const manager = createHiddenEditorManager(
+    minimalDeps(host, {
+      onSessionRefusal: (message, ground) => reports.push({ message, ground }),
+    }),
+  );
+  try {
+    manager.ensureView();
+    const view = manager.getView() ?? panic("No editor view");
+    const before = view.state.doc;
+    const file = new File(
+      [new TextEncoder().encode("plain text")],
+      "notes.png",
+      {
+        type: "image/png",
+      },
+    );
+    const event = new ClipboardEvent("paste");
+    Object.defineProperty(event, "clipboardData", {
+      value: { files: [file], types: ["Files"], getData: () => "" },
+    });
+    expect(
+      view.someProp("handlePaste", (handle) =>
+        handle(view, event, Slice.empty),
+      ),
+    ).toBe(true);
+    for (let tick = 0; tick < 100 && reports.length === 0; tick += 1)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.ground).toEqual({
+      condition: CANONICAL_CONDITION.invalidRequest,
+    });
+    expect(reports[0]?.message).toContain("not a picture");
+    expect(view.state.doc).toBe(before);
+  } finally {
+    manager.destroyView();
+    host.remove();
+    releaseDom();
+  }
+});
+
+test("a picture pasted before another document opens is refused, not put in that document", async () => {
+  const releaseDom = acquireHarnessDom();
+  const host = document.createElement("div");
+  document.body.append(host);
+  let source = createEmptyDocument({ initialText: "First" });
+  let identity = "first";
+  const reports: CanonicalRefusalGround[] = [];
+  const manager = createHiddenEditorManager(
+    minimalDeps(host, {
+      getDocument: () => source,
+      getDocumentContext: () => source,
+      getDocumentIdentity: () => identity,
+      onSessionRefusal: (_message, ground) => reports.push(ground),
+    }),
+  );
+  try {
+    manager.ensureView();
+    const view = manager.getView() ?? panic("No editor view");
+    const bytes = Uint8Array.from(
+      atob(PIXEL.slice(PIXEL.indexOf(",") + 1)),
+      (character) => character.charCodeAt(0),
+    );
+    const event = new ClipboardEvent("paste");
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        files: [new File([bytes], "pixel.png", { type: "image/png" })],
+        types: ["Files"],
+        getData: () => "",
+      },
+    });
+    expect(
+      view.someProp("handlePaste", (handle) =>
+        handle(view, event, Slice.empty),
+      ),
+    ).toBe(true);
+    source = createEmptyDocument({ initialText: "Second" });
+    identity = "second";
+    manager.syncExternalDocument();
+    const opened = view.state.doc;
+    expect(opened.textContent).toBe("Second");
+    for (let tick = 0; tick < 100 && reports.length === 0; tick += 1)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(reports).toEqual([{ condition: CANONICAL_CONDITION.stale }]);
+    expect(view.state.doc).toBe(opened);
+  } finally {
+    manager.destroyView();
+    host.remove();
+    releaseDom();
+  }
+});

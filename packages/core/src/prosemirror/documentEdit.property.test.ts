@@ -1,8 +1,14 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
-import { EditorState, type Transaction } from "prosemirror-state";
+import {
+  EditorState,
+  TextSelection,
+  type Transaction,
+} from "prosemirror-state";
+import { EditorView } from "prosemirror-view";
 
+import { acquireHarnessDom } from "../../../../test/harnessDom";
 import {
   assertProperty,
   propertyTestTimeout,
@@ -14,6 +20,7 @@ import {
   dispatchDocumentEdit,
   documentEditOf,
   type DocumentEditView,
+  executeDocumentEdit,
 } from "./documentEdit";
 import { schema } from "./schema";
 
@@ -87,14 +94,14 @@ test(
           const outcome = dispatchDocumentEdit(
             view,
             transaction,
-            DOCUMENT_EDIT_KIND.hostTransaction,
+            DOCUMENT_EDIT_KIND.insertSymbol,
           );
           switch (gate) {
             // A refused no-op is refused, not unchanged.
             case GATE.refuse:
               expect(outcome).toEqual({
                 type: "refused",
-                edit: DOCUMENT_EDIT_KIND.hostTransaction,
+                edit: DOCUMENT_EDIT_KIND.insertSymbol,
                 reason: REASON,
               });
               expect(view.state.doc).toBe(before);
@@ -142,3 +149,111 @@ test("a document change a view without a gate drops is refused, not unchanged", 
     reason: { condition: CANONICAL_CONDITION.internal },
   });
 });
+
+test("a command that changes the document and then moves the selection reports applied", () => {
+  const releaseDom = acquireHarnessDom();
+  const paragraph = schema.nodes["paragraph"];
+  if (paragraph === undefined) return panic("No paragraph node");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const view = new EditorView(host, {
+    state: EditorState.create({
+      schema,
+      doc: schema.node("doc", null, [paragraph.create()]),
+    }),
+  });
+  try {
+    const before = view.state.doc;
+    const outcome = executeDocumentEdit(
+      view,
+      DOCUMENT_EDIT_KIND.insertSymbol,
+      (_state, dispatch, commandView) => {
+        if (dispatch === undefined || commandView === undefined) return true;
+        dispatch(commandView.state.tr.insertText("§", 1));
+        dispatch(
+          commandView.state.tr.setSelection(
+            TextSelection.create(commandView.state.doc, 1),
+          ),
+        );
+        return true;
+      },
+    );
+    expect(outcome).toEqual({ type: "applied" });
+    expect(view.state.doc.eq(before)).toBe(false);
+  } finally {
+    view.destroy();
+    host.remove();
+    releaseDom();
+  }
+});
+
+const COMMAND_STEP = { insert: "insert", select: "select" } as const;
+
+test(
+  "an edit with no command owner is applied when any of its steps changed the document",
+  () => {
+    const releaseDom = acquireHarnessDom();
+    try {
+      assertProperty(
+        fc.property(
+          fc.array(fc.constantFrom(...Object.values(COMMAND_STEP)), {
+            minLength: 1,
+            maxLength: 6,
+          }),
+          (steps) => {
+            const paragraph =
+              schema.nodes["paragraph"] ?? panic("No paragraph node");
+            const host = document.createElement("div");
+            document.body.append(host);
+            const view = new EditorView(host, {
+              state: EditorState.create({
+                schema,
+                doc: schema.node("doc", null, [paragraph.create()]),
+              }),
+            });
+            try {
+              const outcome = executeDocumentEdit(
+                view,
+                DOCUMENT_EDIT_KIND.insertSymbol,
+                (_state, dispatch, commandView) => {
+                  if (dispatch === undefined || commandView === undefined)
+                    return true;
+                  for (const step of steps) {
+                    const { tr, doc } = commandView.state;
+                    switch (step) {
+                      case COMMAND_STEP.insert:
+                        dispatch(tr.insertText("§", 1));
+                        break;
+                      case COMMAND_STEP.select:
+                        dispatch(tr.setSelection(TextSelection.create(doc, 1)));
+                        break;
+                      default:
+                        step satisfies never;
+                        return panic("Unknown command step");
+                    }
+                  }
+                  return true;
+                },
+              );
+              expect(outcome).toEqual({
+                type: steps.includes(COMMAND_STEP.insert)
+                  ? "applied"
+                  : "unchanged",
+              });
+            } finally {
+              view.destroy();
+              host.remove();
+            }
+          },
+        ),
+        {
+          id: "an edit with no command owner is applied when any of its steps changed the document",
+          numRuns: 50,
+        },
+      );
+    } finally {
+      releaseDom();
+    }
+  },
+  propertyTestTimeout(10_000),
+);

@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "Tekstu neizdevās ielīmēt.",
   "Attēlu neizdevās mainīt.",
   "Attēlu neizdevās aizstāt.",
-  "Ieteikumus neizdevās lietot.",
+  "Satura rādītāju neizdevās ievietot.",
   "Rediģēšana",
   "Rediģējiet dokumentu tieši",
   "Saite noņemta.",

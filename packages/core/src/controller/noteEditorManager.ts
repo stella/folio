@@ -9,6 +9,7 @@ import {
   isSeparatorEndnote,
   isSeparatorFootnote,
 } from "../docx/footnoteParser";
+import { documentEditOf } from "../prosemirror/documentEdit";
 import {
   createNativeNavigationPlugin,
   createNativeSelectionRefreshPlugin,
@@ -31,9 +32,11 @@ import {
   type ReadonlyDocument,
 } from "../types/documentModel";
 import type { NoteStoryKey } from "../types/editor-story";
+import { refuseGatedEdit } from "./canonicalSessionRefusalError";
 import {
   createCanonicalStoryEditor,
   refreshCanonicalStoryView,
+  syncStoryViewEditable,
 } from "./canonicalStoryEditor";
 import type { HiddenEditorApi } from "./hiddenEditorApi";
 
@@ -50,6 +53,7 @@ export type NoteEditorManagerDeps = {
   createView?:
     | ((mountNode: HTMLElement, props: DirectEditorProps) => EditorView)
     | undefined;
+  getReadOnly?: (() => boolean) | undefined;
   getCanonicalApi?: (() => HiddenEditorApi | null) | undefined;
   /**
    * The canonical session's own document, read without a copy (see
@@ -147,6 +151,10 @@ export const createNoteEditorManager = (
   const sync = (): void => {
     const host = deps.getHost();
     if (!host) return;
+    const { getReadOnly } = deps;
+    if (getReadOnly)
+      for (const story of mounted.values())
+        syncStoryViewEditable(story.view, getReadOnly);
     // Pending IME input owns its view until the shared session commits.
     if (!deps.getCanonicalApi?.()?.getCanonicalStoryProjection(OP_STORIES.MAIN))
       return;
@@ -208,6 +216,7 @@ export const createNoteEditorManager = (
       host.append(mountNode);
       const view = (deps.createView ?? createEditorView)(mountNode, {
         ...canonical.props,
+        editable: () => !(deps.getReadOnly?.() ?? false),
         state: EditorState.create({
           doc: canonicalProjection,
           plugins: [
@@ -218,6 +227,19 @@ export const createNoteEditorManager = (
           ],
         }),
         dispatchTransaction(transaction) {
+          if ((deps.getReadOnly?.() ?? false) && transaction.docChanged) {
+            // The view is not editable, so only an edit made outside the
+            // session's operations reaches here.
+            const request = documentEditOf(transaction);
+            if (request !== undefined)
+              refuseGatedEdit({
+                transaction,
+                edit: request.edit,
+                ground: { condition: CANONICAL_CONDITION.notEditable },
+                report: deps.onSessionRefusal,
+              });
+            return;
+          }
           canonical.dispatch(transaction);
         },
       });

@@ -348,7 +348,7 @@
         "pastePlainText": "No se pudo pegar el texto.",
         "pictureChange": "No se pudo cambiar la imagen.",
         "replacePicture": "No se pudo reemplazar la imagen.",
-        "suggestions": "No se pudieron aplicar las sugerencias."
+        "tableOfContents": "No se pudo insertar la tabla de contenido."
       },
       "editing": "Edición",
       "editingDescription": "Editar el documento directamente",

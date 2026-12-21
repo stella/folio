@@ -283,7 +283,7 @@ export const messages: FolioMessages = localeMessages([
   "No se pudo pegar el texto.",
   "No se pudo cambiar la imagen.",
   "No se pudo reemplazar la imagen.",
-  "No se pudieron aplicar las sugerencias.",
+  "No se pudo insertar la tabla de contenido.",
   "Edición",
   "Editar el documento directamente",
   "Vínculo quitado.",

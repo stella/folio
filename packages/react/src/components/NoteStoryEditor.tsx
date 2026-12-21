@@ -41,6 +41,7 @@ export type NoteStoryEditorRef = {
 export type NoteStoryEditorProps = {
   /** The document model; the note editors only read it. */
   document: ReadonlyDocument | null;
+  readOnly?: boolean;
   getCanonicalApi?: () => HiddenEditorApi | null;
   /**
    * The canonical session's own document, read without a copy; null outside
@@ -113,6 +114,7 @@ const NoteStoryEditorComponent = forwardRef<
       createNoteEditorManager({
         getHost: () => hostRef.current,
         getStyles: () => committed.current.styles,
+        getReadOnly: () => committed.current.readOnly ?? false,
         getCanonicalApi: () => committed.current.getCanonicalApi?.() ?? null,
         readCanonicalDocument: () => committed.current.readCanonicalDocument(),
         onSessionRefusal: (reason, ground, error) =>
