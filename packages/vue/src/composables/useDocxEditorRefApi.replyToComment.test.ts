@@ -14,7 +14,7 @@ import { afterAll, expect, test } from "bun:test";
 
 const { createApp, defineComponent, h, ref, shallowRef } = await import("vue");
 
-import { OP_STORIES } from "@stll/docx-core/ops";
+import { OP_STORIES } from "@stll/folio-core/controller/folioEditor";
 import { createDocx } from "@stll/folio-core/docx/rezip";
 import { createEmptyDocument } from "@stll/folio-core/utils/createDocument";
 
