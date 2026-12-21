@@ -1,5 +1,39 @@
 # @stll/docx-core
 
+## 0.59.1
+
+### Patch Changes
+
+- [#4855](https://github.com/stella/folio/pull/4855) [`b116d62`](https://github.com/stella/folio/commit/b116d62ace5e06a914aea58296c56c6170059224) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A new revision, comment, bookmark or move range id is one nothing in the package holds: no revision, comment, bookmark, move, custom XML or permission range, in any part, an equation's bookmarks included, whether or not the document model keeps it. That holds for a later batch of edits and for tracked suggestions applied in an editor too. Renumbering a repeated revision id at opening avoids them as well.
+
+- [#4843](https://github.com/stella/folio/pull/4843) [`20e1212`](https://github.com/stella/folio/commit/20e12126b3fc7aca79b5e4e6471b3576eee63066) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reject an inserted empty paragraph that ends the body, a content control, a note, a header or a footer.
+
+- [#4844](https://github.com/stella/folio/pull/4844) [`b94d1db`](https://github.com/stella/folio/commit/b94d1db043d4976090b95940e8c0bad9d84fd192) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Refuse a removal of paragraphs that also changes the section metadata.
+
+- [#4844](https://github.com/stella/folio/pull/4844) [`b94d1db`](https://github.com/stella/folio/commit/b94d1db043d4976090b95940e8c0bad9d84fd192) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep a concurrent edit of the paragraph beside an insertion when the insertion is refused.
+
+- [#4871](https://github.com/stella/folio/pull/4871) [`1a0bd45`](https://github.com/stella/folio/commit/1a0bd45d8c39117a0b5b46a58fb5bce2e52e93f6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve line baselines, hidden paragraph anchors and contextual spacing across continuous sections, balance endnote columns and refine table widths and cell margins.
+
+- [#4849](https://github.com/stella/folio/pull/4849) [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept and reject the tracked changes a paragraph mark's formatting change records from before it. Accepting or rejecting everything used to leave them in the document with no change listed; now none is left. Rejecting only the formatting change brings the earlier change back as a pending one. A mark that states two additions or two removals is listed as one change, decided together, and a save keeps every record.
+
+- [#4848](https://github.com/stella/folio/pull/4848) [`f429ee0`](https://github.com/stella/folio/commit/f429ee0558d40f839165a1c57af3ea8619ae0bb7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accepting or rejecting an inserted, deleted or merged table cell also decides the same record where the cell's property change states it again, so deciding every change resolves such tables and an accepted or rejected cell is not decided a second time.
+
+- [#4837](https://github.com/stella/folio/pull/4837) [`642017d`](https://github.com/stella/folio/commit/642017ddada2238a56eb5f92c296d7e979cd8251) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A tracked whole-block replacement retires a comment whose reference mark the block holds and whose range ends in a later paragraph. Accepting or rejecting the block's deletion also decides the deletions holding only that comment's range markers, so deciding each listed change leaves nothing pending.
+
+- [#4835](https://github.com/stella/folio/pull/4835) [`e11fa13`](https://github.com/stella/folio/commit/e11fa13f7c1bd109ad204c4974d5f09dfb3c5d71) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accepting a deletion that holds a comment's reference mark retires the comment, also where the mark stood in another author's pending insertion: a suggested replacement retiring such a comment now gives, once accepted, what the direct edit gives.
+
+- [#4849](https://github.com/stella/folio/pull/4849) [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List the tracked changes of the body and the styles that folio keeps but cannot resolve, such as one inside an equation or in a style.
+
+  Breaking: in `@stll/folio-core` and `@stll/folio-agents`, `getChanges` can return a change of type `unsupported`, which `FOLIO_REVIEW_CHANGE_KINDS` does not include, and every change has a required `part`. In `@stll/folio-core`, every entry of `skipped` also has a required `part`, and its `reason` can be `unsupported` as well as `contentControlLock`. Code that switches over a change's type or a skip's reason needs a case for `unsupported`; code that builds these values needs a `part`.
+
+  - `getChanges` returned nothing for these changes; it now returns each with type `unsupported` and the `element` that records it. The `part` names the story or the styles a change stands in.
+  - `acceptAll` and `rejectAll` reported `skipped: []` with such a change left in the document; `skipped` now holds each one with its `part`, the reason `unsupported` and its `element`.
+  - `folio accept --all` and `folio reject --all` reported `remaining: 0`; `remaining` now counts them, and `skipped` says why each was left.
+  - A list-number field keeps the tracked change of its number when its paragraph is saved again.
+  - A changed table grid is resolved with every other change by `acceptAll` and `rejectAll`.
+
+  Reading a document with its changes accepted or rejected works when such changes are left in it: `readReviewedStory` lists them in `changes` for every view.
+
 ## 0.59.0
 
 ### Minor Changes

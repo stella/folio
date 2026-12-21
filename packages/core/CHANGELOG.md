@@ -1,5 +1,106 @@
 # @stll/folio-core
 
+## 0.100.0
+
+### Minor Changes
+
+- [#4856](https://github.com/stella/folio/pull/4856) [`e39d3e2`](https://github.com/stella/folio/commit/e39d3e25b3632d5b4c5b2325fb703bd0491f0bcb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A block's freshness hash covers its content, not only its text: comments, note references, named bookmarks, pictures, fields, links, content controls and pending suggestions. Formatting and how runs are split leave it unchanged. The hash is 128 bits, written as 32 lowercase hexadecimal digits.
+
+  Breaking: in `@stll/folio-core` and `@stll/folio-agents`, the precondition field `blockTextHash` is now `blockContentHash`, a snapshot anchor's `textHash` is `contentHash`, and a section handle's `headingTextHash` is `headingContentHash`. A hash in the earlier format is refused as invalid; read the block again for its current hash.
+
+- [#4858](https://github.com/stella/folio/pull/4858) [`d527964`](https://github.com/stella/folio/commit/d5279647e92d5c99dd221db00ea45fbfd97f5aeb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Comment ids and the ids of pasted tracked changes come from the document being edited. The editors kept their own per-process counters beside the editing session, which issued its own ids from the document; now the session is the only source.
+
+  Breaking:
+
+  - `@stll/folio-core` no longer exports `prosemirror/commentIdAllocator` (`createCommentIdAllocator`, `seedCommentAllocator`, `CommentIdAllocator`, `CommentIdSpaceExhaustedError`) or `prosemirror/commentOps` (`createComment`, `addCommentToRange`, `applyProposedChange`). Create and reply to comments with `applyCanonicalComment`. `PENDING_COMMENT_ID` moves to `prosemirror/commentRecords`.
+  - `createReply` in `@stll/folio-core` takes the reply's `id` from its caller instead of a `commentIds` allocator. `replyToComment` draws the id from the document's shared id space, so a reply can take id `0`, as a comment the editor creates can.
+  - `DocxEditorRef` in `@stll/folio-react` and `@stll/folio-vue` has a `replyToComment(parentId, { author, text })` member, and `FolioAgentEditorRefLike` in `@stll/folio-agents` requires it. The editor ref bridge replies through it, so the editing session issues the reply's id; it no longer writes replies through the host's `setComments`.
+
+  Pasted HTML `ins` and `del` elements are read as tracked changes in headers, footers and notes as they are in the body. Parsing reads them only once the paste has prepared them.
+
+- [#4847](https://github.com/stella/folio/pull/4847) [`f55d415`](https://github.com/stella/folio/commit/f55d415ea72d278d0102204f45587a81f1635eb7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Selection highlights and carets stay inside what a table cell shows: text an exact-height row or a cell's side cuts off gets none, and a cut line gets its shown part. Scrolling to such text stops at the cell's visible edge. The caret of an empty line keeps its height when the page is zoomed. The zoom is read from the page's unrounded height, so a page whose height has a fraction of a pixel is no longer off by up to half a pixel at its foot.
+
+  Breaking: `getCoordinatesForPosition` returned a point or null:
+
+  - before: `const point = context.getCoordinatesForPosition(pos); if (point) draw(point);`
+  - now: `const result = context.getCoordinatesForPosition(pos); if (result.type === "shown") draw(result.caret);`
+
+  `getCaretPositionFromDom` changes the same way. Both return `{ type: "shown", caret }`, `hidden` with the nearest visible edge, or `notFound`.
+
+- [#4851](https://github.com/stella/folio/pull/4851) [`146f14f`](https://github.com/stella/folio/commit/146f14fd7949b55138f839f86703c26f959d9ba4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Carets, selections, highlights and decorations stay on their text at every zoom, and while the Vue editor animates a zoom. React's comment cards follow their text through a zoom, including cards placed from the layout while their page is not painted.
+
+  Breaking: the functions that place something over the pages measure the scale the pages are painted at, and no longer take a zoom:
+
+  - before: `createRenderedDomContext(pages, zoom)`, `new RenderedDomContextImpl(pages, zoom)`, `measureDirectiveGutter(pages, zoom)`, `measureContentLeft(pages, zoom)`, `resolveHeaderFooterSelectionGeometry(pages, selection, zoom)`
+  - now: `createRenderedDomContext(pages)`, `new RenderedDomContextImpl(pages)`, `measureDirectiveGutter(pages)`, `measureContentLeft(pages)`, `resolveHeaderFooterSelectionGeometry(pages, selection)`
+
+  `projectRangesToRects` and the `sync` methods of `BodySelectionOverlay`, `RemoteSelectionOverlay` and `HeaderFooterSelectionOverlay` drop their `zoom` the same way. The scale is read from a painted page and its unrounded layout height, so an element holding no painted page gives no place.
+
+- [#4866](https://github.com/stella/folio/pull/4866) [`8cff089`](https://github.com/stella/folio/commit/8cff0890fbe84777c126efda1d40ebaeff880bef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A delete, rewrite or join of a block must name the content hash the block had when the caller read it, unless the batch is pinned to a document version the surface compares with its own just before applying. A surface that cannot compare versions refuses a pinned batch. Every result lists the paragraphs whose content hash the batch changed or created, so a caller keeps its hashes current without reading the document again. `createReviewerBridge` takes `getDocumentVersion` for a host that pins batches to its own document version.
+
+  Breaking: in `@stll/folio-core`, `FolioDocumentOperationResult` has a required `paragraphs` field. In `@stll/folio-agents`, `replaceBlock`, `deleteBlock` and `mergeBlockWithNext` require `precondition.blockContentHash` unless the call names a `documentVersion` the bridge verifies; `FolioAgentBridge.applyDocumentOperations` takes `{ read: "document", version, batch }` or `{ read: "blocks", batch }`; and the apply summary carries `read` and `paragraphs`.
+
+- [#4864](https://github.com/stella/folio/pull/4864) [`bffc06e`](https://github.com/stella/folio/commit/bffc06e847d0afc60ae2893eb569a23b0dd93474) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A saved suggestion no longer restages onto a file another producer changed outside its text, such as an added comment, picture or bookmark: the saved story's fingerprint covers every block's content hash. A content control's lock is a permission rather than content, so locking a control leaves its block's content hash unchanged. Loading the same records twice also restages them both times when a host's live view differs from its saved one.
+
+  Breaking: `FolioPendingSuggestionRegistry.replaceRestagedStory` is removed. Restage saved records with `loadPendingSuggestions`, which checks each one against the saved story.
+
+- [#4846](https://github.com/stella/folio/pull/4846) [`a3f689f`](https://github.com/stella/folio/commit/a3f689fba375e2881b6356c021818ae737b5d542) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Collaborators' carets show in table cells, nested ones included. Comment cards beside a table line up with the commented line.
+
+  Breaking: `getCaretPosition` returns `{ type: "shown", caret }`, `hidden` or `notFound` instead of a position or null.
+
+- [#4849](https://github.com/stella/folio/pull/4849) [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List the tracked changes of the body and the styles that folio keeps but cannot resolve, such as one inside an equation or in a style.
+
+  Breaking: in `@stll/folio-core` and `@stll/folio-agents`, `getChanges` can return a change of type `unsupported`, which `FOLIO_REVIEW_CHANGE_KINDS` does not include, and every change has a required `part`. In `@stll/folio-core`, every entry of `skipped` also has a required `part`, and its `reason` can be `unsupported` as well as `contentControlLock`. Code that switches over a change's type or a skip's reason needs a case for `unsupported`; code that builds these values needs a `part`.
+
+  - `getChanges` returned nothing for these changes; it now returns each with type `unsupported` and the `element` that records it. The `part` names the story or the styles a change stands in.
+  - `acceptAll` and `rejectAll` reported `skipped: []` with such a change left in the document; `skipped` now holds each one with its `part`, the reason `unsupported` and its `element`.
+  - `folio accept --all` and `folio reject --all` reported `remaining: 0`; `remaining` now counts them, and `skipped` says why each was left.
+  - A list-number field keeps the tracked change of its number when its paragraph is saved again.
+  - A changed table grid is resolved with every other change by `acceptAll` and `rejectAll`.
+
+  Reading a document with its changes accepted or rejected works when such changes are left in it: `readReviewedStory` lists them in `changes` for every view.
+
+### Patch Changes
+
+- [#4865](https://github.com/stella/folio/pull/4865) [`ed1f630`](https://github.com/stella/folio/commit/ed1f63012246bf630c3a0f5b4d71baa3b10b58c4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Honor additive paragraph spacing after contextual suppression when `w:doNotUseHTMLParagraphAutoSpacing` is enabled.
+
+- [#4855](https://github.com/stella/folio/pull/4855) [`b116d62`](https://github.com/stella/folio/commit/b116d62ace5e06a914aea58296c56c6170059224) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A new revision, comment, bookmark or move range id is one nothing in the package holds: no revision, comment, bookmark, move, custom XML or permission range, in any part, an equation's bookmarks included, whether or not the document model keeps it. That holds for a later batch of edits and for tracked suggestions applied in an editor too. Renumbering a repeated revision id at opening avoids them as well.
+
+- [#4865](https://github.com/stella/folio/pull/4865) [`ed1f630`](https://github.com/stella/folio/commit/ed1f63012246bf630c3a0f5b4d71baa3b10b58c4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Automatic tables distribute uniform grids by content and wrap overlong words inside the available width while preserving cell margins.
+
+- [#4839](https://github.com/stella/folio/pull/4839) [`305d566`](https://github.com/stella/folio/commit/305d56613f8a292069216ed6aa6273a1bb8cfdbd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Deleting a paragraph directly keeps it, emptied, between two tables also where a pending deletion already takes the paragraphs between it and the table after it, so accepting that deletion leaves the tables apart, as the tracked edit does.
+
+- [#4843](https://github.com/stella/folio/pull/4843) [`20e1212`](https://github.com/stella/folio/commit/20e12126b3fc7aca79b5e4e6471b3576eee63066) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reject an inserted empty paragraph that ends the body, a content control, a note, a header or a footer.
+
+- [#4841](https://github.com/stella/folio/pull/4841) [`67f279a`](https://github.com/stella/folio/commit/67f279a74392167556f0261f85697c0647605efa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Selection rectangles stay inside an exact-height table row: a line the row hides gets none, and a line it cuts gets its shown part.
+
+- [#4853](https://github.com/stella/folio/pull/4853) [`63f4e10`](https://github.com/stella/folio/commit/63f4e1067a6d858c268aed324e72c5f06690d555) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The hidden editor keeps eight blocks laid out on each side of the selection and moves that window only when the selection reaches its edge, so an arrow key on a long document no longer reflows the editor on every step.
+
+- [#4852](https://github.com/stella/folio/pull/4852) [`f76db1e`](https://github.com/stella/folio/commit/f76db1e44a724c809e51fd0c71d705d3570e19df) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Say in the operation types and the insertAfterBlock description that several insertions after one block in a batch keep the order they are listed in.
+
+- [#4871](https://github.com/stella/folio/pull/4871) [`1a0bd45`](https://github.com/stella/folio/commit/1a0bd45d8c39117a0b5b46a58fb5bce2e52e93f6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Preserve line baselines, hidden paragraph anchors and contextual spacing across continuous sections, balance endnote columns and refine table widths and cell margins.
+
+- [#4854](https://github.com/stella/folio/pull/4854) [`b12af0a`](https://github.com/stella/folio/commit/b12af0aaf0926a9ade30dc5b03da948bf697f8f0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Document which id a joined paragraph keeps after `mergeBlockWithNext`.
+
+- [#4842](https://github.com/stella/folio/pull/4842) [`ae5e13e`](https://github.com/stella/folio/commit/ae5e13e10d447d986c8d2ad5d69d18a4da58c98b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Selection rectangles and layout clicks cover text in nested tables.
+
+- [#4849](https://github.com/stella/folio/pull/4849) [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accept and reject the tracked changes a paragraph mark's formatting change records from before it. Accepting or rejecting everything used to leave them in the document with no change listed; now none is left. Rejecting only the formatting change brings the earlier change back as a pending one. A mark that states two additions or two removals is listed as one change, decided together, and a save keeps every record.
+
+- [#4838](https://github.com/stella/folio/pull/4838) [`6504112`](https://github.com/stella/folio/commit/6504112a243b82208d905fc4bfb7c6f792cb490e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Break each cell of a table row at its own last line or row boundary when no boundary every cell shares fits on a page. A cell's next page resumes where its last one ended, so space, shading and borders between its lines stay visible, and a nested table opens there with its own top edge. `TableFragment.cellLineBand` becomes `cellBands`, which lists what the fragment shows of each cell.
+
+- [#4848](https://github.com/stella/folio/pull/4848) [`f429ee0`](https://github.com/stella/folio/commit/f429ee0558d40f839165a1c57af3ea8619ae0bb7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Accepting or rejecting an inserted, deleted or merged table cell also decides the same record where the cell's property change states it again, so deciding every change resolves such tables and an accepted or rejected cell is not decided a second time.
+
+- [#4837](https://github.com/stella/folio/pull/4837) [`642017d`](https://github.com/stella/folio/commit/642017ddada2238a56eb5f92c296d7e979cd8251) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A tracked whole-block replacement retires a comment whose reference mark the block holds and whose range ends in a later paragraph. Accepting or rejecting the block's deletion also decides the deletions holding only that comment's range markers, so deciding each listed change leaves nothing pending.
+
+- [#4845](https://github.com/stella/folio/pull/4845) [`b28a1dd`](https://github.com/stella/folio/commit/b28a1ddb85a34bd98ead44fcec9cfbceb7412de2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Open a document whose table row holds a bookmark after a cell that continues a vertical merge, and keep such a cell when the row omits its last column.
+
+- [#4847](https://github.com/stella/folio/pull/4847) [`f55d415`](https://github.com/stella/folio/commit/f55d415ea72d278d0102204f45587a81f1635eb7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Vue moves the caret between lines with the shared navigation, as React does, so quick arrow keys keep their column. On a read-only Vue page, Shift with Up, Down, Home and End extends the selection. Keys pressed while an input method composes text stay with the input method. In React and Vue, Up, Down, Home and End pressed right after a typed letter start from the letter's new place on the page. After another document loads, the first Up or Down starts from its own caret, not from a column kept in the document before.
+
+  Breaking: `useVisualLineNavigation` from `@stll/folio-vue/composables` takes a required second argument, `finishLayout`, which runs a pending layout so the pages show the view's current state. Pass a function that does nothing if your pages are always painted before a key arrives.
+
+- Updated dependencies [[`b116d62`](https://github.com/stella/folio/commit/b116d62ace5e06a914aea58296c56c6170059224), [`20e1212`](https://github.com/stella/folio/commit/20e12126b3fc7aca79b5e4e6471b3576eee63066), [`b94d1db`](https://github.com/stella/folio/commit/b94d1db043d4976090b95940e8c0bad9d84fd192), [`b94d1db`](https://github.com/stella/folio/commit/b94d1db043d4976090b95940e8c0bad9d84fd192), [`1a0bd45`](https://github.com/stella/folio/commit/1a0bd45d8c39117a0b5b46a58fb5bce2e52e93f6), [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2), [`f429ee0`](https://github.com/stella/folio/commit/f429ee0558d40f839165a1c57af3ea8619ae0bb7), [`642017d`](https://github.com/stella/folio/commit/642017ddada2238a56eb5f92c296d7e979cd8251), [`e11fa13`](https://github.com/stella/folio/commit/e11fa13f7c1bd109ad204c4974d5f09dfb3c5d71), [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2)]:
+  - @stll/docx-core@0.59.1
+
 ## 0.99.0
 
 ### Minor Changes
