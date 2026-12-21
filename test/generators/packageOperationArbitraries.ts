@@ -970,6 +970,68 @@ export const PACKAGE_OP_CASES = {
 
 export const GENERATED_PACKAGE_OP_KINDS = Object.values(DOCUMENT_OP_TYPES);
 
+/**
+ * The kinds the all-operation law draws from, in the order its pinned seeds
+ * were recorded under. A longer list would send every pinned seed and path to
+ * another case, so this list never changes: a kind added later is checked by
+ * a law of its own (`LATER_PACKAGE_OP_KINDS`).
+ */
+export const PINNED_PACKAGE_OP_KINDS = [
+  "createComment",
+  "updateCommentContent",
+  "setCommentResolution",
+  "deleteComment",
+  "restoreCommentState",
+  "createHeaderFooter",
+  "removeHeaderFooter",
+  "addNote",
+  "removeNote",
+  "setSectionProps",
+  "restoreStoryParts",
+  "deleteBlocks",
+  "insertBlocks",
+  "insertText",
+  "insertContent",
+  "deleteRange",
+  "splitInline",
+  "joinInline",
+  "setRunProps",
+  "setParagraphProps",
+  "splitBlock",
+  "joinBlocks",
+  "replaceBlocks",
+  "setParagraphReview",
+  "replaceInline",
+  "resolveRevision",
+  "setRevisionInfo",
+  "insertTable",
+  "deleteTable",
+  "setContainerBlocks",
+  "insertRow",
+  "deleteRow",
+  "setTableRows",
+  "insertColumn",
+  "deleteColumn",
+  "mergeCells",
+  "splitCell",
+  "setTableGrid",
+  "setCellProps",
+  "setRowProps",
+  "setTableProps",
+  "setTable",
+  "createNumberingInstance",
+  "deleteNumberingInstance",
+  "setSectionEndpoint",
+  "setPackageResources",
+  "setContentControl",
+  "setCustomXmlMarkup",
+] as const satisfies readonly DocumentOp["type"][];
+
+/** The kinds added after the pinned draw order, each checked by its own law. */
+export const LATER_PACKAGE_OP_KINDS = GENERATED_PACKAGE_OP_KINDS.filter(
+  (kind) => !PINNED_PACKAGE_OP_KINDS.some((pinned) => pinned === kind),
+);
+
 type GeneratedCaseArgs = CaseArgs & { kind: DocumentOp["type"] };
 export const generatedCaseFor = ({
   kind,

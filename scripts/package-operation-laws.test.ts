@@ -19,7 +19,9 @@ import {
   GENERATED_PACKAGE_OP_KINDS,
   GENERATED_PACKAGE_STORIES,
   generatedCaseFor,
+  LATER_PACKAGE_OP_KINDS,
   packageDocumentArbitrary,
+  PINNED_PACKAGE_OP_KINDS,
 } from "../test/generators/packageOperationArbitraries";
 import {
   OPERATION_LAW_DISPOSITIONS,
@@ -272,37 +274,66 @@ test(
   propertyTestTimeout(120_000),
 );
 
+type OperationLawRun = {
+  kinds: readonly (keyof typeof OPERATION_LAW_DISPOSITIONS)[];
+  numRuns: number;
+  id: string;
+};
+
+const checkOperationLaws = async ({ kinds, numRuns, id }: OperationLawRun) => {
+  const property = fc.asyncProperty(
+    fc.constantFrom(...kinds),
+    packageDocumentArbitrary,
+    opSeedArbitrary,
+    fc.constantFrom(...GENERATED_PACKAGE_STORIES),
+    async (kind, document, seed, story) =>
+      assertPackageOperationLaws({ kind, document, seed, story }),
+  );
+  const expected = kinds.flatMap((kind) =>
+    knownFailures(OPERATION_LAW_DISPOSITIONS[kind], kind),
+  );
+  if (expected.length > 0)
+    await assertKnownProperty(property, {
+      numRuns,
+      expectedFailures: expected,
+      id,
+    });
+  else
+    await assertProperty(property, {
+      numRuns,
+      id: `${id} without known failures`,
+    });
+};
+
 test(
   "every operation preserves package inverse and declared scope laws",
   async () => {
-    expect(new Set(GENERATED_PACKAGE_OP_KINDS)).toEqual(
-      new Set(Object.values(DOCUMENT_OP_TYPES)),
-    );
-    const property = fc.asyncProperty(
-      fc.constantFrom(...GENERATED_PACKAGE_OP_KINDS),
-      packageDocumentArbitrary,
-      opSeedArbitrary,
-      fc.constantFrom(...GENERATED_PACKAGE_STORIES),
-      async (kind, document, seed, story) =>
-        assertPackageOperationLaws({ kind, document, seed, story }),
-    );
-    const expected = Object.entries(OPERATION_LAW_DISPOSITIONS).flatMap(
-      ([kind, disposition]) => knownFailures(disposition, kind),
-    );
-    if (expected.length > 0)
-      await assertKnownProperty(property, {
-        numRuns: 135,
-        expectedFailures: expected,
-        id: "every operation preserves package inverse and declared scope laws",
-      });
-    else
-      await assertProperty(property, {
-        numRuns: 135,
-        id: "every operation preserves package inverse and declared scope laws without known failures",
-      });
+    expect(
+      new Set([...PINNED_PACKAGE_OP_KINDS, ...LATER_PACKAGE_OP_KINDS]),
+    ).toEqual(new Set(Object.values(DOCUMENT_OP_TYPES)));
+    await checkOperationLaws({
+      kinds: PINNED_PACKAGE_OP_KINDS,
+      numRuns: 135,
+      id: "every operation preserves package inverse and declared scope laws",
+    });
   },
   propertyTestTimeout(120_000),
 );
+
+// A kind added after the pinned draw order gets a law of its own, so adding
+// one never moves the case another law's pinned seed reaches.
+for (const kind of LATER_PACKAGE_OP_KINDS)
+  test(
+    `${kind} preserves package inverse and declared scope laws`,
+    async () => {
+      await checkOperationLaws({
+        kinds: [kind],
+        numRuns: 20,
+        id: `${kind} preserves package inverse and declared scope laws`,
+      });
+    },
+    propertyTestTimeout(60_000),
+  );
 
 test(
   "paragraph property package inverses retain authored stories",
