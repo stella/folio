@@ -4532,7 +4532,7 @@ const materialize = (
               properties.from === "deletedWords" &&
               row.pre !== undefined &&
               model.joinSourceIds.has(row.pre.id);
-            const joined = intermediate
+            const joined: Expected = intermediate
               ? {
                   ...entry,
                   fields: {
