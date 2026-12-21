@@ -31,6 +31,20 @@ test("a process-wide mint or module-scope allocator is reported, a document's ow
   ).toBe(0);
 });
 
+test.each([
+  "aliasedFactory.ts",
+  "namespaceFactory.ts",
+  "lazyBeforeBinding.ts",
+  "memberBinding.ts",
+])(
+  "an allocator at module scope is reported however it is reached: %s",
+  (fixture) => {
+    expect(
+      lintFixture(`invalid/packages/core/src/prosemirror/${fixture}`),
+    ).toBe(1);
+  },
+);
+
 type Allowance = Readonly<Record<string, number>>;
 
 /** The files whose allowance is new or larger than the base's. */

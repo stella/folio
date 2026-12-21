@@ -92,12 +92,74 @@ const importedName = (specifier: AstNode): string | undefined => {
     ? imported.value
     : undefined;
 };
-const callsAllocatorFactory = (node: unknown): boolean =>
-  isNode(node) &&
-  node.type === "CallExpression" &&
-  isNode(node.callee) &&
-  node.callee.type === "Identifier" &&
-  node.callee.name === ALLOCATOR_FACTORY;
+const FUNCTION_TYPES: ReadonlySet<string> = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+]);
+
+/** The nodes under `node`, outside any function it contains. */
+const moduleScopeNodes = function* (node: AstNode): Generator<AstNode> {
+  yield node;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "parent") continue;
+    for (const child of Array.isArray(value) ? value : [value])
+      if (isNode(child) && !FUNCTION_TYPES.has(child.type))
+        yield* moduleScopeNodes(child);
+  }
+};
+
+/** The names a declaration's pattern binds, however it destructures. */
+const boundNames = (pattern: unknown): string[] => {
+  if (!isNode(pattern)) return [];
+  switch (pattern.type) {
+    case "Identifier":
+      return typeof pattern.name === "string" ? [pattern.name] : [];
+    case "ObjectPattern":
+      return Array.isArray(pattern.properties)
+        ? pattern.properties.flatMap((property) =>
+            isNode(property)
+              ? boundNames(
+                  property.type === "RestElement"
+                    ? property.argument
+                    : property.value,
+                )
+              : [],
+          )
+        : [];
+    case "ArrayPattern":
+      return Array.isArray(pattern.elements)
+        ? pattern.elements.flatMap(boundNames)
+        : [];
+    case "RestElement":
+      return boundNames(pattern.argument);
+    case "AssignmentPattern":
+      return boundNames(pattern.left);
+    default:
+      return [];
+  }
+};
+
+/** The name a member access reads, when it is static. */
+const memberName = (node: AstNode): string | undefined => {
+  const property = node.property;
+  if (!isNode(property)) return undefined;
+  if (node.computed !== true)
+    return typeof property.name === "string" ? property.name : undefined;
+  return typeof property.value === "string" ? property.value : undefined;
+};
+
+/** The identifier a member chain starts from (`a` in `a.b.c`). */
+const rootName = (node: unknown): string | undefined => {
+  let current = node;
+  while (isNode(current) && current.type === "MemberExpression")
+    current = current.object;
+  return isNode(current) &&
+    current.type === "Identifier" &&
+    typeof current.name === "string"
+    ? current.name
+    : undefined;
+};
 
 export default {
   meta: { name: "folio-shared-id-space" },
@@ -135,7 +197,39 @@ export default {
           seen += 1;
           if (seen > allowed) context.report({ node, messageId });
         };
+        // Collected from the whole module before any node is checked: a
+        // getter may assign a binding declared below it, and an import may
+        // follow its use.
         const moduleBindings = new Set<string>();
+        const factoryNames = new Set([ALLOCATOR_FACTORY]);
+        const collect = (program: AstNode) => {
+          for (const node of moduleScopeNodes(program)) {
+            if (node.type === "VariableDeclarator")
+              for (const name of boundNames(node.id)) moduleBindings.add(name);
+            if (
+              node.type === "ImportSpecifier" &&
+              importedName(node) === ALLOCATOR_FACTORY &&
+              isNode(node.local) &&
+              typeof node.local.name === "string"
+            )
+              factoryNames.add(node.local.name);
+          }
+        };
+        // The factory under any local name, or read as a member of any
+        // object (a namespace import, a re-export): it fails closed.
+        const callsAllocatorFactory = (node: unknown): boolean => {
+          if (!isNode(node) || node.type !== "CallExpression") return false;
+          const callee = node.callee;
+          if (!isNode(callee)) return false;
+          if (callee.type === "Identifier")
+            return (
+              typeof callee.name === "string" && factoryNames.has(callee.name)
+            );
+          return (
+            callee.type === "MemberExpression" &&
+            memberName(callee) === ALLOCATOR_FACTORY
+          );
+        };
         let functionDepth = 0;
         const enterFunction = () => {
           functionDepth += 1;
@@ -144,6 +238,9 @@ export default {
           functionDepth -= 1;
         };
         return {
+          Program: (node: unknown) => {
+            if (isNode(node)) collect(node);
+          },
           ImportDeclaration: (node: unknown) => {
             if (!isNode(node) || !Array.isArray(node.specifiers)) return;
             const mints = mintsOf(relative, node.source);
@@ -160,20 +257,15 @@ export default {
           },
           VariableDeclarator: (node: unknown) => {
             if (!isNode(node) || functionDepth > 0) return;
-            if (isNode(node.id) && typeof node.id.name === "string")
-              moduleBindings.add(node.id.name);
             if (callsAllocatorFactory(node.init))
               site(node, "processAllocator");
           },
+          // A module binding, or a member of one, set to an allocator from
+          // anywhere: a lazy getter keeps it for every document too.
           AssignmentExpression: (node: unknown) => {
-            if (
-              isNode(node) &&
-              isNode(node.left) &&
-              node.left.type === "Identifier" &&
-              typeof node.left.name === "string" &&
-              moduleBindings.has(node.left.name) &&
-              callsAllocatorFactory(node.right)
-            )
+            if (!isNode(node) || !callsAllocatorFactory(node.right)) return;
+            const target = rootName(node.left);
+            if (target !== undefined && moduleBindings.has(target))
               site(node, "processAllocator");
           },
           FunctionDeclaration: enterFunction,
