@@ -33,9 +33,45 @@ describe("incremental paragraph measurement", () => {
     expect(
       findDirtyBlockIndexes(
         [...blocks, { kind: "paragraph", id: 40, runs: [] }],
-        { from: 7, to: 7 },
+        {
+          from: 7,
+          to: 7,
+        },
       ),
     ).toEqual([]);
+  });
+
+  test("preserves physical indexes across section markers and declines boundary edits", () => {
+    for (let mask = 1; mask < 16; mask++) {
+      const blocks: FlowBlock[] = [];
+      const indexes: number[] = [];
+      const ends: number[] = [];
+      for (let pos = 0; pos < 5; pos++) {
+        indexes.push(blocks.length);
+        blocks.push({
+          kind: "paragraph",
+          id: blocks.length,
+          pmStart: pos * 10,
+          pmEnd: pos * 10 + 10,
+          runs: [],
+        });
+        if (mask & (1 << pos)) {
+          ends.push(pos * 10 + 10);
+          blocks.push({ kind: "sectionBreak", id: blocks.length });
+        }
+      }
+      indexes.forEach((index, pos) => {
+        const from = pos * 10 + 1;
+        expect(findDirtyBlockIndexes(blocks, { from, to: from + 1 })).toEqual([
+          index,
+        ]);
+      });
+      for (const from of ends) {
+        for (const to of [from, from - 1, from + 1]) {
+          expect(findDirtyBlockIndexes(blocks, { from, to })).toEqual([]);
+        }
+      }
+    }
   });
 
   test("bails out for unsupported layout features", () => {
@@ -70,6 +106,7 @@ describe("incremental paragraph measurement", () => {
     if (!nextBlock) {
       throw new Error("Expected test block");
     }
+    const pmEnd = nextBlock.pmEnd ?? panic("The fixture block has an end.");
     const nextBlocks: FlowBlock[] = [
       {
         ...nextBlock,
@@ -80,9 +117,8 @@ describe("incremental paragraph measurement", () => {
             fieldType: "OTHER",
             instruction: "PAGEREF _target",
             fallback: "1",
-            pmStart:
-              (nextBlock.pmEnd ?? panic("The fixture block has an end.")) - 1,
-            pmEnd: nextBlock.pmEnd,
+            pmStart: pmEnd - 1,
+            pmEnd,
           },
         ],
       },

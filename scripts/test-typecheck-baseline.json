@@ -1336,9 +1336,6 @@
   "packages/core/src/paged-layout/incrementalMeasure.property.test.ts": {
     "TS2322": 2
   },
-  "packages/core/src/paged-layout/incrementalMeasure.test.ts": {
-    "TS2375": 2
-  },
   "packages/core/src/paged-layout/pageText.test.ts": {
     "TS2322": 4,
     "TS2741": 8
