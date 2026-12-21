@@ -7,6 +7,14 @@
       "counterexample": "[{\"states\":[\"emptied\",\"joined\",\"emptied\"],\"insertions\":[{\"side\":\"before\",\"anchor\":2},{\"side\":\"after\",\"anchor\":0}]}]",
       "note": "#4827: An insertion after an empty anchor joins an earlier inserted heading past an intermediate paragraph with words. Both orders copy the heading.",
       "date": "2026-12-20"
+    },
+    {
+      "seed": -326995720,
+      "path": "10:5",
+      "digest": "56d0f86e",
+      "counterexample": "[{\"states\":[\"joined\",\"emptied\",\"deleted\",\"kept\"],\"insertions\":[{\"side\":\"after\",\"anchor\":0},{\"side\":\"before\",\"anchor\":2}]}]",
+      "note": "#4827: insertions beside pending joins copy the same style as separate edits.",
+      "date": "2026-12-21"
     }
   ]
 }

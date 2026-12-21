@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "title": "#4619: replacement restores words at the end of a pending join before insertion [c24969ae6888eedb]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "tracked-changes",
+  "seed": 476301935,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1621821763,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 1429998172,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "5E88C024",
+          "text": "Invoice"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Period"
+        }
+      ]
+    }
+  ]
+}

@@ -2744,6 +2744,206 @@ describe("tracked operations and their resolution", () => {
     );
   });
 
+  const expectEveryDecisionOrder = (
+    tracked: Document,
+    groups: number[][],
+  ): void => {
+    expect(groups.every((ids) => ids.length > 0)).toBe(true);
+    for (const vector of everyDecision(groups.length)) {
+      const decided = groups.map((ids, index) => ({
+        ids,
+        decision: vector[index] ?? REVISION_DECISIONS.ACCEPT,
+      }));
+      const idsDecided = (decision: RevisionDecision): number[] =>
+        decided.flatMap((group) =>
+          group.decision === decision ? group.ids : [],
+        );
+      const accepted = idsDecided(REVISION_DECISIONS.ACCEPT);
+      const rejected = idsDecided(REVISION_DECISIONS.REJECT);
+      const acceptedFirst = resolved(
+        resolved(tracked, accepted, REVISION_DECISIONS.ACCEPT),
+        rejected,
+        REVISION_DECISIONS.REJECT,
+      );
+      expectSettled(acceptedFirst);
+      const expected = projectedWithCuts(acceptedFirst);
+      const rejectedFirst = resolved(
+        resolved(tracked, rejected, REVISION_DECISIONS.REJECT),
+        accepted,
+        REVISION_DECISIONS.ACCEPT,
+      );
+      expectSettled(rejectedFirst);
+      assertExactModel(projectedWithCuts(rejectedFirst), expected);
+      for (const order of permutations(decided)) {
+        let oneByOne = tracked;
+        for (const { ids, decision } of order)
+          oneByOne = resolved(oneByOne, ids, decision);
+        expectSettled(oneByOne);
+        assertExactModel(projectedWithCuts(oneByOne), expected);
+      }
+    }
+  };
+
+  test("L3: a bookmark stays on its side of alike links through nested and deferred joins", () => {
+    const link = (children: Hyperlink["children"]): Hyperlink => ({
+      type: "hyperlink",
+      rId: "rId9",
+      href: "https://example.org",
+      children,
+    });
+    const text = (value: string): Run => ({
+      type: "run",
+      content: [{ type: "text", text: value }],
+    });
+    const marker: BookmarkStart = {
+      type: "bookmarkStart",
+      id: 1,
+      name: "_Link",
+    };
+    const insertion = (
+      id: number,
+      child: Hyperlink,
+      after: number,
+      before = 0,
+    ): Insertion => ({
+      type: "insertion",
+      info: { id, author: "C", date: `2026-03-04T05:00:0${id}Z` },
+      content: [child],
+      resolutionJoins: { before, after, remove: before },
+    });
+    const check = (content: ParagraphContent[]) => {
+      const tracked = normalizeForOps({
+        package: {
+          document: {
+            content: [{ type: "paragraph", paraId: "00000001", content }],
+          },
+        },
+      });
+      expectEveryDecisionOrder(tracked, [[1], [2], [3]]);
+    };
+    // Two edits made inside a link. The outer edit still wraps its bookmark
+    // when the middle one goes first.
+    check([
+      insertion(3, link([{ ...text("x"), formatting: { bold: true } }]), 2),
+      insertion(2, link([text("x")]), 3),
+      insertion(
+        1,
+        link([{ type: "run", content: [{ type: "tab" }] }, marker]),
+        0,
+      ),
+    ]);
+    // An independent bookmark between alike pieces. The last insertion
+    // joins away from it, into the right piece.
+    check([
+      link([text("a")]),
+      insertion(2, link([marker]), 0),
+      insertion(3, link([text("x")]), 4),
+      insertion(1, link([text("x")]), 3, 1),
+      link([text("a")]),
+    ]);
+    // A deletion runs from a link into plain text (or the reverse), and
+    // the bookmark cuts either the joined link or an adjacent plain run.
+    for (const linkFirst of [true, false]) {
+      for (const insideLink of [true, false]) {
+        const deletion = (id: number, content: (Run | Hyperlink)[]) =>
+          ({
+            type: "deletion",
+            info: { id, author: "C", date: "2026-03-04T05:00:01Z" },
+            content,
+            resolutionJoins: {
+              before: linkFirst ? 2 : 1,
+              after: linkFirst ? 1 : 2,
+              remove: 0,
+            },
+          }) as const;
+        const piece = link([text("a")]);
+        const retained = link([text("retained")]);
+        const cut = insideLink ? piece : text("a");
+        const outer = insideLink ? [piece] : [piece, cut];
+        const middle: Insertion = {
+          ...insertion(3, link([marker]), 0),
+          resolutionJoins: { before: 0, after: 0, remove: insideLink ? 4 : 3 },
+        };
+        const content = [
+          linkFirst ? retained : text("plain"),
+          deletion(1, linkFirst ? outer : [text("gone"), cut]),
+          middle,
+          deletion(2, linkFirst ? [cut, text("gone")] : outer.toReversed()),
+          linkFirst ? text("plain") : retained,
+        ];
+        const tracked = normalizeForOps({
+          package: {
+            document: {
+              content: [{ type: "paragraph", paraId: "00000001", content }],
+            },
+          },
+        });
+        expectEveryDecisionOrder(tracked, [[1, 2], [3]]);
+        const kept = resolved(
+          resolved(tracked, [1, 2], REVISION_DECISIONS.ACCEPT),
+          [3],
+          REVISION_DECISIONS.REJECT,
+        );
+        const nodes = paragraphById(kept, "00000001")?.content;
+        if (!insideLink) {
+          expect(nodes?.at(1)).toEqual(marker);
+          continue;
+        }
+        const edge = nodes?.at(linkFirst ? 0 : -1);
+        expect(
+          edge?.type === "hyperlink" && edge.children.at(linkFirst ? -1 : 0),
+        ).toEqual(marker);
+      }
+    }
+  });
+
+  test("L3: rejecting section-opening splits keeps the final paragraph before trailing boundaries", () => {
+    const mark = (id: number) =>
+      ({
+        kind: "ins",
+        info: { id, author: "A" },
+      }) as const;
+    const tracked = normalizeForOps({
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: "00000001",
+              sectionProperties: { pageWidth: 11906 },
+              content: [],
+            },
+            {
+              type: "paragraph",
+              paraId: "00000002",
+              content: [
+                { type: "run", content: [{ type: "text", text: "a" }] },
+              ],
+              pPrMark: { ...mark(2), resolutionJoin: 0 },
+            },
+            {
+              type: "paragraph",
+              paraId: "00000003",
+              content: [],
+              formatting: { alignment: "end" },
+              pPrMark: mark(1),
+            },
+            { type: "bookmarkStart", id: 90, name: "_GoBack" },
+          ],
+        },
+      },
+    });
+    const rejected = resolved(tracked, [1, 2], REVISION_DECISIONS.REJECT);
+    expect(paragraphById(rejected, "00000003")).toMatchObject({
+      formatting: { alignment: "end" },
+      content: [{ type: "run", content: [{ type: "text", text: "a" }] }],
+    });
+    expectEquivalent(
+      rejected,
+      resolvedInTurn(tracked, [[2], [1]], REVISION_DECISIONS.REJECT),
+    );
+  });
+
   test("L3: every decision on a link split around a kept bookmark gives one document in every order", () => {
     // Two insertions open a pending link, a bookmark is inserted between
     // their pieces and the link's rest, and a deletion takes both pieces
@@ -2812,40 +3012,7 @@ describe("tracked operations and their resolution", () => {
       tracked = result.value.document;
     }
     const groups = revisions.map((revision) => stampedIds(tracked, [revision]));
-    expect(groups.every((ids) => ids.length > 0)).toBe(true);
-    for (const vector of everyDecision(groups.length)) {
-      const decided = groups.map((ids, index) => ({
-        ids,
-        decision: vector[index] ?? REVISION_DECISIONS.ACCEPT,
-      }));
-      const idsDecided = (decision: RevisionDecision): number[] =>
-        decided.flatMap((group) =>
-          group.decision === decision ? group.ids : [],
-        );
-      const accepted = idsDecided(REVISION_DECISIONS.ACCEPT);
-      const rejected = idsDecided(REVISION_DECISIONS.REJECT);
-      const acceptedFirst = resolved(
-        resolved(tracked, accepted, REVISION_DECISIONS.ACCEPT),
-        rejected,
-        REVISION_DECISIONS.REJECT,
-      );
-      expectSettled(acceptedFirst);
-      const expected = projectedWithCuts(acceptedFirst);
-      const rejectedFirst = resolved(
-        resolved(tracked, rejected, REVISION_DECISIONS.REJECT),
-        accepted,
-        REVISION_DECISIONS.ACCEPT,
-      );
-      expectSettled(rejectedFirst);
-      assertExactModel(projectedWithCuts(rejectedFirst), expected);
-      for (const order of permutations(decided)) {
-        let oneByOne = tracked;
-        for (const { ids, decision } of order)
-          oneByOne = resolved(oneByOne, ids, decision);
-        expectSettled(oneByOne);
-        assertExactModel(projectedWithCuts(oneByOne), expected);
-      }
-    }
+    expectEveryDecisionOrder(tracked, groups);
   });
 
   test("L3: accepting a deletion through a bookmarked link rejoins the surviving link", () => {

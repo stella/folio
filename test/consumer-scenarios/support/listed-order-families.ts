@@ -988,6 +988,7 @@ const INSERTION_TYPES: ReadonlySet<string> = new Set([
 const placeAfter = (
   operation: GapOperation,
   rows: readonly GapRow[],
+  afterAnchor: ReadonlyMap<string, string>,
 ): string | null => {
   if (
     operation.type === "insertBeforeBlock" ||
@@ -995,8 +996,9 @@ const placeAfter = (
     !INSERTION_TYPES.has(operation.type)
   )
     return null;
-  const block = `block ${String(operation.blockId)}`;
-  const table = rows.find(({ id }) => id === operation.blockId)?.table;
+  const id = String(operation.blockId);
+  const block = `block ${operation.type === "insertAfterBlock" ? (afterAnchor.get(id) ?? id) : id}`;
+  const table = rows.find((row) => row.id === operation.blockId)?.table;
   if (table === undefined) return block;
   switch (operation.type) {
     case "insertTableRow":
@@ -1057,14 +1059,17 @@ const reads = (
 export const sentInListedOrder = <T extends GapOperation>(
   operations: readonly T[],
   rows: readonly GapRow[],
+  afterAnchor: ReadonlyMap<string, string>,
 ): T[] | null => {
   const sent: T[] = [];
   for (const operation of operations) {
-    const place = placeAfter(operation, rows);
+    const place = placeAfter(operation, rows, afterAnchor);
     const earlier =
       place === null
         ? -1
-        : sent.findIndex((other) => placeAfter(other, rows) === place);
+        : sent.findIndex(
+            (other) => placeAfter(other, rows, afterAnchor) === place,
+          );
     if (earlier < 0) {
       sent.push(operation);
       continue;

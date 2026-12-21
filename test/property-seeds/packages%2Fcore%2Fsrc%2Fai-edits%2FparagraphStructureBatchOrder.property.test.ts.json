@@ -245,6 +245,14 @@
       "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":2}],\"steps\":[{\"type\":\"table\",\"block\":4,\"side\":\"before\"},{\"type\":\"properties\",\"block\":1,\"properties\":{\"numbering\":{\"kind\":\"reference\",\"numId\":7,\"ilvl\":0}}},{\"type\":\"table\",\"block\":2,\"side\":\"before\"},{\"type\":\"delete\",\"block\":3},{\"type\":\"merge\",\"block\":2,\"properties\":undefined}]}]",
       "note": "#4654. A merge after target deletion retains its source beside an inserted table.",
       "date": "2026-12-19"
+    },
+    {
+      "seed": 574193014,
+      "path": "147:6:15",
+      "digest": "d3d8f263",
+      "counterexample": "[{\"mode\":\"tracked-changes\",\"prior\":[{\"type\":\"delete\",\"block\":3},{\"type\":\"delete\",\"block\":2}],\"steps\":[{__proto__:null,\"type\":\"delete\",\"block\":1},{\"type\":\"table\",\"block\":0,\"side\":\"after\"},{\"type\":\"table\",\"block\":4,\"side\":\"before\"},{__proto__:null,\"type\":\"table\",\"block\":1,\"side\":\"after\"}]}]",
+      "note": "#4654: paragraph structure edits preserve the order of the surviving blocks.",
+      "date": "2026-12-21"
     }
   ]
 }

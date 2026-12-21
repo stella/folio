@@ -418,51 +418,42 @@ const checkCase = async ({ mode, prior, steps }: Case) => {
     .filter((block) =>
       found.some(({ id, text }) => id === IDS[block] && text === ""),
     );
-  const sharedGaps = removedBlocks.flatMap((removed) => {
-    // Each side is one boundary however a table names it: after the
-    // paragraph before the removal or before the removed one, before the
-    // paragraph after it or after the removed one. A table named beside
-    // another paragraph can land on a side too: put beside a paragraph a
-    // pending join runs through, it goes to the join's end.
-    const removedAt = blocks.indexOf(IDS[removed] ?? "");
-    const namesSide = (step: Extract<Step, { type: "table" }>): boolean =>
-      step.block >= removed - 1 && step.block <= removed + 1;
-    const beforeTables = steps.filter(
-      (step): step is Extract<Step, { type: "table" }> =>
-        step.type === "table" &&
-        ((step.side === "after" && step.block === removed - 1) ||
-          (step.side === "before" && step.block === removed) ||
-          (!namesSide(step) && physicalGaps.get(step) === removedAt)),
-    );
-    // A table put before the next paragraph can border its tracked deletion,
-    // and so can one put after the removed paragraph, in the same gap. Keep
-    // that placement distinct from a table on the far side of the earlier
-    // deletion, even though accepting can remove both paragraphs.
-    const deletesFollower =
-      mode === "tracked-changes" &&
-      steps.some(
-        (step, index) =>
-          step.type === "delete" &&
-          step.block === removed + 1 &&
-          batch.applied.includes(operations[index]?.id ?? ""),
-      );
-    const afterTables = steps.filter(
-      (step): step is Extract<Step, { type: "table" }> =>
-        step.type === "table" &&
-        ((step.side === "before" &&
-          step.block === removed + 1 &&
-          !deletesFollower) ||
-          (step.side === "after" &&
-            step.block === removed &&
-            !deletesFollower) ||
-          (!namesSide(step) &&
-            !deletesFollower &&
-            physicalGaps.get(step) === removedAt + 1)),
+  // A new tracked deletion of the follower keeps that boundary distinct.
+  // Otherwise the entire run disappears, even when no table names one of
+  // its interior boundaries.
+  const disappears = new Set(
+    removedBlocks.filter(
+      (removed) =>
+        mode !== "tracked-changes" ||
+        !steps.some(
+          (step, index) =>
+            step.type === "delete" &&
+            step.block === removed + 1 &&
+            batch.applied.includes(operations[index]?.id ?? ""),
+        ),
+    ),
+  );
+  const sharedGaps = [...disappears].flatMap((removed) => {
+    if (disappears.has(removed - 1)) return [];
+    let last = removed;
+    while (disappears.has(last + 1)) last += 1;
+    const start = blocks.indexOf(IDS[removed] ?? "");
+    const end = blocks.indexOf(IDS[last] ?? "") + 1;
+    const tables = steps.filter(
+      (step): step is Extract<Step, { type: "table" }> => {
+        if (step.type !== "table") return false;
+        if (step.block >= removed - 1 && step.block <= last + 1) {
+          const boundary = step.block + (step.side === "after" ? 1 : 0);
+          return boundary >= removed && boundary <= last + 1;
+        }
+        const gap = physicalGaps.get(step) ?? panic("Expected a table gap");
+        return gap >= start && gap <= end;
+      },
     );
     // A pending join can redirect either insertion to the far end of
     // surviving text. Only empty paragraphs can disappear between them.
-    return beforeTables.flatMap((left) =>
-      afterTables.flatMap((right) => {
+    return tables.flatMap((left, index) =>
+      tables.slice(index + 1).flatMap((right) => {
         const a = physicalGaps.get(left) ?? panic("Expected a table gap");
         const b = physicalGaps.get(right) ?? panic("Expected a table gap");
         const between = found.slice(Math.min(a, b), Math.max(a, b));

@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "title": "#4578: a deleted heading joins a numbered paragraph whose own break is pending deletion [c0c365808607c73f]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "directNumbered",
+  "mode": "suggested",
+  "seed": 1263159332,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 1631653914,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 551788260,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "412DDC7F",
+          "find": "Terms",
+          "replace": ""
+        }
+      ],
+      "atomic": true
+    },
+    {
+      "action": "story batch",
+      "seed": 4087752536,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F"
+        }
+      ],
+      "atomic": true
+    }
+  ]
+}

@@ -8,6 +8,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { itemAt } from "../../../../test/itemAt";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   type FolioDocumentOperation,
@@ -178,4 +179,82 @@ describe.each(["canonical"] as const)("%s engine", (session) => {
       expect(blocks(tracked)).toEqual(blocks(direct));
     },
   );
+});
+
+describe("suggested insertions beside a deleted receiver", () => {
+  for (const deletionFirst of [true, false]) {
+    test.each(["before join", "after carrier"] as const)(
+      `%s copies the surviving paragraph with deletion ${deletionFirst ? "first" : "last"}`,
+      async (where) => {
+        const beforeJoin = where === "before join";
+        const bytes = await createDocx(
+          fromMarkdown(
+            beforeJoin ? "# Source\n\nEnd." : "Source.\n\nCarrier.\n\nEnd.",
+          ),
+        );
+        const replay = async (batched: boolean) => {
+          const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
+            author: "Editor",
+            session: "canonical",
+          });
+          const apply = (operations: FolioDocumentOperation[]) => {
+            const result = reviewer.applyDocumentOperations(
+              {
+                version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+                mode: "suggested",
+                operations,
+              },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
+            );
+            expect(result.skipped).toEqual([]);
+            expect(result.applied).toHaveLength(operations.length);
+          };
+          if (beforeJoin)
+            apply([
+              {
+                id: "receiver",
+                type: "insertAfterBlock",
+                blockId: itemAt(reviewer.snapshot().blocks, 0).id,
+                text: "Receiver.",
+              },
+            ]);
+          const rows = reviewer.snapshot().blocks;
+          const source = itemAt(rows, 0);
+          const receiver = itemAt(rows, 1);
+          const end = itemAt(rows, 2);
+          if (beforeJoin)
+            apply([
+              { id: "join", type: "mergeBlockWithNext", blockId: source.id },
+            ]);
+          const operations: FolioDocumentOperation[] = [
+            {
+              id: "delete",
+              type: "deleteBlock",
+              blockId: beforeJoin ? receiver.id : end.id,
+            },
+            beforeJoin
+              ? {
+                  id: "insert",
+                  type: "insertBeforeBlock",
+                  blockId: source.id,
+                  text: "Inserted.",
+                }
+              : {
+                  id: "insert",
+                  type: "insertAfterBlock",
+                  blockId: receiver.id,
+                  text: "Inserted.",
+                  styleId: "Heading2",
+                  inheritFormatting: false,
+                },
+          ];
+          if (!deletionFirst) operations.reverse();
+          if (batched) apply(operations);
+          else for (const operation of operations) apply([operation]);
+          return blocks(reviewer);
+        };
+        expect(await replay(true)).toEqual(await replay(false));
+      },
+    );
+  }
 });

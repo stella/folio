@@ -700,18 +700,58 @@ export const restate = ({
   paragraphIdentities,
 }: RestateOptions): AnyOperation | null => {
   const originalBlockId = blockIdOf(operation);
+  const liveIds = new Set(rows.map(({ id }) => id));
   const blockId =
-    paragraphIdentities?.resolve(
-      originalBlockId,
-      new Set(rows.map(({ id }) => id)),
-    ) ?? originalBlockId;
+    paragraphIdentities?.resolve(originalBlockId, liveIds) ?? originalBlockId;
   const pre = preRows.find((row) => row.id === originalBlockId);
   const now = rows.find((row) => row.id === blockId);
   if (!pre || !now) return null;
+  // Equal paragraphs leave the same prefix and suffix when joined.
+  // The join receipt disambiguates which copy the offset belongs to.
+  const shiftFor = (start: number, end: number) => {
+    if (
+      paragraphIdentities !== undefined &&
+      pre.text !== "" &&
+      now.text.length > pre.text.length &&
+      now.text.startsWith(pre.text) &&
+      now.text.endsWith(pre.text)
+    ) {
+      const previous = preRows[preRows.indexOf(pre) - 1];
+      if (
+        previous !== undefined &&
+        paragraphIdentities.resolve(previous.id, liveIds) === blockId
+      )
+        return now.text.length - pre.text.length;
+    }
+    return rebase(pre.text, now.text, start, end);
+  };
   const restated: AnyOperation = { ...operation };
   if (operation["blockId"] !== undefined) restated["blockId"] = blockId;
   const precondition = operation["precondition"] as
     { blockContentHash?: string } | undefined;
+  // A table after a paragraph follows any blocks already put into
+  // that gap from the other side. The original table still bounds it.
+  if (
+    operation.type === "insertTable" &&
+    operation["position"] !== "before" &&
+    pre.table === undefined &&
+    precondition === undefined
+  ) {
+    const next = preRows[preRows.indexOf(pre) + 1];
+    if (next?.table !== undefined) {
+      const after = rows.indexOf(now) + 1;
+      const end = rows.findIndex(({ id }) => id === next.id);
+      if (
+        end > after &&
+        rows
+          .slice(after, end)
+          .every((row) => !preRows.some(({ id }) => id === row.id))
+      ) {
+        restated["position"] = "before";
+        restated["blockId"] = next.id;
+      }
+    }
+  }
   if (precondition?.blockContentHash !== undefined) {
     // What a caller re-reading the document would send: the block's hash now.
     restated["precondition"] = {
@@ -741,7 +781,7 @@ export const restate = ({
     ) {
       return null;
     }
-    const shift = rebase(pre.text, now.text, 0, pre.text.length);
+    const shift = shiftFor(0, pre.text.length);
     if (shift === null) return null;
     const range = createFolioAITextRangeHandle({
       blockId,
@@ -769,12 +809,7 @@ export const restate = ({
     };
   }
   if (handle) {
-    const shift = rebase(
-      pre.text,
-      now.text,
-      handle.startOffset,
-      handle.endOffset,
-    );
+    const shift = shiftFor(handle.startOffset, handle.endOffset);
     if (shift === null) return null;
     const range = createFolioAITextRangeHandle({
       blockId,
@@ -802,7 +837,7 @@ export const restate = ({
   }
   if (operation.type === "splitBlock") {
     const offset = Number(operation["offset"]);
-    const shift = rebase(pre.text, now.text, offset, offset);
+    const shift = shiftFor(offset, offset);
     if (shift === null) return null;
     restated["offset"] = offset + shift;
   }
@@ -2005,6 +2040,12 @@ export const startRelations = async ({
     // anchors mapped through earlier operations. A skip names the class and
     // the precondition that did not hold.
     const batchClass = classifyBatch(applied, preRows);
+    // Taking back an inserted break can remove its paragraph in listed
+    // order even when the batch puts a table there first and keeps it.
+    const inserted = markInsertedIds(pre, story);
+    const retracted = new Set(
+      [...inserted].filter((id) => !stillInserted.has(id)),
+    );
     /** The applied operations sent one group at a time, against the batch. */
     const replayed = async (
       groups: readonly AnyOperation[][],
@@ -2047,12 +2088,20 @@ export const startRelations = async ({
               preRows.some(({ id }) => id === blockId) &&
               !rows.some(({ id }) => id === blockId),
           )
-        )
+        ) {
+          for (const { blockId } of group)
+            if (
+              typeof blockId === "string" &&
+              inserted.has(blockId) &&
+              !rows.some((row) => row.id === blockId)
+            )
+              retracted.add(blockId);
           return {
             type: "skipped",
             unmapped: true,
             reason: `${batchClass}: an operation names a block an earlier one removed`,
           };
+        }
         const restated = group.map((operation) =>
           restate({
             operation,
@@ -2128,7 +2177,25 @@ export const startRelations = async ({
         new Error(
           `${context}: [batchSequential] the batch (${batchMode}: ${types(applied)}) leaves otherwise than its operations ${order}:\n  ${problems.join("\n  ")}`,
         );
-      const sent = sentInListedOrder(applied, preRows);
+      const joinSources = markDeletedIds(pre);
+      const joinsInto = pendingJoinTargets({
+        rows: preRows,
+        markDeleted: joinSources,
+        wordsDeleted: wordsDeletedIds(pre),
+      });
+      // An empty join source and the receiver of its words can name one
+      // insertion gap. Repeated insertions there keep their listed order.
+      const afterAnchor = new Map<string, string>();
+      for (const row of preRows) {
+        const join = joinsInto.get(row.id);
+        if (
+          join !== undefined &&
+          join.source !== "goesWhole" &&
+          (row.text !== "") !== join.keepsWords
+        )
+          afterAnchor.set(row.id, join.survivor);
+      }
+      const sent = sentInListedOrder(applied, preRows, afterAnchor);
       const listed =
         sent === null
           ? ({
@@ -2147,18 +2214,13 @@ export const startRelations = async ({
       // A paragraph whose mark is pending deletion joins the next one once
       // accepted; the batch places a block put after it after that one. A blank
       // one goes whole, and its two sides are one gap.
-      const joinSources = markDeletedIds(pre);
       const planned = await replayed(
         sequentialGroups({
           applied,
           preRows,
           mode: batchMode,
           inTextBox: liveTextBoxParagraphIds(pre, story),
-          joinsInto: pendingJoinTargets({
-            rows: preRows,
-            markDeleted: joinSources,
-            wordsDeleted: wordsDeletedIds(pre),
-          }),
+          joinsInto,
           goWhole: blanksGoingWhole(preRows, joinSources),
           ...(batchMode !== "direct" && {
             markInserted: markInsertedIds(pre, story),
@@ -2174,11 +2236,7 @@ export const startRelations = async ({
         rows: preRows,
         mode: batchMode,
         inBody: story.type === "main",
-        retracted: new Set(
-          [...markInsertedIds(pre, story)].filter(
-            (id) => !stillInserted.has(id),
-          ),
-        ),
+        retracted,
       };
       const gap = listedOrderGap({ ...batchContext, difference });
       if (planned.type === "compared" && planned.problems.length > 0)

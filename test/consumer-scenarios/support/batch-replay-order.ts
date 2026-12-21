@@ -637,6 +637,7 @@ export const sequentialGroups = ({
     for (const table of tablesWithRowRemovals) deletedTables.add(table);
   }
   const retiringFinals = new Set<string>();
+  const mergesBeforeRetirement = new Set<string>();
   const finalBlocks = new Set<string>();
   const uncarriedFinals = new Set<string>();
   const closingRuns = new Map<string, AnyOperation>();
@@ -737,6 +738,24 @@ export const sequentialGroups = ({
     }
     if (!runsLate && !placesInRun) continue;
     retiringFinals.add(last.id);
+    // Retiring a tracked final break and merging its carrier address the
+    // same mark. On a tie the later request runs first, before retirement
+    // can attach its own pending property change to the join.
+    if (
+      mode === "tracked-changes" &&
+      !replaced &&
+      carrier.type === "kept" &&
+      carrier.paragraph === preRows.at(lastAt - 1)
+    ) {
+      const deletion = deletionOf.get(last.id);
+      if (deletion !== undefined)
+        for (const operation of applied.slice(applied.indexOf(deletion) + 1))
+          if (
+            operation.type === "mergeBlockWithNext" &&
+            blockIdOf(operation) === carrier.paragraph.id
+          )
+            mergesBeforeRetirement.add(operation.id);
+    }
     // A run the batch deletes back to its container's start or a table
     // collapses into its first paragraph. Run late, the final paragraph's
     // deletion has to find that paragraph still standing to take its
@@ -786,6 +805,26 @@ export const sequentialGroups = ({
         (operation.type === "insertAfterBlock" ||
           (operation.type === "insertTable" && !insertsBefore(operation))),
     );
+  const carrierDeletions = new Map<string, number>();
+  for (const operation of applied) {
+    if (mode !== "direct" || operation.type !== "deleteBlock") continue;
+    const id = blockIdOf(operation);
+    if (closingRuns.has(id) || !finalBlocks.has(id) || appendedAfter(id))
+      continue;
+    const prepended = applied.some(
+      (candidate) =>
+        candidate.type === "insertBeforeBlock" && blockIdOf(candidate) === id,
+    );
+    if (prepended) continue;
+    const row = preRows.find((candidate) => candidate.id === id);
+    if (row === undefined) continue;
+    const carrier = breakCarrierOf(row);
+    if (carrier.type !== "kept") continue;
+    const carrierIndex = preRows.findIndex(
+      (candidate) => candidate.id === carrier.paragraph.id,
+    );
+    if (carrierIndex >= 0) carrierDeletions.set(operation.id, carrierIndex);
+  }
   const ordered = orderBatchOperations(
     indexed.filter(({ operation }) => !ANNOTATION_KIND_OF.has(operation.type)),
     ({ operation, index }): BatchOrderAddress => {
@@ -803,31 +842,7 @@ export const sequentialGroups = ({
         operation.type === "deleteBlock"
           ? closingRuns.get(blockIdOf(operation))
           : undefined;
-      const directCarrierDeletion =
-        closesRun === undefined &&
-        mode === "direct" &&
-        operation.type === "deleteBlock"
-          ? (() => {
-              const id = blockIdOf(operation);
-              if (!finalBlocks.has(id) || appendedAfter(id)) return undefined;
-              const prepended = applied.some(
-                (candidate) =>
-                  candidate.type === "insertBeforeBlock" &&
-                  blockIdOf(candidate) === id,
-              );
-              if (prepended) return undefined;
-              const row = preRows.find((candidate) => candidate.id === id);
-              const carrier =
-                row === undefined ? undefined : breakCarrierOf(row);
-              if (carrier?.type !== "kept") return undefined;
-              const carrierIndex = preRows.findIndex(
-                (candidate) => candidate.id === carrier.paragraph.id,
-              );
-              return carrierIndex >= 0
-                ? { carrierIndex, emptyFinal: row?.text === "" }
-                : undefined;
-            })()
-          : undefined;
+      const directCarrierDeletion = carrierDeletions.get(operation.id);
       const [placedBlock, placedInside, placedOffset] = place(
         closesRun ?? operation,
       );
@@ -858,7 +873,7 @@ export const sequentialGroups = ({
         inside = operation.type === "deleteTable" ? -2 : -1;
         offset = 0;
       } else if (directCarrierDeletion !== undefined) {
-        block = directCarrierDeletion.carrierIndex;
+        block = directCarrierDeletion;
         inside = 0;
         offset = 0;
       } else if (afterBlockAtGap) {
@@ -889,7 +904,11 @@ export const sequentialGroups = ({
     rest.map(({ operation }) => operation),
     (operation) =>
       INSERTIONS.has(operation.type) ? insertionGapKey(operation) : null,
-    (operation) => operation.type === "setBlockParagraphProperties",
+    // A final break retires at the carrier's start. It places nothing
+    // between a table there and a paragraph after the preceding block.
+    (operation) =>
+      operation.type === "setBlockParagraphProperties" ||
+      carrierDeletions.has(operation.id),
   ).map((group) =>
     group.toSorted(
       (left, right) =>
@@ -945,6 +964,12 @@ export const sequentialGroups = ({
   // first. In a suggestion the batch hands the break to a paragraph inserted
   // into the gap before it, whichever side of the gap the insertion is stated
   // from.
+  const joinSurvivors = new Map(
+    [...joinsInto.values()].map(({ survivor, keepsWords }) => [
+      survivor,
+      keepsWords,
+    ]),
+  );
   const gapDeletion = (operation: AnyOperation): string | undefined => {
     const id = blockIdOf(operation);
     if (operation.type === "insertBeforeBlock") {
@@ -983,7 +1008,25 @@ export const sequentialGroups = ({
     // The deletion moves, not the run: what else is at the gap keeps its place
     // beside the run, in the order the batch runs them.
     const deletion = groups[target];
-    if (deletion && target >= 0 && target < from) {
+    if (deletion === undefined) continue;
+    const closing = deletion.at(0);
+    if (
+      mode === "suggested" &&
+      operation.type === "insertAfterBlock" &&
+      finalBlocks.has(deletedId) &&
+      !joinSurvivors.has(blockIdOf(operation)) &&
+      closing !== undefined &&
+      applied.indexOf(closing) < applied.indexOf(operation)
+    ) {
+      // Its break is already retired when the later suggestion lands.
+      retiringFinals.delete(deletedId);
+      if (target > from) {
+        groups.splice(target, 1);
+        groups.splice(from, 0, deletion);
+      }
+      continue;
+    }
+    if (target >= 0 && target < from) {
       groups.splice(target, 1);
       groups.splice(from, 0, deletion);
     }
@@ -1125,26 +1168,51 @@ export const sequentialGroups = ({
   };
   // A block put beside a paragraph of a pending join reads where that join
   // ends: whether its last paragraph keeps words decides the gap, and that
-  // paragraph's properties are the ones the block copies. An operation that
-  // changes whether it keeps words replays after every such block; one that
-  // moves the end on, deleting or joining that paragraph, after the blocks
-  // that name a paragraph before it (one that names it reads it itself).
+  // paragraph's properties are the ones the block copies. Except for an earlier
+  // replacement restoring words, changes replay after the block. Deleting
+  // or joining the end replays after blocks anchored to earlier paragraphs.
   const joinEndAddress = (id: string) => `join-end:${id}`;
   const joinEndWordsAddress = (id: string) => `join-end-words:${id}`;
   const joinTakenAddress = (id: string) => `join-taken:${id}`;
-  const joinSurvivors = new Map(
-    [...joinsInto.values()].map(({ survivor, keepsWords }) => [
-      survivor,
-      keepsWords,
-    ]),
-  );
+  // Restoring words to an empty join receiver moves the gap. A block
+  // requested later reads the restored receiver, so replay the replacement
+  // first even when the insertion sorts later in document order.
+  const restoredBy = new Map<string, string>();
+  const readsRestored = new Map<string, string>();
+  for (const operation of applied) {
+    const id = blockIdOf(operation);
+    if (
+      operation.type === "replaceBlock" &&
+      joinSurvivors.get(id) === false &&
+      wordsAfter(operation, "")
+    )
+      restoredBy.set(id, operation.id);
+    if (!INSERTIONS.has(operation.type)) continue;
+    const replacement = restoredBy.get(joinsInto.get(id)?.survivor ?? id);
+    if (replacement !== undefined) readsRestored.set(operation.id, replacement);
+  }
+  const restoreAddress = (id: string) => `restored-words:${id}`;
   const joinEndReadBy = (operation: AnyOperation): string[] => {
     if (!INSERTIONS.has(operation.type)) return [];
+    const restored = readsRestored.has(operation.id);
     const id = blockIdOf(operation);
     const join = joinsInto.get(id);
     if (join === undefined)
-      return joinSurvivors.has(id) ? [joinEndWordsAddress(id)] : [];
+      return !restored && joinSurvivors.has(id)
+        ? [joinEndWordsAddress(id)]
+        : [];
     const { survivor, keepsWords } = join;
+    // A suggestion before a join still addresses its source after an
+    // earlier deletion moved the receiver.
+    const deletion = deletionOf.get(survivor);
+    if (
+      mode === "suggested" &&
+      operation.type === "insertBeforeBlock" &&
+      markInserted.has(survivor) &&
+      deletion !== undefined &&
+      applied.indexOf(deletion) < applied.indexOf(operation)
+    )
+      return [];
     // Put after a source with no words, one lands right after it only while
     // the join still ends in an empty paragraph. A block put before that
     // paragraph takes the join, and its words end it from then on.
@@ -1160,6 +1228,7 @@ export const sequentialGroups = ({
     const copiesProperties =
       operation.type === "insertBeforeBlock" ||
       operation.type === "insertAfterBlock";
+    if (restored) return [joinEndAddress(survivor), ...taken];
     return copiesProperties || !keepsWords
       ? [joinEndAddress(survivor), joinEndWordsAddress(survivor), ...taken]
       : [joinEndWordsAddress(survivor)];
@@ -1322,13 +1391,20 @@ export const sequentialGroups = ({
         ...beforeDeletion,
         ...joinsReadBy(operation),
         ...joinEndReadBy(operation),
+        ...(operation.type === "replaceBlock"
+          ? [restoreAddress(operation.id)]
+          : []),
         ...readBy(operation),
       ];
     }),
     removes: group.flatMap((operation) => {
+      const replacement = readsRestored.get(operation.id);
+      const restores =
+        replacement === undefined ? [] : [restoreAddress(replacement)];
       const mark = retargetedMarks.get(operation.id)?.mark;
-      if (mark !== undefined) return [mark];
+      if (mark !== undefined) return [mark, ...restores];
       return [
+        ...restores,
         ...removedBy(operation),
         ...joinEndChangedBy(operation),
         ...(operation.type === "mergeBlockWithNext"
@@ -1351,7 +1427,7 @@ export const sequentialGroups = ({
   // The batch retires a final paragraph's break once, over the finished batch,
   // when what precedes it is settled. Until then the paragraphs before it can
   // still be written to and placed beside, so its deletion runs late. A merge
-  // already reads that break as gone, so the deletion runs before any merge.
+  // reads that break as gone unless it addresses the retiring mark first.
   const retiresBreak = (group: readonly AnyOperation[]): boolean =>
     group.every(
       (operation) =>
@@ -1382,6 +1458,7 @@ export const sequentialGroups = ({
   let minRetirementsAt = 0;
   for (const [index, group] of others.entries()) {
     if (
+      group.some(({ id }) => mergesBeforeRetirement.has(id)) ||
       groupAccess(group).addresses.some((address) =>
         retiredAddresses.has(address),
       )

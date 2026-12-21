@@ -2253,6 +2253,7 @@ const placeKeptBesideRemovedPiece = ({
   if (
     piece !== undefined &&
     emptiedBy(piece, fateOf) &&
+    holder.content.length === 1 &&
     joinedBeyond > 0 &&
     beyond !== undefined &&
     farRecord !== undefined &&
@@ -2439,13 +2440,24 @@ const placeAcceptedSeamKept = ({
       : undefined;
   const ownJoin =
     (blockerBefore ? besideJoins?.after : besideJoins?.before) ?? 0;
+  const standing = out.slice(start, start + records);
+  // A later insertion joined away from the seam belongs to the far piece.
+  // Alike containers across the seam alone cannot claim the earlier marker.
+  const joinsAway =
+    ownJoin === 0 &&
+    beside !== undefined &&
+    isTrackedWrapper(beside) &&
+    (besideJoins?.[blockerBefore ? "before" : "after"] ?? 0) > group.depth &&
+    standing.every(
+      (marker) => (keptCutFrom(marker) ?? "") < (beside.info.date ?? ""),
+    );
   const continuesPiece =
     ownJoin > group.depth ||
     isStandingBoundary(edgeRecord) ||
     (edgeRecord !== undefined &&
       piece !== undefined &&
+      !joinsAway &&
       sameOwnFields(edgeRecord, piece));
-  const standing = out.slice(start, start + records);
   // Blockers on one side of them only, joined to the seam, name both sides
   // of those kept from beyond the record the insertion was made in: they
   // stood in the cut itself, and go into its piece beyond them.
@@ -3927,7 +3939,7 @@ const resolveList = ({
     const standingPiece = (
       candidate: InlineNode | undefined,
       going: InlineNode | undefined,
-    ): candidate is InlineNode =>
+    ): boolean =>
       candidate !== undefined &&
       going !== undefined &&
       !isTrackedWrapper(candidate) &&
@@ -3943,6 +3955,41 @@ const resolveList = ({
       return depth === 0 ? undefined : { depth, side: "after" };
     }
     const goneAfter = pieceGoing(after, "start");
+    // A cut inside a deletion splits that deletion into two pieces. When
+    // both go, a piece consisting of just the cut record can still join the
+    // record beyond it. Keep the same edge as placeKeptBesideRemovedPiece
+    // uses when the insertion is rejected first.
+    if (
+      recorded > 1 &&
+      goneBefore !== undefined &&
+      goneAfter !== undefined &&
+      before !== undefined &&
+      after !== undefined &&
+      isRemovedRevisionNode(before) &&
+      isRemovedRevisionNode(after) &&
+      sameStamp(before, after)
+    ) {
+      const remaining = (
+        piece: TrackedWrapper,
+        side: SourceOwnerSide,
+        beyond: InlineNode | undefined,
+      ) => {
+        const record = piece.content.at(0);
+        if (piece.content.length !== 1 || !standingPiece(beyond, record))
+          return 0;
+        return Math.min(
+          recorded - 1,
+          piece.resolutionJoins?.[side] ?? 0,
+          side === "before"
+            ? alikeDepth(beyond, record)
+            : alikeDepth(record, beyond),
+        );
+      };
+      const left = remaining(before, "before", pending[index - 2]);
+      const right = remaining(after, "after", pending[index + 2]);
+      if (left > 0 && right === 0) return { depth: left, side: "before" };
+      if (right > 0 && left === 0) return { depth: right, side: "after" };
+    }
     if (standingPiece(before, goneAfter)) {
       const depth = Math.min(recorded, alikeDepth(before, goneAfter));
       return depth === 0 ? undefined : { depth, side: "before" };
@@ -4945,8 +4992,20 @@ const resolveList = ({
           neighbour.resolutionJoins?.[side] === 1 &&
           neighbour.resolutionJoins.plainSides?.includes(side) !== true
         );
-      const own = side === "after" ? joins?.before : joins?.after;
-      return neighbourDate < date && (own ?? 0) > 0;
+      const toward = side === "after" ? "before" : "after";
+      const own = joins?.[toward] ?? 0;
+      if (neighbourDate >= date || own === 0) return false;
+      // An asymmetric source cut joins its own deeper piece on the far
+      // side. Removing the insertion made in that piece exposes the
+      // original cut again. A handed-over join belongs to a later edit.
+      const source = neighbour.resolutionJoins;
+      return !(
+        source !== undefined &&
+        source[side] === source.remove &&
+        source[toward] > source.remove &&
+        source.handedFrom === undefined &&
+        own > source[toward]
+      );
     };
     // Content made inside the rejected one stands in the record it was joined
     // to beyond it, and keeps that join, without the rejected one's wrapper.
@@ -5020,9 +5079,19 @@ const resolveList = ({
         // Its join still reaches the record past the rejected content: the
         // markers that content held a piece for name its side now, as they
         // do when they are kept after the rejection.
-        const reaches = beyond(neighbour, side);
         const farMarker =
           side === "before" ? out.at(-1)?.node : pending[index + 1];
+        // An older insertion still wraps the record beyond this one. Its
+        // wrapper replaces this wrapper in the facing join until it too goes.
+        const through = beyond(neighbour, side);
+        const reaches =
+          through > 0 &&
+          farMarker !== undefined &&
+          isAddedRevision(farMarker) &&
+          (farMarker.info.date ?? "") < date &&
+          (joins?.[side] ?? 0) > through
+            ? through + 1
+            : through;
         if (
           reaches > 0 &&
           farMarker !== undefined &&
@@ -7375,6 +7444,15 @@ const resolveList = ({
       around === undefined && cut !== undefined && isTrackedWrapper(node)
         ? remainingOneSidedCut(node, index)
         : around;
+    // A paragraph split can leave one end of the enclosing cut in the
+    // other paragraph. Keep its depth while the inner edit blocks it.
+    const edgeCut =
+      cut === 0 &&
+      resolution.decision === REVISION_DECISIONS.REJECT &&
+      path.length === 0 &&
+      (index === 1) !== (index === pending.length - 2)
+        ? around?.depth
+        : undefined;
     const recut = (record: InlineNode): InlineNode =>
       cut === undefined ||
       !isTrackedWrapper(record) ||
@@ -7383,7 +7461,7 @@ const resolveList = ({
         : withJoins(
             record,
             kept?.side === undefined
-              ? { remove: cut }
+              ? { remove: edgeCut ?? cut }
               : {
                   remove: kept.depth,
                   plainSides: [kept.side === "before" ? "after" : "before"],
@@ -11275,14 +11353,14 @@ const joinOps = (
     follows === "nothing" &&
     !containerFinal &&
     location.list.at(-1)?.kind === "blockSdt";
-  // Before a block, what stays decides; resolving the marks one at a time
-  // from the first joins the paragraphs before this one, whose marks this
-  // resolution resolves too, into it first, so their content counts.
+  // Before a block or trailing boundaries, content arriving through other
+  // rejected marks counts too. Joining from the first would already have
+  // moved it into this paragraph before deciding whether it can disappear.
   const joining: Paragraph[] = [];
   let joinStart = location.index;
   for (
     let index = location.index - 1;
-    follows === "block" || endsControl;
+    follows === "block" || endsControl || endsBeforeBoundaries;
     index -= 1
   ) {
     const before = blocks[index];

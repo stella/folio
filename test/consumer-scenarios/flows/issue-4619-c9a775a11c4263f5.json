@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "title": "#4619: a replacement addresses the second of two identical joined paragraphs [c9a775a11c4263f5]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "plain",
+  "mode": "direct",
+  "seed": 1579,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 1,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "31617F9A",
+          "text": "First added clause."
+        },
+        {
+          "type": "replaceBlock",
+          "blockId": "5E88C024",
+          "text": "First added clause."
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1994968907,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "31617F9A",
+          "separator": " "
+        },
+        {
+          "type": "replaceInBlock",
+          "blockId": "5E88C024",
+          "find": "First",
+          "replace": "revised"
+        }
+      ]
+    }
+  ],
+  "origin": "Reduced from seed 261894994. Replay seed checks every batch at sampled depth."
+}

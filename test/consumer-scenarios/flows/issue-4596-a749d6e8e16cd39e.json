@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "title": "#4596: a table removal carries joined words past a deleted paragraph [a749d6e8e16cd39e]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "comments",
+  "mode": "tracked-changes",
+  "seed": 745238985,
+  "steps": [
+    {
+      "action": "suggest_changes",
+      "seed": 3776534941,
+      "operations": [
+        {
+          "type": "mergeBlockWithNext",
+          "blockId": "412DDC7F"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 4280488217,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 489474197,
+      "operations": [
+        {
+          "type": "insertTable",
+          "blockId": "31617F9A",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        }
+      ]
+    },
+    {
+      "action": "story batch",
+      "seed": 865545079,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1937392828,
+      "operations": [
+        {
+          "type": "deleteTable",
+          "blockId": "@5"
+        }
+      ]
+    }
+  ]
+}

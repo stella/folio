@@ -899,14 +899,29 @@ const orderCanonicalBatch = <
 }: CanonicalBatchOrderOptions<T>): {
   ordered: T[];
   insertionAfterSplit: ReadonlyMap<T, string>;
+  retirementBefore: (item: T) => T | undefined;
   collapsedRunStarts: ReadonlySet<T>;
 } => {
   const deletionOf = new Map<number, T>();
+  const retirementOf = new Map<number, T>();
   const splitsOf = new Map<number, T[]>();
   const directTableDeletionOf = new Map<number, T>();
   for (const item of items) {
     const { claim, block } = item.plan;
-    if (claim.type === "deleteBlock") deletionOf.set(block, item);
+    if (claim.type === "deleteBlock") {
+      deletionOf.set(block, item);
+      // A closing suggestion retires its predecessor's break, even across
+      // paragraphs whose words and marks are already struck.
+      const carrier = claim.paragraphsBefore.at(0);
+      if (
+        mode === "suggested" &&
+        carrier?.keepsBreak &&
+        joinedFromBefore(doc, carrier.block) === null &&
+        item.plan.address.type === "content" &&
+        item.plan.address.position < block
+      )
+        retirementOf.set(carrier.block, item);
+    }
     if (claim.type === "split") {
       const splits = splitsOf.get(block) ?? [];
       splits.push(item);
@@ -939,6 +954,17 @@ const orderCanonicalBatch = <
       plan.claim.type === "merge" && plan.claim.joinsNow ? [plan.block] : [],
     ),
   );
+  // A tracked join retracting a split can consume the very mark an
+  // earlier join writes to. Preserve that order so the final explicit
+  // properties are applied after the split is taken back.
+  const retractingJoins = new Map<number, number>();
+  for (const { plan } of items)
+    if (
+      plan.claim.type === "merge" &&
+      !plan.claim.joinsNow &&
+      isInsertedPPrMark(doc.nodeAt(plan.block)?.attrs["pPrMark"])
+    )
+      retractingJoins.set(plan.block, plan.address.inputIndex);
   const deletedSplits = new Set(
     items.flatMap(({ operation, plan }) => {
       if (
@@ -1072,6 +1098,16 @@ const orderCanonicalBatch = <
       mergesAfterDeletion.set(item, deletion);
       retainedMergeSources.set(deletion, plan.block);
     }
+  // A later insertion follows the joined paragraph. Running it first
+  // would retire its own break and lend its style to the deleted words.
+  const retirementBefore = ({ operation, plan }: T): T | undefined => {
+    if (operation.type !== "insertAfterBlock") return undefined;
+    const closing = retirementOf.get(plan.placedAgainst);
+    return closing !== undefined &&
+      closing.plan.address.inputIndex < plan.address.inputIndex
+      ? closing
+      : undefined;
+  };
   const address = (item: T): BatchOrderAddress => {
     const { operation, plan } = item;
     if (plan.address.type !== "content") return plan.address;
@@ -1083,6 +1119,8 @@ const orderCanonicalBatch = <
         ? { ...planned, position: before.position, rank: before.rank + steps }
         : planned;
     };
+    const closing = retirementBefore(item);
+    if (closing !== undefined) return following(closing, 1);
     // A pending join can place an insertion against its source paragraph even
     // though the insertion names the join's destination. If an earlier batch
     // operation splits that source, run the insertion after the last split so
@@ -1158,7 +1196,20 @@ const orderCanonicalBatch = <
     const left = markGoesWhenAccepted(paragraph.attrs["pPrMark"])
       ? paragraphLeftAfter({ doc, paragraphPos: block })
       : null;
-    if (left !== null) return left;
+    if (left !== null) {
+      // Retracting an inserted receiver moves the end of the join. An
+      // original receiver keeps its mark until the deletion is accepted.
+      const deletion = deletionOf.get(left);
+      if (
+        mode === "suggested" &&
+        item.operation.type === "insertBeforeBlock" &&
+        isInsertedPPrMark(doc.nodeAt(left)?.attrs["pPrMark"]) &&
+        deletion !== undefined &&
+        deletion.plan.address.inputIndex < item.plan.address.inputIndex
+      )
+        return undefined;
+      return left;
+    }
     if (joinedFromBefore(doc, block) === null) return undefined;
     // A whole deletion before this block leaves nothing joined to it. Its
     // own merge must then run before an insertion copies its formatting.
@@ -1171,7 +1222,22 @@ const orderCanonicalBatch = <
   > => {
     const { operation, plan } = item;
     const claim = plan.claim;
-    if (claim.type === "merge")
+    if (claim.type === "merge") {
+      // A merge across an already deleted break changes the receiver's
+      // properties without retiring it. A later insertion before it reads
+      // those properties as it runs.
+      if (
+        !claim.joinsNow &&
+        claim.setsProperties &&
+        isDeletedPPrMark(doc.nodeAt(plan.block)?.attrs["pPrMark"])
+      )
+        return { addresses: [plan.block], removes: [joinEndAt(plan.block)] };
+      const retraction = retractingJoins.get(claim.next);
+      if (retraction !== undefined && retraction > plan.address.inputIndex)
+        return {
+          addresses: [plan.block, joinEndAt(claim.next)],
+          removes: [joinEndAt(plan.block)],
+        };
       return {
         addresses: [plan.block],
         removes: [
@@ -1181,6 +1247,7 @@ const orderCanonicalBatch = <
           joinEndAt(plan.block),
         ],
       };
+    }
     if (operation.type === "deleteTable" || operation.type === "deleteTableRow")
       return {
         addresses: [],
@@ -1303,6 +1370,7 @@ const orderCanonicalBatch = <
       removes: run.flatMap((item) => access(item).removes),
     })).flat(),
     insertionAfterSplit,
+    retirementBefore,
     collapsedRunStarts,
   };
 };
@@ -1512,6 +1580,8 @@ type PreparedOperation = {
     blockId: string;
     /** Start of this paragraph in the batch's input projection. */
     position: number;
+    /** First paragraph after a block an earlier input put in this join. */
+    joinStart: string | undefined;
     /** The paragraph's own break was already pending removal when read. */
     markDeleted: boolean;
     /**
@@ -2278,13 +2348,15 @@ const blockInsertionPlace = (
 };
 
 /**
- * Whether `operation` writes words into the paragraph it names: a merge's
- * separator, written at the paragraph's end ahead of the join.
+ * A replacement can restore words to a paragraph pending deletion, just
+ * as a separator can give it words before a join.
  */
 const writesWords = (
   operation: FolioDocumentOperation,
 ): operation is FolioDocumentOperation & { blockId: string } =>
-  operation.type === "mergeBlockWithNext" && (operation.separator ?? "") !== "";
+  (operation.type === "mergeBlockWithNext" &&
+    (operation.separator ?? "") !== "") ||
+  (operation.type === "replaceBlock" && operation.text !== "");
 
 /** The block on `side` of a gap: before it, past the text boxes drawn in it. */
 const blockBeside = (
@@ -2745,7 +2817,9 @@ const landingBeside = ({
     // Before the table, before the blocks right before it that accepting
     // removes whole (`insertionGap`), as a block put there lands.
     const $gap = projection.doc.resolve(
-      insertionGap(projection.doc, table[side], side),
+      side === "before"
+        ? gapStartAsTheBatchRuns(projection.doc, table.before, landedEarlier)
+        : table.after,
     );
     const before = idOf(blockBeside($gap, "before")?.node),
       after = idOf($gap.nodeAfter);
@@ -3005,6 +3079,16 @@ const resolveBlockInsertion = ({
         },
       ]
     : [];
+  const markDeleted = markGoesWhenAccepted(
+    formattingSource.node.attrs["pPrMark"],
+  );
+  const startsFrom = markDeleted
+    ? joinBoundsAsTheBatchRuns(
+        landedEarlier,
+        formattingSource.start - 1,
+        projection.doc,
+      ).startsFrom
+    : undefined;
   const resolved = {
     intents,
     normalizations,
@@ -3015,9 +3099,11 @@ const resolveBlockInsertion = ({
           inheritsFrom: {
             blockId: formattingSource.blockId,
             position: formattingSource.start - 1,
-            markDeleted: markGoesWhenAccepted(
-              formattingSource.node.attrs["pPrMark"],
-            ),
+            joinStart:
+              startsFrom === undefined
+                ? undefined
+                : projection.paragraphStartingAt(startsFrom)?.blockId,
+            markDeleted,
             followsAnchor:
               operation.type === "insertAfterBlock" &&
               formattingSource.blockId === paragraph.blockId,
@@ -3950,9 +4036,9 @@ const mergeIntentsAsItRuns = ({
  * does not cross, as `joinedFromBefore` reads it.
  */
 const joinRunsWordsOn = (
-  blocks: readonly BlockContent[],
-  index: number,
+  { blocks, index }: { blocks: readonly BlockContent[]; index: number },
   notThereYet: (block: BlockContent) => boolean,
+  joinStart: string | undefined,
 ): boolean => {
   for (let at = index; at >= 0; at -= 1) {
     const block = blocks[at];
@@ -3964,6 +4050,7 @@ const joinRunsWordsOn = (
       if (block.content.length === 0) return true;
     } else if (!markJoinsOnFromBefore(block.pPrMark)) return false;
     if (paragraphHoldsContentOnceAccepted(block)) return true;
+    if (joinStart !== undefined && block.paraId === joinStart) return false;
   }
   return false;
 };
@@ -3982,6 +4069,7 @@ type InsertionIntentsAsItRunsOptions = {
   insertedBy: ReadonlyMap<string, InsertedParagraphOrigin>;
   inputIndex: number;
   resolvedOperation: PreparedOperation;
+  retiredOnto: string | undefined;
 };
 
 /**
@@ -3998,16 +4086,28 @@ const insertionIntentsAsItRuns = ({
   insertedBy,
   inputIndex,
   resolvedOperation,
+  retiredOnto,
 }: InsertionIntentsAsItRunsOptions): readonly EditorIntent[] => {
-  const { intents, inheritsFrom } = resolvedOperation;
+  const { inheritsFrom } = resolvedOperation;
+  const intents =
+    retiredOnto === undefined
+      ? resolvedOperation.intents
+      : resolvedOperation.intents.map((intent) =>
+          intent.type === "insertParagraphs"
+            ? {
+                ...intent,
+                at: { type: "after" as const, blockId: retiredOnto },
+              }
+            : intent,
+        );
   if (inheritsFrom === undefined) return intents;
   // A text box's paragraphs are named through the story drawing it.
   const locate = (blockId: string) =>
     locateParagraphThroughTextBoxes(document, story, blockId);
-  const survivor = survivorOf.get(idKey(inheritsFrom.blockId));
+  const sourceId = retiredOnto ?? inheritsFrom.blockId;
+  const survivor = survivorOf.get(idKey(sourceId));
   const at =
-    locate(inheritsFrom.blockId) ??
-    (survivor === undefined ? undefined : locate(survivor));
+    locate(sourceId) ?? (survivor === undefined ? undefined : locate(survivor));
   if (at === undefined) return intents;
   let source = at.paragraph;
   // A pending deletion takes its formatting from the surviving paragraph in
@@ -4060,7 +4160,7 @@ const insertionIntentsAsItRuns = ({
           (!inheritsFrom.namesSource ||
             !paragraphHoldsContentOnceAccepted(source)))) &&
       paragraphHoldsContentOnceAccepted(reached) &&
-      joinRunsWordsOn(at.blocks, at.index, insertedLater)
+      joinRunsWordsOn(at, insertedLater, inheritsFrom.joinStart)
     )
       source = reached;
   }
@@ -7735,6 +7835,7 @@ export class CanonicalPublicOperations {
     const {
       ordered: executionOrder,
       insertionAfterSplit,
+      retirementBefore,
       collapsedRunStarts,
     } = orderCanonicalBatch({
       items: resolved,
@@ -7923,6 +8024,7 @@ export class CanonicalPublicOperations {
           : undefined);
       if (authorIssue !== undefined)
         return declined({ reason: "invalidResult", message: authorIssue });
+      const retirement = retirementBefore(resolvedOperation)?.operation;
       const inserting = formattingIntentsAsItRuns({
         document: sourceDocument,
         story,
@@ -7938,6 +8040,10 @@ export class CanonicalPublicOperations {
             inputIndices.get(operation.id) ??
             panic("A batch operation lost its input index."),
           resolvedOperation,
+          retiredOnto:
+            retirement?.type === "deleteBlock" && appliedById.has(retirement.id)
+              ? retirement.blockId
+              : undefined,
         }),
       });
       const splitFollower = insertionAfterSplit.get(resolvedOperation);
