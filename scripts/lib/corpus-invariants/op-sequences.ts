@@ -25,6 +25,7 @@ import {
   applyDocumentOp,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
+  editableDrawings,
   freshCommentId,
   INHERIT_RUN_PROPS,
   normalizeForOps,
@@ -168,7 +169,12 @@ const revisionIdsInBody = (value: unknown, out = new Set<number>()) => {
   return out;
 };
 
-/** Every schema member needs a generator decision when the operations API grows. */
+/**
+ * Every schema member needs a generator decision when the operations API
+ * grows: `generated` families form the seeded schedule, `appended` ones run
+ * after it on a stream of their own, so a family added later never moves what
+ * a seed draws for the schedule, and `inverse` ones are reached as inverses.
+ */
 export const OP_GENERATOR_ROLES = {
   [DOCUMENT_OP_TYPES.CREATE_COMMENT]: "generated",
   [DOCUMENT_OP_TYPES.UPDATE_COMMENT_CONTENT]: "generated",
@@ -218,7 +224,11 @@ export const OP_GENERATOR_ROLES = {
   [DOCUMENT_OP_TYPES.REPLACE_INLINE]: "inverse",
   [DOCUMENT_OP_TYPES.SET_TABLE_ROWS]: "inverse",
   [DOCUMENT_OP_TYPES.SET_TABLE]: "inverse",
-} as const satisfies Record<DocumentOp["type"], "generated" | "inverse">;
+  [DOCUMENT_OP_TYPES.SET_DRAWING]: "appended",
+} as const satisfies Record<
+  DocumentOp["type"],
+  "generated" | "appended" | "inverse"
+>;
 
 type GeneratedOpType = {
   [
@@ -231,6 +241,62 @@ const isGeneratedFamily = (
 export const OP_SEQUENCE_FAMILIES =
   Object.values(DOCUMENT_OP_TYPES).filter(isGeneratedFamily);
 export const OP_SEQUENCE_LENGTH = OP_SEQUENCE_FAMILIES.length;
+
+type AppendedOpType = {
+  [
+    Kind in keyof typeof OP_GENERATOR_ROLES
+  ]: (typeof OP_GENERATOR_ROLES)[Kind] extends "appended" ? Kind : never;
+}[keyof typeof OP_GENERATOR_ROLES];
+const isAppendedFamily = (
+  family: DocumentOp["type"],
+): family is AppendedOpType => OP_GENERATOR_ROLES[family] === "appended";
+export const OP_SEQUENCE_APPENDED_FAMILIES =
+  Object.values(DOCUMENT_OP_TYPES).filter(isAppendedFamily);
+
+/** Seeds the appended families' own stream apart from the schedule's. */
+const APPENDED_STREAM = 0x5f3759df;
+
+/** An appended family's operation on the document, or none when nothing there fits it. */
+const appendedCandidate = (
+  document: Document,
+  choose: (limit: number) => number,
+  family: AppendedOpType,
+): DocumentOp | undefined => {
+  switch (family) {
+    case DOCUMENT_OP_TYPES.SET_DRAWING: {
+      const editable = storyParagraphs(document.package.document).flatMap(
+        ({ paragraph: { paraId: blockId, content } }) =>
+          blockId === undefined
+            ? []
+            : editableDrawings(content).map(({ offset, image }) => ({
+                blockId,
+                offset,
+                image,
+              })),
+      );
+      const target = editable.at(choose(editable.length));
+      if (target === undefined) return undefined;
+      const { blockId, offset, image } = target;
+      return {
+        type: DOCUMENT_OP_TYPES.SET_DRAWING,
+        at: { story: OP_STORIES.MAIN, blockId, offset },
+        expected: image,
+        image: {
+          ...image,
+          size: {
+            width: image.size.width + 1 + choose(914_400),
+            height: image.size.height + 1 + choose(914_400),
+          },
+          alt: `Picture ${String(choose(1000))}`,
+        },
+      };
+    }
+    default: {
+      const exhaustive: never = family;
+      return exhaustive;
+    }
+  }
+};
 
 /** The semantic subset also has a total decision, including newly added edit kinds. */
 const TABLE_EDIT_FAMILIES = {
@@ -982,19 +1048,28 @@ export const generateOpSequence = (
   const mutations: string[] = [];
   const refusals: string[] = [];
   const inverseGroups: (readonly DocumentOp[])[] = [];
-  for (let index = 0; index < OP_SEQUENCE_LENGTH; index += 1) {
-    const family = OP_SEQUENCE_FAMILIES.at(
-      (index + shift) % OP_SEQUENCE_FAMILIES.length,
-    );
-    if (family === undefined)
-      panic("The generated operation schedule must cover its declared family.");
-    const op = candidate({
-      document: current,
-      choose,
-      family,
-      revisions,
-      tracked: choose(2) === 0,
-    });
+  const ops = function* () {
+    for (let index = 0; index < OP_SEQUENCE_LENGTH; index += 1) {
+      const family = OP_SEQUENCE_FAMILIES.at(
+        (index + shift) % OP_SEQUENCE_FAMILIES.length,
+      );
+      if (family === undefined)
+        panic(
+          "The generated operation schedule must cover its declared family.",
+        );
+      yield candidate({
+        document: current,
+        choose,
+        family,
+        revisions,
+        tracked: choose(2) === 0,
+      });
+    }
+    const appendedChoose = randomFor(seed ^ APPENDED_STREAM);
+    for (const family of OP_SEQUENCE_APPENDED_FAMILIES)
+      yield appendedCandidate(current, appendedChoose, family);
+  };
+  for (const op of ops()) {
     if (op === undefined) continue;
     const before = current;
     const snapshot = exactOpModel(before);

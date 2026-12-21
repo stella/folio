@@ -2,9 +2,11 @@ import { panic } from "better-result";
 /** Pure wire-fixture construction, shared by snapshot tests and generation. */
 import path from "node:path";
 
+import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import type {
   BlockContent,
   Document,
+  Image,
   Paragraph,
   SdtProperties,
   Table,
@@ -1178,6 +1180,86 @@ export const envelopes = (): DocumentOpEnvelope[] => {
     out.push(toOpEnvelope(op));
     for (const inverse of result.value.inverse) out.push(toOpEnvelope(inverse));
     controls = result.value.document;
+  }
+
+  // An inline picture after a word and an anchored one at a paragraph's
+  // start, each resized, renamed or moved through its unit (`setDrawing`).
+  const inlinePicture: Image = {
+    type: "image",
+    rId: fixtureRelationshipId("rId7"),
+    size: { width: 914_400, height: 457_200 },
+    wrap: { type: "inline" },
+    docPrName: "Picture 1",
+  };
+  const anchoredPicture: Image = {
+    type: "image",
+    rId: fixtureRelationshipId("rId8"),
+    size: { width: 1_828_800, height: 914_400 },
+    wrap: { type: "square", wrapText: "bothSides" },
+    position: {
+      horizontal: { relativeTo: "column", posOffset: 0 },
+      vertical: { relativeTo: "paragraph", posOffset: 0 },
+    },
+  };
+  let pictures: Document = {
+    package: {
+      document: {
+        content: [
+          {
+            type: "paragraph",
+            paraId: "00000A01",
+            content: [
+              { type: "run", content: [{ type: "text", text: "Logo " }] },
+              {
+                type: "run",
+                content: [{ type: "drawing", image: inlinePicture }],
+              },
+            ],
+          },
+          {
+            type: "paragraph",
+            paraId: "00000A02",
+            content: [
+              {
+                type: "run",
+                content: [{ type: "drawing", image: anchoredPicture }],
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+  const drawingOps: DocumentOp[] = [
+    {
+      type: DOCUMENT_OP_TYPES.SET_DRAWING,
+      at: { story: OP_STORIES.MAIN, blockId: "00000A01", offset: 5 },
+      expected: inlinePicture,
+      image: {
+        ...inlinePicture,
+        size: { width: 457_200, height: 228_600 },
+        alt: "Company logo",
+      },
+    },
+    {
+      type: DOCUMENT_OP_TYPES.SET_DRAWING,
+      at: { story: OP_STORIES.MAIN, blockId: "00000A02", offset: 0 },
+      expected: anchoredPicture,
+      image: {
+        ...anchoredPicture,
+        position: {
+          horizontal: { relativeTo: "page", alignment: "center" },
+          vertical: { relativeTo: "paragraph", posOffset: 91_440 },
+        },
+      },
+    },
+  ];
+  for (const op of drawingOps) {
+    const result = applyDocumentOp(pictures, op);
+    if (result.isErr()) throw result.error;
+    out.push(toOpEnvelope(op));
+    for (const inverse of result.value.inverse) out.push(toOpEnvelope(inverse));
+    pictures = result.value.document;
   }
 
   // A custom XML element put around a paragraph with the insertion of its

@@ -70,6 +70,13 @@ export const transformPosition = (
         point = positionPastCommentAnchor(point, op, affinity);
         continue;
       }
+      // A control's properties and a drawing's image name the paragraphs they
+      // touched, and leave every offset in them where it was.
+      if (
+        op.type === DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL ||
+        op.type === DOCUMENT_OP_TYPES.SET_DRAWING
+      )
+        continue;
       if (effect?.type === "touchedBlocks") {
         if (effect.blockIds.includes(point.blockId)) return undefined;
         continue;
@@ -109,9 +116,8 @@ export const transformPosition = (
           continue;
         }
         // Formatting, inline record splits and joins, paragraph insertion
-        // beside the position, content control properties and package
-        // metadata leave every offset where it was.
-        case DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL:
+        // beside the position and package metadata leave every offset where
+        // it was.
         case DOCUMENT_OP_TYPES.SET_RUN_PROPS:
         case DOCUMENT_OP_TYPES.SPLIT_INLINE:
         case DOCUMENT_OP_TYPES.JOIN_INLINE:

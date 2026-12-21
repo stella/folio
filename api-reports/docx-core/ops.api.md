@@ -449,6 +449,7 @@ export const deletionRemovesBlock: (deletion: {
 export const DOCUMENT_OP_REFUSAL_REASONS: Readonly<{
     readonly UNSUPPORTED_SCHEMA: "unsupportedSchema";
     readonly BLOCK_NOT_FOUND: "blockNotFound";
+    readonly DRAWING_NOT_FOUND: "drawingNotFound";
     readonly INVALID_OPERATION: "invalidOperation";
     readonly NO_CHANGE: "noChange";
     readonly DEPENDENT_RECORDS: "dependentRecords";
@@ -492,7 +493,7 @@ export const DOCUMENT_OP_REFUSAL_REASONS: Readonly<{
 }>;
 
 // @public
-export const DOCUMENT_OP_SCHEMA_VERSION = 19;
+export const DOCUMENT_OP_SCHEMA_VERSION = 20;
 
 // @public
 export const DOCUMENT_OP_TYPES: Readonly<{
@@ -543,6 +544,7 @@ export const DOCUMENT_OP_TYPES: Readonly<{
     readonly SET_SECTION_ENDPOINT: "setSectionEndpoint";
     readonly SET_PACKAGE_RESOURCES: "setPackageResources";
     readonly SET_CONTENT_CONTROL: "setContentControl";
+    readonly SET_DRAWING: "setDrawing";
     readonly SET_CUSTOM_XML_MARKUP: "setCustomXmlMarkup";
 }>;
 
@@ -557,7 +559,7 @@ export type DocumentBatch = {
 };
 
 // @public
-export type DocumentOp = (CommentOp | CreateHeaderFooterOp | RemoveHeaderFooterOp | AddNoteOp | RemoveNoteOp | SetSectionPropsOp | RestoreStoryPartsOp | DeleteBlocksOp | InsertTableOp | DeleteTableOp | SetContainerBlocksOp | InsertBlocksOp | InsertTextOp | InsertContentOp | DeleteRangeOp | SplitInlineOp | JoinInlineOp | SetRunPropsOp | SetParagraphPropsOp | SplitBlockOp | JoinBlocksOp | ReplaceBlocksOp | SetParagraphReviewOp | ReplaceInlineOp | ResolveRevisionOp | SetRevisionInfoOp | InsertRowOp | DeleteRowOp | SetTableRowsOp | TableEditOp | SetTableOp | CreateNumberingInstanceOp | DeleteNumberingInstanceOp | SetSectionEndpointOp | SetPackageResourcesOp | SetContentControlOp | SetCustomXmlMarkupOp) & {
+export type DocumentOp = (CommentOp | CreateHeaderFooterOp | RemoveHeaderFooterOp | AddNoteOp | RemoveNoteOp | SetSectionPropsOp | RestoreStoryPartsOp | DeleteBlocksOp | InsertTableOp | DeleteTableOp | SetContainerBlocksOp | InsertBlocksOp | InsertTextOp | InsertContentOp | DeleteRangeOp | SplitInlineOp | JoinInlineOp | SetRunPropsOp | SetParagraphPropsOp | SplitBlockOp | JoinBlocksOp | ReplaceBlocksOp | SetParagraphReviewOp | ReplaceInlineOp | ResolveRevisionOp | SetRevisionInfoOp | InsertRowOp | DeleteRowOp | SetTableRowsOp | TableEditOp | SetTableOp | CreateNumberingInstanceOp | DeleteNumberingInstanceOp | SetSectionEndpointOp | SetPackageResourcesOp | SetContentControlOp | SetDrawingOp | SetCustomXmlMarkupOp) & {
     undefinedFields?: readonly (readonly string[])[];
 };
 
@@ -593,12 +595,36 @@ export type DocumentOpType = (typeof DOCUMENT_OP_TYPES)[keyof typeof DOCUMENT_OP
 export const documentStories: (document: Document_2) => OpStory[];
 
 // @public
+export type DrawingAtUnit = {
+    type: "absent";
+}
+/**
+* A drawing whose raw XML is written back whatever its image says: one kept
+* only as raw XML, or a capture carrying no fingerprint of the image.
+*/
+| {
+    type: "rawXmlOnly";
+} | {
+    type: "editable";
+    image: Image_2;
+};
+
+// @public
+export const drawingAtUnit: (content: readonly ParagraphContent[], offset: number) => DrawingAtUnit;
+
+// @public
 export type DrawingIdentities = {
     numbers: Set<number>;
     names: Set<string>;
     nextNumber: number;
     nextNames: Map<string, number>;
 };
+
+// @public
+export const editableDrawings: (content: readonly ParagraphContent[]) => {
+    offset: number;
+    image: Image_2;
+}[];
 
 // @public
 export type EditorIntent = HyperlinkEditorIntent | GenerateTOCIntent | {
@@ -1680,6 +1706,14 @@ export type SetCustomXmlMarkupOp = {
     expected: readonly BlockContent[];
     blocks: readonly BlockContent[];
     revision?: RevisionStamp;
+};
+
+// @public
+export type SetDrawingOp = {
+    type: typeof DOCUMENT_OP_TYPES.SET_DRAWING;
+    at: TextPosition;
+    expected: Image_2;
+    image: Image_2;
 };
 
 // @public

@@ -78,6 +78,8 @@ export const operationStory = (op: DocumentOp): OpStory | undefined => {
     case DOCUMENT_OP_TYPES.SET_TABLE:
     case DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL:
       return op.story;
+    case DOCUMENT_OP_TYPES.SET_DRAWING:
+      return op.at.story;
     case DOCUMENT_OP_TYPES.CREATE_COMMENT:
       return isAnchoredComment(op) ? anchorPoints(op)[0]?.story : undefined;
     case DOCUMENT_OP_TYPES.UPDATE_COMMENT_CONTENT:
@@ -112,6 +114,7 @@ export const operationTargets = (
     case DOCUMENT_OP_TYPES.SPLIT_INLINE:
     case DOCUMENT_OP_TYPES.JOIN_INLINE:
     case DOCUMENT_OP_TYPES.SPLIT_BLOCK:
+    case DOCUMENT_OP_TYPES.SET_DRAWING:
       return [op.at.blockId];
     case DOCUMENT_OP_TYPES.DELETE_RANGE:
     case DOCUMENT_OP_TYPES.SET_RUN_PROPS:

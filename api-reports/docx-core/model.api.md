@@ -752,6 +752,15 @@ type Image_2 = WritableRecord & {
 export { Image_2 as Image }
 
 // @public
+export const IMAGE_MEDIA_FIELDS: readonly [
+"id",
+"rId",
+"src",
+"mimeType",
+"filename"
+];
+
+// @public
 export type ImageCrop = WritableRecord & {
     left?: number;
     top?: number;

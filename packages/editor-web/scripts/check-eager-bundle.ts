@@ -41,6 +41,8 @@ const BUDGETS = {
   // moved to measured plus 8 kB. Making editor edits through the session's
   // operations (picture, symbol and content control commands, suggestion
   // batches) took Vue to 3,795.8 kB minified (+1.8 kB over its ceiling), so
+  // Vue's minified ceiling moved to measured plus 8 kB, rounded up. Setting a
+  // drawing's image as one operation took Vue to 3,808.2 kB minified, so
   // Vue's minified ceiling moved to measured plus 8 kB, rounded up. The
   // ceilings aim for about 25/8/20 kB of room
   // (minified keeps 8 to 12 kB and ops 6 kB until a change needs more), so an
@@ -55,8 +57,11 @@ const BUDGETS = {
   // Reusing page placement for stable paragraph edits took React to
   // 3,901,726 bytes minified (726 over). Keep 8 kB of room, rounded up.
   // Main with the captured-namespace allowance measured 1,204,228 bytes Vue gzip; keep 8 kB, rounded up.
-  react: { minified: 3_910_000, gzip: 1_241_000, docxOps: 882_000 },
-  vue: { minified: 3_805_000, gzip: 1_213_000, docxOps: 882_000 },
+  // Setting a drawing's image as one operation then took React to 3,902.4 kB
+  // minified (+1.4 kB over its ceiling), so React's minified ceiling moved to
+  // measured plus 8 kB, rounded up.
+  react: { minified: 3_911_000, gzip: 1_241_000, docxOps: 882_000 },
+  vue: { minified: 3_817_000, gzip: 1_213_000, docxOps: 882_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

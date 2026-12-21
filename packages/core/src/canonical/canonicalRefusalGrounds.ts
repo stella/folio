@@ -23,6 +23,7 @@ const INVALID_REQUEST = {
 const DOCUMENT_OP_REFUSAL_GROUNDS = {
   unsupportedSchema: INVALID_REQUEST,
   blockNotFound: INVALID_REQUEST,
+  drawingNotFound: INVALID_REQUEST,
   invalidOperation: INVALID_REQUEST,
   noChange: INVALID_REQUEST,
   dependentRecords: INVALID_REQUEST,

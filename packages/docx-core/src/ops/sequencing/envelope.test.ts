@@ -654,7 +654,7 @@ test("a drawing record decodes only as one of the model's drawings", () => {
                       content: [
                         {
                           type: "run",
-                          content: [{ type: "drawing", image: {}, ...drawing }],
+                          content: [{ type: "drawing", image, ...drawing }],
                         },
                       ],
                     },
@@ -667,6 +667,11 @@ test("a drawing record decodes only as one of the model's drawings", () => {
       }),
     ).isOk();
   const lifted = [{ path: [0, 1], text: "fingerprint" }];
+  const image = {
+    type: "image",
+    size: { width: 914_400, height: 457_200 },
+    wrap: { type: "inline" },
+  };
   const preview = {
     rawXml: "<w:drawing/>",
     rawImageFingerprint: "{}",
@@ -693,6 +698,11 @@ test("a drawing record decodes only as one of the model's drawings", () => {
     { ...preview, liftedTextBoxes: [{ path: [], text: "x" }] },
     { ...preview, liftedTextBoxes: [{ path: [0] }] },
     { ...preview, liftedTextBoxes: [{ path: [0], text: "x", extra: 1 }] },
+    // An image serialization cannot write: no size, no wrap, or no image.
+    { image: {} },
+    { image: { type: "image", wrap: image.wrap } },
+    { image: { type: "image", size: image.size } },
+    { image: { ...image, wrap: { type: "sideways" } } },
   ])
     expect(decodes(drawing)).toBe(false);
 });

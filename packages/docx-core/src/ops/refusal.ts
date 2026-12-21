@@ -15,6 +15,8 @@ export const DOCUMENT_OP_REFUSAL_REASONS: Readonly<{
   readonly UNSUPPORTED_SCHEMA: "unsupportedSchema";
   /** No paragraph in the story carries the id. */
   readonly BLOCK_NOT_FOUND: "blockNotFound";
+  /** The unit an operation names in its paragraph is not a drawing. */
+  readonly DRAWING_NOT_FOUND: "drawingNotFound";
   /** A raw operation is missing required fields or supplies their wrong shape. */
   readonly INVALID_OPERATION: "invalidOperation";
   /** The requested topology edit changes nothing. */
@@ -207,6 +209,7 @@ export const DOCUMENT_OP_REFUSAL_REASONS: Readonly<{
   UNSUPPORTED_SCHEMA: "unsupportedSchema",
   /** No paragraph in the story carries the id. */
   BLOCK_NOT_FOUND: "blockNotFound",
+  DRAWING_NOT_FOUND: "drawingNotFound",
   /** A raw operation is missing required fields or supplies their wrong shape. */
   INVALID_OPERATION: "invalidOperation",
   /** The requested topology edit changes nothing. */
@@ -419,6 +422,7 @@ export const DOCUMENT_OP_REFUSAL_SCOPES: Readonly<
 > = Object.freeze({
   unsupportedSchema: ANY,
   blockNotFound: ANY,
+  drawingNotFound: ANY,
   invalidOperation: ANY,
   noChange: ANY,
   dependentRecords: ANY,

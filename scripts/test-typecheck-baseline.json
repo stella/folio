@@ -2438,9 +2438,6 @@
   "scripts/lib/test-dom-baseline.ts": {
     "TS4111": 1
   },
-  "scripts/package-operation-laws.test.ts": {
-    "TS2739": 1
-  },
   "scripts/packaged-consumer-lib.ts": {
     "TS2322": 1
   },

@@ -35,6 +35,7 @@ import type {
   Footnote,
   HeaderFooter,
   HeaderFooterType,
+  Image,
   Paragraph,
   ParagraphContent,
   ParagraphFormatting,
@@ -96,6 +97,8 @@ type SectionViewChange = {
 /**
  * The operation schema this module reads and writes.
  *
+ * Version 20 adds `setDrawing`, which sets the editable image of one drawing,
+ * inline or anchored, addressed by its unit in a paragraph.
  * Version 19 adds `setCustomXmlMarkup`, which wraps blocks in a custom XML
  * element, takes an element's tags away or sets its own tracked records.
  * Version 18 adds `comments` and `newCommentIds` to `insertContent`: a
@@ -136,7 +139,7 @@ type SectionViewChange = {
  * and paragraph operations, and the review operations `setParagraphReview`,
  * `replaceInline` and `resolveRevision`.
  */
-export const DOCUMENT_OP_SCHEMA_VERSION = 19;
+export const DOCUMENT_OP_SCHEMA_VERSION = 20;
 
 /**
  * The main story has a fixed address; other editable parts use their stable
@@ -327,6 +330,7 @@ export const DOCUMENT_OP_TYPES: Readonly<{
   readonly SET_SECTION_ENDPOINT: "setSectionEndpoint";
   readonly SET_PACKAGE_RESOURCES: "setPackageResources";
   readonly SET_CONTENT_CONTROL: "setContentControl";
+  readonly SET_DRAWING: "setDrawing";
   readonly SET_CUSTOM_XML_MARKUP: "setCustomXmlMarkup";
 }> = Object.freeze({
   CREATE_COMMENT: "createComment",
@@ -376,6 +380,7 @@ export const DOCUMENT_OP_TYPES: Readonly<{
   SET_SECTION_ENDPOINT: "setSectionEndpoint",
   SET_PACKAGE_RESOURCES: "setPackageResources",
   SET_CONTENT_CONTROL: "setContentControl",
+  SET_DRAWING: "setDrawing",
   SET_CUSTOM_XML_MARKUP: "setCustomXmlMarkup",
 } as const);
 
@@ -1014,6 +1019,22 @@ export type SetContentControlOp = {
   properties: SdtProperties;
 };
 
+/**
+ * Set the editable image of one drawing: its size, wrap, position, transform,
+ * anchor attributes, names, alt text, title or outline. `at` is the drawing's
+ * unit in its paragraph, so an inline and an anchored drawing are addressed
+ * alike. `expected` is the image as it stands and `image` what it becomes;
+ * the inverse swaps the two. The image keeps its media and identity fields
+ * (`IMAGE_MEDIA_FIELDS`), and a drawing written back from its raw XML alone
+ * is refused.
+ */
+export type SetDrawingOp = {
+  type: typeof DOCUMENT_OP_TYPES.SET_DRAWING;
+  at: TextPosition;
+  expected: Image;
+  image: Image;
+};
+
 /** Replace merged definitions and change keyed package entries, refusing stale package data. */
 export type SetPackageResourcesOp = {
   type: typeof DOCUMENT_OP_TYPES.SET_PACKAGE_RESOURCES;
@@ -1462,6 +1483,7 @@ export type DocumentOp = (
   | SetSectionEndpointOp
   | SetPackageResourcesOp
   | SetContentControlOp
+  | SetDrawingOp
   | SetCustomXmlMarkupOp
 ) & {
   /** Own undefined fields recorded by the operation capture boundary. */

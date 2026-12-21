@@ -1,4 +1,7 @@
-import { DRAWING_RAW_XML_MODES } from "@stll/docx-core/model";
+import {
+  DRAWING_RAW_XML_MODES,
+  IMAGE_MEDIA_FIELDS,
+} from "@stll/docx-core/model";
 
 import type {
   DrawingContent,
@@ -39,14 +42,12 @@ export const isDrawingRawXmlMode = (
  */
 export const EDITED_PREVIEW_FINGERPRINT = "editedPreview";
 
-const editableImageProjection = ({
-  id: _id,
-  rId: _rId,
-  src: _src,
-  mimeType: _mimeType,
-  filename: _filename,
-  ...image
-}: Image) => image;
+const editableImageProjection = (image: Image) =>
+  Object.fromEntries(
+    Object.entries(image).filter(
+      ([key]) => !IMAGE_MEDIA_FIELDS.some((field) => field === key),
+    ),
+  );
 
 /** Fingerprints modeled image fields which make raw DrawingML stale when edited. */
 export const imageRawXmlFingerprint = (image: Image): string =>

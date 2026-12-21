@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 
-import { INSERTION_SEAM_POLICIES } from "../model/content";
+import { IMAGE_MEDIA_FIELDS, INSERTION_SEAM_POLICIES } from "../model/content";
 import {
   type BlockContent,
   type Document,
@@ -104,6 +104,7 @@ import {
   isolateKeptDeletionBoundaries,
   keptDeletionBoundaries,
 } from "./deletionBoundaries";
+import { withDrawingImage } from "./drawings";
 import {
   combineEditEffects,
   combineEdits,
@@ -282,6 +283,7 @@ import {
   REVISION_DECISIONS,
   type RevisionStamp,
   SECTION_BOUNDARY_POLICIES,
+  type SetDrawingOp,
   type SetParagraphPropsOp,
   type SetParagraphReviewOp,
   type SetRunPropsOp,
@@ -1823,6 +1825,72 @@ const withParagraphFormatting = (
     next.formatting = finalized;
   }
   return next;
+};
+
+/** Apply a {@link SetDrawingOp}; its inverse swaps `expected` and `image`. */
+const setDrawing = (document: Document, op: SetDrawingOp): Applied => {
+  const located = locate(document, op, op.at.story, op.at.blockId);
+  if (located.isErr()) return Result.err(located.error);
+  const { paragraph } = located.value;
+  const { found, content } = withDrawingImage(
+    paragraph.content,
+    op.at.offset,
+    op.image,
+  );
+  switch (found.type) {
+    case "absent":
+      return refuse(
+        op,
+        DOCUMENT_OP_REFUSAL_REASONS.DRAWING_NOT_FOUND,
+        `Unit ${String(op.at.offset)} of ${op.at.blockId} is not a drawing.`,
+      );
+    case "rawXmlOnly":
+      return refuse(
+        op,
+        DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
+        `The drawing at unit ${String(op.at.offset)} of ${op.at.blockId} is written back from its raw XML alone.`,
+      );
+    case "editable":
+      break;
+    default: {
+      const unreachable: never = found;
+      return unreachable;
+    }
+  }
+  if (!equalForStaleness(found.image, op.expected))
+    return refuse(
+      op,
+      DOCUMENT_OP_REFUSAL_REASONS.STALE,
+      `The drawing at unit ${String(op.at.offset)} of ${op.at.blockId} has another image than expected.`,
+    );
+  if (
+    IMAGE_MEDIA_FIELDS.some(
+      (field) => !structurallyEqual(found.image[field], op.image[field]),
+    )
+  )
+    return refuse(
+      op,
+      DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
+      "A drawing's image keeps its media and identity fields.",
+    );
+  if (structurallyEqual(found.image, op.image)) return unchanged(document);
+  const inverse: SetDrawingOp = {
+    type: DOCUMENT_OP_TYPES.SET_DRAWING,
+    at: { ...op.at },
+    expected: cloneModel(op.image),
+    image: cloneModel(found.image),
+  };
+  return editOne(
+    {
+      document,
+      op,
+      story: op.at.story,
+      at: located.value,
+      paragraph: withContent(paragraph, content),
+      newIds: undefined,
+    },
+    () => Result.ok([inverse]),
+  );
 };
 
 const setParagraphProps = (
@@ -3467,6 +3535,8 @@ const dispatchCore = ({ document, op, purpose }: DispatchOptions): Applied => {
       return applyPackageResourcesOp(document, op);
     case DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL:
       return setContentControl(document, op);
+    case DOCUMENT_OP_TYPES.SET_DRAWING:
+      return setDrawing(document, op);
     case DOCUMENT_OP_TYPES.SET_CUSTOM_XML_MARKUP:
       return setCustomXmlMarkup(document, op);
     case DOCUMENT_OP_TYPES.INSERT_COLUMN:
@@ -3656,6 +3726,7 @@ export const stampOf = (op: DocumentOp): RevisionStamp | undefined => {
     case DOCUMENT_OP_TYPES.SET_PACKAGE_RESOURCES:
     case DOCUMENT_OP_TYPES.SET_REVISION_INFO:
     case DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL:
+    case DOCUMENT_OP_TYPES.SET_DRAWING:
       return undefined;
     default: {
       const unreachable: never = op;
