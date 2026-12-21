@@ -621,6 +621,12 @@ export type DrawingIdentities = {
 };
 
 // @public
+export const editableDrawings: (content: readonly ParagraphContent[]) => {
+    offset: number;
+    image: Image;
+}[];
+
+// @public
 export type EditorIntent = HyperlinkEditorIntent | GenerateTOCIntent | {
     type: "table";
     operation: TableIntentOperation;

@@ -4,7 +4,11 @@
  * containers, so one offset finds either.
  */
 
-import type { Image, ParagraphContent } from "../model/document";
+import type {
+  DrawingContent,
+  Image,
+  ParagraphContent,
+} from "../model/document";
 import { cloneModel } from "./modelClone";
 import {
   childrenOf,
@@ -23,6 +27,11 @@ export type DrawingAtUnit =
    */
   | { type: "rawXmlOnly" }
   | { type: "editable"; image: Image };
+
+/** Whether the image of `drawing` is what its save writes. */
+const isEditable = (drawing: DrawingContent): boolean =>
+  drawing.rawXmlMode === undefined &&
+  (drawing.rawXml === undefined || drawing.rawImageFingerprint !== undefined);
 
 type Visit = {
   readonly offset: number;
@@ -51,11 +60,7 @@ const visit = (
           state.found = { type: "absent" };
           return child;
         }
-        if (
-          child.rawXmlMode !== undefined ||
-          (child.rawXml !== undefined &&
-            child.rawImageFingerprint === undefined)
-        ) {
+        if (!isEditable(child)) {
           state.found = { type: "rawXmlOnly" };
           return child;
         }
@@ -92,6 +97,32 @@ export const drawingAtUnit = (
   };
   visit(content, state);
   return state.found ?? { type: "absent" };
+};
+
+/**
+ * Every editable drawing of a paragraph's content with its unit, in one pass:
+ * each is the one {@link drawingAtUnit} finds at that unit.
+ */
+export const editableDrawings = (
+  content: readonly ParagraphContent[],
+): { offset: number; image: Image }[] => {
+  const found: { offset: number; image: Image }[] = [];
+  let seen = 0;
+  const walk = (items: readonly ParagraphContent[]) => {
+    for (const item of items) {
+      if (item.type === "run") {
+        for (const child of item.content) {
+          const width = runContentWidth(child);
+          if (width > 0 && child.type === "drawing" && isEditable(child))
+            found.push({ offset: seen, image: child.image });
+          seen += width;
+        }
+      } else if (isInlineContainer(item)) walk(childrenOf(item));
+      else seen += inlineWidth(item);
+    }
+  };
+  walk(content);
+  return found;
 };
 
 type WithDrawingImageResult = {

@@ -4,6 +4,8 @@ import { fixtureRelationshipId } from "../../../../../test/relationshipId";
 import { DRAWING_RAW_XML_MODES } from "../../model/content";
 import type { Document, Image, ParagraphContent } from "../../model/document";
 import { applyDocumentOp } from "../apply";
+import { drawingAtUnit, editableDrawings } from "../drawings";
+import { paragraphLength } from "../offsets";
 import { isBlockScoped } from "../sequencing/scope";
 import {
   DOCUMENT_OP_TYPES,
@@ -149,6 +151,19 @@ const imageAt = (
       : undefined;
   return drawing?.type === "drawing" ? drawing.image : undefined;
 };
+
+test("the editable drawings of a paragraph are the ones found unit by unit", () => {
+  for (const block of pictures().package.document.content) {
+    if (block.type !== "paragraph") continue;
+    const unitByUnit = Array.from(
+      { length: paragraphLength(block) + 1 },
+      (_, offset) => ({ offset, found: drawingAtUnit(block.content, offset) }),
+    ).flatMap(({ offset, found }) =>
+      found.type === "editable" ? [{ offset, image: found.image }] : [],
+    );
+    expect(editableDrawings(block.content)).toEqual(unitByUnit);
+  }
+});
 
 describe("setDrawing", () => {
   for (const [kind, op, index, find] of [

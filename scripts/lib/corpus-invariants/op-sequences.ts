@@ -25,7 +25,7 @@ import {
   applyDocumentOp,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
-  drawingAtUnit,
+  editableDrawings,
   freshCommentId,
   INHERIT_RUN_PROPS,
   normalizeForOps,
@@ -264,18 +264,15 @@ const appendedCandidate = (
 ): DocumentOp | undefined => {
   switch (family) {
     case DOCUMENT_OP_TYPES.SET_DRAWING: {
-      const drawings = storyParagraphs(document.package.document).flatMap(
-        ({ paragraph }) =>
-          Array.from({ length: paragraphLength(paragraph) }, (_, offset) => ({
-            blockId: paragraph.paraId,
-            offset,
-            found: drawingAtUnit(paragraph.content, offset),
-          })),
-      );
-      const editable = drawings.flatMap(({ blockId, offset, found }) =>
-        found.type === "editable" && blockId !== undefined
-          ? [{ blockId, offset, image: found.image }]
-          : [],
+      const editable = storyParagraphs(document.package.document).flatMap(
+        ({ paragraph: { paraId: blockId, content } }) =>
+          blockId === undefined
+            ? []
+            : editableDrawings(content).map(({ offset, image }) => ({
+                blockId,
+                offset,
+                image,
+              })),
       );
       const target = editable.at(choose(editable.length));
       if (target === undefined) return undefined;
