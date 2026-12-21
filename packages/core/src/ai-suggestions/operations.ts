@@ -26,7 +26,12 @@ import {
 import { resolveSuggestionAnchor } from "./conflict";
 import type { AISuggestion, AISuggestionApplyMode } from "./types";
 
-export const SUGGESTION_STALE_REASON = {
+export const SUGGESTION_STALE_REASON: {
+  readonly notFound: "notFound";
+  readonly overlapsEarlier: "overlapsEarlier";
+  readonly notInOneParagraph: "notInOneParagraph";
+  readonly unchanged: "unchanged";
+} = {
   /** The suggestion's text is no longer where it was, nor uniquely nearby. */
   notFound: "notFound",
   /** Its range meets one an earlier suggestion in the list takes. */
