@@ -41,35 +41,50 @@ const FOREIGN = "<x:a/>";
 
 /**
  * Where the captured markup sits: each repeats its `unit` inside one
- * container. The dispatched containers capture a foreign child directly; a
- * picture with a shape is kept whole, with the bindings it inherits declared
- * on its copy before the capture.
+ * container of one part. The dispatched containers capture a foreign child
+ * directly; a picture with a shape is kept whole, with the bindings it
+ * inherits declared on its copy before the capture.
  */
 const CONTAINERS = {
-  body: { unit: FOREIGN, wrap: (units: string) => units },
-  paragraph: { unit: FOREIGN, wrap: (units: string) => `<w:p>${units}</w:p>` },
+  body: { part: "document", unit: FOREIGN, wrap: (units: string) => units },
+  paragraph: {
+    part: "document",
+    unit: FOREIGN,
+    wrap: (units: string) => `<w:p>${units}</w:p>`,
+  },
   run: {
+    part: "document",
     unit: FOREIGN,
     wrap: (units: string) => `<w:p><w:r>${units}</w:r></w:p>`,
   },
   hyperlink: {
+    part: "document",
     unit: FOREIGN,
     wrap: (units: string) =>
       `<w:p><w:hyperlink w:anchor="a">${units}</w:hyperlink></w:p>`,
   },
   row: {
+    part: "document",
     unit: FOREIGN,
     wrap: (units: string) =>
       `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr>${units}<w:tc><w:p/></w:tc></w:tr></w:tbl>`,
   },
   cell: {
+    part: "document",
     unit: FOREIGN,
     wrap: (units: string) =>
       `<w:tbl><w:tblGrid><w:gridCol/></w:tblGrid><w:tr><w:tc>${units}<w:p/></w:tc></w:tr></w:tbl>`,
   },
   picture: {
+    part: "document",
     unit: `<w:r><w:pict><v:rect>${FOREIGN}</v:rect></w:pict></w:r>`,
     wrap: (units: string) => `<w:p>${units}</w:p>`,
+  },
+  commentList: {
+    part: "comments",
+    unit: FOREIGN,
+    wrap: (units: string) =>
+      `${units}<w:comment w:id="1" w:author="Author"><w:p/></w:comment>`,
   },
 } as const;
 type Container = keyof typeof CONTAINERS;
@@ -88,14 +103,27 @@ type Shape = {
   declaredOn: "root" | "body";
 };
 
-const documentXml = ({ container, width, children, declaredOn }: Shape) => {
+/** The parts a shape writes over the empty package, by path. */
+const partsOf = ({
+  container,
+  width,
+  children,
+  declaredOn,
+}: Shape): Record<string, string> => {
   const declaration = ` xmlns:x="urn:example:${"n".repeat(width)}"`;
-  const { unit, wrap } = CONTAINERS[container];
-  const body = wrap(unit.repeat(children));
-  return (
-    `${XML_DECLARATION}<w:document xmlns:w="${W_NAMESPACE}" xmlns:v="${V_NAMESPACE}"${declaredOn === "root" ? declaration : ""}>` +
-    `<w:body${declaredOn === "body" ? declaration : ""}>${body}<w:sectPr/></w:body></w:document>`
-  );
+  const { part, unit, wrap } = CONTAINERS[container];
+  const units = wrap(unit.repeat(children));
+  const body = part === "document" ? units : "";
+  const parts: Record<string, string> = {
+    "word/document.xml":
+      `${XML_DECLARATION}<w:document xmlns:w="${W_NAMESPACE}" xmlns:v="${V_NAMESPACE}"${declaredOn === "root" ? declaration : ""}>` +
+      `<w:body${declaredOn === "body" ? declaration : ""}>${body}<w:sectPr/></w:body></w:document>`,
+  };
+  // The comment list is its part's root, so its declaration sits there.
+  if (part === "comments")
+    parts["word/comments.xml"] =
+      `${XML_DECLARATION}<w:comments xmlns:w="${W_NAMESPACE}"${declaration}>${units}</w:comments>`;
+  return parts;
 };
 
 /**
@@ -120,9 +148,9 @@ type Read =
   | { type: "read"; retained: number; source: number }
   | { type: "refused"; limit: string | undefined };
 
-const read = async (part: string): Promise<Read> => {
+const read = async (shape: Shape): Promise<Read> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
-  zip.set("word/document.xml", part);
+  for (const [path, xml] of Object.entries(partsOf(shape))) zip.set(path, xml);
   let source = 0;
   for (const entry of zip.entries()) source += (await entry.text()).length;
   const parsed = await Result.tryPromise(async () =>
@@ -142,17 +170,21 @@ const read = async (part: string): Promise<Read> => {
 };
 
 describe("captured markup stays proportional to its input", () => {
-  test("one 1 MiB declaration inherited by 2,000 captured children is refused", async () => {
-    const outcome = await read(
-      documentXml({
-        container: "body",
+  test.each(["body", "commentList"] as const)(
+    "one 1 MiB declaration inherited by 2,000 captured children of the %s is refused",
+    async (container) => {
+      const outcome = await read({
+        container,
         width: 1024 * 1024,
         children: 2000,
         declaredOn: "root",
-      }),
-    );
-    expect(outcome).toEqual({ type: "refused", limit: "captured-namespaces" });
-  });
+      });
+      expect(outcome).toEqual({
+        type: "refused",
+        limit: "captured-namespaces",
+      });
+    },
+  );
 
   test("any declaration width over many captured children keeps captures within a multiple of the source, or refuses", async () => {
     await assertProperty(
@@ -164,7 +196,7 @@ describe("captured markup stays proportional to its input", () => {
           declaredOn: fc.constantFrom("root", "body"),
         }),
         async (shape) => {
-          const outcome = await read(documentXml(shape));
+          const outcome = await read(shape);
           switch (outcome.type) {
             case "read":
               expect(outcome.retained).toBeLessThanOrEqual(
@@ -203,7 +235,7 @@ describe("captured markup stays proportional to its input", () => {
           declaredOn: fc.constantFrom("root", "body"),
         }),
         async (shape) => {
-          const outcome = await read(documentXml(shape));
+          const outcome = await read(shape);
           expect(outcome.type).toBe("read");
         },
       ),
