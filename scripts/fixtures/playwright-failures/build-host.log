@@ -1,0 +1,36 @@
+[WebServer] @stll/playground build $ vite build
+
+Running 3 tests using 1 worker
+·F·
+
+  1) [parity] › tests/parity/find-replace.spec.ts:41:3 › find and replace › replaces every match [react] › type the replacement 
+
+    Error: ENOENT: no such file or directory, open '/var/build/folio/tests/parity/replacement.docx'
+
+      39 |   const saved = await save(page);
+    > 40 |   expect(saved).toBeDefined();
+         |                 ^
+
+        at /var/build/folio/tests/parity/find-replace.spec.ts:40:17
+
+    Error Context: test-results/find-replace-react/error-context.md
+
+  2) [parity] › tests/parity/mount.spec.ts:12:5 › mount › renders the document [vue] ───────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 3
+    Received: 2
+
+        at /var/build/folio/tests/parity/mount.spec.ts:20:21
+
+  3) [parity] › tests/parity/insert-table.spec.ts:8:3 › inserts a table [react] ────────────────────
+
+    Error: locator.click: Timeout 5000ms exceeded.
+
+  2 failed
+    [parity] › tests/parity/find-replace.spec.ts:41:3 › find and replace › replaces every match [react] 
+    [parity] › tests/parity/mount.spec.ts:12:5 › mount › renders the document [vue] ────────────────
+  1 flaky
+    [parity] › tests/parity/insert-table.spec.ts:8:3 › inserts a table [react] ─────────────────────
+  37 passed (3.4m)

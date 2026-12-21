@@ -71,33 +71,6 @@ test("cross-host random lane uses a bounded scheduled workflow with issue filing
     "tee fuzz-artifacts/cross-host/cross-host.log",
   );
   expect(steps.some((step) => step["name"] === "Parity e2e specs")).toBe(false);
-  const manual = requireRecord(
-    Bun.YAML.parse(readFileSync(".github/workflows/parity-e2e.yml", "utf8")),
-  );
-  expect(Object.keys(requireRecord(manual["on"]))).toEqual([
-    "workflow_dispatch",
-  ]);
-  const manualJob = requireRecord(requireRecord(manual["jobs"])["parity-e2e"]);
-  const manualSteps = manualJob["steps"];
-  if (!Array.isArray(manualSteps))
-    throw new Error("Manual parity steps unavailable");
-  const deterministic = manualSteps
-    .map(requireRecord)
-    .find((step) => step["name"] === "Parity e2e specs");
-  expect(deterministic?.["run"]).toContain("--output=fuzz-playwright/parity");
-  const parityUpload = manualSteps
-    .map(requireRecord)
-    .find(
-      (step) =>
-        typeof step["uses"] === "string" &&
-        step["uses"].startsWith("actions/upload-artifact@"),
-    );
-  if (!parityUpload)
-    throw new Error("Parity proof artifact upload unavailable");
-  expect(parityUpload["if"]).toBe("always()");
-  expect(requireRecord(parityUpload["with"])["path"]).toBe(
-    "fuzz-playwright/parity",
-  );
   const spec = readFileSync(resolve("tests/parity", file), "utf8");
   const recordsPath = spec.match(/writeFailureRecord\(\s*"([^"]+)"/)?.at(1);
   expect(recordsPath).toBe("fuzz-artifacts/cross-host/findings");
@@ -123,5 +96,51 @@ test("cross-host random lane uses a bounded scheduled workflow with issue filing
     "log-pattern": "**/fuzz-artifacts/cross-host/*.log",
     lane: "nightly-cross-host",
     result: "${{ needs.parity-e2e.outputs.cross_host_outcome }}",
+  });
+});
+
+test("every cross-adapter spec runs nightly and files its failures in its own lane", () => {
+  const workflow = requireRecord(
+    Bun.YAML.parse(
+      readFileSync(".github/workflows/nightly-parity-e2e.yml", "utf8"),
+    ),
+  );
+  const jobs = requireRecord(workflow["jobs"]);
+  const job = requireRecord(jobs["parity-specs"]);
+  expect(job["if"]).toBeUndefined();
+  const rawSteps = job["steps"];
+  if (!Array.isArray(rawSteps)) throw new Error("Parity steps unavailable");
+  const steps = rawSteps.map(requireRecord);
+  const specs = steps.find((step) => step["id"] === "parity");
+  if (!specs) throw new Error("Parity spec step unavailable");
+  expect(specs["continue-on-error"]).toBe(true);
+  // The whole project: no spec file narrows it.
+  expect(specs["run"]).toContain(
+    "bunx playwright test --project=parity --workers=1 --output=fuzz-playwright/parity 2>&1 | tee fuzz-artifacts/parity/parity.log",
+  );
+  expect(requireRecord(job["outputs"])["parity_outcome"]).toBe(
+    "${{ steps.parity.outcome }}",
+  );
+  const upload = steps.find(
+    (step) =>
+      typeof step["uses"] === "string" &&
+      step["uses"].startsWith("actions/upload-artifact@"),
+  );
+  if (!upload) throw new Error("Parity report upload unavailable");
+  expect(upload["if"]).toBe("always()");
+  const uploaded = requireRecord(upload["with"]);
+  expect(uploaded["name"]).toBe("parity-spec-report");
+  // The report job reads the log from fuzz-artifacts/parity/.
+  expect(uploaded["path"]).toBe("fuzz-artifacts/\nfuzz-playwright/\n");
+  const reporter = requireRecord(jobs["parity-specs-report"]);
+  expect(reporter["if"]).toBe(
+    "always() && github.ref == 'refs/heads/main' && (needs.parity-specs.outputs.parity_outcome == 'failure' || (needs.parity-specs.outputs.parity_outcome == 'success' && github.event_name == 'schedule'))",
+  );
+  expect(reporter["uses"]).toBe("./.github/workflows/fuzz-failure-report.yml");
+  expect(reporter["with"]).toEqual({
+    "artifact-pattern": "parity-spec-report",
+    "log-pattern": "**/fuzz-artifacts/parity/*.log",
+    lane: "nightly-parity-specs",
+    result: "${{ needs.parity-specs.outputs.parity_outcome }}",
   });
 });
