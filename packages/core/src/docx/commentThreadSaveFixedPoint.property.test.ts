@@ -511,6 +511,74 @@ describe("saving an edited comment keeps the comment list's other children", () 
     );
   });
 
+  test("a list holding no comment follows the model in both writers", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.constantFrom(...LIST_CHILDREN), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+        fc.constantFrom("kept", "removed"),
+        fc.constantFrom("present", "absent"),
+        async (trailing, children, extendedPart) => {
+          const source = await buildDocx([], {
+            anchorLayout: "separate",
+            replyRanges: "anchored",
+            trailing,
+            extendedPart,
+          });
+          const sourceXml = await (
+            await ZipArchive.read(source)
+          )
+            .entry("word/comments.xml")
+            ?.text();
+          const parsed = await parseDocx(source, { preloadFonts: false });
+          expect(parsed.package.document.commentsPreserved).toBeDefined();
+          switch (children) {
+            case "kept":
+              break;
+            case "removed":
+              delete parsed.package.document.commentsPreserved;
+              break;
+            default:
+              children satisfies never;
+          }
+          const savedCommentsXml = async (saved: ArrayBuffer) =>
+            (await (
+              await ZipArchive.read(saved)
+            )
+              .entry("word/comments.xml")
+              ?.text()) ?? "";
+          const full = await savedCommentsXml(
+            await repackDocx(parsed, { updateModifiedDate: false }),
+          );
+          const selective = await attemptSelectiveSave(parsed, source, {
+            changedParaIds: new Set(),
+            structuralChange: false,
+            hasUntrackedChanges: false,
+          });
+          const written = [
+            full,
+            ...(selective === null ? [] : [await savedCommentsXml(selective)]),
+          ];
+          for (const xml of written)
+            switch (children) {
+              case "kept":
+                // An unchanged list is replayed byte for byte.
+                expect(xml).toBe(sourceXml ?? "");
+                break;
+              case "removed":
+                expect(listPlacements(xml)).toEqual([]);
+                break;
+              default:
+                children satisfies never;
+            }
+        },
+      ),
+      propertyConfig({ numRuns: 20 }),
+    );
+  });
+
   test("a list whose other children changed is written from the model, not replayed", async () => {
     const forest = [
       {

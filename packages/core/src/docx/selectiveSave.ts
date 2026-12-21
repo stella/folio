@@ -62,9 +62,8 @@ import {
   patchNumberingDefinitions,
 } from "./selectiveXmlPatch";
 import {
-  canReplayCommentsPart,
   type CommentPartPlan,
-  hasOwnedCommentsPart,
+  keepsSourceCommentsPart,
   planCommentParts,
   serializeComments,
   serializeCommentsExtended,
@@ -595,8 +594,6 @@ async function writeChangedParts({
   }
 
   const comments = doc.package.document.comments ?? [];
-  const hasComments = comments.length > 0;
-  const ownsCommentsPart = hasOwnedCommentsPart(doc);
   // One plan, both parts: the order they are written in and the paraId each
   // comment is threaded by are decided once, keyed by `w:id`. Planned here
   // rather than beside `word/comments.xml` because `commentsExtended.xml` is
@@ -822,13 +819,8 @@ async function writeChangedParts({
     const sourceCommentsXml = sourceCommentsFile
       ? await sourceCommentsFile.text()
       : undefined;
-    const commentsUnchanged =
-      sourceCommentsXml !== undefined &&
-      canReplayCommentsPart(doc, sourceCommentsXml);
-    if (
-      !commentsUnchanged &&
-      (hasComments || ownsCommentsPart || sourceCommentsFile)
-    ) {
+    const commentsUnchanged = keepsSourceCommentsPart(doc, sourceCommentsXml);
+    if (!commentsUnchanged) {
       const commentsXml = serializeComments(commentPlan, {
         ...(sourceCommentsXml === undefined
           ? {}
@@ -840,7 +832,7 @@ async function writeChangedParts({
       }
     }
     if (
-      (hasComments || ownsCommentsPart) &&
+      !commentsUnchanged &&
       !(await registerCommentPart(
         { kind: "comments", path: commentsPartPath },
         { zip, updates },

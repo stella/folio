@@ -24,6 +24,7 @@ import { coveredRoots, POINT_ANCHOR_ATTRIBUTE } from "../commentAnchorHistory";
 import { commentThreadParaId } from "../commentThreadKey";
 import { serializeWithPreservedChildren } from "../containerChildren";
 import { getDocumentSourceBaseline } from "../headerFooterVerbatim";
+import { findChild, getChildElements, parseXml } from "../xmlParser";
 import { serializeParagraph } from "./paragraphSerializer";
 import {
   type OoxmlNamespacePrefix,
@@ -32,7 +33,7 @@ import {
 import { serializeTextFormatting } from "./textFormattingSerializer";
 
 /** An unrelated body edit must retain unmodelled duplicate comment definitions. */
-export const canReplayCommentsPart = (
+const canReplayCommentsPart = (
   document: Document,
   sourceXml: string,
 ): boolean => {
@@ -72,10 +73,36 @@ export const canReplayCommentsPart = (
 };
 
 /** An owned empty part survives deletion of its final thread. */
-export const hasOwnedCommentsPart = (document: Document): boolean =>
+const hasOwnedCommentsPart = (document: Document): boolean =>
   [...(document.package.relationships?.values() ?? [])].some(
     ({ type }) => type === COMMENT_PART_RELATIONSHIPS.comments.type,
   );
+
+/**
+ * Whether a save keeps the source comments part as it stands. Both writers
+ * decide through this one predicate, so neither keeps what the other rewrites.
+ */
+export const keepsSourceCommentsPart = (
+  document: Document,
+  sourceXml: string | undefined,
+): boolean => {
+  if (sourceXml !== undefined && canReplayCommentsPart(document, sourceXml))
+    return true;
+  const { comments, commentsPreserved } = document.package.document;
+  if (
+    (comments?.length ?? 0) > 0 ||
+    (commentsPreserved?.children?.length ?? 0) > 0
+  )
+    return false;
+  // A part with no children, or none at all, is already a fixed point of an
+  // empty model: rewriting it, or registering a missing relationship, would
+  // turn a no-op save into a package edit. A part whose children the model no
+  // longer holds is rewritten, or they would come back on the next read.
+  if (sourceXml === undefined) return !hasOwnedCommentsPart(document);
+  const root = parseXml(sourceXml);
+  const list = findChild(root, "w", "comments") ?? root;
+  return getChildElements(list).length === 0;
+};
 
 const DEFAULT_ANNOTATION_REFERENCE_PROPERTIES =
   '<w:rPr><w:rStyle w:val="CommentReference"/></w:rPr>';
