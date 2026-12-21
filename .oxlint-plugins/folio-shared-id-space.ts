@@ -50,11 +50,7 @@ const PROCESS_MINTS: readonly (readonly [RegExp, ReadonlySet<string>])[] = [
   ],
   [
     /packages\/core\/src\/docx\/bookmarkIds(?:\.ts)?$/u,
-    new Set([
-      "reserveBookmarkIds",
-      "mintBookmarkId",
-      "reserveProseBookmarkIds",
-    ]),
+    new Set(["reserveBookmarkIds", "mintBookmarkId"]),
   ],
 ];
 const ALLOCATOR_FACTORY = "createNumericIdAllocator";

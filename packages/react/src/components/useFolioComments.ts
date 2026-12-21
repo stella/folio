@@ -27,6 +27,7 @@ import {
   type CommentRecords,
   commentRecordsOf,
   editCommentRecords,
+  PENDING_COMMENT_ID,
   subscribeCommentRecords,
   syncCommentRecords,
 } from "@stll/folio-core/prosemirror/commentRecords";
@@ -46,7 +47,6 @@ import {
   countOpenCommentThreads,
   getCommentAuthorKey,
   getCommentParentId,
-  PENDING_COMMENT_ID,
 } from "./commentsHelpers";
 
 /**

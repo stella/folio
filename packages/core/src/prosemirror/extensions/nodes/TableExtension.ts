@@ -67,9 +67,13 @@ import {
   withCanonicalTableDeletion,
   withCanonicalTableInsertion,
 } from "../../canonicalTableCommands";
-import { mintRevisionId } from "../../plugins/revisionIds";
 import type { TableAttrs, TableCellAttrs } from "../../schema/nodes";
-import { makeRevisionInfo } from "../../suggestionCommands";
+import {
+  isSuggestionModeActive,
+  makeMarkAttrs,
+  makeRevisionInfo,
+  suggestionModeKey,
+} from "../../suggestionCommands";
 import {
   pastedSliceWithNewTableCells,
   pasteTableCells,
@@ -140,10 +144,11 @@ const trackedTableRevision = (
   state: EditorState,
   count: number,
 ): TableStructureRevision | null => {
-  const info = makeRevisionInfo(state);
-  if (!info) return null;
-  for (let reserved = 1; reserved < count; reserved += 1) mintRevisionId();
-  return { revisionId: info.id, author: info.author, date: info.date };
+  const mode = suggestionModeKey.getState(state);
+  if (!mode?.active) return null;
+  const revision = makeMarkAttrs(mode);
+  for (let reserved = 1; reserved < count; reserved += 1) mode.nextRevisionId();
+  return revision;
 };
 
 /**
@@ -1711,8 +1716,7 @@ export const TablePluginExtension: (
       ) {
         return false;
       }
-      const tracking = makeRevisionInfo(state) !== null;
-      if (tracking) {
+      if (isSuggestionModeActive(state)) {
         const rect = selectedRect(state);
         const tr = state.tr;
         const inserted = applyTableColumnInsertion({
@@ -1793,7 +1797,7 @@ export const TablePluginExtension: (
       if (rect.right - rect.left >= rect.map.width) {
         return false;
       }
-      if (makeRevisionInfo(state) !== null) {
+      if (isSuggestionModeActive(state)) {
         const tr = state.tr;
         for (let column = rect.left; column < rect.right; column += 1) {
           const deleted = applyTableColumnDeletion({

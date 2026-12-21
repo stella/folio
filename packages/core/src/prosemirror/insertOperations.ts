@@ -11,6 +11,10 @@
 import type { EditorView } from "prosemirror-view";
 
 import {
+  CANONICAL_CONDITION,
+  type CanonicalRefusalGround,
+} from "../types/canonicalCapabilities";
+import {
   generateTableOfContents,
   insertPageBreak,
   insertTable,
@@ -21,7 +25,10 @@ import {
   type ImageFileOutcome,
   insertImageFromFile,
 } from "./commands/image";
-import { executeEditorCommand } from "./executeEditorCommand";
+import {
+  executeEditorCommand,
+  hasEditorCommandOwner,
+} from "./executeEditorCommand";
 
 export { ImageFileError, type ImageFileOutcome, insertImageFromFile };
 
@@ -40,7 +47,18 @@ export function insertPageBreakInView(view: EditorView): boolean {
 }
 
 /**
+ * What became of a table of contents request. The editor's session reports
+ * its own refusals to the user; `refused` is for a view it does not run.
+ */
+export type TableOfContentsOutcome =
+  | { type: "applied" }
+  | { type: "unchanged" }
+  | { type: "refused"; reason: CanonicalRefusalGround };
+
+/**
  * Generate (or refresh) a table of contents from the document's headings.
+ * Only a folio editor's body view can: its session names each heading's
+ * bookmark from the document's ids. Any other view is refused.
  *
  * `title` is the caller's because this layer has no locale — see
  * {@link GenerateTableOfContentsOptions}.
@@ -48,6 +66,13 @@ export function insertPageBreakInView(view: EditorView): boolean {
 export function insertTableOfContentsInView(
   view: EditorView,
   options: GenerateTableOfContentsOptions,
-): boolean {
-  return executeEditorCommand(view, generateTableOfContents(options));
+): TableOfContentsOutcome {
+  if (!hasEditorCommandOwner(view))
+    return {
+      type: "refused",
+      reason: { condition: CANONICAL_CONDITION.notReady },
+    };
+  return executeEditorCommand(view, generateTableOfContents(options))
+    ? { type: "applied" }
+    : { type: "unchanged" };
 }

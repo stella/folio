@@ -3,7 +3,6 @@ import type { EditorState, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
 import { createPluginKeyOwner } from "./pluginKeyOwner";
-import { mintRevisionId } from "./plugins/revisionIds";
 
 export const SUGGESTION_META = "suggestionModeApplied";
 export const SUGGESTION_BYPASS_META = "suggestionModeBypass";
@@ -14,6 +13,8 @@ export const SUGGESTED_TEXT_INPUT_META = "suggestionModeTextInput";
 export type SuggestionMode = {
   active: boolean;
   author: string;
+  /** The id of the next revision, from whoever installs suggestion mode. */
+  nextRevisionId: () => number;
 };
 
 export type SuggestedRangeDeletion = {
@@ -49,8 +50,9 @@ export type SuggestionMarkAttrs = {
 
 export const makeMarkAttrs = ({
   author,
+  nextRevisionId,
 }: SuggestionMode): SuggestionMarkAttrs => ({
-  revisionId: mintRevisionId(),
+  revisionId: nextRevisionId(),
   author,
   date: new Date().toISOString(),
 });

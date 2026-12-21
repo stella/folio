@@ -2472,7 +2472,9 @@ test("TOC view helper publishes through the controller in editing and suggesting
     if (view === null) panic("Expected TOC controller view");
     const before = manager.api.getCanonicalDocument();
     manager.api.setSelection(8);
-    expect(insertTableOfContentsInView(view, { title: "Contents" })).toBe(true);
+    expect(insertTableOfContentsInView(view, { title: "Contents" })).toEqual({
+      type: "applied",
+    });
     const accepted = manager.api.getCanonicalDocument();
     expect(accepted?.package.document.content).toHaveLength(3);
     expect(manager.api.undo()).toBe(true);
@@ -2483,7 +2485,9 @@ test("TOC view helper publishes through the controller in editing and suggesting
       manager.api.setCanonicalMode({ type: "suggesting", author: "Reviewer" }),
     ).toBe(true);
     // A suggested contents list is recorded, and undo takes it back whole.
-    expect(insertTableOfContentsInView(view, { title: "Contents" })).toBe(true);
+    expect(insertTableOfContentsInView(view, { title: "Contents" })).toEqual({
+      type: "applied",
+    });
     expect(manager.api.getCanonicalDocument()).not.toEqual(accepted);
     expect(gaps).toEqual([]);
     expect(manager.api.undo()).toBe(true);
@@ -2494,6 +2498,30 @@ test("TOC view helper publishes through the controller in editing and suggesting
     GlobalRegistrator.unregister();
   }
 });
+
+test("TOC view helper refuses a view no session owns and leaves it as it was", () => {
+  const releaseDom = acquireHarnessDom();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const source = createEmptyDocument({ initialText: "Heading" });
+  const paragraph = source.package.document.content.at(0);
+  if (paragraph?.type !== "paragraph") panic("Expected TOC heading fixture");
+  paragraph.formatting = { outlineLevel: { kind: "heading", level: 0 } };
+  const doc = toProseDoc(source);
+  const view = new EditorView(host, { state: EditorState.create({ doc }) });
+  try {
+    expect(insertTableOfContentsInView(view, { title: "Contents" })).toEqual({
+      type: "refused",
+      reason: { condition: CANONICAL_CONDITION.notReady },
+    });
+    expect(view.state.doc).toBe(doc);
+  } finally {
+    view.destroy();
+    host.remove();
+    releaseDom();
+  }
+});
+
 const SECONDARY_PUBLIC_STORIES = {
   header: { kind: "header", rId: "rIdSecondary" },
   footer: { kind: "footer", rId: "rIdSecondary" },

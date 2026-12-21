@@ -90,10 +90,6 @@ import {
   setContentControlValueTr,
 } from "@stll/folio-core/prosemirror/commands/contentControls";
 import { setContentControlContentBlocksTr } from "@stll/folio-core/prosemirror/commands/contentControlsBlockFill";
-import {
-  commentRecordsOf,
-  recordingCommentsView,
-} from "@stll/folio-core/prosemirror/commentRecords";
 import { projectMarkupView } from "@stll/folio-core/prosemirror/markupViewProjection";
 import { findAIEditRevisionRange } from "@stll/folio-core/prosemirror/revisionRangeQueries";
 import {
@@ -109,50 +105,6 @@ import type { ReadonlyDocument } from "@stll/folio-core/types/documentModel";
 import type { PagedEditorRef } from "../components/DocxEditor/pagedEditorRef";
 import type { DocxEditorRef } from "../components/DocxEditor/types";
 import type { UseFindReplaceReturn } from "./useFindReplace";
-
-type OperationView = Pick<EditorView, "state" | "dispatch">;
-
-type StagedOperationCommentsOptions<
-  Result extends { applied: readonly { commentId?: number }[] },
-> = {
-  view: OperationView;
-  createComment: (text: string) => Comment;
-  publishComments: (comments: Comment[]) => void;
-  apply: (
-    createCommentId: (text: string) => number,
-    view: OperationView,
-  ) => Result;
-};
-
-/**
- * Run a document operation whose comments join the editor's records in the
- * operation's own transaction, so one undo takes both back. A state without
- * records gets only the committed operations' comments, published after the
- * applier returns.
- */
-export const applyWithStagedOperationComments = <
-  Result extends { applied: readonly { commentId?: number }[] },
->({
-  view,
-  createComment,
-  publishComments,
-  apply,
-}: StagedOperationCommentsOptions<Result>): Result => {
-  const created: Comment[] = [];
-  const result = apply(
-    (text) => {
-      const comment = createComment(text);
-      created.push(comment);
-      return comment.id;
-    },
-    recordingCommentsView(view, created),
-  );
-  if (commentRecordsOf(view.state) !== null) return result;
-  const appliedIds = new Set(result.applied.map(({ commentId }) => commentId));
-  const accepted = created.filter(({ id }) => appliedIds.has(id));
-  if (accepted.length > 0) publishComments(accepted);
-  return result;
-};
 
 export type UseDocxEditorRefApiOptions = {
   setCommentsPanelOpen: (open: boolean) => void;

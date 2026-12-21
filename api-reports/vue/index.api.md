@@ -180,6 +180,7 @@ import { setTemplatePreviewValues } from '@stll/folio-core/prosemirror/plugins/t
 import { STELLA_STYLE_SET_NAME } from '@stll/folio-core/style-sets/stellaStyle';
 import { SuggestionAppliedAs } from '@stll/folio-core/prosemirror/suggestionQueries';
 import { SuggestionKind } from '@stll/folio-core/prosemirror/suggestionQueries';
+import { TableOfContentsOutcome } from '@stll/folio-core/prosemirror';
 import { TemplatePreviewHiddenRange } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewSpan } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
 import { TemplatePreviewValue } from '@stll/folio-core/prosemirror/plugins/templatePreviewValues';
@@ -862,6 +863,8 @@ export { STELLA_STYLE_SET_NAME }
 export { SuggestionAppliedAs }
 
 export { SuggestionKind }
+
+export { TableOfContentsOutcome }
 
 export { TemplatePreviewHiddenRange }
 
