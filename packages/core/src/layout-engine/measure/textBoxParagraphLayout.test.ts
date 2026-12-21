@@ -89,14 +89,14 @@ describe("text box content flow", () => {
   });
 
   test.each([
-    { adjacent: undefined, gap: 18 },
-    { adjacent: "add", gap: 30 },
+    { spacing: { before: 12, after: 7 }, gap: 18 },
+    { spacing: { before: 12, after: 7, adjacent: "add" }, gap: 30 },
   ] as const)(
     "places the same $gap px gap as a measured story",
-    ({ adjacent, gap }) => {
+    ({ spacing, gap }) => {
       const blocks = [
         paragraph("first", "value", { after: 18 }),
-        paragraph("second", "value", { before: 12, after: 7, adjacent }),
+        paragraph("second", "value", spacing),
       ];
       const measures = [
         { ...measure(20), totalHeight: 20 + 18 },

@@ -146,6 +146,9 @@ export function layoutParagraph({
   const spaceAfter = getParagraphSpacingAfter(block);
 
   const adjacent = block.attrs?.spacing?.adjacent;
+  const leading = adjacent
+    ? ({ before: spaceBefore, adjacent } as const)
+    : spaceBefore;
   const lines = measure.lines;
   if (lines.length === 0) {
     // Empty paragraph - still takes up space based on spacing
@@ -174,7 +177,7 @@ export function layoutParagraph({
       paginator.addFragment(
         fragment,
         borders.top + borders.bottom,
-        { before: spaceBefore, adjacent },
+        leading,
         spaceAfter,
       ).y + borders.top;
     return;
@@ -598,7 +601,7 @@ export function layoutParagraph({
     const result = paginator.addFragment(
       fragment,
       linesHeight,
-      { before: effectiveSpaceBefore, adjacent },
+      isFirstFragment ? leading : 0,
       effectiveSpaceAfter,
     );
     fragment.y = result.y + (isFirstFragment ? borders.top : 0);
