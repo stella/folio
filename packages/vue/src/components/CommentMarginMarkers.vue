@@ -34,6 +34,7 @@
 <script setup lang="ts">
 import { computed, type CSSProperties } from "vue";
 
+import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { indexCommentAnchors } from "@stll/folio-core/render-dom/commentAnchorAttributes";
 import type { Comment } from "@stll/folio-core/types/content";
 import { paintedScale } from "@stll/folio-core/utils/paintedScale";
@@ -74,8 +75,7 @@ const markers = computed<Marker[]>(() => {
   const els = indexCommentAnchors(container);
 
   const out: Marker[] = [];
-  for (const c of props.comments) {
-    if (c.parentId != null) continue;
+  for (const c of commentThreads(props.comments).roots) {
     const anchor = els.get(String(c.id));
     if (!anchor) continue;
     const r = anchor.getBoundingClientRect();

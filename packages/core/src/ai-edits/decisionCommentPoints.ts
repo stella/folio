@@ -5,6 +5,7 @@ import {
   OP_STORIES,
 } from "@stll/docx-core/ops";
 
+import { commentThreads } from "../docx/commentThreads";
 import type { Document, ParagraphContent } from "../types/document";
 
 const hasPointMarkers = (nodes: readonly ParagraphContent[], id: number) => {
@@ -125,10 +126,13 @@ export const decisionCommentPoints = (
       !hasPointMarkers(rootsOnly(anchor.content), root.id)
     )
       return null;
+    const { threadIdOf } = commentThreads(
+      records.map(({ comment }) => comment),
+    );
     for (const { comment } of records)
       if (
         comment.suggestionId !== undefined ||
-        (comment.id !== root.id && comment.parentId !== root.id) ||
+        threadIdOf(comment.id) !== root.id ||
         !lost.delete(comment.id)
       )
         return null;

@@ -10,8 +10,10 @@
  */
 import { computed, type ComputedRef, type Ref } from "vue";
 
+import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import type { Comment } from "@stll/folio-core/types/content";
 
+import { revisionIdsOf } from "../utils/comments";
 import type { TrackedChangeEntry } from "./useTrackedChanges";
 
 export type CommentSidebarItem = {
@@ -24,7 +26,7 @@ export type CommentSidebarItem = {
   estimatedHeight?: number;
   kind: "add-comment" | "comment" | "tracked-change";
   comment?: Comment;
-  replies?: Comment[];
+  replies?: readonly Comment[];
   change?: TrackedChangeEntry;
 };
 
@@ -58,17 +60,11 @@ export function useCommentSidebarItems({
       });
     }
 
-    const repliesByParent = new Map<number, Comment[]>();
-    for (const c of comments.value) {
-      if (c.parentId != null) {
-        const arr = repliesByParent.get(c.parentId);
-        if (arr) arr.push(c);
-        else repliesByParent.set(c.parentId, [c]);
-      }
-    }
+    const { roots, repliesByThread, threadIdOf } = commentThreads(
+      comments.value,
+    );
 
-    for (const comment of comments.value) {
-      if (comment.parentId != null) continue;
+    for (const comment of roots) {
       if (comment.done && !showResolved?.value) continue;
       items.push({
         id: `comment-${comment.id}`,
@@ -78,12 +74,16 @@ export function useCommentSidebarItems({
         estimatedHeight: comment.done ? 28 : 80,
         kind: "comment",
         comment,
-        replies: repliesByParent.get(comment.id) ?? [],
+        replies: repliesByThread.get(comment.id) ?? [],
       });
     }
 
+    // Comment and revision ids may coincide: a thread that has a root comment
+    // belongs to that comment's card.
+    const rootIds = new Set(roots.map(({ id }) => id));
     trackedChanges.value.forEach((change, idx) => {
-      // Replies thread under the change by `parentId === revisionId`
+      const revisionIds = new Set(revisionIdsOf(change));
+      // Replies thread under the change by any revision id its card stands for
       // (set in useCommentManagement.handleTrackedChangeReply), mirroring
       // React's useCommentSidebarItems.tsx.
       items.push({
@@ -94,7 +94,14 @@ export function useCommentSidebarItems({
         estimatedHeight: 80,
         kind: "tracked-change",
         change,
-        replies: repliesByParent.get(change.revisionId) ?? [],
+        replies: comments.value.filter(({ id }) => {
+          const threadId = threadIdOf(id);
+          return (
+            threadId !== undefined &&
+            revisionIds.has(threadId) &&
+            !rootIds.has(threadId)
+          );
+        }),
       });
     });
 

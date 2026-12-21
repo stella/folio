@@ -17,6 +17,7 @@ import { freshCommentId } from "@stll/docx-core/ops";
 import type { Comment, Document } from "../types/document";
 import { deterministicHexId } from "../utils/hexId";
 import { commentTextParagraph } from "./commentTextParagraph";
+import { commentThreads } from "./commentThreads";
 
 export type CreateCommentReplyInput = {
   author: string;
@@ -81,9 +82,13 @@ export const createReply = ({
   if (!parent) {
     return null;
   }
-  // Word models replies as a flat list under the thread root, so a reply to a
-  // reply attaches to that reply's parent rather than nesting.
-  const threadRootId = parent.parentId ?? parent.id;
+  // Replies are a flat list under the thread root, so a reply to a reply
+  // attaches to the root its chain reaches rather than nesting. A thread under
+  // a tracked change has no root comment; the reply keeps its target's parent.
+  const threadId = commentThreads(comments).threadIdOf(parent.id);
+  const threadRootId = comments.some(({ id: other }) => other === threadId)
+    ? (threadId ?? parent.id)
+    : (parent.parentId ?? parent.id);
 
   // The root's last paragraph is the thread key; a comment with no paragraphs
   // (malformed / empty) cannot anchor a reply, so refuse rather than index into

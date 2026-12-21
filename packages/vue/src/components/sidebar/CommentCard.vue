@@ -93,7 +93,7 @@ import { formatDate } from "./sidebarUtils";
 
 const props = defineProps<{
   comment: Comment;
-  replies: Comment[];
+  replies: readonly Comment[];
   expanded: boolean;
 }>();
 

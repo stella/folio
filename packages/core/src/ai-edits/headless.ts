@@ -123,6 +123,7 @@ import {
  *
  * Scope: main, header, footer, footnote, and endnote blocks.
  */
+import { commentThreads } from "../docx/commentThreads";
 import { rebindDrawingImageRelationship } from "../docx/drawingRelationships";
 import {
   isSeparatorEndnote,
@@ -3507,19 +3508,9 @@ export class FolioDocxReviewer {
       return [];
     }
 
-    const repliesByParent = new Map<number, Comment[]>();
-    const topLevel: Comment[] = [];
-    for (const comment of definitions) {
-      if (comment.parentId === undefined) {
-        topLevel.push(comment);
-        continue;
-      }
-      const siblings = repliesByParent.get(comment.parentId) ?? [];
-      siblings.push(comment);
-      repliesByParent.set(comment.parentId, siblings);
-    }
+    const { roots, repliesByThread } = commentThreads(definitions);
 
-    const threads = topLevel.map<FolioReviewComment>((comment) => {
+    const threads = roots.map<FolioReviewComment>((comment) => {
       const anchor = anchors.get(comment.id);
       return {
         id: comment.id,
@@ -3529,7 +3520,7 @@ export class FolioDocxReviewer {
         anchoredText: anchor?.text ?? "",
         blockId: anchor?.blockId ?? null,
         story: anchor?.story ?? null,
-        replies: (repliesByParent.get(comment.id) ?? []).map((reply) => ({
+        replies: (repliesByThread.get(comment.id) ?? []).map((reply) => ({
           id: reply.id,
           author: reply.author,
           date: reply.date ?? null,

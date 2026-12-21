@@ -22,6 +22,7 @@ import {
 
 import type { EditorView } from "prosemirror-view";
 
+import { getCommentParentId } from "@stll/folio-core/docx/commentThreads";
 import { cloneCommentsWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import {
   type CommentRecords,
@@ -46,7 +47,6 @@ import { useEqualState } from "../hooks/keepEqual";
 import {
   countOpenCommentThreads,
   getCommentAuthorKey,
-  getCommentParentId,
 } from "./commentsHelpers";
 
 /**
@@ -437,31 +437,28 @@ export function useFolioComments({
   }, [listedComments, visibleCommentAuthorSet]);
 
   const visibleComments = useMemo(() => {
-    const visibleRootIds = new Set<number>();
+    // A shown reply keeps the comments it replies to, so its thread holds.
+    const byId = new Map(
+      listedComments.map((comment) => [comment.id, comment]),
+    );
+    const shown = new Set<number>();
     for (const comment of listedComments) {
-      const parentId = getCommentParentId(comment);
-      if (
-        parentId === null ||
-        parentId === undefined ||
-        !visibleCommentIds.has(comment.id)
-      ) {
+      if (!visibleCommentIds.has(comment.id)) {
         continue;
       }
-      visibleRootIds.add(parentId);
-    }
-    return listedComments.filter((comment) => {
-      const parentId = getCommentParentId(comment);
-      if (parentId !== null && parentId !== undefined) {
-        return visibleCommentIds.has(comment.id);
+      let current: Comment | undefined = comment;
+      while (current && !shown.has(current.id)) {
+        shown.add(current.id);
+        current = byId.get(getCommentParentId(current) ?? Number.NaN);
       }
-      return (
-        visibleCommentIds.has(comment.id) || visibleRootIds.has(comment.id)
-      );
-    });
+    }
+    return listedComments.filter(({ id }) => shown.has(id));
   }, [listedComments, visibleCommentIds]);
 
   const activeCommentVisible =
-    activeCommentId !== null && visibleCommentIds.has(activeCommentId);
+    activeCommentId !== null &&
+    (activeCommentId === PENDING_COMMENT_ID ||
+      visibleComments.some(({ id }) => id === activeCommentId));
 
   if (activeCommentId !== null && !activeCommentVisible) {
     setActiveCommentId(null);

@@ -244,6 +244,26 @@ describe("commentParser", () => {
       expect(itemAt(comments, 1).parentId).toBe(1);
     });
 
+    test("comments stated as replies to each other read as one thread", () => {
+      const extendedXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">
+  <w15:commentEx w15:paraId="1A2B3C4D" w15:paraIdParent="5E6F7A8B" w15:done="0"/>
+  <w15:commentEx w15:paraId="5E6F7A8B" w15:paraIdParent="1A2B3C4D" w15:done="0"/>
+</w15:commentsEx>`;
+
+      const comments = parseComments(
+        COMMENTS_XML,
+        emptyStyles,
+        emptyTheme,
+        emptyRels,
+        emptyMedia,
+        null,
+        extendedXml,
+      ).comments;
+
+      expect(comments.map(({ parentId }) => parentId)).toEqual([undefined, 1]);
+    });
+
     test("commentsExtended.xml carries the done/resolved state", () => {
       const extendedXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">

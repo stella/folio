@@ -95,3 +95,14 @@ export type TrackedChangeEntry = CoreTrackedChangeEntry & {
    */
   heldByLock?: { accept: boolean; reject: boolean };
 };
+
+/** Every revision id a change's card stands for; a reply may name any of them. */
+export const revisionIdsOf = (change: TrackedChangeEntry): number[] => [
+  ...new Set([
+    change.revisionId,
+    ...(change.insertionRevisionId === undefined
+      ? []
+      : [change.insertionRevisionId]),
+    ...(change.coalescedRevisionIds ?? []),
+  ]),
+];
