@@ -385,6 +385,43 @@ describe("changes in a part that is no story", () => {
     ]);
   });
 
+  test("lists the record of a comment entry without an id under the part's path", async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await build({
+        ...EVERY_PART,
+        body: EVERY_PART.body + commentedBody,
+        parts: [
+          commentsHolding(
+            `<w:comment ${BY}>${paragraph(inserted(42, "unnamed"))}</w:comment>` +
+              `<w:comment w:id="30" ${BY}>${paragraph(run("Note"))}</w:comment>`,
+          ),
+        ],
+      }),
+    );
+    expect(partsOf(reviewer, 42)).toEqual([
+      { type: "package", path: "word/comments.xml" },
+    ]);
+  });
+
+  test("lists the record of the comment numbered 0 under that comment", async () => {
+    const reviewer = await FolioDocxReviewer.fromBuffer(
+      await build({
+        ...EVERY_PART,
+        body:
+          EVERY_PART.body +
+          paragraph(
+            `<w:commentRangeStart w:id="0"/>${run("Commented")}<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r>`,
+          ),
+        parts: [
+          commentsHolding(
+            `<w:comment w:id="0" ${BY}>${paragraph(run("Note ") + inserted(43, "added"))}</w:comment>`,
+          ),
+        ],
+      }),
+    );
+    expect(partsOf(reviewer, 43)).toEqual([{ type: "comment", commentId: 0 }]);
+  });
+
   test("stops listing a comment's change once the comment is gone", async () => {
     const reviewer = await FolioDocxReviewer.fromBuffer(
       await build({

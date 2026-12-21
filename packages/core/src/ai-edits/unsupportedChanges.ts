@@ -444,10 +444,16 @@ type PartRecords = {
   records: readonly FoundRecord[];
 };
 
+/** An integer attribute's value; `null` when it is absent or not an integer. */
 const integerAttribute = (element: XmlElement, name: string): number | null => {
-  const value = Number(
-    getAttributeByNamespaceUri(element, WORDPROCESSINGML_NAMESPACE_URIS, name),
+  const raw = getAttributeByNamespaceUri(
+    element,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    name,
   );
+  // `Number` reads an absent or blank attribute as 0, a valid id.
+  if (raw === null || raw.trim() === "") return null;
+  const value = Number(raw);
   return Number.isInteger(value) ? value : null;
 };
 
