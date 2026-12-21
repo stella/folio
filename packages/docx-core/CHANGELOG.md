@@ -1,5 +1,25 @@
 # @stll/docx-core
 
+## 0.59.2
+
+### Patch Changes
+
+- [#4872](https://github.com/stella/folio/pull/4872) [`13a75c5`](https://github.com/stella/folio/commit/13a75c53bdcdd6146164dfe8a520f565c7a1173d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `getChanges` lists the tracked changes of every part: the body, each header and footer, each footnote and endnote, and the styles. Each change names its part, and a change folio keeps but cannot resolve is in the same list with type `unsupported`.
+
+  - `acceptChange` and `rejectChange` decide a change in the part it stands in. Pass the change from `getChanges()` to name its part. A bare id held by changes in more than one part is refused with `FolioChangeIdInSeveralPartsError`, which lists those parts.
+  - `folio accept` and `folio reject` answer such an id with the `ambiguousTarget` error, which names the parts in its details. `remaining` counts every change the document still states.
+  - A custom XML range start that records a change is listed with the package's other changes.
+
+  Breaking: in `@stll/folio-core`, code that matched a change from `getChanges` by its id alone can now meet the same id in another part; compare the `part` as well.
+
+- [#4881](https://github.com/stella/folio/pull/4881) [`e8fa077`](https://github.com/stella/folio/commit/e8fa077f55f8f554cc050537a61b5a2d388755d6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The link popup's Edit and Remove run the editor's own hyperlink commands over the link under the caret, so an editor whose edits go through its session takes them, tracked when it suggests. `editHyperlinkAtCursor` and `removeHyperlinkAtCursor` take the editor's command registry as `commands`, and both take the popup's `popupHref` to pick the link at the seam of two. An edit that keeps the link's text changes only its address and keeps the text's formatting. A link run holding a tab or a field is taken whole. Both return the edit's outcome from the command that made it: applied, unchanged when the link already reads as asked, or refused with the reason the editor gave, leaving the selection as it was. The popup closes unless the edit is refused.
+
+  The edits run through `executeDocumentEdit`, so the view's command owner decides them, or the view's gate where no owner takes commands. An undo or redo the session refuses is reported to its command's caller as refused, with the session's reason.
+
+  The popup shows the whole link's text, read from the document by `linkTextAtCursor`, also when the link's runs differ in formatting and the click lands on one of them.
+
+  Setting a link over an existing link changes only its address: the link's frame, history flag, tooltip (unless a new one is given), location in the target document and its runs' colour stay. The location goes when the link turns to an anchor in the same document. Writing new text over a link keeps the same fields and the properties of the link's first run.
+
 ## 0.59.1
 
 ### Patch Changes

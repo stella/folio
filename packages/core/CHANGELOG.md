@@ -1,5 +1,72 @@
 # @stll/folio-core
 
+## 0.101.0
+
+### Minor Changes
+
+- [#4863](https://github.com/stella/folio/pull/4863) [`5f58f23`](https://github.com/stella/folio/commit/5f58f2312530f85760d863ecccf8e9230834efee) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Ids that a template plan, a bilingual document or a renumbered bookmark adds now come from the document's own annotation ids. Revisions, comments, bookmarks and the other annotations share one id space across every part, so a new id never repeats one of them.
+
+  Breaking: the server `bookmark` builder needs an `id`. Use `createAnnotationIds(doc)` to get ids that the document does not already hold. Bookmark ids no longer come from a process-wide counter.
+
+- [#4873](https://github.com/stella/folio/pull/4873) [`12a1172`](https://github.com/stella/folio/commit/12a1172973cd64300184d9b2e3058ede3579633a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `getChanges` also lists the tracked changes of comments, of numbering definitions, and of any other part of the package, so every record the package states is listed.
+
+  - A change inside a comment names the comment (`{ type: "comment", commentId }`), and one in the numbering names its definition (`{ type: "numbering", definition }`): an abstract definition or a numbering instance.
+  - A change in a part no other kind names, such as a glossary document, names the part by its path (`{ type: "package", path }`).
+  - These changes have type `unsupported`: `acceptAll` and `rejectAll` leave them and report them in `skipped`, and a save keeps them.
+
+  Breaking: `FolioReviewPart` has the new members `comment`, `numbering` and `package`. Code that switches over a part's type needs a case for each.
+
+- [#4872](https://github.com/stella/folio/pull/4872) [`13a75c5`](https://github.com/stella/folio/commit/13a75c53bdcdd6146164dfe8a520f565c7a1173d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `getChanges` lists the tracked changes of every part: the body, each header and footer, each footnote and endnote, and the styles. Each change names its part, and a change folio keeps but cannot resolve is in the same list with type `unsupported`.
+
+  - `acceptChange` and `rejectChange` decide a change in the part it stands in. Pass the change from `getChanges()` to name its part. A bare id held by changes in more than one part is refused with `FolioChangeIdInSeveralPartsError`, which lists those parts.
+  - `folio accept` and `folio reject` answer such an id with the `ambiguousTarget` error, which names the parts in its details. `remaining` counts every change the document still states.
+  - A custom XML range start that records a change is listed with the package's other changes.
+
+  Breaking: in `@stll/folio-core`, code that matched a change from `getChanges` by its id alone can now meet the same id in another part; compare the `part` as well.
+
+- [#4857](https://github.com/stella/folio/pull/4857) [`25f9ebc`](https://github.com/stella/folio/commit/25f9ebcf40fe69e0daca847888fc61d7e5d0ce08) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Every edit made outside the session's operations now reports what became of it. Picture, link, symbol, plain-text paste, content control and suggestion edits, and a transaction dispatched through the editor's ref, return a `DocumentEditOutcome`: `applied`, `unchanged`, or `refused` with the edit and the editor's reason. A refused edit leaves the page showing the document, and the editor tells the user each time, naming the edit. Dialogs and popups close, and a picture stays selected, only when the edit applied.
+
+- [#4883](https://github.com/stella/folio/pull/4883) [`54e46f2`](https://github.com/stella/folio/commit/54e46f2a40c7108945af48cd9cf497a31f8b2877) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Inserting a symbol, a picture or a table of contents, setting a content control's value and pasting plain text in Vue now go through the editing session, so they are undone with other edits and saved. A picture pasted on its own from the clipboard is inserted. Filling a content control, removing one and replacing a picture are refused under their own named capability gaps. Footnote and endnote editors refuse edits while the editor is read-only and follow a read-only switch, as header and footer editors do. A picture pasted from the clipboard goes into the document it was pasted in: if another document opens while it is read, the paste is refused.
+
+  Breaking: `applySuggestions` and `ApplyResult` are removed. `suggestionOperations` builds the document-operation batch for a set of AI suggestions instead, and the host applies it through the editor's `applyDocumentOperations`:
+
+  - before: `const { outcome } = applySuggestions({ view, suggestions, mode, author });`
+  - now: `const { snapshot, batch, stale } = suggestionOperations({ doc, suggestions, mode }); editorRef.current.applyDocumentOperations({ snapshot, batch, undefinedReferences: "refuse" });`
+
+  Each suggestion that cannot apply is returned in `stale` with its reason: `notFound`, `overlapsEarlier`, `notInOneParagraph` or `unchanged`.
+
+  Breaking: the editor refs no longer take a host's own transaction. `dispatch` is removed from `PagedEditorRef`, Vue's editor ref API, `FolioEditor` and `HiddenEditorApi`; express the change as document operations through `applyDocumentOperations`.
+
+  Breaking: inserting a table of contents returns a `DocumentEditOutcome`; `TableOfContentsOutcome` is removed.
+
+  Breaking: `DOCUMENT_EDIT_KIND` names content control edits as `contentControlValue`, `contentControlContent` and `contentControlRemoval` in place of `contentControl`, adds `tableOfContents`, and drops `suggestions` and `hostTransaction`.
+
+- [#4880](https://github.com/stella/folio/pull/4880) [`6973273`](https://github.com/stella/folio/commit/6973273572cddcb325b52dbe7544f67e61d63bf7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `applyOperations`, `applyDocumentOperations`, `applyDocumentOperationsToStory` and `applyFolioAIEditsToBuffer` take a batch read in one of two ways: with `snapshot`, the snapshot its operations were read from, or without one, with `precondition.blockContentHash` on each `replaceBlock`, `deleteBlock` and `mergeBlockWithNext`. `FolioBlockGuardedDocumentOperationBatchInput` names the batch the second form takes. The reviewer bridge in `@stll/folio-agents` applies a version-checked document read against the snapshot it takes after the check.
+
+  Breaking: in `@stll/folio-core`, a call without `snapshot` whose batch holds a `replaceBlock`, `deleteBlock` or `mergeBlockWithNext` without `precondition.blockContentHash` no longer compiles. Pass the snapshot the operations were built from (`reviewer.snapshot()`, or `reviewer.snapshotStory(story)` for a story), or give each of those operations its block's content hash.
+
+- [#4881](https://github.com/stella/folio/pull/4881) [`e8fa077`](https://github.com/stella/folio/commit/e8fa077f55f8f554cc050537a61b5a2d388755d6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The link popup's Edit and Remove run the editor's own hyperlink commands over the link under the caret, so an editor whose edits go through its session takes them, tracked when it suggests. `editHyperlinkAtCursor` and `removeHyperlinkAtCursor` take the editor's command registry as `commands`, and both take the popup's `popupHref` to pick the link at the seam of two. An edit that keeps the link's text changes only its address and keeps the text's formatting. A link run holding a tab or a field is taken whole. Both return the edit's outcome from the command that made it: applied, unchanged when the link already reads as asked, or refused with the reason the editor gave, leaving the selection as it was. The popup closes unless the edit is refused.
+
+  The edits run through `executeDocumentEdit`, so the view's command owner decides them, or the view's gate where no owner takes commands. An undo or redo the session refuses is reported to its command's caller as refused, with the session's reason.
+
+  The popup shows the whole link's text, read from the document by `linkTextAtCursor`, also when the link's runs differ in formatting and the click lands on one of them.
+
+  Setting a link over an existing link changes only its address: the link's frame, history flag, tooltip (unless a new one is given), location in the target document and its runs' colour stay. The location goes when the link turns to an anchor in the same document. Writing new text over a link keeps the same fields and the properties of the link's first run.
+
+- [#4861](https://github.com/stella/folio/pull/4861) [`c837d58`](https://github.com/stella/folio/commit/c837d58f8d607d109d9038cd1b47c7a1c184ea5e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A table of contents names its headings' bookmarks from the document's ids, through the editing session. A table edit or a suggestion made in suggesting mode takes its revision id from whoever installed suggestion mode.
+
+  Breaking: `insertTableOfContentsInView` returns a `TableOfContentsOutcome` (exported from `@stll/folio-core/prosemirror`, `@stll/folio-react` and `@stll/folio-vue`) instead of a boolean: `applied`, `unchanged`, or `refused` with a `CanonicalRefusalGround`. Only an editor's body view can take one: any other view, such as a header, a note or a view no folio editor runs, is refused with the `notReady` condition and left as it was. The `generateTOC` command does nothing outside an editor's session.
+
+### Patch Changes
+
+- [#4885](https://github.com/stella/folio/pull/4885) [`da12f08`](https://github.com/stella/folio/commit/da12f08fe132219c61db6bb0bae53e4bec1bde41) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep repeated edits responsive when incremental layout fits within a frame, while coalescing expensive layout work.
+
+- [#4887](https://github.com/stella/folio/pull/4887) [`0bfadd6`](https://github.com/stella/folio/commit/0bfadd6c154a1ec133818f2f75e4fb18bbfa4ae2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reuse page placement when a text edit preserves paragraph geometry, including in documents with multiple sections.
+
+- [#4878](https://github.com/stella/folio/pull/4878) [`c59199c`](https://github.com/stella/folio/commit/c59199c39058f17ad34b1543833f585eb8fc035e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A save writes a header or footer the session left as it read it as the package held it, so what its model cannot hold (an insertion of nothing, say) survives. Notes read block-level markup between their blocks, such as a custom XML range, the way the body does, so a note written anew keeps it.
+- Updated dependencies [[`13a75c5`](https://github.com/stella/folio/commit/13a75c53bdcdd6146164dfe8a520f565c7a1173d), [`e8fa077`](https://github.com/stella/folio/commit/e8fa077f55f8f554cc050537a61b5a2d388755d6)]:
+  - @stll/docx-core@0.59.2
+
 ## 0.100.0
 
 ### Minor Changes
