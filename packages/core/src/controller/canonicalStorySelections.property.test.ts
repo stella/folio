@@ -6,6 +6,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import {
   applyBatch,
   captureDocumentOp,
+  CLIENT_BATCH_KINDS,
   DOCUMENT_OP_SCHEMA_VERSION,
   OP_STORIES,
   type OpStory,
@@ -478,7 +479,10 @@ const followsEveryPeerEdit = (
     for (const op of batch.ops)
       tally.set(op.type, (tally.get(op.type) ?? 0) + 1);
     const commit = local
-      .prepareRemote(body, { type: "rebased", batches: [batch] })
+      .prepareRemote(body, {
+        type: "rebased",
+        batches: [{ ...batch, kind: CLIENT_BATCH_KINDS.EDIT }],
+      })
       .unwrap();
     body = body.apply(commit.transaction);
     expect(commit.publish().isOk()).toBe(true);

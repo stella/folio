@@ -13,12 +13,14 @@ import {
   type DocumentOp,
 } from "../types";
 import { captureDocumentOp, restoreDocumentOp } from "../wire";
-import { inspectBatch } from "./applyBatch";
+import { applyClientBatch } from "./applyBatch";
 import type {
+  ClientChangeBatch,
   ClientDocumentChange,
   ClientNotice,
   createClient,
 } from "./client";
+import { CLIENT_BATCH_KINDS, type ClientBatchOps } from "./clientBatchKinds";
 import {
   BATCH_REJECTION_REASONS,
   BatchRejection,
@@ -27,7 +29,7 @@ import {
   validateDocumentBatch,
   validateSequencedBatch,
 } from "./envelope";
-import { foldBatches } from "./foldBatches";
+import { foldBatches, foldClientBatches } from "./foldBatches";
 import type { SequencingKernel } from "./kernel";
 import type { BatchAck, BatchReject } from "./sequencer";
 
@@ -96,23 +98,26 @@ export const clientOver = (
     previousEntries: readonly PendingEntry[],
     sequenced: readonly DocumentOp[],
     source: BatchSource,
-    moves?: readonly SequencedBatch[],
+    moves?: readonly ClientChangeBatch[],
   ): ClientDocumentChange => {
     // Inverses of consecutive batches, reversed, are one batch (L4's run
     // law); every other boundary stays.
     const undone = [...previousEntries]
       .reverse()
       .flatMap(({ inverse }) => inverse);
-    const opsLists = [
-      ...(undone.length === 0 ? [] : [undone]),
-      ...(sequenced.length === 0 ? [] : [sequenced]),
-      ...entries.map(({ batch }) => batch.ops),
+    const opsLists: ClientBatchOps[] = [
+      ...(undone.length === 0
+        ? []
+        : [{ kind: CLIENT_BATCH_KINDS.INVERSE, ops: undone }]),
+      ...(sequenced.length === 0
+        ? []
+        : [{ kind: CLIENT_BATCH_KINDS.EDIT, ops: sequenced }]),
+      ...entries.map(({ batch }) => ({
+        kind: CLIENT_BATCH_KINDS.EDIT,
+        ops: batch.ops,
+      })),
     ];
-    const applied = foldBatches(
-      previous,
-      opsLists.map((ops) => ({ ops })),
-      inspectBatch,
-    );
+    const applied = foldClientBatches(previous, opsLists);
     if (applied.isErr())
       return panic(
         "Pending inverses, sequenced ops and survivors must replay in order.",
@@ -120,7 +125,8 @@ export const clientOver = (
     const { effects } = applied.value;
     return {
       type: "replaced",
-      batches: opsLists.map((ops, index) => ({
+      batches: opsLists.map(({ kind, ops }, index) => ({
+        kind,
         schema: DOCUMENT_OP_SCHEMA_VERSION,
         opId: source.opId,
         actor: source.actor,
@@ -140,9 +146,9 @@ export const clientOver = (
   // it when the two documents hold the same paragraphs at the same lengths.
   const landing = (
     previous: Document,
-    change: readonly SequencedBatch[],
+    change: readonly ClientChangeBatch[],
   ): "exact" | "offsets" | "elsewhere" => {
-    const applied = foldBatches(previous, change, inspectBatch);
+    const applied = foldClientBatches(previous, change);
     if (applied.isErr()) return "elsewhere";
     if (equalForStaleness(applied.value.document, current)) return "exact";
     return sameOffsets(applied.value.document, current)
@@ -153,9 +159,9 @@ export const clientOver = (
   // Batches applied in turn, or undefined when one does not apply.
   const documentAfter = (
     start: Document,
-    batches: readonly SequencedBatch[],
+    batches: readonly ClientChangeBatch[],
   ): Document | undefined => {
-    const folded = foldBatches(start, batches, inspectBatch);
+    const folded = foldClientBatches(start, batches);
     return folded.isOk() ? folded.value.document : undefined;
   };
 
@@ -167,11 +173,11 @@ export const clientOver = (
    */
   const passOver = (
     entry: PendingEntry,
-    leading: readonly SequencedBatch[],
+    leading: readonly ClientChangeBatch[],
     at: Document,
     fresh: Document,
   ): Result<
-    { batch: DocumentBatch; leading: SequencedBatch[]; fresh: Document },
+    { batch: DocumentBatch; leading: ClientChangeBatch[]; fresh: Document },
     BatchRejection
   > => {
     const mine: SequencedBatch = {
@@ -193,7 +199,7 @@ export const clientOver = (
           message: redone.error.message,
         }),
       );
-    const carried: SequencedBatch[] = [];
+    const carried: ClientChangeBatch[] = [];
     let cursor = at;
     let carriedMine: SequencedBatch = mine;
     for (const lead of leading) {
@@ -204,8 +210,11 @@ export const clientOver = (
       const next = kernel.transformBatch(carriedMine, [lead], {
         localEffects: carriedMine.effects,
       });
-      const afterMine = inspectBatch(cursor, carriedMine.ops);
-      const afterLead = inspectBatch(cursor, lead.ops);
+      const afterMine = applyClientBatch(cursor, {
+        kind: CLIENT_BATCH_KINDS.EDIT,
+        ops: carriedMine.ops,
+      });
+      const afterLead = applyClientBatch(cursor, lead);
       if (
         past.isErr() ||
         next.isErr() ||
@@ -213,17 +222,18 @@ export const clientOver = (
         afterLead.isErr()
       )
         break;
-      const pastApplied = inspectBatch(
-        afterMine.value.document,
-        past.value.ops,
-      );
-      const nextApplied = inspectBatch(
-        afterLead.value.document,
-        next.value.ops,
-      );
+      const pastApplied = applyClientBatch(afterMine.value.document, {
+        kind: lead.kind,
+        ops: past.value.ops,
+      });
+      const nextApplied = applyClientBatch(afterLead.value.document, {
+        kind: CLIENT_BATCH_KINDS.EDIT,
+        ops: next.value.ops,
+      });
       if (pastApplied.isErr() || nextApplied.isErr()) break;
       carried.push({
         ...past.value,
+        kind: lead.kind,
         revision: lead.revision,
         effects: pastApplied.value.effects,
       });
@@ -247,7 +257,10 @@ export const clientOver = (
       return panic(
         "Pending batch must replay in its original coordinate space.",
       );
-    const undone = inspectBatch(made.value.document, entry.inverse);
+    const undone = applyClientBatch(made.value.document, {
+      kind: CLIENT_BATCH_KINDS.INVERSE,
+      ops: entry.inverse,
+    });
     if (undone.isErr())
       return panic("Recorded inverse must apply after its batch.");
     return Result.ok({
@@ -256,6 +269,7 @@ export const clientOver = (
       leading: [
         {
           ...entry.batch,
+          kind: CLIENT_BATCH_KINDS.INVERSE,
           ops: entry.inverse,
           revision: headRev + 1,
           effects: undone.value.effects,
@@ -263,6 +277,7 @@ export const clientOver = (
         ...leading,
         {
           ...moved.value,
+          kind: CLIENT_BATCH_KINDS.EDIT,
           revision: headRev + 1,
           effects: redone.value.effects,
         },
@@ -287,9 +302,9 @@ export const clientOver = (
   }: {
     run: readonly PendingEntry[];
     original: Document;
-    leading: readonly SequencedBatch[];
+    leading: readonly ClientChangeBatch[];
     forced?: BatchRejection;
-  }): { kept: PendingEntry[]; leading: SequencedBatch[] } => {
+  }): { kept: PendingEntry[]; leading: ClientChangeBatch[] } => {
     const kept: PendingEntry[] = [];
     const droppedIdentities = new Set<string>();
     let cursor = original;
@@ -342,12 +357,16 @@ export const clientOver = (
         const before = new Set(packageIdentityKeys(cursor.package));
         for (const key of packageIdentityKeys(made.value.document.package))
           if (!before.has(key)) droppedIdentities.add(key);
-        const undone = inspectBatch(made.value.document, entry.inverse);
+        const undone = applyClientBatch(made.value.document, {
+          kind: CLIENT_BATCH_KINDS.INVERSE,
+          ops: entry.inverse,
+        });
         if (undone.isErr())
           return panic("Recorded inverse must apply after its batch.");
         carried = [
           {
             ...entry.batch,
+            kind: CLIENT_BATCH_KINDS.INVERSE,
             ops: entry.inverse,
             revision: headRev + 1,
             effects: undone.value.effects,
@@ -362,9 +381,9 @@ export const clientOver = (
 
   // The batches a rebase leaves, each under the identity of `source`.
   const underSource = (
-    batches: readonly SequencedBatch[],
+    batches: readonly ClientChangeBatch[],
     source: BatchSource,
-  ): SequencedBatch[] =>
+  ): ClientChangeBatch[] =>
     batches.map((batch) => ({
       ...batch,
       opId: source.opId,
@@ -635,7 +654,7 @@ export const clientOver = (
       const previous = current;
       const previousEntries = entries.slice();
       const noticesBefore = notices.length;
-      let rebasedRemote: SequencedBatch[] | undefined;
+      let rebasedRemote: ClientChangeBatch[] | undefined;
       if (inFlight === next.opId) {
         inFlight = undefined;
       }
@@ -652,7 +671,7 @@ export const clientOver = (
         const rebased = rebaseRun({
           run: entries,
           original: confirmed,
-          leading: [next],
+          leading: [{ ...next, kind: CLIENT_BATCH_KINDS.EDIT }],
         });
         entries = rebased.kept;
         rebasedRemote = underSource(rebased.leading, next);

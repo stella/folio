@@ -9,6 +9,8 @@ import { expect, test } from "bun:test";
 
 import {
   applyBatch,
+  CLIENT_BATCH_KINDS,
+  type ClientChangeBatch,
   createClient,
   createSequencer,
   DOCUMENT_OP_SCHEMA_VERSION,
@@ -16,7 +18,6 @@ import {
   type DocumentOp,
   INHERIT_RUN_PROPS,
   OP_STORIES,
-  type SequencedBatch,
 } from "@stll/docx-core/ops";
 
 import { itemAt } from "../../../../test/itemAt";
@@ -46,7 +47,8 @@ const document: Document = {
   },
 };
 
-const remote = (revision: number, op: DocumentOp): SequencedBatch => ({
+const remote = (revision: number, op: DocumentOp): ClientChangeBatch => ({
+  kind: CLIENT_BATCH_KINDS.EDIT,
   schema: DOCUMENT_OP_SCHEMA_VERSION,
   opId: "remote",
   actor: "remote",
@@ -266,7 +268,9 @@ test("an undo step restoring a section in a cell crosses remote batches that rea
   // step first.
   const overTyping = rebaseHistorySteps({
     document: removed.document,
-    over: [itemAt(sequencer.broadcasts, 0)],
+    over: [
+      { ...itemAt(sequencer.broadcasts, 0), kind: CLIENT_BATCH_KINDS.EDIT },
+    ],
     steps,
     fallback,
   });
@@ -279,7 +283,9 @@ test("an undo step restoring a section in a cell crosses remote batches that rea
   expect(
     rebaseHistorySteps({
       document: typed.document,
-      over: [itemAt(sequencer.broadcasts, 1)],
+      over: [
+        { ...itemAt(sequencer.broadcasts, 1), kind: CLIENT_BATCH_KINDS.EDIT },
+      ],
       steps: overTyping,
       fallback,
     }),

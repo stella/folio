@@ -41,6 +41,12 @@ export type AppliedDocumentOp = {
 export const applyBatch: (document: Document_2, ops: readonly DocumentOp[]) => Result<AppliedBatch, DocumentOpRefusal>;
 
 // @public
+export const applyClientBatch: (document: Document_2, input: ClientBatchOps) => Result<Omit<AppliedBatch, "inverse">, DocumentOpRefusal>;
+
+// @public
+export const applyClientBatches: (document: Document_2, batches: readonly ClientBatchOps[]) => Result<AppliedDocumentOp, DocumentOpRefusal>;
+
+// @public
 export const applyDocumentBatches: (document: Document_2, batches: readonly (readonly DocumentOp[])[]) => Result<AppliedDocumentOp, DocumentOpRefusal>;
 
 // @public
@@ -188,13 +194,33 @@ export const captureDocumentOp: (op: DocumentOp) => DocumentOp;
 export const captureStoryParts: (document: Document_2, owned: StoryParts) => StoryParts;
 
 // @public
+export const CLIENT_BATCH_KINDS: {
+    readonly INVERSE: "inverse";
+    readonly EDIT: "edit";
+};
+
+// @public
+export type ClientBatchKind = (typeof CLIENT_BATCH_KINDS)[keyof typeof CLIENT_BATCH_KINDS];
+
+// @public
+export type ClientBatchOps = {
+    readonly kind: ClientBatchKind;
+    readonly ops: readonly DocumentOp[];
+};
+
+// @public
+export type ClientChangeBatch = SequencedBatch & {
+    readonly kind: ClientBatchKind;
+};
+
+// @public
 export type ClientDocumentChange = {
     type: "rebased";
-    batches: readonly SequencedBatch[];
+    batches: readonly ClientChangeBatch[];
 } | {
     type: "replaced";
-    batches: readonly SequencedBatch[];
-    moves?: readonly SequencedBatch[];
+    batches: readonly ClientChangeBatch[];
+    moves?: readonly ClientChangeBatch[];
 };
 
 // @public (undocumented)
@@ -1025,12 +1051,6 @@ export type InsertTextOp = {
     newIds?: NewIds;
     revision?: RevisionStamp;
 };
-
-// @public
-export const inspectBatch: (document: Document_2, ops: readonly DocumentOp[]) => Result<Omit<AppliedBatch, "inverse">, DocumentOpRefusal>;
-
-// @public
-export const inspectDocumentBatches: (document: Document_2, batches: readonly (readonly DocumentOp[])[]) => Result<AppliedDocumentOp, DocumentOpRefusal>;
 
 // @public
 export const introducedDocumentIds: (input: {

@@ -4409,11 +4409,11 @@ class CanonicalSession {
     const checked = this.checkState(state, projected.value);
     if (checked.isErr()) return checked;
     const { batches } = change;
-    // As the client folded them: a batch may take a pending edit back by its
-    // recorded inverse, which `applyDocumentBatches` would refuse.
-    const applied = this.requireMutationOps().inspectDocumentBatches(
+    // As the client folded them, each by its kind: a recorded inverse may
+    // restore what an edit may not make; every other batch applies strictly.
+    const applied = this.requireMutationOps().applyClientBatches(
       this.currentDocument,
-      batches.map(({ ops }) => ops),
+      batches,
     );
     if (applied.isErr()) return refuseOp(applied.error);
     const shown = projected.value.selectionAt(state);

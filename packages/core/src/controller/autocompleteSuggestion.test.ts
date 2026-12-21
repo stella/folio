@@ -14,6 +14,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 
 import * as documentOps from "@stll/docx-core/ops";
 import {
+  CLIENT_BATCH_KINDS,
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -258,6 +259,7 @@ describe("autocomplete suggestion in a canonical session", () => {
           type: "rebased",
           batches: [
             {
+              kind: CLIENT_BATCH_KINDS.EDIT,
               schema: DOCUMENT_OP_SCHEMA_VERSION,
               opId: `peer-${String(revision)}`,
               actor: "peer",

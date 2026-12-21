@@ -134,7 +134,7 @@ export {
   applyDocumentOp,
   applyDocumentOps,
   combineRecordedRevisions,
-  inspectDocumentBatches,
+  applyClientBatches,
   inverseMeetingDocument,
   type AppliedDocumentOp,
   type RecordedRevisionIds,
@@ -204,7 +204,12 @@ export {
 } from "./sequencing/envelope";
 export { transformBatch } from "./sequencing/transform";
 export { transformPosition } from "./sequencing/position";
-export { applyBatch, inspectBatch } from "./sequencing/applyBatch";
+export { applyBatch, applyClientBatch } from "./sequencing/applyBatch";
+export {
+  CLIENT_BATCH_KINDS,
+  type ClientBatchKind,
+  type ClientBatchOps,
+} from "./sequencing/clientBatchKinds";
 export {
   type BatchAck,
   type BatchReject,
@@ -213,6 +218,7 @@ export {
   type SequencerOptions,
 } from "./sequencing/sequencer";
 export {
+  type ClientChangeBatch,
   type ClientDocumentChange,
   type ClientNotice,
   createClient,

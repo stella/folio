@@ -1,11 +1,13 @@
 import { panic } from "better-result";
 
 import {
+  applyClientBatch,
+  CLIENT_BATCH_KINDS,
+  type ClientChangeBatch,
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
   type DocumentBatch,
   type DocumentOp,
-  inspectBatch,
   type OpStory,
   paragraphLength,
   paragraphsThroughTextBoxes,
@@ -175,7 +177,7 @@ type RebasingStep = {
 type RebaseHistoryStepsOptions = {
   document: Document;
   /** The remote edit's batches, in order. */
-  over: readonly SequencedBatch[];
+  over: readonly ClientChangeBatch[];
   steps: readonly HistoryStep[];
   /** The selection a step takes when the remote edit removed its own. */
   fallback: CanonicalSelection;
@@ -192,19 +194,21 @@ const rebaseOverBatch = ({
   steps,
 }: {
   document: Document;
-  over: SequencedBatch;
+  over: ClientChangeBatch;
   steps: readonly RebasingStep[];
 }): RebasingStep[] => {
   let remote = over;
   // The document the next step applies to, reached lazily: only operations
-  // whose transform reads captured facts need it. Read by inspection: an undo
-  // step is a recorded inverse, and the remote batch may be a client's, which
-  // `applyBatch` refuses where they restore what an operation may not make.
+  // whose transform reads captured facts need it. A step is a recorded
+  // inverse; the remote batch applies by its own kind.
   let cursor = document;
   let unapplied: (readonly DocumentOp[])[] = [];
   const settled = (): Document | undefined => {
     for (const ops of unapplied) {
-      const applied = inspectBatch(cursor, ops);
+      const applied = applyClientBatch(cursor, {
+        kind: CLIENT_BATCH_KINDS.INVERSE,
+        ops,
+      });
       if (applied.isErr()) return undefined;
       cursor = applied.value.document;
     }
@@ -229,7 +233,10 @@ const rebaseOverBatch = ({
     if (readsEffects(step.ops) || readsEffects(remote.ops)) {
       const base = settled();
       if (base === undefined) break;
-      const applied = inspectBatch(base, step.ops);
+      const applied = applyClientBatch(base, {
+        kind: CLIENT_BATCH_KINDS.INVERSE,
+        ops: step.ops,
+      });
       if (applied.isErr()) break;
       cursor = applied.value.document;
       effects = applied.value.effects;
@@ -255,7 +262,10 @@ const rebaseOverBatch = ({
       const captured =
         base === undefined
           ? undefined
-          : inspectBatch(base, propagated.value.ops);
+          : applyClientBatch(base, {
+              kind: remote.kind,
+              ops: propagated.value.ops,
+            });
       if (captured === undefined || captured.isErr()) {
         rebased.push({ ops: adjusted.value.ops, before, after: undefined });
         break;
@@ -264,6 +274,7 @@ const rebaseOverBatch = ({
     }
     remote = {
       ...propagated.value,
+      kind: remote.kind,
       revision: remote.revision,
       ...(remoteEffects === undefined ? {} : { effects: remoteEffects }),
     };
@@ -299,9 +310,8 @@ export const rebaseHistorySteps = ({
       steps: rebased,
     });
     if (rebased.length === 0 || index === over.length - 1) break;
-    // As the client folded them: a batch may take a pending edit back by its
-    // inverse, which an inspection applies where `applyBatch` would refuse.
-    const applied = inspectBatch(cursor, batch.ops);
+    // As the client folded them, each by its kind.
+    const applied = applyClientBatch(cursor, batch);
     if (applied.isErr())
       return panic("A remote edit's batches apply in turn to the document.");
     cursor = applied.value.document;

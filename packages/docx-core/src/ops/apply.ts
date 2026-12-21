@@ -242,6 +242,11 @@ import {
 import { setRevisionInfo } from "./revisionInfo";
 import { isOwnRecord } from "./revisionOwner";
 import {
+  CLIENT_BATCH_KINDS,
+  type ClientBatchKind,
+  type ClientBatchOps,
+} from "./sequencing/clientBatchKinds";
+import {
   blocksEnding,
   documentStories,
   findStoryBody,
@@ -4341,39 +4346,60 @@ export const applyDocumentBatches = (
   document: Document,
   batches: readonly (readonly DocumentOp[])[],
 ): Result<AppliedDocumentOp, DocumentOpRefusal> =>
-  documentBatchesForPurpose({ document, batches, purpose: "apply" });
+  batchesInTurn(document, batches, applyDocumentOps);
 
 /**
- * {@link applyDocumentBatches} by {@link inspectDocumentOps}: a client
- * change, whose batches may take a pending edit back by its recorded
- * inverse, as the client folded it.
+ * The purpose each kind of client batch applies by: a recorded inverse by
+ * inspection, which skips the refusals an inverse may meet (it restores what
+ * was there) and repairs no inverse of its own; an edit as an operation of
+ * its own. Inspection's inverse needs no repair here: the repair keeps an
+ * authored orphan note an edit gives its first reference, and an inverse
+ * never does, since the edit it takes back pruned a note with its last
+ * reference (every purpose runs that census) or was a note operation, which
+ * no purpose repairs.
  */
-export const inspectDocumentBatches = (
-  document: Document,
-  batches: readonly (readonly DocumentOp[])[],
-): Result<AppliedDocumentOp, DocumentOpRefusal> =>
-  documentBatchesForPurpose({ document, batches, purpose: "inspect-inverse" });
+const CLIENT_BATCH_PURPOSES = {
+  [CLIENT_BATCH_KINDS.INVERSE]: "inspect-inverse",
+  [CLIENT_BATCH_KINDS.EDIT]: "apply",
+} as const satisfies Record<ClientBatchKind, OperationExecutionPurpose>;
 
-const documentBatchesForPurpose = ({
-  document,
-  batches,
-  purpose,
-}: {
-  document: Document;
-  batches: readonly (readonly DocumentOp[])[];
-  purpose: OperationExecutionPurpose;
-}): Result<AppliedDocumentOp, DocumentOpRefusal> => {
+/** One client batch's operations, applied by its kind's purpose. */
+export const applyClientBatchOps = (
+  document: Document,
+  { kind, ops }: ClientBatchOps,
+): Result<AppliedDocumentOp, DocumentOpRefusal> =>
+  applyDocumentOpsForPurpose({
+    document,
+    ops,
+    purpose: CLIENT_BATCH_PURPOSES[kind],
+  });
+
+/**
+ * A client change's batches applied in turn as one applied edit, as
+ * {@link applyDocumentBatches} does, each by its kind: the change as the
+ * client folded it.
+ */
+export const applyClientBatches = (
+  document: Document,
+  batches: readonly ClientBatchOps[],
+): Result<AppliedDocumentOp, DocumentOpRefusal> =>
+  batchesInTurn(document, batches, applyClientBatchOps);
+
+const batchesInTurn = <Batch>(
+  document: Document,
+  batches: readonly Batch[],
+  applyBatch: (
+    document: Document,
+    batch: Batch,
+  ) => Result<AppliedDocumentOp, DocumentOpRefusal>,
+): Result<AppliedDocumentOp, DocumentOpRefusal> => {
   const applied: AppliedDocumentOp[] = [];
   let cursor = document;
-  for (const ops of batches) {
-    const batch = applyDocumentOpsForPurpose({
-      document: cursor,
-      ops,
-      purpose,
-    });
-    if (batch.isErr()) return batch;
-    applied.push(batch.value);
-    cursor = batch.value.document;
+  for (const batch of batches) {
+    const result = applyBatch(cursor, batch);
+    if (result.isErr()) return result;
+    applied.push(result.value);
+    cursor = result.value.document;
   }
   return Result.ok({
     ...combineEdits(document, applied),

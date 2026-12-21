@@ -2,10 +2,16 @@ import type { Result } from "better-result";
 
 import type { Document } from "../../model/document";
 import type { DocumentOp } from "../types";
+import type { ClientBatchKind } from "./clientBatchKinds";
 import { clientOver } from "./clientOver";
 import type { BatchRejection, DocumentBatch, SequencedBatch } from "./envelope";
 import { SEQUENCING_KERNEL } from "./kernel";
 import type { BatchAck, BatchReject } from "./sequencer";
+
+/** A batch of a client change and what it is (see `CLIENT_BATCH_KINDS`). */
+export type ClientChangeBatch = SequencedBatch & {
+  readonly kind: ClientBatchKind;
+};
 
 export type ClientNotice = {
   opId: string;
@@ -30,14 +36,16 @@ export type ClientNotice = {
  * rebased change reaches a document with the same paragraphs at the same
  * lengths (the two differ only in how records are cut or which tracked change
  * holds some content), `moves` is that rebased change: positions move over it
- * exactly as over a `rebased` one.
+ * exactly as over a `rebased` one. Each batch names its `kind`: the
+ * client folds a recorded inverse by inspection and any other batch as an
+ * operation of its own (`foldClientBatches`), and so must every reader.
  */
 export type ClientDocumentChange =
-  | { type: "rebased"; batches: readonly SequencedBatch[] }
+  | { type: "rebased"; batches: readonly ClientChangeBatch[] }
   | {
       type: "replaced";
-      batches: readonly SequencedBatch[];
-      moves?: readonly SequencedBatch[];
+      batches: readonly ClientChangeBatch[];
+      moves?: readonly ClientChangeBatch[];
     };
 
 /** Optimistic state with ordered authoritative replay and one causal submission in flight. */

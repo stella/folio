@@ -5,6 +5,7 @@ import { EditorState, TextSelection } from "prosemirror-state";
 import { serializeDocumentToDocx } from "@stll/docx-core";
 import {
   applyDocumentOps,
+  CLIENT_BATCH_KINDS,
   type ClientDocumentChange,
   createClient,
   createSequencer,
@@ -17,10 +18,12 @@ import {
   INHERIT_RUN_PROPS,
   OP_STORIES,
   paragraphLogicalText,
+  REVISION_DECISIONS,
   type SequencedBatch,
   storyParagraphs,
   type TextPosition,
 } from "@stll/docx-core/ops";
+import { ZipArchive } from "@stll/docx-core/zip";
 
 import { itemAt } from "../../../../test/itemAt";
 import {
@@ -31,7 +34,7 @@ import {
 } from "../canonical/canonicalSession";
 import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
 import { parseDocx } from "../docx/parser";
-import { createDocx } from "../docx/rezip";
+import { createDocx, createEmptyDocx } from "../docx/rezip";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
 
@@ -401,4 +404,53 @@ describe("a replaced change in a session", () => {
     expect(localClient.pending).toHaveLength(0);
     expect(localClient.document).toEqual(room.document);
   });
+});
+
+test("a session refuses a sequenced decision while review is protected", async () => {
+  const ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+  const zip = await ZipArchive.read(await createEmptyDocx());
+  zip.set(
+    "word/settings.xml",
+    `<s:settings xmlns:s="${ns}"><s:documentProtection s:edit="trackedChanges" s:enforcement="1"/></s:settings>`,
+  );
+  zip.set(
+    "word/document.xml",
+    `<w:document xmlns:w="${ns}"><w:body><w:p xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" w14:paraId="00000001"><w:ins w:id="7" w:author="Reviewer"><w:r><w:t>pending</w:t></w:r></w:ins></w:p></w:body></w:document>`,
+  );
+  const session = createCanonicalSession(
+    await open(
+      new Uint8Array((await zip.generate({ compression: "store" })).buffer),
+    ),
+  ).unwrap();
+  const before = session.document;
+  // Only a recorded inverse applies by inspection: a decision passed as an
+  // edit meets the protection however it reaches the session.
+  const remote = session.prepareRemote(
+    EditorState.create({ doc: session.projection.doc }),
+    {
+      type: "rebased",
+      batches: [
+        {
+          kind: CLIENT_BATCH_KINDS.EDIT,
+          schema: DOCUMENT_OP_SCHEMA_VERSION,
+          opId: "decision",
+          actor: "remote",
+          revision: 1,
+          baseRev: 0,
+          ops: [
+            {
+              type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+              story: OP_STORIES.MAIN,
+              revisionIds: [7],
+              decision: REVISION_DECISIONS.ACCEPT,
+            },
+          ],
+        },
+      ],
+    },
+  );
+  expect(remote.isErr() ? remote.error.message : "applied").toContain(
+    "Review is protected.",
+  );
+  expect(session.document).toBe(before);
 });

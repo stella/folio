@@ -3,6 +3,7 @@ import type { EditorState } from "prosemirror-state";
 
 import {
   type BatchRejection,
+  CLIENT_BATCH_KINDS,
   type ClientDocumentChange,
   createClient,
   DOCUMENT_OP_SCHEMA_VERSION,
@@ -330,7 +331,10 @@ export const connectCanonicalRoom = async (
         return show(
           sequenced === undefined
             ? change
-            : { type: "rebased", batches: [sequenced] },
+            : {
+                type: "rebased",
+                batches: [{ ...sequenced, kind: CLIENT_BATCH_KINDS.EDIT }],
+              },
         );
       });
       // Peers' selections move once the editor shows the batches, so a host

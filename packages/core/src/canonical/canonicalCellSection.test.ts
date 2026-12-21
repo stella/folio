@@ -203,7 +203,10 @@ test("a rejected removal the client takes back by inspection reaches the session
   if (undoDeletion === undefined || undoRemoval === undefined)
     return panic("The change takes both edits back.");
   const restored = applyBatch(pending, undoDeletion.ops).unwrap();
-  expect(applyBatch(restored.document, undoRemoval.ops).isErr()).toBe(true);
+  const refused = applyBatch(restored.document, undoRemoval.ops);
+  expect(refused.isErr() ? refused.error.reason : "applied").toBe(
+    DOCUMENT_OP_REFUSAL_REASONS.SECTION_BOUNDARY,
+  );
 
   const remote = session.prepareRemote(state, change);
   if (remote.isErr()) return panic(remote.error.message);
