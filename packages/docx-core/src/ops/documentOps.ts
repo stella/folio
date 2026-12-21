@@ -67,6 +67,7 @@ export const sameStory: (left: OpStory, right: OpStory) => boolean =
 export { storyParagraphs, withBodyContent } from "./blocks";
 export { locateParagraphInBlockList } from "./paragraphLocator";
 export { blockControlHolding } from "./contentControls";
+export { type DrawingAtUnit, drawingAtUnit } from "./drawings";
 export {
   paragraphMarkOutcome,
   retainsBoundariesOnTableSideDeletion,
@@ -345,6 +346,7 @@ export {
   type RunPropsPatch,
   type SetContentControlOp,
   type SetCustomXmlMarkupOp,
+  type SetDrawingOp,
   type SetParagraphPropsOp,
   type SetParagraphReviewOp,
   type SetRunPropsOp,

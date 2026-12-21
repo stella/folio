@@ -254,6 +254,9 @@ const footprintOf = (op: DocumentOp, rules: PairRules): OpFootprint => {
     // A control's properties belong to the paragraphs it holds or sits in.
     case DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL:
       return scoped(op.blockIds);
+    // A drawing's image belongs to the paragraph holding its unit.
+    case DOCUMENT_OP_TYPES.SET_DRAWING:
+      return scoped([op.at.blockId]);
     case DOCUMENT_OP_TYPES.REPLACE_INLINE:
       return scoped([op.blockId], heldRevisions(op.content, rules));
     case DOCUMENT_OP_TYPES.SET_CUSTOM_XML_MARKUP:

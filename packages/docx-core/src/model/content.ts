@@ -203,6 +203,19 @@ export const DRAWING_RAW_XML_MODES = {
   PREVIEW_ONLY: "previewOnly",
 } as const;
 
+/**
+ * The image fields naming a drawing's media and identity rather than how it is
+ * drawn. A drawing's raw capture is not fingerprinted over them, so a change
+ * to them alone still replays the capture.
+ */
+export const IMAGE_MEDIA_FIELDS = [
+  "id",
+  "rId",
+  "src",
+  "mimeType",
+  "filename",
+] as const satisfies readonly (keyof Image)[];
+
 /** Raw XML handling mode for a drawing. */
 export type DrawingRawXmlMode =
   (typeof DRAWING_RAW_XML_MODES)[keyof typeof DRAWING_RAW_XML_MODES];

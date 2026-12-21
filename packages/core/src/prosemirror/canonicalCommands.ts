@@ -15,6 +15,7 @@ import type {
   BlockContent,
   ColorValue,
   EmphasisMark,
+  Image,
   ListLevel,
   PreservedMarkup,
   ShadingProperties,
@@ -150,6 +151,12 @@ export type CanonicalCommandIntent =
       type: "setContentControlValue";
       at: number;
       input: SetContentControlValueInput;
+    }
+  | {
+      /** A drawing's image: the drawing whose node is at `at`. */
+      type: "setDrawing";
+      at: number;
+      image: Image;
     }
   | { type: "replaceText"; from: number; to: number; text: string };
 

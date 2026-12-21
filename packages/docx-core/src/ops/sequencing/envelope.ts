@@ -323,6 +323,7 @@ export const SEQUENCED_EFFECT_TYPES: Readonly<
   replaceBlocks: "touchedBlocks",
   setParagraphReview: "touchedBlocks",
   setContentControl: "touchedBlocks",
+  setDrawing: "touchedBlocks",
   setCustomXmlMarkup: "touchedBlocks",
   replaceInline: "touchedBlocks",
   setRevisionInfo: "touchedBlocks",
@@ -842,6 +843,12 @@ const operationFields = {
     expected: isRecord,
     properties: isRecord,
   } satisfies OperationFields<"setContentControl">,
+  setDrawing: {
+    type: literal("setDrawing"),
+    at: position,
+    expected: isRecord,
+    image: isRecord,
+  } satisfies OperationFields<"setDrawing">,
   setPackageResources: {
     type: literal("setPackageResources"),
     expected: packageResources,

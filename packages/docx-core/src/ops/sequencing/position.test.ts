@@ -129,3 +129,35 @@ test("a split or deletion edge at the position's own offset still leaves it unma
     ),
   ).toBeUndefined();
 });
+
+test("a drawing's image and a control's properties leave a caret in their paragraph where it was", () => {
+  const image = {
+    type: "image",
+    size: { width: 914_400, height: 457_200 },
+    wrap: { type: "inline" },
+  } as const;
+  for (const op of [
+    {
+      type: DOCUMENT_OP_TYPES.SET_DRAWING,
+      at: at(2),
+      expected: image,
+      image: { ...image, alt: "Logo" },
+    },
+    {
+      type: DOCUMENT_OP_TYPES.SET_CONTENT_CONTROL,
+      story,
+      controlId: 3,
+      blockIds: ["0000000A"],
+      expected: { sdtType: "checkbox", id: 3, checked: false },
+      properties: { sdtType: "checkbox", id: 3, checked: true },
+    },
+  ] as const satisfies readonly DocumentOp[])
+    expect(
+      transformPosition(at(5, 1), [
+        {
+          ...batch(op),
+          effects: [{ type: "touchedBlocks", blockIds: ["0000000A"] }],
+        },
+      ]),
+    ).toEqual(at(5, 1));
+});

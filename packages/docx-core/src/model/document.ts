@@ -269,6 +269,7 @@ export {
 export {
   BIDI_CONTROLS,
   DRAWING_RAW_XML_MODES,
+  IMAGE_MEDIA_FIELDS,
   isDeferredParagraphJoin,
   isOoxmlSymbolCharacter,
   MAX_REVISION_ID,

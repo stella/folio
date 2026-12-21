@@ -5,6 +5,7 @@ import fc from "fast-check";
 import type {
   BlockContent,
   Document,
+  Image,
   Paragraph,
   Table,
 } from "../../packages/docx-core/src/model/document";
@@ -24,6 +25,7 @@ import {
 import { freshCommentId } from "../../packages/docx-core/src/ops/comments";
 import { normalizeForOps } from "../../packages/docx-core/src/ops/contract";
 import { paragraphIdsIn } from "../../packages/docx-core/src/ops/ids";
+import { paragraphLength } from "../../packages/docx-core/src/ops/offsets";
 import { packageResourcesOpOf } from "../../packages/docx-core/src/ops/packageResources";
 import { replaceStoryBody } from "../../packages/docx-core/src/ops/stories";
 import {
@@ -918,6 +920,49 @@ export const PACKAGE_OP_CASES = {
         blockIds: [target.paraId ?? panic("A target paragraph has an id.")],
         expected,
         properties: { ...expected, checked: !expected.checked },
+      },
+    };
+  },
+  // An inline picture added after the story's first paragraph's text, then
+  // resized, renamed and given alt text: only the drawing's image changes.
+  setDrawing: (args: CaseArgs): GeneratedCase => {
+    const target = targetFor(args);
+    const expected: Image = {
+      type: "image",
+      size: { width: 914_400, height: 457_200 },
+      wrap: { type: "inline" },
+    };
+    const withDrawing: Paragraph = {
+      ...target,
+      content: [
+        ...target.content,
+        { type: "run", content: [{ type: "drawing", image: expected }] },
+      ],
+    };
+    const body = storyBody(args.document, args.story);
+    return {
+      document: replaceStoryBody({
+        document: args.document,
+        story: args.story,
+        body: withBodyContent(
+          body,
+          body.content.map((block) => (block === target ? withDrawing : block)),
+        ),
+      }),
+      op: {
+        type: "setDrawing",
+        at: {
+          story: args.story,
+          blockId: target.paraId ?? panic("A target paragraph has an id."),
+          offset: paragraphLength(target),
+        },
+        expected,
+        image: {
+          ...expected,
+          size: { width: 457_200, height: 228_600 + (args.seed.fresh % 1000) },
+          docPrName: "Picture 1",
+          alt: args.seed.text === "" ? "x" : args.seed.text,
+        },
       },
     };
   },

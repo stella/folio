@@ -72,6 +72,7 @@ import { maxOf } from "../utils/extremes";
 import { collectHeadings } from "../utils/headingCollector";
 import { itemBefore } from "../utils/listItems";
 import { prepareContentControlValue } from "./canonicalContentControlValue";
+import { prepareDrawing } from "./canonicalDrawing";
 import type { CanonicalStructureInput } from "./canonicalInput";
 
 const DEFAULT_TOC_PAGE_WIDTH_TWIPS = 12240;
@@ -553,6 +554,21 @@ export const prepareCanonicalCommands = (
       command: valueCommand,
     });
   }
+  const drawingCommands = commands.filter(
+    (
+      command,
+    ): command is Extract<CanonicalCommandIntent, { type: "setDrawing" }> =>
+      command.type === "setDrawing",
+  );
+  if (drawingCommands.length > 0) {
+    const [drawingCommand] = drawingCommands;
+    if (drawingCommand === undefined || commands.length !== 1)
+      return refuse(
+        "A drawing's image must be set on its own.",
+        CANONICAL_CONDITION.invalidRequest,
+      );
+    return prepareDrawing(session, state, drawingCommand);
+  }
   const sectionCommands = commands.filter(
     (command) =>
       command.type === "setSectionBreak" ||
@@ -860,6 +876,8 @@ export const prepareCanonicalCommands = (
         return panic("Note commands are prepared before editor intents.");
       case "setContentControlValue":
         return panic("Control values are prepared before editor intents.");
+      case "setDrawing":
+        return panic("Drawing images are prepared before editor intents.");
       case "replaceText":
         return panic("Text replacements are prepared before editor intents.");
       case "formatRun": {

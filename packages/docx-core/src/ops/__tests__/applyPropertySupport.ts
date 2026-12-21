@@ -105,6 +105,7 @@ export const INVERSE_KINDS = {
   deleteTable: ["setContainerBlocks", "replaceInline", "setParagraphReview"],
   setContainerBlocks: ["setContainerBlocks"],
   setCustomXmlMarkup: ["setCustomXmlMarkup"],
+  setDrawing: ["setDrawing"],
   insertRow: ["setTableRows"],
   deleteRow: ["setTableRows", "replaceInline", "setParagraphReview"],
   setTableRows: ["setTableRows"],

@@ -45,6 +45,7 @@ export const OPERATION_LAW_DISPOSITIONS = {
   deleteTable: "holds",
   setContainerBlocks: "holds",
   setCustomXmlMarkup: "holds",
+  setDrawing: "holds",
   insertRow: "holds",
   deleteRow: "holds",
   setTableRows: "holds",
