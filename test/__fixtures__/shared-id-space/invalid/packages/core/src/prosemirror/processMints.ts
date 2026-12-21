@@ -1,4 +1,4 @@
-import { mintBookmarkId } from "@stll/folio-core/docx/bookmarkIds";
+import { nextRevisionId } from "@stll/folio-core/prosemirror/plugins/revisionIds";
 
 import { createNumericIdAllocator } from "../docx/numericIdAllocator";
 import { mintRevisionId } from "./plugins/revisionIds";
@@ -11,7 +11,7 @@ const lazyAllocator = () =>
 
 export const ids = (): number[] => [
   mintRevisionId(),
-  mintBookmarkId(),
+  nextRevisionId(),
   shared.next(),
   lazyAllocator().next(),
 ];
