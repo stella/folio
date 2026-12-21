@@ -3324,4 +3324,10 @@ export type DocumentBody = WritableRecord & {
   finalSectionProperties?: SectionProperties | undefined;
   /** Comments from comments.xml */
   comments?: Comment[];
+  /**
+   * What the comments part's list holds between its comments that is no
+   * comment, at the count of comments before it, for the list's writer to put
+   * back in place.
+   */
+  commentsPreserved?: PreservedMarkup;
 };

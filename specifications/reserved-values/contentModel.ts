@@ -1512,6 +1512,7 @@ export const DOCUMENT_BODY_RESERVED = {
   sections: NO_RESERVED_VALUE,
   finalSectionProperties: NO_RESERVED_VALUE,
   comments: NO_RESERVED_VALUE,
+  commentsPreserved: NO_RESERVED_VALUE,
 } satisfies Record<RecordField<DocumentBody>, ReservedValueDisposition>;
 
 export type ExhaustiveDocumentBodyReserved = ExhaustiveFields<

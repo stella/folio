@@ -41,6 +41,9 @@ export type DispatchedContainer = {
 };
 
 export const DISPATCHED_CONTAINERS: readonly DispatchedContainer[] = [
+  // The comments part's list: comments, and whatever else an author put
+  // between them, which the comment list's writer puts back in place.
+  { key: "w:comments", members: [["comments", "CT_Comments"]] },
   { key: "w:comment", members: [["comment", "CT_Comment"]] },
   {
     // One walk serves a paragraph, a run-level tracked-change wrapper, a

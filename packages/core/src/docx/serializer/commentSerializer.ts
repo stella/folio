@@ -10,7 +10,10 @@ import {
   assertValidOoxmlNumericIds,
   escapeXmlAttribute,
 } from "@stll/docx-core";
-import { COMMENT_PART_RELATIONSHIPS } from "@stll/docx-core/model";
+import {
+  COMMENT_PART_RELATIONSHIPS,
+  type PreservedMarkup,
+} from "@stll/docx-core/model";
 
 import type { Comment, Paragraph } from "../../types/content";
 import type { Document } from "../../types/document";
@@ -21,6 +24,7 @@ import { coveredRoots, POINT_ANCHOR_ATTRIBUTE } from "../commentAnchorHistory";
 import { commentThreadParaId } from "../commentThreadKey";
 import { serializeWithPreservedChildren } from "../containerChildren";
 import { getDocumentSourceBaseline } from "../headerFooterVerbatim";
+import { findChild, getChildElements, parseXml } from "../xmlParser";
 import { serializeParagraph } from "./paragraphSerializer";
 import {
   type OoxmlNamespacePrefix,
@@ -29,7 +33,7 @@ import {
 import { serializeTextFormatting } from "./textFormattingSerializer";
 
 /** An unrelated body edit must retain unmodelled duplicate comment definitions. */
-export const canReplayCommentsPart = (
+const canReplayCommentsPart = (
   document: Document,
   sourceXml: string,
 ): boolean => {
@@ -43,7 +47,9 @@ export const canReplayCommentsPart = (
   if (
     baseline.type !== "captured" ||
     canonicalJson(document.package.document.comments ?? []) !==
-      canonicalJson(baseline.body.comments ?? [])
+      canonicalJson(baseline.body.comments ?? []) ||
+    canonicalJson(document.package.document.commentsPreserved ?? null) !==
+      canonicalJson(baseline.body.commentsPreserved ?? null)
   )
     return false;
   // An unchanged point definition may need history after a body-only edit.
@@ -67,10 +73,36 @@ export const canReplayCommentsPart = (
 };
 
 /** An owned empty part survives deletion of its final thread. */
-export const hasOwnedCommentsPart = (document: Document): boolean =>
+const hasOwnedCommentsPart = (document: Document): boolean =>
   [...(document.package.relationships?.values() ?? [])].some(
     ({ type }) => type === COMMENT_PART_RELATIONSHIPS.comments.type,
   );
+
+/**
+ * Whether a save keeps the source comments part as it stands. Both writers
+ * decide through this one predicate, so neither keeps what the other rewrites.
+ */
+export const keepsSourceCommentsPart = (
+  document: Document,
+  sourceXml: string | undefined,
+): boolean => {
+  if (sourceXml !== undefined && canReplayCommentsPart(document, sourceXml))
+    return true;
+  const { comments, commentsPreserved } = document.package.document;
+  if (
+    (comments?.length ?? 0) > 0 ||
+    (commentsPreserved?.children?.length ?? 0) > 0
+  )
+    return false;
+  // A part with no children, or none at all, is already a fixed point of an
+  // empty model: rewriting it, or registering a missing relationship, would
+  // turn a no-op save into a package edit. A part whose children the model no
+  // longer holds is rewritten, or they would come back on the next read.
+  if (sourceXml === undefined) return !hasOwnedCommentsPart(document);
+  const root = parseXml(sourceXml);
+  const list = findChild(root, "w", "comments") ?? root;
+  return getChildElements(list).length === 0;
+};
 
 const DEFAULT_ANNOTATION_REFERENCE_PROPERTIES =
   '<w:rPr><w:rStyle w:val="CommentReference"/></w:rPr>';
@@ -303,13 +335,24 @@ export const planCommentParts = (
  */
 export function serializeComments(
   { order, byId }: CommentPartPlan,
-  sourceBindings?: ReadonlyMap<string, string>,
+  {
+    sourceBindings,
+    preserved,
+  }: {
+    sourceBindings?: ReadonlyMap<string, string>;
+    /**
+     * What the source list held between its comments that is no comment.
+     * Required, so no writer of the list can leave it out unasked.
+     */
+    preserved: PreservedMarkup | undefined;
+  },
 ): string {
-  let body = "";
-  for (const id of order) {
+  // Each capture goes back after as many comments as preceded it when read.
+  const body = serializeWithPreservedChildren(
     // SAFETY: `order` holds exactly the keys of `byId`.
-    body += serializeComment(byId.get(id)!);
-  }
+    order.map((id) => serializeComment(byId.get(id)!)),
+    preserved,
+  );
 
   return (
     XML_DECLARATION +

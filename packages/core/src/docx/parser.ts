@@ -747,21 +747,27 @@ export async function parseDocxWithPreviewBudget(
     const commentsRels = commentsRelsXml
       ? parseRelationships(commentsRelsXml)
       : rels;
-    const comments = timeStage("comments", () =>
-      parseComments(
-        raw.commentsXml,
-        styles,
-        theme,
-        commentsRels,
-        media,
-        raw.commentsExtensibleXml,
-        raw.commentsExtendedXml,
-        commentsContext,
-        previews.ledger,
-      ),
+    const { comments, preserved: parsedCommentsPreserved } = timeStage(
+      "comments",
+      () =>
+        parseComments(
+          raw.commentsXml,
+          styles,
+          theme,
+          commentsRels,
+          media,
+          raw.commentsExtensibleXml,
+          raw.commentsExtendedXml,
+          commentsContext,
+          previews.ledger,
+        ),
     );
     const parsedComments = [...comments];
-    const commentIdNormalization = normalizeCommentIds(comments);
+    const commentIdNormalization = normalizeCommentIds(
+      comments,
+      parsedCommentsPreserved,
+    );
+    const commentsPreserved = commentIdNormalization.preserved;
     if (commentIdNormalization.droppedDuplicateComments > 0) {
       const kept = new Set(comments);
       previews.ledger.release(
@@ -795,6 +801,9 @@ export async function parseDocxWithPreviewBudget(
     }
     if (comments.length > 0) {
       setDocumentBodyComments(documentBody, comments);
+    }
+    if (commentsPreserved !== undefined) {
+      documentBody.commentsPreserved = commentsPreserved;
     }
     normalizeDrawingIds({
       documentBody,

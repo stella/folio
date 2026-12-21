@@ -1,0 +1,11 @@
+{
+  "stated changes in every part stay listed until decided": [
+    {
+      "seed": 705559013,
+      "path": "19:1:6:5:5:6",
+      "digest": "160f23a2",
+      "note": "A rejected cell insertion beside a custom XML range between blocks in one footnote keeps the note's other stated changes listed.",
+      "date": "2026-12-21"
+    }
+  ]
+}

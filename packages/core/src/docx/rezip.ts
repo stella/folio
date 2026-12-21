@@ -177,9 +177,8 @@ import {
   spliceXml,
 } from "./selectiveXmlPatch";
 import {
-  canReplayCommentsPart,
   type CommentPartPlan,
-  hasOwnedCommentsPart,
+  keepsSourceCommentsPart,
   planCommentParts,
   serializeComments,
   serializeCommentsExtended,
@@ -218,7 +217,6 @@ import { captureVerbatimXml } from "./verbatimCapture";
 import { hasCanonicalWordprocessingPrefixes } from "./wordprocessingPrefixes";
 import {
   findAttributeByNamespaceUri,
-  findChild,
   findChildByNamespaceUri,
   findChildrenByNamespaceUri,
   getAttribute,
@@ -226,7 +224,6 @@ import {
   getChildElements,
   getLocalName,
   getNamespaceUri,
-  matchesName,
   OFFICE_RELATIONSHIP_NAMESPACE_URIS,
   OOXML_NAMESPACE_SCOPE,
   parseXml,
@@ -506,39 +503,18 @@ async function serializeCommentsToZip(
   const sourceCommentsXml = sourceCommentsFile
     ? await sourceCommentsFile.text()
     : undefined;
-  if (
-    sourceCommentsXml !== undefined &&
-    canReplayCommentsPart(doc, sourceCommentsXml)
-  )
-    return;
-  if (comments.length === 0) {
-    // An empty source part is already a fixed point. Preserve it and its
-    // packaging verbatim: adding a missing relationship or pruning an empty
-    // extension part would turn a no-op save into a structural package edit.
-    //
-    // A non-empty source part with an empty current model is different: the
-    // user removed the last comment, so it must still be overwritten below to
-    // prevent the old thread from reappearing.
-    const ownsCommentsPart = hasOwnedCommentsPart(doc);
-    if (
-      sourceCommentsXml === undefined
-        ? !ownsCommentsPart
-        : !hasCommentEntries(sourceCommentsXml)
-    ) {
-      return;
-    }
-  }
+  if (keepsSourceCommentsPart(doc, sourceCommentsXml)) return;
 
   // One plan, both parts: the order they are written in and the paraId each
   // comment is threaded by are decided once, keyed by `w:id`.
   const plan = planCommentParts(comments);
 
-  const commentsXml = serializeComments(
-    plan,
-    sourceCommentsXml === undefined
-      ? undefined
-      : readRootNamespaceBindings(sourceCommentsXml),
-  );
+  const commentsXml = serializeComments(plan, {
+    ...(sourceCommentsXml === undefined
+      ? {}
+      : { sourceBindings: readRootNamespaceBindings(sourceCommentsXml) }),
+    preserved: doc.package.document.commentsPreserved,
+  });
   const path = sourceCommentsFile?.path ?? "word/comments.xml";
   zip.set(path, commentsXml, { level: compressionLevel });
 
@@ -548,14 +524,6 @@ async function serializeCommentsToZip(
   await registerCommentPart({ kind: "comments", path }, zip, compressionLevel);
   await syncCommentsExtendedPart(plan, zip, compressionLevel);
 }
-
-const hasCommentEntries = (xml: string): boolean => {
-  const root = parseXml(xml);
-  const comments = findChild(root, "w", "comments") ?? root;
-  return getChildElements(comments).some((element) =>
-    matchesName(element, "w", "comment"),
-  );
-};
 
 /**
  * Bring `word/commentsExtended.xml` and its packaging (content-type override +

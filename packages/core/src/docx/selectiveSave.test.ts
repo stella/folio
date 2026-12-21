@@ -307,7 +307,9 @@ describe("attemptSelectiveSave", () => {
   test("retains unchanged comments when selectively saving Strict package metadata", async () => {
     const zip = new ZipArchive();
     const strictNamespace = "http://purl.oclc.org/ooxml/wordprocessingml/main";
-    const commentsXml = serializeComments(planCommentParts([]));
+    const commentsXml = serializeComments(planCommentParts([]), {
+      preserved: undefined,
+    });
     zip.set(
       "word/document.xml",
       `${XML_DECLARATION}<w:document xmlns:w="${strictNamespace}"><w:body><w:p><w:r><w:t>Text</w:t></w:r></w:p></w:body></w:document>`,
