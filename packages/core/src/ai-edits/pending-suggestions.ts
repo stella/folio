@@ -54,7 +54,7 @@ export type FolioPendingSuggestionRecord = {
   anchor: {
     blockId: string;
     paraId: string | null;
-    originalContentHash: string;
+    originalTextHash: string;
     selectedTextHash?: string;
     startOffset?: number;
     endOffset?: number;
@@ -299,7 +299,7 @@ const reanchoredRecord = ({
     anchor: {
       blockId: survivor,
       paraId: survivor,
-      originalContentHash: anchor.contentHash,
+      originalTextHash: anchorTextHash(anchor),
       ...(recorded.selectedTextHash !== undefined && {
         selectedTextHash: recorded.selectedTextHash,
       }),
@@ -478,7 +478,7 @@ const currentSplitRecord = ({
     anchor: {
       blockId: block.id,
       paraId: getFolioParaIdFromBlockId(block.id),
-      originalContentHash: anchor.contentHash,
+      originalTextHash: anchorTextHash(anchor),
     },
   };
 };
@@ -500,7 +500,7 @@ type RangeProposalOptions = {
 const rangeProposal = ({
   record,
   blockId,
-  saved: { text, contentHash },
+  saved,
   from,
   to,
   replace,
@@ -508,6 +508,7 @@ const rangeProposal = ({
   comment,
 }: RangeProposalOptions): StoredSuggestion | null => {
   const { operation } = record;
+  const { text } = saved;
   const common = {
     id,
     ...(operation.suggestionId === undefined && id === record.suggestionId
@@ -522,7 +523,7 @@ const rangeProposal = ({
   const anchor = {
     blockId,
     paraId: getFolioParaIdFromBlockId(blockId),
-    originalContentHash: contentHash,
+    originalTextHash: anchorTextHash(saved),
   };
   if (text === "")
     return {
@@ -793,7 +794,7 @@ const placedRecord = ({
     anchor: {
       blockId: neighbour.id,
       paraId: getFolioParaIdFromBlockId(neighbour.id),
-      originalContentHash: anchor.contentHash,
+      originalTextHash: anchorTextHash(anchor),
     },
   };
 };
@@ -827,6 +828,16 @@ const storyFromUnknown = (value: unknown): FolioDocumentStoryHandle | null => {
       return null;
   }
 };
+
+/**
+ * What a record keeps of its anchor block: the block's text alone. Records
+ * restage in order, so an earlier one can leave its suggestion on this block,
+ * on its paragraph mark for one; the content hash would read that as a change.
+ */
+const anchorTextHash = ({
+  normalizedText,
+}: FolioAIEditSnapshot["anchors"][string]): string =>
+  hashFolioAIBlockText(normalizedText);
 
 const fingerprintOf = (
   snapshot: FolioAIEditSnapshot,
@@ -885,7 +896,7 @@ const parseRecord = (value: unknown): FolioPendingSuggestionRecord | null => {
         !Number.isSafeInteger(value["commentId"]))) ||
     typeof anchor["blockId"] !== "string" ||
     (anchor["paraId"] !== null && typeof anchor["paraId"] !== "string") ||
-    typeof anchor["originalContentHash"] !== "string"
+    typeof anchor["originalTextHash"] !== "string"
   ) {
     return null;
   }
@@ -932,7 +943,7 @@ const parseRecord = (value: unknown): FolioPendingSuggestionRecord | null => {
     anchor: {
       blockId: anchor["blockId"],
       paraId: anchor["paraId"],
-      originalContentHash: anchor["originalContentHash"],
+      originalTextHash: anchor["originalTextHash"],
       ...(typeof anchor["selectedTextHash"] === "string" && {
         selectedTextHash: anchor["selectedTextHash"],
       }),
@@ -1219,7 +1230,7 @@ export class FolioPendingSuggestionRegistry {
         anchor: {
           blockId,
           paraId: getFolioParaIdFromBlockId(blockId),
-          originalContentHash: anchor.contentHash,
+          originalTextHash: anchorTextHash(anchor),
           ...(range !== null && {
             selectedTextHash: range.selectedTextHash,
             startOffset: range.startOffset,
@@ -1451,7 +1462,10 @@ export class FolioPendingSuggestionRegistry {
         return { status: "stale", suggestionId, reason: "ambiguousAnchor" };
       }
       const anchor = snapshot.anchors[record.anchor.paraId];
-      if (!anchor || anchor.contentHash !== record.anchor.originalContentHash) {
+      if (
+        !anchor ||
+        anchorTextHash(anchor) !== record.anchor.originalTextHash
+      ) {
         return { status: "stale", suggestionId, reason: "textChanged" };
       }
       const { startOffset, endOffset, selectedTextHash } = record.anchor;

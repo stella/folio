@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { paragraphNumberingReference } from "@stll/docx-core/model";
-import { hashFolioAIBlockText } from "@stll/folio-core/ai-edits/snapshot";
+import {
+  hashFolioAIBlockText,
+  normalizeFolioAIBlockText,
+} from "@stll/folio-core/ai-edits/snapshot";
 import type { FolioAIBlockParagraphProperties } from "@stll/folio-core/ai-edits/types";
 import { paragraphNumberingFromSlots } from "@stll/folio-core/docx";
 import { fromMarkdown } from "@stll/folio-core/markdown";
@@ -1011,93 +1014,25 @@ type PendingRecord = ReturnType<
   Awaited<ReturnType<typeof openReviewer>>["exportPendingSuggestions"]
 >[number];
 
-/** A saved document's blocks: their text and the content hash each anchor records. */
-type SavedBlocks = {
-  text: ReadonlyMap<string, string>;
-  contentHash: ReadonlyMap<string, string>;
-};
-const savedBlocksOf = (
-  reviewer: Awaited<ReturnType<typeof openReviewer>>,
-): SavedBlocks => {
-  const { blocks, anchors } = reviewer.snapshot();
-  return {
-    text: new Map(blocks.map((block) => [block.id, block.text])),
-    contentHash: new Map(
-      Object.entries(anchors).map(([id, { contentHash }]) => [id, contentHash]),
-    ),
-  };
-};
-
-/** Operations whose proposal changes the content of the blocks it touches. */
-const CONTENT_EDITS: ReadonlySet<string> = new Set([
-  "replaceRange",
-  "replaceInBlock",
-  "replaceBlock",
-  "deleteNote",
-  "deleteBlock",
-  "splitBlock",
-  "mergeBlockWithNext",
-  "commentOnRange",
-  "commentOnBlock",
-]);
-
-/**
- * The blocks a proposal touches in the text model: its own; a join's next,
- * which keeps the joined text; and a deleted block's previous one, whose
- * paragraph mark a tracked deletion of the last paragraph removes.
- */
-const touchedBlocks = (
-  operation: PendingRecord["operation"],
-  textByBlock: ReadonlyMap<string, string>,
-): string[] => {
-  const blockId =
-    operation.type === "replaceRange" ||
-    operation.type === "formatRange" ||
-    operation.type === "commentOnRange"
-      ? operation.range.blockId
-      : operation.blockId;
-  const ids = [...textByBlock.keys()];
-  const index = ids.indexOf(blockId);
-  let neighbour: string | undefined;
-  if (operation.type === "mergeBlockWithNext") neighbour = ids.at(index + 1);
-  if (operation.type === "deleteBlock" && index > 0)
-    neighbour = ids.at(index - 1);
-  return neighbour === undefined ? [blockId] : [blockId, neighbour];
-};
-
-/**
- * Expectations for the pinned flow, independent of operation application. A
- * record restages while its block's content is as it was when proposed: the
- * saved content for a block no earlier record touched; for a block an earlier
- * restaged record touched, the content the session reached by staging the
- * same proposals in the same order, unless one of them changed the block's
- * content and did not restage.
- */
+/** Text-only expectations for the pinned flow, independent of operation application. */
 const expectedPendingLoads = (
   records: readonly PendingRecord[],
-  saved: SavedBlocks,
+  savedText: ReadonlyMap<string, string>,
 ) => {
-  const textByBlock = new Map(saved.text);
-  const chain = new Map<string, "restaged" | "broken">();
+  const textByBlock = new Map(savedText);
   return records.map(({ suggestionId, anchor, operation }) => {
-    const stale = (
-      reason: "missingAnchor" | "textChanged",
-    ): { status: "stale"; suggestionId: string; reason: typeof reason } => {
-      if (CONTENT_EDITS.has(operation.type)) {
-        for (const id of touchedBlocks(operation, textByBlock))
-          chain.set(id, "broken");
-      }
-      return { status: "stale", suggestionId, reason };
-    };
     const text = textByBlock.get(anchor.blockId);
-    if (text === undefined) return stale("missingAnchor");
-    const state = chain.get(anchor.blockId);
+    if (text === undefined)
+      return {
+        status: "stale",
+        suggestionId,
+        reason: "missingAnchor",
+      } as const;
     if (
-      state === "broken" ||
-      (state === undefined &&
-        saved.contentHash.get(anchor.blockId) !== anchor.originalContentHash)
+      hashFolioAIBlockText(normalizeFolioAIBlockText(text)) !==
+      anchor.originalTextHash
     )
-      return stale("textChanged");
+      return { status: "stale", suggestionId, reason: "textChanged" } as const;
     if (
       anchor.startOffset !== undefined &&
       anchor.endOffset !== undefined &&
@@ -1105,10 +1040,7 @@ const expectedPendingLoads = (
       hashFolioAIBlockText(text.slice(anchor.startOffset, anchor.endOffset)) !==
         anchor.selectedTextHash
     )
-      return stale("textChanged");
-    for (const id of touchedBlocks(operation, textByBlock)) {
-      if (chain.get(id) !== "broken") chain.set(id, "restaged");
-    }
+      return { status: "stale", suggestionId, reason: "textChanged" } as const;
     modelPendingTextEffect(operation, textByBlock);
     return { status: "restaged", suggestionId } as const;
   });
@@ -1168,14 +1100,16 @@ test(
             const reopened = await openReviewer(bytes);
             // Proposals are host-owned, outside DOCX until explicitly accepted.
             assert.ok(!rowsOf(reopened).some((row) => row.text === text));
-            const savedBlocks = savedBlocksOf(reopened);
-            const expectedLoads = expectedPendingLoads(records, savedBlocks);
+            const savedText = new Map(
+              reopened.snapshot().blocks.map((block) => [block.id, block.text]),
+            );
+            const expectedLoads = expectedPendingLoads(records, savedText);
             const loaded = reopened.loadPendingSuggestions(
               JSON.parse(JSON.stringify(records)),
             );
             assert.deepEqual(loaded, expectedLoads);
-            // Each anchor's load state comes from the content oracle, including op-1
-            // when its saved content is unchanged. The changed-text control below pins
+            // Each anchor's load state comes from the text oracle, including op-1
+            // when its saved text is unchanged. The changed-text control below pins
             // the stale case without contradicting that source of truth.
             // Earlier proposals may change this anchor during replay. Stage the success
             // control against the saved baseline instead of requiring a stale record to load.
@@ -1223,7 +1157,7 @@ test(
             assert.ok(freshProposal);
             const expectedFreshLoads = expectedPendingLoads(
               freshRecords,
-              savedBlocks,
+              savedText,
             );
             assert.deepEqual(expectedFreshLoads, [
               { status: "restaged", suggestionId: freshProposal.suggestionId },
@@ -1248,9 +1182,12 @@ test(
             const changed = await openReviewer(
               await packDocument(changedDocument),
             );
+            const changedText = new Map(
+              changed.snapshot().blocks.map((block) => [block.id, block.text]),
+            );
             const staleControl = expectedPendingLoads(
               freshRecords,
-              savedBlocksOf(changed),
+              changedText,
             );
             assert.deepEqual(staleControl, [
               {

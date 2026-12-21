@@ -998,7 +998,7 @@ export type FolioPendingSuggestionRecord = {
     anchor: {
         blockId: string;
         paraId: string | null;
-        originalContentHash: string;
+        originalTextHash: string;
         selectedTextHash?: string;
         startOffset?: number;
         endOffset?: number;

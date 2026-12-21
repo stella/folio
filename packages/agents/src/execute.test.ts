@@ -605,8 +605,8 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
       executeFolioToolCall(FOLIO_AGENT_TOOL_NAMES.readDocument, {}, bridge),
     ) as FolioAgentBlock[];
     const heading = blocks.find((block) => block.text.includes("Heading"));
-    if (!heading) {
-      throw new Error("expected a block containing 'Heading'");
+    if (!heading || heading.kind === "diagnostic") {
+      throw new Error("expected a paragraph containing 'Heading'");
     }
     expect(heading.blockContentHash).toMatch(/^[0-9a-f]{32}$/);
     const staleBlockContentHash = heading.blockContentHash;
@@ -661,8 +661,8 @@ describe("executeFolioToolCall: happy path against a real FolioDocxReviewer", ()
     const freshHeading = freshBlocks.find(
       (block) => block.blockId === heading.blockId,
     );
-    if (!freshHeading) {
-      throw new Error("expected the block to still exist");
+    if (!freshHeading || freshHeading.kind === "diagnostic") {
+      throw new Error("expected the paragraph to still exist");
     }
     expect(freshHeading.blockContentHash).not.toBe(staleBlockContentHash);
     const freshResult = expectOk(

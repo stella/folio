@@ -16,10 +16,12 @@ import { fixtureRelationshipId } from "../../../../test/relationshipId";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import { createDocx } from "../docx/rezip";
 import type {
+  BlockContent,
   Comment,
   Footnote,
   Paragraph,
   ParagraphContent,
+  Run,
   RunContent,
 } from "../types/document";
 import { FolioDocxReviewer } from "./headless";
@@ -99,7 +101,7 @@ const segmentArbitrary: fc.Arbitrary<Segment> = fc.oneof(
   }),
 );
 
-const run = (content: RunContent, bold = false): ParagraphContent => ({
+const run = (content: RunContent, bold = false): Run => ({
   type: "run",
   ...(bold && { formatting: { bold: true } }),
   content: [content],
@@ -175,7 +177,7 @@ const contentOf = (
           { type: "commentRangeStart", id },
           textRun(segment.text),
           { type: "commentRangeEnd", id },
-          { type: "run", content: [{ type: "commentReference", id }] },
+          { type: "commentReference", id },
         ];
       }
       case "insertion":
@@ -218,14 +220,16 @@ const commentsOf = (segments: readonly Segment[]): Comment[] =>
 /** What an edit adds to the paragraphs around the target. */
 type Neighbours = {
   previous: readonly ParagraphContent[];
+  /** Body content between the previous paragraph and the target. */
+  between: readonly BlockContent[];
   next: readonly ParagraphContent[];
 };
-const NO_NEIGHBOURS: Neighbours = { previous: [], next: [] };
+const NO_NEIGHBOURS: Neighbours = { previous: [], between: [], next: [] };
 
 const docxOf = (
   content: readonly ParagraphContent[],
   comments: Comment[],
-  { previous, next }: Neighbours = NO_NEIGHBOURS,
+  { previous, between, next }: Neighbours = NO_NEIGHBOURS,
 ) => {
   const paragraph = (paraId: string, body: readonly ParagraphContent[]) =>
     ({ type: "paragraph", paraId, content: [...body] }) satisfies Paragraph;
@@ -240,6 +244,7 @@ const docxOf = (
       document: {
         content: [
           paragraph("10000000", [textRun("Before."), ...previous]),
+          ...between,
           paragraph(TARGET, content),
           paragraph("10000002", [...next, textRun("After.")]),
         ],
@@ -310,9 +315,10 @@ type FormattingEdit =
 
 /**
  * Where the editing bookmark sits: a point in the target, or a range that
- * opens in the paragraph before it or closes in the one after it.
+ * opens in the paragraph before it, between that paragraph and the target,
+ * or closes in the one after it.
  */
-type EditingBookmarkSpan = "point" | "fromPrevious" | "toNext";
+type EditingBookmarkSpan = "point" | "fromPrevious" | "fromBetween" | "toNext";
 
 /** The target's content and its neighbours' after a formatting edit. */
 type FormattingEdited = {
@@ -403,9 +409,11 @@ const withFormattingEdit = (
     case "point":
       return { target, neighbours: NO_NEIGHBOURS };
     case "fromPrevious":
-      return { target, neighbours: { previous: [start], next: [] } };
+      return { target, neighbours: { ...NO_NEIGHBOURS, previous: [start] } };
+    case "fromBetween":
+      return { target, neighbours: { ...NO_NEIGHBOURS, between: [start] } };
     case "toNext":
-      return { target, neighbours: { previous: [], next: [end] } };
+      return { target, neighbours: { ...NO_NEIGHBOURS, next: [end] } };
     default: {
       const unreachable: never = edit.span;
       return unreachable;
@@ -442,7 +450,7 @@ const withTargetFormattingEdit = (
     case "editingBookmark":
       return [
         ...before,
-        ...(edit.span === "fromPrevious"
+        ...(edit.span === "fromPrevious" || edit.span === "fromBetween"
           ? []
           : [{ type: "bookmarkStart", id: 7, name: "_GoBack" } as const]),
         ...(edit.span === "toNext"
@@ -545,6 +553,7 @@ describe("block content hash", () => {
               span: fc.constantFrom(
                 "point" as const,
                 "fromPrevious" as const,
+                "fromBetween" as const,
                 "toNext" as const,
               ),
             }),

@@ -287,18 +287,41 @@ export type EditingBookmarks = ReadonlySet<number>;
 
 const editingBookmarksCache = new WeakMap<PMNode, EditingBookmarks>();
 
+/**
+ * `node`'s id when it opens an editing bookmark, inside a paragraph or between
+ * blocks, where a save often puts it when the edit spanned whole blocks.
+ */
+export const editingBookmarkIdOf = (node: PMNode): number | undefined => {
+  if (
+    node.type.name !== "bookmarkBoundary" &&
+    node.type.name !== "blockBookmarkBoundary"
+  )
+    return undefined;
+  const bookmark = expectBookmarkBoundaryAttrs(node);
+  return bookmark.type === "start" && bookmark.name === EDITING_BOOKMARK
+    ? bookmark.id
+    : undefined;
+};
+
+/**
+ * Adds the editing bookmarks under `subtree` to `ids`, for a walk that
+ * collects a story's set as it goes rather than in a pass of its own.
+ */
+export const collectEditingBookmarks = (
+  subtree: PMNode,
+  ids: Set<number>,
+): void =>
+  subtree.descendants((node) => {
+    const id = editingBookmarkIdOf(node);
+    if (id !== undefined) ids.add(id);
+  });
+
 /** `story`'s editing bookmark ids; `story` is the document a paragraph is read in. */
 export const editingBookmarksOf = (story: PMNode): EditingBookmarks => {
   const cached = editingBookmarksCache.get(story);
   if (cached !== undefined) return cached;
   const ids = new Set<number>();
-  story.descendants((node) => {
-    if (node.type.name !== "bookmarkBoundary") return true;
-    const bookmark = expectBookmarkBoundaryAttrs(node);
-    if (bookmark.type === "start" && bookmark.name === EDITING_BOOKMARK)
-      ids.add(bookmark.id);
-    return false;
-  });
+  collectEditingBookmarks(story, ids);
   editingBookmarksCache.set(story, ids);
   return ids;
 };
