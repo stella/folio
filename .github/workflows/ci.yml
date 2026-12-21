@@ -1147,7 +1147,7 @@ jobs:
           PARITY_SPECS: ${{ needs.ci-plan.outputs.interaction_parity_specs }}
         run: |
           read -ra specs <<< "$PARITY_SPECS"
-          bunx playwright test --project=parity "${specs[@]}" --workers=1 --output=test-results-parity
+          bunx playwright test --project=parity "${specs[@]}" --workers=1 --output=test-results/parity
 
       - name: Upload failed interaction artifacts
         if: failure()
@@ -1156,7 +1156,6 @@ jobs:
           name: playwright-selected-interactions-failure
           path: |
             test-results/
-            test-results-parity/
           retention-days: 7
 
   differential:
