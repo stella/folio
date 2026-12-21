@@ -43,6 +43,7 @@ import {
   documentSettings,
   type Fields,
   headerFooter,
+  image,
   inlineContent,
   isRecord,
   literal,
@@ -846,8 +847,8 @@ const operationFields = {
   setDrawing: {
     type: literal("setDrawing"),
     at: position,
-    expected: isRecord,
-    image: isRecord,
+    expected: image,
+    image,
   } satisfies OperationFields<"setDrawing">,
   setPackageResources: {
     type: literal("setPackageResources"),

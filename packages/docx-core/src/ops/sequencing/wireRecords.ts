@@ -7,9 +7,11 @@ import { DRAWING_RAW_XML_MODES } from "../../model/content";
  * shape: each content node's kind is one the model defines for its slot,
  * each record carries only the fields its model type declares, paragraph ids
  * are well formed, scalar formatting values have their model types, and
- * nested content is checked recursively. A field whose value is itself a
- * deep property record (borders, shading, drawings, style and section
- * properties) is bounded by the JSON checks alone. Each table below is
+ * nested content is checked recursively. A drawing's image carries the
+ * fields serialization needs (its size and wrap), with their types. A field
+ * whose value is itself a deep property record (borders, shading, a
+ * drawing's position or effects, style and section properties) is bounded by
+ * the JSON checks alone. Each table below is
  * exhaustive over its model type, so a field added to the model without a
  * decision here stops this module compiling.
  */
@@ -23,6 +25,9 @@ import type {
   Endnote,
   Footnote,
   HeaderFooter,
+  Image,
+  ImageSize,
+  ImageWrap,
   LiftedGroupTextBox,
   NumberingDefinitions,
   NumberingInstance,
@@ -366,6 +371,65 @@ const liftedTextBoxes = nonEmptyArray(liftedTextBox);
  * branch for that mode: a field only one branch declares, such as the text
  * boxes a preview lifted, decodes only beside that branch's mode.
  */
+const imageSize = object({
+  width: number,
+  height: number,
+} satisfies RecordFields<ImageSize>);
+
+const imageWrap = object({
+  type: literal(
+    "inline",
+    "square",
+    "tight",
+    "through",
+    "topAndBottom",
+    "behind",
+    "inFront",
+  ),
+  wrapText: optional(literal("bothSides", "left", "right", "largest")),
+  distT: optional(number),
+  distB: optional(number),
+  distL: optional(number),
+  distR: optional(number),
+  distanceSlots: optional(boundedJson),
+  effectExtentSlots: optional(boundedJson),
+  polygon: optional(boundedJson),
+} satisfies RecordFields<ImageWrap>);
+
+/** A drawing's image: whatever states it, a drawing's content or `setDrawing`. */
+export const image: Validator = object({
+  type: literal("image"),
+  id: optional(string),
+  rId: optional(nonemptyString),
+  src: optional(string),
+  preview: optional(boundedJson),
+  mimeType: optional(string),
+  filename: optional(string),
+  docPrName: optional(string),
+  alt: optional(string),
+  title: optional(string),
+  pictureNames: optional(boundedJson),
+  size: imageSize,
+  originalSize: optional(imageSize),
+  wrap: imageWrap,
+  position: optional(boundedJson),
+  transform: optional(boundedJson),
+  padding: optional(boundedJson),
+  crop: optional(boundedJson),
+  frameLocks: optional(boundedJson),
+  opacity: optional(number),
+  anchor: optional(boundedJson),
+  decorative: optional(boolean),
+  hidden: optional(boolean),
+  docPrExtensions: optional(array(string)),
+  hlinkHref: optional(string),
+  hlinkRId: optional(string),
+  hlinkClickSource: optional(boundedJson),
+  hlinkHoverXml: optional(string),
+  outline: optional(boundedJson),
+  effects: optional(boundedJson),
+} satisfies RecordFields<Image>);
+
 const drawingBranches: {
   readonly unclassified: RecordFields<DrawingBranch<undefined>>;
 } & {
@@ -373,7 +437,7 @@ const drawingBranches: {
 } = {
   unclassified: {
     type: string,
-    image: present,
+    image,
     rawXml: optional(string),
     rawImageFingerprint: optional(string),
     rawXmlMode: absent,
@@ -381,14 +445,14 @@ const drawingBranches: {
   },
   [DRAWING_RAW_XML_MODES.PRESERVE_ONLY]: {
     type: string,
-    image: present,
+    image,
     rawXml: string,
     rawXmlMode: literal(DRAWING_RAW_XML_MODES.PRESERVE_ONLY),
     liftedTextBoxes: absent,
   },
   [DRAWING_RAW_XML_MODES.PREVIEW_ONLY]: {
     type: string,
-    image: present,
+    image,
     rawXml: string,
     rawImageFingerprint: string,
     rawXmlMode: literal(DRAWING_RAW_XML_MODES.PREVIEW_ONLY),
