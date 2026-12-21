@@ -107,10 +107,14 @@ const styledRun = (
   return next;
 };
 
+/** The link each run of an edit was flattened out of, which a set link keeps the fields of. */
+type LinkSources = Map<Run, Hyperlink>;
+
 /** Flatten only the edited hyperlinks; unrelated run formatting and zero-width markers stay. */
 const linkedChildren = (
   items: readonly ParagraphContent[],
   intent: Exclude<HyperlinkEditorIntent, { type: "insertHyperlink" }>,
+  sources: LinkSources,
 ): ParagraphContent[] => {
   const children: ParagraphContent[] = [];
   for (const item of items) {
@@ -141,17 +145,21 @@ const linkedChildren = (
       case "moveTo":
         children.push({
           ...item,
-          content: trackedContent(linkedChildren(item.content, intent)),
+          content: trackedContent(
+            linkedChildren(item.content, intent, sources),
+          ),
         });
         break;
       // A content control or wrapper stays whole; the link edit goes inside.
       case "inlineSdt":
-        children.push(withChildren(item, linkedChildren(item.content, intent)));
+        children.push(
+          withChildren(item, linkedChildren(item.content, intent, sources)),
+        );
         break;
       case "inlineWrapper":
         children.push({
           ...item,
-          content: linkedChildren(item.content, intent),
+          content: linkedChildren(item.content, intent, sources),
         });
         break;
       case "hyperlink":
@@ -160,8 +168,13 @@ const linkedChildren = (
           break;
         }
         for (const child of item.children) {
-          if (child.type === "run") children.push(styledRun(child, intent));
-          else children.push(child);
+          if (child.type !== "run") {
+            children.push(child);
+            continue;
+          }
+          const styled = styledRun(child, intent);
+          sources.set(styled, item);
+          children.push(styled);
         }
         break;
       default: {
@@ -173,28 +186,78 @@ const linkedChildren = (
   return children;
 };
 
+/**
+ * What a link edit keeps of the link it replaces: every field but the address,
+ * which the edit rebuilds. Kept by default, so a field the model gains is
+ * carried without being listed here. A location inside the old target
+ * document goes when the link turns to an anchor in this one.
+ */
+const keptLinkFields = (
+  source: Hyperlink | undefined,
+  internal: boolean,
+): Omit<Hyperlink, "type" | "children" | "rId" | "href" | "anchor"> => {
+  if (source === undefined) return {};
+  const {
+    type: _type,
+    children: _children,
+    rId: _rId,
+    href: _href,
+    anchor: _anchor,
+    docLocation,
+    ...kept
+  } = source;
+  return internal || docLocation === undefined
+    ? kept
+    : { ...kept, docLocation };
+};
+
 const hyperlink = (
   intent: Exclude<HyperlinkEditorIntent, { type: "removeHyperlink" }>,
   children: Hyperlink["children"],
+  source?: Hyperlink,
 ): Hyperlink => {
-  const result: Hyperlink = { type: "hyperlink", children };
-  if (intent.href.startsWith("#")) result.anchor = intent.href.slice(1);
+  const internal = intent.href.startsWith("#");
+  const result: Hyperlink = {
+    ...keptLinkFields(source, internal),
+    type: "hyperlink",
+    children,
+  };
+  if (internal) result.anchor = intent.href.slice(1);
   else if (intent.href !== "") result.href = intent.href;
   if (intent.tooltip !== undefined) result.tooltip = intent.tooltip;
   return result;
+};
+
+/**
+ * The link whose fields a new link over the runs from `start` keeps: the
+ * first that any of those adjacent runs was flattened out of, so linking
+ * plain text up to an existing link keeps that link's frame and history.
+ */
+const groupSource = (
+  children: readonly ParagraphContent[],
+  start: number,
+  sources: LinkSources,
+): Hyperlink | undefined => {
+  for (const child of children.slice(start)) {
+    if (child.type !== "run") return undefined;
+    const source = sources.get(child);
+    if (source !== undefined) return source;
+  }
+  return undefined;
 };
 
 /** Link text segments while structural markers and empty links retain their authored positions. */
 const wrapLinkedChildren = (
   intent: Extract<HyperlinkEditorIntent, { type: "setHyperlink" }>,
   children: readonly ParagraphContent[],
+  sources: LinkSources,
 ): ParagraphContent[] => {
   const result: ParagraphContent[] = [];
   let link: Hyperlink | undefined;
-  for (const child of children) {
+  for (const [index, child] of children.entries()) {
     if (child.type === "run") {
       if (link === undefined) {
-        link = hyperlink(intent, []);
+        link = hyperlink(intent, [], groupSource(children, index, sources));
         result.push(link);
       }
       link.children.push(child);
@@ -210,7 +273,9 @@ const wrapLinkedChildren = (
     ) {
       result.push({
         ...child,
-        content: trackedContent(wrapLinkedChildren(intent, child.content)),
+        content: trackedContent(
+          wrapLinkedChildren(intent, child.content, sources),
+        ),
       });
       continue;
     }
@@ -218,14 +283,14 @@ const wrapLinkedChildren = (
     // inside it.
     if (child.type === "inlineSdt") {
       result.push(
-        withChildren(child, wrapLinkedChildren(intent, child.content)),
+        withChildren(child, wrapLinkedChildren(intent, child.content, sources)),
       );
       continue;
     }
     if (child.type === "inlineWrapper") {
       result.push({
         ...child,
-        content: wrapLinkedChildren(intent, child.content),
+        content: wrapLinkedChildren(intent, child.content, sources),
       });
       continue;
     }
@@ -628,10 +693,11 @@ const compileTrackedLinkEdit = (
           DOCUMENT_OP_REFUSAL_REASONS.UNRECORDABLE_LINK_SUGGESTION,
         );
       const own = withoutTrackedWrappers(asParagraphContent(slice));
-      const children = linkedChildren(own, intent);
+      const sources: LinkSources = new Map();
+      const children = linkedChildren(own, intent, sources);
       const copy = cloneModel(
         intent.type === "setHyperlink"
-          ? wrapLinkedChildren(intent, children)
+          ? wrapLinkedChildren(intent, children, sources)
           : children,
       );
       // The copy's own note references are copied with their notes below;
@@ -974,10 +1040,11 @@ export const compileHyperlinkIntent = (
   const edited: { paragraph: Paragraph; content: ParagraphContent[] }[] = [];
   for (const piece of pieces) {
     if (piece.from.offset === piece.to.offset) continue;
-    const children = linkedChildren(piece.middle, intent);
+    const sources: LinkSources = new Map();
+    const children = linkedChildren(piece.middle, intent, sources);
     const replacement: ParagraphContent[] =
       intent.type === "setHyperlink"
-        ? wrapLinkedChildren(intent, children)
+        ? wrapLinkedChildren(intent, children, sources)
         : children;
     if (structurallyEqual(piece.middle, replacement)) continue;
     edited.push({

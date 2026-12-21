@@ -9,6 +9,7 @@ import {
   removeHyperlinkAtCursor,
 } from "@stll/folio-core/prosemirror/commands/hyperlink";
 import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
+import type { FolioCommandMap } from "@stll/folio-core/prosemirror/extensions/types";
 import {
   anchorTargetAttrs,
   sanitizeExternalUrl,
@@ -27,6 +28,8 @@ export type UseHyperlinkHandlersDeps = {
   getActiveEditorView: () => EditorView | null | undefined;
   /** Focuses the currently active editor */
   focusActiveEditor: () => void;
+  /** The editor's command registry, whose hyperlink commands edit links */
+  getCommands: () => FolioCommandMap;
 };
 
 export type UseHyperlinkHandlersReturn = {
@@ -55,20 +58,23 @@ export type UseHyperlinkHandlersReturn = {
 export const useHyperlinkHandlers = ({
   getActiveEditorView,
   focusActiveEditor,
+  getCommands,
 }: UseHyperlinkHandlersDeps): UseHyperlinkHandlersReturn => {
   const t = useTranslations("folio");
   const [hyperlinkPopupData, setHyperlinkPopupData] =
     useState<HyperlinkPopupData | null>(null);
 
-  // A refused edit keeps the popup open: the editor has told the user why.
-  const closeOnApplied = useCallback(
+  // A link that reads as asked closes the popup, whether this edit changed it
+  // or it already did. A refused edit keeps it open: the editor has told the
+  // user why. Returns whether the edit changed the document.
+  const closeUnlessRefused = useCallback(
     (outcome: DocumentEditOutcome): boolean => {
       switch (outcome.type) {
         case "applied":
+        case "unchanged":
           setHyperlinkPopupData(null);
           focusActiveEditor();
-          return true;
-        case "unchanged":
+          return outcome.type === "applied";
         case "refused":
           return false;
         default:
@@ -103,9 +109,16 @@ export const useHyperlinkHandlers = ({
       if (!view) {
         return;
       }
-      closeOnApplied(editHyperlinkAtCursor(view, { displayText, href }));
+      closeUnlessRefused(
+        editHyperlinkAtCursor(view, {
+          displayText,
+          href,
+          popupHref: hyperlinkPopupData?.href,
+          commands: getCommands(),
+        }),
+      );
     },
-    [getActiveEditorView, closeOnApplied],
+    [getActiveEditorView, closeUnlessRefused, getCommands, hyperlinkPopupData],
   );
 
   const handleHyperlinkPopupRemove = useCallback(() => {
@@ -115,12 +128,15 @@ export const useHyperlinkHandlers = ({
     }
 
     if (
-      closeOnApplied(
-        removeHyperlinkAtCursor(view, { popupHref: hyperlinkPopupData?.href }),
+      closeUnlessRefused(
+        removeHyperlinkAtCursor(view, {
+          popupHref: hyperlinkPopupData?.href,
+          commands: getCommands(),
+        }),
       )
     )
       toast(t("editor.linkRemoved"));
-  }, [getActiveEditorView, closeOnApplied, hyperlinkPopupData, t]);
+  }, [getActiveEditorView, closeUnlessRefused, getCommands, hyperlinkPopupData, t]);
 
   const handleHyperlinkPopupClose = useCallback(() => {
     setHyperlinkPopupData(null);
