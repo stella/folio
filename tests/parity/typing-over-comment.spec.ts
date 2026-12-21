@@ -10,8 +10,10 @@ import {
 } from "./parity-fixture";
 
 /**
- * Typing over exactly the words a comment covers keeps the typed words inside
- * the comment in both hosts, typing directly and tracking changes.
+ * Typing over exactly the words a comment covers, in both hosts: directly the
+ * comment goes with its words; tracking changes, it stays on the struck words
+ * and the typed words follow its range, so accepting leaves it nothing to
+ * cover and it goes.
  */
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -71,7 +73,7 @@ const open = async (page: Page, adapter: AdapterFixture): Promise<void> => {
   await load(page, await commentedPackage());
 };
 
-/** The saved body, and the text between comment 1's range markers. */
+/** The saved body, the text between comment 1's range markers, and what follows its end. */
 const saved = async (page: Page) => {
   const bytes = await page.evaluate(
     () => window.__folioParity?.saveDocx() ?? Promise.resolve([]),
@@ -79,11 +81,11 @@ const saved = async (page: Page) => {
   const zip = await ZipArchive.read(Uint8Array.from(bytes).buffer);
   const body = (await zip.entry("word/document.xml")?.text()) ?? "";
   const comments = (await zip.entry("word/comments.xml")?.text()) ?? "";
-  const inside =
-    /<w:commentRangeStart w:id="1"\/>(.*?)<w:commentRangeEnd w:id="1"\/>/u.exec(
+  const [, inside = "", after = ""] =
+    /<w:commentRangeStart w:id="1"\/>(.*?)<w:commentRangeEnd w:id="1"\/>(.*?)<\/w:p>/u.exec(
       body,
-    )?.[1] ?? "";
-  return { bytes, body, comments, inside };
+    ) ?? [];
+  return { bytes, body, comments, inside, after };
 };
 
 /** Select exactly the commented words, as a drag over them does. */
@@ -100,7 +102,7 @@ const selectCommentedWords = async (page: Page): Promise<void> => {
 };
 
 forEachAdapter(
-  "typing over the words a comment covers keeps them in the comment",
+  "typing over the words a comment covers removes the comment with them",
   async (adapter, { page }) => {
     await open(page, adapter);
     await selectCommentedWords(page);
@@ -110,15 +112,19 @@ forEachAdapter(
     );
 
     const after = await saved(page);
-    expect(after.comments).toContain("Check the account");
-    expect(after.inside.replace(/<[^>]+>/gu, "")).toBe("New words");
+    expect(after.comments).not.toContain("Check the account");
+    expect(after.body).not.toContain('w:id="1"');
+    expect(after.body).toContain("New words");
     await load(page, after.bytes);
-    await expect(card(page, adapter)).toBeVisible();
+    await expect(page.locator(".layout-page").first()).toContainText(
+      "New words",
+    );
+    await expect(card(page, adapter)).toHaveCount(0);
   },
 );
 
 forEachAdapter(
-  "typing over the words a comment covers while tracking keeps both versions in the comment",
+  "typing over the words a comment covers while tracking keeps the comment on the struck words",
   async (adapter, { page }) => {
     await open(page, adapter);
     // React's toolbar names the toggle by its mode, Vue's by its action.
@@ -134,12 +140,35 @@ forEachAdapter(
 
     const after = await saved(page);
     expect(after.comments).toContain("Check the account");
-    // The struck words and the typed ones both sit inside the comment, so
-    // accepting leaves it on the new words and rejecting on the old.
-    expect(after.inside).toMatch(
-      /<w:delText>Please remit funds\.<\/w:delText>.*<w:ins\b[^>]*>.*New words.*<\/w:ins>/u,
-    );
+    // The comment keeps the struck words; the typed words follow its range.
+    expect(after.inside).toMatch(/^<w:del\b[^>]*>.*<\/w:del>$/u);
+    expect(after.inside).not.toContain("<w:ins");
+    expect(after.inside.replace(/<[^>]+>/gu, "")).toBe(COMMENTED);
+    expect(after.after).toMatch(/<w:ins\b[^>]*>.*New words.*<\/w:ins>/u);
     await load(page, after.bytes);
     await expect(card(page, adapter)).toBeVisible();
+
+    // The reopened package keeps the saved revision ids.
+    const revisionIds = [
+      ...new Set(
+        [...after.body.matchAll(/<w:(?:ins|del)\b[^>]*\bw:id="(\d+)"/gu)].map(
+          ([, id]) => Number(id),
+        ),
+      ),
+    ];
+    expect(revisionIds.length).toBeGreaterThan(0);
+    expect(
+      await page.evaluate(
+        (ids) => globalThis.__folioCanonical?.resolveRevisions(ids, "accept"),
+        revisionIds,
+      ),
+    ).toBe(true);
+    const accepted = await saved(page);
+    expect(accepted.comments).not.toContain("Check the account");
+    expect(accepted.body).not.toContain('w:id="1"');
+    expect(accepted.body).not.toContain("<w:del");
+    expect(accepted.body).not.toContain("<w:ins");
+    expect(accepted.body).toContain("New words");
+    await expect(card(page, adapter)).toHaveCount(0);
   },
 );

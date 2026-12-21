@@ -138,8 +138,9 @@ jobs:
       interactions_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || fromJSON(steps.plan.outputs.areas).interactions) }}
       # Full depth runs every spec in the interactions job; a pull request runs
       # the specs its changed paths select (scripts/interaction-spec-owners.ts).
-      interactions_selected_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || (fromJSON(steps.plan.outputs.areas).interactions && steps.interaction-specs.outputs.specs != '')) }}
+      interactions_selected_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || (fromJSON(steps.plan.outputs.areas).interactions && (steps.interaction-specs.outputs.specs != '' || steps.interaction-specs.outputs.parity_specs != ''))) }}
       interaction_specs: ${{ steps.interaction-specs.outputs.specs }}
+      interaction_parity_specs: ${{ steps.interaction-specs.outputs.parity_specs }}
       differential_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || fromJSON(steps.plan.outputs.areas).differential) }}
       test_shards: ${{ steps.test-shards.outputs.test_shards }}
       packaged_consumer_required: ${{ steps.reuse.outputs.reused_run == '' && (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || steps.toolchain.outputs.changed == 'true' || steps.api-plan.outputs.packaged_consumer_required == 'true' || fromJSON(steps.plan.outputs.areas).packaged_consumer) }}
@@ -1081,11 +1082,18 @@ jobs:
       - name: Run measure/paint parity specs
         run: bun run test:measure-parity
 
-      # Every scroll and navigation ref method must move the real scroll
-      # container, and the hidden editor lays out only the blocks near the
-      # selection, in React and Vue alike.
-      - name: Scroll navigation parity
-        run: bunx playwright test --project=parity tests/parity/scroll-root.spec.ts tests/parity/hidden-editor-layout.spec.ts --workers=1
+      # The parity specs an owner in scripts/interaction-spec-owners.ts names,
+      # in React and Vue alike: scrolling, hidden-editor layout and saving.
+      - name: Owned parity specs
+        run: |
+          owned="$(bun scripts/interaction-spec-owners.ts --parity-specs)"
+          read -ra specs <<< "$owned"
+          # No arguments would run every spec.
+          if (( ${#specs[@]} == 0 )); then
+            echo "::error::No owner names a parity spec."
+            exit 1
+          fi
+          bunx playwright test --project=parity "${specs[@]}" --workers=1
 
       # The editor bundle a VS Code webview loads, built and driven under the
       # webview's Content Security Policy against a fake extension.
@@ -1119,27 +1127,35 @@ jobs:
       - run: bun install --frozen-lockfile
 
       - name: Install Playwright Chromium
+        id: playwright
         uses: ./.github/actions/playwright-deps
 
-      # One playground build serves every selected spec.
+      # One playground build serves every selected spec. No arguments would
+      # run every spec, so an empty list skips its project.
       - name: Run the selected interaction specs
+        if: needs.ci-plan.outputs.interaction_specs != ''
         env:
           INTERACTION_SPECS: ${{ needs.ci-plan.outputs.interaction_specs }}
         run: |
           read -ra specs <<< "$INTERACTION_SPECS"
-          # No arguments would run every spec.
-          if (( ${#specs[@]} == 0 )); then
-            echo "::error::The plan selected this job without naming a spec."
-            exit 1
-          fi
           bun run test:interactions "${specs[@]}"
+
+      # Its own output folder: each run clears the one it writes.
+      - name: Run the selected parity specs
+        if: ${{ !cancelled() && steps.playwright.outcome == 'success' && needs.ci-plan.outputs.interaction_parity_specs != '' }}
+        env:
+          PARITY_SPECS: ${{ needs.ci-plan.outputs.interaction_parity_specs }}
+        run: |
+          read -ra specs <<< "$PARITY_SPECS"
+          bunx playwright test --project=parity "${specs[@]}" --workers=1 --output=test-results/parity
 
       - name: Upload failed interaction artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-selected-interactions-failure
-          path: test-results/
+          path: |
+            test-results/
           retention-days: 7
 
   differential:
