@@ -2141,6 +2141,13 @@ export type Table = WritableRecord & {
 // @public
 export const TABLE_ALIGNMENTS: readonly ["center", "end", "left", "right", "start"];
 
+// @public (undocumented)
+export const TABLE_CELL_VERTICAL_MERGES: {
+    readonly NONE: "none";
+    readonly RESTART: "restart";
+    readonly CONTINUE: "continue";
+};
+
 // @public
 export type TabLeader = "none" | "dot" | "hyphen" | "underscore" | "heavy" | "middleDot";
 
@@ -2204,6 +2211,9 @@ export type TableCellPropertyChange = WritableRecord & {
     currentFormatting?: TableCellFormatting;
     previousStructuralChange?: TableStructuralChangeInfo;
 };
+
+// @public (undocumented)
+export const tableCellVerticalMerge: (value: TableCellFormatting["vMerge"]) => "none" | "restart" | "continue";
 
 // @public
 export const tableColumnWidthFields: (stated: readonly (number | undefined)[], inferColumnCount?: () => number) => TableColumnWidths;
