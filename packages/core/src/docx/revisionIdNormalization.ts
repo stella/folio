@@ -83,7 +83,7 @@ const REVISION_ELEMENT_CANDIDATE = new RegExp(
  * a package Word wrote. Their pairing is also why they are not revision
  * elements: renumbering one end of a range would unpair it.
  */
-const ANNOTATION_ELEMENT_NAMES = new Set([
+export const ANNOTATION_ELEMENT_NAMES: ReadonlySet<string> = new Set([
   "bookmarkEnd",
   "bookmarkStart",
   "comment",

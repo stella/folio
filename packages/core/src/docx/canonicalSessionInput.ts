@@ -9,9 +9,10 @@ import {
 import {
   documentStories,
   idKey,
-  keepSourceRevisionIds,
+  keepSourceIdCensus,
   packageParagraphIds,
   paragraphsThroughTextBoxes,
+  type SourceIdCensus,
 } from "@stll/docx-core/ops";
 import { MalformedXmlReferenceError } from "@stll/docx-core/xml";
 
@@ -101,8 +102,8 @@ export type CanonicalDocxSource = {
    * across versions of the document.
    */
   mintedParaIds: ReadonlySet<string>;
-  /** IDs of the physical revision records the package holds. */
-  revisionIds: ReadonlySet<number> | undefined;
+  /** The ids its physical revision records and its annotations hold. */
+  ids: SourceIdCensus | undefined;
 };
 
 /**
@@ -140,7 +141,7 @@ const normalizeCanonicalPackage = async (
     return {
       docx,
       mintedParaIds: new Set(paragraphs.mintedParaIds),
-      revisionIds: revisions?.ids,
+      ids: revisions?.census,
     };
   }
   const written = await writePackagePartsWithOriginals(bytes, updates);
@@ -150,7 +151,7 @@ const normalizeCanonicalPackage = async (
   return {
     docx: written.docx,
     mintedParaIds: new Set(paragraphs.mintedParaIds),
-    revisionIds: revisions?.ids,
+    ids: revisions?.census,
   };
 };
 
@@ -317,7 +318,7 @@ const openCanonical = async (
     {},
     sourceBody,
   );
-  keepSourceRevisionIds(document, prepared.value.revisionIds);
+  keepSourceIdCensus(document, prepared.value.ids);
   const sameBuffer = (left: Uint8Array, right: Uint8Array): boolean => {
     if (left.byteLength !== right.byteLength) return false;
     for (let i = 0; i < left.byteLength; i += 1)

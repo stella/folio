@@ -25,6 +25,7 @@ import type {
   Table,
   TableCell,
 } from "../types/document";
+import { expectFreshBookmarkCopy } from "./__tests__/freshBookmarkCopy";
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
 import { serializeParagraph } from "./serializer/paragraphSerializer";
 import { serializeTable } from "./serializer/tableSerializer";
@@ -249,8 +250,10 @@ test.each(["table", "row", "paragraph", "block", "equation"] as const)(
       applyDocumentOps(pending.document, pending.inverse).unwrap().document,
     ).toStrictEqual(original);
     const xml = serializeTable(tableOf(pending.document), serializeParagraph);
-    expect(xml).toContain('w:id="2" w:name="FolioBookmark2"');
-    expect(xml).toContain('w:anchor="FolioBookmark2"');
+    const copyId = expectFreshBookmarkCopy(
+      xml + serializeParagraph(outside),
+      "FolioBookmark2",
+    );
     const reopened = parseSavedTable(xml);
     const formatting = reopened.formatting;
     const grid = formatting?.gridChange;
@@ -261,7 +264,7 @@ test.each(["table", "row", "paragraph", "block", "equation"] as const)(
     expect(nestedMove?.bookmarks).toEqual([
       [
         { id: 77, name },
-        { id: 2, name: "FolioBookmark2" },
+        { id: copyId, name: "FolioBookmark2" },
       ],
     ]);
     const resolution = {

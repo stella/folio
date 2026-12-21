@@ -23,27 +23,58 @@ import {
 
 export { formatParaId } from "./ids";
 
-/** Physical wrappers the parser can coalesce into one logical revision. */
-const physicalRevisionIds = new WeakMap<ArrayBuffer, ReadonlySet<number>>();
+/**
+ * The `w:id`s an opened package holds, by the space each is drawn from. A
+ * tracked change and an annotation (a bookmark, a comment's range and mark,
+ * a move or custom XML range, a permission range) draw from one space, as a
+ * word processor allocates them from one counter; the two are kept apart so
+ * nothing counts an annotation as a revision.
+ */
+export type SourceIdCensus = {
+  /** Physical revision records, as the parser may coalesce them. */
+  revisionIds: ReadonlySet<number>;
+  /** Annotation ids, read or not: reserved, never claimed. */
+  annotationIds: ReadonlySet<number>;
+};
 
-/** @internal Record the physical revision ids when a package is opened or copied. */
-export const keepSourceRevisionIds = (
+const sourceIdCensuses = new WeakMap<ArrayBuffer, SourceIdCensus>();
+const takenBySource = new WeakMap<SourceIdCensus, ReadonlySet<number>>();
+
+/** @internal Record the package's ids when it is opened or copied. */
+export const keepSourceIdCensus = (
   document: Pick<Document, "originalBuffer">,
-  ids: ReadonlySet<number> | undefined,
+  census: SourceIdCensus | undefined,
 ): void => {
   const buffer = document.originalBuffer;
   // An empty census is kept too: it says the package holds no record, where
   // none says it was not counted.
-  if (buffer !== undefined && ids !== undefined)
-    physicalRevisionIds.set(buffer, ids);
+  if (buffer !== undefined && census !== undefined)
+    sourceIdCensuses.set(buffer, census);
 };
 
-/** @internal Read the opened package's physical revision identities. */
-export const sourceRevisionIds = (
+/** @internal Read the opened package's id census. */
+export const sourceIdCensus = (
+  document: Pick<Document, "originalBuffer">,
+): SourceIdCensus | undefined => {
+  const buffer = document.originalBuffer;
+  return buffer === undefined ? undefined : sourceIdCensuses.get(buffer);
+};
+
+/**
+ * @internal Every id of the opened package a fresh revision id must avoid:
+ * its revision records' and its annotations'. The two spaces meet only here.
+ */
+export const sourceIdsTakenForRevisions = (
   document: Pick<Document, "originalBuffer">,
 ): ReadonlySet<number> | undefined => {
-  const buffer = document.originalBuffer;
-  return buffer === undefined ? undefined : physicalRevisionIds.get(buffer);
+  const census = sourceIdCensus(document);
+  if (census === undefined) return undefined;
+  let taken = takenBySource.get(census);
+  if (taken === undefined) {
+    taken = new Set([...census.revisionIds, ...census.annotationIds]);
+    takenBySource.set(census, taken);
+  }
+  return taken;
 };
 
 export const ID_LEASE_KINDS: Readonly<{

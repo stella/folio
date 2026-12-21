@@ -7,6 +7,7 @@ import { applyDocumentOp, applyDocumentOps } from "./apply";
 import { storyBody, storyParagraphs } from "./blocks";
 import { type CompileIntent, nextCompoundMode } from "./compoundIntent";
 import type { EditorIntentMode } from "./editorIntent";
+import { sharedSpaceIdAllocator } from "./editorIntentCensus";
 import { gapBeforeAll, resolveGap, ZERO_WIDTH_DEFAULTS } from "./gaps";
 import { takeParagraphIds } from "./idLease";
 import { idKey, packageBookmarkCensus } from "./ids";
@@ -47,18 +48,6 @@ const refuse = (message: string, reason: DocumentOpRefusal["reason"]) =>
       opType: DOCUMENT_OP_TYPES.REPLACE_INLINE,
     }),
   );
-
-const takeBookmarkId = (
-  census: { ids: ReadonlySet<number> },
-  reserved: Set<number>,
-): number | undefined => {
-  for (let id = 1; Number.isSafeInteger(id); id += 1) {
-    if (census.ids.has(id) || reserved.has(id)) continue;
-    reserved.add(id);
-    return id;
-  }
-  return undefined;
-};
 
 const takeBookmarkName = (
   census: { names: ReadonlySet<string> },
@@ -274,7 +263,16 @@ export const compileGenerateTOCIntent = (
   const bookmarkIds: number[] = [];
   const seenHeadings = new Set<string>();
   const census = packageBookmarkCensus(document.package);
-  const reservedBookmarkIds = new Set<number>();
+  // A bookmark shares its id space with revisions and the other annotations,
+  // the ids a suggestion stamps among them.
+  const takeBookmarkId = sharedSpaceIdAllocator(
+    document,
+    new Set(
+      mode.type === "suggesting"
+        ? [mode.revision.id, ...(mode.newIds.revision ?? [])]
+        : (mode.newIds?.revision ?? []),
+    ),
+  );
   const reservedBookmarkNames = new Set<string>();
   for (const heading of intent.headings) {
     if (
@@ -319,7 +317,7 @@ export const compileGenerateTOCIntent = (
       links.push({ heading, name: existing[1] });
       continue;
     }
-    const id = takeBookmarkId(census, reservedBookmarkIds);
+    const id = takeBookmarkId();
     if (id === undefined)
       return refuse(
         "The bookmark identity space is exhausted.",

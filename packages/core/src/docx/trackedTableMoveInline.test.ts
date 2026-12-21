@@ -20,6 +20,7 @@ import { base64ToBytes } from "@stll/utf8-boundaries";
 import { FolioDocxReviewer } from "../ai-edits/headless";
 import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
 import type { BlockContent, Document, Table } from "../types/document";
+import { expectFreshBookmarkCopy } from "./__tests__/freshBookmarkCopy";
 import { RELATIONSHIP_TYPES } from "./relsParser";
 import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "./reviewHistoryNamespace";
 import { serializeKeptCut } from "./reviewResolutionProvenance";
@@ -495,9 +496,7 @@ test("a horizontal merge keeps a bookmark spanning the original cells", () => {
   const { merge } = allocateTrackedMerge(original);
   const xml = assertSavedMove(original, merge);
   expect(xml).toContain('w:id="51" w:name="AcrossCells"');
-  expect(xml).toContain('w:id="1" w:name="FolioBookmark1"');
-  expect(xml).toContain('w:anchor="FolioBookmark1"');
-  expect(xml).toContain('<w:bookmarkEnd w:id="1"');
+  expectFreshBookmarkCopy(xml, "FolioBookmark1");
 });
 
 test("a paragraph split in the inserted cell keeps its bookmarks after merge review", () => {

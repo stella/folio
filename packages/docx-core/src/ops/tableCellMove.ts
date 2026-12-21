@@ -1796,31 +1796,35 @@ export const tablePictureIdAllocator = (
   return () => takeDrawingNumber(used);
 };
 
-export const tableBookmarkAllocator = (pkg: DocxPackage) => {
-  const { ids, names } = packageBookmarkCensus(pkg);
+/**
+ * Bookmarks with fresh names, their ids from `takeId`: one shared space
+ * allocator for the edit, as bookmarks share their ids' space with
+ * revisions and the other annotations.
+ */
+export const tableBookmarkAllocator = (
+  pkg: DocxPackage,
+  takeId: () => number | undefined,
+) => {
+  const { names } = packageBookmarkCensus(pkg);
   const occupiedNames = new Set([...names].map((name) => name.toLowerCase()));
-  let nextId = 1;
   let nextName = 1;
   return (): PackageBookmark | undefined => {
-    while (nextId <= MAX_REVISION_ID && ids.has(nextId)) nextId++;
-    if (nextId > MAX_REVISION_ID) return undefined;
+    const id = takeId();
+    if (id === undefined) return undefined;
     let name = `FolioBookmark${nextName++}`;
     while (occupiedNames.has(name.toLowerCase()))
       name = `FolioBookmark${nextName++}`;
-    return { id: nextId++, name };
+    return { id, name };
   };
 };
 
+/** Move range pairs with fresh names, their ids from `takeId`, as above. */
 export const moveRangeAllocator = (
   pkg: DocxPackage,
+  takeId: () => number | undefined,
 ): (() => TableMoveRanges | undefined) => {
-  const { ids, names } = packageMoveRangeCensus(pkg);
-  let nextId = 1;
+  const { names } = packageMoveRangeCensus(pkg);
   let nextName = 1;
-  const takeId = () => {
-    while (ids.has(nextId) && nextId < MAX_REVISION_ID) nextId++;
-    return nextId < MAX_REVISION_ID ? nextId++ : undefined;
-  };
   return () => {
     const fromRange = takeId();
     const toRange = takeId();

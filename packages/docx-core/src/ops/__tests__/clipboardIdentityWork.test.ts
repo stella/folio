@@ -83,7 +83,9 @@ test.each([64, 256])(
         mode: { type: "editing" },
       }).unwrap();
       expect(destinationVisits()).toBe(1);
-      expect(membership.mock.calls).toHaveLength(0);
+      // A bookmark's id avoids revision ids, which share its space: the
+      // occupancy is read once.
+      expect(membership.mock.calls).toHaveLength(1);
       for (const lookup of [existing, reserved, paragraphs])
         expect(
           lookup.mock.calls.filter(([pkg]) => pkg === document.package),
@@ -188,7 +190,7 @@ test("clipboard allocation skips occupied IDs and reserved candidates within the
   try {
     const plan = compileEditorIntent(document, { intent, mode }).unwrap();
     expect(
-      membership.mock.calls.filter(([pkg]) => pkg === document.package),
+      membership.mock.calls.filter(([read]) => read === document),
     ).toHaveLength(1);
     const edit = applyDocumentOps(document, plan.ops).unwrap();
     expect(ids.packageParagraphIds(edit.document.package)).toContain(

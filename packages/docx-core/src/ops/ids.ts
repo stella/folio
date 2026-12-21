@@ -1046,6 +1046,88 @@ export const identityKeysOutside = (
 export const packageReservedKeyIndex: (pkg: DocxPackage) => IdentityKeyIndex =
   keyIndex(sharedReservedCensus, ownReservedKeys, (pkg) => pkg);
 
+/**
+ * The model's annotation markers: they draw their ids from the space
+ * revisions do, and a range's two ends, or a comment's marks, share one.
+ */
+const ANNOTATION_MARKER_TYPES: ReadonlySet<string> = new Set([
+  "bookmarkStart",
+  "bookmarkEnd",
+  "commentRangeStart",
+  "commentRangeEnd",
+  "commentReference",
+  "moveFromRangeStart",
+  "moveFromRangeEnd",
+  "moveToRangeStart",
+  "moveToRangeEnd",
+]);
+
+/** The key of annotation id `id`; never a revision's or a control's. */
+const annotationKey = (id: number): string => `annotation:${id}`;
+
+export const annotationSequence: IdentityKeySequence = {
+  keyOf: annotationKey,
+  numberOf: (key) =>
+    key.startsWith("annotation:")
+      ? Number(key.slice("annotation:".length))
+      : undefined,
+};
+
+/**
+ * The annotation ids a model record of `type` holds: a marker's own id, or
+ * the bookmarks an equation's captured markup carries.
+ */
+const annotationIdsOfRecord = (
+  type: unknown,
+  field: (name: "id" | "ommlXml") => unknown,
+): readonly number[] => {
+  if (type === "mathEquation") {
+    const xml = field("ommlXml");
+    return typeof xml === "string"
+      ? capturedMathBookmarks(xml).map(({ id }) => id)
+      : [];
+  }
+  const id = field("id");
+  return typeof type === "string" &&
+    ANNOTATION_MARKER_TYPES.has(type) &&
+    typeof id === "number"
+    ? [id]
+    : [];
+};
+
+/**
+ * The annotation ids `value` holds as the model writes it. A projection
+ * holding model records reads their ids with this, so it counts exactly
+ * what {@link packageAnnotationKeyIndex} counts.
+ */
+export const annotationIdsOf = (value: unknown): readonly number[] =>
+  typeof value === "object" && value !== null && "type" in value
+    ? annotationIdsOfRecord(value.type, (name) => {
+        if (name === "id") return "id" in value ? value.id : undefined;
+        return "ommlXml" in value ? value.ommlXml : undefined;
+      })
+    : [];
+
+const ownAnnotationKeys: OwnKeys = (entries) => {
+  const ids = annotationIdsOfRecord(fieldOf(entries, "type"), (name) =>
+    fieldOf(entries, name),
+  );
+  return ids.length === 0
+    ? EMPTY_CENSUS
+    : { keys: ids.map(annotationKey), shareable: true };
+};
+
+/**
+ * How many annotation markers of a package carry each id. Counted, never
+ * held unique: a range's ends repeat their id by design.
+ */
+export const packageAnnotationKeyIndex: (pkg: DocxPackage) => IdentityKeyIndex =
+  keyIndex(
+    censusWalker(ownAnnotationKeys, "shared"),
+    ownAnnotationKeys,
+    storiesOf,
+  );
+
 const ownParagraphKeys: OwnKeys = (entries) => {
   const id = paragraphIdOf(entries);
   return { keys: id === undefined ? NO_KEYS : [idKey(id)], shareable: true };

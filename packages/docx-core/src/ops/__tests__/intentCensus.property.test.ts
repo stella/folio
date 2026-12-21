@@ -40,7 +40,11 @@ import {
   reviewDocumentArbitrary,
   trackedOpFor,
 } from "./documentArbitraries";
-import { type CensusIds, expectOccupancyOf } from "./occupancyProbe";
+import {
+  annotationMarkerIds,
+  type CensusIds,
+  expectOccupancyOf,
+} from "./occupancyProbe";
 
 setDefaultTimeout(propertyTestTimeout(240_000));
 
@@ -102,14 +106,17 @@ const censusOf = (document: Document): CensusIds => {
         .map((key) => Number(key.slice(space.length + 1))),
     );
   return {
-    revisions: idsIn(IDENTITY_SPACES.REVISION),
+    revisions: new Set([
+      ...idsIn(IDENTITY_SPACES.REVISION),
+      ...annotationMarkerIds(document.package),
+    ]),
     controls: idsIn(IDENTITY_SPACES.CONTROL),
     paragraphs: new Set(packageParagraphIds(document.package).map(idKey)),
   };
 };
 
 const expectCensusOf = (document: Document): void =>
-  expectOccupancyOf(packageIdOccupancy(document.package), censusOf(document));
+  expectOccupancyOf(packageIdOccupancy(document), censusOf(document));
 
 describe("the id census an editor intent reads", () => {
   test("equals a census read afresh over a run of edits", async () => {

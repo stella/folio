@@ -59,7 +59,7 @@ import {
   isCustomXmlProperties,
   withoutCustomXmlRecords,
 } from "./customXmlMarkup";
-import { packageIdOccupancy } from "./editorIntentCensus";
+import { packageIdOccupancy, sharedSpaceTaken } from "./editorIntentCensus";
 import { combineEdits } from "./edits";
 import { structurallyEqual } from "./equality";
 import { caretGapOf, gapBeforeAll, gapOf, ZERO_WIDTH_DEFAULTS } from "./gaps";
@@ -75,7 +75,6 @@ import {
   ID_LEASE_KINDS,
   type IdLease,
   type IdLeaseKind,
-  sourceRevisionIds,
   takeParagraphIds,
 } from "./idLease";
 import {
@@ -803,7 +802,7 @@ export const createEditorIntentIdAllocator = ({
           opType: undefined,
         }),
       );
-    const census = packageIdOccupancy(document.package);
+    const census = packageIdOccupancy(document);
     // Every selected leaf may start a deletion segment; ancestors may be cut
     // at both endpoints. Table and whole-paragraph insertion demand is
     // computed below from the table or inserted paragraphs.
@@ -919,7 +918,6 @@ export const createEditorIntentIdAllocator = ({
     const commentIds = new Set(
       (document.package.document.comments ?? []).map(({ id }) => id),
     );
-    const sourceRevisions = sourceRevisionIds(document);
     const fresh = (
       occupied: typeof census.revisions,
       count: number,
@@ -933,13 +931,11 @@ export const createEditorIntentIdAllocator = ({
           lease === undefined && count > 0
             ? occupied.occupiedPrefixEnd(ID_KIND_LIMITS[kind])
             : 1,
-        // A leased revision avoids comment ids and physical source wrappers
-        // the parser coalesced into one logical revision.
+        // A revision's occupancy holds the model's markers and the opened
+        // package's records and annotations; comment ids share the space too.
         taken: (id) =>
           occupied.has(id) ||
-          (lease !== undefined &&
-            kind === ID_LEASE_KINDS.REVISION &&
-            (commentIds.has(id) || sourceRevisions?.has(id) === true)),
+          (kind === ID_LEASE_KINDS.REVISION && commentIds.has(id)),
       });
     if (intent.type === "insertParagraphs") {
       // Each paragraph's mark and content wrappers, the anchor's mark, and
@@ -1894,20 +1890,14 @@ const compileBlockPaste = (
         fresh.value[index] ?? panic("A fresh paragraph id is missing.");
     return Result.ok(identified.value);
   };
-  // The revision ids the mode gives that the package leaves free.
-  // A comment record holds its id without occupying a revision, so the ids
-  // comments hold, a copy just made among them, are left out too.
+  // The revision ids the mode gives that the package leaves free, comments
+  // included: a copy just made among them holds its id too.
   const freeRevisionIds = () => {
-    const occupied = packageIdOccupancy(current.package).revisions;
-    const commented = new Set(
-      (current.package.document.comments ?? []).map(({ id }) => id),
-    );
+    const taken = sharedSpaceTaken(current);
     return [
       ...(mode.type === "suggesting" ? [mode.revision.id] : []),
       ...(mode.newIds?.revision ?? []),
-    ].filter(
-      (candidate) => !occupied.has(candidate) && !commented.has(candidate),
-    );
+    ].filter((candidate) => !taken(candidate));
   };
   const out = [...ops];
   for (const copy of copies) {
@@ -2179,9 +2169,9 @@ const removeContainerBlock = ({
     // Tags already recorded as deleted stay so.
     if (block.deletion !== undefined)
       return Result.ok({ ops: [], document, inverse: [] });
-    const occupied = packageIdOccupancy(document.package).revisions;
+    const taken = sharedSpaceTaken(document);
     const free = [mode.revision.id, ...(mode.newIds.revision ?? [])].filter(
-      (candidate) => !occupied.has(candidate),
+      (candidate) => !taken(candidate),
     );
     const [id, ...rest] = free;
     if (id === undefined)
@@ -2407,8 +2397,8 @@ const compileBlockPlacement = (
     // A step may take ids beyond the revisions it reports (a split copies a
     // pending property change under a new id), so the package says which
     // remain free.
-    const occupied = packageIdOccupancy(current.package).revisions;
-    pool = pool.filter((candidate) => !occupied.has(candidate));
+    const taken = sharedSpaceTaken(current);
+    pool = pool.filter((candidate) => !taken(candidate));
     return Result.ok(compiled.value.selection);
   };
 
@@ -2611,8 +2601,8 @@ const compileBlockPlacement = (
     if (applied.isErr()) return Result.err(applied.error);
     ops.push(op);
     current = applied.value.document;
-    const occupied = packageIdOccupancy(current.package).revisions;
-    pool = pool.filter((candidate) => !occupied.has(candidate));
+    const taken = sharedSpaceTaken(current);
+    pool = pool.filter((candidate) => !taken(candidate));
     return Result.ok(undefined);
   };
   for (const block of blocks) {
@@ -3218,8 +3208,12 @@ const identifyClipboardContent = ({
   const copy = cloneModel([...paragraphs]);
   const controlCopies = cloneModel([...controls]);
   let occupancy: ReturnType<typeof packageIdOccupancy> | undefined;
-  const packageOccupancy = () =>
-    (occupancy ??= packageIdOccupancy(document.package));
+  const packageOccupancy = () => (occupancy ??= packageIdOccupancy(document));
+  let comments: ReadonlySet<number> | undefined;
+  const commentIds = () =>
+    (comments ??= new Set(
+      (document.package.document.comments ?? []).map(({ id }) => id),
+    ));
   const assignedIds = {
     [IDENTITY_SPACES.REVISION]: new Set(mode.newIds?.revision),
     [IDENTITY_SPACES.CONTROL]: new Set(mode.newIds?.control),
@@ -3286,8 +3280,6 @@ const identifyClipboardContent = ({
   });
   const remapped = new Map<string, number>();
   const nextInSpace = new Map<string, number>();
-  const sourceRevisions =
-    mode.idLease === undefined ? undefined : sourceRevisionIds(document);
   let nextBlock = firstBlockId ?? 1;
   const freshBlock = () => {
     const fresh = freshLeasedIds({
@@ -3318,15 +3310,19 @@ const identifyClipboardContent = ({
     if (existing !== undefined) return existing;
     const assigned =
       space === "bookmark" ? markersInDestination().ids : assignedIds[space];
+    // Revisions, comments and range markers draw from one id space, so each
+    // avoids the others' ids, those this paste assigns among them; the
+    // revision occupancy holds the model's markers and the opened package's
+    // records and annotations. Markers are read from the destination only
+    // once a pasted marker is renumbered, which records its new id there.
     const taken = (candidate: number) =>
       assigned.has(candidate) ||
-      (space === IDENTITY_SPACES.REVISION &&
-        sourceRevisions?.has(candidate) === true) ||
-      (space !== "bookmark" &&
-        (space === IDENTITY_SPACES.REVISION
-          ? packageOccupancy().revisions
-          : packageOccupancy().controls
-        ).has(candidate));
+      (space === IDENTITY_SPACES.CONTROL
+        ? packageOccupancy().controls.has(candidate)
+        : packageOccupancy().revisions.has(candidate) ||
+          commentIds().has(candidate) ||
+          assignedIds[IDENTITY_SPACES.REVISION].has(candidate) ||
+          destinationMarkers?.ids.has(candidate) === true);
     let id = nextInSpace.get(space) ?? 1;
     if (
       mode.idLease !== undefined &&

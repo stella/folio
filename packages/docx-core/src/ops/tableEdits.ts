@@ -43,7 +43,10 @@ import {
   withBodyContent,
 } from "./blocks";
 import { validateOpsDocument } from "./contract";
-import { packageIdOccupancy } from "./editorIntentCensus";
+import {
+  packageIdOccupancy,
+  sharedSpaceIdAllocator,
+} from "./editorIntentCensus";
 import type { DocumentEdit } from "./edits";
 import { equalForStaleness, structurallyEqual } from "./equality";
 import { freshenIdentities, identityKeysOf } from "./identity";
@@ -729,6 +732,14 @@ const reviewColumns = (grid: TableGrid) => {
   );
   return whole ? { inserted } : undefined;
 };
+
+/** The revision ids an operation stamps, which no annotation it adds may take. */
+const opRevisionIds = (op: TableEditOp): ReadonlySet<number> =>
+  new Set(
+    op.revision === undefined
+      ? []
+      : [op.revision.id, ...(op.newIds?.revision ?? [])],
+  );
 
 /** Multiple physical review records always get distinct, explicitly supplied ids. */
 const stampsFor = (
@@ -2545,7 +2556,7 @@ const freshMergeControlIds = ({
       message: `This merge needs ${controlCount} temporary content-control ids.`,
     });
   if (controlIds.length > 0) {
-    const occupied = packageIdOccupancy(document.package).controls;
+    const occupied = packageIdOccupancy(document).controls;
     const seen = new Set<number>();
     for (const id of controlIds) {
       if (!Number.isInteger(id) || id < 0 || id > MAX_REVISION_ID)
@@ -2754,8 +2765,9 @@ const suggestCellReplacement = ({
   if (merged === undefined)
     return mismatch(op, "The merge must retain one cell.");
   const bookmarks: (readonly [PackageBookmark, PackageBookmark])[] = [];
+  const takeAnnotationId = sharedSpaceIdAllocator(document, opRevisionIds(op));
   if (source.bookmarks.length > 0) {
-    const take = tableBookmarkAllocator(document.package);
+    const take = tableBookmarkAllocator(document.package, takeAnnotationId);
     for (const bookmark of source.bookmarks) {
       const temporary = take();
       if (temporary === undefined)
@@ -2770,7 +2782,7 @@ const suggestCellReplacement = ({
   const moves: (readonly [TableGeometryNativeMove, TableGeometryNativeMove])[] =
     [];
   if (source.moves.length > 0) {
-    const takeRange = moveRangeAllocator(document.package);
+    const takeRange = moveRangeAllocator(document.package, takeAnnotationId);
     for (const [index, move] of source.moves.entries()) {
       const ranges = takeRange();
       const from = stamps.value.at(stampCount + 2 * index);
@@ -3052,18 +3064,19 @@ const suggestMerge = ({
     }
     target.push(block);
   };
+  const takeAnnotationId = sharedSpaceIdAllocator(document, opRevisionIds(op));
   const takeMoveRange = moves.some((move) =>
     move.type === "paragraph"
       ? move.source.paragraph.content.length !== 0
       : move.source.ranges.length !== 0,
   )
-    ? moveRangeAllocator(document.package)
+    ? moveRangeAllocator(document.package, takeAnnotationId)
     : undefined;
   const takePictureId = moves.some(({ source }) => source.pictures.size > 0)
     ? tablePictureIdAllocator(document.package)
     : undefined;
   const takeBookmark = moves.some(({ source }) => source.bookmarks.length > 0)
-    ? tableBookmarkAllocator(document.package)
+    ? tableBookmarkAllocator(document.package, takeAnnotationId)
     : undefined;
   let nextBlockId = continuationCount;
   let nextStamp = 0;

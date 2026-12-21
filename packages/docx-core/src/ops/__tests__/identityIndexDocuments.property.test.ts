@@ -31,7 +31,7 @@ import {
   reviewDocumentArbitrary,
   trackedOpFor,
 } from "./documentArbitraries";
-import { expectOccupancyOf } from "./occupancyProbe";
+import { annotationMarkerIds, expectOccupancyOf } from "./occupancyProbe";
 
 setDefaultTimeout(propertyTestTimeout(240_000));
 
@@ -210,11 +210,14 @@ describe("identity counts across documents", () => {
               .packageParagraphIds(document.package)
               .map(fresh.idKey);
             const expected = {
-              revisions: idsIn(all, IDENTITY_SPACES.REVISION),
+              revisions: new Set([
+                ...idsIn(all, IDENTITY_SPACES.REVISION),
+                ...annotationMarkerIds(document.package),
+              ]),
               controls: idsIn(all, IDENTITY_SPACES.CONTROL),
               paragraphs: new Set(paragraphKeys),
             };
-            expectOccupancyOf(packageIdOccupancy(document.package), expected);
+            expectOccupancyOf(packageIdOccupancy(document), expected);
             expect(
               sorted(packageParagraphIdIndex(document.package).counts()),
             ).toEqual(sorted(fresh.countKeys(paragraphKeys)));

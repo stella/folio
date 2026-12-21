@@ -103,7 +103,10 @@ test("headless review adopts a proposal carried by one of several run property c
   ];
   // As opening a package records it: the records it states.
   document.originalBuffer = new ArrayBuffer(0);
-  ops.keepSourceRevisionIds(document, new Set([11, 12]));
+  ops.keepSourceIdCensus(document, {
+    revisionIds: new Set([11, 12]),
+    annotationIds: new Set(),
+  });
   const session = createCanonicalSession(document).unwrap();
   using open = spyOn(
     canonicalRoom,

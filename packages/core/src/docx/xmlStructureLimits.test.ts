@@ -10,8 +10,9 @@
  * typed, names the part, and lands with the scan stopped at the bound rather
  * than at the end of the input.
  */
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
+import * as xmlReader from "@stll/docx-core/xml";
 import {
   assertXmlResourceLimits,
   createXmlPackageBudget,
@@ -101,35 +102,33 @@ describe("element-dense markup", () => {
   });
 
   test("no tree is built for a part the preflight refuses", async () => {
-    // Bound before mocking: after `mock.module` the namespace's `parseXml` is
-    // the wrapper, so a wrapper that reached for it again would call itself.
-    const { parseXml } = xmlParser;
-    let parseCalls = 0;
-    mock.module("./xmlParser", () => ({
-      ...xmlParser,
-      parseXml: (...args: Parameters<typeof parseXml>) => {
-        parseCalls += 1;
-        return parseXml(...args);
-      },
-    }));
+    // Spies on the module namespaces, not a module mock: a mock makes the
+    // process re-evaluate every module importing the parser.
+    const builders = [
+      spyOn(xmlParser, "parseXml"),
+      spyOn(xmlReader, "readXml"),
+      spyOn(xmlReader, "parseStreamingXml"),
+    ];
+    const treesBuilt = () =>
+      builders.reduce((sum, builder) => sum + builder.mock.calls.length, 0);
     try {
-      // The spy has to be able to see a tree being built, or observing none
-      // proves nothing: a package folio accepts must run it up first.
+      // The spies have to be able to see a tree being built, or observing
+      // none proves nothing: a package folio accepts must run one up first.
       await parseDocx(
         await packageOf([document("<w:p><w:r><w:t>a</w:t></w:r></w:p>")]),
       );
-      expect(parseCalls).toBeGreaterThan(0);
+      expect(treesBuilt()).toBeGreaterThan(0);
 
-      parseCalls = 0;
+      for (const builder of builders) builder.mockClear();
       await rejectedError(
         parseDocx(await packageOf([document("<w:r/>".repeat(50))]), {
           unzipLimits: { maxXmlElementsPerPart: 10 },
         }),
       );
 
-      expect(parseCalls).toBe(0);
+      expect(treesBuilt()).toBe(0);
     } finally {
-      mock.restore();
+      for (const builder of builders) builder.mockRestore();
     }
   });
 });

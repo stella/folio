@@ -33,7 +33,7 @@ import {
   sectionPropertiesAt,
   sectionResolutionPatch,
   type SequencedBatch,
-  sourceRevisionIds,
+  sourceIdsTakenForRevisions,
   storyBody,
   storyLacksClosingParagraph,
   type StoryParts,
@@ -159,6 +159,7 @@ import {
   createDocumentStyleContextPlugin,
   getDocumentStyleResolver,
 } from "../prosemirror/plugins/documentStyles";
+import { forEachAnnotationIdInDoc } from "../prosemirror/plugins/revisionIds";
 import { getFolioNodeRevisionCarriers } from "../prosemirror/revisionCarriers";
 import { schema } from "../prosemirror/schema";
 import { sectionPropertiesOf } from "../prosemirror/sectionCarrier";
@@ -666,6 +667,10 @@ type FolioDocxComparisonStoryProjection = {
 type FolioDocxComparisonProjection = {
   stories: readonly FolioDocxComparisonStoryProjection[];
   revisions: {
+    /**
+     * Every id of the space revisions share with comments and annotations
+     * the base holds, so a comparison's revisions take none of them.
+     */
     ids: readonly number[];
     present: boolean;
   };
@@ -1675,7 +1680,7 @@ export class FolioDocxReviewer {
     this.sourceOnlyChanges = args.sourceOnlyChanges?.changes ?? [];
     this.state = args.state;
     this.author = args.author;
-    this.reserveRevisions(sourceRevisionIds(args.baseDocument) ?? []);
+    this.reserveRevisions(sourceIdsTakenForRevisions(args.baseDocument) ?? []);
     this.reserveRevisions(args.reservedRevisionIds ?? []);
     this.engine = this.canonicalEngine(args.engine.session);
     this.commentIds = args.commentIds?.clone() ?? createCommentIdAllocator();
@@ -2330,6 +2335,12 @@ export class FolioDocxReviewer {
         ids.add(change.info.id);
         present = true;
       }
+      // The opened package's records and annotations, kept or not, and its
+      // comments hold ids of the same space.
+      for (const id of sourceIdsTakenForRevisions(this.loadedDocument) ?? [])
+        ids.add(id);
+      for (const comment of this.baseDocument.package.document.comments ?? [])
+        ids.add(comment.id);
     }
     const operations: DocumentOp[] = [];
     const session = copy.engine.session;
@@ -2356,6 +2367,7 @@ export class FolioDocxReviewer {
         if (mode === "with-revision-census") {
           const stats = getTrackedChangeStatsFromDoc(state.doc);
           for (const id of stats.ids) ids.add(id);
+          forEachAnnotationIdInDoc(state.doc, (id) => ids.add(id));
           present ||= stats.present;
         }
       }

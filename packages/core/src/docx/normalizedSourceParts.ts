@@ -10,7 +10,7 @@
  * the text the session read is written as the package held it, and an
  * unedited save changes no part.
  */
-import { keepSourceRevisionIds, sourceRevisionIds } from "@stll/docx-core/ops";
+import { keepSourceIdCensus, sourceIdCensus } from "@stll/docx-core/ops";
 import { readDocxZip, type ZipArchive } from "@stll/docx-core/zip";
 
 import type { Document } from "../types/document";
@@ -114,7 +114,7 @@ export const copyNormalizedSourceParts = (
   if (!target.originalBuffer || !source.originalBuffer) return;
   const parts = normalizedSourceParts.get(source.originalBuffer);
   if (parts) normalizedSourceParts.set(target.originalBuffer, parts);
-  keepSourceRevisionIds(target, sourceRevisionIds(source));
+  keepSourceIdCensus(target, sourceIdCensus(source));
 };
 
 /**
