@@ -4,7 +4,7 @@ import type { NoteFieldInputs } from "../fields/resolveFieldValues";
 import type { FontAlternates } from "../fonts/fontAlternates";
 import { ParagraphBlockCache } from "../layout-bridge/convert/paragraphBlockCache";
 import type { ResolvedFlowBlock } from "../layout-engine/paragraphSpacing";
-import type { Measure } from "../layout-engine/types";
+import type { Layout, Measure } from "../layout-engine/types";
 import type { DisplayMode } from "../managers/EditorModeManager";
 import type {
   TemplatePreviewEntry,
@@ -18,6 +18,7 @@ export type LayoutArtifacts = {
   blocks: ResolvedFlowBlock[];
   blockWidths: number[];
   measures: Measure[];
+  pagination?: { layout: Layout; optionsKey: string };
 };
 
 export type LayoutTemplatePreview = {

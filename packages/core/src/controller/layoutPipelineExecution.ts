@@ -160,6 +160,7 @@ import type {
   LayoutSession,
   LayoutTemplatePreview,
 } from "./layoutSession";
+import { paginationKey, reuseParagraphPages } from "./paragraphPagination";
 
 const sameMeasureInputs = (
   left: LayoutMeasureInputs,
@@ -1025,8 +1026,34 @@ function runLayoutPipelineMeasured<THfPMs>(
         }
       }
     } else {
-      // No footnotes — single pass
-      newLayout = layoutWithNoteAreas(layoutOpts);
+      const optionsKey =
+        !endnoteAreas &&
+        projection.type !== "resolved" &&
+        previewEntries.length === 0 &&
+        previewHidden.length === 0
+          ? paginationKey(bodyBlocks, layoutOpts)
+          : undefined;
+      const reused =
+        optionsKey !== undefined &&
+        options.reason === "transaction" &&
+        dirtyRange &&
+        previousArtifacts &&
+        session.lastPmDoc
+          ? reuseParagraphPages({
+              previous: previousArtifacts,
+              current: pendingArtifacts,
+              before: session.lastPmDoc,
+              after: state.doc,
+              dirtyRange,
+              optionsKey,
+            })
+          : undefined;
+      newLayout = reused ?? layoutWithNoteAreas(layoutOpts);
+      // Commit the raw layout with its measures, only after painting succeeds.
+      // A subsequent stabilization pass replaces the artifacts and drops it.
+      if (optionsKey !== undefined) {
+        pendingArtifacts.pagination = { layout: newLayout, optionsKey };
+      }
     }
 
     const rebuildFootnotePageMap = (): void => {

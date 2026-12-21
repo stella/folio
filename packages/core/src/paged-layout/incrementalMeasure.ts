@@ -39,6 +39,17 @@ export function findDirtyBlockIndexes(
   let previousEnd: number | undefined;
   let index = 0;
   for (const block of blocks) {
+    // A section marker sets geometry but occupies no text. Keep its array
+    // slot and decline edits touching the end of its carrier paragraph.
+    if (block.kind === "sectionBreak") {
+      if (
+        previousEnd === undefined ||
+        (dirtyFrom <= previousEnd && previousEnd <= dirtyTo)
+      )
+        return [];
+      index += 1;
+      continue;
+    }
     const start = "pmStart" in block ? block.pmStart : undefined;
     const end = "pmEnd" in block ? block.pmEnd : undefined;
     if (start === undefined || end === undefined) return [];
