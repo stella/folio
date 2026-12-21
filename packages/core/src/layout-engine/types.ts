@@ -463,6 +463,8 @@ export type Run =
  * Paragraph spacing configuration.
  */
 export type ParagraphSpacing = {
+  /** w:doNotUseHTMLParagraphAutoSpacing adds the surviving sides of a paragraph boundary. */
+  adjacent?: "add";
   before?: number;
   after?: number;
   line?: number;
@@ -801,6 +803,8 @@ export type TableCell = {
   rowBorders?: readonly (CellBorders | undefined)[];
   /** Per-cell padding in pixels (from w:tcMar or table-level w:tblCellMar) */
   padding?: { top: number; right: number; bottom: number; left: number };
+  /** `w:tcFitText` fits text to the cell rather than flowing it into a narrower column. */
+  fitText?: true;
   /**
    * `w:noWrap` (§17.4.30): when true, the cell forbids soft-wrapping inside
    * it. The painter emits `white-space: nowrap` on the cell box so content

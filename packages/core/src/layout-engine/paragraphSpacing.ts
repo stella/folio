@@ -11,6 +11,7 @@ import { continuesNumberedSequence } from "./paragraphSequence";
 import type {
   FlowBlock,
   ParagraphBlock,
+  ParagraphSpacing,
   TableBlock,
   TextBoxBlock,
 } from "./types";
@@ -20,16 +21,19 @@ type EffectiveParagraphSpacing = Readonly<{
   after: number;
 }>;
 
-type CollapseParagraphSpacingOptions = {
+type ParagraphGapOptions = {
+  adjacent: ParagraphSpacing["adjacent"];
   before: number;
   after: number;
 };
 
-/** Collapse adjacent paragraph spacing to the larger authored side. */
-export const collapseParagraphSpacing = ({
+/** Combine the sides remaining after contextual and list spacing suppression. */
+export const resolveParagraphGap = ({
   before,
   after,
-}: CollapseParagraphSpacingOptions): number => Math.max(before, after);
+  adjacent,
+}: ParagraphGapOptions): number =>
+  adjacent === "add" ? before + after : Math.max(before, after);
 
 /** At the start of a later column, flow omits leading paragraph spacing. */
 export const isAtFollowingColumnStart = (

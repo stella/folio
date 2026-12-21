@@ -8,11 +8,11 @@
 import { paragraphBorderAdvances } from "../utils/paragraphGrouping";
 import { measuredLineRangeHeight } from "./lineFlow";
 import {
-  collapseParagraphSpacing,
   getParagraphSpacingAfter,
   getParagraphSpacingBefore,
   isAuthoredEmptyParagraph,
   isEmptyParagraph,
+  resolveParagraphGap,
 } from "./paragraphSpacing";
 import type {
   FlowBlock,
@@ -302,8 +302,9 @@ export function planKeepNextGroup({
       return plan(total);
     }
     if (offset > 0) {
-      total += collapseParagraphSpacing({
+      total += resolveParagraphGap({
         before: getParagraphSpacingBefore(block),
+        adjacent: block.attrs?.spacing?.adjacent,
         after: trailingSpacing,
       });
     }
@@ -357,8 +358,9 @@ export function planKeepNextGroup({
   ) {
     return plan(total);
   }
-  total += collapseParagraphSpacing({
+  total += resolveParagraphGap({
     before: getParagraphSpacingBefore(anchorBlock),
+    adjacent: anchorBlock.attrs?.spacing?.adjacent,
     after: trailingSpacing,
   });
   const opening = minimumOpeningLineCount(anchorBlock, anchorMeasure);

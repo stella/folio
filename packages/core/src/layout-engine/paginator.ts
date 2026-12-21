@@ -9,8 +9,8 @@ import { panic } from "better-result";
 
 import { columnPictureClipViewportForColumn } from "../utils/paragraphInlineLayout";
 import {
-  collapseParagraphSpacing,
   isAtFollowingColumnStart,
+  resolveParagraphGap,
 } from "./paragraphSpacing";
 import type {
   ColumnLayout,
@@ -19,6 +19,7 @@ import type {
   Page,
   PageHeaderFooterRefs,
   PageMargins,
+  ParagraphSpacing,
   SectionPageNumbering,
 } from "./types";
 import { DEFAULT_FOOTNOTE_SEPARATOR_BAND } from "./types";
@@ -289,7 +290,7 @@ export function createPaginator(options: PaginatorOptions): {
   addFragment: (
     fragment: Fragment,
     height: number,
-    spaceBefore?: number,
+    leading?: number | Pick<ParagraphSpacing, "before" | "adjacent">,
     spaceAfter?: number,
   ) => { state: PageState; x: number; y: number };
   /** Add an already-positioned fragment without advancing normal flow. */
@@ -754,18 +755,18 @@ export function createPaginator(options: PaginatorOptions): {
   function addFragment(
     fragment: Fragment,
     height: number,
-    spaceBefore: number = 0,
+    leading: number | Pick<ParagraphSpacing, "before" | "adjacent"> = 0,
     spaceAfter: number = 0,
   ): { state: PageState; x: number; y: number } {
     const initialState = getCurrentState();
     const initialColumnIndex = initialState.columnIndex;
 
-    // Word collapses adjacent paragraph spacing: the inter-paragraph gap is
-    // the larger of the previous paragraph's `spaceAfter` and the next
-    // paragraph's `spaceBefore`.
-    const effectiveSpaceBefore = collapseParagraphSpacing({
+    const spaceBefore =
+      typeof leading === "number" ? leading : (leading.before ?? 0);
+    const effectiveSpaceBefore = resolveParagraphGap({
       before: spaceBefore,
       after: initialState.trailingSpacing,
+      adjacent: typeof leading === "number" ? undefined : leading.adjacent,
     });
     const totalHeight = effectiveSpaceBefore + height;
 

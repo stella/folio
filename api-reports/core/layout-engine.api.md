@@ -129,7 +129,7 @@ export function createPaginator(options: PaginatorOptions): {
         }): PageState;
     };
     isAtFreshColumnRegion: () => boolean;
-    addFragment: (fragment: Fragment, height: number, spaceBefore?: number, spaceAfter?: number) => {
+    addFragment: (fragment: Fragment, height: number, leading?: number | Pick<ParagraphSpacing, "before" | "adjacent">, spaceAfter?: number) => {
         state: PageState;
         x: number;
         y: number;
@@ -875,6 +875,7 @@ export type ParagraphMeasure = {
 
 // @public
 export type ParagraphSpacing = {
+    adjacent?: "add";
     before?: number;
     after?: number;
     line?: number;
@@ -1118,6 +1119,7 @@ export type TableCell = {
         bottom: number;
         left: number;
     };
+    fitText?: true;
     noWrap?: boolean;
 };
 

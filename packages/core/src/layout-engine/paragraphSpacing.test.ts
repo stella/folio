@@ -5,9 +5,9 @@ import { withFakeTextMeasure } from "./measure/__tests__/fakeTextMeasure";
 import { measureBlocks } from "./measure/measureBlocks";
 import { NO_FIELD_VALUES } from "./measure/measureParagraph";
 import {
-  collapseParagraphSpacing,
   resolveEffectiveParagraphSpacing,
   resolveEffectiveParagraphSpacingTree,
+  resolveParagraphGap,
 } from "./paragraphSpacing";
 import type {
   ParagraphAttrs,
@@ -536,8 +536,13 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
   });
 });
 
-describe("collapseParagraphSpacing", () => {
-  test("uses the larger side of a paragraph boundary", () => {
-    expect(collapseParagraphSpacing({ before: 7, after: 11 })).toBe(11);
+describe("resolveParagraphGap", () => {
+  test("uses the larger side by default and adds both in compatibility mode", () => {
+    expect(
+      resolveParagraphGap({ before: 7, after: 11, adjacent: undefined }),
+    ).toBe(11);
+    expect(resolveParagraphGap({ before: 7, after: 11, adjacent: "add" })).toBe(
+      18,
+    );
   });
 });

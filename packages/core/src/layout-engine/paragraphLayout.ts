@@ -16,9 +16,9 @@ import { measuredLineAdvance, measuredLineRangeHeight } from "./lineFlow";
 import { createPaginator } from "./paginator";
 import { getParagraphFragmentPmRange } from "./paragraphFragmentRange";
 import {
-  collapseParagraphSpacing,
   getParagraphSpacingAfter,
   getParagraphSpacingBefore,
+  resolveParagraphGap,
 } from "./paragraphSpacing";
 import type {
   MeasuredLine,
@@ -140,13 +140,18 @@ export function layoutParagraph({
   keepNextTailLines = 0,
   suppressSpaceBefore,
 }: LayoutParagraphOptions): void {
+  const spaceBefore = suppressSpaceBefore
+    ? 0
+    : getParagraphSpacingBefore(block);
+  const spaceAfter = getParagraphSpacingAfter(block);
+
+  const adjacent = block.attrs?.spacing?.adjacent;
+  const leading = adjacent
+    ? ({ before: spaceBefore, adjacent } as const)
+    : spaceBefore;
   const lines = measure.lines;
   if (lines.length === 0) {
     // Empty paragraph - still takes up space based on spacing
-    const spaceBefore = suppressSpaceBefore
-      ? 0
-      : getParagraphSpacingBefore(block);
-    const spaceAfter = getParagraphSpacingAfter(block);
     const state = paginator.getCurrentState();
 
     // Create minimal fragment
@@ -172,16 +177,11 @@ export function layoutParagraph({
       paginator.addFragment(
         fragment,
         borders.top + borders.bottom,
-        spaceBefore,
+        leading,
         spaceAfter,
       ).y + borders.top;
     return;
   }
-
-  const spaceBefore = suppressSpaceBefore
-    ? 0
-    : getParagraphSpacingBefore(block);
-  const spaceAfter = getParagraphSpacingAfter(block);
 
   // `w:keepLines` (§17.3.1.14) needs the whole paragraph's line and footnote
   // demand. Sum it once so the column retries below stay constant-time.
@@ -282,9 +282,10 @@ export function layoutParagraph({
           firstLineDemand,
           paginator.footnoteSeparatorHeight,
         );
-      const collapsedLead = collapseParagraphSpacing({
+      const collapsedLead = resolveParagraphGap({
         before: spaceBefore,
         after: state.trailingSpacing,
+        adjacent,
       });
       const columnCapacity = state.contentBottom - state.topMargin;
       if (
@@ -317,9 +318,10 @@ export function layoutParagraph({
           keepLinesDemand.footnoteHeight,
           paginator.footnoteSeparatorHeight,
         );
-      const collapsedLead = collapseParagraphSpacing({
+      const collapsedLead = resolveParagraphGap({
         before: spaceBefore,
         after: state.trailingSpacing,
+        adjacent,
       });
       const columnCapacity = state.contentBottom - state.topMargin;
       if (
@@ -362,9 +364,10 @@ export function layoutParagraph({
     // preceding `spaceAfter` repeats the same over-count (eigenpal/docx-editor#782).
     let firstFragmentSpaceBefore = 0;
     if (currentLineIndex === 0 && !paginator.isAtFreshColumnRegion()) {
-      firstFragmentSpaceBefore = collapseParagraphSpacing({
+      firstFragmentSpaceBefore = resolveParagraphGap({
         before: spaceBefore,
         after: state.trailingSpacing,
+        adjacent,
       });
     }
 
@@ -579,8 +582,15 @@ export function layoutParagraph({
           linesFnHeight,
           paginator.footnoteSeparatorHeight,
         );
+        const lead = paginator.isAtFreshColumnRegion()
+          ? 0
+          : resolveParagraphGap({
+              before: effectiveSpaceBefore,
+              after: paginator.getCurrentState().trailingSpacing,
+              adjacent,
+            });
         paginator.ensureFits({
-          requiredHeight: effectiveSpaceBefore + linesHeight + growth,
+          requiredHeight: lead + linesHeight + growth,
           freshColumnHeight: linesHeight + growth,
         });
       };
@@ -591,7 +601,7 @@ export function layoutParagraph({
     const result = paginator.addFragment(
       fragment,
       linesHeight,
-      effectiveSpaceBefore,
+      isFirstFragment ? leading : 0,
       effectiveSpaceAfter,
     );
     fragment.y = result.y + (isFirstFragment ? borders.top : 0);

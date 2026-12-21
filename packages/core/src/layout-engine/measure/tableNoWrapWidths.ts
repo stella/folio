@@ -31,6 +31,7 @@ type CellWidthConstraint = {
   end: number;
   minimum: number;
   preferred: number;
+  insets: number;
 };
 
 export type MeasureCellContentWidthOptions = {
@@ -94,6 +95,60 @@ const distributeIntrinsicAutoFit = ({
   return distributed;
 };
 
+type FitOverfullTextOptions = Pick<
+  ExpandAutoFitColumnsOptions,
+  "availableWidth" | "table"
+> & {
+  constraints: ReadonlyMap<number, CellWidthConstraint>;
+};
+
+// A word is a soft minimum for a wrapping text column. Only the text can
+// give way when those minima exceed the frame: keep padding and spacing
+// intact, then let paragraph measurement break words at the fitted edges.
+const fitOverfullText = ({
+  constraints,
+  availableWidth,
+  table,
+}: FitOverfullTextOptions): number[] | undefined => {
+  let totalInsets = 0;
+  let totalMinimum = 0;
+  for (const { minimum, insets, start, end } of constraints.values()) {
+    if (end !== start + 1) return undefined;
+    totalMinimum += minimum;
+    totalInsets += insets;
+  }
+  if (totalMinimum <= availableWidth || totalInsets >= availableWidth) {
+    return undefined;
+  }
+
+  // Check for objects that cannot wrap only after detecting overflow.
+  for (const row of table.rows) {
+    if (row.hidden) continue;
+    for (const cell of row.cells) {
+      if (cell.noWrap || cell.fitText) return undefined;
+      for (const block of cell.blocks) {
+        if (
+          block.kind !== "paragraph" ||
+          block.runs.some(
+            (run) => run.kind !== "text" && run.kind !== "lineBreak",
+          )
+        ) {
+          return undefined;
+        }
+      }
+    }
+  }
+
+  const scale = (availableWidth - totalInsets) / (totalMinimum - totalInsets);
+  const widths: number[] = [];
+  for (const { start, minimum, insets } of constraints.values()) {
+    const width = insets + (minimum - insets) * scale;
+    if (width < 1) return undefined;
+    widths[start] = width;
+  }
+  return widths;
+};
+
 export const expandAutoFitColumns = ({
   table,
   grid,
@@ -121,11 +176,13 @@ export const expandAutoFitColumns = ({
   let requiresGrowth = false;
   const widthKind = readTableWidthKind(table.widthType);
   const remainingWidth = availableWidth - (prefixWidths.at(-1) ?? 0);
-  // A full-width percentage sets the table extent. A uniform grid with
-  // no preferred cell widths leaves the division of that extent to AutoFit.
+  // A uniform imported grid can describe the table extent without
+  // prescribing the partition. Exclude grids seeded from the frame.
   const fullWidthGrid =
-    widthKind === "percentage" &&
-    resolveTableWidthPx(table.width, table.widthType, 1) === 1 &&
+    ((widthKind === "percentage" &&
+      resolveTableWidthPx(table.width, table.widthType, 1) === 1) ||
+      (widthKind === "automatic" &&
+        table.columnWidths?.length === columnCount)) &&
     Math.abs(remainingWidth) <= 1 &&
     columnCount > 1 &&
     columnWidths.every((width) => width === columnWidths[0]);
@@ -171,7 +228,12 @@ export const expandAutoFitColumns = ({
             : expected !== undefined &&
               expected.start === start &&
               expected.end === end);
-        if (!coversNextSlot || !isAutoCell || !isParagraphOnlyCell(cell)) {
+        if (
+          !coversNextSlot ||
+          !isAutoCell ||
+          cell.fitText ||
+          !isParagraphOnlyCell(cell)
+        ) {
           canUseIntrinsicAutoFit = false;
         }
       }
@@ -220,7 +282,9 @@ export const expandAutoFitColumns = ({
         end,
         minimum: 0,
         preferred: 0,
+        insets: 0,
       };
+      constraint.insets = Math.max(constraint.insets, insets);
       constraint.minimum = Math.max(constraint.minimum, minimum);
       if (canUseIntrinsicAutoFit) {
         constraint.preferred = Math.max(constraint.preferred, preferred);
@@ -256,6 +320,15 @@ export const expandAutoFitColumns = ({
     if (distributed !== undefined) {
       return { widths: distributed, mode: "intrinsic" };
     }
+  }
+
+  if (
+    widthKind === "automatic" &&
+    constraints.size === columnCount &&
+    (requiresGrowth || remainingWidth < 0)
+  ) {
+    const widths = fitOverfullText({ constraints, availableWidth, table });
+    if (widths) return { widths, mode: "intrinsic" };
   }
 
   if (!requiresGrowth) {
