@@ -136,7 +136,10 @@ import {
   CANONICAL_RULE,
   type CanonicalRefusalGround,
 } from "../types/canonicalCapabilities";
-import type { CanonicalSaveSnapshot } from "../types/canonicalSave";
+import type {
+  CanonicalSaveHeaderFooters,
+  CanonicalSaveSnapshot,
+} from "../types/canonicalSave";
 import type {
   BlockContent,
   Comment,
@@ -2377,13 +2380,20 @@ type CanonicalSaveBaseline = {
   buffer: ArrayBuffer;
   /** The saved package's buffer and source captures, without its model. */
   document: Document;
+  /** The session's headers and footers the saved package was written from. */
+  headerFooters: CanonicalSaveHeaderFooters;
 };
 type PendingSaveBaseline = {
   version: number;
   blockIds: readonly string[];
+  headerFooters: CanonicalSaveHeaderFooters;
   touched: Set<string>;
   structure: CanonicalSaveSnapshot["structure"];
 };
+
+const headerFootersOf = ({
+  package: { headers, footers },
+}: Document): CanonicalSaveHeaderFooters => ({ headers, footers });
 
 const sameStoryParts = (left: ReadonlyDocument, right: ReadonlyDocument) =>
   (["headers", "footers"] as const).every(
@@ -2884,6 +2894,9 @@ class CanonicalSession {
       structure: this.saveStructure,
       heldUnreferencedNotes: this.heldUnreferencedNotes,
       referencedHeaderFootersAtOpen: this.referencedHeaderFootersAtOpen,
+      headerFootersAsRead:
+        this.saveBaseline?.headerFooters ??
+        headerFootersOf(this.openedDocument),
       noteParagraphs,
       restoredSinceSource: this.paragraphsRestoredSinceSource(
         new Set(
@@ -2981,6 +2994,7 @@ class CanonicalSession {
     this.pendingSaveBaseline = {
       version,
       blockIds: packageParagraphIds(this.currentDocument.package),
+      headerFooters: headerFootersOf(this.currentDocument),
       touched: new Set(),
       structure: "stable",
     };
@@ -3017,6 +3031,7 @@ class CanonicalSession {
       blockIds,
       buffer,
       document: saveBaselineOf(saved, buffer),
+      headerFooters: pending.headerFooters,
     };
     this.saveTouched = pending.touched;
     this.saveStructure = pending.structure;

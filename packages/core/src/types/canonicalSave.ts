@@ -33,10 +33,21 @@ export type CanonicalSaveSnapshot = {
    */
   referencedHeaderFootersAtOpen: ReadonlySet<string>;
   /**
+   * The session's headers and footers as it read them from the package this
+   * save is written against. A part whose model is still the one read is
+   * written as that package holds it.
+   */
+  headerFootersAsRead: CanonicalSaveHeaderFooters;
+  /**
    * The package the session last saved, when it is the one this save
    * patches instead of the opened package.
    */
   saveBaseline?: CanonicalSaveSnapshotBaseline;
+};
+
+/** A package's headers and footers, each by relationship id. */
+export type CanonicalSaveHeaderFooters = {
+  readonly [Kind in "headers" | "footers"]: Document["package"][Kind];
 };
 
 /** A saved package's buffer and source captures, without its model. */

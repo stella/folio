@@ -1603,7 +1603,8 @@ async function processNewHyperlinks(
  * Options for repacking DOCX
  */
 export type RepackOptions = SaveDiagnosticOptions &
-  DocumentBodyAuthorityOptions & {
+  DocumentBodyAuthorityOptions &
+  HeaderFootersAsReadOptions & {
     /** Compression level (0-9, default: 6) */
     compressionLevel?: number;
     /** Whether to update modification date in docProps/core.xml */
@@ -1857,7 +1858,8 @@ const loadParsedZipSource = async (
 const cloneDocxZip = (source: ZipArchive): ZipArchive => source.clone();
 
 type FinishRepackOptions = SaveDiagnosticOptions &
-  DocumentBodyAuthorityOptions & {
+  DocumentBodyAuthorityOptions &
+  HeaderFootersAsReadOptions & {
     document: Document;
     originalZip: ZipArchive;
     outputZip: ZipArchive;
@@ -1910,6 +1912,7 @@ const finishRepack = async ({
   updateModifiedDate,
   modifiedBy,
   changedNoteParaIds,
+  headerFootersAsRead,
   onDiagnostic,
   bodyAuthority,
   sectionEndpointRemoval,
@@ -1991,6 +1994,7 @@ const finishRepack = async ({
     zip: outputZip,
     compressionLevel,
     onDiagnostic,
+    ...(headerFootersAsRead === undefined ? {} : { headerFootersAsRead }),
   });
 
   await serializeNotesToZip({
@@ -2075,6 +2079,7 @@ async function repackDocxWithSectionEndpointRemoval({
     updateModifiedDate = true,
     modifiedBy,
     changedNoteParaIds,
+    headerFootersAsRead,
   } = options;
   const exportDocument = withoutExhaustedComments(
     withoutOrphanCommentRanges(doc),
@@ -2105,6 +2110,7 @@ async function repackDocxWithSectionEndpointRemoval({
     bodyAuthority: options.bodyAuthority,
     ...(modifiedBy !== undefined ? { modifiedBy } : {}),
     ...(changedNoteParaIds !== undefined ? { changedNoteParaIds } : {}),
+    ...(headerFootersAsRead !== undefined ? { headerFootersAsRead } : {}),
     ...(sectionEndpointRemoval !== undefined ? { sectionEndpointRemoval } : {}),
     ...(sectionReferenceRemovals !== undefined
       ? { sectionReferenceRemovals }
@@ -2229,6 +2235,9 @@ export async function repackDocxFromRaw(
     zip: newZip,
     compressionLevel,
     onDiagnostic: options.onDiagnostic,
+    ...(options.headerFootersAsRead === undefined
+      ? {}
+      : { headerFootersAsRead: options.headerFootersAsRead }),
   });
   await serializeHeaderFooterSettingsIntoZip(
     exportDocument,
@@ -3060,13 +3069,51 @@ async function rebindWatermarkRelIds({
  * `sourceZip` supplies each part as it stands before the save so the rebuilt
  * root can keep any prefix binding only the source document declared.
  */
-type CollectHeaderFooterUpdatesOptions = SaveDiagnosticOptions & {
-  sourceZip: ZipArchive;
+type CollectHeaderFooterUpdatesOptions = SaveDiagnosticOptions &
+  HeaderFootersAsReadOptions & {
+    sourceZip: ZipArchive;
+  };
+
+export type HeaderFootersAsReadOptions = {
+  /**
+   * The headers and footers, by relationship id, as the model held them when
+   * it read the source package. A part still holding that model stays as the
+   * source wrote it: a model cannot hold everything a part states (an
+   * insertion of nothing, say), so one written from it would lose that.
+   */
+  headerFootersAsRead?: ReadonlyMap<string, HeaderFooter>;
 };
+
+const headerFooterModelJson = new WeakMap<HeaderFooter, string>();
+
+/** A part's model, without the source text a save replays it from. */
+const headerFooterModelOf = (part: HeaderFooter): string => {
+  const known = headerFooterModelJson.get(part);
+  if (known !== undefined) return known;
+  const {
+    verbatimXml: _xml,
+    verbatimFingerprint: _fingerprint,
+    ...model
+  } = part;
+  const json = canonicalJson(model);
+  headerFooterModelJson.set(part, json);
+  return json;
+};
+
+const heldAsRead = (
+  part: HeaderFooter,
+  read: HeaderFooter | undefined,
+): boolean =>
+  read !== undefined &&
+  (read === part || headerFooterModelOf(read) === headerFooterModelOf(part));
 
 export async function collectHeaderFooterUpdates(
   doc: Document,
-  { sourceZip, onDiagnostic }: CollectHeaderFooterUpdatesOptions,
+  {
+    sourceZip,
+    onDiagnostic,
+    headerFootersAsRead,
+  }: CollectHeaderFooterUpdatesOptions,
 ): Promise<Map<string, string>> {
   const updates = new Map<string, string>();
   const rels = doc.package.relationships;
@@ -3095,6 +3142,11 @@ export async function collectHeaderFooterUpdates(
           sourceZip,
           path.toLowerCase(),
         );
+        if (
+          sourceFile !== null &&
+          heldAsRead(headerFooter, headerFootersAsRead?.get(rId))
+        )
+          continue;
         const bindings = sourceFile
           ? readRootNamespaceBindings(await sourceFile.text())
           : new Map<string, string>();
@@ -3117,21 +3169,24 @@ export async function collectHeaderFooterUpdates(
 /**
  * Serialize modified headers and footers into the ZIP
  */
-type SerializeHeadersFootersOptions = SaveDiagnosticOptions & {
-  doc: Document;
-  zip: ZipArchive;
-  compressionLevel: number;
-};
+type SerializeHeadersFootersOptions = SaveDiagnosticOptions &
+  HeaderFootersAsReadOptions & {
+    doc: Document;
+    zip: ZipArchive;
+    compressionLevel: number;
+  };
 async function serializeHeadersFootersToZip({
   doc,
   zip,
   compressionLevel,
   onDiagnostic,
+  headerFootersAsRead,
 }: SerializeHeadersFootersOptions): Promise<void> {
   const compressionOptions = { level: compressionLevel };
   for (const [filename, xml] of await collectHeaderFooterUpdates(doc, {
     sourceZip: zip,
     onDiagnostic,
+    ...(headerFootersAsRead === undefined ? {} : { headerFootersAsRead }),
   })) {
     zip.set(filename, xml, compressionOptions);
   }

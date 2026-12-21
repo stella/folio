@@ -42,6 +42,7 @@ import {
   hasUnmaterializedHeaderFooter,
   hasUnmaterializedHyperlinkBindings,
   hasUnmaterializedInlineResources,
+  type HeaderFootersAsReadOptions,
   patchNotePartXml,
   planStyles,
   publishCanonicalImageResources,
@@ -412,7 +413,8 @@ async function patchNumberingPart(
 }
 
 export type SelectiveSaveOptions = SaveDiagnosticOptions &
-  DocumentBodyAuthorityOptions & {
+  DocumentBodyAuthorityOptions &
+  HeaderFootersAsReadOptions & {
     /** Changed paragraph IDs to selectively patch */
     changedParaIds: Set<string>;
     /** Whether paragraph membership, order, or block structure changed. */
@@ -902,6 +904,9 @@ async function writeChangedParts({
     for (const [path, xml] of await collectHeaderFooterUpdates(doc, {
       sourceZip: zip,
       onDiagnostic: collectDiagnostic,
+      ...(options.headerFootersAsRead === undefined
+        ? {}
+        : { headerFootersAsRead: options.headerFootersAsRead }),
     })) {
       updates.set(path, xml);
     }
