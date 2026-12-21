@@ -200,6 +200,10 @@ const withoutRestoredRecords = (
     comments: () => {
       if (parts.body?.comments !== undefined) delete body.comments;
     },
+    commentsPreserved: () => {
+      if (parts.body?.commentsPreserved !== undefined)
+        delete body.commentsPreserved;
+    },
   } satisfies Record<keyof NonNullable<StoryParts["body"]>, () => void>;
   for (const strip of Object.values(stripBody)) strip();
   const stripPackage = {

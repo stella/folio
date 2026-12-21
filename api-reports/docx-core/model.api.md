@@ -369,6 +369,7 @@ export type DocumentBody = WritableRecord & {
     sections?: Section[] | undefined;
     finalSectionProperties?: SectionProperties | undefined;
     comments?: Comment_2[];
+    commentsPreserved?: PreservedMarkup;
 };
 
 // @public
