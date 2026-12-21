@@ -41,7 +41,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
           mode,
           operations,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.skipped).toEqual([]);
       reviewer.acceptAll();

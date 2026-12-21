@@ -144,6 +144,7 @@ const edited = async ({ bytes, steps, mode }: RunOptions) => {
     const operation = operationOf({ reviewer, step: drawn, index });
     if (operation === undefined) continue;
     const { skipped } = reviewer.applyOperations([operation], {
+      snapshot: reviewer.snapshot(),
       mode,
       undefinedReferences: "refuse",
     });

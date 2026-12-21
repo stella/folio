@@ -244,7 +244,7 @@ describe("a replacement across a formatting boundary", () => {
             mode,
             operations,
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(result.applied).toHaveLength(operations.length);
         const bytes = await reviewer.toBuffer();
@@ -640,7 +640,7 @@ describe("an edit applied directly and the same edit accepted", () => {
             mode,
             operations: [operation],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
       expect(apply(direct, "direct").applied).toHaveLength(1);
       const before = tracked.toDocument();

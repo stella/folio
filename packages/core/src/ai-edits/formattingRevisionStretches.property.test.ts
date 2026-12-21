@@ -119,7 +119,7 @@ test.each(CASES)(
           mode: "tracked-changes",
           operations,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.applied).toHaveLength(operations.length);
       expect(result.skipped).toEqual([]);
@@ -223,7 +223,7 @@ test(
             { id: "delete", type: "deleteBlock", blockId: block.id },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       ).applied,
     ).toHaveLength(1);
     const before = reviewer.getChanges();

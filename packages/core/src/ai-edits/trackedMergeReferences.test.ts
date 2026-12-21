@@ -150,7 +150,10 @@ onEachEngine(
                         },
                   ],
                 },
-                { undefinedReferences: "refuse" },
+                {
+                  snapshot: reviewer.snapshot(),
+                  undefinedReferences: "refuse",
+                },
               );
               if (saved) reviewer = await reopen(reviewer, session);
               const current = reviewer
@@ -171,7 +174,10 @@ onEachEngine(
                     atomic,
                     operations: [edit],
                   },
-                  { undefinedReferences: "refuse" },
+                  {
+                    snapshot: reviewer.snapshot(),
+                    undefinedReferences: "refuse",
+                  },
                 );
                 expect(result.applied).toEqual([]);
                 expect(result.skipped.at(0)).toMatchObject({
@@ -218,7 +224,10 @@ onEachEngine(
                   edit,
                 ],
               },
-              { undefinedReferences: "refuse" },
+              {
+                snapshot: reviewer.snapshot(),
+                undefinedReferences: "refuse",
+              },
             );
             expect(
               result.skipped.find(({ id }) => id === "properties"),
@@ -305,7 +314,7 @@ onEachEngine(
                 mode: "tracked-changes",
                 operations,
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             );
             expect(result.skipped).toEqual([]);
             expect(result.applied).toHaveLength(operations.length);

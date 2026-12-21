@@ -47,7 +47,7 @@ const deleteBlock = (
         { id: "delete", type: "deleteBlock", blockId: blockId(reviewer, text) },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 const documentXml = async (bytes: ArrayBuffer): Promise<string> => {
@@ -286,7 +286,7 @@ describe("merging across the paragraph that ends a section", () => {
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.applied).toHaveLength(1);
     return sectionsOf(await open(await reviewer.toBuffer()));

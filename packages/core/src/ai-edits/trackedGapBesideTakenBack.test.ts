@@ -52,7 +52,7 @@ const replay = async (order: readonly Kind[], mode: Mode) => {
         atomic: false,
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
   const anchor = id(ANCHOR);
   expect(

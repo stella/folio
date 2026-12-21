@@ -172,6 +172,7 @@ for (const kind of ["footnote", "endnote"] as const) {
         operations: FolioDocumentOperation[],
       ) =>
         reviewer.applyDocumentOperationsToStory({
+          snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
           story,
           batch: {
             version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,

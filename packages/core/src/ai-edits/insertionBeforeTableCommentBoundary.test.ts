@@ -54,7 +54,7 @@ test("inserting before a table after deleting a comment-starting paragraph keeps
     expect(firstCell).toBeDefined();
     const deleted = reviewer.applyOperations(
       [{ id: "1", type: "deleteBlock", blockId: beforeTable!.id }],
-      { mode, undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), mode, undefinedReferences: "refuse" },
     );
     expect(deleted.skipped).toEqual([]);
     const inserted = reviewer.applyOperations(

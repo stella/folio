@@ -72,7 +72,7 @@ const apply = (
       atomic: false,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 /** The blocks once every change is accepted, saved and reopened. */

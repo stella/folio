@@ -68,7 +68,7 @@ const replay = async ({ before, table, order }: Case, mode: Mode) => {
         atomic: false,
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
   const anchor = id(ANCHOR);
   expect(

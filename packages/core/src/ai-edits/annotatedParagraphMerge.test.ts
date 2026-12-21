@@ -45,7 +45,7 @@ test("paragraph merges use the boundary after batch annotations", async () => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.skipped).toEqual([]);
       expect(result.applied.map(({ id }) => id).toSorted()).toEqual([

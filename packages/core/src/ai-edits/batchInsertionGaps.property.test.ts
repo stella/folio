@@ -85,6 +85,7 @@ const prepared = async (setup: Case) => {
   // A join of a paragraph a table follows is refused, which leaves no change.
   const apply = (operation: FolioDocumentOperation) =>
     earlier.applyOperations([operation], {
+      snapshot: earlier.snapshot(),
       undefinedReferences: "refuse",
       mode: "tracked-changes",
     });
@@ -179,6 +180,7 @@ const run = async (
   );
   const anchors = anchorsOf(reviewer);
   const result = reviewer.applyOperations(operations(anchors), {
+    snapshot: reviewer.snapshot(),
     undefinedReferences: "refuse",
     mode,
   });
@@ -217,7 +219,11 @@ const oneAtATime = async (setup: Case) => {
   const gaps = setup.insertions.map((insertion, at) => {
     const { skipped } = reviewer.applyOperations(
       [operationOf(insertion, at, anchors)],
-      { undefinedReferences: "refuse", mode: "tracked-changes" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "tracked-changes",
+      },
     );
     if (skipped.length > 0) return undefined;
     const blocks = reviewer.snapshot().blocks;
@@ -239,13 +245,21 @@ const oneAtATime = async (setup: Case) => {
     setup.insertions.flatMap((insertion, at) =>
       gaps[at] === undefined ? [] : [operationOf(insertion, at, anchors)],
     ),
-    { undefinedReferences: "refuse", mode: "tracked-changes" },
+    {
+      snapshot: landed.snapshot(),
+      undefinedReferences: "refuse",
+      mode: "tracked-changes",
+    },
   );
   const deletes =
     deleted !== undefined &&
     landed.applyOperations(
       [{ id: "delete", type: "deleteBlock", blockId: deleted.id }],
-      { undefinedReferences: "refuse", mode: "tracked-changes" },
+      {
+        snapshot: landed.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "tracked-changes",
+      },
     ).skipped.length === 0;
   // The deletion takes its paragraph's own words, and nothing else: a table
   // cell's label stays with the table's other cells.
@@ -650,7 +664,11 @@ test.each(["tracked-changes", "direct"] as const)(
         ),
         { id: "delete", type: "deleteBlock", blockId: anchors[2] ?? "" },
       ],
-      { undefinedReferences: "refuse", mode },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode,
+      },
     );
     expect(result.skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
       { id: "delete", reason: "noopOperation" },
@@ -680,7 +698,7 @@ test.each(["tracked-changes", "direct"] as const)(
       setup.insertions.map((insertion, at) =>
         operationOf(insertion, at, anchors),
       ),
-      { undefinedReferences: "refuse", mode },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse", mode },
     );
     expect(result.skipped).toEqual([]);
     reviewer.acceptAll();

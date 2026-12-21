@@ -289,7 +289,7 @@ const replay = async (
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     applied.push(...joined.applied.map(({ id }) => id));
   }
@@ -304,7 +304,7 @@ const replay = async (
         atomic: false,
         operations: operations(),
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     applied.push(...result.applied.map(({ id }) => id).toSorted());
   }
@@ -873,7 +873,7 @@ test(
                   blockId,
                 })),
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: target.snapshot(), undefinedReferences: "refuse" },
             );
           const removedIds = removedTexts.map((text) =>
             blockIdOf(reviewer, text),

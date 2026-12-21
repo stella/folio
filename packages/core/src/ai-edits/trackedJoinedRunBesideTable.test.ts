@@ -101,7 +101,7 @@ const replay = async (shape: Shape, order: readonly Kind[], mode: Mode) => {
         atomic: false,
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
   const opening = id(OPENING);
   const anchor = id(ANCHOR);

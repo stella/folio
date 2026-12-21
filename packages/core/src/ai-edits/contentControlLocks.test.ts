@@ -425,7 +425,11 @@ describe("content-control locks", () => {
               expect(original).toEqual([placement.controlText]);
               const result = reviewer.applyOperations(
                 [operation({ holder, before })],
-                { undefinedReferences: "refuse", mode },
+                {
+                  snapshot: reviewer.snapshot(),
+                  undefinedReferences: "refuse",
+                  mode,
+                },
               );
               const lockSkips = result.skipped.filter(
                 ({ reason }) => reason === "contentControlLock",

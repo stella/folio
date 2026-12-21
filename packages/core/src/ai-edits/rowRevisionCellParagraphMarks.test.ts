@@ -43,7 +43,7 @@ const apply = (
         mode,
         operations: [operation],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     ).skipped,
   ).toEqual([]);
 };

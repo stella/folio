@@ -242,7 +242,11 @@ describe.each(SESSIONS)("%s", (session) => {
                   text: "New clause text.",
                 },
               ],
-              { undefinedReferences: "refuse", mode },
+              {
+                snapshot: reviewer.snapshot(),
+                undefinedReferences: "refuse",
+                mode,
+              },
             );
             if (mode === "tracked-changes" && outcome.tracked === "refused") {
               expect(result.applied).toEqual([]);

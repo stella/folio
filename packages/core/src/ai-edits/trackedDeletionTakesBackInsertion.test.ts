@@ -63,7 +63,7 @@ const replay = async (mode: Mode) => {
         atomic: false,
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
   expect(
     apply([

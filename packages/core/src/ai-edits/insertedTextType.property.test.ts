@@ -683,7 +683,7 @@ test(
             });
             const { skipped } = reviewer.applyDocumentOperations(
               { version: 1, mode, operations },
-              { undefinedReferences: "refuse" },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             );
             expect(skipped).toStrictEqual([]);
             const inserted = await insertedRuns(reviewer);

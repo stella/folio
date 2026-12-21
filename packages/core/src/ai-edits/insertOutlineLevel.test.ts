@@ -80,6 +80,7 @@ const insertedAfterReopen = async (
     ],
   });
   const result = reviewer.applyDocumentOperations(batch, {
+    snapshot: reviewer.snapshot(),
     undefinedReferences: "refuse",
   });
   expect(result.skipped).toEqual([]);

@@ -100,7 +100,7 @@ const applyOne = (
         mode,
         operations: [operation],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     ).applied,
   ).toHaveLength(1);
 };
@@ -169,7 +169,7 @@ describe("resolving every suggestion headlessly", () => {
         mode: "suggested",
         operations: [{ id: "delete", type: "deleteBlock", blockId: target.id }],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.applied).toHaveLength(1);
     const saved = await FolioDocxReviewer.fromBuffer(await reviewer.toBuffer());
@@ -221,7 +221,7 @@ describe("resolving every suggestion headlessly", () => {
             { id: "delete", type: "deleteBlock", blockId: firstHalf.id },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(deletion.applied.map(({ id }) => id)).toEqual(["delete"]);
       expect(deletion.skipped).toEqual([]);
@@ -391,7 +391,7 @@ describe("resolving every suggestion headlessly", () => {
             { id: "delete", type: "deleteBlock", blockId: last.id },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.applied.map(({ id }) => id)).toEqual(["pending", "delete"]);
       expect(result.skipped).toEqual([]);
@@ -672,7 +672,7 @@ describe("resolving every suggestion headlessly", () => {
             { id: "delete", type: "deleteBlock", blockId: added.id },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(deletion.applied.map(({ id }) => id)).toEqual(["delete"]);
       expect(deletion.skipped).toEqual([]);
@@ -706,7 +706,7 @@ describe("resolving every suggestion headlessly", () => {
               { id: "tracked", type: "deleteBlock", blockId: first.id },
             ],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: writer.snapshot(), undefinedReferences: "refuse" },
         ).applied,
       ).toHaveLength(1);
       const bytes = await writer.toBuffer();
@@ -808,7 +808,7 @@ describe("resolving every suggestion headlessly", () => {
           { id: "t3", type: "deleteBlock", blockId: insured.id },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(tracked.applied).toHaveLength(3);
     const trackedReopened = await FolioDocxReviewer.fromBuffer(
@@ -844,7 +844,7 @@ describe("resolving every suggestion headlessly", () => {
           { id: "delete", type: "deleteBlock", blockId: heading.id },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: trackedReopened.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.applied.map(({ id }) => id)).toEqual(["replace"]);
     expect(result.skipped.map(({ id }) => id)).toEqual(["delete"]);
@@ -921,7 +921,7 @@ describe("resolving every suggestion headlessly", () => {
             { id: "join", type: "mergeBlockWithNext", blockId: first.id },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(joined.applied).toHaveLength(1);
       const inserted = reviewer.applyDocumentOperations(

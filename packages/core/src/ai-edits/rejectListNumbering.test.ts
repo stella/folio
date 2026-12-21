@@ -102,7 +102,7 @@ describe("rejecting a tracked numbering change", () => {
           mode: "tracked-changes",
           operations: [change(reviewer)],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.issues).toEqual([]);
       expect(kinds(reviewer)).not.toEqual(before);

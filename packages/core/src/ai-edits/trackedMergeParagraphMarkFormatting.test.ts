@@ -71,7 +71,7 @@ test("the words a tracked merge hands a paragraph mark's cascade read the same a
         mode: "tracked-changes",
         operations: [operation],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(receipt.applied).toHaveLength(1);
   }

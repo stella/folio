@@ -235,7 +235,7 @@ const liveAndReopened = async (buffer: ArrayBuffer, draw: Draw) => {
         operations: [operation],
         mode,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: live.snapshot(), undefinedReferences: "refuse" },
     ).applied.length === 1;
   if (!applies(operationOf(draw, block.id), draw.mode)) return null;
   // The paragraph the operation left under the id, edited directly; whether

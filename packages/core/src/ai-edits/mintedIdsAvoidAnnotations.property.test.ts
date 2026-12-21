@@ -354,7 +354,7 @@ describe("every id folio mints is one no annotation of the package holds", () =>
               mode: "tracked-changes",
               operations: batch,
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           ).applied.length;
         }
         expect(applied).toBeGreaterThan(0);

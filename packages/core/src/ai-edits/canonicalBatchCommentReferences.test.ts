@@ -54,7 +54,7 @@ const run = async (mode: Mode, batches: FolioDocumentOperation[][]) => {
   for (const operations of batches) {
     const result = reviewer.applyDocumentOperations(
       { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     applied.push(...result.applied.map(({ id }) => id));
   }

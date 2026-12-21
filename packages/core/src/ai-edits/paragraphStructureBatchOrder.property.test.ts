@@ -290,6 +290,7 @@ const run = async ({ mode, batches, resolved = false }: RunOptions) => {
     const result = reviewer.applyDocumentOperations(
       { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
       {
+        snapshot: reviewer.snapshot(),
         undefinedReferences: "refuse",
         revisionStamp: {
           date: new Date(Date.UTC(2026, 0, 2, 3, 4, index)).toISOString(),

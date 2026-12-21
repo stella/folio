@@ -64,7 +64,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           { id: "op", ...build(reviewer) } as FolioDocumentOperation,
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     return { reviewer, result };
   };
@@ -459,7 +459,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           mode,
           operations: build(reviewer),
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       return { reviewer, result };
     };
@@ -641,7 +641,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           mode,
           operations: build(reviewer),
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       const reading =
         mode === "direct"

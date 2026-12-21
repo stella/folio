@@ -316,6 +316,7 @@ describe("an edit leaves every comment and bookmark range balanced and anchored"
             }
             const operation = operationFor(generated.edit, target.id);
             const receipt = reviewer.applyOperations([operation], {
+              snapshot: reviewer.snapshot(),
               undefinedReferences: "refuse",
               mode: generated.edit.mode,
             });

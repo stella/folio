@@ -653,7 +653,7 @@ describe("headless docx review round-trip", () => {
           { id: "missing", type: "deleteBlock", blockId: "para-missing" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     expect(rejected.status).toBe("rejected");
@@ -845,7 +845,7 @@ describe("headless docx review round-trip", () => {
           { id: "missing", type: "deleteBlock", blockId: "para-missing" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     expect(rejected.status).toBe("rejected");
@@ -1144,7 +1144,7 @@ describe("headless docx review round-trip", () => {
             { id: "missing", type: "deleteBlock", blockId: "para-missing" },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(rejectedBatch.status).toBe("rejected");
       expect(rejectedBatch.applied).toEqual([]);
@@ -1641,7 +1641,7 @@ describe("headless docx review round-trip", () => {
           { id: "missing", type: "deleteBlock", blockId: "para-missing" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     expect(rejected.status).toBe("rejected");
@@ -1757,7 +1757,7 @@ describe("headless docx review round-trip", () => {
           { id: "missing", type: "deleteBlock", blockId: "para-missing" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     expect(rejected.status).toBe("rejected");
@@ -1993,7 +1993,7 @@ describe("headless docx review round-trip", () => {
           { id: "missing", type: "deleteBlock", blockId: "para-missing" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(rejected.status).toBe("rejected");
     expect(rejected.applied).toEqual([]);
@@ -2163,7 +2163,7 @@ describe("headless docx review round-trip", () => {
           { id: "missing", type: "deleteBlock", blockId: "para-missing" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     expect(rejected.status).toBe("rejected");
@@ -2777,7 +2777,7 @@ describe("headless docx review round-trip", () => {
             { id: "missing", type: "deleteBlock", blockId: "para-missing" },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
 
       expect(result).toEqual({
@@ -2917,7 +2917,7 @@ describe("headless docx review round-trip", () => {
           { id: "missing", type: "deleteBlock", blockId: "missing" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(skipped.status).toBe("committed");
     expect(skipped.undoHandle).toBeNull();
@@ -3081,7 +3081,7 @@ describe("headless docx review round-trip", () => {
         mode: "direct",
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     expect(preview).toEqual({
@@ -3126,7 +3126,7 @@ describe("headless docx review round-trip", () => {
         mode: "direct",
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(committed.status).toBe("committed");
     expect(committed.applied.map(({ id }) => id)).toEqual(["valid"]);
@@ -3160,7 +3160,7 @@ describe("headless docx review round-trip", () => {
           { id: "missing", type: "deleteBlock", blockId: "para-missing" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     expect(preview).toEqual({

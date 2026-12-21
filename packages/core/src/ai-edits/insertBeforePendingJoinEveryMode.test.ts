@@ -51,7 +51,7 @@ const insertBefore = async ({ session, mode, anchor }: InsertBeforeOptions) => {
           mode: batchMode,
           operations: [operation],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       ).skipped,
     ).toEqual([]);
   apply("tracked-changes", {
@@ -135,7 +135,7 @@ const insertBeforeWholeDeletion = async (mode: FolioDocumentOperationMode) => {
           mode: batchMode,
           operations: [operation],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       ).skipped,
     ).toEqual([]);
   return reviewer;

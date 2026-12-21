@@ -151,7 +151,7 @@ const applyAndUndo = async (
       operations: [operation],
       mode,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   return { reviewer, before, result };
 };

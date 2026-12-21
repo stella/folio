@@ -27,7 +27,7 @@ const run = async (
   );
   const result = reviewer.applyDocumentOperations(
     { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   reviewer.acceptAll();
   return {

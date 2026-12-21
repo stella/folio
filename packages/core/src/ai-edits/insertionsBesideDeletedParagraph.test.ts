@@ -80,7 +80,11 @@ for (const session of SESSIONS)
             before("Before two."),
             { id: "delete", type: "deleteBlock", blockId: anchor },
           ],
-          { undefinedReferences: "refuse", mode: "direct" },
+          {
+            snapshot: reviewer.snapshot(),
+            undefinedReferences: "refuse",
+            mode: "direct",
+          },
         ).skipped,
       ).toEqual([]);
       const rest = {

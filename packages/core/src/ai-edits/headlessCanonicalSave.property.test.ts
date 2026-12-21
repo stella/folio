@@ -182,7 +182,7 @@ const saveLaws = async (
       operations: [operation],
       mode,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   if (result.applied.length === 0) return "refusedOperation";
 
@@ -208,7 +208,7 @@ const saveLaws = async (
         operations: [operation],
         mode,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: live.snapshot(), undefinedReferences: "refuse" },
     );
     const liveBody = resolvedBody(live, resolution);
     const savedBody = resolvedBody(await open(saved), resolution);

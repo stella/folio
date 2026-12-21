@@ -155,6 +155,7 @@ const run = async ({ session, mode, batches }: RunOptions) => {
     const result = reviewer.applyDocumentOperations(
       { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
       {
+        snapshot: reviewer.snapshot(),
         undefinedReferences: "refuse",
         revisionStamp: {
           date: DATE,

@@ -57,7 +57,7 @@ const apply = (
         atomic: false,
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     )
     .applied.map(({ id }) => id)
     .toSorted();

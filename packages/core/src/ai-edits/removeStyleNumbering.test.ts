@@ -101,7 +101,7 @@ describe("removing numbering a paragraph style supplies", () => {
             mode,
             operations: [removal(reviewer)],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(result.issues).toEqual([]);
         expect(result.status).toBe("committed");

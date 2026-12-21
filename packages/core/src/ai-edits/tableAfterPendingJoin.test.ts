@@ -43,7 +43,7 @@ const apply = (
       mode,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 /** Tracked edits that leave breaks pending deletion before the table goes in. */
@@ -131,7 +131,10 @@ test("an atomic tracked merge keeps its separator out of the inserted table", as
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    {
+      snapshot: reviewer.snapshot(),
+      undefinedReferences: "refuse",
+    },
   );
   expect(result.skipped).toEqual([]);
   expect(result.applied.map(({ id }) => id)).toEqual([

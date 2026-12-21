@@ -38,7 +38,7 @@ const apply = (
 ) =>
   reviewer.applyDocumentOperations(
     { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 test("a direct batch deleting every paragraph keeps the last, emptied, in any order", async () => {

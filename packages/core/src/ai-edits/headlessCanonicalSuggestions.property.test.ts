@@ -77,7 +77,7 @@ const apply = (
       operations: [operation],
       mode,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 /** What a reader sees, pending suggestions included. */

@@ -143,9 +143,11 @@ const apply = ({ reviewer, story, mode, operations }: ApplyOptions): void => {
   const result =
     story === undefined
       ? reviewer.applyDocumentOperations(batch, {
+          snapshot: reviewer.snapshot(),
           undefinedReferences: "refuse",
         })
       : reviewer.applyDocumentOperationsToStory({
+          snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
           undefinedReferences: "refuse",
           story,
           batch,

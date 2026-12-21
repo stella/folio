@@ -66,7 +66,7 @@ const replaceFirstWord = (
       ],
       mode,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 };
 

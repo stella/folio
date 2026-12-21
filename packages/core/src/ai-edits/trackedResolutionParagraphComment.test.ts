@@ -41,6 +41,7 @@ const apply = (
     operations: [operation],
   } satisfies FolioDocumentOperationBatch;
   return reviewer.applyDocumentOperations(batch, {
+    snapshot: reviewer.snapshot(),
     undefinedReferences: "refuse",
   }).applied.length;
 };

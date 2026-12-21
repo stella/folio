@@ -465,7 +465,7 @@ describe.each(SESSIONS)("%s session", (session) => {
         mode,
         operations: planned.map(({ operation }) => operation),
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     return { planned, reviewer, result };
   };
@@ -702,7 +702,7 @@ describe.each(SESSIONS)("%s session", (session) => {
         mode: "direct",
         operations: sharedOperations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: shared.snapshot(), undefinedReferences: "refuse" },
     );
     expect(new Set(sharedResult.applied.map(({ id }) => id))).toEqual(
       trackedApplied,

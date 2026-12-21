@@ -250,7 +250,10 @@ describe.each(Object.entries(LAYOUTS))(
                   mode,
                   operations: [edit(layout)],
                 },
-                { undefinedReferences: "refuse" },
+                {
+                  snapshot: reviewer.snapshot(),
+                  undefinedReferences: "refuse",
+                },
               );
               expect({ at, mode, skipped: result.skipped }).toEqual({
                 at,

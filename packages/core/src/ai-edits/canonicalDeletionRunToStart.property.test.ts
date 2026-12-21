@@ -58,7 +58,7 @@ const apply = (
 ) =>
   reviewer.applyDocumentOperations(
     { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 /** The document of `count` paragraphs, each aligned its own way. */
@@ -294,7 +294,10 @@ test("the terminal deletion's formatting survives either order of reviewing the 
           { id: "first", type: "deleteBlock", blockId: idOf(start) },
         ],
       },
-      { undefinedReferences: "refuse" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+      },
     );
     expect(deletion.skipped).toEqual([]);
     expect(deletion.applied).toHaveLength(2);

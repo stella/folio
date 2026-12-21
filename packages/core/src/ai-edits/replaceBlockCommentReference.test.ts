@@ -53,7 +53,7 @@ for (const reference of REFERENCES)
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.skipped).toEqual([]);
       expect(result.applied.map(({ id }) => id)).toEqual(["replace"]);
@@ -122,7 +122,7 @@ for (const [shape, { first, text }] of Object.entries(SHAPES))
           { id: "replace", type: "replaceBlock", blockId: "10000000", text },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
     expect(reviewer.snapshot().blocks.at(0)?.text).toBe(text);
@@ -163,7 +163,7 @@ for (const mode of MODES)
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
     expect(result.receipts.at(0)?.retiredCommentIds).toBeUndefined();
@@ -241,7 +241,7 @@ for (const [shape, { first, text }] of Object.entries(SHAPES))
                 },
               ],
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           expect(result.skipped).toEqual([]);
           expect(result.receipts.at(0)?.retiredCommentIds).toEqual([1]);
@@ -292,7 +292,7 @@ for (const [shape, { first, text }] of Object.entries(SHAPES))
           { id: "replace", type: "replaceBlock", blockId: "10000000", text },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     const suggestionId = result.applied.at(0)?.suggestionId;
     if (suggestionId === undefined) throw new TypeError("No suggestion staged");
@@ -364,7 +364,7 @@ for (const [between, pending] of Object.entries(SEPARATED))
                 },
               ],
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: source.snapshot(), undefinedReferences: "refuse" },
           );
           expect(result.receipts.at(0)?.retiredCommentIds).toEqual([1, 2]);
           const reviewer = reopened

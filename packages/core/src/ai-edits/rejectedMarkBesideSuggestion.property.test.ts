@@ -64,7 +64,7 @@ const apply = (
       mode,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 // A suggested paragraph inserted after the first half of a tracked split.

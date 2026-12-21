@@ -128,7 +128,7 @@ const checkDeletion = async (options: FixtureOptions, session: Session) => {
         mode,
         operations: [{ id: "delete", type: "deleteBlock", blockId: target.id }],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.applied).toHaveLength(1);
     expect(result.skipped).toEqual([]);
@@ -222,7 +222,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           { id: "delete", type: "deleteBlock", blockId: "10000001" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
     const xml =
@@ -281,7 +281,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           { id: "delete", type: "deleteBlock", blockId: "10000002" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
     const xml =
@@ -338,7 +338,7 @@ describe.each(SESSIONS)("%s session", (session) => {
               },
             ],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(result.applied).toHaveLength(1);
       }

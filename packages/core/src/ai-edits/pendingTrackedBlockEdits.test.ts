@@ -85,7 +85,7 @@ const apply = (
       mode,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 const textsOf = (reviewer: FolioDocxReviewer) =>

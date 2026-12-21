@@ -130,7 +130,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
               mode,
               operations,
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           expect(result.applied.map(({ id }) => id).toSorted()).toEqual(
             conflicting
@@ -300,7 +300,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
             mode,
             operations: reverse ? operations.toReversed() : [...operations],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(result.skipped).toEqual([]);
         expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
@@ -472,7 +472,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
               mode,
               operations,
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           const pendingMerge =
             mode === "tracked-changes" && structural === "merge";
@@ -699,7 +699,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
             mode,
             operations: reverse ? operations.toReversed() : [...operations],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         const final = await FolioDocxReviewer.fromBuffer(
           await reviewer.toBuffer(),

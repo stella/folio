@@ -107,7 +107,10 @@ describe("a batch deleting a table and the final paragraph after it", () => {
         const options = { undefinedReferences: "refuse", mode } as const;
         const batch = await open();
         expect(
-          batch.applyOperations(operations(batch), options).skipped,
+          batch.applyOperations(operations(batch), {
+            ...options,
+            snapshot: batch.snapshot(),
+          }).skipped,
         ).toEqual([]);
         // One at a time, the final paragraph's deletion runs last.
         const single = await open();
@@ -116,9 +119,12 @@ describe("a batch deleting a table and the final paragraph after it", () => {
           ...ordered.filter(({ id }) => id !== "closing"),
           ...ordered.filter(({ id }) => id === "closing"),
         ])
-          expect(single.applyOperations([operation], options).skipped).toEqual(
-            [],
-          );
+          expect(
+            single.applyOperations([operation], {
+              ...options,
+              snapshot: single.snapshot(),
+            }).skipped,
+          ).toEqual([]);
         expect(texts(batch)).toEqual(texts(single));
         const accepted = async (reviewer: FolioDocxReviewer) => {
           const copy = await FolioDocxReviewer.fromBuffer(

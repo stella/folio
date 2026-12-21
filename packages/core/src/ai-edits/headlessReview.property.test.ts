@@ -194,6 +194,7 @@ describe("headless reviewer invariants (full corpus)", () => {
               author: "AI",
             });
             const applied = tracked.applyOperations([op], {
+              snapshot: tracked.snapshot(),
               undefinedReferences: "refuse",
             });
             if (applied.applied.length === 0) {
@@ -205,6 +206,7 @@ describe("headless reviewer invariants (full corpus)", () => {
               author: "AI",
             });
             direct.applyOperations([op], {
+              snapshot: direct.snapshot(),
               undefinedReferences: "refuse",
               mode: "direct",
             });
@@ -246,6 +248,7 @@ describe("headless reviewer invariants (full corpus)", () => {
               author: "AI",
             });
             const applied = tracked.applyOperations([op], {
+              snapshot: tracked.snapshot(),
               undefinedReferences: "refuse",
             });
             if (applied.applied.length === 0) {
@@ -282,6 +285,7 @@ describe("headless reviewer invariants (full corpus)", () => {
         const applied = reviewer.applyOperations(
           [replaceOp(target, "ZZWORD")],
           {
+            snapshot: reviewer.snapshot(),
             undefinedReferences: "refuse",
             mode: "direct",
           },
@@ -439,9 +443,7 @@ describe("headless reviewer invariants (full corpus)", () => {
             );
             const secondApply = reviewer.applyOperations(
               [replaceOp(targetB, "ZZWORD")],
-              {
-                undefinedReferences: "refuse",
-              },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             );
 
             const revisionIds = [

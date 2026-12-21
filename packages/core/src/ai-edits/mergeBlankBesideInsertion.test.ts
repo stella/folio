@@ -27,7 +27,7 @@ const blanked = async (markdown: string) => {
   if (first === undefined) throw new Error("the fixture has no blocks");
   earlier.applyOperations(
     [{ id: "blank", type: "deleteBlock", blockId: first.id }],
-    TRACKED,
+    { ...TRACKED, snapshot: earlier.snapshot() },
   );
   const reviewer = await FolioDocxReviewer.fromBuffer(
     await earlier.toBuffer(),
@@ -89,12 +89,18 @@ describe("a merge of a blank paragraph and an insertion before it", () => {
       ];
       const batch = await blanked(markdown);
       expect(
-        batch.reviewer.applyOperations(operations(batch.id), TRACKED).skipped,
+        batch.reviewer.applyOperations(operations(batch.id), {
+          ...TRACKED,
+          snapshot: batch.reviewer.snapshot(),
+        }).skipped,
       ).toEqual([]);
       const single = await blanked(markdown);
       for (const operation of operations(single.id))
         expect(
-          single.reviewer.applyOperations([operation], TRACKED).skipped,
+          single.reviewer.applyOperations([operation], {
+            ...TRACKED,
+            snapshot: single.reviewer.snapshot(),
+          }).skipped,
         ).toEqual([]);
       expect(view(batch.reviewer)).toEqual(view(single.reviewer));
       const accepted = async (reviewer: FolioDocxReviewer) => {

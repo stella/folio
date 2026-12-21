@@ -165,7 +165,7 @@ const applyOne = (
       mode,
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 const texts = (reviewer: FolioDocxReviewer) =>
@@ -241,7 +241,10 @@ describe("a paragraph style the document does not define is skipped before anyth
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+      },
     );
     expect(result.applied.map(({ id }) => id)).toEqual(["tail"]);
     expect(result.skipped.map(({ reason }) => reason)).toEqual([
@@ -267,7 +270,10 @@ describe("a paragraph style the document does not define is skipped before anyth
           STYLE_OPERATIONS["insertAfterBlock"]!(ids, "TableGrid"),
         ],
       },
-      { undefinedReferences: "refuse" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+      },
     );
     expect(result.applied).toEqual([]);
     expect(result.skipped).toContainEqual(
@@ -339,6 +345,7 @@ describe("a caller copying another document's references keeps them", () => {
   test("undefinedReferences: keep writes the reference as given", async () => {
     const { reviewer, ids } = await openReviewer();
     const result = reviewer.applyDocumentOperationsToStory({
+      snapshot: reviewer.snapshot(),
       story: { type: "main" },
       batch: {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,

@@ -92,7 +92,7 @@ const anchoredAfterAccept = async ({
         { id: "insert", ...insert, blockId: idOf("20") },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   if (mode !== "direct") reviewer.acceptAll();
@@ -239,7 +239,7 @@ describe("paragraphs inserted together inside a comment", () => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.skipped).toEqual([]);
       const reopened = await FolioDocxReviewer.fromBuffer(

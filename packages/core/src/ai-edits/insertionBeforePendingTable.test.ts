@@ -89,7 +89,7 @@ const run = async ({
   for (const step of batches) {
     const result = reviewer.applyDocumentOperations(
       { version: 1, mode, operations: [step({ left })] },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
   }

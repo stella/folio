@@ -31,7 +31,7 @@ const edit = (
       mode,
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.applied).toHaveLength(1);
 };

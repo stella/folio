@@ -646,6 +646,7 @@ describe.each(SESSIONS)(
             const result = reviewer.applyOperations(
               [editOperation(type, block, picked)],
               {
+                snapshot: reviewer.snapshot(),
                 undefinedReferences: "refuse",
                 mode: "direct",
               },
@@ -1024,6 +1025,7 @@ describe.each(SESSIONS)(
               const result = reviewer.applyOperations(
                 [editOperation(type, block, picked)],
                 {
+                  snapshot: reviewer.snapshot(),
                   undefinedReferences: "refuse",
                   mode,
                   wordDiff: { granularity },
@@ -1424,6 +1426,7 @@ const replaceFirst = async (paragraphXml: string, options: ReplaceOptions) => {
           },
     ],
     {
+      snapshot: reviewer.snapshot(),
       undefinedReferences: "refuse",
       mode: options.mode ?? "direct",
       revisionStamp: { date: "2026-01-02T03:04:05Z", idSeed: 100 },

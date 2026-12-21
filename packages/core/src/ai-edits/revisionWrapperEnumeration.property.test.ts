@@ -86,7 +86,7 @@ test(
                 { id: "delete", type: "deleteBlock", blockId: block.id },
               ],
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           expect(result.applied).toHaveLength(1);
           const reopened = await FolioDocxReviewer.fromBuffer(

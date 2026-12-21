@@ -1127,6 +1127,7 @@ describe("tracked run formatting", () => {
           ],
         },
         {
+          snapshot: reopened.snapshot(),
           undefinedReferences: "refuse",
           revisionStamp: {
             date: "2026-01-02T03:04:07.000Z",

@@ -19,7 +19,7 @@ const apply = (
 ) =>
   reviewer.applyDocumentOperations(
     { version: 1, mode: "tracked-changes", operations, ...options },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 const revisedDocument = async () => {

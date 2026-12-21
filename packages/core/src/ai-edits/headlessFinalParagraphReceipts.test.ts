@@ -61,12 +61,13 @@ describe("direct final-paragraph identity receipts", () => {
           } as const;
           const preview = reviewer.applyDocumentOperations(
             { ...batch, dryRun: true },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           expect(preview.status).toBe("previewed");
           expect(preview.skipped).toEqual([]);
           expect(reviewer.snapshot()).toStrictEqual(before);
           const applied = reviewer.applyDocumentOperations(batch, {
+            snapshot: reviewer.snapshot(),
             undefinedReferences: "refuse",
           });
           expect(applied.skipped).toEqual([]);

@@ -349,7 +349,7 @@ const run = (
       mode,
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 const textOf = (node: unknown): string => {

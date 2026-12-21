@@ -102,7 +102,7 @@ describe("a restyled paragraph holding a text box", () => {
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
 

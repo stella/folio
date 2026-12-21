@@ -390,7 +390,7 @@ describe("a tracked deletion of a paragraph that is a pending insertion", () => 
               },
             ],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(deleted.applied.at(0)?.retiredCommentIds).toEqual([commentId]);
         expect(reviewer.getContent()).toEqual(original);
@@ -463,7 +463,7 @@ describe("a tracked deletion of a paragraph that is a pending insertion", () => 
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.applied).toHaveLength(2);
       const styles = (current: FolioDocxReviewer) =>
@@ -496,7 +496,7 @@ test("a blank final paragraph deletes like a direct edit and rejects to the blan
         { id: "blank", type: "replaceBlock", blockId: lastId, text: "" },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: source.snapshot(), undefinedReferences: "refuse" },
   );
   expect(blanked.applied).toHaveLength(1);
   const blankSource = await source.toBuffer();
@@ -511,7 +511,7 @@ test("a blank final paragraph deletes like a direct edit and rejects to the blan
         { id: "delete", type: "deleteBlock", blockId: lastBlockId(direct) },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: direct.snapshot(), undefinedReferences: "refuse" },
   );
   const trackedResult = tracked.applyDocumentOperations(
     {
@@ -521,7 +521,7 @@ test("a blank final paragraph deletes like a direct edit and rejects to the blan
         { id: "delete", type: "deleteBlock", blockId: lastBlockId(tracked) },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: tracked.snapshot(), undefinedReferences: "refuse" },
   );
   expect(directResult.applied).toHaveLength(1);
   expect(trackedResult.applied).toHaveLength(1);
@@ -537,7 +537,7 @@ test("a blank final paragraph deletes like a direct edit and rejects to the blan
         { id: "delete", type: "deleteBlock", blockId: lastBlockId(rejecting) },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: rejecting.snapshot(), undefinedReferences: "refuse" },
   );
   expect(rejected.applied).toHaveLength(1);
   rejecting.rejectAll();
@@ -583,7 +583,7 @@ describe("inserting after a deleted final paragraph", () => {
                 mode,
                 operations: [{ id: "table", ...table }],
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             );
             expect(result.applied).toEqual([]);
             expect(result.skipped).toEqual([
@@ -634,7 +634,10 @@ describe("inserting after a deleted final paragraph", () => {
                 },
               ],
             },
-            { undefinedReferences: "refuse" },
+            {
+              snapshot: reviewer.snapshot(),
+              undefinedReferences: "refuse",
+            },
           );
           expect(result.applied).toHaveLength(deleted.length + 1);
           if (mode === "tracked-changes") {
@@ -745,7 +748,7 @@ describe("successive trailing paragraph deletions", () => {
                     }) as const,
                 ),
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             );
             expect(result.applied).toHaveLength(count);
           }
@@ -813,7 +816,7 @@ test("accepting a split paragraph deletion before a table matches direct editing
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.applied).toHaveLength(2);
     expect(result.skipped).toEqual([]);

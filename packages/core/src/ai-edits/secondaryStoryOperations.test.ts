@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * The story dimension of the public operation set.
  *
@@ -16,7 +17,6 @@
  * the direct outcome. Comments are checked the same way through
  * `getComments()`, whose anchors must come from the story that holds them.
  */
-
 import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -267,6 +267,7 @@ const apply = (
   operation: FolioDocumentOperation,
 ) =>
   reviewer.applyDocumentOperationsToStory({
+    snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
     undefinedReferences: "refuse",
     story,
     batch: {

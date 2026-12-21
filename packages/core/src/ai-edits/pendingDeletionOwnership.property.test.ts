@@ -185,7 +185,7 @@ for (const [kind, operation] of Object.entries(operations)) {
                   operation({ blockId: block.id, text: block.text }),
                 ],
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             );
             expect(result.applied).toHaveLength(1);
             expect(hiddenMarks(sourceDocumentOf(reviewer.snapshot()))).toEqual(

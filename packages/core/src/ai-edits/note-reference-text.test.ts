@@ -257,6 +257,7 @@ describe("a text operation cannot reach a note reference", () => {
       ];
       for (const operation of operations) {
         const result = reviewer.applyOperations([operation], {
+          snapshot: reviewer.snapshot(),
           undefinedReferences: "refuse",
           mode,
         });
@@ -311,7 +312,7 @@ describe("prose beside a note reference stays editable", () => {
             text: rewritten,
           },
         ],
-        { undefinedReferences: "refuse", mode },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse", mode },
       );
       expect(result.skipped).toEqual([]);
       await expectEdited(reviewer, mode, rewritten);

@@ -235,7 +235,7 @@ test("a tracked replacement keeps the comments on its deleted words and reports 
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   expect(result.applied.at(0)?.retiredCommentIds?.toSorted()).toEqual([0, 1]);
@@ -294,7 +294,7 @@ test("a direct replacement takes the comments on its words, as accepting the tra
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   expect(result.applied).toHaveLength(1);
@@ -366,7 +366,7 @@ test("a reviewer suggests replacing commented words, keeping the comments until 
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: target.snapshot(), undefinedReferences: "refuse" },
     );
     expect(suggested.skipped).toEqual([]);
     expect(suggested.applied).toHaveLength(1);
