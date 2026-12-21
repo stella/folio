@@ -4409,14 +4409,3 @@ const batchesInTurn = <Batch>(
     ...combineRecordedRevisions(applied),
   });
 };
-
-/**
- * Apply operations to read what they leave, as a rebase takes back a pending
- * edit by its recorded inverse: an inverse that as an operation of its own
- * would be refused for what it restores still says what was there.
- */
-export const inspectDocumentOps = (
-  document: Document,
-  ops: readonly DocumentOp[],
-): Result<AppliedDocumentOp, DocumentOpRefusal> =>
-  applyDocumentOpsForPurpose({ document, ops, purpose: "inspect-inverse" });
