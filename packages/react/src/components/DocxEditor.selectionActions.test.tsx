@@ -339,15 +339,19 @@ test("comments panel follows host state and captured actions use the opening ran
           .find((anchor) => anchor.commentId === result.commentId)?.quote,
       ).toBe("Hel");
       expect(stale?.create("Late")).toEqual({ status: "stale" });
-      const reply = api.applyCanonicalComment({
-        type: "create",
-        text: "Reply",
+      // The ref's reply draws its id from the session, as the editor's own does.
+      const reply = held.replyToComment(result.commentId, {
         author: "Editor",
-        anchor: { kind: "reply", parentId: result.commentId },
+        text: "Reply",
       });
-      expect(reply?.status).toBe("applied");
-      if (reply?.status !== "applied" || reply.commentId === undefined)
+      expect(reply.status).toBe("applied");
+      if (reply.status !== "applied" || reply.commentId === undefined)
         throw new TypeError("Missing reply.");
+      expect(reply.commentId).not.toBe(result.commentId);
+      expect(
+        reply.comments.find((comment) => comment.id === reply.commentId)
+          ?.parentId,
+      ).toBe(result.commentId);
       const original = reply.comments
         .find((comment) => comment.id === reply.commentId)
         ?.content.at(0);

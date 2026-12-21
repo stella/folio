@@ -29,7 +29,6 @@ import { Step, StepMap, StepResult } from "prosemirror-transform";
 import type { EditorView } from "prosemirror-view";
 
 import type { Comment } from "../types/content";
-import { PENDING_COMMENT_ID } from "./commentIdAllocator";
 import {
   isCommentRangeBoundaryNode,
   readCommentRangeBoundaryAttrs,
@@ -53,6 +52,9 @@ import { readRangeAnchorAttrs } from "./rangeAnchorAttrs";
 import { SUGGESTION_BYPASS_META } from "./suggestionCommands";
 
 export type CommentRecords = readonly Comment[];
+
+/** Sentinel ID for a comment that hasn't been persisted yet (anchored to selection). */
+export const PENDING_COMMENT_ID = -1;
 
 const STEP_TYPE = "folioCommentRecords";
 

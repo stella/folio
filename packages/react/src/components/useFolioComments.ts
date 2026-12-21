@@ -24,10 +24,6 @@ import type { EditorView } from "prosemirror-view";
 
 import { cloneCommentsWithParagraphPropertySources } from "@stll/folio-core/docx/document-clone";
 import {
-  type CommentIdAllocator,
-  createCommentIdAllocator,
-} from "@stll/folio-core/prosemirror/commentIdAllocator";
-import {
   type CommentRecords,
   commentRecordsOf,
   editCommentRecords,
@@ -48,7 +44,6 @@ import { isValidHexId } from "@stll/folio-core/utils/hexId";
 import { useEqualState } from "../hooks/keepEqual";
 import {
   countOpenCommentThreads,
-  createComment as buildComment,
   getCommentAuthorKey,
   getCommentParentId,
   PENDING_COMMENT_ID,
@@ -146,7 +141,6 @@ export function useFolioComments({
   setComments: (
     next: Comment[] | ((prev: Comment[]) => Comment[]),
   ) => undefined;
-  createComment: (text: string, author: string, parentId?: number) => Comment;
   isControlledComments: boolean;
   commentsRef: Readonly<RefObject<Comment[]>>;
   getCommentsDirty: () => boolean;
@@ -234,34 +228,6 @@ export function useFolioComments({
   );
   const comments = sanitizedCommentsProp ?? records ?? internalComments;
 
-  // The loaded document's comment ids; a newly loaded document starts its own.
-  const commentIdsRef = useRef<{
-    doc: ReadonlyDocument | null;
-    ids: CommentIdAllocator;
-  } | null>(null);
-  const documentCommentIds = useCallback((): CommentIdAllocator => {
-    const held = commentIdsRef.current;
-    if (held?.doc === doc) return held.ids;
-    const ids = createCommentIdAllocator();
-    commentIdsRef.current = { doc, ids };
-    return ids;
-  }, [doc]);
-  const documentCommentIdsRef = useRef(documentCommentIds);
-  useLayoutEffect(() => {
-    documentCommentIdsRef.current = documentCommentIds;
-  }, [documentCommentIds]);
-
-  // Reserve before browser events can mint comments, including controlled replies.
-  useLayoutEffect(() => {
-    const ids = documentCommentIds();
-    for (const { id } of doc?.package.document.comments ?? []) {
-      ids.seedAbove(id);
-    }
-    for (const { id } of comments) {
-      ids.seedAbove(id);
-    }
-  }, [comments, doc, documentCommentIds]);
-
   const commentsDirtyRef = useRef(false);
   const getCommentsDirty = useCallback(
     (): boolean => commentsDirtyRef.current,
@@ -294,8 +260,6 @@ export function useFolioComments({
     return subscribeCommentRecords(bodyView, (next, origin) => {
       if (next === null) return;
       const list = listOf(next);
-      const ids = documentCommentIdsRef.current();
-      for (const { id } of list) ids.seedAbove(id);
       if (commentsModeRef.current === "uncontrolled")
         commentsRef.current = list;
       if (origin === "sync") return;
@@ -332,25 +296,6 @@ export function useFolioComments({
     if (transaction) bodyView.dispatch(transaction);
   });
 
-  const createComment = useCallback(
-    (text: string, author: string, parentId?: number): Comment => {
-      const commentIds = documentCommentIds();
-      for (const { id } of doc?.package.document.comments ?? []) {
-        commentIds.seedAbove(id);
-      }
-      for (const { id } of commentsRef.current) {
-        commentIds.seedAbove(id);
-      }
-      return buildComment({
-        commentIds,
-        text,
-        author,
-        ...(parentId !== undefined && { parentId }),
-      });
-    },
-    [doc, documentCommentIds],
-  );
-
   const setComments = useCallback(
     (next: Comment[] | ((prev: Comment[]) => Comment[])): undefined => {
       const resolved =
@@ -372,10 +317,6 @@ export function useFolioComments({
         case "controlled":
           break;
         case "uncontrolled": {
-          const ids = documentCommentIdsRef.current();
-          for (const { id } of resolved) {
-            ids.seedAbove(id);
-          }
           commentsRef.current = resolved;
           setInternalComments(resolved);
           break;
@@ -607,7 +548,6 @@ export function useFolioComments({
   return {
     comments,
     setComments,
-    createComment,
     isControlledComments,
     commentsRef: readonlyCommentsRef,
     getCommentsDirty,

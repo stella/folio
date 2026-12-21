@@ -13,6 +13,7 @@
  * 4. Returns the modified HTML so parseDOM can read inline styles
  */
 
+import { Result } from "better-result";
 import { Plugin } from "prosemirror-state";
 
 import { createExtension } from "../create";
@@ -197,10 +198,9 @@ export function transformPastedHTML(html: string): string {
     return html;
   }
 
-  try {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(html, "text/html");
-
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(html, "text/html");
+  const restyled = Result.try(() => {
     if (hasStyleBlock) {
       inlineStylesFromStyleBlocks(doc);
       const styleElements = doc.querySelectorAll("style");
@@ -212,15 +212,15 @@ export function transformPastedHTML(html: string): string {
     if (hasGoogleDocsWrapper) {
       unwrapGoogleDocsStructuralB(doc);
     }
-
-    if (hasTrackedRevision) {
-      prepareClipboardTrackedRevisions(doc.body);
-    }
-
-    return doc.body.innerHTML;
-  } catch {
-    return html;
-  }
+  });
+  if (!hasTrackedRevision) return restyled.isOk() ? doc.body.innerHTML : html;
+  // Markup whose styles cannot be inlined still pastes unstyled; its `ins`
+  // and `del` are prepared either way, as parsing reads no other revision.
+  const prepared = restyled.isOk()
+    ? doc
+    : parser.parseFromString(html, "text/html");
+  prepareClipboardTrackedRevisions(prepared.body);
+  return prepared.body.innerHTML;
 }
 
 export const PasteStyleInlinerExtension: (

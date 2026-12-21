@@ -4,6 +4,7 @@
 
 ```ts
 
+import type { CanonicalCommentResult } from '@stll/folio-core/types/canonicalComments';
 import type { Comment as Comment_2 } from '@stll/folio-core/types/content';
 import type { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from '@stll/folio-core/server';
 import type { FolioAIDiagnosticBlock } from '@stll/folio-core/server';
@@ -233,6 +234,12 @@ export type FolioAgentEditorRefLike = {
     undoDocumentOperations?(undoHandle: FolioDocumentOperationUndoHandle): FolioDocumentOperationUndoResult;
     scrollToBlock(blockId: string, snapshot?: FolioAIEditSnapshot): boolean;
     getTotalPages(): number;
+    replyToComment(parentId: number, input: {
+        author: string;
+        text: string;
+    }): CanonicalCommentResult | {
+        status: "unmounted";
+    };
     getTrackedChanges?(): FolioReviewChange[];
     getCommentAnchors?(): FolioCommentAnchor[];
     getSelectionText?(): string;

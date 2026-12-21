@@ -53,7 +53,6 @@ type MountOptions = {
   onCommentsChange?: (comments: Comment[]) => void;
   /** Painted content root the highlight sync reads its anchors from. */
   editorContent?: HTMLElement;
-  onChildLayout?: (hook: Hook) => void;
   /** Canonical committed comments, read on every render like the editor does. */
   committed?: { current: readonly Comment[] | null };
 };
@@ -73,15 +72,10 @@ const mount = ({
   controlledComments,
   onCommentsChange,
   editorContent,
-  onChildLayout,
   committed,
 }: MountOptions = {}): Harness => {
   let latest: Hook | null = null;
   let bump: (() => void) | null = null;
-  const Child = ({ hook }: { hook: Hook }) => {
-    useLayoutEffect(() => onChildLayout?.(hook), [hook]);
-    return null;
-  };
   const Host = () => {
     const [, setTick] = useState(0);
     const hook = useFolioComments({
@@ -97,7 +91,7 @@ const mount = ({
       bump = () => setTick((tick) => tick + 1);
       latest = hook;
     });
-    return <Child hook={hook} />;
+    return null;
   };
   const root = createRoot(document.createElement("div"));
   roots.push(root);
@@ -152,57 +146,11 @@ describe("useFolioComments.setComments", () => {
     expect(mark.style.boxShadow).toBe("none");
   });
 
-  test.each(["loaded", "controlled"] as const)(
-    "reserves %s comment IDs before creating a comment",
-    (source) => {
-      const existingId = 500;
-      const existing = makeComment(existingId);
-      const doc = createEmptyDocument();
-      doc.package.document.comments = [existing];
-      const harness = mount(
-        source === "loaded" ? { doc } : { commentsProp: [existing] },
-      );
-      expect(harness.hook.createComment("New note", "Reviewer").id).toBe(
-        existingId + 1,
-      );
-    },
-  );
-
-  test.each(["loaded", "controlled"] as const)(
-    "reserves %s IDs before child layout callbacks",
-    (source) => {
-      const existingId = 500;
-      const existing = makeComment(existingId);
-      const doc = createEmptyDocument();
-      doc.package.document.comments = [existing];
-      let allocated: number | undefined;
-      mount({
-        ...(source === "loaded" ? { doc } : { commentsProp: [existing] }),
-        onChildLayout: (hook) => {
-          allocated ??= hook.createComment("New note", "Reviewer").id;
-        },
-      });
-      expect(allocated).toBe(existingId + 1);
-    },
-  );
-
-  test("reserves IDs synchronously when adopting comments through the setter", () => {
-    const harness = mount();
-    const existingId = 500;
-    act(() => {
-      harness.hook.setComments([makeComment(existingId)]);
-      expect(harness.hook.createComment("New note", "Reviewer").id).toBe(
-        existingId + 1,
-      );
-    });
-  });
-
-  test("a newly loaded document allocates from its own comments", () => {
+  test("a newly loaded document's comments replace the previous document's", () => {
     const first = createEmptyDocument();
     first.package.document.comments = [makeComment(900)];
     const loadedDoc = { current: first };
     const harness = mount({ loadedDoc });
-    expect(harness.hook.createComment("Note", "Reviewer").id).toBe(901);
     const second = createEmptyDocument();
     second.package.document.comments = [makeComment(3)];
     // The loader replaces the document and forgets its list together.
@@ -212,7 +160,6 @@ describe("useFolioComments.setComments", () => {
       harness.hook.resetComments();
     });
     expect(harness.hook.comments.map(({ id }) => id)).toEqual([3]);
-    expect(harness.hook.createComment("Note", "Reviewer").id).toBe(4);
   });
 
   test("uncontrolled: a mutation survives an unrelated host rerender", () => {

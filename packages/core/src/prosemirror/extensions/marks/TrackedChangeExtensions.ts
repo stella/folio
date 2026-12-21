@@ -11,9 +11,7 @@ import {
   expectTrackedChangeMarkAttrs,
   isTrackedRevisionAncestorArray,
 } from "../../attrs";
-import { mintRevisionId } from "../../plugins/revisionIds";
 import { createMarkExtension } from "../create";
-import { authorFromClipboardRevision } from "../features/clipboardTrackedRevisions";
 import type { MarkExtension } from "../types";
 
 /**
@@ -66,13 +64,6 @@ const revisionAncestorsFromDom = (serialized: string | undefined) => {
   }
 };
 
-const clipboardRevisionAttrs = (dom: HTMLElement) => ({
-  revisionId: mintRevisionId(),
-  author: authorFromClipboardRevision(dom.getAttribute("cite")),
-  date: dom.getAttribute("datetime"),
-  _docxRevisionAncestors: null,
-});
-
 /**
  * Insertion mark — text added in tracked changes
  * Renders with per-author colored underline.
@@ -108,11 +99,9 @@ export const InsertionExtension: (
       _docxCommentRangeBoundaries: { default: undefined },
     },
     inclusive: false,
+    // Pasted `ins` reaches parsing prepared as `span.docx-insertion`, its id
+    // the paste's own (`prepareClipboardTrackedRevisions`).
     parseDOM: [
-      {
-        tag: "ins",
-        getAttrs: (dom) => clipboardRevisionAttrs(dom),
-      },
       {
         tag: "span.docx-insertion",
         getAttrs(dom) {
@@ -222,10 +211,6 @@ export const DeletionExtension: (
     },
     inclusive: false,
     parseDOM: [
-      {
-        tag: "del",
-        getAttrs: (dom) => clipboardRevisionAttrs(dom),
-      },
       {
         tag: "span.docx-deletion",
         getAttrs(dom) {

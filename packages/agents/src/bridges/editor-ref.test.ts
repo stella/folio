@@ -42,6 +42,7 @@ const baseRef = (): FolioAgentEditorRefLike => ({
   applyAIEditOperations: () => EMPTY_APPLY_RESULT,
   scrollToBlock: () => true,
   getTotalPages: () => 3,
+  replyToComment: () => ({ status: "unmounted" }),
 });
 
 describe("createEditorRefBridge: options", () => {
@@ -522,5 +523,33 @@ describe("createEditorRefBridge: capability-conditional members", () => {
     });
 
     expect(bridge.getPageCount?.()).toBe(3);
+  });
+
+  test("a reply goes to the ref, whose session issues its id, and not through the host's comments", () => {
+    const requests: unknown[] = [];
+    const writes: Comment[][] = [];
+    const bridge = createEditorRefBridge({
+      ref: {
+        ...baseRef(),
+        replyToComment: (parentId, input) => {
+          requests.push({ parentId, ...input });
+          return parentId === 7
+            ? { status: "applied", comments: [], commentId: 8 }
+            : { status: "unmounted" };
+        },
+      },
+      author: "AI",
+      getComments: () => [],
+      setComments: (comments) => writes.push(comments),
+    });
+
+    expect(bridge.replyToComment("7", "Agreed")).toBe(true);
+    expect(bridge.replyToComment("9", "Later")).toBe(false);
+    expect(bridge.replyToComment("not-an-id", "Skipped")).toBe(false);
+    expect(requests).toEqual([
+      { parentId: 7, author: "AI", text: "Agreed" },
+      { parentId: 9, author: "AI", text: "Later" },
+    ]);
+    expect(writes).toEqual([]);
   });
 });

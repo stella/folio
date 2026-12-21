@@ -1,0 +1,15 @@
+{
+  "packages/core/src/__tests__/reference-editor/apply.ts": 5,
+  "packages/core/src/__tests__/reference-editor/restoreNotes.ts": 1,
+  "packages/core/src/__tests__/reference-editor/suggestionMode.ts": 2,
+  "packages/core/src/ai-edits/mintedIdsAvoidAnnotations.property.test.ts": 1,
+  "packages/core/src/ai-suggestions/apply.test.ts": 1,
+  "packages/core/src/ai-suggestions/apply.ts": 2,
+  "packages/core/src/docx/bookmarkIds.ts": 1,
+  "packages/core/src/docx/numericIdAllocator.test.ts": 2,
+  "packages/core/src/docx/server/build.ts": 2,
+  "packages/core/src/prosemirror/extensions/core/ParagraphExtension.ts": 2,
+  "packages/core/src/prosemirror/extensions/nodes/TableExtension.ts": 1,
+  "packages/core/src/prosemirror/plugins/revisionIds.test.ts": 6,
+  "packages/core/src/prosemirror/suggestionCommands.ts": 1
+}

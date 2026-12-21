@@ -173,6 +173,7 @@
       "rejectAIEditOperation",
       "rejectSuggestion",
       "removeContentControl",
+      "replyToComment",
       "save",
       "scrollToAIEditOperation",
       "scrollToBlock",

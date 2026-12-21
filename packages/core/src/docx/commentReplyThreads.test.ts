@@ -20,7 +20,6 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
-import { createCommentIdAllocator } from "../prosemirror/commentIdAllocator";
 import type {
   BlockContent,
   Comment,
@@ -32,7 +31,7 @@ import { parseComments } from "./commentParser";
 import { applyReplyThreadMarkers } from "./commentReplyMarkers";
 import { parseDocx } from "./parser";
 import { RELATIONSHIP_TYPES } from "./relsParser";
-import { createReply, replyToComment } from "./replyToComment";
+import { replyToComment } from "./replyToComment";
 import { repackDocx, validateDocx } from "./rezip";
 import { attemptSelectiveSave } from "./selectiveSave";
 import {
@@ -421,7 +420,7 @@ describe("comment reply threads — create-reply API", () => {
       }) ?? panic("Expected a reply");
     for (const id of [first.id, second.id]) {
       expect(Number.isInteger(id)).toBe(true);
-      expect(id).toBeGreaterThan(0);
+      expect(id).toBeGreaterThanOrEqual(0);
       expect(id).toBeLessThan(MAX_REVISION_ID);
     }
     expect(first.id).not.toBe(second.id);
@@ -444,24 +443,22 @@ describe("comment reply threads — create-reply API", () => {
             { minLength: 1, maxLength: 8 },
           ),
           (ids) => {
-            const comments = ids.map((id) => ({
+            const document = createEmptyDocument();
+            document.package.document.comments = ids.map((id) => ({
               id,
               author: "Reviewer",
               content: [textParagraph("Root")],
             }));
             const parentId = itemAt(ids, 0);
             const issued = new Set(ids);
-            const commentIds = createCommentIdAllocator();
             for (let batch = 0; batch < 4; batch += 1) {
               const reply =
-                createReply({
-                  comments,
-                  parentCommentId: parentId,
-                  input: { author: "Reviewer", text: "Reply" },
-                  commentIds,
+                replyToComment(document, parentId, {
+                  author: "Reviewer",
+                  text: "Reply",
                 }) ?? panic("Expected a reply");
               expect(Number.isInteger(reply.id)).toBe(true);
-              expect(reply.id).toBeGreaterThan(0);
+              expect(reply.id).toBeGreaterThanOrEqual(0);
               expect(reply.id).toBeLessThanOrEqual(MAX_REVISION_ID);
               expect(issued.has(reply.id)).toBe(false);
               issued.add(reply.id);

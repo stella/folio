@@ -82,6 +82,7 @@ const createEditorRef = (
     reviewer.applyDocumentOperations(batch, { undefinedReferences: "refuse" }),
   scrollToBlock: () => false,
   getTotalPages: () => 1,
+  replyToComment: () => ({ status: "unmounted" }),
   getTrackedChanges: () => reviewer.getChanges(),
 });
 

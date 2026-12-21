@@ -205,13 +205,6 @@ export type UseDocxEditorRefApiOptions = {
   setPassageHighlight: (range: { from: number; to: number } | null) => void;
   /** Editor author, used as the default operation author for AI edits. */
   author: () => string;
-  /**
-   * Mint a comment without publishing it. The optional author attributes it
-   * to the operation rather than the editor's default author.
-   */
-  createAIEditComment: (text: string, author?: string) => Comment;
-  /** Publish committed operation comments in one host notification. */
-  publishAIEditComments: (comments: Comment[]) => void;
   /** Read and replace the current comment array for transactional undo. */
   getComments: () => Comment[];
   setComments: (comments: Comment[]) => void;
@@ -895,6 +888,13 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     },
     setCommentsPanelOpen: opts.setCommentsPanelOpen,
     openCommentComposer: opts.openCommentComposer,
+    replyToComment: (parentId, { author, text }) =>
+      opts.editor.applyCanonicalComment({
+        type: "create",
+        text,
+        author,
+        anchor: { kind: "reply", parentId },
+      }) ?? { status: "unmounted" },
     captureCommentSelection: () =>
       captureBodyCommentSelection({
         author: opts.author(),

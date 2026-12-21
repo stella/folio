@@ -11,6 +11,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { transformPastedHTML } from "../prosemirror/extensions/features/PasteStyleInlinerExtension";
 import { createCanonicalStoryEditor } from "./canonicalStoryEditor";
 
 const schema = new Schema({
@@ -37,6 +38,28 @@ afterEach(() => {
   }
 });
 afterAll(() => GlobalRegistrator.unregister());
+
+for (const story of stories)
+  test(`${story.kind} paste prepares pasted revisions as the body does`, () => {
+    const canonical = createCanonicalStoryEditor({
+      story,
+      getView: () => {
+        throw new TypeError("Transforming pasted markup reads no view.");
+      },
+      getApi: () => null,
+      onSelectionChange: () => {},
+      onRefusal: (message) => {
+        throw new TypeError(message);
+      },
+    });
+    const html = '<p><ins cite="mailto:Ann">added</ins></p>';
+    expect(canonical.props.transformPastedHTML(html)).toBe(
+      transformPastedHTML(html),
+    );
+    expect(canonical.props.transformPastedHTML(html)).toContain(
+      'class="docx-insertion" data-revision-id="1"',
+    );
+  });
 
 for (const story of stories) {
   test(
