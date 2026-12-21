@@ -30,6 +30,8 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
+import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import type { Document, Image } from "../types/document";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
@@ -385,6 +387,46 @@ describe("a setDrawing from the wire", () => {
     expect(refused.isErr() && refused.error.reason).toBe(
       DOCUMENT_OP_REFUSAL_REASONS.INVALID_OPERATION,
     );
+  });
+
+  test("a document converted without a base restores the markup its pictures held", async () => {
+    const proseDoc = toProseDoc(await picture());
+    // Without a base there is no paragraph-property source to bind to.
+    const sourceless = proseDoc.type.create(
+      { ...proseDoc.attrs, _docxParagraphSourceContract: null },
+      proseDoc.content,
+    );
+    const converted = fromProseDoc(sourceless, undefined, {
+      stylesheetSource: { type: "package" },
+    });
+    const paragraph = converted.package.document.content.at(0);
+    if (paragraph?.type !== "paragraph")
+      throw new Error("the conversion lost its paragraph");
+    const [drawing] = editableDrawings(paragraph.content);
+    if (drawing?.image.docPrExtensions === undefined)
+      throw new Error("the conversion lost its picture's markup");
+    const { docPrExtensions: _dropped, ...kept } = drawing.image;
+    const applied = applyDocumentOps(converted, [
+      {
+        type: DOCUMENT_OP_TYPES.SET_DRAWING,
+        at: {
+          story: OP_STORIES.MAIN,
+          blockId: paragraph.paraId ?? BLOCK_ID,
+          offset: drawing.offset,
+        },
+        expected: drawing.image,
+        image: kept,
+      },
+    ]);
+    if (applied.isErr()) throw new Error(applied.error.message);
+    const undone = applyDocumentOps(
+      applied.value.document,
+      applied.value.inverse,
+    );
+    if (undone.isErr()) throw new Error(undone.error.message);
+    expect(editableDrawings(paragraphOf(undone.value.document))).toEqual([
+      drawing,
+    ]);
   });
 });
 

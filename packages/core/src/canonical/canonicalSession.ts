@@ -21,7 +21,6 @@ import { hasIllegalXmlCharacters } from "@stll/docx-core";
 import {
   lockedControlMessage,
   type LockedControlViolation,
-  NO_READER_CAPTURES,
   tableReviewGeometry,
   tableWithPhysicalColumns,
 } from "@stll/docx-core/model";
@@ -56,6 +55,7 @@ import {
   packageParagraphIds,
   paragraphIdsIn,
   paragraphsThroughTextBoxes,
+  readerCapturesIn,
   type RecordedRevisionIds,
   sameStory,
   suggestedCommentIds,
@@ -2435,7 +2435,7 @@ const saveBaselineOf = (saved: Document, buffer: ArrayBuffer): Document => {
   const baseline: Document = {
     originalBuffer: buffer,
     package: {
-      readerCaptures: NO_READER_CAPTURES,
+      readerCaptures: readerCapturesIn(saved),
       document: { ...saved.package.document, content: [] },
       ...(saved.package.headers === undefined
         ? {}

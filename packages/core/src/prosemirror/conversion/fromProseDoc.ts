@@ -16,11 +16,11 @@ import { Fragment } from "prosemirror-model";
 import {
   DRAWING_RAW_XML_MODES,
   finalizeParagraphFormatting,
-  NO_READER_CAPTURES,
   relationshipIdOf,
   setDocumentBodyComments,
 } from "@stll/docx-core/model";
 import {
+  readerCapturesOf,
   registerStatedParagraphFormatting,
   survivingComments,
 } from "@stll/docx-core/ops";
@@ -1147,10 +1147,17 @@ export function fromProseDoc(
     return updatedDocument;
   }
 
-  // Create a minimal document structure
+  // Create a minimal document structure. It becomes its own base, so the
+  // markup its images hold is what an edit may restore.
   return {
     package: {
-      readerCaptures: NO_READER_CAPTURES,
+      readerCaptures: readerCapturesOf({
+        document: documentBody,
+        headers: undefined,
+        footers: undefined,
+        footnotes: undefined,
+        endnotes: undefined,
+      }),
       document: documentBody,
       ...(styles ? { styles } : {}),
       ...(numbering ? { numbering } : {}),
