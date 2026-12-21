@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import type { ParagraphBlock, TableBlock, TableCell, TableRow } from "../types";
 import { withFakeTextMeasure } from "./__tests__/fakeTextMeasure";
+import { measureTableBlock } from "./measureBlocks";
 import { measureParagraph, NO_FIELD_VALUES } from "./measureParagraph";
 import { buildTableCellGrid } from "./tableCellGrid";
 import {
@@ -162,7 +163,7 @@ describe("intrinsic autofit column distribution", () => {
     expect(result).toEqual([62.5, 187.5, 100]);
   });
 
-  test("falls back when preferred width fits within availableWidth or minima exceed it", () => {
+  test("retains a grid that fits and shares the frame when words alone exceed it", () => {
     const c0 = autoCell("c0");
     const c1 = autoCell("c1");
     const table = autoTable([row("r0", [c0, c1])]);
@@ -195,7 +196,89 @@ describe("intrinsic autofit column distribution", () => {
         ]),
       ),
     });
-    expect(minimaExceed).toEqual([160, 140]);
+    expect(minimaExceed.at(0)).toBeCloseTo((250 * 160) / 300);
+    expect(minimaExceed.at(1)).toBeCloseTo((250 * 140) / 300);
+  });
+
+  test("an imported uniform automatic grid without cell widths is not a fixed partition", () => {
+    const cells = ["label", "body"].map((id) => ({
+      id,
+      blocks: [paragraph(id)],
+      padding: { top: 0, right: 0, bottom: 0, left: 0 },
+    }));
+    const columnWidths = [200, 200];
+    const table = autoTable([row("r", cells)], { columnWidths });
+    expect(
+      expandAutoFitColumns({
+        table,
+        grid: buildTableCellGrid(table.rows, columnWidths.length),
+        columnWidths,
+        availableWidth: 400,
+        measureContentWidth: ({ cell, mode }) => {
+          if (mode === "minimum-content") return 40;
+          return cell.id === "label" ? 120 : 600;
+        },
+      }),
+    ).toEqual({ mode: "intrinsic", widths: [80, 320] });
+    expect(columnWidths).toEqual([200, 200]);
+  });
+
+  test("wraps overlong words after reserving padding without changing fixed tables", () => {
+    withFakeTextMeasure(() => {
+      const cells = [30, 10].map((length) =>
+        autoCell(String(length), {
+          blocks: [paragraph(String(length), "a".repeat(length))],
+          preferredWidth: { type: "dxa", value: 900 },
+          padding: { top: 0, right: 5, bottom: 0, left: 5 },
+        }),
+      );
+      for (const ordered of [cells, cells.toReversed()]) {
+        const table = autoTable([row("r", ordered)], {
+          columnWidths: [60, 60],
+          indent: 20,
+        });
+        const measured = measureTableBlock(table, 140, NO_FIELD_VALUES);
+        expect(measured.columnWidths).toEqual(
+          ordered === cells ? [85, 35] : [35, 85],
+        );
+        expect(measured.totalWidth).toBe(120);
+        const cellsOnPage = measured.rows.at(0)?.cells ?? [];
+        expect(cellsOnPage).toHaveLength(2);
+        for (const cell of cellsOnPage) {
+          const block = cell.blocks.at(0);
+          if (block?.kind !== "paragraph") throw new TypeError("Expected text");
+          expect(block.lines).toHaveLength(2);
+        }
+        expect(
+          measureTableBlock({ ...table, layout: "fixed" }, 140, NO_FIELD_VALUES)
+            .columnWidths,
+        ).toEqual([60, 60]);
+        expect(table.columnWidths).toEqual([60, 60]);
+      }
+    });
+  });
+
+  test("does not squeeze non-wrapping text or inline artwork into a text budget", () => {
+    const graphic: ParagraphBlock = {
+      kind: "paragraph",
+      id: "artwork",
+      runs: [{ kind: "image", src: "seal", width: 140, height: 50 }],
+    };
+    for (const cell of [
+      autoCell("line", { noWrap: true }),
+      autoCell("picture", { blocks: [graphic] }),
+    ]) {
+      const table = autoTable([row("r", [cell])]);
+      expect(
+        widthsFor({
+          table,
+          grid: buildTableCellGrid(table.rows, 1),
+          columnWidths: [100],
+          availableWidth: 100,
+          measureContentWidth: () => 140,
+        }),
+      ).toEqual([140]);
+    }
   });
 
   describe("percentage table with an implicit column distribution", () => {

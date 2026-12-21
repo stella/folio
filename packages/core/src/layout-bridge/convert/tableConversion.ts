@@ -250,6 +250,9 @@ function convertTableCell(
   } else if (cellBorders) {
     cell.borders = cellBorders;
   }
+  if (attrs._originalFormatting?.fitText) {
+    cell.fitText = true;
+  }
   if (attrs.noWrap) {
     cell.noWrap = true;
   }

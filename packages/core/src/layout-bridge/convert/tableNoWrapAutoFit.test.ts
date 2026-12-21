@@ -24,7 +24,7 @@ type TableCase = {
   keepSecondWidth?: boolean;
 };
 
-const tableFixture = async ({
+const tableFixture = ({
   layout,
   firstWidth,
   noWrap,
@@ -50,6 +50,10 @@ const tableFixture = async ({
         (keepSecondWidth ? "<w:noWrap/>" : ""),
     ) +
     "</w:tr></w:tbl>";
+  return readTable(table);
+};
+
+const readTable = async (table: string) => {
   const archive = await ZipArchive.read(await createEmptyDocx());
   archive.set(
     "word/document.xml",
@@ -127,6 +131,30 @@ test.each([
       ).toBeGreaterThan(1);
       expect(measure.columnWidths).toEqual([60, 60]);
       expect(measure.totalWidth).toBeCloseTo(120);
+    },
+    { charWidth: fixedCharWidth(CHAR_WIDTH_PX) },
+  );
+});
+
+test("fit-to-cell text retains its column rather than yielding room to a longer neighbor", async () => {
+  const table = (fit: string) =>
+    readTable(
+      '<w:tbl><w:tblPr><w:tblW w:type="auto" w:w="0"/></w:tblPr>' +
+        '<w:tblGrid><w:gridCol w:w="1800"/><w:gridCol w:w="1800"/></w:tblGrid><w:tr>' +
+        `<w:tc><w:tcPr>${fit}</w:tcPr><w:p><w:r><w:t>${LABEL}</w:t></w:r></w:p></w:tc>` +
+        `<w:tc><w:p><w:r><w:t>${LABEL} ${LABEL} ${LABEL} ${LABEL}</w:t></w:r></w:p></w:tc>` +
+        "</w:tr></w:tbl>",
+    );
+  const fitted = await table("<w:tcFitText/>");
+  const flowing = await table('<w:tcFitText w:val="0"/>');
+  withFakeTextMeasure(
+    () => {
+      expect(
+        measureTableBlock(fitted, 240, NO_FIELD_VALUES).columnWidths,
+      ).toEqual([120, 120]);
+      expect(
+        measureTableBlock(flowing, 240, NO_FIELD_VALUES).columnWidths.at(0),
+      ).toBeLessThan(120);
     },
     { charWidth: fixedCharWidth(CHAR_WIDTH_PX) },
   );
