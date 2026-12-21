@@ -103,17 +103,6 @@ type RecordAppliedOptions = {
   activeSuggestionIds: ReadonlySet<string>;
 };
 
-type ReplaceRestagedStoryOptions = {
-  story: FolioDocumentStoryHandle;
-  restaged: readonly {
-    snapshot: FolioAIEditSnapshot;
-    operation: FolioAIEditOperation;
-    applied: FolioAIEditAppliedOperation;
-    author: string;
-  }[];
-  activeSuggestionIds: ReadonlySet<string>;
-};
-
 type LoadPendingSuggestionsOptions = {
   records: readonly unknown[];
   snapshotForStory: (
@@ -833,6 +822,8 @@ const storyFromUnknown = (value: unknown): FolioDocumentStoryHandle | null => {
  * What a record keeps of its anchor block: the block's text alone. Records
  * restage in order, so an earlier one can leave its suggestion on this block,
  * on its paragraph mark for one; the content hash would read that as a change.
+ * The saved story's fingerprint covers every block's content hash instead, so
+ * a change made to the file outside the session still refuses the restage.
  */
 const anchorTextHash = ({
   normalizedText,
@@ -849,6 +840,7 @@ const fingerprintOf = (
       snapshot.blocks.map((block) => [
         persistedBlock(block),
         snapshot.anchors[block.id]?.structuralBoundaryHash,
+        snapshot.anchors[block.id]?.contentHash,
       ]),
     ]),
   );
@@ -1252,32 +1244,6 @@ export class FolioPendingSuggestionRegistry {
     }
   }
 
-  /** Rebase records after ordinary revisions change their source story. */
-  replaceRestagedStory({
-    story,
-    restaged,
-    activeSuggestionIds,
-  }: ReplaceRestagedStoryOptions): void {
-    if (restaged.length === 0) return;
-    const storyKey = canonicalJson(story);
-    for (const [key, record] of this.records) {
-      if (canonicalJson(record.story) === storyKey) this.records.delete(key);
-    }
-    const first = restaged.at(0);
-    if (!first) return;
-    this.sourceFingerprints.set(storyKey, fingerprintOf(first.snapshot, story));
-    for (const { snapshot, operation, applied, author } of restaged) {
-      this.recordApplied({
-        snapshot,
-        story,
-        operations: [operation],
-        applied: [applied],
-        author,
-        activeSuggestionIds,
-      });
-    }
-  }
-
   exportPendingSuggestions({
     activeSuggestionIds,
     snapshotForStory,
@@ -1489,7 +1455,15 @@ export class FolioPendingSuggestionRegistry {
         return { status: "stale", suggestionId, reason: "applyFailed" };
       }
       this.sourceFingerprints.set(storyKey, record.sourceDocumentFingerprint);
-      if (!this.records.has(key)) {
+      // A host's apply may record the proposal against its live view, whose
+      // content can differ from the saved one the record was checked against.
+      const staged = this.records.get(key);
+      if (staged) {
+        this.records.set(key, {
+          ...staged,
+          sourceDocumentFingerprint: record.sourceDocumentFingerprint,
+        });
+      } else {
         const { commentId: _oldCommentId, ...rest } = record;
         this.records.set(
           key,

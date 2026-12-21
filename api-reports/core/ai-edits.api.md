@@ -1030,7 +1030,6 @@ export class FolioPendingSuggestionRegistry {
     prepareAbsorption(input: PrepareAbsorptionOptions): AbsorptionStep | null;
     // (undocumented)
     recordApplied(input: RecordAppliedOptions): void;
-    replaceRestagedStory(input: ReplaceRestagedStoryOptions): void;
     suggestionIds(): Set<string>;
 }
 

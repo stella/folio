@@ -236,6 +236,8 @@ const atomToken = (node: PMNode, ordinal: Ordinals): unknown => {
       ];
     }
     case "sdt": {
+      // Its lock is a permission the apply enforces, not content: a control
+      // another producer locks reads the same.
       const sdt = expectSdtAttrs(node);
       return [
         name,
@@ -246,7 +248,6 @@ const atomToken = (node: PMNode, ordinal: Ordinals): unknown => {
         sdt.dateValueISO ?? null,
         sdt.listItems ?? null,
         sdt.dropdownLastValue ?? null,
-        sdt.lock ?? null,
       ];
     }
     case "pageBreakRun":
