@@ -6,7 +6,11 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../../../test/property-testing";
-import type { Document, Paragraph } from "../../../model/document";
+import {
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
+} from "../../../model/document";
 import { applyDocumentOps } from "../../apply";
 import { equalForStaleness } from "../../equality";
 import { formatParaId, type IdLease, type IdLeaseKind } from "../../idLease";
@@ -40,6 +44,7 @@ const paragraph = (paraId: string, text: string): Paragraph => ({
 /** A body whose last paragraph is the anchor, with another before it. */
 const base: Document = {
   package: {
+    readerCaptures: NO_READER_CAPTURES,
     document: {
       content: [paragraph("10000004", "Before"), paragraph(ANCHOR, "Anchor")],
     },
@@ -421,6 +426,7 @@ describe("paragraph insertions sharing an anchor", () => {
       if (resolved.isErr()) throw resolved.error;
       const expected = {
         package: {
+          readerCaptures: NO_READER_CAPTURES,
           document: {
             content: [
               paragraph("10000004", "Before"),

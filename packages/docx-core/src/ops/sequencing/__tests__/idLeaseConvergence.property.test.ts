@@ -7,7 +7,11 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../../../test/property-testing";
-import type { Document, Paragraph } from "../../../model/document";
+import {
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
+} from "../../../model/document";
 import { serializeDocumentToDocx } from "../../../serialize/docx";
 import { storyParagraphs } from "../../blocks";
 import {
@@ -59,6 +63,7 @@ const baseParagraph = (peer: number): Paragraph => ({
 
 const baseDocument = (peers: number): Document => ({
   package: {
+    readerCaptures: NO_READER_CAPTURES,
     // Fixed dates: a save stamps the current time on a package without them.
     properties: {
       created: new Date(Date.UTC(2026, 0, 1)),

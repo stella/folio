@@ -1,6 +1,8 @@
 import type { Result } from "better-result";
 import { EditorState } from "prosemirror-state";
 
+import { readerCapturesIn } from "@stll/docx-core/ops";
+
 import type { CanonicalRoomBase } from "../canonical/canonicalRoomBase";
 import type {
   CanonicalCommit,
@@ -122,6 +124,7 @@ export const openCanonicalRoomEditor = ({
   onEditableChange,
   onRemoteSelections,
 }: CanonicalRoomEditorOptions): CanonicalRoomEditor => {
+  readerCapturesIn(session.document);
   const { snapshot, actor, user, onEvent } = collaboration;
   let status: "joining" | "joined" | "stopped" = "joining";
   let left = false;

@@ -5,7 +5,11 @@ import {
   propertyConfig,
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
-import type { Document, Paragraph } from "../../model/document";
+import {
+  type Document,
+  NO_READER_CAPTURES,
+  type Paragraph,
+} from "../../model/document";
 import { envelopes } from "../__tests__/wireFixtures";
 import { applyDocumentOps } from "../apply";
 import { equalForStaleness } from "../equality";
@@ -296,6 +300,7 @@ describe("position transforms", () => {
             } as const satisfies DocumentOp;
             const document = {
               package: {
+                readerCaptures: NO_READER_CAPTURES,
                 document: {
                   content: [
                     paragraph("00000001", "abcdef"),

@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { NO_READER_CAPTURES } from "@stll/docx-core/model";
+
 import { acquireHarnessDom } from "../../../../test/harnessDom";
 import { canonicalSnapshotId } from "../canonical/canonicalRoomBase";
 import { parseFieldType } from "../docx/fieldParser";
@@ -708,6 +710,7 @@ describe("Update Fields command (F9)", () => {
   test("converges field updates cleanly between two peers in a canonical room", async () => {
     const seedDoc: Document = {
       package: {
+        readerCaptures: NO_READER_CAPTURES,
         settings: {
           defaultTabStop: 720,
           docVars: { Project: "Apollo" },

@@ -1,6 +1,7 @@
 import type { Result } from "better-result";
 
 import type { Document } from "../../model/document";
+import { readerCapturesIn } from "../drawings";
 import type { IdBlock, IdLease, IdLeaseKind } from "../idLease";
 import type { BatchRejection, DocumentBatch, SequencedBatch } from "./envelope";
 import type { IdLeaseRefusal, IdLeaseState } from "./idLeases";
@@ -44,4 +45,7 @@ export const createSequencer = (
   readonly broadcasts: readonly SequencedBatch[];
   /** The lease table to persist with the journal. */
   readonly idLeases: IdLeaseState;
-} => sequencerOver(document, { ...options, kernel: SEQUENCING_KERNEL });
+} => {
+  readerCapturesIn(document);
+  return sequencerOver(document, { ...options, kernel: SEQUENCING_KERNEL });
+};

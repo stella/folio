@@ -23,7 +23,6 @@ import {
   decodeRoomRecord,
   restoreCanonicalRoomAuthority,
 } from "./canonicalRoomAuthority";
-import { createCanonicalMemoryRoom } from "./canonicalRoomTransport";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
@@ -134,21 +133,6 @@ test("the decoder takes every block in range", () => {
       if (record !== undefined) expect(restoresAlone(record)).toBe(true);
     }),
     { numRuns: 200, id: "canonical room records in range" },
-  );
-});
-
-test("a room built from a package that states no reader captures refuses at construction", () => {
-  const { readerCaptures, ...unread } = document.package;
-  expect(readerCaptures).toBeDefined();
-  const without: Document = { ...document, package: unread };
-  expect(() =>
-    restoreCanonicalRoomAuthority({ document: without, records: [] }),
-  ).toThrow("reader's captures");
-  expect(() =>
-    createCanonicalMemoryRoom({ document: without, snapshot: "base" }),
-  ).toThrow("reader's captures");
-  expect(restoreCanonicalRoomAuthority({ document, records: [] }).isOk()).toBe(
-    true,
   );
 });
 

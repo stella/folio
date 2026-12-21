@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Document } from "../../../model/document";
+import { type Document, NO_READER_CAPTURES } from "../../../model/document";
 import { equalForStaleness } from "../../equality";
 import {
   formatParaId,
@@ -22,6 +22,7 @@ const SECOND = "00000002";
 
 const document = (): Document => ({
   package: {
+    readerCaptures: NO_READER_CAPTURES,
     document: {
       content: [FIRST, SECOND].map((paraId) => ({
         type: "paragraph",

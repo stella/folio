@@ -9,6 +9,7 @@ import fc from "fast-check";
 import {
   type Comment,
   type Document,
+  NO_READER_CAPTURES,
   type Paragraph,
   paragraphNumberingReference,
   type Table,
@@ -168,6 +169,7 @@ export const canonicalBase = (): Document => {
   };
   const document: Document = {
     package: {
+      readerCaptures: NO_READER_CAPTURES,
       // Fixed dates: a save stamps the current time on a package without them.
       properties: {
         created: new Date(Date.UTC(2026, 0, 1)),

@@ -1,6 +1,7 @@
 import type { Result } from "better-result";
 
 import type { Document } from "../../model/document";
+import { readerCapturesIn } from "../drawings";
 import type { DocumentOp } from "../types";
 import type { ClientBatchKind } from "./clientBatchKinds";
 import { clientOver } from "./clientOver";
@@ -63,4 +64,7 @@ export const createClient = (
   readonly headRev: number;
   readonly pending: readonly DocumentBatch[];
   readonly notices: readonly ClientNotice[];
-} => clientOver(document, SEQUENCING_KERNEL);
+} => {
+  readerCapturesIn(document);
+  return clientOver(document, SEQUENCING_KERNEL);
+};
