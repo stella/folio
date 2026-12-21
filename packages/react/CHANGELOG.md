@@ -1,5 +1,43 @@
 # @stll/folio-react
 
+## 0.51.0
+
+### Minor Changes
+
+- [#4857](https://github.com/stella/folio/pull/4857) [`25f9ebc`](https://github.com/stella/folio/commit/25f9ebcf40fe69e0daca847888fc61d7e5d0ce08) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Every edit made outside the session's operations now reports what became of it. Picture, link, symbol, plain-text paste, content control and suggestion edits, and a transaction dispatched through the editor's ref, return a `DocumentEditOutcome`: `applied`, `unchanged`, or `refused` with the edit and the editor's reason. A refused edit leaves the page showing the document, and the editor tells the user each time, naming the edit. Dialogs and popups close, and a picture stays selected, only when the edit applied.
+
+- [#4883](https://github.com/stella/folio/pull/4883) [`54e46f2`](https://github.com/stella/folio/commit/54e46f2a40c7108945af48cd9cf497a31f8b2877) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Inserting a symbol, a picture or a table of contents, setting a content control's value and pasting plain text in Vue now go through the editing session, so they are undone with other edits and saved. A picture pasted on its own from the clipboard is inserted. Filling a content control, removing one and replacing a picture are refused under their own named capability gaps. Footnote and endnote editors refuse edits while the editor is read-only and follow a read-only switch, as header and footer editors do. A picture pasted from the clipboard goes into the document it was pasted in: if another document opens while it is read, the paste is refused.
+
+  Breaking: `applySuggestions` and `ApplyResult` are removed. `suggestionOperations` builds the document-operation batch for a set of AI suggestions instead, and the host applies it through the editor's `applyDocumentOperations`:
+
+  - before: `const { outcome } = applySuggestions({ view, suggestions, mode, author });`
+  - now: `const { snapshot, batch, stale } = suggestionOperations({ doc, suggestions, mode }); editorRef.current.applyDocumentOperations({ snapshot, batch, undefinedReferences: "refuse" });`
+
+  Each suggestion that cannot apply is returned in `stale` with its reason: `notFound`, `overlapsEarlier`, `notInOneParagraph` or `unchanged`.
+
+  Breaking: the editor refs no longer take a host's own transaction. `dispatch` is removed from `PagedEditorRef`, Vue's editor ref API, `FolioEditor` and `HiddenEditorApi`; express the change as document operations through `applyDocumentOperations`.
+
+  Breaking: inserting a table of contents returns a `DocumentEditOutcome`; `TableOfContentsOutcome` is removed.
+
+  Breaking: `DOCUMENT_EDIT_KIND` names content control edits as `contentControlValue`, `contentControlContent` and `contentControlRemoval` in place of `contentControl`, adds `tableOfContents`, and drops `suggestions` and `hostTransaction`.
+
+- [#4861](https://github.com/stella/folio/pull/4861) [`c837d58`](https://github.com/stella/folio/commit/c837d58f8d607d109d9038cd1b47c7a1c184ea5e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A table of contents names its headings' bookmarks from the document's ids, through the editing session. A table edit or a suggestion made in suggesting mode takes its revision id from whoever installed suggestion mode.
+
+  Breaking: `insertTableOfContentsInView` returns a `TableOfContentsOutcome` (exported from `@stll/folio-core/prosemirror`, `@stll/folio-react` and `@stll/folio-vue`) instead of a boolean: `applied`, `unchanged`, or `refused` with a `CanonicalRefusalGround`. Only an editor's body view can take one: any other view, such as a header, a note or a view no folio editor runs, is refused with the `notReady` condition and left as it was. The `generateTOC` command does nothing outside an editor's session.
+
+### Patch Changes
+
+- [#4881](https://github.com/stella/folio/pull/4881) [`e8fa077`](https://github.com/stella/folio/commit/e8fa077f55f8f554cc050537a61b5a2d388755d6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The link popup's Edit and Remove run the editor's own hyperlink commands over the link under the caret, so an editor whose edits go through its session takes them, tracked when it suggests. `editHyperlinkAtCursor` and `removeHyperlinkAtCursor` take the editor's command registry as `commands`, and both take the popup's `popupHref` to pick the link at the seam of two. An edit that keeps the link's text changes only its address and keeps the text's formatting. A link run holding a tab or a field is taken whole. Both return the edit's outcome from the command that made it: applied, unchanged when the link already reads as asked, or refused with the reason the editor gave, leaving the selection as it was. The popup closes unless the edit is refused.
+
+  The edits run through `executeDocumentEdit`, so the view's command owner decides them, or the view's gate where no owner takes commands. An undo or redo the session refuses is reported to its command's caller as refused, with the session's reason.
+
+  The popup shows the whole link's text, read from the document by `linkTextAtCursor`, also when the link's runs differ in formatting and the click lands on one of them.
+
+  Setting a link over an existing link changes only its address: the link's frame, history flag, tooltip (unless a new one is given), location in the target document and its runs' colour stay. The location goes when the link turns to an anchor in the same document. Writing new text over a link keeps the same fields and the properties of the link's first run.
+
+- Updated dependencies [[`5f58f23`](https://github.com/stella/folio/commit/5f58f2312530f85760d863ecccf8e9230834efee), [`12a1172`](https://github.com/stella/folio/commit/12a1172973cd64300184d9b2e3058ede3579633a), [`13a75c5`](https://github.com/stella/folio/commit/13a75c53bdcdd6146164dfe8a520f565c7a1173d), [`25f9ebc`](https://github.com/stella/folio/commit/25f9ebcf40fe69e0daca847888fc61d7e5d0ce08), [`54e46f2`](https://github.com/stella/folio/commit/54e46f2a40c7108945af48cd9cf497a31f8b2877), [`6973273`](https://github.com/stella/folio/commit/6973273572cddcb325b52dbe7544f67e61d63bf7), [`e8fa077`](https://github.com/stella/folio/commit/e8fa077f55f8f554cc050537a61b5a2d388755d6), [`da12f08`](https://github.com/stella/folio/commit/da12f08fe132219c61db6bb0bae53e4bec1bde41), [`0bfadd6`](https://github.com/stella/folio/commit/0bfadd6c154a1ec133818f2f75e4fb18bbfa4ae2), [`c837d58`](https://github.com/stella/folio/commit/c837d58f8d607d109d9038cd1b47c7a1c184ea5e), [`c59199c`](https://github.com/stella/folio/commit/c59199c39058f17ad34b1543833f585eb8fc035e)]:
+  - @stll/folio-core@0.101.0
+
 ## 0.50.0
 
 ### Minor Changes

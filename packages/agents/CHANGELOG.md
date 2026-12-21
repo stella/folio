@@ -1,5 +1,34 @@
 # @stll/folio-agents
 
+## 0.23.0
+
+### Minor Changes
+
+- [#4873](https://github.com/stella/folio/pull/4873) [`12a1172`](https://github.com/stella/folio/commit/12a1172973cd64300184d9b2e3058ede3579633a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `getChanges` also lists the tracked changes of comments, of numbering definitions, and of any other part of the package, so every record the package states is listed.
+
+  - A change inside a comment names the comment (`{ type: "comment", commentId }`), and one in the numbering names its definition (`{ type: "numbering", definition }`): an abstract definition or a numbering instance.
+  - A change in a part no other kind names, such as a glossary document, names the part by its path (`{ type: "package", path }`).
+  - These changes have type `unsupported`: `acceptAll` and `rejectAll` leave them and report them in `skipped`, and a save keeps them.
+
+  Breaking: `FolioReviewPart` has the new members `comment`, `numbering` and `package`. Code that switches over a part's type needs a case for each.
+
+- [#4872](https://github.com/stella/folio/pull/4872) [`13a75c5`](https://github.com/stella/folio/commit/13a75c53bdcdd6146164dfe8a520f565c7a1173d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `getChanges` lists the tracked changes of every part: the body, each header and footer, each footnote and endnote, and the styles. Each change names its part, and a change folio keeps but cannot resolve is in the same list with type `unsupported`.
+
+  - `acceptChange` and `rejectChange` decide a change in the part it stands in. Pass the change from `getChanges()` to name its part. A bare id held by changes in more than one part is refused with `FolioChangeIdInSeveralPartsError`, which lists those parts.
+  - `folio accept` and `folio reject` answer such an id with the `ambiguousTarget` error, which names the parts in its details. `remaining` counts every change the document still states.
+  - A custom XML range start that records a change is listed with the package's other changes.
+
+  Breaking: in `@stll/folio-core`, code that matched a change from `getChanges` by its id alone can now meet the same id in another part; compare the `part` as well.
+
+### Patch Changes
+
+- [#4880](https://github.com/stella/folio/pull/4880) [`6973273`](https://github.com/stella/folio/commit/6973273572cddcb325b52dbe7544f67e61d63bf7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `applyOperations`, `applyDocumentOperations`, `applyDocumentOperationsToStory` and `applyFolioAIEditsToBuffer` take a batch read in one of two ways: with `snapshot`, the snapshot its operations were read from, or without one, with `precondition.blockContentHash` on each `replaceBlock`, `deleteBlock` and `mergeBlockWithNext`. `FolioBlockGuardedDocumentOperationBatchInput` names the batch the second form takes. The reviewer bridge in `@stll/folio-agents` applies a version-checked document read against the snapshot it takes after the check.
+
+  Breaking: in `@stll/folio-core`, a call without `snapshot` whose batch holds a `replaceBlock`, `deleteBlock` or `mergeBlockWithNext` without `precondition.blockContentHash` no longer compiles. Pass the snapshot the operations were built from (`reviewer.snapshot()`, or `reviewer.snapshotStory(story)` for a story), or give each of those operations its block's content hash.
+
+- Updated dependencies [[`5f58f23`](https://github.com/stella/folio/commit/5f58f2312530f85760d863ecccf8e9230834efee), [`12a1172`](https://github.com/stella/folio/commit/12a1172973cd64300184d9b2e3058ede3579633a), [`13a75c5`](https://github.com/stella/folio/commit/13a75c53bdcdd6146164dfe8a520f565c7a1173d), [`25f9ebc`](https://github.com/stella/folio/commit/25f9ebcf40fe69e0daca847888fc61d7e5d0ce08), [`54e46f2`](https://github.com/stella/folio/commit/54e46f2a40c7108945af48cd9cf497a31f8b2877), [`6973273`](https://github.com/stella/folio/commit/6973273572cddcb325b52dbe7544f67e61d63bf7), [`e8fa077`](https://github.com/stella/folio/commit/e8fa077f55f8f554cc050537a61b5a2d388755d6), [`da12f08`](https://github.com/stella/folio/commit/da12f08fe132219c61db6bb0bae53e4bec1bde41), [`0bfadd6`](https://github.com/stella/folio/commit/0bfadd6c154a1ec133818f2f75e4fb18bbfa4ae2), [`c837d58`](https://github.com/stella/folio/commit/c837d58f8d607d109d9038cd1b47c7a1c184ea5e), [`c59199c`](https://github.com/stella/folio/commit/c59199c39058f17ad34b1543833f585eb8fc035e)]:
+  - @stll/folio-core@0.101.0
+
 ## 0.22.0
 
 ### Minor Changes
