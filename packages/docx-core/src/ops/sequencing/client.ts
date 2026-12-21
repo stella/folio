@@ -25,8 +25,8 @@ export type ClientNotice = {
  * change would not reach the replayed document, so the change undoes every
  * pending batch, applies what the authority sequenced and replays the
  * survivors; only the document is exact. Its batches are the pending batches'
- * inverses as one batch (a run of inverses), the sequenced batch, then
- * each survivor. When every pending batch survived and the
+ * inverses as one batch (a run of inverses), the sequenced batch when the
+ * authority sequenced one (a rejection does not), then each survivor. When every pending batch survived and the
  * rebased change reaches a document with the same paragraphs at the same
  * lengths (the two differ only in how records are cut or which tracked change
  * holds some content), `moves` is that rebased change: positions move over it

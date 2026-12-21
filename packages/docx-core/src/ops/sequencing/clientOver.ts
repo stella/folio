@@ -89,7 +89,8 @@ export const clientOver = (
     notices.push({ opId: entry.batch.opId, reason, ops: entry.batch.ops });
   };
 
-  // Every pending batch undone, the sequenced ops applied, the survivors replayed.
+  // Every pending batch undone, the sequenced ops applied, the survivors
+  // replayed. A rejection sequences nothing: no batch stands for it.
   const replacement = (
     previous: Document,
     previousEntries: readonly PendingEntry[],
@@ -104,7 +105,7 @@ export const clientOver = (
       .flatMap(({ inverse }) => inverse);
     const opsLists = [
       ...(undone.length === 0 ? [] : [undone]),
-      sequenced,
+      ...(sequenced.length === 0 ? [] : [sequenced]),
       ...entries.map(({ batch }) => batch.ops),
     ];
     const applied = foldBatches(
