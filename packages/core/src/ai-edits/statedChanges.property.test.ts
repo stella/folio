@@ -5,6 +5,7 @@
  * document name the same ones. The file's records are counted in its XML, so
  * a place the reader does not know fails here instead of reading as nothing.
  */
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -323,7 +324,7 @@ const HELD_PLACE_NAMES = PLACE_NAMES.filter(
 );
 
 /** The stories a place can be put in, beside the body. */
-const OTHER_STORIES = ["header", "footnote"] as const;
+const OTHER_STORIES = ["header", "footer", "footnote"] as const;
 type Story = "body" | (typeof OTHER_STORIES)[number];
 /**
  * The places a header or a note can hold: a section ends only in the body,
@@ -349,6 +350,14 @@ const HEADER_PART = (inner: string) => ({
   relationshipType: "header",
   relationshipId: "rIdHeader",
   body: `<w:hdr xmlns:w="${WML}">${paragraph(run("Head"))}${inner}</w:hdr>`,
+});
+const FOOTER_PART = (inner: string) => ({
+  path: "word/footer1.xml",
+  contentType:
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml",
+  relationshipType: "footer",
+  relationshipId: "rIdFooter",
+  body: `<w:ftr xmlns:w="${WML}">${paragraph(run("Foot"))}${inner}</w:ftr>`,
 });
 const FOOTNOTES_PART = (inner: string) => ({
   path: "word/footnotes.xml",
@@ -399,6 +408,7 @@ const open = async (
   const bodies: Record<Story, string[]> = {
     body: [],
     header: [],
+    footer: [],
     footnote: [],
   };
   const styles: string[] = [];
@@ -423,11 +433,15 @@ const open = async (
     body:
       paragraph(run("Start") + `<w:r><w:footnoteReference w:id="1"/></w:r>`) +
       `${bodies.body.join("")}${paragraph(run("End"))}` +
-      SECTION(`<w:headerReference w:type="default" r:id="rIdHeader"/>`),
+      SECTION(
+        `<w:headerReference w:type="default" r:id="rIdHeader"/>` +
+          `<w:footerReference w:type="default" r:id="rIdFooter"/>`,
+      ),
     styles: `<w:styles xmlns:w="${WML}">${styles.join("")}</w:styles>`,
     parts: [
       NUMBERING_PART(levels),
       HEADER_PART(bodies.header.join("")),
+      FOOTER_PART(bodies.footer.join("")),
       FOOTNOTES_PART(bodies.footnote.join("")),
       ...(comments.length > 0 ? [COMMENTS_PART(comments)] : []),
     ],
@@ -544,43 +558,80 @@ describe("a tracked change, wherever it stands", () => {
   });
 });
 
-/**
- * A header is written anew from the model on every save, so a record its
- * reader did not keep is not written back, where the body and the notes copy
- * an untouched paragraph from the source. The case is named here and fails
- * until the header save keeps it.
- */
-const HEADER_SAVE_GAP: PlaceName = "an insertion holding nothing";
-
-test.failing("a header save writes the empty insertion it read", async () => {
-  const reviewer = await open([HEADER_SAVE_GAP], ["header"]);
-  expect(await statedIn(await reviewer.toBuffer())).toEqual([FIRST_ID]);
-});
-
-/**
- * A note holding a decided change is written anew from the model too, and
- * a custom XML range between its blocks is one its reader does not keep.
- * The case is named here and fails until such a save keeps it.
- */
-const NOTE_SAVE_GAP: PlaceName = "custom XML tags between blocks";
-
-test.failing(
-  "a note save writes the custom XML range it read beside a decided change",
-  async () => {
-    const reviewer = await open(
-      [NOTE_SAVE_GAP, "deleted cell"],
-      ["footnote", "footnote"],
-    );
-    expect(reviewer.acceptAll().resolved).toBe(1);
+// The model holds no insertion of nothing, so a header the session left as
+// it read it is written as the package held it.
+test.each(["header", "footer"] as const)(
+  "a %s save writes the empty insertion it read",
+  async (story) => {
+    const reviewer = await open(["an insertion holding nothing"], [story]);
     expect(await statedIn(await reviewer.toBuffer())).toEqual([FIRST_ID]);
   },
 );
 
-describe.each(OTHER_STORIES)("a tracked change in a %s", (story) => {
-  const names = STORY_PLACE_NAMES.filter(
-    (name) => story !== "header" || name !== HEADER_SAVE_GAP,
+const partText = async (saved: ArrayBuffer, path: string) =>
+  (await (await ZipArchive.read(saved)).entry(path)?.text()) ??
+  panic(`Expected ${path}`);
+
+// An edit and its undo leave a part model that is a new object holding what
+// was read, so the part matches the one read by content, not by identity.
+test.each([
+  ["header", "rIdHeader", "word/header1.xml"],
+  ["footer", "rIdFooter", "word/footer1.xml"],
+] as const)(
+  "a %s edited and then undone is written as the package held it",
+  async (type, relationshipId, path) => {
+    const names = ["an insertion holding nothing"] as const;
+    const untouched = await partText(
+      await (await open(names, [type])).toBuffer(),
+      path,
+    );
+    const reviewer = await open(names, [type]);
+    const story = { type, relationshipId } as const;
+    const snapshot =
+      reviewer.snapshotStory(story) ?? panic("Expected the story");
+    const block =
+      snapshot.blocks.find(({ text }) => text.length > 0) ??
+      panic("Expected a block with text");
+    const result = reviewer.applyDocumentOperationsToStory({
+      undefinedReferences: "refuse",
+      story,
+      snapshot,
+      batch: {
+        version: 1,
+        mode: "direct",
+        operations: [
+          {
+            id: "edit",
+            type: "replaceInBlock",
+            blockId: block.id,
+            find: block.text,
+            replace: `${block.text} edited`,
+          },
+        ],
+      },
+    });
+    expect(result.status).toBe("committed");
+    const undoHandle = result.undoHandle ?? panic("Expected an undo handle");
+    expect(reviewer.undoDocumentOperations(undoHandle).status).toBe("undone");
+    const saved = await reviewer.toBuffer();
+    expect(await partText(saved, path)).toBe(untouched);
+    expect(await statedIn(saved)).toEqual([FIRST_ID]);
+  },
+);
+
+// A note holding a decided change is written anew from its model, which
+// holds a custom XML range between its blocks as the body's does.
+test("a note save writes the custom XML range it read beside a decided change", async () => {
+  const reviewer = await open(
+    ["custom XML tags between blocks", "deleted cell"],
+    ["footnote", "footnote"],
   );
-  test.each(names)(
+  expect(reviewer.acceptAll().resolved).toBe(1);
+  expect(await statedIn(await reviewer.toBuffer())).toEqual([FIRST_ID]);
+});
+
+describe.each(OTHER_STORIES)("a tracked change in a %s", (story) => {
+  test.each(STORY_PLACE_NAMES)(
     "is listed under its part and kept by a save: %s",
     async (name) => {
       const reviewer = await open([name], [story]);
@@ -601,7 +652,7 @@ describe.each(OTHER_STORIES)("a tracked change in a %s", (story) => {
   );
 
   describe.each(DECISIONS)("%s", (decide) => {
-    test.each(names)("leaves only what it reports: %s", (name) =>
+    test.each(STORY_PLACE_NAMES)("leaves only what it reports: %s", (name) =>
       checkDecided([name], decide, [story]),
     );
   });
@@ -649,14 +700,10 @@ test("a tracked rejection refuses a change no decision reaches", async () => {
 });
 
 describe("tracked changes in many places at once", () => {
-  // A part beside the body can hold several places, so the pinned note gap
-  // stays out of it.
   const placed = fc.oneof(
     fc.tuple(fc.constantFrom(...HELD_PLACE_NAMES), fc.constant<Story>("body")),
     fc.tuple(
-      fc.constantFrom(
-        ...HELD_STORY_PLACE_NAMES.filter((name) => name !== NOTE_SAVE_GAP),
-      ),
+      fc.constantFrom(...HELD_STORY_PLACE_NAMES),
       fc.constantFrom<Story>(...OTHER_STORIES),
     ),
   );
@@ -758,15 +805,7 @@ describe("tracked changes in many places at once", () => {
           fc.array(revision, { minLength: 1, maxLength: 4 }),
           fc.constantFrom(...DECISIONS),
           async (first, rest, decide) => {
-            // A note or header holding a decided change is written anew and
-            // drops a range its reader did not keep (pinned above), so a
-            // range there shares its part with nothing else to decide.
-            const places = [
-              first,
-              ...rest.map(([name, story]): [PlaceName, Story] =>
-                story === first[1] ? [name, "body"] : [name, story],
-              ),
-            ];
+            const places = [first, ...rest];
             const names = places.map(([name]) => name);
             const reviewer = await open(
               names,

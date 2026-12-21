@@ -33,8 +33,12 @@ const PARAGRAPHS = 4;
 const paraId = (index: number) =>
   (0x10_00_00_01 + index).toString(16).toUpperCase();
 
+const headerParagraph = (inner: string) =>
+  `<w:p w14:paraId="40000001">${inner}</w:p>`;
+const HEADER = headerParagraph("<w:r><w:t>Header</w:t></w:r>");
+
 /** Four body paragraphs, a comment on the first, and a default header. */
-const sourcePackage = async (): Promise<ArrayBuffer> => {
+const sourcePackage = async (header = HEADER): Promise<ArrayBuffer> => {
   const paragraphs = Array.from({ length: PARAGRAPHS }, (_, index) => {
     const text = `<w:r><w:t xml:space="preserve">Paragraph ${String(index)} text</w:t></w:r>`;
     return index === 0
@@ -64,7 +68,7 @@ const sourcePackage = async (): Promise<ArrayBuffer> => {
   );
   zip.set(
     "word/header1.xml",
-    `${DECLARATION}<w:hdr xmlns:w="${WORD}" xmlns:w14="${W14}"><w:p w14:paraId="40000001"><w:r><w:t>Header</w:t></w:r></w:p></w:hdr>`,
+    `${DECLARATION}<w:hdr xmlns:w="${WORD}" xmlns:w14="${W14}">${header}</w:hdr>`,
   );
   return zip.generate().then((bytes) => bytes.buffer);
 };
@@ -320,6 +324,55 @@ test("a text edit after a structural save takes the text patch again", async () 
     "stable",
     [paraId(0)],
   ]);
+});
+
+const EMPTY_INSERTION = `<w:ins w:id="9" w:author="Reviewer" w:date="2026-01-01T00:00:00Z"/>`;
+const HEADED = headerParagraph(
+  `<w:r><w:t>Header</w:t></w:r>${EMPTY_INSERTION}`,
+);
+
+const headerXml = async (buffer: ArrayBuffer) =>
+  (await (await ZipArchive.read(buffer)).entry("word/header1.xml")?.text()) ??
+  panic("Expected the header part");
+
+const openSource = async (header: string) =>
+  createCanonicalSession(
+    await parseDocx(await sourcePackage(header), { preloadFonts: false }),
+  ).unwrap();
+
+// A part ending in a table gains a closing paragraph when the session opens,
+// and a save writes an unedited one from the source the session read.
+test("a save keeps what an untouched header ending in a table states beyond its model", async () => {
+  const session = await openSource(
+    `${HEADED}<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:p w14:paraId="40000002"><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>`,
+  );
+  const saved = await serializeCanonicalSave({
+    snapshot: session.captureSaveSnapshot(),
+    featureFlags: { selectiveSave: true },
+  });
+  expect(await headerXml(saved.buffer)).toContain(EMPTY_INSERTION);
+});
+
+test("saves before and after a save keep what an untouched header states beyond its model", async () => {
+  const empty = EMPTY_INSERTION;
+  const session = await openSource(HEADED);
+  const header = headerXml;
+  const state = EditorState.create({ schema, doc: session.projection.doc });
+  const first = session.captureSaveSnapshot();
+  const saved = await serializeCanonicalSave({
+    snapshot: first,
+    featureFlags: { selectiveSave: true },
+  });
+  expect(await header(saved.buffer)).toContain(empty);
+  expect(await rebase(session, first.version, saved.buffer)).toBe(true);
+  const type = intentFor(session, { kind: "type", at: 0, fraction: 0 });
+  if (type === null) return panic("Expected typing");
+  publish(session, state, session.prepareIntent(state, type));
+  const second = await serializeCanonicalSave({
+    snapshot: session.captureSaveSnapshot(),
+    featureFlags: { selectiveSave: true },
+  });
+  expect(await header(second.buffer)).toContain(empty);
 });
 
 /** Leave save snapshots and serializer/parse frames outside the GC observer. */

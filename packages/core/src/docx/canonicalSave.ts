@@ -274,6 +274,10 @@ export const serializeCanonicalSave = async ({
       ? noteChanges.changedSinceSource
       : noteChanges.touched,
   );
+  const headerFootersAsRead = new Map([
+    ...(snapshot.headerFootersAsRead.headers ?? []),
+    ...(snapshot.headerFootersAsRead.footers ?? []),
+  ]);
   const useSelective =
     flags.selectiveSave && options?.mode !== FOLIO_DOCX_SERIALIZATION_MODE.full;
   let selectiveBuffer: ArrayBuffer | null = null;
@@ -281,6 +285,7 @@ export const serializeCanonicalSave = async ({
     const { attemptSelectiveSave } = await import("./selectiveSave");
     selectiveBuffer = await attemptSelectiveSave(written, baseline, {
       bodyAuthority: "canonical",
+      headerFootersAsRead,
       changedParaIds: new Set([
         ...changedBlockIds.filter((id) => !heldBack.has(idKey(id))),
         ...rejectionRewrote,
@@ -312,6 +317,7 @@ export const serializeCanonicalSave = async ({
               onDiagnostic,
               bodyAuthority: "canonical",
               changedNoteParaIds,
+              headerFootersAsRead,
             }),
         })
       : createDocx(written, { onDiagnostic, bodyAuthority: "canonical" });

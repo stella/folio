@@ -629,6 +629,10 @@ describe("a save keeps the notes the package held without a reference", () => {
                 noteParagraphs: { touched: [], changedSinceSource: [] },
                 restoredSinceSource: [],
                 referencedHeaderFootersAtOpen: referencedHeaderFooters(opened),
+                headerFootersAsRead: {
+                  headers: opened.package.headers,
+                  footers: opened.package.footers,
+                },
               },
             });
             const reopened = await parseShapeDocument(
@@ -685,6 +689,10 @@ describe("a full canonical save writes the notes no edit touched as the package 
         noteParagraphs: { touched: [], changedSinceSource: [] },
         restoredSinceSource: [],
         referencedHeaderFootersAtOpen: referencedHeaderFooters(opened),
+        headerFootersAsRead: {
+          headers: opened.package.headers,
+          footers: opened.package.footers,
+        },
       },
     });
     const written =
