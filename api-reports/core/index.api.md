@@ -1447,6 +1447,11 @@ export type FolioBlockGuardedDocumentOperationBatch = Omit<FolioDocumentOperatio
 };
 
 // @public
+export type FolioBlockGuardedDocumentOperationBatchInput = Omit<FolioDocumentOperationBatchInput, "operations"> & {
+    readonly operations: readonly (FolioGuardedDocumentOperation | FolioMarkdownTableInput)[];
+};
+
+// @public
 export type FolioBlockId = string & {
     readonly __brand: "folio.blockId";
 };

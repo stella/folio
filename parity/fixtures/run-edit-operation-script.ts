@@ -12,6 +12,7 @@ export const runEditOperationScript = async (
   script: EditOperationScript,
 ): Promise<ArrayBuffer> => {
   const reviewer = await FolioDocxReviewer.fromBuffer(source, { author: "Synthetic Reviewer" });
+  const snapshot = reviewer.snapshot();
   const anchor = reviewer.getContent().find(({ text }) => text === script.anchorText);
   if (!anchor) throw new Error(`${script.id}: missing anchor ${script.anchorText}`);
 
@@ -65,7 +66,7 @@ export const runEditOperationScript = async (
       mode: script.mode,
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { undefinedReferences: "refuse", snapshot },
   );
   if (result.status !== "committed" || result.issues.length > 0) {
     throw new Error(`${script.id}: ${JSON.stringify(result)}`);

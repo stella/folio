@@ -241,6 +241,7 @@ export {
   type FolioGuardedDocumentOperation,
   type FolioGuardedDocumentOperationBatch,
   type FolioBlockGuardedDocumentOperationBatch,
+  type FolioBlockGuardedDocumentOperationBatchInput,
   type FolioDocumentOperationReadProof,
   type FolioDocumentOperationBatchPrecondition,
   type FolioDocumentOperationCapabilities,
