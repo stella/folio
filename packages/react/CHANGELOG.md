@@ -1,5 +1,58 @@
 # @stll/folio-react
 
+## 0.50.0
+
+### Minor Changes
+
+- [#4858](https://github.com/stella/folio/pull/4858) [`d527964`](https://github.com/stella/folio/commit/d5279647e92d5c99dd221db00ea45fbfd97f5aeb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Comment ids and the ids of pasted tracked changes come from the document being edited. The editors kept their own per-process counters beside the editing session, which issued its own ids from the document; now the session is the only source.
+
+  Breaking:
+
+  - `@stll/folio-core` no longer exports `prosemirror/commentIdAllocator` (`createCommentIdAllocator`, `seedCommentAllocator`, `CommentIdAllocator`, `CommentIdSpaceExhaustedError`) or `prosemirror/commentOps` (`createComment`, `addCommentToRange`, `applyProposedChange`). Create and reply to comments with `applyCanonicalComment`. `PENDING_COMMENT_ID` moves to `prosemirror/commentRecords`.
+  - `createReply` in `@stll/folio-core` takes the reply's `id` from its caller instead of a `commentIds` allocator. `replyToComment` draws the id from the document's shared id space, so a reply can take id `0`, as a comment the editor creates can.
+  - `DocxEditorRef` in `@stll/folio-react` and `@stll/folio-vue` has a `replyToComment(parentId, { author, text })` member, and `FolioAgentEditorRefLike` in `@stll/folio-agents` requires it. The editor ref bridge replies through it, so the editing session issues the reply's id; it no longer writes replies through the host's `setComments`.
+
+  Pasted HTML `ins` and `del` elements are read as tracked changes in headers, footers and notes as they are in the body. Parsing reads them only once the paste has prepared them.
+
+### Patch Changes
+
+- [#4850](https://github.com/stella/folio/pull/4850) [`285a368`](https://github.com/stella/folio/commit/285a368b285a19c89d842f525552cc8dd2065ed6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Comment cards in the React editor stand level with their text. They were placed from the top of the scroll content while the sidebar starts below the ruler, so each card stood that far below its text.
+
+- [#4847](https://github.com/stella/folio/pull/4847) [`f55d415`](https://github.com/stella/folio/commit/f55d415ea72d278d0102204f45587a81f1635eb7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Selection highlights and carets stay inside what a table cell shows: text an exact-height row or a cell's side cuts off gets none, and a cut line gets its shown part. Scrolling to such text stops at the cell's visible edge. The caret of an empty line keeps its height when the page is zoomed. The zoom is read from the page's unrounded height, so a page whose height has a fraction of a pixel is no longer off by up to half a pixel at its foot.
+
+  Breaking: `getCoordinatesForPosition` returned a point or null:
+
+  - before: `const point = context.getCoordinatesForPosition(pos); if (point) draw(point);`
+  - now: `const result = context.getCoordinatesForPosition(pos); if (result.type === "shown") draw(result.caret);`
+
+  `getCaretPositionFromDom` changes the same way. Both return `{ type: "shown", caret }`, `hidden` with the nearest visible edge, or `notFound`.
+
+- [#4851](https://github.com/stella/folio/pull/4851) [`146f14f`](https://github.com/stella/folio/commit/146f14fd7949b55138f839f86703c26f959d9ba4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Carets, selections, highlights and decorations stay on their text at every zoom, and while the Vue editor animates a zoom. React's comment cards follow their text through a zoom, including cards placed from the layout while their page is not painted.
+
+  Breaking: the functions that place something over the pages measure the scale the pages are painted at, and no longer take a zoom:
+
+  - before: `createRenderedDomContext(pages, zoom)`, `new RenderedDomContextImpl(pages, zoom)`, `measureDirectiveGutter(pages, zoom)`, `measureContentLeft(pages, zoom)`, `resolveHeaderFooterSelectionGeometry(pages, selection, zoom)`
+  - now: `createRenderedDomContext(pages)`, `new RenderedDomContextImpl(pages)`, `measureDirectiveGutter(pages)`, `measureContentLeft(pages)`, `resolveHeaderFooterSelectionGeometry(pages, selection)`
+
+  `projectRangesToRects` and the `sync` methods of `BodySelectionOverlay`, `RemoteSelectionOverlay` and `HeaderFooterSelectionOverlay` drop their `zoom` the same way. The scale is read from a painted page and its unrounded layout height, so an element holding no painted page gives no place.
+
+- [#4866](https://github.com/stella/folio/pull/4866) [`8cff089`](https://github.com/stella/folio/commit/8cff0890fbe84777c126efda1d40ebaeff880bef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A delete, rewrite or join of a block must name the content hash the block had when the caller read it, unless the batch is pinned to a document version the surface compares with its own just before applying. A surface that cannot compare versions refuses a pinned batch. Every result lists the paragraphs whose content hash the batch changed or created, so a caller keeps its hashes current without reading the document again. `createReviewerBridge` takes `getDocumentVersion` for a host that pins batches to its own document version.
+
+  Breaking: in `@stll/folio-core`, `FolioDocumentOperationResult` has a required `paragraphs` field. In `@stll/folio-agents`, `replaceBlock`, `deleteBlock` and `mergeBlockWithNext` require `precondition.blockContentHash` unless the call names a `documentVersion` the bridge verifies; `FolioAgentBridge.applyDocumentOperations` takes `{ read: "document", version, batch }` or `{ read: "blocks", batch }`; and the apply summary carries `read` and `paragraphs`.
+
+- [#4867](https://github.com/stella/folio/pull/4867) [`e017c90`](https://github.com/stella/folio/commit/e017c904c5fc05696c20f85f072863f37f086046) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Starting a table column or row resize gives the editor focus, so the keys pressed next, such as Ctrl+F or typing, go to the document.
+
+- [#4846](https://github.com/stella/folio/pull/4846) [`a3f689f`](https://github.com/stella/folio/commit/a3f689fba375e2881b6356c021818ae737b5d542) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Collaborators' carets show in table cells, nested ones included. Comment cards beside a table line up with the commented line.
+
+  Breaking: `getCaretPosition` returns `{ type: "shown", caret }`, `hidden` or `notFound` instead of a position or null.
+
+- [#4847](https://github.com/stella/folio/pull/4847) [`f55d415`](https://github.com/stella/folio/commit/f55d415ea72d278d0102204f45587a81f1635eb7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Vue moves the caret between lines with the shared navigation, as React does, so quick arrow keys keep their column. On a read-only Vue page, Shift with Up, Down, Home and End extends the selection. Keys pressed while an input method composes text stay with the input method. In React and Vue, Up, Down, Home and End pressed right after a typed letter start from the letter's new place on the page. After another document loads, the first Up or Down starts from its own caret, not from a column kept in the document before.
+
+  Breaking: `useVisualLineNavigation` from `@stll/folio-vue/composables` takes a required second argument, `finishLayout`, which runs a pending layout so the pages show the view's current state. Pass a function that does nothing if your pages are always painted before a key arrives.
+
+- Updated dependencies [[`ed1f630`](https://github.com/stella/folio/commit/ed1f63012246bf630c3a0f5b4d71baa3b10b58c4), [`b116d62`](https://github.com/stella/folio/commit/b116d62ace5e06a914aea58296c56c6170059224), [`ed1f630`](https://github.com/stella/folio/commit/ed1f63012246bf630c3a0f5b4d71baa3b10b58c4), [`e39d3e2`](https://github.com/stella/folio/commit/e39d3e25b3632d5b4c5b2325fb703bd0491f0bcb), [`305d566`](https://github.com/stella/folio/commit/305d56613f8a292069216ed6aa6273a1bb8cfdbd), [`d527964`](https://github.com/stella/folio/commit/d5279647e92d5c99dd221db00ea45fbfd97f5aeb), [`20e1212`](https://github.com/stella/folio/commit/20e12126b3fc7aca79b5e4e6471b3576eee63066), [`67f279a`](https://github.com/stella/folio/commit/67f279a74392167556f0261f85697c0647605efa), [`63f4e10`](https://github.com/stella/folio/commit/63f4e1067a6d858c268aed324e72c5f06690d555), [`f76db1e`](https://github.com/stella/folio/commit/f76db1e44a724c809e51fd0c71d705d3570e19df), [`1a0bd45`](https://github.com/stella/folio/commit/1a0bd45d8c39117a0b5b46a58fb5bce2e52e93f6), [`b12af0a`](https://github.com/stella/folio/commit/b12af0aaf0926a9ade30dc5b03da948bf697f8f0), [`ae5e13e`](https://github.com/stella/folio/commit/ae5e13e10d447d986c8d2ad5d69d18a4da58c98b), [`f55d415`](https://github.com/stella/folio/commit/f55d415ea72d278d0102204f45587a81f1635eb7), [`146f14f`](https://github.com/stella/folio/commit/146f14fd7949b55138f839f86703c26f959d9ba4), [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2), [`6504112`](https://github.com/stella/folio/commit/6504112a243b82208d905fc4bfb7c6f792cb490e), [`8cff089`](https://github.com/stella/folio/commit/8cff0890fbe84777c126efda1d40ebaeff880bef), [`bffc06e`](https://github.com/stella/folio/commit/bffc06e847d0afc60ae2893eb569a23b0dd93474), [`f429ee0`](https://github.com/stella/folio/commit/f429ee0558d40f839165a1c57af3ea8619ae0bb7), [`642017d`](https://github.com/stella/folio/commit/642017ddada2238a56eb5f92c296d7e979cd8251), [`b28a1dd`](https://github.com/stella/folio/commit/b28a1ddb85a34bd98ead44fcec9cfbceb7412de2), [`a3f689f`](https://github.com/stella/folio/commit/a3f689fba375e2881b6356c021818ae737b5d542), [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2), [`f55d415`](https://github.com/stella/folio/commit/f55d415ea72d278d0102204f45587a81f1635eb7)]:
+  - @stll/folio-core@0.100.0
+
 ## 0.49.0
 
 ### Minor Changes

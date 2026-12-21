@@ -1,5 +1,34 @@
 # @stll/folio-cli
 
+## 0.10.7
+
+### Patch Changes
+
+- [#4856](https://github.com/stella/folio/pull/4856) [`e39d3e2`](https://github.com/stella/folio/commit/e39d3e25b3632d5b4c5b2325fb703bd0491f0bcb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A block's freshness hash covers its content, not only its text: comments, note references, named bookmarks, pictures, fields, links, content controls and pending suggestions. Formatting and how runs are split leave it unchanged. The hash is 128 bits, written as 32 lowercase hexadecimal digits.
+
+  Breaking: in `@stll/folio-core` and `@stll/folio-agents`, the precondition field `blockTextHash` is now `blockContentHash`, a snapshot anchor's `textHash` is `contentHash`, and a section handle's `headingTextHash` is `headingContentHash`. A hash in the earlier format is refused as invalid; read the block again for its current hash.
+
+- [#4866](https://github.com/stella/folio/pull/4866) [`8cff089`](https://github.com/stella/folio/commit/8cff0890fbe84777c126efda1d40ebaeff880bef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A delete, rewrite or join of a block must name the content hash the block had when the caller read it, unless the batch is pinned to a document version the surface compares with its own just before applying. A surface that cannot compare versions refuses a pinned batch. Every result lists the paragraphs whose content hash the batch changed or created, so a caller keeps its hashes current without reading the document again. `createReviewerBridge` takes `getDocumentVersion` for a host that pins batches to its own document version.
+
+  Breaking: in `@stll/folio-core`, `FolioDocumentOperationResult` has a required `paragraphs` field. In `@stll/folio-agents`, `replaceBlock`, `deleteBlock` and `mergeBlockWithNext` require `precondition.blockContentHash` unless the call names a `documentVersion` the bridge verifies; `FolioAgentBridge.applyDocumentOperations` takes `{ read: "document", version, batch }` or `{ read: "blocks", batch }`; and the apply summary carries `read` and `paragraphs`.
+
+- [#4849](https://github.com/stella/folio/pull/4849) [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - List the tracked changes of the body and the styles that folio keeps but cannot resolve, such as one inside an equation or in a style.
+
+  Breaking: in `@stll/folio-core` and `@stll/folio-agents`, `getChanges` can return a change of type `unsupported`, which `FOLIO_REVIEW_CHANGE_KINDS` does not include, and every change has a required `part`. In `@stll/folio-core`, every entry of `skipped` also has a required `part`, and its `reason` can be `unsupported` as well as `contentControlLock`. Code that switches over a change's type or a skip's reason needs a case for `unsupported`; code that builds these values needs a `part`.
+
+  - `getChanges` returned nothing for these changes; it now returns each with type `unsupported` and the `element` that records it. The `part` names the story or the styles a change stands in.
+  - `acceptAll` and `rejectAll` reported `skipped: []` with such a change left in the document; `skipped` now holds each one with its `part`, the reason `unsupported` and its `element`.
+  - `folio accept --all` and `folio reject --all` reported `remaining: 0`; `remaining` now counts them, and `skipped` says why each was left.
+  - A list-number field keeps the tracked change of its number when its paragraph is saved again.
+  - A changed table grid is resolved with every other change by `acceptAll` and `rejectAll`.
+
+  Reading a document with its changes accepted or rejected works when such changes are left in it: `readReviewedStory` lists them in `changes` for every view.
+
+- Updated dependencies [[`ed1f630`](https://github.com/stella/folio/commit/ed1f63012246bf630c3a0f5b4d71baa3b10b58c4), [`b116d62`](https://github.com/stella/folio/commit/b116d62ace5e06a914aea58296c56c6170059224), [`ed1f630`](https://github.com/stella/folio/commit/ed1f63012246bf630c3a0f5b4d71baa3b10b58c4), [`e39d3e2`](https://github.com/stella/folio/commit/e39d3e25b3632d5b4c5b2325fb703bd0491f0bcb), [`305d566`](https://github.com/stella/folio/commit/305d56613f8a292069216ed6aa6273a1bb8cfdbd), [`d527964`](https://github.com/stella/folio/commit/d5279647e92d5c99dd221db00ea45fbfd97f5aeb), [`20e1212`](https://github.com/stella/folio/commit/20e12126b3fc7aca79b5e4e6471b3576eee63066), [`b94d1db`](https://github.com/stella/folio/commit/b94d1db043d4976090b95940e8c0bad9d84fd192), [`67f279a`](https://github.com/stella/folio/commit/67f279a74392167556f0261f85697c0647605efa), [`63f4e10`](https://github.com/stella/folio/commit/63f4e1067a6d858c268aed324e72c5f06690d555), [`b94d1db`](https://github.com/stella/folio/commit/b94d1db043d4976090b95940e8c0bad9d84fd192), [`f76db1e`](https://github.com/stella/folio/commit/f76db1e44a724c809e51fd0c71d705d3570e19df), [`1a0bd45`](https://github.com/stella/folio/commit/1a0bd45d8c39117a0b5b46a58fb5bce2e52e93f6), [`b12af0a`](https://github.com/stella/folio/commit/b12af0aaf0926a9ade30dc5b03da948bf697f8f0), [`ae5e13e`](https://github.com/stella/folio/commit/ae5e13e10d447d986c8d2ad5d69d18a4da58c98b), [`f55d415`](https://github.com/stella/folio/commit/f55d415ea72d278d0102204f45587a81f1635eb7), [`146f14f`](https://github.com/stella/folio/commit/146f14fd7949b55138f839f86703c26f959d9ba4), [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2), [`6504112`](https://github.com/stella/folio/commit/6504112a243b82208d905fc4bfb7c6f792cb490e), [`8cff089`](https://github.com/stella/folio/commit/8cff0890fbe84777c126efda1d40ebaeff880bef), [`bffc06e`](https://github.com/stella/folio/commit/bffc06e847d0afc60ae2893eb569a23b0dd93474), [`f429ee0`](https://github.com/stella/folio/commit/f429ee0558d40f839165a1c57af3ea8619ae0bb7), [`642017d`](https://github.com/stella/folio/commit/642017ddada2238a56eb5f92c296d7e979cd8251), [`b28a1dd`](https://github.com/stella/folio/commit/b28a1ddb85a34bd98ead44fcec9cfbceb7412de2), [`e11fa13`](https://github.com/stella/folio/commit/e11fa13f7c1bd109ad204c4974d5f09dfb3c5d71), [`a3f689f`](https://github.com/stella/folio/commit/a3f689fba375e2881b6356c021818ae737b5d542), [`0d9d833`](https://github.com/stella/folio/commit/0d9d833ecff94d808e26e0483ccd68064d3801d2), [`f55d415`](https://github.com/stella/folio/commit/f55d415ea72d278d0102204f45587a81f1635eb7)]:
+  - @stll/folio-core@0.100.0
+  - @stll/docx-core@0.59.1
+  - @stll/folio-agents@0.22.0
+
 ## 0.10.6
 
 ### Patch Changes
