@@ -1021,15 +1021,6 @@ export class FolioDocumentStoryNotFoundError extends FolioDocumentStoryNotFoundE
 // @public (undocumented)
 export type FolioEditableDocumentStoryHandle = FolioDocumentStoryHandle;
 
-// @public
-export type FolioNumberingDefinition = {
-    type: "abstract";
-    abstractNumId: number;
-} | {
-    type: "instance";
-    numId: number;
-};
-
 // @public (undocumented)
 export type FolioGuardedBlockOperationType = (typeof FOLIO_GUARDED_BLOCK_OPERATION_TYPES)[number];
 
@@ -1044,6 +1035,15 @@ export type FolioGuardedDocumentOperationBatch = {
 } | {
     readonly read: "blocks";
     readonly batch: FolioBlockGuardedDocumentOperationBatch;
+};
+
+// @public
+export type FolioNumberingDefinition = {
+    type: "abstract";
+    abstractNumId: number;
+} | {
+    type: "instance";
+    numId: number;
 };
 
 // @public (undocumented)
