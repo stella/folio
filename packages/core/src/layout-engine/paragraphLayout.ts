@@ -141,7 +141,7 @@ const LEGACY_FIRST_BASELINE_PX = ((12 * 96) / 72) * 0.8;
 function suppressedTopLeading(
   spacing: NonNullable<ParagraphBlock["attrs"]>["spacing"],
 ): number {
-  if (!spacing?.line || spacing.preserveExactBaseline) return 0;
+  if (spacing?.line === undefined || spacing.preserveExactBaseline) return 0;
   if (spacing.lineRule === "exact") {
     return Math.max(0, spacing.line * 0.8 - LEGACY_FIRST_BASELINE_PX);
   }

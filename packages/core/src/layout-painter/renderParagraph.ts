@@ -2767,7 +2767,7 @@ export function renderLine(
   // Apply line height
   lineEl.style.height = `${line.lineHeight}px`;
   lineEl.style.lineHeight = `${line.textHeight ?? line.lineHeight}px`;
-  if (line.baselineShiftPx) {
+  if (line.baselineShiftPx !== undefined && line.baselineShiftPx !== 0) {
     // Relative positioning moves the ink without advancing following lines.
     lineEl.style.position = "relative";
     lineEl.style.top = `${line.baselineShiftPx}px`;

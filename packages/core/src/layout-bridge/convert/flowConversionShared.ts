@@ -229,3 +229,78 @@ export function takeHandedOutBlockIds(): readonly string[] {
   handedOut = undefined;
   return ids;
 }
+
+export type StoryFlowOptions = {
+  styles?: DeepReadonly<StyleDefinitions> | null;
+  theme?: DeepReadonly<Theme> | null;
+  defaultSize?: number;
+  fontAlternates?: ToFlowBlocksOptions["fontAlternates"];
+  embeddedFontFamilyMap?: ReadonlyMap<string, string>;
+  documentFontFacts?: ToFlowBlocksOptions["documentFontFacts"];
+  mathPresentation?: ToFlowBlocksOptions["mathPresentation"];
+  /** Document-wide `w:defaultTabStop` in twips — forwarded to toFlowBlocks. */
+  defaultTabStopTwips?: number;
+  lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
+  doNotUseHTMLParagraphAutoSpacing?: ToFlowBlocksOptions["doNotUseHTMLParagraphAutoSpacing"];
+  noExtraLineSpacing?: ToFlowBlocksOptions["noExtraLineSpacing"];
+  justificationCompatibility?: ToFlowBlocksOptions["justificationCompatibility"];
+  tableIndentCompatibility?: ToFlowBlocksOptions["tableIndentCompatibility"];
+  tableSideBorderAlignment?: ToFlowBlocksOptions["tableSideBorderAlignment"];
+  forceAnchorLayoutInCell?: ToFlowBlocksOptions["forceAnchorLayoutInCell"];
+  automaticHyphenation?: ToFlowBlocksOptions["automaticHyphenation"];
+};
+
+/** Keep the same optional layout settings on headers, footers and collected notes. */
+export function applyStoryFlowOptions(
+  flowOptions: ToFlowBlocksOptions,
+  options: StoryFlowOptions,
+): void {
+  if (options.mathPresentation !== undefined) {
+    flowOptions.mathPresentation = options.mathPresentation;
+  }
+  if (options.defaultSize !== undefined) {
+    flowOptions.defaultSize = options.defaultSize;
+  }
+  if (options.styles) {
+    flowOptions.styles = options.styles;
+  }
+  if (options.theme !== undefined) {
+    flowOptions.theme = options.theme;
+  }
+  if (options.embeddedFontFamilyMap !== undefined) {
+    flowOptions.embeddedFontFamilyMap = options.embeddedFontFamilyMap;
+  }
+  if (options.documentFontFacts !== undefined) {
+    flowOptions.documentFontFacts = options.documentFontFacts;
+  }
+  if (options.fontAlternates !== undefined) {
+    flowOptions.fontAlternates = options.fontAlternates;
+  }
+  if (options.defaultTabStopTwips !== undefined) {
+    flowOptions.defaultTabStopTwips = options.defaultTabStopTwips;
+  }
+  if (options.lineBreakRules) {
+    flowOptions.lineBreakRules = options.lineBreakRules;
+  }
+  if (options.doNotUseHTMLParagraphAutoSpacing) {
+    flowOptions.doNotUseHTMLParagraphAutoSpacing = true;
+  }
+  if (options.noExtraLineSpacing) {
+    flowOptions.noExtraLineSpacing = true;
+  }
+  if (options.justificationCompatibility) {
+    flowOptions.justificationCompatibility = options.justificationCompatibility;
+  }
+  if (options.tableIndentCompatibility) {
+    flowOptions.tableIndentCompatibility = options.tableIndentCompatibility;
+  }
+  if (options.tableSideBorderAlignment) {
+    flowOptions.tableSideBorderAlignment = options.tableSideBorderAlignment;
+  }
+  if (options.forceAnchorLayoutInCell !== undefined) {
+    flowOptions.forceAnchorLayoutInCell = options.forceAnchorLayoutInCell;
+  }
+  if (options.automaticHyphenation) {
+    flowOptions.automaticHyphenation = options.automaticHyphenation;
+  }
+}

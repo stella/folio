@@ -92,30 +92,20 @@ export function parseSettings(xml: string | null): DocumentSettings {
   // `updateFields` in particular makes the consumer recompute every field).
   // Absent and an explicit off are kept apart, because the serializer writes
   // the off back and a settings part that stated one must keep stating it.
-  const wordprocessingFlag = (localName: string): boolean | undefined => {
+  for (const name of [
+    "evenAndOddHeaders",
+    "mirrorMargins",
+    "gutterAtTop",
+    "updateFields",
+    "autoHyphenation",
+    "doNotHyphenateCaps",
+  ] as const) {
     const element = findChildByNamespaceUri(
       root,
       WORDPROCESSINGML_NAMESPACE_URIS,
-      localName,
+      name,
     );
-    return element === null ? undefined : parseBooleanElement(element);
-  };
-  // `w:evenAndOddHeaders` lives in settings.xml, not sectPr.
-  const evenAndOddHeaders = wordprocessingFlag("evenAndOddHeaders");
-  if (evenAndOddHeaders !== undefined) {
-    settings.evenAndOddHeaders = evenAndOddHeaders;
-  }
-  const mirrorMargins = wordprocessingFlag("mirrorMargins");
-  if (mirrorMargins !== undefined) {
-    settings.mirrorMargins = mirrorMargins;
-  }
-  const gutterAtTop = wordprocessingFlag("gutterAtTop");
-  if (gutterAtTop !== undefined) {
-    settings.gutterAtTop = gutterAtTop;
-  }
-  const updateFields = wordprocessingFlag("updateFields");
-  if (updateFields !== undefined) {
-    settings.updateFields = updateFields;
+    if (element) settings[name] = parseBooleanElement(element);
   }
 
   // `w:themeFontLang` selects the concrete typeface for the empty `<a:ea>` /
@@ -135,14 +125,6 @@ export function parseSettings(xml: string | null): DocumentSettings {
     };
   }
 
-  const autoHyphenation = parseOnOffSetting(root, "autoHyphenation");
-  if (autoHyphenation !== undefined) {
-    settings.autoHyphenation = autoHyphenation;
-  }
-  const doNotHyphenateCaps = parseOnOffSetting(root, "doNotHyphenateCaps");
-  if (doNotHyphenateCaps !== undefined) {
-    settings.doNotHyphenateCaps = doNotHyphenateCaps;
-  }
   const consecutiveHyphenLimit = parseIntegerSetting(
     root,
     "consecutiveHyphenLimit",
@@ -162,94 +144,38 @@ export function parseSettings(xml: string | null): DocumentSettings {
 
   const noLineBreaksBefore = parseKinsokuOverride(root, "noLineBreaksBefore");
   const noLineBreaksAfter = parseKinsokuOverride(root, "noLineBreaksAfter");
-  const compat = root ? findChild(root, "w", "compat") : null;
+  const compat = findChildByNamespaceUri(
+    root,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "compat",
+  );
   const compatibilityMode = parseCompatibilityMode(compat);
   if (compatibilityMode !== undefined) {
     settings.compatibilityMode = compatibilityMode;
   }
-  const noColumnBalance = compat
-    ? findChildByNamespaceUri(
-        compat,
-        WORDPROCESSINGML_NAMESPACE_URIS,
-        "noColumnBalance",
-      )
-    : null;
-  if (noColumnBalance !== null) {
-    settings.noColumnBalance = parseBooleanElement(noColumnBalance);
-  }
-  const splitPageBreakAndParagraphMark = compat
-    ? findChild(compat, "w", "splitPgBreakAndParaMark")
-    : null;
-  if (
-    splitPageBreakAndParagraphMark &&
-    parseBooleanElement(splitPageBreakAndParagraphMark)
-  ) {
+  const compatFlag = (name: string) => {
+    const element = findChildByNamespaceUri(
+      compat,
+      WORDPROCESSINGML_NAMESPACE_URIS,
+      name,
+    );
+    return element ? parseBooleanElement(element) : undefined;
+  };
+  const noColumnBalance = compatFlag("noColumnBalance");
+  if (noColumnBalance !== undefined) settings.noColumnBalance = noColumnBalance;
+  if (compatFlag("splitPgBreakAndParaMark"))
     settings.splitPageBreakAndParagraphMark = true;
+  // These compatibility switches only override the default when enabled.
+  for (const name of [
+    "suppressTopSpacing",
+    "noExtraLineSpacing",
+    "adjustLineHeightInTable",
+    "doNotUseIndentAsNumberingTabStop",
+    "doNotUseHTMLParagraphAutoSpacing",
+  ] as const) {
+    if (compatFlag(name)) settings[name] = true;
   }
-  const wordprocessingCompat = root
-    ? findChildByNamespaceUri(root, WORDPROCESSINGML_NAMESPACE_URIS, "compat")
-    : null;
-  const suppressTopSpacing = wordprocessingCompat
-    ? findChildByNamespaceUri(
-        wordprocessingCompat,
-        WORDPROCESSINGML_NAMESPACE_URIS,
-        "suppressTopSpacing",
-      )
-    : null;
-  if (suppressTopSpacing && parseBooleanElement(suppressTopSpacing)) {
-    settings.suppressTopSpacing = true;
-  }
-  const noExtraLineSpacing = wordprocessingCompat
-    ? findChildByNamespaceUri(
-        wordprocessingCompat,
-        WORDPROCESSINGML_NAMESPACE_URIS,
-        "noExtraLineSpacing",
-      )
-    : null;
-  if (noExtraLineSpacing && parseBooleanElement(noExtraLineSpacing)) {
-    settings.noExtraLineSpacing = true;
-  }
-  const adjustLineHeightInTable = wordprocessingCompat
-    ? findChildByNamespaceUri(
-        wordprocessingCompat,
-        WORDPROCESSINGML_NAMESPACE_URIS,
-        "adjustLineHeightInTable",
-      )
-    : null;
-  if (adjustLineHeightInTable && parseBooleanElement(adjustLineHeightInTable)) {
-    settings.adjustLineHeightInTable = true;
-  }
-  const doNotUseIndentAsNumberingTabStop = wordprocessingCompat
-    ? findChildByNamespaceUri(
-        wordprocessingCompat,
-        WORDPROCESSINGML_NAMESPACE_URIS,
-        "doNotUseIndentAsNumberingTabStop",
-      )
-    : null;
-  if (
-    doNotUseIndentAsNumberingTabStop &&
-    parseBooleanElement(doNotUseIndentAsNumberingTabStop)
-  ) {
-    settings.doNotUseIndentAsNumberingTabStop = true;
-  }
-  const doNotUseHTMLParagraphAutoSpacing = wordprocessingCompat
-    ? findChildByNamespaceUri(
-        wordprocessingCompat,
-        WORDPROCESSINGML_NAMESPACE_URIS,
-        "doNotUseHTMLParagraphAutoSpacing",
-      )
-    : null;
-  if (
-    doNotUseHTMLParagraphAutoSpacing &&
-    parseBooleanElement(doNotUseHTMLParagraphAutoSpacing)
-  ) {
-    settings.doNotUseHTMLParagraphAutoSpacing = true;
-  }
-  const applyBreakingRules = compat
-    ? findChild(compat, "w", "applyBreakingRules")
-    : null;
-  const useLegacyEthiopicAmharicRules =
-    applyBreakingRules !== null && parseBooleanElement(applyBreakingRules);
+  const useLegacyEthiopicAmharicRules = compatFlag("applyBreakingRules");
   if (
     noLineBreaksBefore ||
     noLineBreaksAfter ||
@@ -340,19 +266,6 @@ function parseCompatibilityMode(compat: XmlElement | null): number | undefined {
   }
   const parsed = Number.parseInt(raw, 10);
   return Number.isSafeInteger(parsed) ? parsed : undefined;
-}
-
-type OnOffSettingName = "autoHyphenation" | "doNotHyphenateCaps";
-
-function parseOnOffSetting(
-  root: XmlElement | null,
-  name: OnOffSettingName,
-): boolean | undefined {
-  if (!root) {
-    return undefined;
-  }
-  const element = findChild(root, "w", name);
-  return element ? parseBooleanElement(element) : undefined;
 }
 
 type IntegerSettingName = "consecutiveHyphenLimit" | "hyphenationZone";

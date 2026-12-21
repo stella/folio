@@ -45,15 +45,15 @@ import type {
   Endnote,
   Footnote,
   NumberingDefinitions,
-  StyleDefinitions,
-  Theme,
 } from "../../types/document";
-import type { DeepReadonly } from "../../types/documentModel";
 import type { NoteStoryKey } from "../../types/editor-story";
 import { measureParagraph, NO_FIELD_VALUES } from "../engine/measuring";
+import {
+  applyStoryFlowOptions,
+  type StoryFlowOptions,
+} from "./flowConversionShared";
 import { remapMarkupViewBlocks } from "./markupViewFlow";
 import { collectNoteRefs, toFlowBlocks } from "./toFlowBlocks";
-import type { ToFlowBlocksOptions } from "./toFlowBlocks";
 
 // Re-exported for back-compat with existing callers that imported the
 // constants from this module before they moved to `layout-engine/types`.
@@ -93,19 +93,12 @@ export const measureNoteStory = (
     options.resolveFields?.(blocks, note) ?? NO_FIELD_VALUES,
   );
 
-export type ConvertFootnoteOptions = Pick<
-  ToFlowBlocksOptions,
-  "embeddedFontFamilyMap" | "documentFontFacts" | "mathPresentation"
-> & {
+export type ConvertFootnoteOptions = StoryFlowOptions & {
   /** Whether comment highlights are painted. Defaults to true. */
   showCommentHighlights?: boolean;
   altChunkMarkerText?: string;
   markupView?: DisplayMode;
-  styles?: DeepReadonly<StyleDefinitions> | null;
   numbering?: NumberingDefinitions;
-  theme?: DeepReadonly<Theme> | null;
-  defaultSize?: number;
-  fontAlternates?: ToFlowBlocksOptions["fontAlternates"];
   measureBlocks?: MeasureBlocksFn;
   /**
    * Evaluates a note story's fields once, for the note it is (absent for a
@@ -116,16 +109,6 @@ export type ConvertFootnoteOptions = Pick<
     blocks: readonly FlowBlock[],
     note: NoteStoryKey | undefined,
   ) => FieldTextValues;
-  /** Document-wide `w:defaultTabStop` in twips — forwarded to toFlowBlocks. */
-  defaultTabStopTwips?: number;
-  lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
-  doNotUseHTMLParagraphAutoSpacing?: ToFlowBlocksOptions["doNotUseHTMLParagraphAutoSpacing"];
-  noExtraLineSpacing?: ToFlowBlocksOptions["noExtraLineSpacing"];
-  justificationCompatibility?: ToFlowBlocksOptions["justificationCompatibility"];
-  tableIndentCompatibility?: ToFlowBlocksOptions["tableIndentCompatibility"];
-  tableSideBorderAlignment?: ToFlowBlocksOptions["tableSideBorderAlignment"];
-  forceAnchorLayoutInCell?: ToFlowBlocksOptions["forceAnchorLayoutInCell"];
-  automaticHyphenation?: ToFlowBlocksOptions["automaticHyphenation"];
   /**
    * The note's reference text, when it is not the plain display number: an
    * endnote's number in its `w:numFmt` (`i`, `ii`, …). The note shows the same
@@ -483,54 +466,7 @@ export function convertNoteStoryToFlowBlocks(
       ? {}
       : { altChunkMarkerText: options.altChunkMarkerText }),
   };
-  if (options.mathPresentation !== undefined) {
-    flowOptions.mathPresentation = options.mathPresentation;
-  }
-  if (options.defaultSize !== undefined) {
-    flowOptions.defaultSize = options.defaultSize;
-  }
-  if (options.styles) {
-    flowOptions.styles = options.styles;
-  }
-  if (options.theme !== undefined) {
-    flowOptions.theme = options.theme;
-  }
-  if (options.embeddedFontFamilyMap !== undefined) {
-    flowOptions.embeddedFontFamilyMap = options.embeddedFontFamilyMap;
-  }
-  if (options.documentFontFacts !== undefined) {
-    flowOptions.documentFontFacts = options.documentFontFacts;
-  }
-  if (options.fontAlternates !== undefined) {
-    flowOptions.fontAlternates = options.fontAlternates;
-  }
-  if (options.defaultTabStopTwips !== undefined) {
-    flowOptions.defaultTabStopTwips = options.defaultTabStopTwips;
-  }
-  if (options.lineBreakRules) {
-    flowOptions.lineBreakRules = options.lineBreakRules;
-  }
-  if (options.doNotUseHTMLParagraphAutoSpacing) {
-    flowOptions.doNotUseHTMLParagraphAutoSpacing = true;
-  }
-  if (options.noExtraLineSpacing) {
-    flowOptions.noExtraLineSpacing = true;
-  }
-  if (options.justificationCompatibility) {
-    flowOptions.justificationCompatibility = options.justificationCompatibility;
-  }
-  if (options.tableIndentCompatibility) {
-    flowOptions.tableIndentCompatibility = options.tableIndentCompatibility;
-  }
-  if (options.tableSideBorderAlignment) {
-    flowOptions.tableSideBorderAlignment = options.tableSideBorderAlignment;
-  }
-  if (options.forceAnchorLayoutInCell !== undefined) {
-    flowOptions.forceAnchorLayoutInCell = options.forceAnchorLayoutInCell;
-  }
-  if (options.automaticHyphenation) {
-    flowOptions.automaticHyphenation = options.automaticHyphenation;
-  }
+  applyStoryFlowOptions(flowOptions, options);
   // The story's own `w:footnoteRef` shows the number where it sits; only a
   // story without one gets a number put in front of its first paragraph.
   const markupView = options.markupView ?? "all-markup";

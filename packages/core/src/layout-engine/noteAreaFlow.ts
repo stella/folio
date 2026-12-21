@@ -89,11 +89,13 @@ export function planEndnoteColumns({
   noteAreas,
   paginator,
 }: EndnoteColumnPlanOptions) {
-  if (!columns || columns.count <= 1 || columns.equalWidth === false) return;
+  if (!columns || columns.count <= 1 || columns.equalWidth === false)
+    return undefined;
   let separatorIndex = endIndex;
   for (let index = startIndex; index < endIndex; index++) {
     const block = blocks[index];
-    if (block?.kind !== "paragraph" || block.attrs?.pageBreakBefore) return;
+    if (block?.kind !== "paragraph" || block.attrs?.pageBreakBefore)
+      return undefined;
     if (noteAreas.separatorBlockIds.get(String(block.id)) === "separator") {
       separatorIndex = index;
       break;
@@ -111,7 +113,7 @@ export function planEndnoteColumns({
     getParagraphSpacingBefore(separatorBlock) > 0 ||
     getParagraphSpacingAfter(separatorBlock) > 0
   )
-    return;
+    return undefined;
   for (let index = noteStart; index < endIndex; index++) {
     const note = blocks[index];
     if (
@@ -119,10 +121,10 @@ export function planEndnoteColumns({
       note.attrs?.pageBreakBefore ||
       !continuesNoteArea(noteAreas, note)
     )
-      return;
+      return undefined;
   }
   const page = paginator.getCurrentState();
-  if (page.columnIndex !== 0 || page.footnoteHeight > 0) return;
+  if (page.columnIndex !== 0 || page.footnoteHeight > 0) return undefined;
   const availableHeight = paginator.getAvailableHeight();
   const common = { blocks, measures, columnCount: columns.count };
   const bodyHeight = balancedParagraphSectionHeight({
@@ -132,7 +134,7 @@ export function planEndnoteColumns({
     incomingSpacing: page.trailingSpacing,
     availableHeight,
   });
-  if (bodyHeight === undefined) return;
+  if (bodyHeight === undefined) return undefined;
   const noteHeight = balancedParagraphSectionHeight({
     ...common,
     startIndex: noteStart,
@@ -140,7 +142,7 @@ export function planEndnoteColumns({
     incomingSpacing: 0,
     availableHeight: availableHeight - bodyHeight - separator.totalHeight,
   });
-  if (noteHeight === undefined) return;
+  if (noteHeight === undefined) return undefined;
   page.contentBottom = Math.min(page.contentBottom, page.cursorY + bodyHeight);
   return { page, separatorIndex, noteStart, columns, noteHeight };
 }

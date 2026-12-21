@@ -250,6 +250,24 @@ describe("parseSettings — automatic paragraph spacing", () => {
   });
 });
 
+test("line spacing switches require an enabled value under the compatibility element", () => {
+  for (const name of ["suppressTopSpacing", "noExtraLineSpacing"] as const) {
+    for (const namespace of [
+      "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+      "http://purl.oclc.org/ooxml/wordprocessingml/main",
+    ]) {
+      const read = (xml: string) =>
+        parseSettings(
+          `<q:settings xmlns:q="${namespace}" xmlns:x="urn:other"><q:compat>${xml}</q:compat></q:settings>`,
+        )[name];
+      expect(read(`<q:${name}/>`)).toBe(true);
+      expect(read(`<q:${name} q:val="false"/>`)).toBeUndefined();
+      expect(read(`<x:${name}/>`)).toBeUndefined();
+      expect(parseSettings(wrap(`<w:${name}/>`))[name]).toBeUndefined();
+    }
+  }
+});
+
 describe("parseSettings — table line-grid compatibility", () => {
   test("records only an enabled adjustLineHeightInTable flag", () => {
     expect(

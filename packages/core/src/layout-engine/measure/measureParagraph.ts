@@ -713,7 +713,7 @@ function measureParagraphLines(
 
     const placed = applyDocumentGrid(finalTypography, attrs, spacing);
     const gridActive =
-      attrs?.documentGridLinePitch && attrs.snapToGrid !== false;
+      (attrs?.documentGridLinePitch ?? 0) > 0 && attrs?.snapToGrid !== false;
     const textLine =
       (consumedText !== undefined || line.hasFieldText) &&
       !shiftedImages &&

@@ -30,6 +30,8 @@ export const DOCUMENT_SETTINGS_RESERVED = {
   doNotUseHTMLParagraphAutoSpacing: toggle(
     "w:doNotUseHTMLParagraphAutoSpacing@val",
   ),
+  suppressTopSpacing: toggle("w:suppressTopSpacing@val"),
+  noExtraLineSpacing: toggle("w:noExtraLineSpacing@val"),
   updateFields: toggle("w:updateFields@val"),
   themeFontLang: NO_RESERVED_VALUE,
   autoHyphenation: toggle("w:autoHyphenation@val"),
