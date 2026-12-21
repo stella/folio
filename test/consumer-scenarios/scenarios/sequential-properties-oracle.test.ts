@@ -128,6 +128,33 @@ test("sequential replay orders every property-edit sibling before terminal break
   }
 });
 
+test("a merge and the final deletion on its mark replay in reverse request order", () => {
+  for (let count = 2; count <= 6; count++) {
+    const preRows = paragraphRows(count);
+    const carrier = preRows.at(-2);
+    const final = preRows.at(-1);
+    assert.ok(carrier && final);
+    const merge = {
+      id: "join",
+      type: "mergeBlockWithNext",
+      blockId: carrier.id,
+      mergedParagraphProperties: { spacing: { spaceBefore: 120 } },
+    };
+    const drop = { id: "drop", type: "deleteBlock", blockId: final.id };
+    for (const applied of [
+      [merge, drop],
+      [drop, merge],
+    ]) {
+      const groups = sequentialGroups({
+        applied,
+        preRows,
+        mode: "tracked-changes",
+      });
+      assert.deepEqual(groups.flat(), applied.toReversed());
+    }
+  }
+});
+
 test("appending after the old last paragraph leaves ordinary replay ordering", () => {
   const preRows = paragraphRows(3);
   const applied = [

@@ -40,12 +40,6 @@ export const CANONICAL_REPLAY_GAPS: Readonly<Record<string, ReplayGap>> = {
     symptom:
       /\[batchSequential\][^\n]*in the order listed:[\s\S]*only in the batch: block \{"kind":"paragraph","text":"Numbered clause one Unnumbered body text\. Term","table"/u,
   },
-  "issue-4050-emptied-survivor-gap.json": {
-    reason:
-      "content: the closing mark stays pending deletion only in the batch",
-    symptom:
-      /\[batchSequential\][^\n]*in the order listed:[\s\S]*only in the batch: pending \["paragraphMarkDeleted","[^"]*","[^"]*opens the party\."/u,
-  },
   "issue-4089-table-after-pending-blank.json": {
     reason:
       "content: a blank paragraph stays in the batch, its mark pending deletion in turn",
@@ -58,28 +52,10 @@ export const CANONICAL_REPLAY_GAPS: Readonly<Record<string, ReplayGap>> = {
     symptom:
       /\[batchSequential\][^\n]*in the order listed:[\s\S]*only in the batch: block \{"kind":"paragraph","text":"",[\s\S]*only one at a time: pending \["paragraphMarkDeleted","[^"]*","Unnumbered body text\."/u,
   },
-  "issue-4579-insertion-copies-join-end-as-read.json": {
-    reason:
-      "content: the inserted paragraph keeps the heading style only in the batch",
-    symptom:
-      /\[batchSequential\][^\n]*in the order listed:[\s\S]*only in the batch: block \{"kind":"heading","text":"Party","styleId":"Heading1"/u,
-  },
-  "issue-4619-insertions-after-commented-join.json": {
-    reason:
-      "content: the new list paragraph is pending as a property change only in the batch",
-    symptom:
-      /\[batchSequential\][^\n]*in the order listed:[\s\S]*only in the batch: pending \["paragraphPropertiesChanged","[^"]*","Supplier"/u,
-  },
   "merge-across-deleted-paragraph-into-inserted-table-4463.json": {
     reason: "content: the joined words run into the table only in the batch",
     symptom:
       /\[batchSequential\][^\n]*in the order listed:[\s\S]*only in the batch: block \{"kind":"paragraph","text":"Launch[^"]*Term","table"/u,
-  },
-  "suggested-insert-after-before-blank-and-final-deletion-4486.json": {
-    reason:
-      "content: the heading style and pending marks fall on other paragraphs in turn",
-    symptom:
-      /\[batchSequential\][^\n]*in the order listed:[\s\S]*only in the batch: block \{"kind":"heading","text":"","styleId":"Heading2"/u,
   },
 };
 

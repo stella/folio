@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "title": "#4619: a suggested insertion follows the deletion that retires its anchor mark [41f9621e31781d57]",
+  "kind": "collisions",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "suggested",
+  "seed": 1579,
+  "steps": [
+    {
+      "action": "mistake",
+      "seed": 1664213048
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 2863943191,
+      "operations": [
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "Party"
+        }
+      ]
+    },
+    {
+      "action": "core batch",
+      "seed": 3935790940,
+      "atomic": true,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "3CEFFC83",
+          "text": "Warranty"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1088742275,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "3CEFFC83"
+        }
+      ]
+    },
+    {
+      "action": "reject all",
+      "seed": 4056097034
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 960859881,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "formatRange",
+          "range": {
+            "type": "textRange",
+            "story": "main",
+            "blockId": "3CEFFC83",
+            "startOffset": 0,
+            "endOffset": 8,
+            "selectedTextHash": "hec2hb0"
+          },
+          "formatting": {
+            "italic": true
+          }
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "31617F9A",
+          "text": "Goods",
+          "numbering": {
+            "kind": "newList",
+            "format": "numbered"
+          }
+        }
+      ]
+    }
+  ],
+  "origin": "Reduced from seed 528424102. Replay seed checks every batch at sampled depth."
+}

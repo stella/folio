@@ -637,6 +637,7 @@ export const sequentialGroups = ({
     for (const table of tablesWithRowRemovals) deletedTables.add(table);
   }
   const retiringFinals = new Set<string>();
+  const mergesBeforeRetirement = new Set<string>();
   const finalBlocks = new Set<string>();
   const uncarriedFinals = new Set<string>();
   const closingRuns = new Map<string, AnyOperation>();
@@ -737,6 +738,24 @@ export const sequentialGroups = ({
     }
     if (!runsLate && !placesInRun) continue;
     retiringFinals.add(last.id);
+    // Retiring a tracked final break and merging its carrier address the
+    // same mark. On a tie the later request runs first, before retirement
+    // can attach its own pending property change to the join.
+    if (
+      mode === "tracked-changes" &&
+      !replaced &&
+      carrier.type === "kept" &&
+      carrier.paragraph === preRows.at(lastAt - 1)
+    ) {
+      const deletion = deletionOf.get(last.id);
+      if (deletion !== undefined)
+        for (const operation of applied.slice(applied.indexOf(deletion) + 1))
+          if (
+            operation.type === "mergeBlockWithNext" &&
+            blockIdOf(operation) === carrier.paragraph.id
+          )
+            mergesBeforeRetirement.add(operation.id);
+    }
     // A run the batch deletes back to its container's start or a table
     // collapses into its first paragraph. Run late, the final paragraph's
     // deletion has to find that paragraph still standing to take its
@@ -983,7 +1002,24 @@ export const sequentialGroups = ({
     // The deletion moves, not the run: what else is at the gap keeps its place
     // beside the run, in the order the batch runs them.
     const deletion = groups[target];
-    if (deletion && target >= 0 && target < from) {
+    if (deletion === undefined) continue;
+    const closing = deletion.at(0);
+    if (
+      mode === "suggested" &&
+      operation.type === "insertAfterBlock" &&
+      finalBlocks.has(deletedId) &&
+      closing !== undefined &&
+      applied.indexOf(closing) < applied.indexOf(operation)
+    ) {
+      // Its break is already retired when the later suggestion lands.
+      retiringFinals.delete(deletedId);
+      if (target > from) {
+        groups.splice(target, 1);
+        groups.splice(from, 0, deletion);
+      }
+      continue;
+    }
+    if (target >= 0 && target < from) {
       groups.splice(target, 1);
       groups.splice(from, 0, deletion);
     }
@@ -1145,6 +1181,16 @@ export const sequentialGroups = ({
     if (join === undefined)
       return joinSurvivors.has(id) ? [joinEndWordsAddress(id)] : [];
     const { survivor, keepsWords } = join;
+    // A suggestion before a join still addresses its source after an
+    // earlier deletion moved the receiver.
+    const deletion = deletionOf.get(survivor);
+    if (
+      mode === "suggested" &&
+      operation.type === "insertBeforeBlock" &&
+      deletion !== undefined &&
+      applied.indexOf(deletion) < applied.indexOf(operation)
+    )
+      return [];
     // Put after a source with no words, one lands right after it only while
     // the join still ends in an empty paragraph. A block put before that
     // paragraph takes the join, and its words end it from then on.
@@ -1351,7 +1397,7 @@ export const sequentialGroups = ({
   // The batch retires a final paragraph's break once, over the finished batch,
   // when what precedes it is settled. Until then the paragraphs before it can
   // still be written to and placed beside, so its deletion runs late. A merge
-  // already reads that break as gone, so the deletion runs before any merge.
+  // reads that break as gone unless it addresses the retiring mark first.
   const retiresBreak = (group: readonly AnyOperation[]): boolean =>
     group.every(
       (operation) =>
@@ -1382,6 +1428,7 @@ export const sequentialGroups = ({
   let minRetirementsAt = 0;
   for (const [index, group] of others.entries()) {
     if (
+      group.some(({ id }) => mergesBeforeRetirement.has(id)) ||
       groupAccess(group).addresses.some((address) =>
         retiredAddresses.has(address),
       )

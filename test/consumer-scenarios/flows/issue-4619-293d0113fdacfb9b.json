@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "title": "#4619: a paragraph before a table and a table after its predecessor share a gap [293d0113fdacfb9b]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "tables",
+  "mode": "tracked-changes",
+  "seed": 1579,
+  "steps": [
+    {
+      "action": "story batch",
+      "seed": 3845945687,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "insertBeforeBlock",
+          "blockId": "7B806329",
+          "tablePlacement": "besideTable",
+          "text": "Period"
+        },
+        {
+          "type": "insertTable",
+          "blockId": "3CEFFC83",
+          "rows": [
+            ["Term", "Value"],
+            ["Period", "12 months"]
+          ]
+        }
+      ]
+    }
+  ],
+  "origin": "Reduced from seed 99689983. Replay seed checks every batch at sampled depth."
+}

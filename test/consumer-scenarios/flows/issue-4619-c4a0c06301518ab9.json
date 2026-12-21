@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "title": "#4619: a closing suggestion takes its break past a pending deletion [c4a0c06301518ab9]",
+  "kind": "random",
+  "generation": "targeted",
+  "fixture": "emoji",
+  "mode": "suggested",
+  "seed": 1579,
+  "steps": [
+    {
+      "action": "core batch",
+      "seed": 2627213250,
+      "operations": [
+        {
+          "type": "deleteBlock",
+          "blockId": "31617F9A"
+        }
+      ],
+      "atomic": false
+    },
+    {
+      "action": "mistake",
+      "seed": 4075131881
+    },
+    {
+      "action": "add_comment",
+      "seed": 2811460541
+    },
+    {
+      "action": "story batch",
+      "seed": 3780266334,
+      "atomic": false,
+      "operations": [
+        {
+          "type": "replaceInBlock",
+          "blockId": "412DDC7F",
+          "find": "Emoji",
+          "replace": "amended"
+        }
+      ]
+    },
+    {
+      "action": "suggest_changes",
+      "seed": 1483848004,
+      "operations": [
+        {
+          "type": "replaceBlock",
+          "blockId": "412DDC7F",
+          "text": "Written"
+        },
+        {
+          "type": "deleteBlock",
+          "blockId": "5E88C024"
+        },
+        {
+          "type": "insertAfterBlock",
+          "blockId": "3CEFFC83",
+          "text": "Term",
+          "styleId": "Heading2"
+        }
+      ]
+    }
+  ],
+  "origin": "Reduced from seed 1555365501. Replay seed checks every batch at sampled depth."
+}
