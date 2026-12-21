@@ -1,5 +1,21 @@
 # @stll/folio-core
 
+## 0.102.0
+
+### Minor Changes
+
+- [#4888](https://github.com/stella/folio/pull/4888) [`b5004a8`](https://github.com/stella/folio/commit/b5004a8406286502a8af7949cd15d10e7b835834) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Header, footer and note editors take commands and clipboard pastes through the session, as the body editor does: a command run in a story's view (an inserted symbol, a link edit, a content control's value, the registry's undo and redo) and a pasted picture or plain text become the session's change in that story, tracked when it suggests. A read-only editor refuses them as not editable. A table of contents is refused in a story as an invalid request, since it lists the body's headings.
+
+  A content control's value set in a header, footer or note is read from that story, not from the body.
+
+### Patch Changes
+
+- [#4889](https://github.com/stella/folio/pull/4889) [`7d8c702`](https://github.com/stella/folio/commit/7d8c702309ae0393b2af366ae2ee489c2a06c4e3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Captured markup stays proportional to its input. A parsed tree carries an allowance, on the namespace scope it roots in, for the inherited declarations its captures copy in. A read whose captures would exceed it refuses with an `XmlResourceLimitError` whose limit is `captured-namespaces`.
+
+- [#4890](https://github.com/stella/folio/pull/4890) [`93fcecd`](https://github.com/stella/folio/commit/93fcecd46fc5ab2e4f5333e087b261c1ec3fbbc3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `parseClipboardHtml` reads pasted HTML from its markup only. An unused branch that read runs from a `data-folio-content` attribute is removed; no folio writer produces that attribute.
+- Updated dependencies [[`7d8c702`](https://github.com/stella/folio/commit/7d8c702309ae0393b2af366ae2ee489c2a06c4e3)]:
+  - @stll/docx-core@0.59.3
+
 ## 0.101.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @stll/docx-core
 
+## 0.59.3
+
+### Patch Changes
+
+- [#4889](https://github.com/stella/folio/pull/4889) [`7d8c702`](https://github.com/stella/folio/commit/7d8c702309ae0393b2af366ae2ee489c2a06c4e3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Captured markup stays proportional to its input. A parsed tree carries an allowance, on the namespace scope it roots in, for the inherited declarations its captures copy in. A read whose captures would exceed it refuses with an `XmlResourceLimitError` whose limit is `captured-namespaces`.
+
 ## 0.59.2
 
 ### Patch Changes
