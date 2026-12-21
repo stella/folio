@@ -1,6 +1,11 @@
 import type { Node as PMNode } from "prosemirror-model";
 
 import {
+  TABLE_CELL_VERTICAL_MERGES,
+  tableCellVerticalMerge,
+} from "@stll/docx-core/model";
+
+import {
   expectTableCellAttrs,
   expectTableRowAttrs,
 } from "../../prosemirror/attrs";
@@ -40,9 +45,10 @@ export const fixedTableColumnWidths = (
       while ((mergedUntil.get(column) ?? 0) > rowIndex) {
         column++;
       }
-      const vMerge = attrs._originalFormatting?.vMerge;
+      const merge = tableCellVerticalMerge(attrs._originalFormatting?.vMerge);
       const continues =
-        vMerge === "continue" && mergedUntil.get(column) === rowIndex;
+        merge === TABLE_CELL_VERTICAL_MERGES.CONTINUE &&
+        mergedUntil.get(column) === rowIndex;
       if (!continues) {
         const width = attrs._authoredWidth;
         if (
@@ -60,7 +66,7 @@ export const fixedTableColumnWidths = (
           );
         }
       }
-      if (vMerge !== undefined || attrs.rowspan > 1) {
+      if (merge !== TABLE_CELL_VERTICAL_MERGES.NONE || attrs.rowspan > 1) {
         mergedUntil.set(column, rowIndex + attrs.rowspan);
       }
       column++;

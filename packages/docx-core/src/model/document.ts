@@ -23,6 +23,10 @@ export {
   paragraphMarkOf,
   paragraphMarkRecords,
 } from "./paragraphMarkRecords";
+export {
+  TABLE_CELL_VERTICAL_MERGES,
+  tableCellVerticalMerge,
+} from "./tableCellVerticalMerge";
 export { gridColumnsInRows, MAX_TABLE_GRID_COLUMNS } from "./tableGridLimits";
 export {
   tableReviewGeometry,

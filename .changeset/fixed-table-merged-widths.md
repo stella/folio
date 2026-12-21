@@ -1,4 +1,5 @@
 ---
+"@stll/docx-core": patch
 "@stll/folio-core": patch
 ---
 
