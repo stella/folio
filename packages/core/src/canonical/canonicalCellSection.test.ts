@@ -10,6 +10,7 @@ import { EditorState } from "prosemirror-state";
 
 import {
   applyBatch,
+  applyClientBatches,
   applyDocumentOp,
   createClient,
   createSequencer,
@@ -27,6 +28,7 @@ import type { Document, Paragraph, Table } from "../types/document";
 import { readModel } from "../types/documentModel";
 import { createEmptyDocument } from "../utils/createDocument";
 import {
+  type CanonicalCommittedBatch,
   type CanonicalSelection,
   createCanonicalSession,
   publishCanonicalProjection,
@@ -208,8 +210,17 @@ test("a rejected removal the client takes back by inspection reaches the session
     DOCUMENT_OP_REFUSAL_REASONS.SECTION_BOUNDARY,
   );
 
+  const committed: CanonicalCommittedBatch[] = [];
+  session.onCommitted((batch) => committed.push(batch));
   const remote = session.prepareRemote(state, change);
   if (remote.isErr()) return panic(remote.error.message);
   publishCanonicalProjection({ session, state, commit: remote.value }).unwrap();
   expect(readModel(session.document)).toEqual(client.document);
+  // A save mirror replays the committed feed by each batch's kind and
+  // reaches the session's document.
+  const [feed, ...later] = committed;
+  expect(later).toEqual([]);
+  if (feed === undefined) return panic("The remote edit is committed.");
+  const mirrored = applyClientBatches(pending, feed.batches).unwrap();
+  expect(readModel(mirrored.document)).toEqual(readModel(session.document));
 });

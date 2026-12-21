@@ -26,6 +26,8 @@ import {
 } from "@stll/docx-core/model";
 import {
   type AppliedDocumentOp,
+  CLIENT_BATCH_KINDS,
+  type ClientBatchKind,
   type ClientDocumentChange,
   combineRecordedRevisions,
   commentOpeningAtAcceptedCaret,
@@ -499,9 +501,15 @@ export type CanonicalHistoryDrop = { undo: number; redo: number };
  * One settled batch of a commit: its operations apply as one list and
  * settle their cuts at its end. `opId` names it across actors: a fresh id for
  * a local commit's batch (`input`, `undo`, `redo`), the sequenced batch's own
- * id for a `remote` one.
+ * id for a `remote` one. `kind` says how it applies, as `applyClientBatches`
+ * replays a commit: a local commit's batches are edits; a `remote` one's are
+ * the client change's own, whose recorded inverses apply by inspection.
  */
-export type CanonicalBatch = { opId: string; ops: readonly DocumentOp[] };
+export type CanonicalBatch = {
+  opId: string;
+  kind: ClientBatchKind;
+  ops: readonly DocumentOp[];
+};
 /**
  * One published commit, as another actor would apply it: its batches against
  * the document before it, folded in turn, their inverse, the session version
@@ -2288,10 +2296,10 @@ type StageOptions = {
     shown: CanonicalSelection,
   ) => void;
   /**
-   * A remote commit's sequenced ids, one per batch; a local commit mints a
-   * fresh one for each.
+   * A remote commit's batches as the client named them, one per batch; a
+   * local commit mints a fresh id for each, and its batches are edits.
    */
-  opIds?: readonly string[];
+  remote?: readonly Pick<CanonicalBatch, "opId" | "kind">[];
 };
 
 type JournalledOpsOptions = {
@@ -4461,7 +4469,7 @@ class CanonicalSession {
       history: "remote",
       stagedApplied: applied.value,
       previousProjection: projected.value,
-      opIds: batches.map(({ opId }) => opId),
+      remote: batches.map(({ opId, kind }) => ({ opId, kind })),
       onPublish: () => {
         this.storySelections.clear();
         for (const [key, moved] of storySelections)
@@ -4647,12 +4655,12 @@ class CanonicalSession {
     stagedApplied,
     story = OP_STORIES.MAIN,
     previousProjection,
-    opIds,
+    remote,
     typing,
     admission = this.lockAdmission,
   }: StageOptions): Result<CanonicalCommit, CanonicalSessionError> {
-    if (opIds !== undefined && opIds.length !== batches.length)
-      panic("A remote commit names one sequenced id per batch.");
+    if (remote !== undefined && remote.length !== batches.length)
+      panic("A remote commit names each of its batches.");
     const previous =
       previousProjection === undefined
         ? this.projectStory(story)
@@ -4977,10 +4985,12 @@ class CanonicalSession {
         this.currentVersion = baseVersion + 1;
         onPublish(applied.value.inverse, this.currentVersion, shown);
         const committed: CanonicalCommittedBatch = {
-          batches: batches.map((ops, index) => ({
-            opId: opIds?.[index] ?? this.newOpId(),
-            ops,
-          })),
+          batches: batches.map((ops, index) => {
+            const named = remote?.[index];
+            return named === undefined
+              ? { opId: this.newOpId(), kind: CLIENT_BATCH_KINDS.EDIT, ops }
+              : { opId: named.opId, kind: named.kind, ops };
+          }),
           inverse: applied.value.inverse,
           version: this.currentVersion,
           origin,

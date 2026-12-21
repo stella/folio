@@ -162,12 +162,24 @@ describe("autocomplete suggestion edits", () => {
     const owner = shown();
     owner.noteEdit({
       type: "moved",
-      batches: [{ opId: "peer-1", ops: [insert(0, "abc")] }],
+      batches: [
+        {
+          opId: "peer-1",
+          kind: CLIENT_BATCH_KINDS.EDIT,
+          ops: [insert(0, "abc")],
+        },
+      ],
     });
     expect(owner.get()).toMatchObject({ anchor: at(8), status: "shown" });
     owner.noteEdit({
       type: "moved",
-      batches: [{ opId: "peer-2", ops: [insert(8, "zz")] }],
+      batches: [
+        {
+          opId: "peer-2",
+          kind: CLIENT_BATCH_KINDS.EDIT,
+          ops: [insert(8, "zz")],
+        },
+      ],
     });
     expect(owner.get()).toMatchObject({ anchor: at(8), status: "shown" });
   };
