@@ -83,11 +83,54 @@ const select = async (page: Page, from: number, to: number) => {
   ).toBe(true);
 };
 
+type Box = { x: number; y: number; width: number; height: number };
+
+const holds = ({ outer, inner }: { outer: Box; inner: Box }): boolean =>
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.width <= outer.x + outer.width &&
+  inner.y + inner.height <= outer.y + outer.height;
+
+/** The editor's surface brought into view, the picture and the drop target. */
+type DragLocators = Record<"surface" | "picture" | "target", Locator>;
+
+/**
+ * The boxes of `picture` and `target` once both lie inside `surface`. The
+ * caret anchor translates the editor's host to the painted caret, measured
+ * with the surface off screen, and measures again only on the editor's next
+ * frame; until then the host sits wherever that translation puts it.
+ */
+const reachableBoxes = async ({
+  surface,
+  picture,
+  target,
+}: DragLocators): Promise<{ from: Box; to: Box }> => {
+  const reached: { boxes?: { from: Box; to: Box } } = {};
+  await expect
+    .poll(async () => {
+      const [outer, from, to] = await Promise.all([
+        surface.boundingBox(),
+        picture.boundingBox(),
+        target.boundingBox(),
+      ]);
+      reached.boxes =
+        outer &&
+        from &&
+        to &&
+        holds({ outer, inner: from }) &&
+        holds({ outer, inner: to })
+          ? { from, to }
+          : undefined;
+      return reached.boxes !== undefined;
+    })
+    .toBe(true);
+  if (!reached.boxes) throw new Error("no drag geometry");
+  return reached.boxes;
+};
+
 /** A pointer drag in steps: the browser starts one only once the pointer moves. */
-const dragInto = async (page: Page, picture: Locator, target: Locator) => {
-  const from = await picture.boundingBox();
-  const to = await target.boundingBox();
-  if (!from || !to) throw new Error("no drag geometry");
+const dragInto = async (page: Page, locators: DragLocators) => {
+  const { from, to } = await reachableBoxes(locators);
   await page.mouse.move(from.x + 20, from.y + 20);
   await page.mouse.down();
   await page.mouse.move(from.x + 40, from.y + 40, { steps: 5 });
@@ -110,12 +153,12 @@ for (const adapter of adapters) {
         content:
           ".paged-editor__hidden-pm-wrapper { left: 0 !important; top: 0 !important; width: 900px !important; height: 600px !important; opacity: 1 !important; z-index: 2147483647 !important; pointer-events: auto !important; background: white; }",
       });
-      const surface = page.locator(".paged-editor__hidden-pm .ProseMirror");
-      await dragInto(
-        page,
-        surface.locator("img.docx-image"),
-        surface.locator("p").filter({ hasText: "TAIL" }),
-      );
+      const editor = page.locator(".paged-editor__hidden-pm .ProseMirror");
+      await dragInto(page, {
+        surface: page.locator(".paged-editor__hidden-pm-wrapper"),
+        picture: editor.locator("img.docx-image"),
+        target: editor.locator("p").filter({ hasText: "TAIL" }),
+      });
       await expect
         .poll(async () => {
           const [first, tail] = await savedParagraphs(page);
