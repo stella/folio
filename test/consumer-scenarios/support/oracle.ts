@@ -4532,18 +4532,16 @@ const materialize = (
               properties.from === "deletedWords" &&
               row.pre !== undefined &&
               model.joinSourceIds.has(row.pre.id);
-            const joined: Expected = intermediate
-              ? {
-                  ...entry,
-                  fields: {
-                    ...host.fields,
-                    kind:
-                      host.fields.kind === "heading" ? "heading" : fields.kind,
-                    listLevel: fields.listLevel,
-                  },
-                  listLineage,
-                }
-              : { ...entry, fields, listLineage };
+            const joined = { ...entry, fields, listLineage };
+            if (intermediate) {
+              const { kind, listLevel: _level, ...style } = host.fields;
+              joined.fields = { ...style };
+              if (kind === "heading") joined.fields.kind = kind;
+              else if (fields.kind !== undefined)
+                joined.fields.kind = fields.kind;
+              if (fields.listLevel !== undefined)
+                joined.fields.listLevel = fields.listLevel;
+            }
             out.push(joined);
             joinNext = undefined;
             return joined;
