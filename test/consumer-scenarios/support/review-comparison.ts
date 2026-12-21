@@ -113,6 +113,11 @@ const SOURCE_FIELDS = new Map(
       disposition: "exclude",
       reason: "Drawing replay cache validity",
     },
+    readerCaptures: {
+      disposition: "exclude",
+      reason:
+        "Register of the drawing markup the reader read; the drawings stay strict",
+    },
   } as const),
 );
 const SOURCE_SYMBOLS = {
