@@ -30,7 +30,7 @@ import type {
   HeaderFooter,
   Paragraph,
 } from "../types/document";
-import { visitInlineContentSlots } from "./paragraphTraversal";
+import { visitInlineContentSlotsInContent } from "./paragraphTraversal";
 
 type ReplyThreadSurfaces = {
   body: BlockContent[];
@@ -108,18 +108,17 @@ const scanAnchoredIds = (surfaces: ReplyThreadSurfaces): Set<number> => {
   const anchoredIds = new Set<number>();
   for (const group of surfaceBlockGroups(surfaces)) {
     eachParagraph(group, (paragraph) => {
-      if (!paragraph.content) {
-        return;
+      for (const item of paragraph.content ?? []) {
+        // Nested content too: an anchor may stand inside a tracked change.
+        visitInlineContentSlotsInContent([item], (slot) => {
+          if (
+            slot.item.type === "commentRangeStart" ||
+            slot.item.type === "commentReference"
+          ) {
+            anchoredIds.add(slot.item.id);
+          }
+        });
       }
-      // Nested content too: an anchor may stand inside a tracked change.
-      visitInlineContentSlots(paragraph, ({ item }) => {
-        if (
-          item.type === "commentRangeStart" ||
-          item.type === "commentReference"
-        ) {
-          anchoredIds.add(item.id);
-        }
-      });
     });
   }
   return anchoredIds;
