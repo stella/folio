@@ -1,5 +1,5 @@
 import { measuredLineAdvance } from "../lineFlow";
-import { collapseParagraphSpacing } from "../paragraphSpacing";
+import { resolveParagraphGap } from "../paragraphSpacing";
 import type { FlowBlock, Measure, ParagraphMeasure } from "../types";
 
 type CollapseStoryParagraphSpacingOptions = {
@@ -36,9 +36,8 @@ const spaceBelowLines = (measure: ParagraphMeasure, before: number): number =>
 /**
  * A header, a footer, a footnote or a note separator stacks its blocks by their
  * measured heights, and a paragraph's height holds its space before and its
- * space after. Two
- * paragraphs in a row share the larger of the spaces between them, as in the
- * body, so the first gives up the part both hold.
+ * space after. As in the body, the first gives up the overlap unless the
+ * document adds the two sides.
  */
 export const collapseStoryParagraphSpacing = ({
   blocks,
@@ -62,7 +61,11 @@ export const collapseStoryParagraphSpacing = ({
       const shared = Math.min(
         lead.after +
           before -
-          collapseParagraphSpacing({ before, after: lead.after }),
+          resolveParagraphGap({
+            before,
+            adjacent: block.attrs?.spacing?.adjacent,
+            after: lead.after,
+          }),
         spaceBelowLines(previous, lead.before),
       );
       if (shared > 0) {

@@ -2,9 +2,9 @@ import { panic } from "better-result";
 
 import { measuredLineRangeHeight } from "../lineFlow";
 import {
-  collapseParagraphSpacing,
   getParagraphSpacingAfter,
   getParagraphSpacingBefore,
+  resolveParagraphGap,
 } from "../paragraphSpacing";
 import type {
   ParagraphBlock,
@@ -62,8 +62,9 @@ export function layoutTextBoxContent(
       panic("layoutTextBoxContent: block and measure kinds must match");
     }
 
-    const leadingSpacing = collapseParagraphSpacing({
+    const leadingSpacing = resolveParagraphGap({
       before: getParagraphSpacingBefore(block),
+      adjacent: block.attrs?.spacing?.adjacent,
       after: trailingSpacing,
     });
     const contentHeight = measuredLineRangeHeight(

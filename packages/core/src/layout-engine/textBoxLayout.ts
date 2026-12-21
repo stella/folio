@@ -169,7 +169,7 @@ export function layoutTextBox(
   const result = paginator.addFragment(
     fragment,
     occupiedHeight,
-    host?.spacing?.before ?? 0,
+    host?.spacing,
     host?.spacing?.after ?? 0,
   );
   fragment.x =

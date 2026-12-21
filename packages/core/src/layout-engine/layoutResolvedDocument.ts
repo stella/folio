@@ -27,9 +27,9 @@ import {
 import { createPaginator } from "./paginator";
 import { layoutParagraph } from "./paragraphLayout";
 import {
-  collapseParagraphSpacing,
   getParagraphSpacingBefore,
   type ResolvedFlowBlock,
+  resolveParagraphGap,
 } from "./paragraphSpacing";
 import {
   INITIAL_RENDERED_BREAK_STATE,
@@ -338,8 +338,9 @@ function layoutDocumentPass(
         const lead =
           paginator.isAtFreshColumnRegion() || breakDecision.suppressSpaceBefore
             ? 0
-            : collapseParagraphSpacing({
+            : resolveParagraphGap({
                 before: getParagraphSpacingBefore(block),
+                adjacent: block.attrs?.spacing?.adjacent,
                 after: state.trailingSpacing,
               });
         const plan = planKeepNextGroup({

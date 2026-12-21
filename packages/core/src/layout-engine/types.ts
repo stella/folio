@@ -463,6 +463,8 @@ export type Run =
  * Paragraph spacing configuration.
  */
 export type ParagraphSpacing = {
+  /** w:doNotUseHTMLParagraphAutoSpacing adds the surviving sides of a paragraph boundary. */
+  adjacent?: "add";
   before?: number;
   after?: number;
   line?: number;

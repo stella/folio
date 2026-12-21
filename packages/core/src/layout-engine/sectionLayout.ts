@@ -16,9 +16,9 @@ import { measuredLineAdvance } from "./lineFlow";
 import { createPaginator, SECTION_START_PLACEMENT } from "./paginator";
 import type { PageState } from "./paginator";
 import {
-  collapseParagraphSpacing,
   getParagraphSpacingAfter,
   getParagraphSpacingBefore,
+  resolveParagraphGap,
 } from "./paragraphSpacing";
 import { physicalColumnRegionIsShared } from "./section-breaks";
 import type {
@@ -127,8 +127,9 @@ export function balancedParagraphSectionHeight({
       return undefined;
     }
 
-    const leadingSpacing = collapseParagraphSpacing({
+    const leadingSpacing = resolveParagraphGap({
       before: getParagraphSpacingBefore(block),
+      adjacent: block.attrs?.spacing?.adjacent,
       after: trailingSpacing,
     });
     const borders = paragraphBorderAdvances(blocks, index);

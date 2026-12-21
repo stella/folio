@@ -221,7 +221,7 @@ export function paragraphAttrsWithListMarker(
     typeof spaceBefore === "number" ||
     typeof lineSpacing === "number"
   ) {
-    attrs.spacing = {};
+    attrs.spacing = doNotUseHTMLParagraphAutoSpacing ? { adjacent: "add" } : {};
     if (autoBefore) {
       attrs.spacing.before = AUTO_PARAGRAPH_SPACING_PX;
     } else if (typeof spaceBefore === "number") {

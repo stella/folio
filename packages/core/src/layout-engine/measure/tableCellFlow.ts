@@ -1,9 +1,9 @@
 import { measuredLineRangeHeight } from "../lineFlow";
 import {
-  collapseParagraphSpacing,
   getParagraphSpacingAfter,
   getParagraphSpacingBefore,
   isEmptyParagraph,
+  resolveParagraphGap,
 } from "../paragraphSpacing";
 import type {
   FlowBlock,
@@ -253,7 +253,11 @@ export const placeTableCellBlock = (
   const leadingSpacing =
     (empty && state.previousParagraphWasEmpty
       ? before + trailingSpacing
-      : collapseParagraphSpacing({ before, after: trailingSpacing })) + gap;
+      : resolveParagraphGap({
+          before,
+          adjacent: block.attrs?.spacing?.adjacent,
+          after: trailingSpacing,
+        })) + gap;
   const contentTop = top + leadingSpacing;
   state.height = contentTop + contentHeight;
   state.floatAnchorTop = contentTop;

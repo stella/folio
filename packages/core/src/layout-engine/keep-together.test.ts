@@ -133,8 +133,10 @@ describe("planKeepNextGroup", () => {
     expect(groupHeight(chain, blocks, measures, { lead: 24 })).toBe(88);
   });
 
-  test("counts a fully reserved member's spacing once", () => {
-    const spacing = { before: 12, after: 6 };
+  test.each([
+    { spacing: { before: 12, after: 6 }, gap: 12 },
+    { spacing: { before: 12, after: 6, adjacent: "add" }, gap: 18 },
+  ] as const)("reserves each $gap px boundary once", ({ spacing, gap }) => {
     const blocks: FlowBlock[] = [
       spacedParagraph("heading", spacing, true),
       spacedParagraph("subheading", spacing, true),
@@ -152,8 +154,9 @@ describe("planKeepNextGroup", () => {
       anchorIndex: 2,
     };
 
-    // 12 + 20 + max(12, 6) + 14 + max(12, 6) + 10 + 10
-    expect(groupHeight(chain, blocks, measures, { lead: 12 })).toBe(90);
+    expect(groupHeight(chain, blocks, measures, { lead: 12 })).toBe(
+      12 + 20 + gap + 14 + gap + 10 + 10,
+    );
   });
 
   test("starts from the space the caller places above the first member", () => {
