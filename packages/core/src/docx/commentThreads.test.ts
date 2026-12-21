@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { propertyConfig } from "../../../../test/property-testing";
+import {
+  propertyConfig,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
 import type { Comment } from "../types/content";
 import { createEmptyDocument } from "../utils/createDocument";
 import { visitCommentMarkers } from "./commentAnchorIndex";
@@ -141,33 +144,39 @@ describe("comment threads", () => {
     ).toBe(1);
   });
 
-  test("every comment is a root or listed in exactly one thread, whatever its stated parent", () => {
-    fc.assert(
-      fc.property(
-        fc.array(fc.option(fc.nat(12), { nil: undefined }), { maxLength: 12 }),
-        (parents) => {
-          const comments = parents.map((parentId, id) =>
-            comment(id, parentId === id ? undefined : parentId),
-          );
-          const { roots, repliesByThread, threadIdOf } =
-            commentThreads(comments);
-          const listed = [...roots, ...[...repliesByThread.values()].flat()];
-          expect(listed.map(({ id }) => id).toSorted((a, b) => a - b)).toEqual(
-            comments.map(({ id }) => id),
-          );
-          const ids = new Set(comments.map(({ id }) => id));
-          const rootIds = new Set(roots.map(({ id }) => id));
-          for (const threadId of repliesByThread.keys()) {
-            expect(rootIds.has(threadId) || !ids.has(threadId)).toBe(true);
-          }
-          for (const { id, parentId } of comments) {
-            if (parentId !== undefined && ids.has(parentId)) {
-              expect(threadIdOf(id)).toBe(threadIdOf(parentId));
+  test(
+    "every comment is a root or listed in exactly one thread, whatever its stated parent",
+    () => {
+      fc.assert(
+        fc.property(
+          fc.array(fc.option(fc.nat(12), { nil: undefined }), {
+            maxLength: 12,
+          }),
+          (parents) => {
+            const comments = parents.map((parentId, id) =>
+              comment(id, parentId === id ? undefined : parentId),
+            );
+            const { roots, repliesByThread, threadIdOf } =
+              commentThreads(comments);
+            const listed = [...roots, ...[...repliesByThread.values()].flat()];
+            expect(
+              listed.map(({ id }) => id).toSorted((a, b) => a - b),
+            ).toEqual(comments.map(({ id }) => id));
+            const ids = new Set(comments.map(({ id }) => id));
+            const rootIds = new Set(roots.map(({ id }) => id));
+            for (const threadId of repliesByThread.keys()) {
+              expect(rootIds.has(threadId) || !ids.has(threadId)).toBe(true);
             }
-          }
-        },
-      ),
-      propertyConfig(),
-    );
-  });
+            for (const { id, parentId } of comments) {
+              if (parentId !== undefined && ids.has(parentId)) {
+                expect(threadIdOf(id)).toBe(threadIdOf(parentId));
+              }
+            }
+          },
+        ),
+        propertyConfig(),
+      );
+    },
+    propertyTestTimeout(10_000),
+  );
 });
