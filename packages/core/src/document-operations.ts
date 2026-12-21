@@ -3,6 +3,7 @@ import { panic, TaggedError, type TaggedErrorClass } from "better-result";
 import { sanitizeXmlCharacters, signaturePartyKey } from "@stll/docx-core";
 import {
   isNumberingReference,
+  MAX_TABLE_GRID_COLUMNS,
   NUMBER_FORMATS,
   paragraphNumberingReference,
 } from "@stll/docx-core/model";
@@ -37,7 +38,6 @@ import type {
 } from "./ai-edits/types";
 import type { FolioUndefinedReferencePolicy } from "./ai-edits/undefinedReferences";
 import { LIST_KINDS, type ListKind } from "./docx/listNumberingInstances";
-import { MAX_TABLE_COLUMNS } from "./docx/tableParser";
 import { outlineLevelFromAttrValue } from "./prosemirror/outlineLevelAttr";
 import { findUnexpectedKey, isPlainObject } from "./strict-options";
 import type {
@@ -63,6 +63,9 @@ export const FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION = 1 as const;
 // in an order that varies between builds. Naming the alias keeps
 // `dist/**/*.d.ts` byte-reproducible, which `check:build-reproducibility`
 // asserts and the API-surface gate reads.
+
+/** The most columns one `insertTableColumn` inserts: the widest grid folio builds. */
+export const FOLIO_MAX_TABLE_COLUMN_COUNT: number = MAX_TABLE_GRID_COLUMNS;
 
 /** Direct paragraph-alignment values accepted by the operation contract. */
 export const FOLIO_PARAGRAPH_ALIGNMENT_VALUES: readonly ParagraphAlignment[] =
@@ -2110,11 +2113,11 @@ const parseDocumentOperation = (
         : readNonNegativeInteger(value, "columnCount", path);
     if (
       columnCount !== undefined &&
-      (columnCount < 1 || columnCount > MAX_TABLE_COLUMNS)
+      (columnCount < 1 || columnCount > FOLIO_MAX_TABLE_COLUMN_COUNT)
     ) {
       return invalidBatch(
         `${path}.columnCount`,
-        `expected an integer from 1 to ${MAX_TABLE_COLUMNS}`,
+        `expected an integer from 1 to ${FOLIO_MAX_TABLE_COLUMN_COUNT}`,
       );
     }
     const cellTexts = readOptionalStringArray(value, "cellTexts", path);

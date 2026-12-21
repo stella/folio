@@ -20,6 +20,7 @@ import {
   FOLIO_HIGHLIGHT_COLOR_VALUES,
   FOLIO_LINE_SPACING_RULE_VALUES,
   FOLIO_LIST_NUMBER_FORMAT_VALUES,
+  FOLIO_MAX_TABLE_COLUMN_COUNT,
   FOLIO_PAGE_BREAK_CLEAR_VALUES,
   FOLIO_PARAGRAPH_ALIGNMENT_VALUES,
   InvalidFolioDocumentOperationBatchError,
@@ -1364,7 +1365,7 @@ export const FOLIO_DOCUMENT_OPERATION_JSON_SCHEMA: FolioJsonSchema = {
         columnCount: {
           type: "integer",
           minimum: 1,
-          maximum: 63,
+          maximum: FOLIO_MAX_TABLE_COLUMN_COUNT,
           description:
             "How many adjacent columns to insert (default 1). Tracked, they are one change: accepting or rejecting it resolves every one of them.",
         },

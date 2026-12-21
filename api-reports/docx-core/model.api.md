@@ -2331,6 +2331,9 @@ export type TableGridChange = WritableRecord & {
 };
 
 // @public
+export const tableGridIsOversized: (input: Pick<Table, "rows" | "columnWidths" | "unmeasuredColumnCount" | "formatting">) => boolean;
+
+// @public
 export type TableLook = WritableRecord & {
     val?: string;
     firstColumn?: boolean;

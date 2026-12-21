@@ -10,6 +10,7 @@ import {
   getSourceCellColumn,
   getTableCellBorderInsets,
   getTableCellSpacingInsetsY,
+  getTableGridColumnCount,
   tableRowsShowingHiddenMergeStarts,
 } from "./tableCellGrid";
 
@@ -30,6 +31,22 @@ const row = (
 });
 
 describe("table cell grid", () => {
+  test("places a cell past column 63 of a grid with no stated widths", () => {
+    const last = cell(2);
+    const rows = [row(1, [cell(1, { colSpan: 70 }), last])];
+
+    const columnCount = getTableGridColumnCount({
+      kind: "table",
+      id: "tbl",
+      rows,
+    });
+
+    expect(columnCount).toBe(71);
+    expect(
+      getSourceCellColumn(buildTableCellGrid(rows, columnCount), last),
+    ).toBe(70);
+  });
+
   test.each([Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_VALUE])(
     "uses the default when a cell margin cannot fit in the layout coordinate range",
     (bottom) => {

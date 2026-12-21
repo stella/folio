@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { MAX_TABLE_GRID_COLUMNS } from "@stll/docx-core/model";
+
 import { paintsCssBorder } from "../../utils/borderCss";
 import type {
   CellBorders,
@@ -124,16 +126,13 @@ export const getExactTableRowBottomMargins = (
   return margins;
 };
 
-// Bound the inferred grid when the package has no declared column widths.
-const MAX_INFERRED_TABLE_COLUMNS = 63;
-
 export const getTableGridColumnCount = (table: TableBlock): number => {
   const declared = table.columnWidths?.length ?? 0;
   if (declared > 0) return declared;
   const firstRow = table.rows.at(0);
   const inferred =
     firstRow?.cells.reduce((sum, cell) => sum + (cell.colSpan ?? 1), 0) ?? 0;
-  return Math.min(inferred, MAX_INFERRED_TABLE_COLUMNS);
+  return Math.min(inferred, MAX_TABLE_GRID_COLUMNS);
 };
 
 /** A merge a hidden row starts that covers a shown row, if any. */

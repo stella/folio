@@ -1,8 +1,12 @@
+import { TaggedError, type TaggedErrorClass } from "better-result";
+
 import {
   activeNestedTableRevisionHandoffs,
   gridColumnOf,
+  MAX_TABLE_GRID_COLUMNS,
   PARSE_WARNING_CODES,
   tableColumnWidthFields,
+  tableGridIsOversized,
 } from "@stll/docx-core/model";
 
 import type {
@@ -141,14 +145,6 @@ import {
   WORDPROCESSINGML_NAMESPACE_URIS,
 } from "./xmlParser";
 import type { XmlElement } from "./xmlParser";
-
-/**
- * Sanity cap on `w:gridSpan` (and the derived table column count). Word's
- * practical column limit is 63; a hostile/corrupt value here would blow up
- * every downstream structure sized by column count (TableMap, border grids,
- * cell-grid arrays).
- */
-export const MAX_TABLE_COLUMNS = 63;
 
 // ============================================================================
 // TABLE MEASUREMENT PARSING
@@ -1119,6 +1115,30 @@ export function isTableCellMergeRevisionContinuation(
 // TABLE ROW PROPERTIES PARSING (w:trPr)
 // ============================================================================
 
+const TableGridTooWideErrorBase: TaggedErrorClass<"TableGridTooWideError"> =
+  TaggedError("TableGridTooWideError");
+
+/**
+ * A table needs more grid columns than {@link MAX_TABLE_GRID_COLUMNS}. The
+ * read stops rather than narrowing the table: narrowed, an edit would write
+ * back fewer columns than the source holds.
+ */
+class TableGridTooWideError extends TableGridTooWideErrorBase<{
+  message: string;
+}> {
+  constructor() {
+    super({
+      message: `A table needs more than ${MAX_TABLE_GRID_COLUMNS} grid columns, the most folio reads. Split it into narrower tables to open the document.`,
+    });
+  }
+}
+
+/** A span or skipped-column count, refused past the widest grid folio reads. */
+const gridColumnCountWithinLimit = (count: number): number => {
+  if (count > MAX_TABLE_GRID_COLUMNS) throw new TableGridTooWideError();
+  return count;
+};
+
 const ROW_PROPERTY_HANDLERS = {
   cnfStyle: (child, formatting) => {
     const conditionalFormat = parseConditionalFormatStyle(child);
@@ -1134,14 +1154,14 @@ const ROW_PROPERTY_HANDLERS = {
   gridBefore: (child, formatting) => {
     const gridBefore = parseNumericAttribute(child, "w", "val");
     if (gridBefore !== undefined && gridBefore > 0) {
-      formatting.gridBefore = gridBefore;
+      formatting.gridBefore = gridColumnCountWithinLimit(gridBefore);
     }
     return keptUnless(gridBefore !== undefined && gridBefore > 0);
   },
   gridAfter: (child, formatting) => {
     const gridAfter = parseNumericAttribute(child, "w", "val");
     if (gridAfter !== undefined && gridAfter > 0) {
-      formatting.gridAfter = gridAfter;
+      formatting.gridAfter = gridColumnCountWithinLimit(gridAfter);
     }
     return keptUnless(gridAfter !== undefined && gridAfter > 0);
   },
@@ -1384,7 +1404,7 @@ const CELL_PROPERTY_HANDLERS = {
   gridSpan: (child, formatting) => {
     const gridSpan = parseNumericAttribute(child, "w", "val");
     if (gridSpan !== undefined && gridSpan > 1) {
-      formatting.gridSpan = Math.min(gridSpan, MAX_TABLE_COLUMNS);
+      formatting.gridSpan = gridColumnCountWithinLimit(gridSpan);
       return undefined;
     }
     return CAPTURE;
@@ -2894,6 +2914,7 @@ export function parseTable(
     table,
     parseTableGridWidthFields(gridElement, () => liveGridColumnCount(table)),
   );
+  if (tableGridIsOversized(table)) throw new TableGridTooWideError();
   if (table.formatting?.gridChange?.geometryChange === undefined)
     inferImplicitSingleCellRowSpans(table, rowsWithGridOffsets);
 

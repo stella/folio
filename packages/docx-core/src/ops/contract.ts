@@ -7,8 +7,8 @@ import type {
   TableRow,
 } from "../model/document";
 import {
-  gridColumnsInRows,
   MAX_TABLE_GRID_COLUMNS,
+  tableGridIsOversized,
 } from "../model/tableGridLimits";
 import { blockListCheck } from "./blockListCheck";
 
@@ -82,11 +82,7 @@ const blocksHaveMultiplePropertyChanges = blockListCheck({
 
 const blocksHaveOversizedTableGrid = blockListCheck({
   paragraph: () => false,
-  table: ({ rows, columnWidths, unmeasuredColumnCount, formatting }) =>
-    gridColumnsInRows(rows) > MAX_TABLE_GRID_COLUMNS ||
-    (columnWidths?.length ?? 0) > MAX_TABLE_GRID_COLUMNS ||
-    (unmeasuredColumnCount ?? 0) > MAX_TABLE_GRID_COLUMNS ||
-    (formatting?.gridChange?.columns.length ?? 0) > MAX_TABLE_GRID_COLUMNS,
+  table: tableGridIsOversized,
 });
 
 /** Check every editable story and nested block container, reusing unchanged lists. */
