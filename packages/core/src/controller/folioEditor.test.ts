@@ -100,6 +100,8 @@ const createFakeApi = (): { api: HiddenEditorApi; calls: Call[] } => {
     applyCanonicalStoryStructure: () => false,
     cutCanonicalStory: () => false,
     pasteCanonicalStory: () => false,
+    decideCanonicalStoryCommand: () => undefined,
+    decideCanonicalStoryPaste: () => undefined,
     noteCanonicalStoryView: () => {},
 
     focus: record("focus"),

@@ -96,7 +96,7 @@ import { canonicalSelectionRange } from "../prosemirror/canonicalSelectionRange"
 import { caretWordAt } from "../prosemirror/caretWord";
 import {
   PASTE_READS_PLAIN,
-  registerClipboardIntentHandler,
+  type PasteEdit,
 } from "../prosemirror/clipboardIntent";
 import { insertPicture, readPictureFile } from "../prosemirror/commands/image";
 import { pasteWithoutFormatting } from "../prosemirror/commands/pastePlainText";
@@ -109,13 +109,11 @@ import { retainMarkupViewSource } from "../prosemirror/conversion/markupViewSour
 import {
   decideDocumentEdit,
   documentEditOf,
+  type DocumentEditOutcome,
   documentEditRefusalMessage,
   sessionRefusalGround,
 } from "../prosemirror/documentEdit";
-import {
-  type EditorCommandDecision,
-  registerEditorCommandOwner,
-} from "../prosemirror/executeEditorCommand";
+import type { EditorCommandDecision } from "../prosemirror/executeEditorCommand";
 import type { HistoryShortcutOwner } from "../prosemirror/extensions/core/historyCommands";
 import type { ExtensionManager } from "../prosemirror/extensions/ExtensionManager";
 import { ensureBaseDirectionInState } from "../prosemirror/extensions/features/AutoBidiDetectionExtension";
@@ -148,6 +146,7 @@ import {
   templateSlashMenuKey,
 } from "../prosemirror/plugins/templateSlashMenu";
 import { schema } from "../prosemirror/schema";
+import { registerViewOwners } from "../prosemirror/viewOwners";
 import {
   CANONICAL_CONDITION,
   CANONICAL_RULE,
@@ -220,6 +219,9 @@ import {
   type HiddenEditorAutocomplete,
 } from "./hiddenEditorApi";
 import { handleReadOnlySelectionKeyDown } from "./readOnlySelection";
+
+/** A view an edit is made in, and the story it shows. */
+type EditTarget = { view: EditorView; story: OpStory };
 
 type ActiveEditorSession =
   | { type: "unopened" }
@@ -577,7 +579,7 @@ export const createHiddenEditorManager = (
       },
     };
   };
-  let releaseCommandOwner: (() => void) | undefined;
+  let releaseViewOwners: (() => void) | undefined;
   let editorSession: ActiveEditorSession = { type: "unopened" };
   let canonicalSessionEpoch = 0;
   let modeOverride: CanonicalSessionMode | null = null;
@@ -1057,6 +1059,15 @@ export const createHiddenEditorManager = (
   };
   const editorOwnsHistoryShortcuts = (): boolean =>
     (deps.getHistoryShortcuts?.() ?? "editor") === "editor";
+  /** Publish a commit in the target's story, reporting a refusal to `report`. */
+  const publishIn = (
+    { view: target, story }: EditTarget,
+    commit: CanonicalCommit,
+    report: typeof refuse,
+  ): boolean =>
+    story === OP_STORIES.MAIN
+      ? publishCommit(commit, report)
+      : publishStoryCommit(target, commit, report);
   /** Report a command's refusal and decide it refused, with the same ground. */
   const refuseCommand = (
     message: string,
@@ -1065,45 +1076,67 @@ export const createHiddenEditorManager = (
     refuse(message, reason);
     return { type: "refused", reason };
   };
-  /** Publish a prepared commit, refused with the ground its publication reported. */
-  const decideCommit = (commit: CanonicalCommit): EditorCommandDecision => {
+  /**
+   * Publish a prepared commit in the target's story, refused with the ground
+   * its publication reported.
+   */
+  const decideCommit = (
+    target: EditTarget,
+    commit: CanonicalCommit,
+  ): EditorCommandDecision => {
     let refusal: CanonicalRefusalGround | undefined;
-    const published = publishCommit(commit, (message, ground) => {
+    const report = (message: string, ground: CanonicalRefusalGround) => {
       refusal = ground;
       refuse(message, ground);
-    });
+    };
+    const published = publishIn(target, commit, report);
     return refusal === undefined
       ? { type: "ran", result: published }
       : { type: "refused", reason: refusal };
   };
-  const decideHistory = (direction: "undo" | "redo"): EditorCommandDecision => {
+  const decideHistory = (
+    target: EditTarget,
+    direction: "undo" | "redo",
+  ): EditorCommandDecision => {
     if (!view || deps.getReadOnly() || editorSession.type !== "canonical")
       return { type: "ran", result: false };
     const session = editorSession.session;
     if (direction === "undo" ? !session.canUndo : !session.canRedo)
       return { type: "ran", result: false };
+    // A story's history reads the session's mode, as its edits do.
+    if (target.story !== OP_STORIES.MAIN) syncCanonicalMode();
     const prepared =
       direction === "undo"
-        ? session.prepareUndo(view.state)
-        : session.prepareRedo(view.state);
+        ? session.prepareUndo(target.view.state, target.story)
+        : session.prepareRedo(target.view.state, target.story);
     if (prepared.isErr()) {
       if (prepared.error.reason === "noChange")
         return { type: "ran", result: false };
       return refuseCommand(prepared.error.message, prepared.error.ground);
     }
-    return decideCommit(prepared.value);
+    return decideCommit(target, prepared.value);
   };
-  const history = (direction: "undo" | "redo"): boolean => {
-    const decision = decideHistory(direction);
-    return decision.type === "ran" && decision.result;
-  };
-  const executeCanonicalCommand = (
+  const decidedTrue = (decision: EditorCommandDecision): boolean =>
+    decision.type === "ran" && decision.result;
+  const history = (direction: "undo" | "redo"): boolean =>
+    view !== null &&
+    decidedTrue(decideHistory({ view, story: OP_STORIES.MAIN }, direction));
+  /** Whether the target still shows its story after a publication callback ran. */
+  const stillShown = ({ view: target, story }: EditTarget): boolean =>
+    story === OP_STORIES.MAIN ? view === target : !target.isDestroyed;
+  /**
+   * The session's decision on a command run in the body or a story's view:
+   * its intents become the session's commit in that story.
+   */
+  const decideCommand = (
+    target: EditTarget,
     command: Command,
   ): EditorCommandDecision | undefined => {
     if (!view || editorSession.type !== "canonical") return undefined;
+    const { view: executing, story } = target;
     if (deps.getReadOnly()) {
       // Moving the selection is no edit, and tells the user nothing.
-      const intents = getCanonicalCommandIntents(command, view.state);
+      const intents = getCanonicalCommandIntents(command, executing.state);
       if (!intents?.every((intent) => intent.type === "selection"))
         deps.onReadOnlyEditAttempt();
       return {
@@ -1115,18 +1148,23 @@ export const createHiddenEditorManager = (
       type: "ran",
       result,
     });
-    if (command === pasteWithoutFormatting)
-      return ran(
-        command(view.state, (transaction) => view?.dispatch(transaction), view),
+    const runAsIs = (): EditorCommandDecision =>
+      ran(
+        command(
+          executing.state,
+          (transaction) => executing.dispatch(transaction),
+          executing,
+        ),
       );
+    if (command === pasteWithoutFormatting) return runAsIs();
     // The registry's undo and redo step the session's journal, as the keys do.
     const direction = getCanonicalHistoryDirection(command);
-    if (direction !== undefined) return decideHistory(direction);
+    if (direction !== undefined) return decideHistory(target, direction);
     if (editorSession.session.isComposing)
       return refuseCommand("Composition must finish before formatting.", {
         condition: CANONICAL_CONDITION.composing,
       });
-    const intents = getCanonicalCommandIntents(command, view.state);
+    const intents = getCanonicalCommandIntents(command, executing.state);
     // A command with no descriptor is a host command: it runs against the
     // projection, so a selection change applies and a document change meets
     // the dispatch boundary, which refuses it.
@@ -1136,9 +1174,7 @@ export const createHiddenEditorManager = (
       intents.length > 0 &&
       intents.every((intent) => intent.type === "selection")
     )
-      return ran(
-        command(view.state, (transaction) => view?.dispatch(transaction), view),
-      );
+      return runAsIs();
     syncCanonicalMode();
     editorSession.session.breakUndoGroup();
     const caretFormats =
@@ -1151,8 +1187,8 @@ export const createHiddenEditorManager = (
     // stays. A highlight is a pen for the text typed next, and an armed
     // format waiting at the caret keeps arming.
     const word =
-      caretFormats && view.state.storedMarks === null
-        ? caretWordAt(view.state)
+      caretFormats && executing.state.storedMarks === null
+        ? caretWordAt(executing.state)
         : null;
     const formatsWord =
       word !== null &&
@@ -1163,41 +1199,40 @@ export const createHiddenEditorManager = (
     if (caretFormats && !formatsWord)
       return ran(
         command(
-          view.state,
+          executing.state,
           (transaction) => {
-            if (view !== null)
-              view.dispatch(
-                view.state.tr.setStoredMarks(transaction.storedMarks),
+            if (!executing.isDestroyed)
+              executing.dispatch(
+                executing.state.tr.setStoredMarks(transaction.storedMarks),
               );
           },
-          view,
+          executing,
         ),
       );
     // A format from a collapsed caret, such as one that reaches the word
     // around it, leaves the caret where it was.
-    const executing = view;
     const caret = executing.state.selection.empty
       ? executing.state.selection.from
       : undefined;
     const prepared = prepareCanonicalCommands(
       editorSession.session,
-      view.state,
+      executing.state,
       formatsWord && word !== null
         ? intents.map((intent) => ({ ...intent, ...word }))
         : intents,
+      story,
     );
     if (prepared.isErr()) {
       if (prepared.error.reason === "noChange")
         return { type: "ran", result: false };
       return refuseCommand(prepared.error.message, prepared.error.ground);
     }
-    const decided = decideCommit(prepared.value);
+    const decided = decideCommit(target, prepared.value);
     // A publication callback may have torn the view down or replaced it.
     if (
-      decided.type !== "ran" ||
-      !decided.result ||
+      !decidedTrue(decided) ||
       caret === undefined ||
-      view !== executing ||
+      !stillShown(target) ||
       !intents.every((intent) => intent.type === "formatRun")
     )
       return decided;
@@ -1209,6 +1244,54 @@ export const createHiddenEditorManager = (
         ),
       );
     return decided;
+  };
+  const executeCanonicalCommand = (
+    command: Command,
+  ): EditorCommandDecision | undefined =>
+    view ? decideCommand({ view, story: OP_STORIES.MAIN }, command) : undefined;
+  /** The session's decision on a slice pasted into the body or a story's view. */
+  const decidePaste = (
+    target: EditTarget,
+    slice: Slice,
+    edit: PasteEdit,
+  ): DocumentEditOutcome | undefined => {
+    if (!view || editorSession.type !== "canonical") return undefined;
+    if (deps.getReadOnly()) {
+      deps.onReadOnlyEditAttempt();
+      return {
+        type: "refused",
+        edit,
+        reason: { condition: CANONICAL_CONDITION.notEditable },
+      };
+    }
+    syncCanonicalMode();
+    const prepared = prepareCanonicalPaste({
+      session: editorSession.session,
+      state: target.view.state,
+      slice,
+      plain: PASTE_READS_PLAIN[edit],
+      story: target.story,
+    });
+    if (prepared.isErr() && prepared.error.reason === "noChange")
+      return { type: "unchanged" };
+    // The session reports its own refusal; the paste learns its reason.
+    let refusal: CanonicalRefusalGround | undefined;
+    const report = (message: string, ground: CanonicalRefusalGround) => {
+      refusal = ground;
+      refuse(message, ground);
+    };
+    if (prepared.isErr()) {
+      report(prepared.error.message, prepared.error.ground);
+    } else if (
+      publishPaste(prepared, (commit) => publishIn(target, commit, report))
+    ) {
+      return { type: "applied" };
+    }
+    if (refusal === undefined) {
+      refusal = { condition: CANONICAL_CONDITION.notReady };
+      refuse(documentEditRefusalMessage(edit), refusal);
+    }
+    return { type: "refused", edit, reason: refusal };
   };
   let clipboardDrag:
     | { type: "idle" }
@@ -2031,53 +2114,12 @@ export const createHiddenEditorManager = (
 
     const viewStartedAt = performance.now();
     view = new EditorView(host, editorProps);
-    if (editorSession.type === "canonical")
-      registerClipboardIntentHandler(view, (slice, edit) => {
-        if (!view || editorSession.type !== "canonical") {
-          const reason = { condition: CANONICAL_CONDITION.notReady };
-          refuse(documentEditRefusalMessage(edit), reason);
-          return { type: "refused", edit, reason };
-        }
-        if (deps.getReadOnly()) {
-          deps.onReadOnlyEditAttempt();
-          return {
-            type: "refused",
-            edit,
-            reason: { condition: CANONICAL_CONDITION.notEditable },
-          };
-        }
-        syncCanonicalMode();
-        const prepared = prepareCanonicalPaste({
-          session: editorSession.session,
-          state: view.state,
-          slice,
-          plain: PASTE_READS_PLAIN[edit],
-        });
-        if (prepared.isErr() && prepared.error.reason === "noChange")
-          return { type: "unchanged" };
-        // The session reports its own refusal; the paste learns its reason.
-        let refusal: CanonicalRefusalGround | undefined;
-        const report = (message: string, ground: CanonicalRefusalGround) => {
-          refusal = ground;
-          refuse(message, ground);
-        };
-        if (prepared.isErr()) {
-          report(prepared.error.message, prepared.error.ground);
-        } else if (
-          publishPaste(prepared, (commit) => publishCommit(commit, report))
-        ) {
-          return { type: "applied" };
-        }
-        if (refusal === undefined) {
-          refusal = { condition: CANONICAL_CONDITION.notReady };
-          refuse(documentEditRefusalMessage(edit), refusal);
-        }
-        return { type: "refused", edit, reason: refusal };
-      });
-    releaseCommandOwner = registerEditorCommandOwner(
-      view,
-      executeCanonicalCommand,
-    );
+    const mounted = view;
+    releaseViewOwners = registerViewOwners(mounted, {
+      command: executeCanonicalCommand,
+      clipboard: (slice, edit) =>
+        decidePaste({ view: mounted, story: OP_STORIES.MAIN }, slice, edit),
+    });
     recordHiddenEditorPhase(
       "mount",
       "editor-view",
@@ -2115,8 +2157,8 @@ export const createHiddenEditorManager = (
       deps.onEditorViewDestroy();
       leaveRoom();
 
-      releaseCommandOwner?.();
-      releaseCommandOwner = undefined;
+      releaseViewOwners?.();
+      releaseViewOwners = undefined;
       view.destroy();
       view = null;
       lastFont = undefined;
@@ -2215,6 +2257,7 @@ export const createHiddenEditorManager = (
   const publishStoryCommit = (
     storyView: EditorView | null,
     commit: CanonicalCommit,
+    reportRefusal: typeof refuse = refuse,
   ): boolean => {
     if (!view || editorSession.type !== "canonical") return false;
     const session = editorSession.session;
@@ -2237,7 +2280,7 @@ export const createHiddenEditorManager = (
           unavailable: { type: "refuse" },
         })
       ) {
-        refuse("The canonical body history selection is unavailable.", {
+        reportRefusal("The canonical body history selection is unavailable.", {
           condition: CANONICAL_CONDITION.internal,
         });
         return false;
@@ -2257,9 +2300,12 @@ export const createHiddenEditorManager = (
           transaction !== bodyTransaction && transaction.docChanged,
       )
     ) {
-      refuse("A plugin refused or changed the canonical body projection.", {
-        condition: CANONICAL_CONDITION.hostTransaction,
-      });
+      reportRefusal(
+        "A plugin refused or changed the canonical body projection.",
+        {
+          condition: CANONICAL_CONDITION.hostTransaction,
+        },
+      );
       return false;
     }
     const staged = publishCanonicalProjection({
@@ -2273,7 +2319,7 @@ export const createHiddenEditorManager = (
       session,
     });
     if (staged.isErr()) {
-      refuse(staged.error.message, staged.error.ground);
+      reportRefusal(staged.error.message, staged.error.ground);
       return false;
     }
     storyView?.updateState(staged.value.state);
@@ -2769,22 +2815,14 @@ export const createHiddenEditorManager = (
         if (shortcut === true && !editorOwnsHistoryShortcuts()) return false;
         if (story === OP_STORIES.MAIN && storyView === view)
           return history(direction);
-        if (!view || editorSession.type !== "canonical" || deps.getReadOnly())
-          return false;
-        syncCanonicalMode();
-        const session = editorSession.session;
-        if (direction === "undo" ? !session.canUndo : !session.canRedo)
-          return false;
-        const prepared =
-          direction === "undo"
-            ? session.prepareUndo(storyView.state, story)
-            : session.prepareRedo(storyView.state, story);
-        if (prepared.isErr()) {
-          refuse(prepared.error.message, prepared.error.ground);
-          return false;
-        }
-        return publishStoryCommit(storyView, prepared.value);
+        return decidedTrue(
+          decideHistory({ view: storyView, story }, direction),
+        );
       },
+      decideCanonicalStoryCommand: ({ view: storyView, story, command }) =>
+        decideCommand({ view: storyView, story }, command),
+      decideCanonicalStoryPaste: ({ view: storyView, story, slice, edit }) =>
+        decidePaste({ view: storyView, story }, slice, edit),
       applyCanonicalOperations: (ops) => {
         ensureView();
         if (!view || editorSession.type !== "canonical" || deps.getReadOnly())

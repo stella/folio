@@ -140,6 +140,12 @@ const DOCUMENT_EDIT_OWNERS = [
 const DOCUMENT_EDIT_BASELINE: Readonly<Record<string, number>> =
   documentEditBaseline;
 const OWNER = "packages/core/src/controller/hiddenEditorManager.ts";
+/** The editor managers that mount a view, and register its owners with it. */
+const VIEW_OWNER_REGISTRANTS = [
+  OWNER,
+  "packages/core/src/controller/headerFooterEditorManager.ts",
+  "packages/core/src/controller/noteEditorManager.ts",
+];
 const EXECUTOR = "packages/core/src/prosemirror/executeEditorCommand.ts";
 /**
  * Package sources that still run a command against a view's own state and
@@ -201,7 +207,7 @@ export default {
           staleBaseline:
             "This file runs fewer raw commands than `.oxlint-plugins/folio-editor-commands.baseline.json` allows: lower its count to what remains.",
           foreignOwner:
-            "Only hiddenEditorManager owns registerEditorCommandOwner; adapters execute commands against the selected view.",
+            "Only the editor managers register a view's owners (registerViewOwners); adapters execute commands against the selected view.",
         },
       },
       create(context: RuleContext) {
@@ -221,14 +227,18 @@ export default {
         let handlerDepth = 0;
         return {
           ImportDeclaration: (node: unknown) => {
-            if (!isNode(node) || filename.endsWith(OWNER)) return;
+            // A test registers owners to stand in for a session.
+            if (
+              !isNode(node) ||
+              TEST_SOURCE.test(filename) ||
+              VIEW_OWNER_REGISTRANTS.some((owner) => filename.endsWith(owner))
+            )
+              return;
             const source = node.source;
             if (
               !isNode(source) ||
               typeof source.value !== "string" ||
-              !source.value
-                .replace(/\.(?:ts|js)$/u, "")
-                .endsWith("executeEditorCommand")
+              !source.value.replace(/\.(?:ts|js)$/u, "").endsWith("viewOwners")
             )
               return;
             if (!Array.isArray(node.specifiers)) return;
@@ -236,7 +246,7 @@ export default {
               if (
                 isNode(specifier) &&
                 (specifier.type === "ImportNamespaceSpecifier" ||
-                  named(specifier.imported, "registerEditorCommandOwner"))
+                  named(specifier.imported, "registerViewOwners"))
               )
                 context.report({ node: specifier, messageId: "foreignOwner" });
             }

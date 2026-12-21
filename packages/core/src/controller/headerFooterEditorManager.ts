@@ -19,6 +19,7 @@ import {
 } from "../prosemirror/nativeSelection";
 import { createDocumentNumberingPlugin } from "../prosemirror/plugins/documentNumbering";
 import { createDocumentStyleContextPlugin } from "../prosemirror/plugins/documentStyles";
+import { registerViewOwners } from "../prosemirror/viewOwners";
 import {
   CANONICAL_CONDITION,
   type CanonicalRefusalGround,
@@ -142,6 +143,7 @@ type MountedView = {
   mountNode: HTMLElement;
   rId: string;
   view: EditorView;
+  releaseOwners: () => void;
 };
 
 export const createHeaderFooterEditorManager = (
@@ -150,6 +152,7 @@ export const createHeaderFooterEditorManager = (
   const mounted = new Map<string, MountedView>();
 
   const destroyMounted = (part: MountedView): void => {
+    part.releaseOwners();
     part.view.destroy();
     part.mountNode.remove();
   };
@@ -270,6 +273,7 @@ export const createHeaderFooterEditorManager = (
         mountNode,
         rId: part.rId,
         view,
+        releaseOwners: registerViewOwners(view, canonical.owners),
       });
     }
   };

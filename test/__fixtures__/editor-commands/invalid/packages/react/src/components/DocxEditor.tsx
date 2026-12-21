@@ -1,5 +1,5 @@
-import { registerEditorCommandOwner as register } from "./executeEditorCommand";
-import * as commandOwners from "./executeEditorCommand.ts";
+import { registerViewOwners as register } from "./viewOwners";
+import * as viewOwners from "./viewOwners.ts";
 const handleFormat = (view, action) => {
   const commandState = view.state;
   toggleBold(commandState, view.dispatch);

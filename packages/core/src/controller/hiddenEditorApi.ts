@@ -28,6 +28,8 @@ import type {
   FolioDocumentOperationUndoResult,
 } from "../document-operations";
 import { cloneDocumentWithParagraphPropertySources } from "../docx/documentClone";
+import type { PasteEdit } from "../prosemirror/clipboardIntent";
+import type { DocumentEditOutcome } from "../prosemirror/documentEdit";
 import type { EditorCommandDecision } from "../prosemirror/executeEditorCommand";
 import type {
   FolioAutocompleteApi,
@@ -227,6 +229,22 @@ export type HiddenEditorApi = {
    */
   pasteCanonicalStory: (options: CanonicalStoryPasteOptions) => boolean;
   /**
+   * The session's decision on a command run in a story's editor, as the body
+   * owner decides one in the body; undefined when no session takes it.
+   */
+  decideCanonicalStoryCommand: (options: {
+    view: EditorView;
+    story: OpStory;
+    command: Command;
+  }) => EditorCommandDecision | undefined;
+  /** The session's decision on a slice pasted into a story's editor. */
+  decideCanonicalStoryPaste: (options: {
+    view: EditorView;
+    story: OpStory;
+    slice: Slice;
+    edit: PasteEdit;
+  }) => DocumentEditOutcome | undefined;
+  /**
    * The editor a person is working in for `story`: public operations on that
    * story read its state, so its selection maps through them, and publish to
    * it. A later view for the story replaces it; a destroyed one is ignored.
@@ -337,6 +355,8 @@ export type HiddenEditorApiDeps = {
     | "applyCanonicalStoryStructure"
     | "cutCanonicalStory"
     | "pasteCanonicalStory"
+    | "decideCanonicalStoryCommand"
+    | "decideCanonicalStoryPaste"
     | "noteCanonicalStoryView"
     | "applyCanonicalStoryHistory"
     | "getCanonicalStorySelection"
@@ -466,6 +486,10 @@ export const createHiddenEditorApi = (
       deps.canonicalOperations?.cutCanonicalStory(options) ?? false,
     pasteCanonicalStory: (options) =>
       deps.canonicalOperations?.pasteCanonicalStory(options) ?? false,
+    decideCanonicalStoryCommand: (options) =>
+      deps.canonicalOperations?.decideCanonicalStoryCommand(options),
+    decideCanonicalStoryPaste: (options) =>
+      deps.canonicalOperations?.decideCanonicalStoryPaste(options),
     noteCanonicalStoryView: (options) => {
       deps.canonicalOperations?.noteCanonicalStoryView(options);
     },

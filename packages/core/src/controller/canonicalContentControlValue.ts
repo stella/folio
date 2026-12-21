@@ -20,6 +20,7 @@ import {
 
 import {
   type CanonicalCommit,
+  type CanonicalProjection,
   type CanonicalSession,
   CanonicalSessionError,
 } from "../canonical/canonicalSession";
@@ -43,12 +44,24 @@ import { readModel } from "../types/documentModel";
 const refuse = (message: string, ground: CanonicalRefusalGround) =>
   Result.err(new CanonicalSessionError({ ground, message, reason: "refused" }));
 
-export const prepareContentControlValue = (
-  session: CanonicalSession,
-  state: EditorState,
-  command: { at: number; input: SetContentControlValueInput },
-): Result<CanonicalCommit, CanonicalSessionError> => {
-  const node = session.projection.doc.nodeAt(command.at);
+type PrepareContentControlValueOptions = {
+  session: CanonicalSession;
+  state: EditorState;
+  /** The projection of the story the editor shows, which `command.at` is in. */
+  projection: CanonicalProjection;
+  command: { at: number; input: SetContentControlValueInput };
+};
+
+export const prepareContentControlValue = ({
+  session,
+  state,
+  projection,
+  command,
+}: PrepareContentControlValueOptions): Result<
+  CanonicalCommit,
+  CanonicalSessionError
+> => {
+  const node = projection.doc.nodeAt(command.at);
   if (node?.type.name !== "blockSdt")
     return refuse("The content control is no longer there.", {
       condition: CANONICAL_CONDITION.stale,
@@ -62,9 +75,9 @@ export const prepareContentControlValue = (
       condition: CANONICAL_CONDITION.invalidRequest,
     });
   // From the start of its first paragraph to the end of its last.
-  const from = session.projection.addressAt(command.at + 2);
+  const from = projection.addressAt(command.at + 2);
   if (from.isErr()) return from;
-  const to = session.projection.addressAt(command.at + node.nodeSize - 2);
+  const to = projection.addressAt(command.at + node.nodeSize - 2);
   if (to.isErr()) return to;
   const document = readModel(session.document);
   const held = blockControlHolding(

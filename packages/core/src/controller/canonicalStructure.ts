@@ -546,7 +546,12 @@ export const prepareCanonicalCommands = (
         "A content control's value must be set on its own.",
         CANONICAL_CONDITION.invalidRequest,
       );
-    return prepareContentControlValue(session, state, valueCommand);
+    return prepareContentControlValue({
+      session,
+      state,
+      projection,
+      command: valueCommand,
+    });
   }
   const sectionCommands = commands.filter(
     (command) =>

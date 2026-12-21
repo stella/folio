@@ -111,6 +111,8 @@ const harness = () => {
       applyCanonicalStoryStructure: () => false,
       cutCanonicalStory: () => false,
       pasteCanonicalStory: () => false,
+      decideCanonicalStoryCommand: () => undefined,
+      decideCanonicalStoryPaste: () => undefined,
       noteCanonicalStoryView: () => {},
       applyCanonicalStoryHistory: () => false,
     },

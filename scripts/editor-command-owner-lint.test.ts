@@ -16,7 +16,7 @@ const lintFixture = (fixture: string, marker = MARKER) => {
   return output.split(marker).length - 1;
 };
 
-test("editor command owner lint covers adapter dispatch and owner registration", () => {
+test("editor command owner lint covers adapter dispatch and view owner registration", () => {
   expect(
     lintFixture("invalid/packages/react/src/components/DocxEditor.tsx"),
   ).toBe(4);
@@ -32,6 +32,13 @@ test("editor command owner lint covers adapter dispatch and owner registration",
   expect(
     lintFixture("valid/packages/core/src/controller/hiddenEditorManager.ts"),
   ).toBe(0);
+  expect(
+    lintFixture("valid/packages/core/src/controller/noteEditorManager.ts"),
+  ).toBe(0);
+  // The story editor hands its owners to the manager mounting its view.
+  expect(
+    lintFixture("invalid/packages/core/src/controller/canonicalStoryEditor.ts"),
+  ).toBe(1);
 });
 
 test("adapters change node attrs only through core owners", () => {
