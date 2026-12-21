@@ -925,6 +925,19 @@ describe("a table whose packages disagree on a default table style", () => {
     },
   };
 
+  const normalStyle = (kind: "stated" | "half-point"): Style => {
+    if (kind === "stated") return NORMAL_TABLE;
+    return {
+      ...NORMAL_TABLE,
+      tblPr: {
+        cellMargins: {
+          left: { value: 10, type: "dxa" },
+          right: { value: 10, type: "dxa" },
+        },
+      },
+    };
+  };
+
   const cell = (text: string): TableCell => ({
     type: "tableCell",
     formatting: { width: { value: 4320, type: "dxa" } },
@@ -937,7 +950,7 @@ describe("a table whose packages disagree on a default table style", () => {
   });
 
   type TableDocumentOptions = {
-    defaultTableStyle: "stated" | "absent";
+    defaultTableStyle: "stated" | "absent" | "half-point";
     owner: string;
   };
 
@@ -949,7 +962,9 @@ describe("a table whose packages disagree on a default table style", () => {
     document.package.styles = {
       styles: [
         { styleId: "Normal", type: "paragraph", name: "Normal", default: true },
-        ...(defaultTableStyle === "stated" ? [NORMAL_TABLE] : []),
+        ...(defaultTableStyle === "absent"
+          ? []
+          : [normalStyle(defaultTableStyle)]),
       ],
     };
     document.package.document.content = [
@@ -962,24 +977,34 @@ describe("a table whose packages disagree on a default table style", () => {
     return createDocx(document);
   };
 
-  /**
-   * A package without a default table style lays its cells out with the
-   * built-in margins another package states through its default table style.
-   * The two render the same cell, so there is no margin change to make or to
-   * verify.
-   */
-  test("verifies without a margin revision", async () => {
-    const result = await compareDocx(
-      await tableDocument({ defaultTableStyle: "stated", owner: "Supplier" }),
+  test("equivalent default margins produce no property changes", async () => {
+    const result = await roundTrip(
+      await tableDocument({
+        defaultTableStyle: "half-point",
+        owner: "Supplier",
+      }),
       await tableDocument({ defaultTableStyle: "absent", owner: "Buyer" }),
-      OPTIONS,
     );
-    if (result.isErr()) {
-      throw result.error;
-    }
-    expect(result.value.verification).toEqual({ status: "verified" });
-    expect(await documentXml(result.value.buffer)).not.toContain(
-      "w:tcPrChange",
-    );
+    expect(result.accepted).toEqual(result.target);
+    expect(result.rejected).toEqual(result.base);
+    expect(result.xml).not.toContain("w:tblPrChange");
+    expect(result.xml).not.toContain("w:tcPrChange");
   });
+
+  for (const [source, destination] of [
+    ["stated", "absent"],
+    ["absent", "stated"],
+  ] as const) {
+    test(`round-trips the default table style transition from ${source} to ${destination}`, async () => {
+      const result = await roundTrip(
+        await tableDocument({ defaultTableStyle: source, owner: "Supplier" }),
+        await tableDocument({ defaultTableStyle: destination, owner: "Buyer" }),
+      );
+      expect(result.xml).toContain("<w:tblPrChange ");
+      expect(result.xml).not.toContain("<w:tblW ");
+      expect(result.base).not.toEqual(result.target);
+      expect(result.accepted).toEqual(result.target);
+      expect(result.rejected).toEqual(result.base);
+    });
+  }
 });

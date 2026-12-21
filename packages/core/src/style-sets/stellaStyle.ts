@@ -8,6 +8,7 @@ import {
   builtInHeadingStyleName,
   builtInTableOfContentsStyleName,
 } from "../docx/builtInStyles";
+import { normalTableCellMargins } from "../docx/tableCellMargins";
 import {
   DOCUMENT_PRESET_VERSION,
   DOCUMENT_STYLE_SET_VERSION,
@@ -300,6 +301,7 @@ export const createStellaStyleSet = (): DocumentStyleSet => ({
         styleId: "TableNormal",
         type: "table",
         name: BUILT_IN_STYLE_NAME.normalTable,
+        tblPr: { cellMargins: normalTableCellMargins() },
         default: true,
         semiHidden: true,
         unhideWhenUsed: true,

@@ -39,6 +39,7 @@ const LINE_FIELD_READERS: {
   descent: (line) => line.descent,
   lineHeight: (line) => line.lineHeight,
   textHeight: (line) => line.textHeight,
+  baselineShiftPx: (line) => line.baselineShiftPx,
   characterFillBand: (line) =>
     line.characterFillBand &&
     `${line.characterFillBand.topPx}/${line.characterFillBand.heightPx}`,

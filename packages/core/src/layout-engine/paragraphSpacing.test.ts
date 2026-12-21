@@ -95,6 +95,66 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
     expect(repeated.at(1)).toBe(resolved.at(1));
   });
 
+  test("only continuous section markers preserve contextual style adjacency", () => {
+    const attrs = {
+      styleId: "Body",
+      contextualSpacing: true,
+      spacing: { before: 12, after: 18 },
+    };
+    const first = paragraph("first", attrs);
+    for (const styleId of ["Body", "Heading"]) {
+      const second = paragraph("second", { ...attrs, styleId });
+      for (const type of [
+        "continuous",
+        "nextPage",
+        "nextColumn",
+        "evenPage",
+        "oddPage",
+      ] as const) {
+        const boundary = { kind: "sectionBreak", id: "section", type } as const;
+        const flow = resolveEffectiveParagraphSpacingTree([
+          first,
+          boundary,
+          second,
+        ]);
+        const suppress = styleId === "Body" && type === "continuous";
+        expect(expectParagraphFlowBlock(flow.at(0)).attrs?.spacing?.after).toBe(
+          suppress ? 0 : 18,
+        );
+        expect(
+          expectParagraphFlowBlock(flow.at(2)).attrs?.spacing?.before,
+        ).toBe(suppress ? 0 : 12);
+        expect(flow.at(1)).toBe(boundary);
+        expect(resolveEffectiveParagraphSpacingTree(flow)).toBe(flow);
+      }
+    }
+    expect(first.attrs?.spacing).toEqual({ before: 12, after: 18 });
+  });
+
+  test("a continuous section does not join separate list sequences or cross a break", () => {
+    const list = {
+      listNumbering: { numId: 7, ilvl: 0 },
+      automaticSpacing: { before: true, after: true },
+      spacing: { before: 12, after: 18 },
+    };
+    const section = {
+      kind: "sectionBreak",
+      id: "s",
+      type: "continuous",
+    } as const;
+    const one = paragraph("one", list);
+    const two = paragraph("two", list);
+    const sequence = [one, section, two];
+    expect(resolveEffectiveParagraphSpacingTree(sequence)).toBe(sequence);
+    const body = paragraph("lead", {
+      contextualSpacing: true,
+      spacing: list.spacing,
+    });
+    const page = { kind: "pageBreak", id: "page" } as const;
+    const separated = [body, section, page, two];
+    expect(resolveEffectiveParagraphSpacingTree(separated)).toBe(separated);
+  });
+
   test("suppresses automatic spacing only inside one numbered sequence", () => {
     const first = paragraph("first", {
       automaticSpacing: { after: true },

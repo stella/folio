@@ -95,6 +95,7 @@ export type ToFlowBlocksOptions = {
    * and each side keeps its stated measurement.
    */
   doNotUseHTMLParagraphAutoSpacing?: true;
+  noExtraLineSpacing?: true;
   /** Document-generation policy for justified line fitting. */
   justificationCompatibility?: NonNullable<
     ParagraphAttrs["justificationCompatibility"]

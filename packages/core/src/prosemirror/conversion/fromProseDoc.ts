@@ -6587,6 +6587,10 @@ const sameResolvedValue = (live: unknown, resolved: unknown): boolean =>
 export function tableAttrsToFormatting(
   attrs: TableAttrs,
 ): TableFormatting | undefined {
+  // ProseMirror uses null for an unset width. Materializing it as zero dxa
+  // would prevent a property-change reject from restoring the original table.
+  const tableWidth = attrs.width ?? undefined;
+  const tableWidthType = attrs.widthType ?? undefined;
   // If we have the original formatting from the DOCX, use it as a base
   // for lossless round-trip. This preserves properties like cellSpacing,
   // indent, layout, bidi, overlap, shading that aren't tracked as PM attrs.
@@ -6633,8 +6637,6 @@ export function tableAttrsToFormatting(
       }
     }
     // Width: check if changed
-    const tableWidth = attrs.width;
-    const tableWidthType = attrs.widthType;
     const origWidthVal = orig.width?.value;
     const origWidthType = orig.width?.type;
     if (tableWidth !== origWidthVal || tableWidthType !== origWidthType) {
@@ -6662,8 +6664,6 @@ export function tableAttrsToFormatting(
 
   // Fallback: reconstruct formatting from individual attrs (e.g. for
   // newly created tables that don't have _originalFormatting)
-  const tableWidth = attrs.width;
-  const tableWidthType = attrs.widthType;
   const hasFormatting =
     attrs.styleId ||
     tableWidth !== undefined ||

@@ -227,6 +227,7 @@ export function paragraphToRuns(
         });
         return;
       }
+      if (trackedChange.hidden) return;
       flowBreaks?.push({
         kind: "page",
         pmStart: childPos,
@@ -434,6 +435,7 @@ export function paragraphToRuns(
         theme,
         fontAlternates,
       );
+      if (attrs._docxRunFormatting?.hidden ?? imageRunFormatting.hidden) return;
       const run = buildImageRun(
         attrs,
         constrained,

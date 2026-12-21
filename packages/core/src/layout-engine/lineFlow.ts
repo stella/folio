@@ -4,12 +4,18 @@ export function measuredLineBaseline(
   {
     lineHeight,
     textHeight = lineHeight,
+    baselineShiftPx = 0,
     ascent,
     descent,
-  }: Pick<MeasuredLine, "lineHeight" | "textHeight" | "ascent" | "descent">,
+  }: Pick<
+    MeasuredLine,
+    "lineHeight" | "textHeight" | "ascent" | "descent" | "baselineShiftPx"
+  >,
   lineTop = 0,
 ): number {
-  return lineTop + (textHeight - (ascent + descent)) / 2 + ascent;
+  return (
+    lineTop + (textHeight - (ascent + descent)) / 2 + ascent + baselineShiftPx
+  );
 }
 
 export function measuredLineAdvance(line: MeasuredLine): number {

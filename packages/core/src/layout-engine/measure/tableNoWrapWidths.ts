@@ -32,6 +32,7 @@ type CellWidthConstraint = {
   minimum: number;
   preferred: number;
   insets: number;
+  stated: number;
 };
 
 export type MeasureCellContentWidthOptions = {
@@ -54,17 +55,24 @@ const widthOfRange = (columnWidths: number[], start: number, end: number) =>
 const isParagraphOnlyCell = (cell: TableCell): boolean =>
   cell.blocks.every((block) => block.kind === "paragraph");
 
+type FittedColumns = {
+  widths: number[];
+  mode: "grid" | "intrinsic";
+};
+
 type DistributeIntrinsicAutoFitOptions = {
   partition: readonly CellWidthConstraint[];
+  shrinkToContent: boolean;
   columnWidths: readonly number[];
   availableWidth: number;
 };
 
 const distributeIntrinsicAutoFit = ({
   partition,
+  shrinkToContent,
   columnWidths,
   availableWidth,
-}: DistributeIntrinsicAutoFitOptions): number[] | undefined => {
+}: DistributeIntrinsicAutoFitOptions): FittedColumns | undefined => {
   if (partition.length === 0) {
     return undefined;
   }
@@ -76,15 +84,21 @@ const distributeIntrinsicAutoFit = ({
     totalPreferred += interval.preferred;
   }
 
-  if (totalPreferred <= availableWidth || totalMin >= availableWidth) {
+  const fits = totalPreferred <= availableWidth;
+  if (totalMin >= availableWidth || (fits && !shrinkToContent)) {
     return undefined;
   }
 
-  const fraction = (availableWidth - totalMin) / (totalPreferred - totalMin);
+  const fraction = fits
+    ? 1
+    : (availableWidth - totalMin) / (totalPreferred - totalMin);
   const distributed = Array.from({ length: columnWidths.length }, () => 0);
 
   for (const { start, end, minimum, preferred } of partition) {
-    const targetWidth = minimum + (preferred - minimum) * fraction;
+    const targetWidth = fits
+      ? preferred
+      : minimum + (preferred - minimum) * fraction;
+    if (targetWidth < end - start) return undefined;
     const group = columnWidths.slice(start, end);
     const groupWidth = group.reduce((sum, width) => sum + width, 0);
     for (const [offset, width] of group.entries()) {
@@ -92,7 +106,9 @@ const distributeIntrinsicAutoFit = ({
     }
   }
 
-  return distributed;
+  // Only a column reduced below its unwrapped width must use the strict
+  // line edge. Retain the normal tolerance when all preferences fit.
+  return { widths: distributed, mode: fits ? "grid" : "intrinsic" };
 };
 
 type FitOverfullTextOptions = Pick<
@@ -155,10 +171,7 @@ export const expandAutoFitColumns = ({
   columnWidths,
   availableWidth,
   measureContentWidth,
-}: ExpandAutoFitColumnsOptions): {
-  widths: number[];
-  mode: "grid" | "intrinsic";
-} => {
+}: ExpandAutoFitColumnsOptions): FittedColumns => {
   if (table.layout === "fixed" || columnWidths.length === 0) {
     return { widths: columnWidths, mode: "grid" };
   }
@@ -175,7 +188,9 @@ export const expandAutoFitColumns = ({
   const pinnedColumns = new Set<number>();
   let requiresGrowth = false;
   const widthKind = readTableWidthKind(table.widthType);
-  const remainingWidth = availableWidth - (prefixWidths.at(-1) ?? 0);
+  const gridWidth = prefixWidths.at(-1) ?? 0;
+  const remainingWidth = availableWidth - gridWidth;
+  let allStated = widthKind === "automatic" || widthKind === "percentage";
   // A uniform imported grid can describe the table extent without
   // prescribing the partition. Exclude grids seeded from the frame.
   const fullWidthGrid =
@@ -191,12 +206,19 @@ export const expandAutoFitColumns = ({
     columnWidths.every((width) => width > 0);
   let partition: CellWidthConstraint[] | undefined;
 
-  for (const row of table.rows) {
+  for (const [rowIndex, row] of table.rows.entries()) {
     if (row.hidden) continue;
     const rowPartition: CellWidthConstraint[] | undefined =
       canUseIntrinsicAutoFit && partition === undefined ? [] : undefined;
     let expectedStart = 0;
-    let partitionIndex = 0;
+    // Physical coverage includes continuations. A row can have fewer
+    // opening cells than the partition without having a gap.
+    if (
+      canUseIntrinsicAutoFit &&
+      grid.sourceCellsByRow.get(rowIndex)?.size !== columnCount
+    ) {
+      canUseIntrinsicAutoFit = false;
+    }
 
     for (const cell of row.cells) {
       const start = getSourceCellColumn(grid, cell);
@@ -219,15 +241,13 @@ export const expandAutoFitColumns = ({
         readTableWidthKind(statedWidth?.type) === "automatic" ||
         (fullWidthGrid && statedWidth === undefined && !cell.noWrap);
 
+      const key = start * columnCount + end - 1;
       if (canUseIntrinsicAutoFit) {
-        const expected = partition?.[partitionIndex];
         const coversNextSlot =
           start + span <= columnCount &&
           (rowPartition !== undefined
             ? start === expectedStart
-            : expected !== undefined &&
-              expected.start === start &&
-              expected.end === end);
+            : constraints.has(key));
         if (
           !coversNextSlot ||
           !isAutoCell ||
@@ -276,14 +296,31 @@ export const expandAutoFitColumns = ({
       } else {
         minimum = pinnedWidth + cellSpacing;
       }
-      const key = start * columnCount + end - 1;
       const constraint = constraints.get(key) ?? {
         start,
         end,
         minimum: 0,
         preferred: 0,
         insets: 0,
+        stated: 0,
       };
+      if (allStated) {
+        if (
+          span !== 1 ||
+          cell.fitText ||
+          cell.noWrap ||
+          statedWidth?.type !== "dxa" ||
+          !(statedWidth.value > 0) ||
+          !isParagraphOnlyCell(cell)
+        ) {
+          allStated = false;
+        } else {
+          constraint.stated = Math.max(
+            constraint.stated,
+            resolveTableWidthPx(statedWidth.value, statedWidth.type, 0) ?? 0,
+          );
+        }
+      }
       constraint.insets = Math.max(constraint.insets, insets);
       constraint.minimum = Math.max(constraint.minimum, minimum);
       if (canUseIntrinsicAutoFit) {
@@ -291,8 +328,6 @@ export const expandAutoFitColumns = ({
         if (rowPartition !== undefined) {
           rowPartition.push(constraint);
           expectedStart = end;
-        } else {
-          partitionIndex++;
         }
       }
       constraints.set(key, constraint);
@@ -305,20 +340,50 @@ export const expandAutoFitColumns = ({
         } else {
           partition = rowPartition;
         }
-      } else if (partitionIndex !== partition?.length) {
-        canUseIntrinsicAutoFit = false;
       }
     }
   }
 
+  if (allStated && constraints.size === columnCount && columnCount > 1) {
+    // When every column has a wrapping, single-column preference, resolve
+    // it against content before expanding a percentage table to its frame.
+    const widths: number[] = [];
+    let total = 0;
+    let matched = 0;
+    for (const { start, minimum, stated } of constraints.values()) {
+      if (widthKind === "percentage" ? stated >= minimum : stated < minimum) {
+        break;
+      }
+      const width = widthKind === "percentage" ? minimum : stated;
+      widths[start] = width;
+      total += width;
+      matched++;
+    }
+    if (matched === columnCount) {
+      if (widthKind === "percentage" && total > 0 && total < gridWidth) {
+        return {
+          widths: widths.map((width) => (width / total) * gridWidth),
+          mode: "grid",
+        };
+      }
+      if (
+        widthKind === "automatic" &&
+        total > gridWidth &&
+        total <= availableWidth
+      ) {
+        return { widths, mode: "grid" };
+      }
+    }
+  }
   if (canUseIntrinsicAutoFit && partition !== undefined) {
     const distributed = distributeIntrinsicAutoFit({
       partition,
+      shrinkToContent: fullWidthGrid && widthKind === "automatic",
       columnWidths,
       availableWidth,
     });
     if (distributed !== undefined) {
-      return { widths: distributed, mode: "intrinsic" };
+      return distributed;
     }
   }
 

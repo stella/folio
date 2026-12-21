@@ -507,6 +507,9 @@ export type DocumentSettings = WritableRecord & {
    * the `w:before`/`w:after` measurement it states.
    */
   doNotUseHTMLParagraphAutoSpacing?: true;
+  /** w:compat/w:suppressTopSpacing removes extra leading at the page start. */
+  suppressTopSpacing?: true;
+  noExtraLineSpacing?: true;
   /**
    * `w:updateFields` (§17.15.1.93) — ask the consuming application to
    * recompute every field when the document opens. Set by generators that

@@ -20,6 +20,7 @@ import { BUILT_IN_DEFAULT_PARAGRAPH_STYLE_ID } from "../docx/defaultParagraphSty
 import { createParseWarningCollector } from "../docx/parseContext";
 import { formatParseWarnings } from "../docx/parseWarningMessage";
 import { DEFAULT_TAB_STOP_TWIPS } from "../docx/settingsParser";
+import { normalTableCellMargins } from "../docx/tableCellMargins";
 import {
   normalizeDocumentStyleSet,
   STYLE_SET_PART,
@@ -274,6 +275,8 @@ function getDefaultStyles(): Style[] {
       styleId: "TableNormal",
       type: "table",
       name: BUILT_IN_STYLE_NAME.normalTable,
+      default: true,
+      tblPr: { cellMargins: normalTableCellMargins() },
       uiPriority: 99,
       semiHidden: true,
       unhideWhenUsed: true,

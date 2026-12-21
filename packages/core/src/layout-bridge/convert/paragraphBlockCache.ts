@@ -117,6 +117,8 @@ const CONVERSION_CONSTANTS: {
   doNotUseHTMLParagraphAutoSpacing: (left, right) =>
     left.doNotUseHTMLParagraphAutoSpacing ===
     right.doNotUseHTMLParagraphAutoSpacing,
+  noExtraLineSpacing: (left, right) =>
+    left.noExtraLineSpacing === right.noExtraLineSpacing,
   justificationCompatibility: (left, right) =>
     sameFields(
       left.justificationCompatibility,

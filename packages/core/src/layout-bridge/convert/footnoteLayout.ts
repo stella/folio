@@ -120,6 +120,7 @@ export type ConvertFootnoteOptions = Pick<
   defaultTabStopTwips?: number;
   lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
   doNotUseHTMLParagraphAutoSpacing?: ToFlowBlocksOptions["doNotUseHTMLParagraphAutoSpacing"];
+  noExtraLineSpacing?: ToFlowBlocksOptions["noExtraLineSpacing"];
   justificationCompatibility?: ToFlowBlocksOptions["justificationCompatibility"];
   tableIndentCompatibility?: ToFlowBlocksOptions["tableIndentCompatibility"];
   tableSideBorderAlignment?: ToFlowBlocksOptions["tableSideBorderAlignment"];
@@ -511,6 +512,9 @@ export function convertNoteStoryToFlowBlocks(
   }
   if (options.doNotUseHTMLParagraphAutoSpacing) {
     flowOptions.doNotUseHTMLParagraphAutoSpacing = true;
+  }
+  if (options.noExtraLineSpacing) {
+    flowOptions.noExtraLineSpacing = true;
   }
   if (options.justificationCompatibility) {
     flowOptions.justificationCompatibility = options.justificationCompatibility;

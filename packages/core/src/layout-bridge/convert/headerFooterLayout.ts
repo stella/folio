@@ -653,6 +653,7 @@ export type ConvertHeaderFooterOptions = {
   defaultTabStopTwips?: number;
   lineBreakRules?: ToFlowBlocksOptions["lineBreakRules"];
   doNotUseHTMLParagraphAutoSpacing?: ToFlowBlocksOptions["doNotUseHTMLParagraphAutoSpacing"];
+  noExtraLineSpacing?: ToFlowBlocksOptions["noExtraLineSpacing"];
   justificationCompatibility?: ToFlowBlocksOptions["justificationCompatibility"];
   tableIndentCompatibility?: ToFlowBlocksOptions["tableIndentCompatibility"];
   tableSideBorderAlignment?: ToFlowBlocksOptions["tableSideBorderAlignment"];
@@ -780,6 +781,9 @@ export function convertHeaderFooterPmDocToContent(
   }
   if (options.doNotUseHTMLParagraphAutoSpacing) {
     flowOptions.doNotUseHTMLParagraphAutoSpacing = true;
+  }
+  if (options.noExtraLineSpacing) {
+    flowOptions.noExtraLineSpacing = true;
   }
   if (options.justificationCompatibility) {
     flowOptions.justificationCompatibility = options.justificationCompatibility;
@@ -1129,6 +1133,7 @@ function serializeParagraphAttrs(
     "alignment",
     "bidi",
     "suppressEmptyParagraphHeight",
+    "collapsedHiddenMark",
     "indent",
     "spacing",
     "styleId",

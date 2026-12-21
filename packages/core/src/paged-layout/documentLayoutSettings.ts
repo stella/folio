@@ -32,6 +32,7 @@ type StoryFlowOptionKey =
   | "defaultTabStopTwips"
   | "lineBreakRules"
   | "doNotUseHTMLParagraphAutoSpacing"
+  | "noExtraLineSpacing"
   | "justificationCompatibility"
   | "tableIndentCompatibility"
   | "tableSideBorderAlignment"
@@ -59,7 +60,8 @@ type DocumentPaginationLayoutSettings = Required<
     | "keepNextOverflow"
     | "paragraphStartBreakSpacing"
   >
->;
+> &
+  Pick<LayoutOptions, "suppressTopSpacing">;
 
 export type DocumentLayoutSettings = {
   readonly bodyFlowOptions: Readonly<DocumentBodyFlowSettings>;
@@ -133,6 +135,9 @@ export const resolveDocumentLayoutSettings = (
   if (normalizedSettings?.doNotUseHTMLParagraphAutoSpacing === true) {
     storyFlowOptions.doNotUseHTMLParagraphAutoSpacing = true;
   }
+  if (normalizedSettings?.noExtraLineSpacing === true) {
+    storyFlowOptions.noExtraLineSpacing = true;
+  }
   if (justificationCompatibility !== undefined) {
     storyFlowOptions.justificationCompatibility = justificationCompatibility;
   }
@@ -160,6 +165,9 @@ export const resolveDocumentLayoutSettings = (
   }
 
   const layoutOptions: DocumentPaginationLayoutSettings = {
+    ...(normalizedSettings?.suppressTopSpacing
+      ? { suppressTopSpacing: true }
+      : {}),
     columnBalancing: columnBalancingForCompatibility(
       normalizedSettings?.noColumnBalance,
       compatibilityMode,

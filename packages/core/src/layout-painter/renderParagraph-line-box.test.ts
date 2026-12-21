@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { withFakeTextMeasure } from "../layout-engine/measure/__tests__/fakeTextMeasure";
+import {
+  measureParagraph,
+  NO_FIELD_VALUES,
+} from "../layout-engine/measure/measureParagraph";
 import type {
   MeasuredLine,
   ParagraphBlock,
@@ -86,6 +91,61 @@ function findTabEls(lineEl: FakeElement): FakeElement[] {
 }
 
 describe("renderLine box model", () => {
+  test("fixed and minimum spacing place text on its baseline without moving the next line", () => {
+    withFakeTextMeasure(() => {
+      for (const fontFamily of ["Calibri", "Times New Roman"]) {
+        const sample = (
+          spacing?: NonNullable<ParagraphBlock["attrs"]>["spacing"],
+        ) => {
+          const block: ParagraphBlock = {
+            kind: "paragraph",
+            id: "spacing",
+            runs: [
+              { kind: "text", text: "One line", fontSize: 11, fontFamily },
+            ],
+            ...(spacing ? { attrs: { spacing } } : {}),
+          };
+          const line = measureParagraph(block, 400, {
+            fieldValues: NO_FIELD_VALUES,
+          }).lines.at(0);
+          if (!line) throw new TypeError("Missing measured line");
+          const el = renderLine(block, line, undefined, fakeDocument);
+          const cssCenter = (line.lineHeight + line.ascent - line.descent) / 2;
+          const relativeTop = Number.parseFloat(el.style.top || "0");
+          expect(el.style.height).toBe(`${line.lineHeight}px`);
+          return {
+            baseline: cssCenter + relativeTop,
+            lineHeight: line.lineHeight,
+          };
+        };
+        const natural = sample();
+        for (const [line, expected] of [
+          [12, 9.6],
+          [24, 19.2],
+          [40, 32],
+        ] as const) {
+          const fixed = sample({ lineRule: "exact", lineUnit: "px", line });
+          expect(fixed.lineHeight).toBeCloseTo(line);
+          expect(fixed.baseline).toBeCloseTo(expected);
+          const minimum = sample({ lineRule: "atLeast", lineUnit: "px", line });
+          const legacy = sample({
+            lineRule: "exact",
+            lineUnit: "px",
+            line,
+            preserveExactBaseline: true,
+          });
+          expect(legacy.baseline).toBeCloseTo(Math.min(line, natural.baseline));
+          expect(legacy.lineHeight).toBe(line);
+          const height = Math.max(line, natural.lineHeight);
+          expect(minimum.lineHeight).toBeCloseTo(height);
+          expect(minimum.baseline).toBeCloseTo(
+            natural.baseline + height - natural.lineHeight,
+          );
+        }
+      }
+    });
+  });
+
   test("does not create a text measurer for an ordinary unscaled line", () => {
     let canvasCreations = 0;
     const countingDocument = {

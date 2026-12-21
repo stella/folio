@@ -465,6 +465,7 @@ export type Run =
 export type ParagraphSpacing = {
   /** w:doNotUseHTMLParagraphAutoSpacing adds the surviving sides of a paragraph boundary. */
   adjacent?: "add";
+  preserveExactBaseline?: true;
   before?: number;
   after?: number;
   line?: number;
@@ -635,6 +636,7 @@ export type ParagraphAttrs = {
   tabs?: TabStop[]; // Custom tab stops
   /** Render structural empty paragraphs as zero-height anchors. */
   suppressEmptyParagraphHeight?: boolean;
+  collapsedHiddenMark?: true;
   /** Reserve the reference extra line advance for a story-leading empty level-0 outline paragraph. */
   reserveEmptyOutlineHeight?: boolean;
   // List properties
@@ -1234,6 +1236,8 @@ export type MeasuredLine = {
   lineHeight: number;
   /** Text box height when automatic spacing trails the baseline, in pixels. */
   textHeight?: number;
+  /** Shift relative to a centered text box. Does not change the line advance. */
+  baselineShiftPx?: number;
   /** Line-relative band shared by character highlight and shading, in pixels. */
   characterFillBand?: { topPx: number; heightPx: number };
   /** Paint adjustment admitted by measurement for this line. */
@@ -1715,6 +1719,8 @@ export type LayoutOptions = {
    * its `w:spacing/@w:before`, after applying document compatibility settings.
    */
   paragraphStartBreakSpacing?: "keep" | "drop";
+  /** Remove excess leading from the first fixed or minimum line on each page. */
+  suppressTopSpacing?: true;
   /** Gap between rendered pages (for UI). */
   pageGap?: number;
   /** Default line height multiplier. */

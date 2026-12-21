@@ -189,6 +189,26 @@ export function parseSettings(xml: string | null): DocumentSettings {
   const wordprocessingCompat = root
     ? findChildByNamespaceUri(root, WORDPROCESSINGML_NAMESPACE_URIS, "compat")
     : null;
+  const suppressTopSpacing = wordprocessingCompat
+    ? findChildByNamespaceUri(
+        wordprocessingCompat,
+        WORDPROCESSINGML_NAMESPACE_URIS,
+        "suppressTopSpacing",
+      )
+    : null;
+  if (suppressTopSpacing && parseBooleanElement(suppressTopSpacing)) {
+    settings.suppressTopSpacing = true;
+  }
+  const noExtraLineSpacing = wordprocessingCompat
+    ? findChildByNamespaceUri(
+        wordprocessingCompat,
+        WORDPROCESSINGML_NAMESPACE_URIS,
+        "noExtraLineSpacing",
+      )
+    : null;
+  if (noExtraLineSpacing && parseBooleanElement(noExtraLineSpacing)) {
+    settings.noExtraLineSpacing = true;
+  }
   const adjustLineHeightInTable = wordprocessingCompat
     ? findChildByNamespaceUri(
         wordprocessingCompat,

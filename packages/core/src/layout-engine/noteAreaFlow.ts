@@ -10,8 +10,13 @@
 
 import { measuredLineRangeHeight } from "./lineFlow";
 import type { PageTopContinuation, Paginator } from "./paginator";
-import { getParagraphSpacingAfter } from "./paragraphSpacing";
 import {
+  getParagraphSpacingAfter,
+  getParagraphSpacingBefore,
+} from "./paragraphSpacing";
+import { balancedParagraphSectionHeight } from "./sectionLayout";
+import {
+  type ColumnLayout,
   type FlowBlock,
   type Layout,
   type Measure,
@@ -58,6 +63,86 @@ export function createNoteAreaContinuation(
     state.trailingSpacing = getParagraphSpacingAfter(block);
     return height;
   };
+}
+
+type EndnoteColumnPlanOptions = {
+  blocks: FlowBlock[];
+  measures: Measure[];
+  startIndex: number;
+  endIndex: number;
+  columns: ColumnLayout | undefined;
+  noteAreas: NoteAreaLayout;
+  paginator: Paginator;
+};
+
+/**
+ * Body and collected notes balance independently. A separator occupies one
+ * shared band between them. Only shorten the body region when both regions
+ * and the separator fit, leaving spill and continuation to normal pagination.
+ */
+export function planEndnoteColumns({
+  blocks,
+  measures,
+  startIndex,
+  endIndex,
+  columns,
+  noteAreas,
+  paginator,
+}: EndnoteColumnPlanOptions) {
+  if (!columns || columns.count <= 1 || columns.equalWidth === false) return;
+  let separatorIndex = endIndex;
+  for (let index = startIndex; index < endIndex; index++) {
+    const block = blocks[index];
+    if (block?.kind !== "paragraph" || block.attrs?.pageBreakBefore) return;
+    if (noteAreas.separatorBlockIds.get(String(block.id)) === "separator") {
+      separatorIndex = index;
+      break;
+    }
+  }
+  const noteStart = separatorIndex + 1;
+  const separator = measures[separatorIndex];
+  const separatorBlock = blocks[separatorIndex];
+  if (
+    separatorIndex === startIndex ||
+    noteStart >= endIndex ||
+    separator?.kind !== "paragraph" ||
+    separatorBlock?.kind !== "paragraph" ||
+    separatorBlock.attrs?.borders ||
+    getParagraphSpacingBefore(separatorBlock) > 0 ||
+    getParagraphSpacingAfter(separatorBlock) > 0
+  )
+    return;
+  for (let index = noteStart; index < endIndex; index++) {
+    const note = blocks[index];
+    if (
+      note?.kind !== "paragraph" ||
+      note.attrs?.pageBreakBefore ||
+      !continuesNoteArea(noteAreas, note)
+    )
+      return;
+  }
+  const page = paginator.getCurrentState();
+  if (page.columnIndex !== 0 || page.footnoteHeight > 0) return;
+  const availableHeight = paginator.getAvailableHeight();
+  const common = { blocks, measures, columnCount: columns.count };
+  const bodyHeight = balancedParagraphSectionHeight({
+    ...common,
+    startIndex,
+    endIndex: separatorIndex,
+    incomingSpacing: page.trailingSpacing,
+    availableHeight,
+  });
+  if (bodyHeight === undefined) return;
+  const noteHeight = balancedParagraphSectionHeight({
+    ...common,
+    startIndex: noteStart,
+    endIndex,
+    incomingSpacing: 0,
+    availableHeight: availableHeight - bodyHeight - separator.totalHeight,
+  });
+  if (noteHeight === undefined) return;
+  page.contentBottom = Math.min(page.contentBottom, page.cursorY + bodyHeight);
+  return { page, separatorIndex, noteStart, columns, noteHeight };
 }
 
 /** Whether laying out `block` continues a note area onto any page it opens. */

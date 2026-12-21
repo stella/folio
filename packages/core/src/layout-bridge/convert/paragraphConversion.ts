@@ -179,6 +179,7 @@ export function convertParagraphWithListMarker(
     defaultTabStopTwips: options.defaultTabStopTwips,
     doNotUseHTMLParagraphAutoSpacing:
       options.doNotUseHTMLParagraphAutoSpacing === true,
+    noExtraLineSpacing: options.noExtraLineSpacing === true,
     paragraphMarkFormatting: () =>
       resolveParagraphMarkFormatting(pmAttrs, options.styleResolver),
   });
@@ -211,7 +212,6 @@ export function convertParagraphWithListMarker(
   if (options.automaticHyphenation) {
     attrs.automaticHyphenation = options.automaticHyphenation;
   }
-  const defaultTextFormatting = pmAttrs.defaultTextFormatting;
   // Removing floating drawings for story measurement leaves a line whose
   // size and face come from the paragraph mark.
   if (
@@ -266,16 +266,29 @@ export function convertParagraphWithListMarker(
       }
     }
   }
+  const detachedWatermarkHost =
+    runs.length === 0 && expectDetachedWatermarkHostAttr(node.attrs);
   const isFullyHiddenParagraph =
-    defaultTextFormatting?.hidden === true &&
-    (runs.length === 0 || hasOnlyHiddenTextRuns(runs));
+    !detachedWatermarkHost &&
+    pmAttrs._sectionProperties === undefined &&
+    (runs.length === 0 || hasOnlyHiddenTextRuns(runs)) &&
+    (resolveParagraphMarkFormatting(pmAttrs, options.styleResolver)?.hidden ??
+      pmAttrs.defaultTextFormatting?.hidden) === true;
   if (isFullyHiddenParagraph && attrs.listMarker !== undefined) {
     attrs.listMarkerHidden = true;
   }
   if (isFullyHiddenParagraph) {
     attrs.suppressEmptyParagraphHeight = true;
+    attrs.collapsedHiddenMark = true;
+    delete attrs.spacing;
+    delete attrs.borders;
+    delete attrs.shading;
+    delete attrs.pageBreakBefore;
+    // A reference to a vanishing mark follows the next displayed paragraph.
+    attrs.keepNext = true;
+    delete attrs.keepLines;
   }
-  if (runs.length === 0 && expectDetachedWatermarkHostAttr(node.attrs)) {
+  if (detachedWatermarkHost) {
     attrs.suppressEmptyParagraphHeight = false;
   }
   if (
