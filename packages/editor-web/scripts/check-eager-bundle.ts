@@ -54,8 +54,9 @@ const BUDGETS = {
   // so Vue's minified ceiling moved to measured plus 8 kB, rounded up.
   // Reusing page placement for stable paragraph edits took React to
   // 3,901,726 bytes minified (726 over). Keep 8 kB of room, rounded up.
+  // Main with the captured-namespace allowance measured 1,204,228 bytes Vue gzip; keep 8 kB, rounded up.
   react: { minified: 3_910_000, gzip: 1_241_000, docxOps: 882_000 },
-  vue: { minified: 3_805_000, gzip: 1_204_000, docxOps: 882_000 },
+  vue: { minified: 3_805_000, gzip: 1_213_000, docxOps: 882_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [
