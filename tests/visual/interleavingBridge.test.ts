@@ -42,8 +42,8 @@ test("live interleaving edits retain tracked mode, guarded targets and distinct 
       ids.push(operation.id);
       expect(batch.version).toBe(1);
       expect(batch.mode).toBe("tracked-changes");
-      expect(operation.precondition?.blockTextHash).toBe(
-        snapshot.anchors[operation.blockId]?.textHash,
+      expect(operation.precondition?.blockContentHash).toBe(
+        snapshot.anchors[operation.blockId]?.contentHash,
       );
       return applyFolioDocumentOperations({
         undefinedReferences: "refuse",

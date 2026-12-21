@@ -16,7 +16,6 @@ import { paragraph } from "../docx/server/build";
 import { createEmptyDocument } from "../utils/createDocument";
 import { FolioDocxReviewer } from "./headless";
 import type { FolioPendingSuggestionRecord } from "./pending-suggestions";
-import { hashFolioAIBlockContent } from "./snapshot";
 
 // A resolution can remove the paragraph a pending suggestion's record names:
 // a rejected split or insertion joins it into its neighbour, an accepted
@@ -263,7 +262,10 @@ test("export rebases the insertion a cancelled tracked paragraph anchored", asyn
     type: "insertAfterBlock",
     blockId: inserted.id,
     text: "Later proposal.",
-    precondition: { blockTextHash: hashFolioAIBlockContent(trackedText) },
+    precondition: {
+      blockContentHash:
+        reviewer.snapshot().anchors[inserted.id]?.contentHash ?? "",
+    },
   });
   apply("tracked-changes", {
     id: "cancel",

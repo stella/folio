@@ -478,7 +478,7 @@ const SUGGEST_CHANGES_BASE_DESCRIPTION =
   "Propose one or more edits as tracked changes for a human to accept or reject — nothing is applied " +
   "directly to the visible text. Each operation needs a blockId from `read_document` or `find_text`; if the " +
   "document changed since that read, re-read it and retry with fresh ids (a skip reason will say so). Pass " +
-  "the `blockTextHash` from that read as `precondition.blockTextHash` to guard against the document " +
+  "the `blockContentHash` from that read as `precondition.blockContentHash` to guard against the document " +
   "changing between the read and this call. To edit a header or footer, pass its `story` handle " +
   "from `list_stories` and use block ids and hashes from `read_story`.";
 
@@ -608,7 +608,7 @@ export const FOLIO_AGENT_TOOL_REGISTRY: {
       quote?: string;
       text: string;
       precondition?: {
-        blockTextHash: string;
+        blockContentHash: string;
       };
     },
     FolioAgentApplyOperationsSummary
@@ -687,7 +687,7 @@ export const FOLIO_AGENT_TOOL_REGISTRY: {
       "included; a heading also has `headingLevel`. Paragraph blocks include `statedNumbering`; " +
       "diagnostic blocks omit paragraph numbering fields. " +
       "`listReference` is present when numbering resolves to an instance. Each block includes a " +
-      "`blockTextHash`; echo it as `precondition.blockTextHash` on a suggest_changes / add_comment " +
+      "`blockContentHash`; echo it as `precondition.blockContentHash` on a suggest_changes / add_comment " +
       "operation to guard against the block changing before that call runs.",
     inputSchema: {
       type: "object",
@@ -722,7 +722,7 @@ export const FOLIO_AGENT_TOOL_REGISTRY: {
       "and paginated with an afterBlockId cursor, avoiding a full-document read. Blocks have the same " +
       "fields as read_document's, including `displayLabel`, `headingLevel`, and paragraph numbering " +
       "fields on paragraph blocks. Diagnostic blocks omit paragraph numbering fields. Each block " +
-      "includes a `blockTextHash`; echo it as `precondition.blockTextHash` on a suggest_changes / " +
+      "includes a `blockContentHash`; echo it as `precondition.blockContentHash` on a suggest_changes / " +
       "add_comment operation.",
     inputSchema: {
       type: "object",
@@ -771,8 +771,8 @@ export const FOLIO_AGENT_TOOL_REGISTRY: {
     name: FOLIO_AGENT_TOOL_NAMES.findText,
     description:
       "Search a document, section, rendered page, or story and return `{ matches, truncated, totalMatches }`. " +
-      "Main-story matches include a stable block, exact range, and `blockTextHash` (echo it as " +
-      "`precondition.blockTextHash` on a later suggest_changes / add_comment operation); other stories return " +
+      "Main-story matches include a stable block, exact range, and `blockContentHash` (echo it as " +
+      "`precondition.blockContentHash` on a later suggest_changes / add_comment operation); other stories return " +
       "story-relative offsets. Every match includes surrounding context. `matches` is " +
       "capped at 200 entries; `truncated` is true and `totalMatches` reports the real count when there were " +
       "more — narrow the query or scope instead of assuming you saw every hit.",

@@ -10,7 +10,9 @@ import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { FolioDocxReviewer } from "./headless";
-import { hashFolioAIBlockContent } from "./snapshot";
+
+/** A content hash no block has. */
+const STALE_CONTENT_HASH = "0".repeat(32);
 
 beforeAll(() => setSystemTime(new Date("2026-01-01T12:00:00Z")));
 afterAll(() => setSystemTime());
@@ -114,7 +116,7 @@ for (const before of [
         > = { id: text, type: "deleteTable", blockId: blockId(text) };
         if (refused.includes(text))
           deletion.precondition = {
-            blockTextHash: hashFolioAIBlockContent("Stale."),
+            blockContentHash: STALE_CONTENT_HASH,
           };
         return deletion;
       });

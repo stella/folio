@@ -42,7 +42,7 @@
           "find": "Terms",
           "replace": "",
           "precondition": {
-            "blockTextHash": "h3xf15e"
+            "blockContentHash": "e33c6b055b1e75a6d83f685ca06bb708"
           }
         },
         {
@@ -74,7 +74,7 @@
           "find": "buyer",
           "replace": "amended",
           "precondition": {
-            "blockTextHash": "hwgr68v"
+            "blockContentHash": "c9e74da9d64c7f4b33eb9d98d5bdac33"
           }
         }
       ]

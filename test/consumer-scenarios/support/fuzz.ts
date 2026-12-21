@@ -172,7 +172,7 @@ const processFeatureWeights = (): FeatureCoverage | undefined => {
     : undefined;
 };
 
-const blocksOf = (flow: Flow): Block[] => flow.reviewer.getContent();
+const blocksOf = (flow: Flow): readonly Block[] => blocksOfStory(flow.reviewer);
 
 /** The picker a targeted flow aims with, over `story`'s blocks as they are now. */
 const pickerFor = (

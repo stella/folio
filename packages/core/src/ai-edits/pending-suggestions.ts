@@ -299,7 +299,7 @@ const reanchoredRecord = ({
     anchor: {
       blockId: survivor,
       paraId: survivor,
-      originalTextHash: anchor.textHash,
+      originalTextHash: anchorTextHash(anchor),
       ...(recorded.selectedTextHash !== undefined && {
         selectedTextHash: recorded.selectedTextHash,
       }),
@@ -478,7 +478,7 @@ const currentSplitRecord = ({
     anchor: {
       blockId: block.id,
       paraId: getFolioParaIdFromBlockId(block.id),
-      originalTextHash: anchor.textHash,
+      originalTextHash: anchorTextHash(anchor),
     },
   };
 };
@@ -500,7 +500,7 @@ type RangeProposalOptions = {
 const rangeProposal = ({
   record,
   blockId,
-  saved: { text, textHash },
+  saved,
   from,
   to,
   replace,
@@ -508,6 +508,7 @@ const rangeProposal = ({
   comment,
 }: RangeProposalOptions): StoredSuggestion | null => {
   const { operation } = record;
+  const { text } = saved;
   const common = {
     id,
     ...(operation.suggestionId === undefined && id === record.suggestionId
@@ -522,7 +523,7 @@ const rangeProposal = ({
   const anchor = {
     blockId,
     paraId: getFolioParaIdFromBlockId(blockId),
-    originalTextHash: textHash,
+    originalTextHash: anchorTextHash(saved),
   };
   if (text === "")
     return {
@@ -787,13 +788,13 @@ const placedRecord = ({
       type: before ? "insertBeforeBlock" : "insertAfterBlock",
       blockId: neighbour.id,
       ...(operation.precondition !== undefined && {
-        precondition: { blockTextHash: anchor.textHash },
+        precondition: { blockContentHash: anchor.contentHash },
       }),
     },
     anchor: {
       blockId: neighbour.id,
       paraId: getFolioParaIdFromBlockId(neighbour.id),
-      originalTextHash: anchor.textHash,
+      originalTextHash: anchorTextHash(anchor),
     },
   };
 };
@@ -827,6 +828,16 @@ const storyFromUnknown = (value: unknown): FolioDocumentStoryHandle | null => {
       return null;
   }
 };
+
+/**
+ * What a record keeps of its anchor block: the block's text alone. Records
+ * restage in order, so an earlier one can leave its suggestion on this block,
+ * on its paragraph mark for one; the content hash would read that as a change.
+ */
+const anchorTextHash = ({
+  normalizedText,
+}: FolioAIEditSnapshot["anchors"][string]): string =>
+  hashFolioAIBlockText(normalizedText);
 
 const fingerprintOf = (
   snapshot: FolioAIEditSnapshot,
@@ -1219,7 +1230,7 @@ export class FolioPendingSuggestionRegistry {
         anchor: {
           blockId,
           paraId: getFolioParaIdFromBlockId(blockId),
-          originalTextHash: anchor.textHash,
+          originalTextHash: anchorTextHash(anchor),
           ...(range !== null && {
             selectedTextHash: range.selectedTextHash,
             startOffset: range.startOffset,
@@ -1451,7 +1462,10 @@ export class FolioPendingSuggestionRegistry {
         return { status: "stale", suggestionId, reason: "ambiguousAnchor" };
       }
       const anchor = snapshot.anchors[record.anchor.paraId];
-      if (!anchor || anchor.textHash !== record.anchor.originalTextHash) {
+      if (
+        !anchor ||
+        anchorTextHash(anchor) !== record.anchor.originalTextHash
+      ) {
         return { status: "stale", suggestionId, reason: "textChanged" };
       }
       const { startOffset, endOffset, selectedTextHash } = record.anchor;

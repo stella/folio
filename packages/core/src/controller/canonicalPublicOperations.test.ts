@@ -1108,7 +1108,7 @@ test("read preconditions and session lifecycle cannot mutate the journal", () =>
       .apply([
         {
           ...operation,
-          precondition: { blockTextHash: hashFolioAIBlockText("stale") },
+          precondition: { blockContentHash: "0".repeat(32) },
         },
       ])
       .skipped.at(0)?.reason,
@@ -1259,7 +1259,7 @@ test("a block's spacing does not make its unchanged text read as changed", () =>
               find: "beta",
               replace: "gamma",
               // A host passes back the hash the snapshot gave it.
-              precondition: { blockTextHash: anchor.textHash },
+              precondition: { blockContentHash: anchor.contentHash },
             },
           ],
           { mode },

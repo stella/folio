@@ -660,7 +660,7 @@ export const FOLIO_FILE_TOOLS: readonly FolioFileToolSpec[] = [
     commands: [
       {
         name: "read",
-        summary: "Print the document's blocks with ids and text hashes",
+        summary: "Print the document's blocks with ids and content hashes",
       },
     ],
     extraProperties: READ_DOCUMENT_PAGING_PROPERTIES,

@@ -102,7 +102,7 @@
           "find": "happens",
           "replace": "revised",
           "precondition": {
-            "blockTextHash": "hf68yp1"
+            "blockContentHash": "5269b18007b5724b19ccefa0e4a7bc6e"
           }
         },
         {

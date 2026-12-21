@@ -5,7 +5,6 @@ import { fromMarkdown } from "@stll/folio-core/markdown";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
   FolioDocxReviewer,
-  hashFolioAIBlockText,
 } from "@stll/folio-core/server";
 
 import { openReviewer, packDocument } from "../support/documents.ts";
@@ -18,6 +17,9 @@ import { mergedFindCollision } from "../support/operations.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
 
+/** Generation reads only ids and text: no snapshot stands behind these blocks. */
+const UNREAD_HASH = "0".repeat(32);
+
 const probeMergedFind = async (find: string) => {
   const fixture = await packDocument(
     fromMarkdown(
@@ -27,6 +29,8 @@ const probeMergedFind = async (find: string) => {
   const reviewer = await openReviewer(fixture);
   const first = reviewer.getContent().at(0);
   assert.ok(first);
+  const firstContentHash = reviewer.snapshot().anchors[first.id]?.contentHash;
+  assert.ok(firstContentHash);
   const before = relationCheckCount("batchSequential");
   // This seed selects the first batch even when relation depth is sampled.
   const relations = await startRelations({
@@ -52,7 +56,7 @@ const probeMergedFind = async (find: string) => {
           blockId: first.id,
           find,
           replace: "revised",
-          precondition: { blockTextHash: hashFolioAIBlockText(first.text) },
+          precondition: { blockContentHash: firstContentHash },
         },
       ],
     },
@@ -128,11 +132,13 @@ test("duplicate-find collision generation names a unique pre-batch occurrence", 
       id: "first",
       kind: "paragraph",
       text: `${find} begins here.`,
+      contentHash: UNREAD_HASH,
     } as const;
     const next = {
       id: "next",
       kind: "paragraph",
       text: `${find} follows there.`,
+      contentHash: UNREAD_HASH,
     } as const;
     const operations = mergedFindCollision([first, next]);
     assert.ok(operations);
@@ -151,8 +157,18 @@ test("duplicate-find collision generation names a unique pre-batch occurrence", 
   }
   assert.equal(
     mergedFindCollision([
-      { id: "first", kind: "paragraph", text: "Repeated Repeated words." },
-      { id: "next", kind: "paragraph", text: "Repeated follows." },
+      {
+        id: "first",
+        kind: "paragraph",
+        text: "Repeated Repeated words.",
+        contentHash: UNREAD_HASH,
+      },
+      {
+        id: "next",
+        kind: "paragraph",
+        text: "Repeated follows.",
+        contentHash: UNREAD_HASH,
+      },
     ]),
     null,
   );

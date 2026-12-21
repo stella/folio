@@ -17,7 +17,7 @@
           "find": "Closing",
           "replace": "the Customer",
           "precondition": {
-            "blockTextHash": "hbiiu2y"
+            "blockContentHash": "492a78fd2e711c15d53a37899bb6f85a"
           }
         },
         {
@@ -38,7 +38,7 @@
           "find": "Payment",
           "replace": "the Customer",
           "precondition": {
-            "blockTextHash": "hyoqgm2"
+            "blockContentHash": "db3a3644ea7c72a7c8ee9bfd6219ff8c"
           }
         },
         {

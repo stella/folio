@@ -17,7 +17,7 @@ type Row = {
   blockId: string;
   kind: string;
   text: string;
-  blockTextHash: string;
+  blockContentHash: string;
 };
 type Summary = {
   applied: { id: string }[];
@@ -104,7 +104,7 @@ describe("observed model tool-call mistakes", () => {
         blockId: original.blockId,
         find: "Supplier",
         replace: "Provider",
-        precondition: { blockTextHash: original.blockTextHash },
+        precondition: { blockContentHash: original.blockContentHash },
       },
     ]);
     assert.equal(first.applied.length, 1);
@@ -115,7 +115,7 @@ describe("observed model tool-call mistakes", () => {
         blockId: original.blockId,
         find: "Provider",
         replace: "Vendor",
-        precondition: { blockTextHash: original.blockTextHash },
+        precondition: { blockContentHash: original.blockContentHash },
       },
     ]);
     assert.equal(stale.applied.length, 0);
@@ -140,7 +140,7 @@ describe("observed model tool-call mistakes", () => {
         blockId: fresh.blockId,
         find: "Provider",
         replace: "Vendor",
-        precondition: { blockTextHash: fresh.blockTextHash },
+        precondition: { blockContentHash: fresh.blockContentHash },
       },
     ]);
     assert.equal(repaired.applied.length, 1);
@@ -220,7 +220,7 @@ describe("observed model tool-call mistakes", () => {
           {
             type: "deleteBlock",
             blockId: target.blockId,
-            precondition: { blockTextHash: target.blockTextHash },
+            precondition: { blockContentHash: target.blockContentHash },
           },
         ],
       },

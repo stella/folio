@@ -812,7 +812,7 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
 
 // @public (undocumented)
 export const FOLIO_DOCUMENT_OPERATION_PRECONDITIONS: readonly [
-"blockTextHash"
+"blockContentHash"
 ];
 
 // @public (undocumented)
@@ -869,7 +869,7 @@ export type FolioAIBlockAnchor = {
     to: number;
     text: string;
     normalizedText: string;
-    textHash: string;
+    contentHash: string;
     structuralBoundaryHash: string;
     hashOccurrenceCount: number;
 };
@@ -1186,7 +1186,7 @@ export type FolioAIEditParagraphIdentity = {
 
 // @public (undocumented)
 export type FolioAIEditPrecondition = {
-    blockTextHash: string;
+    blockContentHash: string;
 };
 
 // @public

@@ -12,6 +12,7 @@ import {
   documentFontFactsCacheIdentity,
 } from "../../fonts/documentFontFacts";
 import { embeddedFontFingerprint } from "../../fonts/embeddedFontFingerprint";
+import { contentHash128 } from "../../utils/contentHash128";
 import type {
   ImageRun,
   ParagraphAttrs,
@@ -19,7 +20,6 @@ import type {
   ParagraphMeasure,
   Run,
 } from "../types";
-import { contentHash128 } from "./contentHash";
 import { getLineBreakProviderGeneration } from "./lineBreakProvider";
 import { clearFontResolvedCache } from "./measureHelpers";
 import { memoizedParagraphKey } from "./paragraphKeyMemo";

@@ -33,6 +33,8 @@ export type Block =
   | (BlockFields & {
       kind: FolioAIParagraphBlock["kind"];
       listReference?: NonNullable<FolioAIParagraphBlock["listReference"]>;
+      /** The content hash the snapshot's anchor records, for preconditions. */
+      contentHash: string;
     })
   | (BlockFields & { kind: "diagnostic" });
 
@@ -157,7 +159,10 @@ export const GENERATORS: Record<string, Generator> = {
       blockId: block.id,
       find: pick.span(block).word,
       replace: random.pick(["revised", "amended", "the Customer", ""]),
-      precondition: { blockTextHash: hashFolioAIBlockText(block.text) },
+      // A diagnostic has no anchor: the edit is refused before any guard.
+      ...(block.kind === "diagnostic"
+        ? {}
+        : { precondition: { blockContentHash: block.contentHash } }),
     };
   },
   replaceRange: (blocks, random, pick = uniformPicker(random)) => {
@@ -488,7 +493,7 @@ export const MISTAKES: Record<
               type: "replaceBlock",
               blockId: random.pick(blocks).id,
               text: sentence(random),
-              precondition: { blockTextHash: "hdeadbeef" },
+              precondition: { blockContentHash: "deadbeef".repeat(4) },
             },
           ],
         },

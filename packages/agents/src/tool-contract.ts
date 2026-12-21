@@ -54,7 +54,7 @@ export type FolioAgentToolInputByName = {
     blockId: string;
     quote?: string;
     text: string;
-    precondition?: { blockTextHash: string };
+    precondition?: { blockContentHash: string };
   };
   [FOLIO_AGENT_TOOL_NAMES.suggestChanges]: {
     operations: unknown[];

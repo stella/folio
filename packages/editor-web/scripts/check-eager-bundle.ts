@@ -24,7 +24,10 @@ const BUDGETS = {
   // ceiling, and the change added 0.4 kB, so both gzip ceilings moved to
   // measured plus 8 kB. Deciding the records a paragraph mark's formatting
   // change restates took ops to 875 kB (+3.3 kB over its ceiling), so both
-  // ops ceilings moved to measured plus 6 kB. The ceilings aim for about
+  // ops ceilings moved to measured plus 6 kB. The block content hash every
+  // snapshot computes added 4.3 kB minified to both (the hashing module
+  // alone; no new dependency) and took Vue 0.7 kB over, so Vue's minified
+  // ceiling moved to measured (3,790.7 kB) plus 8 kB. The ceilings aim for about
   // 25/8/20 kB of room
   // (minified keeps 8 to 12 kB and ops 6 kB until a change needs more), so an
   // ordinary fix needs no edit here (queued pull requests that each raise
@@ -33,7 +36,7 @@ const BUDGETS = {
   // measured. When CI exceeds one, raise it with the reason and delta, or
   // move the addition out of the eager graph.
   react: { minified: 3_891_000, gzip: 1_232_000, docxOps: 882_000 },
-  vue: { minified: 3_790_000, gzip: 1_204_000, docxOps: 882_000 },
+  vue: { minified: 3_799_000, gzip: 1_204_000, docxOps: 882_000 },
 } as const satisfies Record<Adapter, Metrics>;
 
 const HOST_PEERS = [

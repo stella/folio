@@ -76,7 +76,7 @@ deduplicated.
 For document questions, start with `get_document_outline`, then call
 `read_section` or scoped `find_text`. This keeps unrelated contract text out
 of model context. Section handles use Folio block identities, heading depth,
-and a text hash, so structurally changed, renamed, or deleted headings fail
+and a content hash, so structurally changed, renamed, or deleted headings fail
 stale instead of resolving to the wrong content. Page scopes and page numbers
 use Folio's live layout; they are never approximated from character counts and
 therefore require a live, paginated editor.

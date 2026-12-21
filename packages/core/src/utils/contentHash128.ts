@@ -1,10 +1,17 @@
 /**
- * A 128-bit hash of a string, for cache keys that must not keep the string.
+ * A 128-bit hash of a string: cache keys that must not keep the string, and
+ * the content identity a reader echoes back to show what it read
+ * (`blockContentHash`).
  *
  * MurmurHash3's x86 128-bit construction over the string's UTF-16 code units,
  * two to a 32-bit word. It is not cryptographic: two strings an author did not
- * craft to collide share a hash with a chance of about n² / 2¹²⁹ among n keys.
+ * craft to collide share a hash with a chance of about n² / 2¹²⁹ among n keys,
+ * and anyone can craft two that do. It must never guard anything a hostile
+ * party could aim at; it tells a stale read from a current one, nothing more.
  */
+
+/** What `contentHash128` returns: 32 lowercase hexadecimal digits. */
+export const CONTENT_HASH_128_PATTERN: RegExp = /^[0-9a-f]{32}$/u;
 
 const C1 = 0x239b961b;
 const C2 = 0xab0e9789;

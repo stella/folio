@@ -31,6 +31,7 @@ import type {
   LineSpacingRule,
   ParagraphAlignment,
 } from "@stll/folio-core/types/document";
+import { CONTENT_HASH_128_PATTERN } from "@stll/folio-core/utils/contentHash128";
 
 /** Compact public shape for the runtime JSON Schema projections. */
 export type FolioJsonSchema = {
@@ -51,9 +52,9 @@ export type FolioJsonSchema = {
 };
 
 /**
- * Pattern for the normalized text hashes the contract uses to detect stale
- * targets (`selectedTextHash`, `precondition.blockTextHash`). Mirrors the
- * parser's check in `@stll/folio-core`'s `document-operations.ts`.
+ * Pattern for the normalized text hash a range handle carries
+ * (`selectedTextHash`). Mirrors the parser's check in `@stll/folio-core`'s
+ * `document-operations.ts`.
  */
 const NORMALIZED_TEXT_HASH_PATTERN = "^h[0-9a-z]+$";
 
@@ -107,7 +108,7 @@ export const FOLIO_TEXT_RANGE_JSON_SCHEMA: FolioJsonSchema = {
 
 /**
  * JSON Schema for the contract's optional `precondition` guard: `{
- * blockTextHash }`, echoed from a `blockTextHash` returned by a document
+ * blockContentHash }`, echoed from a `blockContentHash` returned by a document
  * read (`read_document`, `read_section`, `find_text`). Exported so
  * `tools.ts` can attach the same shape to `suggest_changes` and
  * `add_comment` without redeclaring it.
@@ -115,18 +116,18 @@ export const FOLIO_TEXT_RANGE_JSON_SCHEMA: FolioJsonSchema = {
 export const FOLIO_PRECONDITION_JSON_SCHEMA: FolioJsonSchema = {
   type: "object",
   description:
-    "Optional guard against editing a block that changed since you read it: echo the `blockTextHash` " +
+    "Optional guard against editing a block that changed since you read it: echo the `blockContentHash` " +
     "returned by read_document / read_section / find_text for this block. The operation is skipped " +
-    "(reason `preconditionFailed`) unless the target block's current normalized text hash still matches.",
+    "(reason `preconditionFailed`) unless the target block's current content hash still matches.",
   properties: {
-    blockTextHash: {
+    blockContentHash: {
       type: "string",
-      pattern: NORMALIZED_TEXT_HASH_PATTERN,
+      pattern: CONTENT_HASH_128_PATTERN.source,
       description:
-        "Normalized hash of the target block's text, from a prior document read.",
+        "The target block's content hash from a prior document read: 32 lowercase hexadecimal digits covering its text, images, fields, note references, comments and bookmarks.",
     },
   },
-  required: ["blockTextHash"],
+  required: ["blockContentHash"],
   additionalProperties: false,
 };
 

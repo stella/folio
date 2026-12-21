@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import { contentHash128 } from "../utils/contentHash128";
 import {
   getFolioDocumentOutline,
   readFolioDocumentSection,
 } from "./scoped-reading";
-import { hashFolioAIBlockText } from "./snapshot";
 import type { FolioAIEditSnapshot, FolioAIParagraphBlock } from "./types";
 
 const makeSnapshot = (
@@ -23,7 +23,7 @@ const makeSnapshot = (
         to: index * 10 + block.text.length,
         text: block.text,
         normalizedText: block.text,
-        textHash: hashFolioAIBlockText(block.text),
+        contentHash: contentHash128(block.text),
         hashOccurrenceCount: 1,
       },
     ]),

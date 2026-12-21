@@ -30,7 +30,6 @@ import { ensureParaIds } from "../docx/ensureParaIds";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
 import { FolioDocxReviewer } from "./headless";
-import { hashFolioAIBlockText } from "./snapshot";
 
 type Mode = "direct" | "tracked-changes" | "suggested";
 type Case = {
@@ -52,8 +51,8 @@ const TEXTS = [
   "Last clause.",
 ] as const;
 
-/** A text hash no paragraph has: the deletion naming it is refused. */
-const STALE_HASH = hashFolioAIBlockText("No paragraph reads this.");
+/** A content hash no paragraph has: the deletion naming it is refused. */
+const STALE_HASH = "0".repeat(32);
 
 const open = async (): Promise<FolioDocxReviewer> => {
   const bytes = (
@@ -102,7 +101,7 @@ const replay = async (setup: Case, mode: Mode) => {
       id: `delete-${String(index)}`,
       type: "deleteBlock",
       blockId: idOf(index),
-      ...(refused ? { precondition: { blockTextHash: STALE_HASH } } : {}),
+      ...(refused ? { precondition: { blockContentHash: STALE_HASH } } : {}),
     }),
   );
   operations.splice(Math.min(setup.mergeAt, operations.length), 0, {

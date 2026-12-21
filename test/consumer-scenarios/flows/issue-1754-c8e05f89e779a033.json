@@ -37,7 +37,7 @@
           "find": "Value",
           "replace": "amended",
           "precondition": {
-            "blockTextHash": "h3yqnic"
+            "blockContentHash": "60cc9db56f414b3599703b88a5c80983"
           }
         }
       ]

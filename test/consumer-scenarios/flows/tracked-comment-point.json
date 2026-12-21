@@ -24,7 +24,7 @@
           "find": "apply",
           "replace": "",
           "precondition": {
-            "blockTextHash": "hnb08se"
+            "blockContentHash": "5ae54a9d70f424a6059850de71a14ff1"
           }
         }
       ]

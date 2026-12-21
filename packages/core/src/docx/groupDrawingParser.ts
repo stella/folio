@@ -1,7 +1,7 @@
 import { escapeXmlAttribute, escapeXmlText } from "@stll/docx-core";
 
-import { contentHash128 } from "../layout-engine/measure/contentHash";
 import type { Image, MediaFile, RelationshipMap } from "../types/document";
+import { contentHash128 } from "../utils/contentHash128";
 import { paintedImageSrc } from "../utils/sanitizeImageSrc";
 import { sliceText } from "../utils/sliceText";
 import { emuToPixels } from "../utils/units";

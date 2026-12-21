@@ -123,7 +123,7 @@ const snapshot = (
         to: from + 1,
         text: id,
         normalizedText: id,
-        textHash: `hash-${id}`,
+        contentHash: `hash-${id}`,
         hashOccurrenceCount: 1,
       },
     ]),

@@ -7,7 +7,9 @@
       "id": "replace-heading",
       "type": "replaceInBlock",
       "blockId": "0304003A",
-      "precondition": { "blockTextHash": "hnoenbg" },
+      "precondition": {
+        "blockContentHash": "16c82b430487dc7208f9ac5ed02ac908"
+      },
       "find": "Heading",
       "replace": "Intro"
     }

@@ -12,6 +12,7 @@
 
 import type {
   FolioAIBlock,
+  FolioAIEditSnapshot,
   FolioAIParagraphBlock,
 } from "@stll/folio-core/ai-edits";
 import type { FolioDocumentStoryHandle } from "@stll/folio-core/server";
@@ -283,13 +284,33 @@ const storyContent = (
 const ASTRAL = /[\u{10000}-\u{10FFFF}]/u;
 
 /** The blocks of `story`, as a reader lists them. */
+/** A story's block, each paragraph with the content hash its anchor records. */
+type StoryBlock =
+  | (FolioAIParagraphBlock & { contentHash: string })
+  | Extract<FolioAIBlock, { kind: "diagnostic" }>;
+
+const blocksOfSnapshot = ({
+  blocks,
+  anchors,
+}: FolioAIEditSnapshot): StoryBlock[] =>
+  blocks.map((block) => {
+    if (block.kind === "diagnostic") return block;
+    const contentHash = Object.hasOwn(anchors, block.id)
+      ? anchors[block.id]?.contentHash
+      : undefined;
+    if (contentHash === undefined)
+      throw new Error(`Editable block ${block.id} has no anchor`);
+    return { ...block, contentHash };
+  });
+
 export const blocksOfStory = (
   reviewer: Reviewer,
   story: FolioDocumentStoryHandle = { type: "main" },
-): readonly FolioAIBlock[] =>
-  story.type === "main"
-    ? reviewer.getContent()
-    : (reviewer.snapshotStory(story)?.blocks ?? []);
+): readonly StoryBlock[] => {
+  const snapshot =
+    story.type === "main" ? reviewer.snapshot() : reviewer.snapshotStory(story);
+  return snapshot === null ? [] : blocksOfSnapshot(snapshot);
+};
 
 const tableEdge = (
   block: TargetBlock,

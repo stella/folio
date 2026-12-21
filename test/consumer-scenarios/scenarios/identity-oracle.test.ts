@@ -305,7 +305,7 @@ describe("save comparison block identity", () => {
       ...snapshot,
       blocks: [mintedBlock, authoredBlock],
       anchors: {
-        minted: { ...anchor, id: "minted", textHash: "minted" },
+        minted: { ...anchor, id: "minted", contentHash: "minted" },
         authored: { ...secondAnchor, id: "authored" },
       },
       opaque: "minted",
@@ -324,7 +324,7 @@ describe("save comparison block identity", () => {
     assert.equal(stableBlock.id, "authored");
     assert.equal(stableBlock.idStability, "stable");
     assert.equal(projected.anchors["position:0"]?.id, "position:0");
-    assert.equal(projected.anchors["position:0"]?.textHash, "minted");
+    assert.equal(projected.anchors["position:0"]?.contentHash, "minted");
     assert.equal(Reflect.get(projected, "opaque"), "minted");
   });
 

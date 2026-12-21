@@ -136,6 +136,7 @@ export type FolioAgentApplyOperationsSummary = {
 // @public (undocumented)
 export type FolioAgentBlock = (FolioAgentBlockFields & {
     kind: FolioAIParagraphBlock["kind"];
+    blockContentHash: string;
     statedNumbering: FolioAIParagraphBlock["statedNumbering"];
     listReference?: NonNullable<FolioAIParagraphBlock["listReference"]>;
 }) | (FolioAgentBlockFields & {
@@ -296,7 +297,7 @@ export type FolioAgentTextMatch = {
         type: "main";
     };
     blockId: string;
-    blockTextHash: string;
+    blockContentHash: string;
     range: FolioAITextRangeHandle;
     occurrenceInBlock: number;
     page?: number;

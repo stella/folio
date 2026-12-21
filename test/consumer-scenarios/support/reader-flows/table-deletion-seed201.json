@@ -17,7 +17,7 @@
           "find": "are",
           "replace": "amended",
           "precondition": {
-            "blockTextHash": "h9s8pvs"
+            "blockContentHash": "53172b5113054f0c03d6f4e8a0b2f728"
           }
         }
       ]

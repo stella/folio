@@ -172,16 +172,19 @@ test("the saved 1842 sequence retires the comment whose joined destination text 
       },
       comment: { text: "Warranty invoice buyer goods term period term buyer." },
     },
-    {
-      id: "remove",
-      type: "replaceInBlock",
-      blockId: "3CEFFC83",
-      find: "below",
-      replace: "",
-      precondition: { blockTextHash: "h1habca" },
-    },
   ] as const satisfies readonly Operation[];
   for (const operation of operations) await applyChecked(reviewer, operation);
+  // The recorded removal read the block after the edits above.
+  const contentHash = reviewer.snapshot().anchors["3CEFFC83"]?.contentHash;
+  assert.ok(contentHash);
+  await applyChecked(reviewer, {
+    id: "remove",
+    type: "replaceInBlock",
+    blockId: "3CEFFC83",
+    find: "below",
+    replace: "",
+    precondition: { blockContentHash: contentHash },
+  });
   const after = await capture(reviewer, "tracked-changes");
   assert.deepEqual(after.comments, []);
   assert.equal(after.rows.at(0)?.id, "3CEFFC83");

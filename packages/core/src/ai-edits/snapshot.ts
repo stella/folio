@@ -52,6 +52,11 @@ import {
   type FolioBlockId,
 } from "../types/block-id";
 import type { TextFormatting } from "../types/document";
+import {
+  blockContentHash,
+  collectEditingBookmarks,
+  editingBookmarkIdOf,
+} from "./blockContentHash";
 import { splitsSurrogatePair } from "./character-boundaries";
 import {
   buildCleanBlockText,
@@ -481,14 +486,6 @@ export const hashFolioAIBlockText = (text: string): string => {
   return `h${hash.toString(36)}`;
 };
 
-/**
- * The identity of a block's text: what a snapshot anchor records, and what an
- * engine compares an anchor or a precondition against. Whitespace runs collapse
- * and the ends trim, so a block reads the same however its spaces were typed.
- */
-export const hashFolioAIBlockContent = (text: string): string =>
-  hashFolioAIBlockText(normalizeFolioAIBlockText(text));
-
 const EMPTY_FOLIO_AI_BLOCK_STRUCTURAL_BOUNDARIES: readonly FolioAIBlockStructuralBoundary[] =
   Object.freeze([]);
 const EMPTY_FOLIO_AI_BLOCK_STRUCTURAL_BOUNDARY_HASH = hashFolioAIBlockText(
@@ -863,7 +860,10 @@ const createFolioAIEditSnapshotInternal = (
     : createNoteReferenceLabeler();
   const draftBlocks: {
     block: FolioAIBlock;
-    anchor?: Omit<FolioAIBlockAnchor, "hashOccurrenceCount">;
+    anchor?: {
+      fields: Omit<FolioAIBlockAnchor, "contentHash" | "hashOccurrenceCount">;
+      paragraph: PMNode;
+    };
   }[] = [];
   const hashCounts = new Map<string, number>();
   const usedBlockIds = new Set<string>();
@@ -884,13 +884,19 @@ const createFolioAIEditSnapshotInternal = (
   // of editable content and zero-width markers that can normalize on save.
   // These snapshot-local ordinals are not editable paragraph anchors.
   let diagnosticIndex = 0;
+  // Gathered in this walk, so content hashes wait until it ends: a paragraph
+  // can close an editing bookmark that a later one opens.
+  const editingBookmarks = new Set<number>();
   doc.descendants((node, pos, _parent, index) => {
     while (pos >= (path.at(-1)?.end ?? Number.POSITIVE_INFINITY)) {
       path.pop();
     }
     if (!node.isTextblock) {
+      const editingBookmark = editingBookmarkIdOf(node);
+      if (editingBookmark !== undefined) editingBookmarks.add(editingBookmark);
       const disposition = classifyNonTextblockStoryTableNode(node);
       if (disposition === STORY_TABLE_HIDDEN_SUBTREE) {
+        collectEditingBookmarks(node, editingBookmarks);
         return false;
       }
       const preserved = node.attrs["_preserved"];
@@ -984,8 +990,6 @@ const createFolioAIEditSnapshotInternal = (
     const structuralBoundaryHash =
       hashFolioAIBlockStructuralBoundaryProjection(structuralBoundaries);
     const normalizedText = normalizeFolioAIBlockText(text);
-    const textHash = hashFolioAIBlockContent(text);
-    hashCounts.set(textHash, (hashCounts.get(textHash) ?? 0) + 1);
 
     // Use the paragraph's Word `w14:paraId` (allocated by
     // `ParaIdAllocatorExtension` if the parsed DOCX didn't have one)
@@ -1095,28 +1099,36 @@ const createFolioAIEditSnapshotInternal = (
         ...(table !== undefined && { table }),
       },
       anchor: {
-        id,
-        from: pos,
-        to: pos + node.nodeSize,
-        text,
-        normalizedText,
-        textHash,
-        structuralBoundaryHash,
+        fields: {
+          id,
+          from: pos,
+          to: pos + node.nodeSize,
+          text,
+          normalizedText,
+          structuralBoundaryHash,
+        },
+        paragraph: node,
       },
     });
     return true;
   });
 
+  const hashed = draftBlocks.map(({ block, anchor }) => {
+    if (anchor === undefined) return { block, anchor };
+    const contentHash = blockContentHash(anchor.paragraph, editingBookmarks);
+    hashCounts.set(contentHash, (hashCounts.get(contentHash) ?? 0) + 1);
+    return { block, anchor: { ...anchor.fields, contentHash } };
+  });
   const blocks: FolioAIBlock[] = [];
   const anchors: Record<string, FolioAIBlockAnchor> = {};
-  for (const draft of draftBlocks) {
-    blocks.push(draft.block);
-    if (draft.anchor === undefined) {
+  for (const { block, anchor } of hashed) {
+    blocks.push(block);
+    if (anchor === undefined) {
       continue;
     }
-    anchors[draft.block.id] = {
-      ...draft.anchor,
-      hashOccurrenceCount: hashCounts.get(draft.anchor.textHash) ?? 0,
+    anchors[block.id] = {
+      ...anchor,
+      hashOccurrenceCount: hashCounts.get(anchor.contentHash) ?? 0,
     };
   }
 

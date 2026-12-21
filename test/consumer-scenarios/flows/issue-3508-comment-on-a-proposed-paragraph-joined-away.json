@@ -18,7 +18,7 @@
           "find": "The",
           "replace": "the Customer",
           "precondition": {
-            "blockTextHash": "hnb08se"
+            "blockContentHash": "5ae54a9d70f424a6059850de71a14ff1"
           }
         }
       ]
@@ -68,7 +68,7 @@
           "find": "Deposit",
           "replace": "revised",
           "precondition": {
-            "blockTextHash": "he5cbrm"
+            "blockContentHash": "b3704cd34c18a09c5ca78151cf019620"
           }
         },
         {

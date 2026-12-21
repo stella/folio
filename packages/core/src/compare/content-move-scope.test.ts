@@ -259,7 +259,7 @@ const snapshot = (blocks: readonly FolioAIBlock[]): FolioAIEditSnapshot => ({
         to: index * 2 + 2,
         text: entry.text,
         normalizedText: entry.text,
-        textHash: entry.text,
+        contentHash: entry.text,
         structuralBoundaryHash: "",
         hashOccurrenceCount: 1,
       },

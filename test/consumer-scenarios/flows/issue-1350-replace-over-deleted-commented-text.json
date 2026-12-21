@@ -17,7 +17,7 @@
           "find": "two",
           "replace": "",
           "precondition": {
-            "blockTextHash": "hhe7sgr"
+            "blockContentHash": "398c273f860d61fed48519a49fa9f685"
           }
         },
         {

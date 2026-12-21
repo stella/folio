@@ -51,10 +51,12 @@ import { assertRequestedOutcome, capture } from "../support/oracle.ts";
 import { createRandom } from "../support/random.ts";
 import { paragraphBlocks } from "../support/readers.ts";
 import { resolvedText, settledText } from "../support/review.ts";
+import { blocksOfStory } from "../support/targets.ts";
 
 type Reviewer = Awaited<ReturnType<typeof openReviewer>>;
 
-const blocksOf = (reviewer: Reviewer): Block[] => reviewer.getContent();
+const blocksOf = (reviewer: Reviewer): readonly Block[] =>
+  blocksOfStory(reviewer);
 
 const matrixSeed = (fallback: number): number => {
   const raw = process.env["FOLIO_OPERATION_MATRIX_SEED"];

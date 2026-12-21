@@ -21,8 +21,8 @@ export const createInterleavingSuggest = (ref: InterleavingRef) => {
       (candidate) => !candidate.table && candidate.kind !== "diagnostic",
     );
     if (!block) throw new Error("interleaving fixture has no body block");
-    const blockTextHash = snapshot.anchors[block.id]?.textHash;
-    if (!blockTextHash)
+    const blockContentHash = snapshot.anchors[block.id]?.contentHash;
+    if (!blockContentHash)
       throw new Error("interleaving block precondition unavailable");
     operationSequence++;
     const id = `interleaving-${operationSequence}`;
@@ -41,7 +41,7 @@ export const createInterleavingSuggest = (ref: InterleavingRef) => {
             type: "insertAfterBlock",
             blockId: block.id,
             text,
-            precondition: { blockTextHash },
+            precondition: { blockContentHash },
           },
         ],
       },

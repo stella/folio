@@ -802,7 +802,7 @@ export const FOLIO_DOCUMENT_OPERATION_MODES_BY_TYPE: Readonly<{
 
 // @public (undocumented)
 export const FOLIO_DOCUMENT_OPERATION_PRECONDITIONS: readonly [
-"blockTextHash"
+"blockContentHash"
 ];
 
 // @public (undocumented)
@@ -1022,7 +1022,7 @@ export type FolioAIBlockAnchor = {
     to: number;
     text: string;
     normalizedText: string;
-    textHash: string;
+    contentHash: string;
     structuralBoundaryHash: string;
     hashOccurrenceCount: number;
 };
@@ -1309,7 +1309,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> = FolioAIEdit
 
 // @public (undocumented)
 export type FolioAIEditPrecondition = {
-    blockTextHash: string;
+    blockContentHash: string;
 };
 
 // @public
@@ -1673,7 +1673,7 @@ export type FolioDocumentSectionHandle = {
     type: "headingSection";
     story: "main";
     headingBlockId: string;
-    headingTextHash: string;
+    headingContentHash: string;
     headingLevel: number;
 };
 

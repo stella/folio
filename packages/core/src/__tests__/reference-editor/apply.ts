@@ -46,6 +46,10 @@ import {
 import { type BatchClaim, BatchClaims } from "../../ai-edits/batch-claims";
 import { stripBlockIdentityAttrs } from "../../ai-edits/block-identity";
 import {
+  blockContentHash,
+  editingBookmarksOf,
+} from "../../ai-edits/blockContentHash";
+import {
   type CharacterBoundaryStrictness,
   describeCharacterSplit,
 } from "../../ai-edits/character-boundaries";
@@ -110,7 +114,6 @@ import {
 } from "../../ai-edits/removed-blocks";
 import {
   collectNoteReferenceLabels,
-  hashFolioAIBlockContent,
   hashFolioAIBlockStructuralBoundaries,
   hashFolioAIBlockText,
   isHiddenTableRow,
@@ -2034,7 +2037,7 @@ type LiveBlockEntry = { from: number; to: number; node: PMNode };
 
 /**
  * Walk the live doc once and bucket every textblock by its
- * normalised text hash. Resolution then maps each snapshot anchor
+ * content hash. Resolution then maps each snapshot anchor
  * to the live block at the same ordinal among same-hash siblings —
  * unrelated edits that shift absolute positions no longer break
  * the lookup, and a sibling sharing text content with the target
@@ -2042,7 +2045,6 @@ type LiveBlockEntry = { from: number; to: number; node: PMNode };
  */
 const collectLiveBlocksByHash = (doc: PMNode) => {
   const byHash = new Map<string, LiveBlockEntry[]>();
-  const noteReferences = collectNoteReferenceLabels(doc);
   doc.descendants((node, pos) => {
     // The snapshot skips a hidden row's whole subtree, and resolution pairs a
     // snapshot anchor with the live block at the same ordinal among the blocks
@@ -2055,16 +2057,9 @@ const collectLiveBlocksByHash = (doc: PMNode) => {
     if (!node.isTextblock) {
       return true;
     }
-    // Hash from the post-tracked-changes view so the snapshot
-    // (taken with the same view) and live doc bucket the same
-    // block under the same key. Otherwise a block mid-edit gets a
-    // different hash than the snapshot recorded and the resolver
-    // skips it as "changed".
-    const cleanText = buildCleanBlockText(node, pos, {
-      fieldResults: "text",
-      noteReferences,
-    }).text;
-    const hash = hashFolioAIBlockContent(cleanText);
+    // The snapshot's own hash, so the snapshot and the live doc bucket the
+    // same block under the same key.
+    const hash = blockContentHash(node, editingBookmarksOf(doc));
     const bucket = byHash.get(hash) ?? [];
     bucket.push({ from: pos, to: pos + node.nodeSize, node });
     byHash.set(hash, bucket);
@@ -2339,7 +2334,7 @@ const ordinalAmongSameHash = (
     if (anchor.id === blockId) {
       return ordinal;
     }
-    if (anchor.textHash === target.textHash) {
+    if (anchor.contentHash === target.contentHash) {
       ordinal += 1;
     }
   }
@@ -10060,7 +10055,7 @@ type ResolveOperationArgs = {
 
 type ResolveStableBlockArgs = Omit<
   ResolveOperationArgs,
-  "operation" | "doc" | "mode"
+  "operation" | "mode"
 > & {
   blockId: string;
 };
@@ -10072,10 +10067,11 @@ type StableBlockResolution = {
   blockTo: number;
   cleanBlock: ReturnType<typeof buildCleanBlockText>;
   currentText: string;
-  currentTextHash: string;
+  currentContentHash: string;
 };
 
 const resolveStableBlock = ({
+  doc,
   snapshot,
   blockId,
   liveBlocks,
@@ -10099,7 +10095,7 @@ const resolveStableBlock = ({
     if (ordinal < 0) {
       return { type: "skip", reason: "missingBlock" };
     }
-    live = liveBlocks.get(anchor.textHash)?.[ordinal];
+    live = liveBlocks.get(anchor.contentHash)?.[ordinal];
   }
   if (!live || !live.node.isTextblock) {
     return { type: "skip", reason: "changedBlock" };
@@ -10110,11 +10106,14 @@ const resolveStableBlock = ({
     noteReferences,
   });
   const currentText = cleanBlock.text;
-  const currentTextHash = hashFolioAIBlockContent(currentText);
+  const currentContentHash = blockContentHash(
+    live.node,
+    editingBookmarksOf(doc),
+  );
   const structuralBoundaryHash =
     hashFolioAIBlockStructuralBoundaries(cleanBlock);
   if (
-    currentTextHash !== anchor.textHash ||
+    currentContentHash !== anchor.contentHash ||
     structuralBoundaryHash !== anchor.structuralBoundaryHash
   ) {
     return { type: "skip", reason: "changedBlock" };
@@ -10126,7 +10125,7 @@ const resolveStableBlock = ({
     blockTo: live.to,
     cleanBlock,
     currentText,
-    currentTextHash,
+    currentContentHash,
   };
 };
 
@@ -10216,6 +10215,7 @@ const resolveOperationTarget = ({
       ? operation.range.blockId
       : operation.blockId;
   const primaryBlock = resolveStableBlock({
+    doc,
     snapshot,
     blockId,
     liveBlocks,
@@ -10240,11 +10240,11 @@ const resolveOperationTarget = ({
     blockTo,
     cleanBlock,
     currentText,
-    currentTextHash,
+    currentContentHash,
   } = primaryBlock;
   if (
     operation.precondition !== undefined &&
-    currentTextHash !== operation.precondition.blockTextHash
+    currentContentHash !== operation.precondition.blockContentHash
   ) {
     return { type: "skip", reason: "preconditionFailed" };
   }
@@ -10627,6 +10627,7 @@ const resolveOperationTarget = ({
       endCellEndPosition = endCellPosition + endCell.nodeSize;
     } else {
       const endTarget = resolveStableBlock({
+        doc,
         snapshot,
         blockId: operation.endBlockId,
         liveBlocks,

@@ -26,6 +26,7 @@ import type {
   FolioDocumentOperationMode,
   FolioDocumentOperationType,
 } from "@stll/folio-core/server";
+import { CONTENT_HASH_128_PATTERN } from "@stll/folio-core/utils/contentHash128";
 
 import {
   decodeSuggestionStory,
@@ -80,33 +81,30 @@ export const explainTextTooLong = (label: string, length: number): string =>
 const explainAggregateTextTooLong = (index: number): string =>
   `operations[${index}] pushes suggest_changes' combined text over the ${MAX_TOTAL_OPERATION_TEXT_LENGTH.toLocaleString()}-character aggregate limit across all operations; split the edit across multiple suggest_changes calls.`;
 
-/** Normalized text hashes (`hashFolioAIBlockText`) look like `h` followed by base-36 digits. */
-const NORMALIZED_TEXT_HASH_PATTERN = /^h[0-9a-z]+$/;
-
 /**
- * Parse an optional `precondition: { blockTextHash }` field on `add_comment`
- * arguments, present when the caller echoes a `blockTextHash` returned by an
+ * Parse an optional `precondition: { blockContentHash }` field on `add_comment`
+ * arguments, present when the caller echoes a `blockContentHash` returned by an
  * earlier `read_document` / `read_section` / `find_text` call. Returns
  * `undefined` when omitted, the parsed precondition when valid, or a
  * plain-language error string otherwise.
  */
 const readOperationPrecondition = (
   value: unknown,
-): { blockTextHash: string } | undefined | string => {
+): { blockContentHash: string } | undefined | string => {
   if (value === undefined) {
     return undefined;
   }
   if (!isPlainObject(value)) {
     return "`precondition` must be an object when provided.";
   }
-  const blockTextHash = value["blockTextHash"];
+  const blockContentHash = value["blockContentHash"];
   if (
-    !isNonEmptyString(blockTextHash) ||
-    !NORMALIZED_TEXT_HASH_PATTERN.test(blockTextHash)
+    !isNonEmptyString(blockContentHash) ||
+    !CONTENT_HASH_128_PATTERN.test(blockContentHash)
   ) {
-    return "`precondition.blockTextHash` must be a normalized block text hash, echoed from read_document / read_section / find_text.";
+    return "`precondition.blockContentHash` must be a block content hash (32 lowercase hexadecimal digits), echoed from read_document / read_section / find_text.";
   }
-  return { blockTextHash };
+  return { blockContentHash };
 };
 
 /** Mutable running budget threaded through the text caps for one `suggest_changes` call. */
