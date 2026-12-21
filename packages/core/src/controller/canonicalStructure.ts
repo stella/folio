@@ -567,7 +567,12 @@ export const prepareCanonicalCommands = (
         "A drawing's image must be set on its own.",
         CANONICAL_CONDITION.invalidRequest,
       );
-    return prepareDrawing(session, state, drawingCommand);
+    return prepareDrawing({
+      session,
+      projection,
+      state,
+      command: drawingCommand,
+    });
   }
   const sectionCommands = commands.filter(
     (command) =>
