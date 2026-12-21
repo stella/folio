@@ -2,12 +2,14 @@
 // The adapters use their built entry points. Workspace dependencies resolve to
 // source so esbuild can attribute docx-core operation bytes to their modules.
 
-import { build, type Metafile } from "esbuild";
+import { build, type BuildOptions, type Metafile } from "esbuild";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 
 import { messages as english } from "@stll/folio-core/i18n/messages/en";
 import { FOLIO_LOCALES } from "@stll/folio-core/i18n/messages/locales";
+
+import { unreadComputedKeyLiterals } from "./eager-computed-keys";
 
 const catalogDir = "packages/core/src/i18n/messages";
 const catalogAssetDir = "packages/core/assets/i18n";
@@ -119,9 +121,10 @@ const checkCatalogs = (metafile: Metafile, eager: Set<string>) => {
   }
 };
 
-const checkSingleFileCatalogs = async (adapter: Adapter): Promise<void> => {
+/** The consumer that mounts `adapter`: the build every measurement starts from. */
+const consumerBuild = (adapter: Adapter) => {
   const packageName = `@stll/folio-${adapter}`;
-  const result = await build({
+  return {
     absWorkingDir: root,
     stdin: {
       contents: `
@@ -141,9 +144,46 @@ const checkSingleFileCatalogs = async (adapter: Adapter): Promise<void> => {
     minify: true,
     metafile: true,
     write: false,
-    outfile: path.join(root, ".cache/editor-eager-budget", `${adapter}.js`),
     external: HOST_PEERS,
     loader: { ".css": "empty" },
+  } as const satisfies BuildOptions;
+};
+
+/**
+ * Every computed-key literal the eager graph carries has an eager reader: the
+ * bundler keeps such a literal whether or not anything reads it.
+ */
+const checkComputedKeyLiterals = async (
+  adapter: Adapter,
+  shipped: ReadonlySet<string>,
+): Promise<void> => {
+  const { unread, unsupported } = await unreadComputedKeyLiterals({
+    root,
+    consumer: consumerBuild(adapter),
+    shipped,
+  });
+  if (unsupported.length > 0)
+    throw new Error(
+      `@stll/folio-${adapter} loads computed keys the eager check cannot follow; rewrite each as a top-level declaration of an object or array literal, or move it out of the eager graph:\n${unsupported
+        .map(
+          ({ file, line, shape }) =>
+            `  unsupported shape at ${file}:${line} (${shape})`,
+        )
+        .join("\n")}`,
+    );
+  if (unread.length > 0)
+    throw new Error(
+      `@stll/folio-${adapter} loads computed-key literals no eager module reads; move each next to its reader or into a test or script module:\n${unread
+        .map(({ file, name, line }) => `  ${file}:${line} ${name}`)
+        .join("\n")}`,
+    );
+};
+
+const checkSingleFileCatalogs = async (adapter: Adapter): Promise<void> => {
+  const packageName = `@stll/folio-${adapter}`;
+  const result = await build({
+    ...consumerBuild(adapter),
+    outfile: path.join(root, ".cache/editor-eager-budget", `${adapter}.js`),
   });
   const inputs = new Set(
     Object.values(result.metafile.outputs).flatMap((output) =>
@@ -194,29 +234,9 @@ const checkSingleFileCatalogs = async (adapter: Adapter): Promise<void> => {
 const measure = async (adapter: Adapter): Promise<Metrics> => {
   const packageName = `@stll/folio-${adapter}`;
   const buildResult = await build({
-    absWorkingDir: root,
-    stdin: {
-      contents: `
-        import { renderAsync } from "${packageName}";
-        const input = await fetch("/document.docx").then((response) => response.arrayBuffer());
-        await renderAsync(input, document.body, { locale: "en" });
-      `,
-      resolveDir: root,
-    },
-    alias: {
-      [packageName]: path.join(root, "packages", adapter, "dist/index.js"),
-    },
-    bundle: true,
-    format: "esm",
-    platform: "browser",
-    target: "es2022",
-    minify: true,
+    ...consumerBuild(adapter),
     splitting: true,
-    metafile: true,
-    write: false,
     outdir: path.join(root, ".cache/editor-eager-budget", adapter),
-    external: HOST_PEERS,
-    loader: { ".css": "empty" },
   });
   const eager = eagerOutputs(buildResult.metafile);
   checkCatalogs(buildResult.metafile, eager);
@@ -286,11 +306,18 @@ const measure = async (adapter: Adapter): Promise<Metrics> => {
         );
       if (source.includes("node_modules/utif2/"))
         throw new Error(`${packageName} bundled the TIFF decoder (${source})`);
-      // The capability registry documents gaps for scripts; no editor reads it.
-      if (source === "packages/core/src/types/canonicalCapabilityRegistry.ts")
-        throw new Error(`${packageName} bundled the capability registry`);
     }
   }
+  await checkComputedKeyLiterals(
+    adapter,
+    new Set(
+      [...eager].flatMap((name) =>
+        Object.entries(buildResult.metafile.outputs[name]?.inputs ?? {})
+          .filter(([, input]) => input.bytesInOutput > 0)
+          .map(([source]) => source),
+      ),
+    ),
+  );
   if (metrics.docxOps === 0)
     throw new Error(`${packageName} did not include docx-core ops`);
   await checkSingleFileCatalogs(adapter);

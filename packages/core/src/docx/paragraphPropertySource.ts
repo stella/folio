@@ -382,12 +382,13 @@ export const PROSE_PARAGRAPH_SOURCE_TOKEN_ATTR = "_docxParagraphSourceToken";
 /**
  * Where a paragraph-mark join takes the source attributes from: the next
  * paragraph, whose mark stays. The joins then record the source transfer.
+ * Built on call, so a bundle without joins does not carry it.
  */
-export const PARAGRAPH_SOURCE_JOIN_RULES: Readonly<
+export const paragraphSourceJoinRules = (): Readonly<
   Record<typeof PROSE_PARAGRAPH_SOURCE_TOKEN_ATTR, "next">
-> = {
+> => ({
   [PROSE_PARAGRAPH_SOURCE_TOKEN_ATTR]: "next",
-};
+});
 export const PROSE_PARAGRAPH_SOURCE_CONTRACT_ATTR =
   "_docxParagraphSourceContract";
 /** Durable identity nested inside opaque collapsed-cell ProseMirror attrs; stripped on restore. */
