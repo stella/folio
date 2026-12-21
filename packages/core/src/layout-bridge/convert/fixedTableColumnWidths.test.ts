@@ -131,53 +131,99 @@ describe("fixed table absolute cell preferences", () => {
     },
   );
 
-  test("preserves the grid for horizontal and vertical spans", () => {
+  test("preserves the grid for horizontal spans", () => {
     const horizontal = project({
       grid: [3000, 4500],
       rows: [[`${absoluteCell(600)}<w:gridSpan w:val="2"/>`]],
     });
     expect(horizontal.widths).toEqual([3000, 4500]);
-    const vertical = project({
-      grid: [3000],
-      rows: [
-        [`${absoluteCell(600)}<w:vMerge w:val="restart"/>`],
-        [`${absoluteCell(900)}<w:vMerge/>`],
+  });
+
+  const restart = (width: number) =>
+    `${absoluteCell(width)}<w:vMerge w:val="restart"/>`;
+  const continuation = (width: number) => `${absoluteCell(width)}<w:vMerge/>`;
+
+  test.each([
+    [
+      "a wider continuation",
+      [
+        [restart(1500), absoluteCell(4500)],
+        [continuation(2500), absoluteCell(4500)],
       ],
-    });
-    expect(vertical.widths).toEqual([3000]);
+      [1500, 4500],
+    ],
+    [
+      "a cell below the merge",
+      [
+        [restart(1500), absoluteCell(4500)],
+        [continuation(3500), absoluteCell(4500)],
+        [absoluteCell(2000), absoluteCell(4500)],
+      ],
+      [2000, 4500],
+    ],
+    [
+      "a merge in the last column",
+      [
+        [absoluteCell(4500), restart(1500)],
+        [absoluteCell(4500), continuation(1800)],
+        [absoluteCell(4000), absoluteCell(1500)],
+      ],
+      [4500, 1500],
+    ],
+    [
+      "a continuation without a merge above it",
+      [
+        [continuation(1500), absoluteCell(4500)],
+        [continuation(2500), absoluteCell(4500)],
+      ],
+      [1500, 4500],
+    ],
+  ])("sizes columns beside a vertical merge: %s", (_case, rows, expected) => {
+    const { widths } = project({ grid: [3000, 3000], rows });
+    expect(widths?.map((width) => Math.round(width))).toEqual(expected);
   });
 
   test(
-    "retains the grid for vertical merge declarations regardless of editor row spans",
+    "a vertical merge takes the width its first cell states, wherever it stands",
     () => {
       fc.assert(
         fc.property(
-          fc.integer({ min: 60, max: 5000 }),
           fc.array(fc.integer({ min: 60, max: 5000 }), {
             minLength: 1,
             maxLength: 5,
           }),
           fc.constantFrom("restart", "continue", "chain"),
-          fc.boolean(),
-          (gridWidth, preferences, merge, companionColumn) => {
-            const grid = companionColumn ? [gridWidth, 3000] : [gridWidth];
+          fc.constantFrom("alone", "first", "last"),
+          (preferences, merge, place) => {
             const rows = preferences.map((width, index) => {
-              const restart =
+              const restarts =
                 merge === "restart" || (merge === "chain" && index === 0);
-              const mergeXml = restart
-                ? '<w:vMerge w:val="restart"/>'
-                : "<w:vMerge/>";
-              const cell = `${absoluteCell(width)}${mergeXml}`;
-              return companionColumn ? [cell, absoluteCell(900)] : [cell];
-            });
-            const result = project({ grid, rows });
-            expect(result.widths).toHaveLength(grid.length);
-            for (const [column, width] of (result.widths ?? []).entries()) {
-              const authored = grid.at(column);
-              expect(authored).toBeDefined();
-              if (authored !== undefined) {
-                expect(width).toBeCloseTo(authored, 8);
+              const cell = restarts ? restart(width) : continuation(width);
+              switch (place) {
+                case "alone":
+                  return [cell];
+                case "first":
+                  return [cell, absoluteCell(900)];
+                case "last":
+                  return [absoluteCell(900), cell];
+                default:
+                  place satisfies never;
+                  throw new TypeError("Unknown place");
               }
+            });
+            const merged =
+              merge === "restart"
+                ? Math.max(...preferences)
+                : (preferences[0] ?? 0);
+            const expected = {
+              alone: [merged],
+              first: [merged, 900],
+              last: [900, merged],
+            }[place];
+            const result = project({ grid: expected.map(() => 3000), rows });
+            expect(result.widths).toHaveLength(expected.length);
+            for (const [column, width] of (result.widths ?? []).entries()) {
+              expect(width).toBeCloseTo(expected[column] ?? Number.NaN, 8);
             }
             const repeated = toFlowBlocks(result.pmDoc).at(0);
             expect(repeated?.kind).toBe("table");
