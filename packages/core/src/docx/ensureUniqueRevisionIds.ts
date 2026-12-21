@@ -25,7 +25,10 @@ import {
   revisionCutAttributes,
   type RevisionCutRecord,
 } from "./reviewResolutionProvenance";
-import { ANNOTATION_ELEMENT_NAMES } from "./revisionIdNormalization";
+import {
+  ANNOTATION_ELEMENT_NAMES,
+  CHANGE_RANGE_START_NAMES,
+} from "./revisionIdNormalization";
 import { spliceXml } from "./selectiveXmlPatch";
 import {
   getLocalName,
@@ -78,12 +81,15 @@ type PartIds = {
   revisions: RevisionId[];
   /** The ids of its annotations, kept apart from `revisions`. */
   annotations: number[];
+  /** The annotation ids of its custom XML range starts. */
+  rangeStarts: number[];
 };
 
 /** Every revision record id and annotation id a part carries, in document order. */
 const idsIn = (xml: string): PartIds | undefined => {
   const out: RevisionId[] = [];
   const annotations: number[] = [];
+  const rangeStarts: number[] = [];
   const fallbacks = new WeakSet<XmlElement>();
   const scanned = scanStreamingXmlElements(
     xml,
@@ -112,6 +118,7 @@ const idsIn = (xml: string): PartIds | undefined => {
         if (!Number.isInteger(value)) continue;
         if (isAnnotation) {
           annotations.push(value);
+          if (CHANGE_RANGE_START_NAMES.has(localName)) rangeStarts.push(value);
           break;
         }
         out.push({
@@ -126,7 +133,7 @@ const idsIn = (xml: string): PartIds | undefined => {
     },
   );
   return scanned.status === "scanned"
-    ? { revisions: out, annotations }
+    ? { revisions: out, annotations, rangeStarts }
     : undefined;
 };
 
@@ -173,6 +180,7 @@ export const uniqueRevisionIdUpdates = (
   const ids = new Map<string, RevisionId[]>();
   const taken = new Set<number>();
   const annotationIds = new Set<number>();
+  const changeRangeIds = new Set<number>();
   for (const path of storyPartsInOrder(partTexts.keys())) {
     // SAFETY: the path is a key of `partTexts`
     const xml = partTexts.get(path)!;
@@ -180,6 +188,7 @@ export const uniqueRevisionIdUpdates = (
     const found = idsIn(xml);
     if (found === undefined) return undefined;
     for (const id of found.annotations) annotationIds.add(id);
+    for (const id of found.rangeStarts) changeRangeIds.add(id);
     if (found.revisions.length === 0) continue;
     ids.set(path, found.revisions);
     for (const { value } of found.revisions) taken.add(value);
@@ -218,7 +227,7 @@ export const uniqueRevisionIdUpdates = (
   return {
     updates,
     reminted,
-    census: { revisionIds: taken, annotationIds },
+    census: { revisionIds: taken, annotationIds, changeRangeIds },
   };
 };
 

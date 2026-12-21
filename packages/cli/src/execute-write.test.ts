@@ -802,6 +802,69 @@ describe("resolve_changes with a change the document keeps", () => {
   });
 });
 
+describe("resolve_changes with an id two parts hold", () => {
+  /** Give the package a header whose custom XML range start carries `id`. */
+  const addHeaderRange = async (id: number) => {
+    const zip = await ZipArchive.read(await readFile(file));
+    const text = async (partPath: string) => {
+      const found = await zip.entry(partPath)?.text();
+      if (found === undefined) throw new Error(`The fixture has ${partPath}.`);
+      return found;
+    };
+    const w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    zip.set(
+      "word/header1.xml",
+      `<w:hdr xmlns:w="${w}"><w:customXmlInsRangeStart w:id="${id}" w:author="Other Author"/>` +
+        `<w:customXmlInsRangeEnd w:id="${id}"/><w:p><w:r><w:t>Head</w:t></w:r></w:p></w:hdr>`,
+    );
+    zip.set(
+      "word/_rels/document.xml.rels",
+      (await text("word/_rels/document.xml.rels")).replace(
+        "</Relationships>",
+        '<Relationship Id="rIdHeaderRange" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>',
+      ),
+    );
+    zip.set(
+      "[Content_Types].xml",
+      (await text("[Content_Types].xml")).replace(
+        "</Types>",
+        '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>',
+      ),
+    );
+    await writeFile(file, await zip.generate({ compression: "store" }));
+  };
+
+  test("refuses the bare id, naming both parts, and writes nothing", async () => {
+    (await write("suggest_changes", REPLACE_FIFTY)).unwrap();
+    const [first] = (await reopen(file)).getChanges();
+    if (!first) throw new Error("no change to resolve");
+    await addHeaderRange(first.id);
+    const parts = (await reopen(file))
+      .getChanges()
+      .filter(({ id }) => id === first.id)
+      .map(({ part }) => part);
+    expect(parts).toEqual([
+      { type: "story", story: { type: "main" } },
+      {
+        type: "story",
+        story: { type: "header", relationshipId: "rIdHeaderRange" },
+      },
+    ]);
+
+    const before = await versionOf(file);
+    const accepted = await write("resolve_changes", {
+      action: "accept",
+      ids: [String(first.id)],
+    });
+    expect(accepted.isErr() && accepted.error).toMatchObject({
+      code: "ambiguous_target",
+      message: `Change ${first.id} is in the body and the header rIdHeaderRange; pass the change from getChanges() to name its part. Nothing was written.`,
+      details: { id: first.id, parts },
+    });
+    expect(await versionOf(file)).toBe(before);
+  });
+});
+
 describe("resolve_changes --tracked", () => {
   test("records each rejection as the author's reversing change", async () => {
     (

@@ -1796,6 +1796,7 @@ export const shiftCopyOriginAncestors: (origins: CopyOriginAncestorList | undefi
 export type SourceIdCensus = {
     revisionIds: ReadonlySet<number>;
     annotationIds: ReadonlySet<number>;
+    changeRangeIds: ReadonlySet<number>;
 };
 
 // @internal

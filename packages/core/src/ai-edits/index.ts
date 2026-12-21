@@ -15,6 +15,7 @@ export {
 } from "./blockRange";
 export { buildAnnotatedBlockText } from "./clean-text";
 export {
+  FOLIO_BODY_PART,
   getCommentAnchorsFromDoc,
   getTrackedChangesFromDoc,
   type FolioAbsorbedBlock,
@@ -52,6 +53,7 @@ export { diffWordSegments, WORD_DIFF_GRANULARITIES } from "./word-diff";
 export {
   FOLIO_RESOLVED_REVIEWED_VIEWS,
   FOLIO_REVIEWED_VIEWS,
+  FolioChangeIdInSeveralPartsError,
   FolioDocumentStoryNotFoundError,
   UnsupportedFolioReviewedViewError,
   isFolioResolvedReviewedView,

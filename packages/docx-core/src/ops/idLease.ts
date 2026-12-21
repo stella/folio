@@ -35,6 +35,12 @@ export type SourceIdCensus = {
   revisionIds: ReadonlySet<number>;
   /** Annotation ids, read or not: reserved, never claimed. */
   annotationIds: ReadonlySet<number>;
+  /**
+   * The annotation ids of custom XML range starts. Such a start records a
+   * tracked change under an annotation id, so a list of the package's
+   * changes reads these beside `revisionIds`.
+   */
+  changeRangeIds: ReadonlySet<number>;
 };
 
 const sourceIdCensuses = new WeakMap<ArrayBuffer, SourceIdCensus>();

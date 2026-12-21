@@ -18,6 +18,7 @@ import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
   documentStories,
+  findStoryBody,
   freshCommentId,
   OP_STORIES,
   type OpStory,
@@ -206,6 +207,8 @@ import {
   FolioPendingSuggestionRegistry,
 } from "./pending-suggestions";
 import {
+  canonicalOpStory,
+  describeReviewPart,
   FOLIO_BODY_PART,
   type FolioAbsorbedBlock,
   type FolioDocumentStoryHandle,
@@ -216,10 +219,12 @@ import {
   type FolioUnsupportedReviewChange,
   getCommentAnchorsFromDoc,
   getTrackedChangesFromDoc,
+  getTrackedChangesFromPartDoc,
   getTrackedChangesFromSnapshot,
   getTrackedChangeStatsFromDoc,
   listedRevisionGroups,
   revisionIdsIn,
+  sameReviewPart,
   trackedChangeGroups,
 } from "./read";
 import { classifyResourceReference } from "./referenceClassification";
@@ -270,12 +275,13 @@ import type {
 } from "./types";
 import type { FolioUndefinedReferencePolicy } from "./undefinedReferences";
 import {
+  documentStoryHandles,
   type SourceOnlyChange,
   sourceOnlyChanges,
   sourceOnlyChangesIn,
   sourceOnlyChangesOfCopy,
   type SourceOnlyChangesOfDocument,
-  unsupportedChangesInBody,
+  unsupportedChangesInStory,
 } from "./unsupportedChanges";
 
 /**
@@ -379,24 +385,6 @@ const canonicalStoryState = (
       createDocumentStyleContextPlugin(document.package.styles),
     ],
   });
-};
-
-/** The session's name for a reviewer's story. */
-const canonicalOpStory = (story: FolioEditableDocumentStoryHandle): OpStory => {
-  switch (story.type) {
-    case "main":
-      return OP_STORIES.MAIN;
-    case "header":
-    case "footer":
-      return { kind: story.type, rId: story.relationshipId };
-    case "footnote":
-    case "endnote":
-      return { kind: story.type, id: story.noteId };
-    default: {
-      const unreachable: never = story;
-      return panic("Unknown reviewer story", { story: unreachable });
-    }
-  }
 };
 
 /**
@@ -574,6 +562,24 @@ const UnsupportedFolioReviewedViewErrorBase: TaggedErrorClass<"UnsupportedFolioR
 export class UnsupportedFolioReviewedViewError extends UnsupportedFolioReviewedViewErrorBase<{
   message: string;
   receivedView: unknown;
+}> {}
+
+const FolioChangeIdInSeveralPartsErrorBase: TaggedErrorClass<"FolioChangeIdInSeveralPartsError"> =
+  TaggedError("FolioChangeIdInSeveralPartsError");
+
+/**
+ * A decision named a change by an id that more than one part of the document
+ * holds. Records the model holds never share an id (a session refuses such a
+ * package), so one of the holders is a change no decision reaches: in a signed
+ * package, whose ids are kept as written, or a custom XML range start, whose
+ * id is an annotation id the opener never makes unique. Passing the change
+ * from {@link FolioDocxReviewer.getChanges} names its part.
+ */
+export class FolioChangeIdInSeveralPartsError extends FolioChangeIdInSeveralPartsErrorBase<{
+  message: string;
+  id: number;
+  /** Every part holding the id, in the order of the document's parts. */
+  parts: readonly FolioReviewPart[];
 }> {}
 
 const FolioRoomJournalErrorBase: TaggedErrorClass<"FolioRoomJournalError"> =
@@ -1187,8 +1193,10 @@ const formatBlockForLLM = (block: FolioAIBlock): string =>
  */
 const headingLevel = (block: FolioAIBlock): number => block.headingLevel ?? 1;
 
-const revisionIdOf = (target: FolioReviewChange | number): number =>
-  typeof target === "number" ? target : target.id;
+/** Where a decision on a change is made, or that none reaches it. */
+type DecisionSite =
+  | { type: "story"; story: FolioDocumentStoryHandle; id: number }
+  | { type: "unreached" };
 
 /**
  * A revision `owners` holds that sits inside a record of `group`: a change
@@ -2124,8 +2132,8 @@ export class FolioDocxReviewer {
       originalBuffer: this.originalBuffer,
       sourceOnlyChanges: sourceOnlyChangesOfCopy(
         this.sourceOnlyChanges,
-        document.package.document,
-        readModel(created.value.document).package.document,
+        document,
+        readModel(created.value.document),
       ),
       state: canonicalReviewerState(created.value),
       author: this.author,
@@ -3081,11 +3089,9 @@ export class FolioDocxReviewer {
       text: formatStorySnapshotForLLM(snapshot, view === "current-markup"),
       changes: [
         ...getTrackedChangesFromSnapshot(snapshot, { type: "story", story }),
-        ...(story.type === "main"
-          ? this.unsupportedInView(view).filter(
-              ({ part }) => part.type === "story",
-            )
-          : []),
+        ...this.unsupportedInView(view).filter(({ part }) =>
+          sameReviewPart(part, { type: "story", story }),
+        ),
       ],
     };
   }
@@ -3280,33 +3286,13 @@ export class FolioDocxReviewer {
   }
 
   private listStoryHandlesInternal(): FolioDocumentStoryHandle[] {
-    const pkg = this.baseDocument.package;
-    const handles: FolioDocumentStoryHandle[] = [{ type: "main" }];
-    for (const relationshipId of pkg.headers?.keys() ?? []) {
-      handles.push({ type: "header", relationshipId });
-    }
-    for (const relationshipId of pkg.footers?.keys() ?? []) {
-      handles.push({ type: "footer", relationshipId });
-    }
-    for (const footnote of pkg.footnotes ?? []) {
-      if (!isSeparatorFootnote(footnote)) {
-        handles.push({ type: "footnote", noteId: footnote.id });
-      }
-    }
-    for (const endnote of pkg.endnotes ?? []) {
-      if (!isSeparatorEndnote(endnote)) {
-        handles.push({ type: "endnote", noteId: endnote.id });
-      }
-    }
     // On the session, a part a resolution retired is gone, as a save drops it.
     const retired = this.engine.session.retiredHeaderFooters();
-    return handles.filter((handle) => {
-      if (handle.type === "header" || handle.type === "footer") {
-        const key = headerFooterStoryKey(handle);
-        return !retired.has(key);
-      }
-      return true;
-    });
+    return documentStoryHandles(this.baseDocument).filter(
+      (handle) =>
+        (handle.type !== "header" && handle.type !== "footer") ||
+        !retired.has(headerFooterStoryKey(handle)),
+    );
   }
 
   /** Discover every readable document story through a typed, serializable handle. */
@@ -3343,16 +3329,46 @@ export class FolioDocxReviewer {
   }
 
   /**
-   * The tracked changes present in the body, including inline and structural
-   * revisions. Each carries the revision id {@link acceptChange} /
-   * {@link rejectChange} resolve against. Related revision sites fold into one
-   * entry where the document model identifies them as one authored change.
+   * The tracked changes of every part of the document, in the order of its
+   * parts: the body, the headers, the footers, the footnotes, the endnotes and
+   * the styles. Each names its {@link FolioReviewChange.part} and carries the
+   * revision id {@link acceptChange} / {@link rejectChange} resolve against.
+   * Related revision sites fold into one entry where the document model
+   * identifies them as one authored change.
    *
-   * After them come the changes of the body and the styles that folio keeps
-   * but cannot resolve, each of type `unsupported`.
+   * After the changes of each part come those folio keeps there but cannot
+   * resolve, each of type `unsupported`; the styles hold only those.
    */
   getChanges(filter?: FolioReviewChangeFilter): FolioReviewChange[] {
-    const changes: FolioReviewChange[] = [
+    const unsupported = this.unsupportedChanges();
+    const changes: FolioReviewChange[] = [];
+    for (const story of this.listStoryHandlesInternal()) {
+      const part: FolioReviewPart = { type: "story", story };
+      changes.push(
+        ...this.listedChangesIn(story),
+        ...unsupported.filter((change) => sameReviewPart(change.part, part)),
+      );
+    }
+    changes.push(...unsupported.filter(({ part }) => part.type === "styles"));
+    if (!filter) return changes;
+    return changes.filter(
+      (change) =>
+        (filter.author === undefined || change.author === filter.author) &&
+        (filter.type === undefined || change.type === filter.type),
+    );
+  }
+
+  /** The changes of `story` a decision reaches, as its reader lists them. */
+  private listedChangesIn(
+    story: FolioDocumentStoryHandle,
+  ): FolioReviewChange[] {
+    if (story.type !== "main") {
+      const state = this.getEditableStoryState(story);
+      return state === null
+        ? []
+        : getTrackedChangesFromPartDoc(state.doc, { type: "story", story });
+    }
+    return [
       ...getTrackedChangesFromDoc(this.state.doc),
       ...(this.currentFinalSectionProperties()?.propertyChanges ?? []).map(
         ({ info }) => ({
@@ -3365,14 +3381,7 @@ export class FolioDocxReviewer {
           part: FOLIO_BODY_PART,
         }),
       ),
-      ...this.unsupportedChanges(),
     ];
-    if (!filter) return changes;
-    return changes.filter(
-      (change) =>
-        (filter.author === undefined || change.author === filter.author) &&
-        (filter.type === undefined || change.type === filter.type),
-    );
   }
 
   /**
@@ -3385,18 +3394,30 @@ export class FolioDocxReviewer {
   ): FolioUnsupportedReviewChange[] {
     return view === "current-markup"
       ? this.unsupportedChanges()
-      : unsupportedChangesInBody(
-          this.resolvedReader(view).baseDocument.package.document,
-        );
+      : this.resolvedReader(view).unsupportedChanges();
   }
 
-  /** The changes of the body and the styles that no decision reaches. */
+  /**
+   * The changes no decision reaches, part by part in the order of the parts,
+   * those of the styles last.
+   */
   private unsupportedChanges(): FolioUnsupportedReviewChange[] {
-    const body = this.baseDocument.package.document;
-    return [
-      ...unsupportedChangesInBody(body),
-      ...sourceOnlyChangesIn(body, this.sourceOnlyChanges),
-    ];
+    const sourceOnly = sourceOnlyChangesIn(
+      this.baseDocument,
+      this.sourceOnlyChanges,
+    );
+    const changes: FolioUnsupportedReviewChange[] = [];
+    for (const story of this.listStoryHandlesInternal()) {
+      const part: FolioReviewPart = { type: "story", story };
+      const body = findStoryBody(this.baseDocument, canonicalOpStory(story));
+      if (body !== undefined)
+        changes.push(...unsupportedChangesInStory(body, part));
+      changes.push(
+        ...sourceOnly.filter((change) => sameReviewPart(change.part, part)),
+      );
+    }
+    changes.push(...sourceOnly.filter(({ part }) => part.type === "styles"));
+    return changes;
   }
 
   /**
@@ -3780,8 +3801,11 @@ export class FolioDocxReviewer {
 
   /**
    * Accept an existing tracked change, keeping its text and dropping the
-   * redline. Pass a {@link FolioReviewChange} from {@link getChanges} or its
-   * revision id. Reuses the editor's own accept command headlessly, so the
+   * redline. Pass a {@link FolioReviewChange} from {@link getChanges}, decided
+   * in its own part, or its revision id, decided in the one part holding it.
+   * An id more than one part holds, as a signed package's can, throws
+   * {@link FolioChangeIdInSeveralPartsError}, changing nothing.
+   * Reuses the editor's own accept command headlessly, so the
    * resolved state persists on {@link toBuffer}. Returns `false` when the
    * revision is no longer present (already resolved, or never existed), or
    * when a content control's lock holds it: accepting would change a
@@ -3810,7 +3834,7 @@ export class FolioDocxReviewer {
   ): boolean {
     assertFolioOptions(REJECT_CHANGE_OPTIONS, options);
     if (options.mode === FOLIO_REJECT_MODES.TRACKED)
-      return this.counterRejectChanges([revisionIdOf(target)], options.date);
+      return this.counterRejectChanges([target], options.date);
     return this.resolveChangeOnSession(target, "reject");
   }
 
@@ -3828,7 +3852,7 @@ export class FolioDocxReviewer {
   ): boolean {
     assertFolioOptions(REJECT_CHANGES_OPTIONS, options);
     if (options.mode === FOLIO_REJECT_MODES.TRACKED)
-      return this.counterRejectChanges(targets.map(revisionIdOf), options.date);
+      return this.counterRejectChanges(targets, options.date);
     return targets
       .map((target) => this.resolveChangeOnSession(target, "reject"))
       .every(Boolean);
@@ -3930,6 +3954,7 @@ export class FolioDocxReviewer {
       const story = canonicalOpStory(handle);
       return [
         {
+          handle,
           story,
           groups: listedRevisionGroups(state.doc),
           owners: suggestionOwnersInStory(this.baseDocument, story),
@@ -3943,20 +3968,21 @@ export class FolioDocxReviewer {
         ({ info }) => info.id,
       ),
     );
-    for (const id of targets.map(revisionIdOf)) {
-      const entry =
-        sectionIds.has(id) && main !== undefined
-          ? { story: main, group: [id] }
-          : stories
-              .map((story) => ({
-                story,
-                group: story.groups.find(({ groupIds }) =>
-                  groupIds.includes(id),
-                )?.groupIds,
-              }))
-              .find(({ group }) => group !== undefined);
-      if (entry?.group === undefined) return false;
-      for (const member of entry.group) entry.story.members.add(member);
+    for (const target of targets) {
+      const site = this.decisionSite(target);
+      if (site.type === "unreached") return false;
+      const { id } = site;
+      const part: FolioReviewPart = { type: "story", story: site.story };
+      const story = stories.find(({ handle }) =>
+        sameReviewPart({ type: "story", story: handle }, part),
+      );
+      const group =
+        sectionIds.has(id) && story === main
+          ? [id]
+          : story?.groups.find(({ groupIds }) => groupIds.includes(id))
+              ?.groupIds;
+      if (story === undefined || group === undefined) return false;
+      for (const member of group) story.members.add(member);
     }
     const ops: DocumentOp[] = [];
     for (const { story, owners, members } of stories) {
@@ -3988,48 +4014,71 @@ export class FolioDocxReviewer {
 
   /** {@link rejectChanges} in tracked mode. */
   private counterRejectChanges(
-    ids: readonly number[],
+    targets: readonly (FolioReviewChange | number)[],
     date: string | undefined,
   ): boolean {
-    const story = OP_STORIES.MAIN;
-    const listed = listedRevisionGroups(this.state.doc);
-    const changes = this.getChanges();
-    const owners = suggestionOwnersInStory(this.baseDocument, story);
-    const reversed = new Set<number>();
-    const own: number[] = [];
-    const groups: number[][] = [];
-    const seen = new Set<number>();
-    for (const id of ids) {
-      // Any id of a change names it whole, as for a direct rejection.
-      const group = listed.find(({ groupIds }) => groupIds.includes(id)) ?? {
-        id,
-        groupIds: [id],
-      };
-      const change = changes.find((entry) => entry.id === group.id);
-      if (change === undefined || change.type === "unsupported") return false;
-      if (seen.has(group.id)) continue;
-      seen.add(group.id);
-      if (group.groupIds.some((member) => owners.has(member)))
-        throw canonicalReviewerConditionRefusal(
-          CANONICAL_CONDITION.invalidRequest,
-          `Change ${String(id)} is a pending suggestion; reject it without tracking.`,
-        );
-      groups.push(group.groupIds);
-      for (const member of group.groupIds)
-        if (change.author === this.author) own.push(member);
-        else reversed.add(member);
+    const byPart = new Map<
+      string,
+      { handle: FolioDocumentStoryHandle; ids: number[] }
+    >();
+    for (const target of targets) {
+      const site = this.decisionSite(target);
+      if (site.type === "unreached") return false;
+      const key = describeReviewPart({ type: "story", story: site.story });
+      const entry = byPart.get(key) ?? { handle: site.story, ids: [] };
+      entry.ids.push(site.id);
+      byPart.set(key, entry);
     }
-    const locks = canonicalRevisionLocks({
-      document: this.baseDocument,
-      story,
-      groups,
-      decision: "reject",
-      admission: this.engine.session.lockAdmission,
-    });
-    if (locks.held.length > 0) return false;
+    const changes = this.getChanges();
+    const reversedIn: { story: OpStory; revisionIds: Set<number> }[] = [];
+    const rejectedIn: { story: OpStory; revisionIds: number[] }[] = [];
+    for (const { handle, ids } of byPart.values()) {
+      const state = this.getEditableStoryState(handle);
+      if (!state) return false;
+      const part: FolioReviewPart = { type: "story", story: handle };
+      const story = canonicalOpStory(handle);
+      const listed = listedRevisionGroups(state.doc);
+      const owners = suggestionOwnersInStory(this.baseDocument, story);
+      const reversed = new Set<number>();
+      const own: number[] = [];
+      const groups: number[][] = [];
+      const seen = new Set<number>();
+      for (const id of ids) {
+        // Any id of a change names it whole, as for a direct rejection.
+        const group = listed.find(({ groupIds }) => groupIds.includes(id)) ?? {
+          id,
+          groupIds: [id],
+        };
+        const change = changes.find(
+          (entry) => entry.id === group.id && sameReviewPart(entry.part, part),
+        );
+        if (change === undefined || change.type === "unsupported") return false;
+        if (seen.has(group.id)) continue;
+        seen.add(group.id);
+        if (group.groupIds.some((member) => owners.has(member)))
+          throw canonicalReviewerConditionRefusal(
+            CANONICAL_CONDITION.invalidRequest,
+            `Change ${String(id)} is a pending suggestion; reject it without tracking.`,
+          );
+        groups.push(group.groupIds);
+        for (const member of group.groupIds)
+          if (change.author === this.author) own.push(member);
+          else reversed.add(member);
+      }
+      const locks = canonicalRevisionLocks({
+        document: this.baseDocument,
+        story,
+        groups,
+        decision: "reject",
+        admission: this.engine.session.lockAdmission,
+      });
+      if (locks.held.length > 0) return false;
+      if (reversed.size > 0) reversedIn.push({ story, revisionIds: reversed });
+      if (own.length > 0) rejectedIn.push({ story, revisionIds: own });
+    }
     return this.commitCounterRejection({
-      targets: reversed.size === 0 ? [] : [{ story, revisionIds: reversed }],
-      rejected: own.length === 0 ? [] : [{ story, revisionIds: own }],
+      targets: reversedIn,
+      rejected: rejectedIn,
       section: null,
       date,
     }).resolved;
@@ -4190,6 +4239,96 @@ export class FolioDocxReviewer {
   }
 
   /**
+   * Where a decision on `target` is made: the part a listed change names, or
+   * the one part holding a bare id. Ids are made unique when a package is
+   * opened, except in a signed one, whose ids are kept as written; a bare id
+   * more than one part holds is refused with every part holding it.
+   */
+  private decisionSite(target: FolioReviewChange | number): DecisionSite {
+    if (typeof target !== "number")
+      return target.type === "unsupported" || target.part.type !== "story"
+        ? { type: "unreached" }
+        : { type: "story", story: target.part.story, id: target.id };
+    const recorded = this.listStoryHandlesInternal().filter((story) => {
+      const body = findStoryBody(this.baseDocument, canonicalOpStory(story));
+      return (
+        body !== undefined &&
+        revisionIdsIn([body.content, body.finalSectionProperties]).has(target)
+      );
+    });
+    const parts: FolioReviewPart[] = recorded.map((story) => ({
+      type: "story",
+      story,
+    }));
+    for (const { id, part } of this.unsupportedChanges())
+      if (id === target && !parts.some((held) => sameReviewPart(held, part)))
+        parts.push(part);
+    if (parts.length > 1)
+      throw new FolioChangeIdInSeveralPartsError({
+        message: `Change ${String(target)} is in ${parts.map(describeReviewPart).join(" and ")}; pass the change from getChanges() to name its part.`,
+        id: target,
+        parts,
+      });
+    const story = recorded.at(0);
+    return story === undefined
+      ? { type: "unreached" }
+      : { type: "story", story, id: target };
+  }
+
+  /**
+   * One change of a header, footer or note, decided in its own story: every
+   * revision of its listed change together, as in the body.
+   */
+  private resolveChangeInStory(
+    handle: FolioDocumentStoryHandle,
+    id: number,
+    resolution: "accept" | "reject",
+  ): boolean {
+    const { session } = this.engine;
+    const story = canonicalOpStory(handle);
+    const suggestionId =
+      suggestionOwnersInStory(this.baseDocument, story).get(id) ?? null;
+    if (suggestionId !== null) {
+      const adopted = this.resolveSuggestionOnSession(
+        session,
+        suggestionId,
+        resolution,
+        this.author,
+        story,
+      );
+      if (!adopted || resolution === "reject") return adopted;
+    }
+    const state = this.getEditableStoryState(handle);
+    if (!state) return false;
+    const group = listedRevisionGroups(state.doc).find(({ groupIds }) =>
+      groupIds.includes(id),
+    );
+    if (group === undefined) return false;
+    const locks = canonicalRevisionLocks({
+      document: this.baseDocument,
+      story,
+      groups: [group.groupIds],
+      decision: resolution,
+      admission: session.lockAdmission,
+    });
+    if (locks.held.length > 0) return false;
+    const prepared = session.prepareResolve(this.state, {
+      revisionIds: [],
+      resolution,
+      before: [
+        {
+          type: DOCUMENT_OP_TYPES.RESOLVE_REVISION,
+          story,
+          revisionIds: group.groupIds,
+          decision: resolution,
+        },
+      ],
+    });
+    if (prepared.isErr() && prepared.error.reason === "refused") return false;
+    return this.resolveOnSession(prepared).resolved;
+  }
+
+  /**
    * One change of the body, resolved by the session's review intent: every
    * revision of the change (one a comment or a hyperlink splits carries
    * several ids) resolves together, as the editor resolves it.
@@ -4198,10 +4337,12 @@ export class FolioDocxReviewer {
     target: FolioReviewChange | number,
     resolution: "accept" | "reject",
   ): boolean {
-    if (typeof target !== "number" && target.type === "unsupported")
-      return false;
+    const site = this.decisionSite(target);
+    if (site.type === "unreached") return false;
+    if (site.story.type !== "main")
+      return this.resolveChangeInStory(site.story, site.id, resolution);
     const { session } = this.engine;
-    const id = revisionIdOf(target);
+    const { id } = site;
     // A suggested change is rejected whole; accepting it first adopts it as
     // an ordinary tracked change, then accepts that change.
     const suggestionId =

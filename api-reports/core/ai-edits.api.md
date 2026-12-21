@@ -58,6 +58,9 @@ export type DocPositionRange = {
     to: number;
 };
 
+// @public
+export const FOLIO_BODY_PART: FolioReviewPart;
+
 // @public (undocumented)
 export const FOLIO_DOCUMENT_OPERATION_BATCH_MODES: readonly [
 "best-effort",
@@ -732,6 +735,14 @@ export type FolioApplyDocumentOperationsToStoryOptions = FolioApplyDocumentOpera
 export type FolioBlockGuardedDocumentOperationBatch = Omit<FolioDocumentOperationBatch, "operations"> & {
     readonly operations: readonly FolioGuardedDocumentOperation[];
 };
+
+// @public
+export class FolioChangeIdInSeveralPartsError extends FolioChangeIdInSeveralPartsErrorBase<{
+    message: string;
+    id: number;
+    parts: readonly FolioReviewPart[];
+}> {
+}
 
 // @public
 export type FolioCommentAnchor = {

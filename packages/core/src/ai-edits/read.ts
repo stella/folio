@@ -12,6 +12,8 @@
 import { panic } from "better-result";
 import type { Node as PMNode } from "prosemirror-model";
 
+import { OP_STORIES, type OpStory } from "@stll/docx-core/ops";
+
 import {
   expectParagraphAttrs,
   expectRunPropertyChangeMarkAttrs,
@@ -117,6 +119,57 @@ export const FOLIO_BODY_PART: FolioReviewPart = Object.freeze({
   type: "story",
   story: Object.freeze({ type: "main" }),
 });
+
+/** The session's name for a story. */
+export const canonicalOpStory = (story: FolioDocumentStoryHandle): OpStory => {
+  switch (story.type) {
+    case "main":
+      return OP_STORIES.MAIN;
+    case "header":
+    case "footer":
+      return { kind: story.type, rId: story.relationshipId };
+    case "footnote":
+    case "endnote":
+      return { kind: story.type, id: story.noteId };
+    default: {
+      const unreachable: never = story;
+      return panic("Unknown reviewer story", { story: unreachable });
+    }
+  }
+};
+
+/** A part as a message names it, such as `the header rId7`. */
+export const describeReviewPart = (part: FolioReviewPart): string => {
+  switch (part.type) {
+    case "styles":
+      return "the styles";
+    case "story": {
+      const { story } = part;
+      switch (story.type) {
+        case "main":
+          return "the body";
+        case "header":
+        case "footer":
+          return `the ${story.type} ${story.relationshipId}`;
+        case "footnote":
+        case "endnote":
+          return `${story.type} ${String(story.noteId)}`;
+        default:
+          story satisfies never;
+          return panic("Unknown review part", { part });
+      }
+    }
+    default:
+      part satisfies never;
+      return panic("Unknown review part", { part });
+  }
+};
+
+/** Whether `left` and `right` name the same part. */
+export const sameReviewPart = (
+  left: FolioReviewPart,
+  right: FolioReviewPart,
+): boolean => describeReviewPart(left) === describeReviewPart(right);
 
 type ReviewChangeRecord = {
   /**
@@ -299,30 +352,80 @@ const ROW_PARAGRAPH_MARK_CARRIERS = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-/**
- * Every revision id a model value holds: each tracked record carries its
- * `info`, and a table grid revision its own `id`.
- */
-export const revisionIdsIn = (value: unknown, ids = new Set<number>()) => {
+/** The fields of a custom XML block that record a change of its own tags. */
+const CUSTOM_XML_TAG_RECORDS: ReadonlySet<string> = new Set([
+  "insertion",
+  "deletion",
+]);
+
+type RecordIdSink = {
+  revision: (id: number) => void;
+  /** A custom XML block's tags record their change under an annotation id. */
+  changeRange: (id: number) => void;
+};
+
+const visitRecordIds = (value: unknown, sink: RecordIdSink): void => {
   if (Array.isArray(value)) {
-    for (const item of value) revisionIdsIn(item, ids);
-    return ids;
+    for (const item of value) visitRecordIds(item, sink);
+    return;
   }
   if (value instanceof Map) {
-    for (const item of value.values()) revisionIdsIn(item, ids);
-    return ids;
+    for (const item of value.values()) visitRecordIds(item, sink);
+    return;
   }
-  if (!isRecord(value)) return ids;
+  if (!isRecord(value)) return;
+  const customXml = value["type"] === "blockCustomXml";
   for (const [key, field] of Object.entries(value)) {
     if (key === "sourceXml" || key === "gridSourceXml") continue;
+    if (customXml && CUSTOM_XML_TAG_RECORDS.has(key)) {
+      const info = isRecord(field) ? field["info"] : undefined;
+      if (isRecord(info) && typeof info["id"] === "number")
+        sink.changeRange(info["id"]);
+      continue;
+    }
     if (
       (key === "info" || key === "gridChange") &&
       isRecord(field) &&
       typeof field["id"] === "number"
     )
-      ids.add(field["id"]);
-    revisionIdsIn(field, ids);
+      sink.revision(field["id"]);
+    visitRecordIds(field, sink);
   }
+};
+
+/**
+ * Every change id a model value holds: each tracked record carries its
+ * `info`, and a table grid revision its own `id`.
+ */
+export const revisionIdsIn = (value: unknown, ids = new Set<number>()) => {
+  const add = (id: number) => {
+    ids.add(id);
+  };
+  visitRecordIds(value, { revision: add, changeRange: add });
+  return ids;
+};
+
+/** The ids a model value's changes hold, each in its own id space. */
+export type ModelChangeIds = {
+  revisionIds: Set<number>;
+  /** The custom XML range starts that record a change. */
+  changeRangeIds: Set<number>;
+};
+
+/** {@link revisionIdsIn} with a custom XML range's annotation ids apart. */
+export const changeIdsBySpaceIn = (value: unknown): ModelChangeIds => {
+  const ids: ModelChangeIds = {
+    revisionIds: new Set(),
+    changeRangeIds: new Set(),
+  };
+  visitRecordIds(value, {
+    revision: (id) => {
+      ids.revisionIds.add(id);
+    },
+    changeRange: (id) => {
+      ids.changeRangeIds.add(id);
+    },
+  });
   return ids;
 };
 
@@ -1114,6 +1217,13 @@ export const getTrackedChangesFromSnapshot = (
  */
 export const getTrackedChangesFromDoc = (doc: PMNode): FolioReviewChange[] =>
   getTrackedChangesFromProjectedDoc(doc, blockStartIdsFromDoc(doc));
+
+/** {@link getTrackedChangesFromDoc} for the story `doc` holds as `part`. */
+export const getTrackedChangesFromPartDoc = (
+  doc: PMNode,
+  part: FolioReviewPart,
+): FolioReviewChange[] =>
+  getTrackedChangesFromProjectedDoc(doc, blockStartIdsFromDoc(doc), part);
 
 export const getOwnedRevisionRanges = (doc: PMNode): OwnedRevisionRange[] => {
   const ranges: OwnedRevisionRange[] = [];

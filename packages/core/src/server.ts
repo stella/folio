@@ -114,6 +114,7 @@ export { InvalidFolioOptionsError } from "./strict-options";
 export {
   FOLIO_RESOLVED_REVIEWED_VIEWS,
   FOLIO_REVIEWED_VIEWS,
+  FolioChangeIdInSeveralPartsError,
   FolioDocxReviewer,
   FolioDocumentStoryNotFoundError,
   FolioRoomJournalError,
@@ -156,6 +157,7 @@ export {
   type FolioReviewerSaveResult,
   type FolioUnsupportedReviewChange,
 } from "./ai-edits/headless";
+export { FOLIO_BODY_PART } from "./ai-edits/read";
 export type { FolioReviewDecision } from "./ai-edits/reviewContinuity";
 export {
   applyFolioVersionDiffPrivacy,
