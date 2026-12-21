@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 
 import {
-  applyBatch,
   DOCUMENT_OP_SCHEMA_VERSION,
   DOCUMENT_OP_TYPES,
   type DocumentBatch,
@@ -198,12 +197,14 @@ const rebaseOverBatch = ({
 }): RebasingStep[] => {
   let remote = over;
   // The document the next step applies to, reached lazily: only operations
-  // whose transform reads captured facts need it.
+  // whose transform reads captured facts need it. Read by inspection: an undo
+  // step is a recorded inverse, and the remote batch may be a client's, which
+  // `applyBatch` refuses where they restore what an operation may not make.
   let cursor = document;
   let unapplied: (readonly DocumentOp[])[] = [];
   const settled = (): Document | undefined => {
     for (const ops of unapplied) {
-      const applied = applyBatch(cursor, ops);
+      const applied = inspectBatch(cursor, ops);
       if (applied.isErr()) return undefined;
       cursor = applied.value.document;
     }
@@ -228,7 +229,7 @@ const rebaseOverBatch = ({
     if (readsEffects(step.ops) || readsEffects(remote.ops)) {
       const base = settled();
       if (base === undefined) break;
-      const applied = applyBatch(base, step.ops);
+      const applied = inspectBatch(base, step.ops);
       if (applied.isErr()) break;
       cursor = applied.value.document;
       effects = applied.value.effects;
@@ -252,7 +253,9 @@ const rebaseOverBatch = ({
     if (readsEffects(propagated.value.ops)) {
       const base = settled();
       const captured =
-        base === undefined ? undefined : applyBatch(base, propagated.value.ops);
+        base === undefined
+          ? undefined
+          : inspectBatch(base, propagated.value.ops);
       if (captured === undefined || captured.isErr()) {
         rebased.push({ ops: adjusted.value.ops, before, after: undefined });
         break;
