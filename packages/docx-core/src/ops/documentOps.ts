@@ -203,7 +203,7 @@ export {
 } from "./sequencing/envelope";
 export { transformBatch } from "./sequencing/transform";
 export { transformPosition } from "./sequencing/position";
-export { applyBatch } from "./sequencing/applyBatch";
+export { applyBatch, inspectBatch } from "./sequencing/applyBatch";
 export {
   type BatchAck,
   type BatchReject,

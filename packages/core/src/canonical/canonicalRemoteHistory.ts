@@ -6,6 +6,7 @@ import {
   DOCUMENT_OP_TYPES,
   type DocumentBatch,
   type DocumentOp,
+  inspectBatch,
   type OpStory,
   paragraphLength,
   paragraphsThroughTextBoxes,
@@ -161,6 +162,17 @@ const HISTORY_BATCH = {
   actor: "local-history",
 } as const;
 
+/**
+ * A history step while it crosses a remote edit's batches: a selection the
+ * edit removed is `undefined` until the last batch, where it takes the
+ * fallback, a selection in the document all the batches leave.
+ */
+type RebasingStep = {
+  ops: readonly DocumentOp[];
+  before: CanonicalSelection | undefined;
+  after: CanonicalSelection | undefined;
+};
+
 type RebaseHistoryStepsOptions = {
   document: Document;
   /** The remote edit's batches, in order. */
@@ -179,10 +191,11 @@ const rebaseOverBatch = ({
   document,
   over,
   steps,
-  fallback,
-}: Omit<RebaseHistoryStepsOptions, "over"> & {
+}: {
+  document: Document;
   over: SequencedBatch;
-}): HistoryStep[] => {
+  steps: readonly RebasingStep[];
+}): RebasingStep[] => {
   let remote = over;
   // The document the next step applies to, reached lazily: only operations
   // whose transform reads captured facts need it.
@@ -197,7 +210,11 @@ const rebaseOverBatch = ({
     unapplied = [];
     return cursor;
   };
-  const rebased: HistoryStep[] = [];
+  const remapped = (
+    selection: CanonicalSelection | undefined,
+  ): CanonicalSelection | undefined =>
+    selection === undefined ? undefined : remapSelection(selection, [remote]);
+  const rebased: RebasingStep[] = [];
   for (const step of steps) {
     const batch: DocumentBatch = {
       ...HISTORY_BATCH,
@@ -206,7 +223,7 @@ const rebaseOverBatch = ({
     };
     const adjusted = transformBatch(batch, [remote]);
     if (adjusted.isErr()) break;
-    const before = remapSelection(step.before, [remote]) ?? fallback;
+    const before = remapped(step.before);
     let effects: SequencedBatch["effects"];
     if (readsEffects(step.ops) || readsEffects(remote.ops)) {
       const base = settled();
@@ -228,7 +245,7 @@ const rebaseOverBatch = ({
       { order: "before" },
     );
     if (propagated.isErr()) {
-      rebased.push({ ops: adjusted.value.ops, before, after: fallback });
+      rebased.push({ ops: adjusted.value.ops, before, after: undefined });
       break;
     }
     let remoteEffects: SequencedBatch["effects"];
@@ -237,7 +254,7 @@ const rebaseOverBatch = ({
       const captured =
         base === undefined ? undefined : applyBatch(base, propagated.value.ops);
       if (captured === undefined || captured.isErr()) {
-        rebased.push({ ops: adjusted.value.ops, before, after: fallback });
+        rebased.push({ ops: adjusted.value.ops, before, after: undefined });
         break;
       }
       remoteEffects = captured.value.effects;
@@ -250,7 +267,7 @@ const rebaseOverBatch = ({
     rebased.push({
       ops: adjusted.value.ops,
       before,
-      after: remapSelection(step.after, [remote]) ?? fallback,
+      after: remapped(step.after),
     });
   }
   return rebased;
@@ -271,19 +288,24 @@ export const rebaseHistorySteps = ({
   fallback,
 }: RebaseHistoryStepsOptions): HistoryStep[] => {
   let cursor = document;
-  let rebased = [...steps];
+  let rebased: RebasingStep[] = [...steps];
   for (const [index, batch] of over.entries()) {
     rebased = rebaseOverBatch({
       document: cursor,
       over: batch,
       steps: rebased,
-      fallback,
     });
     if (index === over.length - 1) break;
-    const applied = applyBatch(cursor, batch.ops);
+    // As the client folded them: a batch may take a pending edit back by its
+    // inverse, which an inspection applies where `applyBatch` would refuse.
+    const applied = inspectBatch(cursor, batch.ops);
     if (applied.isErr())
       return panic("A remote edit's batches apply in turn to the document.");
     cursor = applied.value.document;
   }
-  return rebased;
+  return rebased.map(({ ops, before, after }) => ({
+    ops,
+    before: before ?? fallback,
+    after: after ?? fallback,
+  }));
 };

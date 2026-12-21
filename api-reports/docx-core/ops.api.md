@@ -1027,6 +1027,9 @@ export type InsertTextOp = {
 };
 
 // @public
+export const inspectBatch: (document: Document_2, ops: readonly DocumentOp[]) => Result<Omit<AppliedBatch, "inverse">, DocumentOpRefusal>;
+
+// @public
 export const introducedDocumentIds: (input: {
     before: Document_2;
     after: Document_2;
