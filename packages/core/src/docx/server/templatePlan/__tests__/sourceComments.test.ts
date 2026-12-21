@@ -1,6 +1,14 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 
-import { buildTemplate, NS, p, r, readPart, XML } from "./fixtures";
+import {
+  buildTemplate,
+  NS,
+  p,
+  r,
+  readPart,
+  replacePart,
+  XML,
+} from "./fixtures";
 import { applyFor, buildSourceWith, unwrap } from "./planning";
 
 const W14 = "http://schemas.microsoft.com/office/word/2010/wordml";
@@ -82,12 +90,23 @@ describe("the source's comments", () => {
     );
     expect(applied.report.sourceComments).toEqual({ kept: 3, leftOut: 0 });
     const document = (await readPart(applied.docx, "word/document.xml")) ?? "";
-    expect(document).toMatch(
-      /<w:commentRangeStart w:id="0"\/><w:r>(?:<w:rPr>.*?<\/w:rPr>)?<w:t xml:space="preserve">services<\/w:t><\/w:r><w:commentRangeEnd w:id="0"\/><w:r>(?:<w:rPr>.*?<\/w:rPr>)?<w:commentReference w:id="0"\/><\/w:r>/u,
-    );
-    expect(document).toContain('<w:commentReference w:id="1"/>');
+    // One id names a comment's range, its reference and its entry.
+    const anchored =
+      /<w:commentRangeStart w:id="(\d+)"\/><w:r>(?:<w:rPr>.*?<\/w:rPr>)?<w:t xml:space="preserve">services<\/w:t><\/w:r><w:commentRangeEnd w:id="\1"\/><w:r>(?:<w:rPr>.*?<\/w:rPr>)?<w:commentReference w:id="\1"\/><\/w:r>/u.exec(
+        document,
+      )?.[1];
+    expect(anchored).toBeDefined();
+    const references = [
+      ...document.matchAll(/<w:commentReference w:id="(\d+)"\/>/gu),
+    ].map(([, id]) => id);
+    expect(new Set(references).size).toBe(3);
     const comments = (await readPart(applied.docx, "word/comments.xml")) ?? "";
-    expect(comments).toContain("Which services?");
+    expect(comments).toMatch(
+      new RegExp(
+        `<w:comment [^>]*w:id="${anchored}"[^>]*>.*?Which services\\?`,
+        "u",
+      ),
+    );
     expect(comments).toContain('w14:paraId="0A000002"');
     const extended =
       (await readPart(applied.docx, "word/commentsExtended.xml")) ?? "";
@@ -99,5 +118,30 @@ describe("the source's comments", () => {
     const types = (await readPart(applied.docx, "[Content_Types].xml")) ?? "";
     expect(types).toContain("wordprocessingml.comments+xml");
     expect(types).toContain("wordprocessingml.commentsExtended+xml");
+  });
+
+  test("take ids no annotation of the template's other parts holds", async () => {
+    // Comments and bookmarks share one id space, across every part.
+    const header = `${XML}<w:hdr ${NS}>${p(`<w:bookmarkStart w:id="0" w:name="letterhead"/>${r("House letterhead")}<w:bookmarkEnd w:id="0"/><w:bookmarkStart w:id="1" w:name="office"/><w:bookmarkEnd w:id="1"/>`)}</w:hdr>`;
+    const applied = unwrap(
+      await applyFor({
+        source: await sourceWithComments(),
+        template: await replacePart(template, "word/header1.xml", header),
+        extra: { comments: "keep" },
+      }),
+    );
+    const idsIn = (xml: string | null, element: string): string[] =>
+      [...(xml ?? "").matchAll(new RegExp(`<w:${element} w:id="(\\d+)"`, "gu"))]
+        .map(([, id]) => id)
+        .filter((id) => id !== undefined);
+    const outputHeader = await readPart(applied.docx, "word/header1.xml");
+    expect(idsIn(outputHeader, "bookmarkStart")).toEqual(["0", "1"]);
+    const comments = idsIn(
+      await readPart(applied.docx, "word/document.xml"),
+      "commentReference",
+    );
+    expect(comments).toHaveLength(3);
+    expect(comments).not.toContain("0");
+    expect(comments).not.toContain("1");
   });
 });

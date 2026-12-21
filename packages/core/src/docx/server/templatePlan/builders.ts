@@ -22,7 +22,6 @@ import {
   type RawPart,
   readRawPart,
   spliceXml,
-  walkElements,
   wAttr,
   wChild,
   wChildren,
@@ -55,21 +54,6 @@ export const mintRefBookmarkName = (
     }
     value = (value + 1) % REF_BOOKMARK_SPACE;
   }
-};
-
-/** The `w:id` values `w:bookmarkStart` elements under `root` already use. */
-export const bookmarkIdsOf = (root: XmlElement): number[] => {
-  const ids: number[] = [];
-  walkElements(root, (element) => {
-    if (!isW(element, "bookmarkStart") && !isW(element, "bookmarkEnd")) {
-      return;
-    }
-    const id = Number.parseInt(wAttr(element, "id") ?? "", 10);
-    if (Number.isInteger(id)) {
-      ids.push(id);
-    }
-  });
-  return ids;
 };
 
 export type BookmarkWrap = { id: number; name: string };

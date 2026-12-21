@@ -7,6 +7,7 @@
 import { Result } from "better-result";
 
 import type { ListRendering, Style } from "../../../types/document";
+import { createBookmarkIdAllocator } from "../../bookmarkIds";
 import { parseFieldInstruction } from "../../fieldParser";
 import { listRenderingDefinitionsMatch } from "../../listRendering";
 import { computeListRendering } from "../../numberingParser";
@@ -18,7 +19,6 @@ import {
   tabStopsInEffect,
 } from "./blocks";
 import {
-  bookmarkIdsOf,
   type BookmarkWrap,
   mintRefBookmarkName,
   pagerefFieldInstruction,
@@ -2404,13 +2404,14 @@ export const resolvePlan = (
   }
 
   const takenNames = new Set<string>();
-  const takenIds = bookmarkIdsOf(template.document.root);
   walkElements(template.document.root, (element) => {
     if (isW(element, "bookmarkStart")) {
       takenNames.add(wAttr(element, "name") ?? "");
     }
   });
-  let nextBookmarkId = maxOf(takenIds, 0) + 1;
+  // A bookmark shares its id space with the template's revisions, comments
+  // and other annotations, in every part.
+  const bookmarkIds = createBookmarkIdAllocator(template.sharedIds);
   const bookmarks = new Map<ResolvedParagraph, BookmarkWrap>();
   const resolvedReferences: ResolvedPlan["references"] = [];
   for (const reference of references) {
@@ -2442,13 +2443,12 @@ export const resolvePlan = (
     let bookmark = bookmarks.get(target);
     if (bookmark === undefined) {
       bookmark = {
-        id: nextBookmarkId,
+        id: bookmarkIds.next(),
         name: mintRefBookmarkName(
           `${source.manifest.sha256}:${target.parts.at(0)?.block.block.id ?? ""}`,
           takenNames,
         ),
       };
-      nextBookmarkId += 1;
       bookmarks.set(target, bookmark);
     }
     const instruction = (
@@ -2516,13 +2516,12 @@ export const resolvePlan = (
         let bookmark = bookmarks.get(target);
         if (bookmark === undefined) {
           bookmark = {
-            id: nextBookmarkId,
+            id: bookmarkIds.next(),
             name: mintRefBookmarkName(
               `${source.manifest.sha256}:${target.parts.at(0)?.block.block.id ?? ""}`,
               takenNames,
             ),
           };
-          nextBookmarkId += 1;
           bookmarks.set(target, bookmark);
         }
         linkAnchors.set(anchor, bookmark.name);

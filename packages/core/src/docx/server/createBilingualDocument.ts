@@ -23,6 +23,7 @@
 import { panic, TaggedError, type TaggedErrorClass } from "better-result";
 
 import { finalizeParagraphFormatting } from "@stll/docx-core/model";
+import { sharedSpaceIds } from "@stll/docx-core/ops";
 
 import { resolveParagraphList } from "../../prosemirror/paragraphList";
 import type {
@@ -231,7 +232,7 @@ export function createBilingualDocument(
     cloner,
   });
   const paraIds = createParaIdMinter(collectPackageParaIds(source.package));
-  const bookmarkIds = createBookmarkIdMinter(source.package);
+  const bookmarkIds = createBookmarkIdMinter(source);
 
   const rows: BilingualRow[] = [];
   const content: BlockContent[] = [];
@@ -809,28 +810,14 @@ type BookmarkIdMinter = {
   mint: (sourceId: number) => number;
 };
 
-const createBookmarkIdMinter = (source: unknown): BookmarkIdMinter => {
-  const reservedIds: number[] = [];
+/**
+ * A cloned bookmark's new id: one nothing in the source holds, since its
+ * revisions, comments and other annotations share the bookmark's id space and
+ * the clones keep theirs.
+ */
+const createBookmarkIdMinter = (source: Document): BookmarkIdMinter => {
   const remapped = new Map<number, number>();
-  const visit = (value: unknown, seen: Set<object>): void => {
-    if (typeof value !== "object" || value === null || seen.has(value)) return;
-    seen.add(value);
-    if (Array.isArray(value)) {
-      value.forEach((item) => visit(item, seen));
-      return;
-    }
-    const record = value as Record<string, unknown>;
-    if (
-      record["type"] === "bookmarkStart" ||
-      record["type"] === "bookmarkEnd"
-    ) {
-      const id = record["id"];
-      if (typeof id === "number") reservedIds.push(id);
-    }
-    Object.values(record).forEach((item) => visit(item, seen));
-  };
-  visit(source, new Set());
-  const allocator = createBookmarkIdAllocator(reservedIds);
+  const allocator = createBookmarkIdAllocator(sharedSpaceIds(source));
   return {
     mint: (sourceId) => {
       const existing = remapped.get(sourceId);

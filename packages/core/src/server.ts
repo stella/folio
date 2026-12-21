@@ -73,6 +73,7 @@ export {
 } from "./utils/createDocument";
 export {
   bookmark,
+  createAnnotationIds,
   createTableOfContentsField,
   endnote,
   heading,

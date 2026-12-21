@@ -1,13 +1,10 @@
 import { createNumericIdAllocator } from "./numericIdAllocator";
 
-let allocator: ReturnType<typeof createNumericIdAllocator> | undefined;
-const getAllocator = () =>
-  (allocator ??= createNumericIdAllocator({ space: "bookmark", firstId: 0 }));
-
-export const reserveBookmarkIds = (ids: Iterable<number>): void =>
-  getAllocator().reserve(ids);
-export const mintBookmarkId = (): number => getAllocator().next();
-
+/**
+ * Bookmark ids for one document: none of `existingIds`, nor one issued
+ * before. A bookmark shares its id space with the document's revisions,
+ * comments and other annotations, so `existingIds` holds all of theirs.
+ */
 export const createBookmarkIdAllocator = (
   existingIds: Iterable<number>,
 ): {

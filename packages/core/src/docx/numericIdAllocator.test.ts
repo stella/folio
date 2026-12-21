@@ -8,7 +8,7 @@ import {
   propertyTestTimeout,
 } from "../../../../test/property-testing";
 import { createEmptyDocument } from "../utils/createDocument";
-import { mintBookmarkId, reserveBookmarkIds } from "./bookmarkIds";
+import { createBookmarkIdAllocator } from "./bookmarkIds";
 import { createNumberingIdAllocator, mintNumberingId } from "./numberingIds";
 import { createNumericIdAllocator } from "./numericIdAllocator";
 import { endnote } from "./server/build";
@@ -47,8 +47,7 @@ test("reservation and rollover preserve range and uniqueness over allocation seq
 });
 
 test("bookmark and numbering spaces skip reserved ids after a loaded maximum", () => {
-  reserveBookmarkIds([0, 1, MAX_REVISION_ID]);
-  const bookmarkId = mintBookmarkId();
+  const bookmarkId = createBookmarkIdAllocator([0, 1, MAX_REVISION_ID]).next();
   expect(bookmarkId).toBeGreaterThan(1);
   expect(bookmarkId).toBeLessThan(MAX_REVISION_ID);
   for (const kind of ["num", "abstract"] as const) {

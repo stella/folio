@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { parseSettings } from "../../../settingsParser";
 import {
-  bookmarkIdsOf,
   complexFieldXml,
   fieldBookmarkOf,
   freezeFields,
@@ -141,18 +140,6 @@ describe("wrapParagraphContentInBookmark", () => {
   test("refuses markup that is not one paragraph", () => {
     expect(wrap(`${p(r("a"))}${p(r("b"))}`)).toBeNull();
     expect(wrap("<w:tbl/>")).toBeNull();
-  });
-
-  test("reports the ids a part already uses", () => {
-    const used = part(
-      p(
-        `<w:bookmarkStart w:id="3" w:name="a"/>${r("x")}<w:bookmarkEnd w:id="3"/><w:bookmarkStart w:id="12" w:name="b"/><w:bookmarkEnd w:id="12"/>`,
-      ),
-    );
-
-    expect(bookmarkIdsOf(used.root).toSorted((a, b) => a - b)).toEqual([
-      3, 3, 12, 12,
-    ]);
   });
 });
 

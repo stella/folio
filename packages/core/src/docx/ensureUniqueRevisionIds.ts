@@ -169,6 +169,43 @@ const storyPartsInOrder = (paths: Iterable<string>): string[] =>
     });
 
 /**
+ * The ids of each story part that holds any, the body first; `undefined`
+ * when a part does not scan, since it may hold ids a new one would repeat.
+ */
+const partIdsInOrder = (
+  partTexts: ReadonlyMap<string, string>,
+): Map<string, PartIds> | undefined => {
+  const parts = new Map<string, PartIds>();
+  for (const path of storyPartsInOrder(partTexts.keys())) {
+    // SAFETY: the path is a key of `partTexts`
+    const xml = partTexts.get(path)!;
+    if (!ID_TAG.test(xml)) continue;
+    const found = idsIn(xml);
+    if (found === undefined) return undefined;
+    parts.set(path, found);
+  }
+  return parts;
+};
+
+/**
+ * Every id a package's revision records and annotations hold, in any story
+ * part: what an id minted at opening, of either kind, must avoid. `undefined`
+ * when a part does not scan.
+ */
+export const sharedIdsInParts = (
+  partTexts: ReadonlyMap<string, string>,
+): Set<number> | undefined => {
+  const parts = partIdsInOrder(partTexts);
+  if (parts === undefined) return undefined;
+  const ids = new Set<number>();
+  for (const { revisions, annotations } of parts.values()) {
+    for (const { value } of revisions) ids.add(value);
+    for (const id of annotations) ids.add(id);
+  }
+  return ids;
+};
+
+/**
  * The part texts that give each revision record after the first carrying an
  * id an id of its own; `undefined` when a part does not scan, since it may
  * hold ids a new one would repeat. The body's records win the
@@ -177,16 +214,13 @@ const storyPartsInOrder = (paths: Iterable<string>): string[] =>
 export const uniqueRevisionIdUpdates = (
   partTexts: ReadonlyMap<string, string>,
 ): PackageRevisionIdUpdates | undefined => {
+  const parts = partIdsInOrder(partTexts);
+  if (parts === undefined) return undefined;
   const ids = new Map<string, RevisionId[]>();
   const taken = new Set<number>();
   const annotationIds = new Set<number>();
   const changeRangeIds = new Set<number>();
-  for (const path of storyPartsInOrder(partTexts.keys())) {
-    // SAFETY: the path is a key of `partTexts`
-    const xml = partTexts.get(path)!;
-    if (!ID_TAG.test(xml)) continue;
-    const found = idsIn(xml);
-    if (found === undefined) return undefined;
+  for (const [path, found] of parts) {
     for (const id of found.annotations) annotationIds.add(id);
     for (const id of found.rangeStarts) changeRangeIds.add(id);
     if (found.revisions.length === 0) continue;
