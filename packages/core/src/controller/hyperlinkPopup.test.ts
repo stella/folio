@@ -17,7 +17,10 @@ import {
   linkTextAtCursor,
   removeHyperlinkAtCursor,
 } from "../prosemirror/commands/hyperlink";
-import { decideDocumentEdit } from "../prosemirror/documentEdit";
+import {
+  decideDocumentEdit,
+  type DocumentEditOutcome,
+} from "../prosemirror/documentEdit";
 import { singletonManager } from "../prosemirror/schema";
 import {
   CANONICAL_CONDITION,
@@ -205,8 +208,8 @@ const linkChange = (
 
 const commands = singletonManager.getCommands();
 const IN_LINK = { needle: "the site", offset: 2 };
-const APPLIED = { type: "applied" };
-const refusedFor = (condition: CanonicalCondition) => ({
+const APPLIED = { type: "applied" } as const satisfies DocumentEditOutcome;
+const refusedFor = (condition: CanonicalCondition): DocumentEditOutcome => ({
   type: "refused",
   edit: DOCUMENT_EDIT_KIND.hyperlink,
   reason: { condition },

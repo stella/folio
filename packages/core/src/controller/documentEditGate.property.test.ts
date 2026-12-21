@@ -621,6 +621,26 @@ const OWNED_EDITS = {
       return result.isOk() ? result.value : panic(result.error.message);
     },
   },
+  hyperlinkEdit: {
+    edit: DOCUMENT_EDIT_KIND.hyperlink,
+    prepare: caretInLink,
+    run: (view) =>
+      editHyperlinkAtCursor(view, {
+        displayText: "linked",
+        href: "https://other.example/",
+        popupHref: undefined,
+        commands: singletonManager.getCommands(),
+      }),
+  },
+  hyperlinkRemoval: {
+    edit: DOCUMENT_EDIT_KIND.hyperlink,
+    prepare: caretInLink,
+    run: (view) =>
+      removeHyperlinkAtCursor(view, {
+        popupHref: undefined,
+        commands: singletonManager.getCommands(),
+      }),
+  },
 } as const satisfies Record<string, OwnedEdit>;
 
 // Owner commands that reach the gate as raw transactions.
@@ -650,20 +670,6 @@ const UNROUTED_OWNED_EDITS = {
       );
       return outcome.type === "applied" ? { type: "applied" } : outcome;
     },
-  },
-  hyperlinkEdit: {
-    edit: DOCUMENT_EDIT_KIND.hyperlink,
-    prepare: caretInLink,
-    run: (view) =>
-      editHyperlinkAtCursor(view, {
-        displayText: "linked",
-        href: "https://other.example/",
-      }),
-  },
-  hyperlinkRemoval: {
-    edit: DOCUMENT_EDIT_KIND.hyperlink,
-    prepare: caretInLink,
-    run: (view) => removeHyperlinkAtCursor(view, { popupHref: undefined }),
   },
 } as const satisfies Record<string, OwnedEdit>;
 
