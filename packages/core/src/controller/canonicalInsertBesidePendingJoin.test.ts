@@ -79,6 +79,7 @@ const fixture = async (
       : { id: "delete", type: "deleteBlock", blockId: clause.id };
   expect(
     reviewer.applyOperations([operation], {
+      snapshot: reviewer.snapshot(),
       undefinedReferences: "refuse",
       mode: "tracked-changes",
     }).skipped,
@@ -368,6 +369,7 @@ const throughAnEmptiedParagraph = async (): Promise<LongerJoin> => {
   ] satisfies FolioDocumentOperation[])
     expect(
       reviewer.applyOperations([operation], {
+        snapshot: reviewer.snapshot(),
         undefinedReferences: "refuse",
         mode: "tracked-changes",
       }).skipped,
@@ -792,7 +794,11 @@ describe("a paragraph after one whose break a last-paragraph deletion took, in t
       expect(
         reviewer.applyOperations(
           [{ id: "delete", type: "deleteBlock", blockId: closing.id }],
-          { undefinedReferences: "refuse", mode },
+          {
+            snapshot: reviewer.snapshot(),
+            undefinedReferences: "refuse",
+            mode,
+          },
         ).skipped,
       ).toEqual([]);
       // The last survivor as it now stands: directly, the deletion joined it
@@ -801,6 +807,7 @@ describe("a paragraph after one whose break a last-paragraph deletion took, in t
       if (anchor === undefined) throw new Error("Missing survivor");
       expect(
         reviewer.applyOperations([insertion("after", anchor.id)], {
+          snapshot: reviewer.snapshot(),
           undefinedReferences: "refuse",
           mode,
         }).skipped,

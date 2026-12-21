@@ -97,7 +97,7 @@ const remove = (
       mode,
       operations: [{ id: "op", type: "deleteBlock", blockId: "00000001" }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   return result;

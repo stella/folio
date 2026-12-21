@@ -40,7 +40,7 @@ const apply = (
       mode: "tracked-changes",
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 const noteBlock = (reviewer: FolioDocxReviewer) => {

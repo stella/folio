@@ -254,7 +254,7 @@ test("insertion at a comment's opening collapsed by deletion stays outside it", 
                 mode,
                 operations: [operation],
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             );
             expect(receipt.applied).toHaveLength(1);
             expect(receipt.skipped).toEqual([]);
@@ -403,7 +403,7 @@ test("a whole-block replacement retires a range anchored on the replaced split h
               },
             ],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(replaced.skipped).toEqual([]);
         return { reviewer, before };
@@ -532,7 +532,7 @@ test("replacing both halves of a split range keeps in the comment the words each
         atomic: true,
         operations: [operation],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: target.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.applied).toHaveLength(1);
   };

@@ -48,7 +48,7 @@ test("a split beside a pending merge of list items applies and rejects to the or
         },
       },
     ]),
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(merged.skipped).toEqual([]);
   const split = batch([
@@ -56,12 +56,14 @@ test("a split beside a pending merge of list items applies and rejects to the or
   ]);
   const fork = reviewer.fork();
   const live = reviewer.applyDocumentOperations(split, {
+    snapshot: reviewer.snapshot(),
     undefinedReferences: "refuse",
   });
   expect(live.skipped).toEqual([]);
   expect(live.applied.map(({ id }) => id)).toEqual(
     fork
       .applyDocumentOperations(structuredClone(split), {
+        snapshot: fork.snapshot(),
         undefinedReferences: "refuse",
       })
       .applied.map(({ id }) => id),
@@ -108,7 +110,7 @@ test("a tracked split of a list item writes no indentation the numbering gives o
       batch([
         { id: "split", type: "splitBlock", blockId: item.id, offset: 10 },
       ]),
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     ).skipped,
   ).toEqual([]);
   const saved = await reviewer.toBuffer();

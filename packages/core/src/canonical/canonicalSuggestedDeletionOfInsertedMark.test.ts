@@ -35,7 +35,7 @@ const open = async () => {
       mode: "suggested",
       operations: [{ id: "delete", type: "deleteBlock", blockId: added.id }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   return reviewer;

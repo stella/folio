@@ -251,6 +251,7 @@ const viaDefaultEngine = async (
 ) => {
   const reviewer = await FolioDocxReviewer.fromBuffer(source.slice(0));
   const result = reviewer.applyOperations(batchOf(operation), {
+    snapshot: reviewer.snapshot(),
     mode,
     undefinedReferences: "refuse",
   });
@@ -270,6 +271,7 @@ const viaDefaultSuggested = async (
 ) => {
   const reviewer = await FolioDocxReviewer.fromBuffer(source.slice(0));
   const result = reviewer.applyOperations(batchOf(operation), {
+    snapshot: reviewer.snapshot(),
     mode: "suggested",
     undefinedReferences: "refuse",
   });
@@ -587,6 +589,7 @@ describe("block-level public operations match the legacy engine", () => {
               source.slice(0),
             );
             const byDefault = reviewer.applyOperations([operation], {
+              snapshot: reviewer.snapshot(),
               mode,
               undefinedReferences: "refuse",
             });
@@ -689,7 +692,7 @@ describe("deleting the final paragraph after a numbered insertion", () => {
               mode,
               operations: [operation],
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           expect(result.skipped).toEqual([]);
         }

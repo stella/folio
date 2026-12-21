@@ -62,7 +62,7 @@ const accepted = async ({
       mode,
       operations: [{ id: "op", type: "deleteBlock", blockId: deleted }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(skipped).toEqual([]);
   reviewer.acceptAll();

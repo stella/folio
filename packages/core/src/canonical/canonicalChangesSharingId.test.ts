@@ -78,7 +78,7 @@ const deleted = async (
       mode: "tracked-changes",
       operations: [{ id: "op", type: "deleteBlock", blockId: "00000002" }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(skipped).toEqual([]);
   return reviewer;

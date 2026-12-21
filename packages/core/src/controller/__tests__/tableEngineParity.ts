@@ -220,6 +220,7 @@ export const viaDefaultEngine = async (
 ) => {
   const reviewer = await FolioDocxReviewer.fromBuffer(source.slice(0));
   const result = reviewer.applyOperations([operation], {
+    snapshot: reviewer.snapshot(),
     undefinedReferences: "refuse",
     mode,
   });

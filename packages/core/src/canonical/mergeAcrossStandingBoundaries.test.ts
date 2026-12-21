@@ -66,7 +66,7 @@ describe.each(["canonical"] as const)("%s", (session) => {
               { id: "merge", type: "mergeBlockWithNext", blockId: "10000001" },
             ],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(result.skipped).toEqual([]);
         return reviewer;

@@ -76,7 +76,7 @@ const apply = (
 ) => {
   const result = reviewer.applyDocumentOperations(
     { version: 1, mode, atomic: true, operations },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   expect(result.applied).toHaveLength(operations.length);

@@ -87,7 +87,7 @@ const isStaleAlone = async (
       mode,
       operations: [operationBefore(edit)],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   return skipped.at(0)?.reason === "staleRange";
 };

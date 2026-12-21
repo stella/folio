@@ -75,7 +75,7 @@ const apply = (
       mode: "tracked-changes",
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   ).skipped;
 
 /** The accepted body's blocks: a table as one entry, a paragraph by id. */

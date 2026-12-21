@@ -331,6 +331,7 @@ export const runEditLocalityInvariant = async (
   const application = await timeStage(timings, "apply", () =>
     Result.try(() =>
       reviewer.applyOperations([insertOneCharacterOperation(target)], {
+        snapshot: reviewer.snapshot(),
         undefinedReferences: "refuse",
         mode: "direct",
       }),

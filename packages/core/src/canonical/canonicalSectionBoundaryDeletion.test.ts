@@ -57,7 +57,7 @@ const deletedBoundary = async () => {
       mode: "tracked-changes",
       operations: [{ id: "delete", type: "deleteBlock", blockId: boundary.id }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   return open(await reviewer.toBuffer());
@@ -149,7 +149,7 @@ test.each(["tracked-changes", "suggested"] as const)(
             { id: "delete", type: "deleteBlock", blockId: boundaryId },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
 
     const outcome = remove(review, mode);

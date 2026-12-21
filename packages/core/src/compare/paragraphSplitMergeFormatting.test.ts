@@ -288,7 +288,7 @@ describe("paragraph split and merge formatting", () => {
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: merging.snapshot(), undefinedReferences: "refuse" },
     );
     expect(merge.skipped).toEqual([]);
     expect(projectedBlocks(merging)).toEqual(JOINED_PROJECTION);
@@ -537,7 +537,7 @@ describe("paragraph split and merge formatting", () => {
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     if (session === "canonical") {

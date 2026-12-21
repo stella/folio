@@ -42,7 +42,7 @@ const apply = (
       mode,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   ).skipped;
 
 const original = async (): Promise<Uint8Array> => {

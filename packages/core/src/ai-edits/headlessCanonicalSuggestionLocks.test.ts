@@ -22,7 +22,10 @@ import { ZipArchive } from "@stll/docx-core/zip";
 
 import { itemAt } from "../../../../test/itemAt";
 import * as canonicalSession from "../canonical/canonicalSession";
-import { FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION } from "../document-operations";
+import {
+  FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+  type FolioDocumentOperationBatchInput,
+} from "../document-operations";
 import { prepareCanonicalDocxInput } from "../docx/canonicalSessionInput";
 import { cloneDocumentWithParagraphPropertySources } from "../docx/paragraphPropertySource";
 import { parseDocx } from "../docx/parser";
@@ -521,9 +524,7 @@ for (const engine of ["canonical"] as const)
         const apply = (
           story: (typeof STORIES)[number],
           mode: "suggested" | "tracked-changes" | "direct",
-          operation: Parameters<
-            typeof reviewer.applyDocumentOperationsToStory
-          >[0]["batch"]["operations"][number],
+          operation: FolioDocumentOperationBatchInput["operations"][number],
         ) => {
           const result = reviewer.applyDocumentOperationsToStory({
             snapshot:
@@ -646,9 +647,7 @@ for (const ordinary of ["present", "absent"] as const)
     const apply = (
       story: (typeof STORIES)[number],
       mode: "suggested" | "tracked-changes",
-      operation: Parameters<
-        typeof reviewer.applyDocumentOperationsToStory
-      >[0]["batch"]["operations"][number],
+      operation: FolioDocumentOperationBatchInput["operations"][number],
     ) => {
       const result = reviewer.applyDocumentOperationsToStory({
         snapshot:
@@ -809,9 +808,7 @@ for (const engine of ["canonical"] as const)
     });
     const apply = (
       mode: "suggested" | "tracked-changes",
-      operation: Parameters<
-        typeof reviewer.applyDocumentOperationsToStory
-      >[0]["batch"]["operations"][number],
+      operation: FolioDocumentOperationBatchInput["operations"][number],
     ) => {
       const result = reviewer.applyDocumentOperationsToStory({
         snapshot:

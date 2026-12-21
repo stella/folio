@@ -77,7 +77,7 @@ describe("a paragraph that does not align when first addressed", () => {
             atomic: false,
             operations: [operation],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(result.applied).toEqual([]);
         expect(result.skipped.map(({ id }) => id)).toEqual([operation.id]);
@@ -98,7 +98,7 @@ describe("a paragraph that does not align when first addressed", () => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(result.skipped).toEqual([]);
     } finally {

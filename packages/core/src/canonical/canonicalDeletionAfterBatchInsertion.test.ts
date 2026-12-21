@@ -36,7 +36,7 @@ test("a deletion of the last paragraph joins a paragraph the batch inserts befor
         { id: "delete", type: "deleteBlock", blockId: closing.id },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   expect(result.applied.map(({ id }) => id).sort()).toEqual([
@@ -95,7 +95,7 @@ test.each(["tracked-changes", "suggested"] as const)(
             mode,
             operations: [...batch],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(result.skipped).toEqual([]);
       }

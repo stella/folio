@@ -204,7 +204,11 @@ test("an edit of an empty content control's filler names why it is refused (cano
       },
       { id: "delete", type: "deleteBlock", blockId },
     ],
-    { undefinedReferences: "refuse", mode: "direct" },
+    {
+      snapshot: reviewer.snapshot(),
+      undefinedReferences: "refuse",
+      mode: "direct",
+    },
   );
   expect(skipped.map(({ id, reason }) => ({ id, reason }))).toEqual([
     { id: "replace", reason: "unsupportedBlock" },

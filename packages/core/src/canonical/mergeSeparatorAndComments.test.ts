@@ -34,6 +34,7 @@ type ApplyOptions = {
 const apply = ({ reviewer, operation, mode }: ApplyOptions) => {
   expect(
     reviewer.applyOperations([operation], {
+      snapshot: reviewer.snapshot(),
       mode,
       undefinedReferences: "refuse",
     }).skipped,

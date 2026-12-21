@@ -38,6 +38,7 @@ const editedBlockTexts = async (buffer: ArrayBuffer): Promise<string[]> => {
     throw new Error("the fixture has no editable block");
   }
   reviewer.applyOperations([insertOneCharacterOperation(target)], {
+    snapshot: reviewer.snapshot(),
     undefinedReferences: "refuse",
     mode: "direct",
   });

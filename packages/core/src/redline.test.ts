@@ -286,7 +286,11 @@ const withPendingMainChange = async (
   }
   reviewer.applyOperations(
     [{ id: "source-change", type: "replaceBlock", blockId: target.id, text }],
-    { undefinedReferences: "refuse", mode: "tracked-changes" },
+    {
+      snapshot: reviewer.snapshot(),
+      undefinedReferences: "refuse",
+      mode: "tracked-changes",
+    },
   );
   return reviewer.toBuffer();
 };

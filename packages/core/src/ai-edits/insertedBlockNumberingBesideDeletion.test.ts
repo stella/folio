@@ -5,6 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import type { FolioDocumentOperationBatchInput } from "../document-operations";
 import { paragraphNumberingReference } from "../docx/numberingReference";
 import { createDocx } from "../docx/rezip";
 import { fromMarkdown } from "../markdown/fromMarkdown";
@@ -74,9 +75,7 @@ describe.each(["canonical"] as const)("on the %s session", (session) => {
       const apply = (
         reviewer: FolioDocxReviewer,
         applied: "direct" | "tracked-changes",
-        operations: Parameters<
-          FolioDocxReviewer["applyDocumentOperations"]
-        >[0]["operations"],
+        operations: FolioDocumentOperationBatchInput["operations"],
       ) =>
         expect(
           reviewer.applyDocumentOperations(

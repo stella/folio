@@ -141,7 +141,7 @@ const textsAfter = async (
         mode: "direct",
         operations: sent,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(skipped).toEqual([]);
   }

@@ -53,7 +53,7 @@ const apply = (
       mode,
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   ).skipped;
 
 const shape = (reviewer: FolioDocxReviewer) =>

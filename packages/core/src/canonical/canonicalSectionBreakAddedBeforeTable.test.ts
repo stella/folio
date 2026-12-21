@@ -95,7 +95,7 @@ const deleted = async (
       mode,
       operations: [{ id: "op", type: "deleteBlock", blockId: "00000002" }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(skipped).toEqual([]);
   return reviewer;
@@ -174,7 +174,7 @@ test.each(
           mode,
           operations: [{ id: "op", type: "deleteBlock", blockId: "00000002" }],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(skipped).toEqual([]);
       for (const { suggestionId } of reviewer.exportPendingSuggestions())
@@ -231,7 +231,7 @@ test.each(
           mode,
           operations: [{ id: "op", type: "deleteBlock", blockId: "00000002" }],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(skipped).toEqual([]);
       for (const { suggestionId } of reviewer.exportPendingSuggestions())

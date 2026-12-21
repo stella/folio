@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * Two edits of three paragraphs, as one batch and one at a time in the order
  * listed. A batch must equal its edits one at a time: block ids name a block
@@ -436,11 +437,15 @@ const send = (
   const { skipped } =
     container === "footnote"
       ? reviewer.applyDocumentOperationsToStory({
+          snapshot: reviewer.snapshotStory(STORY) ?? panic("The story exists."),
           ...options,
           story: STORY,
           batch,
         })
-      : reviewer.applyDocumentOperations(batch, options);
+      : reviewer.applyDocumentOperations(batch, {
+          ...options,
+          snapshot: reviewer.snapshot(),
+        });
   return operations.map(
     ({ id }) => skipped.find((skip) => skip.id === id)?.reason ?? "applied",
   );
@@ -747,7 +752,7 @@ export const createPendingPairDocument = async (name: PendingDocument) => {
         mode,
         operations: [operation],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     if (skipped.length > 0)
       throw new TypeError(`The document ${name} refuses its own edit`);

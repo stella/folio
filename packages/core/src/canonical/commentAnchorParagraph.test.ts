@@ -147,7 +147,7 @@ const applyEdits = async (
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
       ...options,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   const bytes = new Uint8Array(await reviewer.toBuffer());
   const reopened = await FolioDocxReviewer.fromBuffer(bytes, {

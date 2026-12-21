@@ -105,7 +105,7 @@ for (const mode of [
             { id: "delete-list", type: "deleteBlock", blockId: item.id },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(deleted.skipped).toEqual([]);
 

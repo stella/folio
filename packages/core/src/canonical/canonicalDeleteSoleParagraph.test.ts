@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * Deleting the only paragraph of a note on the canonical session: the
  * paragraph keeps its mark and loses its words, tracked as directly, so the
@@ -40,6 +41,7 @@ test.each(["direct", "tracked-changes"] as const)(
     const [block] = reviewer.snapshotStory(story)?.blocks ?? [];
     if (block === undefined) throw new Error("The note has a paragraph.");
     const result = reviewer.applyDocumentOperationsToStory({
+      snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
       story,
       batch: {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -64,6 +66,7 @@ test("accepting the tracked deletion leaves the note's paragraph empty", async (
   const [block] = reviewer.snapshotStory(story)?.blocks ?? [];
   if (block === undefined) throw new Error("The note has a paragraph.");
   reviewer.applyDocumentOperationsToStory({
+    snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
     story,
     batch: {
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,

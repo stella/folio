@@ -54,7 +54,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           mode,
           operations,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
 
       expect(result.applied.map(({ id }) => id)).toEqual(["merge"]);
@@ -110,7 +110,7 @@ describe.each(SESSIONS)("%s session", (session) => {
           mode,
           operations,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
 
       expect(result.applied.map(({ id }) => id)).toEqual(["insert-column"]);
@@ -199,7 +199,7 @@ describe.each(SESSIONS)("%s session", (session) => {
             { id: "delete-row", type: "deleteTableRow", blockId },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
 
       expect(result.skipped).toEqual([]);
@@ -256,7 +256,7 @@ describe.each(SESSIONS)("%s session", (session) => {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
 
       expect(result.skipped).toEqual([]);

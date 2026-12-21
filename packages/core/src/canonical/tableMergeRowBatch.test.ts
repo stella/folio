@@ -51,7 +51,7 @@ const apply = async (
       mode,
       operations: operations(reviewer),
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   return { reviewer, result };
 };

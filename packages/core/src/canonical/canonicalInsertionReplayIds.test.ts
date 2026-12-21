@@ -57,7 +57,7 @@ const open = async (input: ArrayBuffer) => {
       atomic: true,
       operations: [{ type: "deleteBlock", id: "retire", blockId: retired.id }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(deleted.skipped).toEqual([]);
   expect(deleted.applied).toHaveLength(1);

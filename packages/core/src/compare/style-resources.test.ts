@@ -367,7 +367,7 @@ describe("referenced comparison style resources", () => {
           styleId: "Target",
         },
       ],
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
     const pending = await reviewer.toBuffer();

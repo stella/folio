@@ -142,7 +142,11 @@ test(
         });
         const edit = reviewer.applyOperations(
           [{ id: "remove", type: "deleteBlock", blockId: "00000001" }],
-          { mode: "direct", undefinedReferences: "refuse" },
+          {
+            snapshot: reviewer.snapshot(),
+            mode: "direct",
+            undefinedReferences: "refuse",
+          },
         );
         expect(edit.applied).toHaveLength(1);
         expect(reviewer.getComments().map(({ id }) => id)).toEqual(expected);

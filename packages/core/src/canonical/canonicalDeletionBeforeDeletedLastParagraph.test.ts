@@ -62,7 +62,7 @@ const deleting = (
         blockId,
       })),
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(skipped).toEqual([]);
   if (undoHandle === null) throw new Error("The batch has an undo handle.");

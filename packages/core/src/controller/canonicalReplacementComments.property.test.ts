@@ -418,7 +418,7 @@ const apply = (
       mode,
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   expect(result.applied).toHaveLength(1);
@@ -484,7 +484,7 @@ describe("canonical replacement comments from the public producer", () => {
                 },
               ],
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           expect(result.applied).toHaveLength(1);
           expect(result.skipped).toEqual([]);
@@ -520,7 +520,7 @@ describe("canonical replacement comments from the public producer", () => {
                 },
               ],
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: undone.snapshot(), undefinedReferences: "refuse" },
           );
           if (again.undoHandle === null)
             throw new Error("Replacement must have an undo handle");

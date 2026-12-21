@@ -246,7 +246,11 @@ describe("rewriteDocxMetadataPrivacy", () => {
           text: "Updated body.",
         },
       ],
-      { undefinedReferences: "refuse", mode: "direct" },
+      {
+        snapshot: selectiveReviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "direct",
+      },
     );
     const selectivelySaved = await selectiveReviewer.toBuffer();
     await expectPrivateMetadataAbsent(selectivelySaved);
