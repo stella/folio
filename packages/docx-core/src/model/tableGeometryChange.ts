@@ -20,6 +20,9 @@ type NestedTableMove = NonNullable<
 >[number];
 type ValidHandoff = (source: number, destination: number) => boolean;
 
+const isPair = (value: unknown): value is readonly [unknown, unknown] =>
+  Array.isArray(value) && value.length === 2;
+
 const validIdentityHandoffs = (
   value: unknown,
   valid: ValidHandoff,
@@ -29,7 +32,7 @@ const validIdentityHandoffs = (
   const authored = new Set<number>();
   const temporary = new Set<number>();
   for (const pair of value) {
-    if (!Array.isArray(pair) || pair.length !== 2) return false;
+    if (!isPair(pair)) return false;
     const [source, destination] = pair;
     if (
       typeof source !== "number" ||
@@ -63,7 +66,7 @@ const validMoveRangeHandoffs = (value: unknown): boolean => {
   const ids = new Set<number>();
   const names = new Set<string>();
   for (const pair of value) {
-    if (!Array.isArray(pair) || pair.length !== 2) return false;
+    if (!isPair(pair)) return false;
     for (const range of pair) {
       if (!record(range)) return false;
       const { fromRange, toRange, name } = range;
@@ -92,7 +95,7 @@ const validBookmarkHandoffs = (value: unknown): boolean => {
   const ids = new Set<number>();
   const names = new Set<string>();
   for (const pair of value) {
-    if (!Array.isArray(pair) || pair.length !== 2) return false;
+    if (!isPair(pair)) return false;
     for (const bookmark of pair) {
       if (!record(bookmark)) return false;
       const { id, name } = bookmark;
@@ -160,7 +163,7 @@ const validReplacementMoves = (value: unknown): boolean => {
   if (!Array.isArray(value) || !validMoveRangeHandoffs(value)) return false;
   const revisions = new Set<number>();
   for (const pair of value) {
-    if (!Array.isArray(pair) || pair.length !== 2) return false;
+    if (!isPair(pair)) return false;
     for (const move of pair) {
       if (!record(move)) return false;
       for (const id of [move["fromRevision"], move["toRevision"]]) {
