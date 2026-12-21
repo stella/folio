@@ -89,7 +89,7 @@ test.each(["canonical"] as const)(
                   },
                 ],
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             );
             expect(receipt.applied).toHaveLength(1);
           }

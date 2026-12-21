@@ -30,7 +30,7 @@ const direct = async (operations: FolioDocumentOperation[]) => {
       mode: "direct",
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   return {
     skipped: result.skipped.map(({ id }) => id),

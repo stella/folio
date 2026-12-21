@@ -45,7 +45,7 @@ type ApplyOptions = {
 const apply = ({ reviewer, mode, operation }: ApplyOptions) =>
   reviewer.applyDocumentOperations(
     { version: 1, mode, operations: [operation] },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 describe.each(SESSIONS)("a table in a text box (%s)", (session) => {

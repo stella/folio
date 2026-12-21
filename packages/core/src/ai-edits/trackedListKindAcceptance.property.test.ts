@@ -324,6 +324,7 @@ const outcomes = async (base: ArrayBuffer, { earlier, batch }: Case) => {
       );
       if (named === null) continue;
       reviewer.applyOperations([named.operation], {
+        snapshot: reviewer.snapshot(),
         mode: "tracked-changes",
         undefinedReferences: "refuse",
       });
@@ -339,6 +340,7 @@ const outcomes = async (base: ArrayBuffer, { earlier, batch }: Case) => {
   const operations = named.map(({ operation }) => operation);
   if (operations.length === 0) return null;
   const suggested = tracked.applyOperations(operations, {
+    snapshot: tracked.snapshot(),
     mode: "tracked-changes",
     undefinedReferences: "refuse",
   });
@@ -365,6 +367,7 @@ const outcomes = async (base: ArrayBuffer, { earlier, batch }: Case) => {
   )
     return null;
   const applied = direct.applyOperations(operations, {
+    snapshot: direct.snapshot(),
     mode: "direct",
     undefinedReferences: "refuse",
   });

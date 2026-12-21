@@ -498,7 +498,10 @@ describe.each(SESSIONS)(
                   mode,
                   operations: [operation],
                 },
-                { undefinedReferences: "refuse" },
+                {
+                  snapshot: reviewer.snapshot(),
+                  undefinedReferences: "refuse",
+                },
               );
               const reopened = await reopen(reviewer, session);
               expect(readerOrder(reopened)).toEqual(readerOrder(reviewer));
@@ -603,7 +606,7 @@ describe.each(SESSIONS)(
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
 
       expect(result.applied.map(({ id }) => id)).toEqual(["delete"]);
@@ -637,7 +640,7 @@ describe.each(SESSIONS)(
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       const suggestion = staged.applied.at(0)?.suggestionId;
       expect(staged.skipped).toEqual([]);

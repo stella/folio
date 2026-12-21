@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * A canonical headless reviewer edits headers, footers and notes on its
  * session, and resolves their changes with the body's.
@@ -12,7 +13,6 @@
  *   every change without it gives;
  * - tracked or direct, a save and a reopen give back every story's text.
  */
-
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import fc from "fast-check";
 
@@ -78,6 +78,7 @@ const apply = (
   mode: Mode,
 ) =>
   reviewer.applyDocumentOperationsToStory({
+    snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
     story,
     batch: {
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -312,6 +313,7 @@ for (const story of REVIEW_STORIES)
       const textBefore = reviewer.readStory(story)?.text;
       const otherBefore = reviewer.readStory(other)?.text;
       const staged = reviewer.applyDocumentOperationsToStory({
+        snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
         story,
         batch: {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -351,6 +353,7 @@ for (const story of REVIEW_STORIES)
       if (!block) throw new Error("The review fixture has no target block");
       const before = reviewer.readStory(story)?.text;
       const result = reviewer.applyDocumentOperationsToStory({
+        snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
         story,
         batch: {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -389,6 +392,7 @@ for (const session of ["canonical"] as const) {
     if (!block) throw new Error("The fixture has no header block");
     const editHeader = (reviewer: Reviewer, text: string) =>
       reviewer.applyDocumentOperationsToStory({
+        snapshot: reviewer.snapshotStory(header) ?? panic("The story exists."),
         story: header,
         batch: {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,

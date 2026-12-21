@@ -601,7 +601,7 @@ for (const session of SESSIONS)
                 },
               ],
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           expect(result.applied).toHaveLength(1);
           expect(result.skipped).toEqual([]);

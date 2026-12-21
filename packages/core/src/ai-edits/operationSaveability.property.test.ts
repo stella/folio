@@ -523,6 +523,7 @@ describe("operation batches never commit an unsaveable document", () => {
             let result;
             try {
               result = reviewer.applyDocumentOperations(batch, {
+                snapshot: reviewer.snapshot(),
                 undefinedReferences: "refuse",
               });
             } catch (error) {

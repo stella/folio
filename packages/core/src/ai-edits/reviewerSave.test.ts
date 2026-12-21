@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, setSystemTime, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -188,6 +189,7 @@ describe("FolioDocxReviewer.save", () => {
     const headerBlock = reviewer.snapshotStory(story)?.blocks.at(0);
     if (!headerBlock) throw new Error("header block is missing");
     const receipt = reviewer.applyDocumentOperationsToStory({
+      snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
       story,
       undefinedReferences: "refuse",
       batch: {

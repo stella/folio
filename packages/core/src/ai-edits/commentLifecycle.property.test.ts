@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * What the reviewer shows of every comment thread is what the saved package
  * reopens with, after every step of an editing session.
@@ -28,7 +29,6 @@
  * added on any block (body, cell, inserted or beside a retracted one) anchors
  * the block's text.
  */
-
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
@@ -442,10 +442,13 @@ const applyStep = (reviewer: FolioDocxReviewer, step: Step): void => {
       const applied =
         step.story === "body"
           ? reviewer.applyOperations(operations, {
+              snapshot: reviewer.snapshot(),
               undefinedReferences: "refuse",
               mode,
             }).applied
           : reviewer.applyDocumentOperationsToStory({
+              snapshot:
+                reviewer.snapshotStory(NOTE) ?? panic("The story exists."),
               undefinedReferences: "refuse",
               story: NOTE,
               batch: {

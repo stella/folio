@@ -111,7 +111,7 @@ const accepted = async ({
       mode,
       operations: [{ id: "op", type: "deleteBlock", blockId }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   if (applied.length === 0) return undefined;
   for (const id of new Set(

@@ -98,6 +98,7 @@ const apply = (
   operation: FolioDocumentOperation,
 ) =>
   reviewer.applyDocumentOperationsToStory({
+    snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
     story,
     batch: {
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -176,6 +177,7 @@ for (const story of STORIES)
       ).toEqual([]);
       const direct = await open(bytes);
       const result = direct.applyDocumentOperationsToStory({
+        snapshot: direct.snapshotStory(story) ?? panic("The story exists."),
         story,
         batch: {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,

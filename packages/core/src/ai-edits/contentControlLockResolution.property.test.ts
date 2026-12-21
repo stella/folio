@@ -217,6 +217,7 @@ describe("resolving around a change a lock holds", () => {
           const operation = operationOf(reviewer, intent);
           if (operation === null) continue;
           reviewer.applyOperations([operation], {
+            snapshot: reviewer.snapshot(),
             undefinedReferences: "refuse",
             mode: "tracked-changes",
           });

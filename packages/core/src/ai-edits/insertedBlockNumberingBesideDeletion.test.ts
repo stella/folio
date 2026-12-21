@@ -81,7 +81,7 @@ describe.each(["canonical"] as const)("on the %s session", (session) => {
         expect(
           reviewer.applyDocumentOperations(
             { version: 1, mode: applied, operations },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           ).skipped,
         ).toEqual([]);
       // The list item goes whole before a table; the body text keeps its
@@ -148,7 +148,7 @@ describe.each(["canonical"] as const)("on the %s session", (session) => {
       expect(
         reviewer.applyDocumentOperations(
           { version: 1, mode: "tracked-changes", operations: [operation] },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         ).skipped,
       ).toEqual([]);
     const inserted = reviewer
@@ -186,7 +186,7 @@ describe("a paragraph inserted before an emptied list item pending deletion", ()
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: earlier.snapshot(), undefinedReferences: "refuse" },
       ).skipped,
     ).toEqual([]);
     const reviewer = await FolioDocxReviewer.fromBuffer(

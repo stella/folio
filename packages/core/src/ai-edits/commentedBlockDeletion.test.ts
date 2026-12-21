@@ -62,7 +62,7 @@ const applyBatch = (
       atomic: false,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   const suggestionIds = new Set(

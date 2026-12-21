@@ -74,7 +74,7 @@ const apply = (
       atomic: false,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   for (const suggestionId of new Set(
     result.applied.flatMap(({ suggestionId: id }) => id ?? []),

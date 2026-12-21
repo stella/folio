@@ -42,7 +42,7 @@ const tracked = (
       mode: "tracked-changes",
       operations: [...operations],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 /** A paragraph whose own mark a tracked split inserted, holding original words. */
@@ -160,7 +160,7 @@ for (const before of [
             mode,
             operations,
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: batched.snapshot(), undefinedReferences: "refuse" },
         );
         expect(result.skipped.map(({ id }) => id)).toEqual(refused);
         expect(result.applied).toHaveLength(operations.length - refused.length);

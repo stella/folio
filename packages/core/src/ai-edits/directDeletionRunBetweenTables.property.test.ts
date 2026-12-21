@@ -160,7 +160,7 @@ const run = async (batches: readonly (readonly FolioDocumentOperation[])[]) => {
         mode: "direct",
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     skipped.push(...result.skipped.map(({ id, reason }) => `${id}: ${reason}`));
   }
@@ -375,7 +375,10 @@ describe("a direct batch beside a deletion run", () => {
         mode: "direct",
         operations: [table("left", 0, "after"), table("right", 2, "after")],
       },
-      { undefinedReferences: "refuse" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+      },
     );
     const right =
       reviewer.getContent().find(({ text }) => text === "right")?.id ??
@@ -390,7 +393,10 @@ describe("a direct batch beside a deletion run", () => {
           { id: "delete-table", type: "deleteTable", blockId: right },
         ],
       },
-      { undefinedReferences: "refuse" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+      },
     );
     expect(result.skipped).toEqual([]);
     const ids = reviewer.getContent().map(({ id }) => id);
@@ -443,7 +449,10 @@ describe("a direct batch beside a deletion run", () => {
               table("t2", TEXTS.length - 1, "after"),
             ],
           },
-          { undefinedReferences: "refuse" },
+          {
+            snapshot: reviewer.snapshot(),
+            undefinedReferences: "refuse",
+          },
         );
         expect(insertResult.skipped).toEqual([]);
         const deleteResult = reviewer.applyDocumentOperations(
@@ -453,7 +462,10 @@ describe("a direct batch beside a deletion run", () => {
             atomic: false,
             operations: [deletion("d1", first), deletion("d2", second)],
           },
-          { undefinedReferences: "refuse" },
+          {
+            snapshot: reviewer.snapshot(),
+            undefinedReferences: "refuse",
+          },
         );
         expect(deleteResult.skipped).toEqual([]);
         if (mode === "tracked-changes") reviewer.acceptAll();

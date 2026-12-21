@@ -104,7 +104,7 @@ test("a tracked deletion of one's own inserted paragraph names the paragraph it 
       mode: "tracked-changes",
       operations: [{ id: "delete", type: "deleteBlock", blockId: "10000001" }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   expect(result.applied.at(0)?.paragraphIdentity).toEqual({

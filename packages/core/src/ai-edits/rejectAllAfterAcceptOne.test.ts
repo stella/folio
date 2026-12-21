@@ -78,7 +78,7 @@ const apply = ({ reviewer, mode, operations }: ApplyOptions) =>
       atomic: false,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 /** The heading, the body paragraphs and two comment threads. */

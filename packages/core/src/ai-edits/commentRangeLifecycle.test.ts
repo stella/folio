@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * A comment's thread lives exactly as long as its anchor, and the reviewer
  * shows the scope the saved package will reopen with.
@@ -16,7 +17,6 @@
  * paragraph inserted before a table the range ended in, which the saved
  * package then covered.
  */
-
 import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -112,7 +112,11 @@ const twoParagraphs = async (): Promise<FolioDocxReviewer> => {
 const stageDeletion = (reviewer: FolioDocxReviewer, blockId: string): void => {
   const result = reviewer.applyOperations(
     [{ id: "delete", type: "deleteBlock", blockId }],
-    { undefinedReferences: "refuse", mode: "suggested" },
+    {
+      snapshot: reviewer.snapshot(),
+      undefinedReferences: "refuse",
+      mode: "suggested",
+    },
   );
   expect(result.applied).toHaveLength(1);
   expect(reviewer.acceptSuggestion("delete")).toBe(true);
@@ -191,6 +195,7 @@ const footnoteComment = async (): Promise<FolioDocxReviewer> => {
   const story = { type: "footnote", noteId: 1 } as const;
   const [block] = reviewer.snapshotStory(story)!.blocks;
   const result = reviewer.applyDocumentOperationsToStory({
+    snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
     story,
     batch: {
       version: 1,
@@ -287,6 +292,7 @@ describe("a comment in a note whose reference is pending deletion", () => {
     const story = { type: "footnote", noteId: 1 } as const;
     const [note] = reviewer.snapshotStory(story)!.blocks;
     const noteCommented = reviewer.applyDocumentOperationsToStory({
+      snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
       story,
       batch: {
         version: 1,
@@ -324,7 +330,11 @@ describe("a comment in a note whose reference is pending deletion", () => {
           comment: { text: "On other text." },
         },
       ],
-      { undefinedReferences: "refuse", mode: "direct" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "direct",
+      },
     );
     expect(commented.applied).toHaveLength(1);
     stageDeletion(reviewer, reference!.id);
@@ -373,7 +383,11 @@ describe("a comment in a note whose reference is pending deletion", () => {
     const [reference] = reviewer.snapshot().blocks;
     const deleted = reviewer.applyOperations(
       [{ id: "delete-reference", type: "deleteBlock", blockId: reference!.id }],
-      { undefinedReferences: "refuse", mode: "direct" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "direct",
+      },
     );
     expect(deleted.applied).toHaveLength(1);
 
@@ -400,7 +414,11 @@ test("a batch insertion and deletion keep a comment on another block", async () 
       },
       { id: "delete", type: "deleteBlock", blockId: removed!.id },
     ],
-    { undefinedReferences: "refuse", mode: "tracked-changes" },
+    {
+      snapshot: reviewer.snapshot(),
+      undefinedReferences: "refuse",
+      mode: "tracked-changes",
+    },
   );
 
   expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
@@ -492,6 +510,7 @@ describe("a comment whose anchored content is removed goes with it", () => {
     reviewer.applyOperations(
       [{ id: "delete", type: "deleteBlock", blockId: kept!.id }],
       {
+        snapshot: reviewer.snapshot(),
         undefinedReferences: "refuse",
         mode: "direct",
       },

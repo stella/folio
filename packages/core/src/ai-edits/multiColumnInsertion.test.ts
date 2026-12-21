@@ -64,7 +64,7 @@ describe.each(SESSIONS)("%s session", (session) => {
         mode,
         operations: [operation],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
   const cells = async (reviewer: FolioDocxReviewer) =>
     (await readReviewerTables(reviewer)).snapshot;

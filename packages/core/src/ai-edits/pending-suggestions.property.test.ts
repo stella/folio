@@ -235,7 +235,11 @@ describe("host-persisted pending suggestions", () => {
           replace: "Revised",
         },
       ],
-      { undefinedReferences: "refuse", mode: "suggested" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode: "suggested",
+      },
     );
     expect(result.applied).toHaveLength(1);
     const record = reviewer.exportPendingSuggestions().at(0);
@@ -293,7 +297,11 @@ describe("host-persisted pending suggestions", () => {
     ]) {
       const result = reviewer.applyOperations(
         [{ id, type: "replaceInBlock", blockId: SECOND_ID, find, replace }],
-        { undefinedReferences: "refuse", mode: "suggested" },
+        {
+          snapshot: reviewer.snapshot(),
+          undefinedReferences: "refuse",
+          mode: "suggested",
+        },
       );
       expect(result.applied).toHaveLength(1);
     }
@@ -399,7 +407,11 @@ describe("host-persisted pending suggestions", () => {
             formatting: { bold: true },
           },
         ],
-        { undefinedReferences: "refuse", mode: "direct" },
+        {
+          snapshot: changed.snapshot(),
+          undefinedReferences: "refuse",
+          mode: "direct",
+        },
       ).applied,
     ).toHaveLength(1);
     expect(changed.loadPendingSuggestions(records)).toEqual([
@@ -431,7 +443,11 @@ describe("host-persisted pending suggestions", () => {
             formatting: { bold: true },
           },
         ],
-        { undefinedReferences: "refuse", mode: "direct" },
+        {
+          snapshot: reviewer.snapshot(),
+          undefinedReferences: "refuse",
+          mode: "direct",
+        },
       ).applied,
     ).toHaveLength(1);
     expect(

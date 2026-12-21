@@ -49,7 +49,7 @@ const apply = (
 ): void => {
   const result = reviewer.applyDocumentOperations(
     { version: 1, mode, operations },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.issues).toEqual([]);
   expect(result.status).toBe("committed");

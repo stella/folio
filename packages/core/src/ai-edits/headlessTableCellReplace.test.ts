@@ -69,7 +69,7 @@ const apply = (
       operations: [operation],
       mode,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 describe("a word replaced in a table cell paragraph", () => {

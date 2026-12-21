@@ -50,7 +50,7 @@ const tracked = (reviewer: FolioDocxReviewer, operation: Operation) => {
       mode: "tracked-changes",
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
 };
@@ -153,7 +153,11 @@ describe.each(SESSIONS)(
       ] satisfies FolioDocumentOperation[]) {
         const result = reviewer.applyOperations(
           [{ ...operation, blockId: currentBlockId }],
-          { undefinedReferences: "refuse", mode },
+          {
+            snapshot: reviewer.snapshot(),
+            undefinedReferences: "refuse",
+            mode,
+          },
         );
         expect(result.skipped).toEqual([]);
         for (const { paragraphIdentity } of result.applied) {
@@ -239,7 +243,11 @@ test("a split runs before an insertion at its pending-join destination", async (
         text: "Later clause.",
       },
     ],
-    { mode: "tracked-changes", undefinedReferences: "refuse" },
+    {
+      snapshot: original.snapshot(),
+      mode: "tracked-changes",
+      undefinedReferences: "refuse",
+    },
   );
   expect(setup.skipped).toEqual([]);
   const setupBytes = await original.toBuffer();

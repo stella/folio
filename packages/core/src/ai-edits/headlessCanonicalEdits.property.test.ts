@@ -93,6 +93,7 @@ const apply = (
   mode: "direct" | "tracked-changes",
 ) =>
   reviewer.applyDocumentOperations(batchOf(operation, mode), {
+    snapshot: reviewer.snapshot(),
     undefinedReferences: "refuse",
   });
 

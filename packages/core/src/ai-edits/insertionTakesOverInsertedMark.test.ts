@@ -52,7 +52,7 @@ type ApplyOptions = {
 const applyStep = ({ reviewer, mode, step }: ApplyOptions) => {
   const result = reviewer.applyDocumentOperations(
     { version: 1, mode, operations: [step(sourceOf(reviewer))] },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   return result.undoHandle ?? panic("An admitted batch can be undone.");

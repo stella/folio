@@ -83,7 +83,7 @@ const apply = (
       mode,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 test.each(MODES)(

@@ -70,7 +70,7 @@ describe.each(SESSIONS)("%s session", (session) => {
             mode,
             operations,
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         const { texts: read, snapshot } = await readReviewerTables(reviewer);
         return { result, read, snapshot };

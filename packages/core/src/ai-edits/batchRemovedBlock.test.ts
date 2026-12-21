@@ -60,7 +60,7 @@ describe("a batch that removes a block and then formats it", () => {
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
@@ -119,7 +119,7 @@ describe("a batch that removes a block and then formats it", () => {
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
@@ -157,7 +157,7 @@ describe("a batch that removes a block and then formats it", () => {
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
 
     expect(result.applied.map(({ id }) => id).toSorted()).toEqual([
@@ -194,7 +194,10 @@ describe("a batch that removes a block and then formats it", () => {
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+      },
     );
 
     expect(result.applied.map(({ id }) => id).toSorted()).toEqual([

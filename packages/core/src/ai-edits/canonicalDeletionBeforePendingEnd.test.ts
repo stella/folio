@@ -24,7 +24,7 @@ const apply = (
       mode,
       operations: [...operations],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(skipped).toEqual([]);
 };

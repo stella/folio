@@ -151,7 +151,7 @@ const deleteNote = (
   }));
   const result = reviewer.applyDocumentOperations(
     { version: 1, mode, operations },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   return {
     applied: result.applied.map(({ id }) => id),

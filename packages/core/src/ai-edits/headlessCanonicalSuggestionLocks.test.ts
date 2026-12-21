@@ -526,6 +526,9 @@ for (const engine of ["canonical"] as const)
           >[0]["batch"]["operations"][number],
         ) => {
           const result = reviewer.applyDocumentOperationsToStory({
+            snapshot:
+              reviewer.snapshotStory(story.handle) ??
+              panic("The story exists."),
             story: story.handle,
             batch: {
               version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -648,6 +651,8 @@ for (const ordinary of ["present", "absent"] as const)
       >[0]["batch"]["operations"][number],
     ) => {
       const result = reviewer.applyDocumentOperationsToStory({
+        snapshot:
+          reviewer.snapshotStory(story.handle) ?? panic("The story exists."),
         story: story.handle,
         batch: {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -809,6 +814,8 @@ for (const engine of ["canonical"] as const)
       >[0]["batch"]["operations"][number],
     ) => {
       const result = reviewer.applyDocumentOperationsToStory({
+        snapshot:
+          reviewer.snapshotStory(entry.handle) ?? panic("The story exists."),
         story: entry.handle,
         batch: {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,

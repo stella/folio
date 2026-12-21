@@ -176,7 +176,7 @@ test(
                 mode,
                 operations: [{ ...op, id: `op-${String(index)}` }],
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             );
             for (const { suggestionId } of applied)
               if (suggestionId !== undefined) suggestionIds.push(suggestionId);
@@ -230,7 +230,7 @@ const suggestionFixture = async () => {
         mode,
         operations: [request],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.applied).toHaveLength(1);
     expect(result.skipped).toEqual([]);

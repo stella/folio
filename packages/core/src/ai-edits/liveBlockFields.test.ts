@@ -75,7 +75,7 @@ test("a tracked merge separator uses its owning paragraph's run style", async ()
         { id: "delete-heading", type: "deleteBlock", blockId: heading },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   reviewer.acceptAll();
   reviewer.applyDocumentOperations(
@@ -91,7 +91,7 @@ test("a tracked merge separator uses its owning paragraph's run style", async ()
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   reviewer.acceptAll();
   // The accepted merge removed the first paragraph's mark: the paragraph
@@ -110,7 +110,7 @@ test("a tracked merge separator uses its owning paragraph's run style", async ()
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(secondMerge.applied).toHaveLength(1);
   const merged = reviewer.getContent().find((block) => block.id === second);
@@ -132,7 +132,7 @@ test("a tracked merge separator uses its owning paragraph's run style", async ()
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   const boldPreview = reviewer
     .getContent()
@@ -165,7 +165,7 @@ test("a direct merge after a tracked replacement reads the same run formatting a
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   const merged = reviewer.applyDocumentOperations(
     {
@@ -180,7 +180,7 @@ test("a direct merge after a tracked replacement reads the same run formatting a
         },
       ],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(merged.applied).toHaveLength(1);
   expect(reviewer.getContent()).toEqual((await reopen(reviewer)).getContent());
@@ -207,7 +207,7 @@ test("a later tracked merge does not borrow formatting from a resolved heading",
         mode,
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
   apply("suggested", [
     { id: "suggest-delete", type: "deleteBlock", blockId: heading },
@@ -302,7 +302,7 @@ test.each([1, 2, 3, 4, 5, 6])(
                   },
                 ],
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             ).applied,
           ).toHaveLength(1);
         }

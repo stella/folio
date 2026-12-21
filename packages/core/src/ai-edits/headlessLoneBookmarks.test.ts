@@ -211,7 +211,7 @@ const applies = (
           operations: [operation],
           mode,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       ).applied.length === 1
     );
   } catch {

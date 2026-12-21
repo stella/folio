@@ -54,7 +54,7 @@ test.each(["canonical"] as const)(
           { id: "delete", type: "deleteBlock", blockId: "10000001" },
         ],
       },
-      options,
+      { ...options, snapshot: reviewer.snapshot() },
     );
     expect(removed.skipped).toEqual([]);
     const appended = reviewer.applyDocumentOperations(

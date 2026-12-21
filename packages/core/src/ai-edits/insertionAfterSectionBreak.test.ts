@@ -110,7 +110,7 @@ for (const session of ["canonical"] as const)
           mode: "direct",
           operations,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: directReviewer.snapshot(), undefinedReferences: "refuse" },
       );
       expect(directResult.applied).toHaveLength(operations.length);
       expect(sections(directReviewer)).toEqual(direct);
@@ -122,7 +122,7 @@ for (const session of ["canonical"] as const)
           mode: "tracked-changes",
           operations,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: tracked.snapshot(), undefinedReferences: "refuse" },
       );
       expect(trackedResult.applied).toHaveLength(operations.length);
       const saved = await tracked.toBuffer();

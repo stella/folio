@@ -93,7 +93,7 @@ for (const [name, standing] of [
         mode: "suggested",
         operations: [{ id: "op-1", type: "deleteBlock", blockId: DESTINATION }],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
     reviewer.rejectAll();

@@ -119,7 +119,10 @@ for (const mode of ["direct", "tracked-changes"] as const) {
                 }),
               ],
             },
-            { undefinedReferences: "refuse" },
+            {
+              snapshot: reviewer.snapshot(),
+              undefinedReferences: "refuse",
+            },
           );
           expect(result.applied).toHaveLength(2);
           expect(result.skipped).toEqual([]);
@@ -193,7 +196,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
             mode,
             operations,
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(edited.applied.map(({ id }) => id)).toEqual(admittedIds);
         expect(edited.skipped).toEqual([]);
@@ -260,7 +263,11 @@ test("an interleaved source-table comment retains its admission, paragraph IDs a
         mode: "tracked-changes",
         operations,
       },
-      { undefinedReferences: "refuse", revisionStamp: { idSeed, date } },
+      {
+        snapshot: reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        revisionStamp: { idSeed, date },
+      },
     );
     expect(edited.applied).toHaveLength(operations.length);
     expect(edited.skipped).toEqual([]);
@@ -351,7 +358,7 @@ test("a table cell keeps its admitted identity when the group no longer needs it
         mode: "direct",
         operations,
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(edited.applied).toHaveLength(operations.length);
     expect(edited.skipped).toEqual([]);
@@ -429,7 +436,7 @@ for (const mode of ["direct", "tracked-changes"] as const)
             mode,
             operations,
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
         expect(result.applied).toHaveLength(2);
         expect(result.skipped).toEqual([]);
@@ -562,7 +569,10 @@ for (const mode of ["tracked-changes"] as const)
             { id: "delete", type: "deleteBlock", blockId: left.id },
           ],
         },
-        { undefinedReferences: "refuse" },
+        {
+          snapshot: reviewer.snapshot(),
+          undefinedReferences: "refuse",
+        },
       );
       expect(edited.skipped).toEqual([]);
       expect(edited.applied).toHaveLength(3);

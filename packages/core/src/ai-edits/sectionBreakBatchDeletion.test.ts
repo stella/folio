@@ -279,7 +279,7 @@ const applied = async (
   expect(
     reviewer.applyOperations(
       edits.map((edit, index) => operationOf(reviewer, edit, index)),
-      { mode, undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), mode, undefinedReferences: "refuse" },
     ).skipped,
   ).toEqual([]);
   return reviewer;

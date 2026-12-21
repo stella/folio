@@ -116,7 +116,7 @@ const deleteEnding = (
       mode,
       operations: [{ id: "delete", type: "deleteBlock", blockId: block.id }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 };
 
@@ -287,7 +287,7 @@ describe.each(SESSIONS)(
             { id: "table", type: "deleteTable", blockId: idOf(TEXT.inside) },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
     };
 

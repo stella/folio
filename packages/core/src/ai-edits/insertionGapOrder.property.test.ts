@@ -294,7 +294,7 @@ const applyBatch = (
       atomic: false,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   // A suggestion stays out of the package until accepted, which turns it
@@ -1026,7 +1026,11 @@ test(
           mergedParagraphProperties: { numbering: { kind: "none" } },
         },
       ],
-      { mode: "tracked-changes", undefinedReferences: "refuse" },
+      {
+        snapshot: original.snapshot(),
+        mode: "tracked-changes",
+        undefinedReferences: "refuse",
+      },
     );
     expect(setup.skipped).toEqual([]);
     const setupBytes = await original.toBuffer();

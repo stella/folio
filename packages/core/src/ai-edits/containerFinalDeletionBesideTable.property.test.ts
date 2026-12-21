@@ -80,7 +80,7 @@ const apply = async (
   for (const operations of batches) {
     const result = reviewer.applyDocumentOperations(
       { version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION, mode, operations },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     skipped.push(...result.skipped.map(({ id, reason }) => `${id}: ${reason}`));
   }

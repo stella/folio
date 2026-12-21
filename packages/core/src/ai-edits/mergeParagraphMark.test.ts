@@ -37,7 +37,7 @@ test("direct merges retain the ending paragraph mark revision", async () => {
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
     const saved = await parseDocx(await reviewer.toBuffer());

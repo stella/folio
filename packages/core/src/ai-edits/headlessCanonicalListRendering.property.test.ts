@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * A paragraph an operation numbers has, in the canonical reviewer's live
  * model, the list rendering the saved file reopens to.
@@ -12,7 +13,6 @@
  * and so does the indentation a numbering level adds to the paragraph's
  * formatting, on paragraphs whose style indents or numbers them too.
  */
-
 import { describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
 
@@ -295,6 +295,7 @@ const liveAndReopened = async (buffer: ArrayBuffer, draw: Draw) => {
   try {
     applied =
       live.applyDocumentOperationsToStory({
+        snapshot: live.snapshotStory(story) ?? panic("The story exists."),
         story,
         batch: {
           version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,

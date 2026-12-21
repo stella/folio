@@ -123,7 +123,7 @@ describe("undefined style and numbering references", () => {
                 mode,
                 operations: [operation(firstParagraphId(reviewer))],
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
             );
             expect(result.applied).toEqual([]);
             expect(reviewer.getContent()).toEqual(before);

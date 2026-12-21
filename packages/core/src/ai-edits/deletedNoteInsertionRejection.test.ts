@@ -92,7 +92,7 @@ for (const noteType of ["footnote", "endnote"] as const) {
                 { id: "delete", type: "deleteBlock", blockId: reference.id },
               ],
             },
-            { undefinedReferences: "refuse" },
+            { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
           );
           expect(deleted.applied).toHaveLength(1);
           expect(reviewer.acceptSuggestion("delete")).toBe(true);

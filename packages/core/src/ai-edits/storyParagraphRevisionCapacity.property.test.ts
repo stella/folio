@@ -142,6 +142,7 @@ type ApplyOptions = {
 
 const apply = ({ reviewer, story, operation }: ApplyOptions) =>
   reviewer.applyDocumentOperationsToStory({
+    snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
     undefinedReferences: "refuse",
     story,
     batch: {
@@ -583,6 +584,8 @@ test.each(SESSION_STORIES)(
       }).skipped,
     ).toEqual([]);
     const result = batch.reviewer.applyDocumentOperationsToStory({
+      snapshot:
+        batch.reviewer.snapshotStory(story) ?? panic("The story exists."),
       undefinedReferences: "refuse",
       story,
       batch: {

@@ -75,7 +75,7 @@ const applyOne = (
       mode,
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 const settled = (reviewer: FolioDocxReviewer, mode: Mode) =>

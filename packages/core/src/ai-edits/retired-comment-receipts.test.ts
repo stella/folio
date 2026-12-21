@@ -183,7 +183,7 @@ for (const session of ["canonical"] as const) {
             mode: "tracked-changes",
             operations: [operation],
           },
-          { undefinedReferences: "refuse" },
+          { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
         );
       expect(apply(edits[1]).receipts.at(0)).not.toHaveProperty(
         "retiredCommentIds",
@@ -212,7 +212,7 @@ for (const session of ["canonical"] as const) {
           mode: "tracked-changes",
           operations,
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
     const joint = apply([
       edits[1],

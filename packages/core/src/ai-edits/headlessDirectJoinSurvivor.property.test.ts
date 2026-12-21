@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 /**
  * A public operation that joins two paragraphs, applied directly, leaves the
  * document that suggesting it and accepting the suggestion leaves, block ids
@@ -10,7 +11,6 @@
  * blocks under the same ids, and the direct result names only blocks that
  * exist as updated and only ids that name no block as deleted.
  */
-
 import { describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
 
@@ -158,6 +158,7 @@ const applied = (
   if (block === undefined) throw new Error(`no block reads ${text}`);
   try {
     const result = reviewer.applyDocumentOperationsToStory({
+      snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
       story,
       batch: {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
@@ -299,7 +300,7 @@ describe("a join applied directly", () => {
                 mode: "direct",
                 operations: operations(direct),
               },
-              { undefinedReferences: "refuse" },
+              { snapshot: direct.snapshot(), undefinedReferences: "refuse" },
             );
             expect(result.skipped).toEqual([]);
             expect(
@@ -309,7 +310,7 @@ describe("a join applied directly", () => {
                   mode: "tracked-changes",
                   operations: operations(tracked),
                 },
-                { undefinedReferences: "refuse" },
+                { snapshot: tracked.snapshot(), undefinedReferences: "refuse" },
               ).skipped,
             ).toEqual([]);
             tracked.acceptAll();

@@ -96,7 +96,11 @@ for (const engine of [
                     mode,
                     operations,
                   },
-                  { undefinedReferences: "refuse", revisionStamp },
+                  {
+                    snapshot: reviewer.snapshot(),
+                    undefinedReferences: "refuse",
+                    revisionStamp,
+                  },
                 );
               const deletions = blocks
                 .slice(2)

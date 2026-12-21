@@ -63,6 +63,7 @@ const prepared = async ({ states }: Case) => {
           : { id: "delete", type: "deleteBlock", blockId },
       ],
       {
+        snapshot: earlier.snapshot(),
         undefinedReferences: "refuse",
         mode: state === "blank" ? "direct" : "tracked-changes",
       },
@@ -119,7 +120,11 @@ const after = async (setup: Case, batches: readonly (readonly number[])[]) => {
             ids,
           ),
         ),
-        { undefinedReferences: "refuse", mode: "tracked-changes" },
+        {
+          snapshot: reviewer.snapshot(),
+          undefinedReferences: "refuse",
+          mode: "tracked-changes",
+        },
       )
       .skipped.map(({ id }) => id),
   );

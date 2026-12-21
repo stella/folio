@@ -103,7 +103,11 @@ describe("field results in AI block text", () => {
         if (!block) throw new Error("Expected a paragraph containing a field.");
         const result = reviewer.applyOperations(
           [{ id: "delete", type: "deleteBlock", blockId: block.id }],
-          { mode: "tracked-changes", undefinedReferences: "refuse" },
+          {
+            snapshot: reviewer.snapshot(),
+            mode: "tracked-changes",
+            undefinedReferences: "refuse",
+          },
         );
         expect(result.skipped).toEqual([]);
         expect(result.applied).toHaveLength(1);

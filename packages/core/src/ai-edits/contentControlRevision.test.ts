@@ -270,6 +270,7 @@ describe.each([
       reviewer.applyOperations(
         [{ id: "drop", type: "deleteBlock", blockId: block.id }],
         {
+          snapshot: reviewer.snapshot(),
           undefinedReferences: "refuse",
           mode: "tracked-changes",
         },

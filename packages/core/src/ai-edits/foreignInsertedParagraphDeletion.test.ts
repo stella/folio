@@ -91,7 +91,7 @@ const deleted = async (
       mode: "tracked-changes",
       operations: [{ id: "delete", type: "deleteBlock", blockId: "10000001" }],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   expect(result.skipped).toEqual([]);
   return await reviewer.toBuffer();
@@ -253,7 +253,7 @@ for (const session of ["canonical"] as const) {
           { id: "delete", type: "deleteBlock", blockId: "10000002" },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.skipped).toEqual([]);
     const saved = await reviewer.toBuffer();
@@ -321,7 +321,7 @@ for (const session of ["canonical"] as const) {
             },
           ],
         },
-        { undefinedReferences: "refuse" },
+        { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
       );
       const xml =
         (await unzipDocx(await reviewer.toBuffer())).documentXml ?? "";

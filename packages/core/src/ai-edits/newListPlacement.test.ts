@@ -1,9 +1,9 @@
+import { panic } from "better-result";
 /**
  * Whether an inserted or merged paragraph becomes a list item, and in which
  * list, must not depend on how the request is applied: directly, tracked and
  * then accepted, or one operation at a time.
  */
-
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -67,7 +67,7 @@ const apply = (
       mode,
       operations,
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 /** What a reader sees of each list paragraph, with list ids made relative. */
@@ -155,6 +155,7 @@ type ApplyToStoryOptions = {
 
 const applyToStory = ({ reviewer, story, operations }: ApplyToStoryOptions) =>
   reviewer.applyDocumentOperationsToStory({
+    snapshot: reviewer.snapshotStory(story) ?? panic("The story exists."),
     undefinedReferences: "refuse",
     story,
     batch: {

@@ -30,6 +30,7 @@ const prepared = async (texts: readonly string[], setup: Setup) => {
   const ids = earlier.snapshot().blocks.map(({ id }) => id);
   for (const operation of setup(ids))
     earlier.applyOperations([operation], {
+      snapshot: earlier.snapshot(),
       undefinedReferences: "refuse",
       mode: "tracked-changes",
     });
@@ -58,6 +59,7 @@ const batchAndOneAtATime = async (
   const batched = await prepared(texts, setup);
   const batchSkipped = batched.reviewer
     .applyOperations(operations(batched.ids), {
+      snapshot: batched.reviewer.snapshot(),
       undefinedReferences: "refuse",
       mode,
     })
@@ -66,7 +68,11 @@ const batchAndOneAtATime = async (
   const single = await prepared(texts, setup);
   const singleSkipped = operations(single.ids).flatMap((operation) =>
     single.reviewer
-      .applyOperations([operation], { undefinedReferences: "refuse", mode })
+      .applyOperations([operation], {
+        snapshot: single.reviewer.snapshot(),
+        undefinedReferences: "refuse",
+        mode,
+      })
       .skipped.map(({ id, reason }) => `${id}:${reason}`),
   );
   single.reviewer.acceptAll();

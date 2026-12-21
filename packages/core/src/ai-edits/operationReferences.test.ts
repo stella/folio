@@ -172,7 +172,7 @@ const applyOne = (
       mode,
       operations: [operation],
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
 
 describe("an undefined numbering instance is skipped before anything is applied", () => {
@@ -276,7 +276,7 @@ describe("an undefined numbering instance is skipped before anything is applied"
           },
         ],
       },
-      { undefinedReferences: "refuse" },
+      { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
     );
     expect(result.status).toBe("rejected");
     expect(result.skipped.map(({ id, reason }) => [id, reason])).toEqual([

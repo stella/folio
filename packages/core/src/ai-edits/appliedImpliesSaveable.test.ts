@@ -404,7 +404,7 @@ const apply = (
       mode,
       operations: operations.map(({ operation }) => operation),
     },
-    { undefinedReferences: "refuse" },
+    { snapshot: reviewer.snapshot(), undefinedReferences: "refuse" },
   );
   const appliedIds = new Set(result.applied.map(({ id }) => id));
   const applied = operations.filter(({ operation }) =>
