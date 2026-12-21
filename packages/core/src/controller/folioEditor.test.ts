@@ -109,7 +109,10 @@ const createFakeApi = (): { api: HiddenEditorApi; calls: Call[] } => {
       calls.push({ method: "isFocused", args: [] });
       return true;
     },
-    dispatch: record("dispatch"),
+    dispatch: (tr) => {
+      calls.push({ method: "dispatch", args: [tr] });
+      return { type: "applied" };
+    },
     executeCommand: (command) => {
       calls.push({ method: "executeCommand", args: [command] });
       return true;

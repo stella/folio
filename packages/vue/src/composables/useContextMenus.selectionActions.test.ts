@@ -43,6 +43,7 @@ test("read-only host dispatch requires a current selection action in an open men
   const app = createApp({
     setup() {
       menus = useContextMenus({
+        onClipboardReadFailed: () => {},
         readOnly,
         getActiveStory: () => story,
         onContextMenuRequest: (request) => {

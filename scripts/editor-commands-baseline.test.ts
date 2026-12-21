@@ -2,12 +2,23 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 
+import documentEditBaseline from "../.oxlint-plugins/folio-document-edits.baseline.json";
 import baseline from "../.oxlint-plugins/folio-editor-commands.baseline.json";
 import { subprocessTestTimeout } from "../test/subprocess";
 import { resolveComparisonBase } from "./lib/comparison-base";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
-const BASELINE_PATH = ".oxlint-plugins/folio-editor-commands.baseline.json";
+/** Each allowance a lint rule holds sites to, which only shrinks. */
+const ALLOWANCES = [
+  {
+    path: ".oxlint-plugins/folio-editor-commands.baseline.json",
+    allowance: baseline,
+  },
+  {
+    path: ".oxlint-plugins/folio-document-edits.baseline.json",
+    allowance: documentEditBaseline,
+  },
+];
 
 type Allowance = Readonly<Record<string, number>>;
 
@@ -17,9 +28,9 @@ const grownAllowances = (current: Allowance, base: Allowance): string[] =>
     .filter(([file, count]) => count > (base[file] ?? 0))
     .map(([file]) => file);
 
-test(
-  "the raw command allowance never grows past the base's",
-  () => {
+test.each(ALLOWANCES)(
+  "the allowance in $path never grows past the base's",
+  ({ path: BASELINE_PATH, allowance }) => {
     const baseSha = resolveComparisonBase({
       root: REPO_ROOT,
       requested: process.env["TOOLCHAIN_BASE"],
@@ -44,7 +55,7 @@ test(
     const base: Record<string, number> = {};
     for (const [file, count] of Object.entries(parsed))
       if (typeof count === "number") base[file] = count;
-    expect(grownAllowances(baseline, base)).toEqual([]);
+    expect(grownAllowances(allowance, base)).toEqual([]);
   },
   subprocessTestTimeout(2),
 );

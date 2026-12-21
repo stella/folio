@@ -133,7 +133,7 @@
       :selected-image-pm-pos="selectedImage?.pmPos ?? null"
       :section-properties="currentSectionProps"
       :table-properties="currentTableProperties"
-      @insert-symbol="handleInsertSymbol"
+      :on-insert-symbol="handleInsertSymbol"
       @hyperlink-submit="handleHyperlinkSubmit"
       @hyperlink-remove="handleHyperlinkRemove"
       @page-setup-apply="handlePageSetupApply"
@@ -162,8 +162,8 @@
       </slot>
     </div>
 
-    <div v-if="refusalNotice" class="docx-editor-vue__notice" role="status">
-      {{ refusalNotice }}
+    <div v-if="editorNotice" class="docx-editor-vue__notice" role="status">
+      {{ editorNotice }}
     </div>
 
     <!--
@@ -546,7 +546,7 @@
     <ContentControlWidgetsOverlay
       :event-root="readOnly ? null : pagesRef"
       :view="editorView"
-      @refused="showRefusalNotice"
+      @refused="showEditorNotice"
     />
   </div>
 </template>
@@ -566,8 +566,8 @@ import {
 } from "vue";
 
 import { resolveActiveEditorStory } from "@stll/folio-core/controller/activeEditorStory";
+import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { watermarkOperations } from "@stll/folio-core/controller/canonicalWatermark";
-import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/hiddenEditorManager";
 import { currentCommentRange } from "@stll/folio-core/controller/hostActions";
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import { inspectDocxCompatibility } from "@stll/folio-core/docx/compatibility";
@@ -607,6 +607,7 @@ import {
   insertTableOfContentsInView,
 } from "@stll/folio-core/prosemirror";
 import { expectTableAttrs } from "@stll/folio-core/prosemirror/attrs";
+import { CLIPBOARD_READ_ERROR_EVENT } from "@stll/folio-core/prosemirror/commands/pastePlainText";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import { getTableContext } from "@stll/folio-core/prosemirror/extensions/nodes/TableExtension";
 import { extractSelectionContext } from "@stll/folio-core/prosemirror/plugins/selectionTracker";
@@ -767,13 +768,12 @@ function notifyHostDocument(doc: Document): void {
   emit("update:document", doc);
 }
 
-const { message: refusalNotice, show: showRefusalNotice } =
-  useTransientNotice();
+const { message: editorNotice, show: showEditorNotice } = useTransientNotice();
 
 function reportEditorError(error: Error): void {
   // The user reads the catalog's message; the error goes to onError.
   if (CanonicalSessionRefusalError.is(error))
-    showRefusalNotice(canonicalRefusalNotice(error.ground, t));
+    showEditorNotice(canonicalRefusalNotice(error.ground, t, error.edit));
   props.onError?.(error);
   emit("error", error);
 }
@@ -1210,7 +1210,11 @@ const {
   handleHyperlinkPopupNavigate,
   handleHyperlinkPopupEdit,
   handleHyperlinkPopupRemove,
-} = useHyperlinkManagement({ editorView: activeEditorView, getCommands });
+} = useHyperlinkManagement({
+  editorView: activeEditorView,
+  getCommands,
+  onLinkRemoved: () => showEditorNotice(t("editor.linkRemoved")),
+});
 
 // The body runs a resize through the editor, which applies it in the
 // session that owns the document; a header or footer view runs it directly.
@@ -1348,6 +1352,7 @@ const {
   onCopy: () => props.onCopy?.(),
   onCut: () => props.onCut?.(),
   onPaste: () => props.onPaste?.(),
+  onClipboardReadFailed: () => showEditorNotice(t("clipboardReadFailed")),
 });
 
 // Tracked-change sidebar cards: derive entries from the live editor state via
@@ -2018,7 +2023,15 @@ onMounted(() => {
   // so it can re-render. Core's fontLoader is a module-level pub/sub shared with
   // React; the font-name array is ignored, matching React's DocxEditor.
   const offFontsLoaded = onFontsLoaded(() => props.onFontsLoaded?.());
+  // The paste-without-formatting keystroke owns no UI: a failed clipboard
+  // read reaches the editor as a bubbling event.
+  const onClipboardReadError = () => showEditorNotice(t("clipboardReadFailed"));
+  document.addEventListener(CLIPBOARD_READ_ERROR_EVENT, onClipboardReadError);
   onBeforeUnmount(() => {
+    document.removeEventListener(
+      CLIPBOARD_READ_ERROR_EVENT,
+      onClipboardReadError,
+    );
     panelObserver.disconnect();
     offSelection();
     offDoc();
@@ -2135,7 +2148,7 @@ const { exposed } = useDocxEditorRefApi({
     requestDocumentPrint({
       pages: pagesRef.value,
       getLayout: () => (isReady.value ? layout.value : null),
-      onFailure: () => showRefusalNotice(t("printRedirect")),
+      onFailure: () => showEditorNotice(t("printRedirect")),
     });
   },
   onSave: props.onSave,

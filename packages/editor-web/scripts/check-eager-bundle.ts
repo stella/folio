@@ -33,15 +33,20 @@ const BUDGETS = {
   // minified ceiling moved down to measured plus 8 kB. Naming the part of
   // every listed change took React to 3,891.4 kB minified (+0.5 kB, 0.4 kB
   // over), so React's minified ceiling moved to measured plus 8 kB, rounded
-  // up. The ceilings aim for
-  // about 25/8/20 kB of room
+  // up. Reporting what became of every edit made outside the session (one
+  // gate owner, its outcomes and notices) took React to 3,892.5 kB minified
+  // (+5.9 kB over main, +1.5 kB over its ceiling), so React's minified
+  // ceiling moved to measured plus 8 kB. On main the same change took React
+  // to 1,232.2 kB gzip (+0.2 kB over its ceiling), so React's gzip ceiling
+  // moved to measured plus 8 kB. The ceilings aim for about 25/8/20 kB of
+  // room
   // (minified keeps 8 to 12 kB and ops 6 kB until a change needs more), so an
   // ordinary fix needs no edit here (queued pull requests that each raise
   // these lines drop one another's merge groups) and a large eager addition
   // still fails. A ratchet lowers them to measured plus that room, never to
   // measured. When CI exceeds one, raise it with the reason and delta, or
   // move the addition out of the eager graph.
-  react: { minified: 3_900_000, gzip: 1_232_000, docxOps: 882_000 },
+  react: { minified: 3_901_000, gzip: 1_241_000, docxOps: 882_000 },
   vue: { minified: 3_794_000, gzip: 1_204_000, docxOps: 882_000 },
 } as const satisfies Record<Adapter, Metrics>;
 

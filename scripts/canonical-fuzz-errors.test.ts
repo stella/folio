@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { CanonicalSessionRefusalError } from "../packages/core/src/controller/hiddenEditorManager";
+import { CanonicalSessionRefusalError } from "../packages/core/src/controller/canonicalSessionRefusalError";
 import { CanonicalSaveDiagnosticError } from "../packages/core/src/docx/canonicalSave";
 import type { SaveDiagnostic } from "../packages/core/src/docx/saveDiagnostics";
 import { CANONICAL_GAP } from "../packages/core/src/types/canonicalCapabilities";

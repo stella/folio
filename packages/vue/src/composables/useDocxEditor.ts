@@ -38,6 +38,7 @@ import {
 } from "@stll/folio-core/controller/anonymizationHighlights";
 import type { CanonicalPasteWarning } from "@stll/folio-core/controller/canonicalClipboard";
 import type { CanonicalRoomCollaboration } from "@stll/folio-core/controller/canonicalRoomEditor";
+import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { paintCommittedLine } from "@stll/folio-core/controller/committedLinePaint";
 import { createDisplayListPainterLoader } from "@stll/folio-core/controller/deferredDisplayListPainter";
 import { DOCUMENT_CHANGE_NOTIFY_DELAY_MS } from "@stll/folio-core/controller/documentChangeNotification";
@@ -62,7 +63,6 @@ import type {
   HeaderFooterPartKind,
 } from "@stll/folio-core/controller/headerFooterEditorManager";
 import {
-  CanonicalSessionRefusalError,
   createHiddenEditorManager,
   createHiddenEditorState,
 } from "@stll/folio-core/controller/hiddenEditorManager";
@@ -741,8 +741,8 @@ export function useDocxEditor(
     getReadOnly: () => toValue(readOnly),
     getCanonicalApi: () => manager.api,
     readCanonicalDocument: () => manager.readCanonicalDocument(),
+    // The editor shows the catalog's notice for it, as for the body.
     onSessionRefusal: (message, ground, error) => {
-      parseError.value = message;
       onError?.(error ?? new CanonicalSessionRefusalError({ ground, message }));
     },
     getStyles: readModelStyles,
@@ -767,8 +767,8 @@ export function useDocxEditor(
     getHost: () => noteEditorContainer?.value ?? null,
     getCanonicalApi: () => manager.api,
     readCanonicalDocument: () => manager.readCanonicalDocument(),
+    // The editor shows the catalog's notice for it, as for the body.
     onSessionRefusal: (message, ground, error) => {
-      parseError.value = message;
       onError?.(error ?? new CanonicalSessionRefusalError({ ground, message }));
     },
     getStyles: readModelStyles,

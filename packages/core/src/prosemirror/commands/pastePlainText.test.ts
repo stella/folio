@@ -4,6 +4,8 @@ import type { Node as PMNode } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
+import { CANONICAL_CONDITION } from "../../types/canonicalCapabilities";
+import { DOCUMENT_EDIT_KIND } from "../../types/documentEditKind";
 import { registerClipboardIntentHandler } from "../clipboardIntent";
 import {
   buildPlainTextSlice,
@@ -191,7 +193,7 @@ describe("pasteWithoutFormatting dry run", () => {
         unmarked: everyTextNodeIsUnmarked(slice.content),
       });
       view.state = view.state.apply(view.state.tr.replaceSelection(slice));
-      return true;
+      return { type: "applied" };
     });
     withClipboard(
       () => read.promise,
@@ -232,7 +234,11 @@ describe("pasteWithoutFormatting dry run", () => {
       } as unknown as EditorView;
       registerClipboardIntentHandler(view, () => {
         intentCalls += 1;
-        return false;
+        return {
+          type: "refused",
+          edit: DOCUMENT_EDIT_KIND.plainTextPaste,
+          reason: { condition: CANONICAL_CONDITION.stale },
+        };
       });
       withClipboard(
         () => read.promise,

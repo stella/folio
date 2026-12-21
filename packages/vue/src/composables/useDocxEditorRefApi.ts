@@ -90,6 +90,12 @@ import {
   setContentControlValueTr,
 } from "@stll/folio-core/prosemirror/commands/contentControls";
 import { setContentControlContentBlocksTr } from "@stll/folio-core/prosemirror/commands/contentControlsBlockFill";
+import {
+  dispatchDocumentEdit,
+  type DocumentEditOutcome,
+  refuseDocumentEdit,
+  refuseWithoutEditor,
+} from "@stll/folio-core/prosemirror/documentEdit";
 import { projectMarkupView } from "@stll/folio-core/prosemirror/markupViewProjection";
 import { findAIEditRevisionRange } from "@stll/folio-core/prosemirror/revisionRangeQueries";
 import {
@@ -98,13 +104,26 @@ import {
 } from "@stll/folio-core/prosemirror/suggestionQueries";
 import { findStartPosForParaId } from "@stll/folio-core/prosemirror/utils/findParagraphByParaId";
 import { getFolioParaIdFromBlockId } from "@stll/folio-core/types/block-id";
+import { CANONICAL_CONDITION } from "@stll/folio-core/types/canonicalCapabilities";
 import type { Comment } from "@stll/folio-core/types/content";
 import type { Document } from "@stll/folio-core/types/document";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 import type { ReadonlyDocument } from "@stll/folio-core/types/documentModel";
 
 import type { PagedEditorRef } from "../components/DocxEditor/pagedEditorRef";
 import type { DocxEditorRef } from "../components/DocxEditor/types";
 import type { UseFindReplaceReturn } from "./useFindReplace";
+
+/** A content-control edit, or its refusal when no control matched. */
+const dispatchContentControlEdit = (
+  view: EditorView,
+  tr: Transaction | null,
+): DocumentEditOutcome =>
+  tr === null
+    ? refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.contentControl, {
+        condition: CANONICAL_CONDITION.invalidRequest,
+      })
+    : dispatchDocumentEdit(view, tr, DOCUMENT_EDIT_KIND.contentControl);
 
 export type UseDocxEditorRefApiOptions = {
   setCommentsPanelOpen: (open: boolean) => void;
@@ -337,6 +356,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
       focus: opts.focus,
       blur: blurActiveView,
       isFocused: () => opts.getActiveView()?.hasFocus() ?? false,
+      // oxlint-disable-next-line folio-editor-commands/document-edit-owner -- FolioEditor dispatches the host's transaction through dispatchDocumentEdit
       dispatch: (tr: Transaction) => opts.editor.dispatch(tr),
       undo: undoActiveView,
       redo: redoActiveView,
@@ -957,9 +977,7 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
     },
     setContentControlContent: (filter, input, options = {}) => {
       const view = opts.editorView.value;
-      if (!view) {
-        return false;
-      }
+      if (!view) return refuseWithoutEditor(DOCUMENT_EDIT_KIND.contentControl);
       const tr =
         typeof input === "string"
           ? setContentControlContentTr(view.state, filter, input, options)
@@ -969,35 +987,23 @@ export function useDocxEditorRefApi(opts: UseDocxEditorRefApiOptions): {
               input,
               options,
             );
-      if (!tr) {
-        return false;
-      }
-      view.dispatch(tr);
-      return true;
+      return dispatchContentControlEdit(view, tr);
     },
     setContentControlValue: (filter, input, options = {}) => {
       const view = opts.editorView.value;
-      if (!view) {
-        return false;
-      }
-      const tr = setContentControlValueTr(view.state, filter, input, options);
-      if (!tr) {
-        return false;
-      }
-      view.dispatch(tr);
-      return true;
+      if (!view) return refuseWithoutEditor(DOCUMENT_EDIT_KIND.contentControl);
+      return dispatchContentControlEdit(
+        view,
+        setContentControlValueTr(view.state, filter, input, options),
+      );
     },
     removeContentControl: (filter, options = {}) => {
       const view = opts.editorView.value;
-      if (!view) {
-        return false;
-      }
-      const tr = removeContentControlTr(view.state, filter, options);
-      if (!tr) {
-        return false;
-      }
-      view.dispatch(tr);
-      return true;
+      if (!view) return refuseWithoutEditor(DOCUMENT_EDIT_KIND.contentControl);
+      return dispatchContentControlEdit(
+        view,
+        removeContentControlTr(view.state, filter, options),
+      );
     },
   } satisfies DocxEditorRef;
 

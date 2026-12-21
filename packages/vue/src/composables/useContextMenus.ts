@@ -56,7 +56,8 @@ import {
 import { useTranslation } from "../i18n";
 import {
   copyImageToClipboard,
-  pasteFromClipboard,
+  pasteClipboardContent,
+  readClipboardContent,
   triggerReplaceImage,
 } from "../utils/imageClipboard";
 
@@ -133,6 +134,8 @@ export type UseContextMenusOptions = {
   onCopy?: () => void;
   onCut?: () => void;
   onPaste?: () => void;
+  /** The clipboard could not be read for a paste from the menu. */
+  onClipboardReadFailed: () => void;
 };
 
 export type UseContextMenusReturn = {
@@ -354,7 +357,8 @@ export function useContextMenus(
     const view = opts.editorView.value;
     const state = imageContextMenu.value;
     if (!view || !state) return;
-    if (applyImageWrapType(view, state.pmPos, target)) view.focus();
+    if (applyImageWrapType(view, state.pmPos, target).type === "applied")
+      view.focus();
   }
 
   function handleContextMenuAction(action: string) {
@@ -421,29 +425,32 @@ export function useContextMenus(
         }
         break;
       case "paste":
-        void pasteFromClipboard(view)
-          .then(() => opts.onPaste?.())
-          .catch(() => undefined);
+        // Only a failed read is reported here; a failed paste propagates.
+        void readClipboardContent().then((content) => {
+          // The read is async: the editor may have gone while it ran.
+          if (
+            !view.isDestroyed &&
+            pasteClipboardContent(view, content).type === "applied"
+          )
+            opts.onPaste?.();
+          return undefined;
+        }, opts.onClipboardReadFailed);
         break;
       case "pasteAsPlainText":
         // Strip all formatting — insert the clipboard's text/plain only.
-        navigator.clipboard
-          .readText()
-          .then((text) => {
-            // The read is async: the editor may have gone while it ran.
-            if (text && !view.isDestroyed) {
-              pastePlainTextSlice(
-                view,
-                buildPlainTextSlice(text, view.state.schema),
-              );
-              opts.onPaste?.();
-            }
-            return undefined;
-          })
-          .catch(() => {
-            // Clipboard read denied — nothing to paste.
-            return undefined;
-          });
+        void navigator.clipboard.readText().then((text) => {
+          // The read is async: the editor may have gone while it ran.
+          if (
+            text &&
+            !view.isDestroyed &&
+            pastePlainTextSlice(
+              view,
+              buildPlainTextSlice(text, view.state.schema),
+            ).type === "applied"
+          )
+            opts.onPaste?.();
+          return undefined;
+        }, opts.onClipboardReadFailed);
         break;
       case "delete": {
         const { from, to } = view.state.selection;

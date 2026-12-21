@@ -1,0 +1,18 @@
+{
+  "packages/core/src/controller/hiddenEditorApi.ts#dispatchTr": 1,
+  "packages/core/src/prosemirror/commentOps.ts#addCommentToRange": 1,
+  "packages/core/src/prosemirror/commentOps.ts#applyProposedChange": 1,
+  "packages/core/src/prosemirror/commentRecords.ts#clearPendingComment": 1,
+  "packages/core/src/prosemirror/commentRecords.ts#commitCommentThread": 1,
+  "packages/core/src/prosemirror/commentRecords.ts#dispatch": 1,
+  "packages/core/src/prosemirror/commentRecords.ts#markPendingComment": 1,
+  "packages/core/src/prosemirror/extensions/features/AutoBidiDetectionExtension.ts#finish": 1,
+  "packages/core/src/prosemirror/extensions/features/ImagePasteExtension.ts#insertImageFiles": 1,
+  "packages/core/src/prosemirror/inputRules.ts#applyRules": 1,
+  "packages/core/src/prosemirror/plugins/templateSlashMenu.ts#handleKeyDown": 1,
+  "packages/core/src/prosemirror/plugins/templateSlashMenu.ts#tryOpenTrigger": 1,
+  "packages/core/src/prosemirror/textInput.ts#dispatchEditorTextInput": 1,
+  "packages/react/src/components/useFolioComments.ts#useFolioComments": 2,
+  "packages/vue/src/composables/useCommentManagement.ts#editRecords": 1,
+  "packages/vue/src/composables/useCommentManagement.ts#useCommentManagement": 1
+}

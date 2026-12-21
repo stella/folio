@@ -287,12 +287,14 @@ export const createCanonicalInputBoundary = (
     view: EditorView,
     transaction?: Transaction,
   ): void => {
-    if (!composition.active && proposal.type !== "refused") {
-      const transactions = transaction ? [transaction] : [];
-      options.refuse(
-        unclassifiedMutationMessage(transactions),
-        unclassifiedMutationGround(transactions),
-      );
+    const transactions = transaction ? [transaction] : [];
+    const ground = unclassifiedMutationGround(transactions);
+    // Native input repeats within one gesture, and is reported once per
+    // gesture; a transaction a plugin or a host named is reported each time.
+    if (ground.condition === CANONICAL_CONDITION.hostTransaction)
+      options.refuse(unclassifiedMutationMessage(transactions), ground);
+    else if (!composition.active && proposal.type !== "refused") {
+      options.refuse(unclassifiedMutationMessage(transactions), ground);
       proposal = { type: "refused" };
     }
     repaint(view);
@@ -443,7 +445,7 @@ export const createCanonicalInputBoundary = (
         (event.metaKey && event.key === "ArrowDown");
       if (!event.altKey && (toStart || toEnd)) {
         event.preventDefault();
-        const { doc, selection, tr } = view.state;
+        const { doc, selection } = view.state;
         const edge = toStart ? Selection.atStart(doc) : Selection.atEnd(doc);
         const next = event.shiftKey
           ? TextSelection.between(
@@ -452,7 +454,7 @@ export const createCanonicalInputBoundary = (
               toStart ? -1 : 1,
             )
           : edge;
-        view.dispatch(tr.setSelection(next).scrollIntoView());
+        view.dispatch(view.state.tr.setSelection(next).scrollIntoView());
         return true;
       }
       if (modifier && event.key.toLowerCase() === "a") {

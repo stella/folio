@@ -14,9 +14,22 @@
 import type { Mark, MarkType, Node as PMNode } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 
+import { CANONICAL_CONDITION } from "../../types/canonicalCapabilities";
+import { DOCUMENT_EDIT_KIND } from "../../types/documentEditKind";
 import { normalizeUserUrl } from "../../utils/urlSecurity";
 import { expectHyperlinkMarkAttrs } from "../attrs";
+import {
+  dispatchDocumentEdit,
+  type DocumentEditOutcome,
+  refuseDocumentEdit,
+} from "../documentEdit";
 import { removeHyperlinkInRange } from "../hyperlinkRemoval";
+
+/** The link a popup names is no longer at the cursor. */
+const refuseLostLink = (view: EditorView): DocumentEditOutcome =>
+  refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.hyperlink, {
+    condition: CANONICAL_CONDITION.stale,
+  });
 
 type HyperlinkRange = { start: number; end: number };
 
@@ -89,27 +102,19 @@ export type EditHyperlinkInput = {
 };
 
 /**
- * Replace the text and href of the hyperlink at the cursor.
- *
- * Returns whether the adapter should close the popup and refocus the editor:
- * true after a successful edit and when the schema has no hyperlink behaviour
- * to act on at the cursor; false only when a hyperlink mark is present but no
- * contiguous range contains the cursor (the original's silent bail).
+ * Replace the text and href of the hyperlink at the cursor. A cursor no longer
+ * in a link (the popup outlived it) refuses the edit.
  */
 export const editHyperlinkAtCursor = (
   view: EditorView,
   { displayText, href }: EditHyperlinkInput,
-): boolean => {
+): DocumentEditOutcome => {
   const hlType = view.state.schema.marks["hyperlink"];
-  if (!hlType) {
-    return false;
-  }
+  if (!hlType) return refuseLostLink(view);
 
   const { $from } = view.state.selection;
   const linkMark = $from.marks().find((m) => m.type === hlType);
-  if (!linkMark) {
-    return true;
-  }
+  if (!linkMark) return refuseLostLink(view);
 
   const ranges = collectHyperlinkRanges(
     $from.parent,
@@ -118,9 +123,7 @@ export const editHyperlinkAtCursor = (
     hyperlinkHref(linkMark),
   );
   const targetRange = rangeAtCursor(ranges, $from.pos);
-  if (!targetRange) {
-    return false;
-  }
+  if (!targetRange) return refuseLostLink(view);
 
   const { tooltip } = expectHyperlinkMarkAttrs(linkMark);
   const newMark = hlType.create({
@@ -136,8 +139,11 @@ export const editHyperlinkAtCursor = (
     targetRange.end,
     textNode,
   );
-  view.dispatch(tr.scrollIntoView());
-  return true;
+  return dispatchDocumentEdit(
+    view,
+    tr.scrollIntoView(),
+    DOCUMENT_EDIT_KIND.hyperlink,
+  );
 };
 
 export type RemoveHyperlinkInput = {
@@ -145,18 +151,13 @@ export type RemoveHyperlinkInput = {
   popupHref: string | undefined;
 };
 
-/**
- * Remove the hyperlink mark from the contiguous run at the cursor. Returns
- * whether a link was actually removed (so the adapter can toast + refocus).
- */
+/** Remove the hyperlink mark from the contiguous run at the cursor. */
 export const removeHyperlinkAtCursor = (
   view: EditorView,
   { popupHref }: RemoveHyperlinkInput,
-): boolean => {
+): DocumentEditOutcome => {
   const hlType = view.state.schema.marks["hyperlink"];
-  if (!hlType) {
-    return false;
-  }
+  if (!hlType) return refuseLostLink(view);
 
   const { $from } = view.state.selection;
 
@@ -185,9 +186,7 @@ export const removeHyperlinkAtCursor = (
     });
   }
 
-  if (!linkMark) {
-    return false;
-  }
+  if (!linkMark) return refuseLostLink(view);
 
   const ranges = collectHyperlinkRanges(
     $from.parent,
@@ -196,9 +195,7 @@ export const removeHyperlinkAtCursor = (
     hyperlinkHref(linkMark),
   );
   const targetRange = rangeAtCursor(ranges, $from.pos);
-  if (!targetRange) {
-    return false;
-  }
+  if (!targetRange) return refuseLostLink(view);
 
   const tr = removeHyperlinkInRange(
     view.state,
@@ -206,6 +203,9 @@ export const removeHyperlinkAtCursor = (
     targetRange.start,
     targetRange.end,
   );
-  view.dispatch(tr.scrollIntoView());
-  return true;
+  return dispatchDocumentEdit(
+    view,
+    tr.scrollIntoView(),
+    DOCUMENT_EDIT_KIND.hyperlink,
+  );
 };

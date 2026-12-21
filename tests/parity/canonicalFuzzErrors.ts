@@ -1,4 +1,4 @@
-import { CanonicalSessionRefusalError } from "../../packages/core/src/controller/hiddenEditorManager";
+import { CanonicalSessionRefusalError } from "../../packages/core/src/controller/canonicalSessionRefusalError";
 /** Private error sink: retain repeated refusals even when the status text is unchanged. */
 import { CanonicalSaveDiagnosticError } from "../../packages/core/src/docx/canonicalSave";
 import type { SaveDiagnostic } from "../../packages/core/src/docx/saveDiagnostics";

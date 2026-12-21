@@ -1,4 +1,5 @@
 import { RUN_FORMATTING_MARK_NAMES } from "../packages/core/src/prosemirror/runFormattingMarkNames.ts";
+import documentEditBaseline from "./folio-document-edits.baseline.json" with { type: "json" };
 import baseline from "./folio-editor-commands.baseline.json" with { type: "json" };
 
 /** Adapter commands enter the owning view's canonical journal before dispatch. */
@@ -9,11 +10,13 @@ type RuleContext = {
     node: unknown;
     messageId:
       | "rawCommand"
-      | "rawDispatch"
       | "staleBaseline"
       | "foreignOwner"
       | "rawRunFormattingCommand"
-      | "nodeMarkupOwner";
+      | "nodeMarkupOwner"
+      | "unownedDispatch"
+      | "staleDocumentEditBaseline";
+    data?: Record<string, string>;
   }) => void;
 };
 const isNode = (value: unknown): value is AstNode =>
@@ -55,57 +58,87 @@ const stringValue = (node: unknown): string | undefined =>
       : node.type === "Identifier" && typeof node.name === "string"
         ? node.name
         : undefined;
-/** Transaction methods that change the document. */
-const DOCUMENT_STEPS = new Set([
-  "delete",
-  "insert",
-  "replaceWith",
-  "replace",
-  "insertText",
-  "addMark",
-  "removeMark",
-  "setNodeMarkup",
-  "setNodeAttribute",
-  "setDocAttribute",
-  "deleteSelection",
-  "replaceSelection",
-  "replaceSelectionWith",
-  "replaceRangeWith",
-  "deleteRange",
-  "split",
-  "join",
-  "lift",
-  "wrap",
-  "setBlockType",
-  "addNodeMark",
-  "removeNodeMark",
-  "step",
+/** Transaction methods that leave the document as it is. */
+const SELECTION_STEPS = new Set([
+  "setSelection",
+  "setMeta",
+  "scrollIntoView",
+  "setStoredMarks",
+  "addStoredMark",
+  "removeStoredMark",
+  "setTime",
 ]);
-const containsTr = (node: unknown): boolean => {
-  let found = false;
-  visit(node, (child) => {
-    if (member(child, "tr")) found = true;
-  });
-  return found;
+/**
+ * A transaction provably changes no document: a state's `tr` itself, or a chain
+ * of selection, meta and scroll steps on it. Anything else, a transaction
+ * held in a variable included, may change the document.
+ */
+const selectionOnly = (node: unknown): boolean => {
+  if (!isNode(node)) return false;
+  if (node.type === "ChainExpression" || node.type === "TSNonNullExpression")
+    return selectionOnly(node.expression);
+  // A state's own fresh transaction: `state.tr` or `<expr>.state.tr`, not
+  // a `.tr` some other object holds after building it.
+  if (member(node, "tr"))
+    return named(node.object, "state") || member(node.object, "state");
+  return (
+    node.type === "CallExpression" &&
+    isNode(node.callee) &&
+    node.callee.type === "MemberExpression" &&
+    node.callee.computed !== true &&
+    isNode(node.callee.property) &&
+    typeof node.callee.property.name === "string" &&
+    SELECTION_STEPS.has(node.callee.property.name) &&
+    selectionOnly(node.callee.object)
+  );
 };
-/** A transaction built in place that changes the document: `x.tr.insertText(...)`. */
-const containsDocumentStep = (node: unknown): boolean => {
-  let found = false;
-  visit(node, (child) => {
+const nameOf = (node: unknown): string | undefined =>
+  isNode(node) &&
+  (node.type === "Identifier" || node.type === "PrivateIdentifier") &&
+  typeof node.name === "string"
+    ? node.name
+    : stringValue(node);
+/** The nearest named function around a node; anonymous callbacks belong to it. */
+const enclosingFunction = (node: AstNode): string => {
+  let current: unknown = node.parent;
+  while (isNode(current)) {
     if (
-      child.type === "CallExpression" &&
-      isNode(child.callee) &&
-      child.callee.type === "MemberExpression" &&
-      isNode(child.callee.property) &&
-      child.callee.property.type === "Identifier" &&
-      typeof child.callee.property.name === "string" &&
-      DOCUMENT_STEPS.has(child.callee.property.name) &&
-      containsTr(child.callee.object)
-    )
-      found = true;
-  });
-  return found;
+      current.type === "FunctionDeclaration" ||
+      current.type === "FunctionExpression" ||
+      current.type === "ArrowFunctionExpression"
+    ) {
+      const parent = current.parent;
+      const name =
+        nameOf(current.id) ??
+        (isNode(parent) && parent.type === "VariableDeclarator"
+          ? nameOf(parent.id)
+          : isNode(parent) &&
+              (parent.type === "Property" ||
+                parent.type === "MethodDefinition" ||
+                parent.type === "PropertyDefinition")
+            ? nameOf(parent.key)
+            : undefined);
+      if (name !== undefined) return name;
+    }
+    current = current.parent;
+  }
+  return "<module>";
 };
+/** Code that decides document edits, or hands them to the gate. */
+const DOCUMENT_EDIT_OWNERS = [
+  "packages/core/src/prosemirror/documentEdit.ts",
+  "packages/core/src/prosemirror/executeEditorCommand.ts",
+  "packages/core/src/controller/hiddenEditorManager.ts",
+  "packages/core/src/controller/headerFooterEditorManager.ts",
+  "packages/core/src/controller/noteEditorManager.ts",
+];
+/**
+ * Functions that still dispatch a transaction that may change the document
+ * outside {@link DOCUMENT_EDIT_OWNERS}, keyed `file#function`, by count. The
+ * list only shrinks.
+ */
+const DOCUMENT_EDIT_BASELINE: Readonly<Record<string, number>> =
+  documentEditBaseline;
 const OWNER = "packages/core/src/controller/hiddenEditorManager.ts";
 const EXECUTOR = "packages/core/src/prosemirror/executeEditorCommand.ts";
 /**
@@ -165,10 +198,8 @@ export default {
         messages: {
           rawCommand:
             "Execute commands through executeEditorCommand (or executeFirstEditorCommand), so the owning view classifies canonical intents before mutation. A file not migrated yet holds to its count in `.oxlint-plugins/folio-editor-commands.baseline.json`, which only shrinks.",
-          rawDispatch:
-            "Express a document change as an editor command run through executeEditorCommand, or a canonical operation, instead of dispatching a transaction built in place. A file not migrated yet holds to its count in `.oxlint-plugins/folio-editor-commands.baseline.json`, which only shrinks.",
           staleBaseline:
-            "This file runs fewer raw commands or dispatches than `.oxlint-plugins/folio-editor-commands.baseline.json` allows: lower its count to what remains.",
+            "This file runs fewer raw commands than `.oxlint-plugins/folio-editor-commands.baseline.json` allows: lower its count to what remains.",
           foreignOwner:
             "Only hiddenEditorManager owns registerEditorCommandOwner; adapters execute commands against the selected view.",
         },
@@ -231,19 +262,6 @@ export default {
               !Array.isArray(node.arguments)
             )
               return;
-            // Adapter code that dispatches a document change it built in
-            // place skips the command owner as a raw command does.
-            if (
-              packageFile &&
-              ADAPTER_SOURCE.test(filename) &&
-              member(node.callee, "dispatch") &&
-              containsDocumentStep(node.arguments[0])
-            ) {
-              seen += 1;
-              if (seen > allowed)
-                context.report({ node, messageId: "rawDispatch" });
-              return;
-            }
             const [state, dispatch] = node.arguments;
             if (
               !(member(state, "state") || named(state, "commandState")) ||
@@ -259,6 +277,63 @@ export default {
             seen += 1;
             if (seen > allowed)
               context.report({ node, messageId: "rawCommand" });
+          },
+        };
+      },
+    },
+    "document-edit-owner": {
+      meta: {
+        type: "problem",
+        messages: {
+          unownedDispatch:
+            "Dispatch a transaction that may change the document through dispatchDocumentEdit (or refuseDocumentEdit), so the editor's gate decides it and the caller learns what became of it. Only `state.tr` with selection, meta and scroll steps may be dispatched directly. A function not migrated yet holds to its count under `{{site}}` in `.oxlint-plugins/folio-document-edits.baseline.json`, which only shrinks.",
+          staleDocumentEditBaseline:
+            "`{{site}}` dispatches fewer unowned transactions than `.oxlint-plugins/folio-document-edits.baseline.json` allows: lower its count to what remains.",
+        },
+      },
+      create(context: RuleContext) {
+        const filename = context.filename.replaceAll("\\", "/");
+        if (
+          !PACKAGE_SOURCE.test(filename) ||
+          DOCUMENT_EDIT_OWNERS.some((owner) => filename.endsWith(owner))
+        )
+          return {};
+        // Fixtures state their own expectations and hold no allowance.
+        const fixture = filename.includes("/__fixtures__/");
+        const relative = filename.slice(filename.indexOf("packages/"));
+        const seen = new Map<string, number>();
+        return {
+          CallExpression: (node: unknown) => {
+            if (
+              !isNode(node) ||
+              !member(node.callee, "dispatch") ||
+              !Array.isArray(node.arguments) ||
+              selectionOnly(node.arguments[0])
+            )
+              return;
+            const key = `${relative}#${enclosingFunction(node)}`;
+            const count = (seen.get(key) ?? 0) + 1;
+            seen.set(key, count);
+            if (fixture || count > (DOCUMENT_EDIT_BASELINE[key] ?? 0))
+              context.report({
+                node,
+                messageId: "unownedDispatch",
+                data: { site: key },
+              });
+          },
+          "Program:exit": (node: unknown) => {
+            if (fixture) return;
+            // A fixed site left in the count would let a new one take its place.
+            for (const [key, allowed] of Object.entries(DOCUMENT_EDIT_BASELINE))
+              if (
+                key.startsWith(`${relative}#`) &&
+                (seen.get(key) ?? 0) < allowed
+              )
+                context.report({
+                  node,
+                  messageId: "staleDocumentEditBaseline",
+                  data: { site: key },
+                });
           },
         };
       },

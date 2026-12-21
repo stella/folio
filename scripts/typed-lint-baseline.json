@@ -2608,7 +2608,6 @@
   },
   "packages/vue/src/utils/imageClipboard.ts": {
     "typescript(no-deprecated) 76374b2e67951f36": 1,
-    "typescript(no-unnecessary-condition) f0dc8c1ca0125cc9": 1,
     "typescript(no-unsafe-assignment) 4f0c1cbdd0a3f82c": 1
   },
   "packages/vue/src/utils/rawDocument.ts": {

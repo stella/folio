@@ -63,6 +63,7 @@ import type {
   SelectionState,
   TableContextInfo,
 } from "@stll/folio-core/prosemirror";
+import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 import type {
   TemplateSlashMenuKeyAction,
   TemplateSlashMenuState,
@@ -859,32 +860,34 @@ export type DocxEditorRef = {
    * Replace a control's inner content with plain text or pre-built block
    * content. Locked controls throw `ContentControlLockedError` unless
    * `{ force: true }` is passed. Writes go through a normal undoable transaction.
+   * No matching control refuses the edit.
    */
   setContentControlContent: (
     filter: ContentControlFilter,
     input: SetContentControlContentInput,
     options?: { force?: boolean },
-  ) => boolean;
+  ) => DocumentEditOutcome;
   /**
    * Set a structured value on a typed control (dropdown / checkbox / date).
    * Throws `ContentControlTypeError` when the input shape does not match the
-   * control's sdtType. Writes go through a normal undoable transaction.
+   * control's sdtType. Writes go through a normal undoable transaction. No
+   * matching control refuses the edit.
    */
   setContentControlValue: (
     filter: ContentControlFilter,
     input: SetContentControlValueInput,
     options?: { force?: boolean },
-  ) => boolean;
+  ) => DocumentEditOutcome;
   /**
    * Remove a control. With `{ keepContent: true }` the inner blocks survive
    * in-place; otherwise the wrapper and its children are dropped. Refuses to
    * unwrap a `w15:repeatingSection` (would orphan its row items) unless
-   * `{ force: true }` is passed.
+   * `{ force: true }` is passed. No matching control refuses the edit.
    */
   removeContentControl: (
     filter: ContentControlFilter,
     options?: { keepContent?: boolean; force?: boolean },
-  ) => boolean;
+  ) => DocumentEditOutcome;
 };
 
 /**

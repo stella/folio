@@ -31,8 +31,14 @@ import {
   insertSectionBreakContinuous,
   insertSectionBreakNextPage,
 } from "@stll/folio-core/prosemirror/commands/sectionBreak";
+import {
+  dispatchDocumentEdit,
+  type DocumentEditOutcome,
+  refuseWithoutEditor,
+} from "@stll/folio-core/prosemirror/documentEdit";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import type { Document } from "@stll/folio-core/types/document";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 
 export type UseFormattingActionsOptions = {
   editorView: Ref<EditorView | null>;
@@ -103,13 +109,17 @@ export function useFormattingActions(opts: UseFormattingActionsOptions) {
     view.focus();
   }
 
-  function handleInsertSymbol(symbol: string) {
+  function handleInsertSymbol(symbol: string): DocumentEditOutcome {
     const view = targetView();
-    if (!view) return;
+    if (!view) return refuseWithoutEditor(DOCUMENT_EDIT_KIND.insertSymbol);
     const { from } = view.state.selection;
-    const tr = view.state.tr.insertText(symbol, from);
-    view.dispatch(tr.scrollIntoView());
-    view.focus();
+    const outcome = dispatchDocumentEdit(
+      view,
+      view.state.tr.insertText(symbol, from).scrollIntoView(),
+      DOCUMENT_EDIT_KIND.insertSymbol,
+    );
+    if (outcome.type === "applied") view.focus();
+    return outcome;
   }
 
   return {

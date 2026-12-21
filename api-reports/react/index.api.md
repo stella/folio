@@ -52,6 +52,7 @@ import { DirectiveRange } from '@stll/folio-core/prosemirror/plugins/templateDir
 import { Document as Document_2 } from '@stll/folio-core/types/document';
 import { DOCUMENT_PRESET_VERSION } from '@stll/folio-core/style-sets/types';
 import { DOCUMENT_STYLE_SET_VERSION } from '@stll/folio-core/style-sets/types';
+import { DocumentEditOutcome } from '@stll/folio-core/prosemirror/documentEdit';
 import { DocumentPreset } from '@stll/folio-core/style-sets/types';
 import { DocumentStyleCatalog } from '@stll/folio-core/style-sets/extract';
 import { DocumentStyleCatalogEntry } from '@stll/folio-core/style-sets/extract';
@@ -553,14 +554,14 @@ export type DocxEditorRef = {
     scrollToContentControl: (filter: ContentControlFilter) => boolean;
     setContentControlContent: (filter: ContentControlFilter, input: SetContentControlContentInput, options?: {
         force?: boolean;
-    }) => boolean;
+    }) => DocumentEditOutcome;
     setContentControlValue: (filter: ContentControlFilter, input: SetContentControlValueInput, options?: {
         force?: boolean;
-    }) => boolean;
+    }) => DocumentEditOutcome;
     removeContentControl: (filter: ContentControlFilter, options?: {
         keepContent?: boolean;
         force?: boolean;
-    }) => boolean;
+    }) => DocumentEditOutcome;
 };
 
 // @public

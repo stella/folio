@@ -356,7 +356,7 @@ export class ImageFileError extends ImageFileErrorBase<{
 }
 
 // @public
-export type ImageFileOutcome = Result<boolean, ImageFileError>;
+export type ImageFileOutcome = Result<DocumentEditOutcome, ImageFileError>;
 
 // @public (undocumented)
 export function increaseIndent(amount?: number): Command;

@@ -1,5 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
 
+import { type DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
+import { CANONICAL_CONDITION } from "@stll/folio-core/types/canonicalCapabilities";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
+
 import { acquireHarnessDom } from "../../../../../test/harnessDom";
 import { registerVueSfcLoader } from "../../../test/vueSfcLoader";
 
@@ -13,6 +17,7 @@ registerVueSfcLoader();
 const { createApp, defineComponent, h, nextTick, reactive } =
   await import("vue");
 const { default: DocxEditorDialogs } = await import("./DocxEditorDialogs.vue");
+const { recentSymbols } = await import("../dialogs/recentSymbols");
 
 const settle = async (until: () => boolean) => {
   for (let attempt = 0; attempt < 50 && !until(); attempt++) {
@@ -32,11 +37,12 @@ const recentCells = () =>
     (recent) => recent.textContent?.trim(),
   );
 
-test("an editor dialog loads on first open, sets itself up, and unmounts on close", async () => {
+const mountSymbolDialog = (
+  state: { showInsertSymbol: boolean },
+  onInsertSymbol: (symbol: string) => DocumentEditOutcome,
+) => {
   const container = document.createElement("div");
   document.body.append(container);
-  const state = reactive({ showInsertSymbol: false });
-  const inserted: string[] = [];
   const app = createApp(
     defineComponent({
       setup() {
@@ -60,12 +66,25 @@ test("an editor dialog loads on first open, sets itself up, and unmounts on clos
             "onUpdate:showInsertSymbol": (value: boolean) => {
               state.showInsertSymbol = value;
             },
-            onInsertSymbol: (symbol: string) => inserted.push(symbol),
+            onInsertSymbol,
           });
       },
     }),
   );
   app.mount(container);
+  return () => {
+    app.unmount();
+    container.remove();
+  };
+};
+
+test("an editor dialog loads on first open, sets itself up, and unmounts on close", async () => {
+  const state = reactive({ showInsertSymbol: false });
+  const inserted: string[] = [];
+  const unmount = mountSymbolDialog(state, (symbol) => {
+    inserted.push(symbol);
+    return { type: "applied" };
+  });
   try {
     await settle(() => false);
     expect(symbolSearch()).toBeNull();
@@ -91,7 +110,30 @@ test("an editor dialog loads on first open, sets itself up, and unmounts on clos
     await settle(() => symbolSearch() !== null);
     expect(recentCells()).toEqual(inserted);
   } finally {
-    app.unmount();
-    container.remove();
+    unmount();
+  }
+});
+
+test("a symbol the editor refused to insert does not become a recent one", async () => {
+  const state = reactive({ showInsertSymbol: true });
+  const recentBefore = recentSymbols.value;
+  const attempted: string[] = [];
+  const unmount = mountSymbolDialog(state, (symbol) => {
+    attempted.push(symbol);
+    return {
+      type: "refused",
+      edit: DOCUMENT_EDIT_KIND.insertSymbol,
+      reason: { condition: CANONICAL_CONDITION.notReady },
+    };
+  });
+  try {
+    await settle(() => symbolSearch() !== null);
+    document.body
+      .querySelector<HTMLButtonElement>(".symbol-grid .symbol-cell")
+      ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    expect(attempted).toHaveLength(1);
+    expect(recentSymbols.value).toBe(recentBefore);
+  } finally {
+    unmount();
   }
 });

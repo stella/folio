@@ -10,6 +10,7 @@
  * does not exist in our core).
  */
 
+import { panic } from "better-result";
 import type { Command } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { type Ref, ref } from "vue";
@@ -18,6 +19,7 @@ import {
   editHyperlinkAtCursor,
   removeHyperlinkAtCursor,
 } from "@stll/folio-core/prosemirror/commands/hyperlink";
+import type { DocumentEditOutcome } from "@stll/folio-core/prosemirror/documentEdit";
 import { executeEditorCommand } from "@stll/folio-core/prosemirror/executeEditorCommand";
 import {
   anchorTargetAttrs,
@@ -34,6 +36,8 @@ type CommandFactory = (...args: readonly unknown[]) => Command;
 export type UseHyperlinkManagementOptions = {
   editorView: Ref<EditorView | null>;
   getCommands: () => Record<string, CommandFactory>;
+  /** Tell the user the popup removed a link. */
+  onLinkRemoved: () => void;
 };
 
 export type HyperlinkSubmitData = {
@@ -89,22 +93,38 @@ export function useHyperlinkManagement(opts: UseHyperlinkManagementOptions) {
     hyperlinkPopupData.value = null;
   }
 
+  // A refused edit keeps the popup open: the editor has told the user why.
+  function closeOnApplied(
+    view: EditorView,
+    outcome: DocumentEditOutcome,
+  ): boolean {
+    switch (outcome.type) {
+      case "applied":
+        hyperlinkPopupData.value = null;
+        view.focus();
+        return true;
+      case "unchanged":
+      case "refused":
+        return false;
+      default:
+        outcome satisfies never;
+        return panic("Unhandled link edit outcome");
+    }
+  }
+
   function handleHyperlinkPopupEdit(displayText: string, href: string) {
     const view = opts.editorView.value;
     if (!view) return;
-    editHyperlinkAtCursor(view, { displayText, href });
-    hyperlinkPopupData.value = null;
-    view.focus();
+    closeOnApplied(view, editHyperlinkAtCursor(view, { displayText, href }));
   }
 
   function handleHyperlinkPopupRemove() {
     const view = opts.editorView.value;
     if (!view) return;
-    removeHyperlinkAtCursor(view, {
+    const outcome = removeHyperlinkAtCursor(view, {
       popupHref: hyperlinkPopupData.value?.href,
     });
-    hyperlinkPopupData.value = null;
-    view.focus();
+    if (closeOnApplied(view, outcome)) opts.onLinkRemoved();
   }
 
   return {

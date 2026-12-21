@@ -57,6 +57,7 @@
 </template>
 
 <script setup lang="ts">
+import { panic } from "better-result";
 import { NodeSelection } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
@@ -69,8 +70,12 @@ import {
   commitImageInlineMove,
   commitImageResize,
   commitImageRotation,
+  editableImageAt,
   isFloatingImage,
+  type PictureCommitOutcome,
+  refuseLostPicture,
 } from "@stll/folio-core/prosemirror/imageCommit";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 import {
   calculateResizedImageDimensions,
   type ImageResizeHandle,
@@ -530,18 +535,9 @@ function onResizeEnd() {
     return;
   }
 
-  // `setNodeMarkup` doesn't reliably keep the NodeSelection on the node, so
-  // re-assert it (mirrors React's `setNodeSelection` after resize). Without
-  // this the selection collapses to a text caret and the overlay clears.
-  const sel = commitImageResize(
-    v,
-    info.pmPos,
-    currentWidth.value,
-    currentHeight.value,
+  settleGesture(
+    commitImageResize(v, info.pmPos, currentWidth.value, currentHeight.value),
   );
-  if (sel !== null) reselectImage(sel);
-  // Re-derive the rect from the freshly painted element.
-  nextTick(() => updatePosition());
 }
 
 // ---- Rotation logic ----
@@ -628,21 +624,20 @@ function onRotateEnd() {
   isRotating.value = false;
   emit("interact-end");
 
-  const v = props.view;
-  const info = props.imageInfo;
-  const sel =
-    v && info
-      ? commitImageRotation(v, info.pmPos, currentRotation.value)
-      : null;
-  // Keep the image node-selected after the markup change (see onResizeEnd).
-  if (sel !== null) reselectImage(sel);
   // Drop the live-preview inline transform. A committed rotation re-paints the
   // pages and replaces this <img> anyway; a refused one does not, and the
   // stale transform would otherwise stick.
   if (rotateImgEl) rotateImgEl.style.transform = "";
   rotateImgEl = null;
   rotateBaseTransform = null;
-  nextTick(() => updatePosition());
+
+  const v = props.view;
+  const info = props.imageInfo;
+  if (!v || !info) {
+    updatePosition();
+    return;
+  }
+  settleGesture(commitImageRotation(v, info.pmPos, currentRotation.value));
 }
 
 // ---- Drag-to-move logic ----
@@ -694,7 +689,20 @@ function startDragMove(e: MouseEvent) {
     isDragging.value = false;
     if (dragStarted) {
       emit("interact-end");
-      commitDragMove(upEvent.clientX, upEvent.clientY);
+      const v = props.view;
+      const info = props.imageInfo;
+      if (!v || !info) {
+        updatePosition();
+        return;
+      }
+      settleGesture(
+        commitDragMove({
+          view: v,
+          pmPos: info.pmPos,
+          clientX: upEvent.clientX,
+          clientY: upEvent.clientY,
+        }),
+      );
     }
   };
 
@@ -704,26 +712,35 @@ function startDragMove(e: MouseEvent) {
   document.addEventListener("mouseup", onUp);
 }
 
+type DragDrop = {
+  view: EditorView;
+  pmPos: number;
+  clientX: number;
+  clientY: number;
+};
+
 /**
  * Commit a drag-to-move. Mirrors React's `handleImageDragMove`:
  *  - floating images (square / tight / through wrap, or displayMode === 'float'):
  *    rewrite the anchor `position` offsets so the image moves to the drop point
  *  - inline images: re-insert the image node at the text position under the drop
+ * A drop on no page, or on no text position, moves nothing.
  */
-function commitDragMove(clientX: number, clientY: number) {
-  const v = props.view;
-  const info = props.imageInfo;
-  if (!v || !info) return;
-  const node = getImageNode(v, info.pmPos);
-  if (!node) return;
+function commitDragMove({
+  view: v,
+  pmPos,
+  clientX,
+  clientY,
+}: DragDrop): PictureCommitOutcome {
+  const node = editableImageAt(v, pmPos);
+  if (!node) return refuseLostPicture(v, DOCUMENT_EDIT_KIND.pictureLayout);
 
-  let selectionPos: number | null;
   if (isFloatingImage(node)) {
     const viewport = overlayRootRef.value?.closest(
       ".docx-editor-vue__pages-viewport",
     );
     const pages = viewport?.querySelectorAll<HTMLElement>(".layout-page");
-    if (!pages || pages.length === 0) return;
+    if (!pages || pages.length === 0) return { type: "unchanged" };
 
     let contentEl: HTMLElement | null = null;
     for (const page of pages) {
@@ -739,24 +756,43 @@ function commitDragMove(clientX: number, clientY: number) {
         ? lastPage.querySelector<HTMLElement>(".layout-page-content")
         : null;
     }
-    if (!contentEl) return;
+    if (!contentEl) return { type: "unchanged" };
 
     const contentRect = contentEl.getBoundingClientRect();
     const z = props.zoom;
     const hEmu = pixelsToEmu((clientX - contentRect.left) / z);
     const vEmu = pixelsToEmu((clientY - contentRect.top) / z);
-    selectionPos = commitImageFloatMove(v, info.pmPos, hEmu, vEmu);
-  } else {
-    // Map the drop point to a PM position via the *visible pages* hit-test —
-    // the hidden ProseMirror lives off-screen, so `view.posAtCoords` would
-    // never intersect it. Mirrors how the editor places the caret on click.
-    const pagesEl = getPagesEl();
-    if (!pagesEl) return;
-    const dropPos = clickToPositionDom(pagesEl, clientX, clientY, 1);
-    if (dropPos == null || dropPos < 0) return;
-    selectionPos = commitImageInlineMove(v, info.pmPos, dropPos);
+    return commitImageFloatMove(v, pmPos, hEmu, vEmu);
   }
-  if (selectionPos !== null) reselectImage(selectionPos);
+  // Map the drop point to a PM position via the *visible pages* hit-test —
+  // the hidden ProseMirror lives off-screen, so `view.posAtCoords` would
+  // never intersect it. Mirrors how the editor places the caret on click.
+  const pagesEl = getPagesEl();
+  if (!pagesEl) return { type: "unchanged" };
+  const dropPos = clickToPositionDom(pagesEl, clientX, clientY, 1);
+  if (dropPos == null || dropPos < 0) return { type: "unchanged" };
+  return commitImageInlineMove(v, pmPos, dropPos);
+}
+
+/**
+ * End a gesture on what became of its commit. One that applied selects the
+ * picture again: `setNodeMarkup` does not reliably keep the NodeSelection, and
+ * without it the selection collapses to a caret and the overlay clears. Either
+ * way the frame is measured again from the painted picture, so one that did
+ * not apply leaves no resize preview where the document has none.
+ */
+function settleGesture(outcome: PictureCommitOutcome) {
+  switch (outcome.type) {
+    case "applied":
+      reselectImage(outcome.select);
+      break;
+    case "unchanged":
+    case "refused":
+      break;
+    default:
+      outcome satisfies never;
+      panic("Unhandled picture commit outcome");
+  }
   nextTick(() => updatePosition());
 }
 

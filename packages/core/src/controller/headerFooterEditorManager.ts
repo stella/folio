@@ -12,6 +12,7 @@ import { type DirectEditorProps, EditorView } from "prosemirror-view";
 import { type HeaderFooterStory, OP_STORIES } from "@stll/docx-core/ops";
 
 import { CanonicalSessionError } from "../canonical/canonicalSession";
+import { documentEditOf } from "../prosemirror/documentEdit";
 import {
   createNativeNavigationPlugin,
   createNativeSelectionRefreshPlugin,
@@ -32,6 +33,7 @@ import {
   readModel,
   type ReadonlyDocument,
 } from "../types/documentModel";
+import { refuseGatedEdit } from "./canonicalSessionRefusalError";
 import {
   createCanonicalStoryEditor,
   refreshCanonicalStoryView,
@@ -254,7 +256,19 @@ export const createHeaderFooterEditorManager = (
           ],
         }),
         dispatchTransaction(transaction) {
-          if ((deps.getReadOnly?.() ?? false) && transaction.docChanged) return;
+          if ((deps.getReadOnly?.() ?? false) && transaction.docChanged) {
+            // The view is not editable, so only an edit made outside the
+            // session's operations reaches here.
+            const request = documentEditOf(transaction);
+            if (request !== undefined)
+              refuseGatedEdit({
+                transaction,
+                edit: request.edit,
+                ground: { condition: CANONICAL_CONDITION.notEditable },
+                report: deps.onSessionRefusal,
+              });
+            return;
+          }
           canonical.dispatch(transaction);
         },
       });

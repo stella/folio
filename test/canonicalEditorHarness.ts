@@ -17,10 +17,8 @@ import {
   publishCanonicalProjection,
 } from "../packages/core/src/canonical/canonicalSession";
 import { resolveCanonicalReviewRange } from "../packages/core/src/controller/canonicalReview";
-import {
-  CanonicalSessionRefusalError,
-  createHiddenEditorManager,
-} from "../packages/core/src/controller/hiddenEditorManager";
+import { CanonicalSessionRefusalError } from "../packages/core/src/controller/canonicalSessionRefusalError";
+import { createHiddenEditorManager } from "../packages/core/src/controller/hiddenEditorManager";
 import { serializeCanonicalSave } from "../packages/core/src/docx/canonicalSave";
 import { cloneDocumentWithParagraphPropertySources } from "../packages/core/src/docx/paragraphPropertySource";
 import { executeEditorCommand } from "../packages/core/src/prosemirror/executeEditorCommand";

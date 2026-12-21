@@ -16,7 +16,9 @@ import type { EditorView } from "prosemirror-view";
 
 import { FOLIO_INSERTED_PICTURE_FRAME_LOCKS } from "../../docx/graphicFrameLocks";
 import { wrapPolygonFor } from "../../docx/wrapPolygon";
+import { CANONICAL_CONDITION } from "../../types/canonicalCapabilities";
 import type { ImageTransform } from "../../types/document";
+import { DOCUMENT_EDIT_KIND } from "../../types/documentEditKind";
 import {
   IMAGE_HORIZONTAL_ALIGNMENT_VALUES,
   IMAGE_HORIZONTAL_RELATIVE_TO_VALUES,
@@ -30,7 +32,12 @@ import {
   authoredTransformAttrs,
   readAuthoredTransform,
 } from "../authoredTransformAttrs";
-import { editableImageAt } from "../imageCommit";
+import {
+  dispatchDocumentEdit,
+  type DocumentEditOutcome,
+  refuseDocumentEdit,
+} from "../documentEdit";
+import { editableImageAt, refuseLostPicture } from "../imageCommit";
 import type { ImageAttrs, ImagePositionAttrs } from "../schema/nodes";
 
 // ============================================================================
@@ -216,21 +223,20 @@ export const constrainImageSize = (
 // VIEW OPERATIONS
 // ============================================================================
 
-/** Change the wrap mode of the image at `pos`. Returns whether it applied. */
+/** Change the wrap mode of the image at `pos`. */
 export const applyImageWrapType = (
   view: EditorView,
   pos: number,
   wrapType: string,
-): boolean => {
+): DocumentEditOutcome => {
   const node = editableImageAt(view, pos);
-  if (!node) {
-    return false;
-  }
+  if (!node) return refuseLostPicture(view, DOCUMENT_EDIT_KIND.pictureLayout);
 
   const resolved = resolveImageWrap(wrapType);
-  if (!resolved) {
-    return false;
-  }
+  if (!resolved)
+    return refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.pictureLayout, {
+      condition: CANONICAL_CONDITION.invalidRequest,
+    });
 
   // A tight or through wrap has to state a `wp:wrapPolygon`, so becoming one
   // mints the rectangle here, once, and the drawing carries it from then on as
@@ -252,20 +258,21 @@ export const applyImageWrapType = (
         wrapPolygonFor(resolved.wrapType, authoredPolygon) ?? authoredPolygon,
     }),
   );
-  view.dispatch(tr.scrollIntoView());
-  return true;
+  return dispatchDocumentEdit(
+    view,
+    tr.scrollIntoView(),
+    DOCUMENT_EDIT_KIND.pictureLayout,
+  );
 };
 
-/** Rotate or flip the image at `pos`. Returns whether it applied. */
+/** Rotate or flip the image at `pos`. */
 export const applyImageTransform = (
   view: EditorView,
   pos: number,
   action: ImageTransformAction,
-): boolean => {
+): DocumentEditOutcome => {
   const node = editableImageAt(view, pos);
-  if (!node) {
-    return false;
-  }
+  if (!node) return refuseLostPicture(view, DOCUMENT_EDIT_KIND.pictureLayout);
 
   const transform = computeImageTransform(
     readAuthoredTransform(expectImageAttrs(node)),
@@ -277,20 +284,21 @@ export const applyImageTransform = (
     undefined,
     mergeImageAttrs(node, authoredTransformAttrs(transform)),
   );
-  view.dispatch(tr.scrollIntoView());
-  return true;
+  return dispatchDocumentEdit(
+    view,
+    tr.scrollIntoView(),
+    DOCUMENT_EDIT_KIND.pictureLayout,
+  );
 };
 
-/** Apply position + text-wrap distances to the image at `pos`. Returns whether it applied. */
+/** Apply position + text-wrap distances to the image at `pos`. */
 export const applyImagePosition = (
   view: EditorView,
   pos: number,
   data: ImagePositionInput,
-): boolean => {
+): DocumentEditOutcome => {
   const node = editableImageAt(view, pos);
-  if (!node) {
-    return false;
-  }
+  if (!node) return refuseLostPicture(view, DOCUMENT_EDIT_KIND.pictureLayout);
 
   const attrs = expectImageAttrs(node);
   const horizontal = normalizeImageHorizontalPosition(data.horizontal);
@@ -312,20 +320,22 @@ export const applyImagePosition = (
       distRight: data.distRight ?? attrs.distRight,
     }),
   );
-  view.dispatch(tr.scrollIntoView());
-  return true;
+  return dispatchDocumentEdit(
+    view,
+    tr.scrollIntoView(),
+    DOCUMENT_EDIT_KIND.pictureLayout,
+  );
 };
 
-/** Apply alt text + border properties to the image at `pos`. Returns whether it applied. */
+/** Apply alt text + border properties to the image at `pos`. */
 export const applyImageProperties = (
   view: EditorView,
   pos: number,
   data: ImagePropertiesInput,
-): boolean => {
+): DocumentEditOutcome => {
   const node = editableImageAt(view, pos);
-  if (!node) {
-    return false;
-  }
+  if (!node)
+    return refuseLostPicture(view, DOCUMENT_EDIT_KIND.pictureProperties);
 
   const tr = view.state.tr.setNodeMarkup(
     pos,
@@ -337,17 +347,20 @@ export const applyImageProperties = (
       borderStyle: data.borderStyle,
     }),
   );
-  view.dispatch(tr.scrollIntoView());
-  return true;
+  return dispatchDocumentEdit(
+    view,
+    tr.scrollIntoView(),
+    DOCUMENT_EDIT_KIND.pictureProperties,
+  );
 };
 
-/** Whether a picked image file applied, or why it could not be read. */
-export type ImageFileOutcome = Result<boolean, ImageFileError>;
+/** What became of a picked image file, or why it could not be read. */
+export type ImageFileOutcome = Result<DocumentEditOutcome, ImageFileError>;
 
 /**
  * Read an image file, then insert a constrained inline image node at the
- * current selection. `onInserted` runs after the image is dispatched. Applies
- * nothing when the schema has no image node; a file that fails validation or
+ * current selection. `onInserted` runs once the image is in the document. A
+ * schema with no image node refuses it; a file that fails validation or
  * cannot be read is the error.
  */
 export const insertImageFromFile = async (
@@ -363,9 +376,12 @@ export const insertImageFromFile = async (
   const { src: dataUrl, width, height } = read.value;
   const constrained = constrainImageSize(width, height);
   const imageType = view.state.schema.nodes["image"];
-  if (!imageType) {
-    return Result.ok(false);
-  }
+  if (!imageType)
+    return Result.ok(
+      refuseDocumentEdit(view, DOCUMENT_EDIT_KIND.insertPicture, {
+        condition: CANONICAL_CONDITION.invalidRequest,
+      }),
+    );
 
   // The insert names the object it creates. The serializer names nothing:
   // a generated `wp:docPr@name` there would overwrite every authored one.
@@ -383,25 +399,30 @@ export const insertImageFromFile = async (
 
   const { from } = view.state.selection;
   const tr = view.state.tr.insert(from, imageNode);
-  view.dispatch(tr.scrollIntoView());
-  onInserted();
-  return Result.ok(true);
+  const outcome = dispatchDocumentEdit(
+    view,
+    tr.scrollIntoView(),
+    DOCUMENT_EDIT_KIND.insertPicture,
+  );
+  if (outcome.type === "applied") onInserted();
+  return Result.ok(outcome);
 };
 
 /**
  * Read an image file, then make it the picture of the image at `pos`, scaled
- * to fit the box the image had. Applies nothing when the position holds no
- * image that takes direct edits, before or after the file is read; a file
- * that fails validation or cannot be read is the error.
+ * to fit the box the image had. A position that holds no image taking direct
+ * edits, before or after the file is read, refuses it; a file that fails
+ * validation or cannot be read is the error.
  */
 export const replaceImageFromFile = async (
   view: EditorView,
   pos: number,
   file: File,
 ): Promise<ImageFileOutcome> => {
-  if (!editableImageAt(view, pos)) {
-    return Result.ok(false);
-  }
+  if (!editableImageAt(view, pos))
+    return Result.ok(
+      refuseLostPicture(view, DOCUMENT_EDIT_KIND.replacePicture),
+    );
 
   const read = await readImageFile(file);
   if (read.isErr()) {
@@ -409,9 +430,10 @@ export const replaceImageFromFile = async (
   }
   const { src, ...loaded } = read.value;
   const node = editableImageAt(view, pos);
-  if (!node) {
-    return Result.ok(false);
-  }
+  if (!node)
+    return Result.ok(
+      refuseLostPicture(view, DOCUMENT_EDIT_KIND.replacePicture),
+    );
 
   const { width = loaded.width, height = loaded.height } =
     expectImageAttrs(node);
@@ -426,8 +448,13 @@ export const replaceImageFromFile = async (
       rId: `rId_img_${Date.now()}`,
     }),
   );
-  view.dispatch(tr.scrollIntoView());
-  return Result.ok(true);
+  return Result.ok(
+    dispatchDocumentEdit(
+      view,
+      tr.scrollIntoView(),
+      DOCUMENT_EDIT_KIND.replacePicture,
+    ),
+  );
 };
 
 const ImageFileErrorBase: TaggedErrorClass<"ImageFileError"> =

@@ -158,7 +158,11 @@ const CONFORMANCE_PRODUCTION_IMPORTS = new Map<string, readonly string[]>([
   ],
   [
     "packages/core/src/controller/hiddenEditorManager",
-    ["createHiddenEditorManager", "CanonicalSessionRefusalError"],
+    ["createHiddenEditorManager"],
+  ],
+  [
+    "packages/core/src/controller/canonicalSessionRefusalError",
+    ["CanonicalSessionRefusalError"],
   ],
   [
     "packages/core/src/canonical/canonicalSession",

@@ -154,11 +154,16 @@
 </template>
 
 <script setup lang="ts">
+import { panic } from "better-result";
 import type { EditorView } from "prosemirror-view";
 import { ref, watch } from "vue";
 
 import { resolveImageWrap } from "@stll/folio-core/prosemirror/commands/image";
-import { commitImageAttrs } from "@stll/folio-core/prosemirror/imageCommit";
+import {
+  commitImageAttrs,
+  refuseLostPicture,
+} from "@stll/folio-core/prosemirror/imageCommit";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 
 import { useTranslation } from "../../i18n";
 import { useFolioUI } from "../../ui/folio-ui";
@@ -188,6 +193,9 @@ const width = ref(200);
 const height = ref(150);
 const lockRatio = ref(true);
 let aspectRatio = 1;
+// The layout the dialog opened with: an apply that keeps it changes only the
+// picture's properties.
+let loadedLayout = { width: 200, height: 150, wrapType: "inline" };
 
 // Load current image attrs when dialog opens
 watch(
@@ -217,6 +225,11 @@ watch(
         else if (wt === "behind") wrapType.value = "behind";
         else if (wt === "inFront") wrapType.value = "inFront";
         else wrapType.value = "inline";
+        loadedLayout = {
+          width: width.value,
+          height: height.value,
+          wrapType: wrapType.value,
+        };
       }
     } catch {
       /* ignore */
@@ -252,19 +265,47 @@ function close() {
 
 function apply() {
   const v = props.view;
-  if (!v || props.pmPos === null) return;
+  if (!v) return;
 
-  const wrap = resolveImageWrap(wrapType.value);
-  commitImageAttrs(v, props.pmPos, {
-    alt: altText.value,
-    width: width.value,
-    height: height.value,
-    borderWidth: borderWidth.value || undefined,
-    borderStyle: borderWidth.value > 0 ? borderStyle.value : undefined,
-    borderColor: borderWidth.value > 0 ? borderColor.value : undefined,
-    ...wrap,
-  });
-  close();
+  // The wrap list names fewer wraps than a drawing can have: restating an
+  // untouched one would rewrite the drawing's own wrap.
+  const wrapChanged = wrapType.value !== loadedLayout.wrapType;
+  const layoutChanged =
+    wrapChanged ||
+    width.value !== loadedLayout.width ||
+    height.value !== loadedLayout.height;
+  const edit = layoutChanged
+    ? DOCUMENT_EDIT_KIND.pictureLayout
+    : DOCUMENT_EDIT_KIND.pictureProperties;
+  const outcome =
+    props.pmPos === null
+      ? refuseLostPicture(v, edit)
+      : commitImageAttrs(
+          v,
+          props.pmPos,
+          {
+            alt: altText.value,
+            width: width.value,
+            height: height.value,
+            borderWidth: borderWidth.value || undefined,
+            borderStyle: borderWidth.value > 0 ? borderStyle.value : undefined,
+            borderColor: borderWidth.value > 0 ? borderColor.value : undefined,
+            ...(wrapChanged ? resolveImageWrap(wrapType.value) : null),
+          },
+          edit,
+        );
+  switch (outcome.type) {
+    case "applied":
+    case "unchanged":
+      close();
+      return;
+    // The editor has told the user why; the dialog stays open.
+    case "refused":
+      return;
+    default:
+      outcome satisfies never;
+      panic("Unhandled picture edit outcome");
+  }
 }
 </script>
 

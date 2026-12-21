@@ -10,6 +10,12 @@ import {
   insertImageFromFile,
 } from "@stll/folio-core/prosemirror/commands/image";
 import type { ImageTransformAction } from "@stll/folio-core/prosemirror/commands/image";
+import {
+  type DocumentEditOutcome,
+  refuseWithoutEditor,
+} from "@stll/folio-core/prosemirror/documentEdit";
+import { refuseLostPicture } from "@stll/folio-core/prosemirror/imageCommit";
+import { DOCUMENT_EDIT_KIND } from "@stll/folio-core/types/documentEditKind";
 
 import type { ImagePositionData } from "../dialogs/ImagePositionDialog";
 import type { ImagePropertiesData } from "../dialogs/ImagePropertiesDialog";
@@ -56,12 +62,14 @@ export type UseImageHandlersReturn = {
   handleImageWrapType: (wrapType: string) => void;
   /** Handle image transform (rotate/flip) */
   handleImageTransform: (action: ImageTransformAction) => void;
-  /** Apply image position changes */
-  handleApplyImagePosition: (data: ImagePositionData) => void;
+  /** Apply image position changes; the dialog closes unless it was refused */
+  handleApplyImagePosition: (data: ImagePositionData) => DocumentEditOutcome;
   /** Open image properties dialog */
   handleOpenImageProperties: () => void;
-  /** Apply image properties (alt text + border) */
-  handleApplyImageProperties: (data: ImagePropertiesData) => void;
+  /** Apply image properties (alt text + border); the dialog closes unless it was refused */
+  handleApplyImageProperties: (
+    data: ImagePropertiesData,
+  ) => DocumentEditOutcome;
 };
 
 // ============================================================================
@@ -108,7 +116,10 @@ export const useImageHandlers = ({
       if (!view || !pmImageContext) {
         return;
       }
-      if (applyImageWrapType(view, pmImageContext.pos, wrapType)) {
+      if (
+        applyImageWrapType(view, pmImageContext.pos, wrapType).type ===
+        "applied"
+      ) {
         focusActiveEditor();
       }
     },
@@ -121,7 +132,9 @@ export const useImageHandlers = ({
       if (!view || !pmImageContext) {
         return;
       }
-      if (applyImageTransform(view, pmImageContext.pos, action)) {
+      if (
+        applyImageTransform(view, pmImageContext.pos, action).type === "applied"
+      ) {
         focusActiveEditor();
       }
     },
@@ -131,12 +144,12 @@ export const useImageHandlers = ({
   const handleApplyImagePosition = useCallback(
     (data: ImagePositionData) => {
       const view = getActiveEditorView();
-      if (!view || !pmImageContext) {
-        return;
-      }
-      if (applyImagePosition(view, pmImageContext.pos, data)) {
-        focusActiveEditor();
-      }
+      if (!view) return refuseWithoutEditor(DOCUMENT_EDIT_KIND.pictureLayout);
+      if (!pmImageContext)
+        return refuseLostPicture(view, DOCUMENT_EDIT_KIND.pictureLayout);
+      const outcome = applyImagePosition(view, pmImageContext.pos, data);
+      if (outcome.type === "applied") focusActiveEditor();
+      return outcome;
     },
     [getActiveEditorView, focusActiveEditor, pmImageContext],
   );
@@ -149,12 +162,13 @@ export const useImageHandlers = ({
   const handleApplyImageProperties = useCallback(
     (data: ImagePropertiesData) => {
       const view = getActiveEditorView();
-      if (!view || !pmImageContext) {
-        return;
-      }
-      if (applyImageProperties(view, pmImageContext.pos, data)) {
-        focusActiveEditor();
-      }
+      if (!view)
+        return refuseWithoutEditor(DOCUMENT_EDIT_KIND.pictureProperties);
+      if (!pmImageContext)
+        return refuseLostPicture(view, DOCUMENT_EDIT_KIND.pictureProperties);
+      const outcome = applyImageProperties(view, pmImageContext.pos, data);
+      if (outcome.type === "applied") focusActiveEditor();
+      return outcome;
     },
     [getActiveEditorView, focusActiveEditor, pmImageContext],
   );
