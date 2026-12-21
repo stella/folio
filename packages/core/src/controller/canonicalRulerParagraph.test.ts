@@ -6,10 +6,7 @@ import {
   rulerParagraphCommand,
   type RulerParagraphEdit,
 } from "../prosemirror/commands/rulerParagraph";
-import {
-  CANONICAL_CONDITION,
-  type CanonicalRefusalGround,
-} from "../types/canonicalCapabilities";
+import type { CanonicalRefusalGround } from "../types/canonicalCapabilities";
 import type {
   Document,
   Paragraph,
@@ -100,7 +97,7 @@ const edited = (edit: RulerParagraphEdit, run: Run) => {
 
 describe("ruler paragraph edits in a canonical session", () => {
   test.each(["header", "footer", "footnote", "endnote"] as const)(
-    "%s ruler edits refuse without changing the story or body",
+    "%s ruler edits are journalled formatting of the story's paragraph, and the body stays",
     (kind) => {
       const releaseDom = acquireHarnessDom();
       const bodyHost = document.createElement("div");
@@ -168,7 +165,19 @@ describe("ruler paragraph edits in a canonical session", () => {
             : notes.activate({ kind, noteId: 1 });
         if (!view) throw new Error("The canonical story view did not mount.");
         expect(view.state.doc.textContent).toBe("Story");
-        const before = manager.api.getCanonicalDocument();
+        // The body holds other text at the same offsets: an edit read through
+        // the body's projection would change its paragraph instead.
+        const stories = () => {
+          const { package: pkg } = manager.api.getCanonicalDocument() ?? {};
+          return {
+            body: pkg?.document.content,
+            header: pkg?.headers?.get("rIdHeader")?.content,
+            footer: pkg?.footers?.get("rIdFooter")?.content,
+            footnote: pkg?.footnotes?.find(({ id }) => id === 1)?.content,
+            endnote: pkg?.endnotes?.find(({ id }) => id === 1)?.content,
+          };
+        };
+        const before = stories();
         const projectedBefore = view.state.doc;
         const edits = [
           { type: "indentLeft", twips: 720 },
@@ -176,16 +185,24 @@ describe("ruler paragraph edits in a canonical session", () => {
           { type: "indentFirstLine", twips: -240 },
           { type: "removeTabStop", position: 1440 },
         ] as const satisfies readonly RulerParagraphEdit[];
-        for (const edit of edits) {
-          applyRulerParagraphEdit(view, edit);
-          expect(view.state.doc.eq(projectedBefore)).toBe(true);
-          expect(manager.api.getCanonicalDocument()).toEqual(before);
-          expect(manager.api.canUndo()).toBe(false);
-        }
-        // The native input boundary reports a refusal once until the next gesture.
-        expect(refused).toEqual([
-          { condition: CANONICAL_CONDITION.invalidRequest },
-        ]);
+        for (const edit of edits)
+          expect(applyRulerParagraphEdit(view, edit)).toBe(true);
+        const after = stories();
+        // Only the edited story changes: the body and the other stories hold
+        // the same tab stop at the same offsets.
+        expect({ ...after, [kind]: before[kind] }).toEqual(before);
+        const story = after[kind];
+        const [paragraph] = story ?? [];
+        const formatting =
+          paragraph?.type === "paragraph" ? paragraph.formatting : undefined;
+        expect(formatting?.indentLeft).toBe(720);
+        expect(formatting?.indentRight).toBe(360);
+        expect(formatting?.indentFirstLine).toBe(240);
+        expect(formatting?.hangingIndent).toBe(true);
+        expect(formatting?.tabs ?? []).toEqual([]);
+        expect(view.state.doc.eq(projectedBefore)).toBe(false);
+        expect(manager.api.canUndo()).toBe(true);
+        expect(refused).toEqual([]);
       } finally {
         parts.destroy();
         notes.destroy();
