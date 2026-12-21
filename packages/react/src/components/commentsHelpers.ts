@@ -2,9 +2,6 @@ import { getCommentParentId } from "@stll/folio-core/docx/hostCommentThreads";
 import { findBodyPmAnchors } from "@stll/folio-core/layout-bridge/dom/findBodyPmSpans";
 import type { Comment } from "@stll/folio-core/types/content";
 
-/** Pseudo-id for the comment mark applied while the add-comment form is open. */
-export const PENDING_COMMENT_ID = -1;
-
 /** Stable empty anchor positions Map used as the initial state. */
 export const EMPTY_ANCHOR_POSITIONS: Map<string, number> = new Map<
   string,

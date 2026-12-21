@@ -2482,6 +2482,9 @@ export function createSuggestionModePlugin(
         return {
           active: initialActive,
           author,
+          // The reference editor's one revision counter, which its operations
+          // also draw from; folio's editors take ids from their session.
+          nextRevisionId: mintRevisionId,
           commands: {
             paste: handleSuggestionPaste,
             deleteRange: suggestRangeDeletion,

@@ -544,11 +544,6 @@
     "typescript(no-unnecessary-condition) 75045477116dae22": 1,
     "typescript(no-unnecessary-condition) 9f62a40a7a9187e1": 1
   },
-  "packages/core/src/docx/bookmarkIds.ts": {
-    "typescript(no-unsafe-argument) d81ed29e5b2418e5": 1,
-    "typescript(no-unsafe-member-access) 2d63035256471856": 1,
-    "typescript(no-unsafe-member-access) d81ed29e5b2418e5": 1
-  },
   "packages/core/src/docx/boundControlValues.ts": {
     "typescript(consistent-return) 090241cb1714914b": 1,
     "typescript(consistent-return) a6e93fcb660aaa83": 1,

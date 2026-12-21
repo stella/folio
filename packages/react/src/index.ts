@@ -48,6 +48,7 @@ export {
   insertPageBreakInView,
   insertTableInView,
   insertTableOfContentsInView,
+  type TableOfContentsOutcome,
 } from "@stll/folio-core/prosemirror";
 export {
   getDocumentWatermark,

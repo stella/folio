@@ -203,4 +203,5 @@ export {
   insertPageBreakInView,
   insertTableInView,
   insertTableOfContentsInView,
+  type TableOfContentsOutcome,
 } from "./insertOperations";
