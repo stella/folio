@@ -4,6 +4,7 @@ import {
   DRAWING_RAW_XML_MODES,
   type ForeignNamespace,
   isOoxmlSymbolCharacter,
+  isWritablePreservedAttribute,
   THEME_COLORS,
 } from "@stll/docx-core/model";
 import { isCopyOriginAncestors } from "@stll/docx-core/ops";
@@ -12,7 +13,6 @@ import {
   isWithinPreservedMarkupBudget,
 } from "@stll/docx-core/schema";
 
-import { isSerializablePreservedAttribute } from "../../docx/attributeRemainder";
 import { DRAWING_ANCHOR_FLAG_KEYS } from "../../docx/drawingAnchor";
 import { isFoldedListNumber } from "../../docx/foldedListNumberFields";
 import { GRAPHIC_FRAME_LOCK_KEYS } from "../../docx/graphicFrameLocks";
@@ -4448,7 +4448,7 @@ const optionalPreservedAttributes = (
       typeof name === "string" &&
       (namespace === undefined || typeof namespace === "string") &&
       foreignNamespace !== null &&
-      !isSerializablePreservedAttribute({
+      !isWritablePreservedAttribute({
         name,
         ...(namespace === undefined ? {} : { namespace }),
         ...(foreignNamespace === undefined ? {} : { foreignNamespace }),

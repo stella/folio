@@ -14,43 +14,21 @@
  * derive the same prefixes.
  */
 
-import { OOXML_NS, type OoxmlPrefix } from "../xml/xmlNamespaceContext";
+import {
+  EXTENSION_NS,
+  type ExtensionPrefix,
+  OOXML_NS,
+  type OoxmlPrefix,
+} from "../xml/xmlNamespaceContext";
 import type { WritableRecord } from "./deepReadonly";
-import type { ForeignNamespace, PreservedAttribute } from "./preservedMarkup";
-
-/**
- * Extension prefixes a rebuilt part binds from its own table, beyond the ones
- * the parser resolves. With the parser's, they are every prefix a rebuilt part
- * may declare without consulting the source.
- */
-const EXTENSION_NAMESPACE_PREFIXES = [
-  "cx",
-  "cx1",
-  "cx2",
-  "cx3",
-  "cx4",
-  "cx5",
-  "cx6",
-  "cx7",
-  "cx8",
-  "aink",
-  "am3d",
-  "oel",
-  "w10",
-  "w16",
-  "w16cex",
-  "w16cid",
-  "w16du",
-  "w16sdtdh",
-  "w16se",
-  "folio",
-  "wpi",
-  "wne",
-] as const;
+import {
+  type ForeignNamespace,
+  isDeclarablePrefix,
+  type PreservedAttribute,
+} from "./preservedMarkup";
 
 /** A prefix a rebuilt part binds from its own table, never to a foreign URI. */
-export type CanonicalNamespacePrefix =
-  OoxmlPrefix | (typeof EXTENSION_NAMESPACE_PREFIXES)[number];
+export type CanonicalNamespacePrefix = OoxmlPrefix | ExtensionPrefix;
 
 /** What a prefix a document writes a foreign namespace under binds. */
 export type ForeignNamespaceBinding = {
@@ -94,15 +72,10 @@ export type ForeignAttribute = PreservedAttribute &
 
 const RESERVED_PREFIXES: ReadonlySet<string> = new Set([
   ...Object.keys(OOXML_NS),
-  ...EXTENSION_NAMESPACE_PREFIXES,
+  ...Object.keys(EXTENSION_NS),
   "xml",
   "xmlns",
 ]);
-
-const NC_NAME = /^[\p{L}_][\p{L}\p{M}\p{N}._\-\u{00B7}\u{203F}-\u{2040}]*$/u;
-
-/** XML reserves every prefix that starts with `xml`, in any case. */
-const XML_RESERVED_PREFIX = /^xml/iu;
 
 const FALLBACK_PREFIX = "ns";
 
@@ -192,11 +165,9 @@ export const assignForeignNamespacePrefixes = ({
   for (const { namespace, foreignNamespace } of attributes) {
     let prefix = prefixFor.get(namespace);
     if (prefix === undefined) {
-      const spelled =
-        NC_NAME.test(foreignNamespace.preferredPrefix) &&
-        !XML_RESERVED_PREFIX.test(foreignNamespace.preferredPrefix)
-          ? foreignNamespace.preferredPrefix
-          : FALLBACK_PREFIX;
+      const spelled = isDeclarablePrefix(foreignNamespace.preferredPrefix)
+        ? foreignNamespace.preferredPrefix
+        : FALLBACK_PREFIX;
       prefix = spelled;
       for (let suffix = 2; !available(prefix, namespace); suffix += 1)
         prefix = `${spelled}${suffix}`;

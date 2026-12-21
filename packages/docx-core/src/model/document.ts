@@ -152,6 +152,7 @@ export {
 // The ordered verbatim sink every dispatched container carries.
 export {
   type ForeignNamespace,
+  isWritablePreservedAttribute,
   type PreservedAttribute,
   type PreservedChild,
   preservedChildGap,

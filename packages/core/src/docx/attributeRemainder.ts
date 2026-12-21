@@ -27,46 +27,35 @@
  *
  * A namespace declaration is not in the remainder. `partNamespaces.ts` derives
  * a rebuilt part's bindings from the prefixes the part actually uses, so
- * replaying the source element's own `xmlns:*` would fight the root's. For the
- * same reason an attribute whose namespace that table cannot spell is not kept:
- * writing it would emit an unbound prefix and fail the save, which is a worse
- * answer than recording the drop in the container contract.
+ * replaying the source element's own `xmlns:*` would fight the root's. An
+ * attribute whose namespace that table cannot spell keeps its URI in a
+ * `foreignNamespace` record instead, and the part root binds the prefix the
+ * document assigned it. Which records a save can write is
+ * `isWritablePreservedAttribute`'s to say (`@stll/docx-core/model`), the same
+ * rule apply admits an op's records by.
  */
 
 import { TaggedError, type TaggedErrorClass } from "better-result";
 
 import { escapeXmlAttribute } from "@stll/docx-core";
-import type { PreservedAttribute } from "@stll/docx-core/model";
-import { XML_NAMESPACE_URI } from "@stll/docx-core/xml/namespaces";
+import {
+  isWritablePreservedAttribute,
+  type PreservedAttribute,
+} from "@stll/docx-core/model";
+import {
+  CANONICAL_NAMESPACE_PREFIX,
+  OOXML_NS,
+} from "@stll/docx-core/xml/namespaces";
 
 import {
   modelledAttributeNames,
   type ModelledAttributes,
 } from "./propertyElementAttributes";
-import { OOXML_NAMESPACES } from "./serializer/partNamespaces";
 import {
   getLocalName,
   resolveAttributeNamespaceUri,
   type XmlElement,
 } from "./xmlParser";
-
-/**
- * Namespace URI to the prefix a rebuilt part binds for it.
- *
- * `xml` is reserved rather than declared — {@link OOXML_NAMESPACES} excludes
- * it because a rebuilt part must never write `xmlns:xml` — so it is added
- * here on its own: the remainder still has to spell `xml:space`, `xml:lang`
- * and `xml:id` back, or the attribute is written unprefixed instead of dropped.
- */
-const CANONICAL_PREFIX: ReadonlyMap<string, string> = new Map([
-  ...Object.entries(OOXML_NAMESPACES).map(
-    ([prefix, { uri }]): [string, string] => [uri, prefix],
-  ),
-  [XML_NAMESPACE_URI, "xml"],
-]);
-
-const XML_LOCAL_NAME =
-  /^[\p{L}_][\p{L}\p{M}\p{N}._\-\u{00B7}\u{203F}-\u{2040}]*$/u;
 
 const InvalidPreservedAttributeErrorBase: TaggedErrorClass<"InvalidPreservedAttributeError"> =
   TaggedError("InvalidPreservedAttributeError");
@@ -75,23 +64,6 @@ export class InvalidPreservedAttributeError extends InvalidPreservedAttributeErr
   message: string;
   name: string;
 }> {}
-
-/** Whether an attribute remainder can be emitted under a name its part binds. */
-export const isSerializablePreservedAttribute = ({
-  namespace,
-  name,
-  foreignNamespace,
-}: Pick<
-  PreservedAttribute,
-  "namespace" | "name" | "foreignNamespace"
->): boolean =>
-  name !== "xmlns" &&
-  XML_LOCAL_NAME.test(name) &&
-  (namespace === undefined ||
-    CANONICAL_PREFIX.has(namespace) ||
-    (foreignNamespace !== undefined &&
-      foreignNamespace.preferredPrefix !== "xmlns" &&
-      XML_LOCAL_NAME.test(foreignNamespace.preferredPrefix)));
 
 /** Whether an `mc:Ignorable` in the element's scope lets a consumer ignore `uri`. */
 const ignorableInScope = (element: XmlElement, uri: string): boolean => {
@@ -175,14 +147,14 @@ export const attributeRemainder = ({
     const namespace = resolveAttributeNamespaceUri(element, spelling);
     // Part and self-bound fragment writers derive this from namespace bindings.
     // Retaining it as content makes structural saves add model metadata.
-    if (namespace === OOXML_NAMESPACES.mc.uri && name === "Ignorable") {
+    if (namespace === OOXML_NS.mc && name === "Ignorable") {
       continue;
     }
     remainder.push({
       ...(namespace === undefined ? {} : { namespace }),
       name,
       value: String(value),
-      ...(namespace === undefined || CANONICAL_PREFIX.has(namespace)
+      ...(namespace === undefined || CANONICAL_NAMESPACE_PREFIX.has(namespace)
         ? {}
         : {
             foreignNamespace: {
@@ -247,7 +219,7 @@ export const serializePreservedAttributes = (
   const fragments = [...modelled];
   for (const attribute of preserved) {
     const { namespace, name, value, foreignNamespace } = attribute;
-    if (!isSerializablePreservedAttribute(attribute)) {
+    if (!isWritablePreservedAttribute(attribute)) {
       throw new InvalidPreservedAttributeError({
         message:
           "A preserved attribute must have an XML local name and a bound namespace",
@@ -259,7 +231,7 @@ export const serializePreservedAttributes = (
     const prefix =
       namespace === undefined
         ? undefined
-        : (CANONICAL_PREFIX.get(namespace) ??
+        : (CANONICAL_NAMESPACE_PREFIX.get(namespace) ??
           foreignNamespace?.preferredPrefix);
     const spelling = prefix === undefined ? name : `${prefix}:${name}`;
     if (written.has(spelling)) {

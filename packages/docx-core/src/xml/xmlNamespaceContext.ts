@@ -70,6 +70,89 @@ export type OoxmlPrefix = keyof typeof OOXML_NS;
 const XML_RESERVED_PREFIX = "xml";
 export const XML_NAMESPACE_URI = "http://www.w3.org/XML/1998/namespace";
 
+/** Reserved by XML Namespaces (§3) for declarations; never an attribute's namespace. */
+export const XMLNS_NAMESPACE_URI = "http://www.w3.org/2000/xmlns/";
+
+/**
+ * Extension namespaces a rebuilt part binds from its own table, beyond the
+ * ones the parser resolves (`OOXML_NS`). With those, every namespace a part
+ * writes under a fixed prefix: the serializer's declaration table takes its
+ * URIs from here, and foreign namespace assignment keeps clear of the prefixes.
+ */
+export const EXTENSION_NS: {
+  readonly cx: "http://schemas.microsoft.com/office/drawing/2014/chartex";
+  readonly cx1: "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex";
+  readonly cx2: "http://schemas.microsoft.com/office/drawing/2015/10/21/chartex";
+  readonly cx3: "http://schemas.microsoft.com/office/drawing/2016/5/9/chartex";
+  readonly cx4: "http://schemas.microsoft.com/office/drawing/2016/5/10/chartex";
+  readonly cx5: "http://schemas.microsoft.com/office/drawing/2016/5/11/chartex";
+  readonly cx6: "http://schemas.microsoft.com/office/drawing/2016/5/12/chartex";
+  readonly cx7: "http://schemas.microsoft.com/office/drawing/2016/5/13/chartex";
+  readonly cx8: "http://schemas.microsoft.com/office/drawing/2016/5/14/chartex";
+  readonly aink: "http://schemas.microsoft.com/office/drawing/2016/ink";
+  readonly am3d: "http://schemas.microsoft.com/office/drawing/2017/model3d";
+  readonly oel: "http://schemas.microsoft.com/office/2019/extlst";
+  readonly w10: "urn:schemas-microsoft-com:office:word";
+  readonly w16: "http://schemas.microsoft.com/office/word/2018/wordml";
+  readonly w16cex: "http://schemas.microsoft.com/office/word/2018/wordml/cex";
+  readonly w16cid: "http://schemas.microsoft.com/office/word/2016/wordml/cid";
+  readonly w16du: "http://schemas.microsoft.com/office/word/2023/wordml/word16du";
+  readonly w16sdtdh: "http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash";
+  readonly w16se: "http://schemas.microsoft.com/office/word/2015/wordml/symex";
+  readonly folio: "urn:stella:folio:review-history:1";
+  readonly wpi: "http://schemas.microsoft.com/office/word/2010/wordprocessingInk";
+  readonly wne: "http://schemas.microsoft.com/office/word/2006/wordml";
+} = {
+  cx: "http://schemas.microsoft.com/office/drawing/2014/chartex",
+  cx1: "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex",
+  cx2: "http://schemas.microsoft.com/office/drawing/2015/10/21/chartex",
+  cx3: "http://schemas.microsoft.com/office/drawing/2016/5/9/chartex",
+  cx4: "http://schemas.microsoft.com/office/drawing/2016/5/10/chartex",
+  cx5: "http://schemas.microsoft.com/office/drawing/2016/5/11/chartex",
+  cx6: "http://schemas.microsoft.com/office/drawing/2016/5/12/chartex",
+  cx7: "http://schemas.microsoft.com/office/drawing/2016/5/13/chartex",
+  cx8: "http://schemas.microsoft.com/office/drawing/2016/5/14/chartex",
+  aink: "http://schemas.microsoft.com/office/drawing/2016/ink",
+  am3d: "http://schemas.microsoft.com/office/drawing/2017/model3d",
+  oel: "http://schemas.microsoft.com/office/2019/extlst",
+  w10: "urn:schemas-microsoft-com:office:word",
+  w16: "http://schemas.microsoft.com/office/word/2018/wordml",
+  w16cex: "http://schemas.microsoft.com/office/word/2018/wordml/cex",
+  w16cid: "http://schemas.microsoft.com/office/word/2016/wordml/cid",
+  w16du: "http://schemas.microsoft.com/office/word/2023/wordml/word16du",
+  w16sdtdh: "http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash",
+  w16se: "http://schemas.microsoft.com/office/word/2015/wordml/symex",
+  folio: "urn:stella:folio:review-history:1",
+  wpi: "http://schemas.microsoft.com/office/word/2010/wordprocessingInk",
+  wne: "http://schemas.microsoft.com/office/word/2006/wordml",
+};
+
+export type ExtensionPrefix = keyof typeof EXTENSION_NS;
+
+/** Packaging prefixes; they never appear inside a WordprocessingML part. */
+export type PackagingPrefix = "ct" | "pr";
+
+const PACKAGING_PREFIXES: ReadonlySet<string> = new Set<PackagingPrefix>([
+  "ct",
+  "pr",
+]);
+
+/**
+ * The prefix a rebuilt part writes each canonical namespace under: the
+ * parser's and the extension tables, without the packaging namespaces, and
+ * `xml`, which no part declares but every part may spell.
+ */
+export const CANONICAL_NAMESPACE_PREFIX: ReadonlyMap<string, string> = new Map(
+  [
+    ...Object.entries(OOXML_NS).filter(
+      ([prefix]) => !PACKAGING_PREFIXES.has(prefix),
+    ),
+    ...Object.entries(EXTENSION_NS),
+  ]
+    .map(([prefix, uri]): [string, string] => [uri, prefix])
+    .concat([[XML_NAMESPACE_URI, XML_RESERVED_PREFIX]]),
+);
+
 export const resolveNamespaceUri = (
   scope: XmlNamespaceScope | undefined,
   prefix: string,

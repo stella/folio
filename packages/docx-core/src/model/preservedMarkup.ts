@@ -21,6 +21,10 @@
  * used.
  */
 
+import {
+  CANONICAL_NAMESPACE_PREFIX,
+  XMLNS_NAMESPACE_URI,
+} from "../xml/xmlNamespaceContext";
 import type { WritableRecord } from "./deepReadonly";
 
 /** Markup the container's model does not hold, and where it sat. */
@@ -82,6 +86,63 @@ export type ForeignNamespace = WritableRecord & {
   preferredPrefix: string;
   compatibility: "ignorable" | "required";
 };
+
+/** An XML NCName: a local name or a prefix, so never one holding a colon. */
+const NC_NAME = /^[\p{L}_][\p{L}\p{M}\p{N}._\-\u{00B7}\u{203F}-\u{2040}]*$/u;
+
+/** XML reserves every prefix that starts with `xml`, in any case. */
+const XML_RESERVED_PREFIX = /^xml/iu;
+
+/** Whether a part may declare `prefix` for a namespace of its own choosing. */
+export const isDeclarablePrefix = (prefix: string): boolean =>
+  NC_NAME.test(prefix) && !XML_RESERVED_PREFIX.test(prefix);
+
+/** What the rules below read of a {@link PreservedAttribute}. */
+type PreservedAttributeName = {
+  readonly namespace?: string;
+  readonly name: string;
+  readonly foreignNamespace?: { readonly preferredPrefix: string };
+};
+
+/**
+ * Whether a document may take `attribute` from an op: a local name with no
+ * prefix in it, and a namespace a save can bind. That is no namespace, one the
+ * canonical table spells, or any other URI XML lets a prefix stand for, which
+ * then states its binding in `foreignNamespace`; a record states that binding
+ * exactly when its namespace is not canonical, as a read leaves it. Stateless,
+ * so the wire, apply and a save agree on it; the prefix a foreign record
+ * spells is admission's to assign, and {@link isWritablePreservedAttribute}
+ * checks it at save.
+ */
+export const isAdmissiblePreservedAttribute = ({
+  namespace,
+  name,
+  foreignNamespace,
+}: PreservedAttributeName): boolean => {
+  if (!NC_NAME.test(name)) return false;
+  // Unprefixed, `xmlns` is a declaration; under a prefix it is a local name.
+  if (namespace === undefined)
+    return name !== "xmlns" && foreignNamespace === undefined;
+  if (CANONICAL_NAMESPACE_PREFIX.has(namespace))
+    return foreignNamespace === undefined;
+  return (
+    namespace !== "" &&
+    namespace !== XMLNS_NAMESPACE_URI &&
+    foreignNamespace !== undefined
+  );
+};
+
+/**
+ * Whether a save can write `attribute` into its start tag: admissible, and a
+ * foreign record spells a prefix the part may declare. Admission makes every
+ * record an op brings in spell one, so a save never refuses what apply took.
+ */
+export const isWritablePreservedAttribute = (
+  attribute: PreservedAttributeName,
+): boolean =>
+  isAdmissiblePreservedAttribute(attribute) &&
+  (attribute.foreignNamespace === undefined ||
+    isDeclarablePrefix(attribute.foreignNamespace.preferredPrefix));
 
 /** Locate captured markup among the children still present. */
 export const preservedChildGap = (

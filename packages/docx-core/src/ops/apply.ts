@@ -3949,11 +3949,8 @@ const applyDocumentOpForPurpose = ({
   const restored = restoreDocumentOp(input);
   if (restored.isErr()) return restored;
   const admitted = admitForeignNamespaces(document, restored.value);
-  return applyAdmittedDocumentOp({
-    document: admitted.document,
-    op: admitted.payload,
-    purpose,
-  });
+  if (admitted.isErr()) return admitted;
+  return applyAdmittedDocumentOp({ ...admitted.value, purpose });
 };
 
 type ApplyAdmittedDocumentOpOptions = {

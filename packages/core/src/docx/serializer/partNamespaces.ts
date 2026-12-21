@@ -29,9 +29,12 @@ import {
   type ForeignNamespaceBinding,
   type ForeignNamespacePrefixes,
 } from "@stll/docx-core/model";
-import { OOXML_NS } from "@stll/docx-core/xml/namespaces";
+import {
+  EXTENSION_NS,
+  OOXML_NS,
+  type PackagingPrefix,
+} from "@stll/docx-core/xml/namespaces";
 
-import { FOLIO_REVIEW_HISTORY_NAMESPACE } from "../reviewHistoryNamespace";
 import { toTransitionalNamespaceUri } from "../transitionalSpelling";
 
 /**
@@ -50,9 +53,6 @@ export type OoxmlNamespace = {
   readonly ignorable: boolean;
 };
 
-/** Packaging prefixes; they never appear inside a WordprocessingML part. */
-type PackagingPrefix = "ct" | "pr";
-
 /**
  * A prefix folio can bind on a rebuilt part without consulting the source.
  *
@@ -70,106 +70,46 @@ export type OoxmlNamespacePrefix = Exclude<
 /**
  * Every namespace a rebuilt part can declare, in the order producers write them.
  *
- * URIs shared with the parser are taken from its table rather than retyped, so
- * the two cannot drift.
+ * URIs are taken from docx-core's tables rather than retyped, so the parser,
+ * apply-time admission and this table cannot drift.
  */
 export const OOXML_NAMESPACES: Readonly<
   Record<OoxmlNamespacePrefix, OoxmlNamespace>
 > = {
   wpc: { uri: OOXML_NS.wpc, ignorable: false },
-  cx: {
-    uri: "http://schemas.microsoft.com/office/drawing/2014/chartex",
-    ignorable: false,
-  },
-  cx1: {
-    uri: "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex",
-    ignorable: false,
-  },
-  cx2: {
-    uri: "http://schemas.microsoft.com/office/drawing/2015/10/21/chartex",
-    ignorable: false,
-  },
-  cx3: {
-    uri: "http://schemas.microsoft.com/office/drawing/2016/5/9/chartex",
-    ignorable: false,
-  },
-  cx4: {
-    uri: "http://schemas.microsoft.com/office/drawing/2016/5/10/chartex",
-    ignorable: false,
-  },
-  cx5: {
-    uri: "http://schemas.microsoft.com/office/drawing/2016/5/11/chartex",
-    ignorable: false,
-  },
-  cx6: {
-    uri: "http://schemas.microsoft.com/office/drawing/2016/5/12/chartex",
-    ignorable: false,
-  },
-  cx7: {
-    uri: "http://schemas.microsoft.com/office/drawing/2016/5/13/chartex",
-    ignorable: false,
-  },
-  cx8: {
-    uri: "http://schemas.microsoft.com/office/drawing/2016/5/14/chartex",
-    ignorable: false,
-  },
+  cx: { uri: EXTENSION_NS.cx, ignorable: false },
+  cx1: { uri: EXTENSION_NS.cx1, ignorable: false },
+  cx2: { uri: EXTENSION_NS.cx2, ignorable: false },
+  cx3: { uri: EXTENSION_NS.cx3, ignorable: false },
+  cx4: { uri: EXTENSION_NS.cx4, ignorable: false },
+  cx5: { uri: EXTENSION_NS.cx5, ignorable: false },
+  cx6: { uri: EXTENSION_NS.cx6, ignorable: false },
+  cx7: { uri: EXTENSION_NS.cx7, ignorable: false },
+  cx8: { uri: EXTENSION_NS.cx8, ignorable: false },
   mc: { uri: OOXML_NS.mc, ignorable: false },
-  aink: {
-    uri: "http://schemas.microsoft.com/office/drawing/2016/ink",
-    ignorable: false,
-  },
-  am3d: {
-    uri: "http://schemas.microsoft.com/office/drawing/2017/model3d",
-    ignorable: false,
-  },
+  aink: { uri: EXTENSION_NS.aink, ignorable: false },
+  am3d: { uri: EXTENSION_NS.am3d, ignorable: false },
   o: { uri: OOXML_NS.o, ignorable: false },
-  oel: {
-    uri: "http://schemas.microsoft.com/office/2019/extlst",
-    ignorable: false,
-  },
+  oel: { uri: EXTENSION_NS.oel, ignorable: false },
   r: { uri: OOXML_NS.r, ignorable: false },
   m: { uri: OOXML_NS.m, ignorable: false },
   v: { uri: OOXML_NS.v, ignorable: false },
   wp14: { uri: OOXML_NS.wp14, ignorable: true },
   wp: { uri: OOXML_NS.wp, ignorable: false },
-  w10: { uri: "urn:schemas-microsoft-com:office:word", ignorable: false },
+  w10: { uri: EXTENSION_NS.w10, ignorable: false },
   w: { uri: OOXML_NS.w, ignorable: false },
   w14: { uri: OOXML_NS.w14, ignorable: true },
   w15: { uri: OOXML_NS.w15, ignorable: true },
-  w16cex: {
-    uri: "http://schemas.microsoft.com/office/word/2018/wordml/cex",
-    ignorable: true,
-  },
-  w16cid: {
-    uri: "http://schemas.microsoft.com/office/word/2016/wordml/cid",
-    ignorable: true,
-  },
-  w16: {
-    uri: "http://schemas.microsoft.com/office/word/2018/wordml",
-    ignorable: true,
-  },
-  w16du: {
-    uri: "http://schemas.microsoft.com/office/word/2023/wordml/word16du",
-    ignorable: true,
-  },
-  w16sdtdh: {
-    uri: "http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash",
-    ignorable: true,
-  },
-  w16se: {
-    uri: "http://schemas.microsoft.com/office/word/2015/wordml/symex",
-    ignorable: true,
-  },
-  folio: { uri: FOLIO_REVIEW_HISTORY_NAMESPACE, ignorable: true },
+  w16cex: { uri: EXTENSION_NS.w16cex, ignorable: true },
+  w16cid: { uri: EXTENSION_NS.w16cid, ignorable: true },
+  w16: { uri: EXTENSION_NS.w16, ignorable: true },
+  w16du: { uri: EXTENSION_NS.w16du, ignorable: true },
+  w16sdtdh: { uri: EXTENSION_NS.w16sdtdh, ignorable: true },
+  w16se: { uri: EXTENSION_NS.w16se, ignorable: true },
+  folio: { uri: EXTENSION_NS.folio, ignorable: true },
   wpg: { uri: OOXML_NS.wpg, ignorable: false },
-  wpi: {
-    uri: "http://schemas.microsoft.com/office/word/2010/wordprocessingInk",
-    ignorable: false,
-  },
-  wne: {
-    uri: "http://schemas.microsoft.com/office/word/2006/wordml",
-    ignorable: false,
-  },
+  wpi: { uri: EXTENSION_NS.wpi, ignorable: false },
+  wne: { uri: EXTENSION_NS.wne, ignorable: false },
   wps: { uri: OOXML_NS.wps, ignorable: false },
   a: { uri: OOXML_NS.a, ignorable: false },
   pic: { uri: OOXML_NS.pic, ignorable: false },
