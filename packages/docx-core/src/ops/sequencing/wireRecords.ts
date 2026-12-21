@@ -1,3 +1,4 @@
+import { BORDER_STYLES } from "../../model/borderStyle.gen";
 import { DRAWING_RAW_XML_MODES, isRevisionId } from "../../model/content";
 /**
  * Bounded validation of the model records operations embed on the wire.
@@ -19,6 +20,8 @@ import { DRAWING_RAW_XML_MODES, isRevisionId } from "../../model/content";
 import {
   type AbstractNumbering,
   type BlockContent,
+  type BorderSpec,
+  type BorderStyleValue,
   type ColorValue,
   type Comment,
   type DocumentSettings,
@@ -42,9 +45,11 @@ import {
   type ImageWrap,
   type ImageWrapPolygon,
   type LiftedGroupTextBox,
+  type LineSpacingRule,
   type NonVisualDrawingNames,
   type NumberingDefinitions,
   type NumberingInstance,
+  type OutlineLevel,
   type Paragraph,
   type ParagraphContent,
   type ParagraphFormatting,
@@ -52,6 +57,7 @@ import {
   type ParagraphMarkDeletion,
   type ParagraphMarkPropertyChange,
   type ParagraphMarkRecord,
+  type ParagraphNumberingOverride,
   type ParagraphPropertyChange,
   type PreservedAttribute,
   type PreservedChild,
@@ -67,8 +73,10 @@ import {
   type SectionProperties,
   type ShadingProperties,
   type ShapeOutline,
+  type SpacingExplicit,
   type StyleDefinitions,
   type Table,
+  type TabLeader,
   type TableCell,
   type TableCellFormatting,
   type TableCellPropertyChange,
@@ -84,6 +92,7 @@ import {
   type TableRowPropertyChange,
   type TableRowStructuralChange,
   type TableStructuralChangeInfo,
+  type TabStop,
   type TextEffect,
   type TextFormatting,
   THEME_COLORS,
@@ -95,7 +104,12 @@ import {
   type WrapPolygonPoint,
 } from "../../model/document";
 import { GRID_COLUMN_KINDS } from "../../model/formatting";
-import { PARAGRAPH_ALIGNMENTS } from "../../model/ooxmlEnumerations.gen";
+import {
+  PARAGRAPH_ALIGNMENTS,
+  TAB_STOP_ALIGNMENTS,
+} from "../../model/ooxmlEnumerations.gen";
+import { HEADING_OUTLINE_LEVELS } from "../../model/outlineLevel";
+import { isParagraphNumberingOverride } from "../../model/paragraphNumbering";
 import { isRelationshipId } from "../../model/relationshipId";
 import { declaredUnmeasuredColumnCount } from "../../model/tableColumnWidths";
 import { isTableGeometryChange } from "../../model/tableGeometryChange";
@@ -509,62 +523,148 @@ export const runPropertyFields = {
   preserved: optional(preservedMarkup),
 } satisfies ModelFields<TextFormatting>;
 
-/** Scalar paragraph properties with their model types; the rest stay bounded JSON. */
-export const paragraphPropertyFields = {
-  alignment: literal(...PARAGRAPH_ALIGNMENTS),
-  bidi: boolean,
-  kinsoku: boolean,
-  autoSpaceDE: boolean,
-  autoSpaceDN: boolean,
-  overflowPunctuation: boolean,
-  spaceBefore: number,
-  spaceAfter: number,
-  lineSpacing: number,
-  lineSpacingRule: literal("auto", "exact", "atLeast"),
-  snapToGrid: boolean,
-  beforeAutospacing: boolean,
-  afterAutospacing: boolean,
-  spacingExplicit: boundedJson,
-  spacingPreservedAttributes: boundedJson,
-  indentLeft: number,
-  indentRight: number,
-  indentFirstLine: number,
-  hangingIndent: boolean,
-  indentPreservedAttributes: boundedJson,
-  borders: boundedJson,
-  shading: boundedJson,
-  tabs: boundedJson,
-  keepNext: boolean,
-  keepLines: boolean,
-  widowControl: boolean,
-  pageBreakBefore: boolean,
-  contextualSpacing: boolean,
-  numPr: boundedJson,
-  numPrFromStyle: boundedJson,
-  numberingStyleIndentOverrides: object({
-    left: boolean,
-    firstLine: boolean,
-  } satisfies RecordFields<
-    NonNullable<ParagraphFormatting["numberingStyleIndentOverrides"]>
-  >),
-  numberingChangeXml: string,
-  numberingInsertionXml: string,
-  outlineLevel: boundedJson,
-  styleId: string,
-  frame: boundedJson,
-  suppressLineNumbers: boolean,
-  suppressAutoHyphens: boolean,
-  runProperties: (value) => runProperties(value),
-  runInWithNext: boolean,
-  preserved: boundedJson,
-} satisfies RecordFields<ParagraphFormatting>;
-
 export const runProperties = properties(
   runPropertyFields,
 ) satisfies Check<TextFormatting>;
-export const paragraphProperties: Validator = properties(
+
+const borderSpec = object({
+  style: oneOf(
+    literal(...BORDER_STYLES),
+    unrecognisedToken,
+  ) satisfies Check<BorderStyleValue>,
+  color: optional(colorValue),
+  size: optional(number),
+  space: optional(number),
+  shadow: optional(boolean),
+  frame: optional(boolean),
+  artRelationshipId: optional(string),
+  topLeftArtRelationshipId: optional(string),
+  topRightArtRelationshipId: optional(string),
+  bottomLeftArtRelationshipId: optional(string),
+  bottomRightArtRelationshipId: optional(string),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<BorderSpec>);
+
+const paragraphBorders = object({
+  top: optional(borderSpec),
+  bottom: optional(borderSpec),
+  left: optional(borderSpec),
+  right: optional(borderSpec),
+  between: optional(borderSpec),
+  bar: optional(borderSpec),
+} satisfies ModelFields<NonNullable<ParagraphFormatting["borders"]>>);
+
+const tabStop = object({
+  position: number,
+  alignment: literal(...TAB_STOP_ALIGNMENTS),
+  leader: optional(
+    literal(
+      "none",
+      "dot",
+      "hyphen",
+      "underscore",
+      "heavy",
+      "middleDot",
+    ) satisfies Check<TabLeader>,
+  ),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<TabStop>);
+
+const numberingOverride: Check<ParagraphNumberingOverride> =
+  isParagraphNumberingOverride;
+
+const outlineLevel = oneOf(
+  object({ kind: literal("bodyText") }),
+  object({
+    kind: literal("heading"),
+    level: literal(...HEADING_OUTLINE_LEVELS),
+  }),
+) satisfies Check<OutlineLevel>;
+
+const framePlacement = literal("text", "margin", "page");
+const paragraphFrame = object({
+  dropCap: optional(literal("none", "drop", "margin")),
+  lines: optional(number),
+  width: optional(number),
+  height: optional(number),
+  hSpace: optional(number),
+  vSpace: optional(number),
+  hAnchor: optional(framePlacement),
+  vAnchor: optional(framePlacement),
+  x: optional(number),
+  y: optional(number),
+  xAlign: optional(literal("left", "center", "right", "inside", "outside")),
+  yAlign: optional(
+    literal("top", "center", "bottom", "inside", "outside", "inline"),
+  ),
+  wrap: optional(
+    literal("around", "auto", "none", "notBeside", "through", "tight"),
+  ),
+  preservedAttributes: optional(preservedAttributes),
+} satisfies ModelFields<NonNullable<ParagraphFormatting["frame"]>>);
+
+/** Paragraph properties, each field checked to its leaves. */
+export const paragraphPropertyFields = {
+  alignment: optional(literal(...PARAGRAPH_ALIGNMENTS)),
+  bidi: optional(boolean),
+  kinsoku: optional(boolean),
+  autoSpaceDE: optional(boolean),
+  autoSpaceDN: optional(boolean),
+  overflowPunctuation: optional(boolean),
+  spaceBefore: optional(number),
+  spaceAfter: optional(number),
+  lineSpacing: optional(number),
+  lineSpacingRule: optional(
+    literal("auto", "exact", "atLeast") satisfies Check<LineSpacingRule>,
+  ),
+  snapToGrid: optional(boolean),
+  beforeAutospacing: optional(boolean),
+  afterAutospacing: optional(boolean),
+  spacingExplicit: optional(
+    object({
+      before: optional(boolean),
+      after: optional(boolean),
+    } satisfies ModelFields<SpacingExplicit>),
+  ),
+  spacingPreservedAttributes: optional(preservedAttributes),
+  indentLeft: optional(number),
+  indentRight: optional(number),
+  indentFirstLine: optional(number),
+  hangingIndent: optional(boolean),
+  indentPreservedAttributes: optional(preservedAttributes),
+  borders: optional(paragraphBorders),
+  shading: optional(shading),
+  tabs: optional(array(tabStop)),
+  keepNext: optional(boolean),
+  keepLines: optional(boolean),
+  widowControl: optional(boolean),
+  pageBreakBefore: optional(boolean),
+  contextualSpacing: optional(boolean),
+  numPr: optional(numberingOverride),
+  numPrFromStyle: optional(numberingOverride),
+  numberingStyleIndentOverrides: optional(
+    object({
+      left: boolean,
+      firstLine: boolean,
+    } satisfies ModelFields<
+      NonNullable<ParagraphFormatting["numberingStyleIndentOverrides"]>
+    >),
+  ),
+  numberingChangeXml: optional(string),
+  numberingInsertionXml: optional(string),
+  outlineLevel: optional(outlineLevel),
+  styleId: optional(string),
+  frame: optional(paragraphFrame),
+  suppressLineNumbers: optional(boolean),
+  suppressAutoHyphens: optional(boolean),
+  runProperties: optional(runProperties),
+  runInWithNext: optional(boolean),
+  preserved: optional(preservedMarkup),
+} satisfies ModelFields<ParagraphFormatting>;
+
+export const paragraphProperties = properties(
   paragraphPropertyFields,
-);
+) satisfies Check<ParagraphFormatting>;
 
 const trackedChangeInfoFields = {
   id: natural,

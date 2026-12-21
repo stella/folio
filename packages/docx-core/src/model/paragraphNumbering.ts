@@ -117,6 +117,47 @@ export const paragraphNumberingReference = <
   return reference as ParagraphNumberingReferenceResult<Level>;
 };
 
+const isRecordValue = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isLevel = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+/** A `w:numId` as the reader states one: any integer but the reserved id. */
+const isReferenceId = (value: unknown): value is number =>
+  typeof value === "number" &&
+  Number.isSafeInteger(value) &&
+  isNumberingReference(value);
+
+/**
+ * Whether `value` is a numbering override as the model states one: the check
+ * a record from outside the document passes before it is trusted, since the
+ * reference arm's brand is otherwise minted only by
+ * {@link paragraphNumberingReference}.
+ */
+export const isParagraphNumberingOverride = (
+  value: unknown,
+): value is ParagraphNumberingOverride => {
+  if (!isRecordValue(value)) return false;
+  const fields = Object.keys(value);
+  const only = (...allowed: readonly string[]): boolean =>
+    fields.every((field) => allowed.includes(field));
+  switch (value["kind"]) {
+    case "none":
+      return only("kind");
+    case "levelOnly":
+      return only("kind", "ilvl") && isLevel(value["ilvl"]);
+    case "reference":
+      return (
+        only("kind", "numId", "ilvl") &&
+        isReferenceId(value["numId"]) &&
+        (value["ilvl"] === undefined || isLevel(value["ilvl"]))
+      );
+    default:
+      return false;
+  }
+};
+
 /**
  * The one mapping from a `<w:numPr>`'s two slots onto the union.
  *
