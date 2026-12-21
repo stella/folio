@@ -233,13 +233,17 @@ const heldMarkup = (markup: string | undefined): readonly string[] =>
  * a value only as the drawing holds it or as the reader captured it in the
  * same part ({@link DocxPackage.readerCaptures}).
  */
-export const IMAGE_CAPTURED_MARKUP = {
-  outline: (image: Image) => heldMarkup(image.outline?.rawXml),
-  hlinkClick: (image: Image) => heldMarkup(image.hlinkClickSource?.xml),
-  hlinkHover: (image: Image) => heldMarkup(image.hlinkHoverXml),
-  docPrExtension: (image: Image): readonly string[] =>
-    image.docPrExtensions ?? [],
-} as const satisfies Record<string, (image: Image) => readonly string[]>;
+export const IMAGE_CAPTURED_MARKUP: Readonly<
+  Record<
+    "outline" | "hlinkClick" | "hlinkHover" | "docPrExtension",
+    (image: Image) => readonly string[]
+  >
+> = {
+  outline: (image) => heldMarkup(image.outline?.rawXml),
+  hlinkClick: (image) => heldMarkup(image.hlinkClickSource?.xml),
+  hlinkHover: (image) => heldMarkup(image.hlinkHoverXml),
+  docPrExtension: (image) => image.docPrExtensions ?? [],
+};
 
 export type CapturedMarkupKind = keyof typeof IMAGE_CAPTURED_MARKUP;
 

@@ -127,6 +127,8 @@ export const DOCX_PACKAGE_RESERVED = {
   // Relationship ids and targets are read as the part holds them.
   annotationRelationships: NO_RESERVED_VALUE,
   properties: NO_RESERVED_VALUE,
+  // Markup the reader captured, held in memory and never saved.
+  readerCaptures: NO_RESERVED_VALUE,
 } satisfies Record<RecordField<DocxPackage>, ReservedValueDisposition>;
 
 export type ExhaustiveDocxPackageReserved = ExhaustiveFields<
