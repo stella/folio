@@ -195,7 +195,7 @@
       "observeCanonicalSaves": "Both adapters deliver a detached snapshot followed by ordered commits. Acknowledging a current revision clears pending document and comment edits. A disposed observer, superseded editor or provisional composition cannot acknowledge a save.",
       "openFind": "Both open the adapter's find surface. React reuses the shortcut path: the same selection seed (readFindSelectionSeed) and the same dialog-state opener the Cmd/Ctrl+F handler calls. Vue's find/replace panel has a single open state and no selection seeding, so openFind sets showFindReplace; the search box starts from its own last value.",
       "openReplace": "Both open the adapter's find surface in replace intent. React opens the dialog's replace mode with the same selection seed as openFind. Vue's panel has one open state with the replace row behind its own toggle, so this opens the same panel as openFind.",
-      "getEditorRef": "Both wired with live handles. Vue synthesizes the PagedEditorRef shape from the shared controller and viewport primitives; getHfView delegates to the same relationship-id-keyed persistent header/footer manager that supplies the Vue layout pipeline, matching React's manager-backed lookup. Focus and history resolve the live active story; body selection, dispatch, layout, scroll, and page methods remain direct controller bindings. ensureView accepts the parity {focus} option while the shared controller currently treats creation and focus as separate operations."
+      "getEditorRef": "Both wired with live handles. Vue synthesizes the PagedEditorRef shape from the shared controller and viewport primitives; getHfView delegates to the same relationship-id-keyed persistent header/footer manager that supplies the Vue layout pipeline, matching React's manager-backed lookup. Focus and history resolve the live active story; body selection, layout, scroll, and page methods remain direct controller bindings. ensureView accepts the parity {focus} option while the shared controller currently treats creation and focus as separate operations."
     },
     "deferredInVue": {}
   },
@@ -206,7 +206,6 @@
       "canRedo",
       "canUndo",
       "closeNoteStory",
-      "dispatch",
       "ensureView",
       "focus",
       "getActiveView",
