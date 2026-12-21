@@ -743,14 +743,13 @@ function measureParagraphLines(
       !gridActive &&
       spacing?.lineRule === "atLeast" &&
       spacing.line !== undefined &&
-      !shifted &&
-      placed.lineHeight === spacing.line &&
       placed.lineHeight === finalTypography.lineHeight
     ) {
-      // Minimum spacing puts all spare room above the natural line. The
-      // centered paint box already contributes half of it.
+      // The minimum's spare room belongs above the natural line. Compute
+      // it before run overhang grows the box, so lowering a run cannot
+      // move the surrounding text up. Centered painting supplies half.
       const natural = calculateTypographyMetrics(fontSize, undefined, metrics);
-      const spare = placed.lineHeight - natural.lineHeight;
+      const spare = spacing.line - natural.lineHeight;
       if (spare > 0) {
         return { ...placed, baselineShiftPx: spare / 2 };
       }
