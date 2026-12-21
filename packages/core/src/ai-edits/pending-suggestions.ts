@@ -103,17 +103,6 @@ type RecordAppliedOptions = {
   activeSuggestionIds: ReadonlySet<string>;
 };
 
-type ReplaceRestagedStoryOptions = {
-  story: FolioDocumentStoryHandle;
-  restaged: readonly {
-    snapshot: FolioAIEditSnapshot;
-    operation: FolioAIEditOperation;
-    applied: FolioAIEditAppliedOperation;
-    author: string;
-  }[];
-  activeSuggestionIds: ReadonlySet<string>;
-};
-
 type LoadPendingSuggestionsOptions = {
   records: readonly unknown[];
   snapshotForStory: (
@@ -1252,32 +1241,6 @@ export class FolioPendingSuggestionRegistry {
           }),
       };
       this.records.set(recordKey(record), record);
-    }
-  }
-
-  /** Rebase records after ordinary revisions change their source story. */
-  replaceRestagedStory({
-    story,
-    restaged,
-    activeSuggestionIds,
-  }: ReplaceRestagedStoryOptions): void {
-    if (restaged.length === 0) return;
-    const storyKey = canonicalJson(story);
-    for (const [key, record] of this.records) {
-      if (canonicalJson(record.story) === storyKey) this.records.delete(key);
-    }
-    const first = restaged.at(0);
-    if (!first) return;
-    this.sourceFingerprints.set(storyKey, fingerprintOf(first.snapshot, story));
-    for (const { snapshot, operation, applied, author } of restaged) {
-      this.recordApplied({
-        snapshot,
-        story,
-        operations: [operation],
-        applied: [applied],
-        author,
-        activeSuggestionIds,
-      });
     }
   }
 
