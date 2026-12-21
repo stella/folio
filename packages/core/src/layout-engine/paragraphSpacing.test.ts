@@ -124,7 +124,7 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
         expect(
           expectParagraphFlowBlock(flow.at(2)).attrs?.spacing?.before,
         ).toBe(suppress ? 0 : 12);
-        expect(flow.at(1)).toBe(boundary);
+        expect(Object.is(flow.at(1), boundary)).toBe(true);
         expect(resolveEffectiveParagraphSpacingTree(flow)).toBe(flow);
       }
     }
@@ -145,14 +145,18 @@ describe("resolveEffectiveParagraphSpacingTree", () => {
     const one = paragraph("one", list);
     const two = paragraph("two", list);
     const sequence = [one, section, two];
-    expect(resolveEffectiveParagraphSpacingTree(sequence)).toBe(sequence);
+    expect(
+      Object.is(resolveEffectiveParagraphSpacingTree(sequence), sequence),
+    ).toBe(true);
     const body = paragraph("lead", {
       contextualSpacing: true,
       spacing: list.spacing,
     });
     const page = { kind: "pageBreak", id: "page" } as const;
     const separated = [body, section, page, two];
-    expect(resolveEffectiveParagraphSpacingTree(separated)).toBe(separated);
+    expect(
+      Object.is(resolveEffectiveParagraphSpacingTree(separated), separated),
+    ).toBe(true);
   });
 
   test("suppresses automatic spacing only inside one numbered sequence", () => {
