@@ -35,7 +35,10 @@ import {
   OOXML_NS,
   resolveNamespaceUri,
 } from "./xmlNamespaceContext";
-import { FOLIO_XML_RESOURCE_LIMITS } from "./xmlResourceLimits";
+import {
+  CAPTURED_NAMESPACE_ALLOWANCE,
+  FOLIO_XML_RESOURCE_LIMITS,
+} from "./xmlResourceLimits";
 
 export type { XmlElement, XmlNamespaceScope } from "./xmlElement";
 
@@ -282,7 +285,17 @@ const firstUnboundPrefix = (
 const parseStreamingXmlInternal = (
   options: StreamingXmlOptions,
 ): InternalParseXmlResult => {
-  const { xml, inheritedNamespaceScope = EMPTY_NAMESPACE_SCOPE } = options;
+  const { xml } = options;
+  // Each tree roots in a scope of its own, so the captures of this tree, and
+  // of no other, share one allowance sized by this source.
+  const allowed =
+    CAPTURED_NAMESPACE_ALLOWANCE.perSourceCharacter * xml.length +
+    CAPTURED_NAMESPACE_ALLOWANCE.floor;
+  const inheritedNamespaceScope: XmlNamespaceScope = {
+    bindings: new Map(),
+    parent: options.inheritedNamespaceScope ?? EMPTY_NAMESPACE_SCOPE,
+    captureAllowance: { remaining: allowed, allowed },
+  };
   const rules =
     options.conformance === undefined && options.references === undefined
       ? (defaultRules ??= readRulesFor({

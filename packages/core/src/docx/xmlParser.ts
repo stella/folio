@@ -27,6 +27,7 @@ import {
   type XmlNamespaceScope,
   XmlReadError,
 } from "@stll/docx-core/xml";
+import { XmlResourceLimitError } from "@stll/docx-core/xml/limits";
 import {
   attachXmlNamespaceContext,
   EMPTY_NAMESPACE_SCOPE,
@@ -1343,12 +1344,44 @@ export function cloneWithXmlnsDeclarations(
     }
   }
   for (const _key in additions) {
+    chargeCopiedNamespaceDeclarations(element, additions);
     return cloneElement(element, {
       attributes: { ...attributes, ...additions },
     });
   }
   return element;
 }
+
+/**
+ * Charge the declarations a copy of parsed markup carries for the bindings it
+ * inherits against its tree's allowance, and refuse the read once the tree's
+ * copies would hold more than the allowance. Every site that writes inherited
+ * bindings onto a copy charges here: a refusal names the bound, where leaving
+ * a binding out would write a prefix nothing declares. Markup built in memory
+ * roots in no parse and is not charged.
+ */
+export const chargeCopiedNamespaceDeclarations = (
+  element: XmlElement,
+  declarations: Readonly<Record<string, string>>,
+): void => {
+  let scope = element.namespaceScope;
+  while (scope !== undefined && scope.captureAllowance === undefined)
+    scope = scope.parent;
+  const allowance = scope?.captureAllowance;
+  if (allowance === undefined) return;
+  let characters = 0;
+  for (const [name, value] of Object.entries(declarations))
+    characters += ` ${name}="${value}"`.length;
+  allowance.remaining -= characters;
+  if (allowance.remaining < 0)
+    throw new XmlResourceLimitError({
+      message:
+        "Copied markup would repeat its inherited namespace declarations beyond the part's allowance.",
+      limit: "captured-namespaces",
+      observed: allowance.allowed - allowance.remaining,
+      allowed: allowance.allowed,
+    });
+};
 
 /**
  * Shallow clone of an element that keeps its resolved namespace metadata.

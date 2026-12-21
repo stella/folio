@@ -28,4 +28,15 @@ export type XmlElement = {
 export type XmlNamespaceScope = {
   bindings: ReadonlyMap<string, string>;
   parent?: XmlNamespaceScope;
+  /**
+   * Set only on the scope a parse roots its tree in: the characters of
+   * inherited declarations that captures of that tree may still copy in.
+   */
+  captureAllowance?: CaptureAllowance;
+};
+
+/** What a parsed tree's captures may still add, shared by every capture of it. */
+export type CaptureAllowance = {
+  remaining: number;
+  readonly allowed: number;
 };

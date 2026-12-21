@@ -13,6 +13,7 @@ import { EMPTY_RELS_XML, relationshipAppender } from "../../partRelationships";
 import { RELATIONSHIP_TYPES } from "../../relsParser";
 import { captureVerbatimXml } from "../../verbatimCapture";
 import {
+  chargeCopiedNamespaceDeclarations,
   cloneElement,
   getLocalName,
   OFFICE_RELATIONSHIP_NAMESPACE_URIS,
@@ -350,9 +351,9 @@ const declareInheritedNamespaces = (element: XmlElement): XmlElement => {
       declarations[name] = uri;
     }
   }
-  return Object.keys(declarations).length === 0
-    ? element
-    : cloneElement(element, { attributes: { ...declarations, ...own } });
+  if (Object.keys(declarations).length === 0) return element;
+  chargeCopiedNamespaceDeclarations(element, declarations);
+  return cloneElement(element, { attributes: { ...declarations, ...own } });
 };
 
 /** Elements of a moved object's text that name a style by its id. */
