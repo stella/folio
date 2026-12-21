@@ -668,10 +668,13 @@ export type TableGeometryCellReplacement = {
 };
 
 /** Whether a grid change's snapshot column stated a width. */
-export const GRID_COLUMN_KINDS = {
+export const GRID_COLUMN_KINDS: {
+  readonly STATED: "stated";
+  readonly UNSTATED: "unstated";
+} = {
   STATED: "stated",
   UNSTATED: "unstated",
-} as const;
+};
 
 /** One `w:gridCol` of a grid change's snapshot, with its `w:w` or without one. */
 export type GridColumn =
