@@ -44,6 +44,7 @@ import {
 } from "./transitionalSpelling";
 import { roundHalfAwayFromZero, universalMeasureAs } from "./universalMeasure";
 import {
+  chargeCopiedNamespaceDeclarations,
   cloneElement,
   elementToXml,
   getAttributeByNamespaceUri,
@@ -458,11 +459,11 @@ const materializeInheritedNamespaceBindings = (
   };
 
   visit(element, new Set());
-  return Object.keys(additions).length === 0
-    ? element
-    : cloneElement(element, {
-        attributes: { ...rootAttributes, ...additions },
-      });
+  if (Object.keys(additions).length === 0) return element;
+  chargeCopiedNamespaceDeclarations(element, additions);
+  return cloneElement(element, {
+    attributes: { ...rootAttributes, ...additions },
+  });
 };
 
 export const captureVerbatimXml = (element: XmlElement): string => {
