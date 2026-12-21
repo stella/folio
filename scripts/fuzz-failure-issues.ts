@@ -36,6 +36,11 @@ import {
 } from "./fuzz-issue-classes";
 import { gh, GH_RETRY } from "./lib/gh";
 import { escapeRegExp, shellQuote } from "./lib/shell-quote";
+import {
+  type PlaywrightFailure,
+  playwrightFailures,
+  type PlaywrightPaths,
+} from "./playwright-failures";
 
 export const LABEL = {
   name: "fuzz-failure",
@@ -205,6 +210,7 @@ const parseArgs = (argv: readonly string[]) => {
     trigger: null as RunTrigger | null,
     artifactRoot: null as string | null,
     logPattern: "**/*.log",
+    playwrightRootDir: ".",
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -216,6 +222,8 @@ const parseArgs = (argv: readonly string[]) => {
     else if (arg === "--source") options.source = value() || options.source;
     else if (arg === "--artifact-root") options.artifactRoot = value();
     else if (arg === "--log-pattern") options.logPattern = value();
+    else if (arg === "--playwright-root-dir")
+      options.playwrightRootDir = value() || ".";
     else if (arg === "--dry-run") options.dryRun = true;
     else if (arg === "--lane") {
       const lane = value();
@@ -750,6 +758,59 @@ export const plainFailureFindings = (
   return collectFindings([], markers);
 };
 
+/**
+ * The Playwright failures in `log` that no FOLIO_FAILURE marker files: a
+ * marker's replay names the spec that logged it, and that spec's failure is
+ * the marker's to file.
+ */
+export const unmarkedPlaywrightFailures = (
+  log: string,
+  paths: PlaywrightPaths,
+): PlaywrightFailure[] => {
+  const replays = extractFailureMarkers(log).map(({ repro }) => repro);
+  return playwrightFailures(log, paths).filter(
+    ({ file }) => !replays.some((replay) => replay.includes(file)),
+  );
+};
+
+/**
+ * Each test a Playwright report lists as failed is a finding of its own, named
+ * by its spec file, project and title, and replayed by its project and
+ * location. The location's line is left out of its name, so an edit above the
+ * test keeps its issue.
+ */
+export const playwrightFailureFindings = (
+  failures: readonly PlaywrightFailure[],
+  { rootDir }: Pick<PlaywrightPaths, "rootDir">,
+): Finding[] => {
+  const markers: FailureMarker[] = [];
+  for (const { file, project, title, line, message } of failures) {
+    const test = `${file}::${project === null ? "" : `[${project}] › `}${title}`;
+    const replay = [
+      "bunx playwright test",
+      ...(rootDir === "." ? [] : [`--config=${shellQuote(rootDir)}`]),
+      ...(project === null ? [] : [`--project=${shellQuote(project)}`]),
+      shellQuote(`${file}:${line}`),
+    ].join(" ");
+    const marker = failureMarker({
+      test,
+      seed: 0,
+      repro: replay,
+      failure: new Error(message),
+    });
+    // The test is what failed: one class per test, never the lane's.
+    if (marker.cause !== undefined)
+      marker.cause = withSignature({
+        ops: marker.cause.ops,
+        invariant: marker.cause.invariant,
+        delta: marker.cause.delta,
+        subsystem: test,
+      });
+    markers.push(marker);
+  }
+  return collectFindings([], markers);
+};
+
 // Bound free text so it cannot displace the complete replay from GitHub's body limit.
 const FIELD_LIMIT = 4_000;
 const field = (value: string, limit = FIELD_LIMIT): string => {
@@ -1214,14 +1275,25 @@ const main = async (): Promise<void> => {
     requireFindings(findings);
   // Tests that failed without a marker, filed by their own names. A merge
   // group files only what its markers prove main fails with.
+  const readable = logs
+    .filter((log) => existsSync(log))
+    .map((log) => readFileSync(log, "utf8"));
+  const paths = {
+    repoRoot: path.join(import.meta.dir, ".."),
+    rootDir: options.playwrightRootDir,
+  };
   const plain =
     failed && options.trigger !== RUN_TRIGGER.mergeGroup
-      ? plainFailureFindings(
-          logs
-            .filter((log) => existsSync(log))
-            .flatMap((log) => plainFailures(readFileSync(log, "utf8"))),
-          options.runUrl,
-        )
+      ? [
+          ...plainFailureFindings(
+            readable.flatMap((log) => plainFailures(log)),
+            options.runUrl,
+          ),
+          ...playwrightFailureFindings(
+            readable.flatMap((log) => unmarkedPlaywrightFailures(log, paths)),
+            paths,
+          ),
+        ]
       : [];
   // Only a failed run with no failed test in it checked nothing.
   const broken = failed && findings.length === 0 && plain.length === 0;
