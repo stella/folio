@@ -19,6 +19,7 @@ import { ApplyResult } from '@stll/folio-core/ai-suggestions/apply';
 import { applySuggestions } from '@stll/folio-core/ai-suggestions/apply';
 import { BlockRect } from '@stll/folio-core/paged-layout/blockGeometry';
 import { buildPositionalText } from '@stll/folio-core/ai-suggestions/text-positions';
+import type { CanonicalCommentResult } from '@stll/folio-core/types/canonicalComments';
 import type { CanonicalHistoryDrop } from '@stll/folio-core/canonical/canonicalSession';
 import type { CanonicalHistoryEffect } from '@stll/folio-core/canonical/canonicalSession';
 import type { CanonicalPasteWarning } from '@stll/folio-core/controller/canonicalClipboard';
@@ -522,6 +523,12 @@ export type DocxEditorRef = {
             status: "stale";
         };
     } | null;
+    replyToComment: (parentId: number, input: {
+        author: string;
+        text: string;
+    }) => CanonicalCommentResult | {
+        status: "unmounted";
+    };
     getSelectionText: () => string;
     getPageText: (page: number) => string | null;
     getTargetPage: (target: FolioDocumentNavigationTarget, snapshot?: FolioAIEditSnapshot) => number | null;
