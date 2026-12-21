@@ -41,7 +41,7 @@ export type AppliedDocumentOp = {
 export const applyBatch: (document: Document_2, ops: readonly DocumentOp[]) => Result<AppliedBatch, DocumentOpRefusal>;
 
 // @public
-export const applyClientBatch: (document: Document_2, input: ClientBatchOps) => Result<Omit<AppliedBatch, "inverse">, DocumentOpRefusal>;
+export const applyClientBatch: (document: Document_2, input: ClientBatchOps, applyEdits?: typeof applyBatch) => Result<Omit<AppliedBatch, "inverse">, DocumentOpRefusal>;
 
 // @public
 export const applyClientBatches: (document: Document_2, batches: readonly ClientBatchOps[]) => Result<AppliedDocumentOp, DocumentOpRefusal>;

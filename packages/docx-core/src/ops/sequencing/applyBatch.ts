@@ -6,7 +6,11 @@ import type {
   Paragraph,
   TableStructuralChangeInfo,
 } from "../../model/document";
-import { applyClientBatchOps, applyDocumentOps } from "../apply";
+import {
+  applyClientBatchOps,
+  applyDocumentOps,
+  CLIENT_BATCH_PURPOSES,
+} from "../apply";
 import { type ParagraphLocation, storyBody, storyParagraphs } from "../blocks";
 import { gapBeforeAll } from "../gaps";
 import { IDENTITY_SPACES, identityKeysIn, idKey, slotKey } from "../ids";
@@ -174,19 +178,25 @@ export const applyBatch = (
   batchWith(applyDocumentOps, document, ops);
 
 /**
- * {@link applyBatch} for a batch of a client change, by its kind (see
- * `applyClientBatchOps`): what the batch leaves and its effects. No inverse,
- * since a client change is folded, never undone.
+ * {@link applyBatch} for a batch of a client change, by its kind's purpose
+ * (`CLIENT_BATCH_PURPOSES`): what the batch leaves and its effects. A batch that
+ * applies strictly goes through `applyEdits`, which a client passes from its
+ * sequencing kernel. No inverse, since a client change is folded, never
+ * undone.
  */
 export const applyClientBatch = (
   document: Document,
   { kind, ops }: ClientBatchOps,
+  applyEdits: typeof applyBatch = applyBatch,
 ): Result<Omit<AppliedBatch, "inverse">, DocumentOpRefusal> =>
-  batchWith(
-    (current, batchOps) =>
-      applyClientBatchOps(current, { kind, ops: batchOps }),
-    document,
-    ops,
+  (CLIENT_BATCH_PURPOSES[kind] === "apply"
+    ? applyEdits(document, ops)
+    : batchWith(
+        (current, batchOps) =>
+          applyClientBatchOps(current, { kind, ops: batchOps }),
+        document,
+        ops,
+      )
   ).map(({ document: left, effects }) => ({ document: left, effects }));
 
 /** The revisions a paragraph's mark records: the mark, its deletion, the one it took over. */

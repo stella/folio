@@ -37,16 +37,17 @@ export const foldBatches = (
 
 /**
  * A client change's batches folded in turn as the client folds them, each
- * by its kind ({@link applyClientBatch}).
+ * by its kind ({@link applyClientBatch}), edits through `applyEdits`.
  */
 export const foldClientBatches = (
   document: Document,
   batches: readonly ClientBatchOps[],
+  applyEdits: typeof applyBatch,
 ): Result<FoldedBatches, DocumentOpRefusal> => {
   let cursor = document;
   const effects: FoldedBatches["effects"] = [];
   for (const batch of batches) {
-    const applied = applyClientBatch(cursor, batch);
+    const applied = applyClientBatch(cursor, batch, applyEdits);
     if (applied.isErr()) return Result.err(applied.error);
     cursor = applied.value.document;
     effects.push(applied.value.effects);

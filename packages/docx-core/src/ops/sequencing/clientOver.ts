@@ -117,7 +117,7 @@ export const clientOver = (
         ops: batch.ops,
       })),
     ];
-    const applied = foldClientBatches(previous, opsLists);
+    const applied = foldClientBatches(previous, opsLists, kernel.applyBatch);
     if (applied.isErr())
       return panic(
         "Pending inverses, sequenced ops and survivors must replay in order.",
@@ -148,7 +148,7 @@ export const clientOver = (
     previous: Document,
     change: readonly ClientChangeBatch[],
   ): "exact" | "offsets" | "elsewhere" => {
-    const applied = foldClientBatches(previous, change);
+    const applied = foldClientBatches(previous, change, kernel.applyBatch);
     if (applied.isErr()) return "elsewhere";
     if (equalForStaleness(applied.value.document, current)) return "exact";
     return sameOffsets(applied.value.document, current)
@@ -161,7 +161,7 @@ export const clientOver = (
     start: Document,
     batches: readonly ClientChangeBatch[],
   ): Document | undefined => {
-    const folded = foldClientBatches(start, batches);
+    const folded = foldClientBatches(start, batches, kernel.applyBatch);
     return folded.isOk() ? folded.value.document : undefined;
   };
 
@@ -210,11 +210,15 @@ export const clientOver = (
       const next = kernel.transformBatch(carriedMine, [lead], {
         localEffects: carriedMine.effects,
       });
-      const afterMine = applyClientBatch(cursor, {
-        kind: CLIENT_BATCH_KINDS.EDIT,
-        ops: carriedMine.ops,
-      });
-      const afterLead = applyClientBatch(cursor, lead);
+      const afterMine = applyClientBatch(
+        cursor,
+        {
+          kind: CLIENT_BATCH_KINDS.EDIT,
+          ops: carriedMine.ops,
+        },
+        kernel.applyBatch,
+      );
+      const afterLead = applyClientBatch(cursor, lead, kernel.applyBatch);
       if (
         past.isErr() ||
         next.isErr() ||
@@ -222,14 +226,22 @@ export const clientOver = (
         afterLead.isErr()
       )
         break;
-      const pastApplied = applyClientBatch(afterMine.value.document, {
-        kind: lead.kind,
-        ops: past.value.ops,
-      });
-      const nextApplied = applyClientBatch(afterLead.value.document, {
-        kind: CLIENT_BATCH_KINDS.EDIT,
-        ops: next.value.ops,
-      });
+      const pastApplied = applyClientBatch(
+        afterMine.value.document,
+        {
+          kind: lead.kind,
+          ops: past.value.ops,
+        },
+        kernel.applyBatch,
+      );
+      const nextApplied = applyClientBatch(
+        afterLead.value.document,
+        {
+          kind: CLIENT_BATCH_KINDS.EDIT,
+          ops: next.value.ops,
+        },
+        kernel.applyBatch,
+      );
       if (pastApplied.isErr() || nextApplied.isErr()) break;
       carried.push({
         ...past.value,
@@ -257,10 +269,14 @@ export const clientOver = (
       return panic(
         "Pending batch must replay in its original coordinate space.",
       );
-    const undone = applyClientBatch(made.value.document, {
-      kind: CLIENT_BATCH_KINDS.INVERSE,
-      ops: entry.inverse,
-    });
+    const undone = applyClientBatch(
+      made.value.document,
+      {
+        kind: CLIENT_BATCH_KINDS.INVERSE,
+        ops: entry.inverse,
+      },
+      kernel.applyBatch,
+    );
     if (undone.isErr())
       return panic("Recorded inverse must apply after its batch.");
     return Result.ok({
@@ -357,10 +373,14 @@ export const clientOver = (
         const before = new Set(packageIdentityKeys(cursor.package));
         for (const key of packageIdentityKeys(made.value.document.package))
           if (!before.has(key)) droppedIdentities.add(key);
-        const undone = applyClientBatch(made.value.document, {
-          kind: CLIENT_BATCH_KINDS.INVERSE,
-          ops: entry.inverse,
-        });
+        const undone = applyClientBatch(
+          made.value.document,
+          {
+            kind: CLIENT_BATCH_KINDS.INVERSE,
+            ops: entry.inverse,
+          },
+          kernel.applyBatch,
+        );
         if (undone.isErr())
           return panic("Recorded inverse must apply after its batch.");
         carried = [
