@@ -1458,16 +1458,14 @@ export const createHiddenEditorManager = (
     pmView: EditorView,
     files: readonly File[],
   ): Promise<void> => {
-    if (editorSession.type !== "canonical") return;
-    const { session } = editorSession;
+    // Every session change assigns a new session record, so the record the
+    // paste started in tells whether its document is still open.
+    const pastedIn = editorSession;
+    if (pastedIn.type !== "canonical") return;
     for (const file of files) {
       // oxlint-disable-next-line no-await-in-loop -- each picture follows the one before it
       const read = await readPictureFile(file);
-      if (
-        pmView.isDestroyed ||
-        editorSession.type !== "canonical" ||
-        editorSession.session !== session
-      ) {
+      if (pmView.isDestroyed || editorSession !== pastedIn) {
         refuse(
           "The document changed while the pasted picture was being read.",
           {
