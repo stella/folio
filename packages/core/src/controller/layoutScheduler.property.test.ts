@@ -22,11 +22,15 @@ type TestState = { id: number };
 const makeFakeClock = () => {
   let time = 0;
   let nextId = 1;
+  const tasks: Array<() => void> = [];
   const timers = new Map<number, () => void>();
   const frames = new Map<number, () => void>();
 
   const clock: SchedulerClock = {
     now: () => time,
+    queueMicrotask: (callback) => {
+      tasks.push(callback);
+    },
     setTimer: (cb) => {
       const id = nextId++;
       timers.set(id, cb);
@@ -58,6 +62,9 @@ const makeFakeClock = () => {
     advance: (ms: number) => {
       time += ms;
     },
+    fireTasks: () => {
+      for (const task of tasks.splice(0)) task();
+    },
     fireTimers: () => fireAll(timers),
     fireFrames: () => fireAll(frames),
   };
@@ -68,6 +75,7 @@ const SCHEDULER_OP = {
   edit: "edit",
   replace: "replace",
   advance: "advance",
+  fireTasks: "fire-tasks",
   fireTimers: "fire-timers",
   fireFrames: "fire-frames",
 } as const;
@@ -76,6 +84,7 @@ type SchedulerOp =
   | { type: typeof SCHEDULER_OP.edit; id: number }
   | { type: typeof SCHEDULER_OP.replace; id: number }
   | { type: typeof SCHEDULER_OP.advance; ms: number }
+  | { type: typeof SCHEDULER_OP.fireTasks }
   | { type: typeof SCHEDULER_OP.fireTimers }
   | { type: typeof SCHEDULER_OP.fireFrames }
   | { type: typeof SCHEDULER_OP.flush };
@@ -87,6 +96,7 @@ const schedulerOp: fc.Arbitrary<SchedulerOp> = fc.oneof(
     type: fc.constant(SCHEDULER_OP.advance),
     ms: fc.integer({ min: 0, max: 200 }),
   }),
+  fc.record({ type: fc.constant(SCHEDULER_OP.fireTasks) }),
   fc.record({ type: fc.constant(SCHEDULER_OP.fireTimers) }),
   fc.record({ type: fc.constant(SCHEDULER_OP.fireFrames) }),
   fc.record({ type: fc.constant(SCHEDULER_OP.flush) }),
@@ -167,6 +177,9 @@ describe("layoutScheduler (properties)", () => {
                 break;
               case SCHEDULER_OP.advance:
                 fake.advance(op.ms);
+                break;
+              case SCHEDULER_OP.fireTasks:
+                fake.fireTasks();
                 break;
               case SCHEDULER_OP.fireTimers:
                 fake.fireTimers();

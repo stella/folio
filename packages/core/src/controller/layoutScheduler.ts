@@ -20,6 +20,7 @@ export type RunLayout<TState> = (
 // rAF today; a host-provided clock for desktop or deterministic tests). Mirrors
 // the FolioHost `schedule` seam.
 export type SchedulerClock = {
+  queueMicrotask?: (callback: () => void) => void;
   requestFrame: (callback: () => void) => number;
   cancelFrame: (id: number) => void;
   setTimer: (callback: () => void, delayMs: number) => number;
@@ -32,6 +33,7 @@ export type SchedulerClock = {
 // methods (call-time), so importing the scheduler in a non-browser host is safe
 // — that host passes its own SchedulerClock.
 export const browserClock: SchedulerClock = {
+  queueMicrotask: (callback) => window.queueMicrotask(callback),
   requestFrame: (callback) => window.requestAnimationFrame(callback),
   cancelFrame: (id) => window.cancelAnimationFrame(id),
   setTimer: (callback, delayMs) => window.setTimeout(callback, delayMs),
@@ -97,11 +99,17 @@ type PendingLayoutRequest = {
   paint?: { clear: () => void; phase: "current" | "superseded" };
 };
 
+// Limit immediate passes to one per animation frame. Slower passes need a
+// rendering opportunity before the next layout can start.
+const FRAME_BUDGET_MS = 1000 / 60;
+
 export const createLayoutScheduler = <TState>(
   config: LayoutSchedulerConfig<TState>,
 ): LayoutScheduler => {
   const clock = config.clock;
   let lastRunAt: number | null = null;
+  let lastCost = Infinity;
+  let yieldFrame: number | null = null;
   let pending: PendingLayoutRequest | null = null;
   let running = false;
 
@@ -135,7 +143,9 @@ export const createLayoutScheduler = <TState>(
   };
 
   const runPass = (): void => {
-    lastRunAt = clock.now();
+    lastCost = Infinity;
+    const started = clock.now();
+    lastRunAt = started;
     const state = config.readState();
     if (state === null) {
       return;
@@ -144,6 +154,7 @@ export const createLayoutScheduler = <TState>(
       reason: "transaction",
       measure: LAYOUT_MEASURE.incremental,
     });
+    lastCost = clock.now() - started;
   };
 
   const requestRun = (): void => {
@@ -181,7 +192,7 @@ export const createLayoutScheduler = <TState>(
       if (pending) {
         // Keep the accepted text visible until the replacement paints.
         if (pending.paint) pending.paint.phase = "superseded";
-        armTimer(pending);
+        if (pending.timerId !== null) armTimer(pending);
         return;
       }
       const next: PendingLayoutRequest = {
@@ -199,6 +210,33 @@ export const createLayoutScheduler = <TState>(
         if (clear) next.paint = { clear, phase: "current" };
         return;
       }
+      if (
+        config.leadingFrame &&
+        !running &&
+        lastRunAt !== null &&
+        clock.queueMicrotask
+      ) {
+        if (
+          lastCost <= FRAME_BUDGET_MS &&
+          yieldFrame === null &&
+          next.firstScheduledAt > lastRunAt
+        ) {
+          // A flush or disposal may have consumed this uncancellable callback's
+          // request. Never take a newer request in its place.
+          clock.queueMicrotask(() => {
+            if (pending !== next) return;
+            yieldFrame = clock.requestFrame(() => {
+              yieldFrame = null;
+            });
+            run();
+          });
+          return;
+        }
+        if (lastCost < config.debounceMs) {
+          requestRun();
+          return;
+        }
+      }
       armTimer(next);
     },
     flush() {
@@ -208,6 +246,10 @@ export const createLayoutScheduler = <TState>(
     },
     dispose() {
       takePending();
+      if (yieldFrame !== null) {
+        clock.cancelFrame(yieldFrame);
+        yieldFrame = null;
+      }
     },
   };
 };

@@ -8,11 +8,15 @@ type TestState = { id: number };
 const makeFakeClock = () => {
   let time = 0;
   let nextId = 1;
+  const tasks: Array<() => void> = [];
   const timers = new Map<number, () => void>();
   const frames = new Map<number, () => void>();
 
   const clock: SchedulerClock = {
     now: () => time,
+    queueMicrotask: (callback) => {
+      tasks.push(callback);
+    },
     setTimer: (cb) => {
       const id = nextId++;
       timers.set(id, cb);
@@ -43,6 +47,9 @@ const makeFakeClock = () => {
     clock,
     advance: (ms: number) => {
       time += ms;
+    },
+    fireTasks: () => {
+      for (const task of tasks.splice(0)) task();
     },
     fireTimers: () => fireAll(timers),
     fireFrames: () => fireAll(frames),
@@ -145,9 +152,81 @@ describe("layoutScheduler", () => {
     expect(rig.runs).toHaveLength(0);
   });
 
-  test("leading-frame mode paints the first edit immediately and debounces the rest", () => {
+  test("fast passes coalesce edits in one turn and yield within the same frame", () => {
+    const rig = makeRig({ leadingFrame: true });
+    rig.edit(1);
+    rig.fake.fireFrames();
+    rig.fake.advance(5);
+    rig.edit(2);
+    rig.edit(3);
+    expect(rig.fake.pendingTimers()).toBe(0);
+    expect(rig.ids()).toEqual([1]);
+    rig.fake.fireTasks();
+    expect(rig.ids()).toEqual([1, 3]);
+    rig.fake.advance(20);
+    rig.edit(4);
+    rig.fake.fireTasks();
+    expect(rig.ids()).toEqual([1, 3]);
+    rig.fake.fireFrames();
+    expect(rig.ids()).toEqual([1, 3, 4]);
+  });
+
+  test.each(["flush", "dispose"] as const)(
+    "a stale task after %s cannot consume the next request",
+    (action) => {
+      const rig = makeRig({ leadingFrame: true });
+      rig.edit(1);
+      rig.fake.fireFrames();
+      rig.fake.advance(20);
+      rig.edit(2);
+      rig.scheduler[action]();
+      rig.fake.advance(100);
+      rig.edit(3);
+      rig.fake.fireTasks();
+      expect(rig.ids()).toEqual(action === "flush" ? [1, 2] : [1]);
+      rig.fake.fireFrames();
+      expect(rig.ids().at(-1)).toBe(3);
+    },
+  );
+
+  test("expensive passes retain the debounce until a cheap pass completes", () => {
+    const rig = makeRig({
+      leadingFrame: true,
+      onReadState: (state) => {
+        if (state?.id === 1) rig.fake.advance(45);
+      },
+    });
+    rig.edit(1);
+    rig.fake.fireFrames();
+    rig.edit(2);
+    rig.edit(3);
+    rig.fake.fireTasks();
+    expect(rig.fake.pendingTimers()).toBe(1);
+    rig.fake.fireTimers();
+    rig.fake.fireFrames();
+    rig.fake.advance(20);
+    rig.edit(4);
+    rig.fake.fireTasks();
+    expect(rig.ids()).toEqual([1, 3, 4]);
+  });
+
+  test("disposal releases the frame guard after a fast pass", () => {
+    const rig = makeRig({ leadingFrame: true });
+    rig.edit(1);
+    rig.fake.fireFrames();
+    rig.fake.advance(5);
+    rig.edit(2);
+    rig.fake.fireTasks();
+    expect(rig.ids()).toEqual([1, 2]);
+    expect(rig.fake.pendingFrames()).toBe(1);
+    rig.scheduler.dispose();
+    expect(rig.fake.pendingFrames()).toBe(0);
+  });
+
+  test("a frame-only clock paints the first edit immediately and debounces the rest", () => {
     const rig = makeRig({ leadingFrame: true });
 
+    delete rig.fake.clock.queueMicrotask;
     rig.edit(1);
     rig.edit(2);
 
