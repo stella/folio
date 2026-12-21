@@ -125,3 +125,46 @@ test("cross-host random lane uses a bounded scheduled workflow with issue filing
     result: "${{ needs.parity-e2e.outputs.cross_host_outcome }}",
   });
 });
+
+test("a dispatched run takes every cross-adapter spec and files its failures in its own lane", () => {
+  const workflow = requireRecord(
+    Bun.YAML.parse(
+      readFileSync(".github/workflows/nightly-parity-e2e.yml", "utf8"),
+    ),
+  );
+  const jobs = requireRecord(workflow["jobs"]);
+  const job = requireRecord(jobs["parity-specs"]);
+  expect(job["if"]).toBe("github.event_name == 'workflow_dispatch'");
+  const rawSteps = job["steps"];
+  if (!Array.isArray(rawSteps)) throw new Error("Parity steps unavailable");
+  const steps = rawSteps.map(requireRecord);
+  const specs = steps.find((step) => step["id"] === "parity");
+  if (!specs) throw new Error("Parity spec step unavailable");
+  expect(specs["continue-on-error"]).toBe(true);
+  // The whole project: no spec file narrows it.
+  expect(specs["run"]).toContain(
+    "bunx playwright test --project=parity --workers=1 --output=fuzz-playwright/parity 2>&1 | tee fuzz-artifacts/parity/parity.log",
+  );
+  expect(requireRecord(job["outputs"])["parity_outcome"]).toBe(
+    "${{ steps.parity.outcome }}",
+  );
+  const upload = steps.find(
+    (step) =>
+      typeof step["uses"] === "string" &&
+      step["uses"].startsWith("actions/upload-artifact@"),
+  );
+  if (!upload) throw new Error("Parity report upload unavailable");
+  expect(upload["if"]).toBe("always()");
+  expect(requireRecord(upload["with"])["name"]).toBe("parity-spec-report");
+  const reporter = requireRecord(jobs["parity-specs-report"]);
+  expect(reporter["if"]).toBe(
+    "always() && github.ref == 'refs/heads/main' && (needs.parity-specs.outputs.parity_outcome == 'failure' || (needs.parity-specs.outputs.parity_outcome == 'success' && github.event_name == 'schedule'))",
+  );
+  expect(reporter["uses"]).toBe("./.github/workflows/fuzz-failure-report.yml");
+  expect(reporter["with"]).toEqual({
+    "artifact-pattern": "parity-spec-report",
+    "log-pattern": "**/fuzz-artifacts/parity/*.log",
+    lane: "nightly-parity-specs",
+    result: "${{ needs.parity-specs.outputs.parity_outcome }}",
+  });
+});
