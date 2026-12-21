@@ -48,6 +48,7 @@ const setup = (
   ).unwrap();
   let state = EditorState.create({ doc: session.projection.doc });
   const executor = new CanonicalPublicOperations({
+    snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
     undoLimit: Number.POSITIVE_INFINITY,
     session,
     getState: () => state,

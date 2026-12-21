@@ -19,9 +19,10 @@ import type {
   FolioAITextRangeHandle,
   FolioDocumentOperation,
   FolioDocumentOperationBatch,
-  FolioDocumentOperationBatchPrecondition,
   FolioDocumentOperationReceipt,
+  FolioDocumentOperationResult,
   FolioDocumentStoryHandle,
+  FolioGuardedDocumentOperationBatch,
 } from "@stll/folio-core/server";
 import { sliceText } from "@stll/folio-core/utils/sliceText";
 
@@ -35,6 +36,7 @@ import {
 } from "./codecs";
 import {
   explainTextTooLong,
+  type FolioAgentReadOperations,
   MAX_OPERATION_TEXT_LENGTH,
   parseAddCommentInput,
   parseSuggestChangesInput,
@@ -857,13 +859,25 @@ type ApplyResultLike = {
   issues?: FolioAgentApplyOperationsSummary["issues"];
   receipts?: FolioAgentApplyOperationsSummary["receipts"];
   normalizations?: readonly FolioAIEditNormalization[];
+  paragraphs?: FolioDocumentOperationResult["paragraphs"];
 };
 
-const summarizeApplyResult = (
-  result: ApplyResultLike,
-  normalizations: readonly FolioAgentInputNormalization[],
-): FolioAgentApplyOperationsSummary => ({
+type SummarizeApplyResultOptions = {
+  result: ApplyResultLike;
+  normalizations: readonly FolioAgentInputNormalization[];
+  read: FolioAgentApplyOperationsSummary["read"];
+};
+
+const summarizeApplyResult = ({
+  result,
+  normalizations,
+  read,
+}: SummarizeApplyResultOptions): FolioAgentApplyOperationsSummary => ({
   version: result.version,
+  read,
+  paragraphs: (result.paragraphs ?? []).map(
+    ({ blockId, blockContentHash }) => ({ blockId, blockContentHash }),
+  ),
   applied: result.applied.map((entry) => ({ id: entry.id })),
   queued: (result.queued ?? []).map((entry) => ({ id: entry.id })),
   replayed: [],
@@ -880,14 +894,16 @@ const summarizeApplyResult = (
 });
 
 /** Every operation skipped for one batch-wide reason, before anything reached the bridge. */
-const rejectBatch = (
+const rejectDocumentRead = (
   operations: readonly FolioDocumentOperation[],
-  reason: "documentVersionMismatch",
   normalizations: readonly FolioAgentInputNormalization[],
 ): FolioAgentApplyOperationsSummary => {
-  const skipped = operations.map(({ id }) => ({ id, reason }));
-  return summarizeApplyResult(
-    {
+  const skipped = operations.map(({ id }) => ({
+    id,
+    reason: "documentVersionMismatch" as const,
+  }));
+  return summarizeApplyResult({
+    result: {
       version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
       applied: [],
       skipped,
@@ -895,7 +911,8 @@ const rejectBatch = (
       receipts: [],
     },
     normalizations,
-  );
+    read: "document",
+  });
 };
 
 /**
@@ -903,10 +920,10 @@ const rejectBatch = (
  * spells it, when it matches the block's text only once its spaces are
  * treated alike; the operation itself otherwise.
  */
-const withBlockSpaces = (
+const withBlockSpaces = <Operation extends FolioDocumentOperation>(
   blocks: readonly FolioAIBlock[],
-  operation: FolioDocumentOperation,
-): FolioDocumentOperation => {
+  operation: Operation,
+): Operation => {
   if (
     operation.type !== "replaceInBlock" &&
     !(operation.type === "commentOnBlock" && operation.quote !== undefined)
@@ -943,35 +960,33 @@ const withBlockSpaces = (
  * as-is: it is the only signal that can catch a document edit made
  * BETWEEN that read and this apply call.
  *
- * When no precondition was supplied, fall back to stamping one from this
- * call's own fresh `bridge.snapshot()`, matching the previous behavior.
- * This fallback cannot detect cross-call staleness — the snapshot it reads
- * from is taken right before applying, so it always matches the current
- * live document — but it still guards a later operation in the SAME batch
- * against an earlier operation in that batch touching the same block.
+ * An operation that removes or rewrites a whole block always arrives with
+ * one: the guarded contract parse refuses it otherwise
+ * (`FOLIO_GUARDED_BLOCK_OPERATION_TYPES`). Any other operation without one
+ * gets one stamped from this call's own fresh `bridge.snapshot()`. That
+ * stamp cannot catch an edit made between calls (the snapshot is taken
+ * right before applying), but it still guards a later operation in the
+ * same batch against an earlier one touching the same block.
  */
-type ApplyOperationsOptions = {
-  operations: readonly FolioDocumentOperation[];
-  precondition?: FolioDocumentOperationBatchPrecondition;
+type ApplyOperationsOptions = FolioAgentReadOperations & {
   existingRevisions?: FolioDocumentOperationBatch["existingRevisions"];
   normalizations?: readonly FolioAgentInputNormalization[];
 };
 
-const applyOperations = (
-  bridge: FolioAgentBridge,
-  {
-    operations,
-    precondition,
-    existingRevisions,
-    normalizations = [],
-  }: ApplyOperationsOptions,
-): FolioAgentApplyOperationsSummary => {
-  const snapshot = bridge.snapshot();
-  const guardedOperations: FolioDocumentOperation[] = [];
+type StampedOperations<Operation> = {
+  operations: Operation[];
+  spaced: FolioAgentInputNormalization[];
+};
+
+const stampOperations = <Operation extends FolioDocumentOperation>(
+  snapshot: FolioAIEditSnapshot,
+  given: readonly Operation[],
+): StampedOperations<Operation> => {
+  const operations: Operation[] = [];
   const spaced: FolioAgentInputNormalization[] = [];
-  for (const given of operations) {
-    const operation = withBlockSpaces(snapshot.blocks, given);
-    if (operation !== given) {
+  for (const original of given) {
+    const operation = withBlockSpaces(snapshot.blocks, original);
+    if (operation !== original) {
       const field = operation.type === "commentOnBlock" ? "quote" : "find";
       spaced.push({
         path: `operations[id=${operation.id}].${field}`,
@@ -979,7 +994,7 @@ const applyOperations = (
       });
     }
     if (operation.precondition !== undefined) {
-      guardedOperations.push(operation);
+      operations.push(operation);
       continue;
     }
     const blockId =
@@ -989,26 +1004,70 @@ const applyOperations = (
         ? operation.range.blockId
         : operation.blockId;
     const blockContentHash = snapshot.anchors[blockId]?.contentHash;
-    guardedOperations.push({
+    operations.push({
       ...operation,
       ...(blockContentHash !== undefined && {
         precondition: { blockContentHash },
       }),
     });
   }
-  return summarizeApplyResult(
-    bridge.applyDocumentOperations(
-      prepareFolioAgentDocumentOperationBatch({
-        operations: guardedOperations,
-        ...(bridge.documentOperationMode !== undefined && {
-          mode: bridge.documentOperationMode,
-        }),
-        ...(precondition !== undefined && { precondition }),
-        ...(existingRevisions !== undefined && { existingRevisions }),
-      }),
-    ),
-    [...normalizations, ...spaced],
-  );
+  return { operations, spaced };
+};
+
+const applyOperations = (
+  bridge: FolioAgentBridge,
+  options: ApplyOperationsOptions,
+): FolioAgentApplyOperationsSummary => {
+  const { existingRevisions, normalizations = [] } = options;
+  // The pinned version is compared right before the batch reaches the
+  // bridge, in the same synchronous call that applies it; a surface with no
+  // version to compare refuses instead of applying unguarded.
+  if (
+    options.read === "document" &&
+    bridge.getDocumentVersion?.() !== options.version
+  ) {
+    return rejectDocumentRead(options.operations, normalizations);
+  }
+  const snapshot = bridge.snapshot();
+  const envelope = {
+    ...(bridge.documentOperationMode !== undefined && {
+      mode: bridge.documentOperationMode,
+    }),
+    ...(existingRevisions !== undefined && { existingRevisions }),
+  };
+  let spaced: FolioAgentInputNormalization[];
+  let batch: FolioGuardedDocumentOperationBatch;
+  switch (options.read) {
+    case "document": {
+      const stamped = stampOperations(snapshot, options.operations);
+      spaced = stamped.spaced;
+      batch = prepareFolioAgentDocumentOperationBatch({
+        ...envelope,
+        read: options.read,
+        version: options.version,
+        operations: stamped.operations,
+      });
+      break;
+    }
+    case "blocks": {
+      const stamped = stampOperations(snapshot, options.operations);
+      spaced = stamped.spaced;
+      batch = prepareFolioAgentDocumentOperationBatch({
+        ...envelope,
+        read: options.read,
+        operations: stamped.operations,
+      });
+      break;
+    }
+    default:
+      options satisfies never;
+      return panic("Unhandled read proof", { options });
+  }
+  return summarizeApplyResult({
+    result: bridge.applyDocumentOperations(batch),
+    normalizations: [...normalizations, ...spaced],
+    read: batch.read,
+  });
 };
 
 const addComment = (
@@ -1019,7 +1078,9 @@ const addComment = (
   if (!parsed.ok) {
     return fail(parsed.error);
   }
-  return ok(applyOperations(bridge, { operations: [parsed.operation] }));
+  return ok(
+    applyOperations(bridge, { read: "blocks", operations: [parsed.operation] }),
+  );
 };
 
 /** An operation a document session applied or queued, under the id it was sent with. */
@@ -1058,8 +1119,8 @@ type Replay = {
   receipt: FolioDocumentOperationReceipt | undefined;
 };
 
-type PartitionedOperations = {
-  fresh: FolioDocumentOperation[];
+type PartitionedOperations<Operation> = {
+  fresh: Operation[];
   replays: Replay[];
 };
 
@@ -1070,16 +1131,16 @@ type PartitionedOperations = {
  */
 type OperationFingerprint = (operation: FolioDocumentOperation) => string;
 
-const partitionReplays = ({
+const partitionReplays = <Operation extends FolioDocumentOperation>({
   operations,
   ledger,
   fingerprintOf,
 }: {
-  operations: readonly FolioDocumentOperation[];
+  operations: readonly Operation[];
   ledger: ReadonlyMap<string, RecordedOperation>;
   fingerprintOf: OperationFingerprint;
-}): PartitionedOperations | string => {
-  const fresh: FolioDocumentOperation[] = [];
+}): PartitionedOperations<Operation> | string => {
+  const fresh: Operation[] = [];
   const replays: Replay[] = [];
   for (const [index, operation] of operations.entries()) {
     const recorded = ledger.get(operation.id);
@@ -1189,7 +1250,7 @@ const suggestChanges = (
   if (!parsed.ok) {
     return fail(parsed.error);
   }
-  if (parsed.precondition !== undefined && !bridge.getDocumentVersion) {
+  if (parsed.read === "document" && !bridge.getDocumentVersion) {
     return fail(
       "This editor surface cannot verify `documentVersion`; it has no document version to compare against.",
     );
@@ -1205,52 +1266,58 @@ const suggestChanges = (
   const fingerprintOf: OperationFingerprint = (operation) =>
     canonicalJson({ story: parsed.story, operation });
   const ledger = ledgerOf(bridge);
-  const partitioned = partitionReplays({
-    operations: parsed.operations,
-    ledger,
-    fingerprintOf,
-  });
-  if (typeof partitioned === "string") {
-    return fail(partitioned);
-  }
-  const { fresh, replays } = partitioned;
-  const applyFresh = (): FolioAgentApplyOperationsSummary => {
-    if (fresh.length === 0) {
-      return summarizeApplyResult(
-        {
-          version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-          applied: [],
-          skipped: [],
-          issues: [],
-          receipts: [],
-        },
-        parsed.normalizations,
-      );
-    }
-    if (
-      parsed.precondition !== undefined &&
-      bridge.getDocumentVersion?.() !== parsed.precondition.documentVersion
-    ) {
-      return rejectBatch(
-        fresh,
-        "documentVersionMismatch",
-        parsed.normalizations,
-      );
-    }
-    return applyOperations(scoped, {
-      operations: fresh,
-      ...(parsed.existingRevisions !== undefined && {
-        existingRevisions: parsed.existingRevisions,
-      }),
-      ...(parsed.precondition !== undefined && {
-        precondition: parsed.precondition,
-      }),
-      normalizations: parsed.normalizations,
-    });
+  const settle = <Operation extends FolioDocumentOperation>(
+    operations: readonly Operation[],
+    applyFresh: (fresh: Operation[]) => FolioAgentApplyOperationsSummary,
+  ): FolioToolCallResultFor<typeof FOLIO_AGENT_TOOL_NAMES.suggestChanges> => {
+    const partitioned = partitionReplays({ operations, ledger, fingerprintOf });
+    if (typeof partitioned === "string") return fail(partitioned);
+    const { fresh, replays } = partitioned;
+    const summary =
+      fresh.length === 0
+        ? summarizeApplyResult({
+            result: {
+              version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+              applied: [],
+              skipped: [],
+              issues: [],
+              receipts: [],
+            },
+            normalizations: parsed.normalizations,
+            read: parsed.read,
+          })
+        : applyFresh(fresh);
+    recordSettled({ ledger, operations: fresh, summary, fingerprintOf });
+    return ok(withReplays({ summary, operations, replays }));
   };
-  const summary = applyFresh();
-  recordSettled({ ledger, operations: fresh, summary, fingerprintOf });
-  return ok(withReplays({ summary, operations: parsed.operations, replays }));
+  const envelope = {
+    ...(parsed.existingRevisions !== undefined && {
+      existingRevisions: parsed.existingRevisions,
+    }),
+    normalizations: parsed.normalizations,
+  };
+  switch (parsed.read) {
+    case "document":
+      return settle(parsed.operations, (fresh) =>
+        applyOperations(scoped, {
+          ...envelope,
+          read: parsed.read,
+          version: parsed.version,
+          operations: fresh,
+        }),
+      );
+    case "blocks":
+      return settle(parsed.operations, (fresh) =>
+        applyOperations(scoped, {
+          ...envelope,
+          read: parsed.read,
+          operations: fresh,
+        }),
+      );
+    default:
+      parsed satisfies never;
+      return panic("Unhandled read proof", { parsed });
+  }
 };
 
 const replyComment = (

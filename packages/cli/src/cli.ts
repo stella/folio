@@ -120,7 +120,7 @@ const WRITE_FLAGS: readonly CommonFlag[] = [
   {
     flag: "no-expect-version",
     description:
-      "Change the file without naming its fileVersion. A change otherwise needs --expect-version.",
+      "Change the file without naming its fileVersion; suggest then needs blockContentHash on deletes, rewrites and joins. A change otherwise needs --expect-version.",
     option: { type: "boolean" },
   },
   {

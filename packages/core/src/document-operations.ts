@@ -1,4 +1,4 @@
-import { TaggedError, type TaggedErrorClass } from "better-result";
+import { panic, TaggedError, type TaggedErrorClass } from "better-result";
 
 import { sanitizeXmlCharacters, signaturePartyKey } from "@stll/docx-core";
 import {
@@ -373,6 +373,79 @@ export type FolioDocumentOperationBatchInput = Omit<
     FolioDocumentOperation | FolioMarkdownTableInput
   )[];
 };
+
+/**
+ * Operations that remove or rewrite a whole block. A batch applied against a
+ * snapshot the caller did not hand in (an agent tool, a fresh read at apply
+ * time) carries each one's read as `precondition.blockContentHash`; without
+ * it, a block that changed after the read is deleted or overwritten unseen.
+ */
+export const FOLIO_GUARDED_BLOCK_OPERATION_TYPES: readonly [
+  "replaceBlock",
+  "deleteBlock",
+  "mergeBlockWithNext",
+] = Object.freeze([
+  "replaceBlock",
+  "deleteBlock",
+  "mergeBlockWithNext",
+] as const satisfies readonly FolioDocumentOperationType[]);
+
+export type FolioGuardedBlockOperationType =
+  (typeof FOLIO_GUARDED_BLOCK_OPERATION_TYPES)[number];
+
+type WithBlockGuard<Operation> = Operation extends {
+  readonly type: FolioGuardedBlockOperationType;
+}
+  ? Operation & { readonly precondition: FolioDocumentOperationPrecondition }
+  : Operation;
+
+/** An operation as the guarded contract accepts it: see {@link FOLIO_GUARDED_BLOCK_OPERATION_TYPES}. */
+export type FolioGuardedDocumentOperation =
+  WithBlockGuard<FolioDocumentOperation>;
+
+/** A batch whose every guarded operation names the block content it read. */
+export type FolioBlockGuardedDocumentOperationBatch = Omit<
+  FolioDocumentOperationBatch,
+  "operations"
+> & { readonly operations: readonly FolioGuardedDocumentOperation[] };
+
+/**
+ * What proves the read a batch was built on. `document`: a whole-document
+ * version the applying surface compares with the live one right before it
+ * applies, so any change since the read refuses the batch. `blocks`: the
+ * content hash each guarded operation carries for its block.
+ */
+export type FolioDocumentOperationReadProof =
+  | { readonly read: "document"; readonly version: string }
+  | { readonly read: "blocks" };
+
+/** A parsed batch with the read proof it was checked against. */
+export type FolioGuardedDocumentOperationBatch =
+  | {
+      readonly read: "document";
+      readonly version: string;
+      readonly batch: FolioDocumentOperationBatch;
+    }
+  | {
+      readonly read: "blocks";
+      readonly batch: FolioBlockGuardedDocumentOperationBatch;
+    };
+
+const isGuardedBlockOperationType = (
+  type: FolioDocumentOperationType,
+): type is FolioGuardedBlockOperationType =>
+  FOLIO_GUARDED_BLOCK_OPERATION_TYPES.some((guarded) => guarded === type);
+
+const holdsBlockGuard = (
+  operation: FolioDocumentOperation,
+): operation is FolioGuardedDocumentOperation =>
+  !isGuardedBlockOperationType(operation.type) ||
+  operation.precondition !== undefined;
+
+const holdsBlockGuards = (
+  batch: FolioDocumentOperationBatch,
+): batch is FolioBlockGuardedDocumentOperationBatch =>
+  batch.operations.every(holdsBlockGuard);
 
 const isParsedFolioDocumentOperationBatch = (
   value: unknown,
@@ -2183,6 +2256,65 @@ export const parseFolioDocumentOperationBatch = (
   return parsedBatch;
 };
 
+const unguardedOperation = (batch: FolioDocumentOperationBatch): never => {
+  for (const [index, operation] of batch.operations.entries()) {
+    if (!holdsBlockGuard(operation))
+      return invalidBatch(
+        `$.operations[${index}].precondition`,
+        `required on ${operation.type}: pass the blockContentHash the block had when you read it`,
+      );
+  }
+  return panic(
+    "A batch that fails the block guard has an unguarded operation.",
+  );
+};
+
+/**
+ * {@link parseFolioDocumentOperationBatch} under a `blocks` read: every
+ * operation in {@link FOLIO_GUARDED_BLOCK_OPERATION_TYPES} carries
+ * `precondition.blockContentHash`.
+ */
+export const parseBlockGuardedFolioDocumentOperationBatch = (
+  value: unknown,
+): FolioBlockGuardedDocumentOperationBatch => {
+  const batch = parseFolioDocumentOperationBatch(value);
+  return holdsBlockGuards(batch) ? batch : unguardedOperation(batch);
+};
+
+/**
+ * {@link parseFolioDocumentOperationBatch} for a caller whose read reaches
+ * apply only through the batch. Under a `document` read the batch pins that
+ * version as `precondition.documentVersion`, and the surface must compare it
+ * with the live version before applying; a surface that cannot refuses the
+ * batch. Under a `blocks` read every operation in
+ * {@link FOLIO_GUARDED_BLOCK_OPERATION_TYPES} carries
+ * `precondition.blockContentHash`.
+ */
+export const parseGuardedFolioDocumentOperationBatch = (
+  value: unknown,
+  proof: FolioDocumentOperationReadProof,
+): FolioGuardedDocumentOperationBatch => {
+  switch (proof.read) {
+    case "document": {
+      const batch = parseFolioDocumentOperationBatch(value);
+      return batch.precondition?.documentVersion === proof.version
+        ? { read: proof.read, version: proof.version, batch }
+        : invalidBatch(
+            "$.precondition.documentVersion",
+            "expected the document version the batch was read at",
+          );
+    }
+    case "blocks":
+      return {
+        read: proof.read,
+        batch: parseBlockGuardedFolioDocumentOperationBatch(value),
+      };
+    default:
+      proof satisfies never;
+      return panic("Unhandled read proof", { proof });
+  }
+};
+
 /**
  * `queued` is reported by a surface that routes the batch into a host-owned
  * review queue instead of applying it; the core apply path never produces it.
@@ -2325,8 +2457,25 @@ export type FolioDocumentOperationQueuedOperation = {
  * so the public API report shows these fields rather than a name it cannot
  * resolve.
  */
+/** A paragraph and the content hash a batch left it with. */
+export type FolioDocumentOperationParagraph = {
+  story: FolioDocumentOperationStory;
+  blockId: string;
+  blockContentHash: string;
+};
+
 export type FolioDocumentOperationResultBase = {
   version: typeof FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION;
+  /**
+   * Every paragraph of the batch's story whose `blockContentHash` differs
+   * from the snapshot the batch was applied against, or that the snapshot
+   * lacks, with the hash it has now. A hash read from that snapshot for a
+   * paragraph not listed is still current, so a caller chains the next
+   * guarded operation from it. A paragraph the batch removed is not listed:
+   * `paragraphIdentity` names it, and a later operation on it is
+   * `missingBlock`. Empty when nothing was committed.
+   */
+  paragraphs: FolioDocumentOperationParagraph[];
   applied: FolioAIEditAppliedOperation[];
   skipped: FolioAIEditSkippedOperation[];
   issues: FolioDocumentOperationIssue[];

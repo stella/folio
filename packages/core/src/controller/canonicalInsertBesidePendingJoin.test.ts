@@ -117,6 +117,7 @@ const open = async (bytes: ArrayBuffer) => {
     return true;
   };
   const executor = new CanonicalPublicOperations({
+    snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
     undoLimit: Number.POSITIVE_INFINITY,
     session,
     getState: () => state,

@@ -15,6 +15,7 @@ import {
   type FolioOptionFields,
   type FolioOptionsSpec,
   optionalOption,
+  valueRule,
 } from "@stll/folio-core/strict-options";
 
 import type { FolioAgentBridge } from "../bridge";
@@ -24,7 +25,7 @@ import {
 } from "../bridge";
 import { decodeCommentId } from "../codecs";
 import type { FolioAgentComment, FolioAgentCommentReply } from "../types";
-import { toAgentChange } from "./shared";
+import { toAgentChange, unverifiedDocumentRead } from "./shared";
 
 /** Options for {@link createReviewerBridge}. */
 export type CreateReviewerBridgeOptions = {
@@ -37,13 +38,26 @@ export type CreateReviewerBridgeOptions = {
    * would allocate from the same seed. Omit to use the wall clock.
    */
   revisionStamp?: FolioRevisionStamp;
+  /**
+   * The host's version of the document as the reviewer holds it now (a file
+   * version read under the lock the batch applies in). A batch pinned to it
+   * needs no block content hashes; one pinned to another version is refused.
+   * It must return a different version once the reviewer has changed.
+   */
+  getDocumentVersion?: () => string;
 };
+
+const FUNCTION_OPTION_RULE = valueRule(
+  "a function",
+  (value) => typeof value === "function",
+);
 
 const REVIEWER_BRIDGE_OPTIONS = {
   entry: "createReviewerBridge",
   fields: {
     mode: optionalOption(APPLY_MODE_RULE),
     revisionStamp: optionalOption(REVISION_STAMP_RULE),
+    getDocumentVersion: optionalOption(FUNCTION_OPTION_RULE),
   } as const satisfies FolioOptionFields<CreateReviewerBridgeOptions>,
 } as const satisfies FolioOptionsSpec;
 
@@ -78,7 +92,7 @@ export const createReviewerBridge = (
 ): FolioAgentBridge => {
   assertFolioOptions(REVIEWER_BRIDGE_OPTIONS, options);
   const mode = options.mode ?? "tracked-changes";
-  const { revisionStamp } = options;
+  const { revisionStamp, getDocumentVersion } = options;
   const applyOptions = revisionStamp === undefined ? {} : { revisionStamp };
   const replyDate =
     revisionStamp === undefined ? {} : { date: revisionStamp.date };
@@ -101,8 +115,10 @@ export const createReviewerBridge = (
   const bridge: FolioAgentBridge = {
     snapshot: () => reviewer.snapshot(),
     documentOperationMode: mode,
-    applyDocumentOperations: (batch) =>
-      reviewer.applyDocumentOperations(withMode(batch), operationOptions),
+    ...(getDocumentVersion !== undefined && { getDocumentVersion }),
+    applyDocumentOperations: (proof) =>
+      unverifiedDocumentRead(proof, getDocumentVersion) ??
+      reviewer.applyDocumentOperations(withMode(proof.batch), operationOptions),
     undoDocumentOperations: (undoHandle) =>
       reviewer.undoDocumentOperations(undoHandle),
     getComments: () => reviewer.getComments().map(toAgentComment),
@@ -115,11 +131,12 @@ export const createReviewerBridge = (
       return registerBridge({
         ...bridge,
         snapshot: () => snapshot,
-        applyDocumentOperations: (batch) =>
+        applyDocumentOperations: (proof) =>
+          unverifiedDocumentRead(proof, getDocumentVersion) ??
           reviewer.applyDocumentOperationsToStory({
             ...operationOptions,
             story,
-            batch: withMode(batch),
+            batch: withMode(proof.batch),
             snapshot,
           }),
       });

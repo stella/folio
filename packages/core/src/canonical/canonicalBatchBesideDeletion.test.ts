@@ -85,6 +85,7 @@ test.each(["unleased", "leased"] as const)(
       blocks.find(({ table }) => table !== undefined)?.id ??
       panic("No table cell");
     const operations = new CanonicalPublicOperations({
+      snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
       undoLimit: Number.POSITIVE_INFINITY,
       session,
       getState: () => state,

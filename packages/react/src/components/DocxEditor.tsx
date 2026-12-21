@@ -3782,6 +3782,7 @@ const DocxEditorComponent = forwardRef<DocxEditorRef, DocxEditorProps>(
             }));
             return {
               version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+              paragraphs: [],
               status,
               applied: [],
               skipped,

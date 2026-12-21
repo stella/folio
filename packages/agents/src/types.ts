@@ -4,6 +4,8 @@ import type {
   FolioAIParagraphBlock,
   FolioAITextRangeHandle,
   FolioDocumentOperationIssue,
+  FolioDocumentOperationParagraph,
+  FolioDocumentOperationReadProof,
   FolioDocumentOperationReceipt,
   FolioDocumentOutlineEntry,
   FolioDocumentSectionHandle,
@@ -251,6 +253,19 @@ export type FolioAgentInputNormalization = {
 /** Result of {@link FOLIO_AGENT_TOOL_NAMES.addComment} / `suggest_changes`. */
 export type FolioAgentApplyOperationsSummary = {
   version: typeof FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION;
+  /**
+   * The read proof checked before applying: `document` when the pinned
+   * document version matched the live one, `blocks` when each operation
+   * that removes or rewrites a block carried that block's content hash.
+   */
+  read: FolioDocumentOperationReadProof["read"];
+  /**
+   * Every paragraph of the call's story whose `blockContentHash` changed or
+   * that appeared, with the hash it has now. A hash read earlier for a
+   * paragraph not listed is still current; a removed paragraph is not listed.
+   * Echo these as `precondition.blockContentHash` to chain the next call.
+   */
+  paragraphs: Omit<FolioDocumentOperationParagraph, "story">[];
   applied: { id: string }[];
   /** Operations a host review-queue bridge accepted for later human review instead of applying. */
   queued: { id: string }[];

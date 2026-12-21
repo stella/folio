@@ -2092,6 +2092,7 @@ export class FolioDocxReviewer {
         session,
         undoLimit: FOLIO_DOCUMENT_OPERATION_UNDO_LIMIT,
         revisionHistory: this.revisionHistory,
+        snapshotState: (state) => this.snapshotOf(state),
         getState: (story) => {
           if (story === OP_STORIES.MAIN) return this.state;
           const projected = session.projectStory(story);

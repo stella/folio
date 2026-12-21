@@ -148,6 +148,7 @@ import {
 import { rangeCommentIdsCoveredOutsideBlock } from "../ai-edits/read";
 import { addRetiredCommentReceipts } from "../ai-edits/retired-comment-receipts";
 import {
+  changedFolioParagraphs,
   collectNoteReferenceLabels,
   hashFolioAIBlockText,
 } from "../ai-edits/snapshot";
@@ -191,6 +192,7 @@ import type {
   FolioAIEditParagraphIdentity,
   FolioAIEditSkippedOperation,
   FolioAIEditSkipReason,
+  FolioAIEditSnapshot,
   FolioAIListNumbering,
   FolioAIParagraphIndentation,
   FolioAIParagraphSpacing,
@@ -5641,6 +5643,8 @@ type CanonicalPublicOperationsOptions = {
   };
   session: CanonicalSession;
   getState: (story: OpStory) => EditorState | null;
+  /** The host's snapshot of a state, naming blocks as its readers do. */
+  snapshotState: (state: EditorState) => FolioAIEditSnapshot;
   publish: (commit: CanonicalCommit) => boolean;
   /** How many batches stay undoable; older handles are `unknownHandle`. */
   undoLimit: number;
@@ -6973,6 +6977,7 @@ export class CanonicalPublicOperations {
       });
       return {
         version: FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
+        paragraphs: [],
         status:
           disposition === "refused" && !batch.dryRun
             ? "rejected"
@@ -9155,7 +9160,17 @@ export class CanonicalPublicOperations {
     });
     const excess = this.handles.length - this.options.undoLimit;
     if (excess > 0) this.handles.splice(0, excess);
-    return result(applied, handle);
+    const committed =
+      this.options.getState(story) ??
+      panic("A story the batch just committed to has no state.");
+    return {
+      ...result(applied, handle),
+      paragraphs: changedFolioParagraphs({
+        read: options.snapshot,
+        after: this.options.snapshotState(committed),
+        story: publicStory,
+      }),
+    };
   }
 
   undo(

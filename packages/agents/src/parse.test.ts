@@ -11,8 +11,9 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  type FolioGuardedDocumentOperation,
   InvalidFolioDocumentOperationBatchError,
-  parseFolioDocumentOperationBatch,
+  parseBlockGuardedFolioDocumentOperationBatch,
 } from "@stll/folio-core/server";
 
 import {
@@ -22,6 +23,9 @@ import {
   prepareFolioAgentDocumentOperationBatch,
 } from "./parse";
 import { SUGGEST_CHANGES_OPERATION_TYPES } from "./tools";
+
+/** A block content hash a parse-only call names; no document stands behind it. */
+const READ_HASH = "1a2b3000000000000000000000000000";
 
 /** Ids the parser mints for unnamed operations: a per-call nonce plus the 1-based index. */
 const MINTED_FIRST_ID = expect.stringMatching(/^op-[0-9a-f-]{36}-1$/);
@@ -264,7 +268,14 @@ describe("parseSuggestChangesInput", () => {
 
   test("a caller-supplied id is preserved instead of the auto-generated one", () => {
     const result = parseSuggestChangesInput({
-      operations: [{ id: "custom-1", type: "deleteBlock", blockId: "b1" }],
+      operations: [
+        {
+          id: "custom-1",
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+        },
+      ],
     });
     expect(result.ok).toBe(true);
     if (!result.ok) {
@@ -286,6 +297,7 @@ describe("parseSuggestChangesInput", () => {
     });
     expect(result).toEqual({
       ok: true,
+      read: "blocks",
       normalizations: [],
       operations: [
         {
@@ -312,6 +324,7 @@ describe("parseSuggestChangesInput", () => {
     });
     expect(result).toEqual({
       ok: true,
+      read: "blocks",
       normalizations: [],
       operations: [
         {
@@ -331,6 +344,7 @@ describe("parseSuggestChangesInput", () => {
     });
     expect(result).toEqual({
       ok: true,
+      read: "blocks",
       normalizations: [],
       operations: [
         { id: MINTED_FIRST_ID, type: "deleteTableColumn", blockId: "cell-1" },
@@ -378,6 +392,7 @@ describe("parseSuggestChangesInput", () => {
     });
     expect(result).toEqual({
       ok: true,
+      read: "blocks",
       normalizations: [],
       operations: [
         { id: MINTED_FIRST_ID, type: "deleteTableRow", blockId: "cell-1" },
@@ -388,7 +403,12 @@ describe("parseSuggestChangesInput", () => {
   test("an optional comment attaches a review comment to the operation", () => {
     const result = parseSuggestChangesInput({
       operations: [
-        { type: "deleteBlock", blockId: "b1", comment: "why this edit" },
+        {
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+          comment: "why this edit",
+        },
       ],
     });
     expect(result.ok).toBe(true);
@@ -444,6 +464,7 @@ describe("parseSuggestChangesInput", () => {
     const nearCapText = "x".repeat(100_000);
     const operations = Array.from({ length: 21 }, (_, i) => ({
       type: "replaceBlock",
+      precondition: { blockContentHash: READ_HASH },
       blockId: `block-${i}`,
       text: nearCapText,
     }));
@@ -461,6 +482,7 @@ describe("parseSuggestChangesInput", () => {
     const okText = "x".repeat(50_000);
     const operations = Array.from({ length: 10 }, (_, i) => ({
       type: "replaceBlock",
+      precondition: { blockContentHash: READ_HASH },
       blockId: `block-${i}`,
       text: okText,
     }));
@@ -519,7 +541,14 @@ describe("parseSuggestChangesInput", () => {
     expect(replaceTooLong.error).toContain("100,000-character limit");
 
     const textTooLong = parseSuggestChangesInput({
-      operations: [{ type: "replaceBlock", blockId: "b1", text: tooLong }],
+      operations: [
+        {
+          type: "replaceBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+          text: tooLong,
+        },
+      ],
     });
     expect(textTooLong.ok).toBe(false);
     if (textTooLong.ok) {
@@ -528,7 +557,14 @@ describe("parseSuggestChangesInput", () => {
     expect(textTooLong.error).toContain("100,000-character limit");
 
     const commentTooLong = parseSuggestChangesInput({
-      operations: [{ type: "deleteBlock", blockId: "b1", comment: tooLong }],
+      operations: [
+        {
+          type: "deleteBlock",
+          precondition: { blockContentHash: READ_HASH },
+          blockId: "b1",
+          comment: tooLong,
+        },
+      ],
     });
     expect(commentTooLong.ok).toBe(false);
     if (commentTooLong.ok) {
@@ -567,6 +603,7 @@ describe("parseSuggestChangesInput", () => {
       },
       formatting: { bold: true },
       marker: "[^1]",
+      precondition: { blockContentHash: READ_HASH },
     });
     for (const type of SUGGEST_CHANGES_OPERATION_TYPES) {
       const result = parseSuggestChangesInput({
@@ -595,6 +632,7 @@ describe("parseSuggestChangesInput", () => {
       }),
     ).toEqual({
       ok: true,
+      read: "blocks",
       normalizations: [],
       operations: [
         {
@@ -622,31 +660,32 @@ describe("prepareFolioAgentDocumentOperationBatch", () => {
 
     expect(
       prepareFolioAgentDocumentOperationBatch({
+        read: "blocks",
         operations,
         mode: "tracked-changes",
         dryRun: true,
       }),
-    ).toEqual(
-      parseFolioDocumentOperationBatch({
+    ).toEqual({
+      read: "blocks",
+      batch: parseBlockGuardedFolioDocumentOperationBatch({
         version: 1,
         operations,
         mode: "tracked-changes",
         dryRun: true,
       }),
-    );
+    });
   });
 
   test("rejects malformed cast input through the canonical core parser", () => {
     expect(() =>
       prepareFolioAgentDocumentOperationBatch({
+        read: "blocks",
         operations: [
           {
             id: "op-1",
             type: "replaceRange",
             replace: "Intro",
-          } as unknown as Parameters<
-            typeof prepareFolioAgentDocumentOperationBatch
-          >[0]["operations"][number],
+          } as unknown as FolioGuardedDocumentOperation,
         ],
       }),
     ).toThrow(InvalidFolioDocumentOperationBatchError);

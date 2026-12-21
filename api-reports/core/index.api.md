@@ -851,6 +851,13 @@ export const FOLIO_DOCUMENT_OPERATION_TYPES: readonly [
 ];
 
 // @public
+export const FOLIO_GUARDED_BLOCK_OPERATION_TYPES: readonly [
+"replaceBlock",
+"deleteBlock",
+"mergeBlockWithNext"
+];
+
+// @public
 export const FOLIO_HIGHLIGHT_COLOR_VALUES: readonly HighlightColor[];
 
 // @public
@@ -1406,6 +1413,11 @@ export type FolioAutocompleteState = {
 };
 
 // @public
+export type FolioBlockGuardedDocumentOperationBatch = Omit<FolioDocumentOperationBatch, "operations"> & {
+    readonly operations: readonly FolioGuardedDocumentOperation[];
+};
+
+// @public
 export type FolioBlockId = string & {
     readonly __brand: "folio.blockId";
 };
@@ -1738,8 +1750,23 @@ export type FolioDocumentOperationIssue = {
 // @public (undocumented)
 export type FolioDocumentOperationMode = FolioAIEditApplyMode;
 
+// @public
+export type FolioDocumentOperationParagraph = {
+    story: FolioDocumentOperationStory;
+    blockId: string;
+    blockContentHash: string;
+};
+
 // @public (undocumented)
 export type FolioDocumentOperationPrecondition = FolioAIEditPrecondition;
+
+// @public
+export type FolioDocumentOperationReadProof = {
+    readonly read: "document";
+    readonly version: string;
+} | {
+    readonly read: "blocks";
+};
 
 // @public
 export type FolioDocumentOperationReceipt = {
@@ -1761,9 +1788,10 @@ export type FolioDocumentOperationResult = (FolioDocumentOperationResultBase & {
     queued?: never;
 });
 
-// @public
+// @public (undocumented)
 export type FolioDocumentOperationResultBase = {
     version: typeof FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION;
+    paragraphs: FolioDocumentOperationParagraph[];
     applied: FolioAIEditAppliedOperation[];
     skipped: FolioAIEditSkippedOperation[];
     issues: FolioDocumentOperationIssue[];
@@ -1825,6 +1853,22 @@ export type FolioFieldInsertion = {
     instruction: string;
     displayText: string;
     locked?: boolean;
+};
+
+// @public (undocumented)
+export type FolioGuardedBlockOperationType = (typeof FOLIO_GUARDED_BLOCK_OPERATION_TYPES)[number];
+
+// @public
+export type FolioGuardedDocumentOperation = WithBlockGuard<FolioDocumentOperation>;
+
+// @public
+export type FolioGuardedDocumentOperationBatch = {
+    readonly read: "document";
+    readonly version: string;
+    readonly batch: FolioDocumentOperationBatch;
+} | {
+    readonly read: "blocks";
+    readonly batch: FolioBlockGuardedDocumentOperationBatch;
 };
 
 // @public
@@ -2000,8 +2044,14 @@ export { OpStory }
 // @public
 export type OutlineDepth = 2 | 3 | "all";
 
+// @public
+export const parseBlockGuardedFolioDocumentOperationBatch: (value: unknown) => FolioBlockGuardedDocumentOperationBatch;
+
 // @public (undocumented)
 export const parseFolioDocumentOperationBatch: (value: unknown) => FolioDocumentOperationBatch;
+
+// @public
+export const parseGuardedFolioDocumentOperationBatch: (value: unknown, proof: FolioDocumentOperationReadProof) => FolioGuardedDocumentOperationBatch;
 
 // @public (undocumented)
 export type PositionalText = {

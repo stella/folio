@@ -31,6 +31,7 @@ import {
 } from "@stll/folio-agents";
 import {
   FOLIO_DOCUMENT_OPERATION_TYPES,
+  FOLIO_GUARDED_BLOCK_OPERATION_TYPES,
   type FolioDocumentOperationResult,
   type FolioDocumentStoryHandle,
 } from "@stll/folio-core/server";
@@ -340,11 +341,11 @@ const tool = (flow: Flow, name: string, args: unknown) => {
   // The tool summary deliberately keeps only applied operation IDs. Observe
   // the public bridge's typed result before that summary, without changing it
   // or replacing the bridge's operation-session identity.
-  bridge.applyDocumentOperations = (batch) => {
-    const result = apply(batch);
+  bridge.applyDocumentOperations = (proof) => {
+    const result = apply(proof);
     flow.paragraphIdentities.record({
       applied: result.applied,
-      mode: batch.mode ?? flow.mode,
+      mode: proof.batch.mode ?? flow.mode,
     });
     return result;
   };
@@ -442,6 +443,39 @@ const isOperation = (value: unknown): value is Operation =>
   typeof value.type === "string" &&
   (!("id" in value) || typeof value.id === "string" || value.id === undefined);
 
+const GUARDED_TYPES: ReadonlySet<string> = new Set(
+  FOLIO_GUARDED_BLOCK_OPERATION_TYPES,
+);
+
+/**
+ * `operations` as an agent sends them after reading the document: every
+ * delete, rewrite or join that names no block content hash names the one the
+ * block has now. The flow records the request without it, so a replay on
+ * another session reads that session's own.
+ */
+const withReadHashes = (flow: Flow, operations: unknown): unknown => {
+  if (!Array.isArray(operations)) return operations;
+  const { anchors } = flow.reviewer.snapshot();
+  return operations.map((operation: unknown) => {
+    if (
+      !isOperation(operation) ||
+      !GUARDED_TYPES.has(operation.type) ||
+      "precondition" in operation ||
+      !("blockId" in operation) ||
+      typeof operation.blockId !== "string" ||
+      !Object.hasOwn(anchors, operation.blockId)
+    )
+      return operation;
+    const anchor = anchors[operation.blockId];
+    return anchor === undefined
+      ? operation
+      : {
+          ...operation,
+          precondition: { blockContentHash: anchor.contentHash },
+        };
+  });
+};
+
 /**
  * Ids for a `suggest_changes` request's operations, unique within the flow:
  * the reviewer remembers every id it applied, and an id resent with a
@@ -497,7 +531,10 @@ const suggestChecked = async (
   );
   const before = keepsBefore(flow) ? flow.reviewer.toDocument() : undefined;
   const pre = await capture(flow.reviewer, flow.mode, { step: flow.session });
-  const result = tool(flow, "suggest_changes", { ...args, operations });
+  const result = tool(flow, "suggest_changes", {
+    ...args,
+    operations: withReadHashes(flow, operations),
+  });
   const receipt = result.ok ? (result.result as Receipt) : null;
   done(
     receipt

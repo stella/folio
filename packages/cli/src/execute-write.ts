@@ -19,6 +19,7 @@ import type { FolioAgentToolOptions } from "@stll/folio-agents/suggest-changes-o
 import { FOLIO_AGENT_TOOL_NAMES } from "@stll/folio-agents/types";
 import type {
   FolioAIEditApplyMode,
+  FolioDocumentOperationReadProof,
   FolioDocxReviewer,
   FolioRejectOptions,
   FolioReviewChange,
@@ -181,6 +182,12 @@ type MutateOptions = {
   source: LoadedFile;
   args: Readonly<Record<string, unknown>>;
   options: WriteOptions;
+  /**
+   * `document` when the call named the fileVersion it read and the file
+   * still has it; otherwise (no expected version, or a write rebased onto
+   * an editor's save) each guarded operation proves its own block.
+   */
+  read: FolioDocumentOperationReadProof;
 };
 
 const saveReviewer = async (
@@ -246,6 +253,7 @@ const mutateWithAgentTool = async ({
   source,
   args,
   options,
+  read,
 }: MutateOptions): Promise<Result<Mutation, FolioCliError>> => {
   if (tool.type !== "agentWrite")
     return panic("mutateWithAgentTool needs an agentWrite tool");
@@ -272,6 +280,11 @@ const mutateWithAgentTool = async ({
     mode:
       tool.editMode === "tracked-or-direct" ? options.mode : "tracked-changes",
     revisionStamp: { date: options.date, idSeed: idSeed.value },
+    // One bridge per call, applied once under the file lease: the reviewer
+    // holds the file's version until that apply.
+    ...(read.read === "document" && {
+      getDocumentVersion: () => source.fileVersion,
+    }),
   });
   let callArgs: Readonly<Record<string, unknown>> = args;
   let callOptions: FolioAgentToolOptions = {};
@@ -302,8 +315,20 @@ const mutateWithAgentTool = async ({
     }
     const batch = expandBatchOperations(args["operations"], target);
     if (batch.isErr()) return Result.err(batch.error);
-    callArgs = { ...args, operations: batch.value.operations };
-    callOptions = batch.value.options;
+    callArgs = {
+      ...args,
+      operations: batch.value.operations,
+      ...(read.read === "document" && { documentVersion: read.version }),
+    };
+    callOptions =
+      read.read === "document"
+        ? {
+            suggestChanges: {
+              ...batch.value.options.suggestChanges,
+              documentVersion: { current: read.version },
+            },
+          }
+        : batch.value.options;
     replaced = batch.value.replaced;
   }
   const executed = executeFolioToolCallUntyped(
@@ -1121,6 +1146,10 @@ export const executeWriteTool = async (
       source: source.value,
       args: call.args,
       options,
+      read:
+        version.isOk() && call.fileVersion !== undefined
+          ? { read: "document", version: call.fileVersion }
+          : { read: "blocks" },
     });
     if (mutation.isErr()) return Result.err(mutation.error);
     const { bytes, saveStrategy, repackReason, result, receipts, inputs } =

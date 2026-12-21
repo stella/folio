@@ -122,6 +122,7 @@ test("the canonical session drops the comment from the save", async () => {
     return true;
   };
   const executor = new CanonicalPublicOperations({
+    snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
     undoLimit: Number.POSITIVE_INFINITY,
     session,
     getState: () => state,
@@ -349,6 +350,7 @@ for (const shape of [
         return true;
       };
       const executor = new CanonicalPublicOperations({
+        snapshotState: ({ doc }) => createFolioAIEditSnapshot(doc),
         undoLimit: Number.POSITIVE_INFINITY,
         session,
         getState: () => state,
