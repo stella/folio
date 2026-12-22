@@ -1128,9 +1128,6 @@ export type MathEquation = WritableRecord & {
 };
 
 // @public
-export const MAX_EXCESS_TABLE_GRID_SLOTS = 1000000;
-
-// @public
 export const MAX_RETAINED_PARSE_WARNINGS_PER_CODE = 20;
 
 // @public
@@ -1144,6 +1141,9 @@ export const MAX_TABLE_GRID_COLUMNS = 4096;
 
 // @public
 export const MAX_TABLE_PICTURE_ID = 2147483646;
+
+// @public
+export const MAX_WIDE_TABLE_GRID_SLOTS = 4000000;
 
 // @public
 export type MediaFile = WritableRecord & {
