@@ -215,7 +215,7 @@ const preserveSourceCellIdentity =
         const mappedTablePosition = tr.mapping.map(rect.tableStart - 1, -1);
         const table = tr.doc.nodeAt(mappedTablePosition);
         if (!table) {
-          return panic("The split-cell transaction lost its table");
+          panic("The split-cell transaction lost its table");
         }
         const tableStart = mappedTablePosition + 1;
         const map = TableMap.get(table);
@@ -225,13 +225,13 @@ const preserveSourceCellIdentity =
           for (let column = rect.left; column < rect.right; column++) {
             const relativePosition = map.map.at(row * map.width + column);
             if (relativePosition === undefined) {
-              return panic("A split table cell is absent from its table map");
+              panic("A split table cell is absent from its table map");
             }
             if (cleared.has(relativePosition)) continue;
             cleared.add(relativePosition);
             const cell = table.nodeAt(relativePosition);
             if (!cell) {
-              return panic("A split table cell is absent from its table map");
+              panic("A split table cell is absent from its table map");
             }
             // The first cell in each row survives, including collapsed continuations.
             if (row === rect.top && column === rect.left) {

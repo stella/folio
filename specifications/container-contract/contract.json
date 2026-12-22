@@ -10495,8 +10495,7 @@
       "disposition": "modelled"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tcPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TcPr@{urn:example:container-survival}probe": {
-      "disposition": "dropped",
-      "reason": "replayOnly"
+      "disposition": "captured-verbatim"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tcPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TcPr/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}cellDel": {
       "disposition": "modelled"
@@ -10553,8 +10552,7 @@
       "disposition": "modelled"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tcPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TcPrInner@{urn:example:container-survival}probe": {
-      "disposition": "dropped",
-      "reason": "replayOnly"
+      "disposition": "captured-verbatim"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tcPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TcPrInner/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}cellDel": {
       "disposition": "modelled"
@@ -10952,8 +10950,7 @@
       "disposition": "captured-verbatim"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}trPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TrPr@{urn:example:container-survival}probe": {
-      "disposition": "dropped",
-      "reason": "replayOnly"
+      "disposition": "captured-verbatim"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}trPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TrPr/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}cantSplit": {
       "disposition": "modelled"
@@ -11001,8 +10998,7 @@
       "disposition": "modelled"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}trPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TrPrBase@{urn:example:container-survival}probe": {
-      "disposition": "dropped",
-      "reason": "replayOnly"
+      "disposition": "captured-verbatim"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}trPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TrPrBase/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}cantSplit": {
       "disposition": "modelled"
