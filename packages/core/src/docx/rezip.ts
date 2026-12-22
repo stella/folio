@@ -199,10 +199,7 @@ import {
   serializeNewFootnotesPart,
 } from "./serializer/noteSerializer";
 import { serializeNumberingXml } from "./serializer/numberingSerializer";
-import {
-  readRootNamespaceBindings,
-  serializePartElement,
-} from "./serializer/partNamespaces";
+import { readRootNamespaceBindings } from "./serializer/partNamespaces";
 import { serializeSettingsXml } from "./serializer/settingsSerializer";
 import {
   serializeDocumentDefaults,
@@ -218,8 +215,11 @@ import { editedStyle } from "./styleEdits";
 import { parseStylesPackage } from "./styleParser";
 import { applyThemeFontLang, parseTheme } from "./themeParser";
 import type { RawDocxContent } from "./unzip";
-import { captureVerbatimXml } from "./verbatimCapture";
-import { hasCanonicalWordprocessingPrefixes } from "./wordprocessingPrefixes";
+import {
+  captureInPlaceXml,
+  captureVerbatimXml,
+  inSourceScope,
+} from "./verbatimCapture";
 import {
   findAttributeByNamespaceUri,
   findChildByNamespaceUri,
@@ -3611,44 +3611,17 @@ async function serializeNumberingIntoZip(
 const STYLES_PART_PATH = "word/styles.xml";
 const STYLES_CLOSE_ROOT = "</w:styles>";
 
-/**
- * One serialized element with the namespace declarations its own prefixes
- * need, for splicing into a part whose root binds them differently (or not
- * at all). A prefix no table knows throws rather than being written unbound.
- */
-type SelfBoundFragmentOptions = {
-  fragment: string;
-  partPath: string;
-  /** The records the fragment was written from. */
-  model: unknown;
-};
-
-const selfBoundFragment = ({
-  fragment,
-  partPath,
-  model,
-}: SelfBoundFragmentOptions): string => {
-  const openEnd = fragment.indexOf(">");
-  const selfClosing = fragment[openEnd - 1] === "/";
-  const rootName = /^<(?<name>[^\s/>]+)/u.exec(fragment)?.groups?.["name"];
-  if (openEnd === -1 || rootName === undefined) {
-    throw new DocxPackageFidelityError(
-      `Cannot splice a malformed element into ${partPath}`,
-    );
-  }
-  return serializePartElement({
-    partPath,
-    rootName,
-    rootAttributes: fragment
-      .slice(rootName.length + 1, selfClosing ? openEnd - 1 : openEnd)
-      .trim(),
-    baselinePrefixes: [],
-    sourceBindings: undefined,
-    model,
-    body: selfClosing
-      ? ""
-      : fragment.slice(openEnd + 1, fragment.lastIndexOf("</")),
-  });
+/** Bind additions in the part's own scope, including extension namespaces. */
+const styleFragment = (markup: string, root: XmlElement) => {
+  const node = getChildElements(
+    parseXml(markup, {
+      bindings: OOXML_NAMESPACE_SCOPE.bindings,
+      ...(root.namespaceScope && { parent: root.namespaceScope }),
+    }),
+  ).at(0);
+  if (!node)
+    throw new DocxPackageFidelityError("Cannot read a generated style");
+  return captureInPlaceXml(inSourceScope(node, root));
 };
 
 /**
@@ -3825,15 +3798,6 @@ const withSourceStyleReplacements = ({
   const rootClose = xml.lastIndexOf("</", rootRange.end);
   if (rootClose < rootRange.start)
     return fail("Cannot extend an empty style table");
-  // The serializer writes `w:`; a part spelled otherwise gets each written
-  // element with its own namespace declarations, so the prefixes resolve.
-  const canonicalPrefixes = hasCanonicalWordprocessingPrefixes(xml);
-  const fragment = canonicalPrefixes
-    ? (markup: string) => markup
-    : (markup: string) =>
-        markup === ""
-          ? ""
-          : selfBoundFragment({ fragment: markup, partPath, model: current });
   const splices: { start: number; end: number; newXml: string }[] = [];
   let firstChild: number | undefined;
   const seen: {
@@ -3847,7 +3811,7 @@ const withSourceStyleReplacements = ({
   const rewrite = new Map<string, (child: XmlElement, range: Range) => void>([
     [
       "docDefaults",
-      (_child, range) => {
+      (child, range) => {
         seen.defaults = true;
         if (!defaultsChanged) return;
         splices.push({
@@ -3855,7 +3819,13 @@ const withSourceStyleReplacements = ({
           newXml:
             current.docDefaults === undefined
               ? ""
-              : fragment(serializeDocumentDefaults(current)),
+              : editedStyle({
+                  source: child,
+                  xml,
+                  before: serializeDocumentDefaults(baseline),
+                  after: serializeDocumentDefaults(current),
+                  fail,
+                }),
         });
       },
     ],
@@ -3864,27 +3834,20 @@ const withSourceStyleReplacements = ({
       (child, range) => {
         seen.latent = true;
         if (!latentChanged) return;
-        // A part spelled with the serializer's prefixes keeps each exception
-        // byte for byte; any other spelling carries its own bindings.
-        const exceptions = getChildElements(child).map((exception) => {
-          const exceptionRange = getXmlSourceRange(exception);
-          if (!exceptionRange)
-            return fail("Cannot locate a latent style exception");
-          return canonicalPrefixes
-            ? xml.slice(exceptionRange.start, exceptionRange.end)
-            : captureVerbatimXml(exception);
-        });
         splices.push({
           ...range,
           newXml:
             current.latentStyles === undefined
               ? ""
-              : fragment(
-                  serializeLatentStylesAround(
-                    current.latentStyles,
-                    exceptions.join(""),
-                  ),
-                ),
+              : editedStyle({
+                  source: child,
+                  xml,
+                  before: baseline.latentStyles
+                    ? serializeLatentStylesAround(baseline.latentStyles, "")
+                    : "<w:latentStyles/>",
+                  after: serializeLatentStylesAround(current.latentStyles, ""),
+                  fail,
+                }),
         });
       },
     ],
@@ -3908,9 +3871,8 @@ const withSourceStyleReplacements = ({
         const newXml = editedStyle({
           source: child,
           xml,
-          before,
-          after,
-          fragment,
+          before: serializeStyle(before, "resolved"),
+          after: serializeStyle(after, "resolved"),
           fail,
         });
         if (newXml !== xml.slice(range.start, range.end))
@@ -3929,7 +3891,10 @@ const withSourceStyleReplacements = ({
   // two elements the part lacks may land at one position, in that order.
   const insertions = new Map<number, string>();
   const insert = (at: number, markup: string) =>
-    insertions.set(at, (insertions.get(at) ?? "") + fragment(markup));
+    insertions.set(
+      at,
+      (insertions.get(at) ?? "") + styleFragment(markup, root),
+    );
   if (defaultsChanged && !seen.defaults && current.docDefaults !== undefined)
     insert(firstChild ?? rootClose, serializeDocumentDefaults(current));
   if (latentChanged && !seen.latent && current.latentStyles !== undefined)
@@ -4031,22 +3996,13 @@ export async function planStyles({
       ? { type: "unchanged" }
       : { type: "patch", path: file.path, xml: bound(replaced) };
   }
-  // The serializer writes `w:`; a part spelled otherwise gets each appended
-  // style with its own namespace declarations, so the prefixes resolve. Its
-  // root may bind `w` to another namespace, which no root placement can
-  // override, so these declarations stay on each style.
-  const canonical = hasCanonicalWordprocessingPrefixes(replaced);
   const { root, range } = target;
   const empty = replaced.slice(range.end - 2, range.end) === "/>";
   const close = empty
     ? range.end - 2
     : replaced.lastIndexOf("</", range.end - 1);
   const markup = added
-    .map((style) =>
-      canonical
-        ? serializeStyle(style)
-        : selfBoundFragment({fragment:serializeStyle(style),partPath:file.path,model:style}),
-    )
+    .map((style) => styleFragment(serializeStyle(style), root))
     .join("");
   const patched =
     replaced.slice(0, close) +

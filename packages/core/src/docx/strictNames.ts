@@ -13,6 +13,7 @@
 import {
   type RenamedSlot,
   STRICT_NAMES_BY_TRANSITIONAL_NAME,
+  TRANSITIONAL_NAME_BY_STRICT_NAME,
 } from "./strictNames.gen";
 import {
   findChild,
@@ -69,3 +70,34 @@ export const hasAttributeAnySpelling = (
   spellingsOf(slot).some(
     (spelling) => getAttribute(element, "w", spelling) !== null,
   );
+
+const physicalNames = new Map<string, string>(
+  Object.entries(TRANSITIONAL_NAME_BY_STRICT_NAME),
+);
+
+const directionalNames = new Map<string, readonly string[]>(
+  Object.entries(STRICT_NAMES_BY_TRANSITIONAL_NAME),
+);
+
+const slotPrefix = (owner: string) => {
+  switch (owner) {
+    case "ind":
+      return "CT_Ind @";
+    case "tblBorders":
+    case "tcBorders":
+      return "CT_Border ";
+    case "tblCellMar":
+    case "tcMar":
+      return "CT_TblWidth ";
+    default:
+      return "";
+  }
+};
+
+/** Compare only the slots the reader takes in both spellings. */
+export const physicalStyleName = (owner: string, local: string) =>
+  physicalNames.get(slotPrefix(owner) + local) ?? local;
+
+/** For a new declaration with no original spelling to retain. */
+export const directionalStyleName = (owner: string, local: string) =>
+  directionalNames.get(slotPrefix(owner) + local)?.at(0) ?? local;

@@ -27,11 +27,13 @@ import {
   getAttribute,
   getChildElements,
   getLocalName,
+  getNamespaceUri,
   type XmlElement,
 } from "../docx/xmlParser";
 import type { Document, Style } from "../types/document";
 import { createEmptyDocument } from "../utils/createDocument";
 
+const mainUri = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const path = "word/styles.xml";
 const xmlOf = async (bytes: ArrayBuffer) =>
   (await (await ZipArchive.read(bytes)).entry(path)?.text()) ??
@@ -39,11 +41,11 @@ const xmlOf = async (bytes: ArrayBuffer) =>
 const fixture = async (styles: string, setup?: (zip: ZipArchive) => void) => {
   const bytes = await createDocx(createEmptyDocument());
   const zip = await ZipArchive.read(bytes);
-  setup?.(zip);
   zip.set(
     path,
     (await xmlOf(bytes)).replace("</w:styles>", styles + "</w:styles>"),
   );
+  setup?.(zip);
   return parseDocx((await zip.generate({ compression: "store" })).buffer, {
     preloadFonts: false,
   });
@@ -543,4 +545,205 @@ test("editing another row property preserves unread row height", async () => {
   const saved = await childOf(doc);
   expect(saved).toContain(height);
   expect(saved).toContain("<w:cantSplit");
+});
+
+test("indent edits keep the original spelling of both directions", async () => {
+  const doc = await fixture(
+    '<w:style w:type="paragraph" w:styleId="C"><w:pPr><w:ind w:start="720" w:end="360"/></w:pPr></w:style>',
+  );
+  const child = styleOf(doc, "C");
+  expect(child.pPr).toMatchObject({ indentLeft: 720, indentRight: 360 });
+  child.pPr = { ...child.pPr, indentLeft: 1440 };
+  delete child.pPr.indentRight;
+  const xml = await xmlOf(await save(doc, "repack"));
+  expect(xml).toContain('<w:ind w:start="1440"/>');
+  expect(parseStyles(xml, null).get("C")?.pPr?.indentRight).toBeUndefined();
+});
+
+test("table and cell side edits retain start and end without duplicate sides", async () => {
+  const doc = await fixture("", (zip) =>
+    zip.set(
+      path,
+      `<w:styles xmlns:w="${mainUri}"><w:style w:type="table" w:styleId="C"><w:tblPr><w:tblBorders><w:start w:val="single"/></w:tblBorders><w:tblCellMar><w:end w:w="20" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tcPr><w:tcBorders><w:end w:val="single"/></w:tcBorders><w:tcMar><w:start w:w="20" w:type="dxa"/></w:tcMar></w:tcPr></w:style></w:styles>`,
+    ),
+  );
+  const child = styleOf(doc, "C");
+  for (const border of [
+    child.tblPr?.borders?.left,
+    child.tcPr?.borders?.right,
+  ]) {
+    if (!border) panic("Missing border");
+    border.size = 12;
+  }
+  for (const margin of [
+    child.tblPr?.cellMargins?.right,
+    child.tcPr?.margins?.left,
+  ]) {
+    if (!margin) panic("Missing margin");
+    margin.value = 40;
+  }
+  const xml = await xmlOf(await save(doc, "repack"));
+  expect(xml).not.toMatch(/<w:(?:left|right)\b/u);
+  const reopened = parseStyles(xml, null).get("C");
+  expect(reopened?.tblPr).toEqual(child.tblPr);
+  expect(reopened?.tcPr).toEqual(child.tcPr);
+});
+
+const expectMainNamespace = (xml: string, uri: string) => {
+  const parsed = parseStreamingXmlWithSourceRanges(xml);
+  if (parsed.status !== "parsed") panic("Invalid styles");
+  const visit = (node: XmlElement) => {
+    for (const child of getChildElements(node)) {
+      expect(getNamespaceUri(child)).toBe(uri);
+      visit(child);
+    }
+  };
+  visit(parsed.value);
+};
+for (const prefix of ["w", "q"]) {
+  test(`Strict style edits preserve ${prefix} namespace and percentage spelling`, async () => {
+    const uri = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+    const source =
+      '<w:style w:type="table" w:styleId="C"><w:name w:val="Table"/><w:tblPr><w:tblW w:w="25%" w:type="pct"/></w:tblPr></w:style>';
+    const doc = await fixture("", (zip) =>
+      zip.set(
+        path,
+        `<${prefix}:styles xmlns:${prefix}="${uri}">${source.replaceAll("w:", prefix + ":")}</${prefix}:styles>`,
+      ),
+    );
+    const child = styleOf(doc, "C");
+    expect(child.tblPr?.width?.value).toBe(1250);
+    child.tblPr = {
+      ...child.tblPr,
+      width: { type: "pct", value: 2500 },
+      layout: "fixed",
+    };
+    const xml = await xmlOf(await save(doc, "repack"));
+    expect(xml).toContain(`${prefix}:w="50%"`);
+    expectMainNamespace(xml, uri);
+    expect(xml.match(/xmlns:/gu)).toHaveLength(1);
+    expect(parseStyles(xml, null).get("C")?.tblPr).toEqual(child.tblPr);
+  });
+}
+
+test("editing a style reuses the namespace already bound on the root", async () => {
+  const doc = await fixture(family);
+  styleOf(doc, "C").name = "Edited";
+  const xml = await xmlOf(await save(doc, "repack"));
+  expect(xml.slice(xml.indexOf("<w:style "))).not.toContain("xmlns:");
+});
+
+const singleStyle = (body: string) =>
+  fixture(`<w:style w:type="paragraph" w:styleId="C">${body}</w:style>`);
+test("removing the final tab removes the empty containers", async () => {
+  const doc = await singleStyle(
+    '<w:pPr><w:tabs><w:tab w:pos="720" w:val="left"/></w:tabs></w:pPr>',
+  );
+  styleOf(doc, "C").pPr = { tabs: [] };
+  expect(await childOf(doc)).not.toContain("<w:pPr");
+});
+test("duplicate keys collapse on edit and disappear on removal, leaving unedited copies intact", async () => {
+  const doc = await singleStyle(
+    '<w:pPr><w:tabs><w:tab w:pos="0720" w:val="left"/><w:tab w:pos="720" w:val="right"/></w:tabs></w:pPr><w:rPr><w:b/><w:b/><w:i/><w:i/></w:rPr>',
+  );
+  const child = styleOf(doc, "C");
+  itemAt(child.pPr?.tabs ?? [], 0).alignment = "center";
+  delete child.rPr?.bold;
+  const xml = await childOf(doc);
+  expect(xml.match(/<w:tab\b/gu)).toHaveLength(1);
+  expect(xml).toContain('w:val="center"');
+  expect(xml).not.toContain("<w:b");
+  expect(xml).toContain("<w:i/><w:i/>");
+});
+test("the first edited conditional group replaces repeated groups of its type", async () => {
+  const group =
+    '<w:tblStylePr w:type="firstRow"><w:rPr><w:b/></w:rPr></w:tblStylePr>';
+  const doc = await fixture(
+    `<w:style w:type="table" w:styleId="C">${group.repeat(2)}</w:style>`,
+  );
+  const child = styleOf(doc, "C");
+  itemAt(child.tblStylePr ?? [], 0).rPr = { bold: false };
+  const xml = await childOf(doc);
+  expect(xml.match(/<w:tblStylePr/gu)).toHaveLength(1);
+  expect(xml).toContain('w:val="0"');
+});
+test("extensions do not move a new run property ahead of earlier siblings", async () => {
+  const doc = await singleStyle(
+    '<w:rPr><x:extra xmlns:x="urn:extra"/><w:b/><w:sz w:val="24"/></w:rPr>',
+  );
+  const child = styleOf(doc, "C");
+  child.rPr = { ...child.rPr, color: { rgb: "123456" } };
+  expect(await childOf(doc)).toContain('<w:b/><w:color w:val="123456"/><w:sz');
+});
+
+test("defaults edits retain unmodeled children and attributes", async () => {
+  const extra = '<e:extra xmlns:e="urn:extra"/>';
+  const doc = await fixture("", (zip) =>
+    zip.set(
+      path,
+      `<w:styles xmlns:w="${mainUri}"><w:docDefaults><w:pPrDefault><w:pPr w:custom="keep">${extra}<w:spacing w:after="120"/></w:pPr></w:pPrDefault></w:docDefaults></w:styles>`,
+    ),
+  );
+  const styles = doc.package.styles ?? panic("Missing defaults");
+  styles.docDefaults = { ...styles.docDefaults, pPr: { spaceAfter: 360 } };
+  const xml = await xmlOf(await save(doc, "repack"));
+  expect(xml).toContain(extra);
+  expect(xml).toContain('w:custom="keep"');
+  expect(xml).toContain('w:after="360"');
+});
+
+const profileProperty =
+  "styles keep the source namespace across prefix and conformance choices";
+test(
+  profileProperty,
+  async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.constantFrom("w", "x", ""),
+        fc.boolean(),
+        fc.constantFrom("default", "indent", "bold"),
+        async (prefix, strict, edit) => {
+          const uri = strict
+            ? "http://purl.oclc.org/ooxml/wordprocessingml/main"
+            : mainUri;
+          const tag = prefix ? prefix + ":" : "";
+          const attr = prefix || "x";
+          const bindings =
+            `xmlns:${attr}="${uri}"` + (prefix ? "" : ` xmlns="${uri}"`);
+          const doc = await fixture("", (zip) =>
+            zip.set(
+              path,
+              `<${tag}styles ${bindings} xmlns:e="urn:extra"><${tag}style ${attr}:type="paragraph" ${attr}:styleId="C" e:foo="kept"><${tag}pPr><${tag}ind ${attr}:left="720"/></${tag}pPr></${tag}style></${tag}styles>`,
+            ),
+          );
+          const child = styleOf(doc, "C");
+          if (edit === "default") child.default = true;
+          if (edit === "indent") child.pPr = { ...child.pPr, indentRight: 360 };
+          if (edit === "bold") child.rPr = { bold: true };
+          const xml = await xmlOf(await save(doc, "repack"));
+          expect(xml).toContain('e:foo="kept"');
+          expectMainNamespace(xml, uri);
+          expect(parseStyles(xml, null).get("C")).toEqual(child);
+        },
+      ),
+      { numRuns: 36, id: profileProperty },
+    );
+  },
+  propertyTestTimeout(30000),
+);
+
+test("new Strict directions use the source profile beside a foreign attribute", async () => {
+  const uri = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+  const doc = await fixture("", (zip) =>
+    zip.set(
+      path,
+      `<styles xmlns="${uri}" xmlns:x="${uri}" xmlns:e="urn:extra"><style x:type="paragraph" x:styleId="C"><pPr><ind x:start="720" e:end="kept"/></pPr></style></styles>`,
+    ),
+  );
+  const child = styleOf(doc, "C");
+  child.pPr = { ...child.pPr, indentRight: 360 };
+  const xml = await xmlOf(await save(doc, "repack"));
+  expect(xml).toContain('x:end="360"');
+  expect(xml).toContain('e:end="kept"');
+  expect(parseStyles(xml, null).get("C")?.pPr).toEqual(child.pPr);
 });
