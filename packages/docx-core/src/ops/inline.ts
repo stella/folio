@@ -716,26 +716,30 @@ type InsertTextInContentOptions = {
 };
 
 /**
- * Insert text at a gap; `undefined` when the gap is inside tracked-deleted or
- * moved-away content and no other run borders it.
+ * Insert text at a gap. Inside tracked-deleted or moved-away content that no
+ * other run borders, the text is the closed run a slice would insert there:
+ * it cuts the record and stands between its pieces.
  */
 export const insertTextInContent = ({
   items,
   gap,
   text,
   runProps,
-}: InsertTextInContentOptions): ParagraphContent[] | undefined => {
+}: InsertTextInContentOptions): ParagraphContent[] => {
   const places = leafPlaces(items);
   const host = insertionHost(places, gap);
   const formatting = runProps === INHERIT_RUN_PROPS ? undefined : runProps;
   if (host === undefined) {
-    return insertRunAtGap({
-      items,
-      places,
-      depth: 0,
-      gap,
-      run: newTextRun(text, formatting),
-    });
+    const run = newTextRun(text, formatting);
+    return (
+      insertRunAtGap({ items, places, depth: 0, gap, run }) ??
+      insertSliceAt(items, gap, {
+        content: [run],
+        openStart: 0,
+        openEnd: 0,
+      }) ??
+      panic("A closed slice fits any gap.")
+    );
   }
   if (
     formatting === undefined ||

@@ -404,6 +404,10 @@ export type DocumentOpType =
  * `Insertion` carrying the stamp, cutting the records around it down to a
  * level that admits one. Text landing inside another stamp's insertion or
  * move splits that record around it rather than nesting inside it.
+ *
+ * Inside tracked-removed content that no other run borders, the text is the
+ * closed run an {@link InsertContentOp} would put there: it cuts the removed
+ * record and stands between its pieces, tracked or not.
  */
 export type InsertTextOp = {
   type: typeof DOCUMENT_OP_TYPES.INSERT_TEXT;
@@ -427,9 +431,9 @@ export type InsertTextOp = {
  * content control or wrapper whose edge is there (`gapOf`, `insertion`).
  *
  * With `revision`, the inserted content is a tracked insertion, as for
- * {@link InsertTextOp}. It is refused inside tracked-removed content, and
- * when it holds a comment boundary or reference, which no tracked change can
- * hold.
+ * {@link InsertTextOp}. It is refused where an open end would continue
+ * tracked-removed content, and when it holds a comment boundary or
+ * reference, which no tracked change can hold.
  *
  * A comment owns one range. A comment anchor of the slice whose kind its
  * comment already has standing in the document is a copy: when `comments`
