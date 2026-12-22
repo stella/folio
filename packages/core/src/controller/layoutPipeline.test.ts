@@ -1985,17 +1985,14 @@ describe("runLayoutPipeline", () => {
       hyphenationZoneTwips: 360,
     });
 
-    const previousKey = session.lastMeasureInputs?.bodyFlowSettingsKey;
-    expect(previousKey).toBeDefined();
+    expect(session.lastMeasureInputs?.automaticHyphenation?.enabled).toBe(true);
     document.package.settings = {
       ...document.package.settings,
       autoHyphenation: false,
     };
     runLayoutPipeline(makeDeps(session, { document }), makeState());
-    expect(session.lastMeasureInputs?.bodyFlowSettingsKey).toBeDefined();
-    expect(session.lastMeasureInputs?.bodyFlowSettingsKey).not.toBe(
-      previousKey,
-    );
+    expect(session.lastMeasureInputs).toBeDefined();
+    expect(session.lastMeasureInputs?.automaticHyphenation).toBeUndefined();
   });
 });
 
