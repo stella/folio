@@ -434,4 +434,149 @@ test.describe("ref-backed layout store stays current after typing", () => {
       timeout: 10_000,
     });
   });
+
+  test("passage highlight realigns when widestPageWidth changes from portrait to landscape", async ({
+    page,
+  }) => {
+    const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const R =
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    const buildPortraitPlusLandscape = async (): Promise<number[]> => {
+      const zip = new ZipArchive();
+      zip.set(
+        "[Content_Types].xml",
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+      );
+      zip.set(
+        "_rels/.rels",
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`,
+      );
+      zip.set(
+        "word/document.xml",
+        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${W}"><w:body><w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:pPr><w:r><w:t>Highlighted clause</w:t></w:r></w:p><w:p><w:r><w:t>Wide landscape section</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="15840" w:h="12240" w:orient="landscape"/></w:sectPr></w:body></w:document>`,
+      );
+      return [...new Uint8Array(await zip.generate())];
+    };
+
+    // Start on a portrait document (816px wide) with an active passage highlight.
+    await loadCanonicalDoc(
+      page,
+      twoParagraphDoc("Highlighted clause", "Portrait second line"),
+      "Highlighted clause",
+    );
+    await page.evaluate(() => {
+      const editor = globalThis.__folioPlayground
+        ?.getEditorRef()
+        ?.getEditorRef();
+      editor?.setPassageHighlight({
+        from: 1,
+        to: 1 + "Highlighted clause".length,
+      });
+    });
+    await expect(page.locator(".folio-passage-highlight")).toHaveCount(1);
+
+    // Load a document whose second section is landscape (widestPageWidth 816 -> 1056px)
+    // while keeping the passage highlight on portrait page 1 ("Highlighted clause").
+    const bytes = await buildPortraitPlusLandscape();
+    expect(
+      await page.evaluate(
+        (data) => globalThis.__folioCanonical?.loadAnySession(data),
+        bytes,
+      ),
+    ).toBe(true);
+    await expect(page.locator(".layout-page")).toHaveCount(2);
+    await page.evaluate(() => {
+      const editor = globalThis.__folioPlayground
+        ?.getEditorRef()
+        ?.getEditorRef();
+      editor?.setPassageHighlight({
+        from: 1,
+        to: 1 + "Highlighted clause".length,
+      });
+    });
+
+    await expect
+      .poll(async () => {
+        const line = await renderedLineBox(page, "Highlighted clause");
+        const hl = await page
+          .locator(".folio-passage-highlight")
+          .first()
+          .boundingBox();
+        if (!line || !hl) return 999;
+        return Math.abs(hl.x - line.left);
+      })
+      .toBeLessThan(4);
+  });
+
+  test("zoom updates the native IME caret anchor without clicking or scrolling", async ({
+    page,
+  }) => {
+    await loadCanonicalDoc(
+      page,
+      twoParagraphDoc("IME caret line", "Second line"),
+      "IME caret line",
+    );
+
+    const lineBox = await renderedLineBox(page, "IME caret line");
+    expect(lineBox).not.toBeNull();
+    await page.mouse.click(
+      (lineBox!.left + lineBox!.right) / 2,
+      (lineBox!.top + lineBox!.bottom) / 2,
+    );
+    await expect(page.locator("[data-folio-caret-rect]")).toHaveCount(1);
+
+    const readImeTransform = () =>
+      page.evaluate(() => {
+        const host = document.querySelector(
+          ".paged-editor__hidden-pm-wrapper > div",
+        );
+        return host instanceof HTMLElement ? host.style.transform : "";
+      });
+
+    await expect.poll(readImeTransform).toMatch(/^translate3d\(/u);
+    const beforeTransform = await readImeTransform();
+
+    await page.evaluate(() => {
+      globalThis.__folioPlayground?.getEditorRef()?.setZoom(1.5);
+    });
+
+    await expect
+      .poll(async () => (await readImeTransform()) !== beforeTransform)
+      .toBe(true);
+  });
+
+  test("a throwing layoutComplete listener does not prevent selection caret updates", async ({
+    page,
+  }) => {
+    await loadCanonicalDoc(
+      page,
+      twoParagraphDoc("Caret stays live", "Second line"),
+      "Caret stays live",
+    );
+
+    await select(page, 1, 1);
+    const beforeCaretX =
+      (await page.locator("[data-folio-caret-rect]").first().boundingBox())
+        ?.x ?? 0;
+    expect(beforeCaretX).toBeGreaterThan(0);
+
+    // Attach a throwing layoutComplete subscriber; swallow the uncaught error on the page.
+    page.on("pageerror", () => {});
+    await page.evaluate(() => {
+      const editor = globalThis.__folioPlayground?.getEditorRef()?.getEditor();
+      editor?.on("layoutComplete", () => {
+        throw new Error("host listener boom");
+      });
+    });
+
+    await page.keyboard.type("WWWW");
+
+    await expect
+      .poll(
+        async () =>
+          ((await page.locator("[data-folio-caret-rect]").first().boundingBox())
+            ?.x ?? 0) - beforeCaretX,
+      )
+      .toBeGreaterThan(20);
+  });
 });

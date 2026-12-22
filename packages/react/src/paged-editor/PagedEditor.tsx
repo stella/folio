@@ -1703,6 +1703,7 @@ export const PagedEditor: React.ForwardRefExoticComponent<
     const updateSelectionOverlayRef = useRef<
       ((state: EditorState) => void) | null
     >(null);
+    const cancelPendingPaintedSelectionRef = useRef<(() => void) | null>(null);
     const getLayoutArtifacts = useCallback(
       () => ({
         layout: layoutRef.current,
@@ -2387,13 +2388,17 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             pageCount: outcome.layout.pages.length,
             widestPageWidth,
           });
+          // Update our own selection overlay before invoking host callbacks so
+          // a throwing listener cannot leave the caret stale, and cancel any
+          // redundant rAF scheduled by PAINTER_PAINTED_EVENT during this pass.
+          const currentState = hiddenPMRef.current?.getState();
+          if (currentState) {
+            cancelPendingPaintedSelectionRef.current?.();
+            updateSelectionOverlayRef.current?.(currentState);
+          }
           folioEmitterRef.current.emit("layoutComplete", outcome.layout);
           if (layoutRef.current === outcome.layout) {
             onPagesLayoutRef.current?.(outcome.layout, documentIdentity);
-          }
-          const currentState = hiddenPMRef.current?.getState();
-          if (currentState) {
-            updateSelectionOverlayRef.current?.(currentState);
           }
         }
       },
@@ -2483,7 +2488,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
             runLayoutPipelineRef.current(state, {
               reason: "hyphenation-ready",
             });
-            if (view) runtime.updateSelection(view.state);
           },
           onError: (error) => onErrorRef.current?.(error),
         },
@@ -3036,8 +3040,15 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       if (!pagesContainer) return undefined;
 
       let animationFrame: number | null = null;
+      const cancelPending = () => {
+        if (animationFrame !== null) {
+          cancelAnimationFrame(animationFrame);
+          animationFrame = null;
+        }
+      };
+      cancelPendingPaintedSelectionRef.current = cancelPending;
       const repaintSelection = () => {
-        if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+        cancelPending();
         animationFrame = requestAnimationFrame(() => {
           animationFrame = null;
           const state = hiddenPMRef.current?.getState();
@@ -3046,7 +3057,10 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       };
       pagesContainer.addEventListener(PAINTER_PAINTED_EVENT, repaintSelection);
       return () => {
-        if (animationFrame !== null) cancelAnimationFrame(animationFrame);
+        cancelPending();
+        if (cancelPendingPaintedSelectionRef.current === cancelPending) {
+          cancelPendingPaintedSelectionRef.current = null;
+        }
         pagesContainer.removeEventListener(
           PAINTER_PAINTED_EVENT,
           repaintSelection,
@@ -5962,9 +5976,9 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         resetCanvasContext();
         clearAllCaches();
         runLayoutPipeline(initialState, { reason: "initial" });
-        updateSelectionOverlay(initialState);
-        updateAnonymizationOverlay();
-        updateDirectivesOverlay();
+        if (!hiddenPMRef.current?.getState()) {
+          updateSelectionOverlay(initialState);
+        }
         runLayoutInputDeferredByFontWait();
       };
 
@@ -6013,8 +6027,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
       runLayoutPipeline,
       runLayoutInputDeferredByFontWait,
       shouldCreateHiddenEditorView,
-      updateAnonymizationOverlay,
-      updateDirectivesOverlay,
       updateSelectionOverlay,
     ]);
 
@@ -6102,10 +6114,6 @@ export const PagedEditor: React.ForwardRefExoticComponent<
           runLayoutPipelineRef.current(currentView.state, {
             reason: "initial",
           });
-          updateSelectionOverlay(currentView.state);
-          updateAnonymizationOverlay();
-          updateDirectivesOverlay();
-          updateAISuggestionsOverlay();
         };
 
         const fontWait = { doc: view.state.doc };
@@ -6294,6 +6302,38 @@ export const PagedEditor: React.ForwardRefExoticComponent<
         updateAutocompleteOverlay,
       );
     }, [updateAutocompleteOverlay]);
+
+    // Re-measure DOM-projected overlays and the native IME caret anchor after
+    // React commits a viewport width change (e.g. portrait <-> landscape) or zoom.
+    const prevViewportGeomRef = useRef<{
+      widestPageWidth: number | undefined;
+      zoom: number;
+    }>({ widestPageWidth: pageExtent?.widestPageWidth, zoom });
+    useEffect(() => {
+      const prev = prevViewportGeomRef.current;
+      const nextWidth = pageExtent?.widestPageWidth;
+      const widthChanged = prev.widestPageWidth !== nextWidth;
+      const zoomChanged = prev.zoom !== zoom;
+      prevViewportGeomRef.current = { widestPageWidth: nextWidth, zoom };
+      if (!widthChanged && !zoomChanged) return;
+      if (widthChanged) {
+        updateAnonymizationOverlay();
+        updateDirectivesOverlay();
+        updateAISuggestionsOverlay();
+        updatePassageHighlightOverlay();
+        updateAutocompleteOverlay();
+      }
+      refreshBodyImeCaretAnchor();
+    }, [
+      pageExtent?.widestPageWidth,
+      zoom,
+      updateAnonymizationOverlay,
+      updateDirectivesOverlay,
+      updateAISuggestionsOverlay,
+      updatePassageHighlightOverlay,
+      updateAutocompleteOverlay,
+      refreshBodyImeCaretAnchor,
+    ]);
 
     // Follow the stable manager, replaying any suggestion started before binding.
     useEffect(() => {
