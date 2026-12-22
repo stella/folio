@@ -7,6 +7,7 @@ import {
 } from "@stll/docx-core/model";
 import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
 
+import { canonicalHexId } from "../utils/hexId";
 import { paraIdAttribute, textIdAttribute } from "./paraIdAttribute";
 import type { ParseContext } from "./parseContext";
 import { REVISION_ELEMENT_NAMES } from "./revisionIdNormalization";
@@ -401,10 +402,10 @@ export const diagnoseImportedIdCollisions = (
                       name.slice(0, colon),
                     ) ?? "",
                   );
-            if (rule.encoding === "hex") {
-              if (String(rawValue) !== paragraphIdentity) continue;
-            } else if (attributeNamespace !== rule.attributeNamespace) continue;
             const value = String(rawValue);
+            if (rule.encoding === "hex") {
+              if (canonicalHexId(value) !== paragraphIdentity) continue;
+            } else if (attributeNamespace !== rule.attributeNamespace) continue;
             const identity = normalizedIdentity(value, rule.encoding);
             if (identity === undefined) continue;
             const key = `${kind}:${identity}`;
