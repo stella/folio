@@ -8,6 +8,7 @@ import {
 } from "../../../../../test/property-testing";
 import * as placement from "../../layout-engine/layoutResolvedDocument";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
+import * as measurement from "../../layout-engine/measure/measureBlocks";
 import { proseDocToBlocks } from "../../prosemirror/conversion/fromProseDoc";
 import { schema } from "../../prosemirror/schema";
 import { createEmptyDocument } from "../../utils/createDocument";
@@ -135,9 +136,13 @@ function fixture(
     index: number,
     action:
       "type" | "delete" | "undo" | "remove" | "add" | "wrap" | "move" = "type",
+    expectedMeasure?: "single" | "full",
   ) => {
     const prior = rig.state.doc;
+    const before = read().measures[index];
     const calls = spyOn(placement, "layoutResolvedDocument");
+    const body = spyOn(measurement, "measureBlocks");
+    const single = spyOn(measurement, "measureSingleBlockWithoutFloatingZones");
     let count;
     try {
       rig.edit(({ doc, tr }) => {
@@ -159,12 +164,31 @@ function fixture(
       });
       rig.settle();
       count = calls.mock.calls.length;
+      if (expectedMeasure) {
+        const passes = body.mock.calls.filter(
+          ([blocks]) => blocks.length === prior.childCount,
+        );
+        if (expectedMeasure === "single") {
+          expect(passes).toHaveLength(0);
+          expect(single.mock.calls.map(([args]) => args.blockIndex)).toEqual([
+            index,
+          ]);
+        } else expect(passes.length).toBeGreaterThan(0);
+      }
     } finally {
+      single.mockRestore();
+      body.mockRestore();
       calls.mockRestore();
     }
     previous = prior;
     if (mode !== "ordinary") expect(rig.pagination).toBeUndefined();
     const actual = read();
+    if (expectedMeasure === "single" && action === "wrap") {
+      const after = actual.measures[index];
+      if (before?.kind !== "paragraph" || after?.kind !== "paragraph")
+        return panic("Expected paragraph");
+      expect(after.lines.length).toBeGreaterThan(before.lines.length);
+    }
     if (action === "move") {
       const moved = actual.layout.pages.findIndex((p) =>
         p.fragments.some((f) => f.blockId === record.id),
@@ -187,9 +211,11 @@ test.each(["PAGE", "float", "footnote"] as const)(
   (kind) => {
     withFakeTextMeasure(() => {
       const edit = fixture(kind, 3);
-      expect(edit(4)).toBe(0);
+      expect(edit(4, "type", "single")).toBe(0);
+      expect(edit(4, "wrap", "single")).toBeGreaterThan(0);
+      edit(4, "undo", "single");
       expect(edit(13)).toBe(0);
-      edit(9);
+      edit(9, "type", kind === "float" ? "full" : "single");
       expect(edit(10)).toBeGreaterThan(0);
       expect(edit(10, "remove")).toBeGreaterThan(0);
       expect(fixture(kind, 3)(9, "move")).toBeGreaterThan(0);

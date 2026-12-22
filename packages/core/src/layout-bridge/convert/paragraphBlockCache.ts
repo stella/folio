@@ -148,6 +148,11 @@ const CONSTANT_KEYS = Object.keys(
   CONVERSION_CONSTANTS,
 ) as readonly ConstantKey[];
 
+export const sameConversionConstants = (
+  left: ToFlowBlocksOptions,
+  right: ToFlowBlocksOptions,
+) => CONSTANT_KEYS.every((key) => CONVERSION_CONSTANTS[key](left, right));
+
 type KeptParagraph = {
   listMarker: ParagraphListMarker;
   /** Where the paragraph started when it was converted. */
@@ -211,7 +216,7 @@ export class ParagraphBlockCache {
     if (
       kept !== undefined &&
       kept.numberingTabIgnoresIndent === options.numberingTabIgnoresIndent &&
-      CONSTANT_KEYS.every((key) => CONVERSION_CONSTANTS[key](kept, options))
+      sameConversionConstants(kept, options)
     )
       return;
     this.paragraphs = new WeakMap();

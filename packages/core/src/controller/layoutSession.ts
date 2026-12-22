@@ -1,7 +1,10 @@
 import type { EditorState } from "prosemirror-state";
 
 import type { NoteFieldInputs } from "../fields/resolveFieldValues";
-import type { FontAlternates } from "../fonts/fontAlternates";
+import type {
+  ListCounterOptionKey,
+  ToFlowBlocksOptions,
+} from "../layout-bridge/convert/flowConversionShared";
 import { ParagraphBlockCache } from "../layout-bridge/convert/paragraphBlockCache";
 import type { ResolvedFlowBlock } from "../layout-engine/paragraphSpacing";
 import type { Layout, Measure } from "../layout-engine/types";
@@ -11,8 +14,6 @@ import type {
   TemplatePreviewHiddenRange,
   TemplatePreviewValues,
 } from "../prosemirror/plugins/templatePreviewValues";
-import type { StyleDefinitions, Theme } from "../types/document";
-import type { DeepReadonly } from "../types/documentModel";
 
 export type LayoutArtifacts = {
   blocks: ResolvedFlowBlock[];
@@ -34,23 +35,18 @@ export type LayoutTemplatePreview = {
  * not among them: adapters hand back a new one after every edit, while a load
  * that changes how text measures brings new styles or font alternates.
  */
-export type LayoutMeasureInputs = {
-  embeddedFontFamilyMap?: ReadonlyMap<string, string>;
-  documentFontFactsCacheIdentity: string | undefined;
-  styles: DeepReadonly<StyleDefinitions> | null | undefined;
-  theme: DeepReadonly<Theme> | null | undefined;
-  readonly bodyFlowSettingsKey: string;
-  pageContentHeight: number;
+export type LayoutMeasureInputs = Omit<
+  ToFlowBlocksOptions,
+  ListCounterOptionKey | "paragraphBlocks"
+> & {
+  lineBreakProviderGeneration: number;
   /**
    * The font set (`readFontSetSignature`) the measures were taken in. A face
    * that loads afterwards changes it, so fallback measures are never reused.
    */
   fontSet: string;
-  fontAlternates: FontAlternates;
   /** The review view: each lays out different text, so a measure is reusable only within one. */
   markupView: DisplayMode;
-  showCommentHighlights?: boolean;
-  altChunkMarkerText?: string;
 };
 
 // Controller-owned memory for the incremental layout loop: the previous run's

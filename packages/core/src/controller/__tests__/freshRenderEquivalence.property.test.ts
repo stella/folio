@@ -17,6 +17,10 @@ import {
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
+import {
+  getLineBreakProvider,
+  setLineBreakProvider,
+} from "../../layout-engine/measure/lineBreakProvider";
 import { schema } from "../../prosemirror/schema";
 import { createEmptyDocument } from "../../utils/createDocument";
 import {
@@ -41,6 +45,54 @@ const committedIsFresh = (verdict: FreshRenderVerdict): boolean =>
   JSON.stringify(verdict.committed) === JSON.stringify(verdict.fresh);
 
 describe("fresh-render equivalence", () => {
+  test.each(["grid", "breaks"] as const)(
+    "a changed %s input remeasures untouched text",
+    (input) => {
+      withFakeTextMeasure(() => {
+        const document = createEmptyDocument();
+        const grid = { type: "lines" as const, linePitch: 360 };
+        const properties = { docGrid: { ...grid } };
+        document.package.document.sections = [{ content: [], properties }];
+        const doc = schema.node("doc", null, [
+          schema.node("paragraph", null, schema.text("Edited")),
+          schema.node(
+            "paragraph",
+            null,
+            schema.text("Independent clauses ".repeat(20)),
+          ),
+        ]);
+        const create = (initialDoc: typeof doc) =>
+          createFreshRenderRig({
+            initialDoc,
+            leadingFrame: true,
+            ext: null,
+            extraDeps: () => ({ document }),
+          });
+        const rig = create(doc);
+        const original = rig.committedArtifacts()?.measures.at(1);
+        const provider = getLineBreakProvider();
+        try {
+          if (input === "grid") {
+            properties.docGrid = { ...grid, linePitch: 900 };
+          } else {
+            setLineBreakProvider({
+              ...provider,
+              findBreaks: (text) => provider.findGraphemeBreaks(text),
+            });
+          }
+          rig.edit(({ tr }) => tr.insertText("x", 2));
+          rig.settle();
+          const fresh = create(rig.state.doc).committedArtifacts();
+          expect(fresh?.measures.at(1)).not.toEqual(original);
+          expect(rig.committedArtifacts()?.measures).toEqual(fresh?.measures);
+          expect(rig.committedArtifacts()?.layout).toEqual(fresh?.layout);
+        } finally {
+          if (input === "breaks") setLineBreakProvider(provider);
+        }
+      });
+    },
+  );
+
   test("a load changing font alternates and one paragraph matches a cold measure", () => {
     const fontFamily = schema.marks["fontFamily"]?.create({
       ascii: "Brand Face",

@@ -33,10 +33,7 @@ import {
 } from "../fields/runningStyleReferences";
 import { buildSectionPageCounts } from "../fields/sectionPageCounts";
 import { buildSeqValues } from "../fields/seqValues";
-import {
-  buildDocumentFontFacts,
-  documentFontFactsCacheIdentity,
-} from "../fonts/documentFontFacts";
+import { buildDocumentFontFacts } from "../fonts/documentFontFacts";
 import { buildFontAlternates } from "../fonts/fontAlternates";
 import {
   prepareEndnoteAreas,
@@ -61,6 +58,7 @@ import type {
   HeaderFooterMetrics,
 } from "../layout-bridge/convert/headerFooterLayout";
 import { remapMarkupViewBlocks } from "../layout-bridge/convert/markupViewFlow";
+import { sameConversionConstants } from "../layout-bridge/convert/paragraphBlockCache";
 import { applyTemplatePreviewToBlocks } from "../layout-bridge/convert/templatePreviewFlow";
 import { toFlowBlocks } from "../layout-bridge/convert/toFlowBlocks";
 import type { ToFlowBlocksOptions } from "../layout-bridge/convert/toFlowBlocks";
@@ -76,6 +74,7 @@ import {
   recordLayoutPhase,
   recordLayoutStart,
   recordMarkupViewIncomplete,
+  recordReusedMeasures,
   recordUnplacedField,
 } from "../layout-engine/layoutInstrumentation";
 import type { LayoutPhase } from "../layout-engine/layoutInstrumentation";
@@ -85,6 +84,7 @@ import {
   syncMeasureCachesToFontSet,
 } from "../layout-engine/measure/cache";
 import { collectRequestedHyphenationDictionaries } from "../layout-engine/measure/hyphenationDictionaries";
+import { getLineBreakProviderGeneration } from "../layout-engine/measure/lineBreakProvider";
 import {
   measureBlocks,
   measureSingleBlockWithoutFloatingZones,
@@ -123,7 +123,10 @@ import {
 } from "../paged-layout/bodyPageGeometry";
 import { resolveDocumentLayoutSettings } from "../paged-layout/documentLayoutSettings";
 import { tryBuildIncrementalMeasures } from "../paged-layout/incrementalMeasure";
-import type { DirtyRange } from "../paged-layout/incrementalMeasure";
+import type {
+  DirtyRange,
+  IncrementalMeasureInput,
+} from "../paged-layout/incrementalMeasure";
 import type { LayoutSelectionGate } from "../paged-layout/LayoutSelectionGate";
 import {
   getPageNumbering,
@@ -162,6 +165,8 @@ import type {
 } from "./layoutSession";
 import {
   canShiftPlacement,
+  localParagraphEdit,
+  measureLocalParagraph,
   paginationKey,
   reuseParagraphPages,
 } from "./paragraphPagination";
@@ -169,22 +174,21 @@ import {
 const sameMeasureInputs = (
   left: LayoutMeasureInputs,
   right: LayoutMeasureInputs,
-): boolean =>
-  left.embeddedFontFamilyMap === right.embeddedFontFamilyMap &&
-  left.documentFontFactsCacheIdentity ===
-    right.documentFontFactsCacheIdentity &&
-  left.styles === right.styles &&
-  left.theme === right.theme &&
-  left.bodyFlowSettingsKey === right.bodyFlowSettingsKey &&
-  left.pageContentHeight === right.pageContentHeight &&
-  left.fontSet === right.fontSet &&
-  left.fontAlternates.size === right.fontAlternates.size &&
-  [...left.fontAlternates].every(
-    ([name, alternate]) => right.fontAlternates.get(name) === alternate,
-  ) &&
-  left.markupView === right.markupView &&
-  left.showCommentHighlights === right.showCommentHighlights &&
-  left.altChunkMarkerText === right.altChunkMarkerText;
+): boolean => {
+  const environment = {
+    fontSet: left.fontSet === right.fontSet,
+    markupView: left.markupView === right.markupView,
+    lineBreakProviderGeneration:
+      left.lineBreakProviderGeneration === right.lineBreakProviderGeneration,
+  } satisfies Record<
+    Exclude<keyof LayoutMeasureInputs, keyof ToFlowBlocksOptions>,
+    boolean
+  >;
+  return (
+    Object.values(environment).every(Boolean) &&
+    sameConversionConstants(left, right)
+  );
+};
 
 type IncrementalDirtyRangeOptions = {
   session: LayoutSession;
@@ -464,30 +468,10 @@ function runLayoutPipelineMeasured<THfPMs>(
       documentSettings,
       { defaultTabStopTwips: defaultTabStop },
     );
-    const measureInputs: LayoutMeasureInputs = {
-      ...embeddedFontFamilies,
-      documentFontFactsCacheIdentity:
-        documentFontFactsCacheIdentity(documentFontFacts),
-      styles,
-      theme: _theme,
-      bodyFlowSettingsKey: JSON.stringify(
-        resolvedDocumentSettings.bodyFlowOptions,
-      ),
-      pageContentHeight,
+    const flowOpts: LayoutMeasureInputs = {
       fontSet,
-      fontAlternates,
       markupView,
-      showCommentHighlights: displayCommentHighlights,
-      ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
-    };
-    // A table's measure is reused across passes only while what measuring
-    // reads stays as it was.
-    if (
-      session.lastMeasureInputs &&
-      !sameMeasureInputs(session.lastMeasureInputs, measureInputs)
-    )
-      forgetTableMeasures();
-    const flowOpts: ToFlowBlocksOptions = {
+      lineBreakProviderGeneration: getLineBreakProviderGeneration(),
       ...resolvedDocumentSettings.bodyFlowOptions,
       showCommentHighlights: displayCommentHighlights,
       ...(altChunkMarkerText === undefined ? {} : { altChunkMarkerText }),
@@ -497,7 +481,6 @@ function runLayoutPipelineMeasured<THfPMs>(
       fontAlternates,
       ...(styles ? { styles } : {}),
       ...(document === null ? {} : { defaultSize: WORD_UNSPECIFIED_FONT_SIZE }),
-      paragraphBlocks: session.paragraphBlocks,
     };
     if (_theme !== undefined) {
       flowOpts.theme = _theme;
@@ -520,6 +503,11 @@ function runLayoutPipelineMeasured<THfPMs>(
     if (bodyTrailingEndnoteIds.size > 0) {
       flowOpts.trailingEndnoteIds = bodyTrailingEndnoteIds;
     }
+    if (
+      session.lastMeasureInputs &&
+      !sameMeasureInputs(session.lastMeasureInputs, flowOpts)
+    )
+      forgetTableMeasures();
     // The view reads the document with its revisions resolved; the editor
     // state keeps the authored document, so the blocks are re-addressed in
     // its positions before anything downstream (template preview ranges,
@@ -543,7 +531,10 @@ function runLayoutPipelineMeasured<THfPMs>(
             viewDoc.marks,
           )
         : viewDoc;
-    let newBlocks = toFlowBlocks(flowDoc, flowOpts);
+    let newBlocks = toFlowBlocks(flowDoc, {
+      ...flowOpts,
+      paragraphBlocks: session.paragraphBlocks,
+    });
     if (projection.type === "resolved") {
       newBlocks = remapMarkupViewBlocks(newBlocks, projection);
     }
@@ -763,9 +754,38 @@ function runLayoutPipelineMeasured<THfPMs>(
             session,
             state,
             preview: pendingTemplatePreview,
-            measureInputs,
+            measureInputs: flowOpts,
           })
         : null;
+    const ordinaryFlow =
+      projection.type !== "resolved" &&
+      previewEntries.length === 0 &&
+      previewHidden.length === 0;
+    const edit =
+      options.reason === "transaction" &&
+      dirtyRange &&
+      previousArtifacts &&
+      session.lastPmDoc &&
+      ordinaryFlow
+        ? localParagraphEdit({
+            previous: previousArtifacts,
+            current: { blocks: bodyBlocks, blockWidths },
+            before: session.lastPmDoc,
+            after: state.doc,
+            dirtyRange,
+          })
+        : undefined;
+    const measureBlock: IncrementalMeasureInput["measureBlock"] = (
+      block,
+      blockWidth,
+      blockIndex,
+    ) =>
+      measureSingleBlockWithoutFloatingZones({
+        block,
+        blockWidth,
+        blockIndex,
+        fieldValues: NO_FIELD_VALUES,
+      });
     const incrementalResult =
       dirtyRange && previousArtifacts
         ? tryBuildIncrementalMeasures({
@@ -775,18 +795,21 @@ function runLayoutPipelineMeasured<THfPMs>(
             nextBlocks: bodyBlocks,
             nextBlockWidths: blockWidths,
             dirtyRange,
-            measureBlock: (block, blockWidth, blockIndex) =>
-              measureSingleBlockWithoutFloatingZones({
-                block,
-                blockWidth,
-                blockIndex,
-                fieldValues: NO_FIELD_VALUES,
-              }),
+            measureBlock,
           })
         : null;
-    let forwardMeasures =
+    // A mixed document still resolves fields even if only one block needed measurement.
+    const keptMeasures =
       incrementalResult?.measures ??
-      measureBody({ fieldValues: NO_FIELD_VALUES });
+      (edit && measureLocalParagraph(edit, measureBlock));
+    if (keptMeasures && previousArtifacts)
+      recordReusedMeasures({
+        blocks: bodyBlocks,
+        measures: keptMeasures,
+        previousMeasures: previousArtifacts.measures,
+      });
+    let forwardMeasures =
+      keptMeasures ?? measureBody({ fieldValues: NO_FIELD_VALUES });
     let newMeasures = forwardMeasures;
     pendingArtifacts = {
       blocks: bodyBlocks,
@@ -1016,26 +1039,10 @@ function runLayoutPipelineMeasured<THfPMs>(
       layoutOptsUsed = withFootnoteHeights(layoutOpts);
     }
     const optionsKey =
-      !endnoteAreas &&
-      projection.type !== "resolved" &&
-      previewEntries.length === 0 &&
-      previewHidden.length === 0
-        ? paginationKey(layoutOptsUsed)
-        : undefined;
+      !endnoteAreas && ordinaryFlow ? paginationKey(layoutOptsUsed) : undefined;
     const reused =
-      optionsKey !== undefined &&
-      options.reason === "transaction" &&
-      dirtyRange &&
-      previousArtifacts &&
-      session.lastPmDoc
-        ? reuseParagraphPages({
-            previous: previousArtifacts,
-            current: pendingArtifacts,
-            before: session.lastPmDoc,
-            after: state.doc,
-            dirtyRange,
-            optionsKey,
-          })
+      optionsKey !== undefined && edit
+        ? reuseParagraphPages({ edit, measures: newMeasures, optionsKey })
         : undefined;
     newLayout = reused ?? layoutWithNoteAreas(layoutOptsUsed);
     const firstPlacement = newLayout;
@@ -1500,7 +1507,7 @@ function runLayoutPipelineMeasured<THfPMs>(
     session.lastTemplatePreview = pendingTemplatePreview;
     session.lastEditorState = state;
     session.lastPmDoc = state.doc;
-    session.lastMeasureInputs = { ...measureInputs, fontSet: measuredFontSet };
+    session.lastMeasureInputs = { ...flowOpts, fontSet: measuredFontSet };
     session.lastNoteFields = pendingNoteFields;
     recordLayoutComplete(reason);
   } catch (error) {

@@ -1,6 +1,6 @@
 import type { UnplacedField } from "../fields/resolveFieldValues";
 import type { SelectiveSaveDecline } from "../types/selectiveSaveDecline";
-import type { FlowBlock } from "./types";
+import type { FlowBlock, Measure } from "./types";
 
 export type LayoutRunReason =
   | "font-ready"
@@ -128,6 +128,24 @@ export function recordMeasureOutcome(
       throw new TypeError(`Unhandled measure outcome ${String(unhandled)}`);
     }
   }
+}
+
+type ReusedMeasures = {
+  blocks: readonly FlowBlock[];
+  measures: readonly Measure[];
+  previousMeasures: readonly Measure[];
+};
+
+/** Report the blocks a pass left alone: each still holds its earlier measure. */
+export function recordReusedMeasures({
+  blocks,
+  measures,
+  previousMeasures,
+}: ReusedMeasures): void {
+  if (!globalThis.__folioLayoutInstrumentation) return;
+  for (const [index, block] of blocks.entries())
+    if (measures[index] === previousMeasures[index])
+      recordMeasureOutcome(index, block, "reused");
 }
 
 export function recordMeasureBlockError(
