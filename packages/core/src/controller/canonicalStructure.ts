@@ -799,17 +799,20 @@ export const prepareCanonicalCommands = (
             targets.error.message,
             CANONICAL_CONDITION.invalidRequest,
           );
-        for (const blockId of targets.value) {
-          intents.push({
-            type: "table",
-            operation: {
-              type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
-              story: at.value.story,
-              blockId,
-              patch: { borders: null, shading: null },
-            },
-          });
-        }
+        const [first, ...rest] = targets.value;
+        if (first === undefined) break;
+        const clear = (blockId: string): CellPatch => ({
+          blockId,
+          patch: { borders: null, shading: null },
+        });
+        intents.push({
+          type: "table",
+          operation: {
+            type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+            story: at.value.story,
+            cells: [clear(first), ...rest.map(clear)],
+          },
+        });
         break;
       }
       case "formatTable": {
