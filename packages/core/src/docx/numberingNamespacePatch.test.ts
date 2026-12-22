@@ -114,3 +114,39 @@ test("a root attribute change replaces the kept one, matched by namespace and no
     );
   }
 });
+
+test("a new root attribute takes the kept root's prefix for its namespace, never one bound elsewhere", () => {
+  const VENDOR = "urn:vendor";
+  const withNewAttribute = baseline.replace(
+    "<w:numbering ",
+    '<w:numbering w:zq="new" ',
+  );
+  const originals = [
+    // The kept root spells the namespace `n` and binds `w` to another.
+    baseline
+      .replaceAll("w:", "n:")
+      .replace(
+        `xmlns:w="${W}"`,
+        `xmlns:n="${W}" xmlns:w="${VENDOR}" w:zq="old"`,
+      ),
+    // No prefix binds it: the root is in the default namespace.
+    baseline
+      .replaceAll("w:", "")
+      .replace(`xmlns:w="${W}"`, `xmlns="${W}" xmlns:w="${VENDOR}" w:zq="old"`)
+      .replaceAll(' abstractNumId="', ` xmlns:a="${W}" a:abstractNumId="`)
+      .replaceAll(' numId="', ` xmlns:a="${W}" a:numId="`)
+      .replaceAll(' val="', ` xmlns:a="${W}" a:val="`),
+  ];
+  for (const original of originals) {
+    const patched = patchNumberingDefinitions({
+      originalXml: original,
+      baselineXml: baseline,
+      currentXml: withNewAttribute,
+    });
+    const root = parseXmlDocument(patched ?? "");
+    expect(getAttributeByNamespaceUri(root, new Set([VENDOR]), "zq")).toBe(
+      "old",
+    );
+    expect(getAttributeByNamespaceUri(root, new Set([W]), "zq")).toBe("new");
+  }
+});

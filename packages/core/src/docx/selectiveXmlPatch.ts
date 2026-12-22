@@ -14,6 +14,7 @@ import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
 import { patchBreaksCommentRangeBalance } from "./commentRangeIntegrity";
 import { resolveParagraphIdentities } from "./paraIdAttribute";
 import {
+  keptRootPrefix,
   readRootNamespaceBindings,
   usedNamespacePrefixes,
 } from "./serializer/partNamespaces";
@@ -2539,6 +2540,7 @@ const modeledRootAttributes = (
 
 type NumberingRootAttributesOptions = {
   original: XmlElement;
+  originalXml: string;
   baselineXml: string;
   currentXml: string;
 };
@@ -2551,6 +2553,7 @@ type NumberingRootAttributesOptions = {
  */
 const numberingRootAttributes = ({
   original,
+  originalXml,
   baselineXml,
   currentXml,
 }: NumberingRootAttributesOptions): RootAttributes | undefined => {
@@ -2570,19 +2573,40 @@ const numberingRootAttributes = ({
     ),
   );
   if (changed.size === 0) return undefined;
-  // A kept attribute keeps its spelling; a new one takes the serializer's,
-  // which the kept root then binds.
+  // A kept attribute keeps its spelling; a new one takes the prefix the kept
+  // root gives its namespace, declared there when the root has none for it.
   const kept = modeledRootAttributes(original);
+  const rootBindings = new Map(readRootNamespaceBindings(originalXml));
+  const declarations: (readonly [string, string])[] = [];
   const set = [...changed].flatMap((expanded) => {
     const written = after.get(expanded);
     if (written === undefined) return [];
-    const [name] = kept.get(expanded) ?? written;
-    return [[name, written[1]] as const];
+    const [name, value] = written;
+    const keptName = kept.get(expanded)?.[0];
+    if (keptName !== undefined) return [[keptName, value] as const];
+    const preferred = getNamespacePrefix(name);
+    const uri =
+      preferred === null
+        ? undefined
+        : resolveNamespaceUri(currentRoot.namespaceScope, preferred);
+    if (preferred === null || uri === undefined)
+      return [[name, value] as const];
+    const { prefix, declare } = keptRootPrefix({
+      rootBindings,
+      uri,
+      preferred,
+    });
+    if (declare) {
+      rootBindings.set(prefix, uri);
+      declarations.push([`xmlns:${prefix}`, uri]);
+    }
+    return [[`${prefix}:${getLocalName(name)}`, value] as const];
   });
   return Object.fromEntries([
     ...Object.entries(original.attributes ?? {}).filter(
       ([name]) => !changed.has(expandedAttributeName(original, name)),
     ),
+    ...declarations,
     ...set,
   ]);
 };
@@ -2695,7 +2719,12 @@ export const patchNumberingDefinitions = ({
   )
     return null;
   const rootAttributes = rootChanged
-    ? numberingRootAttributes({ original, baselineXml, currentXml })
+    ? numberingRootAttributes({
+        original,
+        originalXml,
+        baselineXml,
+        currentXml,
+      })
     : undefined;
   // The literal splice below finds `<w:abstractNum` / `<w:num`; any other
   // spelling goes through the parser, which reads definitions by namespace,

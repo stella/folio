@@ -306,6 +306,40 @@ export const readRootNamespaceBindings = (
   partXml: string,
 ): ReadonlyMap<string, string> => scanXmlNames(partXml, "rootTag").declared;
 
+type KeptRootPrefixOptions = {
+  /** What the kept root binds, as {@link readRootNamespaceBindings} reads it. */
+  rootBindings: ReadonlyMap<string, string>;
+  uri: string;
+  /** The prefix the serializer spelled `uri` with. */
+  preferred: string;
+};
+
+/**
+ * The prefix a name in `uri` takes on a kept root, and whether the root must
+ * declare it: `preferred` or another prefix the root binds to `uri` (Strict
+ * and Transitional spellings alike), else `preferred` where the root leaves
+ * it free, else its first free numbered form. A prefix the root binds to
+ * another namespace is never taken: no declaration on the root can rebind it.
+ */
+export const keptRootPrefix = ({
+  rootBindings,
+  uri,
+  preferred,
+}: KeptRootPrefixOptions): { prefix: string; declare: boolean } => {
+  const target = toTransitionalNamespaceUri(uri);
+  const bindsTarget = (prefix: string) => {
+    const bound = rootBindings.get(prefix);
+    return bound !== undefined && toTransitionalNamespaceUri(bound) === target;
+  };
+  if (bindsTarget(preferred)) return { prefix: preferred, declare: false };
+  for (const prefix of rootBindings.keys())
+    if (bindsTarget(prefix)) return { prefix, declare: false };
+  let prefix = preferred;
+  for (let suffix = 2; rootBindings.has(prefix); suffix += 1)
+    prefix = `${preferred}${suffix}`;
+  return { prefix, declare: true };
+};
+
 /**
  * The `xmlns:*` bindings on a part's body start tag, empty when it has none.
  * A replay into the main body binds what the root and the body declare.
