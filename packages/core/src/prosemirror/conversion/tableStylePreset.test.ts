@@ -283,6 +283,10 @@ test("a missing definition gets a fresh id even when the reference and look alre
         d.commandManager.requireCommand("applyTableStyle")({ styleId }),
       ),
     ).toBe(true);
+    expect(d.state.doc.child(1).attrs["styleId"]).not.toBe(styleId);
+    expect(d.snapshot().package.styles?.styles).toContainEqual(
+      expect.objectContaining({ name: "Grid Table 4 Accent 1", type: "table" }),
+    );
     expect(
       d.state.doc.child(1).child(0).child(0).attrs["backgroundColor"],
     ).toBe("4472C4");
@@ -334,7 +338,28 @@ test("three tables reuse a single gallery definition beside a conflicting id and
     expect(
       d.state.doc.child(3).child(0).child(0).attrs["backgroundColor"],
     ).toBe("4472C4");
-    expect(applyDocumentOps(d.snapshot(), [remove]).isErr()).toBe(true);
+    // A concurrent undo of the first edit would restore the first table
+    // before removing the definition. Only the second still refers to it.
+    const current = d.snapshot();
+    const peerUndo = applyDocumentOps(
+      {
+        ...current,
+        package: {
+          ...current.package,
+          document: {
+            ...current.package.document,
+            content: [
+              ...before.package.document.content.slice(0, 2),
+              ...current.package.document.content.slice(2),
+            ],
+          },
+        },
+      },
+      [remove],
+    );
+    expect(peerUndo.isErr() && peerUndo.error.message).toBe(
+      "A removed package resource is still referenced.",
+    );
     const { bytes } = await saveCanonicalHarnessDocument(d.snapshot());
     const reopened = await parseDocx(bytes, { preloadFonts: false });
     const next = open(reopened, "editing");
