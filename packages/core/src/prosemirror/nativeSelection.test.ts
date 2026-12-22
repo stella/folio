@@ -335,3 +335,85 @@ test("Home and End of an input method are left to the browser", () => {
   expect(calls).toEqual([]);
   expect(view.state.selection.from).toBe(12);
 });
+
+test("mounting an unfocused view does not read document.getSelection", () => {
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", null, [schema.text("Hello")]),
+  ]);
+  const measure = (plugins: readonly Plugin[]) => {
+    const mount = document.createElement("div");
+    document.body.append(mount);
+    const original = document.getSelection.bind(document);
+    let mountReads = 0;
+    let updateReads = 0;
+    let phase: "mount" | "update" = "mount";
+    document.getSelection = () => {
+      if (phase === "mount") mountReads += 1;
+      else updateReads += 1;
+      return original();
+    };
+    try {
+      const view = new EditorView(mount, {
+        state: EditorState.create({ doc, plugins: [...plugins] }),
+      });
+      views.push(view);
+      phase = "update";
+      view.updateState(view.state.apply(view.state.tr.insertText("!", 6)));
+      return { mountReads, updateReads };
+    } finally {
+      document.getSelection = original;
+    }
+  };
+  const without = measure([]);
+  const withPlugin = measure([createNativeSelectionRefreshPlugin()]);
+  expect(withPlugin.mountReads).toBe(0);
+  expect(withPlugin.updateReads).toBe(without.updateReads);
+});
+
+test("focus followed immediately by a document change refreshes a stale native range", () => {
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", null, [
+      schema.node("anchor"),
+      schema.text("Hello"),
+    ]),
+    schema.node("paragraph", null, [schema.text("Other")]),
+  ]);
+  const mount = document.createElement("div");
+  document.body.append(mount);
+  const view = new EditorView(mount, {
+    state: EditorState.create({
+      doc,
+      plugins: [createNativeSelectionRefreshPlugin()],
+      selection: TextSelection.create(doc, 1),
+    }),
+  });
+  views.push(view);
+
+  // Place a native range at the paragraph start (no preceding text, so
+  // refresh depends on `stale === true`) while unfocused, then clear `held`
+  // via an unfocused update, refocus without a selectionchange, and edit.
+  const paragraph = view.dom.firstElementChild;
+  const native = document.getSelection();
+  if (!paragraph || !native)
+    throw new TypeError("Missing paragraph or selection.");
+  native.removeAllRanges();
+  const range = document.createRange();
+  range.setStart(paragraph, 0);
+  range.collapse(true);
+  native.addRange(range);
+  view.updateState(view.state.apply(view.state.tr.insertText("!", 10)));
+
+  let refreshed = 0;
+  const originalRemoveAllRanges = native.removeAllRanges.bind(native);
+  native.removeAllRanges = () => {
+    refreshed += 1;
+    originalRemoveAllRanges();
+  };
+  try {
+    view.focus();
+    view.updateState(view.state.apply(view.state.tr.insertText("?", 11)));
+  } finally {
+    native.removeAllRanges = originalRemoveAllRanges;
+  }
+  expect(refreshed).toBeGreaterThan(0);
+});
