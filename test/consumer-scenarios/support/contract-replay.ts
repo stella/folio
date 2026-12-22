@@ -234,12 +234,14 @@ class ReplayModel {
     sent,
     mode,
     identity,
+    blockIds,
     after,
   }: {
     operation: ModeledOperation;
     sent: ModeledOperation;
     mode: FolioDocumentOperationMode;
     identity: ParagraphIdentity | undefined;
+    blockIds: readonly string[] | undefined;
     after: readonly FolioAIBlock[];
   }): void {
     const known = new Set(this.paragraphs.map(({ id }) => id));
@@ -247,6 +249,15 @@ class ReplayModel {
       after.find((block) => block.id === id)?.text ??
       panic("The document lost a paragraph the replay expects", { id });
     const put = after.filter(({ id }) => !known.has(id)).map(({ id }) => id);
+    // The receipt names every paragraph the call put in, and no other.
+    if (JSON.stringify(put) !== JSON.stringify(blockIds ?? []))
+      return panic(
+        "A receipt's blockIds differ from the paragraphs its call put in",
+        {
+          put,
+          blockIds,
+        },
+      );
     switch (sent.type) {
       case "mergeBlockWithNext": {
         const first = this.byId(sent.blockId);
@@ -529,6 +540,7 @@ export const replayInListedOrder = <Reading>({
           sent,
           mode,
           identity: applied.paragraphIdentity,
+          blockIds: applied.blockIds,
           after: mainParagraphs(target),
         });
         outcomes.push(

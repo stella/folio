@@ -870,6 +870,14 @@ export type FolioAIEditAppliedOperation = {
   suggestionId?: string;
   /** The paragraph identity a direct operation leaves after the batch settles. */
   paragraphIdentity?: FolioAIEditParagraphIdentity;
+  /**
+   * The ids of the paragraphs this operation put in, in document order: an
+   * inserted block's paragraphs, those of a table or row it inserted, a
+   * split's second half; a preview names the ones the batch would put in.
+   * Absent when it put in none. A later operation of the batch may take
+   * them out again; the receipt still names them.
+   */
+  blockIds?: readonly string[];
 };
 
 /** A direct operation's surviving paragraph, with a retired id only when one is gone. */

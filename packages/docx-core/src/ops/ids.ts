@@ -1,4 +1,8 @@
-import type { DocxPackage, TableGridChange } from "../model/document";
+import type {
+  DocumentBody,
+  DocxPackage,
+  TableGridChange,
+} from "../model/document";
 /**
  * The id domains of a package.
  *
@@ -131,6 +135,19 @@ const collectPackageParagraphIds = (value: unknown, out: string[]): void => {
     RECORD_PARAGRAPH_IDS.set(value, ids);
   }
   for (const id of ids) out.push(id);
+};
+
+/**
+ * Every paragraph id of one story's blocks, nested ones included, in
+ * document order: not its derived sections or its comments. Records an edit
+ * left as they were are read from the same cache as `packageParagraphIds`,
+ * so reading the story again after each operation of a batch walks only the
+ * records the operation replaced.
+ */
+export const storyBodyParagraphIds = ({ content }: DocumentBody): string[] => {
+  const out: string[] = [];
+  collectPackageParagraphIds(content, out);
+  return out;
 };
 
 /** Every paragraph id of a package, each story walked once. */

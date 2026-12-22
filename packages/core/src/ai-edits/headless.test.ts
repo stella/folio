@@ -677,7 +677,10 @@ describe("headless docx review round-trip", () => {
     );
 
     expect(result.status).toBe("committed");
-    expect(result.applied).toEqual([{ id: "insert-row" }]);
+    // The receipt names the paragraph of the new row's cell.
+    expect(result.applied).toEqual([
+      { id: "insert-row", blockIds: [expect.any(String)] },
+    ]);
     expect(result.receipts).toEqual([
       {
         operationId: "insert-row",
@@ -1665,7 +1668,10 @@ describe("headless docx review round-trip", () => {
     );
 
     expect(result.status).toBe("committed");
-    expect(result.applied).toEqual([{ id: "insert-column" }]);
+    // The receipt names the paragraph of the new column's cell.
+    expect(result.applied).toEqual([
+      { id: "insert-column", blockIds: [expect.any(String)] },
+    ]);
     expect(result.receipts).toEqual([
       {
         operationId: "insert-column",
@@ -2010,7 +2016,10 @@ describe("headless docx review round-trip", () => {
     );
 
     expect(result.status).toBe("committed");
-    expect(result.applied).toEqual([{ id: "split-cell" }]);
+    // The receipt names the paragraph of the cell the split adds.
+    expect(result.applied).toEqual([
+      { id: "split-cell", blockIds: [expect.any(String)] },
+    ]);
     expect(result.receipts).toEqual([
       {
         operationId: "split-cell",
