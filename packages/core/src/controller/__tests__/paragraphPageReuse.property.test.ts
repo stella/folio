@@ -206,6 +206,54 @@ function fixture(
   };
 }
 
+test("untouched controls shift as a group, but edits at either inner edge place afresh", () => {
+  withFakeTextMeasure(() => {
+    const para = (text: string) =>
+      schema.node("paragraph", null, schema.text(text));
+    const control = schema.node("blockSdt", { sdtType: "richText" }, [
+      schema.node("blockSdt", { sdtType: "richText" }, [para("inside")]),
+      schema.node("table", null, [
+        schema.node("tableRow", null, [
+          schema.node("tableCell", null, [para("cell")]),
+        ]),
+      ]),
+    ]);
+    const doc = schema.node("doc", null, [
+      para("before"),
+      control,
+      para("after"),
+    ]);
+    const start = doc.child(0).nodeSize;
+    for (const pos of [
+      3,
+      start + 3,
+      start + 6,
+      start + 9,
+      start + control.nodeSize + 2,
+    ]) {
+      const create = (initialDoc: typeof doc) =>
+        createFreshRenderRig({ initialDoc, leadingFrame: true, ext: null });
+      const rig = create(doc);
+      const original = rig.pagination;
+      const snapshot = structuredClone(original);
+      const calls = spyOn(placement, "layoutResolvedDocument");
+      try {
+        rig.edit(({ tr }) => tr.insertText("x", pos));
+        rig.settle();
+        expect(calls.mock.calls.length === 0).toBe(
+          pos < start || pos > start + control.nodeSize,
+        );
+      } finally {
+        calls.mockRestore();
+      }
+      expect(original).toEqual(snapshot);
+      expect(rig.committedArtifacts()).toEqual(
+        create(rig.state.doc).committedArtifacts(),
+      );
+    }
+  });
+});
+
 test.each(["PAGE", "float", "footnote"] as const)(
   "%s dependencies bound placement reuse",
   (kind) => {

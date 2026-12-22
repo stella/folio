@@ -21,28 +21,21 @@ import {
 import type { LayoutArtifacts } from "./layoutSession";
 
 // Only these blocks keep all body positions in the fragment range or
-// in the freshly converted flow. Decline unknown carriers and SDT wrappers.
+// in the freshly converted flow or in the control stack shifted below.
 export function canShiftPlacement(block: FlowBlock): boolean {
   switch (block.kind) {
     case "pageBreak":
     case "sectionBreak":
       return true;
     case "paragraph":
-      return (
-        (block.sdtGroups?.length ?? 0) === 0 &&
-        block.fixedPosition === undefined &&
-        !block.attrs?.runInWithNext
-      );
+      return block.fixedPosition === undefined && !block.attrs?.runInWithNext;
     case "table":
-      return (
-        (block.sdtGroups?.length ?? 0) === 0 &&
-        block.rows.every((row) =>
-          row.cells.every((cell) =>
-            cell.blocks.every(
-              (child) => child.kind === "paragraph" && canShiftPlacement(child),
-            ),
+      return block.rows.every((row) =>
+        row.cells.every((cell) =>
+          cell.blocks.every(
+            (child) => child.kind === "paragraph" && canShiftPlacement(child),
           ),
-        )
+        ),
       );
     default:
       return false;
@@ -53,6 +46,7 @@ export function canShiftPlacement(block: FlowBlock): boolean {
 export function hasLocalText(block: ParagraphBlock) {
   return (
     canShiftPlacement(block) &&
+    !block.sdtGroups?.length &&
     block.runs.every(
       (run) =>
         run.kind === "text" &&
@@ -320,6 +314,11 @@ export function reuseParagraphPages({
           ...fragment,
           pmStart: fragment.pmStart + delta,
           pmEnd: fragment.pmEnd + delta,
+          ...(fragment.sdtGroups && {
+            sdtGroups: fragment.sdtGroups.map((group) =>
+              Object.assign({}, group, { pmPos: group.pmPos + delta }),
+            ),
+          }),
         });
       }
     }
