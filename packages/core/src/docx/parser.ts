@@ -1280,11 +1280,11 @@ export async function parseDocxWithPreviewBudget(
 
     onProgress("Complete", 100);
     captureHeaderFooterPackageBaselines(document);
-    captureDocumentSourceBaseline(
-      document,
-      raw.documentXml ?? undefined,
+    captureDocumentSourceBaseline(document, {
+      xml: raw.documentXml ?? undefined,
+      stylesXml: raw.stylesXml ?? undefined,
       sourceBody,
-    );
+    });
     return document;
   } catch (error) {
     if (

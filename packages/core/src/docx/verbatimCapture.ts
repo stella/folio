@@ -27,9 +27,11 @@ import {
   assertXmlResourceLimits,
   FOLIO_XML_RESOURCE_LIMITS,
 } from "@stll/docx-core/xml/limits";
+import { attachXmlNamespaceContext } from "@stll/docx-core/xml/namespaces";
 
 import type { DocxConformanceClass } from "../types/document";
 import { encodeUtf8 } from "../utils/textEncoding";
+import { directionalStyleName } from "./strictNames";
 import {
   type SlotEncoding,
   TRANSITIONAL_NAMESPACE_BY_STRICT_URI,
@@ -1029,3 +1031,92 @@ export const captureSourceProfileXml = (
     panic("Generated source-profile markup is unsafe.");
   return xml;
 };
+
+/** Prepare generated markup for insertion under an existing namespace scope.
+ * Never rebind a prefix used by the source's retained attributes or children. */
+export const inSourceScope = (generated: XmlElement, target: XmlElement) => {
+  const root = cloneSourceProfileTree(generated);
+  const strict = isStrictNamespaceUri(target.namespaceUri ?? "");
+  if (strict) strictElement(root);
+  const visit = (
+    node: XmlElement,
+    { scope, owner }: { scope: XmlNamespaceScope | undefined; owner: string },
+  ): XmlElement => {
+    const copy = { ...node };
+    const declarations: Record<string, string> = {};
+    const bind = ({
+      name,
+      uri,
+      slot,
+    }: {
+      name: string;
+      uri: string | undefined;
+      slot: string;
+    }) => {
+      if (!uri || name === "xmlns" || name.startsWith("xmlns:")) return name;
+      const wanted = strict ? (STRICT_BY_TRANSITIONAL.get(uri) ?? uri) : uri;
+      let prefix = getNamespacePrefix(name) ?? "";
+      const local =
+        strict && WORDPROCESSINGML_NAMESPACE_URIS.has(uri)
+          ? directionalStyleName(slot, getLocalName(name))
+          : getLocalName(name);
+      if (resolveNamespaceBinding(scope, prefix) === wanted)
+        return prefix ? prefix + ":" + local : local;
+      for (let current = scope; current; current = current.parent) {
+        for (const [key, value] of current.bindings) {
+          if (
+            key &&
+            value === wanted &&
+            resolveNamespaceBinding(scope, key) === wanted
+          )
+            return key + ":" + local;
+        }
+      }
+      prefix ||= "ns";
+      while (
+        resolveNamespaceBinding(scope, prefix) !== undefined ||
+        (declarations[prefix] !== undefined && declarations[prefix] !== wanted)
+      )
+        prefix += "_";
+      declarations[prefix] = wanted;
+      return prefix + ":" + local;
+    };
+    const localName = getLocalName(node.name);
+    if (node.name)
+      copy.name = bind({
+        name: node.name,
+        uri: node.namespaceUri,
+        slot: owner,
+      });
+    const attrs = Object.entries(node.attributes ?? {}).map(
+      ([name, value]) =>
+        [
+          bind({
+            name,
+            uri: resolveAttributeNamespaceUri(node, name),
+            slot: localName === "ind" ? localName : "",
+          }),
+          value,
+        ] as const,
+    );
+    copy.attributes = Object.fromEntries(attrs);
+    for (const [prefix, value] of Object.entries(declarations))
+      copy.attributes["xmlns:" + prefix] = value;
+    const local = attachXmlNamespaceContext(copy, scope);
+    if (node.elements)
+      copy.elements = node.elements.map((child) =>
+        child.type === "element"
+          ? visit(child, { scope: local, owner: localName })
+          : child,
+      );
+    return copy;
+  };
+  return visit(root, {
+    scope: target.namespaceScope,
+    owner: getLocalName(target.name),
+  });
+};
+
+/** Existing names stay in their own part, even if a source prefix was never
+ * declared. The package writer checks the assembled part after binding additions. */
+export const captureInPlaceXml = (element: XmlElement) => elementToXml(element);

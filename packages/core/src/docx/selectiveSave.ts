@@ -900,7 +900,11 @@ async function writeChangedParts({
 
     // Package resource operations may add or replace styles without touching
     // any body block. Share the full writer's plan, so both write the same part.
-    const styles = await planStyles(doc, zip, options.bodyAuthority);
+    const styles = await planStyles({
+      doc,
+      originalZip: zip,
+      omissions: options.bodyAuthority === "canonical" ? "remove" : "keep",
+    });
     switch (styles.type) {
       case "unchanged":
         break;
