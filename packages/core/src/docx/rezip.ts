@@ -3669,13 +3669,13 @@ const seedStylesXmlWith = (missing: readonly Style[]): string => {
 };
 const stylesRoot = (xml: string) => {
   const parsed = parseStreamingXmlWithSourceRanges(xml);
-  const root =
-    parsed.status === "parsed" &&
-    findChildByNamespaceUri(
-      parsed.value,
-      WORDPROCESSINGML_NAMESPACE_URIS,
-      "styles",
-    );
+  if (parsed.status !== "parsed")
+    throw new DocxPackageFidelityError("Cannot read the style table");
+  const root = findChildByNamespaceUri(
+    parsed.value,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "styles",
+  );
   const range = root && getXmlSourceRange(root);
   if (!root || !range)
     throw new DocxPackageFidelityError("Cannot locate the styles root");
