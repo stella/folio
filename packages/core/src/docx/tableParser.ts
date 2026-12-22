@@ -107,6 +107,7 @@ import {
   FloatingTableYSpecSchema,
   narrowEnum,
   TableAlignmentSchema,
+  TableRowHeightRuleSchema,
   TextDirectionSchema,
 } from "./parserEnums";
 import { type PreviewLedger, standalonePreviewLedger } from "./previewBudget";
@@ -1143,6 +1144,23 @@ const gridColumnCountWithinLimit = (count: number): number => {
   return count;
 };
 
+/** A row and its style state the same height and rule on one element. */
+export const readTableRowHeight = (
+  child: XmlElement,
+  formatting: TableRowFormatting,
+): typeof CAPTURE | undefined => {
+  const value = parseNumericAttribute(child, "w", "val");
+  if (value === undefined || value <= 0) return CAPTURE;
+  formatting.height = { value, type: "dxa" };
+  const rule = narrowEnum(
+    getAttribute(child, "w", "hRule"),
+    TableRowHeightRuleSchema,
+  );
+  if (rule) formatting.heightRule = rule;
+  else delete formatting.heightRule;
+  return undefined;
+};
+
 const ROW_PROPERTY_HANDLERS = {
   cnfStyle: (child, formatting) => {
     const conditionalFormat = parseConditionalFormatStyle(child);
@@ -1189,19 +1207,7 @@ const ROW_PROPERTY_HANDLERS = {
   cantSplit: (child, formatting) => {
     formatting.cantSplit = parseBooleanElement(child);
   },
-  // `w:trHeight` carries the height on `w:val`, not on `w:w`.
-  trHeight: (child, formatting) => {
-    const heightVal = parseNumericAttribute(child, "w", "val");
-    if (heightVal === undefined || heightVal <= 0) {
-      return CAPTURE;
-    }
-    formatting.height = { value: heightVal, type: "dxa" };
-    const hRule = getAttribute(child, "w", "hRule");
-    if (hRule === "auto" || hRule === "atLeast" || hRule === "exact") {
-      formatting.heightRule = hRule;
-    }
-    return undefined;
-  },
+  trHeight: readTableRowHeight,
   tblHeader: (child, formatting) => {
     formatting.header = parseBooleanElement(child);
   },

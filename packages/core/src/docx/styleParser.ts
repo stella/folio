@@ -45,14 +45,13 @@ import {
   narrowEnum,
   StyleTypeSchema,
   TableAlignmentSchema,
-  TableRowHeightRuleSchema,
   TableWidthTypeSchema,
   TextDirectionSchema,
 } from "./parserEnums";
 import { parseRunProperties, RUN_PROPERTY_OWNERS } from "./runParser";
 import { parseShading } from "./shadingParser";
 import { findChildAnySpelling } from "./strictNames";
-import { parseTableLook } from "./tableParser";
+import { parseTableLook, readTableRowHeight } from "./tableParser";
 import {
   findChild,
   findChildren,
@@ -337,19 +336,7 @@ function parseTableRowProperties(
 
   // Row height
   const trHeight = findChild(trPr, "w", "trHeight");
-  if (trHeight) {
-    const heightResult = parseTableMeasurement(trHeight);
-    if (heightResult) {
-      formatting.height = heightResult;
-    }
-    const hRule = narrowEnum(
-      getAttribute(trHeight, "w", "hRule"),
-      TableRowHeightRuleSchema,
-    );
-    if (hRule) {
-      formatting.heightRule = hRule;
-    }
-  }
+  if (trHeight) readTableRowHeight(trHeight, formatting);
 
   // Header row
   const tblHeader = findChild(trPr, "w", "tblHeader");
