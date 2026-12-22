@@ -72,6 +72,7 @@ import {
   withCanonicalTableDeletion,
   withCanonicalTableInsertion,
 } from "../../canonicalTableCommands";
+import { getDocumentStyleResolver } from "../../plugins/documentStyleState";
 import type { TableAttrs, TableCellAttrs } from "../../schema/nodes";
 import {
   isSuggestionModeActive,
@@ -2770,7 +2771,7 @@ export const TablePluginExtension: (
           const tableBorders = styleData.tableBorders;
 
           // Update table node attrs with the styleId and the `w:tblLook` the
-          // style asks for. The command already paints those regions, so
+          // style asks for. The style selects those regions, so
           // leaving the look unstated would save a document whose conditional
           // formatting Word then resolves differently from what was on screen.
           // Each region is stated explicitly, including the ones this style
@@ -2796,7 +2797,17 @@ export const TablePluginExtension: (
             }),
           );
 
-          // Walk through all rows and cells to apply conditional formatting
+          // The canonical projection resolves document styles after the edit.
+          // Painting the preview here would turn it into direct cell formatting.
+          if (
+            getDocumentStyleResolver(state)?.getStyle(styleData.styleId)
+              ?.type === "table"
+          ) {
+            dispatch(tr.scrollIntoView());
+            return true;
+          }
+
+          // Presets without a document style carry their own cell formatting.
           let dataRowIndex = 0;
           let rowOffset = tablePos + 1; // Skip table open tag
 
