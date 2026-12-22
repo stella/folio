@@ -25,6 +25,14 @@ const CELL_ENDINGS = [
   '<w:p xmlns:w="urn:other"></w:p>',
   '<x:p xmlns:x="urn:other"></x:p>',
   '<w:p></w:p><w:tbl><w:tr><w:tc w:a="/>"/></w:tr></w:tbl>',
+  '<w:p w:rsidR="00000001" w:rsidRPr="a>b"/>  ',
+  '<w:p xmlns:w="urn:other"/>',
+  "<w:pPr/>",
+  '<w:tbl w:data="&lt;w:p />"/>',
+  '<w:tbl w:data="<w:p />"/>',
+  "<!-- <w:p /> -->",
+  "<![CDATA[<w:p />]]>",
+  "<w:tbl><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl><w:p/>",
 ];
 
 const CELLS = [
@@ -72,4 +80,20 @@ test("a part the check passes implies no cell paragraph", () => {
 test("cells ending in their paragraphs skip the parse", () => {
   const plain = CELLS.filter((_, index) => index === 0 || index === 2);
   expect(cellsVisiblyEndInParagraphs(part(plain))).toBe(true);
+});
+
+test("self-closing paragraphs under the cell prefix need no tree", () => {
+  for (const uri of [W, "http://purl.oclc.org/ooxml/wordprocessingml/main"]) {
+    for (const prefix of ["w:", "é:", ""]) {
+      const xml = part([
+        "<w:tc><w:p/></w:tc>",
+        '<w:tc><w:p w:rsidR="00112233" />  </w:tc>',
+      ])
+        .replace("xmlns:w", prefix ? "xmlns:" + prefix.slice(0, -1) : "xmlns")
+        .replaceAll("w:", prefix)
+        .replace(W, uri);
+      expect(impliesCellParagraph(xml), xml).toBe(false);
+      expect(cellsVisiblyEndInParagraphs(xml), xml).toBe(true);
+    }
+  }
 });

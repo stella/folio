@@ -507,10 +507,9 @@ export const storyParagraphSlots = (root: XmlElement): StoryParagraphSlot[] => {
 /** An optional element-name prefix: any NCName, non-ASCII letters included. */
 const PREFIX = String.raw`(?:[^\s<>/:="'!?]+:)?`;
 const CELL_OPEN = new RegExp(String.raw`<${PREFIX}tc[\s/>]`, "u");
-const SELF_CLOSING_CELL = new RegExp(
-  String.raw`<${PREFIX}tc(?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?\/>`,
-  "u",
-);
+const SELF_CLOSING_END = String.raw`(?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?\/>`;
+const SELF_CLOSING_CELL = new RegExp(`<${PREFIX}tc${SELF_CLOSING_END}`, "u");
+const PARAGRAPH_END = new RegExp(`^${SELF_CLOSING_END}$`, "u");
 const CELL_CLOSE = new RegExp(String.raw`<\/(${PREFIX})tc\s*>`, "gu");
 const escapeRegExp = (text: string): string =>
   text.replace(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
@@ -529,7 +528,17 @@ export const cellsVisiblyEndInParagraphs = (xml: string): boolean => {
     const prefix = match[1] ?? "";
     let end = match.index;
     while (end > 0 && /\s/u.test(xml[end - 1] ?? "")) end -= 1;
-    if (!xml.endsWith(`</${prefix}p>`, end)) return false;
+    if (!xml.endsWith(`</${prefix}p>`, end)) {
+      if (!xml.endsWith("/>", end)) return false;
+      const start = xml.lastIndexOf("<", end - 2);
+      const name = `<${prefix}p`;
+      if (
+        start < 0 ||
+        !xml.startsWith(name, start) ||
+        !PARAGRAPH_END.test(xml.slice(start + name.length, end))
+      )
+        return false;
+    }
     let once = declared.get(prefix);
     if (once === undefined) {
       const name = prefix === "" ? "xmlns" : `xmlns:${prefix.slice(0, -1)}`;
