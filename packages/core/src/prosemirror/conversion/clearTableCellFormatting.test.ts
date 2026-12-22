@@ -13,8 +13,9 @@ import { parseTable } from "../../docx/tableParser";
 import { parseXmlDocument } from "../../docx/xmlParser";
 import { toProseDoc } from "./toProseDoc";
 
-const direct =
-  '<w:tcBorders><w:left w:val="none"/></w:tcBorders><w:shd w:val="clear" w:fill="FF0000"/>';
+const border = '<w:tcBorders><w:left w:val="none"/></w:tcBorders>';
+const fill = '<w:shd w:val="clear" w:fill="FF0000"/>';
+const direct = border + fill;
 const table = (
   rows: string,
 ) => `<w:tbl xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
@@ -73,8 +74,8 @@ test.each(["editing", "suggesting"] as const)(
   async (mode) => {
     const { d, clear, select } = await open(
       row("Start", direct + '<w:vMerge w:val="restart"/>') +
-        row("", direct + "<w:vMerge/>") +
-        row("Last", direct),
+        row("", border + "<w:vMerge/>") +
+        row("Last", fill),
       mode,
     );
     try {

@@ -154,6 +154,9 @@ export const clearHighlight: Command;
 // @public (undocumented)
 export const clearStyle: Command;
 
+// @public
+export function clearTableCellBordersAndFills(): (state: EditorState, dispatch?: (tr: Transaction) => void) => boolean;
+
 // @public (undocumented)
 export const clearTextColor: Command;
 
