@@ -70,6 +70,7 @@ export function toProseDoc(document: Document_2, options?: ToProseDocOptions): N
 
 // @public
 export type ToProseDocOptions = {
+    overrideTableStyleFontSizeAndJustification?: boolean;
     styles?: DeepReadonly<StyleDefinitions>;
     numbering?: NumberingDefinitions;
     theme?: DeepReadonly<Theme> | null;
