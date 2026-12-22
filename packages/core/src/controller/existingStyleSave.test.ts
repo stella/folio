@@ -15,6 +15,7 @@ import { prepareCanonicalDocumentInput } from "../docx/canonicalSessionInput";
 import { getDocumentSourceStyles } from "../docx/headerFooterVerbatim";
 import { parseDocx } from "../docx/parser";
 import { createDocx, repackDocx } from "../docx/rezip";
+import { attemptSelectiveSave } from "../docx/selectiveSave";
 import { schema } from "../prosemirror/schema";
 import type { Document } from "../types/document";
 import { readModel } from "../types/documentModel";
@@ -166,9 +167,76 @@ test("unchanged styles keep their source bytes across save paths", async () => {
         );
       }
     }
+    const session = createCanonicalSession(model).unwrap();
+    for (const mode of Object.values(FOLIO_DOCX_SERIALIZATION_MODE)) {
+      const saved = await serializeCanonicalSave({
+        snapshot: session.captureSaveSnapshot(),
+        options: { mode },
+      });
+      expect(saved.path).toBe(mode === "full" ? "full-repack" : "selective");
+      expect(await styleBytes(saved.buffer)).toEqual(original);
+    }
   }
   const reviewer = await FolioDocxReviewer.fromBuffer(bytes, {
     author: "Editor",
   });
   expect(await styleBytes(await reviewer.toBuffer())).toEqual(original);
 });
+
+for (const writer of ["repack", "selective"] as const) {
+  for (const bodyAuthority of ["model", "canonical"] as const) {
+    for (const action of ["unchanged", "undo", "edit addition"] as const) {
+      test(`${writer} compares against the latest styles part (${bodyAuthority}, ${action})`, async () => {
+        const doc = await read(await source());
+        const styles = doc.package.styles ?? panic("No style table");
+        title(doc).name = renamed;
+        styles.styles.push({
+          styleId: "Added",
+          type: "paragraph",
+          name: "First",
+        });
+        const latest = await ZipArchive.read(await createDocx(doc));
+        const part = "word/styles.xml";
+        const xml =
+          (await latest.entry(part)?.text()) ?? panic("No styles part");
+        // Make a rewrite of the same value observable.
+        latest.set(
+          part,
+          xml.replace(
+            '<w:name w:val="Report title"/>',
+            '<w:name   w:val="Report title"/>',
+          ),
+        );
+        const buffer = (await latest.generate({ compression: "store" })).buffer;
+        if (action === "undo") title(doc).name = "Title";
+        if (action === "edit addition") {
+          const added =
+            styles.styles.find((style) => style.styleId === "Added") ??
+            panic("Missing addition");
+          added.name = "Second";
+        }
+        const saved =
+          writer === "repack"
+            ? await repackDocx(
+                { ...doc, originalBuffer: buffer },
+                { bodyAuthority },
+              )
+            : ((await attemptSelectiveSave(doc, buffer, {
+                changedParaIds: new Set<string>(),
+                structuralChange: false,
+                hasUntrackedChanges: false,
+                bodyAuthority,
+              })) ?? panic("Selective save declined"));
+        const reopened = await read(saved);
+        expect(title(reopened).name).toBe(title(doc).name);
+        expect(
+          reopened.package.styles?.styles
+            .filter((style) => style.styleId === "Added")
+            .map((style) => style.name),
+        ).toEqual([action === "edit addition" ? "Second" : "First"]);
+        if (action === "unchanged")
+          expect(await styleBytes(saved)).toEqual(await styleBytes(buffer));
+      });
+    }
+  }
+}

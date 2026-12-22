@@ -217,7 +217,8 @@ import { serializeThemeXml } from "./serializer/themeSerializer";
 import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
 import { parseSettings } from "./settingsParser";
 import { spelledForKeptRoot, withKeptRootBindings } from "./storyBlockReplay";
-import { parseStylesPackage } from "./styleParser";
+import { definitionDiffers, editedStyle } from "./styleEdits";
+import { parseAuthoredStyle, parseStylesPackage } from "./styleParser";
 import { applyThemeFontLang, parseTheme } from "./themeParser";
 import type { RawDocxContent } from "./unzip";
 import { captureVerbatimXml } from "./verbatimCapture";
@@ -2029,7 +2030,7 @@ const finishRepack = async ({
     compressionLevel,
   );
   // A fresh package already contains the definitions written by createDocumentSeedZip.
-  if (originalZip !== outputZip)
+  if (originalDocument !== undefined)
     await serializeStylesIntoZip({
       doc: document,
       originalZip,
@@ -3781,28 +3782,30 @@ const unmodeledStyleAttributes = (element: XmlElement): string[] =>
     ];
   });
 
-type UnmodeledStyleChildrenOptions = {
+type KeptStyleChildrenOptions = {
+  changed: ReadonlySet<string>;
   element: XmlElement;
   xml: string;
   canonicalPrefixes: boolean;
 };
 
 /**
- * The children of a source `w:style` the model does not hold (`w:aliases`,
+ * Unchanged and unmodeled children of a source `w:style` (`w:aliases`,
  * `w:locked`, `w:rsid`, extensions): byte for byte from a part spelled with
  * the serializer's prefixes, otherwise with their own namespace bindings.
  */
-const unmodeledStyleChildren = ({
+const keptStyleChildren = ({
+  changed,
   element,
   xml,
   canonicalPrefixes,
-}: UnmodeledStyleChildrenOptions): { localName: string; xml: string }[] =>
+}: KeptStyleChildrenOptions): { localName: string; xml: string }[] =>
   getChildElements(element).flatMap((child) => {
     const word = WORDPROCESSINGML_NAMESPACE_URIS.has(
       getNamespaceUri(child) ?? "",
     );
     const local = getLocalName(child.name ?? "");
-    if (word && MODELED_STYLE_CHILDREN.has(local)) return [];
+    if (word && changed.has(local)) return [];
     const range = getXmlSourceRange(child);
     if (!range)
       throw new DocxPackageFidelityError(
@@ -3828,11 +3831,6 @@ type SourceStyleReplacementOptions = {
   partPath: string;
 };
 
-/** Compare like-shaped records cheaply, ignoring key order when hosts rebuilt them. */
-const definitionDiffers = (before: unknown, after: unknown) =>
-  JSON.stringify(before) !== JSON.stringify(after) &&
-  canonicalJson(before) !== canonicalJson(after);
-
 /**
  * Replace only edited definitions. Keep unmodeled style markup and latent
  * exceptions, and leave the bytes outside the changed elements untouched.
@@ -3844,20 +3842,26 @@ const withSourceStyleReplacements = ({
   xml,
   partPath,
 }: SourceStyleReplacementOptions): string => {
-  const changed = (before: unknown, after: unknown) =>
+  const shouldReplace = (before: unknown, after: unknown) =>
     (after !== undefined || omissions === "remove") &&
     definitionDiffers(before, after);
   const currentById = new Map(
     current.styles.map((style) => [style.styleId, style]),
   );
-  const changedStyleIds = new Set(
+  const changedStyles = new Map(
     baseline.styles
-      .filter((style) => changed(style, currentById.get(style.styleId)))
-      .map(({ styleId }) => styleId),
+      .filter((style) => shouldReplace(style, currentById.get(style.styleId)))
+      .map((style) => [style.styleId, style] as const),
   );
-  const defaultsChanged = changed(baseline.docDefaults, current.docDefaults);
-  const latentChanged = changed(baseline.latentStyles, current.latentStyles);
-  if (changedStyleIds.size === 0 && !defaultsChanged && !latentChanged)
+  const defaultsChanged = shouldReplace(
+    baseline.docDefaults,
+    current.docDefaults,
+  );
+  const latentChanged = shouldReplace(
+    baseline.latentStyles,
+    current.latentStyles,
+  );
+  if (changedStyles.size === 0 && !defaultsChanged && !latentChanged)
     return xml;
   const fail = (message: string): never => {
     throw new DocxPackageFidelityError(`${message} in ${partPath}`);
@@ -3946,23 +3950,41 @@ const withSourceStyleReplacements = ({
           WORDPROCESSINGML_NAMESPACE_URIS,
           "styleId",
         );
-        if (styleId === null || !changedStyleIds.has(styleId)) return;
-        const next = currentById.get(styleId);
+        if (styleId === null) return;
+        const before = changedStyles.get(styleId);
+        if (!before) return;
+        const after = currentById.get(styleId);
+        if (!after) {
+          splices.push({ ...range, newXml: "" });
+          return;
+        }
+        const own = parseAuthoredStyle(child, null);
+        const edited = editedStyle({ own, before, after });
+        const changed = new Set<string>(
+          MODELED_STYLE_CHILDREN.filter((key) =>
+            definitionDiffers(own[key], edited[key]),
+          ),
+        );
+        if (
+          changed.size === 0 &&
+          own.default === edited.default &&
+          own.type === edited.type
+        )
+          return;
         splices.push({
           ...range,
-          newXml:
-            next === undefined
-              ? ""
-              : fragment(
-                  serializeStyle(next, {
-                    attributes: unmodeledStyleAttributes(child),
-                    children: unmodeledStyleChildren({
-                      element: child,
-                      xml,
-                      canonicalPrefixes,
-                    }),
-                  }),
-                ),
+          newXml: fragment(
+            serializeStyle(edited, {
+              changed,
+              attributes: unmodeledStyleAttributes(child),
+              children: keptStyleChildren({
+                element: child,
+                xml,
+                canonicalPrefixes,
+                changed,
+              }),
+            }),
+          ),
         });
       },
     ],
@@ -3991,7 +4013,7 @@ const withSourceStyleReplacements = ({
   return spliceXml(xml, splices) ?? fail("Cannot splice the style table");
 };
 
-/** A detached model has lost its source capture. Rebuild the same style inputs as parseDocx. */
+/** For a clone or a later source part, rebuild the same style inputs as parseDocx. */
 const readSourceStyles = async (zip: ZipArchive, xml: string) => {
   const [themeXml, settingsXml, numberingXml] = await Promise.all([
     findNotePartEntry(zip, "word/theme/theme1.xml")?.text(),
@@ -4054,7 +4076,7 @@ export async function planStyles({
   const spelled = spelledForKeptRoot({ ...scope, model: styles });
   const source = getDocumentSourceStyles(doc);
   const baseline =
-    source.type === "captured"
+    source.type === "captured" && source.stylesXml === originalXml
       ? source.styles
       : await readSourceStyles(originalZip, originalXml);
   const replaced =

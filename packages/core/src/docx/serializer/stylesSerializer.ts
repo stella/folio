@@ -122,7 +122,7 @@ const STYLE_CHILD_ORDER: readonly string[] = [
 ];
 
 /** The `w:style` children and attributes the model holds. */
-export const MODELED_STYLE_CHILDREN: ReadonlySet<string> = new Set([
+export const MODELED_STYLE_CHILDREN: readonly (keyof Style & string)[] = [
   "name",
   "basedOn",
   "next",
@@ -139,7 +139,7 @@ export const MODELED_STYLE_CHILDREN: ReadonlySet<string> = new Set([
   "trPr",
   "tcPr",
   "tblStylePr",
-]);
+];
 export const MODELED_STYLE_ATTRIBUTES: ReadonlySet<string> = new Set([
   "type",
   "styleId",
@@ -153,12 +153,12 @@ const styleChildRank = (localName: string): number => {
 };
 
 /**
- * Markup the model does not hold, kept from a source definition the style
- * replaces: its unmodeled attributes, spelled for the written element, and its
- * unmodeled children with their `CT_Style` local name (empty for a child of
- * another namespace).
+ * Only changed children use the serializer. The source supplies unmodeled
+ * attributes and all other children, ranked by their CT_Style local name
+ * (empty for a child of another namespace).
  */
 export type StyleSourceMarkup = {
+  changed: ReadonlySet<string>;
   attributes: readonly string[];
   children: readonly { localName: string; xml: string }[];
 };
@@ -176,7 +176,8 @@ export const serializeStyle = (
   }
   const named: { localName: string; xml: string }[] = [];
   const push = (localName: string, xml: string) => {
-    if (xml !== "") named.push({ localName, xml });
+    if (xml !== "" && (!source || source.changed.has(localName)))
+      named.push({ localName, xml });
   };
   push(
     "name",

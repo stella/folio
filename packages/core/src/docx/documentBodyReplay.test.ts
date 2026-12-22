@@ -165,7 +165,7 @@ test("unchanged replay retains the block and document cardinality refusal checks
     source.replace("</q:body>", "<q:p/></q:body>"),
   ]) {
     const document = await parsedSource();
-    captureDocumentSourceBaseline(document, xml);
+    captureDocumentSourceBaseline(document, { xml, stylesXml: undefined });
     const diagnostics: unknown[] = [];
     expect(
       serializeDocument(document, undefined, {

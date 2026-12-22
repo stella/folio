@@ -573,7 +573,7 @@ function collectStyleChildren(styleEl: XmlElement): StyleChildren {
 /**
  * Parse a single style element (w:style)
  */
-function parseStyle(
+export function parseAuthoredStyle(
   styleEl: XmlElement,
   theme: DeepReadonly<Theme> | null,
 ): Style {
@@ -1101,7 +1101,7 @@ function parseStylesFromDocument(
     // First pass: parse all styles without inheritance resolution
     const styleElements = findChildren(doc, "w", "style");
     for (const styleEl of styleElements) {
-      const style = parseStyle(styleEl, theme);
+      const style = parseAuthoredStyle(styleEl, theme);
       if (style.styleId) {
         styleMap.set(style.styleId, style);
       }

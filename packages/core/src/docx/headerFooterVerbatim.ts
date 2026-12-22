@@ -42,6 +42,7 @@ const contentBaselines = new WeakMap<
       kind: "mainPart";
       xml: string;
       body: Document["package"]["document"];
+      stylesXml: string | undefined;
       resourceStyles:
         Readonly<NonNullable<Document["package"]["styles"]>> | undefined;
       styleIds: ReadonlySet<string>;
@@ -55,6 +56,7 @@ const contentBaselines = new WeakMap<
   | {
       type: "body";
       kind: "noMainPart";
+      stylesXml: string | undefined;
       resourceStyles:
         Readonly<NonNullable<Document["package"]["styles"]>> | undefined;
       styleIds: ReadonlySet<string>;
@@ -312,8 +314,15 @@ export type DocumentSourceBody = "copy" | "itself";
 /** Capture parsed resources on the same trusted handle, including an absent main part. */
 export const captureDocumentSourceBaseline = (
   document: Document,
-  xml: string | undefined,
-  sourceBody: DocumentSourceBody = "copy",
+  {
+    xml,
+    stylesXml,
+    sourceBody = "copy",
+  }: {
+    xml: string | undefined;
+    stylesXml: string | undefined;
+    sourceBody?: DocumentSourceBody;
+  },
 ): void => {
   const handle = {};
   const resourceStyles = structuredClone(document.package.styles);
@@ -333,6 +342,7 @@ export const captureDocumentSourceBaseline = (
     contentBaselines.set(handle, {
       type: "body",
       kind: "noMainPart",
+      stylesXml,
       resourceStyles,
       styleIds,
       numberingIds,
@@ -347,6 +357,7 @@ export const captureDocumentSourceBaseline = (
         sourceBody === "itself"
           ? document.package.document
           : structuredClone(document.package.document),
+      stylesXml,
       resourceStyles,
       styleIds,
       numberingIds,
@@ -420,6 +431,7 @@ export const getDocumentSourceStyles = (
     }
   | {
       readonly type: "captured";
+      readonly stylesXml: string | undefined;
       readonly styles: Readonly<StyleDefinitions> | undefined;
       readonly additions: Style[];
     } => {
@@ -431,6 +443,7 @@ export const getDocumentSourceStyles = (
     ) ?? [];
   return {
     type: "captured",
+    stylesXml: source.baseline.stylesXml,
     styles: source.baseline.resourceStyles,
     additions,
   } as const;
