@@ -301,34 +301,58 @@ export const eligibleRestores = ({
     part: "word/document.xml",
     relationship: doc.package.relationships?.get(id),
   });
-  const numbering = (doc: Document, id: number) =>
-    doc.package.numbering?.nums.find((n) => n.numId === id)?.abstractNumId;
-  const notes = new Set([
-    ...(saved.package.footnotes ?? []).map((n) => "footnote:" + n.id),
-    ...(saved.package.endnotes ?? []).map((n) => "endnote:" + n.id),
-  ]);
-  return new Map(
-    [...restores].filter(([, { source }]) => {
-      for (const id of referencedIds(source))
-        if (!sameRelationship(target(opened, id), target(saved, id)))
-          return false;
-      for (const key of noteKeysReferencedIn(source))
-        if (!notes.has(key)) return false;
-      for (const id of referencedNumIds(source)) {
-        const num = numbering(saved, id);
-        if (num === undefined || num !== numbering(opened, id)) return false;
-      }
-      for (const { namespace, foreignNamespace } of foreignAttributesOf(
-        source,
-      )) {
-        const key = foreignNamespace.preferredPrefix;
-        const assigned = saved.package.foreignNamespaces?.prefixes.get(key);
-        if ((after.get(key) ?? assigned?.uri) !== namespace) return false;
-      }
-      for (const xml of keptMarkupIn(source))
-        for (const prefix of usedNamespacePrefixes(xml))
-          if (before.get(prefix) !== after.get(prefix)) return false;
-      return true;
-    }),
-  );
+  const numbering = (doc: Document) =>
+    new Map(doc.package.numbering?.nums.map((n) => [n.numId, n.abstractNumId]));
+  const originalNums = numbering(opened),
+    savedNums = numbering(saved);
+  const noteIds = (doc: Document) => [
+    ...(doc.package.footnotes ?? []).map((n) => "footnote:" + n.id),
+    ...(doc.package.endnotes ?? []).map((n) => "endnote:" + n.id),
+  ];
+  const notes = new Set(noteIds(saved));
+  const unchanged = () => {
+    for (const id of opened.package.relationships?.keys() ?? [])
+      if (!sameRelationship(target(opened, id), target(saved, id)))
+        return false;
+    for (const key of noteIds(opened)) if (!notes.has(key)) return false;
+    for (const [id, num] of originalNums)
+      if (savedNums.get(id) !== num) return false;
+    for (const [key, uri] of before) if (after.get(key) !== uri) return false;
+    for (const [key, binding] of opened.package.foreignNamespaces?.prefixes ??
+      []) {
+      const current = saved.package.foreignNamespaces?.prefixes.get(key);
+      if (
+        current?.uri !== binding.uri ||
+        current.compatibility !== binding.compatibility ||
+        (after.get(key) ?? current.uri) !== (before.get(key) ?? binding.uri)
+      )
+        return false;
+    }
+    return true;
+  };
+  if (unchanged()) return restores;
+  const eligible = (source: BlockContent) => {
+    for (const id of referencedIds(source))
+      if (!sameRelationship(target(opened, id), target(saved, id)))
+        return false;
+    for (const key of noteKeysReferencedIn(source))
+      if (!notes.has(key)) return false;
+    for (const id of referencedNumIds(source)) {
+      const num = savedNums.get(id);
+      if (num === undefined || num !== originalNums.get(id)) return false;
+    }
+    for (const { namespace, foreignNamespace } of foreignAttributesOf(source)) {
+      const key = foreignNamespace.preferredPrefix;
+      const assigned = saved.package.foreignNamespaces?.prefixes.get(key);
+      if ((after.get(key) ?? assigned?.uri) !== namespace) return false;
+    }
+    for (const xml of keptMarkupIn(source))
+      for (const prefix of usedNamespacePrefixes(xml))
+        if (before.get(prefix) !== after.get(prefix)) return false;
+    return true;
+  };
+  const kept = new Map<string, RestoredBlock>();
+  for (const [id, pair] of restores)
+    if (eligible(pair.source)) kept.set(id, pair);
+  return kept;
 };

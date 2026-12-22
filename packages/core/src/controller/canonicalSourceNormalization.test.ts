@@ -202,6 +202,33 @@ describe("source spellings the canonical session reads in its own form", () => {
     ).toBe(0);
   });
 
+  test("equal package tables require no restore visits", async () => {
+    const bytes = await sourceBytes();
+    const opened = await parsed(bytes);
+    const reopened = await parsed(bytes);
+    let visits = 0;
+    const paragraph = {
+      type: "paragraph",
+      paraId: "10000001",
+      content: [],
+    } satisfies Paragraph;
+    const restores = new Map([
+      [
+        paragraph.paraId,
+        {
+          opened: paragraph,
+          get source() {
+            visits++;
+            return paragraph;
+          },
+        },
+      ],
+    ]);
+    const eligible = eligibleRestores({ restores, opened, saved: reopened });
+    expect(visits).toBe(0);
+    expect(eligible).toBe(restores);
+  });
+
   test("a removed note disables only its own restore", async () => {
     const doc = await parsed(await sourceBytes());
     const note = {
