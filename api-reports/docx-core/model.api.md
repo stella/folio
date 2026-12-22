@@ -114,6 +114,9 @@ export type BreakContent = WritableRecord & ({
     clear?: "none" | "left" | "right" | "all";
 });
 
+// @public
+export type CanonicalNamespacePrefix = OoxmlPrefix | ExtensionPrefix;
+
 // @public (undocumented)
 export type CapturedMarkupKind = keyof typeof IMAGE_CAPTURED_MARKUP;
 
@@ -124,6 +127,9 @@ export type CellMargins = WritableRecord & {
     left?: TableMeasurement;
     right?: TableMeasurement;
 };
+
+// @public
+export const claimForeignNamespaces: (input: ClaimForeignNamespacesOptions) => ForeignNamespaces | undefined;
 
 // @public
 export type ColorValue = WritableRecord & {
@@ -432,6 +438,7 @@ export type DocxConformanceClass = (typeof DOCX_CONFORMANCE_CLASSES)[keyof typeo
 export type DocxPackage = WritableRecord & {
     conformanceClass?: DocxConformanceClass;
     readerCaptures?: ReaderCaptures;
+    foreignNamespaces?: ForeignNamespaces;
     document: DocumentBody;
     settings?: DocumentSettings;
     styles?: StyleDefinitions | undefined;
@@ -666,6 +673,36 @@ export type FootnoteProperties = WritableRecord & {
     numFmtFormat?: string;
     numStart?: number;
     numRestart?: NoteNumberRestart;
+};
+
+// @public
+export type ForeignAttribute = PreservedAttribute & WritableRecord & {
+    namespace: string;
+    foreignNamespace: ForeignNamespace;
+};
+
+// @public
+export const foreignAttributesOf: (value: unknown) => ForeignAttribute[];
+
+// @public
+export type ForeignNamespace = WritableRecord & {
+    preferredPrefix: string;
+    compatibility: "ignorable" | "required";
+};
+
+// @public
+export type ForeignNamespaceBinding = {
+    readonly uri: string;
+    readonly compatibility: ForeignNamespace["compatibility"];
+};
+
+// @public
+export type ForeignNamespacePrefixes = ReadonlyMap<string, ForeignNamespaceBinding>;
+
+// @public
+export type ForeignNamespaces = {
+    readonly prefixes: ForeignNamespacePrefixes;
+    readonly rootBindings: RootNamespaceBindings;
 };
 
 // @public
@@ -933,6 +970,9 @@ export type InstrTextContent = WritableRecord & {
 };
 
 // @public
+export const isAdmissiblePreservedAttribute: (input: PreservedAttributeName) => boolean;
+
+// @public
 export const isBorderNil: (style: DeepReadonly<BorderStyleValue> | undefined) => boolean;
 
 // @public
@@ -970,6 +1010,9 @@ export const isTableGeometryChange: (value: unknown) => value is NonNullable<Tab
 
 // @public (undocumented)
 export const isThemeColor: (value: string) => value is ThemeColor;
+
+// @public
+export const isWritablePreservedAttribute: (attribute: PreservedAttributeName) => boolean;
 
 // @public
 export type KeptCut = WritableRecord & {
@@ -1618,6 +1661,7 @@ export type PreservedAttribute = WritableRecord & {
     namespace?: string;
     name: string;
     value: string;
+    foreignNamespace?: ForeignNamespace;
 };
 
 // @public
@@ -1778,6 +1822,9 @@ export const REVIEW_CARRIERS: {
 
 // @public
 export type ReviewCarrier = (typeof REVIEW_CARRIERS)[keyof typeof REVIEW_CARRIERS];
+
+// @public
+export type RootNamespaceBindings = ReadonlyMap<string, ReadonlySet<string>>;
 
 // @public
 export type Run = WritableRecord & {
