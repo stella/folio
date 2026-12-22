@@ -505,11 +505,22 @@ export const replayDestinationOf = (
   };
 };
 
+// A partial part can supply the compatibility list for destination-bound
+// fragments. It cannot supply declarations contributed by omitted siblings.
+type GeneratedRoot = XmlElement | { compactIgnorable: string | null };
+
+const inheritedIgnorableOf = (root: XmlElement) =>
+  getAttributeByNamespaceUri(
+    root,
+    new Set([MARKUP_COMPATIBILITY_URI]),
+    "Ignorable",
+  );
+
 type MaterializeReplayFragmentOptions = {
   xml: string;
   element: XmlElement;
   sourceNamespace: string;
-  generatedRoot?: XmlElement;
+  generatedRoot?: GeneratedRoot;
   validation?: ReplayFragmentValidation | undefined;
   /**
    * Where the fragment goes. A declaration the destination already makes, or
@@ -527,6 +538,7 @@ export type ReplayTarget = {
 const validationToken = Symbol("replay-fragment-validation");
 export type ReplayFragmentValidation = { readonly [validationToken]: true };
 type ReplayFragmentOpening = {
+  completeRoot: boolean;
   suffix: string;
   ignorableAttribute: string | undefined;
   escapedIgnorable: string;
@@ -544,7 +556,7 @@ type ReplayFragmentState = {
   readonly valid: Set<string>;
   opening?: {
     scope: XmlNamespaceScope | undefined;
-    root: XmlElement | undefined;
+    root: GeneratedRoot | undefined;
     plan: ReplayFragmentOpening;
   };
 };
@@ -731,6 +743,9 @@ const bindFragmentOpening = ({
       xml.slice(opening.length)
     );
   }
+  // A standalone fragment (including metadata) and every Strict capture
+  // consume the full suffix. Ask the caller to retry with the complete part.
+  if (!plan.completeRoot) return null;
   if (!strict) return materialized;
   const parsed = parseStreamingXml(materialized);
   if (parsed.status !== "parsed") return null;
@@ -797,10 +812,11 @@ export const materializeReplayFragment = ({
   const markupCompatibilityUri =
     "http://schemas.openxmlformats.org/markup-compatibility/2006";
   const ignorableUris = new Set([markupCompatibilityUri]);
-  const inheritedIgnorable =
-    generatedRoot === undefined
-      ? null
-      : getAttributeByNamespaceUri(generatedRoot, ignorableUris, "Ignorable");
+  const partial =
+    generatedRoot !== undefined && "compactIgnorable" in generatedRoot;
+  const inheritedIgnorable = partial
+    ? generatedRoot.compactIgnorable
+    : generatedRoot && inheritedIgnorableOf(generatedRoot);
   const localIgnorable = getAttributeByNamespaceUri(
     element,
     ignorableUris,
@@ -849,6 +865,7 @@ export const materializeReplayFragment = ({
   }
   const suffix = additions.join("");
   const plan = {
+    completeRoot: !partial,
     suffix,
     ignorableAttribute,
     escapedIgnorable,
@@ -903,7 +920,7 @@ const takeCandidate = (
 type ReplayScopeOptions = {
   source: XmlNamespaceScope | undefined;
   generated: XmlNamespaceScope | undefined;
-  generatedRoot: XmlElement | undefined;
+  generatedRoot: GeneratedRoot | undefined;
 };
 
 type StoryBlockReplayOptions = {
@@ -1083,22 +1100,27 @@ const matchBlocks = (
 };
 
 type PlanDocumentBlocksOptions = {
+  sourceXml: string;
   baseline: DocumentBody;
   current: DocumentBody;
   written: DocumentBody;
   requiresGeneration: (block: BlockContent) => boolean;
 };
 
-// Only top-level replacements bind prefixes at their destination. Metadata
-// and nested replay inherit the complete generated root, including declarations
-// contributed by untouched blocks. Keep that whole root whenever they change.
+// Avoid a speculative write when we already know a consumer needs the
+// complete root. Other replacements, including nested ones, bind only the
+// prefixes used at their destination. bindFragmentOpening enforces this too.
 export const planDocumentBlocks = ({
+  sourceXml,
   baseline,
   current,
   written,
   requiresGeneration,
 }: PlanDocumentBlocksOptions): BlockPlan | null => {
+  const source = readSourceDocument(sourceXml, baseline);
   if (
+    !source ||
+    TRANSITIONAL_NAMESPACE_BY_STRICT_URI.has(source.story.namespace) ||
     canonicalJson(baseline.background) !== canonicalJson(current.background) ||
     canonicalJson(baseline.finalSectionProperties) !==
       canonicalJson(current.finalSectionProperties)
@@ -1109,13 +1131,7 @@ export const planDocumentBlocks = ({
   const blocks: BlockContent[] = [];
   for (const [index, match] of matches.entries()) {
     const block = written.content[index];
-    if (
-      !block ||
-      (!match.unchanged &&
-        match.originalIndex !== undefined &&
-        isContainerBlock(baseline.content[match.originalIndex]))
-    )
-      return null;
+    if (!block) return null;
     if (!match.unchanged || requiresGeneration(block)) {
       generated.push(index);
       blocks.push(block);
@@ -1136,7 +1152,7 @@ type StoryReplayOptions = {
   generated: ReadStory;
   baselineContent: readonly BlockContent[];
   currentContent: readonly BlockContent[];
-  generatedRoot: XmlElement;
+  generatedRoot: GeneratedRoot;
   validation?: ReplayFragmentValidation | undefined;
   /** What the source story declares where its blocks go. */
   destination: ReplayDestination;
@@ -1306,7 +1322,7 @@ type NestedBlockOptions = {
   generatedElement: XmlElement;
   baseline: BlockContent | undefined;
   current: BlockContent;
-  generatedRoot: XmlElement;
+  generatedRoot: GeneratedRoot;
 };
 const replayNestedBlock = ({
   sourceXml,
@@ -1494,7 +1510,7 @@ type CellContentOptions = {
   after: readonly BlockContent[];
   sourceRangeStart: number;
   splices: XmlSplice[];
-  generatedRoot: XmlElement;
+  generatedRoot: GeneratedRoot;
 };
 const replayCellContent = ({
   sourceXml,
@@ -1682,6 +1698,10 @@ export const buildDocumentBlockReplay = ({
   const { document: generated, body: generatedBody } = generatedStory;
   const generatedBlocks = storyOfElement(generatedBody, "sectPr");
   if (!generatedBlocks) return null;
+  const generatedRoot =
+    plan === undefined
+      ? generated.root
+      : { compactIgnorable: inheritedIgnorableOf(generated.root) };
   const placement = createKeptRootPlacement(source.rootName);
   const bodySplices = replayStoryBlocks({
     plan,
@@ -1691,7 +1711,7 @@ export const buildDocumentBlockReplay = ({
     generated: generatedBlocks,
     baselineContent: baseline.content,
     currentContent: current.content,
-    generatedRoot: generated.root,
+    generatedRoot,
     validation,
     destination: source.destination,
     placement,
@@ -1744,7 +1764,7 @@ export const buildDocumentBlockReplay = ({
             xml: serializedXml.slice(nextRange.start, nextRange.end),
             element: next,
             sourceNamespace: getNamespaceUri(sourceContainer) ?? "",
-            generatedRoot: generated.root,
+            generatedRoot,
           })
         : "";
     if (replacement === null) return null;

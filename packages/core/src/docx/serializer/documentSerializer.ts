@@ -316,10 +316,10 @@ export function serializeDocumentPart(
   if (
     baseline.type === "captured" &&
     sourceMatches &&
-    baseline.body.content.length > 0 &&
-    canReplayDocumentSource(baseline.xml, baseline.body)
+    baseline.body.content.length > 0
   ) {
     const plan = planDocumentBlocks({
+      sourceXml: baseline.xml,
       baseline: baseline.body,
       current: doc.package.document,
       written: current,

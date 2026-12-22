@@ -461,6 +461,56 @@ describe("document block replay", () => {
     );
   });
 
+  test("body, cell and nested edits agree with complete generation in both namespace profiles", async () => {
+    await fc.assert(
+      fc.asyncProperty(paragraphSpecArb, async (paragraph) => {
+        const xml = writePart(
+          fixedPart([
+            { ...paragraph, kind: "paragraph", foreign: true, centered: true },
+            paragraphSpec("body"),
+            {
+              kind: "table",
+              rows: [[{ width: true, paragraphs: [paragraphSpec("cell")] }]],
+            },
+            { kind: "sdt", paragraphs: [paragraphSpec("nested")] },
+          ]),
+        );
+        for (const namespace of [
+          "http://purl.oclc.org/ooxml/wordprocessingml/main",
+          WORD,
+        ]) {
+          for (const at of [1, 2, 3]) {
+            const document = await openPart(xml.replace(WORD, namespace));
+            applyEdit(document, { kind: "text", at, text: "edited" });
+            const baseline = getDocumentSourceBaseline(document);
+            if (baseline.type !== "captured")
+              throw new Error("Missing baseline");
+            const bindings = readRootNamespaceBindings(baseline.xml);
+            const complete = buildDocumentBlockReplay({
+              sourceXml: baseline.xml,
+              baseline: baseline.body,
+              current: document.package.document,
+              serializedXml: serializeDocument(document, bindings),
+            });
+            expect(complete?.xml).toContain("edited");
+            const writer = spyOn(paragraphWriter, "serializeParagraph");
+            try {
+              expect(
+                serializeDocument(document, bindings, {
+                  bodyAuthority: "canonical",
+                }),
+              ).toBe(complete?.xml);
+              expect(writer).toHaveBeenCalledTimes(namespace === WORD ? 1 : 4);
+            } finally {
+              writer.mockRestore();
+            }
+          }
+        }
+      }),
+      propertyConfig({ numRuns: 12 }),
+    );
+  });
+
   const FIXED_CASES: readonly {
     name: string;
     part: PartSpec;
