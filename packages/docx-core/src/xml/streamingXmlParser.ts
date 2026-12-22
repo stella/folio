@@ -422,7 +422,8 @@ const parseStreamingXmlInternal = (
   let spanMode: ParseOpenTagOptions["spanMode"] = "none";
   if (visitOpenTag !== undefined)
     spanMode = options.mode === "tree" ? "identities" : "all";
-  if (options.visitElement !== undefined) spanMode = "all";
+  const visitElement = options.visitElement ?? observe?.visitElement;
+  if (visitElement !== undefined) spanMode = "all";
   const openTagOptions = {
     xml,
     start: 0,
@@ -619,15 +620,16 @@ const parseStreamingXmlInternal = (
     }
     let trackRange =
       options.mode === "tree" && options.sourceRanges === "tracked";
-    options.visitElement?.({
-      trackSourceRange: () => {
-        trackRange = true;
-      },
-      element: parsedTag.element,
-      attributeValueSpans: parsedTag.attributeValueSpans ?? new Map(),
-      nameEnd: parsedTag.nameEnd,
-      parent,
-    });
+    if (namespaceIssues === undefined || namespaceIssues.size === 0)
+      visitElement?.({
+        trackSourceRange: () => {
+          trackRange = true;
+        },
+        element: parsedTag.element,
+        attributeValueSpans: parsedTag.attributeValueSpans ?? new Map(),
+        nameEnd: parsedTag.nameEnd,
+        parent,
+      });
     const shouldVisit =
       options.mode === "tree"
         ? parsedTag.attributeValueSpans !== undefined
@@ -760,6 +762,8 @@ export const malformedXmlReferenceError = (
 };
 
 type XmlObserver = {
+  /** Visit source spans only while every name is bound and the scan has no issues. */
+  visitElement?: ElementScanVisitor;
   open: (element: XmlElement) => void;
   close: (element: XmlElement) => void;
 };

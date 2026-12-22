@@ -1616,11 +1616,13 @@ const normalizePackageIdsInZip = async ({
   compressionLevel,
   xmlParts,
   validDocumentIds,
+  spelling,
 }: {
   zip: ZipArchive;
   compressionLevel: number;
   xmlParts: Map<string, string>;
   validDocumentIds: boolean;
+  spelling: WrittenDocument["spelling"];
 }): Promise<void> => {
   for (const [path, xml] of xmlParts) {
     if (path === "word/document.xml" && validDocumentIds) continue;
@@ -1629,7 +1631,11 @@ const normalizePackageIdsInZip = async ({
   const normalizedParts = normalizeParaIdRangeInXmlParts(
     normalizeRevisionIdsInXmlParts(xmlParts),
   );
-  for (const [path, xml] of await withParagraphIds(zip, normalizedParts))
+  for (const [path, xml] of await withParagraphIds({
+    zip,
+    parts: normalizedParts,
+    spelling,
+  }))
     normalizedParts.set(path, xml);
   for (const [path, xml] of normalizedParts) {
     if (xml !== xmlParts.get(path)) {
@@ -1647,14 +1653,20 @@ const normalizePackageIdsInZip = async ({
  * signed package keeps its parts, and so does one the rule cannot read,
  * whether a part's XML or its stored bytes are what fail.
  */
-const withParagraphIds = async (
-  zip: ZipArchive,
-  parts: ReadonlyMap<string, string>,
-): Promise<ReadonlyMap<string, string>> => {
+const withParagraphIds = async ({
+  zip,
+  parts,
+  spelling,
+}: {
+  zip: ZipArchive;
+  parts: ReadonlyMap<string, string>;
+  spelling: WrittenDocument["spelling"];
+}): Promise<ReadonlyMap<string, string>> => {
   const entries = zip.paths();
   if (isDigitallySignedPackage(entries)) return new Map();
   try {
     const plan = await planParaIdsReading({
+      written: spelling,
       entries,
       read: async (name) => {
         const known = parts.get(name);
@@ -1755,6 +1767,7 @@ const readValidatedPackageParts = async (
   { source, written }: PackageSource,
 ) => {
   let validDocumentIds = false;
+  let spelling: WrittenDocument["spelling"];
   const xmlParts = new Map<string, string>();
   for (const file of zip.entries()) {
     const forIds = file.path.startsWith("word/") && file.path.endsWith(".xml");
@@ -1771,6 +1784,7 @@ const readValidatedPackageParts = async (
     if (file.path === "word/document.xml") {
       const main = written?.xml === xml ? written : scanWrittenDocument(xml);
       validDocumentIds = main.validIds;
+      if (main.spelling) spelling = { ...main.spelling, xml };
       issues = main.issues;
     } else issues = writtenPartIssues(xml);
     if (issues.length === 0) continue;
@@ -1785,7 +1799,7 @@ const readValidatedPackageParts = async (
       `The save would write ${file.path} with ${issue}.`,
     );
   }
-  return { xmlParts, validDocumentIds };
+  return { xmlParts, validDocumentIds, spelling };
 };
 
 type PackageSource = {
@@ -1803,6 +1817,7 @@ const normalizePackageOnSave = async (
   source: PackageSource,
 ): Promise<void> => {
   const validated = await readValidatedPackageParts(zip, source);
+  source.written = undefined;
   await normalizePackageIdsInZip({ zip, compressionLevel, ...validated });
   await normalizeAppVersionInZip(zip, compressionLevel);
 };

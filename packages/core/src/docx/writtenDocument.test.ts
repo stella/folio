@@ -6,6 +6,7 @@ import * as xmlReader from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { readDocumentSectionFacts } from "./documentSectionFacts";
+import { planParaIdsReading } from "./ensureParaIds";
 import { applyUpdatesToZip, createEmptyDocx } from "./rezip";
 import { scanWrittenDocument } from "./writtenDocument";
 
@@ -19,16 +20,21 @@ test("the written main part uses one verdict and no separate numeric scan", asyn
   const zip = await ZipArchive.read(await createEmptyDocx());
   const xml = `<q:document xmlns:q="${wordprocessing}" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><q:body><q:p w14:paraId="11111111" w14:textId="22222222"><q:r><q:t>A shared scan</q:t></q:r></q:p></q:body></q:document>`;
   const verdict = spyOn(xmlReader, "wellFormedXmlIssues");
+  const spelling = spyOn(xmlReader, "scanStreamingXmlElements");
   const numeric = spyOn(core, "assertValidOoxmlNumericIds");
   try {
     await applyUpdatesToZip(zip, new Map([[path, xml]]));
     const main = verdict.mock.calls.filter(([part]) => part === xml);
     expect(main).toHaveLength(1);
+    expect(spelling.mock.calls.filter(([part]) => part === xml)).toHaveLength(
+      0,
+    );
     expect(main.at(0)?.[1]?.observe).toBeDefined();
     expect(numeric.mock.calls.filter(([, part]) => part === path)).toHaveLength(
       0,
     );
   } finally {
+    spelling.mockRestore();
     numeric.mockRestore();
     verdict.mockRestore();
   }
@@ -88,5 +94,38 @@ test("partial scans keep issue order and leave numeric checks to the package", (
     const old = Result.try(() => readDocumentSectionFacts(xml));
     if (old.isOk()) expect(scan.sectionFacts()).toEqual(old.value);
     else expect(() => scan.sectionFacts()).toThrow();
+  }
+});
+
+test("paragraph planning rereads rewritten, expanded and malformed parts", async () => {
+  const zip = await ZipArchive.read(await createEmptyDocx());
+  const body = (content: string) =>
+    `<q:document xmlns:q="${wordprocessing}"><q:body>${content}</q:body></q:document>`;
+  const paragraph = body("<q:p/>");
+  const cell = body("<q:tbl><q:tr><q:tc/></q:tr></q:tbl>");
+  const malformed = body("<q:p></bad>");
+  const scan = spyOn(xmlReader, "scanStreamingXmlElements");
+  try {
+    for (const [original, written, expected] of [
+      [paragraph, body("<q:p></q:p>"), body("<q:p></q:p>")],
+      [cell, cell, cell.replace("<q:tc/>", "<q:tc><q:p/></q:tc>")],
+      [malformed, malformed, malformed],
+    ] as const) {
+      scan.mockClear();
+      const plan = planParaIdsReading({
+        entries: zip.paths(),
+        written: scanWrittenDocument(original).spelling,
+        read: async (name) =>
+          name === path ? written : ((await zip.entry(name)?.text()) ?? null),
+      });
+      if (original === malformed)
+        await expect(plan).rejects.toThrow("Malformed XML");
+      else await plan;
+      expect(
+        scan.mock.calls.filter(([part]) => part === expected),
+      ).toHaveLength(1);
+    }
+  } finally {
+    scan.mockRestore();
   }
 });
