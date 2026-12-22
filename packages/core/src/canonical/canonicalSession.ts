@@ -1920,6 +1920,8 @@ const project = ({
     : styles;
   const options = {
     ...storyConversionOptions({
+      overrideTableStyleFontSizeAndJustification:
+        document.package.settings?.overrideTableStyleFontSizeAndJustification,
       styles: currentStyles,
       theme: document.package.theme,
       numbering: document.package.numbering,

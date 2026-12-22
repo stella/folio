@@ -1242,7 +1242,8 @@ type Pinned = {
  * projection includes an unset listFoldedMarkerSuffix on existing list nodes,
  * an unset anchor on hyperlink marks, an unset point and suggestion on
  * comment marks, an unset resolved vertical alignment on table cells and
- * unset resolved height and rule on table rows;
+ * unset resolved height and rule on table rows, and the document’s
+ * table alignment compatibility setting;
  * the saved XML remains byte-for-byte unchanged.
  */
 const FIXTURES: readonly Pinned[] = [
@@ -1250,8 +1251,8 @@ const FIXTURES: readonly Pinned[] = [
     path: "tests/visual/fixtures/sample.docx",
     projection: {
       digest:
-        "f0854ea36babd5057c8486f576830bf31133bb62fe8fd5552ae42f7e965d41d6",
-      length: 92_023,
+        "7778a479e3b89a78d47e27279cfd9f61d0b87fccce567a5b3c8cd1e0c1b94723",
+      length: 92_074,
     },
     saved: { file: "sample.document.xml" },
   },
@@ -1259,8 +1260,8 @@ const FIXTURES: readonly Pinned[] = [
     path: "packages/core/src/docx/__tests__/__fixtures__/corpus/step3-header-footer-fields.docx",
     projection: {
       digest:
-        "2333272a8c7d0def552d39171aab2727fb6f04e37b8e6583e3db9ac80990ae72",
-      length: 8993,
+        "29041a0f998a646aa7ad4a9762ada98f94f54241b7aea7ccea5bed373cb11f4e",
+      length: 9045,
     },
     saved: { file: "step3-header-footer-fields.document.xml" },
   },
@@ -1268,14 +1269,14 @@ const FIXTURES: readonly Pinned[] = [
     path: "packages/core/src/docx/__tests__/__fixtures__/corpus/step3-footnotes.docx",
     projection: {
       digest:
-        "f52525fb20b9b2506078b95f54ee94584d3cf7906c589a3cdd83ddea9345a018",
-      length: 4347,
+        "546f0eae4804e4591d27c34f7c97a5d733342ed075fb7ef36564b3dc05cc1a90",
+      length: 4399,
     },
     saved: { file: "step3-footnotes.document.xml" },
   },
   {
     path: "tests/visual/fixtures/docx-editor-demo.docx",
-    projection: { length: 451_612 },
+    projection: { length: 451_664 },
     saved: {
       digest:
         "6bac5af14f8a58ea6627768ea747a8fc8ec69ce3e3edae1c41d720de84f81dee",

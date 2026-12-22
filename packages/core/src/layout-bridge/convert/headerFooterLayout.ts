@@ -1,3 +1,4 @@
+import type { Node as PMNode } from "prosemirror-model";
 /**
  * Header / Footer Layout Utilities
  *
@@ -17,8 +18,6 @@
  * The render side uses the ORIGINAL block list (full data: floating images,
  * inherited spacing). Measurement uses the normalized copy.
  */
-
-import type { Node as PMNode } from "prosemirror-model";
 
 import { cloneParagraphWithPropertySource } from "../../docx/paragraphPropertySource";
 import {
@@ -48,6 +47,7 @@ import type {
 } from "../../layout-engine/types";
 import { isTextWrappingFloatingImageRun } from "../../layout-engine/types";
 import type { DisplayMode } from "../../managers/EditorModeManager";
+import { storyConversionOptions } from "../../prosemirror/conversion/storyConversionOptions";
 import {
   headerFooterToProseDoc,
   type ToProseDocOptions,
@@ -675,16 +675,13 @@ export function convertHeaderFooterToContent(
     return undefined;
   }
 
-  const proseDocOptions: ToProseDocOptions = {};
-  if (options.styles) {
-    proseDocOptions.styles = options.styles;
-  }
-  if (options.theme !== undefined) {
-    proseDocOptions.theme = options.theme;
-  }
-  if (options.numbering !== undefined) {
-    proseDocOptions.numbering = options.numbering;
-  }
+  const proseDocOptions = storyConversionOptions({
+    styles: options.styles,
+    theme: options.theme,
+    numbering: options.numbering,
+    overrideTableStyleFontSizeAndJustification:
+      options.overrideTableStyleFontSizeAndJustification,
+  });
   const pmDoc =
     headerFooter.watermarkBlockIndex === undefined
       ? headerFooterToProseDoc(headerFooter.content, proseDocOptions)

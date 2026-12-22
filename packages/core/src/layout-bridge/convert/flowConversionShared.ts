@@ -231,6 +231,7 @@ export function takeHandedOutBlockIds(): readonly string[] {
 }
 
 export type StoryFlowOptions = {
+  overrideTableStyleFontSizeAndJustification?: boolean;
   styles?: DeepReadonly<StyleDefinitions> | null;
   theme?: DeepReadonly<Theme> | null;
   defaultSize?: number;

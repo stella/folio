@@ -45,7 +45,11 @@ type DocumentStoryFlowSettings = Pick<
     SharedStoryFlowOptionKey
   >,
   StoryFlowOptionKey
->;
+> &
+  Pick<
+    ConvertHeaderFooterOptions & ConvertFootnoteOptions,
+    "overrideTableStyleFontSizeAndJustification"
+  >;
 
 type DocumentBodyFlowSettings = Pick<
   ToFlowBlocksOptions,
@@ -164,6 +168,9 @@ export const resolveDocumentLayoutSettings = (
     bodyFlowOptions.gutterAtTop = true;
   }
 
+  if (normalizedSettings?.overrideTableStyleFontSizeAndJustification === true) {
+    storyFlowOptions.overrideTableStyleFontSizeAndJustification = true;
+  }
   const layoutOptions: DocumentPaginationLayoutSettings = {
     ...(normalizedSettings?.suppressTopSpacing
       ? { suppressTopSpacing: true }

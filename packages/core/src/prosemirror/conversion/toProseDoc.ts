@@ -263,6 +263,8 @@ const DETACHED_WATERMARK_HOST = Symbol.for("stll.detachedWatermarkHost");
  * Options for document conversion
  */
 export type ToProseDocOptions = {
+  /** Table paragraph precedence for a story converted outside its document. */
+  overrideTableStyleFontSizeAndJustification?: boolean;
   /** Style definitions for resolving paragraph styles */
   styles?: DeepReadonly<StyleDefinitions>;
   /** Package definitions used to recompute secondary-story list rendering. */
@@ -3774,6 +3776,7 @@ export function standaloneTableCellToProseMirror(
     cell,
     styleResolver: null,
     context: {
+      overrideTableStyleFontSizeAndJustification: false,
       listRenderings: new Map<string, ResolvedListRendering>(),
       theme: null,
       numbering: undefined,
@@ -6928,7 +6931,9 @@ export function headerFooterToProseDoc(
   const nextNoteReferenceOccurrenceId =
     createNoteReferenceOccurrenceAllocator();
   const pairedBookmarkIds = collectPairedBookmarkIds(content);
-  const conversionContext = {
+  const conversionContext: TableConversionContext = {
+    overrideTableStyleFontSizeAndJustification:
+      options?.overrideTableStyleFontSizeAndJustification === true,
     listRenderings: new Map<string, ResolvedListRendering>(),
     theme,
     numbering:
@@ -7035,9 +7040,14 @@ export function headerFooterToProseDoc(
   }
 
   const pmDoc = stampNumberedRefFieldBaselines(
-    schema.node("doc", null, [
-      ...continueSourceCarrierIdentitiesAcrossInsertedParagraphMarks(nodes),
-    ]),
+    schema.node(
+      "doc",
+      {
+        _overrideTableStyleFontSizeAndJustification:
+          conversionContext.overrideTableStyleFontSizeAndJustification,
+      },
+      [...continueSourceCarrierIdentitiesAcrossInsertedParagraphMarks(nodes)],
+    ),
   );
   assertValidProseMirrorDocument(
     pmDoc,

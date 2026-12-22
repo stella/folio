@@ -167,7 +167,13 @@ export const createPendingSuggestionSourceSnapshot = (
   const { styles, theme, numbering } = saved.package;
   const doc = toProseDoc(
     saved,
-    storyConversionOptions({ styles, theme, numbering }),
+    storyConversionOptions({
+      styles,
+      theme,
+      numbering,
+      overrideTableStyleFontSizeAndJustification:
+        saved.package.settings?.overrideTableStyleFontSizeAndJustification,
+    }),
   );
   return createFolioAIEditSnapshotWithStyleResolver(
     doc,

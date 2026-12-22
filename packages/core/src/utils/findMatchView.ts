@@ -14,6 +14,7 @@ import {
   getEditorScrollRoot,
   scrollEditorElementIntoView,
 } from "../paged-layout/editorScrollRoot";
+import { storyConversionOptions } from "../prosemirror/conversion/storyConversionOptions";
 import {
   headerFooterToProseDoc,
   toProseDoc,
@@ -78,11 +79,13 @@ export const resolveDocumentFindRanges = ({
 >): ResolvedMatch[] => {
   const resolved: ResolvedMatch[] = [];
   const { styles, theme, numbering } = document.package;
-  const conversionOptions = {
-    ...(styles !== undefined && { styles }),
-    ...(theme !== undefined && { theme }),
-    ...(numbering !== undefined && { numbering }),
-  };
+  const conversionOptions = storyConversionOptions({
+    styles,
+    theme,
+    numbering,
+    overrideTableStyleFontSizeAndJustification:
+      document.package.settings?.overrideTableStyleFontSizeAndJustification,
+  });
   const byStory = new Map<string, { match: FindMatch; index: number }[]>();
   for (const [index, match] of matches.entries()) {
     if (match.commentId !== undefined) continue;
