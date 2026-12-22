@@ -569,6 +569,7 @@ import { resolveActiveEditorStory } from "@stll/folio-core/controller/activeEdit
 import { CanonicalSessionRefusalError } from "@stll/folio-core/controller/canonicalSessionRefusalError";
 import { watermarkOperations } from "@stll/folio-core/controller/canonicalWatermark";
 import { currentCommentRange } from "@stll/folio-core/controller/hostActions";
+import { observePanelWidth } from "@stll/folio-core/controller/observePanelWidth";
 import { isReadOnlySelectionKey } from "@stll/folio-core/controller/readOnlySelection";
 import { commentThreads } from "@stll/folio-core/docx/commentThreads";
 import { inspectDocxCompatibility } from "@stll/folio-core/docx/compatibility";
@@ -1990,19 +1991,25 @@ watch([isReady, openCommentThreadCount], ([ready, count]) => {
   showSidebar.value = true;
 });
 
+watch(
+  [panelsRowRef, editorScrollRef],
+  ([row, scrollContainer], _previous, onCleanup) => {
+    if (!row) return;
+    onCleanup(
+      observePanelWidth({
+        row,
+        scrollContainer,
+        onWidth: (width) => {
+          availablePanelWidth.value = width;
+        },
+      }),
+    );
+  },
+  { flush: "post" },
+);
+
 // Recompute chrome state on every selection / doc / layout event (Requirement 3).
 onMounted(() => {
-  const measurePanelWidth = () => {
-    const row = panelsRowRef.value;
-    const scroll = editorScrollRef.value;
-    if (!row) return;
-    const scrollbar = scroll ? scroll.offsetWidth - scroll.clientWidth : 0;
-    availablePanelWidth.value = Math.max(0, row.clientWidth - scrollbar);
-  };
-  const panelObserver = new ResizeObserver(measurePanelWidth);
-  if (panelsRowRef.value) panelObserver.observe(panelsRowRef.value);
-  if (editorScrollRef.value) panelObserver.observe(editorScrollRef.value);
-  measurePanelWidth();
   const offSelection = editor.on("selectionChange", () => {
     stateTick.value++;
     commentLifecycle.updateFloatingButton();
@@ -2031,7 +2038,6 @@ onMounted(() => {
       CLIPBOARD_READ_ERROR_EVENT,
       onClipboardReadError,
     );
-    panelObserver.disconnect();
     offSelection();
     offDoc();
     offLayout();

@@ -200,6 +200,21 @@ forEachAdapter(
     expect(await readPanelState(page)).toEqual(closed);
     await expectPanelsDoNotOverlap(page, closed);
 
+    const scroll = page.locator("[data-folio-scroll]");
+    await scroll.evaluate((element) => {
+      element.scrollTop = 640;
+    });
+    const position = () =>
+      scroll.evaluate(async (element) => {
+        // Read after the observer frame and the adapter's resulting render.
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        return element.scrollTop;
+      });
+    const before = await position();
+    expect(before).toBeGreaterThan(0);
+
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
     const reopened = {
@@ -209,5 +224,11 @@ forEachAdapter(
     } as const;
     expect(await readPanelState(page)).toEqual(reopened);
     await expectPanelsDoNotOverlap(page, reopened);
+    expect(await position()).toBe(before);
+    await page.setViewportSize({ width: 1100, height: VIEWPORT_HEIGHT });
+    await expect
+      .poll(() => readPanelState(page))
+      .toMatchObject({ tier: "narrow" });
+    expect(await position()).toBe(before);
   },
 );
