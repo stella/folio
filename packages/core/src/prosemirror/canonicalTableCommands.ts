@@ -216,14 +216,24 @@ const gridEdit = (
 /** Register a command whose whole effect is table, row and cell attributes. */
 export const withCanonicalTableAttributeCommand = (
   command: Command,
-  preset?: TableStyleCommand,
+  gallery?: {
+    preset: TableStyleCommand;
+    getTableContext: (state: EditorState) => {
+      table?: PMNode;
+      tablePos?: number;
+    };
+  },
 ): Command =>
   withCanonicalCommand(command, (state) => {
     const intents = lowerTableAttributeCommand(command, state);
+    if (!gallery) return intents;
+    const { preset, getTableContext } = gallery;
     // A file can reference a missing definition with the requested look
     // already in place. The package still needs the definition.
-    if (preset && intents?.length === 0 && isInTable(state)) {
-      const at = tableAnchor(selectedRect(state));
+    if (intents?.length === 0) {
+      const { table, tablePos } = getTableContext(state);
+      if (!table || tablePos === undefined) return undefined;
+      const at = firstParagraphPosition(table, tablePos);
       if (at === undefined) return undefined;
       return [
         {
@@ -233,11 +243,11 @@ export const withCanonicalTableAttributeCommand = (
         },
       ];
     }
-    return preset
-      ? intents?.map((intent) =>
-          intent.type === "formatTable" ? { ...intent, preset } : intent,
-        )
-      : intents;
+    return intents?.map((intent) =>
+      intent.type === "formatTable"
+        ? { type: intent.type, targets: intent.targets, preset }
+        : intent,
+    );
   });
 
 /**

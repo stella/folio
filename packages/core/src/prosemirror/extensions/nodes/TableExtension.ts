@@ -3194,10 +3194,10 @@ export const TablePluginExtension: (
         setTableProperties: (props: TablePropertiesCommand) =>
           withCanonicalTableAttributeCommand(setTableProperties(props)),
         applyTableStyle: (styleData: TableStyleCommand) =>
-          withCanonicalTableAttributeCommand(
-            applyTableStyle(styleData),
-            styleData,
-          ),
+          withCanonicalTableAttributeCommand(applyTableStyle(styleData), {
+            preset: styleData,
+            getTableContext,
+          }),
         setCellFillColor: (color: string | null) =>
           withCanonicalTableAttributeCommand(setCellFillColor(color)),
         setTableBorderColor: (color: string) =>

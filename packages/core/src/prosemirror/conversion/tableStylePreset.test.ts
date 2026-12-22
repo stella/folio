@@ -522,3 +522,56 @@ test("the first table style in a file without styles preserves body spacing", as
     d.dispose();
   }
 });
+
+test.each(["next table", "following paragraph"])(
+  "a missing gallery definition targets the first table in a selection ending in the %s",
+  async (end) => {
+    const styleId = "GridTable4-Accent1";
+    const initial = await fixture([], {
+      styleId,
+      look: {
+        firstRow: true,
+        lastRow: false,
+        firstColumn: false,
+        lastColumn: false,
+        noHBand: false,
+        noVBand: true,
+      },
+    });
+    const content = initial.package.document.content;
+    const source = await parseDocx(
+      await createDocx({
+        package: {
+          ...initial.package,
+          document: { content: [...content, ...content] },
+        },
+      }),
+      { preloadFonts: false },
+    );
+    const d = open(source, "editing");
+    try {
+      const doc = d.state.doc;
+      const start = doc.child(0).nodeSize + 4;
+      const second = doc.child(0).nodeSize + doc.child(1).nodeSize;
+      const stop =
+        second + (end === "next table" ? doc.child(2).nodeSize + 4 : 1);
+      d.dispatch(
+        d.state.tr.setSelection(TextSelection.create(doc, start, stop)),
+      );
+      expect(
+        d.execute(
+          d.commandManager.requireCommand("applyTableStyle")({ styleId }),
+        ),
+      ).toBe(true);
+      expect(d.state.doc.child(1).attrs["styleId"]).not.toBe(styleId);
+      expect(d.state.doc.child(3).attrs["styleId"]).toBe(styleId);
+      expect(
+        d.state.doc.child(3).child(0).child(0).attrs["backgroundColor"],
+      ).toBeNull();
+      expect(d.history.undo()).toBe(true);
+      expect(d.state.doc.eq(doc)).toBe(true);
+    } finally {
+      d.dispose();
+    }
+  },
+);
