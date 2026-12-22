@@ -76,6 +76,13 @@ test("written facts agree with the independent checks across namespaces and trac
   }
 });
 
+test("a second bound document root is an issue before spelling is collected", () => {
+  const root = `<w:document xmlns:w="${wordprocessing}"><w:body/></w:document>`;
+  const scan = scanWrittenDocument(root + root);
+  expect(scan.issues).toEqual(["more than one root element"]);
+  expect(scan.spelling).toBeUndefined();
+});
+
 test("partial scans keep issue order and leave numeric checks to the package", () => {
   for (const xml of [
     "<x:a><y:b/></x:a><c/>",
