@@ -1,5 +1,10 @@
 import { createRequire } from "node:module";
 
+await Bun.write(
+  "dist/hidden-editor.css",
+  Bun.file("src/prosemirror/plugins/hiddenEditorLayoutWindow.css"),
+);
+
 // wasm-bindgen resolves the Wasm sibling against the glue module's own URL.
 for (const name of [
   "text_shaper.js",

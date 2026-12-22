@@ -2433,7 +2433,7 @@ defineExpose(exposed);
   to the header, footer and note stories, painted from their authored text.
 -->
 <style>
-@import "../../../core/src/prosemirror/plugins/hiddenEditorLayoutWindow.css";
+@import "@stll/folio-core/hidden-editor.css";
 
 .docx-editor-vue .layout-paragraph[data-tracked-changes="true"] {
   --folio-review-bar-offset: 24px;

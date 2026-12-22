@@ -11,7 +11,7 @@
 
 @import "./fonts.css";
 @import "./autocomplete.css";
-@import "../../../core/src/prosemirror/plugins/hiddenEditorLayoutWindow.css";
+@import "@stll/folio-core/hidden-editor.css";
 
 /* ============================================================================
  * CSS CUSTOM PROPERTIES — adapts to .dark class on :root
