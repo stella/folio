@@ -82,9 +82,35 @@ const attrs = (node?: XmlElement) =>
   );
 const rendered = (node?: XmlElement) => (node ? render(node) : "");
 
-type StyleEdit = {
-  source: XmlElement;
-  xml: string;
+// Only these leaves merge by attribute. Keep each choice and its unit together.
+const addedLeaf = (next: XmlElement, prior: XmlElement) => {
+  const key = nameOf(next);
+  if (!["spacing", "ind", "framePr", "rFonts"].includes(key)) return next;
+  const group = (name: string) => {
+    if (key === "spacing" && name === "lineRule") return "line";
+    if (key === "ind" && name === "hanging") return "firstLine";
+    return key === "rFonts" ? name.replace(/theme$/i, "") : name;
+  };
+  const earlier = attrs(prior);
+  const later = attrs(next);
+  const changed = new Set<string>();
+  for (const name of new Set([...earlier.keys(), ...later.keys()]))
+    if (earlier.get(name)?.value !== later.get(name)?.value)
+      changed.add(group(name));
+  const attributes = Object.fromEntries(
+    [...later]
+      .filter(([name]) => changed.has(group(name)))
+      .map(([, attr]) => [attr.name, attr.value]),
+  );
+  return Object.keys(attributes).length
+    ? cloneElement(next, { attributes })
+    : undefined;
+};
+
+type StyleEdit = (
+  | { source: XmlElement; xml: string; root?: never }
+  | { root: XmlElement; source?: never; xml?: never }
+) & {
   before: XmlElement;
   after: XmlElement;
   fail: (reason: string) => never;
@@ -103,13 +129,14 @@ type Nodes = {
  */
 export const editedStyle = ({
   source,
+  root,
   xml,
   before,
   after,
   fail,
 }: StyleEdit) => {
   const raw = (node?: XmlElement) => {
-    if (!node) return "";
+    if (!node || xml === undefined) return "";
     const range =
       getXmlSourceRange(node) ?? fail("Cannot locate a style child");
     return xml.slice(range.start, range.end);
@@ -120,9 +147,12 @@ export const editedStyle = ({
     const node = next ?? prior ?? fail("Missing style element");
     const key = nameOf(node);
     const sequence = containers.get(key);
-    if (!next && (!sequence || key === "tblStylePr")) return "";
+    if (!next && (!own || !sequence || key === "tblStylePr")) return "";
     const target = own ?? parent;
-    if (!sequence && !own) return render(inSourceScope(node, target));
+    if (!sequence && !own) {
+      const leaf = root && prior && next ? addedLeaf(next, prior) : node;
+      return leaf ? render(inSourceScope(leaf, target)) : "";
+    }
     const previous = attrs(prior);
     const bound =
       next && inSourceScope(cloneElement(next, { elements: [] }), target);
@@ -218,5 +248,15 @@ export const editedStyle = ({
       ? empty.slice(0, -2) + ">" + body + "</" + scope.name + ">"
       : empty;
   };
-  return patch({ own: source, prior: before, next: after }, source);
+  if (source) return patch({ own: source, prior: before, next: after }, source);
+  // A resolved addition cannot distinguish an explicit equal value from
+  // inheritance. Keep only the parent's formatting as the comparison base,
+  // since style identity, links and flags are always the child's own.
+  const inherited = cloneElement(before, {
+    attributes: {},
+    elements: getChildElements(before).filter((child) =>
+      containers.has(nameOf(child)),
+    ),
+  });
+  return patch({ prior: inherited, next: after }, root);
 };

@@ -662,7 +662,7 @@ function parseStyle(
   if (pPr) {
     const pPrResult = parseParagraphProperties(pPr, theme);
     if (pPrResult) {
-      if (style.type === "paragraph" && pPrResult.numPr?.kind === "reference") {
+      if (bindsStyleNumbering(style.type, pPrResult)) {
         pPrResult.numberingStyleIndentOverrides =
           paragraphIndentGroups(pPrResult);
       }
@@ -826,6 +826,10 @@ function parseDocDefaults(
   return result;
 }
 
+/** A paragraph style that binds a list starts its own indent overrides. */
+export const bindsStyleNumbering = (type: Style["type"], pPr: Style["pPr"]) =>
+  type === "paragraph" && pPr?.numPr?.kind === "reference";
+
 /**
  * The base paragraph formatting a style builds on. A style that states
  * `w:numId w:val="0"` (ECMA-376 §17.9.18) removes the numbering its base
@@ -834,7 +838,7 @@ function parseDocDefaults(
  * paragraph that removes its style's numbering does. The trailing indent does
  * not position a marker and stays.
  */
-function baseUnderNumberingRemoval(
+export function baseUnderNumberingRemoval(
   base: Style["pPr"],
   style: Style["pPr"],
 ): Style["pPr"] {
@@ -886,7 +890,11 @@ export function resolveStyleInheritance(
     visited,
   );
 
-  // Merge parent into this style (this style overrides parent)
+  return inheritStyle(style, resolvedParent);
+}
+
+/** Apply one style to its already resolved parent. */
+export function inheritStyle(style: Style, resolvedParent: Style): Style {
   const resolved: Style = { ...style };
 
   // The resolved style owns its values: the merges share them with the

@@ -89,6 +89,7 @@ import type {
   Watermark,
 } from "../types/document";
 import { canonicalJson } from "../utils/canonicalJson";
+import { paragraphIndentGroups } from "../utils/paragraphFormattingMerge";
 import { base64ToBytes, encodeUtf8 } from "../utils/textEncoding";
 import { isAllowedExternalWatermarkImageUrl } from "../watermark";
 import {
@@ -215,7 +216,12 @@ import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
 import { parseSettings } from "./settingsParser";
 import { spelledForKeptRoot, withKeptRootBindings } from "./storyBlockReplay";
 import { editedStyle } from "./styleEdits";
-import { parseStylesPackage } from "./styleParser";
+import {
+  baseUnderNumberingRemoval,
+  bindsStyleNumbering,
+  inheritStyle,
+  parseStylesPackage,
+} from "./styleParser";
 import { applyThemeFontLang, parseTheme } from "./themeParser";
 import type { RawDocxContent } from "./unzip";
 import {
@@ -3837,15 +3843,97 @@ const styleChanges = ({ baseline, current, omissions }: StyleInputs) => {
   };
 };
 
+// Partial records state only their own indents. Resolved records already
+// carry which groups were present where the list was bound.
+const withIndentOwnership = (style: Style): Style => {
+  const { pPr } = style;
+  if (
+    !pPr ||
+    pPr.numberingStyleIndentOverrides ||
+    !bindsStyleNumbering(style.type, pPr)
+  )
+    return style;
+  return {
+    ...style,
+    pPr: { ...pPr, numberingStyleIndentOverrides: paragraphIndentGroups(pPr) },
+  };
+};
+
+type SavedParent = {
+  style: Style;
+  inherited?: XmlElement;
+  removed?: XmlElement;
+  rebound?: XmlElement;
+};
+
+/** Resolve each complete same-kind chain once, even when children come first. */
+const addedStyleParents = (styles: Map<string, Style>) => {
+  const cache = new Map<string, SavedParent | null>();
+  const resolve = (id: string) => {
+    const chain: Style[] = [];
+    let cursor = styles.get(id);
+    while (cursor && !cache.has(cursor.styleId)) {
+      // A link back into the unfinished path makes the whole chain unreliable.
+      cache.set(cursor.styleId, null);
+      chain.push(cursor);
+      cursor = cursor.basedOn ? styles.get(cursor.basedOn) : undefined;
+    }
+    for (const style of chain.reverse()) {
+      if (!style.basedOn) {
+        cache.set(style.styleId, { style });
+        continue;
+      }
+      const parent = cache.get(style.basedOn);
+      if (parent?.style.type === style.type)
+        cache.set(style.styleId, { style: inheritStyle(style, parent.style) });
+    }
+    return cache.get(id);
+  };
+  return (child: Style) => {
+    if (!child.basedOn) return undefined;
+    const entry = resolve(child.basedOn);
+    if (!entry || entry.style.type !== child.type) return undefined;
+    const parent = entry.style;
+    const pPr = baseUnderNumberingRemoval(parent.pPr, child.pPr);
+    const before = (style: Style) =>
+      generatedStyle(serializeStyle(style), style);
+    if (pPr !== undefined && pPr !== parent.pPr)
+      return (entry.removed ??= before({ ...parent, pPr }));
+    const own = child.pPr?.numberingStyleIndentOverrides;
+    const inherited = pPr?.numberingStyleIndentOverrides;
+    if (
+      bindsStyleNumbering(child.type, child.pPr) &&
+      (definitionDiffers(pPr?.numPr, child.pPr?.numPr) ||
+        (own &&
+          inherited &&
+          ((!own.left && inherited.left) ||
+            (!own.firstLine && inherited.firstLine))))
+    ) {
+      // Stating the binding resets both indent groups, even for the same id.
+      // Compare against a base with neither the binding nor its overrides.
+      const { numPr: _binding, ...rest } = pPr ?? {};
+      return (entry.rebound ??= before({
+        ...parent,
+        pPr: {
+          ...rest,
+          numberingStyleIndentOverrides: { left: false, firstLine: false },
+        },
+      }));
+    }
+    return (entry.inherited ??= before(parent));
+  };
+};
+
 type SourceStyleReplacementOptions = {
   changes: NonNullable<ReturnType<typeof styleChanges>>;
   target: WritableStyleRoot;
+  written: StyleParts;
   xml: string;
   partPath: string;
 };
 
 /** Preserve source markup and insert all missing definitions in schema order. */
-const withSourceStyleReplacements = ({
+const withSourceStyleReplacements = async ({
   changes: {
     baseline,
     current,
@@ -3856,9 +3944,10 @@ const withSourceStyleReplacements = ({
     added,
   },
   target: { root, close: rootClose, end },
+  written,
   xml,
   partPath,
-}: SourceStyleReplacementOptions): string => {
+}: SourceStyleReplacementOptions): Promise<string> => {
   const fail = (message: string): never => {
     throw new DocxPackageFidelityError(`${message} in ${partPath}`);
   };
@@ -3973,10 +4062,13 @@ const withSourceStyleReplacements = ({
   // ECMA-376 orders the defaults first, then the latent styles, then styles;
   // two elements the part lacks may land at one position, in that order.
   const insertions = new Map<number, string>();
-  const insert = (at: number, node: XmlElement) =>
+  const insert = (at: number, node: XmlElement | string) =>
     insertions.set(
       at,
-      (insertions.get(at) ?? "") + captureInPlaceXml(inSourceScope(node, root)),
+      (insertions.get(at) ?? "") +
+        (typeof node === "string"
+          ? node
+          : captureInPlaceXml(inSourceScope(node, root))),
     );
   if (defaultsChanged && !seen.defaults && current.docDefaults !== undefined)
     insert(
@@ -3994,9 +4086,39 @@ const withSourceStyleReplacements = ({
   if (added.length) {
     // A tolerant read can skip an id the source still declares.
     const existing = definedStyleIds(root);
-    for (const style of added)
-      if (!existing.has(style.styleId))
-        insert(rootClose, generatedStyle(serializeStyle(style), style));
+    // A changed ancestor can alter an untouched parent's resolved formatting.
+    // Read that result only when edits and inheriting additions share a save.
+    const effective =
+      splices.length > 0 && added.some((style) => style.basedOn)
+        ? await readSourceStyles(
+            written,
+            spliceXml(xml, splices) ??
+              fail("Cannot read the updated style table"),
+          )
+        : baseline;
+    const styles = new Map(
+      effective.styles.map((style) => [style.styleId, style]),
+    );
+    const additions = added
+      .filter((style) => !existing.has(style.styleId))
+      .map(withIndentOwnership);
+    for (const style of additions) styles.set(style.styleId, style);
+    const parentOf = addedStyleParents(styles);
+    for (const style of additions) {
+      const parent = parentOf(style);
+      const after = generatedStyle(serializeStyle(style), style);
+      insert(
+        rootClose,
+        parent
+          ? editedStyle({
+              root,
+              before: parent,
+              after,
+              fail,
+            })
+          : after,
+      );
+    }
   }
   for (const [at, markup] of insertions) {
     const open = at === rootClose && end !== rootClose;
@@ -4009,12 +4131,19 @@ const withSourceStyleReplacements = ({
   return spliceXml(xml, splices) ?? fail("Cannot splice the style table");
 };
 
+/** Full saves write the ZIP directly. Selective saves stage part updates. */
+type StyleParts = {
+  zip: ZipArchive;
+  updates?: ReadonlyMap<string, string>;
+};
+
 /** For a clone or a later source part, rebuild the same style inputs as parseDocx. */
-const readSourceStyles = async (zip: ZipArchive, xml: string) => {
+const readSourceStyles = async ({ zip, updates }: StyleParts, xml: string) => {
+  const numbering = findNotePartEntry(zip, "word/numbering.xml");
   const [themeXml, settingsXml, numberingXml] = await Promise.all([
     findNotePartEntry(zip, "word/theme/theme1.xml")?.text(),
     findNotePartEntry(zip, SETTINGS_PART)?.text(),
-    findNotePartEntry(zip, "word/numbering.xml")?.text(),
+    numbering && (updates?.get(numbering.path) ?? numbering.text()),
   ]);
   const theme = parseTheme(themeXml ?? null);
   applyThemeFontLang(theme, parseSettings(settingsXml ?? null).themeFontLang);
@@ -4030,6 +4159,7 @@ type PlanStylesOptions = {
   doc: Document;
   originalZip: ZipArchive;
   omissions: StyleOmissions;
+  written?: StyleParts;
 };
 
 /**
@@ -4040,6 +4170,7 @@ type PlanStylesOptions = {
 export async function planStyles({
   doc,
   originalZip,
+  written = { zip: originalZip },
   omissions,
 }: PlanStylesOptions): Promise<AddedStylesPlan> {
   const styles = doc.package.styles;
@@ -4061,7 +4192,7 @@ export async function planStyles({
   const baseline =
     source.type === "captured" && source.stylesXml === originalXml
       ? source.styles
-      : await readSourceStyles(originalZip, originalXml);
+      : await readSourceStyles({ zip: originalZip }, originalXml);
   const changes = styleChanges({
     baseline: spelledForKeptRoot({
       ...scope,
@@ -4082,9 +4213,10 @@ export async function planStyles({
       );
     case "empty":
     case "populated": {
-      const xml = withSourceStyleReplacements({
+      const xml = await withSourceStyleReplacements({
         changes,
         target,
+        written,
         xml: originalXml,
         partPath: file.path,
       });
@@ -4125,6 +4257,7 @@ async function serializeStylesIntoZip({
   const plan = await planStyles({
     doc,
     originalZip,
+    written: { zip: newZip },
     omissions: bodyAuthority === "canonical" ? "remove" : "keep",
   });
   switch (plan.type) {
