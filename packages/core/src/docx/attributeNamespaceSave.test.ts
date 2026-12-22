@@ -213,3 +213,35 @@ test("reopening the same bytes retains foreign bindings and the edited part", as
   await parseDocx(await createEmptyDocx(), { preloadFonts: false });
   expect(await openAndEdit()).toEqual(first);
 });
+
+test("editing cell alignment keeps foreign shading attributes and a zero span once", async () => {
+  const zip = await ZipArchive.read(await createEmptyDocx());
+  zip.set(
+    PART,
+    `<w:document xmlns:w="${OOXML_NS.w}" xmlns:x="urn:example:foreign"><w:body>` +
+      '<w:tbl><w:tblGrid><w:gridCol w:w="1200"/></w:tblGrid><w:tr><w:tc><w:tcPr>' +
+      '<w:gridSpan w:val="0"/><w:shd w:val="clear" w:fill="FFFF00" x:shade="gold"/>' +
+      '<w:vAlign w:val="legacy"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl></w:body></w:document>',
+  );
+  const doc = await parseDocx((await zip.generate()).buffer, {
+    preloadFonts: false,
+  });
+  const table = doc.package.document.content.at(0);
+  if (table?.type !== "table") throw new TypeError("Expected table");
+  const cell = table.rows.at(0)?.cells.at(0);
+  if (!cell?.formatting) throw new TypeError("Expected cell properties");
+  cell.formatting.verticalAlign = "bottom";
+  const saved = await ZipArchive.read(
+    await repackDocx(doc, { bodyAuthority: "model" }),
+  );
+  const xml = await saved.entry(PART)?.text();
+  expect(xml).toContain('xmlns:x="urn:example:foreign"');
+  expect(xml).toMatch(/<w:shd\b[^>]* x:shade="gold"/);
+  expect(xml).toContain('<w:gridSpan w:val="0"');
+  expect(xml).toContain('<w:vAlign w:val="bottom"');
+  expect(xml?.match(/<w:(?:gridSpan|shd|vAlign)\b/g)).toEqual([
+    "<w:gridSpan",
+    "<w:shd",
+    "<w:vAlign",
+  ]);
+});
