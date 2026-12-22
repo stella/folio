@@ -21,6 +21,7 @@ import {
 import { idKey } from "./ids";
 import { itemBefore } from "./listItems";
 import { DOCUMENT_OP_REFUSAL_REASONS, DocumentOpRefusal } from "./refusal";
+import { locateThroughTextBoxes } from "./textBoxRouting";
 import { DOCUMENT_OP_TYPES, OP_STORIES } from "./types";
 import type {
   DeleteRowOp,
@@ -193,10 +194,25 @@ export const locateTableRow = (
   const location = storyParagraphs(body).find(
     ({ paragraph }) => idKey(paragraph.paraId ?? "") === idKey(blockId),
   );
-  if (location === undefined) {
+  return tableRowAt({ body, location, blockId, opType: op.type });
+};
+
+type TableRowAtOptions = {
+  body: DocumentBody | undefined;
+  location: ParagraphLocation | undefined;
+  blockId: string;
+  opType: TableTarget["type"];
+};
+const tableRowAt = ({
+  body,
+  location,
+  blockId,
+  opType,
+}: TableRowAtOptions): Result<TableRowLocation, DocumentOpRefusal> => {
+  if (!location || !body) {
     return Result.err(
       new DocumentOpRefusal({
-        opType: op.type,
+        opType,
         reason: DOCUMENT_OP_REFUSAL_REASONS.BLOCK_NOT_FOUND,
         message: `No paragraph is ${blockId}.`,
       }),
@@ -209,7 +225,7 @@ export const locateTableRow = (
   if (step?.kind !== "tableCell") {
     return Result.err(
       new DocumentOpRefusal({
-        opType: op.type,
+        opType,
         reason: DOCUMENT_OP_REFUSAL_REASONS.STRUCTURE_MISMATCH,
         message: "The paragraph is not in a table row.",
       }),
@@ -240,7 +256,17 @@ export const tableCellBorderAndFillTargets = (
   address: { story: OpStory; blockId: string },
 ): Result<readonly string[], DocumentOpRefusal> => {
   const opType = DOCUMENT_OP_TYPES.SET_CELL_PROPS;
-  const located = locateTableRow(document, { type: opType, ...address });
+  const found = locateThroughTextBoxes(
+    document,
+    address.story,
+    address.blockId,
+  );
+  const located = tableRowAt({
+    opType,
+    blockId: address.blockId,
+    body: found && storyBody(document, found.story),
+    location: found?.location,
+  });
   if (located.isErr()) return located;
   const targets: string[] = [];
   for (const row of located.value.table.rows) {

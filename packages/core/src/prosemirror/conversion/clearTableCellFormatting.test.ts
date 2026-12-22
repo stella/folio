@@ -182,3 +182,71 @@ test("an authored cell without a paragraph refuses the entire change", async () 
     d.dispose();
   }
 });
+
+test("clearing reaches a table inside a body text box", async () => {
+  const source = await fixture(row("Inside", direct));
+  const block = source.package.document.content[0];
+  if (block?.type !== "table") throw new TypeError("Expected a table");
+  const paragraph = block.rows[0]?.cells[0]?.content[0];
+  if (paragraph?.type !== "paragraph")
+    throw new TypeError("Expected a paragraph");
+  paragraph.paraId = "00000002";
+  const c = createCanonicalHarnessCase(
+    {
+      package: {
+        document: {
+          content: [
+            {
+              type: "paragraph",
+              paraId: "00000001",
+              content: [
+                {
+                  type: "run",
+                  content: [
+                    {
+                      type: "shape",
+                      shape: {
+                        type: "shape",
+                        shapeType: "textBox",
+                        id: "1",
+                        size: { width: 2000000, height: 800000 },
+                        textBody: { content: [block] },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    "editing",
+  );
+  if (c.type !== "ready") throw new TypeError("Expected canonical editor");
+  const d = c.driver;
+  try {
+    let at = -1;
+    d.state.doc.descendants((node, pos) => {
+      if (node.text === "Inside") at = pos;
+    });
+    expect(at).toBeGreaterThan(0);
+    d.dispatch(d.state.tr.setSelection(TextSelection.create(d.state.doc, at)));
+    const before = d.snapshot();
+    expect(d.state.doc.resolve(at).node(-1).attrs["backgroundColor"]).toBe(
+      "FF0000",
+    );
+    expect(
+      d.execute(
+        d.commandManager.requireCommand("clearTableCellBordersAndFills")(),
+      ),
+    ).toBe(true);
+    expect(d.state.doc.resolve(at).node(-1).attrs["backgroundColor"]).not.toBe(
+      "FF0000",
+    );
+    expect(d.history.undo()).toBe(true);
+    expect(d.snapshot()).toStrictEqual(before);
+  } finally {
+    d.dispose();
+  }
+});

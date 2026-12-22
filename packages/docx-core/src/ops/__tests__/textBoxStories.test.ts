@@ -1,7 +1,12 @@
 /** Paragraphs inside a text box take every operation a story's paragraphs take. */
 import { describe, expect, test } from "bun:test";
 
-import type { Document, Paragraph, ShapeContent } from "../../model/document";
+import type {
+  Document,
+  Paragraph,
+  ShapeContent,
+  TableCellBlock,
+} from "../../model/document";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { contractViolation, normalizeForOps } from "../contract";
 import {
@@ -10,6 +15,7 @@ import {
   textBoxStoriesIn,
   type TextBoxStory,
 } from "../stories";
+import { tableCellBorderAndFillTargets } from "../tableLocation";
 import {
   DOCUMENT_OP_TYPES,
   type DocumentOp,
@@ -23,7 +29,7 @@ const paragraph = (paraId: string, text: string): Paragraph => ({
   content: [{ type: "run", content: [{ type: "text", text }] }],
 });
 
-const textBox = (content: Paragraph[]): ShapeContent => ({
+const textBox = (content: TableCellBlock[]): ShapeContent => ({
   type: "shape",
   shape: {
     type: "shape",
@@ -283,4 +289,65 @@ describe("text box stories", () => {
     expect(inBox.revisions).toEqual(own.revisions);
     expect(inBox.revisions.length).toBeGreaterThan(1);
   });
+});
+
+const headerStory = { kind: "header", rId: "rIdHeader1" } as const;
+test.each([OP_STORIES.MAIN, headerStory] as const)(
+  "cell overrides inside a text box in %p",
+  (story) => {
+    const host = paragraph("00000001", "Host");
+    host.content.push({
+      type: "run",
+      content: [
+        textBox([
+          {
+            type: "table",
+            rows: [
+              {
+                type: "tableRow",
+                cells: [
+                  {
+                    type: "tableCell",
+                    formatting: { shading: { fill: { rgb: "FF0000" } } },
+                    content: [paragraph("00000002", "Inside")],
+                  },
+                ],
+              },
+            ],
+          },
+        ]),
+      ],
+    });
+    const document = normalizeForOps({
+      package: {
+        document: {
+          content:
+            story === OP_STORIES.MAIN
+              ? [host]
+              : [paragraph("00000003", "Body")],
+        },
+        ...(story === OP_STORIES.MAIN
+          ? {}
+          : {
+              headers: new Map([
+                [
+                  story.rId,
+                  { type: "header", hdrFtrType: "default", content: [host] },
+                ],
+              ]),
+            }),
+      },
+    });
+    const address = { story, blockId: "00000002" };
+    expect(tableCellBorderAndFillTargets(document, address).unwrap()).toEqual([
+      address.blockId,
+    ]);
+  },
+);
+test("a missing story has no cell target", () => {
+  const result = tableCellBorderAndFillTargets(boxedDocument(), {
+    story: headerStory,
+    blockId: "00000010",
+  });
+  expect(result.isErr() && result.error.reason).toBe("blockNotFound");
 });
