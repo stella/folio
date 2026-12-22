@@ -3,10 +3,12 @@ import { TaggedError, type TaggedErrorClass } from "better-result";
 import {
   activeNestedTableRevisionHandoffs,
   gridColumnOf,
+  MAX_EXCESS_TABLE_GRID_SLOTS,
   MAX_TABLE_GRID_COLUMNS,
   PARSE_WARNING_CODES,
   tableColumnWidthFields,
   tableGridIsOversized,
+  WORD_MAX_TABLE_COLUMNS,
 } from "@stll/docx-core/model";
 
 import type {
@@ -1128,7 +1130,7 @@ class TableGridTooWideError extends TableGridTooWideErrorBase<{
 }> {
   constructor() {
     super({
-      message: `A table needs more than ${MAX_TABLE_GRID_COLUMNS} grid columns, the most folio reads. Split it into narrower tables to open the document.`,
+      message: `A table needs more than ${MAX_TABLE_GRID_COLUMNS} grid columns or more than ${MAX_EXCESS_TABLE_GRID_SLOTS} extra slots in total beyond the first ${WORD_MAX_TABLE_COLUMNS} columns per row. Split it into narrower tables to open the document.`,
     });
   }
 }
@@ -2914,9 +2916,9 @@ export function parseTable(
     table,
     parseTableGridWidthFields(gridElement, () => liveGridColumnCount(table)),
   );
-  if (tableGridIsOversized(table)) throw new TableGridTooWideError();
   if (table.formatting?.gridChange?.geometryChange === undefined)
     inferImplicitSingleCellRowSpans(table, rowsWithGridOffsets);
+  if (tableGridIsOversized(table)) throw new TableGridTooWideError();
 
   // A grid the model writes back byte for byte needs no capture; keeping one
   // would make a table saved without it read back different from itself.

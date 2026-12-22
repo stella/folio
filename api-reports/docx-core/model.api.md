@@ -1128,6 +1128,9 @@ export type MathEquation = WritableRecord & {
 };
 
 // @public
+export const MAX_EXCESS_TABLE_GRID_SLOTS = 1000000;
+
+// @public
 export const MAX_RETAINED_PARSE_WARNINGS_PER_CODE = 20;
 
 // @public
@@ -2331,7 +2334,7 @@ export type TableGridChange = WritableRecord & {
 };
 
 // @public
-export const tableGridIsOversized: (input: Pick<Table, "rows" | "columnWidths" | "unmeasuredColumnCount" | "formatting">) => boolean;
+export const tableGridIsOversized: (input: Pick<Table, "rows" | "columnWidths" | "unmeasuredColumnCount" | "formatting" | "propertyChanges">) => boolean;
 
 // @public
 export type TableLook = WritableRecord & {
@@ -2699,6 +2702,9 @@ export type VerticalAlign = "top" | "center" | "both" | "bottom";
 
 // @public
 export type Watermark = TextWatermark | PictureWatermark;
+
+// @public
+export const WORD_MAX_TABLE_COLUMNS = 63;
 
 // @public
 export type WrapDistances = WritableRecord & {

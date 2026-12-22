@@ -2,6 +2,8 @@ import { type JSX, useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { FOLIO_MAX_TABLE_COLUMN_COUNT } from "@stll/folio-core/document-operations";
+
 import { useFolioUI } from "../../ui/folio-ui";
 import {
   DIALOG_BACKDROP_CLASS,
@@ -31,7 +33,7 @@ export type SplitCellDialogProps = {
 };
 
 const MIN_PARTS = 1;
-const MAX_PARTS = 63;
+const MAX_PARTS = FOLIO_MAX_TABLE_COLUMN_COUNT;
 
 export function SplitCellDialog(
   props: SplitCellDialogProps,

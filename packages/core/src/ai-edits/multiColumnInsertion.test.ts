@@ -15,7 +15,6 @@ import {
 } from "../__tests__/tableOperationDocument";
 import {
   FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION,
-  FOLIO_MAX_TABLE_COLUMN_COUNT,
   type FolioDocumentOperation,
   parseFolioDocumentOperationBatch,
 } from "../document-operations";
@@ -144,7 +143,7 @@ describe.each(SESSIONS)("%s session", (session) => {
     });
 });
 
-test.each([0, FOLIO_MAX_TABLE_COLUMN_COUNT + 1, 1.5])(
+test.each([0, 64, 1.5])(
   "columnCount %p is not a valid batch",
   (columnCount) => {
     expect(() =>

@@ -13,7 +13,7 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
-import { MAX_TABLE_GRID_COLUMNS } from "@stll/docx-core/model";
+import { gridColumnOf, tableGridIsOversized } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
   DOCUMENT_OP_TYPES,
@@ -37,6 +37,7 @@ const NAMESPACES = [
 ].join(" ");
 const WIDE_CELL_BLOCK_ID = "20000001";
 const LAST_CELL_TEXT = "last cell";
+const MAX_TABLE_GRID_COLUMNS = 4096;
 const TOO_WIDE = `more than ${MAX_TABLE_GRID_COLUMNS} grid columns`;
 const OVERSIZED_COUNT = 2_000_000_000;
 
@@ -53,14 +54,16 @@ const UNMEASURED_GRID_COLUMN = "<w:gridCol/>";
 
 const readTable = async ({
   rowXml,
+  tableProperties = "<w:tblPr/>",
   gridColumns,
   gridColumn,
 }: {
   rowXml: string;
+  tableProperties?: string;
   gridColumns: number;
   gridColumn: string;
 }): Promise<Document> => {
-  const body = `<w:tbl><w:tblPr/><w:tblGrid>${gridColumn.repeat(gridColumns)}</w:tblGrid><w:tr>${rowXml}</w:tr></w:tbl><w:p w14:paraId="10000001"/>`;
+  const body = `<w:tbl>${tableProperties}<w:tblGrid>${gridColumn.repeat(gridColumns)}</w:tblGrid>${rowXml}</w:tbl><w:p w14:paraId="10000001"/>`;
   const zip = await ZipArchive.read(await createEmptyDocx());
   zip.set(
     "word/document.xml",
@@ -74,7 +77,7 @@ const rowWidth = ({ skipped, span, skippedAfter }: GridRow) =>
 
 const readRow = (row: GridRow) =>
   readTable({
-    rowXml: `<w:trPr>${row.skipped > 0 ? `<w:gridBefore w:val="${row.skipped}"/>` : ""}${row.skippedAfter > 0 ? `<w:gridAfter w:val="${row.skippedAfter}"/>` : ""}</w:trPr><w:tc><w:tcPr><w:gridSpan w:val="${row.span}"/></w:tcPr><w:p w14:paraId="${WIDE_CELL_BLOCK_ID}"><w:r><w:t>wide</w:t></w:r></w:p></w:tc><w:tc><w:p w14:paraId="20000002"><w:r><w:t>${LAST_CELL_TEXT}</w:t></w:r></w:p></w:tc>`,
+    rowXml: `<w:tr><w:trPr>${row.skipped > 0 ? `<w:gridBefore w:val="${row.skipped}"/>` : ""}${row.skippedAfter > 0 ? `<w:gridAfter w:val="${row.skippedAfter}"/>` : ""}</w:trPr><w:tc><w:tcPr><w:gridSpan w:val="${row.span}"/></w:tcPr><w:p w14:paraId="${WIDE_CELL_BLOCK_ID}"><w:r><w:t>wide</w:t></w:r></w:p></w:tc><w:tc><w:p w14:paraId="20000002"><w:r><w:t>${LAST_CELL_TEXT}</w:t></w:r></w:p></w:tc></w:tr>`,
     // Past the limit the grid stays within it, so only the row can stop the
     // read; an oversized count is not spelled out column by column.
     gridColumns: Math.min(rowWidth(row), MAX_TABLE_GRID_COLUMNS),
@@ -103,7 +106,7 @@ const savedRow = async (document: Document) => {
 
 const gridCount = (min: number) =>
   fc.oneof(
-    fc.integer({ min, max: 300 }),
+    { weight: 18, arbitrary: fc.integer({ min, max: 300 }) },
     fc.integer({
       min: MAX_TABLE_GRID_COLUMNS - 3,
       max: MAX_TABLE_GRID_COLUMNS + 50,
@@ -224,9 +227,109 @@ test("a table's grid counts survive a read, a property edit and a save, or the r
 test("a grid wider than folio reads stops the read rather than narrowing", async () => {
   await expect(
     readTable({
-      rowXml: `<w:tc><w:p w14:paraId="${WIDE_CELL_BLOCK_ID}"/></w:tc><w:tc><w:p w14:paraId="20000002"/></w:tc>`,
+      rowXml: `<w:tr><w:tc><w:p w14:paraId="${WIDE_CELL_BLOCK_ID}"/></w:tc><w:tc><w:p w14:paraId="20000002"/></w:tc></w:tr>`,
       gridColumns: MAX_TABLE_GRID_COLUMNS + 1,
       gridColumn: UNMEASURED_GRID_COLUMN,
     }),
   ).rejects.toThrow(TOO_WIDE);
+});
+
+test("independent row and cell revisions fit even when the declared grid differs", async () => {
+  const count = fc.integer({ min: 1, max: 800 });
+  const previous = fc.oneof(
+    { weight: 20, arbitrary: count },
+    fc.constant(4096),
+  );
+  const rows = fc.array(
+    fc.record({
+      before: count,
+      after: count,
+      span: count,
+      previousBefore: previous,
+      previousAfter: count,
+      previousSpan: previous,
+    }),
+    { minLength: 2, maxLength: 5 },
+  );
+  await assertProperty(
+    fc.asyncProperty(
+      rows,
+      fc.integer({ min: 1, max: 100 }),
+      fc.oneof(
+        fc.integer({ min: 1, max: 100 }),
+        fc.constant(4096),
+        fc.constant(4097),
+      ),
+      async (records, gridColumns, previousColumns) => {
+        const rowXml = records
+          .map(
+            (row, index) =>
+              `<w:tr><w:trPr><w:gridBefore w:val="${row.before}"/><w:gridAfter w:val="${row.after}"/><w:trPrChange w:id="${2 * index + 1}" w:author="A"><w:trPr><w:gridBefore w:val="${row.previousBefore}"/><w:gridAfter w:val="${row.previousAfter}"/></w:trPr></w:trPrChange></w:trPr><w:tc><w:tcPr><w:gridSpan w:val="${row.span}"/><w:tcPrChange w:id="${2 * index + 2}" w:author="B"><w:tcPr><w:gridSpan w:val="${row.previousSpan}"/></w:tcPr></w:tcPrChange></w:tcPr><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr>`,
+          )
+          .join("");
+        const read = readTable({
+          rowXml,
+          tableProperties:
+            '<w:tblPr><w:tblPrChange w:id="20" w:author="C"><w:tblPr><w:jc w:val="center"/></w:tblPr></w:tblPrChange></w:tblPr>',
+          gridColumns,
+          gridColumn: UNMEASURED_GRID_COLUMN,
+        });
+        const oversized = records.some((row) =>
+          [row.before + row.after, row.previousBefore + row.previousAfter].some(
+            (offset) =>
+              [row.span, row.previousSpan].some(
+                (span) => offset + span + 1 > MAX_TABLE_GRID_COLUMNS,
+              ),
+          ),
+        );
+        if (oversized) {
+          await expect(read).rejects.toThrow(TOO_WIDE);
+          return;
+        }
+        const document = await read;
+        const table = document.package.document.content.at(0);
+        if (table?.type !== "table")
+          return expect.unreachable("expected a table");
+        const change = table.propertyChanges?.at(0);
+        if (!change)
+          return expect.unreachable("expected a table property change");
+        // A grid snapshot on previousFormatting is a model state. In XML
+        // tblGridChange belongs to tblGrid, outside tblPrChange.
+        expect(
+          tableGridIsOversized({
+            ...table,
+            propertyChanges: [
+              {
+                ...change,
+                previousFormatting: {
+                  ...change.previousFormatting,
+                  gridChange: {
+                    id: 21,
+                    columns: Array.from({ length: previousColumns }, (_, i) =>
+                      gridColumnOf(i % 2 === 0 ? undefined : 100),
+                    ),
+                  },
+                },
+              },
+            ],
+          }),
+        ).toBe(previousColumns > MAX_TABLE_GRID_COLUMNS);
+        const saved = await savedRow(document);
+        expect(saved.gridColumns).toBe(gridColumns);
+        expect(saved.spans).toEqual(
+          records.flatMap((row) => [row.span, row.previousSpan]),
+        );
+        expect(saved.skipped).toEqual(
+          records.flatMap((row) => [row.before, row.previousBefore]),
+        );
+        expect(saved.skippedAfter).toEqual(
+          records.flatMap((row) => [row.after, row.previousAfter]),
+        );
+      },
+    ),
+    {
+      id: "independent row and cell revisions fit even when the declared grid differs",
+      numRuns: 40,
+    },
+  );
 });

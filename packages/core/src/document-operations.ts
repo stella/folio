@@ -3,9 +3,9 @@ import { panic, TaggedError, type TaggedErrorClass } from "better-result";
 import { sanitizeXmlCharacters, signaturePartyKey } from "@stll/docx-core";
 import {
   isNumberingReference,
-  MAX_TABLE_GRID_COLUMNS,
   NUMBER_FORMATS,
   paragraphNumberingReference,
+  WORD_MAX_TABLE_COLUMNS,
 } from "@stll/docx-core/model";
 
 import type {
@@ -64,8 +64,8 @@ export const FOLIO_DOCUMENT_OPERATION_CONTRACT_VERSION = 1 as const;
 // `dist/**/*.d.ts` byte-reproducible, which `check:build-reproducibility`
 // asserts and the API-surface gate reads.
 
-/** The most columns one `insertTableColumn` inserts: the widest grid folio builds. */
-export const FOLIO_MAX_TABLE_COLUMN_COUNT: number = MAX_TABLE_GRID_COLUMNS;
+/** Limit one insertion to the widest table that can be authored. */
+export const FOLIO_MAX_TABLE_COLUMN_COUNT: number = WORD_MAX_TABLE_COLUMNS;
 
 /** Direct paragraph-alignment values accepted by the operation contract. */
 export const FOLIO_PARAGRAPH_ALIGNMENT_VALUES: readonly ParagraphAlignment[] =

@@ -613,7 +613,7 @@ export type FolioAIEditOperation<Numbering = FolioAIListNumbering> =
           position?: "after" | "before";
           /**
            * How many adjacent columns to insert there (one when absent, at
-           * most `FOLIO_MAX_TABLE_COLUMN_COUNT`). Tracked, they are one
+           * most 63, the authoring limit). Tracked, they are one
            * change: accepting or rejecting it resolves every one of them.
            */
           columnCount?: number;

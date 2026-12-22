@@ -33,6 +33,8 @@ export {
 export {
   gridColumnsInRows,
   MAX_TABLE_GRID_COLUMNS,
+  MAX_EXCESS_TABLE_GRID_SLOTS,
+  WORD_MAX_TABLE_COLUMNS,
   tableGridIsOversized,
 } from "./tableGridLimits";
 export { isTableGeometryChange } from "./tableGeometryChange";
