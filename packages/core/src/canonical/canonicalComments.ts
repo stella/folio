@@ -23,8 +23,8 @@ import {
   type UpdateCommentContentOp,
 } from "@stll/docx-core/ops";
 
+import { withThreadParaId } from "../docx/commentThreadContent";
 import { commentThreadParaId } from "../docx/commentThreadKey";
-import { cloneParagraphWithPropertySource } from "../docx/paragraphPropertySource";
 import { threadedCommentIds } from "../docx/serializer/commentSerializer";
 import {
   CANONICAL_CONDITION,
@@ -299,10 +299,7 @@ export const compileCanonicalComments = ({
     const op: DocumentOp = {
       type: DOCUMENT_OP_TYPES.UPDATE_COMMENT_CONTENT,
       id: comment.id,
-      content: [
-        ...content.slice(0, -1),
-        cloneParagraphWithPropertySource(last, { paraId }),
-      ],
+      content: withThreadParaId(content, paraId),
     };
     const applied = applyDocumentOps(draft, [op]);
     if (applied.isErr()) return refuse(applied.error.message);

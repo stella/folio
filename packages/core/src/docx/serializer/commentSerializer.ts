@@ -22,6 +22,7 @@ import type { TextFormatting } from "../../types/formatting";
 import { canonicalJson } from "../../utils/canonicalJson";
 import { deterministicHexId } from "../../utils/hexId";
 import { coveredRoots, POINT_ANCHOR_ATTRIBUTE } from "../commentAnchorHistory";
+import { withThreadParaId } from "../commentThreadContent";
 import { commentThreadParaId } from "../commentThreadKey";
 import { serializeWithPreservedChildren } from "../containerChildren";
 import { getDocumentSourceBaseline } from "../headerFooterVerbatim";
@@ -321,7 +322,10 @@ export const planCommentParts = (
       minted = deterministicHexId(`comment:${id}:${salt}`);
     }
     used.add(minted.toUpperCase());
-    last.paraId = minted;
+    byId.set(id, {
+      ...comment,
+      content: withThreadParaId(comment.content, minted),
+    });
     threadParaIdById.set(id, minted);
   }
 

@@ -29,22 +29,21 @@ import { FOLIO_DOCX_SERIALIZATION_MODE } from "../types/docxSerialization";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
-const seed = () =>
-  ({
-    package: {
-      document: {
-        content: [
-          {
-            type: "paragraph",
-            paraId: "ABCDEF01",
-            content: [
-              { type: "run", content: [{ type: "text", text: "A😀éB" }] },
-            ],
-          },
-        ],
-      },
+const seed = (): Document => ({
+  package: {
+    document: {
+      content: [
+        {
+          type: "paragraph",
+          paraId: "ABCDEF01",
+          content: [
+            { type: "run", content: [{ type: "text", text: "A😀éB" }] },
+          ],
+        },
+      ],
     },
-  }) satisfies Document;
+  },
+});
 
 const setup = (document = seed()) => {
   const session = createCanonicalSession(document).unwrap();
@@ -399,6 +398,42 @@ test("generated point/range comment histories preserve exact undo, projection an
       id: "generated point/range comment histories preserve exact undo, projection and canonical snapshot save",
     },
   );
+});
+
+test("undoing a canonical reply restores the root without its thread ID", () => {
+  const source = seed();
+  source.package.document.content = [
+    {
+      type: "paragraph",
+      paraId: "ABCDEF01",
+      content: [{ type: "commentReference", id: 1 }],
+    },
+  ];
+  source.package.document.comments = [
+    { id: 1, author: "Root", content: [{ type: "paragraph", content: [] }] },
+  ];
+  const editor = setup(source);
+  const before = editor.session.document.package.document.comments;
+  expect(before).toHaveLength(1);
+  expect(before?.at(0)?.content.at(-1)?.paraId).toBeUndefined();
+  editor.apply({
+    type: "create",
+    comment: {
+      id: 2,
+      author: "Reviewer",
+      content: canonicalCommentBody(
+        readModel(editor.session.document),
+        "Reply",
+      ),
+    },
+    anchor: { kind: "reply", parentId: 1 },
+  });
+  expect(
+    editor.session.document.package.document.comments?.at(0)?.content.at(-1)
+      ?.paraId,
+  ).toBeDefined();
+  editor.history("undo");
+  expect(editor.session.document.package.document.comments).toEqual(before);
 });
 
 test("controlled comment echoes are inert; content/status edits compile and unanchored roots refuse atomically", () => {
