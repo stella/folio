@@ -41,13 +41,42 @@ import {
   type DispatchedContainer,
 } from "./containerChildren.gen";
 import { TRANSITIONAL_NAMESPACE_BY_STRICT_URI } from "./strictValueEncodings.gen";
-import { captureVerbatimXml } from "./verbatimCapture";
+import { capturedRootName, captureVerbatimXml } from "./verbatimCapture";
 import {
   getLocalName,
   getNamespaceUri,
+  OOXML_NAMESPACE_SCOPE,
+  parseXml,
   WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
 } from "./xmlParser";
+
+/**
+ * Whether a child lies outside the container's own vocabulary. An element
+ * whose prefix nothing in scope binds has no namespace to be told apart by,
+ * and folio's other readers match it by prefix alone; the collision this
+ * guards against needs both namespaces bound to exist, so an unresolved child
+ * is read as the container's own.
+ */
+const isForeignNamespace = (
+  namespace: string | undefined,
+): namespace is string =>
+  namespace !== undefined && !WORDPROCESSINGML_NAMESPACE_URIS.has(namespace);
+
+/**
+ * Whether a captured child is the declared child `localName` kept as markup,
+ * rather than a foreign element that shares its local name. A capture omits
+ * the bindings of prefixes the package binds canonically, such as `w14`, so
+ * it is read under those bindings.
+ */
+export const capturesDeclaredChild = (
+  xml: string,
+  localName: string,
+): boolean => {
+  if (capturedRootName(xml) !== localName) return false;
+  const root = parseXml(xml, OOXML_NAMESPACE_SCOPE).elements?.at(0);
+  return root !== undefined && !isForeignNamespace(getNamespaceUri(root));
+};
 
 /** Keep this child's markup verbatim, in place. */
 export const CAPTURE = "capture";
@@ -332,20 +361,14 @@ export const dispatchChildrenWithContext = <
     // the container's own namespace never binds.
     const localName = getLocalName(child.name);
     const namespace = getNamespaceUri(child);
-    // An element whose prefix nothing in scope binds has no namespace to be
-    // told apart by, and folio's other readers match it by prefix alone. The
-    // collision this guards against needs both namespaces bound to exist, so
-    // an unresolved child is read as the container's own, exactly as before.
-    const isDeclaredNamespace =
-      namespace === undefined || WORDPROCESSINGML_NAMESPACE_URIS.has(namespace);
-    const disposition = isDeclaredNamespace
-      ? (ownDisposition(declared, localName) ??
-        ownDisposition(undeclared, localName))
-      : (ownDisposition(undeclared, localName) ??
+    const disposition = isForeignNamespace(namespace)
+      ? (ownDisposition(undeclared, localName) ??
         ownDisposition(
           undeclaredNamespaces,
           transitionalNamespaceOf(namespace),
-        ));
+        ))
+      : (ownDisposition(declared, localName) ??
+        ownDisposition(undeclared, localName));
     if (
       disposition === undefined ||
       disposition === CAPTURE ||
@@ -500,14 +523,13 @@ const computeSequencePositions = (
   for (const child of element.elements) {
     if (child.type !== "element") continue;
     const namespace = getNamespaceUri(child);
-    const isDeclaredNamespace =
-      namespace === undefined || WORDPROCESSINGML_NAMESPACE_URIS.has(namespace);
+    const declaredNamespace = !isForeignNamespace(namespace);
     const isExtension =
       namespace !== undefined &&
       extension?.namespaces.has(namespace) === true &&
       extensionAt !== -1;
     let at = -1;
-    if (isDeclaredNamespace) {
+    if (declaredNamespace) {
       at = ordinals.get(getLocalName(child.name)) ?? -1;
     } else if (isExtension) {
       at = extensionAt;

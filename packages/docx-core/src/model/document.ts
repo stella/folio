@@ -32,6 +32,7 @@ export {
 } from "./tableCellVerticalMerge";
 export {
   gridColumnsInRows,
+  gridSpanInColumns,
   MAX_TABLE_GRID_COLUMNS,
   MAX_WIDE_TABLE_GRID_SLOTS,
   WORD_MAX_TABLE_COLUMNS,

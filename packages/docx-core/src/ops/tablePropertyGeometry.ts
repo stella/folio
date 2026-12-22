@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 
 import type { TableCell, TableRow } from "../model/document";
+import { gridSpanInColumns } from "../model/tableGridLimits";
 import { structurallyEqual } from "./equality";
 
 /** The grid fields a cell merge or split rewrites, each with its unstated value. */
@@ -20,9 +21,14 @@ const gridField = (
   formatting: object | undefined,
   field: string,
   fields: GridFields,
-): unknown =>
-  (formatting === undefined ? undefined : Reflect.get(formatting, field)) ??
-  Reflect.get(fields, field);
+): unknown => {
+  const stated: unknown =
+    formatting === undefined ? undefined : Reflect.get(formatting, field);
+  // A span of 0 covers one column, as an unstated one does.
+  if (field === "gridSpan" && typeof stated === "number")
+    return gridSpanInColumns(stated);
+  return stated ?? Reflect.get(fields, field);
+};
 
 /** Whether every pending property snapshot states the element's own grid fields. */
 export const statesOwnGrid = (

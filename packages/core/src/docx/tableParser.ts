@@ -3,6 +3,7 @@ import { TaggedError, type TaggedErrorClass } from "better-result";
 import {
   activeNestedTableRevisionHandoffs,
   gridColumnOf,
+  gridSpanInColumns,
   MAX_TABLE_GRID_COLUMNS,
   MAX_WIDE_TABLE_GRID_SLOTS,
   PARSE_WARNING_CODES,
@@ -81,6 +82,7 @@ import { parseBookmarkEnd, parseBookmarkStart } from "./bookmarkParser";
 import { parseBorderSpec } from "./borderParser";
 import {
   CAPTURE,
+  capturesDeclaredChild,
   type ChildHandlers,
   type ChildReader,
   dispatchChildrenWithContext,
@@ -2537,6 +2539,17 @@ function cellWidthCoversTableGrid(
   return width.value >= tableGridWidth;
 }
 
+/**
+ * Whether the source stated the cell's span, modelled or captured. Only a cell
+ * that stated none takes an inferred span: the model and the capture would
+ * otherwise both write `w:gridSpan`, which `CT_TcPr` declares once.
+ */
+const statesGridSpan = (formatting: TableCell["formatting"]): boolean =>
+  formatting?.gridSpan !== undefined ||
+  (formatting?.preserved?.children ?? []).some(({ xml }) =>
+    capturesDeclaredChild(xml, "gridSpan"),
+  );
+
 function inferImplicitSingleCellRowSpans(
   table: Table,
   rowsWithGridOffsets: Set<number>,
@@ -2564,7 +2577,7 @@ function inferImplicitSingleCellRowSpans(
       continue;
     }
 
-    const currentSpan = cell.formatting?.gridSpan ?? 1;
+    const currentSpan = gridSpanInColumns(cell.formatting?.gridSpan);
     if (currentSpan >= gridColumnCount) {
       continue;
     }
@@ -2572,7 +2585,7 @@ function inferImplicitSingleCellRowSpans(
     if (cell.formatting?.vMerge) {
       continue;
     }
-    if (cell.formatting?.gridSpan != null) {
+    if (statesGridSpan(cell.formatting)) {
       continue;
     }
     if (!cellWidthCoversTableGrid(cell, tableGridWidth)) {
@@ -2959,7 +2972,7 @@ export function getTableColumnCount(table: Table): number {
   // SAFETY: rows.length > 0 verified above
   // Count cells in first row, accounting for grid span
   return table.rows[0]!.cells.reduce(
-    (count, cell) => count + (cell.formatting?.gridSpan ?? 1),
+    (count, cell) => count + gridSpanInColumns(cell.formatting?.gridSpan),
     0,
   );
 }
@@ -3001,7 +3014,7 @@ export function isCellMergeStart(cell: TableCell): boolean {
  * @returns true if cell spans multiple columns
  */
 export function isCellHorizontallyMerged(cell: TableCell): boolean {
-  return (cell.formatting?.gridSpan ?? 1) > 1;
+  return gridSpanInColumns(cell.formatting?.gridSpan) > 1;
 }
 
 /**

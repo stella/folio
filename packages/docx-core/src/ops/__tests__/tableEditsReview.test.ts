@@ -8,6 +8,7 @@ import type {
   TableCell,
   TableMeasurement,
 } from "../../model/document";
+import { gridSpanInColumns } from "../../model/tableGridLimits";
 import { applyDocumentOp } from "../apply";
 import { compileEditorIntent } from "../editorIntent";
 import { DOCUMENT_OP_REFUSAL_REASONS } from "../refusal";
@@ -60,7 +61,7 @@ const expectGridCoverage = (table: Table): void => {
           columns +
           (current.structuralChange?.type === "tableCellDeletion"
             ? 0
-            : (current.formatting?.gridSpan ?? 1)),
+            : gridSpanInColumns(current.formatting?.gridSpan)),
         0,
       ) +
       (row.formatting?.gridAfter ?? 0);

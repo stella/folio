@@ -16,6 +16,7 @@ import type { Mark, Node as PMNode } from "prosemirror-model";
 
 import {
   DRAWING_RAW_XML_MODES,
+  gridSpanInColumns,
   PARSE_WARNING_CODES,
   type PreservedMarkup,
   tableWithPhysicalColumns,
@@ -3121,7 +3122,7 @@ function countTableColumns(rows: TableRow[]): number {
   for (const row of rows) {
     let rowColumns = row.formatting?.gridBefore ?? 0;
     for (const cell of row.cells) {
-      rowColumns += cell.formatting?.gridSpan ?? 1;
+      rowColumns += gridSpanInColumns(cell.formatting?.gridSpan);
     }
     rowColumns += row.formatting?.gridAfter ?? 0;
     maxColumns = Math.max(maxColumns, rowColumns);
@@ -3330,7 +3331,7 @@ function convertTableRow(
       context.openCommentIds,
     );
     const cell = cellIndex_item;
-    const colspan = cell.formatting?.gridSpan ?? 1;
+    const colspan = gridSpanInColumns(cell.formatting?.gridSpan);
 
     // Check if this cell should be skipped (it's a vMerge continue cell)
     const rowSpanKey = `${rowIndex ?? 0}-${colIndex}`;
@@ -3539,7 +3540,7 @@ function convertTableCell({
   });
 
   const attrs: TableCellAttrs = {
-    colspan: formatting?.gridSpan ?? 1,
+    colspan: gridSpanInColumns(formatting?.gridSpan),
     rowspan,
   };
   if (cell.id !== undefined) {

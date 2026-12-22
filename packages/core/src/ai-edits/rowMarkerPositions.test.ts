@@ -7,6 +7,7 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { gridSpanInColumns } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { parseShapeDocument } from "../__tests__/editorHarness";
@@ -168,7 +169,7 @@ const markerRowOf = (document: Document) => {
   return {
     cells: row.cells.map(({ formatting }) => ({
       merge: formatting?.vMerge,
-      span: formatting?.gridSpan ?? 1,
+      span: gridSpanInColumns(formatting?.gridSpan),
     })),
     bookmarks: row.bookmarks,
     moves: row.moveRangeMarkers,

@@ -382,7 +382,7 @@ describe("inferImplicitSingleCellRowSpans", () => {
       </w:tr>
     </w:tbl>`);
 
-    expect(table.rows[1]?.cells[0]?.formatting?.gridSpan ?? 1).toBe(1);
+    expect(table.rows[1]?.cells[0]?.formatting?.gridSpan).toBeUndefined();
   });
 
   test("keeps explicit gridSpan and expands full-width single-cell rows", () => {
@@ -404,7 +404,7 @@ describe("inferImplicitSingleCellRowSpans", () => {
       </w:tr>
     </w:tbl>`);
 
-    expect(table.rows[1]?.cells[0]?.formatting?.gridSpan ?? 1).toBe(1);
+    expect(table.rows[1]?.cells[0]?.formatting?.gridSpan).toBeUndefined();
     expect(table.rows[2]?.cells[0]?.formatting?.gridSpan).toBe(2);
     expect(table.rows[3]?.cells[0]?.formatting?.gridSpan).toBe(3);
   });
@@ -423,7 +423,7 @@ describe("inferImplicitSingleCellRowSpans", () => {
       </w:tr>
     </w:tbl>`);
 
-    expect(table.rows[1]?.cells[0]?.formatting?.gridSpan ?? 1).toBe(1);
+    expect(table.rows[1]?.cells[0]?.formatting?.gridSpan).toBeUndefined();
   });
 
   test("does not expand a narrow single-cell row without span evidence", () => {
@@ -439,7 +439,7 @@ describe("inferImplicitSingleCellRowSpans", () => {
       </w:tr>
     </w:tbl>`);
 
-    expect(table.rows[1]?.cells[0]?.formatting?.gridSpan ?? 1).toBe(1);
+    expect(table.rows[1]?.cells[0]?.formatting?.gridSpan).toBeUndefined();
   });
 });
 

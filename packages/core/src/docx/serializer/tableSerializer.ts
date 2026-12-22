@@ -14,7 +14,11 @@ import { escapeXmlAttribute, serializeOnOffElement } from "@stll/docx-core";
  * - Table cell: w:tc
  * - Cell properties: w:tcPr
  */
-import { serializeSequenceChildren } from "@stll/docx-core/schema";
+import { gridSpanInColumns } from "@stll/docx-core/model";
+import {
+  assertSafePreservedMarkup,
+  serializeSequenceChildren,
+} from "@stll/docx-core/schema";
 
 import type {
   BorderSpec,
@@ -46,7 +50,10 @@ import type {
 } from "../../types/document";
 import { canonicalJson } from "../../utils/canonicalJson";
 import { serializePreservedAttributes } from "../attributeRemainder";
-import { withPreservedChildren } from "../containerChildren";
+import {
+  capturesDeclaredChild,
+  withPreservedChildren,
+} from "../containerChildren";
 import { TRANSITIONAL_NAME_BY_STRICT_NAME } from "../strictNames.gen";
 import { liveGridColumnCount, modelTableGrid } from "../tableGridXml";
 import { TABLE_LOOK_FLAGS } from "../tableLook";
@@ -578,24 +585,11 @@ export function serializeTableFormatting(
   return `<w:tblPr>${parts.join("")}</w:tblPr>`;
 }
 
-function extractTblPrInner(tblPrXml: string): string {
-  if (!tblPrXml.startsWith("<w:tblPr>") || !tblPrXml.endsWith("</w:tblPr>")) {
-    return "";
-  }
-  return tblPrXml.slice("<w:tblPr>".length, -"</w:tblPr>".length);
-}
-
 function serializeTablePropertyChange(change: TablePropertyChange): string {
   const attrs = serializeTrackedChangeAttributes(change.info);
   const previousTblPrXml =
     serializeTableFormatting(change.previousFormatting) || "<w:tblPr/>";
-  const previousTblPrInner = extractTblPrInner(previousTblPrXml);
-  const normalizedPreviousTblPr =
-    previousTblPrInner.length > 0
-      ? `<w:tblPr>${previousTblPrInner}</w:tblPr>`
-      : "<w:tblPr/>";
-
-  return `<w:tblPrChange ${attrs}>${normalizedPreviousTblPr}</w:tblPrChange>`;
+  return `<w:tblPrChange ${attrs}>${previousTblPrXml}</w:tblPrChange>`;
 }
 
 // ============================================================================
@@ -788,26 +782,13 @@ export function serializeTableRowFormatting(
   return `<w:trPr>${parts.join("")}</w:trPr>`;
 }
 
-function extractTrPrInner(trPrXml: string): string {
-  if (!trPrXml.startsWith("<w:trPr>") || !trPrXml.endsWith("</w:trPr>")) {
-    return "";
-  }
-  return trPrXml.slice("<w:trPr>".length, -"</w:trPr>".length);
-}
-
 function serializeTableRowPropertyChange(
   change: TableRowPropertyChange,
 ): string {
   const attrs = serializeTrackedChangeAttributes(change.info);
   const previousTrPrXml =
     serializeTableRowFormatting(change.previousFormatting) || "<w:trPr/>";
-  const previousTrPrInner = extractTrPrInner(previousTrPrXml);
-  const normalizedPreviousTrPr =
-    previousTrPrInner.length > 0
-      ? `<w:trPr>${previousTrPrInner}</w:trPr>`
-      : "<w:trPr/>";
-
-  return `<w:trPrChange ${attrs}>${normalizedPreviousTrPr}</w:trPrChange>`;
+  return `<w:trPrChange ${attrs}>${previousTrPrXml}</w:trPrChange>`;
 }
 
 // ============================================================================
@@ -886,54 +867,67 @@ export function serializeTableCellFormatting(
     ]);
   }
 
+  // Rebuilding checks the entire capture before filtering replaced children.
+  assertSafePreservedMarkup(formatting?.preserved);
+
   // `CT_TcPrBase` is a sequence and so is every type extending it, so a
   // consumer refuses a `w:tcPr` whose children are in any other order. The
   // order is the generated declared-child list rather than the order of the
   // statements below, so it cannot drift from the schema.
+  const modelled = [
+    [
+      "cnfStyle",
+      serializeConditionalFormatStyle(formatting?.conditionalFormat),
+    ],
+    ["tcW", serializeMeasurement(formatting?.width, "tcW")],
+    [
+      "gridSpan",
+      formatting?.gridSpan && formatting.gridSpan > 1
+        ? `<w:gridSpan w:val="${intAttr(formatting.gridSpan)}"/>`
+        : "",
+    ],
+    ["vMerge", serializeVerticalMerge(formatting?.vMerge)],
+    ["tcBorders", serializeTableCellBorders(formatting?.borders)],
+    ["shd", serializeShading(formatting?.shading)],
+    ["noWrap", serializeOnOffElement(formatting?.noWrap, "noWrap")],
+    ["tcMar", serializeCellMargins(formatting?.margins, "tcMar")],
+    [
+      "textDirection",
+      formatting?.textDirection
+        ? `<w:textDirection w:val="${formatting.textDirection}"/>`
+        : "",
+    ],
+    ["tcFitText", serializeOnOffElement(formatting?.fitText, "tcFitText")],
+    [
+      "vAlign",
+      formatting?.verticalAlign
+        ? `<w:vAlign w:val="${formatting.verticalAlign}"/>`
+        : "",
+    ],
+    ["hideMark", serializeOnOffElement(formatting?.hideMark, "hideMark")],
+    structuralChangeEntry("cellIns", cellStructuralChange),
+    structuralChangeEntry("cellDel", cellStructuralChange),
+    structuralChangeEntry("cellMerge", cellStructuralChange),
+    [
+      "tcPrChange",
+      (propertyChanges ?? [])
+        .map((change) => serializeTableCellPropertyChange(change))
+        .join(""),
+    ],
+  ] as const;
+  // `CT_TcPr` declares each child once. The reader models or captures a
+  // child, never both, so a capture beside a written modelled child of its
+  // name is the form an edit replaced.
+  const written = modelled.flatMap(([name, xml]) =>
+    xml.length > 0 ? [name] : [],
+  );
+  const kept = (formatting?.preserved?.children ?? []).filter(
+    ({ xml }) => !written.some((name) => capturesDeclaredChild(xml, name)),
+  );
   const parts = serializeSequenceChildren({
     container: "cell-properties",
-    modelled: [
-      [
-        "cnfStyle",
-        serializeConditionalFormatStyle(formatting?.conditionalFormat),
-      ],
-      ["tcW", serializeMeasurement(formatting?.width, "tcW")],
-      [
-        "gridSpan",
-        formatting?.gridSpan && formatting.gridSpan > 1
-          ? `<w:gridSpan w:val="${intAttr(formatting.gridSpan)}"/>`
-          : "",
-      ],
-      ["vMerge", serializeVerticalMerge(formatting?.vMerge)],
-      ["tcBorders", serializeTableCellBorders(formatting?.borders)],
-      ["shd", serializeShading(formatting?.shading)],
-      ["noWrap", serializeOnOffElement(formatting?.noWrap, "noWrap")],
-      ["tcMar", serializeCellMargins(formatting?.margins, "tcMar")],
-      [
-        "textDirection",
-        formatting?.textDirection
-          ? `<w:textDirection w:val="${formatting.textDirection}"/>`
-          : "",
-      ],
-      ["tcFitText", serializeOnOffElement(formatting?.fitText, "tcFitText")],
-      [
-        "vAlign",
-        formatting?.verticalAlign
-          ? `<w:vAlign w:val="${formatting.verticalAlign}"/>`
-          : "",
-      ],
-      ["hideMark", serializeOnOffElement(formatting?.hideMark, "hideMark")],
-      structuralChangeEntry("cellIns", cellStructuralChange),
-      structuralChangeEntry("cellDel", cellStructuralChange),
-      structuralChangeEntry("cellMerge", cellStructuralChange),
-      [
-        "tcPrChange",
-        (propertyChanges ?? [])
-          .map((change) => serializeTableCellPropertyChange(change))
-          .join(""),
-      ],
-    ],
-    preserved: formatting?.preserved,
+    modelled,
+    preserved: kept.length === 0 ? undefined : { children: kept },
   });
 
   // `<w:tcPr/>` for a cell that carried one, for the reason `w:trPr` does.
@@ -942,13 +936,6 @@ export function serializeTableCellFormatting(
   }
 
   return `<w:tcPr>${parts.join("")}</w:tcPr>`;
-}
-
-function extractTcPrInner(tcPrXml: string): string {
-  if (!tcPrXml.startsWith("<w:tcPr>") || !tcPrXml.endsWith("</w:tcPr>")) {
-    return "";
-  }
-  return tcPrXml.slice("<w:tcPr>".length, -"</w:tcPr>".length);
 }
 
 function serializeTableCellPropertyChange(
@@ -961,13 +948,7 @@ function serializeTableCellPropertyChange(
       undefined,
       change.previousStructuralChange,
     ) || "<w:tcPr/>";
-  const previousTcPrInner = extractTcPrInner(previousTcPrXml);
-  const normalizedPreviousTcPr =
-    previousTcPrInner.length > 0
-      ? `<w:tcPr>${previousTcPrInner}</w:tcPr>`
-      : "<w:tcPr/>";
-
-  return `<w:tcPrChange ${attrs}>${normalizedPreviousTcPr}</w:tcPrChange>`;
+  return `<w:tcPrChange ${attrs}>${previousTcPrXml}</w:tcPrChange>`;
 }
 
 // ============================================================================
@@ -1399,7 +1380,7 @@ export function getTableColumnCount(table: Table): number {
   // Count cells in first row, accounting for grid span
   // SAFETY: rows.length > 0 verified above
   return table.rows[0]!.cells.reduce(
-    (count, cell) => count + (cell.formatting?.gridSpan ?? 1),
+    (count, cell) => count + gridSpanInColumns(cell.formatting?.gridSpan),
     0,
   );
 }

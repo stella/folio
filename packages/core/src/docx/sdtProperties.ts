@@ -28,7 +28,7 @@ import {
 import type { DeclaredChild } from "./containerChildren.gen";
 import { narrowEnum, SdtLockSchema } from "./parserEnums";
 import { parseRunProperties, RUN_PROPERTY_OWNERS } from "./runParser";
-import { captureVerbatimXml } from "./verbatimCapture";
+import { capturedRootName, captureVerbatimXml } from "./verbatimCapture";
 import {
   findChild,
   findChildByLocalName,
@@ -371,17 +371,6 @@ const CONTROL_KIND_CHILDREN = [
 ] as const satisfies readonly DeclaredChild<"content-control-properties">[];
 
 const CHECKBOX_CHILD = "checkbox";
-
-/**
- * The local name of a captured fragment's root element.
- *
- * The fragments in the sink are folio's own output — `captureVerbatimXml`
- * serialises one element and materialises its namespace bindings — so the
- * start tag is the first thing in the string and reading its name off the
- * front is exact rather than a guess about arbitrary markup.
- */
-const capturedRootName = (xml: string): string | undefined =>
-  /^<(?:[\w.-]+:)?(?<local>[\w.-]+)/u.exec(xml)?.groups?.["local"];
 
 /**
  * One preserved `w:sdtPr` child by local name, as the source wrote it.

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { gridColumnOf } from "@stll/docx-core/model";
+import { gridColumnOf, gridSpanInColumns } from "@stll/docx-core/model";
 import {
   applyDocumentOp,
   applyDocumentOps,
@@ -462,7 +462,7 @@ test("a moved nested table keeps proofing endpoints that cross rows", () => {
 const projection = (table: Table): unknown =>
   table.rows.map((row) =>
     row.cells.map((item) => ({
-      span: item.formatting?.gridSpan ?? 1,
+      span: gridSpanInColumns(item.formatting?.gridSpan),
       merge: item.formatting?.vMerge,
       content: item.content.map((block) => {
         if (block.type === "table") return projection(block);

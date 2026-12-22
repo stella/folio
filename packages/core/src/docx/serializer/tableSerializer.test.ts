@@ -11,7 +11,10 @@ import {
 } from "@stll/docx-core/ops";
 
 import type { Document, SdtProperties, Table } from "../../types/document";
-import { serializeTable } from "./tableSerializer";
+import {
+  serializeTable,
+  serializeTableCellFormatting,
+} from "./tableSerializer";
 
 const serializeParagraph = (): string => "<w:p/>";
 
@@ -369,4 +372,27 @@ describe("serializeTable shared content controls after edits", () => {
       },
     );
   }
+});
+
+test("the preserved child budget includes forms replaced by a cell edit", () => {
+  const children = Array.from({ length: 4097 }, () => ({
+    index: 0,
+    xml: '<w:vAlign w:val="both"/>',
+  }));
+  expect(() =>
+    serializeTableCellFormatting({
+      verticalAlign: "bottom",
+      preserved: { children },
+    }),
+  ).toThrow("Preserved container markup exceeds its aggregate resource budget");
+});
+
+test("a longer local name survives an edit to a declared cell property", () => {
+  const xml = "<w:vAligné/>";
+  expect(
+    serializeTableCellFormatting({
+      verticalAlign: "bottom",
+      preserved: { children: [{ index: 0, xml }] },
+    }),
+  ).toContain(xml);
 });

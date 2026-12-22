@@ -19,6 +19,7 @@ import {
 import {
   addColumn,
   addRow,
+  cellRangeAt,
   createTableContext,
   deleteColumn,
   deleteRow,
@@ -312,13 +313,21 @@ export class TableSelectionManager extends Subscribable<TableSelectionState> {
         break;
 
       case "addColumnLeft":
-        newTable = addColumn(table, columnIndex, "before");
-        newColumnIndex = columnIndex + 1;
-        break;
+      case "addColumnRight": {
+        const row = table.rows[rowIndex];
+        if (!row) return { type: "noop" };
+        const selected = cellRangeAt(row, columnIndex);
+        if (!selected) return { type: "noop" };
 
-      case "addColumnRight":
-        newTable = addColumn(table, columnIndex, "after");
+        // Insert beside the entire cell, even when the selection is inside its span.
+        if (action === "addColumnLeft") {
+          newTable = addColumn(table, selected.start, "before");
+          newColumnIndex = columnIndex + 1;
+        } else {
+          newTable = addColumn(table, selected.end - 1, "after");
+        }
         break;
+      }
 
       case "deleteRow":
         if (table.rows.length > 1) {

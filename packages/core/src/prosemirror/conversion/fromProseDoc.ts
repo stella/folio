@@ -16,6 +16,7 @@ import { Fragment } from "prosemirror-model";
 import {
   DRAWING_RAW_XML_MODES,
   finalizeParagraphFormatting,
+  gridSpanInColumns,
   relationshipIdOf,
   setDocumentBodyComments,
 } from "@stll/docx-core/model";
@@ -6898,7 +6899,7 @@ function continuedCell(
  * than the grid and no longer under the cell it continues.
  */
 function continuationCellSpanning(cell: TableCell, colspan: number): TableCell {
-  const gridSpan = cell.formatting?.gridSpan ?? 1;
+  const gridSpan = gridSpanInColumns(cell.formatting?.gridSpan);
   if (gridSpan === colspan) {
     return cell;
   }

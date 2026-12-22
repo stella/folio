@@ -32,6 +32,7 @@ import {
   NO_NUMBERING_NUM_ID,
   paragraphNumberingReference,
 } from "../model/paragraphNumbering";
+import { gridSpanInColumns } from "../model/tableGridLimits";
 import {
   type AppliedDocumentOp,
   applyDocumentOp,
@@ -1076,10 +1077,11 @@ export const createEditorIntentIdAllocator = ({
             // A cell for each column of the span, and a merge change, in
             // each row a vertical merge reaches, which is at most every row.
             demand =
-              ((located.value.table.rows
-                .at(located.value.rowIndex)
-                ?.cells.at(located.value.cellIndex)?.formatting?.gridSpan ??
-                1) +
+              (gridSpanInColumns(
+                located.value.table.rows
+                  .at(located.value.rowIndex)
+                  ?.cells.at(located.value.cellIndex)?.formatting?.gridSpan,
+              ) +
                 1) *
               located.value.table.rows.length;
             break;

@@ -14,6 +14,7 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
+import { gridSpanInColumns } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -595,7 +596,7 @@ const rowArbitrary = (): fc.Arbitrary<TableRow> =>
     })
     .chain(({ header, height }) =>
       cellArbitrary(0, COLUMN_WIDTHS.length).chain((first) => {
-        const used = first.gridSpan ?? 1;
+        const used = gridSpanInColumns(first.gridSpan);
         const rest =
           used >= COLUMN_WIDTHS.length
             ? fc.constant<GeneratedCell[]>([])

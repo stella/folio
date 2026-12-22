@@ -18,6 +18,7 @@ import type {
   TableRow,
 } from "../../model/document";
 import { gridColumnOf } from "../../model/formatting";
+import { gridSpanInColumns } from "../../model/tableGridLimits";
 import { applyDocumentOp, applyDocumentOps } from "../apply";
 import { tableGrid } from "../tableGrid";
 import { DOCUMENT_OP_TYPES, OP_STORIES, REVISION_DECISIONS } from "../types";
@@ -89,7 +90,7 @@ const shape = (table: Table) =>
   table.rows.map((row) =>
     row.cells.map((each) => {
       const [paragraph] = each.content;
-      return `${paragraph?.type === "paragraph" ? paragraph.paraId : "?"}:${each.formatting?.gridSpan ?? 1}${each.structuralChange === undefined ? "" : "*"}`;
+      return `${paragraph?.type === "paragraph" ? paragraph.paraId : "?"}:${gridSpanInColumns(each.formatting?.gridSpan)}${each.structuralChange === undefined ? "" : "*"}`;
     }),
   );
 
