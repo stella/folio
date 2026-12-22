@@ -169,15 +169,26 @@ export const textCaretOf = (
 export const createNativeSelectionRefreshPlugin = (): Plugin =>
   new Plugin({
     view: (view) => {
-      let held = nativeRange(view);
+      // Avoid reading document.getSelection() while the view is unfocused: right
+      // after mounting a large DOM tree, getRangeAt(0) forces a synchronous style
+      // and layout pass. `focus` and `selectionchange` refresh `held` once focus enters.
+      let held = view.hasFocus() ? nativeRange(view) : null;
       const owner = view.dom.ownerDocument;
       const hold = () => {
-        held = nativeRange(view);
+        held = view.hasFocus() ? nativeRange(view) : null;
       };
       owner.addEventListener("selectionchange", hold);
+      view.dom.addEventListener("focus", hold);
       return {
-        destroy: () => owner.removeEventListener("selectionchange", hold),
+        destroy: () => {
+          owner.removeEventListener("selectionchange", hold);
+          view.dom.removeEventListener("focus", hold);
+        },
         update: (current, previous) => {
+          if (!current.hasFocus()) {
+            held = null;
+            return;
+          }
           const native = current.dom.ownerDocument.getSelection();
           const range = nativeRange(current);
           if (
@@ -185,7 +196,6 @@ export const createNativeSelectionRefreshPlugin = (): Plugin =>
             range !== null &&
             current.state.doc !== previous.doc &&
             !current.composing &&
-            current.hasFocus() &&
             current.dom.contains(range.startContainer) &&
             current.dom.contains(range.endContainer)
           ) {

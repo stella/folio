@@ -30,7 +30,7 @@ import type {
   DocumentBody,
   Paragraph,
 } from "../types/document";
-import { canonicalJson } from "../utils/canonicalJson";
+import { sameCanonicalJson } from "../utils/canonicalJson";
 import {
   foldListNumberFields,
   planParagraphListNumberFold,
@@ -722,9 +722,10 @@ const normalizeBlock = (
   });
   const finalizedFormatting = finalizeParagraphFormatting(next.formatting);
   if (finalizedFormatting === undefined) delete next.formatting;
+  const sameFormatting = sameCanonicalJson(next.formatting, formatting);
   // Derived formatting must restore pending review records unchanged; a
   // direct property patch would record the restored indentation as authored.
-  if (canonicalJson(next.formatting) !== canonicalJson(formatting))
+  if (!sameFormatting)
     recordInverse(() => ({
       type: DOCUMENT_OP_TYPES.SET_PARAGRAPH_REVIEW,
       story,
@@ -737,10 +738,10 @@ const normalizeBlock = (
       review: reviewFieldsOf(paragraph),
     }));
   if (
+    sameFormatting &&
     finalizeParagraphFormatting(formatting) === formatting &&
     sameParagraphIndentationProjection({ left: next, right: paragraph }) &&
-    canonicalJson(next.formatting) === canonicalJson(formatting) &&
-    canonicalJson(next.listRendering) === canonicalJson(cached)
+    sameCanonicalJson(next.listRendering, cached)
   ) {
     return paragraph;
   }
