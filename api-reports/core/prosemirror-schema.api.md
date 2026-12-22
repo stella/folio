@@ -739,6 +739,8 @@ export type TableRowAttrs = {
     heightRule?: NonNullable<TableRowFormatting["heightRule"]>;
     isHeader?: boolean;
     _resolvedHeader?: boolean;
+    _resolvedHeight?: number;
+    _resolvedHeightRule?: NonNullable<TableRowFormatting["heightRule"]>;
     hidden?: boolean;
     _resolvedJustification?: NonNullable<TableRowFormatting["justification"]>;
     _originalFormatting?: TableRowFormatting;
