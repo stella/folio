@@ -35,8 +35,10 @@ import {
   mergeParagraphFormatting,
   paragraphIndentGroups,
 } from "../utils/paragraphFormattingMerge";
+import { mergeTableRowFormatting } from "../utils/tableRowFormattingMerge";
 import { mergeStyleTextFormatting } from "../utils/textFormattingMerge";
 import { parseBorderSpec } from "./borderParser";
+import { CAPTURE } from "./containerChildren";
 import { resolveDefaultParagraphStyle } from "./defaultParagraphStyle";
 import { paragraphNumberingReferenceId } from "./numberingReference";
 import { parseParagraphProperties } from "./paragraphProperties";
@@ -45,14 +47,13 @@ import {
   narrowEnum,
   StyleTypeSchema,
   TableAlignmentSchema,
-  TableRowHeightRuleSchema,
   TableWidthTypeSchema,
   TextDirectionSchema,
 } from "./parserEnums";
 import { parseRunProperties, RUN_PROPERTY_OWNERS } from "./runParser";
 import { parseShading } from "./shadingParser";
 import { findChildAnySpelling } from "./strictNames";
-import { parseTableLook } from "./tableParser";
+import { parseTableLook, readTableRowHeight } from "./tableParser";
 import {
   findChild,
   findChildren,
@@ -337,18 +338,9 @@ function parseTableRowProperties(
 
   // Row height
   const trHeight = findChild(trPr, "w", "trHeight");
-  if (trHeight) {
-    const heightResult = parseTableMeasurement(trHeight);
-    if (heightResult) {
-      formatting.height = heightResult;
-    }
-    const hRule = narrowEnum(
-      getAttribute(trHeight, "w", "hRule"),
-      TableRowHeightRuleSchema,
-    );
-    if (hRule) {
-      formatting.heightRule = hRule;
-    }
+  if (trHeight && readTableRowHeight(trHeight, formatting) === CAPTURE) {
+    // An explicit automatic height replaces a parent style's fixed height.
+    formatting.height = { value: 0, type: "dxa" };
   }
 
   // Header row
@@ -972,16 +964,6 @@ function mergeTableFormatting(
     tblPr.cellMargins = cellMargins;
   }
   return tblPr;
-}
-
-function mergeTableRowFormatting(
-  parent: TableRowFormatting | undefined,
-  child: TableRowFormatting | undefined,
-): TableRowFormatting | undefined {
-  if (!parent && !child) {
-    return undefined;
-  }
-  return { ...parent, ...child };
 }
 
 function mergeTableCellFormatting(

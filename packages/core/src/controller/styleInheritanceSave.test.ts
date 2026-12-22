@@ -535,7 +535,7 @@ test("clearing an inherited tab makes no local declaration", async () => {
   expect(await xmlOf(await save(doc, "repack"))).toBe(original);
 });
 
-test("editing another row property preserves unread row height", async () => {
+test("editing another row property preserves row height", async () => {
   const height = '<w:trHeight w:val="480" w:hRule="atLeast"/>';
   const doc = await fixture(
     `<w:style w:type="table" w:styleId="C"><w:trPr>${height}</w:trPr></w:style>`,
@@ -765,4 +765,51 @@ test("editing the second conditional group preserves both entries and their othe
   expect(xml).toContain(first);
   expect(xml).toContain(other);
   expect(parseStyles(xml, null).get("C")?.tblStylePr).toEqual(child.tblStylePr);
+});
+
+test("a table style row height survives an edit and reopen", async () => {
+  const doc = await fixture(
+    '<w:style w:type="table" w:styleId="C"><w:trPr><w:trHeight w:val="480" w:hRule="atLeast"/></w:trPr></w:style>',
+  );
+  const original = doc.originalBuffer ?? panic("Missing original");
+  expect(await xmlOf(await repackDocx(doc))).toBe(await xmlOf(original));
+  const style = styleOf(doc, "C");
+  expect(style.trPr?.height).toEqual({ value: 480, type: "dxa" });
+  style.trPr = {
+    ...style.trPr,
+    height: { value: 720, type: "dxa" },
+    heightRule: "exact",
+  };
+  const saved = await repackDocx(doc);
+  const reopened = await parseDocx(saved, { preloadFonts: false });
+  expect(styleOf(reopened, "C").trPr).toMatchObject({
+    height: { value: 720, type: "dxa" },
+    heightRule: "exact",
+  });
+});
+
+test.each(['w:hRule="auto"', 'w:val="0"', 'w:val="0" w:hRule="auto"'])(
+  "editing a table style keeps the source height reset %s",
+  async (reset) => {
+    const height = `<w:trHeight ${reset}/>`;
+    const doc = await fixture(
+      `<w:style w:type="table" w:styleId="C"><w:trPr>${height}</w:trPr></w:style>`,
+    );
+    const style = styleOf(doc, "C");
+    style.trPr = { ...style.trPr, cantSplit: true };
+    expect(await childOf(doc)).toContain(height);
+  },
+);
+
+test("editing a descendant of a height reset does not author the reset again", async () => {
+  const doc = await fixture(
+    '<w:style w:type="table" w:styleId="A"><w:trPr><w:trHeight w:val="900" w:hRule="exact"/></w:trPr></w:style>' +
+      '<w:style w:type="table" w:styleId="B"><w:basedOn w:val="A"/><w:trPr><w:trHeight w:hRule="auto"/></w:trPr></w:style>' +
+      '<w:style w:type="table" w:styleId="C"><w:basedOn w:val="B"/></w:style>',
+  );
+  const style = styleOf(doc, "C");
+  style.trPr = { ...style.trPr, cantSplit: true };
+  const child = await childOf(doc);
+  expect(child).toContain("<w:cantSplit");
+  expect(child).not.toContain("<w:trHeight");
 });

@@ -929,3 +929,23 @@ describe("applyTableStyle records the look it paints", () => {
     });
   });
 });
+
+test.each(["addRowAbove", "addRowBelow"])(
+  "%s keeps an inherited height off the new row's direct properties",
+  (command) => {
+    const state = createTableStateWithNullBorders();
+    const styled = state.apply(
+      state.tr
+        .setNodeAttribute(1, "_resolvedHeight", 720)
+        .setNodeAttribute(1, "_resolvedHeightRule", "exact"),
+    );
+    const edited = runTableCommand(styled, command);
+    const added = edited.doc.child(0).child(command === "addRowAbove" ? 0 : 1);
+    expect(added.attrs).toMatchObject({
+      height: null,
+      heightRule: null,
+      _resolvedHeight: 720,
+      _resolvedHeightRule: "exact",
+    });
+  },
+);

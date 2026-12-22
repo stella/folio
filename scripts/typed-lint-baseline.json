@@ -939,7 +939,6 @@
   "packages/core/src/layout-bridge/convert/tableConversion.ts": {
     "typescript(no-unnecessary-condition) ecfcc3379d342d36": 1,
     "typescript(no-unnecessary-type-assertion) 68636ac569933683": 1,
-    "typescript(strict-boolean-expressions) 3d06a1b05ea750e9": 1,
     "typescript(strict-boolean-expressions) c06c90fb943080ab": 1,
     "typescript(strict-boolean-expressions) faf4587cbb9390d4": 1
   },
@@ -1685,8 +1684,6 @@
     "typescript(no-unnecessary-condition) 95e239249c09c357": 1,
     "typescript(no-unnecessary-condition) bc24149038e7ab2b": 1,
     "typescript(no-unnecessary-condition) cf6c11e4ddff2829": 1,
-    "typescript(no-unsafe-assignment) 0a8fbdc0afc138f1": 1,
-    "typescript(no-unsafe-assignment) ca1708f71811f167": 1,
     "typescript(strict-boolean-expressions) 4128ac1249154581": 1
   },
   "packages/core/src/prosemirror/extensions/nodes/TextBoxAnchorExtension.ts": {

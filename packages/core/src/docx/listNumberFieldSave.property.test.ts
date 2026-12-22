@@ -1241,7 +1241,8 @@ type Pinned = {
  * the fixture with numbered paragraphs, the ones the fold looks at. The
  * projection includes an unset listFoldedMarkerSuffix on existing list nodes,
  * an unset anchor on hyperlink marks, an unset point and suggestion on
- * comment marks and an unset resolved vertical alignment on table cells;
+ * comment marks, an unset resolved vertical alignment on table cells and
+ * unset resolved height and rule on table rows;
  * the saved XML remains byte-for-byte unchanged.
  */
 const FIXTURES: readonly Pinned[] = [
@@ -1249,8 +1250,8 @@ const FIXTURES: readonly Pinned[] = [
     path: "tests/visual/fixtures/sample.docx",
     projection: {
       digest:
-        "aea54381ec21eeba6a420d74b537c6498f77fe311b90da6b25ebbeaf7a73d28c",
-      length: 91_873,
+        "f0854ea36babd5057c8486f576830bf31133bb62fe8fd5552ae42f7e965d41d6",
+      length: 92_023,
     },
     saved: { file: "sample.document.xml" },
   },
@@ -1274,7 +1275,7 @@ const FIXTURES: readonly Pinned[] = [
   },
   {
     path: "tests/visual/fixtures/docx-editor-demo.docx",
-    projection: { length: 450_962 },
+    projection: { length: 451_612 },
     saved: {
       digest:
         "6bac5af14f8a58ea6627768ea747a8fc8ec69ce3e3edae1c41d720de84f81dee",

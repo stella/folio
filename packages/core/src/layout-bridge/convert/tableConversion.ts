@@ -342,7 +342,12 @@ function convertTableRow(
   // Automatic and minimum-height rows align text in the largest vertical
   // bands across the row. Horizontal margins remain local to each cell.
   const members = context.continuations.get(context.rowIndex);
-  if (attrs.heightRule !== "exact" && (members || cells.length > 1)) {
+  const height = attrs.height ?? attrs._resolvedHeight;
+  const hasHeight = height != null && height > 0;
+  const rule =
+    attrs.height == null ? attrs._resolvedHeightRule : attrs.heightRule;
+  const heightRule = hasHeight ? rule : undefined;
+  if (heightRule !== "exact" && (members || cells.length > 1)) {
     let top = 0;
     let bottom = 0;
     for (const cell of cells) {
@@ -374,12 +379,8 @@ function convertTableRow(
   if (gridAfter > 0) {
     row.gridAfter = gridAfter;
   }
-  if (attrs.height) {
-    row.height = twipsToPixels(attrs.height);
-  }
-  if (attrs.heightRule) {
-    row.heightRule = attrs.heightRule;
-  }
+  if (hasHeight) row.height = twipsToPixels(height);
+  if (heightRule) row.heightRule = heightRule;
   if (attrs.isHeader) {
     row.isHeader = attrs.isHeader;
   }
