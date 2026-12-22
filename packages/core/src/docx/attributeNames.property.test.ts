@@ -1,0 +1,168 @@
+/**
+ * One rule for what an attribute may be named: a record admission accepts is
+ * one a save writes and the save's output check passes, and a record a read
+ * keeps is one admission accepts, so an op that carries it back (an undo)
+ * applies.
+ */
+import { setDefaultTimeout, test } from "bun:test";
+import fc from "fast-check";
+
+import {
+  isWritablePreservedAttribute,
+  type PreservedAttribute,
+} from "@stll/docx-core/model";
+import { wellFormedXmlIssue } from "@stll/docx-core/xml";
+
+import {
+  assertProperty,
+  propertyTestTimeout,
+} from "../../../../test/property-testing";
+import {
+  attributeRemainder,
+  serializePreservedAttributes,
+} from "./attributeRemainder";
+import { parseXmlDocument } from "./xmlParser";
+
+setDefaultTimeout(propertyTestTimeout(30_000));
+
+const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+const VENDOR = "urn:vendor";
+const ROOT_BINDINGS = `xmlns:w="${W}" xmlns:x="${VENDOR}"`;
+
+/** Characters from each class the XML name rules tell apart. */
+const NAME_UNITS = [
+  "a",
+  "Z",
+  "_",
+  "1",
+  "-",
+  ".",
+  ":",
+  "\u00b7",
+  "\u0300",
+  "\u0660",
+  "\u0e01",
+  "\u037e",
+  "\u2000",
+  "\u2160",
+  "\u3000",
+  "\u4e00",
+  "\u{1f600}",
+  "\u{10000}",
+] as const;
+
+const nameArbitrary = fc.oneof(
+  fc.string({
+    unit: fc.constantFrom(...NAME_UNITS),
+    minLength: 1,
+    maxLength: 4,
+  }),
+  fc.constantFrom(
+    "constructor",
+    "__proto__",
+    "toString",
+    "valueOf",
+    "xmlns",
+    "\u2160",
+  ),
+);
+
+const NAMESPACES = {
+  none: "none",
+  canonical: "canonical",
+  foreign: "foreign",
+  unbound: "unbound",
+} as const;
+
+const recordFor = (
+  namespace: (typeof NAMESPACES)[keyof typeof NAMESPACES],
+  name: string,
+): PreservedAttribute => {
+  switch (namespace) {
+    case NAMESPACES.none:
+    case NAMESPACES.unbound:
+      return { name, value: "1" };
+    case NAMESPACES.canonical:
+      return { namespace: W, name, value: "1" };
+    case NAMESPACES.foreign:
+      return {
+        namespace: VENDOR,
+        name,
+        value: "1",
+        foreignNamespace: { preferredPrefix: "x", compatibility: "required" },
+      };
+    default:
+      return namespace satisfies never;
+  }
+};
+
+const spellingFor = (
+  namespace: (typeof NAMESPACES)[keyof typeof NAMESPACES],
+  name: string,
+): string => {
+  switch (namespace) {
+    case NAMESPACES.none:
+      return name;
+    case NAMESPACES.canonical:
+      return `w:${name}`;
+    case NAMESPACES.foreign:
+      return `x:${name}`;
+    case NAMESPACES.unbound:
+      return `y:${name}`;
+    default:
+      return namespace satisfies never;
+  }
+};
+
+test("whatever admission accepts, a save writes and the output check passes", () => {
+  assertProperty(
+    fc.property(
+      fc.constantFrom(...Object.values(NAMESPACES)),
+      nameArbitrary,
+      (namespace, name) => {
+        const record = recordFor(namespace, name);
+        if (!isWritablePreservedAttribute(record)) return;
+        const written = serializePreservedAttributes([], [record]).join(" ");
+        const xml = `<w:p ${ROOT_BINDINGS} ${written}/>`;
+        const issue = wellFormedXmlIssue(xml, {
+          namespaces: "require-bound-prefixes",
+        });
+        if (issue !== null)
+          throw new Error(`Admitted ${JSON.stringify(record)}; ${issue}`);
+      },
+    ),
+    {
+      id: "attribute-names-admitted-are-written",
+      numRuns: 300,
+      examples: [[NAMESPACES.none, "constructor"]],
+    },
+  );
+});
+
+test("whatever a read keeps, admission accepts", () => {
+  assertProperty(
+    fc.property(
+      fc.constantFrom(...Object.values(NAMESPACES)),
+      nameArbitrary,
+      (namespace, name) => {
+        // The reader's own read: what it refuses, it keeps nothing of.
+        const element = parseXmlDocument(
+          `<w:p ${ROOT_BINDINGS} ${spellingFor(namespace, name)}="1"/>`,
+        );
+        if (element === null) return;
+        for (const record of attributeRemainder({
+          element,
+          modelled: new Set(),
+        }) ?? [])
+          if (!isWritablePreservedAttribute(record))
+            throw new Error(`Read kept ${JSON.stringify(record)}`);
+      },
+    ),
+    {
+      id: "attribute-names-read-are-admitted",
+      numRuns: 300,
+      // A letter number XML takes as a name start.
+      examples: [[NAMESPACES.foreign, "\u2160"]],
+    },
+  );
+});

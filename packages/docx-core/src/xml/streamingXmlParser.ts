@@ -29,6 +29,7 @@ import {
   hasIllegalXmlCharacters,
 } from "../serialize/xmlEscape";
 import type { XmlElement, XmlNamespaceScope } from "./xmlElement";
+import { isReservedXmlName, isXmlName } from "./xmlNames";
 import {
   attachXmlNamespaceContext,
   EMPTY_NAMESPACE_SCOPE,
@@ -923,7 +924,7 @@ export const repairMissingDrawingNamespace = (xml: string): string => {
       if (separator < 1 || element.name.slice(separator + 1) !== "graphic")
         return;
       const prefix = element.name.slice(0, separator);
-      if (prefix === "xmlns" || !XML_NAME.test(prefix)) return;
+      if (prefix === "xmlns" || !isXmlName(prefix)) return;
       const localName = parent.name.slice(parent.name.indexOf(":") + 1);
       if (localName !== "anchor" && localName !== "inline") return;
       const namespace = DRAWING_MAIN_BY_WORDPROCESSING_DRAWING.get(
@@ -983,7 +984,7 @@ const parseOpenTag = ({
 
   const name = xml.slice(nameStart, cursor);
   const nameEnd = cursor;
-  if (isUnsafePropertyName(name)) {
+  if (isReservedXmlName(name)) {
     return reject(`the reserved name ${name}`);
   }
   if (validNames !== undefined && !isValidName(name, validNames)) {
@@ -1020,7 +1021,7 @@ const parseOpenTag = ({
       return reject("an attribute without a name");
     }
     const attributeName = xml.slice(attributeNameStart, cursor);
-    if (isUnsafePropertyName(attributeName)) {
+    if (isReservedXmlName(attributeName)) {
       return reject(`the reserved name ${attributeName}`);
     }
     if (validNames !== undefined && !isValidName(attributeName, validNames)) {
@@ -1231,17 +1232,9 @@ const scanName = (xml: string, start: number, limit: number): number => {
   return cursor;
 };
 
-/** XML 1.0 (Fifth Edition) §2.3 `Name`. */
-const NAME_START_CHARACTER = String.raw`:A-Z_a-z\u{C0}-\u{D6}\u{D8}-\u{F6}\u{F8}-\u{2FF}\u{370}-\u{37D}\u{37F}-\u{1FFF}\u{200C}-\u{200D}\u{2070}-\u{218F}\u{2C00}-\u{2FEF}\u{3001}-\u{D7FF}\u{F900}-\u{FDCF}\u{FDF0}-\u{FFFD}\u{10000}-\u{EFFFF}`;
-const NAME_CHARACTER = String.raw`${NAME_START_CHARACTER}\-.0-9\u{B7}\u{300}-\u{36F}\u{203F}-\u{2040}`;
-const XML_NAME = new RegExp(
-  `^[${NAME_START_CHARACTER}][${NAME_CHARACTER}]*$`,
-  "u",
-);
-
 const isValidName = (name: string, validNames: Set<string>): boolean => {
   if (validNames.has(name)) return true;
-  if (!XML_NAME.test(name)) return false;
+  if (!isXmlName(name)) return false;
   validNames.add(name);
   return true;
 };
@@ -1383,7 +1376,7 @@ const firstMalformedReference = (value: string): MalformedReference | null => {
         parseCharacterReference(reference) === null
       )
         return { index: cursor, kind: "invalidCharacterReference", reference };
-    } else if (builtInEntity(reference) === null && XML_NAME.test(reference))
+    } else if (builtInEntity(reference) === null && isXmlName(reference))
       return { index: cursor, kind: "undeclaredEntity", reference };
     cursor = value.indexOf("&", cursor + 1);
   }
@@ -1438,22 +1431,4 @@ const hasOnlyDigits = (value: string, hexadecimal: boolean): boolean => {
     }
   }
   return true;
-};
-
-const isUnsafePropertyName = (name: string): boolean => {
-  switch (name) {
-    case "__defineGetter__":
-    case "__defineSetter__":
-    case "__lookupGetter__":
-    case "__lookupSetter__":
-    case "__proto__":
-    case "constructor":
-    case "hasOwnProperty":
-    case "prototype":
-    case "toString":
-    case "valueOf":
-      return true;
-    default:
-      return false;
-  }
 };

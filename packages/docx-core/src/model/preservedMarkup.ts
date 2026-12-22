@@ -21,6 +21,7 @@
  * used.
  */
 
+import { isReservedXmlName, isXmlNcName } from "../xml/xmlNames";
 import {
   CANONICAL_NAMESPACE_PREFIX,
   XMLNS_NAMESPACE_URI,
@@ -87,15 +88,12 @@ export type ForeignNamespace = WritableRecord & {
   compatibility: "ignorable" | "required";
 };
 
-/** An XML NCName: a local name or a prefix, so never one holding a colon. */
-const NC_NAME = /^[\p{L}_][\p{L}\p{M}\p{N}._\-\u{00B7}\u{203F}-\u{2040}]*$/u;
-
 /** XML reserves every prefix that starts with `xml`, in any case. */
 const XML_RESERVED_PREFIX = /^xml/iu;
 
 /** Whether a part may declare `prefix` for a namespace of its own choosing. */
 export const isDeclarablePrefix = (prefix: string): boolean =>
-  NC_NAME.test(prefix) && !XML_RESERVED_PREFIX.test(prefix);
+  isXmlNcName(prefix) && !XML_RESERVED_PREFIX.test(prefix);
 
 /** What the rules below read of a {@link PreservedAttribute}. */
 type PreservedAttributeName = {
@@ -119,10 +117,15 @@ export const isAdmissiblePreservedAttribute = ({
   name,
   foreignNamespace,
 }: PreservedAttributeName): boolean => {
-  if (!NC_NAME.test(name)) return false;
-  // Unprefixed, `xmlns` is a declaration; under a prefix it is a local name.
+  if (!isXmlNcName(name)) return false;
+  // Unprefixed, `xmlns` is a declaration and the name is the whole written
+  // one, which a reserved name cannot be; under a prefix both are local names.
   if (namespace === undefined)
-    return name !== "xmlns" && foreignNamespace === undefined;
+    return (
+      name !== "xmlns" &&
+      !isReservedXmlName(name) &&
+      foreignNamespace === undefined
+    );
   if (CANONICAL_NAMESPACE_PREFIX.has(namespace))
     return foreignNamespace === undefined;
   return (

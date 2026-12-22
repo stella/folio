@@ -39,6 +39,7 @@ import { TaggedError, type TaggedErrorClass } from "better-result";
 
 import { escapeXmlAttribute } from "@stll/docx-core";
 import {
+  isAdmissiblePreservedAttribute,
   isWritablePreservedAttribute,
   type PreservedAttribute,
 } from "@stll/docx-core/model";
@@ -150,7 +151,13 @@ export const attributeRemainder = ({
     if (namespace === OOXML_NS.mc && name === "Ignorable") {
       continue;
     }
-    remainder.push({
+    // A prefix nothing binds, or a name XML namespaces cannot read, has no
+    // spelling a save could write back: a read keeps only what an op could
+    // bring in again, so undoing a removal applies.
+    if (spelling.includes(":") && namespace === undefined) {
+      continue;
+    }
+    const attribute: PreservedAttribute = {
       ...(namespace === undefined ? {} : { namespace }),
       name,
       value: String(value),
@@ -164,7 +171,10 @@ export const attributeRemainder = ({
                 : "required",
             },
           }),
-    });
+    };
+    if (isAdmissiblePreservedAttribute(attribute)) {
+      remainder.push(attribute);
+    }
   }
 
   return remainder.length === 0 ? undefined : remainder;
