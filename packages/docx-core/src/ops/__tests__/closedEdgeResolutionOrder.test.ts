@@ -1061,7 +1061,17 @@ test("a review seam compares run attributes independently of order but preserves
     },
     {
       ...right,
-      preservedAttributes: [second, { ...first, namespace: "urn:other" }],
+      preservedAttributes: [
+        second,
+        {
+          ...first,
+          namespace: "urn:other",
+          foreignNamespace: {
+            preferredPrefix: "other",
+            compatibility: "required" as const,
+          },
+        },
+      ],
     },
     { ...right, formatting: { bold: true } },
   ])

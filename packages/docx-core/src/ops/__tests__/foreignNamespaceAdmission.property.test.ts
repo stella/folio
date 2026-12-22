@@ -211,9 +211,14 @@ test("foreign namespace admission is deterministic and leaves its inputs alone",
 });
 
 test("a pasted namespace under a prefix the document writes for another one is renumbered", () => {
+  const rootBindings = [
+    { prefix: "x2", uri: URIS[2] },
+  ] satisfies Case["rootBindings"];
+  const bound = (prefix: string) =>
+    rootBindings.some((entry) => entry.prefix === prefix);
   const document = documentOf({
     existing: [{ prefix: "x", uri: URIS[0], compatibility: "required" }],
-    rootBindings: [{ prefix: "x2", uri: URIS[2] }],
+    rootBindings,
     ops: [],
   });
   const pasted = apply(
@@ -238,11 +243,15 @@ test("a pasted namespace under a prefix the document writes for another one is r
   const saved = claimForeignNamespaces({
     records: structuredClone(pasted.package.document),
     prefixes: document.package.foreignNamespaces?.prefixes ?? new Map(),
-    conflicts: (prefix) => prefix === "x2",
+    conflicts: bound,
   });
+  // Save numbers from the admitted spelling x2.
+  expect(bound("x2")).toBe(true);
+  expect(bound("x22")).toBe(false);
+  expect(pasted.package.foreignNamespaces?.prefixes.has("x22")).toBe(false);
   expect(snapshot(saved)?.prefixes).toEqual([
     ["x", { uri: URIS[0], compatibility: "required" }],
-    ["x3", { uri: URIS[1], compatibility: "ignorable" }],
+    ["x22", { uri: URIS[1], compatibility: "ignorable" }],
   ]);
   expect(document.package.foreignNamespaces?.prefixes.size).toBe(1);
 });
