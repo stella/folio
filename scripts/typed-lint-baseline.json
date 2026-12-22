@@ -1947,9 +1947,6 @@
   "packages/core/src/utils/formatToStyle.ts": {
     "typescript(strict-boolean-expressions) 6aac1325b0765446": 1
   },
-  "packages/core/src/utils/headingCollector.ts": {
-    "typescript(no-unsafe-assignment) 9df6877ac6d11361": 1
-  },
   "packages/core/src/utils/paragraphInlineLayout.ts": {
     "typescript(no-unnecessary-condition) 56af9959470246a1": 1
   },
