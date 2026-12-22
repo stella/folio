@@ -1231,9 +1231,11 @@
     "2 op1"
   ],
   "tracked-changes deleteBlock:4 insertAfterBlock:1 insertAfterBlock:3": [
+    "3 op0",
     "3 document"
   ],
   "tracked-changes deleteBlock:4 insertAfterBlock:3": [
+    "2 op0",
     "2 document"
   ],
   "tracked-changes deleteBlock:4 insertAfterBlock:4": [
@@ -1242,6 +1244,7 @@
     "2 document"
   ],
   "tracked-changes deleteBlock:4 insertBeforeBlock:4": [
+    "2 op0",
     "2 document"
   ],
   "tracked-changes deleteBlock:4 mergeBlockWithNext:3": [
@@ -1290,9 +1293,6 @@
   "tracked-changes insertAfterBlock:3 deleteBlock:2 mergeBlockWithNext:3": [
     "3 op2",
     "3 document"
-  ],
-  "tracked-changes insertAfterBlock:3 deleteBlock:4": [
-    "2 op1"
   ],
   "tracked-changes insertAfterBlock:3 mergeBlockWithNext:3": [
     "2 op1",
@@ -1374,13 +1374,6 @@
   "tracked-changes insertBeforeBlock:4 deleteBlock:1 mergeBlockWithNext:1": [
     "3 op2",
     "3 document"
-  ],
-  "tracked-changes insertBeforeBlock:4 deleteBlock:4": [
-    "2 op1"
-  ],
-  "tracked-changes insertBeforeBlock:4 deleteBlock:4 splitBlock:2": [
-    "2 op1",
-    "3 op1"
   ],
   "tracked-changes insertBeforeBlock:4 insertAfterBlock:2 insertAfterBlock:3": [
     "3 document"

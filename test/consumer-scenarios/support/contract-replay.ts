@@ -8,9 +8,10 @@
  * result, its receipt's `paragraphIdentity`, and the document read back.
  * It follows every snapshot character to where it stands now, so an offset
  * follows its words through a join; it follows every snapshot paragraph to
- * the id it has now, or knows it gone; and it remembers where a removed
- * paragraph stood, so an insertion beside it lands in the hole it left. It
- * imports nothing from either engine (`folio-replay-oracle` lint rule).
+ * the id it has now, or knows it gone. An insertion beside a joined paragraph
+ * goes beside the paragraph that holds its words; one beside a deleted
+ * paragraph lands in the hole it left. It imports nothing from either engine
+ * (`folio-replay-oracle` lint rule).
  *
  * It models main-story paragraphs: the operation types in `ADDRESS_KINDS`,
  * outside tables. Anything else panics instead of guessing.
@@ -89,8 +90,14 @@ type Character = {
  */
 type Paragraph = { key: string; id: string; characters: Character[] };
 
-/** Where a removed paragraph stood: the paragraphs right before and after it when it went. */
-type Hole = { before: string | undefined; after: string | undefined };
+/**
+ * What became of a paragraph that is gone. A deleted one leaves a hole: the
+ * paragraphs right before and after it when it went. A joined one lives on
+ * in the paragraph that holds its words, as its receipt says.
+ */
+type Gone =
+  | { type: "deleted"; before: string | undefined; after: string | undefined }
+  | { type: "joined"; into: string };
 
 type Gap = { side: "before" | "after"; id: string };
 
@@ -103,7 +110,7 @@ const written = (count: number): Character[] =>
 /** The model of the document a replay restates against. */
 class ReplayModel {
   private paragraphs: Paragraph[];
-  private readonly holes = new Map<string, Hole>();
+  private readonly gone = new Map<string, Gone>();
   /**
    * By paragraph key: the paragraphs the sequence put right after it, an
    * insertion after it or the second half of a split of it, in the order
@@ -178,12 +185,16 @@ class ReplayModel {
     this.putAfter.set(key, [...(this.putAfter.get(key) ?? []), ...put]);
   }
 
+  private goneOf(key: string): Gone {
+    return this.gone.get(key) ?? panic("A paragraph went untracked", { key });
+  }
+
   private after(key: string): Gap {
     const paragraph = this.byKey(key);
     if (paragraph !== undefined) return { side: "after", id: paragraph.id };
-    const hole =
-      this.holes.get(key) ?? panic("A paragraph went without a hole", { key });
-    if (hole.before !== undefined) return this.after(hole.before);
+    const gone = this.goneOf(key);
+    if (gone.type === "joined") return this.after(gone.into);
+    if (gone.before !== undefined) return this.after(gone.before);
     const first =
       this.paragraphs.at(0) ?? panic("The container holds no paragraph");
     return { side: "before", id: first.id };
@@ -192,21 +203,29 @@ class ReplayModel {
   private before(key: string): Gap {
     const paragraph = this.byKey(key);
     if (paragraph !== undefined) return { side: "before", id: paragraph.id };
-    const hole =
-      this.holes.get(key) ?? panic("A paragraph went without a hole", { key });
-    if (hole.after !== undefined) return this.before(hole.after);
+    const gone = this.goneOf(key);
+    if (gone.type === "joined") return this.before(gone.into);
+    if (gone.after !== undefined) return this.before(gone.after);
     const last =
       this.paragraphs.at(-1) ?? panic("The container holds no paragraph");
     return { side: "after", id: last.id };
   }
 
+  /** `paragraph` deleted: it leaves a hole. */
   private remove(paragraph: Paragraph): void {
     const at = this.paragraphs.indexOf(paragraph);
-    this.holes.set(paragraph.key, {
+    this.gone.set(paragraph.key, {
+      type: "deleted",
       before: this.paragraphs[at - 1]?.key,
       after: this.paragraphs[at + 1]?.key,
     });
     this.paragraphs.splice(at, 1);
+  }
+
+  /** `retired` joined into `survivor`, which holds its words now. */
+  private join(retired: Paragraph, survivor: Paragraph): void {
+    this.gone.set(retired.key, { type: "joined", into: survivor.key });
+    this.paragraphs.splice(this.paragraphs.indexOf(retired), 1);
   }
 
   /** Follow what one applied call did, read from its receipt and the document after it. */
@@ -256,12 +275,19 @@ class ReplayModel {
           ...written(separator),
           ...second.characters,
         ];
-        this.remove(retired);
+        this.join(retired, survivor);
         break;
       }
       case "deleteBlock": {
         const deleted = this.byId(sent.blockId);
         const remains = after.some(({ id }) => id === deleted.id);
+        const keep = () => {
+          if (!remains) this.remove(deleted);
+          else if (mode === "direct") deleted.characters = [];
+          else
+            for (const character of deleted.characters)
+              character.deleted = true;
+        };
         switch (identity?.type) {
           case "deletedFinalHoldsPrevious": {
             const previous = this.byId(identity.retiredBlockId);
@@ -269,42 +295,37 @@ class ReplayModel {
             previous.id = identity.blockId;
             break;
           }
-          case "joined":
-            if (identity.retiredBlockId !== deleted.id)
-              return panic("A deletion retired another paragraph", {
+          case "joined": {
+            if (identity.retiredBlockId === deleted.id) {
+              this.remove(deleted);
+              break;
+            }
+            // A tracked deletion took the mark of the same author's pending
+            // inserted paragraph, which joins the paragraph after it at once.
+            const retired = this.byId(identity.retiredBlockId);
+            const survivor = this.byId(identity.blockId);
+            if (
+              this.paragraphs.indexOf(survivor) !==
+              this.paragraphs.indexOf(retired) + 1
+            )
+              return panic("A join retired no paragraph before its survivor", {
                 identity,
               });
-            this.remove(deleted);
+            survivor.characters = [
+              ...retired.characters,
+              ...survivor.characters,
+            ];
+            this.join(retired, survivor);
+            keep();
             break;
+          }
           case "retained":
           case undefined:
-            if (!remains) this.remove(deleted);
-            else if (mode === "direct") deleted.characters = [];
-            else
-              for (const character of deleted.characters)
-                character.deleted = true;
+            keep();
             break;
           default:
             identity satisfies never;
         }
-        // A tracked deletion that takes the break of a paragraph the
-        // sequence put in, still a pending insertion, removes the break at
-        // once: the paragraph joins the one after it, which keeps its id.
-        if (mode !== "direct")
-          for (const paragraph of [...this.paragraphs]) {
-            if (
-              this.snapshotText.has(paragraph.key) ||
-              after.some(({ id }) => id === paragraph.id)
-            )
-              continue;
-            const next =
-              this.paragraphs[this.paragraphs.indexOf(paragraph) + 1] ??
-              panic("A removed break had no paragraph after it", {
-                id: paragraph.id,
-              });
-            next.characters = [...paragraph.characters, ...next.characters];
-            this.remove(paragraph);
-          }
         break;
       }
       case "splitBlock": {
