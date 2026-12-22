@@ -939,7 +939,6 @@
   "packages/core/src/layout-bridge/convert/tableConversion.ts": {
     "typescript(no-unnecessary-condition) ecfcc3379d342d36": 1,
     "typescript(no-unnecessary-type-assertion) 68636ac569933683": 1,
-    "typescript(strict-boolean-expressions) 3d06a1b05ea750e9": 1,
     "typescript(strict-boolean-expressions) c06c90fb943080ab": 1,
     "typescript(strict-boolean-expressions) faf4587cbb9390d4": 1
   },

@@ -35,6 +35,7 @@ import {
   mergeParagraphFormatting,
   paragraphIndentGroups,
 } from "../utils/paragraphFormattingMerge";
+import { mergeTableRowFormatting } from "../utils/tableRowFormattingMerge";
 import { mergeStyleTextFormatting } from "../utils/textFormattingMerge";
 import { parseBorderSpec } from "./borderParser";
 import { resolveDefaultParagraphStyle } from "./defaultParagraphStyle";
@@ -959,16 +960,6 @@ function mergeTableFormatting(
     tblPr.cellMargins = cellMargins;
   }
   return tblPr;
-}
-
-function mergeTableRowFormatting(
-  parent: TableRowFormatting | undefined,
-  child: TableRowFormatting | undefined,
-): TableRowFormatting | undefined {
-  if (!parent && !child) {
-    return undefined;
-  }
-  return { ...parent, ...child };
 }
 
 function mergeTableCellFormatting(

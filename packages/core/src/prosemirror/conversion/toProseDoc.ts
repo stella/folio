@@ -133,6 +133,7 @@ import { cssBorderStyleForDash } from "../../utils/borderCss";
 import { normalizeHorizontalScalePercent } from "../../utils/horizontalScale";
 import { mergeParagraphFormatting } from "../../utils/paragraphFormattingMerge";
 import { tableOfContentsStyleLevel } from "../../utils/tableOfContentsStyle";
+import { mergeTableRowFormatting } from "../../utils/tableRowFormattingMerge";
 import { mergeTextFormatting } from "../../utils/textFormattingMerge";
 import { emuToPixels, emuToStrokePixels } from "../../utils/units";
 import { withAlternateContent } from "../alternateContentAttrs";
@@ -2757,12 +2758,8 @@ function mergeConditionalStyles(
     merged.tcPr = tcPr;
   }
 
-  if (base.trPr || override.trPr) {
-    merged.trPr = {
-      ...base.trPr,
-      ...override.trPr,
-    };
-  }
+  const trPr = mergeTableRowFormatting(base.trPr, override.trPr);
+  if (trPr) merged.trPr = trPr;
 
   const mergedRPr = mergeTextFormatting(base.rPr, override.rPr);
   if (mergedRPr) {
@@ -3053,8 +3050,6 @@ function convertTable(
         conditionalStyles[region],
       );
     }
-    const resolvedRowHeader = rowConditionalStyle?.trPr?.header;
-    const resolvedRowJustification = rowConditionalStyle?.trPr?.justification;
     // The table properties this row restates in `w:tblPrEx` stand
     // in for the table's own for its cells, side by side: an edge or margin
     // the exception leaves out keeps the table's.
@@ -3082,10 +3077,9 @@ function convertTable(
       mapWidth,
       rowSpanMap,
       rowCellMargins,
-      resolvedRowJustification,
+      rowConditionalStyle?.trPr,
       table.rows,
       rowTableBordersByRow,
-      resolvedRowHeader,
     );
   });
   passPreservedCommentRanges(
@@ -3190,11 +3184,12 @@ function convertTableRow(
   mapWidth?: number,
   rowSpanMap?: Map<string, RowSpanInfo>,
   defaultCellMargins?: TableCellMarginsAttrs,
-  resolvedJustification?: NonNullable<TableRowFormatting["justification"]>,
+  resolvedRow?: DeepReadonly<TableRowFormatting>,
   tableRows?: readonly TableRow[],
   rowTableBordersByRow?: readonly (DeepReadonly<TableBorders> | undefined)[],
-  resolvedHeader?: boolean,
 ): PMNode {
+  const resolvedHeader = resolvedRow?.header;
+  const resolvedJustification = resolvedRow?.justification;
   const attrsWithoutStructuralChange: Omit<TableRowAttrs, "trIns" | "trDel"> = {
     // isHeader controls header row REPETITION on page breaks.
     // Direct w:tblHeader (including an explicit off) wins; otherwise inherit
@@ -3204,6 +3199,12 @@ function convertTableRow(
   };
   if (resolvedHeader !== undefined) {
     attrsWithoutStructuralChange._resolvedHeader = resolvedHeader;
+  }
+  if (resolvedRow?.height) {
+    attrsWithoutStructuralChange._resolvedHeight = resolvedRow.height.value;
+    if (resolvedRow.heightRule) {
+      attrsWithoutStructuralChange._resolvedHeightRule = resolvedRow.heightRule;
+    }
   }
   if (row.formatting?.height?.value !== undefined) {
     attrsWithoutStructuralChange.height = row.formatting.height.value;

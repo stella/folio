@@ -1259,6 +1259,9 @@ export type TableRowAttrs = {
   isHeader?: boolean;
   /** Style-derived repeating header flag. PM-only; never serialized. */
   _resolvedHeader?: boolean;
+  /** Style height in twips and its rule, used only without a direct height. */
+  _resolvedHeight?: number;
+  _resolvedHeightRule?: NonNullable<TableRowFormatting["heightRule"]>;
   /** Whether the row is hidden (`w:hidden`) */
   hidden?: boolean;
   /** Style-derived row justification fallback. PM-only; never serialized. */

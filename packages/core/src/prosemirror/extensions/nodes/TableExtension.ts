@@ -605,6 +605,8 @@ const tableRowSpec: NodeSpec = {
     heightRule: { default: null },
     isHeader: { default: false },
     _resolvedHeader: { default: null },
+    _resolvedHeight: { default: null },
+    _resolvedHeightRule: { default: null },
     // Tri-state, as `heightRule` is: absent, an explicit on, an explicit off.
     // A `false` default would read `<w:hidden w:val="0"/>` as an absent
     // element and delete it on the next save.
@@ -630,8 +632,9 @@ const tableRowSpec: NodeSpec = {
     const attrs = expectTableRowAttrs(node);
     const domAttrs: Record<string, string> = {};
 
-    if (typeof attrs.height === "number") {
-      const heightPx = Math.round((attrs.height / 20) * 1.333);
+    const height = attrs.height ?? attrs._resolvedHeight;
+    if (typeof height === "number") {
+      const heightPx = Math.round((height / 20) * 1.333);
       domAttrs["style"] = `height: ${heightPx}px`;
     }
     if (attrs.hidden) {

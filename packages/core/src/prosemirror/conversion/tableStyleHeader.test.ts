@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Transform } from "prosemirror-transform";
 
 import { parseStyleDefinitions } from "../../docx/styleParser";
 import { parseTable } from "../../docx/tableParser";
@@ -275,4 +276,55 @@ describe("repeating table headers inherited from table styles", () => {
     expect(fragments[1]?.headerRowCount).toBe(1);
     expect(fragments[2]?.headerRowCount).toBe(1);
   });
+});
+
+test("row heights use the whole declaration from the direct, conditional or base style", () => {
+  const doc = buildDocumentFromXml(
+    `<w:styles ${W_NS}><w:style w:type="table" w:styleId="Sized">
+      <w:trPr><w:trHeight w:val="600" w:hRule="atLeast"/></w:trPr>
+      <w:tblStylePr w:type="firstRow"><w:trPr><w:trHeight w:val="900" w:hRule="exact"/></w:trPr></w:tblStylePr>
+    </w:style></w:styles>`,
+    `<w:tbl ${W_NS}><w:tblPr><w:tblStyle w:val="Sized"/><w:tblLook w:val="0420"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>
+      ${buildRowsXml(2)}${buildRowsXml(1, '<w:trPr><w:trHeight w:val="300"/></w:trPr>')}
+    </w:tbl>`,
+  );
+  const { tableBlock } = layoutTableFragments(doc);
+  expect(
+    tableBlock.rows.map(({ height, heightRule }) => [height, heightRule]),
+  ).toEqual([
+    [60, "exact"],
+    [40, "atLeast"],
+    [20, undefined],
+  ]);
+});
+
+test("clearing a direct height restores the style without saving it on the row", () => {
+  const doc = buildDocumentFromXml(
+    `<w:styles ${W_NS}>
+      <w:style w:type="table" w:styleId="Parent"><w:trPr><w:trHeight w:val="600" w:hRule="exact"/></w:trPr></w:style>
+      <w:style w:type="table" w:styleId="Child"><w:basedOn w:val="Parent"/><w:trPr><w:trHeight w:val="750"/></w:trPr></w:style>
+    </w:styles>`,
+    `<w:tbl ${W_NS}><w:tblPr><w:tblStyle w:val="Child"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="3000"/></w:tblGrid>
+      ${buildRowsXml(1, '<w:trPr><w:trHeight w:val="300" w:hRule="atLeast"/></w:trPr>')}
+    </w:tbl>`,
+  );
+  const styles = doc.package.styles;
+  if (!styles) return expect.unreachable("expected styles");
+  const pm = toProseDoc(doc, { styles });
+  const cleared = new Transform(pm)
+    .setNodeAttribute(1, "height", null)
+    .setNodeAttribute(1, "heightRule", null).doc;
+  const block = toFlowBlocks(cleared, { styles }).find(
+    (b) => b.kind === "table",
+  );
+  expect(block?.rows.at(0)?.height).toBe(50);
+  expect(block?.rows.at(0)?.heightRule).toBeUndefined();
+  const saved = fromProseDoc(cleared, doc, {
+    stylesheetSource: { type: "package" },
+  });
+  const table = saved.package.document.content.at(0);
+  if (table?.type !== "table") return expect.unreachable("expected table");
+  expect(table.rows.at(0)?.formatting?.height).toBeUndefined();
 });
