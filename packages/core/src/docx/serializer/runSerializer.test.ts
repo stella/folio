@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { DRAWING_RAW_XML_MODES } from "@stll/docx-core/model";
@@ -8,14 +8,17 @@ import {
   propertyTestTimeout,
 } from "../../../../../test/property-testing";
 import { fixtureRelationshipId } from "../../../../../test/relationshipId";
-import type { Run } from "../../types/document";
+import type { Paragraph, Run } from "../../types/document";
 import { EMPHASIS_MARK_VALUES } from "../../types/documentEnumValues";
+import { captureDocumentSourceBaseline } from "../headerFooterVerbatim";
 import { refingerprintShapeAlternateContent } from "../shapeAlternateContent";
+import { createSimpleDocument, serializeDocument } from "./documentSerializer";
 import {
   allocatesDrawingId,
   resetAutoIdCounter,
   serializeRun,
 } from "./runSerializer";
+import * as fields from "./trackedSimpleField";
 
 // Issue #417 (eigenpal): image and shape dimension/offset attributes leaked
 // floating-point IEEE-754 drift (e.g. cy="495299.99999999994") which Word
@@ -722,3 +725,72 @@ test(
   },
   propertyTestTimeout(5000),
 );
+
+const trackedFieldDrawing = (extra = "") => {
+  const document = createSimpleDocument([
+    { text: "before" },
+    { text: "between" },
+    { text: "last" },
+  ]);
+  const drawing =
+    '<w:r><w:drawing><wp:inline><wp:extent cx="100" cy="100"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:spPr><a:prstGeom prst="rect"/></wps:spPr></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+  const field = `<w:fldSimple w:instr="PAGE">${drawing}${extra}</w:fldSimple>`;
+  const xml = serializeDocument(document).replace(
+    /<w:p>.*?<\/w:p>/u,
+    `<w:p><w:ins w:id="1" w:author="A">${field}</w:ins></w:p>`,
+  );
+  const first: Paragraph = {
+    type: "paragraph",
+    content: [
+      {
+        type: "insertion",
+        info: { id: 1, author: "A" },
+        content: [{ type: "preservedInline", xml: field, text: "" }],
+      },
+    ],
+  };
+  const blocks = document.package.document.content;
+  blocks[0] = first;
+  captureDocumentSourceBaseline(document, { xml, stylesXml: undefined });
+  blocks[2] = { type: "paragraph", content: [FLOAT_INLINE_IMAGE] };
+  return { document, first, field };
+};
+
+test("a lowered tracked field reserves an id before a later edited drawing", () => {
+  const { document, field } = trackedFieldDrawing();
+  expect(serializeDocument(document)).toContain('<wp:docPr id="100001"');
+  const saved = serializeDocument(document, undefined, {
+    bodyAuthority: "canonical",
+  });
+  expect(saved).toContain(field);
+  expect(saved).toContain('<wp:docPr id="100001"');
+});
+
+test("a tracked field that cannot lower stays verbatim without reserving an id", () => {
+  const { document, first, field } = trackedFieldDrawing("<w:hyperlink/>");
+  expect(() => serializeDocument(document)).toThrow(
+    "A captured tracked field cannot lower hyperlink",
+  );
+  expect(allocatesDrawingId(first)).toBe(false);
+  const saved = serializeDocument(document, undefined, {
+    bodyAuthority: "canonical",
+  });
+  expect(saved).toContain(field);
+  expect(saved).toContain('<wp:docPr id="100000"');
+});
+
+test("the allocation check propagates unexpected field errors", () => {
+  const { first } = trackedFieldDrawing();
+  const failure = new Error("Unexpected lowering failure");
+  const lower = spyOn(
+    fields,
+    "trackedCapturedSimpleField",
+  ).mockImplementationOnce(() => {
+    throw failure;
+  });
+  try {
+    expect(() => allocatesDrawingId(first)).toThrow(failure);
+  } finally {
+    lower.mockRestore();
+  }
+});

@@ -1229,12 +1229,7 @@ const walkTrackedInlineContent = (
       case "preservedInline": {
         const field = trackedCapturedSimpleField(item);
         if (field) {
-          segments.push(
-            ...walkTrackedInlineContent(
-              trackedSimpleFieldContent(field),
-              spelling,
-            ),
-          );
+          segments.push(...walkTrackedInlineContent(field, spelling));
           break;
         }
         // Opaque captures cannot enter the typed lifting walk. Refuse hyperlinks

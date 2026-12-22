@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 /**
  * Run Serializer - Serialize runs to OOXML XML
  *
@@ -73,7 +73,9 @@ import { serializeNonVisualDrawingNames } from "../nonVisualDrawingProps";
 import {
   BLOCK_TREE_DESCENT,
   visitBlockTreeRecords,
-  visitParagraphRuns,
+  visitDirectParagraphRuns,
+  visitInlineContentSlots,
+  visitInlineContentSlotsInContent,
 } from "../paragraphTraversal";
 import { serializeBoundaryJoins } from "../reviewResolutionProvenance";
 import { runHoldsPayload } from "../runPayload";
@@ -91,6 +93,10 @@ import { serializeParagraph } from "./paragraphSerializer";
 import { serializeCellContent } from "./tableSerializer";
 import { serializeTextFormatting } from "./textFormattingSerializer";
 import { serializeTrackedChangeAttributes } from "./trackedChangeAttributes";
+import {
+  trackedCapturedSimpleField,
+  UnrepresentableTrackedFieldChildError,
+} from "./trackedSimpleField";
 import { intAttr } from "./xmlUtils";
 
 // ============================================================================
@@ -125,29 +131,62 @@ const replayDrawing = (content: DrawingContent | ShapeContent) => {
 // Replaying an outer shape also skips its entire text box.
 export const allocatesDrawingId = (block: BlockContent): boolean => {
   let allocates = false;
+  const visitRun = (run: Run) => {
+    for (const item of run.content) {
+      if (item.type !== "drawing" && item.type !== "shape") continue;
+      // Group write-back can regenerate a child's text before drawing replay.
+      if (item.type === "shape" && item.shape.groupChild !== undefined) {
+        allocates = true;
+        return;
+      }
+      if (replayDrawing(item) !== undefined) continue;
+      if (
+        !hasDrawingId(
+          item.type === "drawing" ? item.image.id : item.shape.id,
+        ) ||
+        (item.type === "shape" &&
+          item.shape.shapeType === "textBox" &&
+          item.shape.textBody?.content.some(allocatesDrawingId))
+      ) {
+        allocates = true;
+        return;
+      }
+    }
+  };
   visitBlockTreeRecords([block], (record) => {
     if (record.type !== "paragraph") return BLOCK_TREE_DESCENT.descend;
-    visitParagraphRuns(record, (run) => {
-      for (const item of run.content) {
-        if (item.type !== "drawing" && item.type !== "shape") continue;
-        // Group write-back can regenerate a child's text before drawing replay.
-        if (item.type === "shape" && item.shape.groupChild !== undefined) {
-          allocates = true;
-          return;
-        }
-        if (replayDrawing(item) !== undefined) continue;
+    visitInlineContentSlots(record, ({ item }) => {
+      if (allocates) return;
+      visitDirectParagraphRuns(item, visitRun);
+      if (
+        item.type !== "insertion" &&
+        item.type !== "deletion" &&
+        item.type !== "moveFrom" &&
+        item.type !== "moveTo"
+      )
+        return;
+      visitInlineContentSlotsInContent(item.content, ({ item: capture }) => {
         if (
-          !hasDrawingId(
-            item.type === "drawing" ? item.image.id : item.shape.id,
-          ) ||
-          (item.type === "shape" &&
-            item.shape.shapeType === "textBox" &&
-            item.shape.textBody?.content.some(allocatesDrawingId))
-        ) {
-          allocates = true;
+          allocates ||
+          capture.type !== "preservedInline" ||
+          !/<(?:[^<>\s:]+:)?(?:drawing|pict)(?=[\s/>])/u.test(capture.xml)
+        )
           return;
+        // An unlowerable capture stays in the source and consumes no id.
+        const lowered = Result.try(() => trackedCapturedSimpleField(capture));
+        if (lowered.isErr()) {
+          if (
+            lowered.error.cause instanceof UnrepresentableTrackedFieldChildError
+          )
+            return;
+          throw lowered.error.cause;
         }
-      }
+        if (lowered.value)
+          allocates = allocatesDrawingId({
+            type: "paragraph",
+            content: lowered.value,
+          });
+      });
     });
     return BLOCK_TREE_DESCENT.prune;
   });

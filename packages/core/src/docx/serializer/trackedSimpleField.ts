@@ -124,7 +124,7 @@ export const trackedSimpleFieldContent = (
 /** A captured simple field that a transparent container could not model. */
 export const trackedCapturedSimpleField = (
   item: PreservedInline,
-): SimpleField | null => {
+): TrackedRunChange["content"] | null => {
   const captured = parseXml(item.xml, OOXML_NAMESPACE_SCOPE);
   const root = captured.elements?.at(0);
   if (
@@ -157,5 +157,5 @@ export const trackedCapturedSimpleField = (
       text: "",
     });
   }
-  return field;
+  return trackedSimpleFieldContent(field);
 };
