@@ -16,6 +16,7 @@ import {
   canShiftPlacement,
   hasLocalText,
   localParagraphEdit,
+  measureLocalParagraph,
   paginationKey,
   reuseParagraphPages as replay,
 } from "./paragraphPagination";
@@ -52,9 +53,13 @@ const initial = () =>
     ),
   });
 
-function paginate(state: EditorState) {
+function paginate(
+  state: EditorState,
+  boundary: "nextPage" | "continuous" | "none" = "nextPage",
+) {
   const flow = toFlowBlocks(state.doc);
-  flow.splice(1, 0, { kind: "sectionBreak", id: "boundary", type: "nextPage" });
+  if (boundary !== "none")
+    flow.splice(1, 0, { kind: "sectionBreak", id: "boundary", type: boundary });
   const blocks = resolveEffectiveParagraphSpacingTree(flow);
   const measures = measureBlocks(blocks, 220, NO_FIELD_VALUES);
   const layout = layoutResolvedDocument(blocks, measures, options);
@@ -69,6 +74,63 @@ function paginate(state: EditorState) {
 }
 
 describe("paragraph pagination", () => {
+  test.each([
+    "a floating table",
+    "a float across a continuous section break",
+  ] as const)("measurement keeps wrap from %s", (kind) => {
+    withFakeTextMeasure(() => {
+      const anchor =
+        kind === "a floating table"
+          ? schema.node(
+              "table",
+              { floating: { vertAnchor: "text", tblpY: 0 } },
+              [
+                schema.node("tableRow", null, [
+                  schema.node("tableCell", null, [
+                    schema.node("paragraph", null, schema.text("Cell")),
+                  ]),
+                ]),
+              ],
+            )
+          : schema.node("paragraph", null, [
+              schema.text("Anchor"),
+              schema.node("image", {
+                src: "data:image/png;base64,AAAA",
+                width: 32,
+                height: 48,
+                wrapType: "square",
+                displayMode: "float",
+                position: {
+                  horizontal: { relativeTo: "margin", align: "left" },
+                  vertical: { relativeTo: "paragraph", posOffset: 0 },
+                },
+              }),
+            ]);
+      const state = EditorState.create({
+        doc: schema.node("doc", null, [
+          anchor,
+          schema.node("paragraph", null, schema.text("Neighbour")),
+        ]),
+      });
+      const from = anchor.nodeSize + 2;
+      const edited = state.apply(state.tr.insertText("x", from));
+      const boundary = kind === "a floating table" ? "none" : "continuous";
+      const edit =
+        localParagraphEdit({
+          previous: paginate(state, boundary),
+          current: paginate(edited, boundary),
+          before: state.doc,
+          after: edited.doc,
+          dirtyRange: { from, to: from + 1 },
+        }) ?? panic("Expected a text edit");
+      expect(
+        measureLocalParagraph(edit, () =>
+          panic("Cannot measure without wrapping"),
+        ),
+      ).toBeUndefined();
+    });
+  });
+
   test("distinguishes anchored dependencies from ordinary paragraphs", () => {
     const [paragraph] = toFlowBlocks(initial().doc);
     if (paragraph?.kind !== "paragraph") return panic("Expected paragraph");
