@@ -775,11 +775,13 @@ export function serializeTableRowFormatting(
   // optional on a `w:tr`, so a row that wrote an empty one said something an
   // absent element does not. A row that never had one has no formatting at
   // all, and still writes nothing.
-  if (parts.length === 0) {
-    return formatting === undefined ? "" : "<w:trPr/>";
-  }
-
-  return `<w:trPr>${parts.join("")}</w:trPr>`;
+  const attrs = serializePreservedAttributes(
+    [],
+    formatting?.preservedAttributes,
+  );
+  const start = `<w:trPr${attrs.length > 0 ? ` ${attrs.join(" ")}` : ""}`;
+  if (parts.length === 0) return formatting === undefined ? "" : `${start}/>`;
+  return `${start}>${parts.join("")}</w:trPr>`;
 }
 
 function serializeTableRowPropertyChange(
@@ -931,11 +933,13 @@ export function serializeTableCellFormatting(
   });
 
   // `<w:tcPr/>` for a cell that carried one, for the reason `w:trPr` does.
-  if (parts.length === 0) {
-    return formatting === undefined ? "" : "<w:tcPr/>";
-  }
-
-  return `<w:tcPr>${parts.join("")}</w:tcPr>`;
+  const attrs = serializePreservedAttributes(
+    [],
+    formatting?.preservedAttributes,
+  );
+  const start = `<w:tcPr${attrs.length > 0 ? ` ${attrs.join(" ")}` : ""}`;
+  if (parts.length === 0) return formatting === undefined ? "" : `${start}/>`;
+  return `${start}>${parts.join("")}</w:tcPr>`;
 }
 
 function serializeTableCellPropertyChange(

@@ -855,6 +855,8 @@ export type TableRowFormatting = WritableRecord & {
   hidden?: boolean;
   /** Conditional format style */
   conditionalFormat?: ConditionalFormatStyle;
+  /** Attributes on `w:trPr` retained when its properties change. */
+  preservedAttributes?: PreservedAttribute[];
   /** The `w:trPr` children no reader took a typed value from. */
   preserved?: PreservedMarkup;
   /**
@@ -932,6 +934,8 @@ export type TableCellFormatting = WritableRecord & {
   hideMark?: boolean;
   /** Conditional format style */
   conditionalFormat?: ConditionalFormatStyle;
+  /** Attributes on `w:tcPr` retained when its properties change. */
+  preservedAttributes?: PreservedAttribute[];
   /** The `w:tcPr` children no reader took a typed value from. */
   preserved?: PreservedMarkup;
   /**
