@@ -25,6 +25,7 @@ import {
   assertProperty,
   propertyTestTimeout,
 } from "../../../../test/property-testing";
+import { FIXED_KEYS } from "../ai-edits/table-geometry";
 import type {
   BorderSpec,
   CellMargins,
@@ -229,6 +230,49 @@ const EXCEPTIONS_STATED_IN_FULL = {
   look: { firstRow: true, noVBand: false },
   preserved: PRESERVED,
 } satisfies TablePropertyExceptionFormatting;
+
+test("geometry excludes exactly the fields refused by property edits", async () => {
+  const doc = await documentOf(TABLE + BODY_PARAGRAPH);
+  for (const [type, fixed, fields] of [
+    [
+      DOCUMENT_OP_TYPES.SET_TABLE_PROPS,
+      FIXED_KEYS.tablePropertyChange,
+      {
+        ...TABLE_STATED_IN_FULL,
+        sourceXml: "",
+        gridSourceXml: "",
+      } satisfies Record<Extract<keyof TableFormatting, string>, unknown>,
+    ],
+    [
+      DOCUMENT_OP_TYPES.SET_ROW_PROPS,
+      FIXED_KEYS.tableRowPropertyChange,
+      { ...ROW_STATED_IN_FULL, sourceXml: "" } satisfies Record<
+        Extract<keyof TableRowFormatting, string>,
+        unknown
+      >,
+    ],
+    [
+      DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+      FIXED_KEYS.tableCellPropertyChange,
+      { ...CELL_STATED_IN_FULL, sourceXml: "" } satisfies Record<
+        Extract<keyof TableCellFormatting, string>,
+        unknown
+      >,
+    ],
+  ] as const) {
+    const refused = Object.keys(fields).filter((key) =>
+      applyDocumentOps(doc, [
+        {
+          type,
+          story: OP_STORIES.MAIN,
+          blockId: CELL_BLOCK_ID,
+          patch: { [key]: null },
+        },
+      ]).isErr(),
+    );
+    expect(refused.sort()).toEqual([...fixed].sort());
+  }
+});
 
 // A property edit sets these; grid slots, spans, merges, the grid change and
 // captured markup belong to the structural operations, so a patch naming one

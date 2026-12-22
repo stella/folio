@@ -258,6 +258,8 @@ const preserveSourceCellIdentity =
               _originalFormatting: kept
                 ? { ...formatting, preservedAttributes: kept }
                 : formatting,
+              // Only the canonical split can allocate a fresh revision id.
+              // A direct split must not reuse the source change on a new cell.
               tcPrChange: prior?.propertyChanges ?? null,
             });
           }

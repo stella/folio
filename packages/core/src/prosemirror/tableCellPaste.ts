@@ -36,13 +36,20 @@ import {
 } from "prosemirror-tables";
 import { Transform } from "prosemirror-transform";
 
+import { tableFormattingForNewRecord } from "@stll/docx-core/model";
+
 import {
   decodeTableCellParagraphSourcePayload,
   transportTableCellsWithParagraphPropertySources,
 } from "../docx/paragraphPropertySource";
 import type { TableCell } from "../types/document";
 import { maxOf } from "../utils/extremes";
-import { expectTableAttrs, mergeTableAttrs } from "./attrs";
+import {
+  expectTableAttrs,
+  expectTableCellAttrs,
+  expectTableRowAttrs,
+  mergeTableAttrs,
+} from "./attrs";
 import { type PlacedRange, setPastedRepeats } from "./pastePlacement";
 
 /** A rectangular block of cells, one fragment of cells per row. */
@@ -150,14 +157,22 @@ const ensureRectangular = (schema: Schema, rows: Fragment[]): PastedCells => {
   return { height: rows.length, width, rows };
 };
 
-/**
- * The attributes of a cell made from another one, split off it or pasted from
- * a copy of it: the same formatting, but not the other cell's identity, its
- * revisions, or the continuation cells its merge stored, whose paragraphs
- * belong to the other cell.
- */
-const newCellAttrs = (attrs: PMNode["attrs"]): PMNode["attrs"] => ({
-  ...attrs,
+const pastedAttrs = (node: PMNode): PMNode["attrs"] => {
+  const { _originalFormatting } =
+    node.type.spec["tableRole"] === "row"
+      ? expectTableRowAttrs(node)
+      : expectTableCellAttrs(node);
+  return _originalFormatting
+    ? {
+        ...node.attrs,
+        _originalFormatting: tableFormattingForNewRecord(_originalFormatting),
+      }
+    : node.attrs;
+};
+
+/** Identity, revisions and merge continuations belong to the source cell. */
+const newCellAttrs = (node: PMNode): PMNode["attrs"] => ({
+  ...pastedAttrs(node),
   _docxCellId: null,
   cellMarker: null,
   tcPrChange: null,
@@ -172,13 +187,12 @@ const withNewTableCells = (node: PMNode): PMNode => {
   const content = withNewTableCellsIn(node.content);
   const role = node.type.spec["tableRole"];
   const isCell = role === "cell" || role === "header_cell";
-  return content === node.content && !isCell
+  let attrs = node.attrs;
+  if (isCell) attrs = newCellAttrs(node);
+  else if (role === "row") attrs = pastedAttrs(node);
+  return content === node.content && attrs === node.attrs
     ? node
-    : node.type.create(
-        isCell ? newCellAttrs(node.attrs) : node.attrs,
-        content,
-        node.marks,
-      );
+    : node.type.create(attrs, content, node.marks);
 };
 
 const withNewTableCellsIn = (fragment: Fragment): Fragment => {
@@ -257,9 +271,7 @@ export const pastedCells = (slice: Slice): PastedCells | null => {
     const cells: PMNode[] = [];
     // oxlint-disable-next-line unicorn/no-array-for-each -- ProseMirror Fragment.forEach
     row.forEach((cell) => {
-      cells.push(
-        cell.type.create(newCellAttrs(cell.attrs), cell.content, cell.marks),
-      );
+      cells.push(withNewTableCells(cell));
     });
     return Fragment.from(cells);
   });
@@ -458,7 +470,7 @@ const isolateHorizontal = (
       ),
     });
     const lower = cell.type.createAndFill({
-      ...newCellAttrs(cell.attrs),
+      ...newCellAttrs(cell),
       rowspan: lowerRows,
       _docxVMergeContinuationCells: continuationAttr(
         continuations.slice(upperRows),
@@ -520,7 +532,7 @@ const isolateVertical = (
       withoutColumns(cell.attrs, left - cellLeft, colspan - (left - cellLeft)),
     );
     const right = cell.type.createAndFill(
-      withoutColumns(newCellAttrs(cell.attrs), 0, left - cellLeft),
+      withoutColumns(newCellAttrs(cell), 0, left - cellLeft),
     );
     if (!right) {
       throw new RangeError("Cannot split a merged table cell");

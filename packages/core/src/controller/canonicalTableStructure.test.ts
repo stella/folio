@@ -270,6 +270,37 @@ const run = (session: CanonicalSession, state: EditorState, name: string) => {
 };
 
 describe("table structure commands in the canonical session", () => {
+  test("split assigns a fresh id to the new cell's pending property change", async () => {
+    const source = await sourceDocument();
+    const table = source.package.document.content.at(1);
+    const spanning =
+      table?.type === "table" ? table.rows.at(0)?.cells.at(1) : undefined;
+    if (!spanning) return panic("Missing spanning cell");
+    spanning.propertyChanges = [
+      {
+        type: "tableCellPropertyChange",
+        info: { id: 7, author: "A", date: "2026-01-01T00:00:00Z" },
+        previousFormatting: { gridSpan: 2, noWrap: true },
+      },
+    ];
+    const session = createCanonicalSession(source).unwrap();
+    const state = select(
+      EditorState.create({ schema, doc: session.projection.doc }),
+      { type: "caret", in: "BC" },
+    );
+    run(session, state, "splitCell").unwrap().publish().unwrap();
+    const split = readModel(session.document).package.document.content.at(1);
+    if (split?.type !== "table") return panic("Missing split table");
+    const ids = split.rows
+      .at(0)
+      ?.cells.map((each) =>
+        each.propertyChanges?.map((change) => change.info.id),
+      );
+    expect(ids?.[1]).toEqual([7]);
+    expect(ids?.[2]).toHaveLength(1);
+    expect(ids?.[2]).not.toEqual([7]);
+  });
+
   for (const entry of CASES)
     test(`${entry.name} applies what the editor would save, and undoes`, async () => {
       const session = createCanonicalSession(await sourceDocument()).unwrap();

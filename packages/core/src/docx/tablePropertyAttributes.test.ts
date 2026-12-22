@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
+import { Fragment, Slice } from "prosemirror-model";
 import { EditorState, TextSelection } from "prosemirror-state";
 
 import {
@@ -14,10 +15,18 @@ import { tableCellShapeFrom } from "../ai-edits/table-template";
 import { fromProseDoc } from "../prosemirror/conversion/fromProseDoc";
 import { toProseDoc } from "../prosemirror/conversion/toProseDoc";
 import { singletonManager } from "../prosemirror/schema";
+import {
+  pastedCells,
+  pastedSliceWithNewTableCells,
+} from "../prosemirror/tableCellPaste";
 import type { Document, Table } from "../types/document";
 import { addRow, splitCell } from "../utils/tableOperations";
 import { parseDocx } from "./parser";
 import { createEmptyDocx, repackDocx } from "./rezip";
+import {
+  serializeTableCellFormatting,
+  serializeTableRowFormatting,
+} from "./serializer/tableSerializer";
 
 const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const X = "urn:property";
@@ -66,6 +75,51 @@ const command = (state: EditorState, name: string, ...args: unknown[]) => {
 };
 const project = (doc: Document, state: EditorState) =>
   fromProseDoc(state.doc, doc, { stylesheetSource: { type: "package" } });
+
+test("a captured property element replays only under its original prefix", async () => {
+  const doc = await fixture(
+    row(1, '<w:noWrap w:val="1"/>')
+      .replace("/>", '><w:cantSplit w:val="1"/></w:trPr>')
+      .replace(
+        "<w:tr>",
+        '<w:tr xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="x">',
+      ),
+  );
+  const first = tableOf(doc).rows.at(0);
+  const tr = first?.formatting;
+  const tc = first?.cells.at(0)?.formatting;
+  if (!tr || !tc) return panic("Missing properties");
+  for (const [properties, write] of [
+    [tr, () => serializeTableRowFormatting(tr)],
+    [tc, () => serializeTableCellFormatting(tc)],
+  ] as const) {
+    const attr = properties.preservedAttributes?.at(0)?.foreignNamespace;
+    if (!attr || properties.sourceXml === undefined)
+      return panic("Missing captured attribute");
+    expect(write()).toBe(properties.sourceXml);
+    properties.sourceXml = properties.sourceXml.replace(
+      ' xmlns:x="urn:property"',
+      "",
+    );
+    expect(write()).toBe(properties.sourceXml);
+    attr.preferredPrefix = "renamed";
+    expect(write()).toContain(" renamed:");
+  }
+});
+
+test("pasted rows and cells take formatting without source attributes or captures", async () => {
+  const source = toProseDoc(await fixture(row(1, "<w:noWrap/>"))).child(0);
+  const slice = new Slice(Fragment.from(source), 0, 0);
+  const pasted = pastedSliceWithNewTableCells(slice).content.child(0).child(0);
+  const cells = pastedCells(slice) ?? panic("Missing pasted cells");
+  expect(pasted.attrs["_originalFormatting"]).toEqual({});
+  expect(pasted.child(0).attrs["_originalFormatting"]).toEqual({
+    noWrap: true,
+  });
+  expect(cells.rows[0]?.child(0).attrs["_originalFormatting"]).toEqual({
+    noWrap: true,
+  });
+});
 
 test("editor property changes save attributes on their own row and cell", async () => {
   const doc = await fixture(row(1));
@@ -246,4 +300,43 @@ test("a style edit preserves attributes on its direct and conditional properties
     ["direct", "direct", true, "bottom"],
     ["first", "first", true, "bottom"],
   ]);
+});
+
+test("a split without authored properties leaves the new cell unformatted", async () => {
+  const doc = await fixture(
+    '<w:tr><w:tc><w:p w14:paraId="20000001"/></w:tc></w:tr>',
+    2,
+  );
+  const state = editor(doc);
+  const cell = state.doc.child(0).child(0).child(0);
+  const spanning = state.apply(
+    state.tr.setNodeMarkup(2, null, {
+      ...cell.attrs,
+      colspan: 2,
+      _originalFormatting: null,
+    }),
+  );
+  const projected = project(doc, command(spanning, "splitCell"));
+  expect(tableOf(projected).rows[0]?.cells).toHaveLength(2);
+  expect(
+    tableOf(await reopen(projected)).rows[0]?.cells[1]?.formatting,
+  ).toBeUndefined();
+});
+
+test("split with pending properties keeps distinct revision ownership", async () => {
+  const span = '<w:gridSpan w:val="2"/>';
+  const doc = await fixture(
+    row(
+      1,
+      `${span}<w:tcPrChange w:id="7" w:author="A"><w:tcPr x:cell="prior">${span}</w:tcPr></w:tcPrChange>`,
+    ),
+    2,
+  );
+  const direct = project(doc, command(editor(doc), "splitCell"));
+  const ids = (source: Document) =>
+    tableOf(source).rows[0]?.cells.map((cell) =>
+      cell.propertyChanges?.map((change) => change.info.id),
+    );
+  expect(ids(direct)).toEqual([[7], undefined]);
+  expect(values(tableOf(direct))).toEqual([["r1", "c1", undefined]]);
 });
