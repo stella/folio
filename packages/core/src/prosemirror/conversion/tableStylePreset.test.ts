@@ -347,7 +347,6 @@ test("three tables reuse a single gallery definition beside a conflicting id and
         package: {
           ...current.package,
           document: {
-            ...current.package.document,
             content: [
               ...before.package.document.content.slice(0, 2),
               ...current.package.document.content.slice(2),
