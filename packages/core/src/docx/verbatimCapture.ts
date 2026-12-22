@@ -466,6 +466,17 @@ const materializeInheritedNamespaceBindings = (
   });
 };
 
+/**
+ * The local name of a captured fragment's root element.
+ *
+ * The fragments in the sink are folio's own output — `captureVerbatimXml`
+ * serialises one element and materialises its namespace bindings — so the
+ * start tag is the first thing in the string and reading its name off the
+ * front is exact rather than a guess about arbitrary markup.
+ */
+export const capturedRootName = (xml: string): string | undefined =>
+  /^<(?:[\w.-]+:)?(?<local>[\w.-]+)/u.exec(xml)?.groups?.["local"];
+
 export const captureVerbatimXml = (element: XmlElement): string => {
   const replayableElement = materializeInheritedNamespaceBindings(element);
   const xml = elementToXml(replayableElement);

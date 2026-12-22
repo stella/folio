@@ -81,6 +81,7 @@ import { parseBookmarkEnd, parseBookmarkStart } from "./bookmarkParser";
 import { parseBorderSpec } from "./borderParser";
 import {
   CAPTURE,
+  capturesDeclaredChild,
   type ChildHandlers,
   type ChildReader,
   dispatchChildrenWithContext,
@@ -2537,6 +2538,17 @@ function cellWidthCoversTableGrid(
   return width.value >= tableGridWidth;
 }
 
+/**
+ * Whether the source stated the cell's span, modelled or captured. Only a cell
+ * that stated none takes an inferred span: the model and the capture would
+ * otherwise both write `w:gridSpan`, which `CT_TcPr` declares once.
+ */
+const statesGridSpan = (formatting: TableCell["formatting"]): boolean =>
+  formatting?.gridSpan !== undefined ||
+  (formatting?.preserved?.children ?? []).some(({ xml }) =>
+    capturesDeclaredChild(xml, "gridSpan"),
+  );
+
 function inferImplicitSingleCellRowSpans(
   table: Table,
   rowsWithGridOffsets: Set<number>,
@@ -2572,7 +2584,7 @@ function inferImplicitSingleCellRowSpans(
     if (cell.formatting?.vMerge) {
       continue;
     }
-    if (cell.formatting?.gridSpan != null) {
+    if (statesGridSpan(cell.formatting)) {
       continue;
     }
     if (!cellWidthCoversTableGrid(cell, tableGridWidth)) {
