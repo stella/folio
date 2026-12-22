@@ -19,6 +19,7 @@ import {
   getXmlSourceRange,
   parseStreamingXml,
   parseStreamingXmlWithSourceRanges,
+  wellFormedXmlIssue,
 } from "@stll/docx-core/xml";
 import {
   assertXmlResourceLimits,
@@ -26,6 +27,7 @@ import {
 } from "@stll/docx-core/xml/limits";
 import {
   decodePartText,
+  ZIP_ENTRY_ORIGINS,
   ZipArchive,
   type ZipEntry,
   ZipError,
@@ -212,6 +214,7 @@ import {
 import { serializeThemeXml } from "./serializer/themeSerializer";
 import { updateEvenAndOddHeaders } from "./settingsHeaderFooterUpdate";
 import { parseSettings } from "./settingsParser";
+import { withKeptRootBindings } from "./storyBlockReplay";
 import type { RawDocxContent } from "./unzip";
 import { captureVerbatimXml } from "./verbatimCapture";
 import { hasCanonicalWordprocessingPrefixes } from "./wordprocessingPrefixes";
@@ -1721,6 +1724,40 @@ const normalizeAppVersionInZip = async (
   }
 };
 
+const writtenPartIssue = (xml: string): string | null =>
+  wellFormedXmlIssue(xml, { namespaces: "require-bound-prefixes" });
+
+/**
+ * Every XML part this save wrote is well-formed and binds each prefix it uses,
+ * including each one a markup-compatibility list names, so a splice that
+ * forgets a binding fails every save that reaches it. A part kept as read is
+ * the source's own and is not judged, nor is an issue the part already had in
+ * `source`, which a save that keeps its bytes carries over; the check runs
+ * before the id passes rewrite kept parts.
+ */
+const assertWrittenPartsWellFormed = async (
+  zip: ZipArchive,
+  source: ZipArchive | undefined,
+): Promise<void> => {
+  for (const file of zip.entries()) {
+    if (
+      file.origin !== ZIP_ENTRY_ORIGINS.WRITTEN ||
+      !/\.(?:xml|rels)$/iu.test(file.path)
+    )
+      continue;
+    // oxlint-disable-next-line no-await-in-loop -- one part at a time keeps a single decoded part in memory
+    const issue = writtenPartIssue(await file.text());
+    if (issue === null) continue;
+    // oxlint-disable-next-line no-await-in-loop -- read only for a part that failed
+    const previous = await source?.entry(file.path)?.text();
+    if (previous !== undefined && writtenPartIssue(previous) === issue)
+      continue;
+    throw new DocxPackageFidelityError(
+      `The save would write ${file.path} with ${issue}.`,
+    );
+  }
+};
+
 /**
  * Every pass a save owes the package as a whole, in one function so that the
  * full repack and the selective save cannot drift into running different ones.
@@ -1728,7 +1765,9 @@ const normalizeAppVersionInZip = async (
 const normalizePackageOnSave = async (
   zip: ZipArchive,
   compressionLevel: number,
+  source: ZipArchive | undefined,
 ): Promise<void> => {
+  await assertWrittenPartsWellFormed(zip, source);
   await normalizePackageIdsInZip(zip, compressionLevel);
   await normalizeAppVersionInZip(zip, compressionLevel);
 };
@@ -1744,7 +1783,7 @@ const generateDocxZip = async (
   source?: ZipArchive,
 ): Promise<ArrayBuffer> => {
   await reconcilePackageReferences(zip, compressionLevel, source);
-  await normalizePackageOnSave(zip, compressionLevel);
+  await normalizePackageOnSave(zip, compressionLevel, source);
   return zip
     .generate({ level: compressionLevel })
     .then((bytes) => bytes.buffer);
@@ -2412,6 +2451,8 @@ export async function applyUpdatesToZip(
   options: RepackOptions = {},
 ): Promise<ArrayBuffer> {
   const { compressionLevel = 6 } = options;
+  // Shares the read bytes; holds each part as it was before these updates.
+  const source = zip.clone();
 
   for (const [path, content] of updates) {
     zip.set(
@@ -2423,7 +2464,7 @@ export async function applyUpdatesToZip(
     );
   }
 
-  await normalizePackageOnSave(zip, compressionLevel);
+  await normalizePackageOnSave(zip, compressionLevel, source);
 
   return (await zip.generate({ level: compressionLevel })).buffer;
 }
@@ -3510,7 +3551,15 @@ async function serializeNumberingIntoZip(
   if (patched === null || patched === baseline.originalXml) {
     return;
   }
-  newZip.set(file.path, patched, { level: compressionLevel });
+  newZip.set(
+    file.path,
+    withKeptRootBindings({
+      xml: patched,
+      partPath: file.path,
+      model: numbering,
+    }),
+    { level: compressionLevel },
+  );
 }
 
 const STYLES_PART_PATH = "word/styles.xml";
@@ -3957,13 +4006,19 @@ export async function planStyles(
     existing.add(style.styleId);
     added.push(style);
   }
+  // Markup spliced in as the serializer wrote it binds its prefixes on the
+  // kept root, as a replay does.
+  const bound = (xml: string) =>
+    withKeptRootBindings({ xml, partPath: file.path, model: styles });
   if (added.length === 0) {
     return replaced === originalXml
       ? { type: "unchanged" }
-      : { type: "patch", path: file.path, xml: replaced };
+      : { type: "patch", path: file.path, xml: bound(replaced) };
   }
   // The serializer writes `w:`; a part spelled otherwise gets each appended
-  // style with its own namespace declarations, so the prefixes resolve.
+  // style with its own namespace declarations, so the prefixes resolve. Its
+  // root may bind `w` to another namespace, which no root placement can
+  // override, so these declarations stay on each style.
   const canonical = hasCanonicalWordprocessingPrefixes(replaced);
   const close = replaced.lastIndexOf(`</${rootName}>`);
   const patched =
@@ -3980,7 +4035,7 @@ export async function planStyles(
       )
       .join("") +
     replaced.slice(close);
-  return { type: "patch", path: file.path, xml: patched };
+  return { type: "patch", path: file.path, xml: bound(patched) };
 }
 
 type SerializeStylesIntoZipOptions = {
@@ -4240,11 +4295,12 @@ export function updateCoreProperties(
   if (updateModifiedDate) {
     const now = new Date().toISOString();
 
-    // Update dcterms:modified
+    // The value alone changes: the start tag keeps the attributes the part
+    // wrote, whose prefixes only its own declarations bind.
     if (result.includes("<dcterms:modified")) {
       result = result.replace(
-        /<dcterms:modified[^<>]*>[^<]*<\/dcterms:modified>/u,
-        `<dcterms:modified xsi:type="dcterms:W3CDTF">${now}</dcterms:modified>`,
+        /(<dcterms:modified[^<>]*>)[^<]*(<\/dcterms:modified>)/u,
+        `$1${now}$2`,
       );
     }
   }

@@ -1,18 +1,27 @@
 /**
  * An op's attribute remainder: apply refuses it, or a save writes it and a
  * reopen reads it back. Every remainder slot an op can carry is a carrier
- * here: runs, paragraphs and their property bags, table rows, sections and
- * the numbering part.
+ * here: runs, paragraphs, tables, cells and their property sets, inline and
+ * in style definitions, table rows, sections and the numbering part.
  */
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
 import type {
+  BorderSpec,
+  DocDefaults,
   Document,
   NumberingDefinitions,
   Paragraph,
+  ParagraphFormatting,
   PreservedAttribute,
+  ShadingProperties,
+  Style,
+  StyleDefinitions,
   Table,
+  TableCellFormatting,
+  TableFormatting,
+  TextFormatting,
 } from "@stll/docx-core/model";
 import {
   applyDocumentOps,
@@ -44,13 +53,59 @@ const INSERTED_ID = "20000001";
 
 const DOCUMENT_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${OOXML_NS.w}" xmlns:w14="${OOXML_NS.w14}"><w:body><w:p w14:paraId="${BLOCK_ID}"><w:r><w:t>abc</w:t></w:r></w:p><w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p w14:paraId="${CELL_BLOCK_ID}"><w:r><w:t>c</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p w14:paraId="10000003"/><w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>`;
 
-const baseDocument = async (): Promise<Document> => {
+/** How the kept definition parts spell the WordprocessingML namespace. */
+const SPELLINGS = ["w", "ns0"] as const;
+type Spelling = (typeof SPELLINGS)[number];
+
+/** `xml` with its `w:` names and binding spelled `prefix:`. */
+const respelled = (xml: string, prefix: Spelling): string =>
+  xml
+    .replaceAll(/(<\/?|\s)w:/gu, `$1${prefix}:`)
+    .replaceAll("xmlns:w=", `xmlns:${prefix}=`);
+
+/**
+ * The base holds a styles and a numbering part of its own, so a save splices
+ * definitions into the kept part rather than writing it whole.
+ */
+const baseDocument = async (spelling: Spelling = "w"): Promise<Document> => {
   const zip = await ZipArchive.read(await createEmptyDocx());
   zip.set("word/document.xml", DOCUMENT_XML);
+  zip.set(
+    "word/styles.xml",
+    respelled((await zip.entry("word/styles.xml")?.text()) ?? "", spelling),
+  );
+  zip.set(
+    "word/numbering.xml",
+    respelled(
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="${OOXML_NS.w}"></w:numbering>`,
+      spelling,
+    ),
+  );
+  const relationships =
+    (await zip.entry("word/_rels/document.xml.rels")?.text()) ?? "";
+  zip.set(
+    "word/_rels/document.xml.rels",
+    relationships.replace(
+      "</Relationships>",
+      '<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>',
+    ),
+  );
+  const contentTypes = (await zip.entry("[Content_Types].xml")?.text()) ?? "";
+  zip.set(
+    "[Content_Types].xml",
+    contentTypes.replace(
+      "</Types>",
+      '<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>',
+    ),
+  );
   return parseDocx((await zip.generate()).buffer, { preloadFonts: false });
 };
 
 type Attributes = PreservedAttribute[];
+
+// The save an edited session makes: only it writes a changed definition the
+// styles part already holds.
+const SAVE = { updateModifiedDate: false, bodyAuthority: "canonical" } as const;
 
 const insertedParagraph = (
   formatting: Paragraph["formatting"],
@@ -136,88 +191,241 @@ const numberingOp =
       },
     });
 
-/** One op per remainder slot an op can carry, holding `attributes` there. */
-const CARRIERS = {
-  run: (_document: Document, run: Attributes) =>
-    insertedParagraph(undefined, { run }),
-  paragraph: (_document: Document, paragraph: Attributes) =>
-    insertedParagraph(undefined, { paragraph }),
-  spacing: (_document: Document, attributes: Attributes) =>
-    insertedParagraph({
-      spaceAfter: 120,
-      spacingPreservedAttributes: attributes,
-    }),
-  indent: (_document: Document, attributes: Attributes) =>
-    insertedParagraph({
-      indentLeft: 720,
-      indentPreservedAttributes: attributes,
-    }),
-  paragraphBorder: (_document: Document, attributes: Attributes) =>
-    insertedParagraph({
-      borders: {
-        top: { style: "single", size: 4, preservedAttributes: attributes },
-      },
-    }),
-  paragraphShading: (_document: Document, attributes: Attributes) =>
-    insertedParagraph({
-      shading: {
-        fill: { rgb: "CCCCCC" },
-        pattern: "clear",
-        preservedAttributes: attributes,
-      },
-    }),
-  tabStop: (_document: Document, attributes: Attributes) =>
-    insertedParagraph({
-      tabs: [
-        { position: 720, alignment: "left", preservedAttributes: attributes },
-      ],
-    }),
-  frame: (_document: Document, attributes: Attributes) =>
-    insertedParagraph({
-      frame: { width: 2000, preservedAttributes: attributes },
-    }),
-  runShading: (_document: Document, attributes: Attributes): DocumentOp => ({
-    type: DOCUMENT_OP_TYPES.SET_RUN_PROPS,
-    from: { story: OP_STORIES.MAIN, blockId: BLOCK_ID, offset: 0 },
-    to: { story: OP_STORIES.MAIN, blockId: BLOCK_ID, offset: 3 },
-    patch: {
-      shading: {
-        fill: { rgb: "CCCCCC" },
-        pattern: "clear",
-        preservedAttributes: attributes,
-      },
-    },
-  }),
-  tableRow: (document: Document, attributes: Attributes): DocumentOp => {
-    const expected = tableOf(document);
-    const table = structuredClone(expected);
-    for (const row of table.rows) row.preservedAttributes = attributes;
-    return {
-      type: DOCUMENT_OP_TYPES.SET_TABLE,
-      story: OP_STORIES.MAIN,
-      blockId: CELL_BLOCK_ID,
-      expected,
-      table,
-    };
-  },
-  section: (_document: Document, attributes: Attributes): DocumentOp => ({
-    type: DOCUMENT_OP_TYPES.SET_SECTION_PROPS,
-    sectionIndex: 0,
-    patch: { preservedAttributes: attributes },
-  }),
-  numbering: numberingOp("numbering"),
-  abstractNum: numberingOp("abstractNum"),
-  level: numberingOp("level"),
-  num: numberingOp("num"),
-  levelOverride: numberingOp("levelOverride"),
-} as const satisfies Record<
-  string,
-  (document: Document, attributes: Attributes) => DocumentOp
->;
+type Carrier = (document: Document, attributes: Attributes) => DocumentOp;
 
-const SLOTS = Object.keys(CARRIERS).filter(
-  (key): key is keyof typeof CARRIERS => Object.hasOwn(CARRIERS, key),
-);
+const shading = (attributes: Attributes): ShadingProperties => ({
+  fill: { rgb: "CCCCCC" },
+  pattern: "clear",
+  preservedAttributes: attributes,
+});
+
+const border = (attributes: Attributes): BorderSpec => ({
+  style: "single",
+  size: 4,
+  preservedAttributes: attributes,
+});
+
+/** Each paragraph property set with a remainder slot, holding `attributes`. */
+const PARAGRAPH_FORMATTING = {
+  spacing: (attributes: Attributes): ParagraphFormatting => ({
+    spaceAfter: 120,
+    spacingPreservedAttributes: attributes,
+  }),
+  indent: (attributes: Attributes): ParagraphFormatting => ({
+    indentLeft: 720,
+    indentPreservedAttributes: attributes,
+  }),
+  paragraphBorder: (attributes: Attributes): ParagraphFormatting => ({
+    borders: { top: border(attributes) },
+  }),
+  paragraphShading: (attributes: Attributes): ParagraphFormatting => ({
+    shading: shading(attributes),
+  }),
+  tabStop: (attributes: Attributes): ParagraphFormatting => ({
+    tabs: [
+      { position: 720, alignment: "left", preservedAttributes: attributes },
+    ],
+  }),
+  frame: (attributes: Attributes): ParagraphFormatting => ({
+    frame: { width: 2000, preservedAttributes: attributes },
+  }),
+};
+
+const runShading = (attributes: Attributes): TextFormatting => ({
+  shading: shading(attributes),
+});
+
+const TABLE_FORMATTING = {
+  tableBorder: (attributes: Attributes): TableFormatting => ({
+    borders: { top: border(attributes) },
+  }),
+  tableShading: (attributes: Attributes): TableFormatting => ({
+    shading: shading(attributes),
+  }),
+};
+
+const CELL_FORMATTING = {
+  cellBorder: (attributes: Attributes): TableCellFormatting => ({
+    borders: { topLeftToBottomRight: border(attributes) },
+  }),
+  cellShading: (attributes: Attributes): TableCellFormatting => ({
+    shading: shading(attributes),
+  }),
+};
+
+/** The style definitions with `edit` applied, as an op. */
+const stylesOp = (
+  document: Document,
+  edit: (styles: StyleDefinitions) => StyleDefinitions,
+): DocumentOp => {
+  const styles = document.package.styles;
+  if (styles === undefined) throw new TypeError("The base has no styles.");
+  return packageResourcesOpOf({
+    before: document,
+    after: {
+      ...document,
+      package: { ...document.package, styles: edit(styles) },
+    },
+  });
+};
+
+const withStyle =
+  (style: Omit<Style, "styleId" | "name">): Carrier =>
+  (document) =>
+    stylesOp(document, (styles) => ({
+      ...styles,
+      styles: [...styles.styles, { styleId: "Zq", name: "Zq", ...style }],
+    }));
+
+const withDocDefaults =
+  (docDefaults: DocDefaults): Carrier =>
+  (document) =>
+    stylesOp(document, (styles) => ({ ...styles, docDefaults }));
+
+const atBlock = { story: OP_STORIES.MAIN, blockId: CELL_BLOCK_ID };
+
+/**
+ * One op per place an op can carry a remainder slot, holding `attributes`
+ * there: each property set inline, in a style, in the document defaults and
+ * in a table style condition, plus runs, paragraphs, rows, sections and the
+ * numbering part.
+ */
+const CARRIER_LIST: readonly (readonly [string, Carrier])[] = [
+  ["run", (_document, run) => insertedParagraph(undefined, { run })],
+  [
+    "paragraph",
+    (_document, paragraph) => insertedParagraph(undefined, { paragraph }),
+  ],
+  ...Object.entries(PARAGRAPH_FORMATTING).flatMap(
+    ([name, formatting]): (readonly [string, Carrier])[] => [
+      [
+        name,
+        (_document, attributes) => insertedParagraph(formatting(attributes)),
+      ],
+      [
+        `style ${name}`,
+        (document, attributes) =>
+          withStyle({ type: "paragraph", pPr: formatting(attributes) })(
+            document,
+            attributes,
+          ),
+      ],
+      [
+        `document defaults ${name}`,
+        (document, attributes) =>
+          withDocDefaults({ pPr: formatting(attributes) })(
+            document,
+            attributes,
+          ),
+      ],
+      [
+        `table style condition ${name}`,
+        (document, attributes) =>
+          withStyle({
+            type: "table",
+            tblStylePr: [{ type: "wholeTable", pPr: formatting(attributes) }],
+          })(document, attributes),
+      ],
+    ],
+  ),
+  [
+    "runShading",
+    (_document, attributes) => ({
+      type: DOCUMENT_OP_TYPES.SET_RUN_PROPS,
+      from: { story: OP_STORIES.MAIN, blockId: BLOCK_ID, offset: 0 },
+      to: { story: OP_STORIES.MAIN, blockId: BLOCK_ID, offset: 3 },
+      patch: runShading(attributes),
+    }),
+  ],
+  [
+    "style runShading",
+    (document, attributes) =>
+      withStyle({ type: "character", rPr: runShading(attributes) })(
+        document,
+        attributes,
+      ),
+  ],
+  [
+    "document defaults runShading",
+    (document, attributes) =>
+      withDocDefaults({ rPr: runShading(attributes) })(document, attributes),
+  ],
+  ...Object.entries(TABLE_FORMATTING).flatMap(
+    ([name, formatting]): (readonly [string, Carrier])[] => [
+      [
+        name,
+        (_document, attributes) => ({
+          type: DOCUMENT_OP_TYPES.SET_TABLE_PROPS,
+          ...atBlock,
+          patch: formatting(attributes),
+        }),
+      ],
+      [
+        `style ${name}`,
+        (document, attributes) =>
+          withStyle({ type: "table", tblPr: formatting(attributes) })(
+            document,
+            attributes,
+          ),
+      ],
+    ],
+  ),
+  ...Object.entries(CELL_FORMATTING).flatMap(
+    ([name, formatting]): (readonly [string, Carrier])[] => [
+      [
+        name,
+        (_document, attributes) => ({
+          type: DOCUMENT_OP_TYPES.SET_CELL_PROPS,
+          ...atBlock,
+          patch: formatting(attributes),
+        }),
+      ],
+      [
+        `style ${name}`,
+        (document, attributes) =>
+          withStyle({ type: "table", tcPr: formatting(attributes) })(
+            document,
+            attributes,
+          ),
+      ],
+    ],
+  ),
+  [
+    "tableRow",
+    (document, attributes) => {
+      const expected = tableOf(document);
+      const table = structuredClone(expected);
+      for (const row of table.rows) row.preservedAttributes = attributes;
+      return {
+        type: DOCUMENT_OP_TYPES.SET_TABLE,
+        ...atBlock,
+        expected,
+        table,
+      };
+    },
+  ],
+  [
+    "section",
+    (_document, attributes) => ({
+      type: DOCUMENT_OP_TYPES.SET_SECTION_PROPS,
+      sectionIndex: 0,
+      patch: { preservedAttributes: attributes },
+    }),
+  ],
+  ["numbering", numberingOp("numbering")],
+  ["abstractNum", numberingOp("abstractNum")],
+  ["level", numberingOp("level")],
+  ["num", numberingOp("num")],
+  ["levelOverride", numberingOp("levelOverride")],
+];
+
+const SLOTS = CARRIER_LIST.map(([slot]) => slot);
+
+const carrierOf = (slot: string): Carrier => {
+  const carrier = CARRIER_LIST.find(([name]) => name === slot)?.[1];
+  if (carrier === undefined) throw new TypeError(`No carrier for ${slot}.`);
+  return carrier;
+};
 
 const FOREIGN_URIS = ["urn:example:a", "urn:example:b"] as const;
 const FOREIGN_URI_SET: ReadonlySet<string> = new Set(FOREIGN_URIS);
@@ -354,20 +562,46 @@ const plain = ({ namespace, name, value }: PreservedAttribute) => ({
 });
 
 test("every carrier takes a writable attribute and reopens with it", async () => {
-  const base = await baseDocument();
-  for (const slot of SLOTS) {
-    const attribute = { namespace: OOXML_NS.w, name: "zq", value: slot };
-    const applied = applyDocumentOps(base, [CARRIERS[slot](base, [attribute])]);
-    if (applied.isErr()) throw applied.error;
-    const reopened = await parseDocx(
-      await repackDocx(applied.value.document, { updateModifiedDate: false }),
-      { preloadFonts: false },
-    );
-    expect({ slot, found: remainderOf(reopened.package) }).toEqual({
-      slot,
-      found: expect.arrayContaining([attribute]),
-    });
+  const lost: string[] = [];
+  for (const spelling of SPELLINGS) {
+    // oxlint-disable-next-line no-await-in-loop -- one base per spelling, built once
+    const base = await baseDocument(spelling);
+    for (const [slot, carrier] of CARRIER_LIST) {
+      const attributes: Attributes = [
+        { namespace: OOXML_NS.w, name: "zq", value: slot },
+        {
+          namespace: "urn:example:a",
+          name: "zq",
+          value: slot,
+          foreignNamespace: {
+            preferredPrefix: "x",
+            compatibility: "ignorable",
+          },
+        },
+      ];
+      const applied = applyDocumentOps(base, [carrier(base, attributes)]);
+      if (applied.isErr()) {
+        lost.push(`${spelling} ${slot}: ${applied.error.message}`);
+        continue;
+      }
+      // oxlint-disable-next-line no-await-in-loop -- each carrier saves on its own
+      const saved = await repackDocx(applied.value.document, SAVE);
+      // oxlint-disable-next-line no-await-in-loop -- each carrier reopens on its own
+      const reopened = await parseDocx(saved, { preloadFonts: false });
+      const found = new Set(
+        remainderOf(reopened.package).map((attribute) =>
+          JSON.stringify(attribute),
+        ),
+      );
+      if (
+        !attributes.every((attribute) =>
+          found.has(JSON.stringify(plain(attribute))),
+        )
+      )
+        lost.push(`${spelling} ${slot}`);
+    }
   }
+  expect(lost).toEqual([]);
 });
 
 test("a property patch sets a remainder slot and its undo removes it", async () => {
@@ -391,7 +625,7 @@ test("a property patch sets a remainder slot and its undo removes it", async () 
     if (set.isErr()) throw set.error;
     const undone = applyDocumentOps(set.value.document, set.value.inverse);
     if (undone.isErr()) throw undone.error;
-    await repackDocx(undone.value.document, { updateModifiedDate: false });
+    await repackDocx(undone.value.document, SAVE);
   }
   // Outside a patch, a slot holds a list or nothing; a wire op may hold null.
   const inserted = insertedParagraph(undefined, { paragraph: [] });
@@ -412,16 +646,14 @@ test("an op's attribute remainder is refused at apply or written by the save", a
       attributeCaseArbitrary,
       async (slot, { admissible, attribute }) => {
         const applied = applyDocumentOps(base, [
-          CARRIERS[slot](base, [attribute]),
+          carrierOf(slot)(base, [attribute]),
         ]);
         if (!admissible) {
           expect(applied.isErr()).toBe(true);
           return;
         }
         if (applied.isErr()) throw applied.error;
-        const saved = await repackDocx(applied.value.document, {
-          updateModifiedDate: false,
-        });
+        const saved = await repackDocx(applied.value.document, SAVE);
         const reopened = await parseDocx(saved, { preloadFonts: false });
         expect(remainderOf(reopened.package)).toContainEqual(plain(attribute));
       },

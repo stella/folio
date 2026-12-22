@@ -82,3 +82,35 @@ for (const prefix of ["w", "n", ""] as const) {
     expect(patched).toContain('val="multilevel"');
   });
 }
+
+const STRICT_W = "http://purl.oclc.org/ooxml/wordprocessingml/main";
+
+test("a root attribute change replaces the kept one, matched by namespace and not by spelling", () => {
+  const rooted = (attributes: string) =>
+    baseline.replace("<w:numbering ", `<w:numbering ${attributes} `);
+  const patchedRoot = (original: string, currentAttributes: string) => {
+    const patched = patchNumberingDefinitions({
+      originalXml: original,
+      baselineXml: rooted('w:zq="1" w:zr="1"'),
+      currentXml: rooted(currentAttributes),
+    });
+    return parseXmlDocument(patched ?? "")?.attributes;
+  };
+  for (const original of [
+    rooted('w:zq="1" w:zr="1"')
+      .replaceAll("w:", "n:")
+      .replace(`xmlns:w="${W}"`, `xmlns:n="${W}"`),
+    rooted('w:zq="1" w:zr="1"')
+      .replaceAll("w:", "n:")
+      .replace(`xmlns:w="${W}"`, `xmlns:n="${STRICT_W}"`),
+  ]) {
+    expect(patchedRoot(original, 'w:zq="2"')).toMatchObject({ "n:zq": "2" });
+    const attributes = patchedRoot(original, 'w:zq="2"') ?? {};
+    expect(
+      Object.keys(attributes).filter((name) => name.endsWith(":zq")),
+    ).toEqual(["n:zq"]);
+    expect(Object.keys(attributes).some((name) => name.endsWith(":zr"))).toBe(
+      false,
+    );
+  }
+});

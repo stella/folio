@@ -78,7 +78,10 @@ import {
 } from "./serializer/noteSerializer";
 import { serializeNumberingXml } from "./serializer/numberingSerializer";
 import { readRootNamespaceBindings } from "./serializer/partNamespaces";
-import { createReplayFragmentValidation } from "./storyBlockReplay";
+import {
+  createReplayFragmentValidation,
+  withKeptRootBindings,
+} from "./storyBlockReplay";
 import { buildStructuralDocumentPatch } from "./structuralXmlPatch";
 
 /**
@@ -406,7 +409,14 @@ async function patchNumberingPart(
     return false;
   }
   if (patched !== originalXml) {
-    updates.set(file.path, patched);
+    updates.set(
+      file.path,
+      withKeptRootBindings({
+        xml: patched,
+        partPath: file.path,
+        model: numbering,
+      }),
+    );
   }
   return true;
 }

@@ -29,6 +29,39 @@ describe("wellFormedXmlIssue", () => {
     ).toBe("an unbound namespace prefix p");
   });
 
+  test("checks each prefix a markup-compatibility list names", () => {
+    const options = { namespaces: "require-bound-prefixes" } as const;
+    const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+    expect(
+      wellFormedXmlIssue(
+        `<root xmlns:c="${MC}" xmlns:p="urn:p" c:Ignorable="p" c:MustUnderstand=" p "/>`,
+        options,
+      ),
+    ).toBeNull();
+    expect(
+      wellFormedXmlIssue(
+        `<root xmlns:mc="${MC}" mc:Ignorable="p q" xmlns:p="urn:p"/>`,
+        options,
+      ),
+    ).toBe("an unbound namespace prefix q");
+    expect(
+      wellFormedXmlIssue(
+        `<root xmlns:mc="${MC}"><child mc:MustUnderstand="p"/><p:next xmlns:p="urn:p"/></root>`,
+        options,
+      ),
+    ).toBe("an unbound namespace prefix p");
+    // Only the compatibility namespace's attribute lists prefixes.
+    expect(
+      wellFormedXmlIssue(
+        '<root xmlns:mc="urn:other" mc:Ignorable="q"/>',
+        options,
+      ),
+    ).toBeNull();
+    expect(
+      wellFormedXmlIssue(`<root xmlns:mc="${MC}" mc:Ignorable="q"/>`),
+    ).toBeNull();
+  });
+
   test("admits only XML whitespace beside the root", () => {
     expect(wellFormedXmlIssue(`${DECLARATION}\n<a/>\r\n\t `)).toBeNull();
     expect(wellFormedXmlIssue(`\ufeff${DECLARATION}<a/>`)).toBeNull();

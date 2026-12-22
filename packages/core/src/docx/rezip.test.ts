@@ -15,6 +15,7 @@ import { withParagraphIds } from "./__tests__/paragraphIds";
 import { parseDocx } from "./parser";
 import { RELATIONSHIP_TYPES } from "./relsParser";
 import {
+  applyUpdatesToZip,
   createDocx,
   createEmptyDocx,
   DocxDuplicateSectionCarrierError,
@@ -1338,5 +1339,44 @@ describe("the section count a repack may write", () => {
     await expect(
       repackDocx(doc, { updateModifiedDate: false }),
     ).rejects.toThrow(/would write 3 sections where the editor holds 4/u);
+  });
+});
+
+describe("the parts a save writes", () => {
+  const MC = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+  const PART = "word/extra.xml";
+  const saveWith = async (source: string | undefined, written: string) => {
+    const zip = await ZipArchive.read(await createEmptyDocx());
+    if (source !== undefined) zip.set(PART, source);
+    const read = await ZipArchive.read(await zip.generate());
+    return applyUpdatesToZip(read, new Map([[PART, written]]));
+  };
+
+  test("bind every prefix they use or a compatibility list names", async () => {
+    for (const written of [
+      "<root><x:child/></root>",
+      '<root x:attribute="1"/>',
+      `<root xmlns:mc="${MC}" mc:Ignorable="x"/>`,
+      `<root xmlns:mc="${MC}"><child mc:MustUnderstand="x"/></root>`,
+    ])
+      await expect(saveWith(undefined, written)).rejects.toThrow(
+        DocxPackageFidelityError,
+      );
+    await expect(
+      saveWith(
+        undefined,
+        `<root xmlns:mc="${MC}" xmlns:x="urn:x" mc:Ignorable="x"><x:child/></root>`,
+      ),
+    ).resolves.toBeInstanceOf(ArrayBuffer);
+  });
+
+  test("carry over an issue the part already had, and refuse a new one", async () => {
+    const source = "<root><x:child/></root>";
+    await expect(
+      saveWith(source, "<root><x:child/><kept/></root>"),
+    ).resolves.toBeInstanceOf(ArrayBuffer);
+    await expect(
+      saveWith(source, "<root><y:added/><x:child/></root>"),
+    ).rejects.toThrow(/unbound namespace prefix y/u);
   });
 });

@@ -116,10 +116,24 @@ const toEntryBytes = (data: ZipEntryData): Uint8Array<ArrayBuffer> => {
 const toSourceBytes = (input: Uint8Array | ArrayBuffer): Uint8Array =>
   input instanceof ArrayBuffer ? new Uint8Array(input) : input;
 
+/** Where an entry's bytes come from: the archive read, or a write since. */
+export const ZIP_ENTRY_ORIGINS: Readonly<{
+  READ: "read";
+  WRITTEN: "written";
+}> = Object.freeze({ READ: "read", WRITTEN: "written" });
+
+export type ZipEntryOrigin =
+  (typeof ZIP_ENTRY_ORIGINS)[keyof typeof ZIP_ENTRY_ORIGINS];
+
 /** One entry of a {@link ZipArchive}. */
 export type ZipEntry = {
   /** Entry name, a relative forward-slash path. */
   readonly path: string;
+  /**
+   * Whether the entry still holds the bytes it was read with, which a clone
+   * keeps, or bytes set since.
+   */
+  readonly origin: ZipEntryOrigin;
   /** Inflated size in bytes. */
   readonly size: number;
   /** Entry timestamp, read as UTC with two seconds of resolution. */
@@ -138,6 +152,7 @@ export type ZipEntry = {
 class ArchiveEntry implements ZipEntry {
   /** Entry name, a relative forward-slash path. */
   readonly path: string;
+  readonly origin: ZipEntryOrigin;
   /** Inflated size in bytes. */
   readonly size: number;
   /** Entry timestamp, read as UTC with two seconds of resolution. */
@@ -152,6 +167,10 @@ class ArchiveEntry implements ZipEntry {
     archive: { source: Uint8Array; codec: ZipCodec },
   ) {
     this.path = path;
+    this.origin =
+      stored.type === "source"
+        ? ZIP_ENTRY_ORIGINS.READ
+        : ZIP_ENTRY_ORIGINS.WRITTEN;
     this.size =
       stored.type === "source"
         ? stored.entry.uncompressedSize

@@ -17,6 +17,7 @@ import {
   readRootNamespaceBindings,
   usedNamespacePrefixes,
 } from "./serializer/partNamespaces";
+import { toTransitionalNamespaceUri } from "./transitionalSpelling";
 import { captureVerbatimXml } from "./verbatimCapture";
 import {
   hasCanonicalWordprocessingPrefixes,
@@ -2506,11 +2507,92 @@ const numberingDefinitionIdentity = (
   return id === null ? null : { kind, id };
 };
 
+/** The serializer's root start tag, which it always spells `w:numbering`. */
+const SERIALIZED_NUMBERING_ROOT = /<w:numbering\b(?:"[^"]*"|'[^']*'|[^'">])*>/u;
+
+type RootAttributes = NonNullable<XmlElement["attributes"]>;
+
+/**
+ * `{uri}local` for a prefixed attribute name, the name itself otherwise. A
+ * Strict URI stands for its Transitional one, which the serializer writes.
+ */
+const expandedAttributeName = (element: XmlElement, name: string): string => {
+  const prefix = getNamespacePrefix(name);
+  if (prefix === null) return name;
+  const uri = resolveNamespaceUri(element.namespaceScope, prefix);
+  return `{${uri === undefined ? `${prefix}:` : toTransitionalNamespaceUri(uri)}}${getLocalName(name)}`;
+};
+
+/** Attributes by expanded name, leaving out what the kept root owns. */
+const modeledRootAttributes = (
+  element: XmlElement,
+): ReadonlyMap<string, readonly [string, string | number | undefined]> =>
+  new Map(
+    Object.entries(element.attributes ?? {})
+      .filter(([name]) => name !== "xmlns" && !name.startsWith("xmlns:"))
+      .map(
+        ([name, value]) =>
+          [expandedAttributeName(element, name), [name, value]] as const,
+      )
+      .filter(([expanded]) => !expanded.startsWith(`{${NAMESPACES.mc}}`)),
+  );
+
+type NumberingRootAttributesOptions = {
+  original: XmlElement;
+  baselineXml: string;
+  currentXml: string;
+};
+
+/**
+ * The kept root's attributes with the ones the model changed between
+ * `baselineXml` and `currentXml` set or removed, matched by expanded name;
+ * undefined when the model changed none. Declarations and `mc:` attributes stay
+ * the kept root's, which binds what the patch writes.
+ */
+const numberingRootAttributes = ({
+  original,
+  baselineXml,
+  currentXml,
+}: NumberingRootAttributesOptions): RootAttributes | undefined => {
+  const baselineRoot = parseXmlDocument(
+    `${SERIALIZED_NUMBERING_ROOT.exec(baselineXml)?.[0] ?? ""}</w:numbering>`,
+  );
+  const currentRoot = parseXmlDocument(
+    `${SERIALIZED_NUMBERING_ROOT.exec(currentXml)?.[0] ?? ""}</w:numbering>`,
+  );
+  if (!baselineRoot || !currentRoot)
+    return panic("Serialized numbering has no w:numbering root");
+  const before = modeledRootAttributes(baselineRoot);
+  const after = modeledRootAttributes(currentRoot);
+  const changed = new Set(
+    [...before.keys(), ...after.keys()].filter(
+      (expanded) => before.get(expanded)?.[1] !== after.get(expanded)?.[1],
+    ),
+  );
+  if (changed.size === 0) return undefined;
+  // A kept attribute keeps its spelling; a new one takes the serializer's,
+  // which the kept root then binds.
+  const kept = modeledRootAttributes(original);
+  const set = [...changed].flatMap((expanded) => {
+    const written = after.get(expanded);
+    if (written === undefined) return [];
+    const [name] = kept.get(expanded) ?? written;
+    return [[name, written[1]] as const];
+  });
+  return Object.fromEntries([
+    ...Object.entries(original.attributes ?? {}).filter(
+      ([name]) => !changed.has(expandedAttributeName(original, name)),
+    ),
+    ...set,
+  ]);
+};
+
 type PatchNumberingByNamespaceOptions = {
   original: XmlElement;
   currentXml: string;
   changed: ChangedNumberingDefs;
   added: ChangedNumberingDefs;
+  rootAttributes: RootAttributes | undefined;
 };
 
 const patchNumberingByNamespace = ({
@@ -2518,6 +2600,7 @@ const patchNumberingByNamespace = ({
   currentXml,
   changed,
   added,
+  rootAttributes,
 }: PatchNumberingByNamespaceOptions): string | null => {
   const current = parseXmlDocument(currentXml);
   if (!current) return null;
@@ -2576,7 +2659,12 @@ const patchNumberingByNamespace = ({
       );
     }
   }
-  return captureVerbatimXml(cloneElement(original, { elements }));
+  return captureVerbatimXml(
+    cloneElement(original, {
+      elements,
+      ...(rootAttributes === undefined ? {} : { attributes: rootAttributes }),
+    }),
+  );
 };
 
 /** Both save paths must write changed definitions and newly referenced instances together. */
@@ -2587,7 +2675,11 @@ export const patchNumberingDefinitions = ({
 }: PatchNumberingDefinitionsOptions): string | null => {
   const changed = collectChangedNumberingDefs(baselineXml, currentXml);
   const added = collectAddedNumberingDefs(baselineXml, currentXml);
+  const rootChanged =
+    SERIALIZED_NUMBERING_ROOT.exec(baselineXml)?.[0] !==
+    SERIALIZED_NUMBERING_ROOT.exec(currentXml)?.[0];
   if (
+    !rootChanged &&
     changed.abstractNums.size === 0 &&
     changed.nums.size === 0 &&
     added.abstractNums.size === 0 &&
@@ -2602,13 +2694,24 @@ export const patchNumberingDefinitions = ({
     !WORDPROCESSINGML_NAMESPACE_URIS.has(getNamespaceUri(original) ?? "")
   )
     return null;
+  const rootAttributes = rootChanged
+    ? numberingRootAttributes({ original, baselineXml, currentXml })
+    : undefined;
   // The literal splice below finds `<w:abstractNum` / `<w:num`; any other
-  // spelling goes through the parser, which reads definitions by namespace.
+  // spelling goes through the parser, which reads definitions by namespace,
+  // as does a root whose attributes change.
   if (
+    rootAttributes !== undefined ||
     getNamespacePrefix(original.name ?? "") !== "w" ||
     !hasCanonicalWordprocessingPrefixes(originalXml)
   ) {
-    return patchNumberingByNamespace({ original, currentXml, changed, added });
+    return patchNumberingByNamespace({
+      original,
+      currentXml,
+      changed,
+      added,
+      rootAttributes,
+    });
   }
   const spliced = buildPatchedNumberingXml(originalXml, currentXml, changed);
   return spliced === null

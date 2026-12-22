@@ -279,6 +279,12 @@ const unboundPrefixOf = (
   return resolveNamespaceUri(scope, prefix) ? undefined : prefix;
 };
 
+/** Markup-compatibility attributes whose value is a list of prefixes. */
+const PREFIX_LIST_ATTRIBUTES: ReadonlySet<string> = new Set([
+  "Ignorable",
+  "MustUnderstand",
+]);
+
 const firstUnboundPrefix = (
   { name, namespaceUri, attributes }: XmlElement,
   scope: XmlNamespaceScope,
@@ -287,10 +293,26 @@ const firstUnboundPrefix = (
     const colon = name.indexOf(":");
     if (colon > 0) return name.slice(0, colon);
   }
-  for (const attributeName of Object.keys(attributes ?? {})) {
+  for (const [attributeName, value] of Object.entries(attributes ?? {})) {
     if (attributeName.startsWith("xmlns:")) continue;
     const prefix = unboundPrefixOf(attributeName, scope);
     if (prefix !== undefined) return prefix;
+    const colon = attributeName.indexOf(":");
+    if (
+      colon <= 0 ||
+      typeof value !== "string" ||
+      !PREFIX_LIST_ATTRIBUTES.has(attributeName.slice(colon + 1)) ||
+      resolveNamespaceUri(scope, attributeName.slice(0, colon)) !== OOXML_NS.mc
+    )
+      continue;
+    // A consumer resolves each listed prefix where the attribute stands.
+    const listed = value
+      .split(/\s+/u)
+      .find(
+        (entry) =>
+          entry !== "" && resolveNamespaceUri(scope, entry) === undefined,
+      );
+    if (listed !== undefined) return listed;
   }
   return undefined;
 };
@@ -655,7 +677,8 @@ export const malformedXmlReferenceError = (
 /**
  * The reason `xml` is not well-formed XML, or `null` when it is.
  * `require-bound-prefixes` also checks the in-scope bindings of element and
- * attribute names.
+ * attribute names, and of each prefix an `mc:Ignorable` or `mc:MustUnderstand`
+ * lists.
  *
  * Stricter than XML 1.0 in one respect: an element or attribute named like a
  * built-in object property (`__proto__`, `constructor`, `toString`, ...) is

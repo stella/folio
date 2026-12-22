@@ -358,6 +358,24 @@ const foreignNamespaceBindings = (
   return bindings;
 };
 
+/**
+ * What each prefix the serializer writes means: the canonical table's
+ * binding, or that of a foreign record in `model`. A kept part that markup
+ * written from `model` was spliced into binds its new prefixes from here.
+ */
+export const writtenPrefixBindings = (
+  model: unknown,
+  partPath: string,
+): ReadonlyMap<string, OoxmlNamespace> => {
+  const bindings = new Map(NAMESPACE_TABLE);
+  for (const [prefix, { uri, compatibility }] of foreignNamespaceBindings(
+    model,
+    partPath,
+  ))
+    bindings.set(prefix, { uri, ignorable: compatibility === "ignorable" });
+  return bindings;
+};
+
 /** The part a rebuild replaces: where it lives, and what its root element bound. */
 export type SourcePart = {
   path: string;

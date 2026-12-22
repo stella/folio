@@ -12,6 +12,19 @@ describe("updateCoreProperties dcterms:modified", () => {
     expect(out).toContain("<dcterms:modified");
   });
 
+  test("changes the value alone, keeping the start tag as written", () => {
+    const declared =
+      '<cp:coreProperties xmlns:xsi="urn:xsi"><dcterms:modified xsi:type="dcterms:W3CDTF">2000-01-01T00:00:00Z</dcterms:modified></cp:coreProperties>';
+    expect(
+      updateCoreProperties(declared, { updateModifiedDate: true }),
+    ).toContain('<dcterms:modified xsi:type="dcterms:W3CDTF">');
+    const bare =
+      "<cp:coreProperties><dcterms:modified>2000-01-01T00:00:00Z</dcterms:modified></cp:coreProperties>";
+    expect(updateCoreProperties(bare, { updateModifiedDate: true })).toMatch(
+      /<dcterms:modified>\d{4}-\d\d-\d\dT[^<]+<\/dcterms:modified>/u,
+    );
+  });
+
   test("does not synthesize a missing modified date", () => {
     const xml =
       "<cp:coreProperties><cp:revision>7</cp:revision></cp:coreProperties>";

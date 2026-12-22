@@ -6,6 +6,7 @@ import {
   getXmlSourceRange,
   parseStreamingXml,
   parseStreamingXmlWithSourceRanges,
+  wellFormedXmlIssue,
 } from "@stll/docx-core/xml";
 
 import type { BlockContent, DocumentBody } from "../types/document";
@@ -15,7 +16,12 @@ import {
   spliceXml,
   type XmlSplice,
 } from "./selectiveXmlPatch";
-import { OOXML_NAMESPACES } from "./serializer/partNamespaces";
+import {
+  OOXML_NAMESPACES,
+  readRootNamespaceBindings,
+  usedNamespacePrefixes,
+  writtenPrefixBindings,
+} from "./serializer/partNamespaces";
 import { TRANSITIONAL_NAMESPACE_BY_STRICT_URI } from "./strictValueEncodings.gen";
 import {
   captureSourceProfileXml,
@@ -304,6 +310,66 @@ export const keptRootSplices = ({
   const nameEnd = rootStart + name.length;
   splices.push({ start: nameEnd, end: nameEnd, newXml: declarations.join("") });
   return splices;
+};
+
+type KeptRootBindingsOptions = {
+  /** A kept part that markup the serializer wrote from `model` was spliced into. */
+  xml: string;
+  partPath: string;
+  model: unknown;
+};
+
+/**
+ * `xml` with each prefix the serializer writes, used in `xml` and not bound
+ * on its kept root, declared there, and listed in the root's `mc:Ignorable`
+ * when ignorable: the root placement a replay makes, for a splice that copied
+ * serialized markup in as written. A prefix the serializer does not write is
+ * left as found, for the save's output check to judge.
+ */
+export const withKeptRootBindings = ({
+  xml,
+  partPath,
+  model,
+}: KeptRootBindingsOptions): string => {
+  const rootBindings = readRootNamespaceBindings(xml);
+  const missing = [...usedNamespacePrefixes(xml)].filter(
+    (prefix) => !rootBindings.has(prefix),
+  );
+  // A prefix the root leaves out may be bound where it is used, as on a
+  // self-bound fragment; only a part that does not read as is gets more.
+  if (
+    missing.length === 0 ||
+    wellFormedXmlIssue(xml, { namespaces: "require-bound-prefixes" }) === null
+  )
+    return xml;
+  const token = new RegExp(XML_TOKEN.source, "gu");
+  let root = token.exec(xml);
+  while (root?.[0].startsWith("<?") || root?.[0].startsWith("<!"))
+    root = token.exec(xml);
+  const rootName =
+    root === null ? undefined : /^<([^\s/>]+)/u.exec(root[0])?.[1];
+  if (root === null || rootName === undefined)
+    return panic(`${partPath} was patched without a root element`);
+  const placement = createKeptRootPlacement(rootName);
+  const written = writtenPrefixBindings(model, partPath);
+  for (const prefix of missing) {
+    const binding = written.get(prefix);
+    if (binding === undefined) continue;
+    placement.bindings.set(prefix, binding.uri);
+    if (binding.ignorable) placement.ignorable.add(prefix);
+  }
+  const splices = keptRootSplices({
+    sourceXml: xml,
+    rootStart: root.index,
+    placement,
+  });
+  // With no compatibility prefix free the part stays unbound, and the save's
+  // output check refuses it.
+  if (splices === null) return xml;
+  return (
+    spliceXml(xml, splices) ??
+    panic(`${partPath} root bindings overlap another splice`)
+  );
 };
 
 type PlaceOnRootOptions = {
