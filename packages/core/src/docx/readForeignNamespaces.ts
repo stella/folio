@@ -44,6 +44,7 @@ export const sourceWithDocumentPrefixes = <T>(
   pkg: DocxPackage,
 ): T => {
   const claimed = pkg.foreignNamespaces;
-  if (claimed?.prefixes.size) claimForeignNamespaces({ records, ...claimed });
+  if (claimed !== undefined && claimed.prefixes.size > 0)
+    claimForeignNamespaces({ records, ...claimed });
   return records;
 };

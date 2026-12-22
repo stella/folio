@@ -16,7 +16,7 @@ const PART = "word/document.xml";
 const STRICT_W = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 
 for (const bodyAuthority of ["canonical", "model"] as const)
-  test(`Strict revision attributes use the Word namespace on a ${bodyAuthority} save`, async () => {
+  test(`Strict revision attributes use the canonical w prefix on a ${bodyAuthority} save`, async () => {
     const zip = await ZipArchive.read(await createEmptyDocx());
     zip.set(
       PART,
