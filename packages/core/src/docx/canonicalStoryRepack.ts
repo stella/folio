@@ -77,7 +77,8 @@ const keepsSections = (document: Document, before: DocumentSectionFacts) => {
   const fragments: string[] = [];
   for (const section of sections) {
     if (!section) continue;
-    if (section.propertyChanges?.length || section.preserved) return false;
+    if ((section.propertyChanges?.length ?? 0) > 0 || section.preserved)
+      return false;
     const fragment = serializeSectionProperties(section);
     if (!fragment) return false;
     fragments.push(fragment);
