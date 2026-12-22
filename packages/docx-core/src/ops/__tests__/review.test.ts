@@ -576,7 +576,7 @@ describe("tracked text", () => {
     expect(blocks(direct.document)).toStrictEqual(blocks(accepted));
   });
 
-  test("a tracked insertion inside a deletion is refused", () => {
+  test("tracked text typed inside a deletion cuts it, and content continuing the deletion is refused", () => {
     const document = documentOf(
       paragraph("00000001", [
         {
@@ -587,14 +587,37 @@ describe("tracked text", () => {
       ]),
     );
     expect(
-      refusalOf(document, {
-        type: DOCUMENT_OP_TYPES.INSERT_TEXT,
-        at: at("00000001", 1),
-        text: "x",
-        runProps: "inherit",
-        revision: stamp(6),
-      }),
-    ).toBe(DOCUMENT_OP_REFUSAL_REASONS.INSIDE_TRACKED_DELETION);
+      blocks(
+        applied(document, {
+          type: DOCUMENT_OP_TYPES.INSERT_TEXT,
+          at: at("00000001", 1),
+          text: "x",
+          runProps: "inherit",
+          revision: stamp(6),
+          newIds: { revision: [7] },
+        }).document,
+      ),
+    ).toEqual([
+      paragraph("00000001", [
+        {
+          type: "deletion",
+          info: { id: 5, author: "Other" },
+          content: [run("a")],
+        },
+        {
+          type: "insertion",
+          info: { id: 6, author: "Reviewer", date: DATE },
+          content: [run("x")],
+          // Rejecting the insertion joins the deletion's pieces again.
+          resolutionJoins: { before: 0, after: 0, remove: 1 },
+        },
+        {
+          type: "deletion",
+          info: { id: 7, author: "Other" },
+          content: [run("b", { bold: true })],
+        },
+      ]),
+    ]);
     // Content whose open ends continue the deletion lands inside it.
     expect(
       refusalOf(document, {

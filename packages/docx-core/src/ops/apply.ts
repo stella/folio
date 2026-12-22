@@ -856,13 +856,6 @@ const insertText = (document: Document, op: InsertTextOp): Applied => {
     text: op.text,
     runProps: op.runProps,
   });
-  if (content === undefined) {
-    return refuse(
-      op,
-      DOCUMENT_OP_REFUSAL_REASONS.INSIDE_TRACKED_DELETION,
-      `${offset} in ${op.at.blockId} is inside tracked-removed content.`,
-    );
-  }
   // The text went in at the gap: the zero-width leaves it names precede it.
   const start = gap;
   const end = { offset: offset + op.text.length, zeroWidthBefore: 0 };

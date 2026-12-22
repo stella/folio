@@ -264,23 +264,18 @@ const stepArbitrary = (widths: ReadonlyMap<BlockId, number>) =>
     return fc.oneof(point, range);
   });
 
-type Neighbours = {
-  insideDeletion: boolean;
-  /** Both neighbours are link text no tracked record holds. */
-  insideUntrackedLink: boolean;
-};
-
-/** Why `edit` is refused at a point with these neighbours, if it is. */
+/**
+ * Why `edit` is refused at a point, if it is; `insideUntrackedLink` says both
+ * neighbours are link text no tracked record holds.
+ */
 const expectedRefusal = (
   edit: Edit,
-  { insideDeletion, insideUntrackedLink }: Neighbours,
+  insideUntrackedLink: boolean,
 ): DocumentOpRefusalReason | undefined => {
   switch (edit) {
+    // Typed text and a closed slice cut whatever they land in,
+    // tracked-removed text too.
     case EDITS.typeText:
-      return insideDeletion
-        ? DOCUMENT_OP_REFUSAL_REASONS.INSIDE_TRACKED_DELETION
-        : undefined;
-    // A closed slice cuts whatever it lands in, tracked-removed text too.
     case EDITS.pasteClosed:
     case EDITS.deleteRange:
       return undefined;
@@ -357,15 +352,15 @@ describe("edits inside links that hold tracked changes", () => {
         const left = before[step.from - 1];
         const right = before[step.from];
         const insideLink = left?.linked === true && right?.linked === true;
-        const refusal = expectedRefusal(edit, {
-          insideDeletion:
-            left?.state === TRACKED_STATES.deleted &&
-            right?.state === TRACKED_STATES.deleted,
-          insideUntrackedLink:
-            insideLink &&
+        const insideDeletion =
+          left?.state === TRACKED_STATES.deleted &&
+          right?.state === TRACKED_STATES.deleted;
+        const refusal = expectedRefusal(
+          edit,
+          insideLink &&
             left.state === TRACKED_STATES.plain &&
             right.state === TRACKED_STATES.plain,
-        });
+        );
 
         const applied = applyDocumentOps(document, [opFor(step)]);
         if (applied.isErr()) {
@@ -389,7 +384,13 @@ describe("edits inside links that hold tracked changes", () => {
           ]).toEqual(before);
           switch (edit) {
             case EDITS.typeText:
-              if (insideLink) expect(unit?.linked).toBe(true);
+              // Inside tracked-removed text, typed text is the closed run a
+              // paste of it would insert.
+              if (insideDeletion)
+                expect(unit?.linked).toBe(
+                  closedSliceLinked({ sliceLinked: false, insideLink }),
+                );
+              else if (insideLink) expect(unit?.linked).toBe(true);
               if (left?.linked !== true && right?.linked !== true)
                 expect(unit?.linked).toBe(false);
               break;
