@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import {
   addColumn,
+  deleteColumn,
+  mergeCells,
   splitCell,
   TABLE_PROPERTY_JUSTIFICATIONS,
   toTablePropertyJustification,
@@ -84,4 +86,46 @@ test("splitting one vertical group preserves both groups' content and the other 
         : ["restart", "continue", undefined, undefined],
     );
   }
+});
+
+test("deleting through a two-column cell removes the span and keeps its other properties", () => {
+  const result = deleteColumn(
+    {
+      type: "table",
+      rows: [
+        {
+          type: "tableRow",
+          cells: [
+            {
+              type: "tableCell",
+              formatting: { gridSpan: 2, noWrap: true },
+              content: [],
+            },
+          ],
+        },
+      ],
+    },
+    0,
+  );
+  expect(result.rows.at(0)?.cells.at(0)?.formatting).toEqual({ noWrap: true });
+});
+
+test("a vertical merge writes only vertical merge properties", () => {
+  const rows = Array.from({ length: 2 }, () => ({
+    type: "tableRow" as const,
+    cells: [{ type: "tableCell" as const, content: [] }],
+  }));
+  const result = mergeCells(
+    { type: "table", rows },
+    {
+      tableIndex: 0,
+      rowIndex: 0,
+      columnIndex: 0,
+      selectedCells: { startRow: 0, startCol: 0, endRow: 1, endCol: 0 },
+    },
+  );
+  expect(result.rows.map((row) => row.cells.at(0)?.formatting)).toEqual([
+    { vMerge: "restart" },
+    { vMerge: "continue" },
+  ]);
 });
