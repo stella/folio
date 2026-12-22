@@ -82,7 +82,7 @@ describe("direct final-paragraph identity receipts", () => {
           if (placement === "joined") {
             if (!predecessor) panic("The joined paragraph has a predecessor.");
             expect(identity).toEqual({
-              type: "joined",
+              type: "deletedFinalHoldsPrevious",
               blockId: target.id,
               retiredBlockId: predecessor.id,
             });

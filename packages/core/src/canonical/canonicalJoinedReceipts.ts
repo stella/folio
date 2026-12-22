@@ -1,5 +1,6 @@
 import type { ParagraphAbsorption } from "@stll/docx-core/ops";
 
+import { joinedParagraphIdentity } from "../ai-edits/paragraphIdentity";
 import type { FolioAIEditAppliedOperation } from "../ai-edits/types";
 import type { FolioDocumentOperation } from "../document-operations";
 
@@ -29,12 +30,13 @@ export const addJoinedParagraphReceipts = ({
       !("blockId" in operation)
     )
       continue;
-    const join = firstJoin.get(operation.blockId);
+    const { blockId } = operation;
+    const join = firstJoin.get(blockId);
     if (join === undefined) continue;
-    entry.paragraphIdentity = {
-      type: "joined",
+    entry.paragraphIdentity = joinedParagraphIdentity({
+      deletedBlockId: operation.type === "deleteBlock" ? blockId : undefined,
       blockId: join.survivor,
       retiredBlockId: join.absorbed,
-    };
+    });
   }
 };

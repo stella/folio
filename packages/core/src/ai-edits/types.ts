@@ -882,6 +882,19 @@ export type FolioAIEditParagraphIdentity =
       retiredBlockId: string;
     }
   | {
+      /**
+       * `deleteBlock` removed a paragraph that ended its container, and the
+       * paragraph before it took over its mark: the deleted paragraph's
+       * words are gone, and its id now names the paragraph holding the
+       * previous paragraph's words.
+       */
+      type: "deletedFinalHoldsPrevious";
+      /** The deleted paragraph's id, which now holds the previous paragraph's words. */
+      blockId: string;
+      /** The previous paragraph's id, which names no block. */
+      retiredBlockId: string;
+    }
+  | {
       type: "retained";
       /** A final paragraph's identity survives even when its former content is removed. */
       blockId: string;

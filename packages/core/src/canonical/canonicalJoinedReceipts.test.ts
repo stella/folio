@@ -35,8 +35,10 @@ test("each operation reads its address once across independent and shared joins"
   expect(reads).toBe(0);
   addJoinedParagraphReceipts({ absorptions, operations, applied });
   expect(reads).toBeLessThanOrEqual(operations.length);
+  // Deleting the paragraph whose id survives leaves the id holding the
+  // words joined into it.
   expect(applied.get(survivor)?.paragraphIdentity).toEqual({
-    type: "joined",
+    type: "deletedFinalHoldsPrevious",
     blockId: survivor,
     retiredBlockId: retained,
   });

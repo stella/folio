@@ -1210,7 +1210,10 @@ describe("a table and a paragraph inserted before a deleted final paragraph", ()
           : [],
       );
       for (const { paragraphIdentity: joined } of result.applied) {
-        if (joined?.type === "joined")
+        if (
+          joined?.type === "joined" ||
+          joined?.type === "deletedFinalHoldsPrevious"
+        )
           joinedIds.set(joined.retiredBlockId, joined.blockId);
       }
     }

@@ -515,6 +515,10 @@ export type FolioAIEditParagraphIdentity = {
     blockId: string;
     retiredBlockId: string;
 } | {
+    type: "deletedFinalHoldsPrevious";
+    blockId: string;
+    retiredBlockId: string;
+} | {
     type: "retained";
     blockId: string;
 };

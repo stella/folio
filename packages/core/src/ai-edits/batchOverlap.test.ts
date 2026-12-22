@@ -634,7 +634,10 @@ const batchAgainstOneAtATime = async ({
     // to do; the documents are compared below either way.
     const alone = oracle.apply(mode, operationsToApply);
     for (const { paragraphIdentity } of alone.applied)
-      if (paragraphIdentity?.type === "joined")
+      if (
+        paragraphIdentity?.type === "joined" ||
+        paragraphIdentity?.type === "deletedFinalHoldsPrevious"
+      )
         joinedInto.set(
           paragraphIdentity.retiredBlockId,
           paragraphIdentity.blockId,

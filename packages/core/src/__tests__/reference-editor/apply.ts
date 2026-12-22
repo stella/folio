@@ -98,6 +98,7 @@ import {
   noteReferenceSpansWithin,
   segmentsAroundNoteReferences,
 } from "../../ai-edits/note-references";
+import { joinedParagraphIdentity } from "../../ai-edits/paragraphIdentity";
 import {
   holdsOnlyDeletedContent,
   inDeletedTablePart,
@@ -3692,17 +3693,29 @@ const withIdentityOf = ({
   return next;
 };
 
+type ParagraphIdentityOfOptions = {
+  operation: StagedOperation;
+  retired: PMNode;
+  survivor: PMNode;
+};
+
 /** The paragraphs a direct join of `retired` into `survivor` reports, by id. */
-const paragraphIdentityOf = (
-  retired: PMNode,
-  survivor: PMNode,
-): FolioAIEditParagraphIdentity | undefined => {
+const paragraphIdentityOf = ({
+  operation,
+  retired,
+  survivor,
+}: ParagraphIdentityOfOptions): FolioAIEditParagraphIdentity | undefined => {
   const retiredBlockId: unknown = retired.attrs["paraId"];
   const blockId: unknown = survivor.attrs["paraId"];
   if (typeof blockId !== "string") return undefined;
   if (typeof retiredBlockId !== "string" || retiredBlockId === blockId)
     return { type: "retained", blockId };
-  return { type: "joined", blockId, retiredBlockId };
+  return joinedParagraphIdentity({
+    deletedBlockId:
+      operation.type === "deleteBlock" ? operation.blockId : undefined,
+    blockId,
+    retiredBlockId,
+  });
 };
 
 /**
@@ -7046,12 +7059,24 @@ const applyFolioAIEditOperationsInternal = ({
                 target: preceding,
                 operationId: item.operation.id,
               });
-              paragraphIdentity = paragraphIdentityOf(retired, source);
+              paragraphIdentity = paragraphIdentityOf({
+                operation: item.operation,
+                retired,
+                survivor: source,
+              });
             } else
-              paragraphIdentity = paragraphIdentityOf(deletedNode, preceding);
+              paragraphIdentity = paragraphIdentityOf({
+                operation: item.operation,
+                retired: deletedNode,
+                survivor: preceding,
+              });
           } else if (endsItsContainer && !leavesAParagraph && deletedNode) {
             const source = deletedIdentity ?? deletedNode;
-            paragraphIdentity = paragraphIdentityOf(source, source);
+            paragraphIdentity = paragraphIdentityOf({
+              operation: item.operation,
+              retired: source,
+              survivor: source,
+            });
           }
           // What precedes it is settled only once the batch is: see
           // `withSettledDirectFinalDeletions`.
@@ -7999,8 +8024,17 @@ const applyFolioAIEditOperationsInternal = ({
                 target: joined,
                 operationId: item.operation.id,
               });
-              paragraphIdentity = paragraphIdentityOf(retired, source);
-            } else paragraphIdentity = paragraphIdentityOf(second, joined);
+              paragraphIdentity = paragraphIdentityOf({
+                operation: item.operation,
+                retired,
+                survivor: source,
+              });
+            } else
+              paragraphIdentity = paragraphIdentityOf({
+                operation: item.operation,
+                retired: second,
+                survivor: joined,
+              });
           }
           if (joined && sectionPropertiesOf(joined) !== secondSection) {
             tr = tr.setNodeAttribute(

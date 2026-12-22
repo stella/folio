@@ -606,7 +606,10 @@ for (const session of SESSIONS)
           expect(result.applied).toHaveLength(1);
           expect(result.skipped).toEqual([]);
           for (const { paragraphIdentity } of result.applied) {
-            if (paragraphIdentity?.type === "joined")
+            if (
+              paragraphIdentity?.type === "joined" ||
+              paragraphIdentity?.type === "deletedFinalHoldsPrevious"
+            )
               joinedIds.set(
                 paragraphIdentity.retiredBlockId,
                 paragraphIdentity.blockId,

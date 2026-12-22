@@ -53,7 +53,7 @@ test("a deletion of the last paragraph joins a paragraph the batch inserts befor
   // the paragraph before it, which stays.
   const deleted = result.applied.find(({ id }) => id === "delete");
   const identity = deleted?.paragraphIdentity;
-  if (identity?.type !== "joined")
+  if (identity?.type !== "deletedFinalHoldsPrevious")
     throw new Error("The deletion reports the join it made.");
   expect(identity.blockId).toBe(closing.id);
   expect(blocks.map(({ id }) => id)).not.toContain(identity.retiredBlockId);

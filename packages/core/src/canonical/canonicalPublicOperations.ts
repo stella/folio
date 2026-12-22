@@ -129,6 +129,7 @@ import {
   noteReferenceSpansWithin,
   segmentsAroundNoteReferences,
 } from "../ai-edits/note-references";
+import { joinedParagraphIdentity } from "../ai-edits/paragraphIdentity";
 import {
   firstParagraphJoiningTable,
   inDeletedTablePart,
@@ -1637,7 +1638,7 @@ const resolveComment = ({ operation, from, to }: ResolveCommentOptions) => {
  * leaves nothing of the deleted paragraph there, and joins nothing.
  */
 const joinedParagraphsOf = (
-  operationType: FolioDocumentOperation["type"],
+  operation: FolioDocumentOperation,
   intents: readonly EditorIntent[],
 ): FolioAIEditParagraphIdentity | undefined => {
   const join = intents.find(
@@ -1645,19 +1646,21 @@ const joinedParagraphsOf = (
       intent.type === "joinParagraphs",
   );
   if (join === undefined) return undefined;
-  if (operationType === "deleteBlock" && join.survivor === "first")
+  if (operation.type === "deleteBlock" && join.survivor === "first")
     return undefined;
+  const deletedBlockId =
+    operation.type === "deleteBlock" ? operation.blockId : undefined;
   return join.survivor === "first"
-    ? {
-        type: "joined",
+    ? joinedParagraphIdentity({
+        deletedBlockId,
         blockId: join.blockId,
         retiredBlockId: join.nextBlockId,
-      }
-    : {
-        type: "joined",
+      })
+    : joinedParagraphIdentity({
+        deletedBlockId,
         blockId: join.nextBlockId,
         retiredBlockId: join.blockId,
-      };
+      });
 };
 
 const SPACING_FIELDS = [
@@ -8513,7 +8516,7 @@ export class CanonicalPublicOperations {
       });
       const joined =
         batch.mode === "direct"
-          ? joinedParagraphsOf(operation.type, prepared.intents)
+          ? joinedParagraphsOf(operation, prepared.intents)
           : undefined;
       appliedById.set(operation.id, {
         id: operation.id,
@@ -9172,7 +9175,10 @@ export class CanonicalPublicOperations {
         const entry = appliedById.get(operation.id);
         if (entry === undefined) continue;
         const identity = entry.paragraphIdentity;
-        if (identity?.type === "joined") {
+        if (
+          identity?.type === "joined" ||
+          identity?.type === "deletedFinalHoldsPrevious"
+        ) {
           if (
             finalIds.has(identity.retiredBlockId) &&
             finalIds.has(identity.blockId)
