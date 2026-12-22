@@ -1,5 +1,22 @@
 # @stll/folio-core
 
+## 0.104.0
+
+### Minor Changes
+
+- [#4899](https://github.com/stella/folio/pull/4899) [`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A table row's structural revision is typed `TableRowStructuralChange` (row insertion or deletion) and a cell's `TableCellStructuralChange` (cell insertion, deletion or merge), including the one a cell property revision records. `TableStructuralChangeInfo` is their union. The operation wire refuses a row or cell carrying the other level's kind.
+
+  Breaking: a row's `structuralChange` accepts only row kinds, and a cell's `structuralChange` and a cell property revision's `previousStructuralChange` accept only cell kinds.
+
+### Patch Changes
+
+- [#4899](https://github.com/stella/folio/pull/4899) [`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A table grid change records each snapshot column as `{ kind: "stated", width }` or `{ kind: "unstated" }` in `columns`, replacing `columnWidths` and its `undefined` entries. A grid change sent to a peer now keeps a column that stated no width as `<w:gridCol/>` instead of writing a zero width, and the wire checks a table's grid change whole. The model exports the grid change's geometry check and the revision id check the reader uses.
+
+  Breaking: `TableGridChange.columnWidths` is replaced by `columns`.
+
+- Updated dependencies [[`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77), [`17d7bdd`](https://github.com/stella/folio/commit/17d7bddfbaeeada10e88807ef22b343994cc78c7), [`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77), [`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77)]:
+  - @stll/docx-core@0.61.0
+
 ## 0.103.0
 
 ### Minor Changes

@@ -1,5 +1,25 @@
 # @stll/docx-core
 
+## 0.61.0
+
+### Minor Changes
+
+- [#4899](https://github.com/stella/folio/pull/4899) [`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A table grid change records each snapshot column as `{ kind: "stated", width }` or `{ kind: "unstated" }` in `columns`, replacing `columnWidths` and its `undefined` entries. A grid change sent to a peer now keeps a column that stated no width as `<w:gridCol/>` instead of writing a zero width, and the wire checks a table's grid change whole. The model exports the grid change's geometry check and the revision id check the reader uses.
+
+  Breaking: `TableGridChange.columnWidths` is replaced by `columns`.
+
+- [#4902](https://github.com/stella/folio/pull/4902) [`17d7bdd`](https://github.com/stella/folio/commit/17d7bddfbaeeada10e88807ef22b343994cc78c7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `insertText` inside tracked-removed content that no other run borders now inserts what an `insertContent` of one closed run with the same formatting inserts: the text cuts the removed record and stands between its pieces, as a tracked insertion or as plain text. Undoing it joins the pieces again.
+
+  Breaking: `insertText` no longer refuses there with `insideTrackedDeletion`.
+
+- [#4899](https://github.com/stella/folio/pull/4899) [`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A table row's structural revision is typed `TableRowStructuralChange` (row insertion or deletion) and a cell's `TableCellStructuralChange` (cell insertion, deletion or merge), including the one a cell property revision records. `TableStructuralChangeInfo` is their union. The operation wire refuses a row or cell carrying the other level's kind.
+
+  Breaking: a row's `structuralChange` accepts only row kinds, and a cell's `structuralChange` and a cell property revision's `previousStructuralChange` accept only cell kinds.
+
+### Patch Changes
+
+- [#4899](https://github.com/stella/folio/pull/4899) [`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The operation wire checks a table's, row's and cell's property revisions as records, each snapshot as the formatting it would become on a reject, so a malformed snapshot is refused when it arrives rather than when the revision is rejected. Property revision metadata, table structural revisions and a cell's or row's grid counts are checked by type as well.
+
 ## 0.60.0
 
 ### Minor Changes

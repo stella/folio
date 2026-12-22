@@ -1,5 +1,18 @@
 # @stll/folio-react
 
+## 0.52.0
+
+### Minor Changes
+
+- [#4905](https://github.com/stella/folio/pull/4905) [`3d0ada7`](https://github.com/stella/folio/commit/3d0ada7d07458f45950ae5a6d1dd0bacf641264f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `components` accepts an optional `CommentComposerInput`, which replaces the text field of the new-comment and reply composers so a host can add its own mention picker.
+
+  The editor reports locally applied comments and replies through `onCommentSubmitted`.
+
+### Patch Changes
+
+- Updated dependencies [[`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77), [`6df392b`](https://github.com/stella/folio/commit/6df392b4486026e684f8b813bf59f8c791ecbe77)]:
+  - @stll/folio-core@0.104.0
+
 ## 0.51.2
 
 ### Patch Changes
