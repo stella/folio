@@ -6,6 +6,8 @@
  * treats a zero `w14:paraId` as unassigned, so it must never be minted.
  */
 
+import { idKey } from "@stll/docx-core/ops";
+
 /**
  * Strictest OOXML `ST_LongHexNumber` upper bound (exclusive) across the
  * fields this helper feeds: `w14:paraId` / `w14:textId` / comment
@@ -29,6 +31,10 @@ export const HEX_ID_PATTERN: RegExp = /^[0-9A-Fa-f]{8}$/u;
 /** Whether `value` is a well-formed 8-hex-digit OOXML long-hex id. */
 export const isValidHexId = (value: string | undefined | null): boolean =>
   typeof value === "string" && HEX_ID_PATTERN.test(value);
+
+/** Canonicalize package identities without changing opaque host and fallback IDs. */
+export const canonicalHexId = (value: string): string =>
+  isValidHexId(value) ? idKey(value) : value;
 
 /**
  * Random 8-char uppercase hex id, matching Microsoft's `w14:paraId`

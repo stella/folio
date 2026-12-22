@@ -100,7 +100,7 @@ const fixture = async ({ width, mode }: EditFixture) => {
   const document = createEmptyDocument();
   document.package.document.content = Array.from(
     { length: width },
-    (_, index) => named(idAt(index), `Clause ${index} stays.`),
+    (_, index) => named(idAt(index).toLowerCase(), `Clause ${index} stays.`),
   );
   const source = await createDocx(document);
   const operations: FolioDocumentOperation[] = [
@@ -110,7 +110,7 @@ const fixture = async ({ width, mode }: EditFixture) => {
   ].map((index) => ({
     id: `edit-${index}`,
     type: "replaceInBlock",
-    blockId: idAt(index),
+    blockId: idAt(index).toLowerCase(),
     find: "Clause",
     replace: "Item",
     comment: { text: `Check clause ${index}.` },

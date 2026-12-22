@@ -72,6 +72,19 @@ const DOC_WITH_MANY_ATTRS = `<?xml version="1.0" encoding="UTF-8" standalone="ye
 // ============================================================================
 
 describe("findParagraphOffsets", () => {
+  test("one hex key finds either spelling and refuses an ambiguous pair", () => {
+    const xml = '<w:p w14:paraId="00aBcDEF"/>';
+    expect(findParagraphOffsets(xml, "00ABCDEF")).toEqual({
+      start: 0,
+      end: xml.length,
+    });
+    expect(
+      findParagraphOffsets(
+        xml + xml.replace("00aBcDEF", "00ABCDEF"),
+        "00aBcDEF",
+      ),
+    ).toBeNull();
+  });
   test("finds a simple paragraph by paraId", () => {
     const offsets = findParagraphOffsets(SIMPLE_DOC, "AAA111");
     expect(offsets).not.toBeNull();
@@ -559,6 +572,34 @@ describe("selective patch routes each changed paragraph locally", () => {
     expect(
       buildPatchedDocumentXml(original, serialized, new Set(["0000000C"])),
     ).toBe(original.replace("Box", "Box!"));
+  });
+
+  test("a lowercase authored id witnesses a reordered unnamed paragraph", () => {
+    const original = routingDoc(
+      para("12abcdef", "Named") + para(undefined, "Unnamed"),
+    );
+    const serialized = routingDoc(
+      para("0000000C", "Edited") + para("12ABCDEF", "Named"),
+    );
+    expect(refusalOf(original, serialized, "0000000C")).toBe(
+      "unaligned-paragraph-ordinals: 0000000C",
+    );
+  });
+
+  test("two spellings of an authored id invalidate an unnamed neighbour's ordinal", () => {
+    const original = routingDoc(
+      para("12ABCDEF", "First") +
+        para("12abcdef", "Second") +
+        para(undefined, "Unnamed"),
+    );
+    const serialized = routingDoc(
+      para("12ABCDEF", "First") +
+        para("0000000B", "Second") +
+        para("0000000C", "Edited"),
+    );
+    expect(refusalOf(original, serialized, "0000000C")).toBe(
+      "unaligned-paragraph-ordinals: 0000000C",
+    );
   });
 
   test("refuses an id-less paragraph whose story's ordinals no longer line up", () => {

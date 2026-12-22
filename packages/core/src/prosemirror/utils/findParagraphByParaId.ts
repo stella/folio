@@ -6,6 +6,8 @@
 
 import type { Node as PMNode } from "prosemirror-model";
 
+import { canonicalHexId } from "../../utils/hexId";
+
 /**
  * ProseMirror position range for the paragraph (or any textblock) whose
  * `paraId` attribute equals `paraId`. Returns the inclusive `from` and
@@ -24,13 +26,14 @@ export const findParagraphByParaId = (
   if (!paraId || !paraId.trim()) {
     return null;
   }
+  const key = canonicalHexId(paraId);
   let result: { node: PMNode; from: number; to: number } | null = null;
   doc.descendants((node, pos) => {
     if (result !== null) {
       return false;
     }
     const nodeParaId = node.attrs["paraId"];
-    if (node.isTextblock && nodeParaId === paraId) {
+    if (node.isTextblock && nodeParaId === key) {
       result = { node, from: pos, to: pos + node.nodeSize };
       return false;
     }

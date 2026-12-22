@@ -152,6 +152,12 @@ describe("isFolioBlockId", () => {
 });
 
 describe("currentFolioBlockId", () => {
+  test("resolves recorded lowercase ids to their model spelling", () => {
+    expect(currentFolioBlockId("12abcdef")).toBe("12ABCDEF");
+    expect(currentFolioBlockId("ffff0001")).toBe(
+      currentFolioBlockId("FFFF0001"),
+    );
+  });
   test("an id the parser brings into range resolves to the id it gives now", () => {
     expect(currentFolioBlockId("FFFF0001")).toBe(paraIdInRange("FFFF0001"));
     expect(currentFolioBlockId("FFFF0001")).not.toBe("FFFF0001");

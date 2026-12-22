@@ -1,6 +1,13 @@
 const EnsureParaIdsErrorBase: TaggedErrorClass<"EnsureParaIdsError"> =
   TaggedError("EnsureParaIdsError");
 
+import {
+  panic,
+  Result,
+  TaggedError,
+  type TaggedErrorClass,
+} from "better-result";
+
 /**
  * Headless `w14:paraId` normalization for a `.docx` buffer.
  *
@@ -63,13 +70,7 @@ const EnsureParaIdsErrorBase: TaggedErrorClass<"EnsureParaIdsError"> =
  *   When normalization would rewrite the package, it fails unless the caller
  *   explicitly allows signature invalidation after warning the user.
  */
-import {
-  panic,
-  Result,
-  TaggedError,
-  type TaggedErrorClass,
-} from "better-result";
-
+import { idKey } from "@stll/docx-core/ops";
 import {
   getXmlSourceRange,
   malformedXmlReferenceError,
@@ -240,7 +241,7 @@ export const collectExistingParaIds = (
     // SAFETY: named group `id` always present when the pattern matches
     const id = decodedAttributeValue(match.groups!["id"]!);
     if (id.length > 0) {
-      into.add(id.toUpperCase());
+      into.add(idKey(id));
     }
   }
 };
@@ -617,11 +618,11 @@ const collectFallbackParaIds = (
       ids = new Set();
       choiceIds.set(alternateContent, ids);
     }
-    ids.add(paraId.value.toUpperCase());
+    ids.add(idKey(paraId.value));
   }
   for (const { inFallback, alternateContent, paraId } of spelling.paragraphs) {
     if (!inFallback || !paraId?.value) continue;
-    const id = paraId.value.toUpperCase();
+    const id = idKey(paraId.value);
     if (alternateContent && choiceIds.get(alternateContent)?.has(id)) continue;
     into.add(id);
   }
@@ -785,7 +786,7 @@ const scanPart = ({
       continue;
     }
 
-    const value = paraId.value.toUpperCase();
+    const value = idKey(paraId.value);
     // The parser reads anything but eight hex digits as no id at all.
     const unassigned =
       !isValidHexId(value) || RESERVED_ZERO_ID_PATTERN.test(value);

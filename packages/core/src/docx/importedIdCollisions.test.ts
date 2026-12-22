@@ -62,12 +62,14 @@ test("paragraph identity diagnostics share every namespace accepted by the parag
     for (const attribute of ["paraId", "textId"]) {
       const collector = createParseWarningCollector();
       const node = `<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:id="${namespace}" id:${attribute}="15AB23CD"/>`;
+      const repeated = node.replace("15AB23CD", "15ab23Cd");
       diagnoseImportedIdCollisions(
-        new Map([["word/document.xml", `<root>${node}${node}</root>`]]),
+        new Map([["word/document.xml", `<root>${node}${repeated}</root>`]]),
         collector.context,
       );
       expect(collector.warnings()).toHaveLength(1);
       expect(collector.warnings().at(0)?.identityKind).toBe(attribute);
+      expect(collector.warnings().at(0)?.value).toBe("15ab23Cd");
     }
   }
 });

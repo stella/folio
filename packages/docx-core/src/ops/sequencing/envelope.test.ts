@@ -31,6 +31,7 @@ import {
   validateDocumentBatch,
   validateSequencedBatch,
 } from "./envelope";
+import { transformPosition } from "./position";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
@@ -325,7 +326,7 @@ test("each supported operation validates every supplied field and nested payload
     },
     {
       type: "insertText",
-      at: { story: "main", blockId: "0000000a", offset: 0 },
+      at: { story: "main", blockId: "0000000G", offset: 0 },
       text: "A",
       runProps: "inherit",
     },
@@ -720,4 +721,96 @@ test("table-side and list-start insertion effects are validated by boundary vari
     expect(old.isErr()).toBe(true);
     if (old.isErr()) expect(old.error.reason).toBe("unsupportedSchema");
   }
+});
+
+test("paragraph records and operation targets decode to uppercase without changing text", () => {
+  for (const id of ["0000000a", "4eBe0123", "7fffffff", "7FFFFFFF"]) {
+    const at = { story: OP_STORIES.MAIN, blockId: id, offset: 0 };
+    for (const op of [
+      { type: "insertText", at, text: id, runProps: "inherit" },
+      {
+        type: "insertBlocks",
+        story: OP_STORIES.MAIN,
+        at: { type: "before", blockId: "00000001" },
+        blocks: [{ type: "paragraph", paraId: id, textId: id, content: [] }],
+      },
+    ] satisfies DocumentOp[]) {
+      const result = validateDocumentBatch(withOp(op));
+      expect(result.isOk()).toBe(true);
+      if (result.isOk()) {
+        const key = id.toUpperCase();
+        expect(result.value.ops.at(0)).toEqual(
+          op.type === "insertText"
+            ? { ...op, at: { ...at, blockId: key } }
+            : {
+                ...op,
+                blocks: [
+                  { type: "paragraph", paraId: key, textId: key, content: [] },
+                ],
+              },
+        );
+      }
+      expect(at.blockId).toBe(id);
+    }
+  }
+});
+
+test("paragraph edits, position transforms and collisions ignore independent hex case", () => {
+  const spelling = fc
+    .array(fc.boolean(), { minLength: 8, maxLength: 8 })
+    .map((mask) =>
+      [..."1abcdefa"]
+        .map((char, index) => (mask[index] ? char.toUpperCase() : char))
+        .join(""),
+    );
+  assertProperty(
+    fc.property(spelling, spelling, spelling, (paraId, blockId, newBlockId) => {
+      const create = validateDocumentBatch(
+        withOp({
+          type: "insertBlocks",
+          story: OP_STORIES.MAIN,
+          at: { type: "before", blockId: "00000001" },
+          blocks: [{ type: "paragraph", paraId, content: [] }],
+        }),
+      )
+        .unwrap()
+        .ops.at(0);
+      if (create?.type !== "insertBlocks") throw new Error("Missing paragraph");
+      const doc: Document = {
+        package: { document: { content: [...create.blocks] } },
+      };
+      const key = "1ABCDEFA";
+      const at = { story: OP_STORIES.MAIN, blockId, offset: 0 };
+      const op = {
+        type: "insertText",
+        at,
+        text: "A",
+        runProps: "inherit",
+      } as const;
+      const batch = validateDocumentBatch(withOp(op)).unwrap();
+      const edited = applyDocumentOps(doc, batch.ops).unwrap();
+      const expected = applyDocumentOps(doc, [
+        { ...op, at: { ...at, blockId: key } },
+      ]).unwrap();
+      expect(edited.document).toStrictEqual(expected.document);
+      expect(edited.document.package.document.content.at(0)).toMatchObject({
+        paraId: key,
+      });
+      const point = { ...at, blockId: key };
+      expect(
+        transformPosition(point, [{ ...batch, revision: batch.baseRev + 1 }]),
+      ).toEqual({ ...point, offset: 1 });
+      expect(
+        applyDocumentOps(
+          doc,
+          validateDocumentBatch(
+            withOp({ type: "splitBlock", at, newBlockId }),
+          ).unwrap().ops,
+        ).isErr(),
+      ).toBe(true);
+    }),
+    {
+      id: "paragraph edits, position transforms and collisions ignore independent hex case",
+    },
+  );
 });

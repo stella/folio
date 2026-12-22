@@ -21,6 +21,8 @@
  * and every reference to it move together.
  */
 
+import { idKey } from "@stll/docx-core/ops";
+
 import { deterministicHexId } from "../utils/hexId";
 
 /** Exclusive upper bound on a paragraph id: the values are 31-bit. */
@@ -53,7 +55,7 @@ const PARA_ID_CANDIDATE =
 export const paraIdInRange = (value: string): string =>
   Number.parseInt(value, 16) < MAX_PARA_ID_EXCLUSIVE
     ? value
-    : deterministicHexId(value);
+    : deterministicHexId(idKey(value));
 
 /**
  * Rewrite out-of-range paragraph ids across a whole package.

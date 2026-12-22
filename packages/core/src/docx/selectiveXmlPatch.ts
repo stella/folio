@@ -8,6 +8,7 @@
 
 import { panic, Result } from "better-result";
 
+import { idKey } from "@stll/docx-core/ops";
 import {
   getXmlSourceRange,
   parseStreamingXmlWithSourceRanges,
@@ -79,82 +80,7 @@ export function findParagraphOffsets(
   xml: string,
   paraId: string,
 ): { start: number; end: number } | null {
-  // Find all <w:p elements that contain this paraId.
-  // Pattern matches <w:p followed by whitespace or >, then any attrs, then the paraId.
-  // This covers all attribute orderings since [^>]* matches any attributes before paraId.
-  const escaped = escapeRegExp(paraId);
-  const pattern = new RegExp(
-    `<w:p[\\s][^>]*w14:paraId\\s*=\\s*(["'])${escaped}\\1`,
-    "gu",
-  );
-
-  const matches: number[] = [];
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(xml)) !== null) {
-    matches.push(match.index);
-  }
-
-  if (matches.length === 0) {
-    return null;
-  }
-  if (matches.length > 1) {
-    // Duplicate paraId — ambiguous, cannot safely patch
-    return null;
-  }
-
-  // SAFETY: matches.length === 1 verified above
-  const start = matches[0]!;
-
-  // Now find the matching </w:p> by counting depth
-  // Start after the <w:p opening
-  let pos = start;
-  let depth = 0;
-
-  while (pos < xml.length) {
-    // Find next tag
-    const tagStart = xml.indexOf("<", pos);
-    if (tagStart === -1) {
-      break;
-    }
-
-    // Check if it's a <w:p or </w:p tag
-    if (xml.startsWith("<w:p", tagStart)) {
-      const charAfterTag = xml[tagStart + 4];
-      // Must be <w:p> or <w:p or <w:p/ (not <w:pPr, <w:pStyle, etc.)
-      if (isXmlNameBoundary(charAfterTag)) {
-        // Check for self-closing: <w:p ... />
-        const tagEnd = xml.indexOf(">", tagStart);
-        if (tagEnd === -1) {
-          break;
-        }
-
-        if (xml[tagEnd - 1] === "/") {
-          // Self-closing <w:p ... /> — doesn't change depth
-          if (depth === 0) {
-            // This IS our paragraph and it's self-closing
-            return { start, end: tagEnd + 1 };
-          }
-        } else {
-          depth++;
-        }
-        pos = tagEnd + 1;
-      } else {
-        // It's something like <w:pPr — skip
-        pos = tagStart + 1;
-      }
-    } else if (xml.startsWith("</w:p>", tagStart)) {
-      depth--;
-      if (depth === 0) {
-        return { start, end: tagStart + 6 }; // 6 = '</w:p>'.length
-      }
-      pos = tagStart + 6;
-    } else {
-      pos = tagStart + 1;
-    }
-  }
-
-  // Couldn't find matching close tag
-  return null;
+  return buildParagraphOffsetIndex(xml).get(idKey(paraId)) ?? null;
 }
 
 /**
@@ -199,9 +125,10 @@ export function buildParagraphOffsetIndex(
     if (paraId === undefined) {
       continue;
     }
-    seenCount.set(paraId, (seenCount.get(paraId) ?? 0) + 1);
+    const key = idKey(paraId);
+    seenCount.set(key, (seenCount.get(key) ?? 0) + 1);
     if (end > start) {
-      ranges.set(paraId, { start, end });
+      ranges.set(key, { start, end });
     }
   }
 
@@ -468,7 +395,7 @@ export function collectParaIds(xml: string): Map<string, number> {
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(xml)) !== null) {
     // SAFETY: named group always present when regex matches
-    const id = match.groups!["id"]!;
+    const id = idKey(match.groups!["id"]!);
     ids.set(id, (ids.get(id) ?? 0) + 1);
   }
   return ids;
@@ -559,15 +486,15 @@ const addressableParagraphs = (
     sequence.push(paragraph);
     stories.set(story, sequence);
     if (paragraph.paraId !== undefined) {
-      const named = byParaId.get(paragraph.paraId) ?? [];
+      const named = byParaId.get(idKey(paragraph.paraId)) ?? [];
       named.push(paragraph);
-      byParaId.set(paragraph.paraId, named);
+      byParaId.set(idKey(paragraph.paraId), named);
     }
   }
   return {
     story: (story) => stories.get(story) ?? [],
     ordinal: (paragraph) => ordinals.get(paragraph) ?? -1,
-    named: (paraId) => byParaId.get(paraId) ?? [],
+    named: (paraId) => byParaId.get(idKey(paraId)) ?? [],
     text: ({ start, end }) => xml.slice(start, end),
   };
 };
@@ -581,7 +508,7 @@ const fallbackParaIds = (
       .filter(
         ({ container, paraId }) => container.inFallback && paraId !== undefined,
       )
-      .map(({ paraId }) => paraId as string),
+      .map(({ paraId }) => idKey(paraId as string)),
   );
 
 /**
@@ -708,9 +635,9 @@ const replayedParagraphs = ({
     for (const paragraph of paragraphs) {
       replacementXml.set(paragraph, newXml);
       if (paragraph.paraId !== undefined) {
-        const named = replacementNamed.get(paragraph.paraId) ?? [];
+        const named = replacementNamed.get(idKey(paragraph.paraId)) ?? [];
         named.push(paragraph);
-        replacementNamed.set(paragraph.paraId, named);
+        replacementNamed.set(idKey(paragraph.paraId), named);
       }
     }
     regions.push({ start, end, paragraphs });
@@ -785,7 +712,7 @@ const replayedParagraphs = ({
     },
     named: (paraId) => [
       ...original.named(paraId).filter((paragraph) => !replaced(paragraph)),
-      ...(replacementNamed.get(paraId) ?? []),
+      ...(replacementNamed.get(idKey(paraId)) ?? []),
     ],
     text: (paragraph) => {
       const xml = replacementXml.get(paragraph);
@@ -827,7 +754,7 @@ const nearestSharedParaId = (
       own.named(paraId).length === 1 &&
       other.named(paraId).length === 1
     ) {
-      return paraId;
+      return idKey(paraId);
     }
   }
   return null;
@@ -963,7 +890,7 @@ const routeChangedParagraphs = (
       source = authored;
     } else {
       originalFallbackIds ??= fallbackParaIds(originalScan.paragraphs);
-      if (originalFallbackIds.has(id)) {
+      if (originalFallbackIds.has(idKey(id))) {
         return { type: "refused", reason: `paraId-only-in-fallback: ${id}` };
       }
       // The model minted this id: the paragraph is its ordinal in its story.
@@ -1594,8 +1521,10 @@ const paragraphRanges = (
 
 const OPENING_PARA_ID = /^<[^>]*?\sw14:paraId="(?<id>[^"]*)"/u;
 
-const openingParaId = (paragraph: string): string | undefined =>
-  OPENING_PARA_ID.exec(paragraph)?.groups?.["id"];
+const openingParaId = (paragraph: string): string | undefined => {
+  const id = OPENING_PARA_ID.exec(paragraph)?.groups?.["id"];
+  return id === undefined ? undefined : idKey(id);
+};
 
 /** A note's XML outside its paragraphs, one entry per gap between them. */
 const noteGaps = (
@@ -1746,9 +1675,9 @@ export function buildPatchedNotePartXml({
   const effectiveChangedParaIds =
     changedParaIds ?? collectChangedNoteParaIds(baselineXml, serializedXml);
   const unroutedChangedParaIds = new Set(
-    [...effectiveChangedParaIds].filter((paraId) =>
-      serializedParaIds.has(paraId),
-    ),
+    [...effectiveChangedParaIds]
+      .map(idKey)
+      .filter((paraId) => serializedParaIds.has(paraId)),
   );
   /** Notes the model has and the part does not: new notes, appended to the part. */
   const addedNotes: { note: string; syntax: NoteElementSyntax }[] = [];

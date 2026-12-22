@@ -52,6 +52,7 @@ import {
   natural,
   newComment,
   nonemptyString,
+  normalizeBatchIds,
   note,
   nullable,
   number,
@@ -1156,6 +1157,7 @@ const decodeDocumentBatch = (
       }),
     );
   }
+  normalizeBatchIds(value);
   if ("effects" in value) {
     const effects: unknown = value.effects;
     if (
