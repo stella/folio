@@ -9,6 +9,7 @@
  * setting one of the cell's properties, and expects each declared child
  * written at most once and the foreign element kept.
  */
+import { Result } from "better-result";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
 
@@ -260,3 +261,33 @@ test("editing a cell keeps property snapshots under a different prefix", () => {
   for (const name of ["tblPr", "tblPrEx", "trPr", "tcPr"])
     expect(saved).toContain(`<alt:${name} `);
 });
+
+test.each(["trPr", "tcPr"])(
+  "replays %s beyond the child rebuild budget unchanged",
+  (name) => {
+    const properties = `<w:${name}>${'<x:extra xmlns:x="urn:example:extra"/>'.repeat(4097)}</w:${name}>`;
+    const source = `<w:tbl ${NAMESPACES}><w:tblGrid><w:gridCol/></w:tblGrid><w:tr>${
+      name === "trPr" ? properties : ""
+    }<w:tc>${name === "tcPr" ? properties : ""}<w:p/></w:tc></w:tr></w:tbl>`;
+    const root = parseXmlDocument(source);
+    if (!root) return expect.unreachable("expected table XML");
+    const table = parseTable(root, null, null, null, null, new Map());
+    if (!table) return expect.unreachable("expected table");
+    const save = () => serializeTable(table, () => "<w:p/>");
+    expect(save()).toContain(properties);
+    const row = table.rows.at(0);
+    const cell = row?.cells.at(0);
+    if (!row || !cell) return expect.unreachable("expected a table cell");
+    if (name === "trPr")
+      row.formatting = { ...row.formatting, cantSplit: true };
+    else cell.formatting = { ...cell.formatting, verticalAlign: "bottom" };
+    const rebuilt = Result.try({ try: save, catch: (cause) => cause });
+    if (rebuilt.isOk()) return expect.unreachable("expected a rebuild refusal");
+    expect(rebuilt.error).toMatchObject({
+      _tag: "InvalidPreservedChildXmlError",
+      index: -1,
+      message:
+        "Preserved container markup exceeds its aggregate resource budget",
+    });
+  },
+);

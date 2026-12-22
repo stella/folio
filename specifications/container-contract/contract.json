@@ -10554,7 +10554,7 @@
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tcPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TcPrInner@{urn:example:container-survival}probe": {
       "disposition": "dropped",
-      "reason": "replayRejected"
+      "reason": "replayOnly"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tcPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TcPrInner/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}cellDel": {
       "disposition": "modelled"
@@ -11002,7 +11002,7 @@
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}trPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TrPrBase@{urn:example:container-survival}probe": {
       "disposition": "dropped",
-      "reason": "replayRejected"
+      "reason": "replayOnly"
     },
     "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}trPr|{http://schemas.openxmlformats.org/wordprocessingml/2006/main}CT_TrPrBase/{http://schemas.openxmlformats.org/wordprocessingml/2006/main}cantSplit": {
       "disposition": "modelled"

@@ -853,7 +853,6 @@ export function serializeTableCellFormatting(
   propertyChanges?: TableCellPropertyChange[],
   structuralChange?: TableCellStructuralChange,
 ): string {
-  assertSafePreservedMarkup(formatting?.preserved);
   const cellStructuralChange = cellStructuralChangeXml(structuralChange);
 
   // See `serializeTableFormatting`: the source element is written back while
@@ -867,6 +866,9 @@ export function serializeTableCellFormatting(
       ),
     ]);
   }
+
+  // Rebuilding checks the entire capture before filtering replaced children.
+  assertSafePreservedMarkup(formatting?.preserved);
 
   // `CT_TcPrBase` is a sequence and so is every type extending it, so a
   // consumer refuses a `w:tcPr` whose children are in any other order. The
