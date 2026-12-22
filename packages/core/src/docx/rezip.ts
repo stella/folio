@@ -3670,20 +3670,52 @@ const seedStylesXmlWith = (missing: readonly Style[]): string => {
     SEED_STYLES_XML.slice(rootClose)
   );
 };
-const stylesRoot = (xml: string) => {
+const hasDefinitions = (styles: Readonly<StyleDefinitions>) =>
+  styles.styles.length > 0 ||
+  styles.docDefaults !== undefined ||
+  styles.latentStyles !== undefined;
+
+type WritableStyleRoot = {
+  root: XmlElement;
+  close: number;
+  end: number;
+};
+type StyleRoot =
+  | { type: "absent" }
+  | { type: "unreadable" }
+  | ({ type: "empty" } & WritableStyleRoot)
+  | ({ type: "populated" } & WritableStyleRoot);
+
+/** The tolerant reader may have recovered definitions that a rebuild would erase. */
+const stylesRoot = (
+  xml: string,
+  baseline: Readonly<StyleDefinitions>,
+): StyleRoot => {
   const parsed = parseStreamingXmlWithSourceRanges(xml);
-  if (parsed.status !== "parsed") return undefined;
   const root =
-    findChildByNamespaceUri(
-      parsed.value,
-      WORDPROCESSINGML_NAMESPACE_URIS,
-      "styles",
-    ) ??
-    getChildElements(parsed.value).find(
-      (node) => node.name === "styles" && !getNamespaceUri(node),
-    );
+    parsed.status === "parsed"
+      ? (findChildByNamespaceUri(
+          parsed.value,
+          WORDPROCESSINGML_NAMESPACE_URIS,
+          "styles",
+        ) ??
+        getChildElements(parsed.value).find(
+          (node) => node.name === "styles" && !getNamespaceUri(node),
+        ))
+      : undefined;
   const range = root && getXmlSourceRange(root);
-  return root && range ? { root, range } : undefined;
+  if (!root || !range)
+    return hasDefinitions(baseline)
+      ? { type: "unreadable" }
+      : { type: "absent" };
+  const closed = xml.slice(range.end - 2, range.end) === "/>";
+  const close = closed ? range.end - 2 : xml.lastIndexOf("</", range.end - 1);
+  return {
+    type: getChildElements(root).length ? "populated" : "empty",
+    root,
+    close,
+    end: closed ? range.end : close,
+  };
 };
 
 /**
@@ -3755,25 +3787,13 @@ const definitionDiffers = (before: unknown, after: unknown) =>
 
 type StyleOmissions = "keep" | "remove";
 
-type SourceStyleReplacementOptions = {
+type StyleInputs = {
   baseline: Readonly<StyleDefinitions>;
   current: StyleDefinitions;
   omissions: StyleOmissions;
-  xml: string;
-  partPath: string;
 };
 
-/**
- * Replace only edited definitions. Keep unmodeled style markup and latent
- * exceptions, and leave the bytes outside the changed elements untouched.
- */
-const withSourceStyleReplacements = ({
-  baseline,
-  current,
-  omissions,
-  xml,
-  partPath,
-}: SourceStyleReplacementOptions): string => {
+const styleChanges = ({ baseline, current, omissions }: StyleInputs) => {
   const shouldReplace = (before: unknown, after: unknown) =>
     (after !== undefined || omissions === "remove") &&
     definitionDiffers(before, after);
@@ -3793,16 +3813,55 @@ const withSourceStyleReplacements = ({
     baseline.latentStyles,
     current.latentStyles,
   );
-  if (changedStyles.size === 0 && !defaultsChanged && !latentChanged)
-    return xml;
+  const ids = new Set(baseline.styles.map((style) => style.styleId));
+  const added = current.styles.filter(({ styleId }) => {
+    if (ids.has(styleId)) return false;
+    ids.add(styleId);
+    return true;
+  });
+  if (
+    !added.length &&
+    !changedStyles.size &&
+    !defaultsChanged &&
+    !latentChanged
+  )
+    return undefined;
+  return {
+    baseline,
+    current,
+    currentById,
+    changedStyles,
+    defaultsChanged,
+    latentChanged,
+    added,
+  };
+};
+
+type SourceStyleReplacementOptions = {
+  changes: NonNullable<ReturnType<typeof styleChanges>>;
+  target: WritableStyleRoot;
+  xml: string;
+  partPath: string;
+};
+
+/** Preserve source markup and insert all missing definitions in schema order. */
+const withSourceStyleReplacements = ({
+  changes: {
+    baseline,
+    current,
+    currentById,
+    changedStyles,
+    defaultsChanged,
+    latentChanged,
+    added,
+  },
+  target: { root, close: rootClose, end },
+  xml,
+  partPath,
+}: SourceStyleReplacementOptions): string => {
   const fail = (message: string): never => {
     throw new DocxPackageFidelityError(`${message} in ${partPath}`);
   };
-  const { root, range: rootRange } =
-    stylesRoot(xml) ?? fail("Cannot locate the styles root");
-  const rootClose = xml.lastIndexOf("</", rootRange.end);
-  if (rootClose < rootRange.start)
-    return fail("Cannot extend an empty style table");
   const splices: { start: number; end: number; newXml: string }[] = [];
   let firstChild: number | undefined;
   const seen: {
@@ -3932,8 +3991,21 @@ const withSourceStyleReplacements = ({
         current.latentStyles,
       ),
     );
-  for (const [at, newXml] of insertions)
-    splices.push({ start: at, end: at, newXml });
+  if (added.length) {
+    // A tolerant read can skip an id the source still declares.
+    const existing = definedStyleIds(root);
+    for (const style of added)
+      if (!existing.has(style.styleId))
+        insert(rootClose, generatedStyle(serializeStyle(style), style));
+  }
+  for (const [at, markup] of insertions) {
+    const open = at === rootClose && end !== rootClose;
+    splices.push({
+      start: at,
+      end: open ? end : at,
+      newXml: open ? `>${markup}</${root.name}>` : markup,
+    });
+  }
   return spliceXml(xml, splices) ?? fail("Cannot splice the style table");
 };
 
@@ -3975,11 +4047,11 @@ export async function planStyles({
     return { type: "unchanged" };
   const file = findNotePartEntry(originalZip, STYLES_PART_PATH);
   const originalXml = file ? await file.text() : null;
-  if (file === null || originalXml === null) {
-    return !styles || styles.styles.length === 0
-      ? { type: "unchanged" }
-      : { type: "materialize", styles };
-  }
+  const materialize = (): AddedStylesPlan =>
+    styles && hasDefinitions(styles)
+      ? { type: "materialize", styles }
+      : { type: "unchanged" };
+  if (file === null || originalXml === null) return materialize();
   const scope = {
     bindings: readRootNamespaceBindings(originalXml),
     claimed: doc.package.foreignNamespaces,
@@ -3990,60 +4062,49 @@ export async function planStyles({
     source.type === "captured" && source.stylesXml === originalXml
       ? source.styles
       : await readSourceStyles(originalZip, originalXml);
-  const replaced =
-    baseline === undefined
-      ? originalXml
-      : withSourceStyleReplacements({
-          baseline: spelledForKeptRoot({ ...scope, model: baseline }),
-          current: spelled ?? { styles: [] },
-          omissions,
-          xml: originalXml,
-          partPath: file.path,
-        });
-  // The part's ids and the ids already appended in this pass: two model styles
-  // sharing an id would otherwise both be written, and a duplicate `w:styleId`
-  // makes the style a paragraph resolves to a matter of document order.
-  const existing = new Set(baseline?.styles.map(({ styleId }) => styleId));
-  let target: ReturnType<typeof stylesRoot> | undefined;
-  let partIds: ReadonlySet<string> | undefined;
-  const added: Style[] = [];
-  if (spelled)
-    for (const style of spelled.styles) {
-      if (existing.has(style.styleId)) {
-        continue;
-      }
-      // A tolerant parse may have skipped an id the part already declares.
-      target ??= stylesRoot(replaced);
-      if (!target) return { type: "materialize", styles: spelled };
-      partIds ??= definedStyleIds(target.root);
-      existing.add(style.styleId);
-      if (!partIds.has(style.styleId)) added.push(style);
+  const changes = styleChanges({
+    baseline: spelledForKeptRoot({
+      ...scope,
+      model: baseline ?? { styles: [] },
+    }),
+    current: spelled ?? { styles: [] },
+    omissions,
+  });
+  // An untouched capture needs neither a second parse nor a writable root.
+  if (!changes) return { type: "unchanged" };
+  const target = stylesRoot(originalXml, changes.baseline);
+  switch (target.type) {
+    case "absent":
+      return materialize();
+    case "unreadable":
+      throw new DocxPackageFidelityError(
+        `Cannot update definitions in ${file.path}`,
+      );
+    case "empty":
+    case "populated": {
+      const xml = withSourceStyleReplacements({
+        changes,
+        target,
+        xml: originalXml,
+        partPath: file.path,
+      });
+      return xml === originalXml
+        ? { type: "unchanged" }
+        : {
+            type: "patch",
+            path: file.path,
+            xml: withKeptRootBindings({
+              xml,
+              partPath: file.path,
+              model: spelled,
+            }),
+          };
     }
-  const bound = (xml: string) =>
-    withKeptRootBindings({ xml, partPath: file.path, model: spelled });
-  if (added.length === 0 || !target) {
-    return replaced === originalXml
-      ? { type: "unchanged" }
-      : { type: "patch", path: file.path, xml: bound(replaced) };
+    default: {
+      const exhaustive: never = target;
+      return exhaustive;
+    }
   }
-  const { root, range } = target;
-  const empty = replaced.slice(range.end - 2, range.end) === "/>";
-  const close = empty
-    ? range.end - 2
-    : replaced.lastIndexOf("</", range.end - 1);
-  const markup = added
-    .map((style) =>
-      captureInPlaceXml(
-        inSourceScope(generatedStyle(serializeStyle(style), style), root),
-      ),
-    )
-    .join("");
-  const patched =
-    replaced.slice(0, close) +
-    (empty
-      ? `>${markup}</${root.name}>` + replaced.slice(range.end)
-      : markup + replaced.slice(close));
-  return { type: "patch", path: file.path, xml: bound(patched) };
 }
 
 type SerializeStylesIntoZipOptions = {

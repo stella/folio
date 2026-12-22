@@ -4,7 +4,11 @@ import { expect, test } from "bun:test";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { parseDocx } from "../docx/parser";
-import { createDocx, repackDocx } from "../docx/rezip";
+import {
+  createDocx,
+  DocxPackageFidelityError,
+  repackDocx,
+} from "../docx/rezip";
 import { createEmptyDocument } from "../utils/createDocument";
 
 const path = "word/styles.xml";
@@ -122,3 +126,95 @@ test("edited style attributes keep distinct namespace claims under local binding
       .sort(),
   ).toEqual(["urn:x", "urn:y"]);
 });
+
+const opening = `<w:styles xmlns:w="${uri}" marker="retain"`;
+const roots = {
+  absent: "",
+  selfClosing: opening + "/>",
+  expanded: opening + "></w:styles>",
+  normal: opening + ">" + entry + "</w:styles>",
+  tolerant:
+    opening + ">" + entry.replace("Original", "A&nbsp;B") + "</w:styles>",
+};
+for (const [state, xml] of Object.entries(roots)) {
+  for (const bodyAuthority of ["model", "canonical"] as const) {
+    for (const action of [
+      "unchanged",
+      "defaults",
+      "latent",
+      "add",
+      "edit",
+      "omit",
+      "combined",
+    ]) {
+      test(`${state} style root with ${action} in ${bodyAuthority} mode`, async () => {
+        const buffer = await withStyles(xml);
+        const doc = await read(buffer);
+        doc.package.styles ??= { styles: [] };
+        const definitions = doc.package.styles;
+        const original = definitions.styles.find(
+          (item) => item.styleId === "C",
+        );
+        if (state === "normal" || state === "tolerant")
+          expect(original).toBeDefined();
+        if (action === "defaults" || action === "combined")
+          definitions.docDefaults = { pPr: { spaceAfter: 360 } };
+        if (action === "latent" || action === "combined")
+          definitions.latentStyles = { defUIPriority: 23 };
+        if (action === "add" || action === "combined")
+          definitions.styles.push({
+            styleId: "Added",
+            type: "paragraph",
+            name: "New",
+          });
+        if (action === "edit") {
+          if (original) original.name = "Edited";
+          else
+            definitions.styles.push({
+              styleId: "C",
+              type: "paragraph",
+              name: "Edited",
+            });
+        }
+        if (action === "omit") definitions.styles = [];
+        const saving = repackDocx(doc, { bodyAuthority });
+        if (
+          action === "unchanged" ||
+          (action === "omit" && (!original || bodyAuthority === "model"))
+        ) {
+          expect(await part(await saving)).toBe(xml);
+          return;
+        }
+        if (state === "tolerant") {
+          await expect(saving).rejects.toBeInstanceOf(DocxPackageFidelityError);
+          return;
+        }
+        const saved = await saving;
+        const updated = await part(saved);
+        if (state !== "absent") expect(updated).toContain('marker="retain"');
+        const result = (await read(saved)).package.styles;
+        if (action === "defaults" || action === "combined")
+          expect(result?.docDefaults?.pPr?.spaceAfter).toBe(360);
+        if (action === "latent" || action === "combined")
+          expect(result?.latentStyles?.defUIPriority).toBe(23);
+        if (action === "add" || action === "combined")
+          expect(
+            result?.styles.find((item) => item.styleId === "Added")?.name,
+          ).toBe("New");
+        if (action === "edit")
+          expect(
+            result?.styles.find((item) => item.styleId === "C")?.name,
+          ).toBe("Edited");
+        if (action === "omit") expect(result?.styles).toEqual([]);
+        if (action === "combined") {
+          expect(updated.indexOf("<w:docDefaults")).toBeLessThan(
+            updated.indexOf("<w:latentStyles"),
+          );
+          expect(updated.indexOf("<w:latentStyles")).toBeLessThan(
+            updated.indexOf("<w:style "),
+          );
+        }
+      });
+    }
+  }
+}
