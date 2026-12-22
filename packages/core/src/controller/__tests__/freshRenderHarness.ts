@@ -326,6 +326,8 @@ export type FreshRenderRig<TExt> = {
    * another font set.
    */
   fontsChanged: () => void;
+  /** Raw placement before margins are attached to the painted pages. */
+  readonly pagination: Layout | undefined;
   /** The font set the committed layout was measured in (`watchLayoutFontLoads`). */
   readonly measuredFontSet: string | null;
   pauseFrames: () => void;
@@ -576,6 +578,9 @@ export const createFreshRenderRig = <TExt>(
     rerender,
     fontsChanged: () => {
       runPass(state, { reason: "font-ready" });
+    },
+    get pagination() {
+      return session.artifacts?.pagination?.layout;
     },
     get measuredFontSet() {
       return session.lastMeasureInputs?.fontSet ?? null;

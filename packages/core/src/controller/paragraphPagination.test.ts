@@ -12,7 +12,12 @@ import { measureBlocks } from "../layout-engine/measure/measureBlocks";
 import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import { schema } from "../prosemirror/schema";
-import { paginationKey, reuseParagraphPages } from "./paragraphPagination";
+import {
+  canShiftPlacement,
+  hasLocalText,
+  paginationKey,
+  reuseParagraphPages,
+} from "./paragraphPagination";
 
 const options = {
   pageSize: { w: 240, h: 120 },
@@ -35,8 +40,8 @@ function paginate(state: EditorState) {
   const blocks = resolveEffectiveParagraphSpacingTree(flow);
   const measures = measureBlocks(blocks, 220, NO_FIELD_VALUES);
   const layout = layoutResolvedDocument(blocks, measures, options);
-  const optionsKey = paginationKey(blocks, options);
-  if (optionsKey === undefined) return panic("Expected plain body flow");
+  const optionsKey =
+    paginationKey(options) ?? panic("Expected plain body flow");
   return {
     blocks,
     measures,
@@ -46,10 +51,13 @@ function paginate(state: EditorState) {
 }
 
 describe("paragraph pagination", () => {
-  test("bypasses placement for nonlocal content even outside the edit", () => {
+  test("distinguishes anchored dependencies from ordinary paragraphs", () => {
     const [paragraph] = toFlowBlocks(initial().doc);
     if (paragraph?.kind !== "paragraph") return panic("Expected paragraph");
-    expect(paginationKey([paragraph], options)).toBeDefined();
+    expect(hasLocalText(paragraph)).toBe(true);
+    expect(canShiftPlacement({ kind: "columnBreak", id: "unhandled" })).toBe(
+      false,
+    );
     for (const run of [
       { kind: "field", fieldType: "PAGE", fallback: "1" },
       {
@@ -61,13 +69,18 @@ describe("paragraph pagination", () => {
       },
       { kind: "text", text: "1", footnoteRefId: 1 },
     ] as const) {
-      expect(
-        paginationKey(
-          [paragraph, { ...paragraph, id: "later", runs: [run] }],
-          options,
-        ),
-      ).toBeUndefined();
+      expect(hasLocalText({ ...paragraph, id: "later", runs: [run] })).toBe(
+        false,
+      );
     }
+  });
+
+  test("note geometry participates in the placement key", () => {
+    const height = new Map([[21, 12]]);
+    const inputs = { ...options, footnoteHeightById: height };
+    const key = paginationKey(inputs);
+    height.set(21, 24);
+    expect(paginationKey(inputs)).not.toBe(key);
   });
 
   test("falls back when inserting text adds lines", () => {

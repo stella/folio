@@ -160,7 +160,11 @@ import type {
   LayoutSession,
   LayoutTemplatePreview,
 } from "./layoutSession";
-import { paginationKey, reuseParagraphPages } from "./paragraphPagination";
+import {
+  canShiftPlacement,
+  paginationKey,
+  reuseParagraphPages,
+} from "./paragraphPagination";
 
 const sameMeasureInputs = (
   left: LayoutMeasureInputs,
@@ -1010,51 +1014,31 @@ function runLayoutPipelineMeasured<THfPMs>(
       prepareFootnotes(documentFootnotes);
 
       layoutOptsUsed = withFootnoteHeights(layoutOpts);
-      newLayout = layoutWithNoteAreas(layoutOptsUsed);
-
-      // The layout engine assigned `page.footnoteIds` line-by-
-      // line via `paginator.addFootnoteHeight(_, ids)`, so a fn
-      // ref in a continuation fragment of a split paragraph
-      // lands on the page where the ref-bearing line actually
-      // is. Build pageFootnoteMap from those page records (not
-      // from `mapFootnotesToPages`'s pmRange scan, which can't
-      // disambiguate split-paragraph halves; Codex PR #258).
-      pageFootnoteMap = new Map<number, number[]>();
-      for (const page of newLayout.pages) {
-        if (page.footnoteIds && page.footnoteIds.length > 0) {
-          pageFootnoteMap.set(page.number, page.footnoteIds);
-        }
-      }
-    } else {
-      const optionsKey =
-        !endnoteAreas &&
-        projection.type !== "resolved" &&
-        previewEntries.length === 0 &&
-        previewHidden.length === 0
-          ? paginationKey(bodyBlocks, layoutOpts)
-          : undefined;
-      const reused =
-        optionsKey !== undefined &&
-        options.reason === "transaction" &&
-        dirtyRange &&
-        previousArtifacts &&
-        session.lastPmDoc
-          ? reuseParagraphPages({
-              previous: previousArtifacts,
-              current: pendingArtifacts,
-              before: session.lastPmDoc,
-              after: state.doc,
-              dirtyRange,
-              optionsKey,
-            })
-          : undefined;
-      newLayout = reused ?? layoutWithNoteAreas(layoutOpts);
-      // Commit the raw layout with its measures, only after painting succeeds.
-      // A subsequent stabilization pass replaces the artifacts and drops it.
-      if (optionsKey !== undefined) {
-        pendingArtifacts.pagination = { layout: newLayout, optionsKey };
-      }
     }
+    const optionsKey =
+      !endnoteAreas &&
+      projection.type !== "resolved" &&
+      previewEntries.length === 0 &&
+      previewHidden.length === 0
+        ? paginationKey(layoutOptsUsed)
+        : undefined;
+    const reused =
+      optionsKey !== undefined &&
+      options.reason === "transaction" &&
+      dirtyRange &&
+      previousArtifacts &&
+      session.lastPmDoc
+        ? reuseParagraphPages({
+            previous: previousArtifacts,
+            current: pendingArtifacts,
+            before: session.lastPmDoc,
+            after: state.doc,
+            dirtyRange,
+            optionsKey,
+          })
+        : undefined;
+    newLayout = reused ?? layoutWithNoteAreas(layoutOptsUsed);
+    const firstPlacement = newLayout;
 
     const rebuildFootnotePageMap = (): void => {
       pageFootnoteMap = new Map<number, number[]>();
@@ -1064,6 +1048,8 @@ function runLayoutPipelineMeasured<THfPMs>(
         }
       }
     };
+
+    if (hasFootnotes) rebuildFootnotePageMap();
 
     const relayoutWithCurrentMeasures = (
       nextLayoutOpts: Parameters<typeof layoutResolvedDocument>[2],
@@ -1222,6 +1208,17 @@ function runLayoutPipelineMeasured<THfPMs>(
     // pages paint the last resolution's values, so its misses are theirs.
     for (const field of unplacedFields) {
       recordUnplacedField(field);
+    }
+
+    // A replacement pass used different measures or note reservations.
+    // Replaying the provisional layout would still require full placement.
+    if (
+      newLayout === firstPlacement &&
+      optionsKey !== undefined &&
+      newMeasures === forwardMeasures &&
+      (reused || bodyBlocks.every(canShiftPlacement))
+    ) {
+      pendingArtifacts.pagination = { layout: newLayout, optionsKey };
     }
 
     newLayout = attachAuthoredMarginsToLayoutPages(newLayout, {

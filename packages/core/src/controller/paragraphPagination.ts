@@ -9,6 +9,7 @@ import type {
   FlowBlock,
   Layout,
   LayoutOptions,
+  ParagraphBlock,
   ParagraphMeasure,
 } from "../layout-engine/types";
 import {
@@ -17,35 +18,26 @@ import {
 } from "../paged-layout/incrementalMeasure";
 import type { LayoutArtifacts } from "./layoutSession";
 
-// Fields, wrapped objects and content controls can change placement or
-// carry positions outside a fragment's own range.
-function hasLocalPlacement(block: FlowBlock): boolean {
+// Only these blocks keep all body positions in the fragment range or
+// in the freshly converted flow. Decline unknown carriers and SDT wrappers.
+export function canShiftPlacement(block: FlowBlock): boolean {
   switch (block.kind) {
-    case "sectionBreak":
     case "pageBreak":
+    case "sectionBreak":
       return true;
     case "paragraph":
       return (
         (block.sdtGroups?.length ?? 0) === 0 &&
         block.fixedPosition === undefined &&
-        !block.attrs?.runInWithNext &&
-        block.runs.every(
-          (run) =>
-            run.kind !== "field" &&
-            (run.kind !== "image" ||
-              (!run.position && run.displayMode !== "float")) &&
-            !("footnoteRefId" in run) &&
-            !("endnoteRefId" in run),
-        )
+        !block.attrs?.runInWithNext
       );
     case "table":
       return (
-        !block.floating &&
         (block.sdtGroups?.length ?? 0) === 0 &&
         block.rows.every((row) =>
           row.cells.every((cell) =>
             cell.blocks.every(
-              (child) => child.kind === "paragraph" && hasLocalPlacement(child),
+              (child) => child.kind === "paragraph" && canShiftPlacement(child),
             ),
           ),
         )
@@ -55,11 +47,65 @@ function hasLocalPlacement(block: FlowBlock): boolean {
   }
 }
 
-// Called before adding note maps. The remaining page settings are plain
-// values, including the resolved space reserved for headers and footers.
-export function paginationKey(blocks: FlowBlock[], options: LayoutOptions) {
-  return blocks.every(hasLocalPlacement) ? JSON.stringify(options) : undefined;
+// A text edit must neither add nor remove an anchor, field or note reference.
+export function hasLocalText(block: ParagraphBlock) {
+  return (
+    canShiftPlacement(block) &&
+    block.runs.every(
+      (run) =>
+        run.kind === "text" &&
+        run.footnoteRefId === undefined &&
+        run.endnoteRefId === undefined,
+    )
+  );
 }
+
+type PlainOption =
+  | string
+  | number
+  | boolean
+  | undefined
+  | readonly PlainOption[]
+  | { readonly [name: string]: PlainOption };
+
+// Name every non-JSON input. A new collection or function in the rest of
+// LayoutOptions must acquire a representation before it can enter the key.
+export function paginationKey(options: LayoutOptions) {
+  const {
+    footnoteReservedHeights,
+    footnoteCarriedHeights,
+    footnoteHeightById,
+    footnoteHeadHeightById,
+    noteAreas,
+    ...plain
+  } = options;
+  if (noteAreas) return undefined;
+  if (
+    !footnoteReservedHeights &&
+    !footnoteCarriedHeights &&
+    !footnoteHeightById &&
+    !footnoteHeadHeightById
+  )
+    return JSON.stringify(options);
+  return JSON.stringify({
+    ...(plain satisfies Record<string, PlainOption>),
+    footnoteReservedHeights: footnoteReservedHeights && [
+      ...footnoteReservedHeights,
+    ],
+    footnoteCarriedHeights: footnoteCarriedHeights && [
+      ...footnoteCarriedHeights,
+    ],
+    footnoteHeightById: footnoteHeightById && [...footnoteHeightById],
+    footnoteHeadHeightById: footnoteHeadHeightById && [
+      ...footnoteHeadHeightById,
+    ],
+  });
+}
+
+const touchesFloat = (line: ParagraphMeasure["lines"][number]) =>
+  line.leftOffset !== undefined ||
+  line.rightOffset !== undefined ||
+  line.floatSkipBefore !== undefined;
 
 function sameLines(before: ParagraphMeasure, after: ParagraphMeasure) {
   return (
@@ -69,6 +115,8 @@ function sameLines(before: ParagraphMeasure, after: ParagraphMeasure) {
       const next = after.lines[index];
       return (
         next !== undefined &&
+        !touchesFloat(line) &&
+        !touchesFloat(next) &&
         measuredLineAdvance(line) === measuredLineAdvance(next) &&
         measuredLineBaseline(line) === measuredLineBaseline(next) &&
         line.textHeight === next.textHeight &&
@@ -125,8 +173,8 @@ export function reuseParagraphPages({
     prior?.kind !== "paragraph" ||
     measured?.kind !== "paragraph" ||
     !sameLines(prior, measured) ||
-    !old.runs.every((run) => run.kind === "text") ||
-    !block.runs.every((run) => run.kind === "text") ||
+    !hasLocalText(old) ||
+    !hasLocalText(block) ||
     JSON.stringify(old.attrs) !== JSON.stringify(block.attrs)
   )
     return undefined;
@@ -145,6 +193,9 @@ export function reuseParagraphPages({
   )
     return undefined;
 
+  // The committed document diff proves the other paragraphs unchanged.
+  // With identical line advances and spacing, the incoming block, line
+  // and note carry at every boundary are unchanged too.
   for (let i = 0; i < current.blocks.length; i++) {
     const a = previous.blocks[i];
     const b = current.blocks[i];
@@ -164,7 +215,7 @@ export function reuseParagraphPages({
   const pages: Layout["pages"] = [];
   for (const page of cached.layout.pages) {
     const last = page.fragments.at(-1)?.pmEnd;
-    if (last !== undefined && last < from) {
+    if (last !== undefined && last <= old.pmStart) {
       pages.push(page);
       continue;
     }

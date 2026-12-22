@@ -1,0 +1,237 @@
+import { panic } from "better-result";
+import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import fc from "fast-check";
+
+import {
+  propertyConfig,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
+import * as placement from "../../layout-engine/layoutResolvedDocument";
+import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
+import { proseDocToBlocks } from "../../prosemirror/conversion/fromProseDoc";
+import { schema } from "../../prosemirror/schema";
+import { createEmptyDocument } from "../../utils/createDocument";
+import { createFreshRenderRig } from "./freshRenderHarness";
+
+setDefaultTimeout(propertyTestTimeout(30000));
+
+const records = {
+  PAGE: (page: number) =>
+    schema.node("field", {
+      fieldType: "PAGE",
+      instruction: " PAGE ",
+      displayText: String(page + 1),
+      fieldKind: "simple",
+    }),
+  float: () =>
+    schema.node("image", {
+      src: "data:image/png;base64,AAAA",
+      width: 32,
+      height: 32,
+      wrapType: "square",
+      displayMode: "float",
+      position: {
+        horizontal: { relativeTo: "margin", align: "left" },
+        vertical: { relativeTo: "paragraph", posOffset: 0 },
+      },
+    }),
+  footnote: () =>
+    schema.text("21", [
+      schema.mark("footnoteRef", {
+        occurrenceId: "fixture-note",
+        id: "21",
+        noteType: "footnote",
+      }),
+    ]),
+};
+type Kind = keyof typeof records;
+function fixture(
+  kind: Kind,
+  page: number,
+  mode: "ordinary" | "fallback" | "continued" = "ordinary",
+) {
+  const document = createEmptyDocument();
+  if (kind === "footnote")
+    document.package.footnotes = [
+      {
+        type: "footnote",
+        id: 21,
+        noteType: "normal",
+        content: proseDocToBlocks(
+          schema.node("doc", null, [
+            schema.node(
+              "paragraph",
+              null,
+              schema.text(mode === "continued" ? "Note ".repeat(950) : "Note"),
+            ),
+          ]),
+          [],
+        ),
+      },
+    ];
+  const initialDoc = schema.node(
+    "doc",
+    null,
+    Array.from({ length: 18 }, (_, index) =>
+      index === 2
+        ? schema.node("table", null, [
+            schema.node("tableRow", null, [
+              schema.node("tableCell", null, [
+                schema.node("paragraph", null, schema.text("Cell")),
+              ]),
+            ]),
+          ])
+        : schema.node(
+            "paragraph",
+            { pageBreakBefore: index > 0 && index % 3 === 0 },
+            [
+              schema.text("Clause " + index),
+              ...(index === page * 3 + 1
+                ? [records[kind](mode === "fallback" ? 0 : page)]
+                : []),
+            ],
+          ),
+    ),
+  );
+  const create = (doc: typeof initialDoc) =>
+    createFreshRenderRig({
+      initialDoc: doc,
+      leadingFrame: true,
+      ext: null,
+      extraDeps: () => ({ document }),
+    });
+  const rig = create(initialDoc);
+  const read = () => rig.committedArtifacts() ?? panic("Missing layout");
+  if (mode === "continued")
+    expect(
+      read().layout.pages.filter((p) => p.footnoteWindows?.length).length,
+    ).toBeGreaterThanOrEqual(2);
+  else expect(read().layout.pages.length).toBe(6);
+  const record = read().blocks.at(page * 3 + 1);
+  if (record?.kind !== "paragraph") return panic("Expected paragraph");
+  if (kind === "footnote") {
+    expect(read().layout.pages.at(page)?.footnoteIds).toEqual([21]);
+    expect(
+      record.runs.some(
+        (run) =>
+          run.kind === "text" && run.footnoteRefId === 21 && run.text === "1",
+      ),
+    ).toBe(true);
+  } else if (kind === "float") {
+    expect(
+      record.runs.some(
+        (run) => run.kind === "image" && run.displayMode === "float",
+      ),
+    ).toBe(true);
+  } else {
+    expect(
+      record.runs.some(
+        (run) => run.kind === "field" && run.fieldType === "PAGE",
+      ),
+    ).toBe(true);
+  }
+  let previous = initialDoc;
+  return (
+    index: number,
+    action:
+      "type" | "delete" | "undo" | "remove" | "add" | "wrap" | "move" = "type",
+  ) => {
+    const prior = rig.state.doc;
+    const calls = spyOn(placement, "layoutResolvedDocument");
+    let count;
+    try {
+      rig.edit(({ doc, tr }) => {
+        let at = 1;
+        for (let i = 0; i < index; i++) at += doc.child(i).nodeSize;
+        const end = at + doc.child(index).content.size;
+        if (action === "undo")
+          return tr.replaceWith(0, doc.content.size, previous.content);
+        if (action === "delete") return tr.delete(at + 1, at + 2);
+        if (action === "add") return tr.insert(end, records[kind](page));
+        if (action === "remove")
+          return tr.delete(end - (kind === "footnote" ? 2 : 1), end);
+        return tr.insertText(
+          action === "move"
+            ? "wide ".repeat(1200)
+            : "x".repeat(action === "wrap" ? 80 : 1),
+          at + 2,
+        );
+      });
+      rig.settle();
+      count = calls.mock.calls.length;
+    } finally {
+      calls.mockRestore();
+    }
+    previous = prior;
+    if (mode !== "ordinary") expect(rig.pagination).toBeUndefined();
+    const actual = read();
+    if (action === "move") {
+      const moved = actual.layout.pages.findIndex((p) =>
+        p.fragments.some((f) => f.blockId === record.id),
+      );
+      expect(moved).toBeGreaterThan(page);
+    }
+    expect(rig.committed()).toEqual(rig.fresh());
+    const fresh =
+      create(rig.state.doc).committedArtifacts() ??
+      panic("Missing cold layout");
+    expect(actual.layout).toEqual(fresh.layout);
+    expect(actual.measures).toEqual(fresh.measures);
+    expect(actual.blocks).toEqual(fresh.blocks);
+    return count;
+  };
+}
+
+test.each(["PAGE", "float", "footnote"] as const)(
+  "%s dependencies bound placement reuse",
+  (kind) => {
+    withFakeTextMeasure(() => {
+      const edit = fixture(kind, 3);
+      expect(edit(4)).toBe(0);
+      expect(edit(13)).toBe(0);
+      edit(9);
+      expect(edit(10)).toBeGreaterThan(0);
+      expect(edit(10, "remove")).toBeGreaterThan(0);
+      expect(fixture(kind, 3)(9, "move")).toBeGreaterThan(0);
+    });
+  },
+);
+test("replacement passes never leave a provisional layout to replay", () => {
+  withFakeTextMeasure(() => {
+    const field = fixture("PAGE", 3, "fallback");
+    expect(field(4)).toBeGreaterThan(1);
+    const note = fixture("footnote", 3, "continued");
+    expect(note(4)).toBeGreaterThan(1);
+  });
+});
+test("a chain of edits always matches cold placement", () => {
+  withFakeTextMeasure(() => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom("PAGE", "float", "footnote"),
+        fc.integer({ min: 1, max: 5 }),
+        fc.array(fc.integer({ min: 1, max: 5 }), {
+          minLength: 2,
+          maxLength: 6,
+        }),
+        (kind, page, chain) => {
+          const edit = fixture(kind, page);
+          const anchor = page * 3 + 1;
+          for (const target of chain) {
+            edit(target * 3 + 1);
+            edit(target * 3, "delete");
+          }
+          edit(anchor - 1, "wrap");
+          edit(anchor - 1, "undo");
+          edit(anchor + 1);
+          edit(anchor, "remove");
+          edit(anchor, "add");
+          edit(anchor - 1, "move");
+          edit(anchor + 1);
+          edit(anchor + 1, "undo");
+        },
+      ),
+      propertyConfig({ numRuns: 40 }),
+    );
+  });
+});
