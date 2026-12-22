@@ -127,6 +127,9 @@ export function autoFitContents(): (state: EditorState, dispatch?: (tr: Transact
 export type BorderPreset = "all" | "outside" | "inside" | "none";
 
 // @public (undocumented)
+export const BUILTIN_TABLE_STYLES: readonly TableStylePreset[];
+
+// @public (undocumented)
 export type CapturedTextFormatting = Readonly<{
     effectiveFormatting: Readonly<PaintableFormatting>;
     marks: readonly Mark[];
@@ -773,6 +776,12 @@ export type TableContextInfo = {
     canSplitCell?: boolean;
     cellBorderColor?: DeepReadonly<ColorValue>;
     cellBackgroundColor?: string;
+};
+
+// @public (undocumented)
+export type TableStylePreset = Omit<TableStyleCommand, "styleId"> & {
+    id: string;
+    name: string;
 };
 
 // @public

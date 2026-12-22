@@ -1,4 +1,7 @@
-import { packageResourcesOpOf } from "@stll/docx-core/ops";
+import {
+  packageResourcesOpOf,
+  referencedStyleIdsOf,
+} from "@stll/docx-core/ops";
 
 import { ConditionalStyleTypeSchema, narrowEnum } from "../docx/parserEnums";
 import type { TableStyleCommand } from "../prosemirror/extensions/types";
@@ -7,6 +10,7 @@ import {
   TABLE_GRID_ID,
 } from "../prosemirror/styles/tableStylePresets";
 import type { Document, Style, TableCellBorders } from "../types/document";
+import { canonicalJson } from "../utils/canonicalJson";
 import { createRgbColor, isValidHexColor } from "../utils/colorResolver";
 
 const styleFromPreset = (
@@ -91,7 +95,7 @@ export const tableStylePlan = (before: Document) => {
     const { styleId } = preset;
     const styles = definitions?.styles ?? [];
     const pending = added.get(styleId);
-    if (pending) return pending.styleId;
+    if (pending !== undefined) return pending.styleId;
     if (styles.some((s) => s.styleId === styleId && s.type === "table"))
       return styleId;
     if (
@@ -101,14 +105,51 @@ export const tableStylePlan = (before: Document) => {
       !BUILTIN_TABLE_STYLES.some((s) => s.id === styleId)
     ) {
       return (
-        styles.find((s) => s.type === "table" && s.default)?.styleId ?? null
+        styles.find((s) => s.type === "table" && s.default === true)?.styleId ??
+        null
       );
     }
-    const ids = new Set([...styles, ...added.values()].map((s) => s.styleId));
-    let id = styleId;
-    for (let i = 1; ids.has(id); i++) id = styleId + i;
-    const style = styleFromPreset(id, preset);
+    const style = styleFromPreset(styleId, preset);
     if (!style) return undefined;
+    // A definition under a dangling reference would restyle unrelated tables
+    // and its inverse could no longer remove the still-referenced resource.
+    const name = style.name ?? styleId;
+    const prefix = styleId + "_";
+    for (const existing of styles) {
+      if (
+        existing.type !== "table" ||
+        !existing.styleId.startsWith(prefix) ||
+        !/^\d+$/u.test(existing.styleId.slice(prefix.length)) ||
+        !(
+          existing.name === name ||
+          existing.name?.startsWith(name + " (") === true
+        )
+      )
+        continue;
+      if (
+        canonicalJson(existing) ===
+        canonicalJson({
+          ...style,
+          styleId: existing.styleId,
+          name: existing.name,
+        })
+      )
+        return existing.styleId;
+    }
+    const ids = new Set(referencedStyleIdsOf(before));
+    for (const pendingStyle of added.values()) ids.add(pendingStyle.styleId);
+    const names = new Set(
+      [...styles, ...added.values()].map((s) =>
+        (s.name ?? s.styleId).toLowerCase(),
+      ),
+    );
+    let uniqueName = name;
+    for (let i = 2; names.has(uniqueName.toLowerCase()); i++)
+      uniqueName = name + " (" + i + ")";
+    let id = styleId;
+    for (let i = 1; ids.has(id); i++) id = prefix + i;
+    style.name = uniqueName;
+    style.styleId = id;
     added.set(styleId, style);
     return id;
   };

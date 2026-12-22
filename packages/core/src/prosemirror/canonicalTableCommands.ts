@@ -220,6 +220,19 @@ export const withCanonicalTableAttributeCommand = (
 ): Command =>
   withCanonicalCommand(command, (state) => {
     const intents = lowerTableAttributeCommand(command, state);
+    // A file can reference a missing definition with the requested look
+    // already in place. The package still needs the definition.
+    if (preset && intents?.length === 0 && isInTable(state)) {
+      const at = tableAnchor(selectedRect(state));
+      if (at === undefined) return undefined;
+      return [
+        {
+          type: "formatTable",
+          preset,
+          targets: [{ scope: "table", at, patch: {} }],
+        },
+      ];
+    }
     return preset
       ? intents?.map((intent) =>
           intent.type === "formatTable" ? { ...intent, preset } : intent,

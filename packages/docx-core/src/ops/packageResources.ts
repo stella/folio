@@ -519,6 +519,22 @@ const resourceReferencesMatch = ({
   });
 };
 
+/** IDs already defined or referenced, including references without a definition. */
+export const referencedStyleIdsOf = (
+  document: Document,
+): ReadonlySet<string> => {
+  const ids = new Set<string>();
+  resourceReferencesMatch({
+    value: document.package,
+    relationshipScope: "main",
+    matches: (kind, id) => {
+      if (kind === "style" && typeof id === "string") ids.add(id);
+      return false;
+    },
+  });
+  return ids;
+};
+
 const missingIds = (
   before: readonly (string | number)[],
   after: readonly (string | number)[],

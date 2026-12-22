@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { TextSelection } from "prosemirror-state";
 
+import { applyDocumentOps, packageResourcesOpOf } from "@stll/docx-core/ops";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -9,10 +10,10 @@ import {
 } from "../../../../../test/canonicalEditorHarness";
 import { parseDocx } from "../../docx/parser";
 import { createDocx } from "../../docx/rezip";
-import type { Document, Style } from "../../types/document";
+import type { Document, Style, TableFormatting } from "../../types/document";
 import { toProseDoc } from "./toProseDoc";
 
-const fixture = async (styles: Style[] = []) => {
+const fixture = async (styles: Style[] = [], formatting?: TableFormatting) => {
   const source: Document = {
     package: {
       styles: { styles },
@@ -26,6 +27,7 @@ const fixture = async (styles: Style[] = []) => {
           },
           {
             type: "table",
+            ...(formatting && { formatting }),
             columnWidths: [3000],
             rows: [
               {
@@ -253,6 +255,110 @@ test("applying a custom preset creates a missing stylesheet", async () => {
     expect(
       toProseDoc(saved).child(1).child(0).child(0).attrs["backgroundColor"],
     ).toBe("234567");
+    expect(d.history.undo()).toBe(true);
+    expect(d.snapshot()).toStrictEqual(before);
+  } finally {
+    d.dispose();
+  }
+});
+
+test("a missing definition gets a fresh id even when the reference and look already match", async () => {
+  const styleId = "GridTable4-Accent1";
+  const source = await fixture([], {
+    styleId,
+    look: {
+      firstRow: true,
+      lastRow: false,
+      firstColumn: false,
+      lastColumn: false,
+      noHBand: false,
+      noVBand: true,
+    },
+  });
+  const d = open(source, "editing");
+  try {
+    const before = d.snapshot();
+    expect(
+      d.execute(
+        d.commandManager.requireCommand("applyTableStyle")({ styleId }),
+      ),
+    ).toBe(true);
+    expect(
+      d.state.doc.child(1).child(0).child(0).attrs["backgroundColor"],
+    ).toBe("4472C4");
+    expect(d.history.undo()).toBe(true);
+    expect(d.snapshot()).toStrictEqual(before);
+  } finally {
+    d.dispose();
+  }
+});
+
+test("three tables reuse a single gallery definition beside a conflicting id and name", async () => {
+  const styleId = "GridTable4-Accent1";
+  const name = "Grid Table 4 Accent 1";
+  const seed = await fixture([{ styleId, name, type: "paragraph" }]);
+  const content = seed.package.document.content;
+  const source = await parseDocx(
+    await createDocx({
+      package: {
+        ...seed.package,
+        document: { content: [...content, ...content, ...content] },
+      },
+    }),
+    { preloadFonts: false },
+  );
+  const d = open(source, "editing");
+  try {
+    const before = d.snapshot();
+    const apply = d.commandManager.requireCommand("applyTableStyle");
+    for (const index of [1, 3, 5]) {
+      let at = 4;
+      for (let i = 0; i < index; i++) at += d.state.doc.child(i).nodeSize;
+      d.dispatch(
+        d.state.tr.setSelection(TextSelection.create(d.state.doc, at)),
+      );
+      expect(d.execute(apply({ styleId }))).toBe(true);
+    }
+    const after = d.snapshot();
+    const tables = after.package.styles?.styles.filter(
+      (s) => s.type === "table",
+    );
+    expect(tables).toHaveLength(1);
+    const added = tables?.at(0);
+    expect(added?.name).not.toBe(name);
+    expect(added?.styleId).not.toBe(styleId);
+    for (const index of [1, 3, 5])
+      expect(d.state.doc.child(index).attrs["styleId"]).toBe(added?.styleId);
+    const remove = packageResourcesOpOf({ before: after, after: before });
+    expect(d.history.undo()).toBe(true);
+    expect(
+      d.state.doc.child(3).child(0).child(0).attrs["backgroundColor"],
+    ).toBe("4472C4");
+    expect(applyDocumentOps(d.snapshot(), [remove]).isErr()).toBe(true);
+    const { bytes } = await saveCanonicalHarnessDocument(d.snapshot());
+    const reopened = await parseDocx(bytes, { preloadFonts: false });
+    const next = open(reopened, "editing");
+    try {
+      let at = 4;
+      for (let i = 0; i < 5; i++) at += next.state.doc.child(i).nodeSize;
+      next.dispatch(
+        next.state.tr.setSelection(TextSelection.create(next.state.doc, at)),
+      );
+      expect(
+        next.execute(
+          next.commandManager.requireCommand("applyTableStyle")({ styleId }),
+        ),
+      ).toBe(true);
+      expect(next.state.doc.child(5).attrs["styleId"]).toBe(added?.styleId);
+      expect(
+        next
+          .snapshot()
+          .package.styles?.styles.filter((s) => s.type === "table"),
+      ).toHaveLength(1);
+    } finally {
+      next.dispose();
+    }
+    expect(d.history.undo()).toBe(true);
     expect(d.history.undo()).toBe(true);
     expect(d.snapshot()).toStrictEqual(before);
   } finally {
