@@ -180,3 +180,24 @@ describe("readRootNamespaceBindings", () => {
     expect(readRootNamespaceBindings("<w:hdr><w:p/></w:hdr>").size).toBe(0);
   });
 });
+
+for (const [attribute, value] of [
+  ["Ignorable", "ext"],
+  ["MustUnderstand", "ext"],
+  ["MustUnderstand", "e&#120;t"],
+  ["ProcessContent", "ext:item"],
+  ["PreserveAttributes", "ext:*"],
+  ["PreserveElements", "ext:item"],
+] as const)
+  test(`declares prefixes used only by ${attribute}`, () => {
+    for (const prefix of ["mc", "m2"]) {
+      const xml = serialize(
+        `<w:body><w:p ${prefix}:${attribute}="${value}"/></w:body>`,
+        new Map([
+          ["ext", "urn:x"],
+          ["m2", OOXML_NAMESPACES.mc.uri],
+        ]),
+      );
+      expect(xml).toContain('xmlns:ext="urn:x"');
+    }
+  });

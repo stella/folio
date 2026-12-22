@@ -36,6 +36,7 @@ import {
 } from "@stll/docx-core/xml/namespaces";
 
 import { toTransitionalNamespaceUri } from "../transitionalSpelling";
+import { getTextContent, parseXmlDocument } from "../xmlParser";
 
 /**
  * A namespace a rebuilt WordprocessingML part may declare.
@@ -152,6 +153,23 @@ const namePrefix = (qualifiedName: string): string | undefined => {
   return prefix === RESERVED_PREFIX ? undefined : prefix;
 };
 
+const compatibilityPrefixes = (name: string, value: string): string[] => {
+  const local = name.slice(name.indexOf(":") + 1);
+  const qualified =
+    local === "ProcessContent" ||
+    local === "PreserveAttributes" ||
+    local === "PreserveElements";
+  if (!qualified && local !== "Ignorable" && local !== "MustUnderstand")
+    return [];
+  const decoded = value.includes("&")
+    ? getTextContent(parseXmlDocument(`<x>${value}</x>`))
+    : value;
+  const entries = decoded.split(/[\t\n\r ]+/u).filter(Boolean);
+  return qualified
+    ? entries.flatMap((entry) => namePrefix(entry) ?? [])
+    : entries;
+};
+
 type ScannedNames = {
   /** Prefixes carried by element and attribute names. */
   used: ReadonlySet<string>;
@@ -168,12 +186,20 @@ type ScanStop = "never" | "rootTag" | "bodyTag";
 /**
  * Collect prefixes from element and attribute names in one quote-aware pass.
  *
- * Attribute values are skipped rather than matched, so a URI or a text value
+ * Only compatibility lists contribute value prefixes, so a URI or text value
  * containing a colon cannot be mistaken for a namespace prefix. Comments,
  * processing instructions and CDATA are skipped whole, so markup they only
  * mention is never read as a tag.
  */
-const scanXmlNames = (xml: string, stop: ScanStop): ScannedNames => {
+const scanXmlNames = ({
+  xml,
+  stop,
+  sourceBindings,
+}: {
+  xml: string;
+  stop: ScanStop;
+  sourceBindings?: ReadonlyMap<string, string> | undefined;
+}): ScannedNames => {
   const used = new Set<string>();
   const declared = new Map<string, string>();
   const length = xml.length;
@@ -285,6 +311,13 @@ const scanXmlNames = (xml: string, stop: ScanStop): ScannedNames => {
       const attributePrefix = namePrefix(attributeName);
       if (attributePrefix) {
         used.add(attributePrefix);
+        if (
+          (NAMESPACE_TABLE.get(attributePrefix)?.uri ??
+            declared.get(attributePrefix) ??
+            sourceBindings?.get(attributePrefix)) === OOXML_NS.mc
+        )
+          for (const prefix of compatibilityPrefixes(attributeName, value))
+            used.add(prefix);
       }
     }
 
@@ -304,7 +337,8 @@ const scanXmlNames = (xml: string, stop: ScanStop): ScannedNames => {
  */
 export const readRootNamespaceBindings = (
   partXml: string,
-): ReadonlyMap<string, string> => scanXmlNames(partXml, "rootTag").declared;
+): ReadonlyMap<string, string> =>
+  scanXmlNames({ xml: partXml, stop: "rootTag" }).declared;
 
 type KeptRootPrefixOptions = {
   /** What the kept root binds, as {@link readRootNamespaceBindings} reads it. */
@@ -346,11 +380,12 @@ export const keptRootPrefix = ({
  */
 export const readBodyNamespaceBindings = (
   partXml: string,
-): ReadonlyMap<string, string> => scanXmlNames(partXml, "bodyTag").declared;
+): ReadonlyMap<string, string> =>
+  scanXmlNames({ xml: partXml, stop: "bodyTag" }).declared;
 
 /** The prefixes the element and attribute names of `xml` carry. */
 export const usedNamespacePrefixes = (xml: string): ReadonlySet<string> =>
-  scanXmlNames(xml, "never").used;
+  scanXmlNames({ xml, stop: "never" }).used;
 
 /** Two foreign attribute namespaces in one part spell the same prefix. */
 export class ForeignNamespacePrefixCollisionError extends ForeignNamespacePrefixCollisionErrorBase<{
@@ -454,8 +489,16 @@ export const serializePartElement = ({
 }: PartElementOptions): string => {
   const foreignPrefixes = foreignNamespaceBindings(model, partPath);
   const openingTag = `<${rootName}${rootAttributes ? ` ${rootAttributes}` : ""}`;
-  const fromRoot = scanXmlNames(`${openingTag}/>`, "rootTag");
-  const { used, declared } = scanXmlNames(body, "never");
+  const fromRoot = scanXmlNames({
+    xml: `${openingTag}/>`,
+    stop: "rootTag",
+    sourceBindings,
+  });
+  const { used, declared } = scanXmlNames({
+    xml: body,
+    stop: "never",
+    sourceBindings,
+  });
   const required = new Set<string>([...fromRoot.used, ...used]);
 
   const bindings = new Map<string, string>();

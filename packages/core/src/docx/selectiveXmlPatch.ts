@@ -8,7 +8,11 @@
 
 import { panic, Result } from "better-result";
 
-import { scanStreamingXmlElements } from "@stll/docx-core/xml";
+import {
+  getXmlSourceRange,
+  parseStreamingXmlWithSourceRanges,
+  scanStreamingXmlElements,
+} from "@stll/docx-core/xml";
 import { resolveNamespaceUri } from "@stll/docx-core/xml/namespaces";
 
 import { patchBreaksCommentRangeBalance } from "./commentRangeIntegrity";
@@ -889,10 +893,14 @@ const routeChangedParagraphs = (
     checkpoints: replayedSplices?.flatMap(({ start, end }) => [start, end]),
   });
   const original = addressableParagraphs(originalXml, originalScan.paragraphs);
+  const tracked = parseStreamingXmlWithSourceRanges(originalXml);
   const originalRoot =
-    replayedSplices === undefined ? undefined : parseXmlDocument(originalXml);
+    tracked.status === "parsed"
+      ? getChildElements(tracked.value).at(0)
+      : undefined;
+  if (!originalRoot) return { type: "refused", reason: "unreadable-original" };
   const fromReplay =
-    replayedSplices !== undefined && originalRoot
+    replayedSplices !== undefined
       ? replayedParagraphs({
           original,
           originalScan,
@@ -1012,11 +1020,11 @@ const routeChangedParagraphs = (
     !spliceSupportsRootNamespaces({
       originalXml,
       serializedXml,
-      fragments: splices.map(({ newXml }) => newXml),
+      fragments: splices,
       // A replay keeps the original's root start tag: every splice lies in
       // its body, and every replacement reads there (replayedParagraphs).
-      ...(originalRoot ? { originalRoot } : {}),
-      ...(fromReplay && originalRoot ? { serializedRoot: originalRoot } : {}),
+      originalRoot,
+      ...(fromReplay ? { serializedRoot: originalRoot } : {}),
     })
   ) {
     return { type: "refused", reason: "root-namespace-requirements-changed" };
@@ -1171,13 +1179,13 @@ const ignorablePrefixes = (
 /**
  * A paragraph splice cannot change the owning part's root declarations. Refuse
  * fragments that inherit a prefix from the serialized root when the source
- * root does not bind that prefix to the same URI; the caller can then use the
+ * parent does not bind that prefix to the same URI. The caller can use the
  * full serializer, which owns the root namespace set.
  */
 type SpliceNamespaceOptions = {
   originalXml: string;
   serializedXml: string;
-  fragments: readonly string[];
+  fragments: readonly (string | XmlSplice)[];
   originalRoot?: XmlElement;
   serializedRoot?: XmlElement;
 };
@@ -1193,13 +1201,19 @@ export const spliceSupportsRootNamespaces = ({
   const serialized = serializedRoot ?? parseXmlDocument(serializedXml);
   if (!original || !serialized) return false;
 
-  const originalBindings = readRootNamespaceBindings(originalXml);
   const serializedBindings = readRootNamespaceBindings(serializedXml);
   const ignorableUris = (element: XmlElement): ReadonlySet<string> =>
     new Set(ignorablePrefixes(element).keys());
   // A source may already use extensions without declaring them ignorable.
   // Preserve that source contract; only newly used namespaces add a requirement.
   const originalNamespaceUses = new Set<string>();
+  // A splice replaces the paragraph's own declarations and inherits its parent's.
+  const starts = new Set(
+    fragments.flatMap((fragment) =>
+      typeof fragment === "string" ? [] : [fragment.start],
+    ),
+  );
+  const destinations = new Map<number, XmlElement>();
   const collectSourceNamespaces = (element: XmlElement): void => {
     const uri = getNamespaceUri(element);
     if (uri) originalNamespaceUses.add(uri);
@@ -1211,12 +1225,18 @@ export const spliceSupportsRootNamespaces = ({
         : undefined;
       if (attributeUri) originalNamespaceUses.add(attributeUri);
     }
-    for (const child of element.elements ?? []) collectSourceNamespaces(child);
+    for (const child of element.elements ?? []) {
+      if (starts.size > 0) {
+        const start = getXmlSourceRange(child)?.start;
+        if (start !== undefined && starts.has(start))
+          destinations.set(start, element);
+      }
+      collectSourceNamespaces(child);
+    }
   };
   collectSourceNamespaces(original);
   const originalIgnorable = ignorableUris(original);
   const serializedIgnorable = ignorableUris(serialized);
-  const inheritedPrefixes = new Set<string>();
   const visit = (
     element: XmlElement,
     ancestorIgnorableUris: ReadonlySet<string>,
@@ -1224,9 +1244,7 @@ export const spliceSupportsRootNamespaces = ({
     const localIgnorableUris = new Set(ancestorIgnorableUris);
     for (const uri of ignorableUris(element)) localIgnorableUris.add(uri);
     const requirePrefix = (prefix: string): boolean => {
-      const localUri = resolveNamespaceUri(element.namespaceScope, prefix);
-      if (!localUri) inheritedPrefixes.add(prefix);
-      const uri = localUri ?? serializedBindings.get(prefix);
+      const uri = resolveNamespaceUri(element.namespaceScope, prefix);
       if (!uri) return false;
       return (
         !serializedIgnorable.has(uri) ||
@@ -1250,14 +1268,20 @@ export const spliceSupportsRootNamespaces = ({
     return true;
   };
 
-  // A fragment written for the part it goes into leaves off a declaration the
-  // part makes; one both roots make alike means the same in either.
-  const shared = new Map<string, string>();
-  for (const [prefix, uri] of originalBindings)
-    if (serializedBindings.get(prefix) === uri) shared.set(prefix, uri);
-  const sharedScope = { bindings: shared };
   for (const fragment of fragments) {
-    const read = Result.try(() => parseXml(fragment, sharedScope));
+    const parent =
+      typeof fragment === "string"
+        ? original
+        : destinations.get(fragment.start);
+    if (!parent) return false;
+    // Only bindings shared by the generated root and the actual destination
+    // are safe to inherit. The fragment may still declare its own bindings.
+    const bindings = new Map<string, string>();
+    for (const [prefix, uri] of serializedBindings)
+      if (resolveNamespaceUri(parent.namespaceScope, prefix) === uri)
+        bindings.set(prefix, uri);
+    const xml = typeof fragment === "string" ? fragment : fragment.newXml;
+    const read = Result.try(() => parseXml(xml, { bindings }));
     const parsed = read.isOk()
       ? getChildElements(read.value).find(({ type }) => type === "element")
       : undefined;
@@ -1265,14 +1289,6 @@ export const spliceSupportsRootNamespaces = ({
     if (!visit(parsed, new Set())) return false;
   }
 
-  for (const prefix of inheritedPrefixes) {
-    const serializedUri = serializedBindings.get(prefix);
-    if (
-      serializedUri === undefined ||
-      originalBindings.get(prefix) !== serializedUri
-    )
-      return false;
-  }
   return true;
 };
 

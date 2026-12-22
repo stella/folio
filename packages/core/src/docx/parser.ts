@@ -1117,6 +1117,12 @@ export async function parseDocxWithPreviewBudget(
       ...(annotationRelationships.size > 0 ? { annotationRelationships } : {}),
       ...(properties !== undefined ? { properties } : {}),
     };
+    // Only refresh parts that were still replayable before prefix assignment.
+    const replayableParts = new Set(
+      [...(headers?.values() ?? []), ...(footers?.values() ?? [])].filter(
+        canReplayHeaderFooterVerbatim,
+      ),
+    );
     const foreignNamespaces = readForeignNamespaces(pkg, raw.allXml);
     if (foreignNamespaces !== undefined)
       pkg.foreignNamespaces = foreignNamespaces;
@@ -1164,7 +1170,7 @@ export async function parseDocxWithPreviewBudget(
     for (const [rId, header] of pkg.headers ?? []) {
       const relationship = rels.get(rId);
       if (relationship?.target) {
-        const replayable = canReplayHeaderFooterVerbatim(header);
+        const replayable = replayableParts.has(header);
         await attachAltChunkPlainText(
           header.content,
           altChunkContextForPart(getRelationshipPartPath(relationship.target)),
@@ -1175,7 +1181,7 @@ export async function parseDocxWithPreviewBudget(
     for (const [rId, footer] of pkg.footers ?? []) {
       const relationship = rels.get(rId);
       if (relationship?.target) {
-        const replayable = canReplayHeaderFooterVerbatim(footer);
+        const replayable = replayableParts.has(footer);
         await attachAltChunkPlainText(
           footer.content,
           altChunkContextForPart(getRelationshipPartPath(relationship.target)),

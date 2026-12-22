@@ -38,6 +38,7 @@ import {
   getAttributeByNamespaceUri,
   getChildElements,
   getLocalName,
+  getNamespacePrefix,
   getNamespaceUri,
   WORDPROCESSINGML_NAMESPACE_URIS,
   type XmlElement,
@@ -292,7 +293,10 @@ export const keptRootSplices = ({
     if (bound === undefined)
       declarations.push(` xmlns:mc="${MARKUP_COMPATIBILITY_URI}"`);
     const existing = attributes.find(
-      ([, attribute]) => attribute === `${compatibility}:Ignorable`,
+      ([, attribute = ""]) =>
+        getLocalName(attribute) === "Ignorable" &&
+        declared.get(getNamespacePrefix(attribute) ?? "") ===
+          MARKUP_COMPATIBILITY_URI,
     );
     const listed = new Set(existing?.[4]?.split(/\s+/u) ?? []);
     const added = [...placement.ignorable].filter(
