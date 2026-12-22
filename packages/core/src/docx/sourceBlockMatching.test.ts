@@ -1,6 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 
 import type { Paragraph, Table } from "../types/document";
+import { matchBlocks } from "./sourceBlockMatching";
 import { planDocumentBlocks } from "./storyBlockReplay";
 
 const paragraph = (text: string, paraId?: string): Paragraph => ({
@@ -80,16 +81,21 @@ test("nonmatching candidates survive a later hit in the same coarse bucket", () 
   ]);
 });
 test("a hash collision keeps both candidates available for exact comparison", () => {
-  // Aa and BB have the same polynomial hash.
-  expect(
-    pairs({
-      before: ["Aa", "BB", "C", "D", "E"].map(table),
-      after: [table("BB"), table("Aa")],
-    }),
-  ).toEqual([
-    [1, true],
-    [0, true],
-  ]);
+  // With factor 3, Ad and Ba have the same polynomial hash.
+  const random = spyOn(Math, "random").mockReturnValue(0);
+  try {
+    expect(
+      pairs({
+        before: ["Ad", "Ba", "C", "D", "E"].map(table),
+        after: [table("Ba"), table("Ad")],
+      }),
+    ).toEqual([
+      [1, true],
+      [0, true],
+    ]);
+  } finally {
+    random.mockRestore();
+  }
 });
 test("queued equal blocks win before new candidates beyond the cursor", () => {
   expect(
@@ -132,3 +138,34 @@ test("a missed table lookup never serializes a descendant for comparison", () =>
     stringify.mockRestore();
   }
 });
+
+for (const kind of ["text", "fractions"]) {
+  test(`reversing a crowded bucket of ${kind} takes linear candidate reads`, () => {
+    const size = 4096;
+    let reads = 0;
+    const source = Array.from({ length: size }, (_, i) => {
+      const pairedText = i
+        .toString(2)
+        .padStart(12, "0")
+        .replaceAll("0", "Aa")
+        .replaceAll("1", "BB");
+      const p = paragraph(kind === "text" ? pairedText : "same");
+      const { content } = p;
+      return {
+        ...p,
+        formatting: { indentLeft: kind === "text" ? 0 : 10 + i / size },
+        get content() {
+          // Count visits to source candidates, including the initial bucket scan.
+          reads++;
+          if (reads > size * 20) throw new Error("Too many candidate reads");
+          return content;
+        },
+      };
+    });
+    const matches = matchBlocks(source, structuredClone(source).reverse());
+    expect(
+      matches.every((m, i) => m.originalIndex === size - 1 - i && m.unchanged),
+    ).toBe(true);
+    expect(reads).toBeLessThanOrEqual(size * 20);
+  });
+}

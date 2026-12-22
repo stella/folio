@@ -99,31 +99,38 @@ const bucketKey = (block: BlockContent) => {
 
 // Refine only crowded buckets. Addition makes object order immaterial. A
 // collision still requires equality and never changes the source order.
-const structuralHash = (value: unknown): number => {
-  if (typeof value === "number") return value | 0;
-  if (typeof value === "boolean") return Number(value);
-  if (typeof value === "string") {
-    let hash = 0;
-    for (let i = 0; i < value.length; i++)
-      hash = (Math.imul(hash, 31) + value.charCodeAt(i)) | 0;
+const createStructuralHash = () => {
+  // A fresh odd factor changes bucket placement only, never the winner.
+  const factor = (Math.floor(Math.random() * 0x20000000) << 3) | 3;
+  const hashText = (text: string, seed: number) => {
+    let hash = seed;
+    for (let i = 0; i < text.length; i++)
+      hash = (Math.imul(hash, factor) + text.charCodeAt(i)) | 0;
     return hash;
-  }
-  if (value === null || typeof value !== "object") return 0;
-  let hash = 0;
-  if (Array.isArray(value)) {
-    for (const child of value)
-      hash = (Math.imul(hash, 31) + structuralHash(child)) | 0;
-  } else {
+  };
+  const hashValue = (value: unknown): number => {
+    if (typeof value === "number") return hashText(String(value), 7);
+    if (typeof value === "boolean") return value ? 1 : 2;
+    if (typeof value === "string") return hashText(value, 3);
+    if (value === null || typeof value !== "object") return 4;
+    if (Array.isArray(value)) {
+      let hash = 5;
+      for (const child of value)
+        hash = (Math.imul(hash, factor) + hashValue(child)) | 0;
+      return hash;
+    }
+    let hash = 6;
     for (const key in value) {
       if (!included(value, key, "block")) continue;
       hash =
         (hash +
-          (Math.imul(structuralHash(key), 31) ^
-            structuralHash(Reflect.get(value, key)))) |
+          (Math.imul(hashValue(key), factor) ^
+            hashValue(Reflect.get(value, key)))) |
         0;
     }
-  }
-  return hash;
+    return hash;
+  };
+  return hashValue;
 };
 
 const MAX_LINEAR_CANDIDATES = 4;
@@ -167,10 +174,12 @@ export const matchBlocks = (
   }
   const prefix = matches.length;
   const used = new Set<number>();
+  let structuralHash: ReturnType<typeof createStructuralHash> | undefined;
   const byValue = (block: BlockContent, index: number) => {
     let queue = buckets.get(bucketKey(block));
     if (!queue) return undefined;
     if (queue.indices.length > MAX_LINEAR_CANDIDATES) {
+      structuralHash ??= createStructuralHash();
       if (!queue.refined) {
         queue.refined = new Map();
         for (const i of queue.indices)
