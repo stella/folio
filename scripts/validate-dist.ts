@@ -90,6 +90,7 @@ import {
   REACT_PEER_FLOOR,
   reactPeerInstallArgs,
 } from "./packaged-consumer-lib";
+import { escapedSourceImports } from "./packed-source-imports";
 import { findUncoveredUtilities } from "./standalone-css-coverage";
 
 const scanReactRules = createLiteralChecklist([
@@ -327,6 +328,12 @@ const installedDir = path.join(
   ...pkgName.split("/"),
 );
 const installedDist = path.join(installedDir, "dist");
+const escaped = await escapedSourceImports(installedDir);
+record(
+  "source: relative imports stay inside the package",
+  escaped.length === 0,
+  escaped.join(", "),
+);
 
 if (target === "core") {
   record(

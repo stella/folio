@@ -1,0 +1,7 @@
+/* The painter owns page geometry. Outside the native editing window a
+ * fixed height isolates each block without asking the browser to track
+ * its visibility on every frame. Its text stays in the accessibility tree. */
+.paged-editor__hidden-pm > * > :not(.folio-hidden-laid-out) {
+  contain: strict;
+  height: 24px;
+}

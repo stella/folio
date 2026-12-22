@@ -1,16 +1,12 @@
 /**
- * The blocks of the hidden body editor the browser lays out.
+ * Natural block geometry in the hidden body editor.
  *
- * The pages paint the document, so the hidden editor needs layout only where
- * the browser edits natively: around the selection. Each top-level block the
- * selection reaches, and the block before and after them, carries
- * {@link HIDDEN_EDITOR_LAID_OUT_CLASS}; the adapters' stylesheets let the
- * browser skip the layout of every other block (`content-visibility: auto`).
- * The class lands in the same view update as the selection, so the browser
- * never deletes, composes or moves the caret in a block it has skipped.
+ * The pages paint the document. The hidden editor keeps natural block
+ * geometry around the selection for native editing, composition and caret
+ * movement. The shared stylesheet gives other blocks a fixed height while
+ * keeping their text available to assistive technology.
  *
- * Moving the class reflows the whole editor root, once for however many
- * blocks it moves (about 12 ms for 1 to 17 blocks among 4,900), so the
+ * Moving {@link HIDDEN_EDITOR_LAID_OUT_CLASS} reflows the editor root. The
  * window keeps {@link WINDOW_SLACK} blocks either side when it moves and
  * stays put while the selection's blocks and their neighbours are inside it.
  */
@@ -21,11 +17,11 @@ import { Decoration, DecorationSet } from "prosemirror-view";
 
 import { createPluginKeyOwner } from "../pluginKeyOwner";
 
-/** The class of a hidden editor block the browser lays out. */
+/** The class of a hidden editor block with natural geometry. */
 export const HIDDEN_EDITOR_LAID_OUT_CLASS = "folio-hidden-laid-out";
 
 /**
- * Blocks laid out on each side of the selection's own when the window moves.
+ * Blocks with natural geometry on each side of the selection's own when the window moves.
  * A caret then steps seven blocks either way before the window moves again.
  */
 export const WINDOW_SLACK = 8;
@@ -102,7 +98,7 @@ const windowOf = (
   return { first, last, decorations: DecorationSet.create(doc, decorations) };
 };
 
-/** Mark the hidden body editor's blocks around the selection as laid out. */
+/** Keep natural geometry around the selection. */
 export const createHiddenEditorLayoutWindowPlugin =
   (): Plugin<LayoutWindow> => {
     const key = layoutWindowOwner.createKey();
