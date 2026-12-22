@@ -18,12 +18,7 @@ export type LayoutArtifacts = {
   blocks: ResolvedFlowBlock[];
   blockWidths: number[];
   measures: Measure[];
-  pagination?: {
-    layout: Layout;
-    optionsKey: string;
-    measures: Measure[];
-    dependentPages: ReadonlySet<number>;
-  };
+  pagination?: { layout: Layout; optionsKey: string };
 };
 
 export type LayoutTemplatePreview = {

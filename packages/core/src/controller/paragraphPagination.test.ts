@@ -13,9 +13,9 @@ import { NO_FIELD_VALUES } from "../layout-engine/measure/measureParagraph";
 import { resolveEffectiveParagraphSpacingTree } from "../layout-engine/paragraphSpacing";
 import { schema } from "../prosemirror/schema";
 import {
-  dependentPages,
+  canShiftPlacement,
+  hasLocalText,
   paginationKey,
-  placementScope,
   reuseParagraphPages,
 } from "./paragraphPagination";
 
@@ -40,28 +40,23 @@ function paginate(state: EditorState) {
   const blocks = resolveEffectiveParagraphSpacingTree(flow);
   const measures = measureBlocks(blocks, 220, NO_FIELD_VALUES);
   const layout = layoutResolvedDocument(blocks, measures, options);
-  const optionsKey = paginationKey(options);
+  const optionsKey =
+    paginationKey(options) ?? panic("Expected plain body flow");
   return {
     blocks,
     measures,
     blockWidths: blocks.map(() => 220),
-    pagination: {
-      layout,
-      optionsKey,
-      measures,
-      dependentPages:
-        dependentPages(blocks, layout) ?? panic("Expected plain body flow"),
-    },
+    pagination: { layout, optionsKey },
   };
 }
 
 describe("paragraph pagination", () => {
-  test("isolates page dependencies from ordinary paragraphs", () => {
+  test("distinguishes anchored dependencies from ordinary paragraphs", () => {
     const [paragraph] = toFlowBlocks(initial().doc);
     if (paragraph?.kind !== "paragraph") return panic("Expected paragraph");
-    expect(placementScope(paragraph)).toBe("local");
-    expect(placementScope({ kind: "columnBreak", id: "unhandled" })).toBe(
-      "unsupported",
+    expect(hasLocalText(paragraph)).toBe(true);
+    expect(canShiftPlacement({ kind: "columnBreak", id: "unhandled" })).toBe(
+      false,
     );
     for (const run of [
       { kind: "field", fieldType: "PAGE", fallback: "1" },
@@ -74,8 +69,8 @@ describe("paragraph pagination", () => {
       },
       { kind: "text", text: "1", footnoteRefId: 1 },
     ] as const) {
-      expect(placementScope({ ...paragraph, id: "later", runs: [run] })).toBe(
-        "page",
+      expect(hasLocalText({ ...paragraph, id: "later", runs: [run] })).toBe(
+        false,
       );
     }
   });

@@ -1,20 +1,26 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
-import { propertyConfig } from "../../../../../test/property-testing";
+import {
+  propertyConfig,
+  propertyTestTimeout,
+} from "../../../../../test/property-testing";
+import * as placement from "../../layout-engine/layoutResolvedDocument";
 import { withFakeTextMeasure } from "../../layout-engine/measure/__tests__/fakeTextMeasure";
 import { proseDocToBlocks } from "../../prosemirror/conversion/fromProseDoc";
 import { schema } from "../../prosemirror/schema";
 import { createEmptyDocument } from "../../utils/createDocument";
 import { createFreshRenderRig } from "./freshRenderHarness";
 
+setDefaultTimeout(propertyTestTimeout(30000));
+
 const records = {
-  PAGE: () =>
+  PAGE: (page: number) =>
     schema.node("field", {
       fieldType: "PAGE",
       instruction: " PAGE ",
-      displayText: "1",
+      displayText: String(page + 1),
       fieldKind: "simple",
     }),
   float: () =>
@@ -39,7 +45,11 @@ const records = {
     ]),
 };
 type Kind = keyof typeof records;
-function fixture(kind: Kind, page: number) {
+function fixture(
+  kind: Kind,
+  page: number,
+  mode: "ordinary" | "fallback" | "continued" = "ordinary",
+) {
   const document = createEmptyDocument();
   if (kind === "footnote")
     document.package.footnotes = [
@@ -49,7 +59,11 @@ function fixture(kind: Kind, page: number) {
         noteType: "normal",
         content: proseDocToBlocks(
           schema.node("doc", null, [
-            schema.node("paragraph", null, schema.text("Note")),
+            schema.node(
+              "paragraph",
+              null,
+              schema.text(mode === "continued" ? "Note ".repeat(950) : "Note"),
+            ),
           ]),
           [],
         ),
@@ -59,14 +73,24 @@ function fixture(kind: Kind, page: number) {
     "doc",
     null,
     Array.from({ length: 18 }, (_, index) =>
-      schema.node(
-        "paragraph",
-        { pageBreakBefore: index > 0 && index % 3 === 0 },
-        [
-          schema.text("Clause " + index),
-          ...(index === page * 3 + 1 ? [records[kind]()] : []),
-        ],
-      ),
+      index === 2
+        ? schema.node("table", null, [
+            schema.node("tableRow", null, [
+              schema.node("tableCell", null, [
+                schema.node("paragraph", null, schema.text("Cell")),
+              ]),
+            ]),
+          ])
+        : schema.node(
+            "paragraph",
+            { pageBreakBefore: index > 0 && index % 3 === 0 },
+            [
+              schema.text("Clause " + index),
+              ...(index === page * 3 + 1
+                ? [records[kind](mode === "fallback" ? 0 : page)]
+                : []),
+            ],
+          ),
     ),
   );
   const create = (doc: typeof initialDoc) =>
@@ -78,7 +102,11 @@ function fixture(kind: Kind, page: number) {
     });
   const rig = create(initialDoc);
   const read = () => rig.committedArtifacts() ?? panic("Missing layout");
-  expect(read().layout.pages.length).toBe(6);
+  if (mode === "continued")
+    expect(
+      read().layout.pages.filter((p) => p.footnoteWindows?.length).length,
+    ).toBeGreaterThanOrEqual(2);
+  else expect(read().layout.pages.length).toBe(6);
   const record = read().blocks.at(page * 3 + 1);
   if (record?.kind !== "paragraph") return panic("Expected paragraph");
   if (kind === "footnote") {
@@ -102,20 +130,40 @@ function fixture(kind: Kind, page: number) {
       ),
     ).toBe(true);
   }
-  return (index: number, action: "type" | "remove" | "move" = "type") => {
-    const prior = rig.pagination?.pages.at(0);
-    rig.edit(({ doc, tr }) => {
-      let at = 1;
-      for (let i = 0; i < index; i++) at += doc.child(i).nodeSize;
-      const end = at + doc.child(index).content.size;
-      if (action === "remove")
-        return tr.delete(end - (kind === "footnote" ? 2 : 1), end);
-      return tr.insertText(
-        action === "move" ? "wide ".repeat(1200) : "x",
-        at + 2,
-      );
-    });
-    rig.settle();
+  let previous = initialDoc;
+  return (
+    index: number,
+    action:
+      "type" | "delete" | "undo" | "remove" | "add" | "wrap" | "move" = "type",
+  ) => {
+    const prior = rig.state.doc;
+    const calls = spyOn(placement, "layoutResolvedDocument");
+    let count;
+    try {
+      rig.edit(({ doc, tr }) => {
+        let at = 1;
+        for (let i = 0; i < index; i++) at += doc.child(i).nodeSize;
+        const end = at + doc.child(index).content.size;
+        if (action === "undo")
+          return tr.replaceWith(0, doc.content.size, previous.content);
+        if (action === "delete") return tr.delete(at + 1, at + 2);
+        if (action === "add") return tr.insert(end, records[kind](page));
+        if (action === "remove")
+          return tr.delete(end - (kind === "footnote" ? 2 : 1), end);
+        return tr.insertText(
+          action === "move"
+            ? "wide ".repeat(1200)
+            : "x".repeat(action === "wrap" ? 80 : 1),
+          at + 2,
+        );
+      });
+      rig.settle();
+      count = calls.mock.calls.length;
+    } finally {
+      calls.mockRestore();
+    }
+    previous = prior;
+    if (mode !== "ordinary") expect(rig.pagination).toBeUndefined();
     const actual = read();
     if (action === "move") {
       const moved = actual.layout.pages.findIndex((p) =>
@@ -130,7 +178,7 @@ function fixture(kind: Kind, page: number) {
     expect(actual.layout).toEqual(fresh.layout);
     expect(actual.measures).toEqual(fresh.measures);
     expect(actual.blocks).toEqual(fresh.blocks);
-    return prior !== undefined && rig.pagination?.pages.at(0) === prior;
+    return count;
   };
 }
 
@@ -139,15 +187,23 @@ test.each(["PAGE", "float", "footnote"] as const)(
   (kind) => {
     withFakeTextMeasure(() => {
       const edit = fixture(kind, 3);
-      expect(edit(4)).toBe(true);
-      expect(edit(13)).toBe(true);
-      expect(edit(9)).toBe(false);
-      expect(edit(10)).toBe(false);
-      expect(edit(10, "remove")).toBe(false);
-      expect(fixture(kind, 3)(9, "move")).toBe(false);
+      expect(edit(4)).toBe(0);
+      expect(edit(13)).toBe(0);
+      edit(9);
+      expect(edit(10)).toBeGreaterThan(0);
+      expect(edit(10, "remove")).toBeGreaterThan(0);
+      expect(fixture(kind, 3)(9, "move")).toBeGreaterThan(0);
     });
   },
 );
+test("replacement passes never leave a provisional layout to replay", () => {
+  withFakeTextMeasure(() => {
+    const field = fixture("PAGE", 3, "fallback");
+    expect(field(4)).toBeGreaterThan(1);
+    const note = fixture("footnote", 3, "continued");
+    expect(note(4)).toBeGreaterThan(1);
+  });
+});
 test("a chain of edits always matches cold placement", () => {
   withFakeTextMeasure(() => {
     fc.assert(
@@ -160,8 +216,19 @@ test("a chain of edits always matches cold placement", () => {
         }),
         (kind, page, chain) => {
           const edit = fixture(kind, page);
-          for (const target of chain)
-            expect(edit(target * 3 + 1)).toBe(target !== page);
+          const anchor = page * 3 + 1;
+          for (const target of chain) {
+            edit(target * 3 + 1);
+            edit(target * 3, "delete");
+          }
+          edit(anchor - 1, "wrap");
+          edit(anchor - 1, "undo");
+          edit(anchor + 1);
+          edit(anchor, "remove");
+          edit(anchor, "add");
+          edit(anchor - 1, "move");
+          edit(anchor + 1);
+          edit(anchor + 1, "undo");
         },
       ),
       propertyConfig({ numRuns: 40 }),

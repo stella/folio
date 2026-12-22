@@ -161,7 +161,7 @@ import type {
   LayoutTemplatePreview,
 } from "./layoutSession";
 import {
-  dependentPages,
+  canShiftPlacement,
   paginationKey,
   reuseParagraphPages,
 } from "./paragraphPagination";
@@ -1038,22 +1038,7 @@ function runLayoutPipelineMeasured<THfPMs>(
           })
         : undefined;
     newLayout = reused ?? layoutWithNoteAreas(layoutOptsUsed);
-    // Cache the first placement with precisely its inputs. Field and note
-    // stabilization still run on every replay and can replace the result.
-    let pagination: LayoutArtifacts["pagination"];
-    if (optionsKey !== undefined && newMeasures === forwardMeasures) {
-      const dependencies = reused
-        ? previousArtifacts?.pagination?.dependentPages
-        : dependentPages(bodyBlocks, newLayout);
-      if (dependencies) {
-        pagination = {
-          layout: newLayout,
-          optionsKey,
-          measures: newMeasures,
-          dependentPages: dependencies,
-        };
-      }
-    }
+    const firstPlacement = newLayout;
 
     const rebuildFootnotePageMap = (): void => {
       pageFootnoteMap = new Map<number, number[]>();
@@ -1223,6 +1208,17 @@ function runLayoutPipelineMeasured<THfPMs>(
     // pages paint the last resolution's values, so its misses are theirs.
     for (const field of unplacedFields) {
       recordUnplacedField(field);
+    }
+
+    // A replacement pass used different measures or note reservations.
+    // Replaying the provisional layout would still require full placement.
+    if (
+      newLayout === firstPlacement &&
+      optionsKey !== undefined &&
+      newMeasures === forwardMeasures &&
+      (reused || bodyBlocks.every(canShiftPlacement))
+    ) {
+      pendingArtifacts.pagination = { layout: newLayout, optionsKey };
     }
 
     newLayout = attachAuthoredMarginsToLayoutPages(newLayout, {
@@ -1500,7 +1496,6 @@ function runLayoutPipelineMeasured<THfPMs>(
     // joins the signature now, with the faces it measured in.
     const measuredFontSet = readFontSetSignature();
     labelMeasureCachesFontSet(measuredFontSet);
-    if (pagination) pendingArtifacts.pagination = pagination;
     session.artifacts = pendingArtifacts;
     session.lastTemplatePreview = pendingTemplatePreview;
     session.lastEditorState = state;
