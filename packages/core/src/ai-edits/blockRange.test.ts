@@ -86,7 +86,7 @@ describe("clampRangeToDocSize", () => {
 describe("resolveFolioAIBlockRange", () => {
   test("a recorded lowercase id resolves in the live document", () => {
     const doc = makeDoc([{ paraId: "12ABCDEF", text: "Live" }]);
-    expect(findParagraphByParaId(doc, "12abcdef")?.node).toBe(doc.firstChild);
+    expect(findParagraphByParaId(doc, "12abcdef")?.node).toBe(doc.child(0));
   });
   test("a recorded lowercase id resolves against a canonical snapshot key", () => {
     const snapshot = createFolioAIEditSnapshot(
