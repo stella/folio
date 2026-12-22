@@ -43,6 +43,21 @@ import {
 import { ROOT_TEST_DIRS } from "./property-areas";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
+
+/**
+ * Several guards here read the same property files. A syntax tree depends only
+ * on the file name and its text, so each distinct text is parsed once. Files
+ * without fast-check are read by one guard and not kept.
+ */
+const parsedPrograms = new Map<string, { text: string; program: Program }>();
+const programOf = (file: string, text: string): Program => {
+  const known = parsedPrograms.get(file);
+  if (known?.text === text) return known.program;
+  const { program } = parseSourceModule(file, text);
+  if (text.includes("fc.")) parsedPrograms.set(file, { text, program });
+  return program;
+};
+
 /**
  * Every directory the property planner runs property files from: the
  * packages and the root test directories it declares, which its own test
@@ -265,7 +280,7 @@ const budgetRequiringSites = (
   file: string,
   sourceText: string,
 ): BudgetRequiringSite[] => {
-  const { program } = parseSourceModule(file, sourceText);
+  const program = programOf(file, sourceText);
   const lineOf = createLineIndex(sourceText);
   const validTestBudget = budgetDeclarations(program);
   const sites: BudgetRequiringSite[] = [];
@@ -294,7 +309,7 @@ const budgetRequiringSites = (
  * and the nightly factor.
  */
 const bypassingSites = (file: string, sourceText: string): string[] => {
-  const { program } = parseSourceModule(file, sourceText);
+  const program = programOf(file, sourceText);
   const lineOf = createLineIndex(sourceText);
   const sites: string[] = [];
   walkAst(program, (node) => {
@@ -318,7 +333,7 @@ const nestedConfigurationSites = (
   file: string,
   sourceText: string,
 ): string[] => {
-  const { program } = parseSourceModule(file, sourceText);
+  const program = programOf(file, sourceText);
   const lineOf = createLineIndex(sourceText);
   const sites: string[] = [];
   walkAst(program, (node) => {
@@ -358,7 +373,7 @@ const insufficientHeadroom = (
   entries.flatMap(({ file, durationMs }) => {
     const sourceText = readSource(file);
     if (sourceText === undefined) return [];
-    const { program } = parseSourceModule(file, sourceText);
+    const program = programOf(file, sourceText);
     const topLevelTests = program.body.filter(
       (statement) =>
         statement.type === "ExpressionStatement" &&

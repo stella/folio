@@ -1,4 +1,11 @@
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -607,113 +614,128 @@ describe("published Node minimum", () => {
     }
   });
 
-  test.each(
-    Array.from({ length: 4 }, (_, majorOffset) => 22 + majorOffset).flatMap(
-      (major) =>
-        [
-          [0, 0],
-          [1, 2],
-          [18, 4],
-        ].map(([minor, patch]) => [major, minor, patch]),
-    ),
-  )(
-    "engine minimum %i.%i.%i is generated exactly and idempotently",
-    (major, minor, patch) => {
-      const directory = mkdtempSync(path.join(tmpdir(), "folio-node-minimum-"));
-      const checker = path.join(repo, "node_modules/.bin/stll-toolchain-check");
-      const projection = path.join(repo, "scripts/consumer-node-minimum.mjs");
-      const shared = () => runInFixture([process.execPath, checker], directory);
-      const project = (mode) =>
-        runInFixture([process.execPath, projection, mode], directory);
-      const check = () => {
-        const result = shared();
-        return result.exitCode === 0 ? project("--check") : result;
-      };
-      const manifest = path.join(directory, floor.package, "package.json");
-      const workflowFile = path.join(directory, floor.workflow);
-      const setRange = (range) =>
-        writeFileSync(
-          manifest,
-          JSON.stringify({ name: "@example/cli", engines: { node: range } }),
-        );
-      try {
-        mkdirSync(path.dirname(manifest), { recursive: true });
-        mkdirSync(path.dirname(workflowFile), { recursive: true });
-        for (const file of [
-          ".github/dependabot.yml",
-          ".node-version",
-          "bunfig.toml",
-          "stll-toolchain.json",
-          ".agents/cloud-setup.sh",
-          ".claude/settings.json",
-          "rust-toolchain.toml",
-          "Cargo.lock",
-          floor.workflow,
-        ]) {
-          mkdirSync(path.dirname(path.join(directory, file)), {
-            recursive: true,
-          });
-          writeFileSync(
-            path.join(directory, file),
-            readFileSync(path.join(repo, file), "utf8"),
-          );
-        }
-        // The fixture root declares no TypeScript install, so the repository's
-        // allowlist for its own tools does not apply to it.
-        const toolchain = JSON.parse(
-          readFileSync(path.join(repo, "stll-toolchain.json"), "utf8"),
-        );
-        delete toolchain.typescriptAllowlist;
-        writeFileSync(
-          path.join(directory, "stll-toolchain.json"),
-          JSON.stringify(toolchain),
-        );
-        writeFileSync(
-          path.join(directory, "package.json"),
-          JSON.stringify({
-            private: true,
-            packageManager: JSON.parse(
-              readFileSync(path.join(repo, "package.json"), "utf8"),
-            ).packageManager,
-            workspaces: ["packages/*"],
-          }),
-        );
-        setRange(">=22");
-        for (const args of [
-          ["init", "--quiet"],
-          ["add", "."],
-        ])
-          expect(
-            expectExited(runChild(["git", ...args], { cwd: directory }))
-              .exitCode,
-          ).toBe(0);
-        const initial = check();
-        // Dated quarantine entries near expiry print warnings; only errors count.
-        expect({
-          status: initial.exitCode,
-          diagnostic: initial.stderr
-            .toString()
-            .split("\n")
-            .filter((line) => line !== "" && !line.includes("] warning: "))
-            .join("\n"),
-        }).toEqual({
-          status: 0,
-          diagnostic: "",
+  // One fixture repository serves every version: only the published range
+  // differs between them, and each version starts from the same drifted
+  // workflow.
+  describe("generated from the published range", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "folio-node-minimum-"));
+    const checker = path.join(repo, "node_modules/.bin/stll-toolchain-check");
+    const projection = path.join(repo, "scripts/consumer-node-minimum.mjs");
+    const manifest = path.join(directory, floor.package, "package.json");
+    const workflowFile = path.join(directory, floor.workflow);
+    const original = readFileSync(path.join(repo, floor.workflow), "utf8");
+    const selectedVersion = (source) =>
+      Bun.YAML.parse(source).jobs[floor.job].steps.find((step) =>
+        step.uses?.startsWith("actions/setup-node@"),
+      ).with["node-version"];
+    const drifted = original.replace(
+      `node-version: "${selectedVersion(original)}"`,
+      'node-version: "22.23.3"',
+    );
+    const shared = () => runInFixture([process.execPath, checker], directory);
+    const project = (mode) =>
+      runInFixture([process.execPath, projection, mode], directory);
+    const check = () => {
+      const result = shared();
+      return result.exitCode === 0 ? project("--check") : result;
+    };
+    const setRange = (range) =>
+      writeFileSync(
+        manifest,
+        JSON.stringify({ name: "@example/cli", engines: { node: range } }),
+      );
+
+    beforeAll(() => {
+      mkdirSync(path.dirname(manifest), { recursive: true });
+      for (const file of [
+        ".github/dependabot.yml",
+        ".node-version",
+        "bunfig.toml",
+        ".agents/cloud-setup.sh",
+        ".claude/settings.json",
+        "rust-toolchain.toml",
+        "Cargo.lock",
+        floor.workflow,
+      ]) {
+        mkdirSync(path.dirname(path.join(directory, file)), {
+          recursive: true,
         });
-        const original = readFileSync(workflowFile, "utf8");
-        const selected = Bun.YAML.parse(original).jobs[floor.job].steps.find(
-          (step) => step.uses?.startsWith("actions/setup-node@"),
-        ).with["node-version"];
-        const drifted = original.replace(
-          `node-version: "${selected}"`,
-          'node-version: "22.23.3"',
+        writeFileSync(
+          path.join(directory, file),
+          readFileSync(path.join(repo, file), "utf8"),
         );
-        expect(drifted).not.toBe(original);
+      }
+      // The fixture root declares no TypeScript install, so the repository's
+      // allowlist for its own tools does not apply to it.
+      const toolchain = JSON.parse(
+        readFileSync(path.join(repo, "stll-toolchain.json"), "utf8"),
+      );
+      delete toolchain.typescriptAllowlist;
+      writeFileSync(
+        path.join(directory, "stll-toolchain.json"),
+        JSON.stringify(toolchain),
+      );
+      writeFileSync(
+        path.join(directory, "package.json"),
+        JSON.stringify({
+          private: true,
+          packageManager: JSON.parse(
+            readFileSync(path.join(repo, "package.json"), "utf8"),
+          ).packageManager,
+          workspaces: ["packages/*"],
+        }),
+      );
+      setRange(">=22");
+      for (const args of [
+        ["init", "--quiet"],
+        ["add", "."],
+      ])
+        expect(
+          expectExited(runChild(["git", ...args], { cwd: directory })).exitCode,
+        ).toBe(0);
+    });
+
+    afterAll(() => {
+      rmSync(directory, { recursive: true, force: true });
+    });
+
+    test("the committed workflow passes and a drifted one is rejected", () => {
+      setRange(">=22");
+      writeFileSync(workflowFile, original);
+      const initial = check();
+      // Dated quarantine entries near expiry print warnings; only errors count.
+      expect({
+        status: initial.exitCode,
+        diagnostic: initial.stderr
+          .toString()
+          .split("\n")
+          .filter((line) => line !== "" && !line.includes("] warning: "))
+          .join("\n"),
+      }).toEqual({
+        status: 0,
+        diagnostic: "",
+      });
+      expect(drifted).not.toBe(original);
+      writeFileSync(workflowFile, drifted);
+      expect(shared().exitCode).toBe(0);
+      const drift = project("--check");
+      expect(drift.exitCode).toBe(1);
+      expect(drift.stderr).toContain("[consumer-node-minimum]");
+    });
+
+    test.each(
+      Array.from({ length: 4 }, (_, majorOffset) => 22 + majorOffset).flatMap(
+        (major) =>
+          [
+            [0, 0],
+            [1, 2],
+            [18, 4],
+          ].map(([minor, patch]) => [major, minor, patch]),
+      ),
+    )(
+      "engine minimum %i.%i.%i is generated exactly and idempotently",
+      (major, minor, patch) => {
         writeFileSync(workflowFile, drifted);
-        expect(shared().exitCode).toBe(0);
-        const drift = check();
-        expect(drift.exitCode).toBe(1);
-        expect(drift.stderr).toContain("[consumer-node-minimum]");
         const version = `${major}.${minor}.${patch}`;
         setRange(`>=${version}`);
         expect(check().exitCode).toBe(1);
@@ -725,19 +747,12 @@ describe("published Node minimum", () => {
           status: 0,
           diagnostic: "",
         });
-        expect(
-          Bun.YAML.parse(readFileSync(workflowFile, "utf8")).jobs[
-            floor.job
-          ].steps.find((step) => step.uses?.startsWith("actions/setup-node@"))
-            .with["node-version"],
-        ).toBe(version);
-        expect(check().exitCode).toBe(0);
         const once = readFileSync(workflowFile, "utf8");
+        expect(selectedVersion(once)).toBe(version);
+        expect(check().exitCode).toBe(0);
         expect(project("--write").exitCode).toBe(0);
         expect(readFileSync(workflowFile, "utf8")).toBe(once);
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
-    },
-  );
+      },
+    );
+  });
 });

@@ -48,6 +48,7 @@ import {
   rootTestScript,
 } from "./ci-test-shard-plan";
 import {
+  buildModuleGraph,
   changedTestPaths,
   focusedTestFiles,
   selectFastTestSuites,
@@ -697,8 +698,20 @@ describe("CI plan", () => {
     for (const suite of suites) {
       expect(selected).toContain(suite);
     }
+    // The module graph depends on the tree, not on the change, so the three
+    // selections share the one the planner would build for each of them.
+    const moduleGraph = buildModuleGraph(
+      REPO_ROOT,
+      suites.flatMap(({ cwd, preloads }) =>
+        preloads.map((preload) => path.posix.join(cwd, preload)),
+      ),
+    );
     for (const changedFiles of [[], discovered, focusedTestFiles]) {
-      const fast = selectFastTestSuites({ suites, changedFiles });
+      const fast = selectFastTestSuites({
+        suites,
+        changedFiles,
+        graph: moduleGraph,
+      });
       for (const file of fast.flatMap(({ files }) => files))
         expect(full).toContain(file);
     }
