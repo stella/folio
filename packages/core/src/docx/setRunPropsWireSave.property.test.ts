@@ -25,6 +25,7 @@ import {
 } from "../../../../test/property-testing";
 import type { Document, TextFormatting } from "../types/document";
 import {
+  LEADING_CHILD,
   malformed,
   pathsIn,
   peerBatch,
@@ -117,6 +118,7 @@ const STATED_IN_FULL = {
         index: 0,
         xml: '<w:specVanish xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
       },
+      LEADING_CHILD,
     ],
   },
 } as const satisfies TextFormatting;
@@ -139,6 +141,7 @@ describe("a setRunProps from the wire", () => {
         updateModifiedDate: false,
       });
       await parseDocx(saved, { preloadFonts: false });
+      return saved;
     };
 
     // The fully stated property set itself crosses and saves.
@@ -146,7 +149,11 @@ describe("a setRunProps from the wire", () => {
     expect(accepted.isOk()).toBe(true);
     if (accepted.isOk()) {
       const [op] = accepted.value.ops;
-      if (op?.type === DOCUMENT_OP_TYPES.SET_RUN_PROPS) await saves(op);
+      if (op?.type === DOCUMENT_OP_TYPES.SET_RUN_PROPS) {
+        const zip = await ZipArchive.read(await saves(op));
+        const xml = await zip.entry("word/document.xml")?.text();
+        expect(xml).toContain(`<w:rPr>${LEADING_CHILD.xml}<w:specVanish`);
+      }
     }
 
     await assertProperty(
@@ -199,5 +206,12 @@ test("attribute names must be local names and cannot declare a namespace", () =>
         opWith({ shading: { preservedAttributes } }),
       ).isOk(),
     ).toBe(accepted);
+  }
+});
+
+test("property sequence positions start at -1 and must be safe integers", () => {
+  for (const index of [-2, -1.5, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+    const preserved = { children: [{ ...LEADING_CHILD, index }] };
+    expect(peerBatch("position", opWith({ preserved })).isErr()).toBe(true);
   }
 });

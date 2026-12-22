@@ -3,6 +3,9 @@ import {
   validateDocumentBatch,
 } from "@stll/docx-core/ops";
 
+/** An undeclared child before the first schema slot. */
+export const LEADING_CHILD = { index: -1, xml: "<w:keptBefore/>" } as const;
+
 const DELETE = Symbol("delete");
 /** One value of each JSON kind, plus removing the value outright. */
 export const REPLACEMENTS = [DELETE, {}, [], "x", 1, true, null] as const;

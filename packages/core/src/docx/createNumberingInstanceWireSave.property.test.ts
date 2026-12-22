@@ -31,6 +31,7 @@ import type {
   PreservedMarkup,
 } from "../types/document";
 import {
+  LEADING_CHILD,
   malformed,
   pathsIn,
   peerBatch,
@@ -65,6 +66,7 @@ const PRESERVED = {
       index: 0,
       xml: '<w:kept xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
     },
+    LEADING_CHILD,
   ],
 } satisfies PreservedMarkup;
 

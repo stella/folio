@@ -30,6 +30,7 @@ import type {
   PreservedAttribute,
 } from "../types/document";
 import {
+  LEADING_CHILD,
   malformed,
   pathsIn,
   peerBatch,
@@ -144,6 +145,7 @@ const STATED_IN_FULL = {
         index: 0,
         xml: '<w:mirrorIndents xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
       },
+      LEADING_CHILD,
     ],
   },
 } satisfies ParagraphFormatting;

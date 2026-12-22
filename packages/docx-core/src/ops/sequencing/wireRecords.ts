@@ -348,11 +348,14 @@ const preservedAttribute: Check<PreservedAttribute> = (
   preservedAttributeShape(value) && isAdmissiblePreservedAttribute(value);
 const preservedAttributes = array(preservedAttribute);
 
+const sequencePosition: Check<number> = (value): value is number =>
+  integer(value) && value >= -1;
+
 const preservedMarkupShape = object({
   children: optional(
     array(
       object({
-        index: natural,
+        index: sequencePosition,
         xml: string,
       } satisfies ModelFields<PreservedChild>),
     ),

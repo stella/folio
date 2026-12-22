@@ -31,9 +31,9 @@ import type { WritableRecord } from "./deepReadonly";
 /** Markup the container's model does not hold, and where it sat. */
 export type PreservedChild = WritableRecord & {
   /**
-   * Where the markup goes back. `0` puts it before the first modelled child;
-   * the container's modelled count puts it after the last. In a property set
-   * it is the schema ordinal, and the two halves merge by it.
+   * Count of preceding modelled children in content. In a property set this
+   * is the schema ordinal, or `-1` for an undeclared child before the first
+   * declared child.
    */
   index: number;
   /** Replayable markup for one child, as `captureVerbatimXml` wrote it. */
