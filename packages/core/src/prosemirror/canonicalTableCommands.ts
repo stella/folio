@@ -98,6 +98,8 @@ const targetBetween = (
  * addresses it. A paragraph of a nested table would address the inner table.
  */
 const firstParagraphPosition = (node: PMNode, position: number) => {
+  // Omitted grid positions are display cells with no source paragraph.
+  if (node.attrs["_omittedGridSlot"] != null) return undefined;
   let found: number | undefined;
   node.descendants((child, offset) => {
     // A block the source leaves empty shows a filler paragraph no source
@@ -105,6 +107,7 @@ const firstParagraphPosition = (node: PMNode, position: number) => {
     if (
       found !== undefined ||
       child.type.name === "table" ||
+      child.attrs["_omittedGridSlot"] != null ||
       child.attrs["_originallyEmpty"] === true
     )
       return false;
@@ -301,8 +304,7 @@ export const tableAnchor = (
       const offset = map.map[row * map.width + column];
       if (offset === undefined) continue;
       const cell = table.nodeAt(offset);
-      // A row's gridBefore and gridAfter fillers have no source paragraph.
-      if (cell === null || cell.attrs["_omittedGridSlot"] != null) continue;
+      if (cell === null) continue;
       const at = firstParagraphPosition(cell, tableStart + offset);
       if (at !== undefined) return at;
     }
@@ -432,7 +434,7 @@ export const rowAnchor = (rect: TableRect, row: number): number | undefined => {
     const offset = map.map[row * map.width + column];
     if (offset === undefined) continue;
     const cell = table.nodeAt(offset);
-    if (cell === null || cell.attrs["_omittedGridSlot"] != null) continue;
+    if (cell === null) continue;
     // A cell reaching down from an earlier row belongs to that row.
     if (map.findCell(offset).top !== row) continue;
     const at = firstParagraphPosition(cell, tableStart + offset);

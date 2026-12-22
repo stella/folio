@@ -20,7 +20,7 @@ const table = (
   rows: string,
 ) => `<w:tbl xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:tblPr><w:tblStyle w:val="Banner"/><w:tblBorders><w:top w:val="single" w:sz="8"/></w:tblBorders></w:tblPr>
-  <w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>${rows}</w:tbl>`;
+  <w:tblGrid>${rows.includes("<w:gridBefore") ? '<w:gridCol w:w="1000"/>' : ""}<w:gridCol w:w="4000"/></w:tblGrid>${rows}</w:tbl>`;
 const row = (
   text: string,
   props: string,
@@ -250,3 +250,39 @@ test("clearing reaches a table inside a body text box", async () => {
     d.dispose();
   }
 });
+test.each(["clear", "gallery"])(
+  "%s skips the omitted slots before the first physical cell",
+  async (action) => {
+    const { d, select, clear } = await open(
+      row("Start", direct).replace(
+        "<w:tr>",
+        '<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>',
+      ),
+      "editing",
+    );
+    try {
+      select("Start");
+      expect(
+        d.state.doc.child(0).child(0).child(0).attrs["_omittedGridSlot"],
+      ).toBe("before");
+      const ok =
+        action === "clear"
+          ? clear()
+          : d.execute(
+              d.commandManager.requireCommand("applyTableStyle")({
+                styleId: "GridTable4-Accent1",
+              }),
+            );
+      expect(ok).toBe(true);
+      const tableNode = d.state.doc.child(0);
+      if (action === "clear")
+        expect(tableNode.child(0).child(1).attrs["backgroundColor"]).toBe(
+          "335577",
+        );
+      else expect(tableNode.attrs["styleId"]).toBe("GridTable4-Accent1");
+      expect(d.history.undo()).toBe(true);
+    } finally {
+      d.dispose();
+    }
+  },
+);
