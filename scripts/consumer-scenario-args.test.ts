@@ -1,8 +1,15 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import fc from "fast-check";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { assertProperty, propertyTestTimeout } from "../test/property-testing";
+import {
+  expectExited,
+  runChild,
+  subprocessTestTimeout,
+} from "../test/subprocess";
 import {
   CONSUMER_SCENARIO_REPLAY_INPUTS,
   consumerScenarioInputs,
@@ -10,6 +17,7 @@ import {
   consumerScenarioReplayInputs,
   parseConsumerArgs,
 } from "./consumer-scenario-args";
+import { consumerScenarioFiles } from "./lib/consumer-scenario-files";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
 
@@ -17,9 +25,7 @@ test("consumer scenario relative imports stay inside the copied tree", async () 
   const scenarioRoot = path.join(import.meta.dir, "../test/consumer-scenarios");
   const transpiler = new Bun.Transpiler({ loader: "ts" });
   const escapingImports: string[] = [];
-  const glob = new Bun.Glob("**/*.ts");
-
-  for await (const file of glob.scan({ cwd: scenarioRoot, onlyFiles: true })) {
+  for (const file of consumerScenarioFiles(scenarioRoot, "*.ts")) {
     const source = await Bun.file(path.join(scenarioRoot, file)).text();
     for (const imported of transpiler.scanImports(source)) {
       if (!imported.path.startsWith(".")) continue;
@@ -101,26 +107,70 @@ test("the replay input table drives parsing, environment mapping and rendering",
   }
 });
 
+const replayEnvironmentNames = async (repository: string) => {
+  const usedInReplays = new Set<string>();
+  for (const file of consumerScenarioFiles(
+    repository,
+    "scripts",
+    "test/consumer-scenarios",
+  )) {
+    const source = await Bun.file(path.join(repository, file)).text();
+    for (const [replay] of source.matchAll(
+      /(?:^|\n)[^\n]*bun scripts\/consumer-scenarios\.ts[^\n]*/gu,
+    )) {
+      for (const [name] of replay.matchAll(/FOLIO_SCENARIO_[A-Z_]+/gu))
+        usedInReplays.add(name);
+    }
+  }
+  return usedInReplays;
+};
+
+test(
+  "replay scans include tracked and new scripts and exclude ignored files",
+  async () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "folio-replay-"));
+    try {
+      const git = (...args: string[]) => {
+        const result = expectExited(runChild(["git", ...args], { cwd }));
+        expect(result.exitCode, result.stderr).toBe(0);
+      };
+      git("init", "--quiet");
+      mkdirSync(path.join(cwd, "scripts"));
+      writeFileSync(
+        path.join(cwd, ".gitignore"),
+        "*.tsbuildinfo\ngenerated.ts\n",
+      );
+      const write = (file: string, name: string) =>
+        writeFileSync(
+          path.join(cwd, "scripts", file),
+          `FOLIO_SCENARIO_${name}=1 bun scripts/consumer-scenarios.ts`,
+        );
+      write("tracked.ts", "TRACKED");
+      git("add", "--", "scripts/tracked.ts");
+      write("new script.ts", "NEW");
+      write("generated.ts", "GENERATED");
+      write("cache.tsbuildinfo", "CACHE");
+      expect([...(await replayEnvironmentNames(cwd))].sort()).toEqual([
+        "FOLIO_SCENARIO_NEW",
+        "FOLIO_SCENARIO_TRACKED",
+      ]);
+      expect(() => consumerScenarioFiles(cwd, "missing/*.ts")).toThrow(
+        `No files in ${cwd} matching missing/*.ts`,
+      );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  },
+  subprocessTestTimeout(3),
+);
+
 test("every environment name embedded in a scenario replay is in the input table", async () => {
   const replayInputs = new Set(
     CONSUMER_SCENARIO_REPLAY_INPUTS.map(({ env }) => env),
   );
-  const usedInReplays = new Set<string>();
-  for (const root of ["scripts", "test/consumer-scenarios"]) {
-    const glob = new Bun.Glob(`${root}/**/*`);
-    for await (const file of glob.scan({
-      cwd: import.meta.dir + "/..",
-      onlyFiles: true,
-    })) {
-      const source = await Bun.file(import.meta.dir + "/../" + file).text();
-      for (const [replay] of source.matchAll(
-        /[^\n]*bun scripts\/consumer-scenarios\.ts[^\n]*/gu,
-      )) {
-        for (const [name] of replay.matchAll(/FOLIO_SCENARIO_[A-Z_]+/gu))
-          usedInReplays.add(name);
-      }
-    }
-  }
+  const usedInReplays = await replayEnvironmentNames(
+    path.resolve(import.meta.dir, ".."),
+  );
   expect([...usedInReplays].sort()).toEqual(
     [...usedInReplays].filter((name) => replayInputs.has(name)).sort(),
   );
