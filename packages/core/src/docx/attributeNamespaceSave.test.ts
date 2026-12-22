@@ -52,15 +52,15 @@ test("foreign paragraph identifiers survive edits without supplying paragraph id
     const zip = await ZipArchive.read(await createEmptyDocx());
     zip.set(
       PART,
-      `<w:document xmlns:w="${OOXML_NS.w}" xmlns:${prefix}="${uri}"><w:body><w:p ${prefix}:paraId="11111111" ${prefix}:textId="22222222"><w:r><w:t>abc</w:t></w:r></w:p></w:body></w:document>`,
+      `<w:document xmlns:w="${OOXML_NS.w}" xmlns:${prefix}="${uri}"><w:body><w:p ${prefix}:paraId="1a2b3c4d" ${prefix}:textId="2e3f4a5b"><w:r><w:t>abc</w:t></w:r></w:p></w:body></w:document>`,
     );
     const doc = await parseDocx((await zip.generate()).buffer, {
       preloadFonts: false,
     });
     const p = doc.package.document.content.at(0);
     if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
-    expect(p.paraId).not.toBe("11111111");
-    expect(p.textId).not.toBe("22222222");
+    expect(p.paraId?.toLowerCase()).not.toBe("1a2b3c4d");
+    expect(p.textId?.toLowerCase()).not.toBe("2e3f4a5b");
     p.formatting = { spaceAfter: 120 };
     for (const bodyAuthority of ["canonical", "model"] as const) {
       const saved = await ZipArchive.read(
@@ -71,10 +71,10 @@ test("foreign paragraph identifiers survive edits without supplying paragraph id
       const paragraph = findDeep(parseXmlDocument(xml), "w", "p");
       expect(
         getAttributeByNamespaceUri(paragraph, new Set([uri]), "paraId"),
-      ).toBe("11111111");
+      ).toBe("1a2b3c4d");
       expect(
         getAttributeByNamespaceUri(paragraph, new Set([uri]), "textId"),
-      ).toBe("22222222");
+      ).toBe("2e3f4a5b");
     }
   }
 });
