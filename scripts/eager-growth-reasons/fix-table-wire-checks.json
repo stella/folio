@@ -1,0 +1,5 @@
+{
+  "reason": "Table, row and cell property checks validate live formatting and revision snapshots when a peer's operation is admitted.",
+  "react": { "docxOps": 2422 },
+  "vue": { "docxOps": 2422 }
+}
