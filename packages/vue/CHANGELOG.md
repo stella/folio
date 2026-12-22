@@ -1,5 +1,13 @@
 # @stll/folio-vue
 
+## 0.47.2
+
+### Patch Changes
+
+- [#4900](https://github.com/stella/folio/pull/4900) [`8037fc1`](https://github.com/stella/folio/commit/8037fc12ec52884459331085f8a6a45736b857c5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A reply to a reply is listed in its thread, at any depth, in both comment sidebars and in the comments the headless reviewer and the agent bridge read. Comments whose stated parents form a cycle show as one thread.
+- Updated dependencies [[`53ae550`](https://github.com/stella/folio/commit/53ae55010e145fd2b7fdb519440fbe6445b588fb), [`70bc4b2`](https://github.com/stella/folio/commit/70bc4b26a78889b156650d145677bb479480e4bd), [`f4b6e42`](https://github.com/stella/folio/commit/f4b6e4231c80e4ca10104e260d31518d458933d9), [`7737227`](https://github.com/stella/folio/commit/773722724df61fbdd393d674a3610f794eb626a5), [`90d4cf9`](https://github.com/stella/folio/commit/90d4cf9bc0a5837541c4028aab762fdec9c0e7c6), [`8037fc1`](https://github.com/stella/folio/commit/8037fc12ec52884459331085f8a6a45736b857c5), [`9312938`](https://github.com/stella/folio/commit/93129388997e9d8b24735cf1f72e0446972cedf2), [`8092c86`](https://github.com/stella/folio/commit/8092c868f816ee25649cb6c85dd665685b4291f8), [`8361fbd`](https://github.com/stella/folio/commit/8361fbd6517fa542ce60a646e83ef04c7c1e9faf), [`f4b6e42`](https://github.com/stella/folio/commit/f4b6e4231c80e4ca10104e260d31518d458933d9)]:
+  - @stll/folio-core@0.103.0
+
 ## 0.47.1
 
 ### Patch Changes

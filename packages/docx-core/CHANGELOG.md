@@ -1,5 +1,25 @@
 # @stll/docx-core
 
+## 0.60.0
+
+### Minor Changes
+
+- [#4877](https://github.com/stella/folio/pull/4877) [`70bc4b2`](https://github.com/stella/folio/commit/70bc4b26a78889b156650d145677bb479480e4bd) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A client change carries the batches it applies, in order, each applied whole: `ClientDocumentChange` has `batches` on both `rebased` and `replaced`, and a replaced change's `moves` is a list of batches. Each batch names its `kind` (`CLIENT_BATCH_KINDS`): a recorded inverse, by which the client takes a pending edit back, or an edit. An inverse applies by inspection, since it may restore what an edit may not make; an edit applies as an operation of its own. Under enforced review a revision decision is refused in either kind, since no recorded inverse holds one. `applyClientBatches` applies a change's batches in turn by their kinds, `applyClientBatch` applies one as the client does, and `applyDocumentBatches` applies plain batches in turn. Breaking for host code that reads a client change: read `change.batches` and apply them with `applyClientBatches` instead of `change.batch`.
+
+- [#4882](https://github.com/stella/folio/pull/4882) [`8092c86`](https://github.com/stella/folio/commit/8092c868f816ee25649cb6c85dd665685b4291f8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A new `setDrawing` document operation (operation schema 20) sets the editable image of one drawing, inline or anchored: its size, wrap, position, transform, names, alt text, title or outline. It addresses the drawing by its unit in its paragraph, checks the image it replaces, and its inverse restores the previous image exactly. The image keeps its media and identity fields (`IMAGE_MEDIA_FIELDS`), a drawing written back from its raw XML alone is refused, and a unit holding no drawing refuses with the new `drawingNotFound` reason. A concurrent edit of another paragraph passes it unchanged, and a caret in its paragraph keeps its offset. Canonical sessions take the change as a `setDrawing` command in one undo step.
+
+  Breaking: envelopes of operation schema 19 and older receive `unsupportedSchema`.
+
+### Patch Changes
+
+- [#4886](https://github.com/stella/folio/pull/4886) [`53ae550`](https://github.com/stella/folio/commit/53ae55010e145fd2b7fdb519440fbe6445b588fb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A comment list keeps what it holds between its comments that is no comment, such as a range marker or another program's element, in place when its comments are rewritten, by either writer. The parser reads them into `DocumentBody.commentsPreserved`, and `serializeComments` takes them as its required `preserved` option.
+
+- [#4896](https://github.com/stella/folio/pull/4896) [`7737227`](https://github.com/stella/folio/commit/773722724df61fbdd393d674a3610f794eb626a5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Check a drawing's image whole on the wire, every nested record to its leaves, and refuse a drawing command at a position outside the document as stale. A drawing command keeps the markup the reader captured: it may drop or restore it in its own part, never author it. A package states the captures it was read with (`readerCaptures`, or `NO_READER_CAPTURES` for one built in code); a sequencer, a client and every room entry point refuse a package that states none before they take a store, a lease, a lock or a connection.
+
+- [#4898](https://github.com/stella/folio/pull/4898) [`90d4cf9`](https://github.com/stella/folio/commit/90d4cf9bc0a5837541c4028aab762fdec9c0e7c6) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A fixed-layout table with vertically merged cells takes its column widths from the cells' `w:tcW`, as other fixed-layout tables do. A cell continuing a merge states no width of its own.
+
+- [#4894](https://github.com/stella/folio/pull/4894) [`8361fbd`](https://github.com/stella/folio/commit/8361fbd6517fa542ce60a646e83ef04c7c1e9faf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep inserted blocks in their requested order and preserve paragraph styles and numbering across tracked joins. Resolve bookmarks consistently across review orders and keep the caret inside visible table content.
+
 ## 0.59.3
 
 ### Patch Changes
