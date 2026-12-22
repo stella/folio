@@ -154,12 +154,29 @@ describe("pasting a foreign namespace under a prefix the destination writes", ()
   });
 });
 
+const sourceParagraphs = (firstId: string) =>
+  [0, 1, 2].map(
+    (offset) =>
+      `<w:p   mc:MustUnderstand="x"  w14:paraId="${String(Number(firstId) + offset).padStart(8, "0")}" ><w:r ><w:t>source${offset}</w:t></w:r></w:p>`,
+  );
+
+const expectSameReplay = (
+  paragraphs: string[],
+  control: string,
+  saved: string,
+) => {
+  for (const paragraph of paragraphs) {
+    if (control.includes(paragraph)) expect(saved).toContain(paragraph);
+  }
+  for (const text of ["source0", "new", "source1", "source2"])
+    expect(saved).toContain(text);
+};
+
 test("a paste keeps the destination's compatibility list and the peer's prefix distinct", async () => {
   const destination = await read(
     documentXml({
       namespace: DESTINATION_NAMESPACE,
-      paragraphs:
-        '<w:p w14:paraId="00000001" mc:MustUnderstand="x"><w:r><w:t>source</w:t></w:r></w:p>',
+      paragraphs: sourceParagraphs("00000001").join(""),
     }),
   );
   expect(destination.package.foreignNamespaces).toBeUndefined();
@@ -167,7 +184,7 @@ test("a paste keeps the destination's compatibility list and the peer's prefix d
     documentXml({
       namespace: "urn:pasted",
       paragraphs:
-        '<w:p w14:paraId="00000002" x:flag="pasted"><w:r><w:t>new</w:t></w:r></w:p>',
+        '<w:p w14:paraId="00000009" x:flag="pasted"><w:r><w:t>new</w:t></w:r></w:p>',
     }),
   );
   const blocks = pasted.package.document.content.filter(
@@ -180,8 +197,17 @@ test("a paste keeps the destination's compatibility list and the peer's prefix d
       at: { type: "after", blockId: "00000001" },
       blocks: structuredClone(blocks),
     } as const;
-    const applied = applyDocumentOp(normalizeForOps(replica), op).unwrap()
-      .document;
+    const paste = (prefix: string) => {
+      const copy = structuredClone(op.blocks);
+      for (const attribute of foreignAttributesOf(copy))
+        attribute.foreignNamespace.preferredPrefix = prefix;
+      return applyDocumentOp(normalizeForOps(replica), {
+        ...op,
+        blocks: copy,
+      }).unwrap().document;
+    };
+    const applied = paste("x");
+    const control = paste("x2");
     const snapshot = structuredClone(applied.package.foreignNamespaces);
     expect(snapshot?.prefixes.get("x")?.uri).toBe("urn:pasted");
     for (const bodyAuthority of ["model", "canonical"] as const) {
@@ -194,6 +220,14 @@ test("a paste keeps the destination's compatibility list and the peer's prefix d
       )
         .entry("word/document.xml")
         ?.text();
+      const reference = await ZipArchive.read(
+        await repackDocx(control, { bodyAuthority, updateModifiedDate: false }),
+      );
+      expectSameReplay(
+        sourceParagraphs("00000001"),
+        (await reference.entry("word/document.xml")?.text()) ?? "",
+        xml ?? "",
+      );
       expect(xml).toContain(`xmlns:x="${DESTINATION_NAMESPACE}"`);
       expect(xml).toContain('mc:MustUnderstand="x"');
       const reread = await parseDocx(saved, { preloadFonts: false });
@@ -224,8 +258,8 @@ test("each story respells a conflicting pasted attribute only in its own part", 
             ? name + "s"
             : { header: "hdr", footer: "ftr" }[name];
           const type = note ? root : name;
-          const paraId = "1000000" + index;
-          const paragraph = `<w:p w14:paraId="${paraId}" mc:MustUnderstand="x"><w:r><w:t>source</w:t></w:r></w:p>`;
+          const paraId = "100000" + index + "0";
+          const paragraph = sourceParagraphs(paraId).join("");
           return {
             name,
             paraId,
@@ -239,67 +273,83 @@ test("each story respells a conflicting pasted attribute only in its own part", 
         const input = await buildRawPackage({
           styles: WORD_STYLES,
           parts,
-          body: '<w:p w14:paraId="00000001"><w:r><w:footnoteReference w:id="1"/><w:endnoteReference w:id="1"/></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdheader"/><w:footerReference w:type="default" r:id="rIdfooter"/></w:sectPr>',
+          body: '<w:p><w:r><w:footnoteReference w:id="1"/><w:endnoteReference w:id="1"/></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdheader"/><w:footerReference w:type="default" r:id="rIdfooter"/></w:sectPr>',
         });
         const base = await parseDocx(Uint8Array.from(input).buffer, {
           preloadFonts: false,
         });
         const target = parts.find((part) => part.name === kind);
         if (!target) throw new TypeError("Expected story");
-        const applied = applyDocumentOp(normalizeForOps(base), {
-          type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
-          story:
-            kind === "header" || kind === "footer"
-              ? { kind, rId: target.relationshipId }
-              : { kind, id: 1 },
-          at: { type: "after", blockId: target.paraId },
-          blocks: [
-            {
-              type: "paragraph",
-              paraId: "20000001",
-              content: [
-                { type: "run", content: [{ type: "text", text: "new" }] },
-              ],
-              preservedAttributes: [
-                {
-                  name: "flag",
-                  namespace: uri,
-                  value: "pasted",
-                  foreignNamespace: {
-                    preferredPrefix: "x",
-                    compatibility: "required",
+        const paste = (preferredPrefix: string) =>
+          applyDocumentOp(normalizeForOps(base), {
+            type: DOCUMENT_OP_TYPES.INSERT_BLOCKS,
+            story:
+              kind === "header" || kind === "footer"
+                ? { kind, rId: target.relationshipId }
+                : { kind, id: 1 },
+            at: { type: "after", blockId: target.paraId },
+            blocks: [
+              {
+                type: "paragraph",
+                paraId: "20000001",
+                content: [
+                  { type: "run", content: [{ type: "text", text: "new" }] },
+                ],
+                preservedAttributes: [
+                  {
+                    name: "flag",
+                    namespace: uri,
+                    value: "pasted",
+                    foreignNamespace: {
+                      preferredPrefix,
+                      compatibility: "required",
+                    },
                   },
-                },
-              ],
-            },
-          ],
-        }).unwrap().document;
+                ],
+              },
+            ],
+          }).unwrap().document;
+        const applied = paste("x");
+        const control = paste("x2");
         expect(applied.package.foreignNamespaces?.prefixes.get("x")?.uri).toBe(
           uri,
         );
-        const bytes = await repackDocx(applied, {
-          bodyAuthority: "canonical",
-          updateModifiedDate: false,
-        });
-        const saved = await ZipArchive.read(bytes);
-        await Promise.all(
-          parts.map(async (part) => {
-            const xml = await saved.entry(part.path)?.text();
-            if (part !== target) expect(xml).toBe(part.body);
-            else {
-              expect(xml).toContain(`xmlns:x="${DESTINATION_NAMESPACE}"`);
-              expect(xml).toContain('mc:MustUnderstand="x"');
-            }
-          }),
-        );
-        const reopened = await parseDocx(bytes, { preloadFonts: false });
-        expect(
-          foreignAttributesOf(reopened.package).map((a) => a.namespace),
-        ).toEqual([uri]);
-        expect(
-          foreignAttributesOf(applied.package).at(0)?.foreignNamespace
-            .preferredPrefix,
-        ).toBe("x");
+        for (const bodyAuthority of ["canonical", "model"] as const) {
+          const reference = await ZipArchive.read(
+            await repackDocx(control, {
+              bodyAuthority,
+              updateModifiedDate: false,
+            }),
+          );
+          const bytes = await repackDocx(applied, {
+            bodyAuthority,
+            updateModifiedDate: false,
+          });
+          const saved = await ZipArchive.read(bytes);
+          await Promise.all(
+            parts.map(async (part) => {
+              const xml = await saved.entry(part.path)?.text();
+              if (part !== target) expect(xml).toBe(part.body);
+              else {
+                expectSameReplay(
+                  sourceParagraphs(part.paraId),
+                  (await reference.entry(part.path)?.text()) ?? "",
+                  xml ?? "",
+                );
+                expect(xml).toContain(`xmlns:x="${DESTINATION_NAMESPACE}"`);
+                expect(xml).toContain('mc:MustUnderstand="x"');
+              }
+            }),
+          );
+          const reopened = await parseDocx(bytes, { preloadFonts: false });
+          expect(
+            foreignAttributesOf(reopened.package).map((a) => a.namespace),
+          ).toEqual([uri]);
+          expect(
+            foreignAttributesOf(applied.package).at(0)?.foreignNamespace
+              .preferredPrefix,
+          ).toBe("x");
+        }
       },
     ),
     {
