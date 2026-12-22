@@ -284,6 +284,12 @@ const unboundPrefixOf = (
   return resolveNamespaceUri(scope, prefix) ? undefined : prefix;
 };
 
+const declaresNamespaces = ({ attributes }: XmlElement): boolean => {
+  for (const name in attributes)
+    if (name === "xmlns" || name.startsWith("xmlns:")) return true;
+  return false;
+};
+
 /** Markup-compatibility attributes whose value is a list of prefixes. */
 const PREFIX_LIST_ATTRIBUTES: ReadonlySet<string> = new Set([
   "Ignorable",
@@ -308,17 +314,23 @@ const unboundPrefixes = ({
 }: UnboundPrefixesOptions): string[] => {
   const unbound: string[] = [];
   if (!namespaceUri && name !== undefined) {
-    const colon = name.indexOf(":");
-    if (colon > 0) unbound.push(name.slice(0, colon));
+    const prefix = unboundPrefixOf(name, scope);
+    if (prefix !== undefined) unbound.push(prefix);
   }
-  for (const [attributeName, value] of Object.entries(attributes ?? {})) {
-    if (attributeName.startsWith("xmlns:")) continue;
+  if (!attributes) return unbound;
+  for (const attributeName in attributes) {
+    if (
+      !Object.hasOwn(attributes, attributeName) ||
+      attributeName.startsWith("xmlns:")
+    )
+      continue;
     const prefix = unboundPrefixOf(attributeName, scope);
     if (prefix !== undefined) {
       unbound.push(prefix);
       continue;
     }
     const colon = attributeName.indexOf(":");
+    const value = attributes[attributeName];
     if (
       colon <= 0 ||
       typeof value !== "string" ||
@@ -554,7 +566,14 @@ const parseStreamingXmlInternal = (
     ) {
       parsedTag.element.namespaceScope = scope;
     } else {
-      const elementScope = attachXmlNamespaceContext(parsedTag.element, scope);
+      // A verdict never exposes the tree. Without declarations the parent
+      // scope suffices for every prefix check, including compatibility lists.
+      const inherited =
+        requireBoundPrefixes && !declaresNamespaces(parsedTag.element);
+      const elementScope = inherited
+        ? scope
+        : attachXmlNamespaceContext(parsedTag.element, scope);
+      if (inherited) parsedTag.element.namespaceScope = scope;
       if (requireBoundPrefixes) {
         for (const prefix of unboundPrefixes({
           element: parsedTag.element,

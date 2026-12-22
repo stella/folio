@@ -182,3 +182,34 @@ test("root placement extends the existing compatibility attribute under either p
       .replace('"w14"', '"w14 ext"'),
   );
 });
+
+test("reopening the same bytes retains foreign bindings and the edited part", async () => {
+  const zip = await ZipArchive.read(await createEmptyDocx());
+  zip.set(
+    PART,
+    `<w:document xmlns:w="${OOXML_NS.w}" xmlns:w14="${OOXML_NS.w14}" xmlns:ext="urn:one"><w:body><w:p w14:paraId="10000001" ext:k="1"><w:r><w:t>Body</w:t></w:r></w:p></w:body></w:document>`,
+  );
+  const bytes = (await zip.generate()).buffer;
+  const openAndEdit = async () => {
+    const doc = await parseDocx(bytes, { preloadFonts: false });
+    const namespaces = doc.package.foreignNamespaces;
+    expect(namespaces?.prefixes.get("ext")?.uri).toBe("urn:one");
+    const p = doc.package.document.content.at(0);
+    if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+    p.formatting = { spaceAfter: 137 };
+    const saved = await ZipArchive.read(
+      await repackDocx(doc, {
+        bodyAuthority: "canonical",
+        updateModifiedDate: false,
+      }),
+    );
+    const xml = await saved.entry(PART)?.text();
+    expect(xml).toContain('ext:k="1"');
+    expect(xml).toContain('w:after="137"');
+    return { namespaces, xml };
+  };
+  const first = await openAndEdit();
+  expect(await openAndEdit()).toEqual(first);
+  await parseDocx(await createEmptyDocx(), { preloadFonts: false });
+  expect(await openAndEdit()).toEqual(first);
+});

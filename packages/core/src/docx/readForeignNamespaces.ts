@@ -17,7 +17,7 @@ const WORDPROCESSING_PART = /^word\/[^/]+\.xml$/iu;
  * every part is parsed, on records the read still owns outright.
  */
 export const readForeignNamespaces = (
-  pkg: DocxPackage,
+  pkg: DocxPackage | undefined,
   partXml: ReadonlyMap<string, string>,
 ): ForeignNamespaces | undefined => {
   const rootBindings = new Map<string, Set<string>>();

@@ -11,7 +11,7 @@ import {
   isWritablePreservedAttribute,
   type PreservedAttribute,
 } from "@stll/docx-core/model";
-import { wellFormedXmlIssue } from "@stll/docx-core/xml";
+import { wellFormedXmlIssue, wellFormedXmlIssues } from "@stll/docx-core/xml";
 
 import {
   assertProperty,
@@ -182,5 +182,39 @@ test("resolved attributes satisfy admission and unresolved ones retain their loc
       // A letter number XML takes as a name start.
       examples: [[NAMESPACES.foreign, "\u2160"]],
     },
+  );
+});
+
+test("inherited scopes and explicit declarations give identical namespace issues", () => {
+  const branch = fc.record({
+    depth: fc.integer({ min: 1, max: 5 }),
+    element: fc.constantFrom("a:item", "b:item", "missing:item", "item"),
+    list: fc.constantFrom("Ignorable", "MustUnderstand"),
+    value: fc.constantFrom("a b", "a&#x20;missing", "unknown", "b"),
+    rebind: fc.boolean(),
+  });
+  assertProperty(
+    fc.property(
+      fc.array(branch, { minLength: 1, maxLength: 6 }),
+      (branches) => {
+        const render = (declaration: string) => {
+          const children = branches
+            .map(
+              ({ depth, element, list, value, rebind }) =>
+                `<node${rebind ? ' xmlns:b="urn:other"' : declaration}>${`<level${declaration}>`.repeat(depth)}<${element}${declaration} mc:${list}="${value}" a:k="1" b:k="2"/>${"</level>".repeat(depth)}</node>`,
+            )
+            .join("");
+          return `<root xmlns:a="urn:x" xmlns:b="urn:x" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">${children}<leaf${declaration} a:k="1" b:k="2" mc:MustUnderstand="unbound"/></root>`;
+        };
+        const options = { namespaces: "require-bound-prefixes" } as const;
+        const inherited = wellFormedXmlIssues(render(""), options);
+        // An unused local declaration forces the full namespace path at every level.
+        expect(inherited).toEqual(
+          wellFormedXmlIssues(render(' xmlns:extra="urn:unused"'), options),
+        );
+        expect(inherited).toContain("an unbound namespace prefix unbound");
+      },
+    ),
+    { id: "inherited-namespace-verdict", numRuns: 100 },
   );
 });

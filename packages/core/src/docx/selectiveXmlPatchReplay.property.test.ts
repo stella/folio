@@ -22,6 +22,7 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
+import * as streamingXml from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -404,6 +405,7 @@ const countWholePartReads = <T>(
 ): { value: T; scans: number; parses: number } => {
   const scans = spyOn(wordprocessingPrefixes, "resolveSelectiveScanPrefixes");
   const parses = spyOn(xmlParser, "parseXmlDocument");
+  const tracked = spyOn(streamingXml, "parseStreamingXmlWithSourceRanges");
   try {
     const value = run();
     const whole = (calls: readonly (readonly unknown[])[]) =>
@@ -411,11 +413,12 @@ const countWholePartReads = <T>(
     return {
       value,
       scans: whole(scans.mock.calls),
-      parses: whole(parses.mock.calls),
+      parses: whole(parses.mock.calls) + whole(tracked.mock.calls),
     };
   } finally {
     scans.mockRestore();
     parses.mockRestore();
+    tracked.mockRestore();
   }
 };
 

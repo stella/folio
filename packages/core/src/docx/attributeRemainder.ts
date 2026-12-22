@@ -103,6 +103,12 @@ export const DERIVED_PART_ROOT_ATTRIBUTES: ReadonlySet<string> = new Set([
   "Ignorable",
 ]);
 
+// An unchanged marker proves this read created no foreign records. An
+// overlapping parse can only cause an extra walk, never suppress one.
+let foreignReadMarker: symbol | undefined;
+export const foreignAttributeReadMarker = (): symbol | undefined =>
+  foreignReadMarker;
+
 type AttributeRemainderOptions = {
   /** The element, as the source wrote it. */
   element: XmlElement;
@@ -174,6 +180,8 @@ export const attributeRemainder = ({
           }),
     };
     if (isAdmissiblePreservedAttribute(attribute)) {
+      if (attribute.foreignNamespace !== undefined)
+        foreignReadMarker = Symbol();
       remainder.push(attribute);
     }
   }

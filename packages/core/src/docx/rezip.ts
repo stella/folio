@@ -1599,20 +1599,16 @@ export type RepackOptions = SaveDiagnosticOptions &
  * from parts other than the one it lives in. So the passes run at the exits,
  * over every `word/*.xml` part including the ones a save left untouched.
  */
-const normalizePackageIdsInZip = async (
-  zip: ZipArchive,
-  compressionLevel: number,
-): Promise<void> => {
-  const xmlParts = new Map<string, string>();
-  for (const file of zip.entries()) {
-    const { path } = file;
-    if (path.startsWith("word/") && path.endsWith(".xml")) {
-      // oxlint-disable-next-line no-await-in-loop -- package parts share one id space and must be collected before rewriting
-      const xml = await file.text();
-      assertValidOoxmlNumericIds(xml, path);
-      xmlParts.set(path, xml);
-    }
-  }
+const normalizePackageIdsInZip = async ({
+  zip,
+  compressionLevel,
+  xmlParts,
+}: {
+  zip: ZipArchive;
+  compressionLevel: number;
+  xmlParts: Map<string, string>;
+}): Promise<void> => {
+  for (const [path, xml] of xmlParts) assertValidOoxmlNumericIds(xml, path);
   const normalizedParts = normalizeParaIdRangeInXmlParts(
     normalizeRevisionIdsInXmlParts(xmlParts),
   );
@@ -1737,18 +1733,22 @@ const writtenPartIssues = (xml: string): string[] =>
  * source did not have fails, whatever else it had. The check runs before the
  * id passes rewrite kept parts.
  */
-const assertWrittenPartsWellFormed = async (
+const readValidatedPackageParts = async (
   zip: ZipArchive,
   source: ZipArchive | undefined,
-): Promise<void> => {
+): Promise<Map<string, string>> => {
+  const xmlParts = new Map<string, string>();
   for (const file of zip.entries()) {
-    if (
-      file.origin !== ZIP_ENTRY_ORIGINS.WRITTEN ||
-      !/\.(?:xml|rels)$/iu.test(file.path)
-    )
-      continue;
-    // oxlint-disable-next-line no-await-in-loop -- one part at a time keeps a single decoded part in memory
-    const issues = writtenPartIssues(await file.text());
+    const forIds = file.path.startsWith("word/") && file.path.endsWith(".xml");
+    const validate =
+      file.origin === ZIP_ENTRY_ORIGINS.WRITTEN &&
+      /\.(?:xml|rels)$/iu.test(file.path);
+    if (!forIds && !validate) continue;
+    // oxlint-disable-next-line no-await-in-loop -- decode once and share the text with the package id passes
+    const xml = await file.text();
+    if (forIds) xmlParts.set(file.path, xml);
+    if (!validate) continue;
+    const issues = writtenPartIssues(xml);
     if (issues.length === 0) continue;
     // oxlint-disable-next-line no-await-in-loop -- read only for a part that failed
     const previous = await source?.entry(file.path)?.text();
@@ -1761,6 +1761,7 @@ const assertWrittenPartsWellFormed = async (
       `The save would write ${file.path} with ${issue}.`,
     );
   }
+  return xmlParts;
 };
 
 /**
@@ -1772,8 +1773,8 @@ const normalizePackageOnSave = async (
   compressionLevel: number,
   source: ZipArchive | undefined,
 ): Promise<void> => {
-  await assertWrittenPartsWellFormed(zip, source);
-  await normalizePackageIdsInZip(zip, compressionLevel);
+  const xmlParts = await readValidatedPackageParts(zip, source);
+  await normalizePackageIdsInZip({ zip, compressionLevel, xmlParts });
   await normalizeAppVersionInZip(zip, compressionLevel);
 };
 

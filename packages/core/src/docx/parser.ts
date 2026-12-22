@@ -63,6 +63,7 @@ import {
   getAltChunkRelationshipId,
   isAltChunkMarkup,
 } from "./altChunk";
+import { foreignAttributeReadMarker } from "./attributeRemainder";
 import { normalizeBookmarkIdsInXmlParts } from "./bookmarkIdNormalization";
 import { coveredRoots } from "./commentAnchorHistory";
 import {
@@ -536,6 +537,7 @@ export async function parseDocxWithPreviewBudget(
     // A part holding a reference XML refuses (an entity nothing declares, a
     // character XML does not allow) is not XML; it is refused whole, with its
     // place, before any reader takes a guess at it.
+    const beforeAttributes = foreignAttributeReadMarker();
     const customXml = new Map<string, string>();
     for (const [part, xml] of raw.allXml) {
       const malformed = malformedXmlReferenceError(part, xml);
@@ -1123,7 +1125,10 @@ export async function parseDocxWithPreviewBudget(
         canReplayHeaderFooterVerbatim,
       ),
     );
-    const foreignNamespaces = readForeignNamespaces(pkg, raw.allXml);
+    const foreignNamespaces = readForeignNamespaces(
+      beforeAttributes === foreignAttributeReadMarker() ? undefined : pkg,
+      raw.allXml,
+    );
     if (foreignNamespaces !== undefined)
       pkg.foreignNamespaces = foreignNamespaces;
 
