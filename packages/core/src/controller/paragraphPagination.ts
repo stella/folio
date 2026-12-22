@@ -136,13 +136,25 @@ type LocalEditOptions = {
   dirtyRange: DirtyRange;
 };
 
+type LocalEdit = {
+  cached: NonNullable<LayoutArtifacts["pagination"]>;
+  prior: ParagraphMeasure;
+  block: Extract<LayoutArtifacts["blocks"][number], { kind: "paragraph" }>;
+  index: number;
+  width: number;
+  delta: number;
+  start: number;
+  end: number;
+  previous: LayoutArtifacts;
+};
+
 export function localParagraphEdit({
   previous,
   current,
   before,
   after,
   dirtyRange,
-}: LocalEditOptions) {
+}: LocalEditOptions): LocalEdit | undefined {
   const cached = previous.pagination;
   if (
     !cached ||
@@ -219,8 +231,6 @@ export function localParagraphEdit({
     previous,
   };
 }
-
-type LocalEdit = NonNullable<ReturnType<typeof localParagraphEdit>>;
 
 // A change in height can change wrap below the edit, even when the edited
 // lines themselves were clear. Only hard boundaries reset the wrap cursors.
