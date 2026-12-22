@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
+import { parseStreamingXmlWithSourceRanges } from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { parseDocx } from "../docx/parser";
@@ -133,8 +134,8 @@ const roots = {
   selfClosing: opening + "/>",
   expanded: opening + "></w:styles>",
   normal: opening + ">" + entry + "</w:styles>",
-  tolerant:
-    opening + ">" + entry.replace("Original", "A&nbsp;B") + "</w:styles>",
+  // The import reader accepts text beside the root. The splice parser rejects it.
+  tolerant: opening + ">" + entry + "</w:styles>trailing text",
 };
 for (const [state, xml] of Object.entries(roots)) {
   for (const bodyAuthority of ["model", "canonical"] as const) {
@@ -155,6 +156,10 @@ for (const [state, xml] of Object.entries(roots)) {
         const original = definitions.styles.find(
           (item) => item.styleId === "C",
         );
+        if (state === "tolerant")
+          expect(parseStreamingXmlWithSourceRanges(xml).status).toBe(
+            "unsupported",
+          );
         if (state === "normal" || state === "tolerant")
           expect(original).toBeDefined();
         if (action === "defaults" || action === "combined")
