@@ -183,3 +183,28 @@ test("only the elements a rule names have their namespace resolved", () => {
     resolved.mockRestore();
   }
 });
+
+test("comment joins with earlier attribute bindings collide regardless of hex case", () => {
+  const collector = createParseWarningCollector();
+  const earlier =
+    'xmlns:w15="http://schemas.microsoft.com/office/word/2010/11/wordml"';
+  const parts = new Map([
+    [
+      "word/commentsExtended.xml",
+      `<m:commentsEx xmlns:m="http://schemas.microsoft.com/office/word/2012/wordml" ${earlier}><m:commentEx w15:paraId="15ab23cd"/><m:commentEx w15:paraId="15AB23CD"/></m:commentsEx>`,
+    ],
+    [
+      "word/commentsExtensible.xml",
+      `<m:commentsExtensible xmlns:m="http://schemas.microsoft.com/office/word/2018/wordml/cex" ${earlier}><m:comment w15:paraId="15ab23cd"/><m:comment w15:paraId="15AB23CD"/></m:commentsExtensible>`,
+    ],
+    [
+      "word/document.xml",
+      `<w:body xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ${earlier}><w:p w15:paraId="15ab23cd"/><w:p w15:paraId="15AB23CD"/></w:body>`,
+    ],
+  ]);
+  diagnoseImportedIdCollisions(parts, collector.context);
+  expect(collector.warnings().map(({ location }) => location.part)).toEqual([
+    "word/commentsExtended.xml",
+    "word/commentsExtensible.xml",
+  ]);
+});

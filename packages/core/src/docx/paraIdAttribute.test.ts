@@ -116,3 +116,29 @@ describe("the commentsExtended thread link", () => {
     expect(info.get(PARA_ID)?.parentParaId).toBeUndefined();
   });
 });
+
+test("older comment keys still join replies and resolved threads", () => {
+  const older = "http://schemas.microsoft.com/office/word/2008/9/12/wordml";
+  const comments = `<w:comments xmlns:w="${W_NS}" xmlns:w14="${older}">
+    <w:comment w:id="1" w:author="A"><w:p w14:paraId="1a2b3c4d"/></w:comment>
+    <w:comment w:id="2" w:author="B" w14:paraId="22222222"><w:p/></w:comment>
+  </w:comments>`;
+  for (const uri of [older, W15_NS]) {
+    const extended = `<ns:commentsEx xmlns:ns="${W15_NS}" xmlns:w15="${uri}">
+      <ns:commentEx w15:paraId="1A2B3C4D" w15:done="1"/>
+      <ns:commentEx w15:paraId="22222222" w15:paraIdParent="1a2b3c4d"/>
+    </ns:commentsEx>`;
+    const result = parseComments(
+      comments,
+      null,
+      null,
+      new Map(),
+      new Map(),
+      null,
+      extended,
+    );
+    expect(result.comments).toHaveLength(2);
+    expect(result.comments[0]?.done).toBe(true);
+    expect(result.comments[1]?.parentId).toBe(1);
+  }
+});
