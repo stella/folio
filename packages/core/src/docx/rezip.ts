@@ -3880,7 +3880,7 @@ const addedStyleParents = (styles: Map<string, Style>) => {
     const pPr = baseUnderNumberingRemoval(parent.pPr, child.pPr);
     const before = (style: Style) =>
       generatedStyle(serializeStyle(style), style);
-    if (pPr !== parent.pPr)
+    if (pPr !== undefined && pPr !== parent.pPr)
       return (entry.removed ??= before({ ...parent, pPr }));
     const own = child.pPr?.numberingStyleIndentOverrides;
     const inherited = pPr?.numberingStyleIndentOverrides;
