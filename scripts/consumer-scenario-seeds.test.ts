@@ -16,11 +16,8 @@ import {
   type PinnedScenarioFlow,
   scenarioSeedFileName,
 } from "../test/consumer-scenarios/support/scenario-seeds.ts";
-import {
-  expectExited,
-  runChild,
-  subprocessTestTimeout,
-} from "../test/subprocess";
+import { subprocessTestTimeout } from "../test/subprocess";
+import { consumerScenarioFiles } from "./lib/consumer-scenario-files";
 
 const seedDirectory = path.join(
   import.meta.dir,
@@ -133,17 +130,9 @@ test(
   () => {
     const repository = path.join(import.meta.dir, "..");
     const removedName = ["scenario", "seeds.json"].join("-");
-    const tracked = expectExited(
-      runChild(["git", "ls-files", "-co", "--exclude-standard"], {
-        cwd: repository,
-      }),
+    const fileNames = consumerScenarioFiles(repository).map((fileName) =>
+      path.join(repository, fileName),
     );
-    assert.equal(tracked.exitCode, 0, tracked.stderr);
-    const fileNames = tracked.stdout
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((fileName) => path.join(repository, fileName));
 
     assert.deepEqual(filesReferencing(fileNames, removedName), []);
   },
