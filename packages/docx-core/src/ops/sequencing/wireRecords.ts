@@ -32,6 +32,7 @@ import {
   type EmphasisMark,
   type Endnote,
   type Footnote,
+  type ForeignNamespace,
   type GridColumn,
   type HeaderFooter,
   type Image,
@@ -44,6 +45,7 @@ import {
   type ImageTransform,
   type ImageWrap,
   type ImageWrapPolygon,
+  isAdmissiblePreservedAttribute,
   type LevelLegacy,
   type LevelOverride,
   type LevelSuffix,
@@ -322,12 +324,21 @@ const colorValue = object({
   auto: optional(boolean),
 } satisfies ModelFields<ColorValue>);
 
+const preservedAttributeShape = object({
+  namespace: optional(string),
+  name: string,
+  value: string,
+  foreignNamespace: optional(
+    object({
+      preferredPrefix: string,
+      compatibility: literal("ignorable", "required"),
+    } satisfies ModelFields<ForeignNamespace>),
+  ),
+} satisfies ModelFields<PreservedAttribute>);
+
 const preservedAttributes = array(
-  object({
-    namespace: optional(string),
-    name: string,
-    value: string,
-  } satisfies ModelFields<PreservedAttribute>),
+  (value: unknown): value is PreservedAttribute =>
+    preservedAttributeShape(value) && isAdmissiblePreservedAttribute(value),
 );
 
 const preservedMarkupShape = object({
