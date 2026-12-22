@@ -694,10 +694,8 @@ test("defaults edits retain unmodeled children and attributes", async () => {
   expect(xml).toContain('w:after="360"');
 });
 
-const profileProperty =
-  "styles keep the source namespace across prefix and conformance choices";
 test(
-  profileProperty,
+  "styles keep the source namespace across prefix and conformance choices",
   async () => {
     await assertProperty(
       fc.asyncProperty(
@@ -728,7 +726,10 @@ test(
           expect(parseStyles(xml, null).get("C")).toEqual(child);
         },
       ),
-      { numRuns: 36, id: profileProperty },
+      {
+        numRuns: 36,
+        id: "styles keep the source namespace across prefix and conformance choices",
+      },
     );
   },
   propertyTestTimeout(30000),
