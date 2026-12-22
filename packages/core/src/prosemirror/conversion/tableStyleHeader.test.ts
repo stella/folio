@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import type { Node as PMNode } from "prosemirror-model";
+import { TextSelection } from "prosemirror-state";
 import { Transform } from "prosemirror-transform";
 
+import { ZipArchive } from "@stll/docx-core/zip";
+
+import {
+  createCanonicalHarnessCase,
+  saveCanonicalHarnessDocument,
+} from "../../../../../test/canonicalEditorHarness";
+import { parseDocx } from "../../docx/parser";
+import { createDocx } from "../../docx/rezip";
 import { parseStyleDefinitions } from "../../docx/styleParser";
 import { parseTable } from "../../docx/tableParser";
 import { parseXmlDocument } from "../../docx/xmlParser";
@@ -380,3 +390,89 @@ test("a zero editor height cannot impose a fixed row", () => {
   expect(block?.rows.at(0)?.height).toBeUndefined();
   expect(block?.rows.at(0)?.heightRule).toBeUndefined();
 });
+
+test.each(["editing", "suggesting"] as const)(
+  "%s keeps document table styling inherited through apply, save and undo",
+  async (mode) => {
+    const source = buildDocumentFromXml(
+      `<w:styles ${W_NS}>
+        <w:style w:type="table" w:styleId="Plain"/>
+        <w:style w:type="table" w:styleId="Banner">
+          <w:tblStylePr w:type="firstRow">
+            <w:pPr><w:spacing w:before="240"/></w:pPr>
+            <w:rPr><w:b/><w:color w:val="FFFFFF"/></w:rPr>
+            <w:tcPr><w:tcBorders><w:bottom w:val="single" w:sz="8"/></w:tcBorders><w:shd w:val="clear" w:fill="234567"/></w:tcPr>
+          </w:tblStylePr>
+        </w:style>
+      </w:styles>`,
+      `<w:tbl ${W_NS}><w:tblPr><w:tblStyle w:val="Plain"/></w:tblPr>
+        <w:tblGrid><w:gridCol w:w="1500"/><w:gridCol w:w="1500"/></w:tblGrid>
+        <w:tr>
+          <w:tc><w:p><w:r><w:t>Header</w:t></w:r></w:p></w:tc>
+          <w:tc><w:tcPr><w:shd w:val="clear" w:fill="CC5500"/></w:tcPr><w:p/></w:tc>
+        </w:tr>
+      </w:tbl>`,
+    );
+    const document = await parseDocx(await createDocx(source), {
+      preloadFonts: false,
+    });
+    const created = createCanonicalHarnessCase(document, mode);
+    if (created.type !== "ready")
+      throw new TypeError("Canonical editor unavailable");
+    const { driver } = created;
+    const check = (doc: PMNode) => {
+      const row = doc.child(0).child(0);
+      const cell = row.child(0);
+      const paragraph = cell.child(0);
+      expect(cell.attrs["backgroundColor"]).toBe("234567");
+      expect(cell.attrs["borders"]).toMatchObject({
+        bottom: { style: "single", size: 8 },
+      });
+      expect(row.child(1).attrs["backgroundColor"]).toBe("CC5500");
+      expect(paragraph.attrs["spaceBefore"]).toBe(240);
+      expect(paragraph.child(0).marks.map((m) => m.toJSON())).toMatchObject([
+        { type: "bold" },
+        { type: "textColor", attrs: { rgb: "FFFFFF" } },
+      ]);
+    };
+    try {
+      const before = driver.snapshot();
+      driver.dispatch(
+        driver.state.tr.setSelection(TextSelection.create(driver.state.doc, 4)),
+      );
+      const apply = driver.commandManager.requireCommand("applyTableStyle");
+      expect(
+        driver.execute(
+          apply({
+            styleId: "Banner",
+            look: { firstRow: true, noVBand: true },
+            conditionals: {
+              firstRow: {
+                backgroundColor: "234567",
+                borders: { bottom: { style: "single", size: 8 } },
+              },
+            },
+          }),
+        ),
+      ).toBe(true);
+      check(driver.state.doc);
+      const { bytes } = await saveCanonicalHarnessDocument(driver.snapshot());
+      const xml = await (
+        await ZipArchive.read(bytes)
+      )
+        .entry("word/document.xml")
+        ?.text();
+      expect(xml).toContain('w:val="Banner"');
+      expect(xml).toContain('w:firstRow="1"');
+      expect(xml).toContain("CC5500");
+      expect(xml).not.toContain("234567");
+      expect(xml).not.toMatch(/<w:(?:tcBorders|tcPrChange|color|b|spacing)\b/);
+      expect(xml?.includes("<w:tblPrChange")).toBe(mode === "suggesting");
+      check(toProseDoc(await parseDocx(bytes, { preloadFonts: false })));
+      expect(driver.history.undo()).toBe(true);
+      expect(driver.snapshot()).toStrictEqual(before);
+    } finally {
+      driver.dispose();
+    }
+  },
+);
