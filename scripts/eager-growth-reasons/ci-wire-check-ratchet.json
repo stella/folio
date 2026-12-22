@@ -1,0 +1,5 @@
+{
+  "reason": "Run, paragraph and numbering leaf checks run when a peer's operation is admitted.",
+  "react": { "docxOps": 3335 },
+  "vue": { "docxOps": 3335 }
+}
