@@ -181,7 +181,6 @@ function fixture(
       calls.mockRestore();
     }
     previous = prior;
-    if (mode !== "ordinary") expect(rig.pagination).toBeUndefined();
     const actual = read();
     if (expectedMeasure === "single" && action === "wrap") {
       const after = actual.measures[index];
@@ -270,12 +269,113 @@ test.each(["PAGE", "float", "footnote"] as const)(
     });
   },
 );
-test("replacement passes never leave a provisional layout to replay", () => {
+test("unchanged field and continuation passes reuse each placement", () => {
   withFakeTextMeasure(() => {
     const field = fixture("PAGE", 3, "fallback");
-    expect(field(4)).toBeGreaterThan(1);
+    expect(field(4)).toBe(0);
     const note = fixture("footnote", 3, "continued");
-    expect(note(4)).toBeGreaterThan(1);
+    expect(note(4)).toBe(0);
+  });
+});
+test("edits around fields, controls and a continued note agree with cold layout", () => {
+  withFakeTextMeasure(() => {
+    const document = createEmptyDocument();
+    const paragraph = (text: string) =>
+      schema.node("paragraph", null, schema.text(text));
+    document.package.footnotes = [
+      {
+        type: "footnote",
+        id: 21,
+        noteType: "normal",
+        content: proseDocToBlocks(
+          schema.node("doc", null, [paragraph("continued ".repeat(550))]),
+          [],
+        ),
+      },
+    ];
+    const field = (fieldType: string, argument = "") =>
+      schema.node("field", {
+        fieldType,
+        instruction: ` ${fieldType} ${argument} `,
+        displayText: "999",
+        fieldKind: "simple",
+      });
+    const record = (node: ReturnType<typeof field>) =>
+      schema.node("paragraph", null, [
+        schema.text("Before "),
+        node,
+        schema.text(" after"),
+      ]);
+    const blocks = [
+      record(field("PAGEREF", "target")),
+      record(field("NUMPAGES")),
+      record(field("SEQ", "Figure")),
+      schema.node("blockSdt", { sdtType: "richText" }, [
+        paragraph("controlled"),
+      ]),
+      record(records.footnote()),
+      schema.node("paragraph", { pageBreakBefore: true }, [
+        schema.node("bookmarkBoundary", {
+          type: "start",
+          id: 7,
+          name: "target",
+        }),
+        schema.text("target"),
+        schema.node("bookmarkBoundary", { type: "end", id: 7 }),
+      ]),
+    ];
+    const doc = schema.node("doc", null, [
+      paragraph("plain"),
+      ...blocks.flatMap((b) => [b, paragraph("plain")]),
+    ]);
+    const create = (initialDoc: typeof doc) =>
+      createFreshRenderRig({
+        initialDoc,
+        leadingFrame: true,
+        ext: null,
+        extraDeps: () => ({ document }),
+      });
+    const initial = create(doc).committedArtifacts() ?? panic("No layout");
+    expect(
+      initial.layout.pages.filter((p) => p.footnoteWindows?.length).length,
+    ).toBeGreaterThan(1);
+    expect(
+      initial.blocks.flatMap((b) =>
+        b.kind === "paragraph"
+          ? b.runs.flatMap((r) =>
+              r.kind === "field" ? [r.instruction?.trim()] : [],
+            )
+          : [],
+      ),
+    ).toEqual(["PAGEREF target", "NUMPAGES", "SEQ Figure"]);
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.tuple(
+            fc.integer({ min: 0, max: 12 }),
+            fc.constantFrom("x", "", "w ".repeat(130)),
+          ),
+          { minLength: 2, maxLength: 6 },
+        ),
+        (steps) => {
+          const rig = create(doc);
+          for (const [index, text] of steps) {
+            rig.edit(({ doc: current, tr }) => {
+              let start = 0;
+              for (let i = 0; i < index; i++)
+                start += current.child(i).nodeSize;
+              const pos = start + (index === 7 || index === 11 ? 2 : 1);
+              return text ? tr.insertText(text, pos) : tr.delete(pos, pos + 1);
+            });
+            rig.settle();
+            expect(rig.committedArtifacts()).toEqual(
+              create(rig.state.doc).committedArtifacts(),
+            );
+          }
+        },
+      ),
+      propertyConfig({ numRuns: 16 }),
+    );
   });
 });
 test("a chain of edits always matches cold placement", () => {
