@@ -1,11 +1,12 @@
 import { escapeXmlAttribute, serializeOnOffElement } from "@stll/docx-core";
 
 import type { DocumentSettings } from "../../types/document";
+import {
+  COMPAT_SETTING_URI,
+  TABLE_STYLE_OVERRIDE,
+} from "../tableStyleCompatibility";
 import { serializePartElement } from "./partNamespaces";
 import { intAttr } from "./xmlUtils";
-
-/** `w:compatSetting/@w:uri` the named application compatibility settings share. */
-const COMPAT_SETTING_URI = "http://schemas.microsoft.com/office/word";
 
 /**
  * Named compatibility settings written on alongside `compatibilityMode` 15 and
@@ -39,6 +40,11 @@ const serializeCompat = (settings: DocumentSettings): string => {
       compatSettings.push(compatSettingXml(name, 1));
     }
   }
+  const override = settings[TABLE_STYLE_OVERRIDE];
+  if (override !== undefined)
+    compatSettings.push(
+      compatSettingXml(TABLE_STYLE_OVERRIDE, Number(override)),
+    );
   const switches = [
     serializeOnOffElement(settings.noColumnBalance, "noColumnBalance"),
     serializeOnOffElement(settings.noExtraLineSpacing, "noExtraLineSpacing"),

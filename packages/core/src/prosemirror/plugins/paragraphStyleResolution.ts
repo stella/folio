@@ -341,6 +341,7 @@ const cellParagraphOverlay = (
         resolver,
         typeof styleId === "string" ? styleId : null,
         cellStyleRegions($pos, depth),
+        $pos.doc.attrs["_overrideTableStyleFontSizeAndJustification"] === true,
       );
     }
     if (ancestor.type.name === "textBox") {

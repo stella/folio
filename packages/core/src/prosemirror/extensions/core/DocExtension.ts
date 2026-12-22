@@ -15,6 +15,7 @@ export const DocExtension: (
     attrs: {
       [PROSE_PARAGRAPH_SOURCE_CONTRACT_ATTR]: { default: null },
       _finalSectionStart: { default: null },
+      _overrideTableStyleFontSizeAndJustification: { default: false },
       _adjustLineHeightInTable: { default: false },
       _doNotUseIndentAsNumberingTabStop: { default: false },
     },

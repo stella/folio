@@ -448,3 +448,31 @@ describe("parseSettings — w:endnotePr (§17.11.4)", () => {
     expect(settings.endnotePr).toBeUndefined();
   });
 });
+
+test.each([
+  "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
+  "http://purl.oclc.org/ooxml/wordprocessingml/main",
+])(
+  "table-style precedence uses the document's compatibility setting in %s",
+  (namespace) => {
+    const name = "overrideTableStyleFontSizeAndJustification";
+    const uri = "http://schemas.microsoft.com/office/word";
+    for (const [raw, value] of [
+      ["off", false],
+      ["1", true],
+      ["unknown", undefined],
+    ] as const) {
+      const settings = parseSettings(
+        `<q:settings xmlns:q="${namespace}" xmlns:f="urn:other"><q:compat>
+        <f:compatSetting q:name="${name}" q:uri="${uri}" q:val="1"/>
+        <q:compatSetting q:name="${name}" q:uri="urn:other" q:val="1"/>
+        <q:compatSetting q:name="${name}" q:uri="${uri}" q:val="${raw}"/>
+      </q:compat></q:settings>`,
+      );
+      expect(settings[name]).toBe(value);
+      const saved = serializeSettingsXml(settings);
+      expect(saved.includes(name)).toBe(value !== undefined);
+      expect(parseSettings(saved)[name]).toBe(value);
+    }
+  },
+);

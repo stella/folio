@@ -33,6 +33,10 @@ import { lineSpacingProvenanceFromSpacing } from "../paragraphSpacing";
 import { stripParagraphMarkOnlyFormatting } from "../runStyleFormatting";
 import type { ParagraphAttrs } from "../schema/nodes";
 import { cascadeStyleTextFormatting } from "./styleToggleCascade";
+import {
+  cellParagraphOverlay,
+  extractTableParagraphOverlay,
+} from "./tableParagraphProperties";
 import type { TableStyleRegion } from "./tableStyleRegions";
 
 /** The resolver surface the paragraph cascade reads. */
@@ -339,31 +343,6 @@ export function paragraphStyleCascadeAttrs({
 }
 
 /**
- * Pick the modeled paragraph fields out of a table style's (or conditional
- * region's) `w:pPr` for use as the cell-paragraph cascade overlay.
- */
-export function extractTableParagraphOverlay(
-  pPr: DeepReadonly<ParagraphFormatting> | undefined,
-): TableCellParagraphSpacingOverlay | undefined {
-  if (!pPr) {
-    return undefined;
-  }
-  const overlay: TableCellParagraphSpacingOverlay = {
-    ...(pPr.spaceBefore === undefined ? {} : { spaceBefore: pPr.spaceBefore }),
-    ...(pPr.spaceAfter === undefined ? {} : { spaceAfter: pPr.spaceAfter }),
-    ...(pPr.lineSpacing === undefined ? {} : { lineSpacing: pPr.lineSpacing }),
-    ...(pPr.lineSpacingRule === undefined
-      ? {}
-      : { lineSpacingRule: pPr.lineSpacingRule }),
-    ...(pPr.contextualSpacing === undefined
-      ? {}
-      : { contextualSpacing: pPr.contextualSpacing }),
-    ...(pPr.frame === undefined ? {} : { frame: pPr.frame }),
-  };
-  return Object.keys(overlay).length > 0 ? overlay : undefined;
-}
-
-/**
  * The paragraph overlay a table style gives one cell's paragraphs: its base
  * `w:pPr`, then each applicable region's (`regions`, lowest precedence first,
  * from `tableCellStyleRegions`). A table naming no style, or a style the part
@@ -373,6 +352,7 @@ export function tableCellParagraphOverlay(
   styleResolver: Pick<StyleEngine, "getStyle" | "getDefaultTableStyle">,
   tableStyleId: string | null | undefined,
   regions: readonly TableStyleRegion[],
+  override: boolean,
 ): TableCellParagraphSpacingOverlay | undefined {
   const style =
     (tableStyleId ? styleResolver.getStyle(tableStyleId) : undefined) ??
@@ -389,5 +369,5 @@ export function tableCellParagraphOverlay(
       extractTableParagraphOverlay(conditional?.pPr),
     );
   }
-  return overlay;
+  return cellParagraphOverlay(overlay, override);
 }

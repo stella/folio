@@ -167,7 +167,13 @@ const readCallers = (document: ReadonlyDocument, engine: StyleEngine) => {
           engine,
         ),
         tableOverlays: TABLE_REGIONS.map((regions) =>
-          tableCellParagraphOverlay(engine, styleId, regions),
+          tableCellParagraphOverlay(
+            engine,
+            styleId,
+            regions,
+            document.package.settings
+              ?.overrideTableStyleFontSizeAndJustification === true,
+          ),
         ),
       };
     }),

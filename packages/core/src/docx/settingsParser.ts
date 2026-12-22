@@ -14,6 +14,10 @@ import { DEFAULT_TAB_STOP_TWIPS } from "@stll/docx-core/model";
 import type { DocumentSettings } from "../types/document";
 import { parseEndnoteProperties } from "./notePropertiesParser";
 import {
+  COMPAT_SETTING_URI,
+  TABLE_STYLE_OVERRIDE,
+} from "./tableStyleCompatibility";
+import {
   findChild,
   findChildByNamespaceUri,
   findChildren,
@@ -153,6 +157,31 @@ export function parseSettings(xml: string | null): DocumentSettings {
   if (compatibilityMode !== undefined) {
     settings.compatibilityMode = compatibilityMode;
   }
+  const tableOverride = findChildrenByNamespaceUri(
+    compat,
+    WORDPROCESSINGML_NAMESPACE_URIS,
+    "compatSetting",
+  ).find(
+    (element) =>
+      getAttributeByNamespaceUri(
+        element,
+        WORDPROCESSINGML_NAMESPACE_URIS,
+        "name",
+      ) === TABLE_STYLE_OVERRIDE &&
+      getAttributeByNamespaceUri(
+        element,
+        WORDPROCESSINGML_NAMESPACE_URIS,
+        "uri",
+      ) === COMPAT_SETTING_URI,
+  );
+  const override = parseOnOffValue(
+    getAttributeByNamespaceUri(
+      tableOverride,
+      WORDPROCESSINGML_NAMESPACE_URIS,
+      "val",
+    ),
+  );
+  if (override !== undefined) settings[TABLE_STYLE_OVERRIDE] = override;
   const compatFlag = (name: string) => {
     const element = findChildByNamespaceUri(
       compat,

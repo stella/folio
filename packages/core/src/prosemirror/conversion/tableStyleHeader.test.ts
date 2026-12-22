@@ -3,6 +3,7 @@ import type { Node as PMNode } from "prosemirror-model";
 import { TextSelection } from "prosemirror-state";
 import { Transform } from "prosemirror-transform";
 
+import { DEFAULT_TAB_STOP_TWIPS } from "@stll/docx-core/model";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
@@ -469,6 +470,123 @@ test.each(["editing", "suggesting"] as const)(
       expect(xml).not.toMatch(/<w:(?:tcBorders|tcPrChange|color|b|spacing)\b/);
       expect(xml?.includes("<w:tblPrChange")).toBe(mode === "suggesting");
       check(toProseDoc(await parseDocx(bytes, { preloadFonts: false })));
+      expect(driver.history.undo()).toBe(true);
+      expect(driver.snapshot()).toStrictEqual(before);
+    } finally {
+      driver.dispose();
+    }
+  },
+);
+
+test.each([undefined, false, true])(
+  "table paragraph properties cascade with overrideTableStyleFontSizeAndJustification=%s",
+  async (override) => {
+    const source = buildDocumentFromXml(
+      `<w:styles ${W_NS}>
+      <w:docDefaults><w:pPrDefault><w:pPr><w:ind w:left="140"/></w:pPr></w:pPrDefault></w:docDefaults>
+      <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:pPr><w:jc w:val="left"/></w:pPr></w:style>
+      <w:style w:type="paragraph" w:styleId="End"><w:pPr><w:jc w:val="right"/></w:pPr></w:style>
+      <w:style w:type="table" w:styleId="Banner">
+        <w:pPr><w:ind w:left="220"/><w:keepNext/></w:pPr>
+        <w:tblStylePr w:type="firstRow"><w:pPr>
+          <w:pBdr><w:bottom w:val="single" w:sz="8"/></w:pBdr>
+          <w:ind w:left="360"/><w:jc w:val="center"/>
+        </w:pPr></w:tblStylePr>
+      </w:style>
+    </w:styles>`,
+      `<w:tbl ${W_NS}><w:tblGrid><w:gridCol w:w="4000"/></w:tblGrid>
+      <w:tr><w:tc><w:p><w:r><w:t>Header</w:t></w:r></w:p>
+      <w:p><w:pPr><w:pStyle w:val="End"/></w:pPr></w:p>
+      <w:p><w:pPr><w:keepNext w:val="0"/><w:ind w:left="100"/><w:jc w:val="left"/></w:pPr></w:p></w:tc></w:tr>
+      <w:tr><w:tc><w:p><w:r><w:t>Body</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>`,
+    );
+    if (override !== undefined)
+      source.package.settings = {
+        defaultTabStop: DEFAULT_TAB_STOP_TWIPS,
+        overrideTableStyleFontSizeAndJustification: override,
+      };
+    const document = await parseDocx(await createDocx(source), {
+      preloadFonts: false,
+    });
+    const c = createCanonicalHarnessCase(document, "editing");
+    if (c.type !== "ready") throw new TypeError("Expected canonical editor");
+    const { driver } = c;
+    const check = (doc: PMNode, repeated: boolean, restyled = false) => {
+      const table = doc.child(0);
+      const cell = table.child(0).child(0);
+      const header = {
+        indentLeft: 360,
+        keepNext: true,
+        alignment: override ? "left" : "center",
+        borders: { bottom: { style: "single", size: 8 } },
+      };
+      expect(cell.child(0).attrs).toMatchObject(header);
+      expect(cell.child(1).attrs["alignment"]).toBe(
+        restyled ? header.alignment : "right",
+      );
+      expect(cell.child(2).attrs).toMatchObject({
+        indentLeft: 100,
+        keepNext: false,
+        alignment: "left",
+      });
+      expect(table.child(1).child(0).child(0).attrs).toMatchObject(
+        repeated
+          ? header
+          : { indentLeft: 220, keepNext: true, alignment: "left" },
+      );
+    };
+    try {
+      const before = driver.snapshot();
+      driver.dispatch(
+        driver.state.tr.setSelection(TextSelection.create(driver.state.doc, 4)),
+      );
+      expect(
+        driver.execute(
+          driver.commandManager.requireCommand("applyTableStyle")({
+            styleId: "Banner",
+          }),
+        ),
+      ).toBe(true);
+      check(driver.state.doc, false);
+      const second = driver.state.doc.child(0).child(0).nodeSize + 4;
+      driver.dispatch(
+        driver.state.tr.setSelection(
+          TextSelection.create(driver.state.doc, second),
+        ),
+      );
+      expect(
+        driver.execute(
+          driver.commandManager.requireCommand("toggleHeaderRow")(),
+        ),
+      ).toBe(true);
+      check(driver.state.doc, true);
+      const next =
+        driver.state.doc.child(0).child(0).child(0).child(0).nodeSize + 4;
+      driver.dispatch(
+        driver.state.tr.setSelection(
+          TextSelection.create(driver.state.doc, next),
+        ),
+      );
+      expect(
+        driver.execute(
+          driver.commandManager.requireCommand("applyStyle")("Normal"),
+        ),
+      ).toBe(true);
+      check(driver.state.doc, true, true);
+      const { bytes } = await saveCanonicalHarnessDocument(driver.snapshot());
+      const zip = await ZipArchive.read(bytes);
+      const xml = await zip.entry("word/document.xml")?.text();
+      expect(xml).not.toMatch(/<w:pBdr|w:left="(?:220|360)"|w:val="center"/u);
+      const reopened = await parseDocx(bytes, { preloadFonts: false });
+      expect(
+        reopened.package.settings?.overrideTableStyleFontSizeAndJustification,
+      ).toBe(override);
+      check(toProseDoc(reopened), true, true);
+      expect(driver.history.undo()).toBe(true);
+      check(driver.state.doc, true);
+      expect(driver.history.undo()).toBe(true);
+      check(driver.state.doc, false);
       expect(driver.history.undo()).toBe(true);
       expect(driver.snapshot()).toStrictEqual(before);
     } finally {

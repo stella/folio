@@ -2035,6 +2035,7 @@ export const documentSettings: Validator = object({
     (value) => isRecord(value) && Object.values(value).every(string),
   ),
   compatibilityMode: boundedJson,
+  overrideTableStyleFontSizeAndJustification: optional(boolean),
   noColumnBalance: optional(boolean),
   defaultTabStop: number,
   evenAndOddHeaders: optional(boolean),

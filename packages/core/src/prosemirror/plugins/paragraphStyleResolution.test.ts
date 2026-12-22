@@ -352,3 +352,46 @@ test(
   },
   propertyTestTimeout(15_000),
 );
+
+test.each([true, false])(
+  "a fresh cell paragraph observes the document's alignment setting (%s)",
+  (override) => {
+    const styles: StyleDefinitions = {
+      styles: [
+        {
+          styleId: "Normal",
+          type: "paragraph",
+          default: true,
+          pPr: { alignment: "left" },
+        },
+        { styleId: "Banner", type: "table", pPr: { alignment: "center" } },
+      ],
+    };
+    const doc = toProseDoc({
+      package: {
+        document: { content: [loadedParagraph("Before")] },
+        styles,
+        settings: {
+          defaultTabStop: 720,
+          overrideTableStyleFontSizeAndJustification: override,
+        },
+      },
+    });
+    const state = EditorState.create({
+      doc,
+      plugins: [createDocumentStylesPlugin(styles)],
+    });
+    const table = schema.node(
+      "table",
+      { styleId: "Banner" },
+      schema.node(
+        "tableRow",
+        null,
+        schema.node("tableCell", null, paragraph("Cell")),
+      ),
+    );
+    expect(
+      byText(insertAtEnd(state, table).doc, "Cell").attrs["alignment"],
+    ).toBe(override ? "left" : "center");
+  },
+);
