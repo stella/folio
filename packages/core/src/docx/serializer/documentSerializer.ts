@@ -27,12 +27,12 @@ import { canonicalJson } from "../../utils/canonicalJson";
 import { getDocumentSourceBaseline } from "../headerFooterVerbatim";
 import type { SaveDiagnosticOptions } from "../saveDiagnostics";
 import type { SerializedPart } from "../selectiveXmlPatch";
+import { sameDocumentBody } from "../sourceBlockMatching";
 import {
   buildDocumentBlockReplay,
   canReplayDocumentSource,
   planDocumentBlocks,
   type ReplayFragmentValidation,
-  sameDocumentBody,
   spelledForKeptRoot,
 } from "../storyBlockReplay";
 import {

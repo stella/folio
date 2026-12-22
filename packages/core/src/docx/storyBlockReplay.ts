@@ -27,6 +27,11 @@ import {
   usedNamespacePrefixes,
   writtenPrefixBindings,
 } from "./serializer/partNamespaces";
+import {
+  type BlockMatch,
+  isContainerBlock,
+  matchBlocks,
+} from "./sourceBlockMatching";
 import { TRANSITIONAL_NAMESPACE_BY_STRICT_URI } from "./strictValueEncodings.gen";
 import {
   captureSourceProfileXml,
@@ -45,28 +50,6 @@ import {
   type XmlElement,
   type XmlNamespaceScope,
 } from "./xmlParser";
-
-/**
- * What a block saves as, for telling whether it changed: the block without
- * the list marker a paragraph's numbering computes, which no save writes. An
- * edit elsewhere in the list renumbers it; the paragraph itself is unchanged
- * and keeps its source.
- */
-const savedFingerprint = (value: unknown): string => {
-  if (value === null || value === undefined) return "null";
-  if (Array.isArray(value)) return `[${value.map(savedFingerprint).join(",")}]`;
-  if (typeof value !== "object") return JSON.stringify(value) ?? "null";
-  const paragraph = "type" in value && value.type === "paragraph";
-  const entries = Object.entries(value)
-    .filter(
-      ([key, entry]) =>
-        entry !== undefined && !(paragraph && key === "listRendering"),
-    )
-    .toSorted(([left], [right]) => left.localeCompare(right));
-  return `{${entries
-    .map(([key, entry]) => `${JSON.stringify(key)}:${savedFingerprint(entry)}`)
-    .join(",")}}`;
-};
 
 const BLOCK_ELEMENT_NAMES = {
   paragraph: "p",
@@ -890,33 +873,6 @@ export const materializeReplayFragment = ({
   });
 };
 
-const paragraphIdentity = (value: BlockContent): string | undefined =>
-  value.type === "paragraph" ? value.paraId?.toUpperCase() : undefined;
-
-type CandidateQueue = { indices: number[]; cursor: number };
-type AddCandidateOptions = {
-  map: Map<string, CandidateQueue>;
-  key: string;
-  index: number;
-};
-const addCandidate = ({ map, key, index }: AddCandidateOptions): void => {
-  const queue = map.get(key);
-  if (queue) queue.indices.push(index);
-  else map.set(key, { indices: [index], cursor: 0 });
-};
-const takeCandidate = (
-  queue: CandidateQueue | undefined,
-  used: ReadonlySet<number>,
-): number | undefined => {
-  if (!queue) return undefined;
-  while (queue.cursor < queue.indices.length) {
-    const candidate = queue.indices[queue.cursor];
-    queue.cursor += 1;
-    if (candidate !== undefined && !used.has(candidate)) return candidate;
-  }
-  return undefined;
-};
-
 type ReplayScopeOptions = {
   source: XmlNamespaceScope | undefined;
   generated: XmlNamespaceScope | undefined;
@@ -949,11 +905,6 @@ type SourceStory = {
   /** Start of the ignored child, where blocks enter a story that has none. */
   readonly ignoredStart: number | undefined;
 };
-
-const isContainerBlock = (block: BlockContent | undefined): boolean =>
-  block?.type === "table" ||
-  block?.type === "blockSdt" ||
-  block?.type === "blockCustomXml";
 
 const readSourceStory = (
   story: ReadStory,
@@ -993,109 +944,9 @@ const readSourceStory = (
   };
 };
 
-// Complete part replay also distinguishes property order. Individual blocks
-// follow savedFingerprint, which ignores order and computed list markers.
-const sameValue = (
-  left: unknown,
-  right: unknown,
-  mode: "body" | "block",
-): boolean => {
-  if (left === right) return true;
-  if (
-    left === null ||
-    right === null ||
-    typeof left !== "object" ||
-    typeof right !== "object"
-  )
-    return false;
-  if (Array.isArray(left))
-    return (
-      Array.isArray(right) &&
-      left.length === right.length &&
-      left.every((item, index) => sameValue(item, right[index], mode))
-    );
-  if (Array.isArray(right)) return false;
-  const keys = (value: object) => {
-    const paragraph =
-      mode === "block" && "type" in value && value.type === "paragraph";
-    return Object.keys(value).filter(
-      (key) =>
-        !(paragraph && key === "listRendering") &&
-        Reflect.get(value, key) !== undefined,
-    );
-  };
-  const a = keys(left);
-  const b = keys(right);
-  return (
-    a.length === b.length &&
-    a.every(
-      (key, index) =>
-        (mode === "body" ? b[index] === key : Object.hasOwn(right, key)) &&
-        sameValue(Reflect.get(left, key), Reflect.get(right, key), mode),
-    )
-  );
-};
-
-export const sameDocumentBody = (
-  current: DocumentBody,
-  baseline: DocumentBody,
-) => sameValue(current, baseline, "body");
-
-type BlockMatch = { originalIndex: number | undefined; unchanged: boolean };
 type BlockPlan = {
   matches: BlockMatch[];
   partial?: { generated: number[]; blocks: BlockContent[] };
-};
-
-const matchBlocks = (
-  baselineContent: readonly BlockContent[],
-  currentContent: readonly BlockContent[],
-): BlockMatch[] => {
-  const identities = new Map<string, CandidateQueue>();
-  const byFingerprint = new Map<string, CandidateQueue>();
-  for (const [index, block] of baselineContent.entries()) {
-    const identity = paragraphIdentity(block);
-    if (identity !== undefined)
-      addCandidate({ map: identities, key: identity, index });
-  }
-  const used = new Set<number>();
-  let cursor = 0;
-  // Extend the queue only as far as the first available equal candidate.
-  const byValue = (block: BlockContent) => {
-    const key = savedFingerprint(block);
-    const queued = takeCandidate(byFingerprint.get(key), used);
-    if (queued !== undefined) return queued;
-    while (cursor < baselineContent.length) {
-      const index = cursor++;
-      if (used.has(index)) continue;
-      const fingerprint = savedFingerprint(baselineContent[index]);
-      if (key === fingerprint) return index;
-      addCandidate({ map: byFingerprint, key: fingerprint, index });
-    }
-    return undefined;
-  };
-  return currentContent.map((block, index) => {
-    const identity = paragraphIdentity(block);
-    let originalIndex =
-      takeCandidate(
-        identity === undefined ? undefined : identities.get(identity),
-        used,
-      ) ?? byValue(block);
-    if (
-      originalIndex === undefined &&
-      isContainerBlock(block) &&
-      !used.has(index) &&
-      baselineContent[index]?.type === block.type
-    )
-      originalIndex = index;
-    if (originalIndex !== undefined) used.add(originalIndex);
-    return {
-      originalIndex,
-      unchanged:
-        originalIndex !== undefined &&
-        sameValue(block, baselineContent[originalIndex], "block"),
-    };
-  });
 };
 
 type PlanDocumentBlocksOptions = {
