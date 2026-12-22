@@ -1563,13 +1563,13 @@ export const TablePluginExtension: (
       );
       const attrs = expectTableRowAttrs(rowNode);
       const newRow = rowNode.type.create(
-        attrs.height == null && attrs._resolvedHeight != null
+        attrs.height == null
           ? {
               _resolvedHeight: attrs._resolvedHeight,
               _resolvedHeightRule: attrs._resolvedHeightRule,
             }
           : {
-              height: attrs.height ?? 360,
+              height: attrs.height,
               heightRule: attrs.heightRule ?? "atLeast",
             },
         cells,
