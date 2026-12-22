@@ -236,3 +236,38 @@ function fakeMeasureBlock(block: FlowBlock): Measure {
     totalHeight: lineCount * 16,
   };
 }
+
+test("replacing a nonlocal block cannot reuse its neighbour's previous measure", () => {
+  const plain = makeParagraphBlocks([{ text: "a" }, { text: "b" }]);
+  const [first, second] = plain;
+  if (!first || !second) return panic("Missing paragraph");
+  const records: FlowBlock[] = [
+    { ...first, attrs: { listMarker: "1." } },
+    { ...first, runs: [{ kind: "field", fieldType: "PAGE", fallback: "1" }] },
+    { ...first, runs: [{ kind: "text", text: "1", footnoteRefId: 1 }] },
+    { kind: "table", id: first.id, rows: [], pmStart: 0, pmEnd: 3 },
+  ];
+  for (const record of records) {
+    const prior: Measure =
+      record.kind === "table"
+        ? {
+            kind: "table",
+            columnWidths: [],
+            rows: [],
+            totalWidth: 0,
+            totalHeight: 0,
+          }
+        : fakeMeasureBlock(record);
+    expect(
+      tryBuildIncrementalMeasures({
+        previousBlocks: resolveEffectiveParagraphSpacingTree([record, second]),
+        previousMeasures: [prior, fakeMeasureBlock(second)],
+        previousBlockWidths: [624, 624],
+        nextBlocks: resolveEffectiveParagraphSpacingTree(plain),
+        nextBlockWidths: [624, 624],
+        dirtyRange: { from: 1, to: 2 },
+        measureBlock: fakeMeasureBlock,
+      }),
+    ).toBeNull();
+  }
+});
