@@ -153,10 +153,6 @@ export const attributeRemainder = ({
       continue;
     }
     const resolved = resolveAttributeNamespaceUri(element, spelling);
-    if (resolved === undefined && spelling.includes(":")) {
-      remainder.push({ name, value: String(value) });
-      continue;
-    }
     const namespace =
       resolved === undefined ? undefined : toTransitionalNamespaceUri(resolved);
     // Part and self-bound fragment writers derive this from namespace bindings.

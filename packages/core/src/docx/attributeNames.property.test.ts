@@ -12,6 +12,7 @@ import {
   type PreservedAttribute,
 } from "@stll/docx-core/model";
 import { wellFormedXmlIssue, wellFormedXmlIssues } from "@stll/docx-core/xml";
+import { ZipArchive } from "@stll/docx-core/zip";
 
 import {
   assertProperty,
@@ -19,9 +20,10 @@ import {
 } from "../../../../test/property-testing";
 import {
   attributeRemainder,
-  InvalidPreservedAttributeError,
   serializePreservedAttributes,
 } from "./attributeRemainder";
+import { parseDocx } from "./parser";
+import { createEmptyDocx, repackDocx } from "./rezip";
 import { parseXmlDocument, resolveAttributeNamespaceUri } from "./xmlParser";
 
 setDefaultTimeout(propertyTestTimeout(30_000));
@@ -154,8 +156,9 @@ test("resolved attributes satisfy admission and unresolved ones retain their loc
         const spelling = spellingFor(namespace, name);
         const records =
           attributeRemainder({ element, modelled: new Set() }) ?? [];
+        const qualified = /^[^:]+:[^:]+$/u.test(spelling);
         if (
-          spelling.includes(":") &&
+          qualified &&
           !spelling.startsWith("xmlns:") &&
           resolveAttributeNamespaceUri(element, spelling) === undefined
         ) {
@@ -163,24 +166,30 @@ test("resolved attributes satisfy admission and unresolved ones retain their loc
             name: spelling.slice(spelling.indexOf(":") + 1),
             value: "1",
           };
-          expect(records).toEqual([local]);
-          if (!isWritablePreservedAttribute(local)) {
-            expect(() => serializePreservedAttributes([], records)).toThrow(
-              InvalidPreservedAttributeError,
-            );
-            return;
-          }
+          expect(records).toEqual(
+            isWritablePreservedAttribute(local) ? [local] : [],
+          );
         }
-        for (const record of records)
-          if (!isWritablePreservedAttribute(record))
-            throw new Error(`Read kept ${JSON.stringify(record)}`);
+        for (const record of records) {
+          expect(record.name).not.toBe("");
+          expect(isWritablePreservedAttribute(record)).toBe(true);
+          const written = serializePreservedAttributes([], [record]).join(" ");
+          expect(
+            wellFormedXmlIssue(`<w:p ${ROOT_BINDINGS} ${written}/>`, {
+              namespaces: "require-bound-prefixes",
+            }),
+          ).toBeNull();
+        }
       },
     ),
     {
       id: "attribute-names-read-are-admitted",
       numRuns: 300,
       // A letter number XML takes as a name start.
-      examples: [[NAMESPACES.foreign, "\u2160"]],
+      examples: [
+        [NAMESPACES.foreign, "\u2160"],
+        [NAMESPACES.none, "::"],
+      ],
     },
   );
 });
@@ -218,3 +227,36 @@ test("inherited scopes and explicit declarations give identical namespace issues
     { id: "inherited-namespace-verdict", numRuns: 100 },
   );
 });
+
+test.each(["::", "y:1a", "y:a:b"])(
+  "a source attribute named %s stays only on a replayed paragraph",
+  async (spelling) => {
+    const part = "word/document.xml";
+    const zip = await ZipArchive.read(await createEmptyDocx());
+    const first = `<w:p  ${spelling}="1"><w:r><w:t>first</w:t></w:r></w:p>`;
+    zip.set(
+      part,
+      `<w:document ${ROOT_BINDINGS}><w:body>${first}<w:p><w:r><w:t>second</w:t></w:r></w:p></w:body></w:document>`,
+    );
+    const bytes = await zip.generate();
+    for (const index of [1, 0]) {
+      const doc = await parseDocx(bytes.buffer, { preloadFonts: false });
+      const p = doc.package.document.content.at(index);
+      if (p?.type !== "paragraph") throw new TypeError("Expected paragraph");
+      p.formatting = { spaceAfter: 120 };
+      const saved = await ZipArchive.read(
+        await repackDocx(doc, { bodyAuthority: "canonical" }),
+      );
+      const xml = await saved.entry(part)?.text();
+      if (!xml) throw new TypeError("Expected document");
+      expect(xml).toContain('w:after="120"');
+      if (index === 1) expect(xml).toContain(first);
+      else {
+        expect(xml).not.toContain(`${spelling}="1"`);
+        expect(
+          wellFormedXmlIssue(xml, { namespaces: "require-bound-prefixes" }),
+        ).toBeNull();
+      }
+    }
+  },
+);
