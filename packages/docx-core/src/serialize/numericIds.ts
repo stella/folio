@@ -2,6 +2,7 @@ import { TaggedError, type TaggedErrorClass } from "better-result";
 
 import { MAX_REVISION_ID } from "../model/content";
 import { readXml, XmlReadError } from "../xml/streamingXmlParser";
+import { WORD_NAMESPACES } from "../xml/wordprocessingNamespaces";
 import type { XmlElement } from "../xml/xmlElement";
 import {
   ID_VALUE_ELEMENTS,
@@ -11,10 +12,6 @@ import {
 
 export { isOoxmlNumericIdAttributeName } from "./numericIdNames";
 
-export const WORD_NAMESPACES: ReadonlySet<string> = new Set([
-  "http://schemas.openxmlformats.org/wordprocessingml/2006/main",
-  "http://purl.oclc.org/ooxml/wordprocessingml/main",
-]);
 const DRAWING_NAMESPACES = new Set([
   "http://schemas.openxmlformats.org/drawingml/2006/main",
   "http://schemas.openxmlformats.org/drawingml/2006/picture",

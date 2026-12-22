@@ -2,9 +2,9 @@ import { localName } from "../serialize/numericIdNames";
 import {
   isValidOoxmlNumericId,
   ooxmlNumericIdDomain,
-  WORD_NAMESPACES,
 } from "../serialize/numericIds";
 import { readXml, type XmlElement } from "../xml/streamingXmlParser";
+import { WORD_NAMESPACES } from "../xml/wordprocessingNamespaces";
 import {
   CANONICAL_NAMESPACE_PREFIX,
   OOXML_NAMESPACE_SCOPE,
